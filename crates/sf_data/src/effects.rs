@@ -915,7 +915,7 @@ mod tests {
             ("explosion_large",  14, 0.90, 6.0, 10.0, (255, 140, 50),  1.0,  true,  2.0, 9.0, "explosion.large"),
             ("explosion_medium", 9,  0.60, 3.0, 8.0,  (255, 150, 60),  1.0,  true,  1.5, 5.0, "explosion.medium"),
             ("explosion_small",  6,  0.45, 2.2, 7.0,  (255, 160, 70),  1.0,  true,  1.5, 4.0, "explosion.small"),
-            ("flash_bullet",     1,  0.08, 0.9, 3.0,  (255, 226, 150), 1.0,  true,  0.0, 0.0, "weapon.fire.bullet"),
+            ("flash_bullet",     1,  0.08, 0.5, 1.5,  (255, 226, 150), 1.0,  true,  0.0, 0.0, "weapon.fire.bullet"),
             ("flash_cannon",     3,  0.14, 1.8, 6.0,  (255, 200, 110), 1.0,  true,  0.0, 2.0, "weapon.fire.cannon"),
             ("flash_demolition", 1,  0.10, 1.0, 3.0,  (255, 240, 200), 1.0,  true,  0.0, 0.0, "weapon.fire.demolition"),
             ("flash_howitzer",   7,  0.35, 4.0, 10.0, (255, 210, 130), 1.0,  true,  0.0, 5.0, "weapon.fire.howitzer"),
@@ -928,8 +928,8 @@ mod tests {
             ("smoke_exhaust",   1,  0.90, 0.7, 0.9,  (95, 92, 88),    0.30, false, 0.9, 0.3, ""),
             ("smoke_muzzle",     2,  0.70, 1.2, 2.0,  (150, 150, 150), 0.40, false, 1.0, 1.0, ""),
             ("smoke_wreck",     1,  2.00, 2.0, 2.0,  (70, 68, 66),    0.35, false, 2.0, 0.5, ""),
-            ("spark_bullet",     3,  0.16, 0.5, 2.0,  (255, 220, 150), 1.0,  true,  1.5, 4.0, "impact.bullet"),
-            ("spark_precision",  3,  0.18, 0.5, 2.0,  (255, 245, 210), 1.0,  true,  1.5, 3.0, "impact.precision"),
+            ("spark_bullet",     2,  0.16, 0.25, 1.0, (255, 220, 150), 0.5,  true,  1.5, 4.0, "impact.bullet"),
+            ("spark_precision",  2,  0.18, 0.25, 1.0, (255, 245, 210), 0.5,  true,  1.5, 3.0, "impact.precision"),
             ("trail_smoke",      1,  0.80, 0.6, 1.5,  (190, 190, 190), 0.35, false, 0.3, 0.3, ""),
         ];
         let e = shipped();
@@ -957,6 +957,42 @@ mod tests {
             assert_eq!(got, exp, "{name}");
             assert_eq!(def.sound, row.10, "{name} sound");
         }
+    }
+
+    /// WP11.11l2: a rifle hit or shot is a brief small spark, not a lamp round the feet of a man. A glow's alpha
+    /// scales its colour (`sf_render::effects::instance`), so `size_m * alpha` is the measure of how much light a
+    /// spark puts into the picture and the bloom. The small-arms effects stay below these bounds, and well
+    /// below the cannon's and the shell's, which keep their strong flash.
+    #[test]
+    fn small_arms_glow_stays_small() {
+        let e = shipped();
+        for name in ["spark_bullet", "spark_precision"] {
+            let d = &e.effects[name];
+            assert!(d.glow, "{name}");
+            assert!(d.count <= 2, "{name}: {} discs", d.count);
+            assert!(d.size_m <= 0.3, "{name}: {} m", d.size_m);
+            assert!(d.alpha <= 0.5, "{name}: alpha {}", d.alpha);
+            assert!(d.size_m * d.alpha <= 0.15, "{name}: size times alpha");
+            // The largest a disc gets over its life, at most a body's width.
+            let peak = d.size_m + d.growth_mps * d.life_s;
+            assert!(peak <= 0.45, "{name}: peak {peak} m");
+        }
+        let flash = &e.effects["flash_bullet"];
+        assert!(flash.size_m <= 0.5 && flash.count == 1, "flash_bullet");
+        assert!(flash.size_m + flash.growth_mps * flash.life_s <= 0.65);
+        // The tank's, the shell's and the blast's stay strong: at least four times the light of a spark
+        // (count times size times alpha), at least three times the rifle flash in size.
+        let light = |n: &str| {
+            let d = &e.effects[n];
+            d.count as f32 * d.size_m * d.alpha
+        };
+        for strong in ["flash_cannon", "flash_shell", "blast_cannon", "blast_shell"] {
+            assert!(
+                light(strong) >= 4.0 * light("spark_bullet"),
+                "{strong} keeps its glow"
+            );
+        }
+        assert!(e.effects["flash_cannon"].size_m >= 3.0 * flash.size_m);
     }
 
     /// Which effects each damage type, the one weapon override, the miss, the deaths, the wreck smoke and the
@@ -1334,8 +1370,8 @@ mod tests {
         assert!(refused("limits: (", "extra: 1, limits: (").contains("extra"));
         assert!(
             refused(
-                "size_m: 0.9, growth_mps: 3.0,",
-                "size_m: 0.9, growth_mps: 3.0, wobble: 1,"
+                "size_m: 0.5, growth_mps: 1.5,",
+                "size_m: 0.5, growth_mps: 1.5, wobble: 1,"
             )
             .contains("wobble")
         );

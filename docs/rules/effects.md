@@ -371,3 +371,11 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
 ## Dust behind moving vehicles (WP11.11p)
 
 The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.
+
+## Small-arms glow (WP11.11l2)
+
+A rifle shot or hit is a brief small spark, not a lamp: `spark_bullet` and `spark_precision` are at most 2 discs of
+0.25 m growing 1 m/s at alpha 0.5, `flash_bullet` is 0.5 m growing 1.5 m/s. A glow's alpha scales its colour, so it is
+also what goes into the bloom. The hit bursts at `hit_height_m` (0.6 m), inside the legs of a man, which is why a large
+or bright spark lights the ground round his feet. Cannon, rocket, shell, howitzer and blast effects keep their size.
+Pinned by `small_arms_glow_stays_small` and `every_shipped_effect_is_these_numbers` in `sf_data::effects`.
