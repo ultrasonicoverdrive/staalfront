@@ -36,6 +36,18 @@ use sf_ui::{Ui, UiConfig, UiInput, UiRenderer};
 
 const W: u32 = 960;
 const H: u32 = 540;
+
+/// The HUD's blocks in this window at scale 1 (WP11.17i): the rectangles the game draws and hits.
+fn hud() -> sf_game::hud_layout::HudLayout {
+    sf_game::hud_layout::layout(
+        sf_ui::Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        sf_game::hud_layout::shipped_look(),
+        4.0,
+        sf_game::hud_layout::FrameMode::Centred,
+        true,
+    )
+}
 const P0: PlayerId = PlayerId(0);
 /// Credits player 0 starts with: half of what the power plant costs.
 const START: u64 = 150;
@@ -249,7 +261,13 @@ impl Scene {
             credits: snap.credits_of(P0).expect("a world with money"),
             waiting: snap.waits_for_money(P0),
         };
-        money_view::draw_panel(&mut ui, &money, money_view::shipped_look());
+        money_view::draw_in(
+            &mut ui,
+            &money,
+            money_view::shipped_look(),
+            hud().resources,
+            1.0,
+        );
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());

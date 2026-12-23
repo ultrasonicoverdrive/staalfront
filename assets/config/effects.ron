@@ -65,7 +65,7 @@
 
     effects: {
         // Muzzle flashes (fire).
-        "flash_bullet":       (count: 1,  life_s: 0.08, size_m: 0.9, growth_mps: 3.0,  colour: (255, 226, 150), alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 0.0, sound: "weapon.fire.bullet"),
+        "flash_bullet":       (count: 1,  life_s: 0.08, size_m: 0.5, growth_mps: 1.5,  colour: (255, 226, 150), alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 0.0, sound: "weapon.fire.bullet"),
         "flash_precision":    (count: 1,  life_s: 0.06, size_m: 0.7, growth_mps: 2.0,  colour: (255, 250, 220), alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 0.0, sound: "weapon.fire.precision"),
         "flash_cannon":       (count: 3,  life_s: 0.14, size_m: 1.8, growth_mps: 6.0,  colour: (255, 200, 110), alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 2.0, sound: "weapon.fire.cannon"),
         "flash_rocket":       (count: 3,  life_s: 0.22, size_m: 1.4, growth_mps: 5.0,  colour: (255, 170, 90),  alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 3.0, sound: "weapon.fire.rocket"),
@@ -74,9 +74,10 @@
         "flash_demolition":   (count: 1,  life_s: 0.10, size_m: 1.0, growth_mps: 3.0,  colour: (255, 240, 200), alpha: 1.0, glow: true,  rise_mps: 0.0, spread_mps: 0.0, sound: "weapon.fire.demolition"),
         "smoke_muzzle":       (count: 2,  life_s: 0.70, size_m: 1.2, growth_mps: 2.0,  colour: (150, 150, 150), alpha: 0.40, glow: false, rise_mps: 1.0, spread_mps: 1.0, sound: ""),
 
-        // Hits (impact).
-        "spark_bullet":       (count: 3,  life_s: 0.16, size_m: 0.5, growth_mps: 2.0,  colour: (255, 220, 150), alpha: 1.0, glow: true,  rise_mps: 1.5, spread_mps: 4.0, sound: "impact.bullet"),
-        "spark_precision":    (count: 3,  life_s: 0.18, size_m: 0.5, growth_mps: 2.0,  colour: (255, 245, 210), alpha: 1.0, glow: true,  rise_mps: 1.5, spread_mps: 3.0, sound: "impact.precision"),
+        // Hits (impact). The two small-arms sparks are a brief small spark, not a lamp (WP11.11l2): they burst at
+        // 0.6 m, inside the legs of a man, so a big or bright one lights the ground round his feet.
+        "spark_bullet":       (count: 2,  life_s: 0.16, size_m: 0.25, growth_mps: 1.0,  colour: (255, 220, 150), alpha: 0.5, glow: true,  rise_mps: 1.5, spread_mps: 4.0, sound: "impact.bullet"),
+        "spark_precision":    (count: 2,  life_s: 0.18, size_m: 0.25, growth_mps: 1.0,  colour: (255, 245, 210), alpha: 0.5, glow: true,  rise_mps: 1.5, spread_mps: 3.0, sound: "impact.precision"),
         "blast_cannon":       (count: 4,  life_s: 0.32, size_m: 2.0, growth_mps: 7.0,  colour: (255, 170, 80),  alpha: 1.0, glow: true,  rise_mps: 1.0, spread_mps: 4.0, sound: "impact.cannon"),
         "blast_rocket":       (count: 5,  life_s: 0.40, size_m: 2.4, growth_mps: 8.0,  colour: (255, 150, 70),  alpha: 1.0, glow: true,  rise_mps: 1.0, spread_mps: 4.0, sound: "impact.rocket"),
         "blast_shell":        (count: 8,  life_s: 0.50, size_m: 3.6, growth_mps: 9.0,  colour: (255, 160, 70),  alpha: 1.0, glow: true,  rise_mps: 1.0, spread_mps: 6.0, sound: "impact.shell"),

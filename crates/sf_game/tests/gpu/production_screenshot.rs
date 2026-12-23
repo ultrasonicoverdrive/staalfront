@@ -30,10 +30,22 @@ use sf_render::{
     Style, TerrainGround, UnitId,
 };
 use sf_sim::{Cell, Command, EntityId, FactoryStatus, Kind, PlayerId, Tick, World, WorldConfig};
-use sf_ui::{Ui, UiConfig, UiInput, UiRenderer};
+use sf_ui::{Rect, Ui, UiConfig, UiInput, UiRenderer};
 
 const W: u32 = 960;
 const H: u32 = 540;
+
+/// The HUD's blocks in this window at scale 1 (WP11.17i): the rectangles the game draws and hits.
+fn hud() -> sf_game::hud_layout::HudLayout {
+    sf_game::hud_layout::layout(
+        sf_ui::Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        sf_game::hud_layout::shipped_look(),
+        4.0,
+        sf_game::hud_layout::FrameMode::Centred,
+        true,
+    )
+}
 const P0: PlayerId = PlayerId(0);
 
 fn renderer(map: &Map) -> Renderer {
@@ -267,7 +279,9 @@ impl Scene {
             next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t)),
             &name,
         );
-        production_view::draw_panel(&mut ui, &lines, look);
+        let slot = readout_slot();
+        let rows = production_view::rows(&ui, None, &lines, look, (slot.w, slot.h), 1.0);
+        production_view::draw_rows(&mut ui, &rows, look, slot, 1.0);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
@@ -297,9 +311,25 @@ fn world_count(img: &Rgba8, c: (u8, u8, u8, u8), tol: i32) -> usize {
     count_in(img, (380, 0, W, H), c, tol)
 }
 
-/// Pixels of colour `c` in the readout panel (left 380 columns).
+/// Where the readout is drawn. This 960 x 540 window has no room for the selection slot (the open
+/// middle of 300 px), so the readout goes where the slot would stand in a window wide enough.
+fn readout_slot() -> Rect {
+    let layout = hud();
+    let block = layout.minimap.expect("a minimap block").block;
+    layout
+        .selection_slot
+        .unwrap_or_else(|| Rect::new(block.right() + 8.0, block.y, 208.0, 136.0))
+}
+
+/// Pixels of colour `c` in the readout panel.
 fn panel_count(img: &Rgba8, c: (u8, u8, u8, u8), tol: i32) -> usize {
-    count_in(img, (0, 90, 380, 330), c, tol)
+    let r = readout_slot();
+    count_in(
+        img,
+        (r.x as u32, r.y as u32, r.right() as u32, r.bottom() as u32),
+        c,
+        tol,
+    )
 }
 
 #[test]

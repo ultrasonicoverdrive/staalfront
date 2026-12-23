@@ -372,8 +372,8 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
   (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`).
 * **The viewer's hold and the pause menu's hold are separate.** Closing the pause menu does not let go of a replay the viewer paused, and Space
   does not let go of an open pause menu (`closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused`).
-* **The line** under the top bar: `REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0` (asked speed, measured speed = ticks seen in the last
-  second over 20, game time of the file, tick, whose view), `REPLAY paused ...`, `REPLAY jumping ...`, `REPLAY ended ...`. At the end the verdict is
+* **The line** in the notice strip: `REPLAY 4x (3.6x) · 12:40 / 30:00 · view: player 0` (asked speed, measured speed = ticks seen in the last
+  second over 20, game time of the file, whose view), `REPLAY paused ...` (this one with `tick 15200`, since a held replay steps tick by tick), `REPLAY jumping ...`, `REPLAY ended ...`. At the end the verdict is
   drawn in 22 px: "Replay complete" (green), "Replay diverged at the end: this build plays the game differently" (red) or, for a record, "Replay complete:
   the file has no checksum, nothing was checked" (amber). All words, the speed labels, the colours and the two jump lengths are the `replay` block of
   `menu_look.ron` (pinned by `the_shipped_look_is_pinned`, refused when broken by `a_replay_block_that_cannot_work_is_refused`).

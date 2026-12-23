@@ -30,7 +30,7 @@ Inputs:
   box close up, the icon quad zoomed out, the same answer the hover highlight and a click
   use, PLAN.md section 2.3, so the context is the same at every zoom), the ground point under
   the mouse in cells (`Camera::ground_point`), and the screen edges the mouse is scrolling.
-  Over the UI (the top bar, the minimap, an F1 panel) there is no hover: the operating
+  Over the UI (the deck, the minimap block, any other block of `hud.md`, an F1 panel) there is no hover: the operating
   system's cursor shows there and a click orders nothing.
 * **modifiers**: the actions `OrderQueue` (shift, held) and `OrderAttackMove` (F, held),
   never their keys.

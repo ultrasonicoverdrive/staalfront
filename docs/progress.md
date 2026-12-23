@@ -5550,6 +5550,29 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   `tufts_gpu` passed after the rewrap).
 * **Pictures.** `docs/screenshots/wp11.11j1b/`. The splat and tuft GPU goldens did not move.
 
+### WP11.11l2 note: small-arms glow (`wp/11.11l2-small-arms-glow`, 23-12-2026)
+
+* **Cause.** Two of the plan's assumptions checked in the code. A glow's alpha does scale its colour
+  (`sf_render::effects::instance`: rgb times alpha, blend alpha 0), so alpha is the dimmer. And the lamp at the feet is
+  the hit spark first: `spark_bullet` bursts at `hit_height_m` 0.6 m, inside a man's legs, three discs of 0.5 m that grow
+  2 m/s to 0.82 m at full alpha; the growth (0.32 m) was as large as the start size. The rifle flash by rule (no muzzle
+  node on set v3) is 0.9 m growing to 1.14 m at 0.22 body lengths up. Not separated by a run with only one of them
+  changed; both were made smaller together.
+* **Change (`effects.ron`, nothing else).** `spark_bullet` and `spark_precision`: count 3 to 2, size 0.5 to 0.25 m,
+  growth 2.0 to 1.0 m/s, alpha 1.0 to 0.5. `flash_bullet`: size 0.9 to 0.5 m, growth 3.0 to 1.5 m/s. Peak size of a
+  spark 0.82 to 0.41 m (0.43 for `spark_precision`), of the flash 1.14 to 0.62 m. Look try 1 changed only count, size
+  and alpha (growth kept) and left a visible round glow; try 2 added the growth and is what ships.
+* **Not taken.** The day and overcast bloom gain (plan step 3): after try 2 the pictures show no halo of the bloom round
+  the feet, and the gain would also dim tank and shell flashes. `light_look.ron` and `bloom_look.ron` are untouched.
+  Cannon, rocket, shell, howitzer and blast effects are untouched and pinned.
+* **Tests.** `small_arms_glow_stays_small` (`sf_data::effects`), `every_shipped_effect_is_these_numbers` re-pinned for
+  the three effects. No other test moved (see the PR for the list that was run).
+* **Pictures.** `docs/screenshots/wp11.11l2/`. Frames vary run to run (the screenshot is taken on wall-clock time, tick
+  66 to 68, 1 to 7 fps on the software adapter); the day pair shows the biggest lamps of the before runs, other before
+  frames were smaller. No tank flash was caught (the screenshot comes after its 0.14 s), so there is no tank picture.
+* **Gap.** The hit height of 0.6 m is unchanged: the spark is still born inside the legs, only too small to light the
+  ground. Moving it up is a placement change for every hit and was left.
+
 ### WP13.3c note: saves keep their order (`wp/13.3c-save-order`)
 
 * **Found.** `a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot` failed once in the Windows CI of `main`
@@ -5576,6 +5599,16 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
   `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.
 
+### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
+
+* **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
+  block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
+  and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
+* **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
+* **Fix round.** Pictures have two atlas blocks for the whole run and are filtered again once a changed well stands still; signs and dashes beside the bar
+  colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
+* **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
+  the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
 ### WP0.114e note: the models decoded once per program (`wp/0.114e-runner-model-cache`)
 
 * **What.** `sf_render::glb::load_glb_file_cached` keeps every decoded `.glb` (CPU data, `Arc<LoadedModel>`) for the life

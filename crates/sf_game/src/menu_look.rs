@@ -206,9 +206,10 @@ pub struct ReplayLook {
     pub verdict_unverified: Rgba,
     /// The line while the replay runs. `{speed}` is a name of `speed_labels`, `{measured}` the speed the sim really
     /// reaches (ticks seen per second over the 20 of 1x, `{measured}x`), `{at}` and `{total}` minutes and seconds
-    /// of game time, `{tick}` the tick, `{view}` whose view it is.
+    /// of game time, `{view}` whose view it is.
     pub line: String,
-    /// The line while the viewer holds the replay (no speed to measure).
+    /// The line while the viewer holds the replay (no speed to measure); it steps tick by tick, so this one
+    /// has the `{tick}` too.
     pub line_held: String,
     /// The line while a jump runs.
     pub line_jumping: String,
@@ -547,14 +548,7 @@ impl MenuLook {
             (
                 "line",
                 &r.line,
-                &[
-                    "{speed}",
-                    "{measured}",
-                    "{at}",
-                    "{total}",
-                    "{tick}",
-                    "{view}",
-                ][..],
+                &["{speed}", "{measured}", "{at}", "{total}", "{view}"][..],
             ),
             (
                 "line_held",
@@ -564,12 +558,12 @@ impl MenuLook {
             (
                 "line_jumping",
                 &r.line_jumping,
-                &["{at}", "{total}", "{tick}", "{view}"][..],
+                &["{at}", "{total}", "{view}"][..],
             ),
             (
                 "line_ended",
                 &r.line_ended,
-                &["{at}", "{total}", "{tick}", "{view}"][..],
+                &["{at}", "{total}", "{view}"][..],
             ),
             ("view_player", &r.view_player, &["{n}"][..]),
         ] {
@@ -825,20 +819,14 @@ mod tests {
         assert_eq!(r.verdict_unverified, (255, 200, 110, 255));
         assert_eq!(
             r.line,
-            "REPLAY {speed} ({measured}) · {at} / {total} · tick {tick} · {view}"
+            "REPLAY {speed} ({measured}) · {at} / {total} · {view}"
         );
         assert_eq!(
             r.line_held,
             "REPLAY paused · {at} / {total} · tick {tick} · {view}"
         );
-        assert_eq!(
-            r.line_jumping,
-            "REPLAY jumping · {at} / {total} · tick {tick} · {view}"
-        );
-        assert_eq!(
-            r.line_ended,
-            "REPLAY ended · {at} / {total} · tick {tick} · {view}"
-        );
+        assert_eq!(r.line_jumping, "REPLAY jumping · {at} / {total} · {view}");
+        assert_eq!(r.line_ended, "REPLAY ended · {at} / {total} · {view}");
         assert_eq!(r.view_player, "view: player {n}");
         assert_eq!(r.view_all, "view: whole map");
         assert_eq!(r.proven, "Replay complete");

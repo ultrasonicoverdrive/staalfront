@@ -24,6 +24,8 @@
 //! assert!(!manifest.pictures.is_empty());
 //! ```
 
+pub mod filter;
+
 use std::path::Path;
 
 use serde::Deserialize;
