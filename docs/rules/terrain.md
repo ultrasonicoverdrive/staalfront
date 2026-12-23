@@ -221,7 +221,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     colour-blind palette must stay 30 from it in every light.
   * **Cost**: a screen full of ore at 1920 x 1080 takes 1.02 ms GPU time (1.27 with 4 samples), as much as a screen of
     grass (1.07 / 1.32); the painted ore took 0.32 (0.54). The earth under a full field is not worked out (that was
-    0.5 ms), the second sample of the repeat break only where two patches meet (`what_the_ore_ground_costs`).
+    0.5 ms) (`what_the_ore_ground_costs`).
   * Every other ground is the same bit for bit (`only_ore_is_drawn_differently`).
   * The photo ore tiles of the dev switch stay graded onto the old minimap colours (literals in `terrain_photo.rs`);
     they come from an external source and are not part of this look.
