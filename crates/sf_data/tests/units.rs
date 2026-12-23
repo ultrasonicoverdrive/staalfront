@@ -721,11 +721,11 @@ fn a_role_can_have_a_model_per_faction() {
     let rifleman = get("rifleman");
     assert_eq!(
         rifleman.model_for(Some(Faction::Meridian)),
-        &glb("set_v3/meridian_rifleman.glb")
+        &glb("set_v6/meridian_rifleman.glb")
     );
     assert_eq!(
         rifleman.model_for(Some(Faction::Veyran)),
-        &glb("set_v3/veyran_rifleman.glb")
+        &glb("set_v6/veyran_rifleman.glb")
     );
     // No entry for Neutral, and an owner that is no known side: the generic model.
     assert_eq!(rifleman.model_for(Some(Faction::Neutral)), &rifleman.model);
@@ -794,6 +794,7 @@ fn every_role_is_wired_to_its_art_set() {
         "heavy_tank",
         "siege_artillery",
         "repair_truck",
+        "rifleman",
     ];
     // A role of both factions: a model each, the generic model stays behind.
     for id in [
@@ -831,7 +832,8 @@ fn every_role_is_wired_to_its_art_set() {
                 "shipyard",
             ];
             // WP11.12b: the vehicles are the painted set v6 (same file names as set v5).
-            if infantry.contains(&id) {
+            // WP11.13a: so is the rifleman; the other infantry roles are still set v3.
+            if infantry.contains(&id) && id != "rifleman" {
                 "set_v3"
             } else if v6_roles.contains(&id) || v6_pairs.contains(&(faction, id)) {
                 "set_v6"

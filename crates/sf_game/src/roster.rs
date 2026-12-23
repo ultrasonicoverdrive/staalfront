@@ -1787,10 +1787,10 @@ mod tests {
         }
 
         let dir = std::env::temp_dir().join(format!("sf_roster_faction_{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("set_v3")).unwrap();
+        std::fs::create_dir_all(dir.join("set_v6")).unwrap();
         std::fs::copy(
-            assets().join("set_v3/veyran_rifleman.glb"),
-            dir.join("set_v3/veyran_rifleman.glb"),
+            assets().join("set_v6/veyran_rifleman.glb"),
+            dir.join("set_v6/veyran_rifleman.glb"),
         )
         .unwrap();
         let roster = Roster::build(&defs, &base(), &icons(), &dir, &models_ron(), true);

@@ -1832,6 +1832,51 @@ mod tests {
         assert_eq!(crate::looks::first_wreck_slot(&snap), 0, "an empty world");
     }
 
+    /// WP11.13a: the shipped rifleman of both factions, as `unit_defs.ron` names it, has its `muzzle` at the barrel tip,
+    /// and a rifle flash starts there at every level of detail, not at the rule of `effects.ron`.
+    #[test]
+    fn a_rifleman_flash_starts_at_the_barrel() {
+        use sf_data::units::{Faction, Model};
+        use sf_render::glb::{AxisConvention, DEFAULT_SWITCH_PX, load_glb_file, model_set};
+        use sf_render::{Instancer, Motion, Style, UnitId};
+        let ground = FlatGround::default();
+        let defs = UnitDefs::embedded();
+        for faction in [Faction::Meridian, Faction::Veyran] {
+            let Model::Glb(file) = defs.unit("rifleman").unwrap().model_for(Some(faction)) else {
+                panic!("{faction:?}: no file");
+            };
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets")
+                .join(file);
+            let model = load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
+            let set = model_set(&[model], &DEFAULT_SWITCH_PX).unwrap();
+            let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+            inst.set_models(set);
+            let at = sf_math::Vec2::from_ints(5, 5);
+            let east = sf_math::Facing::new(0);
+            inst.update_tick([Motion::from_fixed(0, 0, at, at, east, east)
+                .with_id(UnitId::from_parts(2, 0))]);
+            let anchors = DrawnAnchors {
+                instancer: &inst,
+                ground: &ground,
+                first_wreck_slot: 3,
+            };
+            let mut p = player();
+            p.push_events(&[shot_by(2, 0, weapon("rifle"))]);
+            p.frame_with(&snapshot_at(1), &ground, &anchors, &frame(1.0, 200.0));
+            let c = p.counters();
+            assert_eq!((c.flashes_at_anchor, c.flashes_by_rule), (1, 0), "{file}");
+            // 5 cells is 20 m; the barrel tip is 0.98 m ahead, 1.165 m up and 0.045 m to the right.
+            let f = p.pool.positions().next().expect("a flash");
+            assert!(
+                (f[0] - 20.98).abs() < 2e-2
+                    && (f[1] - 1.165).abs() < 0.1
+                    && (f[2] - 20.045).abs() < 2e-2,
+                "{file}: {f:?}"
+            );
+        }
+    }
+
     // ---- Damage: smoke and fire (WP6.8) ----
 
     use sf_sim::EntityView;
