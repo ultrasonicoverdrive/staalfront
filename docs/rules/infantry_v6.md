@@ -71,6 +71,8 @@ roles still use set v3.
   at zoom 0.05). The files are 263 328 and 257 492 bytes.
 - **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
   in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
-  earth (limit 12, now 12.84 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
+  earth (limit 12, now 12.85 at the worst), a greener one to the hazed grass. On the empty ore field (the same earth
+  as a tile, `ore0_tile`) it keeps 12.52 in the open, but in a structure's shadow it is under 12 in every case by day
+  and in neutral light (9.02 at the worst): pinned as measured in `terrain_readability`, and open for the palette. Measure with `terrain_readability` after
   every change of the palette.
 - **Not there yet.** No skeleton and no clips: the figure slides when it walks and does not fall when it dies.

@@ -5778,7 +5778,17 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   part, the rifle, the two legs and the Veyran skirt named with their own limits (42, 30 and 14 cells). Measured:
   1.28 to 1.59 per mille at level 1 (43 before), under 0.5 at levels 0 and 2; what is left is the muzzle (37 cells at
   most), the hip tops (25) and the skirt (11).
-  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files, the
-  six HUD pictures and the pictures of the package are redone.
+  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files
+  (263 328 and 257 492 bytes), the six HUD pictures and the pictures of the package are redone, `firing.jpg`
+  excepted (three runs caught no flash). The cap rule alone, with `far_caps` as before, writes the old files byte
+  for byte (`--check` clean), so no other pin moves by it. Team share 11.3 / 11.0 / 4.8 and 10.5 / 11.3 / 4.8 %;
+  cracked earth 12.85; far ground overcast 6.15 (pin 6.12 kept). (6) Main came in with the ore tile of WP11.11j4a
+  as ground of the readability test. **In a structure's shadow on the empty ore field (`ore0_tile`, cracked earth)
+  the painted Meridian rifleman is under 12 in all its 6 cases in neutral and day and in 5 in overcast (worst 10.49,
+  9.02, 10.49); the set v3 one missed in 4, 4 and 3.** The pinned counts of that list go 10 to 12, 7 to 9 and 3 to
+  5. The files of before this round give the same counts, so the closed ends are not the cause: the sand tunic is
+  nearer to that earth than the old dark figure. Open point for the palette (11.13b). Out of the shadow the lowest
+  of the painted rifleman alone on its island is now on that ground too: 14.37 / 16.32 (day, Meridian / Veyran),
+  12.52 / 15.77 (overcast), 17.77 / 20.06 (dusk), 13.81 / 16.54 (neutral); the limit of 12 holds.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the files they named: 28 the set v4 riflemen, 5 the set v3 ones.
