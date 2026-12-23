@@ -257,17 +257,184 @@ fn no_triangle_of_any_part_faces_inward() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
+/// The triangles of both figures per level, pinned: a part that gains or loses a cap or a ring shows here by number.
+/// Level 1 is over the 250 of before WP11.13a because every end the camera can see into is closed there too.
+const TRIANGLES: [[usize; 3]; 2] = [[1312, 264, 60], [1282, 262, 60]];
+
 #[test]
 fn every_level_is_inside_the_infantry_budget() {
-    for m in models() {
-        let t = m.triangles();
+    let counts = models().iter().map(Model::triangles).collect::<Vec<_>>();
+    println!("triangles {counts:?}");
+    for (m, t) in models().iter().zip(&counts) {
         // `sf_asset_check::class::budget`, as literals.
         assert!(
-            t[0] <= 1500 && t[1] <= 250 && t[2] <= 60,
+            t[0] <= 1500 && t[1] <= 320 && t[2] <= 60,
             "{}: {t:?}",
             m.stem
         );
-        assert!(t[2] >= 50 && t[1] >= 200, "{}: {t:?}", m.stem);
+    }
+    assert_eq!(counts, TRIANGLES);
+}
+
+/// What the game camera sees of a figure at a level from one side: per 10 mm cell square to the view the nearest
+/// triangle, back faces included, as (whether it faces the camera, the part it belongs to). The raster of
+/// [`seen_team_share`], which skips back faces as the game does; here a back face that is nearest is the finding.
+fn nearest(
+    parts: &[(usize, Vec<Tri>)],
+    pitch: f64,
+    heading: f64,
+) -> std::collections::BTreeMap<(i64, i64), (f64, bool, usize)> {
+    let (sp, cp) = pitch.to_radians().sin_cos();
+    let (sy, cy) = heading.to_radians().sin_cos();
+    let mut near = std::collections::BTreeMap::<(i64, i64), (f64, bool, usize)>::new();
+    for (at, tris) in parts {
+        for t in tris {
+            // Right, up and towards the camera.
+            let v = t.v.map(|p| {
+                let [x, y, z] = p.map(f64::from);
+                let (fore, side) = (x * cy + z * sy, z * cy - x * sy);
+                [side / 10.0, (y * cp - fore * sp) / 10.0, fore * cp + y * sp]
+            });
+            let area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1])
+                - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let out = t.normal().map(|n| n as f64);
+            let front = (out[0] * cy + out[2] * sy) * cp + out[1] * sp > 0.0;
+            let span = |k: usize| {
+                let lo = v.iter().map(|p| p[k]).fold(f64::MAX, f64::min).floor() as i64;
+                lo..=v.iter().map(|p| p[k]).fold(f64::MIN, f64::max).ceil() as i64
+            };
+            for a in span(0) {
+                for b in span(1) {
+                    let (px, py) = (a as f64 + 0.5, b as f64 + 0.5);
+                    let w = [0, 1, 2].map(|k| {
+                        let (q, r) = (v[(k + 1) % 3], v[(k + 2) % 3]);
+                        ((r[0] - q[0]) * (py - q[1]) - (r[1] - q[1]) * (px - q[0])) / area
+                    });
+                    if w.iter().any(|w| *w < 0.0) {
+                        continue;
+                    }
+                    let depth = (0..3).map(|k| w[k] * v[k][2]).sum::<f64>();
+                    let e = near.entry((a, b)).or_insert((f64::MIN, true, 0));
+                    if depth > e.0 {
+                        *e = (depth, front, *at);
+                    }
+                }
+            }
+        }
+    }
+    near
+}
+
+/// The parts whose open end the game camera may see a little of, and how many cells of it at most over the eight
+/// headings of one pitch: the muzzle of the rifle and the hip tops of the legs under the jacket are not closed (level
+/// 2 is at its 60 triangles, and the hips are closed by the torso at the other levels), and the Veyran neck skirt is
+/// a sheet with one skin.
+const OPEN_BY_NAME: [(&str, usize); 4] =
+    [("rifle", 45), ("leg_l", 40), ("leg_r", 40), ("skirt_v", 15)];
+
+/// No open end shows: from the game's angles the nearest surface of a figure is next to never a back face. The game
+/// culls back faces, so a back face that is nearest is a hole the player looks through (the open shoulders of level 1
+/// in the files before this test: 43 per mille of the Meridian figure). Both figures, the three levels, three pitches
+/// around the game's, eight headings each. Two limits per figure, level and pitch: the back-face cells are at most
+/// 2.5 per mille of the figure, and no part has more than 5 of them unless [`OPEN_BY_NAME`] names it.
+#[test]
+fn no_open_end_shows_to_the_game_camera() {
+    let c = Config::shipped();
+    let mut bad = Vec::new();
+    for f in &c.figures {
+        for lod in 0..3u8 {
+            let parts = c
+                .parts
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.only.as_ref().is_none_or(|k| *k == f.kit))
+                .map(|(at, p)| (at, loft(&c, p, Lod(lod)).tris))
+                .collect::<Vec<_>>();
+            for pitch in [45.0, 52.6, 60.0] {
+                let (mut all, mut back) = (0usize, vec![0usize; c.parts.len()]);
+                for heading in 0..8 {
+                    let near = nearest(&parts, pitch, f64::from(heading) * 45.0 + 20.0);
+                    all += near.len();
+                    for (_, front, at) in near.values() {
+                        if !front {
+                            back[*at] += 1;
+                        }
+                    }
+                }
+                let sum = back.iter().sum::<usize>();
+                let share = sum as f64 * 1000.0 / all as f64;
+                let named = back
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| **n > 0)
+                    .map(|(at, n)| format!("{} {n}", c.parts[at].name))
+                    .collect::<Vec<_>>();
+                println!(
+                    "{} L{lod} pitch {pitch}: {sum} of {all} cells, {share:.2} per mille: {named:?}",
+                    f.stem
+                );
+                if share > 2.5 {
+                    bad.push(format!(
+                        "{} L{lod} pitch {pitch}: {share:.2} per mille",
+                        f.stem
+                    ));
+                }
+                for (at, n) in back.iter().enumerate() {
+                    let name = c.parts[at].name.as_str();
+                    let most = OPEN_BY_NAME
+                        .iter()
+                        .find(|(p, _)| *p == name)
+                        .map_or(5, |p| p.1);
+                    if *n > most {
+                        bad.push(format!(
+                            "{} L{lod} pitch {pitch}: {name} shows {n} cells of its inside, at most {most}",
+                            f.stem
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// A cap has the material of the end ring of the part in the file, also at a level that drops that ring: at level 1
+/// the first ring an arm keeps is the team patch, and the cap that closes the shoulder there is cloth like the end
+/// of the arm at level 0. With the cap in the material of its own ring the shoulder would be a team-coloured lid and
+/// the team share of level 1 about 15 %.
+#[test]
+fn a_far_cap_has_the_material_of_the_end_ring() {
+    let c = Config::shipped();
+    let material = |name: &str| c.materials.iter().position(|(n, _)| n == name).unwrap() as u8;
+    for name in ["arm_l", "arm_r"] {
+        let p = c.parts.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(p.rings[0].mat, "cloth", "{name}");
+        // Level 1 drops the end ring; the first ring it keeps is the patch.
+        assert!(p.rings[0].lod < 1 && p.rings[1].lod >= 1, "{name}");
+        assert_eq!(p.rings[1].mat, TEAM, "{name}");
+        let first = &ring_corners(&c, p, Lod(1))[0];
+        let cap = part(name, 1)
+            .into_iter()
+            .filter(|t| t.v.iter().all(|v| first.contains(v)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cap.len(),
+            first.len() - 2,
+            "{name}: the shoulder is closed at level 1"
+        );
+        for t in &cap {
+            assert_eq!(t.mat.0, material("cloth"), "{name}");
+        }
+        // The skin beside the cap is still the patch.
+        let skin = part(name, 1)
+            .into_iter()
+            .filter(|t| t.v.iter().filter(|v| first.contains(v)).count() == 2)
+            .collect::<Vec<_>>();
+        assert!(!skin.is_empty(), "{name}");
+        assert!(skin.iter().all(|t| t.mat.0 == material(TEAM)), "{name}");
     }
 }
 

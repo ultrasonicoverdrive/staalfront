@@ -731,8 +731,8 @@ judges (triangles, bounds, team flag) comes out of `sf_render::glb::load_glb`
 with the engine axes, so the check sees what the engine draws; the document
 itself (`gltf` crate) supplies what the loader drops: material names, the node
 tree per LOD root and the empty `fx_*` nodes. The class that sets the triangle
-budget comes from the role in `unit_defs.ron` (infantry 1500/250/60, two-figure
-units twice that, vehicle, decor and wreck 1500/500/150, building 5000/1500/300).
+budget comes from the role in `unit_defs.ron` (infantry 1500/320/60, two-figure
+units twice that; the other classes as `sf_asset_check::class::budget` has them).
 `assets/set_v3` (the third delivery, 30 models) is the first set it was run on;
 `crates/sf_render/tests/set_v3_load.rs` loads every file through the engine
 loader and `tools/sf_asset_check/tests/set_v3.rs` pins that the checker can

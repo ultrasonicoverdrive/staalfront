@@ -239,7 +239,7 @@ pub fn ring_corners(c: &Config, part: &Part, lod: Lod) -> Vec<Vec<P>> {
 }
 
 /// The skin of a part at a level: the kept rings, each square to the path (halfway between its two neighbours at a
-/// bend), joined by quads, closed by fans.
+/// bend), joined by quads, closed by fans. A fan has the material of the end ring of the part in the file.
 pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
     let mut m = Mesh::new();
     let level = usize::from(lod.0);
@@ -256,10 +256,18 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
         ..
     } = path;
     let last = kept.len() - 1;
-    let mat = |i: usize| -> Mat {
-        let at = c.materials.iter().position(|(n, _)| *n == kept[i].mat);
+    let named = |name: &str| -> Mat {
+        let at = c.materials.iter().position(|(n, _)| n == name);
         Mat(at.expect("checked") as u8)
     };
+    let mat = |i: usize| named(&kept[i].mat);
+    // An end cap has the material of the end ring of the part in the file, whichever level is drawn: where a level
+    // drops the end ring, the cap of the first ring it keeps is still the end of the part (the shoulder of an arm is
+    // cloth, also where the first ring kept is the team patch).
+    let ends = [
+        named(&part.rings[0].mat),
+        named(&part.rings[part.rings.len() - 1].mat),
+    ];
     let mut add = |a: P, b: P, d: P, mat: Mat, out: V| {
         tri(&mut m, a, b, d, mat, PLAIN, out.map(|x| x.round() as i64));
     };
@@ -288,11 +296,14 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
         }
     }
     let caps = if level == 0 { part.caps } else { part.far_caps };
-    for (i, closed, sign) in [(0, caps.0, -1000.0), (last, caps.1, 1000.0)] {
+    for (i, closed, sign, end) in [
+        (0, caps.0, -1000.0, ends[0]),
+        (last, caps.1, 1000.0, ends[1]),
+    ] {
         if closed {
             let r = &rings[i];
             for k in 1..r.len() - 1 {
-                add(r[0], r[k], r[k + 1], mat(i), along[i].map(|x| x * sign));
+                add(r[0], r[k], r[k + 1], end, along[i].map(|x| x * sign));
             }
         }
     }

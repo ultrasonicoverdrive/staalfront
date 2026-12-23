@@ -7,6 +7,9 @@
 // A part is a skin lofted over its rings. A ring stands at joint `j` plus `d`, with half sizes `r` (along `up`, across
 // it); `lod` is the last level that keeps it; `mat` paints the skin from this ring to the next. `sides` are the corners
 // at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2.
+// A cap has the material of the first or last ring of the part as written here, also at a level that drops that ring
+// (the shoulder end of an arm is cloth at level 1, where the first ring kept is the team patch). An end the game
+// camera can see into must be closed at every level that draws the part: the game culls back faces.
 // `boxy` 0 is round, 1000 square. A ring of four corners is always the rectangle of its half sizes (the flats at `r`
 // from the centre, no `grow`), so an arm or a leg at level 1 is as thick as its rings say: at least 52 here, 104 mm.
 (
@@ -70,18 +73,18 @@
             (j: "ankle_r", d: (25, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
             (j: "ankle_r", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
         ]),
-        (name: "boot_l", node: "leg_l", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "boot_l", node: "leg_l", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "ankle_l", d: (-95, -55, 0), r: (62, 58), lod: 2, mat: "boots"),
             (j: "ankle_l", d: (60, -60, -5), r: (60, 66), lod: 0, mat: "boots"),
             (j: "ankle_l", d: (215, -80, -15), r: (40, 56), lod: 2, mat: "boots"),
         ]),
-        (name: "boot_r", node: "leg_r", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "boot_r", node: "leg_r", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "ankle_r", d: (-95, -55, -10), r: (62, 58), lod: 2, mat: "boots"),
             (j: "ankle_r", d: (60, -60, 15), r: (60, 66), lod: 0, mat: "boots"),
             (j: "ankle_r", d: (205, -80, 45), r: (40, 56), lod: 2, mat: "boots"),
         ]),
         // ---- The arms: the shoulder patch is the team colour ----
-        (name: "arm_l", node: "arm_l", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
+        (name: "arm_l", node: "arm_l", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "shoulder_l", d: (-15, 25, 55), r: (54, 56), lod: 0, mat: "cloth"),
             (j: "shoulder_l", d: (0, 10, -10), r: (88, 92), lod: 1, mat: "team"),
             (j: "shoulder_l", d: (88, -112, -2), r: (82, 84), lod: 1, mat: "cloth"),
@@ -91,7 +94,7 @@
             (j: "hand_l", d: (-25, -10, -20), r: (58, 60), lod: 0, mat: "skin"),
             (j: "hand_l", d: (22, -2, 22), r: (52, 52), lod: 1, mat: "skin"),
         ]),
-        (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
+        (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "cloth"),
             (j: "shoulder_r", d: (0, 10, 10), r: (92, 88), lod: 1, mat: "team"),
             (j: "shoulder_r", d: (0, -118, 58), r: (84, 82), lod: 1, mat: "cloth"),
@@ -145,7 +148,7 @@
             (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
             (j: "back", d: (-56, 146, 0), r: (46, 108), lod: 1, mat: "team"),
         ]),
-        (name: "roll", node: "torso", only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
+        (name: "roll", node: "torso", only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "back", d: (30, 180, -190), r: (66, 66), lod: 1, mat: "roll"),
             (j: "back", d: (30, 180, 190), r: (66, 66), lod: 1, mat: "roll"),
         ]),
