@@ -13,6 +13,7 @@ use sf_terrain_gen::field::Grid;
 use sf_terrain_gen::layers::{pebble_cells, sample};
 use sf_terrain_gen::light::{SRGB_TO_LINEAR, downscale_linear, far_mean, to_linear, to_srgb};
 use sf_terrain_gen::manifest::{Manifest, means};
+use sf_terrain_gen::ore::{self, OreTile};
 use sf_terrain_gen::tile::{Tile, luma, sobel};
 use sf_terrain_gen::{files_of, render};
 
@@ -32,6 +33,11 @@ fn shipped() -> &'static (Config, Vec<Tile>) {
         let t = render(&c);
         (c, t)
     })
+}
+
+fn ore_tile() -> &'static OreTile {
+    static CELL: OnceLock<OreTile> = OnceLock::new();
+    CELL.get_or_init(|| ore::build(&shipped().0))
 }
 
 fn tile<'a>(tiles: &'a [Tile], name: &str) -> &'a Tile {
@@ -144,6 +150,22 @@ fn config_checks_reject_bad_values() {
     assert!(bad("contrast: 13", "contrast: 0").contains("out of range"));
     assert!(bad("px_per_m: (64, 32)", "px_per_m: (60, 32)").contains("divide"));
     assert!(bad("name: \"mud\"", "name: \"Mud\"").contains("lower case"));
+    // The ore ground (WP11.11j4a).
+    assert!(bad("name: \"ore\"", "name: \"mud\"").contains("also a layer"));
+    assert!(bad("name: \"ore\"", "name: \"Ore\"").contains("lower case"));
+    assert!(
+        bad(
+            "ore_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), ",
+            "ore_ramp: ["
+        )
+        .contains("two colours")
+    );
+    assert!(bad("strand_cells: (6, 13)", "strand_cells: (1, 13)").contains("strand_cells"));
+    assert!(bad("strand_pct: 54", "strand_pct: 96").contains("strand_pct"));
+    assert!(bad("gap_floor_pct: 22", "gap_floor_pct: 101").contains("percent"));
+    assert!(bad("radius_mm: (22, 42)", "radius_mm: (10, 42)").contains("radius_mm"));
+    assert!(bad("radius_mm: (220, 440)", "radius_mm: (220, 501)").contains("radius_mm"));
+    assert!(bad("height_pct: 62", "height_pct: 5").contains("out of range"));
     assert!(bad("tints: [(176, 166, 150), ", "tints: [").contains("tints"));
 }
 
@@ -151,11 +173,11 @@ fn config_checks_reject_bad_values() {
 
 fn pins() -> Vec<(String, usize, u64)> {
     let (c, t) = shipped();
-    let mut out: Vec<(String, usize, u64)> = files_of(c, t)
+    let mut out: Vec<(String, usize, u64)> = files_of(c, t, ore_tile())
         .into_iter()
         .map(|(name, bytes)| (name, bytes.len(), fnv1a(&bytes)))
         .collect();
-    for x in t {
+    for x in t.iter().chain([&ore_tile().tile]) {
         out.push((
             format!("{}_albedo.rgba", x.name),
             x.albedo.rgba.len(),
@@ -212,9 +234,9 @@ fn outputs_are_pinned_by_length_and_fnv() {
 #[test]
 fn output_is_deterministic() {
     let c = Config::shipped();
-    let a = files_of(&c, &render(&c));
+    let a = files_of(&c, &render(&c), &ore::build(&c));
     let (_, t) = shipped();
-    let b = files_of(&c, t);
+    let b = files_of(&c, t, ore_tile());
     assert_eq!(a, b);
 }
 
@@ -222,7 +244,7 @@ fn output_is_deterministic() {
 fn committed_files_match_the_generator() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/terrain/splat");
     let (c, t) = shipped();
-    for (name, bytes) in files_of(c, t) {
+    for (name, bytes) in files_of(c, t, ore_tile()) {
         let mut on_disk = std::fs::read(dir.join(&name)).unwrap_or_default();
         // A Windows checkout may hold the manifest with CRLF line ends; the PNGs are binary.
         if name.ends_with(".ron") {
@@ -679,7 +701,7 @@ fn roughness_in_the_plan_range() {
 #[test]
 fn manifest_names_the_files_and_their_means() {
     let (c, t) = shipped();
-    let text = sf_terrain_gen::manifest::to_ron(c, t);
+    let text = sf_terrain_gen::manifest::to_ron(c, t, ore_tile());
     let m: Manifest = ron::from_str(&text).unwrap();
     assert_eq!((m.side, m.tile_mm), (512, 4000));
     let names: Vec<&str> = m.layers.iter().map(|l| l.name.as_str()).collect();
@@ -708,21 +730,35 @@ fn manifest_names_the_files_and_their_means() {
         assert_eq!(e.far_mean, (f[0], f[1], f[2]));
     }
     assert_eq!(m.layers.iter().map(|l| l.check_mix_pct).sum::<u32>(), 100);
+    let (e, o) = (&m.ore, ore_tile());
+    let (mean, h) = means(&o.tile.albedo);
+    let f = far_mean(&o.tile.albedo);
+    assert_eq!(
+        (e.name.as_str(), e.albedo.as_str(), e.nr.as_str()),
+        ("ore", "ore_albedo.png", "ore_nr.png")
+    );
+    assert_eq!((e.mean, e.height_mean), ((mean[0], mean[1], mean[2]), h));
+    assert_eq!(e.far_mean, (f[0], f[1], f[2]));
+    assert_eq!(
+        (e.stone_mean, e.stone_pct),
+        (o.stone_mean.into(), o.stone_pct)
+    );
+    assert_eq!(e.relief_mm, o.relief_mm);
 }
 
 #[test]
 fn gpu_byte_cost_is_modest() {
     let (_, t) = shipped();
     let mut total = 0u64;
-    for x in t {
+    for x in t.iter().chain([&ore_tile().tile]) {
         for img in [&x.albedo, &x.nr] {
             // RGBA8 with a full mip chain is a third more than the base level.
             total += u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3;
         }
     }
     println!("GPU bytes with mips: {total}");
-    // 10 x 1 MiB x 4/3 = 13.3 MiB.
-    assert!(total <= 14 * 1024 * 1024, "{total}");
+    // 12 x 1 MiB x 4/3 = 16 MiB (the ore ground of WP11.11j4a is the sixth pair).
+    assert!(total <= 17 * 1024 * 1024, "{total}");
 }
 
 // ---------------------------------------------------------------- look at game scale (fix round)
@@ -938,3 +974,105 @@ const FAR_MEANS: [(&str, [u8; 3], [u8; 3]); 5] = [
     ("mud", [60, 50, 37], [61, 51, 38]),
     ("stone_pebbles", [116, 112, 102], [119, 115, 105]),
 ];
+
+// ---------------------------------------------------------------- the ore ground (WP11.11j4a)
+
+/// The ore tile as shipped: the literals of `terrain_gen.ron` a picture was judged on.
+#[test]
+fn the_shipped_ore_config_is_pinned() {
+    let o = Config::shipped().ore;
+    assert_eq!((o.name.as_str(), o.seed), ("ore", 1601));
+    assert_eq!(
+        o.ore_ramp,
+        [[112, 54, 24], [173, 89, 28], [212, 124, 36], [231, 156, 58]]
+    );
+    assert_eq!(o.crust_ramp, [[72, 46, 34], [98, 64, 45], [122, 82, 56]]);
+    assert_eq!((o.dust, o.dust_pct), ([128, 72, 42], 45));
+    assert_eq!(
+        (o.strand_cells, o.strand_bend_pct, o.strand_pct, o.ridge_mm),
+        ((6, 13), 7, 54, 200)
+    );
+    let stones: Vec<(u32, (u32, u32), i32)> = o
+        .stones
+        .iter()
+        .map(|s| (s.count, s.radius_mm, s.tone_pct))
+        .collect();
+    assert_eq!(
+        stones,
+        [
+            (60, (220, 440), -6),
+            (150, (120, 220), -6),
+            (110, (65, 110), -18),
+            (120, (22, 42), -22)
+        ]
+    );
+}
+
+/// The ore tile repeats without a seam, in colour, height, slope and rank. The rank is one number for a whole stone,
+/// so its steps are few and high; it is judged by the same rule as the rest.
+#[test]
+fn the_ore_tile_repeats_without_a_seam() {
+    let t = &ore_tile().tile;
+    if let Err(e) = tiles_cleanly(&t.albedo, 4) {
+        panic!("ore albedo: {e}");
+    }
+    if let Err(e) = tiles_cleanly(&t.nr, 4) {
+        panic!("ore nr: {e}");
+    }
+}
+
+/// The rank says when a stone goes: every value has the same share of the tile, so a field shows as much of its stone
+/// as its fill says; the stones it loses first are the small ones in the bed, and the last are the large ones.
+#[test]
+fn the_rank_of_the_ore_is_its_share_of_the_tile() {
+    let t = &ore_tile().tile;
+    let n = t.nr.rgba.len() / 4;
+    let ranks: Vec<u8> = t.nr.rgba.chunks_exact(4).map(|p| p[3]).collect();
+    for r in (16..=240).step_by(16) {
+        let under = ranks.iter().filter(|&&v| u32::from(v) < r).count();
+        let (got, want) = (1000 * under / n, 1000 * r as usize / 255);
+        assert!(
+            got.abs_diff(want) <= 25,
+            "rank {r}: {got} of 1000 under it, {want} wanted"
+        );
+    }
+    // High ground keeps its stones longest: the last third stands higher than the first third to go.
+    let mean_height = |keep: &dyn Fn(u8) -> bool| {
+        let heights: Vec<u64> = ranks
+            .iter()
+            .zip(t.albedo.rgba.chunks_exact(4))
+            .filter(|(r, _)| keep(**r))
+            .map(|(_, p)| u64::from(p[3]))
+            .collect();
+        heights.iter().sum::<u64>() / heights.len() as u64
+    };
+    let (last, first) = (mean_height(&|r| r < 85), mean_height(&|r| r >= 170));
+    println!("mean height of the last third to go {last}, of the first {first}");
+    assert!(last > first + 40, "{last} against {first}");
+}
+
+/// The gaps between the stones are dark: a deep texel is under half as light as a high one, and the orange stones
+/// are over half the tile.
+#[test]
+fn the_ore_is_dense_with_dark_gaps() {
+    let o = ore_tile();
+    assert!(
+        (50..=65).contains(&o.stone_pct),
+        "{} percent stone",
+        o.stone_pct
+    );
+    let mean_luma = |keep: &dyn Fn(u8) -> bool| {
+        let l: Vec<i64> = o
+            .tile
+            .albedo
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| keep(p[3]))
+            .map(|p| i64::from(luma([p[0], p[1], p[2]].map(i32::from))))
+            .collect();
+        l.iter().sum::<i64>() / l.len() as i64
+    };
+    let (low, high) = (mean_luma(&|h| h < 40), mean_luma(&|h| h > 140));
+    println!("mean luma low {low}, high {high}");
+    assert!(2 * low < high, "low {low}, high {high}");
+}

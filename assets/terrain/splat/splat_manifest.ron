@@ -4,6 +4,8 @@
 // texel rows run along +Z), B = roughness (0..255 = 0..1), A = metal (0). Level 0 only; tileable.
 // far_mean: the mean in linear light as sRGB (the colour past the detail range). check_mix_pct:
 // the generator's check mix, not an engine input (11.11j1 sets the shares per map).
+// ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is
+// above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.
 (
     side: 512,
     tile_mm: 4000,
@@ -14,4 +16,5 @@
         (name: "mud", albedo: "mud_albedo.png", nr: "mud_nr.png", mean: (60, 50, 37), far_mean: (61, 51, 38), height_mean: 110, check_mix_pct: 2),
         (name: "stone_pebbles", albedo: "stone_pebbles_albedo.png", nr: "stone_pebbles_nr.png", mean: (116, 112, 102), far_mean: (119, 115, 105), height_mean: 146, check_mix_pct: 1),
     ],
+    ore: (name: "ore", albedo: "ore_albedo.png", nr: "ore_nr.png", mean: (131, 76, 33), far_mean: (143, 83, 34), height_mean: 92, stone_mean: (174, 99, 33), stone_pct: 57, relief_mm: 352),
 )

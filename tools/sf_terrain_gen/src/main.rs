@@ -34,7 +34,8 @@ fn main() -> ExitCode {
     let start = Instant::now();
     let tiles = sf_terrain_gen::render(&config);
     let atlas = sf_terrain_gen::render_tufts(&config, &tiles);
-    let files = sf_terrain_gen::all_files(&config, &tiles, &atlas);
+    let ore = sf_terrain_gen::ore::build(&config);
+    let files = sf_terrain_gen::all_files(&config, &tiles, &ore, &atlas);
     println!("generated in {} ms", start.elapsed().as_millis());
     let mut stale = 0;
     for (name, bytes) in &files {

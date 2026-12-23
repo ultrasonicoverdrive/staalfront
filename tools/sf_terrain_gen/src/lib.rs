@@ -7,6 +7,8 @@
 //!   A = height (for a height-sharpened blend).
 //! * `<layer>_nr.png`: RGBA8 linear, R, G = normal along world X and Z (Sobel of the same
 //!   height), B = roughness, A = metal (0).
+//! * `ore_albedo.png`, `ore_nr.png` (WP11.11j4a, `ore.rs`): the ore ground, packed the same way with a
+//!   rank per stone in the alpha of `ore_nr.png`.
 //! * `splat_manifest.ron`: the layers by name, their files and measured mean colours.
 //! * `assets/terrain/tufts/tufts.png` and `tufts_manifest.ron` (r2): the tuft card atlas.
 //!
@@ -17,11 +19,13 @@ pub mod field;
 pub mod layers;
 pub mod light;
 pub mod manifest;
+pub mod ore;
 pub mod preview;
 pub mod tile;
 pub mod tufts;
 
 use config::Config;
+use ore::OreTile;
 use tile::Tile;
 
 /// Draw every layer of a config, in config order.
@@ -34,15 +38,15 @@ pub fn render(config: &Config) -> Vec<Tile> {
 }
 
 /// The files of `assets/terrain/splat`: (file name, bytes), in a fixed order.
-pub fn files_of(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
+pub fn files_of(config: &Config, tiles: &[Tile], ore: &OreTile) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
-    for t in tiles {
+    for t in tiles.iter().chain([&ore.tile]) {
         out.push((manifest::albedo_file(&t.name), t.albedo.to_png()));
         out.push((manifest::nr_file(&t.name), t.nr.to_png_linear()));
     }
     out.push((
         "splat_manifest.ron".to_owned(),
-        manifest::to_ron(config, tiles).into_bytes(),
+        manifest::to_ron(config, tiles, ore).into_bytes(),
     ));
     out
 }
@@ -50,7 +54,7 @@ pub fn files_of(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
 /// The files of the shipped config.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let config = Config::shipped();
-    files_of(&config, &render(&config))
+    files_of(&config, &render(&config), &ore::build(&config))
 }
 
 /// The tuft atlas of a config, tinted from its rendered tiles.
@@ -59,8 +63,13 @@ pub fn render_tufts(config: &Config, tiles: &[Tile]) -> tufts::Atlas {
 }
 
 /// Every output under `assets/terrain`: (path relative to it, bytes): `splat/...` then `tufts/...`.
-pub fn all_files(config: &Config, tiles: &[Tile], atlas: &tufts::Atlas) -> Vec<(String, Vec<u8>)> {
-    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles)
+pub fn all_files(
+    config: &Config,
+    tiles: &[Tile],
+    ore: &OreTile,
+    atlas: &tufts::Atlas,
+) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles, ore)
         .into_iter()
         .map(|(n, b)| (format!("splat/{n}"), b))
         .collect();

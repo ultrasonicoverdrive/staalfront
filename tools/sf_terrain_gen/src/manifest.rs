@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 
 use crate::config::Config;
+use crate::ore::OreTile;
 use crate::tile::Tile;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -30,6 +31,24 @@ pub struct LayerEntry {
     pub check_mix_pct: u32,
 }
 
+/// The ore ground (WP11.11j4a): packed like a layer, but not one of the grass family.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OreEntry {
+    pub name: String,
+    pub albedo: String,
+    /// As a layer's, but A = the rank of the stone (0 the last to go, 255 the first).
+    pub nr: String,
+    pub mean: (u8, u8, u8),
+    pub far_mean: (u8, u8, u8),
+    pub height_mean: u8,
+    /// Mean colour of the orange stones alone (linear mean as sRGB) and their share of the tile, percent.
+    pub stone_mean: (u8, u8, u8),
+    pub stone_pct: u32,
+    /// Lowest to highest point.
+    pub relief_mm: u32,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -38,6 +57,7 @@ pub struct Manifest {
     /// Ground one tile covers, millimetres per side (UV = world XZ / tile).
     pub tile_mm: u32,
     pub layers: Vec<LayerEntry>,
+    pub ore: OreEntry,
 }
 
 /// Mean RGB and mean alpha of an image.
@@ -63,7 +83,7 @@ pub fn nr_file(name: &str) -> String {
 }
 
 /// The manifest as RON text, written by hand so the bytes are fixed.
-pub fn to_ron(config: &Config, tiles: &[Tile]) -> String {
+pub fn to_ron(config: &Config, tiles: &[Tile], ore: &OreTile) -> String {
     let mut s = String::new();
     s.push_str(
         "// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.\n\
@@ -71,7 +91,9 @@ pub fn to_ron(config: &Config, tiles: &[Tile]) -> String {
          // nr: RGBA8 linear, R = normal along world X, G = normal along world Z (128 + 127 * n, the tile's\n\
          // texel rows run along +Z), B = roughness (0..255 = 0..1), A = metal (0). Level 0 only; tileable.\n\
          // far_mean: the mean in linear light as sRGB (the colour past the detail range). check_mix_pct:\n\
-         // the generator's check mix, not an engine input (11.11j1 sets the shares per map).\n(\n",
+         // the generator's check mix, not an engine input (11.11j1 sets the shares per map).\n\
+         // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is\n\
+         // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.\n(\n",
     );
     let _ = writeln!(
         s,
@@ -97,6 +119,28 @@ pub fn to_ron(config: &Config, tiles: &[Tile]) -> String {
             l.mix_pct
         );
     }
-    s.push_str("    ],\n)\n");
+    let t = &ore.tile;
+    let (m, h) = means(&t.albedo);
+    let f = crate::light::far_mean(&t.albedo);
+    let c = ore.stone_mean;
+    let _ = writeln!(
+        s,
+        "    ],\n    ore: (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), far_mean: ({}, {}, {}), height_mean: {}, stone_mean: ({}, {}, {}), stone_pct: {}, relief_mm: {}),\n)",
+        t.name,
+        albedo_file(&t.name),
+        nr_file(&t.name),
+        m[0],
+        m[1],
+        m[2],
+        f[0],
+        f[1],
+        f[2],
+        h,
+        c[0],
+        c[1],
+        c[2],
+        ore.stone_pct,
+        ore.relief_mm
+    );
     s
 }

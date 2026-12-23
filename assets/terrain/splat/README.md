@@ -7,7 +7,7 @@ photo, download or AI image. The terrain shader blends them on grass cells (WP11
 
 ## Files
 
-Five layers, two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
+Five layers and the ore ground, two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
 check mix shares).
 
 | Layer | Albedo mean (sRGB) | Luma std | Roughness | What it shows |
@@ -17,6 +17,11 @@ check mix shares).
 | `earth_cracked` | (114, 91, 62) | 17 | 0.8-0.9 | plates of 0.25-0.6 m, dark cracks of 1-2 cm, finer sub-cracks |
 | `mud` | (60, 50, 37) | 10 | 0.35-0.6 | puddles of 0.4-0.6 m (flat, dark, glossy, crisp shore) between clods of 8-20 cm |
 | `stone_pebbles` | (116, 112, 102) | 21 | 0.6-0.8 | pebbles of 2.5-10 cm in three tints with contact shadows, a few stones of 12-20 cm |
+| `ore` (WP11.11j4a) | (131, 76, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 0.9 m across in marbled strands, 57 % of the tile, dark crust between |
+
+`ore` is not a layer of the grass family: it has its own entry in the manifest and lies on `earth_cracked` where a cell
+holds ore. Its **`ore_nr.png` A is the rank of the stone** (0 = the last to go, 255 = the first; every value has the
+same share of the tile): the shader shows a texel while its rank is under the fill of the cell.
 
 ## Packing
 

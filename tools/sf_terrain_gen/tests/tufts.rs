@@ -173,7 +173,7 @@ fn tuft_config_checks_reject_bad_values() {
 
 fn tuft_files() -> Vec<(String, Vec<u8>)> {
     let (c, t, a) = shipped();
-    all_files(c, t, a)
+    all_files(c, t, &sf_terrain_gen::ore::build(c), a)
         .into_iter()
         .filter(|(n, _)| n.starts_with("tufts/"))
         .collect()
