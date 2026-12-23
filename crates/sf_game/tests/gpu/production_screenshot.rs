@@ -338,6 +338,8 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera(0.34, (89.0, 86.0));
+    let ink = &sf_game::hud_material::shipped().ink;
+    let [brass, rust] = [ink.brass, ink.rust].map(|c| (c.0, c.1, c.2, c.3));
     let barracks = scene.factory("barracks");
     let workshop = scene.factory("vehicle_factory");
     let (rifle, tank) = (scene.kind("rifleman"), scene.kind("light_tank"));
@@ -377,8 +379,8 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
         world_count(&building, look.rally.flag_selected, 20) > 0,
         "the selected factory's flag"
     );
-    assert!(panel_count(&building, look.accent, 40) > 50, "front line");
-    assert_eq!(panel_count(&building, look.warn, 40), 0);
+    assert!(panel_count(&building, brass, 40) > 50, "front line");
+    assert_eq!(panel_count(&building, rust, 40), 0);
 
     // 1000 credits: two riflemen (200) and a tank (700) leave 100 for the second tank, which
     // stops part way; the workshop waits for credits, its bar turns and its line goes to warning.
@@ -389,7 +391,7 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
     let waiting = scene.shoot(&mut r, &cam, workshop);
     save(&format!("production_t{t1:05}_waiting.png"), &waiting);
     assert!(world_count(&waiting, look.waiting, 20) > 0, "waiting bar");
-    assert!(panel_count(&waiting, look.warn, 40) > 50, "warning line");
+    assert!(panel_count(&waiting, rust, 40) > 50, "warning line");
     assert_eq!(
         world_count(&waiting, look.rally.flag_selected, 20),
         0,
@@ -514,7 +516,7 @@ fn the_rally_line_runs_from_the_exit_to_the_flag_while_the_factory_is_selected()
     let look = *production_view::shipped_look();
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
-    let cam = scene.camera(0.34, (89.0, 86.0));
+    let cam = scene.camera(0.34, (91.0, 91.0));
     let barracks = scene.factory("barracks");
     let workshop = scene.factory("vehicle_factory");
     scene.command(Command::SetRally {

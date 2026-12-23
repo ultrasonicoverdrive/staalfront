@@ -22,18 +22,6 @@ pub struct MissionLook {
     pub show_ms: u32,
     /// The most lines at once.
     pub max_lines: u8,
-    /// Width of the panel in logical pixels.
-    pub width_px: u16,
-    /// Distance from the top edge of the window.
-    pub top_px: u16,
-    /// Padding inside the panel.
-    pub pad_px: u16,
-    /// Size of the text.
-    pub text_px: u16,
-    /// Gap between two lines.
-    pub gap_px: u16,
-    /// The colour of the text.
-    pub text: (u8, u8, u8, u8),
 }
 
 impl MissionLook {
@@ -45,12 +33,6 @@ impl MissionLook {
         }
         if look.max_lines == 0 || look.max_lines > 16 {
             return Err("max_lines must be 1 to 16".into());
-        }
-        if look.width_px == 0 || look.text_px == 0 {
-            return Err("width_px and text_px must be above 0".into());
-        }
-        if u32::from(look.pad_px) * 2 >= u32::from(look.width_px) {
-            return Err("pad_px leaves no room for the text in width_px".into());
         }
         Ok(look)
     }
@@ -73,12 +55,6 @@ mod tests {
             MissionLook {
                 show_ms: 8000,
                 max_lines: 4,
-                width_px: 560,
-                top_px: 230,
-                pad_px: 10,
-                text_px: 18,
-                gap_px: 4,
-                text: (240, 232, 200, 255),
             }
         );
     }
@@ -93,8 +69,6 @@ mod tests {
         bad("show_ms: 8000", "show_ms: 0", "show_ms");
         bad("max_lines: 4", "max_lines: 0", "max_lines");
         bad("max_lines: 4", "max_lines: 17", "max_lines");
-        bad("text_px: 18", "text_px: 0", "above 0");
-        bad("pad_px: 10", "pad_px: 280", "pad_px");
-        bad("gap_px: 4,", "gap_px: 4, extra: 1,", "extra");
+        bad("max_lines: 4,", "max_lines: 4, extra: 1,", "extra");
     }
 }

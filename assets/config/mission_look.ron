@@ -1,22 +1,12 @@
 // How a mission's messages are shown (WP10.3a, docs/rules/triggers.md). Read by sf_data::mission_look,
 // compiled into the game, checked when it is parsed. Presentation only: no checksum depends on it.
 //
-// A `Message` action of a trigger puts its text in a panel at the top middle of the window, under the
-// match banner's place. The newest line is at the bottom; a line goes away after `show_ms`, and when more
-// than `max_lines` stand the oldest goes first. Colours sRGB, alpha last. Sizes in logical pixels (the UI
-// scale is applied on top).
+// A `Message` action of a trigger puts its text in the top strip of the HUD, at the left. The newest line is
+// at the bottom; a line goes away after `show_ms`, and when more than `max_lines` stand the oldest goes
+// first. Where the text stands and how large it is are `hud.ron` (`mission`), its ink `hud_material.ron`.
 (
     // How long a line stands, in milliseconds of wall time.
     show_ms: 8000,
     // The most lines at once.
     max_lines: 4,
-    // Width of the panel, its distance from the top edge of the window, and the padding inside it.
-    width_px: 560,
-    top_px: 230,
-    pad_px: 10,
-    // Size of the text and the gap between two lines.
-    text_px: 18,
-    gap_px: 4,
-    // The text; the panel behind it is the HUD's plate.
-    text: (240, 232, 200, 255),
 )
