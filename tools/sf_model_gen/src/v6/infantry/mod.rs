@@ -385,19 +385,19 @@ pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
     }
 }
 
+/// Per node of a level, the bones of the three corners of each triangle.
+type HungNodes = BTreeMap<String, Vec<[Influence; 3]>>;
+
 /// The bones of every corner of a figure: per level and node, per triangle of the node's mesh in the order [`model`]
 /// lofts them.
 ///
 /// # Errors
 /// A corner no ring of its part has, naming the part.
-fn influences(
-    c: &Config,
-    f: &Figure,
-) -> Result<Vec<BTreeMap<String, Vec<[Influence; 3]>>>, String> {
+fn influences(c: &Config, f: &Figure) -> Result<Vec<HungNodes>, String> {
     Lod::ALL
         .iter()
         .map(|&lod| {
-            let mut nodes = BTreeMap::<String, Vec<[Influence; 3]>>::new();
+            let mut nodes = HungNodes::new();
             for p in c.parts.iter().filter(|p| worn(p, f)) {
                 let named = |e: String| format!("parts.{} at level {}: {e}", p.name, lod.0);
                 let of = rig::corners(c, p, lod).map_err(named)?;
