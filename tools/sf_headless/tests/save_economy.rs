@@ -15,6 +15,7 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use common::saves::*;
 use common::scenario_path;
@@ -108,69 +109,100 @@ fn claims_of(name: &str) -> &'static [Claim] {
     SCENARIOS.iter().find(|s| s.0 == name).unwrap().1
 }
 
+/// What one run of a scenario through saves gives: the final checksum and the saved fields held
+/// non-default at the saves every [`EVERY`] ticks.
+struct Run {
+    last: u64,
+    covered: BTreeSet<&'static str>,
+}
+
+/// Each scenario runs once per test process (WP0.114f): `<name>_continues_through_saves` asserts the
+/// claims and the pin on it, and `the_coverage_record_is_pinned` unions the coverage of all twelve.
+/// Before, the coverage test ran every scenario a second time in series. The coverage is recorded
+/// only at the saves every [`EVERY`] ticks, never at a claim save, so it is the same as a run
+/// without claims. A run that fails panics inside the `OnceLock` and is not stored: the next test
+/// that needs it runs and fails again, so a failure is never hidden.
+fn run_of(name: &str) -> &'static Run {
+    static RUNS: [OnceLock<Run>; SCENARIOS.len()] = [const { OnceLock::new() }; SCENARIOS.len()];
+    let i = SCENARIOS.iter().position(|s| s.0 == name).unwrap();
+    RUNS[i].get_or_init(|| {
+        let mut claims = claims_of(name).to_vec();
+        if name == "money" {
+            claims.extend([STORED, SPENT, CONSTRUCTING]);
+        }
+        let mut covered = BTreeSet::new();
+        let last = run_through_saves_covered(name, EVERY, u64::MAX, &claims, &mut covered)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        Run { last, covered }
+    })
+}
+
+/// The run of `name` through saves every [`EVERY`] ticks ends in the committed pin.
+fn check_run(name: &str) {
+    assert_eq!(run_of(name).last, expected(name), "{name}: final checksum through saves");
+}
+
 #[test]
 fn placement_continues_through_saves() {
-    check("placement", EVERY, claims_of("placement"));
+    check_run("placement");
 }
 
 #[test]
 fn construction_continues_through_saves() {
-    check("construction", EVERY, claims_of("construction"));
+    check_run("construction");
 }
 
 #[test]
 fn ore_256_continues_through_saves() {
-    check("ore_256", EVERY, claims_of("ore_256"));
+    check_run("ore_256");
 }
 
 #[test]
 fn harvest_continues_through_saves() {
-    check("harvest", EVERY, claims_of("harvest"));
+    check_run("harvest");
 }
 
 #[test]
 fn storage_continues_through_saves() {
-    check("storage", EVERY, claims_of("storage"));
+    check_run("storage");
 }
 
 #[test]
 fn money_continues_through_saves() {
-    let mut claims = claims_of("money").to_vec();
-    claims.extend([STORED, SPENT, CONSTRUCTING]);
-    check("money", EVERY, &claims);
+    check_run("money");
 }
 
 #[test]
 fn production_continues_through_saves() {
-    check("production", EVERY, claims_of("production"));
+    check_run("production");
 }
 
 #[test]
 fn production_repeat_continues_through_saves() {
-    check("production_repeat", EVERY, claims_of("production_repeat"));
+    check_run("production_repeat");
 }
 
 #[test]
 fn power_continues_through_saves() {
-    check("power", EVERY, claims_of("power"));
+    check_run("power");
 }
 
 #[test]
 fn defences_continues_through_saves() {
-    check("defences", EVERY, claims_of("defences"));
+    check_run("defences");
 }
 
 /// `silo` sells a structure (ticks 4401 to 4460): since WP13.1c-3a every save restores, the sale
 /// too, and the run goes on to the pin.
 #[test]
 fn silo_continues_through_saves() {
-    check("silo", EVERY, claims_of("silo"));
+    check_run("silo");
 }
 
 /// `repair_sell` repairs, waits for money, sells and ends in a won match (WP13.1c-3a).
 #[test]
 fn repair_sell_continues_through_saves() {
-    check("repair_sell", EVERY, claims_of("repair_sell"));
+    check_run("repair_sell");
 }
 
 /// A save after every tick of `name` to the end and its pin: every save restores and every resave
@@ -250,8 +282,7 @@ fn the_first_ticks_of_harvest_and_production_restore_after_every_tick() {
 fn the_coverage_record_is_pinned() {
     let mut covered = BTreeSet::new();
     for (name, _) in SCENARIOS {
-        run_through_saves_covered(name, EVERY, u64::MAX, &[], &mut covered)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        covered.extend(run_of(name).covered.iter().copied());
     }
     let want: BTreeSet<&str> = [
         "build_left",
