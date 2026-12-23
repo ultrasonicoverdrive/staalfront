@@ -14,11 +14,19 @@ import pick_tests as pt  # noqa: E402
 with open(os.path.join(ROOT, cg.WORKFLOW), encoding="utf-8") as _f:
     SHIPPED = _f.read()
 
+# The sf_game test programs of the shipped `game-tests` line, plus `gpu` (group `game-gpu`).
+GAME_TESTS = (
+    "gpu/main.rs logic/main.rs anim_bench.rs announcements.rs effects_screenshot.rs fog_screenshot.rs fx_events.rs "
+    "harvest_minimap_cost.rs props_view.rs replay_exact.rs save_sim_thread.rs sidebar_cost.rs sim_thread.rs"
+).split()
+
 PACKAGES = {
     "sf_math": ("crates/sf_math", ["tests/golden.rs"]),
+    "sf_data": ("crates/sf_data", ["tests/golden.rs"]),
+    "sf_sim": ("crates/sf_sim", ["tests/golden.rs"]),
     "sf_render": ("crates/sf_render", ["tests/gpu/main.rs"]),
-    "sf_model_gen": ("tools/sf_model_gen", ["tests/pins/main.rs"]),
-    "sf_game": ("crates/sf_game", ["tests/gpu/main.rs", "tests/sim_thread.rs"]),
+    "sf_model_gen": ("tools/sf_model_gen", ["tests/pins/main.rs", "tests/fast/main.rs"]),
+    "sf_game": ("crates/sf_game", ["tests/" + t for t in GAME_TESTS]),
     "sf_headless": ("tools/sf_headless", ["tests/save_economy.rs", "tests/save_game.rs", "tests/pinned.rs"]),
 }
 
@@ -41,7 +49,7 @@ def workspace(extra=None):
     return pt.Workspace({"packages": packages, "workspace_root": ROOT}, ROOT)
 
 
-class CiGroups(unittest.TestCase):
+class Base(unittest.TestCase):
     def offences(self, old=None, new=None, extra=None):
         text = SHIPPED
         if old is not None:
@@ -49,16 +57,22 @@ class CiGroups(unittest.TestCase):
             text = text.replace(old, new, 1)
         return cg.check(workspace(extra), text)
 
+
+class CiGroups(Base):
     def test_the_shipped_workflow_passes(self):
         self.assertEqual(self.offences(), [])
 
     def test_new_crates_and_test_programs_land_in_one_group(self):
         extra = {
             "sf_new": ("crates/sf_new", ["tests/a.rs"]),
-            "sf_game": ("crates/sf_game", ["tests/gpu/main.rs", "tests/new/main.rs"]),
             "sf_headless": ("tools/sf_headless", PACKAGES["sf_headless"][1] + ["tests/new.rs"]),
         }
         self.assertEqual(self.offences(extra=extra), [])
+
+    def test_a_new_sf_game_test_program_must_be_named_in_a_group(self):
+        # WP0.114f: `game-tests` names its programs (`--test '*'` would run `gpu` twice), so a new one fails the lint.
+        extra = {"sf_game": ("crates/sf_game", ["tests/" + t for t in GAME_TESTS] + ["tests/new/main.rs"])}
+        self.assertEqual(self.offences(extra=extra), ["sf_game test new must run in exactly one group, runs in: none"])
 
     def test_an_excluded_package_without_a_group_fails(self):
         out = self.offences(" --exclude sf_model_gen", " --exclude sf_model_gen --exclude sf_math")
@@ -88,7 +102,7 @@ class CiGroups(unittest.TestCase):
 
     def test_tests_flag_is_not_taken_for_the_integration_tests(self):
         # `--tests` runs the lib tests too: an argument the script does not know is an offence.
-        out = self.offences("--bins --examples --test '*'", "--tests")
+        out = self.offences("--bins --examples --test logic", "--tests --test logic")
         self.assertTrue(any(o.startswith("unknown argument --tests") for o in out), out)
 
     def test_a_headless_test_program_outside_the_loop_fails(self):
@@ -165,6 +179,114 @@ class CiGroups(unittest.TestCase):
     def test_a_cache_without_a_saver_fails(self):
         out = self.offences("cache: workspace, save: true", "cache: workspace, save: false")
         self.assertEqual(out, ["cache workspace: exactly one group must save it, found 0"])
+
+
+class Wp0114f(Base):
+    """The cuts of WP0.114f and the drills that must fail (each is one broken copy of the shipped file)."""
+
+    STRUCTURES = "cargo test --no-fail-fast -p sf_model_gen -- --nocapture structures_ | bash scripts/ci-min-tests.sh 50"
+    SKIP = "cargo test --no-fail-fast -p sf_model_gen -- --nocapture --skip structures_ | bash scripts/ci-min-tests.sh 100"
+    GPU = "cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture"
+
+    def test_the_shipped_halves_of_sf_model_gen_run_every_target_once(self):
+        # Both halves run the lib, bins, test programs and doc tests, each test in exactly one of them.
+        ws = workspace()
+        a, part_a, _ = cg.covered(ws, "cargo test --no-fail-fast -p sf_model_gen -- --nocapture structures_", "")
+        b, part_b, _ = cg.covered(ws, "cargo test --no-fail-fast -p sf_model_gen -- --nocapture --skip structures_", "")
+        self.assertEqual(sorted(a), sorted(b))
+        self.assertIn(("sf_model_gen", "test", "pins"), a)
+        self.assertEqual((part_a, part_b), (("only", "structures_"), ("skip", "structures_")))
+
+    def test_a_wrong_filter_in_one_half_fails(self):
+        out = self.offences("-- --nocapture structures_ |", "-- --nocapture structure_ |")
+        self.assertIn(
+            "sf_model_gen test pins must run in exactly one group, "
+            "runs in: model-gen-structures (only structure_), model-gen (skip structures_)",
+            out,
+        )
+
+    def test_a_half_that_is_gone_fails(self):
+        out = self.offences(self.SKIP, "true")
+        self.assertIn("sf_model_gen test pins must run in exactly one group, runs in: model-gen-structures (only structures_)", out)
+
+    def test_a_filter_without_the_guard_fails(self):
+        out = self.offences(" | bash scripts/ci-min-tests.sh 50", "")
+        self.assertEqual(len(out), 1, out)
+        self.assertTrue(out[0].startswith("a name filter needs `| bash scripts/ci-min-tests.sh N`"), out)
+
+    def test_a_guard_with_no_minimum_or_zero_fails(self):
+        for n in ("0", "", "x"):
+            out = self.offences(" | bash scripts/ci-min-tests.sh 50", f" | bash scripts/ci-min-tests.sh {n}")
+            self.assertTrue(any(o.startswith("a name filter needs") or o.startswith("unknown") for o in out), (n, out))
+
+    def test_a_guard_without_shell_bash_fails(self):
+        out = self.offences(
+            "        shell: bash\n        run: " + self.STRUCTURES, "        run: " + self.STRUCTURES
+        )
+        self.assertEqual(len(out), 1, out)
+        self.assertTrue(out[0].startswith("a step that ends in scripts/ci-min-tests.sh needs `shell: bash`"), out)
+
+    def test_the_gpu_program_in_two_groups_fails(self):
+        # Drill: name a program twice. `--test '*'` in game-tests would run gpu a second time.
+        out = self.offences("--test logic --test anim_bench", "--test logic --test gpu --test anim_bench")
+        self.assertEqual(out, ["sf_game test gpu must run in exactly one group, runs in: game-gpu, game-tests"])
+
+    def test_a_program_removed_from_a_group_fails(self):
+        # Drill: remove a program.
+        out = self.offences(" --test sidebar_cost", "")
+        self.assertEqual(out, ["sf_game test sidebar_cost must run in exactly one group, runs in: none"])
+        out = self.offences(self.GPU, "true")
+        self.assertEqual(out, ["sf_game test gpu must run in exactly one group, runs in: none"])
+
+    def test_the_two_save_groups_each_run_their_program(self):
+        out = self.offences("-p sf_headless --test save_game\n", "-p sf_headless --test save_economy\n")
+        self.assertEqual(
+            out, ["sf_headless test save_economy must run in exactly one group, runs in: save-economy, save-game",
+                  "sf_headless test save_game must run in exactly one group, runs in: none"]
+        )
+
+    def test_a_release_step_gone_from_the_headless_job_fails(self):
+        for line in cg.REQUIRED_HEADLESS:
+            broken = "\n".join(
+                x.replace(line, "true") if x.strip() == "run: " + line else x for x in SHIPPED.split("\n")
+            )
+            self.assertNotEqual(broken, SHIPPED)
+            self.assertEqual(
+                cg.check(workspace(), broken), [f"this command line is gone from the job `headless`: {line}"]
+            )
+
+    def test_a_release_step_left_in_rest_does_not_count(self):
+        # The old place: the job `test`. A command there is not the one in `headless`.
+        moved = "        run: cargo test --release -p sf_math\n"
+        broken = SHIPPED.replace(moved, "        run: true\n", 1)
+        broken = broken.replace(
+            "      - name: sf_render tests\n", "      - name: x\n        if: matrix.group == 'rest'\n" + moved + "      - name: sf_render tests\n", 1
+        )
+        self.assertEqual(
+            cg.check(workspace(), broken), ["this command line is gone from the job `headless`: cargo test --release -p sf_math"]
+        )
+
+    def test_a_release_step_of_the_headless_job_on_one_system_fails(self):
+        old = "      - name: sf_math golden hashes in release mode\n        if: ${{ !cancelled() }}\n"
+        out = self.offences(old, old.replace("!cancelled()", "!cancelled() && runner.os == 'Linux'"))
+        self.assertEqual(
+            out, ["a cargo test step of the job `headless` may only have the condition !cancelled(): ${{ !cancelled() && runner.os == 'Linux' }}"]
+        )
+        out = self.offences("        os: [ubuntu-latest, windows-latest]\n    steps:", "        os: [ubuntu-latest]\n    steps:")
+        self.assertEqual(out, ["the job `headless` must run on both systems: `os: [ubuntu-latest, windows-latest]`"])
+
+    def test_a_release_command_for_a_missing_package_fails(self):
+        out = self.offences("cargo test --release -p sf_sim", "cargo test --release -p sf_simm")
+        self.assertTrue(any(o.startswith("no package sf_simm in the workspace") for o in out), out)
+
+    def test_each_cache_family_has_one_saver_and_render_and_model_gen_have_their_own(self):
+        rows = dict((g, (c, sv)) for g, c, sv in cg.INCLUDE_RE.findall(cg.test_job(SHIPPED)))
+        self.assertEqual(rows["render"], ("render", "true"))
+        self.assertEqual(rows["model-gen"], ("model-gen", "true"))
+        self.assertEqual(rows["model-gen-structures"], ("model-gen", "false"))
+        self.assertEqual({c for c, _ in rows.values()}, {"workspace", "render", "model-gen", "game", "headless-rest"})
+        out = self.offences("cache: render, save: true", "cache: render, save: false")
+        self.assertEqual(out, ["cache render: exactly one group must save it, found 0"])
 
 
 if __name__ == "__main__":
