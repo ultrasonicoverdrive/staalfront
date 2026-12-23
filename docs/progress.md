@@ -5559,6 +5559,23 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   written last and stayed.
 * **Fix.** Once an ask still waits, the later ones wait too. No change to the save format or to `sf_sim`.
 
+### WP0.114b note: shared test fixtures (`wp/0.114b-test-fixtures`)
+
+* **What.** Test files only (`haze_gpu.rs`, `ao_gpu.rs`, `terrain_readability.rs`). A test that drew several pictures
+  on renderers that differ only in settings now draws them on one renderer and ends with a bookend: its first picture
+  again, bit for bit (`render_checked(..).pixels == first.pixels`). `terrain_readability` reads each model, the photo
+  tiles and the terrain textures once per program (`load`, `photo_set`, `terrain_texels`).
+* **Where the plan and the code differ.** The plan lists `terrain_readability` models as keyed by path in a map; done
+  as such, but the leaked `&'static LoadedModel` is CPU data only (no device slot). The plan's 16 renderers of the
+  live-change test come down to 4, not fewer: a transition needs a renderer that drew with the old samples or size
+  first, so one per setup. A shared renderer is never in a `static` (the slot of the process, see `tufts_gpu.rs::device`);
+  every one lives in its test and drops at its end.
+* **Not changed.** `a_dust_disc_is_whole_and_lies_on_the_ground` (2 renderers, under 5 s to win), `ao_gpu::flat_ground_*`
+  (under 5 s), `with_both_the_haze_...` (cheap scene renderers), `look_reload` and the "same clock" tests (the fresh
+  renderer is what they compare). The `sf_game` `runner::` tests of `game-lib-runner`: see the PR body; none is a fixture.
+* **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
+  `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.
+
 ### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
 
 * **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
