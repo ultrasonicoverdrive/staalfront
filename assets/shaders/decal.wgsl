@@ -92,10 +92,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    // The repeat break of the generated ore ground (WP11.11j4a): bit i = layer i takes it, and the lattice
-    // points per metre of its patch noise.
-    ground_repeat_mask: u32,
-    ground_patch_freq: f32,
+    // The ore ground (WP11.11j4a): ore_on = 0 draws ore as any other type. Lattice points per metre of the noise
+    // that picks the offset of the tile.
+    ore_on: u32,
+    ore_patch_freq: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -118,10 +118,23 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    // The slow light and dark of the ground_repeat_mask layers.
-    ground_vary_freq: f32,
-    ground_vary_amount: f32,
+    // The slow light and dark of the ore ground.
+    ore_vary_freq: f32,
+    ore_vary_amount: f32,
     splat_far_mean: array<vec4<f32>, 5>,
+    // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
+    ore_fill: array<vec4<f32>, 4>,
+    // The ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin.
+    ore_edge: vec4<f32>,
+    // Softness of a stone's outline near and far, the pull of its height, 1 / width of the edge.
+    ore_soft: vec4<f32>,
+    // Ore dust on the earth: colour factor and amount.
+    ore_dust: vec4<f32>,
+    // Specular colour of the ore stones, and the number of texels a metre.
+    ore_f0: vec4<f32>,
+    // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
+    // pixel) where that starts and 1 / the footprints it takes.
+    ore_far: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

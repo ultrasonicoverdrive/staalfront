@@ -118,8 +118,7 @@ fn the_looks_say_what_the_types_are() {
     // WP11.6e: the muted look. Grass is dark olive (green leads, red close behind, blue far
     // behind), water a dark grey-teal (it can no longer be "blue" the way the bright water was:
     // that rule was `b > r + 40`; the teal that keeps Veyran grey-blue readable on it has
-    // `b > r + 25` and a green as strong as its blue), ore warm (brown earth with blue-grey rock in it,
-    // WP11.11j4a), the bridge a dark red-brown timber.
+    // `b > r + 25` and a green as strong as its blue), ore warm, the bridge a dark red-brown timber.
     assert!(
         grass[1] >= grass[0] && grass[1] > grass[2] + 40.0,
         "grass is olive green"
@@ -128,10 +127,7 @@ fn the_looks_say_what_the_types_are() {
         water[2] > water[0] + 25.0 && water[1] >= water[2] - 5.0 && water[2] >= water[1] - 5.0,
         "water is a blue-green: {water:?}"
     );
-    assert!(
-        ore[0] > ore[2] + 30.0 && ore[0] > ore[1] && ore[1] > ore[2],
-        "ore is brown earth: {ore:?}"
-    );
+    assert!(ore[0] > ore[2] + 30.0, "ore is warm");
     assert!(bridge[0] > bridge[2] + 20.0, "a bridge is wood");
     let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     // Packed dry earth: a warm tan, lighter than the ground around it and much warmer than the rock.
@@ -428,17 +424,9 @@ fn the_minimap_colours_say_what_the_types_are() {
         spread(rock) <= 20 && (90..=170).contains(&rock[1]),
         "rock is mid grey: {rock:?}"
     );
-    // WP11.11j4a, a rule change: "ore is warm" (`ore[0] > ore[2] + 60`) became "ore is grey": ore is a blue-grey rock, and
-    // the minimap shows the rock, not the earth. It is not blue, and red still leads by a little: the colour may lie
-    // 40 from the mean of the ground's texture (`the_minimap_colour_stays_near_the_look`), which is brown. So: the blue
-    // within 8 of the red (6 as shipped), the green under both, a spread of at most 30 and over the rock's.
     assert!(
-        ore[2] + 8 >= ore[0]
-            && ore[0] > ore[1]
-            && ore[2] > ore[1]
-            && spread(ore) <= 30
-            && spread(ore) > spread(rock),
-        "full ore is a grey, no brown: {ore:?}"
+        ore[0] > ore[2] + 60 && ore[1] > ore[2],
+        "ore is warm: {ore:?}"
     );
     assert!(sum(ore) < sum(road), "ore is darker than the road: {ore:?}");
     assert!(
@@ -446,8 +434,8 @@ fn the_minimap_colours_say_what_the_types_are() {
         "the road is a warm tan, lighter than the rock: {road:?}"
     );
     assert!(
-        bridge[0] > bridge[2] + 20 && spread(bridge) > spread(ore) && spread(bridge) > spread(rock),
-        "the bridge is a dark red-brown timber: warm, browner than the ore and the rock: {bridge:?}"
+        bridge[0] > bridge[2] + 20 && spread(bridge) < spread(ore) && spread(bridge) > spread(rock),
+        "the bridge is a dark red-brown timber: warm, greyer than the ore, browner than the rock: {bridge:?}"
     );
     assert!(
         sum(road) > sum(bridge) + 80 && lum(road) > lum(bridge),
@@ -467,14 +455,7 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("road", [180, 146, 92], 0.12, None, false, false),
         ("water", [48, 92, 90], 0.12, None, true, true),
         ("rock", [146, 142, 136], 0.30, None, false, false),
-        (
-            "ore",
-            [137, 103, 66],
-            0.14,
-            Some([112, 100, 106]),
-            false,
-            false,
-        ),
+        ("ore", [98, 59, 38], 0.18, Some([143, 83, 36]), false, false),
         (
             "bridge",
             [88, 40, 30],
@@ -496,16 +477,7 @@ fn the_shipped_terrain_colours_are_pinned() {
     assert_eq!(
         looks.get("ore").unwrap().pattern,
         Pattern::Flecks {
-            color: [88, 95, 110],
-            period: 12,
-            share_percent: 12.0,
-            ramp: 0.10,
-            size: 1.6,
-            size_power: 2.5,
-            cluster: 0.8,
-            cluster_period: 3,
-            relief: 0.60,
-            shadow: 0.30,
+            color: [226, 138, 66]
         }
     );
     assert_eq!(

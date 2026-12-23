@@ -19,8 +19,17 @@ fn shipped_manifest_and_tiles_load_cleanly() {
         assert_eq!(set.layers[i].nr.width(), 512);
     }
     // 512^2 * 4 * (1 + 1/4 + ... + 1/512^2) = 1,398,100 B per layer.
-    // 5 layers * 2 arrays = 13,981,000 B.
-    assert_eq!(set.gpu_bytes(), 13_981_000);
+    // 5 layers and the ore ground (WP11.11j4a) * 2 arrays = 16,777,200 B.
+    assert_eq!(set.gpu_bytes(), 16_777_200);
+    let names: Vec<&str> = set.array_layers().map(|l| l.name.as_str()).collect();
+    assert_eq!(names[..SPLAT_LAYERS], LAYER_NAMES);
+    assert_eq!(
+        names[SPLAT_LAYERS..],
+        [ORE_NAME],
+        "the ore ground is the last layer"
+    );
+    let without = SplatSet { ore: None, ..set };
+    assert_eq!(without.gpu_bytes(), 13_981_000);
 }
 
 #[test]
@@ -42,6 +51,18 @@ fn manifest_rejects_bad_order_count_and_paths() {
         let drive_rel = shipped.replacen("grass_green_albedo.png", "C:grass_green_albedo.png", 1);
         assert!(SplatManifest::from_ron(&drive_rel).is_err());
     }
+    // The ore ground (WP11.11j4a): its own name, paths under the same rule, and it may be missing.
+    let named = shipped.replacen("name: \"ore\"", "name: \"gold\"", 1);
+    assert_ne!(named, shipped);
+    assert!(SplatManifest::from_ron(&named).is_err());
+    for file in ["ore_albedo.png", "ore_nr.png"] {
+        let bad = shipped.replacen(file, &format!("../{file}"), 1);
+        assert_ne!(bad, shipped);
+        assert!(SplatManifest::from_ron(&bad).is_err(), "{file}");
+    }
+    let at = shipped.find("    ore: (").unwrap();
+    let none = SplatManifest::from_ron(&format!("{})", &shipped[..at])).unwrap();
+    assert!(none.ore.is_none());
     let bad_side = shipped.replacen("side: 512", "side: 300", 1);
     assert!(SplatManifest::from_ron(&bad_side).is_err());
     let zero_tile = shipped.replacen("tile_mm: 4000", "tile_mm: 0", 1);

@@ -321,8 +321,8 @@ pub struct Renderer {
     terrain_splat: Option<crate::terrain_splat::SplatSet>,
     /// Optional override for `TerrainLooks::splat()` (GPU tests).
     terrain_splat_look: Option<crate::terrain_look::SplatLook>,
-    /// Whether the ore layers get their repeat break (off only in GPU tests).
-    terrain_ground_repeat: bool,
+    /// Optional override for how the ore ground is laid (GPU tests).
+    terrain_ore_ground: Option<crate::terrain_look::OreGround>,
     /// Optional override for j0's weight mask (GPU tests).
     terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Grass tuft atlas for the next `set_terrain` (WP11.11j2); `None` = off (test default).
@@ -1012,7 +1012,7 @@ impl Renderer {
             terrain_photo: None,
             terrain_splat: None,
             terrain_splat_look: None,
-            terrain_ground_repeat: true,
+            terrain_ore_ground: None,
             terrain_splat_weights: None,
             terrain_tufts: None,
             terrain_tuft_look: None,
@@ -2791,11 +2791,10 @@ impl Renderer {
         self.terrain_splat_look = look;
     }
 
-    /// Draw the ore layers of the next [`Renderer::set_terrain`] as the plain repeating tile (tests of the
-    /// repeat break, WP11.11j4a).
+    /// Override how the ore ground of the next [`Renderer::set_terrain`] is laid (tests).
     #[doc(hidden)]
-    pub fn set_terrain_ground_repeat(&mut self, on: bool) {
-        self.terrain_ground_repeat = on;
+    pub fn set_terrain_ore_ground(&mut self, ground: Option<crate::terrain_look::OreGround>) {
+        self.terrain_ore_ground = ground;
     }
 
     /// Override j0's generated weight mask for the next [`Renderer::set_terrain`] (tests).
@@ -2934,7 +2933,7 @@ impl Renderer {
                 photo: self.terrain_photo.as_ref(),
                 splat: self.terrain_splat.as_ref(),
                 splat_look: self.terrain_splat_look.as_ref(),
-                ground_repeat: self.terrain_ground_repeat,
+                ore_ground: self.terrain_ore_ground,
                 splat_weights: self.terrain_splat_weights.as_ref(),
             },
             config,
