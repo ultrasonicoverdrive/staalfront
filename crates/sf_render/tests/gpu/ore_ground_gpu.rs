@@ -296,23 +296,26 @@ fn what_the_ore_ground_costs() {
     // Wide enough to fill the screen at every zoom measured.
     let side = 64;
     let types = TerrainTypes::embedded();
-    let map = Map::from_parts(
-        side * 4,
-        side * 4,
-        64.0,
-        vec!["grass".into()],
-        vec![0; ((side * 4 + 1) * (side * 4 + 1)) as usize],
-        vec![0; (side * side * 16) as usize],
-    )
-    .unwrap()
-    .with_terrain(
-        TerrainLayer::new(side, side, vec![ORE; (side * side) as usize]).unwrap(),
-        &types,
-    )
-    .unwrap();
+    let filled = |id: u8| {
+        Map::from_parts(
+            side * 4,
+            side * 4,
+            64.0,
+            vec!["grass".into()],
+            vec![0; ((side * 4 + 1) * (side * 4 + 1)) as usize],
+            vec![0; (side * side * 16) as usize],
+        )
+        .unwrap()
+        .with_terrain(
+            TerrainLayer::new(side, side, vec![id; (side * side) as usize]).unwrap(),
+            &types,
+        )
+        .unwrap()
+    };
+    let (ore, grass) = (filled(ORE), filled(GRASS));
     r.set_scene(&[]);
     let mut tag = 0;
-    println!("msaa zoom | scene ms: painted shipped");
+    println!("msaa zoom | scene ms: painted shipped   grass");
     for round in 0..3 {
         for msaa in [1, 4] {
             r.set_msaa(msaa);
@@ -326,9 +329,10 @@ fn what_the_ore_ground_costs() {
                 c.set_zoom(zoom);
                 c.set_focus(DVec2::new(size / 2.0, size / 2.0));
                 r.set_view_proj(c.view_proj());
-                let ms = [None, Some(SPLAT.clone())].map(|set| {
+                let tiles = || Some(SPLAT.clone());
+                let ms = [(None, &ore), (tiles(), &ore), (tiles(), &grass)].map(|(set, map)| {
                     r.set_terrain_splat(set);
-                    r.set_terrain(&map);
+                    r.set_terrain(map);
                     let first = tag + 20;
                     let mut scene = Vec::new();
                     while scene.len() < 120 && tag < first + 1200 {
@@ -344,8 +348,8 @@ fn what_the_ore_ground_costs() {
                     scene.get(scene.len() / 2).copied().unwrap_or(f64::NAN)
                 });
                 println!(
-                    "{msaa:>4} {zoom:>4} | {:>17.3} {:>7.3}  (round {round})",
-                    ms[0], ms[1]
+                    "{msaa:>4} {zoom:>4} | {:>17.3} {:>7.3} {:>7.3}  (round {round})",
+                    ms[0], ms[1], ms[2]
                 );
             }
         }

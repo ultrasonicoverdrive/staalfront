@@ -549,15 +549,22 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     let k = floor(n);
     let ua = uv + ore_offset(k);
     let ub = uv + ore_offset(k + 1.0);
-    let ca = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
-    let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
-    let na = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
-    let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
-    let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
-    let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - ca.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
-    let w = smoothstep(-0.1, 0.1, lean);
-    let c = mix(ca, cb, w);
-    let nr = mix(na, nb, w);
+    // Only the strip where two patches meet takes both offsets, the rest of a patch one.
+    let t = clamp((n - k - 0.25) / 0.5, 0.0, 1.0);
+    var c = vec4<f32>(0.0);
+    var nr = vec4<f32>(0.0);
+    if (t < 1.0) {
+        c = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
+        nr = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
+    }
+    if (t > 0.0) {
+        let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
+        let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
+        let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - c.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
+        let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
+        c = mix(c, cb, w);
+        nr = mix(nr, nb, w);
+    }
     // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
     // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
     let soft = mix(params.ore_soft.x, params.ore_soft.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));

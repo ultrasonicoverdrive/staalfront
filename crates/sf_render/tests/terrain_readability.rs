@@ -780,6 +780,8 @@ struct GradedMargins {
     close_share: f64,
     /// Smallest team stripe against terrain mean, dE.
     stripe_de: f64,
+    /// Which stripe on which ground that is.
+    stripe_case: String,
     /// The cases that miss a threshold: a description and the number of cases it stands for.
     failing: std::collections::BTreeMap<String, usize>,
     /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
@@ -854,6 +856,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         body_de: f64::MAX,
         close_share: 0.0,
         stripe_de: f64::MAX,
+        stripe_case: String::new(),
         failing: Default::default(),
         worst: Default::default(),
         checked: 0,
@@ -924,7 +927,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
             );
             for (name, tm) in &terrains {
                 let d = de(stripe, *tm);
-                m.stripe_de = m.stripe_de.min(d);
+                if d < m.stripe_de {
+                    m.stripe_de = d;
+                    m.stripe_case = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
+                }
                 if d < MIN_STRIPE_DE {
                     let key = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
                     let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
@@ -966,8 +972,16 @@ fn print_margins(name: &str, m: &GradedMargins) {
         m.grass.0,
         m.grass.1
     );
+    let body = m.unit_body.iter().min_by(|a, b| a.1.total_cmp(b.1));
+    println!(
+        "    smallest body: {body:?}, smallest stripe: {}",
+        m.stripe_case
+    );
     for (case, n) in &m.failing {
         println!("    {case}: {n} cases");
+    }
+    for ((unit, ground), d) in m.unit_body.iter().filter(|(_, d)| **d < MIN_MEAN_DE) {
+        println!("        {unit} on {ground}: dE {d:.2}");
     }
 }
 

@@ -68,7 +68,7 @@
             soft_near: 0.05, soft_far: 0.50, height_pull: 0.10,
             // From afar the tile is sampled coarser and flatter: no restless grit, no shimmer (the start zoom, 0.3, has
             // about 2.2 of these footprints, zoom 0.1 about 1.2).
-            far_blur: 0.45, far_relief: 0.9, far_from_lod: 1.4, far_until_lod: 2.0,
+            far_blur: 0.34, far_relief: 0.6, far_from_lod: 1.4, far_until_lod: 2.0,
             // Ore dust on the cracked earth under the stones and where they lay.
             dust_tint: (1.19, 0.92, 0.84), dust_amount: 0.45,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
