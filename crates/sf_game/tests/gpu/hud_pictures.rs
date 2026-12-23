@@ -67,6 +67,10 @@ enum State {
     Units,
     /// One unit.
     OneUnit,
+    /// The barracks with nothing queued.
+    IdleFactory,
+    /// An enemy's rifleman, inspected.
+    Enemy,
     FullQueue,
     /// [`State::FullQueue`] with the pointer on a tile that waits for credits.
     Tooltip,
@@ -238,7 +242,17 @@ impl Scene {
             selection.click(snap, Some(id), i > 0);
         }
         let words = &sf_game::hud_layout::shipped_look().words;
-        sf_game::selection_panel::build(snap, &selection, words, &|k| self.catalog.name_of(k))
+        let livery = |owner| self.livery(owner);
+        let name = |k| self.catalog.name_of(k);
+        sf_game::selection_panel::build(snap, &selection, words, &name, &livery)
+    }
+
+    /// The faction of `owner` and its colour as the light of the scene mutes it, as the game gives them.
+    fn livery(&self, owner: PlayerId) -> Option<sf_game::selection_panel::Livery> {
+        let faction = sf_game::sandbox::faction_of_owner(owner.0)?;
+        let colour = self.instancer.style().srgb(owner.0);
+        let tint = sf_game::sidebar_pictures::tint(colour, self.light.params());
+        Some(sf_game::selection_panel::Livery { faction, tint })
     }
 
     /// The first own entity of the role `name`.
@@ -256,7 +270,7 @@ impl Scene {
         let barracks = self.own("barracks");
         let units = self.own_units(snap);
         let selected: &[EntityId] = match state {
-            State::Factory | State::FullQueue | State::Tooltip => &[barracks],
+            State::Factory | State::IdleFactory | State::FullQueue | State::Tooltip => &[barracks],
             _ => &[],
         };
         let mut sit = Situation::read(snap, P0, &self.catalog, selected);
@@ -309,6 +323,9 @@ impl Scene {
                 Some(("rifleman", 100, 60)),
                 &name,
             ),
+            State::IdleFactory => {
+                production_view::panel_lines("barracks", None, Some(("rifleman", 100, 60)), &name)
+            }
             State::FullQueue | State::Tooltip => {
                 // A full queue of the vehicle factory, waiting for credits.
                 let view = full_queue_view(self);
@@ -321,6 +338,27 @@ impl Scene {
             State::Factory => self.panel(snap, &[barracks]),
             State::Units => self.panel(snap, &units),
             State::OneUnit => self.panel(snap, &units[..1]),
+            State::Enemy => {
+                // No enemy is in sight at this tick, so the player's rifleman is given the other side's
+                // livery and tag; that the game gives them is pinned in `trigger_tests`.
+                let mut panel = self.panel(snap, &units[..1]);
+                if let Some(sf_game::selection_panel::Panel::One(one)) = &mut panel {
+                    one.livery = self.livery(PlayerId(1));
+                    one.state = None;
+                    one.other = Some(sf_game::selection_panel::Other {
+                        word: sf_game::hud_layout::shipped_look().words.enemy.clone(),
+                        hostile: true,
+                    });
+                }
+                panel
+            }
+            State::IdleFactory => {
+                let mut panel = self.panel(snap, &[barracks]);
+                if let Some(sf_game::selection_panel::Panel::One(one)) = &mut panel {
+                    one.queue = Some(sf_game::selection_panel::Queue::idle());
+                }
+                panel
+            }
             State::FullQueue | State::Tooltip => {
                 // The vehicle factory of the full queue is made up: the panel takes the queue from the same
                 // function the game uses for a snapshot's factory.
@@ -341,10 +379,11 @@ impl Scene {
         HudStats {
             panel,
             selected: match state {
-                State::Nothing | State::LongTab => 0,
+                State::Nothing | State::LongTab | State::Enemy => 0,
                 State::Units => units.len() as u32,
                 _ => 1,
             },
+            inspecting: state == State::Enemy,
             build_line: (state == State::FullQueue)
                 .then(|| "Power plant: choose a place".to_owned()),
             production,
@@ -536,6 +575,8 @@ fn the_hud_in_four_states_at_two_sizes() {
             win.shoot(scene, state, name);
         }
         if saving() {
+            win.shoot(scene, State::IdleFactory, "idle_factory");
+            win.shoot(scene, State::Enemy, "enemy_inspected");
             win.shoot(scene, State::Tooltip, "tooltip_waiting");
             win.shoot(scene, State::LongTab, "long_tab");
         }

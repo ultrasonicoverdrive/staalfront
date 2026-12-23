@@ -129,6 +129,36 @@ pub struct Words {
     pub cargo: String,
     /// What a factory is doing.
     pub factory: FactoryWords,
+    /// What a structure of any kind is going through.
+    pub structure: StructureWords,
+}
+
+/// What a structure is going through, in words; one that stands and has nothing to say has no word.
+/// `{percent}` is how far the construction is.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructureWords {
+    pub constructing: String,
+    /// The same, waiting for credits.
+    pub constructing_waits: String,
+    pub repairing: String,
+    pub repair_waits: String,
+    pub selling: String,
+    /// Its owner uses more power than it makes.
+    pub low_power: String,
+}
+
+impl StructureWords {
+    fn all(&self) -> [&String; 6] {
+        [
+            &self.constructing,
+            &self.constructing_waits,
+            &self.repairing,
+            &self.repair_waits,
+            &self.selling,
+            &self.low_power,
+        ]
+    }
 }
 
 /// What a factory is doing, in words; the `_short` ones for a full slot, the reason first. `{name}` is
@@ -350,15 +380,27 @@ impl HudLook {
             || look.words.guarding.is_empty()
             || look.words.cargo.is_empty()
             || look.words.factory.all().iter().any(|w| w.is_empty())
+            || look.words.structure.all().iter().any(|w| w.is_empty())
         {
             return Err("words must not be empty".into());
         }
-        for (field, word) in [
-            ("needs", &look.words.factory.needs),
-            ("needs_short", &look.words.factory.needs_short),
+        // A word that is filled in must have the place for it, else the number or the name is lost.
+        let (w, f, s) = (&look.words, &look.words.factory, &look.words.structure);
+        for (field, word, place) in [
+            ("first_of", &w.first_of, "{n}"),
+            ("cargo", &w.cargo, "{held}"),
+            ("cargo", &w.cargo, "{capacity}"),
+            ("factory.needs", &f.needs, "{name}"),
+            ("factory.needs_short", &f.needs_short, "{name}"),
+            ("structure.constructing", &s.constructing, "{percent}"),
+            (
+                "structure.constructing_waits",
+                &s.constructing_waits,
+                "{percent}",
+            ),
         ] {
-            if !word.contains("{name}") {
-                return Err(format!("words.factory.{field} must hold {{name}}"));
+            if !word.contains(place) {
+                return Err(format!("words.{field} must hold {place}"));
             }
         }
         look.full.check("full")?;

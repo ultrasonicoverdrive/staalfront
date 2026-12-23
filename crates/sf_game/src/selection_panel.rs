@@ -9,7 +9,9 @@
 use std::collections::BTreeMap;
 
 use sf_data::hud_look::Words;
-use sf_sim::{EntityId, FactoryStatus, Kind, Order};
+use sf_data::units::Faction;
+use sf_sim::{EntityId, EntityView, FactoryStatus, Kind, Order, PlayerId, RepairStatus};
+use sf_ui::Color;
 
 use crate::cursor::{Relation, relation};
 use crate::production_view::{self, Line, Part, Tone};
@@ -23,16 +25,27 @@ pub enum Panel {
     Group(Group),
 }
 
+/// Whose picture a thing has: its owner's faction, and the owner's team colour on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Livery {
+    pub faction: Faction,
+    /// [`crate::sidebar_pictures::tint`] of the owner's colour.
+    pub tint: Color,
+}
+
 /// One thing: a unit, a structure or a factory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct One {
     pub kind: Kind,
     pub name: String,
+    /// The faction and the colour of its picture; `None` for a thing of no faction, which has none.
+    pub livery: Option<Livery>,
     /// Not ours: inspected. Whose it is.
     pub other: Option<Other>,
     /// Hit points and the most it has.
     pub health: Option<(u32, u32)>,
-    /// What it is doing, in words ("moving", "cargo 120 / 500").
+    /// What it is doing, in words ("moving", "cargo 120 / 500", "being repaired"); `None` for a structure
+    /// with nothing to say.
     pub state: Option<String>,
     /// "first of 3 selected": the readout is the first factory's of several things selected.
     pub tag: Option<String>,
@@ -57,6 +70,24 @@ pub struct Queue {
     pub status: Line,
     /// The items in order, the front one first.
     pub tiles: Vec<Tile>,
+    /// The credits paid for the front item so far.
+    pub front_paid: u64,
+    /// The factory has a rally point.
+    pub rally: bool,
+}
+
+impl Queue {
+    /// The queue of a factory that has none and no rally point: the snapshot has no view of it.
+    pub fn idle() -> Queue {
+        let none = |_: Kind| String::new();
+        let status = production_view::status_words(FactoryStatus::Idle, &none);
+        Queue {
+            status: Line::new(Part::Status, status, Tone::Plain),
+            tiles: Vec::new(),
+            front_paid: 0,
+            rally: false,
+        }
+    }
 }
 
 /// One queued item.
@@ -118,6 +149,8 @@ pub fn queue_of(f: &sf_sim::FactoryView, name: &dyn Fn(Kind) -> String) -> Queue
                 waits: production_view::bar_waits(f.status),
             })
             .collect(),
+        front_paid: f.front_paid,
+        rally: f.rally.is_some(),
     }
 }
 
@@ -135,6 +168,34 @@ fn order_word(order: Order, words: &Words) -> &str {
     }
 }
 
+/// What an own structure is going through: it is being sold, goes up or is being repaired, and it has too
+/// little power. `None` when there is nothing to say: a structure that stands is not "idle". Whether a
+/// tower is firing is not in the snapshot (its order is always `Idle`), so nothing is said of it.
+fn structure_words(snap: &SimSnapshot, v: &EntityView, words: &Words) -> Option<String> {
+    let w = &words.structure;
+    if snap.sale_of(v.id).is_some() {
+        // A sale is not slowed by a shortage (`repair_sell.md`).
+        return Some(w.selling.clone());
+    }
+    let doing = match (snap.construction_of(v.id), snap.repair_of(v.id)) {
+        (Some(c), _) => {
+            let words = match snap.stalled().contains(&v.id) {
+                true => &w.constructing_waits,
+                false => &w.constructing,
+            };
+            Some(words.replace("{percent}", &(c.permille() / 10).to_string()))
+        }
+        (None, Some(RepairStatus::Repairing)) => Some(w.repairing.clone()),
+        (None, Some(RepairStatus::WaitingForMoney)) => Some(w.repair_waits.clone()),
+        (None, None) => None,
+    };
+    match (doing, snap.power_speed(v.owner) < 1000) {
+        (Some(doing), true) => Some(format!("{doing}, {}", w.low_power)),
+        (None, true) => Some(w.low_power.clone()),
+        (doing, false) => doing,
+    }
+}
+
 /// What a unit is doing, in the words of `hud.ron`.
 pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<String> {
     let mut text = order_word(snap.order_of(id)?, words).to_owned();
@@ -149,12 +210,14 @@ pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<St
 }
 
 /// The panel for the selection, `None` when there is nothing to show: nothing selected or inspected.
-/// `name` turns a kind into its name.
+/// `name` turns a kind into its name, `livery` an owner into its faction and colour (`None` for an owner
+/// without a faction).
 pub fn build(
     snap: &SimSnapshot,
     selection: &Selection,
     words: &Words,
     name: &dyn Fn(Kind) -> String,
+    livery: &dyn Fn(PlayerId) -> Option<Livery>,
 ) -> Option<Panel> {
     let own = selection.ids();
     if own.is_empty() {
@@ -163,6 +226,7 @@ pub fn build(
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
+            livery: livery(v.owner),
             other: match relation(selection, v.owner) {
                 Relation::Own => None,
                 Relation::Neutral => Some(Other {
@@ -184,26 +248,25 @@ pub fn build(
     if let Some((id, _)) = production_view::selected_factory(snap, selection) {
         let v = snap.get(id)?;
         let tag = (own.len() > 1).then(|| words.first_of.replace("{n}", &own.len().to_string()));
-        let queue = snap.factory_of(id).map(|f| queue_of(f, name));
-        // A factory without a view yet (none in the snapshot) still gets its name and a status.
-        let queue = queue.or_else(|| {
-            Some(Queue {
-                status: Line::new(
-                    Part::Status,
-                    production_view::status_words(FactoryStatus::Idle, name),
-                    Tone::Plain,
-                ),
-                tiles: Vec::new(),
-            })
-        });
+        // A factory without a view has no queue and no rally point.
+        let view = snap.factory_of(id);
+        let mut queue = view.map_or_else(Queue::idle, |f| queue_of(f, name));
+        let mut state = structure_words(snap, &v, words);
+        // One that does not stand produces nothing: what it is going through is its status.
+        if (snap.construction_of(id).is_some() || snap.sale_of(id).is_some())
+            && let Some(state) = state.take()
+        {
+            queue.status = Line::new(Part::Status, state, Tone::Plain);
+        }
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
+            livery: livery(v.owner),
             other: None,
             health: health_of(snap, id),
-            state: None,
+            state,
             tag,
-            queue,
+            queue: Some(queue),
         }));
     }
     if own.len() == 1 {
@@ -212,9 +275,13 @@ pub fn build(
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
+            livery: livery(v.owner),
             other: None,
             health: health_of(snap, id),
-            state: state_words(snap, id, words),
+            state: match snap.stats_of(id).is_some_and(|s| s.footprint.is_some()) {
+                true => structure_words(snap, &v, words),
+                false => state_words(snap, id, words),
+            },
             tag: None,
             queue: None,
         }));
@@ -262,6 +329,14 @@ mod tests {
         format!("kind{}", k.0)
     }
 
+    /// The seats of the sandbox, each owner in a colour of its own.
+    fn livery(p: PlayerId) -> Option<Livery> {
+        crate::sandbox::faction_of_owner(p.0).map(|faction| Livery {
+            faction,
+            tint: Color(p.0, 1, 2, 255),
+        })
+    }
+
     #[test]
     fn health_is_rounded_down_and_bounded() {
         assert_eq!(permille(0, 0), 0);
@@ -291,7 +366,7 @@ mod tests {
         let rifleman = Kind(defs.kind_of("rifleman").unwrap());
         let max = snap.max_hp(&snap.views()[0]);
         let sel = select(&snap, &[own]);
-        let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name) else {
+        let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name, &livery) else {
             panic!("one unit is the one form")
         };
         assert_eq!(
@@ -312,7 +387,7 @@ mod tests {
         // An inspected enemy: the tag, its health, no orders.
         let mut sel = Selection::new(P0);
         sel.click(&snap, Some(enemy), false);
-        let Some(Panel::One(e)) = build(&snap, &sel, &words(), &name) else {
+        let Some(Panel::One(e)) = build(&snap, &sel, &words(), &name, &livery) else {
             panic!("an inspected enemy is the one form")
         };
         let tag = |o: &One| o.other.clone().map(|o| (o.word, o.hostile));
@@ -320,7 +395,10 @@ mod tests {
         assert_eq!(e.state, None);
         assert_eq!(e.health.map(|h| h.0), Some(20));
         // Nothing selected, nothing shown.
-        assert_eq!(build(&snap, &Selection::new(P0), &words(), &name), None);
+        assert_eq!(
+            build(&snap, &Selection::new(P0), &words(), &name, &livery),
+            None
+        );
     }
 
     /// A neutral thing (a civilian, a fuel depot) that is inspected is nobody's enemy: its own word, not
@@ -341,7 +419,7 @@ mod tests {
         {
             let mut sel = Selection::new(P0);
             sel.click(&snap, Some(view.id), false);
-            let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name) else {
+            let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name, &livery) else {
                 panic!("an inspected thing is the one form")
             };
             let other = one.other.expect("it is not ours");
@@ -393,7 +471,8 @@ mod tests {
         ]);
         let snap = SimSnapshot::of_views(views, table);
         let ids: Vec<EntityId> = snap.views().iter().map(|v| v.id).collect();
-        let Some(Panel::Group(g)) = build(&snap, &select(&snap, &ids), &words(), &name) else {
+        let Some(Panel::Group(g)) = build(&snap, &select(&snap, &ids), &words(), &name, &livery)
+        else {
             panic!("five things are a group")
         };
         let defs = UnitDefs::embedded();
@@ -413,27 +492,14 @@ mod tests {
     /// first of several selected carries the tag.
     #[test]
     fn a_factory_has_its_queue_as_tiles_and_the_first_of_several_has_a_tag() {
-        let scenario = sf_headless::scenario::Scenario::load(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../assets/scenarios/match.ron"),
-        )
-        .unwrap();
-        let mut world = scenario.build_world().unwrap();
-        while world.tick().0 < 740 {
-            world.step();
-        }
-        let snap = SimSnapshot::capture(&world);
+        let snap = match_at_740();
         let defs = UnitDefs::embedded();
         let barracks = Kind(defs.kind_of("barracks").unwrap());
-        let id = snap
-            .views()
-            .iter()
-            .find(|v| v.owner == P0 && v.kind == barracks)
-            .expect("the barracks stands at tick 740")
-            .id;
+        let id = barracks_of(&snap);
         let view = snap.factory_of(id).expect("a factory view").clone();
         assert!(!view.queue.is_empty());
-        let Some(Panel::One(one)) = build(&snap, &select(&snap, &[id]), &words(), &name) else {
+        let Some(Panel::One(one)) = build(&snap, &select(&snap, &[id]), &words(), &name, &livery)
+        else {
             panic!("one factory is the one form")
         };
         let q = one.queue.expect("a queue");
@@ -459,11 +525,150 @@ mod tests {
             .find(|v| v.owner == P0 && v.kind == Kind(defs.kind_of("power_plant").unwrap()))
             .expect("a power plant")
             .id;
-        let Some(Panel::One(two)) = build(&snap, &select(&snap, &[plant, id]), &words(), &name)
-        else {
+        let Some(Panel::One(two)) = build(
+            &snap,
+            &select(&snap, &[plant, id]),
+            &words(),
+            &name,
+            &livery,
+        ) else {
             panic!("a factory among several keeps the factory form")
         };
         assert_eq!(two.kind, barracks);
         assert_eq!(two.tag.as_deref(), Some("first of 2 selected"));
+    }
+
+    /// The one thing of a panel for `id` of `snap`.
+    fn one_of(snap: &SimSnapshot, id: EntityId) -> One {
+        match build(snap, &select(snap, &[id]), &words(), &name, &livery) {
+            Some(Panel::One(one)) => one,
+            other => panic!("one thing is the one form: {other:?}"),
+        }
+    }
+
+    /// An inspected thing has the faction and the colour of its owner, not the player's; a thing of an
+    /// owner without a faction has no picture to choose.
+    #[test]
+    fn a_thing_has_the_picture_of_its_owners_faction_and_colour() {
+        use crate::sandbox::{MERIDIAN, VEYRAN};
+        let (views, table) = SimSnapshot::test_views(&[
+            ("rifleman", MERIDIAN, 3, 3, 50),
+            ("rifleman", VEYRAN, 9, 9, 50),
+            ("medic", VEYRAN, 20, 9, 50),
+            ("rifleman", 7, 30, 9, 50),
+        ]);
+        let snap = SimSnapshot::of_views(views, table);
+        for (view, want) in snap.views().iter().zip([
+            Some((Faction::Meridian, MERIDIAN)),
+            Some((Faction::Veyran, VEYRAN)),
+            Some((Faction::Veyran, VEYRAN)),
+            None,
+        ]) {
+            let got = one_of(&snap, view.id).livery;
+            assert_eq!(got.map(|l| (l.faction, l.tint.0)), want, "{view:?}");
+        }
+    }
+
+    /// A structure says what it is going through, and nothing when there is nothing to say: no tower is
+    /// "idle". What the owner of too little power has says so.
+    #[test]
+    fn a_structure_says_what_it_is_going_through_and_is_never_idle() {
+        use sf_sim::{Construction, SaleProgress};
+        let snap = || {
+            let (views, table) = SimSnapshot::test_views(&[("defence_tower", 0, 3, 3, 100)]);
+            let snap = SimSnapshot::of_views(views, table);
+            let id = snap.views()[0].id;
+            (snap, id)
+        };
+        let state = |snap: &SimSnapshot, id| one_of(snap, id).state;
+        let (s, id) = snap();
+        assert_eq!(state(&s, id), None);
+        let going_up = Construction {
+            left: 58,
+            total: 100,
+        };
+        let (mut s, id) = snap();
+        s.set_construction_for_test(id, going_up, false);
+        assert_eq!(state(&s, id).as_deref(), Some("under construction 42%"));
+        s.set_power_for_test(P0, (100, 200), 500);
+        assert_eq!(
+            state(&s, id).as_deref(),
+            Some("under construction 42%, low power")
+        );
+        let (mut s, id) = snap();
+        s.set_construction_for_test(id, going_up, true);
+        assert_eq!(
+            state(&s, id).as_deref(),
+            Some("under construction 42%, waiting for credits")
+        );
+        for (status, want) in [
+            (RepairStatus::Repairing, "being repaired"),
+            (RepairStatus::WaitingForMoney, "repair waits for credits"),
+        ] {
+            let (mut s, id) = snap();
+            s.set_repair_for_test(id, status);
+            assert_eq!(state(&s, id).as_deref(), Some(want));
+        }
+        let (mut s, id) = snap();
+        s.set_power_for_test(P0, (100, 200), 500);
+        assert_eq!(state(&s, id).as_deref(), Some("low power"));
+        s.set_sale_for_test(id, SaleProgress { left: 5, total: 10 });
+        assert_eq!(state(&s, id).as_deref(), Some("being sold"));
+        // Enough power, or another player's shortage: nothing.
+        let (mut s, id) = snap();
+        s.set_power_for_test(P0, (200, 200), 1000);
+        assert_eq!(state(&s, id), None);
+        s.set_power_for_test(PlayerId(1), (100, 200), 500);
+        assert_eq!(state(&s, id), None);
+    }
+
+    /// A factory that goes up or is being sold has that as its status, in the panel and in the text
+    /// readout; one that is being repaired keeps its own status and has a line more.
+    #[test]
+    fn a_factory_that_does_not_stand_says_why_instead_of_idle() {
+        use sf_sim::{Construction, SaleProgress};
+        let mut s = match_at_740();
+        s.set_power_for_test(P0, (200, 100), 1000);
+        let id = barracks_of(&s);
+        s.set_repair_for_test(id, RepairStatus::Repairing);
+        let one = one_of(&s, id);
+        assert_eq!(one.state.as_deref(), Some("being repaired"));
+        let queue = one.queue.as_ref().unwrap();
+        let lines = production_view::factory_lines("barracks", one.state.as_deref(), queue, None);
+        assert_eq!(lines[0].text, format!("barracks: {}", queue.status.text));
+        assert_eq!(lines[1].text, "being repaired");
+        s.set_construction_for_test(
+            id,
+            Construction {
+                left: 58,
+                total: 100,
+            },
+            false,
+        );
+        let one = one_of(&s, id);
+        let status = |one: &One| one.queue.as_ref().unwrap().status.text.clone();
+        assert_eq!(status(&one), "under construction 42%");
+        assert_eq!(one.state, None);
+        s.set_sale_for_test(id, SaleProgress { left: 5, total: 10 });
+        assert_eq!(status(&one_of(&s, id)), "being sold");
+    }
+
+    /// The shipped match once its base stands.
+    fn match_at_740() -> SimSnapshot {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/scenarios/match.ron");
+        let scenario = sf_headless::scenario::Scenario::load(&file).unwrap();
+        let mut world = scenario.build_world().unwrap();
+        while world.tick().0 < 740 {
+            world.step();
+        }
+        SimSnapshot::capture(&world)
+    }
+
+    fn barracks_of(snap: &SimSnapshot) -> EntityId {
+        let barracks = Kind(UnitDefs::embedded().kind_of("barracks").unwrap());
+        let mut views = snap.views().iter();
+        let own = views.find(|v| v.owner == P0 && v.kind == barracks);
+        own.expect("the barracks stands at tick 740").id
     }
 }

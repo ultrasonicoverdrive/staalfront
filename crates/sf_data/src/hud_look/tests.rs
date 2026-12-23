@@ -60,8 +60,19 @@ fn the_shipped_look_is_pinned() {
             "needs a {name} first",
             "needs {name}",
             "stopped",
-            "not standing",
+            "not working",
             "rally point set"
+        ]
+    );
+    assert_eq!(
+        w.structure.all().map(String::as_str),
+        [
+            "under construction {percent}%",
+            "under construction {percent}%, waiting for credits",
+            "being repaired",
+            "repair waits for credits",
+            "being sold",
+            "low power"
         ]
     );
 
@@ -182,4 +193,50 @@ fn a_look_that_cannot_hold_its_parts_is_refused() {
     assert!(broken("accent_edge_px: 2", "accent_edge_px: 9").contains("accent_edge_px"));
     assert!(broken("power_width_px: 128", "power_width_px: 400").contains("power bar"));
     assert!(broken("toggle_px: (60, 20)", "toggle_px: (60, 40)").contains("toggle"));
+}
+
+/// A word that is filled in while the game runs must hold its place: without it the number or the name
+/// would go without a word.
+#[test]
+fn a_word_without_the_place_for_its_number_or_name_is_refused() {
+    for (from, to, says) in [
+        (
+            "first of {n} selected",
+            "first selected",
+            "first_of must hold {n}",
+        ),
+        (
+            "cargo {held} / {capacity}",
+            "cargo {capacity}",
+            "cargo must hold {held}",
+        ),
+        (
+            "cargo {held} / {capacity}",
+            "cargo {held}",
+            "cargo must hold {capacity}",
+        ),
+        (
+            "needs a {name} first",
+            "needs something",
+            "factory.needs must hold {name}",
+        ),
+        (
+            "needs {name}",
+            "needs more",
+            "factory.needs_short must hold {name}",
+        ),
+        (
+            "\"under construction {percent}%\"",
+            "\"under construction\"",
+            "structure.constructing must hold {percent}",
+        ),
+        (
+            "\"under construction {percent}%, waiting for credits\"",
+            "\"waiting for credits\"",
+            "structure.constructing_waits must hold {percent}",
+        ),
+    ] {
+        let error = broken(from, to);
+        assert!(error.ends_with(says), "{from}: {error}");
+    }
 }

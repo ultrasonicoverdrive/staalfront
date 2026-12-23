@@ -878,6 +878,13 @@ fn a_click_on_a_tile_of_the_panel_passes_no_order_through() {
     assert!(r.build.is_active());
     click(&mut r, tile, MouseButton::Left);
     assert_eq!(commands(&r), ordered, "a structure went through the panel");
+    // The same click on the open ground does place it.
+    click(&mut r, (640.0, 300.0), MouseButton::Left);
+    assert_eq!(
+        commands(&r),
+        ordered + 1,
+        "a left click on the ground places the structure"
+    );
 }
 
 /// A tool, not a test: writes a save of `m1_ai` at tick 1200 whose stored end checksum is wrong, to the path in

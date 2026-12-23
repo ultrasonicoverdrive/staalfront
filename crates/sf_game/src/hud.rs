@@ -25,6 +25,7 @@ use sf_ui::{Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
 use crate::menu::{Item, Menu};
+use crate::selection_panel::Livery;
 
 /// Longest side of the baked minimap image in pixels.
 const MINIMAP_BAKE_SIDE: u32 = 256;
@@ -405,6 +406,11 @@ impl Hud {
         self.hidden = hidden;
     }
 
+    /// Whether `--no-hud` is on: nothing of [`HudStats`] is drawn.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
     /// The UI scale of the player's settings (WP11.5a): everything the HUD draws, the sidebar and the
     /// menus included, is scaled by `ui.ron`'s scale times this (and the window's DPI factor). The
     /// sidebar keeps out of the edge-scroll band at any scale ([`crate::sidebar_layout::layout`]).
@@ -679,7 +685,8 @@ impl Hud {
             row = (y - first.y) + first.h + gap;
             at
         };
-        // The display face, as every text of the HUD. A line is shortened (with an ellipsis) to the
+        // The display face, as the panel and the deck's names (the count badge, the dots toggle and the
+        // result banner are in the body face). A line is shortened (with an ellipsis) to the
         // strip, never drawn over its edge, and stands in the middle of its height.
         let face = sf_ui::Face::Display;
         let write = |ui: &mut Ui, at: Rect, line: &str| {
@@ -852,10 +859,16 @@ impl Hud {
         });
         self.sidebar_actions =
             draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
-        // The large picture of one thing: made here, when the panel asks for another kind or size.
+        // The large picture of one thing: made here, when the panel asks for another kind or size. When it
+        // cannot be had the deck's small one stands in, if the deck has the thing's faction.
         let (portrait, root) = (&mut self.portrait, self.pictures_root.as_deref());
-        let mut large = |ui: &mut Ui, kind, size| {
-            portrait.sprite(ui.atlas_mut(), root?, pictures?.set, kind, size)
+        let mut large = |ui: &mut Ui, (livery, kind): (Livery, sf_sim::Kind), size| {
+            let of = (livery.faction, kind);
+            root.and_then(|root| portrait.sprite(ui.atlas_mut(), root, of, size))
+                .or_else(|| {
+                    let set = pictures?.set;
+                    (set.faction() == livery.faction).then(|| set.sprite(kind))?
+                })
         };
         selection_slot(&mut self.ui, stats, hud, mission, pictures, &mut large);
     }
@@ -2125,6 +2138,10 @@ mod tests {
         One {
             kind: sf_sim::Kind(1),
             name: name.to_owned(),
+            livery: Some(Livery {
+                faction: sf_data::units::Faction::Meridian,
+                tint: Color(191, 47, 47, 255),
+            }),
             other: None,
             health,
             state: state.map(str::to_owned),
@@ -2148,6 +2165,7 @@ mod tests {
                     waits: true,
                 })
                 .collect(),
+            ..Queue::idle()
         });
         Panel::One(f)
     }
@@ -2247,9 +2265,8 @@ mod tests {
                 .iter()
                 .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
                 .sum::<usize>();
-            if more > 0 {
-                assert_eq!(shown + more, queued, "{queued} queued: {words:?}");
-            }
+            assert!(shown > 0 && more > 0, "{queued} queued: {words:?}");
+            assert_eq!(shown + more, queued, "{queued} queued: {words:?}");
         }
     }
 
@@ -2511,7 +2528,7 @@ mod tests {
         f.tag = Some("first of 3 selected".to_owned());
         f.queue = Some(Queue {
             status: Line::new(Part::Status, "idle", Tone::Plain),
-            tiles: Vec::new(),
+            ..Queue::idle()
         });
         let stats = HudStats {
             selected: 3,
@@ -2629,6 +2646,218 @@ mod tests {
         (hud, stats)
     }
 
+    /// The quads of the large picture in the last frame: the picture and its mask, or none.
+    fn portrait_quads(hud: &Hud) -> Vec<Vec<sf_ui::draw::Vertex>> {
+        let l = hud.layout().unwrap();
+        let (slot, least) = (l.selection_slot.unwrap(), 72.0 * l.scale);
+        let quads = hud.ui.draw_list().vertices.chunks_exact(4);
+        quads
+            .filter(|q| q[0].texture() == sf_ui::Texture::Sprites)
+            .filter(|q| slot.contains(q[0].pos[0], q[0].pos[1]))
+            .filter(|q| q[2].pos[1] - q[0].pos[1] >= least - 1.0)
+            .map(<[_]>::to_vec)
+            .collect()
+    }
+
+    /// Whatever stands in the slot, no text leaves the plate: each begins and ends inside its margins, at
+    /// the sizes whose slots differ, with the picture and without it. The name is whole.
+    #[test]
+    fn no_text_of_the_panel_leaves_the_plate() {
+        let mut with_picture = 0;
+        for (size, scale) in [
+            ((1280, 720), 1.0),
+            ((1366, 768), 1.0),
+            ((1920, 1080), 1.0),
+            ((2560, 1440), 2.0),
+            ((1280, 720), 2.0),
+        ] {
+            for (role, queued) in [
+                ("barracks", Some(0)),
+                ("vehicle_factory", Some(0)),
+                ("vehicle_factory", Some(1)),
+                ("vehicle_factory", Some(5)),
+                ("scout", None),
+                ("combat_engineer", None),
+            ] {
+                for (next, rally) in [(false, false), (true, false), (true, true)] {
+                    let what =
+                        format!("{role} {queued:?} {size:?} x{scale}, next {next}, rally {rally}");
+                    let (mut hud, mut stats) = hud_and_stats_of(role);
+                    let name = role.replace('_', " ");
+                    if let Some(Panel::One(thing)) = &mut stats.panel {
+                        thing.name = name.clone();
+                        thing.health = Some((700, 700));
+                        if let Some(n) = queued {
+                            thing.state = None;
+                            let mut queue = match factory(n) {
+                                Panel::One(made) if n > 0 => made.queue.unwrap(),
+                                _ => Queue::idle(),
+                            };
+                            queue.rally = rally;
+                            let next = next.then_some(("harvester", 1400, 300));
+                            let lines =
+                                crate::production_view::factory_lines(&name, None, &queue, next);
+                            stats.production = lines;
+                            thing.queue = Some(queue);
+                        }
+                    }
+                    hud.ui.record_texts();
+                    hud.set_user_scale(scale);
+                    run(&mut hud, size, 1.0, UiInput::default(), stats);
+                    let l = hud.layout().unwrap().clone();
+                    let slot = l.selection_slot.unwrap();
+                    let pad = 8.0 * l.scale - 0.5;
+                    let texts: Vec<_> = hud
+                        .ui
+                        .texts()
+                        .filter(|(_, b)| {
+                            b.x < slot.right()
+                                && b.right() > slot.x
+                                && b.y < slot.bottom()
+                                && b.bottom() > slot.y
+                        })
+                        .collect();
+                    assert!(texts.len() >= 2, "{what}: {texts:?}");
+                    for (text, b) in &texts {
+                        assert!(
+                            b.x >= slot.x + pad && b.right() <= slot.right() - pad,
+                            "{what}: {text} at {b:?} leaves {slot:?}"
+                        );
+                        assert!(b.bottom() <= slot.bottom(), "{what}: {text} at {b:?}");
+                    }
+                    // At 1280 x 720 and scale 2 the text readout stands, whose short status cuts the name.
+                    let whole = texts.iter().any(|(t, _)| t.to_lowercase().contains(&name));
+                    assert!(
+                        whole || (size, scale) == ((1280, 720), 2.0),
+                        "{what}: {texts:?}"
+                    );
+                    with_picture += usize::from(!portrait_quads(&hud).is_empty());
+                }
+            }
+        }
+        assert!(with_picture >= 18, "{with_picture} of 90 have a picture");
+    }
+
+    /// `hud.md`: the picture gives way before the name. Every role of both factions has its whole name on
+    /// the narrowest slot, with few and with many hit points; some have a picture beside it.
+    #[test]
+    fn every_name_is_whole_and_the_picture_gives_way_first() {
+        use sf_data::units::Faction;
+        let defs = sf_data::units::UnitDefs::embedded();
+        let (mut hud, stats) = hud_and_stats_of("rifleman");
+        hud.ui.record_texts();
+        let (mut with, mut without) = (0, 0);
+        for faction in [Faction::Meridian, Faction::Veyran] {
+            for def in defs
+                .units()
+                .iter()
+                .filter(|d| d.factions.contains(&faction))
+            {
+                for health in [(50, 50), (1800, 1800)] {
+                    let mut stats = stats.clone();
+                    let name = def.id.replace('_', " ");
+                    if let Some(Panel::One(thing)) = &mut stats.panel {
+                        thing.kind = sf_sim::Kind(def.kind);
+                        thing.name = name.clone();
+                        thing.health = Some(health);
+                        thing.livery.as_mut().unwrap().faction = faction;
+                    }
+                    run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats);
+                    let words = slot_words(&hud);
+                    assert!(words.contains(&name), "{name} {health:?}: {words:?}");
+                    match portrait_quads(&hud).is_empty() {
+                        true => without += 1,
+                        false => with += 1,
+                    }
+                }
+            }
+        }
+        assert!(with > 5 && without > 5, "{with} with, {without} without");
+    }
+
+    /// An inspected enemy is shown as its own faction's model in its own colour, a role that only the enemy
+    /// has too; the pixels in the atlas are those of its master file.
+    #[test]
+    fn an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour() {
+        use sf_data::pictures::filter::box_filter;
+        let defs = sf_data::units::UnitDefs::embedded();
+        let blue = Color(40, 80, 200, 255);
+        for role in ["rifleman", "medic"] {
+            let (mut hud, mut stats) = hud_and_stats_of("rifleman");
+            (stats.selected, stats.inspecting) = (0, true);
+            if let Some(Panel::One(thing)) = &mut stats.panel {
+                thing.kind = sf_sim::Kind(defs.kind_of(role).unwrap());
+                thing.livery = Some(Livery {
+                    faction: sf_data::units::Faction::Veyran,
+                    tint: blue,
+                });
+            }
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            let quads = portrait_quads(&hud);
+            assert_eq!(quads.len(), 2, "{role}: the picture and its mask");
+            assert_eq!(quads[1][0].color, [40, 80, 200, 255], "{role}: the mask");
+            let (from, to) = (quads[0][0].uv, quads[0][2].uv);
+            let (x, y) = (from[0] as u32, from[1] as u32);
+            let (w, h) = ((to[0] - from[0]) as u32, (to[1] - from[1]) as u32);
+            let file = format!("ui/pictures/{role}_veyran_240x176.png");
+            let master = sf_render::image::read_png(&assets().join(file)).unwrap();
+            let half = &master.pixels[..240 * 176 * 4];
+            let want = box_filter(half, 240, 176, w, h);
+            let atlas = hud.ui.atlas();
+            let got: Vec<u8> = (0..h)
+                .flat_map(|j| (0..w).map(move |i| (i, j)))
+                .flat_map(|(i, j)| atlas.texel(x + i, y + j))
+                .collect();
+            assert!(got == want, "{role}: not the pixels of the Veyran master");
+        }
+    }
+
+    /// A thing without a picture has a plate without a hole: no sprite, and its name at the plate's margin.
+    #[test]
+    fn a_thing_without_a_picture_has_a_clean_plate() {
+        let (mut hud, stats) = hud_and_stats_of("construction_center");
+        let mut nobodys = stats.clone();
+        if let Some(Panel::One(thing)) = &mut nobodys.panel {
+            thing.livery = None;
+        }
+        hud.ui.record_texts();
+        for stats in [stats, nobodys] {
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            assert!(portrait_quads(&hud).is_empty());
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            let texts = texts_in(&hud, slot);
+            let (_, at) = texts
+                .iter()
+                .find(|(t, _)| t == "Construction_center")
+                .unwrap_or_else(|| panic!("{texts:?}"));
+            assert_eq!(at.x, slot.x + 8.0);
+        }
+    }
+
+    /// A picture that cannot be read is tried once for each kind, not at every change of the selection; the
+    /// deck's small picture stands in.
+    #[test]
+    fn a_missing_large_picture_is_tried_once_for_each_kind() {
+        let (mut hud, rifleman) = hud_and_stats_of("rifleman");
+        let (_, tank) = hud_and_stats_of("light_tank");
+        // The size of the well first, so the deck's own set is not read again below.
+        settle(&mut hud, (1920, 1080), 1.0, &sidebar_stats());
+        hud.pictures_root = Some(std::path::PathBuf::from("no/such/assets"));
+        for _ in 0..3 {
+            for stats in [&rifleman, &tank] {
+                run(
+                    &mut hud,
+                    (1920, 1080),
+                    1.0,
+                    UiInput::default(),
+                    stats.clone(),
+                );
+                assert_eq!(portrait_quads(&hud).len(), 2, "the small one stands in");
+            }
+        }
+        assert_eq!((hud.portrait.reads, hud.portrait.fills), (2, 0));
+    }
+
     /// The large picture of one thing is as sharp as the screen: its texels are the quad's pixels, on
     /// whole pixels, at every size up to the master's; it is not the deck's small picture stretched.
     #[test]
@@ -2639,14 +2868,8 @@ mod tests {
                 let (mut hud, stats) = hud_and_stats_of(role);
                 hud.set_user_scale(scale);
                 run(&mut hud, size, 1.0, UiInput::default(), stats);
-                let slot = hud.layout().unwrap().selection_slot.unwrap();
-                let quads: Vec<_> = hud
-                    .ui
-                    .draw_list()
-                    .vertices
-                    .chunks_exact(4)
-                    .filter(|q| q[0].texture() == sf_ui::Texture::Sprites)
-                    .filter(|q| slot.contains(q[0].pos[0], q[0].pos[1]))
+                let quads: Vec<_> = portrait_quads(&hud)
+                    .into_iter()
                     .map(|q| (q[0].pos, q[2].pos, q[0].uv, q[2].uv))
                     .collect();
                 assert_eq!(quads.len(), 2, "{what}: the picture and its mask");

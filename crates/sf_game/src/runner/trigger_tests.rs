@@ -179,3 +179,35 @@ fn a_dead_unit_leaves_the_panel_in_the_same_frame() {
     let after = r.frame_stats(Instant::now(), 1.0);
     assert_eq!((after.selected, after.panel), (0, None));
 }
+
+/// An inspected enemy is given its own faction and its own colour by the runner, an own thing the player's.
+#[test]
+fn an_inspected_enemy_is_given_its_owners_faction_and_colour() {
+    use crate::selection_panel::Panel;
+    use sf_data::units::Faction;
+    // The riflemen of both players stand in the same ford and see each other.
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    step_to(&mut r, 2);
+    let tint = |r: &super::Runner, owner: u8| {
+        crate::sidebar_pictures::tint(r.instancer.style().srgb(owner), r.light.params())
+    };
+    assert_ne!(tint(&r, 0), tint(&r, 1), "the players differ");
+    for (owner, faction) in [(0u8, Faction::Meridian), (1, Faction::Veyran)] {
+        let snap = r.snap.clone();
+        let mut views = snap.views().iter();
+        let seen = views.find(|v| v.owner.0 == owner && snap.seen(v.id));
+        let id = seen.expect("one in sight").id;
+        r.selection.clear();
+        r.selection.click(&snap, Some(id), false);
+        let Some(Panel::One(one)) = r.frame_stats(Instant::now(), 1.0).panel else {
+            panic!("one thing is the one form")
+        };
+        let livery = one.livery.expect("both players have a faction");
+        assert_eq!((livery.faction, livery.tint), (faction, tint(&r, owner)));
+        assert_eq!(one.other.is_some(), owner == 1);
+    }
+}

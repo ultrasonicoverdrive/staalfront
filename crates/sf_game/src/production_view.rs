@@ -19,6 +19,7 @@ use sf_ui::{Color, Face, Layer, Rect, Ui};
 use crate::construction_view::{bar_rects, front_edge};
 use crate::placement_view::GhostFrame;
 use crate::selection::Selection;
+use crate::selection_panel::Queue;
 use crate::sim_snapshot::SimSnapshot;
 
 /// The shipped look, read once.
@@ -297,60 +298,68 @@ pub fn status_tone(view: &FactoryView) -> Tone {
     }
 }
 
-/// The lines of the readout for the factory `title` with `view`: the status; the queue (the front item
-/// with its progress and the credits paid, then the others, equal ones in a row as one line,
-/// "2-4. 3x rifleman"); the rally cell; and last the unit the queue key would add (`next`, with its
-/// price and build ticks, said in seconds).
+/// The lines of the readout for the factory `title` with `view`: [`factory_lines`] of its queue
+/// ([`crate::selection_panel::queue_of`]).
 pub fn panel_lines(
     title: &str,
     view: Option<&FactoryView>,
     next: Option<(&str, u32, u32)>,
     name: &dyn Fn(Kind) -> String,
 ) -> Vec<Line> {
-    let mut lines = Vec::new();
-    match view {
-        None => lines.push(Line::new(
-            Part::Status,
-            format!("{title}: {}", factory_words().idle),
-            Tone::Plain,
-        )),
-        Some(v) => {
-            let status = format!("{title}: {}", status_words(v.status, name));
-            // Short, the reason stays and the name gives way: "waiting: credits - vehicle fac...".
-            let brief = format!("{} - {title}", status_short(v.status, name));
-            lines.push(Line::new(Part::Status, status, status_tone(v)).or_brief(brief));
-            let mut n = 0;
-            while let Some(item) = v.queue.get(n) {
-                let label = name(item.kind);
-                if n == 0 && v.front_ticks > 0 {
-                    // In short the progress comes first, so a long name never pushes it off the row.
-                    let percent = v.front_permille / 10;
-                    let brief = format!("1. {percent}% {label}");
-                    let text = format!("1. {label}  {percent}%  ({} credits paid)", v.front_paid);
-                    lines.push(Line::new(Part::Queue, text, Tone::Accent).or_brief(brief));
-                    n += 1;
-                    continue;
-                }
-                let equal = v.queue[n..]
-                    .iter()
-                    .take_while(|q| q.kind == item.kind)
-                    .count();
-                let text = match equal {
-                    1 => format!("{}. {label}", n + 1),
-                    _ => format!("{}-{}. {equal}x {label}", n + 1, n + equal),
-                };
-                let mut line = Line::new(Part::Queue, text, Tone::Plain);
-                line.items = equal;
-                lines.push(line);
-                n += equal;
-            }
-            // A cell number says nothing to a player; the flag on the map shows where. No rally point,
-            // no line.
-            if v.rally.is_some() {
-                let set = factory_words().rally_set.as_str();
-                lines.push(Line::new(Part::Foot, set, Tone::Plain));
-            }
+    let queue = view.map_or_else(Queue::idle, |v| crate::selection_panel::queue_of(v, name));
+    factory_lines(title, None, &queue, next)
+}
+
+/// The lines of the readout for the factory `title`: its status and the `state` it is in as a structure
+/// (being repaired, low power); the queue (the front item with its progress and the credits paid, then
+/// the others, equal ones in a row as one line, "2-4. 3x rifleman"); the rally point; and last the unit
+/// the queue key would add (`next`, with its price and build ticks, said in seconds). The words are the
+/// ones the panel already has: they are made once per frame.
+pub fn factory_lines(
+    title: &str,
+    state: Option<&str>,
+    queue: &Queue,
+    next: Option<(&str, u32, u32)>,
+) -> Vec<Line> {
+    let status = &queue.status;
+    // Short, the reason stays and the name gives way: "waiting: credits - vehicle fac...".
+    let brief = format!(
+        "{} - {title}",
+        status.brief.as_ref().unwrap_or(&status.text)
+    );
+    let text = format!("{title}: {}", status.text);
+    let mut lines = vec![Line::new(Part::Status, text, status.tone).or_brief(brief)];
+    lines.extend(state.map(|s| Line::new(Part::Status, s, Tone::Plain)));
+    let mut n = 0;
+    while let Some(item) = queue.tiles.get(n) {
+        let label = &item.name;
+        if let Some(permille) = item.permille {
+            // In short the progress comes first, so a long name never pushes it off the row.
+            let percent = permille / 10;
+            let brief = format!("{}. {percent}% {label}", n + 1);
+            let paid = queue.front_paid;
+            let text = format!("{}. {label}  {percent}%  ({paid} credits paid)", n + 1);
+            lines.push(Line::new(Part::Queue, text, Tone::Accent).or_brief(brief));
+            n += 1;
+            continue;
         }
+        let equal = queue.tiles[n..]
+            .iter()
+            .take_while(|t| t.kind == item.kind)
+            .count();
+        let text = match equal {
+            1 => format!("{}. {label}", n + 1),
+            _ => format!("{}-{}. {equal}x {label}", n + 1, n + equal),
+        };
+        let mut line = Line::new(Part::Queue, text, Tone::Plain);
+        line.items = equal;
+        lines.push(line);
+        n += equal;
+    }
+    // A cell number says nothing to a player; the flag on the map shows where. No rally point, no line.
+    if queue.rally {
+        let set = factory_words().rally_set.as_str();
+        lines.push(Line::new(Part::Foot, set, Tone::Plain));
     }
     if let Some((label, cost, ticks)) = next {
         let seconds = (ticks + sf_math::TICKS_PER_SECOND / 2) / sf_math::TICKS_PER_SECOND;

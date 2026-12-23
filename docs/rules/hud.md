@@ -74,9 +74,7 @@ A slot holds 7 rows (compact) or 6 (full). When the readout needs more, this giv
 4. the second row of the status.
 
 What still does not fit (UI scale 2 under long mission lines, where the slot has 2 to 4 rows) is counted in a last row "+N more" (`Readout::left_out`), the rally row and the next unit
-included. With six rows of mission text at UI scale 2 in
-1280 x 720 or 1536 x 864 there is no room for a row at all and the slot is not drawn while the messages stand (open point, second part of the HUD; no
-shipped map has such a text). Else nothing goes without a word: `a_full_queue_loses_nothing_without_a_word` reads the drawn texts for 0 to 5 queued, equal and different, at
+included. Under long mission text at UI scale 2 the mission lines give way, so that two rows of readout stay (below, "Mission lines over the slot"). Nothing goes without a word: `a_full_queue_loses_nothing_without_a_word` reads the drawn texts for 0 to 5 queued, equal and different, at
 1280 x 720, 1536 x 864 and 1920 x 1080 at UI scale 1 and 2, and at 800 x 600.
 
 ## The pictures
@@ -105,11 +103,20 @@ of a structure whole (`the_notice_strip_shows_its_longest_lines_whole`). The rep
 slot. The numbers are `production_look.ron` (`selection`, `panel`) and the build deck's own picture well and tile (`hud.ron`); the pictures are the deck's
 atlas blocks; only the large picture of one thing has a room of its own (below). Still one draw call.
 
-* **One thing** (a unit, a structure, something of another owner being inspected). The picture on the left (filtered to its exact size, below; a kind without a picture has its name there), on its right
+* **One thing** (a unit, a structure, something of another owner being inspected). The picture on the left (filtered to its exact size, below), on its right
   the name and the health as a number ("35 / 50") with a bar under them, then the readout rows: what it is doing ("moving", "cargo 4 / 20" for a harvester), and for
   something that is not ours the tag "enemy" in the warning tone, or "neutral" in the plain one for a civilian or a neutral object (`cursor::relation`, the rule of the cursor;
   no orders are shown for either). The bar is green from 60 %, amber from 25 %, red under that
   (`mid_permille`, `low_permille`); the number says the same, so colour is not the only sign. (A group's cell has only the bar: its length says it, not a number.)
+* **Whose picture.** The picture is the model of the **owner's** faction in the owner's team colour (`selection_panel::Livery`, `sandbox::faction_of_owner`: the rule the models on the
+  field follow), so an inspected Veyran tank is the Veyran model in its own colour. A role that only the other faction has a picture of (something captured) shows that one. Without a
+  picture (a role that has none, an owner without a faction such as a neutral one) the plate has no picture and no empty place for one
+  (`an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour`, `a_thing_without_a_picture_has_a_clean_plate`). A file that cannot be read is tried and reported once per kind;
+  the deck's small picture stands in when it is of the same faction.
+* **What a structure says** (`words.structure`): "under construction 42%" (with "waiting for credits" while it does), "being repaired" or "repair waits for credits", "being sold", and "low power"
+  while its owner uses more than it makes (not during a sale, which a shortage does not slow). A structure that stands with nothing of this has **no line**: it is never "idle". A factory that goes up or is being
+  sold has that as its status; one that is being repaired or short of power has a line more, in the text readout too. Idle is said of a factory with an empty queue only: it can be put to work.
+  **Not shown:** that a tower is firing. The snapshot has no target or shot of a structure (its order is always `Idle`), only the projectiles in flight, which would make the word flicker.
 * **A factory.** The same, with its status ("waiting for credits", short "waiting: credits"), the row "Rally point set" (no row without one) and the unit on offer as rows, and the queue as small tiles
   under them: the picture, and in the strip under it the item's number left and, for the front item, its percent right with the progress bar in the strip's lowest rows (the waiting
   colour while the factory waits). The tiles that do not fit are one last tile "+N". The credits paid and the equal-items merge of the text readout are not on the
@@ -129,8 +136,10 @@ atlas blocks; only the large picture of one thing has a room of its own (below).
   `bottom_extra_px` = 4 under it (tiles 66 and 58 px high, so the deck is as high as before and the plate's bars clear the stitch). A rally point is "Rally point set", or no line
   without one (a cell number says nothing to a player). The notice strip (its lines and a replay's verdict) is in the display face too, centred in its height. The objective box (`mission_notes::draw_in`) is the same panel plate with its stitched border and the display face
   (`mission_look.ron` has no colour for a back any more).
-* **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width), then
-  the whole panel, and the **text readout of the first part stands in its place** with all its rules ("+N more", the rows that give way). A panel whose readout rows would
+* **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width; it goes too when the name would be cut beside it, so at 1280 x 720 only things with a short name have
+  one: `every_name_is_whole_and_the_picture_gives_way_first`), then
+  the whole panel, and the **text readout of the first part stands in its place** with all its rules ("+N more", the rows that give way). The text is fitted to the width that is left beside the picture in the size it is drawn
+  (`selection_panel_view::fit_one`): a higher picture leaves less width, so the size grows only while everything still fits (`no_text_of_the_panel_leaves_the_plate`). A panel whose readout rows would
   be only "+N more" does not stand either. So nothing goes without a word: `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word` counts the queued items on the drawn
   texts (number tiles plus the last tile, or the text readout) at 6 sizes and scales, for 0 to 5 queued.
 * **Words** are `hud.ron` (`words`, `words.factory`). A unit's state is one word per order (`selection_panel::order_word`, without a catch-all): idle, holding, guarding; moving for a move, an
@@ -148,7 +157,7 @@ atlas blocks; only the large picture of one thing has a room of its own (below).
 * **`hud_edges`** (`settings.ron`, default false, an old file loads with the default): the row "HUD position: Centred / Screen edges" is the last row of the Accessibility page,
   so no row above it moves. Applied at once (`Change::HudEdges` to `Hud::set_hud_edges`) and at the start. Only changes a window wider than 16:9
   (`the_hud_position_setting_moves_the_frame_on_a_wide_window`).
-* **`--no-hud`**: `Hud::frame` builds nothing but the menu (no blocks, no notices, no result banner, no pictures read); the play rectangle is the whole window, for camera moves too. The world's own
+* **`--no-hud`**: the runner makes no `HudStats`, `Hud::frame` builds nothing but the menu (no blocks, no notices, no result banner, no pictures read); the play rectangle is the whole window, for camera moves too. The world's own
   rings and bars stay. `no_hud_draws_nothing_but_the_menu`; the picture `no_hud_1920x1080.jpg` is the match pixel for pixel (checked in the GPU test).
 
 ## Not done (after the second part)

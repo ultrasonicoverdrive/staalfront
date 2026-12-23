@@ -73,8 +73,18 @@
             needs: "needs a {name} first",
             needs_short: "needs {name}",
             stopped: "stopped",
-            not_standing: "not standing",
+            not_standing: "not working",
             rally_set: "rally point set",
+        ),
+        // What a structure of any kind is going through, on its own line. One that stands and has nothing
+        // to say has no line. `{percent}` is how far the construction is.
+        structure: (
+            constructing: "under construction {percent}%",
+            constructing_waits: "under construction {percent}%, waiting for credits",
+            repairing: "being repaired",
+            repair_waits: "repair waits for credits",
+            selling: "being sold",
+            low_power: "low power",
         ),
     ),
 

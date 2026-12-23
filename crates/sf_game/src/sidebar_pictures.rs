@@ -108,8 +108,6 @@ pub struct TilePictures {
     size: (u16, u16),
     /// By kind, ascending.
     slots: Vec<Slot>,
-    /// The master file of each slot's picture (the portrait reads it).
-    masters: Vec<String>,
 }
 
 /// The file entries of `faction` and the role kinds they are for.
@@ -192,10 +190,9 @@ impl TilePictures {
         entries.sort_by_key(|(kind, _)| *kind);
         let n = 2 * entries.len() as u32;
         // The files first: a set that cannot be read leaves the atlas alone.
-        let files: Vec<String> = entries.iter().map(|(_, e)| e.file_of(master)).collect();
-        let masters = files
+        let masters = entries
             .iter()
-            .map(|f| read_master(assets, f, master))
+            .map(|(_, e)| read_master(assets, &e.file_of(master), master))
             .collect::<Result<Vec<_>, _>>()?;
         let (block, size) = room
             .take(atlas, n, asked)
@@ -236,7 +233,6 @@ impl TilePictures {
             asked,
             size,
             slots,
-            masters: files,
         })
     }
 
@@ -277,20 +273,35 @@ impl TilePictures {
             .ok()
             .map(|i| self.slots[i].sprite)
     }
-
-    /// The master file of `kind`'s picture, if it has one.
-    fn master_of(&self, kind: Kind) -> Option<&str> {
-        self.slots
-            .binary_search_by_key(&kind, |s| s.kind)
-            .ok()
-            .map(|i| self.masters[i].as_str())
-    }
 }
 
-/// The large picture of the one selected thing (WP11.17i part two): one room in the atlas for the whole
-/// run, as large as a master picture and its mask beside each other, filled again only when the kind or
-/// the size changes. The file is read when the kind changes; the pixels are kept, so another size only
-/// filters them again. A size above the master's is drawn stretched: there is no finer picture.
+/// The master file of the picture of `kind` as `faction` has it. A role that only the other faction has a
+/// picture of (something captured) shows that one: there is no other model of it. `None` when nobody has
+/// one, and for `Neutral`.
+fn master_file(
+    manifest: &Manifest,
+    defs: &UnitDefs,
+    faction: Faction,
+    kind: Kind,
+) -> Option<String> {
+    let of = |f: Faction| {
+        let all = entries(manifest, defs, f).ok()?;
+        let entry = all.into_iter().find(|(k, _)| *k == kind)?.1;
+        Some(entry.file_of(Recipe::embedded().largest()))
+    };
+    let other = match faction {
+        Faction::Meridian => Faction::Veyran,
+        Faction::Veyran => Faction::Meridian,
+        Faction::Neutral => return None,
+    };
+    of(faction).or_else(|| of(other))
+}
+
+/// The large picture of the one selected thing, of any faction (WP11.17i part two): one room in the atlas
+/// for the whole run, as large as a master picture and its mask beside each other, filled again only when
+/// the kind, its faction or the size changes. The file is read when the kind changes; the pixels are kept,
+/// so another size only filters them again. A size above the master's is drawn stretched: there is no
+/// finer picture.
 #[derive(Clone, Debug, Default)]
 pub struct Portrait {
     room: Option<AtlasRect>,
@@ -298,6 +309,9 @@ pub struct Portrait {
     source: Option<Source>,
     /// What stands in the room: its size and where.
     made: Option<((u16, u16), Sprite)>,
+    /// The things without a large picture: there is none, or its file cannot be read (said once each, and
+    /// not tried again).
+    without: Vec<(Faction, Kind)>,
     /// How often a file was read and the room was filled (tests: not every frame).
     pub(crate) reads: u32,
     pub(crate) fills: u32,
@@ -307,8 +321,7 @@ pub struct Portrait {
 #[derive(Clone, Debug)]
 struct Source {
     of: (Faction, Kind),
-    /// `None`: it could not be read (said once, not tried again until another kind is shown).
-    pixels: Option<Vec<u8>>,
+    pixels: Vec<u8>,
 }
 
 impl Portrait {
@@ -323,27 +336,35 @@ impl Portrait {
         }
     }
 
-    /// The picture of `kind` in `set`'s faction at `size` pixels, made now when the room holds another.
+    /// The picture of `kind` as `faction` has it at `size` pixels, made now when the room holds another.
     /// `None` when the kind has no picture or its file cannot be read.
     pub fn sprite(
         &mut self,
         atlas: &mut Atlas,
         assets: &Path,
-        set: &TilePictures,
-        kind: Kind,
+        (faction, kind): (Faction, Kind),
         size: (u16, u16),
     ) -> Option<Sprite> {
         let room = self.room?;
-        let file = set.master_of(kind)?;
-        let of = (set.faction, kind);
+        let of = (faction, kind);
+        if self.without.contains(&of) {
+            return None;
+        }
         if self.source.as_ref().is_none_or(|s| s.of != of) {
-            self.reads += 1;
-            let pixels = read_master(assets, file, self.master)
-                .map_err(|e| eprintln!("sf_game: the large picture: {e}; the small one stands in"))
-                .ok();
+            let file = master_file(&Manifest::embedded(), &UnitDefs::embedded(), faction, kind);
+            let pixels = file.and_then(|file| {
+                self.reads += 1;
+                read_master(assets, &file, self.master)
+                    .map_err(|e| eprintln!("sf_game: the large picture: {e}"))
+                    .ok()
+            });
+            let Some(pixels) = pixels else {
+                self.without.push(of);
+                return None;
+            };
             (self.source, self.made) = (Some(Source { of, pixels }), None);
         }
-        let pixels = self.source.as_ref()?.pixels.as_ref()?;
+        let pixels = &self.source.as_ref()?.pixels;
         let size = match size.0 > self.master.0 || size.1 > self.master.1 {
             true => self.master,
             false => (size.0.max(1), size.1.max(1)),

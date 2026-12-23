@@ -2254,14 +2254,20 @@ impl Runner {
         if let Some((x, z)) = mission_camera {
             self.centre_camera(scale_factor, DVec2::new(x, z));
         }
+        if self.hud.is_hidden() {
+            // `--no-hud` draws none of it.
+            return HudStats::default();
+        }
+        // The panel first: the text readout has its words from it, so they are made once per frame.
+        let panel = self.selection_panel();
         HudStats {
             selected: self.selection.len() as u32,
             inspecting: self.selection.inspected().is_some(),
             build_line: self.build_line(now),
             notice_line: self.notice_line(now),
             money: self.money_hud(),
-            production: self.production_lines(),
-            panel: self.selection_panel(),
+            production: self.production_lines(panel.as_ref()),
+            panel,
             result: self.snap.match_result(),
             sidebar: self.sidebar_model(),
             replay: self.replay_hud(),
@@ -2606,17 +2612,25 @@ impl Runner {
             &self.selection,
             &crate::hud_layout::shipped_look().words,
             &|k| self.build.name_of(k),
+            &|owner| {
+                let faction = crate::sandbox::faction_of_owner(owner.0)?;
+                let colour = self.instancer.style().srgb(owner.0);
+                let tint = crate::sidebar_pictures::tint(colour, self.light.params());
+                Some(crate::selection_panel::Livery { faction, tint })
+            },
         )
     }
 
-    /// The lines of the queue readout of the selected factory (WP6.5).
-    fn production_lines(&self) -> Vec<crate::production_view::Line> {
-        if self.replay.is_some() {
+    /// The lines of the queue readout of the selected factory (WP6.5), the one `panel` shows.
+    fn production_lines(
+        &self,
+        panel: Option<&crate::selection_panel::Panel>,
+    ) -> Vec<crate::production_view::Line> {
+        let Some(crate::selection_panel::Panel::One(one)) = panel else {
             return Vec::new();
-        }
-        let Some((id, function)) =
-            crate::production_view::selected_factory(&self.snap, &self.selection)
-        else {
+        };
+        let selected = crate::production_view::selected_factory(&self.snap, &self.selection);
+        let (Some(queue), Some((_, function))) = (&one.queue, selected) else {
             return Vec::new();
         };
         let menu = self.production_menu(function);
@@ -2624,16 +2638,8 @@ impl Runner {
             let (cost, ticks) = self.snap.menu().price_of(k)?;
             Some((self.build.name_of(k), cost, ticks))
         });
-        let title = self
-            .snap
-            .get(id)
-            .map_or_else(String::new, |v| self.build.name_of(v.kind));
-        crate::production_view::panel_lines(
-            &title,
-            self.snap.factory_of(id),
-            next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t)),
-            &|k| self.build.name_of(k),
-        )
+        let next = next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t));
+        crate::production_view::factory_lines(&one.name, one.state.as_deref(), queue, next)
     }
 
     /// The progress bars under the factories and the rally flags (WP6.5).

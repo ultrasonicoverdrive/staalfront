@@ -8,14 +8,15 @@
 //! [`draw`] makes the plate as high as its parts need, on the lower edge of the area it is given, or
 //! returns `false` when the parts do not fit: the caller then draws the plain text readout
 //! ([`crate::production_view::rows`]), which counts what it leaves out, so nothing goes without a word.
-//! A picture gives way first (the text keeps the whole width), then the second row of a group.
+//! A picture gives way first (the text keeps the whole width, and a name is never cut beside a picture),
+//! then the second row of a group.
 
 use sf_data::production_look::ProductionLook;
 use sf_sim::Kind;
 use sf_ui::{Color, Rect, Ui};
 
 use crate::production_view::{self, FACE, Line, Part, Tone, sentence};
-use crate::selection_panel::{self, Group, One, Panel, Tile};
+use crate::selection_panel::{self, Group, Livery, One, Panel, Tile};
 use crate::sidebar_pictures::{self, Pictures, Sprite};
 
 /// Everything [`draw`] needs besides the model and the room.
@@ -58,8 +59,9 @@ pub fn health_colour(look: &ProductionLook, permille: u16) -> (u8, u8, u8, u8) {
     }
 }
 
-/// Gives the large picture of a kind at a size in pixels; `None` = the deck's small one stands in.
-pub type LargePicture<'a> = &'a mut dyn FnMut(&mut Ui, Kind, (u16, u16)) -> Option<Sprite>;
+/// Gives the picture of a kind as a faction has it, for a size in pixels; `None` = there is none.
+pub type LargePicture<'a> =
+    &'a mut dyn FnMut(&mut Ui, (Livery, Kind), (u16, u16)) -> Option<Sprite>;
 
 /// Draws `panel` on the lower edge of `area`; `false` when it does not fit (nothing is drawn then).
 /// `large` is asked for the picture of a single thing, once, when it is drawn.
@@ -146,89 +148,137 @@ fn tile_h(d: &Draw) -> f32 {
 
 /// How a single thing's plate is laid out.
 struct OnePlan {
-    /// The picture stands on its plate, left of the text.
-    with_picture: bool,
+    /// The picture's size, on its plate left of the text; `None` = no picture.
+    picture: Option<(f32, f32)>,
     rows: Vec<production_view::Row>,
     /// Where the readout rows begin, from the plate's top.
     rows_at: f32,
     total: f32,
 }
 
-fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw) -> Option<OnePlan> {
+/// The width the parts beside a picture `picture` get in a plate `plate_w` wide: where they begin from the
+/// plate's inside, and how wide they are. The fitting and the drawing both ask it.
+fn beside(plate_w: f32, picture: Option<(f32, f32)>, d: &Draw) -> (f32, f32) {
+    let (m, gap) = (
+        px(d, d.look.selection.margin_px),
+        px(d, d.look.selection.gap_px),
+    );
+    let left = picture.map_or(0.0, |(w, _)| w + gap);
+    (left, plate_w - 2.0 * m - left)
+}
+
+/// The width of the health numbers and the space before them; 0 without any.
+fn health_room(ui: &Ui, one: &One, d: &Draw) -> f32 {
+    let s = &d.look.selection;
+    health_text(one).map_or(0.0, |t| {
+        width(ui, &t, px(d, s.small_px)).0 + px(d, s.gap_px)
+    })
+}
+
+fn health_text(one: &One) -> Option<String> {
+    one.health.map(|(hp, max)| format!("{hp} / {max}"))
+}
+
+/// The plate with the picture in the size `picture` (or without one); `None` when the parts do not fit
+/// beside it, or the name would have to be cut.
+fn fit_one(
+    ui: &Ui,
+    one: &One,
+    lines: &[Line],
+    area: Rect,
+    d: &Draw,
+    picture: Option<(f32, f32)>,
+) -> Option<OnePlan> {
     let (p, s) = (&d.look.panel, &d.look.selection);
     let (m, gap) = (px(d, s.margin_px), px(d, s.gap_px));
     let bar_gap = (gap * 0.5).round();
     let row = px(d, p.line_px);
     let half = (px(d, p.pad_px) * 0.5).round();
-    let bar_h = px(d, s.bar_height_px).max(1.0);
-    let lines = one_lines(one, d);
-    let tiles = one.queue.as_ref().filter(|q| !q.tiles.is_empty());
-    let head = m
-        + row
-        + if one.health.is_some() {
-            bar_gap + bar_h
-        } else {
-            0.0
-        };
-    let foot = if tiles.is_some() {
-        bar_gap + tile_h(d) + m
-    } else {
-        m
-    };
-    for with_picture in [true, false] {
-        let portrait = px(d, s.portrait_min_px).max(1.0);
-        let left = if with_picture {
-            (portrait.min(px(d, s.portrait_max_px)) * d.well.0 / d.well.1).round() + gap
-        } else {
-            0.0
-        };
-        let tw = area.w - 2.0 * m - left;
-        if tw <= 0.0 {
-            continue;
-        }
-        let room = area.h - head - foot;
-        let (rows, rows_h) = if lines.is_empty() {
-            (Vec::new(), 0.0)
-        } else {
-            // The readout's rows carry their own half padding in `rows`; this plate has its margins.
-            let pad = px(d, p.pad_px);
-            let production_view::Readout { rows, left_out } = production_view::rows(
-                ui,
-                None,
-                &lines,
-                d.look,
-                (tw + 2.0 * pad, room + 2.0 * half),
-                d.scale,
-            );
-            let h = rows.len() as f32 * row;
-            // A readout that leaves something out is none: the plain text readout, which has the whole
-            // slot, is better then.
-            if rows.is_empty() || h > room || left_out > 0 {
-                continue;
-            }
-            (rows, h)
-        };
-        let mut total = head + rows_h + foot;
-        if with_picture {
-            total = total.max(2.0 * m + portrait);
-        }
-        if total > area.h {
-            continue;
-        }
-        return Some(OnePlan {
-            with_picture,
-            rows,
-            rows_at: head,
-            total,
-        });
+    let (_, tw) = beside(area.w, picture, d);
+    if tw <= 0.0 {
+        return None;
     }
-    None
+    if picture.is_some() {
+        let name = width(ui, &sentence(&one.name), px(d, s.name_px)).0;
+        if name + health_room(ui, one, d) > tw {
+            return None;
+        }
+    }
+    let health = match one.health {
+        Some(_) => bar_gap + px(d, s.bar_height_px).max(1.0),
+        None => 0.0,
+    };
+    let head = m + row + health;
+    let foot = match one.queue.as_ref().filter(|q| !q.tiles.is_empty()) {
+        Some(_) => bar_gap + tile_h(d) + m,
+        None => m,
+    };
+    let room = area.h - head - foot;
+    let mut rows = Vec::new();
+    if !lines.is_empty() {
+        // The readout's rows carry their own half padding in `rows`; this plate has its margins.
+        let pad = px(d, p.pad_px);
+        let size = (tw + 2.0 * pad, room + 2.0 * half);
+        let readout = production_view::rows(ui, None, lines, d.look, size, d.scale);
+        // A readout that leaves something out is none: the plain text readout, which has the whole
+        // slot, is better then.
+        if readout.rows.is_empty() || readout.left_out > 0 {
+            return None;
+        }
+        rows = readout.rows;
+    }
+    let rows_h = rows.len() as f32 * row;
+    let total = (head + rows_h + foot).max(picture.map_or(0.0, |(_, h)| 2.0 * m + h));
+    (rows_h <= room && total <= area.h).then_some(OnePlan {
+        picture,
+        rows,
+        rows_at: head,
+        total,
+    })
+}
+
+/// How a single thing's plate is laid out: with a picture as high as the plate's inside, between
+/// `portrait_min_px` and `portrait_max_px`, while everything fits beside it; else (`with_picture` is
+/// false, or it does not) without one. A larger picture leaves the text less width, which can make more
+/// rows and a higher plate, so the size is grown until both agree; the last size that fits stands.
+fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, with_picture: bool) -> Option<OnePlan> {
+    let s = &d.look.selection;
+    let lines = one_lines(one, d);
+    let mut best = None;
+    if with_picture {
+        let most = px(d, s.portrait_max_px).max(1.0);
+        let mut h = px(d, s.portrait_min_px).clamp(1.0, most);
+        loop {
+            let size = ((h * d.well.0 / d.well.1).round(), h);
+            let Some(plan) = fit_one(ui, one, &lines, area, d, Some(size)) else {
+                break;
+            };
+            let inside = (plan.total - 2.0 * px(d, s.margin_px)).min(most).round();
+            best = Some(plan);
+            if inside <= h {
+                break;
+            }
+            h = inside;
+        }
+    }
+    best.or_else(|| fit_one(ui, one, &lines, area, d, None))
 }
 
 fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw, large: LargePicture) -> bool {
-    let Some(plan) = plan_one(ui, one, area, d) else {
+    let Some(mut plan) = plan_one(ui, one, area, d, one.livery.is_some()) else {
         return false;
     };
+    let mut sprite = None;
+    if let (Some((w, h)), Some(livery)) = (plan.picture, one.livery) {
+        sprite = large(ui, (livery, one.kind), (w as u16, h as u16)).map(|s| (s, livery.tint));
+        if sprite.is_none() {
+            // Nothing to show: a plate without a hole where the picture would be.
+            let Some(bare) = plan_one(ui, one, area, d, false) else {
+                return false;
+            };
+            plan = bare;
+        }
+    }
     let (p, s) = (&d.look.panel, &d.look.selection);
     let (m, gap) = (px(d, s.margin_px), px(d, s.gap_px));
     let bar_gap = (gap * 0.5).round();
@@ -238,30 +288,22 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw, large: LargePicture) -
     let bar_h = px(d, s.bar_height_px).max(1.0);
     let plate = Rect::new(area.x, area.bottom() - plan.total, area.w, plan.total);
     ui.panel_rect(plate);
-    let mut left = 0.0;
-    if plan.with_picture {
-        // The picture on the dark plate of the deck's tiles, as high as the panel's inside (at most the
-        // portrait's largest), filtered to exactly that size.
+    if let (Some((w, h)), Some((sprite, tint))) = (plan.picture, sprite) {
+        // The picture on the dark plate of the deck's tiles, which is as high as the panel's inside.
         let inside = plan.total - 2.0 * m;
-        let ph = inside.min(px(d, s.portrait_max_px)).round();
-        let pw = (ph * d.well.0 / d.well.1).round();
-        let back = Rect::new(plate.x + m, plate.y + m, pw, inside);
+        let back = Rect::new(plate.x + m, plate.y + m, w, inside);
         ui.fill(back, d.tile_back);
-        let rect = Rect::new(back.x, back.y + ((inside - ph) * 0.5).round(), pw, ph);
-        let sharp = large(ui, one.kind, (pw as u16, ph as u16));
-        match (sharp, d.pictures) {
-            (Some(sprite), Some(p)) => sidebar_pictures::draw(ui, rect, sprite, p.tint),
-            _ => picture(ui, rect, one.kind, &one.name, d),
-        }
-        left = pw + gap;
+        let rect = Rect::new(back.x, back.y + ((inside - h) * 0.5).round(), w, h);
+        sidebar_pictures::draw(ui, rect, sprite, tint);
     }
-    let (tx, tw) = (plate.x + m + left, plate.w - 2.0 * m - left);
+    let (left, tw) = beside(plate.w, plan.picture, d);
+    let tx = plate.x + m + left;
     // The name left, the health numbers right.
     let small = px(d, s.small_px);
-    let hp_text = one.health.map(|(hp, max)| format!("{hp} / {max}"));
+    let hp_text = health_text(one);
     let hp_w = hp_text.as_ref().map_or(0.0, |t| width(ui, t, small).0);
     let name_px = px(d, s.name_px);
-    let room = tw - if hp_w > 0.0 { hp_w + gap } else { 0.0 };
+    let room = tw - health_room(ui, one, d);
     let name = ui.shorten_in(FACE, &sentence(&one.name), name_px, room.max(0.0));
     let (_, name_h) = width(ui, &name, name_px);
     let colour = match &one.other {

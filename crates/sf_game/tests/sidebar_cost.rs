@@ -190,3 +190,107 @@ fn the_cost_of_the_sidebar_per_frame() {
         }
     }
 }
+
+/// What the selection panel costs per frame (WP11.17i part two): the whole HUD frame with a barracks with a
+/// full queue selected, less the same frame with nothing selected, and the panel's words alone. The large
+/// picture is made in the first frame and stands in the atlas after that, as in the game.
+#[test]
+#[ignore = "a timing: run with --release -- --ignored --nocapture"]
+fn the_cost_of_the_selection_panel_per_frame() {
+    use sf_game::hud::{Hud, HudStats};
+    use sf_game::selection_panel::{self, Livery, Panel};
+    use sf_render::camera::DVec2;
+    const FRAMES: u32 = 4000;
+    let assets = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let defs = UnitDefs::embedded();
+    let kind = |id: &str| Kind(defs.kind_of(id).unwrap());
+    let r = run(0);
+    let mut world = world(&defs, 0);
+    let mut views = world
+        .snapshot()
+        .iter()
+        .copied()
+        .collect::<Vec<_>>()
+        .into_iter();
+    let barracks = views.find(|v| v.kind == kind("barracks")).unwrap().id;
+    for _ in 0..5 {
+        let command = Command::QueueUnit {
+            factory: barracks,
+            kind: kind("rifleman"),
+        };
+        world.schedule(world.tick(), ME, command).unwrap();
+    }
+    world.step();
+    world.step();
+    let snap = SimSnapshot::capture(&world);
+    let mut selection = sf_game::selection::Selection::new(ME);
+    selection.click(&snap, Some(barracks), false);
+    let words = &sf_game::hud_layout::shipped_look().words;
+    let tint = sf_ui::Color(191, 47, 47, 255);
+    let livery = |_| {
+        Some(Livery {
+            faction: Faction::Meridian,
+            tint,
+        })
+    };
+    let made = || {
+        let name = |k| r.catalog.name_of(k);
+        let panel = selection_panel::build(&snap, &selection, words, &name, &livery);
+        let Some(Panel::One(one)) = &panel else {
+            panic!("the barracks: {panel:?}")
+        };
+        let queue = one.queue.as_ref().unwrap();
+        assert_eq!(queue.tiles.len(), 5);
+        let next = Some(("rifleman", 100, 60));
+        let lines = sf_game::production_view::factory_lines(&one.name, None, queue, next);
+        (panel, lines)
+    };
+    let mut hud = Hud::new(&assets());
+    // The slot stands beside the minimap, which needs a renderer; without one there is no slot to draw in.
+    let options = sf_render::GpuOptions::test_hardware();
+    let renderer = sf_render::Renderer::headless(64, 64, &options).expect("a GPU adapter");
+    hud.attach(&renderer, &sf_data::map::generate::generate(64, 64, 1));
+    assert_eq!(
+        hud.set_sidebar_pictures_from(assets, Faction::Meridian, tint),
+        None
+    );
+    let config = sf_render::CameraConfig {
+        map_size: DVec2::new(64.0, 64.0),
+        ..sf_render::CameraConfig::default()
+    };
+    let mut camera = sf_render::Camera::new(config, 1920, 1080);
+    let ghosts = sf_game::fog_view::GhostBook::new();
+    let mean = |f: &mut dyn FnMut()| {
+        let t = Instant::now();
+        (0..FRAMES).for_each(|_| f());
+        t.elapsed().as_nanos() as f64 / f64::from(FRAMES) / 1000.0
+    };
+    for round in 0..3 {
+        let words_us = mean(&mut || {
+            std::hint::black_box(made());
+        });
+        let mut frame = |selected: bool| {
+            mean(&mut || {
+                let (panel, production) = match selected {
+                    true => made(),
+                    false => (None, Vec::new()),
+                };
+                let stats = HudStats {
+                    selected: u32::from(selected),
+                    panel,
+                    production,
+                    sidebar: Some(r.model()),
+                    ..HudStats::default()
+                };
+                let (input, size) = (UiInput::default(), (1920, 1080));
+                hud.frame_from(input, size, 1.0, &mut camera, &snap, &ghosts, stats, None);
+            })
+        };
+        let (without, with) = (frame(false), frame(true));
+        println!(
+            "round {round}: HUD frame without a selection {without:.1} us, with {with:.1} us, \
+             panel {:.1} us of which its words {words_us:.1} us",
+            with - without
+        );
+    }
+}
