@@ -758,8 +758,8 @@ fn style_extent(style: &Style, models: &ModelSet) -> (f32, f32) {
     (footprint.max(reach), tallest.max(reach))
 }
 
-/// What a unit's model looks like to the culling, the level selection and
-/// the picking: a box in the unit's frame, and the scale of its mesh.
+/// What a unit's model looks like to the level selection, the picking, the
+/// selection marks and the contact shadow: a box in the unit's frame, and the scale of its mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ShapeGeom {
     /// `(along the facing, height from the ground, across)` of the click box.
@@ -1131,9 +1131,6 @@ impl Instancer {
         .map(|p| p.to_array())
     }
 
-    /// The look of shape `shape` to the culling, the level selection and
-    /// the picking: the model's real bounds (finest level) if it has them,
-    /// else the style's shape size.
     /// The model's box as drawn in the last frame: [`Instancer::geom`]'s size and
     /// footprint offset times the frame's model scale (1 before any frame). The model
     /// is scaled about the unit's origin, so the offset grows with it.
@@ -1152,13 +1149,24 @@ impl Instancer {
         )
     }
 
+    /// The look of shape `shape` to the level selection, the picking, the selection marks and the contact shadow: the
+    /// model's real box (finest level) in its rest pose if it has one, else the style's shape size. A skinned model
+    /// is a man in his stance here, not the box of all his clips (WP11.13c). The culling does not go by it: its
+    /// margins come from [`ModelBounds::reach`](crate::model::ModelBounds::reach) (`style_extent`).
     fn geom(&self, shape: u8) -> ShapeGeom {
         let s = self.style.shape(shape);
         match self.models.model(shape).bounds() {
             Some(b) => ShapeGeom {
-                size: [b.max.x - b.min.x, b.max.y.max(0.01), b.max.z - b.min.z],
-                offset: [0.5 * (b.min.x + b.max.x), 0.5 * (b.min.z + b.max.z)],
-                diameter: b.diameter(),
+                size: [
+                    b.rest_max.x - b.rest_min.x,
+                    b.rest_max.y.max(0.01),
+                    b.rest_max.z - b.rest_min.z,
+                ],
+                offset: [
+                    0.5 * (b.rest_min.x + b.rest_max.x),
+                    0.5 * (b.rest_min.z + b.rest_max.z),
+                ],
+                diameter: b.rest_diameter(),
                 scale: [1.0; 3],
             },
             None => ShapeGeom {
@@ -2531,6 +2539,8 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::splat(-1.0),
             max: Vec3::splat(1.0),
+            rest_min: Vec3::splat(-1.0),
+            rest_max: Vec3::splat(1.0),
             reach: 2.0,
         };
         // Shape 0: two parts over one mesh at both levels. Shape 1: a plain
@@ -2562,6 +2572,58 @@ mod tests {
         let cam = camera(1.0, (32.0, 32.0), 64.0);
         inst.build(&Frustum::from_view_proj(cam.view_proj()), 0.0, |_, _| 0.0);
         assert_eq!(inst.mesh_instances(shared).len(), 8);
+    }
+
+    /// The level of detail goes by the box of the stance, not by the box of all poses of all clips (WP11.13c): two
+    /// models with one box, the second small in its stance, are drawn at different levels from the same distance.
+    #[test]
+    fn the_level_of_detail_goes_by_the_stance_not_by_the_box_of_all_poses() {
+        use crate::mesh::MeshData;
+        use crate::model::{ModelBounds, ModelLods, RigPart};
+        let mesh = |n: usize| MeshId((crate::model::BUILTIN_MESHES + n) as u16);
+        let chain = |near: usize, rest: f32| {
+            let level = |n| {
+                vec![RigPart {
+                    mesh: mesh(n),
+                    parent: None,
+                    rest: Mat4::IDENTITY,
+                    joint: crate::model::Joint::Fixed,
+                }]
+            };
+            let bounds = ModelBounds {
+                min: Vec3::splat(-1.0),
+                max: Vec3::splat(1.0),
+                rest_min: Vec3::splat(-rest),
+                rest_max: Vec3::splat(rest),
+                reach: 2.0,
+            };
+            ModelLods::with_parts(vec![level(near), level(near + 1)], vec![50.0], bounds).unwrap()
+        };
+        let set = ModelSet::new(
+            vec![MeshData::cube(); 4],
+            vec![chain(0, 1.0), chain(2, 0.015)],
+        )
+        .unwrap();
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_models(set);
+        inst.update_tick([0, 1].map(|shape| {
+            let at = v2(30 + 4 * i32::from(shape), 32);
+            let mut m = motion(at, at, 0, 0);
+            m.shape = shape;
+            m
+        }));
+        let cam = camera(0.0, (32.0, 32.0), 64.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let view = FrameView {
+            eye: Some(crate::model::EyeView::from_view_proj(
+                cam.view_proj(),
+                720.0,
+            )),
+            ..FrameView::models_only(&frustum, 0.0)
+        };
+        inst.build_frame(&view, |_, _| 0.0);
+        let drawn = [0, 1, 2, 3].map(|n| inst.mesh_instances(mesh(n)).len());
+        assert_eq!(drawn, [1, 0, 0, 1], "near and far mesh of each model");
     }
 
     /// An instancer with the real heavy tank of set v4 as every shape (two muzzles on the barrel).
@@ -2625,6 +2687,8 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::splat(-3.0),
             max: Vec3::splat(3.0),
+            rest_min: Vec3::splat(-3.0),
+            rest_max: Vec3::splat(3.0),
             reach: 6.0,
         };
         let chain = ModelLods::with_parts(vec![parts], vec![], bounds).unwrap();

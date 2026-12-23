@@ -3,7 +3,7 @@
 //! game's own camera at its start zoom.
 //!
 //! The scene is the one `--anim-trial` builds: the roster of `with_trial(UnitDefs)`, the book of the run
-//! (`anim_book::new_book`, so the stride speed comes through `trial_strides` exactly as in the runner), the
+//! (`anim_book::new_book`, so the stride speed comes through `model_strides` exactly as in the runner), the
 //! rifleman of the Meridian look, and a walker that moves at the speed the simulation gives the rifleman
 //! (`speed_per_tick`, 2.8 m/s). Slots: 1 idle, 2 walks, 3 fires, 4 died at `DIED_FIRST` (held), 5 dies at
 //! `DIED_LATER` (half way). Everything else is the production path (`AnimBook::feed`, `on_fire`,
@@ -94,8 +94,8 @@ fn trial() -> Trial {
     let mut shadows = ShadowLook::embedded();
     shadows.enabled = false;
     inst.set_shadow_look(shadows);
-    // The book of the run: the stride speed arrives through `trial_strides`, not by hand.
-    let book = new_book(true, Some(&roster), TICK);
+    // The book of the run: the stride speed arrives through `model_strides`, not by hand.
+    let book = new_book(Some(&roster), TICK);
     Trial {
         inst,
         book,
@@ -342,28 +342,35 @@ fn at_a_far_zoom_the_states_still_read() {
 }
 
 impl Trial {
-    /// The bounding diameter of the model in metres and the level the chain picks for it at `px_per_m`.
+    /// The diameter of the model's stance in metres and the level the chain picks for it at `px_per_m`.
     fn level_at(&self, px_per_m: f32) -> (f32, u8) {
-        let diameter = self.chain.bounds().expect("a model with bounds").diameter();
+        let diameter = self
+            .chain
+            .bounds()
+            .expect("a model with bounds")
+            .rest_diameter();
         (diameter, self.chain.ideal(diameter * px_per_m))
     }
 }
 
 /// The level the figure is drawn at, by the chain of the file (`ModelLods::ideal`, the function the instancer
-/// uses) with `lod_px: [60, 30]` of `models.ron`, as every other pack has it. The size is the bounding
-/// diameter, which holds every pose of every clip (4.3 m for this file), times the pixels a metre. The rifle is
-/// in levels 0 and 1; level 2 has none and starts under 7 px a metre, a figure about 12 px tall.
+/// uses) with `lod_px: [60, 30]` of `models.ron`, as every other pack has it. The size is the diameter of the box of the
+/// stance (2.38 m for this file; until WP11.13c that of all poses of all clips, 4.32 m, a level finer) times the pixels
+/// a metre. The rifle is in levels 0 and 1; level 2 has none and starts under 12.6 px a metre, a figure about 22 px tall.
 #[test]
 fn the_switch_sizes_keep_the_rifle_from_the_start_zoom_to_a_far_zoom() {
     let t = trial();
     assert_eq!(t.chain.switch_px(), &[60.0, 30.0]);
     let (diameter, _) = t.level_at(1.0);
-    assert!((diameter - 4.32).abs() < 0.05, "{diameter}");
+    assert!((diameter - 2.38).abs() < 0.03, "{diameter}");
     assert_eq!(t.level_at(64.0).1, 0, "close up: the full figure");
-    assert_eq!(t.level_at(19.2).1, 0, "the game's start zoom on 1280x720");
-    assert_eq!(t.level_at(11.0).1, 1, "far zoom: the rifle box");
-    assert_eq!(t.level_at(7.5).1, 1);
-    assert_eq!(t.level_at(5.0).1, 2, "a figure 9 px tall: no rifle");
+    assert_eq!(
+        t.level_at(19.2).1,
+        1,
+        "the game's start zoom on 1280x720: the rifle box"
+    );
+    assert_eq!(t.level_at(13.0).1, 1);
+    assert_eq!(t.level_at(11.0).1, 2, "far zoom: no rifle");
 }
 
 #[test]

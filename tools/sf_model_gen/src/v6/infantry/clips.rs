@@ -1,0 +1,657 @@
+//! The clips of the infantry (WP11.13c): the poses of `assets/design/infantry_clips_v6.ron` solved into the turns of the
+//! bones, one key per baked frame. `docs/rules/infantry_v6.md`.
+//!
+//! A pose says where the hips, the feet and the rifle are and how far the chest and the head are turned; the legs bend to
+//! reach the feet and the arms to reach the rifle (two bones, the law of cosines), so a planted boot stays planted and the
+//! hands stay on the rifle. `walk` is made from the numbers of a gait, the other clips from key poses.
+//!
+//! Only `+ - * /` and `sqrt` on `f64` (no `sin`, `cos`, `powi`, no fused multiply), so the bytes are the same on every
+//! platform. A turn is written as twice the tangent of half its angle, which needs none of them.
+
+use serde::Deserialize;
+
+use super::rig::{BONES, Skeleton, bone};
+use super::{V, cross, dot, unit};
+use crate::kit::P;
+use crate::paint::out::{SkinChannel, SkinClip, SkinKeys};
+
+/// The shipped file.
+pub const CLIPS_RON: &str = include_str!("../../../../../assets/design/infantry_clips_v6.ron");
+
+/// Frames a second the engine bakes a clip at (`sf_render::skin::BAKE_FPS`, pinned by a test): a key per frame, so every
+/// baked row is a solved pose.
+pub const FPS: i32 = 30;
+
+/// The names the engine plays (`sf_render::anim::CLIP_NAMES`, pinned by a test), in the order of the file.
+pub const NAMES: [&str; 4] = ["idle", "walk", "fire", "die"];
+
+/// The limbs: top, bend and end.
+pub const LIMBS: [[&str; 3]; 4] = [
+    ["shoulder_l", "elbow_l", "hand_l"],
+    ["shoulder_r", "elbow_r", "hand_r"],
+    ["hip_l", "knee_l", "ankle_l"],
+    ["hip_r", "knee_r", "ankle_r"],
+];
+
+/// How hard the bend of a limb is held where the stance has it, against the push of a pose (`knee_l`): the scale of that
+/// field, stated in the file.
+const POLE: f64 = 300.0;
+
+/// How the pose before a key goes over into it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum Ease {
+    #[default]
+    Smooth,
+    In,
+    Out,
+    Linear,
+}
+
+impl Ease {
+    fn at(self, t: f64) -> f64 {
+        match self {
+            Ease::Smooth => smooth(t),
+            Ease::In => t * t,
+            Ease::Out => t * (2.0 - t),
+            Ease::Linear => t,
+        }
+    }
+}
+
+macro_rules! pose {
+    (places: $($p:ident),*; turns: $($t:ident),*; shares: $($s:ident),*; roll: $r:ident) => {
+        /// A pose as the file writes it: differences from the stance. The fields are explained at the top of the file.
+        #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+        #[serde(deny_unknown_fields, default)]
+        pub struct Pose {
+            $(pub $p: P,)*
+            $(pub $t: P,)*
+            $(pub $s: i32,)*
+            pub $r: i32,
+        }
+
+        /// A pose between two of the file: mm, thousandths of a turn, and shares of one.
+        #[derive(Clone, Debug, Default)]
+        struct Targets {
+            $($p: V,)*
+            $($t: V,)*
+            $($s: f64,)*
+            $r: f64,
+        }
+
+        impl Pose {
+            fn targets(&self) -> Targets {
+                Targets {
+                    $($p: self.$p.map(f64::from),)*
+                    $($t: self.$t.map(f64::from),)*
+                    $($s: f64::from(self.$s) / 1000.0,)*
+                    $r: f64::from(self.$r),
+                }
+            }
+
+            fn check(&self) -> Result<(), String> {
+                $(if self.$p.iter().any(|v| !(-2000..=2000).contains(v)) {
+                    return Err(format!("{}: {:?} is over 2 m", stringify!($p), self.$p));
+                })*
+                $(if self.$t.iter().any(|v| !(-20_000..=20_000).contains(v)) {
+                    return Err(format!("{}: {:?} must be within 20000", stringify!($t), self.$t));
+                })*
+                $(if !(0..=1000).contains(&self.$s) {
+                    return Err(format!("{}: {} must be 0 to 1000", stringify!($s), self.$s));
+                })*
+                if !(-20_000..=20_000).contains(&self.$r) {
+                    return Err(format!("{}: {} must be within 20000", stringify!($r), self.$r));
+                }
+                Ok(())
+            }
+        }
+
+        impl Targets {
+            fn mix(&self, to: &Self, t: f64) -> Self {
+                Self {
+                    $($p: mix(self.$p, to.$p, t),)*
+                    $($t: mix(self.$t, to.$t, t),)*
+                    $($s: self.$s + (to.$s - self.$s) * t,)*
+                    $r: self.$r + (to.$r - self.$r) * t,
+                }
+            }
+        }
+    };
+}
+
+pose! {
+    places: pelvis, foot_l, foot_r, knee_l, knee_r, rifle, rifle_aim, hand_l, hand_r, elbow_l, elbow_r;
+    turns: pelvis_turn, chest_turn, head_turn, foot_l_turn, foot_r_turn;
+    shares: dropped, free_l, free_r;
+    roll: rifle_roll
+}
+
+/// A key pose.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    pub at: i32,
+    #[serde(default)]
+    pub ease: Ease,
+    pub pose: Pose,
+}
+
+/// A clip of key poses.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Keyed {
+    pub ms: i32,
+    pub keys: Vec<Key>,
+}
+
+/// The jog. The fields are explained in the file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Walk {
+    pub ms: i32,
+    pub stance: i32,
+    pub travel_mm: i32,
+    pub front_mm: i32,
+    pub track_mm: i32,
+    pub toe_mm: i32,
+    pub heel_from: i32,
+    pub heel_up: i32,
+    pub lift_mm: i32,
+    pub swing_pitch: i32,
+    pub swing_peak: i32,
+    pub hip_fwd_mm: i32,
+    pub hip_drop_mm: i32,
+    pub bob_mm: i32,
+    pub sway_mm: i32,
+    pub hip_yaw: i32,
+    pub hip_lean: i32,
+    pub lean: i32,
+    pub head_lean: i32,
+    pub nod: i32,
+    pub chest_twist: i32,
+    pub chest_yaw: i32,
+    pub chest_roll: i32,
+    pub rifle: P,
+    pub rifle_aim: P,
+    pub rifle_bob_mm: i32,
+}
+
+impl Walk {
+    /// The speed the planted boot goes back at, m/s: the ground speed the clip fits at rate 1.
+    pub fn speed(&self) -> f64 {
+        f64::from(self.travel_mm) * 1000.0 / (f64::from(self.stance) * f64::from(self.ms))
+    }
+}
+
+/// The clip file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clips {
+    pub idle: Keyed,
+    pub walk: Walk,
+    pub fire: Keyed,
+    pub die: Keyed,
+}
+
+impl Clips {
+    /// Parse and check a file.
+    ///
+    /// # Errors
+    /// What is wrong with it, naming the field.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Clips = ron::from_str(text).map_err(|e| e.to_string())?;
+        for (name, k, loops) in [
+            ("idle", &c.idle, true),
+            ("fire", &c.fire, false),
+            ("die", &c.die, false),
+        ] {
+            check_keyed(k, loops).map_err(|e| format!("{name}.{e}"))?;
+        }
+        check_walk(&c.walk).map_err(|e| format!("walk.{e}"))?;
+        Ok(c)
+    }
+
+    /// The shipped file.
+    ///
+    /// # Panics
+    /// When it does not parse (a test pins it).
+    pub fn shipped() -> Self {
+        Self::parse(CLIPS_RON)
+            .unwrap_or_else(|e| panic!("assets/design/infantry_clips_v6.ron: {e}"))
+    }
+
+    /// The frames of a clip of [`NAMES`]; it has one key more.
+    pub fn frames(&self, clip: usize) -> i32 {
+        [self.idle.ms, self.walk.ms, self.fire.ms, self.die.ms][clip] * FPS / 1000
+    }
+
+    /// The solved pose of a clip at a frame. `tip` is where the barrel ends in the stance.
+    pub fn solve(&self, s: &Skeleton, tip: P, clip: usize, frame: i32) -> Solved {
+        let ms = f64::from(frame) * 1000.0 / f64::from(FPS);
+        let t = match clip {
+            0 => keyed(&self.idle, ms),
+            // The last frame of the loop is the first one, not nearly.
+            1 => walk(
+                &self.walk,
+                s,
+                f64::from(frame % self.frames(1)) / f64::from(self.frames(1)),
+            ),
+            2 => keyed(&self.fire, ms),
+            _ => keyed(&self.die, ms),
+        };
+        solve(s, tip, &t)
+    }
+
+    /// The four clips as the writer wants them: a turn of every bone and the place of the root and the rifle, each in the
+    /// frame of the bone it hangs on.
+    pub fn baked(&self, s: &Skeleton, tip: P) -> Vec<SkinClip> {
+        (0..NAMES.len())
+            .map(|clip| {
+                let poses: Vec<Solved> = (0..=self.frames(clip))
+                    .map(|f| self.solve(s, tip, clip, f))
+                    .collect();
+                let own_turn = |p: &Solved, b: usize| -> [f32; 4] {
+                    let own = match s.parent[b] {
+                        Some(up) => times(back(p.turn[up]), p.turn[b]),
+                        None => p.turn[b],
+                    };
+                    own.map(|v| v as f32)
+                };
+                let own_place = |p: &Solved, b: usize| -> [f32; 3] {
+                    let at = match s.parent[b] {
+                        Some(up) => turned(back(p.turn[up]), minus(p.at[b], p.at[up])),
+                        None => p.at[b],
+                    };
+                    at.map(|v| (v / 1000.0) as f32)
+                };
+                let turns = (0..BONES.len()).map(|b| SkinChannel {
+                    joint: b,
+                    keys: SkinKeys::Turn(poses.iter().map(|p| own_turn(p, b)).collect()),
+                });
+                let places = ["root", "rifle"].map(bone).map(|b| SkinChannel {
+                    joint: b,
+                    keys: SkinKeys::Place(poses.iter().map(|p| own_place(p, b)).collect()),
+                });
+                SkinClip {
+                    name: NAMES[clip].into(),
+                    // The engine asks for row `i` at `i as f32 / 30.0`: the same division, so a row falls on its key.
+                    times: (0..=self.frames(clip))
+                        .map(|f| f as f32 / FPS as f32)
+                        .collect(),
+                    channels: turns.chain(places).collect(),
+                }
+            })
+            .collect()
+    }
+}
+
+fn check_ms(ms: i32) -> Result<(), String> {
+    if (100..=10_000).contains(&ms) && ms % 100 == 0 {
+        Ok(())
+    } else {
+        Err(format!("ms: {ms} must be 100 to 10000 in steps of 100"))
+    }
+}
+
+fn check_keyed(k: &Keyed, loops: bool) -> Result<(), String> {
+    check_ms(k.ms)?;
+    if k.keys.len() < 2 {
+        return Err(format!("keys: {}, want 2 or more", k.keys.len()));
+    }
+    for (i, key) in k.keys.iter().enumerate() {
+        key.pose
+            .check()
+            .map_err(|e| format!("keys[{i}].pose.{e}"))?;
+        if i > 0 && key.at <= k.keys[i - 1].at {
+            return Err(format!(
+                "keys[{i}].at: {} does not come after {}",
+                key.at,
+                k.keys[i - 1].at
+            ));
+        }
+    }
+    let last = k.keys.len() - 1;
+    if k.keys[0].at != 0 {
+        return Err(format!("keys[0].at: {} must be 0", k.keys[0].at));
+    }
+    if k.keys[last].at != k.ms {
+        return Err(format!(
+            "keys[{last}].at: {} must be the end, {}",
+            k.keys[last].at, k.ms
+        ));
+    }
+    if loops && k.keys[last].pose != k.keys[0].pose {
+        return Err(format!(
+            "keys[{last}].pose: a loop ends on the pose it starts with"
+        ));
+    }
+    Ok(())
+}
+
+fn check_walk(w: &Walk) -> Result<(), String> {
+    check_ms(w.ms)?;
+    for (name, v, lo, hi) in [
+        ("stance", w.stance, 100, 900),
+        ("travel_mm", w.travel_mm, 1, 2000),
+        ("front_mm", w.front_mm, 0, 1000),
+        ("track_mm", w.track_mm, 0, 400),
+        ("toe_mm", w.toe_mm, 0, 400),
+        ("heel_from", w.heel_from, 0, 999),
+        ("heel_up", w.heel_up, 0, 4000),
+        ("lift_mm", w.lift_mm, 0, 800),
+        ("swing_pitch", w.swing_pitch, 0, 4000),
+        ("swing_peak", w.swing_peak, 1, 999),
+        ("hip_fwd_mm", w.hip_fwd_mm, -300, 300),
+        ("hip_drop_mm", w.hip_drop_mm, 0, 500),
+        ("bob_mm", w.bob_mm, 0, 200),
+        ("sway_mm", w.sway_mm, 0, 200),
+        ("hip_yaw", w.hip_yaw, -1000, 1000),
+        ("hip_lean", w.hip_lean, -1000, 1000),
+        ("lean", w.lean, -1000, 1000),
+        ("head_lean", w.head_lean, -1000, 1000),
+        ("nod", w.nod, -1000, 1000),
+        ("chest_twist", w.chest_twist, -1000, 1000),
+        ("chest_yaw", w.chest_yaw, -1000, 1000),
+        ("chest_roll", w.chest_roll, -1000, 1000),
+        ("rifle_bob_mm", w.rifle_bob_mm, 0, 200),
+    ] {
+        if !(lo..=hi).contains(&v) {
+            return Err(format!("{name}: {v} must be {lo} to {hi}"));
+        }
+    }
+    for (name, v) in [("rifle", w.rifle), ("rifle_aim", w.rifle_aim)] {
+        if v.iter().any(|v| !(-2000..=2000).contains(v)) {
+            return Err(format!("{name}: {v:?} is over 2 m"));
+        }
+    }
+    Ok(())
+}
+
+// ---- Turns and shapes ----------------------------------------------------------------------
+
+/// A turn: a unit quaternion, x y z w.
+type Turn = [f64; 4];
+
+const STILL: Turn = [0.0, 0.0, 0.0, 1.0];
+
+fn plus(a: V, b: V) -> V {
+    [0, 1, 2].map(|k| a[k] + b[k])
+}
+
+fn minus(a: V, b: V) -> V {
+    [0, 1, 2].map(|k| a[k] - b[k])
+}
+
+fn by(a: V, f: f64) -> V {
+    a.map(|v| v * f)
+}
+
+fn mix(a: V, b: V, t: f64) -> V {
+    [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+fn whole(q: Turn) -> Turn {
+    let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    q.map(|v| v / l)
+}
+
+/// First `b`, then `a`.
+fn times(a: Turn, b: Turn) -> Turn {
+    let [x, y, z, w] = a;
+    let [p, q, r, s] = b;
+    [
+        w * p + x * s + y * r - z * q,
+        w * q - x * r + y * s + z * p,
+        w * r + x * q - y * p + z * s,
+        w * s - x * p - y * q - z * r,
+    ]
+}
+
+fn back(q: Turn) -> Turn {
+    [-q[0], -q[1], -q[2], q[3]]
+}
+
+fn turned(q: Turn, v: V) -> V {
+    let u = [q[0], q[1], q[2]];
+    let t = by(cross(u, v), 2.0);
+    plus(plus(v, by(t, q[3])), cross(u, t))
+}
+
+/// The turn about `axis` (a unit vector) by `t` thousandths.
+fn about(axis: V, t: f64) -> Turn {
+    let [x, y, z] = by(axis, t / 2000.0);
+    whole([x, y, z, 1.0])
+}
+
+/// A (roll, yaw, pitch) of the file: the pitch in the figure's frame, the yaw about the pitched body, then the roll.
+fn turn(t: V) -> Turn {
+    let (roll, yaw, pitch) = (
+        about([1.0, 0.0, 0.0], t[0]),
+        about([0.0, 1.0, 0.0], t[1]),
+        about([0.0, 0.0, 1.0], t[2]),
+    );
+    times(times(pitch, yaw), roll)
+}
+
+/// The least turn that takes the direction of `a` to that of `b` (not opposite).
+fn arc(a: V, b: V) -> Turn {
+    let (a, b) = (unit(a), unit(b));
+    let [x, y, z] = cross(a, b);
+    whole([x, y, z, 1.0 + dot(a, b)])
+}
+
+/// The turn a share `t` of the way from `a` to `b`, the short way round.
+fn between(a: Turn, b: Turn, t: f64) -> Turn {
+    let same = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    let sign = if same < 0.0 { -1.0 } else { 1.0 };
+    whole([0, 1, 2, 3].map(|k| a[k] + (b[k] * sign - a[k]) * t))
+}
+
+fn smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// 1 at 0, -1 at a half, 1 again at 1, and round again: a cosine made of two smooth steps.
+fn wave(p: f64) -> f64 {
+    let p = p - p.floor();
+    let t = if p < 0.5 { 2.0 * p } else { 2.0 - 2.0 * p };
+    1.0 - 2.0 * smooth(t)
+}
+
+// ---- Poses -----------------------------------------------------------------------------------
+
+fn keyed(k: &Keyed, ms: f64) -> Targets {
+    let next = k
+        .keys
+        .iter()
+        .position(|key| f64::from(key.at) > ms)
+        .unwrap_or(k.keys.len());
+    let from = &k.keys[next.max(1) - 1];
+    let Some(to) = k.keys.get(next) else {
+        return from.pose.targets();
+    };
+    let t = (ms - f64::from(from.at)) / f64::from(to.at - from.at);
+    from.pose.targets().mix(&to.pose.targets(), to.ease.at(t))
+}
+
+/// One foot at the phase `u` (0 to 1, 0 where it lands): how far the ankle is ahead of the origin and above where it
+/// stands in the stance, and the pitch of the boot. `ankle` is the height of the ankle in the stance.
+///
+/// On the ground the boot stands flat and then rolls off over its tip, which goes back at the speed of the ground all
+/// the while; in the air it leaves and lands with that same speed, so nothing skids.
+fn foot(w: &Walk, ankle: f64, u: f64) -> (f64, f64, f64) {
+    let share = |v: i32| f64::from(v) / 1000.0;
+    let (stance, front, travel) = (
+        share(w.stance),
+        f64::from(w.front_mm),
+        f64::from(w.travel_mm),
+    );
+    let (heel_up, swing) = (f64::from(w.heel_up), f64::from(w.swing_pitch));
+    let (x, y, pitch) = if u < stance {
+        let s = u / stance;
+        let off = (s - share(w.heel_from)) / (1.0 - share(w.heel_from));
+        (front - travel * s, 0.0, -heel_up * smooth(off.max(0.0)))
+    } else {
+        let v = (u - stance) / (1.0 - stance);
+        let (v2, v3) = (v * v, v * v * v);
+        // How far the ground goes in the time of the swing: the slope at both ends.
+        let slope = -travel / stance * (1.0 - stance);
+        let x = (2.0 * v3 - 3.0 * v2 + 1.0) * (front - travel)
+            + (v3 - 2.0 * v2 + v) * slope
+            + (3.0 * v2 - 2.0 * v3) * front
+            + (v3 - v2) * slope;
+        // Highest (1) a third into the swing, set down softly.
+        let up = 6.75 * v * (1.0 - v) * (1.0 - v);
+        let peak = share(w.swing_peak);
+        let pitch = if v < peak {
+            -heel_up + (heel_up - swing) * smooth(v / peak)
+        } else {
+            -swing * (1.0 - smooth((v - peak) / (1.0 - peak)))
+        };
+        (x, f64::from(w.lift_mm) * up, pitch)
+    };
+    let tip = [f64::from(w.toe_mm), -ankle, 0.0];
+    let r = turned(turn([0.0, 0.0, pitch]), tip);
+    (x + tip[0] - r[0], y + tip[1] - r[1], pitch)
+}
+
+/// The jog at the phase `p`: the right foot lands at 0, the left half a cycle later.
+fn walk(w: &Walk, s: &Skeleton, p: f64) -> Targets {
+    let n = |v: i32| f64::from(v);
+    let middle = n(w.stance) / 2000.0;
+    // 1 in the middle of a step, when the weight is on the bent leg; 1 over the right foot; 1 with the right foot ahead.
+    let (low, side, ahead) = (wave(2.0 * (p - middle)), wave(p - middle), wave(p));
+    let one = |ankle: &str, off: f64, track: f64| -> (V, V) {
+        let at = s.point(bone(ankle));
+        let u = p + off;
+        let (x, y, pitch) = foot(w, at[1], u - u.floor());
+        ([x - at[0], y, track - at[2]], [0.0, 0.0, pitch])
+    };
+    let (foot_r, foot_r_turn) = one("ankle_r", 0.0, n(w.track_mm));
+    let (foot_l, foot_l_turn) = one("ankle_l", 0.5, -n(w.track_mm));
+    Targets {
+        pelvis: [
+            n(w.hip_fwd_mm),
+            -n(w.hip_drop_mm) - n(w.bob_mm) * low,
+            n(w.sway_mm) * side,
+        ],
+        pelvis_turn: [0.0, n(w.hip_yaw) * ahead, -n(w.hip_lean)],
+        chest_turn: [
+            n(w.chest_roll) * side,
+            n(w.chest_twist) - n(w.chest_yaw) * ahead,
+            -n(w.lean) - n(w.nod) * low,
+        ],
+        head_turn: [0.0, 0.0, -n(w.head_lean)],
+        rifle: plus(w.rifle.map(f64::from), [0.0, -n(w.rifle_bob_mm) * low, 0.0]),
+        rifle_aim: w.rifle_aim.map(f64::from),
+        foot_l,
+        foot_l_turn,
+        foot_r,
+        foot_r_turn,
+        ..Targets::default()
+    }
+}
+
+/// Where every bone is and how it is turned, in the figure's frame (mm).
+#[derive(Clone, Debug)]
+pub struct Solved {
+    pub at: Vec<V>,
+    pub turn: Vec<Turn>,
+    /// How far the end of a limb of [`LIMBS`] misses the place the pose asks for, because the limb is too short (or
+    /// folded up), mm.
+    pub miss: [f64; 4],
+}
+
+impl Solved {
+    /// Where the point `p` of the stance, fixed to `bone`, is in this pose.
+    pub fn carry(&self, s: &Skeleton, bone: usize, p: V) -> V {
+        plus(
+            self.at[bone],
+            turned(self.turn[bone], minus(p, s.point(bone))),
+        )
+    }
+
+    /// Place a limb: its top at `root` on a body turned by `body`, its end at `target`, the bend where the stance has it
+    /// (carried along with the body) and pushed by `push`. Returns the miss.
+    fn limb(
+        &mut self,
+        s: &Skeleton,
+        [top, mid, end]: [usize; 3],
+        (root, body): (V, Turn),
+        target: V,
+        push: V,
+    ) -> f64 {
+        let (a, b, c) = (s.point(top), s.point(mid), s.point(end));
+        let (ab, bc, ac) = (minus(b, a), minus(c, b), minus(c, a));
+        let (l1, l2) = (dot(ab, ab).sqrt(), dot(bc, bc).sqrt());
+        let to = minus(target, root);
+        let far = dot(to, to).sqrt();
+        // A guard on both sides: a limb is never quite straight nor quite folded, so the bend keeps its side.
+        let d = far.max((l1 - l2).abs() + 1.0).min(l1 + l2 - 0.5);
+        let u = unit(to);
+        let cos = (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d);
+        let sin = (1.0 - cos * cos).max(0.0).sqrt();
+        let bend = minus(ab, by(ac, dot(ab, ac) / dot(ac, ac)));
+        let pole = plus(by(unit(turned(body, bend)), POLE), push);
+        let pole = unit(minus(pole, by(u, dot(pole, u))));
+        let first = plus(by(u, cos), by(pole, sin));
+        self.at[top] = root;
+        self.at[mid] = plus(root, by(first, l1));
+        self.at[end] = plus(root, by(u, d));
+        self.turn[top] = times(arc(turned(body, ab), first), body);
+        let second = minus(self.at[end], self.at[mid]);
+        self.turn[mid] = times(arc(turned(self.turn[top], bc), second), self.turn[top]);
+        (far - d).abs()
+    }
+}
+
+fn solve(s: &Skeleton, tip: P, t: &Targets) -> Solved {
+    let n = BONES.len();
+    let mut o = Solved {
+        at: (0..n).map(|b| s.point(b)).collect(),
+        turn: vec![STILL; n],
+        miss: [0.0; 4],
+    };
+    let [root, pelvis, chest, head, rifle] = ["root", "pelvis", "chest", "head", "rifle"].map(bone);
+    o.at[root] = plus(s.point(root), t.pelvis);
+    o.at[pelvis] = plus(s.point(pelvis), t.pelvis);
+    o.turn[pelvis] = turn(t.pelvis_turn);
+    o.at[chest] = o.carry(s, pelvis, s.point(chest));
+    o.turn[chest] = turn(t.chest_turn);
+    o.at[head] = o.carry(s, chest, s.point(head));
+    o.turn[head] = turn(t.head_turn);
+
+    // The rifle goes with the chest, or lies where the pose says.
+    let grip = s.point(rifle);
+    let barrel = minus(tip.map(f64::from), grip);
+    let aim = times(
+        arc(barrel, plus(barrel, t.rifle_aim)),
+        about(unit(barrel), t.rifle_roll),
+    );
+    let place = plus(grip, t.rifle);
+    o.at[rifle] = mix(o.carry(s, chest, place), place, t.dropped);
+    o.turn[rifle] = between(times(o.turn[chest], aim), aim, t.dropped);
+
+    let limbs = LIMBS.map(|l| l.map(bone));
+    for (i, hand, free, elbow) in [
+        (0, t.hand_l, t.free_l, t.elbow_l),
+        (1, t.hand_r, t.free_r, t.elbow_r),
+    ] {
+        let [top, mid, end] = limbs[i];
+        let held = o.carry(s, rifle, s.point(end));
+        let target = mix(held, plus(s.point(end), hand), free);
+        let from = (o.carry(s, chest, s.point(top)), o.turn[chest]);
+        o.miss[i] = o.limb(s, limbs[i], from, target, elbow);
+        o.turn[end] = between(o.turn[rifle], o.turn[mid], free);
+    }
+    for (i, ankle, boot, knee) in [
+        (2, t.foot_l, t.foot_l_turn, t.knee_l),
+        (3, t.foot_r, t.foot_r_turn, t.knee_r),
+    ] {
+        let [top, _, end] = limbs[i];
+        let from = (o.carry(s, pelvis, s.point(top)), o.turn[pelvis]);
+        o.miss[i] = o.limb(s, limbs[i], from, plus(s.point(end), ankle), knee);
+        o.turn[end] = turn(boot);
+    }
+    o
+}

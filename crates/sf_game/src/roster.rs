@@ -139,6 +139,8 @@ pub struct Roster {
     variants: Vec<(u8, Shape)>,
     /// The glTF models of the roles, after the variants.
     pack: Option<LoadedPack>,
+    /// The model file each shape of `pack` is drawn from (WP11.13c), relative to `assets/`.
+    model_files: BTreeMap<u8, String>,
     /// The looks of a structure under construction, stage by stage (WP6.3), for the roles that can
     /// be built: one per stage of `stages`, in order, for the generic look and each faction look.
     stage_looks: BTreeMap<LookKey, Vec<RoleLook>>,
@@ -695,6 +697,7 @@ impl Roster {
         }
         let Loader {
             models,
+            model_index,
             entries,
             warnings,
             ..
@@ -739,6 +742,14 @@ impl Roster {
                 model_base + entries.len()
             ));
         }
+        let model_files: BTreeMap<u8, String> = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (model, _))| {
+                let ((path, _), _) = model_index.iter().find(|(_, f)| **f == Some(*model))?;
+                Some(((model_base + i) as u8, path.clone()))
+            })
+            .collect();
         let mut looks = BTreeMap::new();
         let mut wreck_looks = BTreeMap::new();
         let mut faction_looks = BTreeMap::new();
@@ -865,12 +876,23 @@ impl Roster {
             faction_looks,
             variants,
             pack,
+            model_files,
             stage_looks,
             stages: stages.clone(),
             damage_looks,
             damage: damage.clone(),
             warnings,
         })
+    }
+
+    /// The model file the shape is drawn from, relative to `assets/`; `None` for a shape that is no glTF model.
+    pub fn model_file_of(&self, shape: u8) -> Option<&str> {
+        self.model_files.get(&shape).map(String::as_str)
+    }
+
+    /// Every shape drawn from a model file with that file, in shape order.
+    pub fn model_files(&self) -> impl Iterator<Item = (u8, &str)> {
+        self.model_files.iter().map(|(s, f)| (*s, f.as_str()))
     }
 
     /// The shape a piece of the prop kind `kind` (its number in `prop_defs.ron`) is drawn as (WP11.14i), if the

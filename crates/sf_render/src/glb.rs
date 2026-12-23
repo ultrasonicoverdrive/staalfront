@@ -1801,10 +1801,11 @@ pub fn model_set(models: &[LoadedModel], switch_px: &[f32]) -> Result<ModelSet, 
     ModelSet::new(extra, chains)
 }
 
-/// The rest-pose box of the finest level and the farthest any vertex of any
-/// level can get from the origin with the joints turned.
+/// The box of the finest level (rest pose; a skinned part in every pose of its clips), the box of its rest pose
+/// alone, and the farthest any vertex of any level can get from the origin with the joints turned.
 pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let (mut rest_min, mut rest_max) = (min, max);
     let mut reach: f32 = 0.0;
     for (li, level) in model.levels.iter().enumerate() {
         let rig: Vec<RigPart> = level
@@ -1861,6 +1862,22 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
                 }
                 _ => Box::new(part.mesh.vertices.iter().map(|v| Vec3::from(v.position))),
             };
+            if li == 0 {
+                for (v, vertex) in part.mesh.vertices.iter().enumerate() {
+                    let at = match &part.mesh.animation {
+                        Some(anim) if part.mesh.is_skinned() => crate::skin::skin_point(
+                            anim,
+                            &part.mesh.skin[v],
+                            vertex.position,
+                            crate::skin::AnimInstance::REST,
+                        ),
+                        _ => Vec3::from(vertex.position),
+                    };
+                    let w = world[i].transform_point3(at);
+                    rest_min = rest_min.min(w);
+                    rest_max = rest_max.max(w);
+                }
+            }
             for p in points {
                 reach = reach.max(origin_reach[i] + stretch * p.length());
                 if li == 0 {
@@ -1873,8 +1890,15 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
     }
     if min.x > max.x {
         (min, max) = (Vec3::ZERO, Vec3::ZERO);
+        (rest_min, rest_max) = (min, max);
     }
-    ModelBounds { min, max, reach }
+    ModelBounds {
+        min,
+        max,
+        rest_min,
+        rest_max,
+        reach,
+    }
 }
 
 /// A minimal glTF 2.0 binary writer for test fixtures (the orientation
@@ -2479,6 +2503,8 @@ impl LoadedPack {
                 let b = chain.bounds().copied().unwrap_or(ModelBounds {
                     min: Vec3::ZERO,
                     max: Vec3::ONE,
+                    rest_min: Vec3::ZERO,
+                    rest_max: Vec3::ONE,
                     reach: 1.0,
                 });
                 let size = (b.max - b.min).max(Vec3::splat(0.01));

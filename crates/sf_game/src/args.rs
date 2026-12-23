@@ -176,7 +176,8 @@ pub struct Options {
     pub harvest: bool,
     /// `--anim-trial` (WP11.7e-2, dev look entry): the role named by `trial` in
     /// `assets/config/anim_look.ron` is drawn with the skinned model of `trial.model` (the generated
-    /// MakeHuman rifleman since WP11.7f-0), whose clips idle, walk, fire and die follow what its units do. Presentation only; off, every role looks as it did.
+    /// MakeHuman rifleman since WP11.7f-0), whose clips idle, walk, fire and die follow what its units do. Presentation only;
+    /// off, that role has the model of `unit_defs.ron` (the riflemen of set v6 have clips of their own, WP11.13c).
     pub anim_trial: bool,
     /// `--terrain-photo` (WP11.10-0, dev switch): the terrain types that `assets/config/terrain_photo.ron`
     /// names (grass, road, rock, bridge and the four ore fill levels since WP11.10a) are drawn from the

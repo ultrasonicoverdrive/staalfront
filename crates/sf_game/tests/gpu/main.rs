@@ -25,6 +25,7 @@ mod harvest_screenshot;
 mod harvester_load_pictures;
 mod hud_draw_calls;
 mod hud_pictures;
+mod infantry_clips;
 mod look_reload;
 mod map_m2_screenshot;
 mod match_screenshot;
