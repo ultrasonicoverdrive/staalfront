@@ -193,8 +193,9 @@ fn pins() -> Vec<(String, usize, u64)> {
 }
 
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
-/// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels.
-const PINS: [(&str, usize, u64); 21] = [
+/// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels. WP11.11j4a: the four `ore` rows are new and
+/// the manifest has the ore entry; no other row moved.
+const PINS: [(&str, usize, u64); 25] = [
     ("grass_green_albedo.png", 747680, 0x1789889abc89a6cc),
     ("grass_green_nr.png", 704543, 0x0aaf1ec0c6d9f908),
     ("grass_dry_albedo.png", 722074, 0xf7ff5a670d93f355),
@@ -205,7 +206,9 @@ const PINS: [(&str, usize, u64); 21] = [
     ("mud_nr.png", 287163, 0x01ea658882a9dcfd),
     ("stone_pebbles_albedo.png", 714388, 0xe67ab70ff2573797),
     ("stone_pebbles_nr.png", 639744, 0x5c6b6c57a9c69537),
-    ("splat_manifest.ron", 1454, 0x8a1ca5a8cbc4e508),
+    ("ore_albedo.png", 437544, 0xe4206619f6a2f94b),
+    ("ore_nr.png", 521168, 0x91425265b28cf24d),
+    ("splat_manifest.ron", 1842, 0x487330a20274a67e),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -216,6 +219,8 @@ const PINS: [(&str, usize, u64); 21] = [
     ("mud_nr.rgba", 1048576, 0xd3675e37d270ae96),
     ("stone_pebbles_albedo.rgba", 1048576, 0x00396d8c2b098d54),
     ("stone_pebbles_nr.rgba", 1048576, 0x237e10f81d8c1a87),
+    ("ore_albedo.rgba", 1048576, 0xe61a9eb3fcd9eecf),
+    ("ore_nr.rgba", 1048576, 0x47a4ffd95c256bcd),
 ];
 
 #[test]
@@ -1022,7 +1027,7 @@ fn the_ore_tile_repeats_without_a_seam() {
 }
 
 /// The rank says when a stone goes: every value has the same share of the tile, so a field shows as much of its stone
-/// as its fill says; the stones it loses first are the small ones in the bed, and the last are the large ones.
+/// as its fill says; what goes last stands higher than what goes first.
 #[test]
 fn the_rank_of_the_ore_is_its_share_of_the_tile() {
     let t = &ore_tile().tile;

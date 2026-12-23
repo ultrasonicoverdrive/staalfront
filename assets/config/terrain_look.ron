@@ -52,9 +52,9 @@
     resource: (
         terrain: "ore",
         levels: [
-            (up_to_percent: 0, color: (102, 60, 68), flecks_percent: 0, minimap: (118, 91, 60), fill: 0.0),
-            (up_to_percent: 33, color: (110, 52, 52), flecks_percent: 30, minimap: (135, 91, 52), fill: 0.36),
-            (up_to_percent: 66, color: (112, 58, 46), flecks_percent: 65, minimap: (141, 89, 44), fill: 0.70),
+            (up_to_percent: 0, color: (102, 60, 68), flecks_percent: 0, minimap: (121, 91, 62), fill: 0.0),
+            (up_to_percent: 33, color: (110, 52, 52), flecks_percent: 30, minimap: (136, 91, 53), fill: 0.36),
+            (up_to_percent: 66, color: (112, 58, 46), flecks_percent: 65, minimap: (142, 89, 45), fill: 0.70),
             (up_to_percent: 100, color: (98, 59, 38), flecks_percent: 100, minimap: (143, 83, 36), fill: 1.15),
         ],
         // The mean colour of the orange stones of the tile: loads and crystals take the ore's colour from here.
@@ -70,7 +70,7 @@
             // about 2.2 of these footprints, zoom 0.1 about 1.2).
             far_blur: 0.45, far_relief: 0.9, far_from_lod: 1.4, far_until_lod: 2.0,
             // Ore dust on the cracked earth under the stones and where they lay.
-            dust_tint: (1.10, 0.91, 0.74), dust_amount: 0.45,
+            dust_tint: (1.19, 0.92, 0.84), dust_amount: 0.45,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
             specular: (0.06, 0.042, 0.026),
         ),

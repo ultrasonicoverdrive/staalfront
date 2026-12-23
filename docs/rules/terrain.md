@@ -201,8 +201,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     little light. Integers only. A of `ore_nr.png` holds the **rank** of the stone: 0 is the last to go, 255 the
     first, and every rank has the same share of the tile.
   * **How much ore is left** is the `fill` of the level (0, 0.36, 0.70, 1.15): a stone shows while its rank is under
-    the fill, so 0, 36, 67 and 100 percent of the tile are covered and a field loses whole stones, the small ones in
-    the bed first (`a_field_loses_whole_stones_and_the_others_stay`, `the_rank_of_the_ore_is_its_share_of_the_tile`).
+    the fill, so 0, 36, 67 and 100 percent of the tile are covered and a field loses whole stones, here and there, and
+    the others stay where they are (`a_field_loses_whole_stones_and_the_others_stay`, `the_rank_of_the_ore_is_its_share_of_the_tile`).
   * **Under it lies the cracked earth** of the grass family (ore is a member of the family while its tile is on) with
     a little ore dust, so there is no edge between field and surroundings: the empty level is within dE 8 of
     `earth_cracked`. The ore band of `terrain_weights.ron` reaches 255 (it was 180). The outline of a field is frayed
@@ -216,7 +216,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **It is stone, not lava**: no emissive term, a small warm specular, no texel lighter than luma 180.
   * **The colour of the stone** is written once: `stone_color` in `terrain_look.ron`, read with
     `TerrainLooks::stone_color` (a harvester's load and the crystals are to use it); a test holds it to the tile.
-  * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (118, 91, 60) to
+  * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (121, 91, 62) to
     (143, 83, 36). The orange is a little to the yellow side and dark on purpose: the vermilion stripe of the
     colour-blind palette must stay 30 from it in every light.
   * Every other ground is the same bit for bit (`only_ore_is_drawn_differently`).
