@@ -94,7 +94,7 @@ each is nearer to its own file than to any other role's.
 
 fps, unit count and tick are no longer shown (`HudStats` has no field for them); the F1 panel has fps, ticks run, entities and "N units shown".
 The old top bar is gone: the dots toggle lives in the minimap block's strip (same widget id), the notice lines (replay, verdict, build, saved) in the
-top-centre strip, shortened to its width. The strip is 480 wide in both sets, which holds the replay line, the repair and sale hints and every refusal
+top-centre strip, shortened to its width. The strip is 480 wide in both sets, which at UI scale 1 from 1280 x 720 up holds the replay line, the repair and sale hints and every refusal
 of a structure whole (`the_notice_strip_shows_its_longest_lines_whole`). The replay's line has the tick only while the replay is held, where the viewer steps tick by tick.
 
 ## Not done (second part)
