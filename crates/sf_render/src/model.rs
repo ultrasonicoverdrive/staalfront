@@ -615,6 +615,35 @@ impl ModelSet {
         ModelSet::new(extra, models).ok()
     }
 
+    /// The sets one after the other, as `concat` applied from the first to the last, but built in one
+    /// pass: folding `concat` copies every mesh gathered so far at every step (WP0.114e: 211 models of
+    /// a roster took 1.8 s that way). `None` for no sets, or when the mesh table would outgrow a
+    /// [`MeshId`].
+    pub fn concat_all<'a>(
+        sets: impl IntoIterator<Item = &'a ModelSet> + Clone,
+    ) -> Option<ModelSet> {
+        let total: usize = sets.clone().into_iter().map(|s| s.extra.len()).sum();
+        if BUILTIN_MESHES + total > usize::from(u16::MAX) {
+            return None;
+        }
+        let mut extra = Vec::with_capacity(total);
+        let mut models = Vec::new();
+        let mut any = false;
+        for set in sets {
+            any = true;
+            let shift = extra.len();
+            extra.extend(set.extra.iter().cloned());
+            models.extend(set.models.iter().map(|m| {
+                if shift == 0 {
+                    m.clone()
+                } else {
+                    m.shifted(shift)
+                }
+            }));
+        }
+        any.then(|| ModelSet::new(extra, models).ok()).flatten()
+    }
+
     /// A set with the same meshes whose shape `i` is the chain `chains[i]` of
     /// this one: chains can be left out, repeated or reordered. A model that
     /// two roles draw with different icons is one chain listed twice (one shape
@@ -976,5 +1005,31 @@ mod tests {
         // A built-in kind keeps its id.
         assert_eq!(both.model(2).level(0).mesh, MeshId::of(MeshKind::Cube));
         assert_eq!(both.mesh_count(), BUILTIN_MESHES + 3);
+    }
+    /// WP0.114e: the one-pass join is the fold of `concat`, set by set.
+    #[test]
+    fn concat_all_equals_folding_concat() {
+        let a = ModelSet::new(vec![MeshData::cube()], vec![ModelLods::single(MeshId(5))]).unwrap();
+        let b = ModelSet::new(
+            vec![MeshData::cone(), MeshData::cylinder()],
+            vec![
+                ModelLods::single(MeshId(6)),
+                ModelLods::single(MeshId::of(MeshKind::Cube)),
+            ],
+        )
+        .unwrap();
+        let c = ModelSet::new(vec![MeshData::cone()], vec![ModelLods::single(MeshId(5))]).unwrap();
+        let folded = a.concat(&b).unwrap().concat(&c).unwrap();
+        let all = ModelSet::concat_all([&a, &b, &c]).unwrap();
+        assert_eq!(all.models().len(), folded.models().len());
+        assert_eq!(all.extra_meshes(), folded.extra_meshes());
+        for i in 0..u8::try_from(folded.models().len()).unwrap() {
+            assert_eq!(all.model(i), folded.model(i), "model {i}");
+        }
+        // c's mesh 5 is behind a's one and b's two extra meshes: 5 + 3.
+        assert_eq!(all.model(3).level(0).mesh, MeshId(8));
+        let one = ModelSet::concat_all([&b]).unwrap();
+        assert_eq!(one.extra_meshes(), b.extra_meshes());
+        assert!(ModelSet::concat_all(std::iter::empty::<&ModelSet>()).is_none());
     }
 }

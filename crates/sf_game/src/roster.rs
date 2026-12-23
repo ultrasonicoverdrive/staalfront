@@ -830,15 +830,16 @@ impl Roster {
 
         // The models as one pack: the loaded models in order, then one shape per
         // entry: its model's chain (the meshes are shared) and its icon.
-        let pack = models
-            .into_iter()
-            .reduce(|mut all, one| {
-                all.set = all
-                    .set
-                    .concat(&one.set)
-                    .expect("a few models fit in a mesh table");
-                all.models.extend(one.models);
-                all
+        // Joined in one pass (`ModelSet::concat_all`): folding `concat` copied every mesh again at each model.
+        let pack = (!models.is_empty())
+            .then(|| {
+                ModelSet::concat_all(models.iter().map(|m| &m.set))
+                    .expect("a few models fit in a mesh table")
+            })
+            .map(|set| LoadedPack {
+                set,
+                icons: Vec::new(),
+                models: models.into_iter().flat_map(|m| m.models).collect(),
             })
             .map(|mut all| {
                 let chains: Vec<usize> = entries.iter().map(|e| e.0).collect();
