@@ -34,7 +34,7 @@ pub struct MissionLook {
     pub gap_px: u16,
     /// The colour of the text.
     pub text: (u8, u8, u8, u8),
-    /// The colour of the panel.
+    /// Not drawn since WP11.17i-2: the objective box is the HUD panel plate (kept so the pinned file still loads).
     pub back: (u8, u8, u8, u8),
 }
 

@@ -116,6 +116,14 @@ atlas blocks, so nothing is read or uploaded for the panel. Still one draw call.
   (units, not kinds). A picture is not a button: there is no click behaviour on the panel yet (the game has none for groups either).
 * **Several selected with a factory among them** show the first factory (the lowest id), as before, and say so: "first of 3 selected" (`words.first_of`), in the
   panel and over the text readout (F3 of the second review).
+* **Look (second look round).** One face: everything in the panel and the text readout is the display face (Barlow Condensed) at the 12 px floor or above;
+  the construction tile's "loop" sign too. Names and states start with a capital where the panel makes its text (`production_view::sentence`); data and ids are
+  unchanged. The picture of one thing stands on the dark plate of the deck's tiles (`sidebar.ron` `tile_back`), as high as the panel's inside (at least
+  `portrait_min_px` = 72, at most `portrait_max_px` = 96); queue and group tiles have the same plate. The percent is in the strip under the picture (`strip_px` = 20),
+  with the number and the bar, as on the deck. Nothing lies nearer to the panel's edge than `margin_px` = 8 (the stitched line is 6 px inside); the deck's grid has
+  `bottom_extra_px` = 4 under it (tiles 66 and 58 px high, so the deck is as high as before and the plate's bars clear the stitch). A rally point is "Rally point set", or no line
+  without one (a cell number says nothing to a player). The objective box (`mission_notes::draw_in`) is the same panel plate with its stitched border and the display face;
+  `mission_look.ron` `back` is no longer read by it.
 * **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width), then
   the whole panel, and the **text readout of the first part stands in its place** with all its rules ("+N more", the rows that give way). A panel whose readout rows would
   be only "+N more" does not stand either. So nothing goes without a word: `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word` counts the queued items on the drawn

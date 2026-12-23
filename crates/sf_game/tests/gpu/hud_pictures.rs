@@ -544,6 +544,8 @@ fn the_hud_in_four_states_at_two_sizes() {
         // `--no-hud`: the same match and selection without a HUD.
         let mut win = Window::new(scene, (1920, 1080), 1.0);
         win.shoot_hidden(scene, State::Units, "no_hud");
+        // One renderer at a time: a second live one on the software adapter stalls the next picture.
+        drop(win);
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::FullQueue, "ui_scale_2");
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
