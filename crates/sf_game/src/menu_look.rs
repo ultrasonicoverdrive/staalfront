@@ -2,9 +2,11 @@
 //! in `assets/config/menu_look.ron`, compiled in like the other looks and checked when it is parsed.
 //! Presentation only: nothing here reaches the simulation. The rules are in `docs/rules/menus.md`.
 
+use std::fmt;
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use sf_engine::Action;
 
 use crate::settings::{PaletteChoice, WindowMode};
@@ -239,130 +241,232 @@ pub struct KeyGroup {
     pub rows: Vec<KeyRow>,
 }
 
-/// Every word the menus say. `{name}` marks a place that is filled in.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Words {
-    pub game_title: String,
-    pub paused_title: String,
-    pub settings_title: String,
-    pub start_match: String,
-    /// The start menu's match against the computer opponent (WP9.4c).
-    pub start_ai_match: String,
-    /// The button that chooses its level; `{level}` is the word of the level (`ai_level_names`).
-    pub ai_level: String,
-    /// The word of each level of `ai_levels.ron`: `(profile name, what the player reads)`.
-    pub ai_level_names: Vec<(String, String)>,
-    pub start_sandbox: String,
-    pub settings: String,
-    pub quit: String,
-    pub resume: String,
-    pub quick_save: String,
-    /// The button of the start and pause menus that opens the load list (WP13.3b-1), and the list's title.
-    pub load_game: String,
-    pub saves_title: String,
-    pub saves_empty: String,
-    /// More rows than the window holds: `{count}` is how many are left out.
-    pub saves_more: String,
-    /// A row's match: `{match}`, `{level}` (the word of the AI level, or `saves_no_ai`) and `{time}` (game time).
-    pub saves_info: String,
-    pub saves_no_ai: String,
-    /// A row whose header could not be read: nothing is known of its match.
-    pub saves_no_info: String,
-    /// When the file was written: `{date}` and `{time}`.
-    pub saves_when: String,
-    pub saves_load: String,
-    pub saves_delete: String,
-    pub saves_delete_ask: String,
-    pub saves_delete_yes: String,
-    pub saves_status_older: String,
-    pub saves_status_newer: String,
-    pub saves_status_damaged: String,
-    pub saves_status_missing: String,
-    /// `{name}` is the file.
-    pub saves_deleted: String,
-    /// `{name}` is the file, `{why}` the reason.
-    pub saves_delete_failed: String,
-    /// Delete of a file that is still being written.
-    pub saves_delete_busy: String,
-    pub save_done: String,
-    pub save_auto: String,
-    /// `{why}` is the reason.
-    pub save_failed: String,
-    pub load_done: String,
-    /// `{why}` is the reason.
-    pub load_failed: String,
-    pub save_none: String,
-    pub save_not_match: String,
-    pub save_replay: String,
-    pub save_no_folder: String,
-    pub save_menu_open: String,
-    /// A quick load while a save asked for is not written yet.
-    pub save_busy: String,
-    /// A save after the match has a result.
-    pub save_over: String,
-    /// The start menu's entry that plays the last finished match again (WP13.2c); greyed out without the file.
-    pub watch_last: String,
-    /// The load list's button that plays a save from the start of its match.
-    pub saves_watch: String,
-    /// What the row of the last match shows where Load would be: it can only be watched.
-    pub saves_replay_only: String,
-    /// The refusal of a load of the last match's file.
-    pub load_replay_only: String,
-    /// A replay the menu asked for was refused; `{why}` is the reason.
-    pub watch_failed: String,
-    pub restart: String,
-    pub main_menu: String,
-    pub back: String,
-    pub tab_keys: String,
-    pub tab_graphics: String,
-    pub tab_accessibility: String,
-    pub tab_sound: String,
-    pub keys_hint: String,
-    pub keys_capture: String,
-    pub keys_capture_notice: String,
-    pub keys_conflict: String,
-    pub keys_menu_row: String,
-    pub keys_reset: String,
-    pub keys_reset_all: String,
-    pub keys_page: String,
-    pub keys_prev: String,
-    pub keys_next: String,
-    pub window: String,
-    pub windowed: String,
-    pub borderless: String,
-    pub frame_cap: String,
-    pub frame_cap_off: String,
-    pub frame_cap_hz: String,
-    pub vsync: String,
-    pub on: String,
-    pub off: String,
-    pub ui_scale: String,
-    pub ui_scale_percent: String,
-    pub player_colours: String,
-    pub palette_standard: String,
-    pub palette_colour_blind: String,
-    pub hud_position: String,
-    pub hud_centred: String,
-    pub hud_edges: String,
-    pub sound_volumes: String,
-    pub sound_master: String,
-    pub sound_music: String,
-    pub sound_effects: String,
-    pub sound_voices: String,
-    pub sound_less: String,
-    pub sound_more: String,
-    pub sound_percent: String,
-    pub sound_test: String,
-    pub sound_ra_heading: String,
-    pub sound_ra_switch: String,
-    pub sound_ra_folder: String,
-    pub sound_ra_folder_none: String,
-    pub sound_ra_hint: String,
-    pub sound_ra_no_folder: String,
-    pub sound_ra_not_found: String,
-    pub sound_ra_loading: String,
-    pub sound_ra_found: String,
+/// Defines [`Words`] and its `Deserialize`, which reads the texts into one list in a loop. The derived one has a
+/// local variable per field in one function; with the 100 fields of `Words` the compiler spent about 80 seconds on
+/// that function, again after nearly every edit of the crate (WP0.117). What is accepted and refused is the same.
+macro_rules! words {
+    (
+        $(#[$meta:meta])*
+        pub struct Words {
+            $(#[$names_meta:meta])*
+            pub ai_level_names: Vec<(String, String)>,
+            $($(#[$text_meta:meta])* pub $text:ident: String,)*
+        }
+    ) => {
+        $(#[$meta])*
+        pub struct Words {
+            $(#[$names_meta])*
+            pub ai_level_names: Vec<(String, String)>,
+            $($(#[$text_meta])* pub $text: String,)*
+        }
+
+        impl Words {
+            /// The fields of the file: the level names, then every text in the order of the struct.
+            const FIELDS: &'static [&'static str] = &["ai_level_names", $(stringify!($text)),*];
+
+            /// `texts` holds one text per field after the first of [`Words::FIELDS`], in that order.
+            fn from_parts(ai_level_names: Vec<(String, String)>, texts: Vec<String>) -> Words {
+                let mut texts = texts.into_iter();
+                Words {
+                    ai_level_names,
+                    $($text: texts.next().expect("a text for every field"),)*
+                }
+            }
+        }
+    };
+}
+
+words! {
+    /// Every word the menus say. `{name}` marks a place that is filled in.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Words {
+        /// The word of each level of `ai_levels.ron`: `(profile name, what the player reads)`.
+        pub ai_level_names: Vec<(String, String)>,
+        pub game_title: String,
+        pub paused_title: String,
+        pub settings_title: String,
+        pub start_match: String,
+        /// The start menu's match against the computer opponent (WP9.4c).
+        pub start_ai_match: String,
+        /// The button that chooses its level; `{level}` is the word of the level (`ai_level_names`).
+        pub ai_level: String,
+        pub start_sandbox: String,
+        pub settings: String,
+        pub quit: String,
+        pub resume: String,
+        pub quick_save: String,
+        /// The button of the start and pause menus that opens the load list (WP13.3b-1), and the list's title.
+        pub load_game: String,
+        pub saves_title: String,
+        pub saves_empty: String,
+        /// More rows than the window holds: `{count}` is how many are left out.
+        pub saves_more: String,
+        /// A row's match: `{match}`, `{level}` (the word of the AI level, or `saves_no_ai`) and `{time}` (game time).
+        pub saves_info: String,
+        pub saves_no_ai: String,
+        /// A row whose header could not be read: nothing is known of its match.
+        pub saves_no_info: String,
+        /// When the file was written: `{date}` and `{time}`.
+        pub saves_when: String,
+        pub saves_load: String,
+        pub saves_delete: String,
+        pub saves_delete_ask: String,
+        pub saves_delete_yes: String,
+        pub saves_status_older: String,
+        pub saves_status_newer: String,
+        pub saves_status_damaged: String,
+        pub saves_status_missing: String,
+        /// `{name}` is the file.
+        pub saves_deleted: String,
+        /// `{name}` is the file, `{why}` the reason.
+        pub saves_delete_failed: String,
+        /// Delete of a file that is still being written.
+        pub saves_delete_busy: String,
+        pub save_done: String,
+        pub save_auto: String,
+        /// `{why}` is the reason.
+        pub save_failed: String,
+        pub load_done: String,
+        /// `{why}` is the reason.
+        pub load_failed: String,
+        pub save_none: String,
+        pub save_not_match: String,
+        pub save_replay: String,
+        pub save_no_folder: String,
+        pub save_menu_open: String,
+        /// A quick load while a save asked for is not written yet.
+        pub save_busy: String,
+        /// A save after the match has a result.
+        pub save_over: String,
+        /// The start menu's entry that plays the last finished match again (WP13.2c); greyed out without the file.
+        pub watch_last: String,
+        /// The load list's button that plays a save from the start of its match.
+        pub saves_watch: String,
+        /// What the row of the last match shows where Load would be: it can only be watched.
+        pub saves_replay_only: String,
+        /// The refusal of a load of the last match's file.
+        pub load_replay_only: String,
+        /// A replay the menu asked for was refused; `{why}` is the reason.
+        pub watch_failed: String,
+        pub restart: String,
+        pub main_menu: String,
+        pub back: String,
+        pub tab_keys: String,
+        pub tab_graphics: String,
+        pub tab_accessibility: String,
+        pub tab_sound: String,
+        pub keys_hint: String,
+        pub keys_capture: String,
+        pub keys_capture_notice: String,
+        pub keys_conflict: String,
+        pub keys_menu_row: String,
+        pub keys_reset: String,
+        pub keys_reset_all: String,
+        pub keys_page: String,
+        pub keys_prev: String,
+        pub keys_next: String,
+        pub window: String,
+        pub windowed: String,
+        pub borderless: String,
+        pub frame_cap: String,
+        pub frame_cap_off: String,
+        pub frame_cap_hz: String,
+        pub vsync: String,
+        pub on: String,
+        pub off: String,
+        pub ui_scale: String,
+        pub ui_scale_percent: String,
+        pub player_colours: String,
+        pub palette_standard: String,
+        pub palette_colour_blind: String,
+        pub hud_position: String,
+        pub hud_centred: String,
+        pub hud_edges: String,
+        pub sound_volumes: String,
+        pub sound_master: String,
+        pub sound_music: String,
+        pub sound_effects: String,
+        pub sound_voices: String,
+        pub sound_less: String,
+        pub sound_more: String,
+        pub sound_percent: String,
+        pub sound_test: String,
+        pub sound_ra_heading: String,
+        pub sound_ra_switch: String,
+        pub sound_ra_folder: String,
+        pub sound_ra_folder_none: String,
+        pub sound_ra_hint: String,
+        pub sound_ra_no_folder: String,
+        pub sound_ra_not_found: String,
+        pub sound_ra_loading: String,
+        pub sound_ra_found: String,
+    }
+}
+
+impl<'de> Deserialize<'de> for Words {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Words, D::Error> {
+        deserializer.deserialize_struct("Words", Words::FIELDS, WordsVisitor)
+    }
+}
+
+struct WordsVisitor;
+
+impl<'de> Visitor<'de> for WordsVisitor {
+    type Value = Words;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("struct Words")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Words, A::Error> {
+        let mut names = None;
+        let mut texts: Vec<Option<String>> = vec![None; Words::FIELDS.len() - 1];
+        while let Some(WordsField(i)) = map.next_key()? {
+            let seen = match i.checked_sub(1) {
+                None => names.is_some(),
+                Some(t) => texts[t].is_some(),
+            };
+            if seen {
+                return Err(de::Error::duplicate_field(Words::FIELDS[i]));
+            }
+            match i.checked_sub(1) {
+                None => names = Some(map.next_value()?),
+                Some(t) => texts[t] = Some(map.next_value()?),
+            }
+        }
+        let names = names.ok_or_else(|| de::Error::missing_field(Words::FIELDS[0]))?;
+        let texts = texts
+            .into_iter()
+            .zip(&Words::FIELDS[1..])
+            .map(|(text, field)| text.ok_or_else(|| de::Error::missing_field(field)))
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(Words::from_parts(names, texts))
+    }
+}
+
+/// The place of a field name in [`Words::FIELDS`].
+struct WordsField(usize);
+
+impl<'de> Deserialize<'de> for WordsField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<WordsField, D::Error> {
+        struct NameVisitor;
+        impl Visitor<'_> for NameVisitor {
+            type Value = WordsField;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("field identifier")
+            }
+
+            fn visit_str<E: de::Error>(self, name: &str) -> Result<WordsField, E> {
+                Words::FIELDS
+                    .iter()
+                    .position(|f| *f == name)
+                    .map(WordsField)
+                    .ok_or_else(|| de::Error::unknown_field(name, Words::FIELDS))
+            }
+        }
+        deserializer.deserialize_identifier(NameVisitor)
+    }
 }
 
 impl Words {
@@ -1050,5 +1154,57 @@ mod tests {
         // The shipped default (5) must be within the maximum.
         assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 4").is_err());
         assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 90").is_ok());
+    }
+
+    /// WP0.117: `Words` reads itself by hand. The refusals are the texts the derived code gave (the place in the
+    /// file, in front of the first `: `, is left out).
+    #[test]
+    fn the_words_refuse_what_the_derived_code_refused() {
+        const QUIT: &str = "quit: \"Quit\",";
+        const NAMES: &str = "ai_level_names:";
+        for (from, to, want) in [
+            (QUIT, "", "Unexpected missing field named `quit` in `Words`"),
+            (
+                QUIT,
+                "quit: \"Quit\", quit: \"Quit\",",
+                "Unexpected duplicate field named `quit` in `Words`",
+            ),
+            (
+                QUIT,
+                "quit: \"Quit\", quitt: \"Quit\",",
+                "Unexpected field named `quitt` in `Words`, expected one of `",
+            ),
+            (QUIT, "quit: 3,", "Expected string"),
+            (
+                NAMES,
+                "ai_level_names: [], ai_level_names:",
+                "Unexpected duplicate field named `ai_level_names` in `Words`",
+            ),
+            (
+                NAMES,
+                "ai_level_namez:",
+                "Unexpected field named `ai_level_namez` in `Words`, expected one of `",
+            ),
+        ] {
+            let error = broken(from, to).unwrap_err();
+            let (_, text) = error.split_once(": ").expect("a place and a text");
+            assert!(text.starts_with(want), "{to}: {error}");
+        }
+    }
+
+    /// Every text of the file lands in the field of its own name, in whatever order the file has them (WP0.117).
+    #[test]
+    fn every_word_lands_in_its_own_field() {
+        let texts = &Words::FIELDS[1..];
+        assert_eq!((Words::FIELDS[0], texts.len()), ("ai_level_names", 99));
+        let mut fields: Vec<String> = texts.iter().map(|f| format!("{f}: \"<{f}>\"")).collect();
+        fields.push("ai_level_names: [(\"a\", \"A\")]".into());
+        fields.reverse();
+        let words: Words = ron::from_str(&format!("({})", fields.join(", "))).unwrap();
+        assert_eq!(words.ai_level_names, [("a".to_owned(), "A".to_owned())]);
+        let shown = format!("{words:?}");
+        for f in texts {
+            assert!(shown.contains(&format!(" {f}: \"<{f}>\"")), "{f}: {shown}");
+        }
     }
 }
