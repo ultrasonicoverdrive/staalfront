@@ -36,6 +36,18 @@ use sf_ui::{Ui, UiConfig, UiInput, UiRenderer};
 
 const W: u32 = 960;
 const H: u32 = 540;
+
+/// The HUD's blocks in this window at scale 1 (WP11.17i): the rectangles the game draws and hits.
+fn hud() -> sf_game::hud_layout::HudLayout {
+    sf_game::hud_layout::layout(
+        sf_ui::Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        sf_game::hud_layout::shipped_look(),
+        4.0,
+        sf_game::hud_layout::FrameMode::Centred,
+        true,
+    )
+}
 const P0: PlayerId = PlayerId(0);
 const P1: PlayerId = PlayerId(1);
 
@@ -188,13 +200,15 @@ impl Scene {
         r.upload_units(&self.instancer);
         let mut ui = Ui::new(UiConfig::default());
         ui.begin_frame(UiInput::default(), (W, H), 1.0);
-        money_view::draw_panel(
+        money_view::draw_in(
             &mut ui,
             &MoneyHud {
                 credits: self.world.credits(P0),
                 waiting: false,
             },
             money_view::shipped_look(),
+            hud().resources,
+            1.0,
         );
         let drawn = match_view::draw_result(&mut ui, self.world.match_result(), local);
         assert_eq!(drawn, self.world.match_result().is_some());

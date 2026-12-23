@@ -40,8 +40,9 @@ fn every_buildable_role_with_a_model_has_its_picture() {
     }
 }
 
-/// The atlas holds each role's own file: the texels of a sprite are the top half of
-/// `<role>_<faction>_60x44.png`, its mask the bottom half; no two roles share texels.
+/// The atlas holds each role's own file: the texels of a sprite are the top half of the master
+/// `<role>_<faction>_240x176.png` filtered down to 60 x 44 by `sf_data::pictures::filter` (the very
+/// function the loader uses), its mask the bottom half; no two roles share texels.
 #[test]
 fn each_sprite_holds_its_own_roles_picture() {
     let defs = UnitDefs::embedded();
@@ -61,11 +62,16 @@ fn each_sprite_holds_its_own_roles_picture() {
         let kind = Kind(defs.kind_of(role).unwrap());
         let s = set.sprite(kind).unwrap();
         assert_eq!((s.color.w, s.color.h), (60, 44));
-        let file = assets().join(format!("ui/pictures/{role}_veyran_60x44.png"));
+        let file = assets().join(format!("ui/pictures/{role}_veyran_240x176.png"));
         let img = sf_render::image::read_png(&file).unwrap();
         let half = img.pixels.len() / 2;
-        assert_eq!(texels(s.color), img.pixels[..half], "{role}: picture");
-        assert_eq!(texels(s.mask), img.pixels[half..], "{role}: mask");
+        let down = |px: &[u8]| sf_data::pictures::filter::box_filter(px, 240, 176, 60, 44);
+        assert_eq!(
+            texels(s.color),
+            down(&img.pixels[..half]),
+            "{role}: picture"
+        );
+        assert_eq!(texels(s.mask), down(&img.pixels[half..]), "{role}: mask");
         seen.push(texels(s.color));
     }
     for (i, a) in seen.iter().enumerate() {
@@ -76,44 +82,177 @@ fn each_sprite_holds_its_own_roles_picture() {
     }
 }
 
-/// The atlas room the pictures take: two sprites of 60 x 44 (with their 1 px margin 62 x 46) per
-/// picture, 47 pictures for both factions: 268,088 texels, 1,072,352 bytes at RGBA8. The rows are
-/// measured and pinned exactly (fix round; the atlas is 1024 wide since WP11.17a, `sf_ui::atlas`): a
-/// fresh atlas has 128, Meridian's set makes it 256, both 512 (2 MiB of VRAM). In the game (the skin
-/// and the 24 cursors fill 128 rows) one faction's set makes 512 rows; the game loads one faction at
-/// a time (the local player's), a second only when a match with the other faction starts.
+/// S5 of the first review: the pictures the game shows at 60 x 44 against the 60 x 44 files the
+/// generator committed. The two are not the same bytes: the generator filters its own drawing
+/// (960 x 704) and bakes the outline, the shadow and the infantry glyph at the final size, the game
+/// filters the finished 240 x 176 master. Compared as they are seen, laid over the tile's back.
+#[test]
+fn the_game_s_60x44_is_the_generator_s_60x44_to_the_eye() {
+    let defs = UnitDefs::embedded();
+    let back = SidebarLook::embedded().colors.tile_back;
+    let back = [back.0, back.1, back.2];
+    let seen = |p: &[u8]| -> [f32; 3] {
+        let a = f32::from(p[3]) / 255.0;
+        std::array::from_fn(|c| f32::from(p[c]) * a + f32::from(back[c]) * (1.0 - a))
+    };
+    let (mut worst, mut nearest_other) = (0.0f32, f32::INFINITY);
+    for faction in [Faction::Meridian, Faction::Veyran] {
+        let mut atlas = Atlas::default();
+        let set = load(faction, &mut atlas);
+        let manifest = Manifest::embedded();
+        let files: Vec<(Kind, Vec<u8>)> = entries(&manifest, &defs, faction)
+            .unwrap()
+            .into_iter()
+            .map(|(kind, e)| {
+                let file = assets().join(PICTURE_DIR).join(e.file_of((60, 44)));
+                let img = sf_render::image::read_png(&file).unwrap();
+                assert_eq!((img.width, img.height), (60, 88), "{}", file.display());
+                (kind, img.pixels)
+            })
+            .collect();
+        // The mean difference per channel between the game's picture of one role and a file.
+        let mean = |kind: Kind, file: &[u8]| -> f32 {
+            let r = set.sprite(kind).unwrap().color;
+            assert_eq!((r.w, r.h), (60, 44));
+            let mut sum = 0.0;
+            for (i, p) in file.chunks_exact(4).take(60 * 44).enumerate() {
+                let (x, y) = (i as u32 % 60, i as u32 / 60);
+                let (g, f) = (seen(&atlas.texel(r.x + x, r.y + y)), seen(p));
+                sum += (0..3).map(|c| (g[c] - f[c]).abs()).sum::<f32>();
+            }
+            sum / (60.0 * 44.0 * 3.0)
+        };
+        for (kind, file) in &files {
+            let own = mean(*kind, file);
+            assert!(own < GENERATOR_DIFF, "{faction:?} {kind:?}: {own}");
+            // Of all the faction's files the role's own is the nearest.
+            for (other, file) in files.iter().filter(|(k, _)| k != kind) {
+                let far = mean(*kind, file);
+                assert!(far > own, "{faction:?} {kind:?} looks like {other:?}");
+                nearest_other = nearest_other.min(far);
+            }
+            worst = worst.max(own);
+        }
+    }
+    println!("largest mean difference {worst}, nearest file of another role {nearest_other}");
+}
+
+/// The mean difference (sRGB levels per channel) the test above allows. Measured: 7.32 at most, most
+/// of it the outline and the shadow, which the generator draws one pixel wide at each final size.
+const GENERATOR_DIFF: f32 = 8.0;
+
+/// The atlas room the pictures take (WP11.17i, fix round): one block of the whole width, 342 rows for
+/// both sizes of a 1080p window, whichever faction's set is in it. In the game the skin and the 24
+/// cursors fill 128 rows, the pictures' block makes that 512; the minimap's slot stands beside them
+/// in the 1024 rows the HUD reserves.
 #[test]
 fn the_atlas_room_of_the_pictures_is_pinned() {
+    assert_eq!((SMALL_ROWS, LARGE_ROWS, BLOCK_WIDTH), (342, 838, 1022));
     let mut atlas = Atlas::default();
-    let before = atlas.height();
-    let m = load(Faction::Meridian, &mut atlas);
-    let after_one = atlas.height();
-    let v = load(Faction::Veyran, &mut atlas);
-    let sprites = (m.len() + v.len()) * 2;
-    assert_eq!(sprites, 94);
-    let pad = 2 * sf_ui::atlas::PAD as usize;
-    let texels = sprites * (60 + pad) * (44 + pad);
-    assert_eq!(texels, 268_088);
-    assert_eq!(texels * 4, 1_072_352);
-    let vram = |h: u32| u64::from(sf_ui::atlas::WIDTH) * u64::from(h) * 4;
-    assert_eq!(sf_ui::atlas::WIDTH, 1024);
-    assert_eq!((before, after_one, atlas.height()), (128, 256, 512));
-    assert_eq!(vram(atlas.height()), 2 << 20);
-    println!(
-        "atlas rows: {before} empty, {after_one} with Meridian, {} with both; {} bytes",
-        atlas.height(),
-        vram(atlas.height())
-    );
-    // As in the game: the UI's own atlas (the skin), the 24 cursors, then one faction's pictures.
+    let mut room = PictureRoom::default();
+    let mut put = |atlas: &mut Atlas, faction, size| {
+        TilePictures::load_in(
+            &assets(),
+            &Manifest::embedded(),
+            &UnitDefs::embedded(),
+            faction,
+            atlas,
+            &mut room,
+            size,
+        )
+        .unwrap()
+    };
+    assert_eq!(atlas.height(), 128);
+    let revision = atlas.revision();
+    assert_eq!(put(&mut atlas, Faction::Meridian, (60, 44)).len(), 22);
+    assert_eq!(atlas.height(), 512);
+    assert!(atlas.revision() <= revision + 2, "one write and one growth");
+    // The other faction and the other size go into the same room.
+    assert_eq!(put(&mut atlas, Faction::Veyran, (52, 38)).len(), 25);
+    assert_eq!(atlas.height(), 512);
     let mut ui = Ui::new(UiConfig::default());
     sf_ui::CursorSet::load(&assets().join("ui/cursors"), ui.atlas_mut()).unwrap();
     let with_cursors = ui.atlas().height();
     load(Faction::Veyran, ui.atlas_mut());
-    let game = ui.atlas().height();
-    println!(
-        "game atlas rows: {with_cursors} with the skin and cursors, {game} with Veyran's pictures"
-    );
-    assert_eq!((with_cursors, game), (128, 512));
+    assert_eq!((with_cursors, ui.atlas().height()), (128, 512));
+}
+
+/// Which block a well goes to and how large its pictures are there (50 bitmaps, Veyran's 25 roles).
+#[test]
+fn a_well_gets_its_own_size_until_the_large_block_is_full() {
+    let n = 50;
+    // 1080p at UI scale 1, 1.25, 1.5; 1440p at 1.5: the small block, 1:1.
+    for size in [(52, 38), (60, 44), (65, 48), (78, 57), (90, 66)] {
+        assert_eq!(fit(SMALL_ROWS, n, size), size);
+    }
+    // 1440p and 4K at UI scale 2: the large block, 1:1.
+    for size in [(104, 76), (120, 88), (140, 102)] {
+        assert_ne!(fit(SMALL_ROWS, n, size), size);
+        assert_eq!(fit(LARGE_ROWS, n, size), size);
+    }
+    // 4K at 4: the largest size of the same shape that fits; drawn 1.5 times larger.
+    assert_eq!(fit(LARGE_ROWS, n, (208, 152)), (141, 103));
+}
+
+/// D2 of the first review: the wells of windows from 780 x 440 to 4K at UI scales up and down, both
+/// factions: every step ends with the whole set at the size of the well (or the largest that fits),
+/// and the atlas takes two blocks in all, however many steps there are.
+#[test]
+fn a_sweep_of_sizes_always_ends_with_the_pictures_in_the_same_room() {
+    let defs = UnitDefs::embedded();
+    let manifest = Manifest::embedded();
+    let mut atlas = Atlas::default();
+    atlas.reserve_height(1024);
+    let mut room = PictureRoom::default();
+    let up = [
+        (52, 38),
+        (60, 44),
+        (66, 48),
+        (78, 57),
+        (90, 66),
+        (104, 76),
+        (120, 88),
+        (144, 106),
+        (208, 152),
+    ];
+    let mut blocks = None;
+    for round in 0..2 {
+        for (i, asked) in up.into_iter().chain(up.into_iter().rev()).enumerate() {
+            let faction = [Faction::Veyran, Faction::Meridian][(i + round) % 2];
+            let set = TilePictures::load_in(
+                &assets(),
+                &manifest,
+                &defs,
+                faction,
+                &mut atlas,
+                &mut room,
+                asked,
+            )
+            .unwrap_or_else(|e| panic!("{asked:?} round {round}: {e}"));
+            assert_eq!(set.asked(), asked);
+            assert_eq!(set.len(), if faction == Faction::Veyran { 25 } else { 22 });
+            if asked.0 <= 120 {
+                assert_eq!(set.size(), asked, "1:1");
+            }
+            // No two sprites share texels, all lie in the atlas.
+            let rects: Vec<AtlasRect> = set
+                .slots
+                .iter()
+                .flat_map(|s| [s.sprite.color, s.sprite.mask])
+                .collect();
+            for (k, a) in rects.iter().enumerate() {
+                assert!(a.x + a.w < atlas.width() && a.y + a.h < atlas.height());
+                assert!(rects[k + 1..].iter().all(|b| {
+                    a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y
+                }));
+            }
+        }
+        // After the first round the room never changes again.
+        assert!(room.small.is_some() && room.large.is_some());
+        assert_eq!(*blocks.get_or_insert(room), room);
+    }
+    // Room for text is left: a third block of 400 rows still fits.
+    assert!(atlas.alloc(BLOCK_WIDTH, 400).is_some());
 }
 
 /// The team area takes the player's colour as the world's light mutes it (`Lighting::mute_team`):
@@ -128,24 +267,22 @@ fn the_tint_is_the_muted_player_colour() {
     assert_eq!(tint([200, 40, 40], &neutral), Color(200, 40, 40, 255));
 }
 
-/// A picture is drawn at its own size times the UI scale at most, smaller when the well is, centred.
+/// A picture fills the well it was made for; the loader makes it at the well's exact size, so that is
+/// 1:1 (`hud::tests::the_pictures_follow_the_size_of_the_well` checks the quads of the game's frame).
 #[test]
-fn the_picture_fits_its_well() {
-    let well = Rect::new(10.0, 20.0, 114.0, 46.0);
-    assert_eq!(
-        picture_rect(well, (60, 44), 1.0),
-        Rect::new(37.0, 21.0, 60.0, 44.0)
-    );
-    let big = Rect::new(0.0, 0.0, 228.0, 92.0);
-    assert_eq!(
-        picture_rect(big, (60, 44), 2.0),
-        Rect::new(54.0, 2.0, 120.0, 88.0)
-    );
-    let small = Rect::new(0.0, 0.0, 30.0, 40.0);
-    assert_eq!(
-        picture_rect(small, (60, 44), 1.0),
-        Rect::new(0.0, 9.0, 30.0, 22.0)
-    );
+fn a_picture_and_its_mask_fill_the_well() {
+    let mut ui = Ui::new(UiConfig::default());
+    let set = load(Faction::Meridian, ui.atlas_mut());
+    let sprite = set.slots[0].sprite;
+    let well = Rect::new(100.0, 200.0, 60.0, 44.0);
+    draw(&mut ui, well, sprite, Color(1, 2, 3, 255));
+    let list = ui.draw_list();
+    assert_eq!(list.quad_count(), 2);
+    for q in 0..2 {
+        let v = list.quad_vertices(q);
+        assert_eq!(v[0].pos, [100.0, 200.0]);
+        assert_eq!(v[2].pos, [160.0, 244.0]);
+    }
 }
 
 struct Shot {
@@ -156,9 +293,6 @@ struct Shot {
     texts: Vec<Rect>,
     /// Per shown item: its kind, its tile and its picture well.
     tiles: Vec<(Kind, Rect, Rect)>,
-    /// The runs of quads of one texture mode, in drawing order (WP11.17g: a run no longer costs a
-    /// batch; the runs still show the painter's order of the three passes).
-    runs: Vec<Texture>,
     /// The vertex colours of the quads drawn from the sprites, one per quad.
     sprite_colors: Vec<[u8; 4]>,
     items: usize,
@@ -197,7 +331,7 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
         None => frame(&mut ui, &input, &mut state, &model, &setup),
     };
     let texts = ui.text_boxes().to_vec();
-    let lay = crate::sidebar_layout::layout(ui.screen(), 1.0, &look, 4.0, true);
+    let lay = crate::sidebar_layout::layout(ui.screen(), 1.0, 4.0, true);
     let items = model.items.len().min(lay.visible_slots());
     let tiles = (0..items)
         .map(|n| {
@@ -205,23 +339,19 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
             (
                 model.items[n].kind,
                 tile,
-                crate::sidebar_view::picture_rect(&ui, &look, tile),
+                crate::sidebar_view::picture_rect(&lay, tile),
             )
         })
         .collect();
     let list = ui.draw_list();
     let mut sprite_colors = Vec::new();
     let mut colors = Vec::new();
-    let mut runs: Vec<Texture> = Vec::new();
     for q in 0..list.quad_count() {
         let v = list.quad_vertices(q)[0];
         if v.texture() == Texture::Sprites {
             sprite_colors.push(v.color);
         } else {
             colors.push(v.color);
-        }
-        if runs.last() != Some(&v.texture()) {
-            runs.push(v.texture());
         }
     }
     let labels = model.items[..items]
@@ -239,7 +369,6 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
         colors,
         texts,
         tiles,
-        runs,
         sprite_colors,
         items,
         labels,
@@ -247,9 +376,8 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
 }
 
 /// With the pictures, each item's well shows its picture and its tinted mask (two quads) instead of
-/// the coloured tile; the short name moves from the well to the strip (fix round), so no label is
-/// drawn over a picture. The pictures are one run of sprites between the tiles and what lies over
-/// them (they cost no draw call of their own since WP11.17g; before it each run was a batch).
+/// the coloured tile; no label is drawn over a picture (the name is in the tooltip). A picture costs
+/// no draw call of its own since WP11.17g (`gpu::hud_draw_calls` pins 1 for the whole HUD).
 #[test]
 fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     let mut ui = Ui::new(UiConfig::default());
@@ -258,7 +386,10 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     let without = shot(None);
     let with = shot(Some(Pictures { set: &set, tint }));
     let n = with.items;
-    assert_eq!(n, 10, "the structures tab of a Meridian player");
+    assert!(
+        n > 8,
+        "the structures tab fills more than one row of the deck: {n}"
+    );
     assert!(without.sprite_colors.is_empty());
     assert_eq!(with.sprite_colors.len(), 2 * n);
     // Each item: its picture in white, then its mask in the tint.
@@ -266,24 +397,20 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
         assert_eq!(pair[0], Color::WHITE.to_array());
         assert_eq!(pair[1], tint.to_array());
     }
-    // The well fill is gone, the two sprite quads came; the label's glyphs are drawn in the strip
-    // (each label fits there whole at this size, so as many glyphs).
+    // The well fill and the label's glyphs are gone, the two sprite quads came.
     assert!(without.labels > 0);
-    assert_eq!(with.quads, without.quads - n + 2 * n);
-    let sprite_runs = with.runs.iter().filter(|t| **t == Texture::Sprites).count();
-    assert_eq!(sprite_runs, 1, "{:?}", with.runs);
-    assert_eq!(with.runs.len(), without.runs.len() + 2);
+    assert_eq!(with.quads, without.quads - n - without.labels + 2 * n);
 }
 
 fn meets(a: Rect, b: Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
-/// Fix round of WP11.17h: an idle item with a picture names itself in the strip, right of the
-/// price, on the tile's back; no text lies over a picture. Without pictures the name stays in the
-/// coloured well and the strip has only the price.
+/// WP11.17i: a tile is 60 px wide and has no room for the item's name beside the price: an idle
+/// tile's strip holds the price only, with a picture and without; the name is the tooltip's. No
+/// text lies over a picture.
 #[test]
-fn every_pictured_tile_names_its_item() {
+fn a_pictured_tile_has_only_its_price_in_the_strip_and_no_text_over_its_picture() {
     let mut ui = Ui::new(UiConfig::default());
     let set = load(Faction::Meridian, ui.atlas_mut());
     let with = shot(Some(Pictures {
@@ -291,18 +418,18 @@ fn every_pictured_tile_names_its_item() {
         tint: Color(191, 47, 47, 255),
     }));
     let without = shot(None);
-    assert_eq!(with.tiles.len(), 10);
+    assert_eq!(with.tiles.len(), without.tiles.len());
     for (kind, tile, well) in &with.tiles {
         let strip: Vec<&Rect> = with
             .texts
             .iter()
             .filter(|b| tile.contains(b.x, b.y) && b.y >= well.bottom())
             .collect();
-        // The price on the left, the name on the right, apart.
-        assert_eq!(strip.len(), 2, "{kind:?}: {strip:?}");
-        let (price, name) = (strip[0], strip[1]);
-        assert!(price.right() < name.x, "{kind:?}: {price:?} {name:?}");
-        assert!(name.right() <= tile.right() && name.right() > tile.right() - 8.0);
+        assert_eq!(strip.len(), 1, "{kind:?}: only the price: {strip:?}");
+        assert!(
+            strip[0].x < tile.x + tile.w * 0.5,
+            "the price is on the left"
+        );
         assert!(
             with.texts.iter().all(|b| !meets(*b, *well)),
             "{kind:?}: a text over the picture"
@@ -328,13 +455,14 @@ fn a_set_without_one_role_draws_that_tile_coloured_with_its_label() {
         .pictures
         .retain(|e| !(e.role == "power_plant" && e.faction == Faction::Meridian));
     let mut ui = Ui::new(UiConfig::default());
-    let set = TilePictures::load_from(
+    let set = TilePictures::load_in(
         &assets(),
         &manifest,
-        &Recipe::embedded(),
         &defs,
         Faction::Meridian,
         ui.atlas_mut(),
+        &mut PictureRoom::default(),
+        (60, 44),
     )
     .unwrap();
     let plant = Kind(defs.kind_of("power_plant").unwrap());

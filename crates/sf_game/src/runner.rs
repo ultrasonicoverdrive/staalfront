@@ -310,8 +310,6 @@ pub struct Runner {
     /// switches them; off = models only at every zoom.
     icons_on: bool,
     hud: Hud,
-    /// Frames counted in the last full second, for the top bar.
-    fps_shown: u32,
     /// Sim ticks seen in the second before the last one: the speed a replay really runs at (WP13.2b).
     ticks_shown: u32,
     map: Map,
@@ -847,7 +845,6 @@ impl Runner {
             zoom_bands: camera_settings.zoom,
             icons_on: true,
             hud,
-            fps_shown: 0,
             ticks_shown: 0,
             map,
             ground,
@@ -1249,7 +1246,6 @@ impl Runner {
             audio: _,
             ra_play_error: _,
             hud: _,
-            fps_shown: _,
             ticks_shown: _,
             lod: _,
             fx_sound: _,
@@ -1924,10 +1920,12 @@ impl Runner {
                 acted |= recall != Recall::Empty;
                 additive_step = false;
                 if let Recall::Centre([x, y]) = recall {
-                    self.camera.set_focus(DVec2::new(
+                    // In the middle of the part of the window the deck leaves free (WP11.17i).
+                    let at = DVec2::new(
                         f64::from(x * METRES_PER_CELL),
                         f64::from(y * METRES_PER_CELL),
-                    ));
+                    );
+                    self.centre_camera(ctx.scale_factor(), at);
                 }
             }
         }
@@ -2190,11 +2188,24 @@ impl Runner {
         }
     }
 
+    /// Whether this scene draws the build deck: [`Runner::sidebar_model`] gives one.
+    fn has_deck(&self) -> bool {
+        self.replay.is_none() && self.catalog.is_some()
+    }
+
+    /// Puts `target` (metres) in the middle of the part of the window the player plays in
+    /// ([`Hud::centre_camera`]), for the window as it is now.
+    fn centre_camera(&mut self, scale_factor: f64, target: DVec2) {
+        let deck = self.has_deck();
+        self.hud
+            .centre_camera(&mut self.camera, target, self.viewport, scale_factor, deck);
+    }
+
     /// The sidebar of this frame (WP11.1, [`crate::sidebar`]): what the shown tab offers the local
     /// player, read from the snapshot. `None` in the scenes without one.
     fn sidebar_model(&self) -> Option<crate::sidebar::SidebarModel> {
         // A replay has no sidebar: nobody builds in it (WP13.2b).
-        if self.replay.is_some() {
+        if !self.has_deck() {
             return None;
         }
         let catalog = self.catalog.as_ref()?;
@@ -2508,7 +2519,7 @@ impl Runner {
     }
 
     /// The lines of the queue readout of the selected factory (WP6.5).
-    fn production_lines(&self) -> Vec<(String, crate::production_view::Tone)> {
+    fn production_lines(&self) -> Vec<crate::production_view::Line> {
         if self.replay.is_some() {
             return Vec::new();
         }
@@ -2597,6 +2608,7 @@ impl Runner {
             sim_tick: self.snap.tick().0,
             checksum: self.snap.checksum(),
             entities: self.snap.len(),
+            shown_units: self.snap.shown_count(),
             sim: self.sim_panel(),
             ra_status: self.audio.as_ref().map(AudioSystem::original_audio_status),
             ra_catalog: self
@@ -4112,7 +4124,7 @@ impl App for Runner {
             self.mission
                 .frame(&self.sim, commands::LOCAL_PLAYER, self.now_ms());
         if let Some((x, z)) = mission_camera {
-            self.camera.set_focus(DVec2::new(x, z));
+            self.centre_camera(ctx.scale_factor(), DVec2::new(x, z));
         }
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
@@ -4122,11 +4134,8 @@ impl App for Runner {
             self.hud.set_sidebar_pictures(local_faction(), tint);
         }
         let stats = HudStats {
-            fps: self.fps_shown,
-            units: self.snap.shown_count() as u32,
             selected: self.selection.len() as u32,
             inspecting: self.selection.inspected().is_some(),
-            tick: self.snap.tick().0,
             build_line: self.build_line(now),
             notice_line: self.notice_line(now),
             money: self.money_hud(),
@@ -4459,7 +4468,6 @@ impl App for Runner {
                 ),
                 None => println!("{} fps, {} ticks/s", self.frames, self.ticks),
             }
-            self.fps_shown = self.frames;
             self.ticks_shown = self.ticks;
             self.frames = 0;
             self.ticks = 0;

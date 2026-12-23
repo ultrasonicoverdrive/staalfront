@@ -233,7 +233,7 @@ The player's way to queue units is the **sidebar** (WP11.1, `sidebar.md`): a cli
 follows is the sandbox's own readout and debug keys, which stay (the keys as debug keys). All numbers in
 `production_look.ron`. A **progress bar** under the front edge of every factory with a
 timed item (the construction bar's place and size; its fill turns to the `waiting` colour while it does not
-advance: money, exit or prerequisite). A **readout** of the selected factory on the left edge: status,
+advance: money, exit or prerequisite). A **readout** of the selected factory in the selection slot (`hud.md`): status,
 the queue (the front item with its percentage and the credits paid), the rally cell and the unit the
 queue key would add with its price and ticks. A **rally flag** on every rally cell, in its own colour for
 the selected factory. Keys (`input.ron`; Q and E rotate the camera): **U** queues the unit on offer,
