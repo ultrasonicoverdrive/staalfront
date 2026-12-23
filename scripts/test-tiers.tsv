@@ -121,6 +121,7 @@ sf_render	gpu::instancing_screenshot	gpu	-	-
 sf_render	gpu::light_gpu	gpu	-	-
 sf_render	cpu::makehuman_load	fast	-	-
 sf_render	gpu::msaa_gpu	gpu	-	-
+sf_render	gpu::ore_glints_gpu	gpu	-	-
 sf_render	cpu::ore_look	fast	-	-
 sf_render	gpu::painted_tank_pictures	gpu	-	-
 sf_render	painted_vehicle_pictures	gpu	timing	-

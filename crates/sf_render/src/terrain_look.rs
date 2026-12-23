@@ -46,8 +46,21 @@ pub enum Pattern {
     Ripples,
     /// `count` planks across the 4 m tile with dark gaps (a deck).
     Planks { count: u32 },
-    /// Bright specks on a darker ground (ore).
-    Flecks { color: [u8; 3] },
+    /// Small glints on a darker ground (ore, WP11.11j4a). The glints are the top `share_percent` of a
+    /// tileable value noise of `period` lattice points across the 4 m tile (96 on a 128 px tile: a glint
+    /// is two or three texels), blended in over a noise band of `ramp`. The share is exact: the threshold
+    /// is the matching quantile of the tile's own noise, so a fill level of 50 percent draws half the
+    /// glints of 100. Far away the texture's mip chain averages them, which is what keeps them from
+    /// shimmering: the density is left as a slightly lighter ground.
+    Flecks {
+        color: [u8; 3],
+        period: u32,
+        share_percent: f32,
+        ramp: f32,
+        /// How much the glints gather where the 1 m patches of the ground noise are high (0: evenly
+        /// spread, 1: in clear veins; kept low because a vein repeats with every 4 m tile).
+        cluster: f32,
+    },
 }
 
 /// One look: what a terrain type is drawn like.
@@ -96,8 +109,8 @@ pub struct ResourceLevel {
     pub up_to_percent: u8,
     /// Base colour of the ground at this level, sRGB.
     pub color: [u8; 3],
-    /// How many of the bright flecks of the look's `Flecks` pattern are drawn, in percent
-    /// (0: none, 100: as the look itself).
+    /// How many of the glints of the look's `Flecks` pattern are drawn, in percent of its
+    /// `share_percent` (0: none, 100: as the look itself).
     pub flecks_percent: u8,
     /// The flat colour of a cell of this level on the minimap, sRGB.
     pub minimap: [u8; 3],
@@ -317,6 +330,23 @@ impl TerrainLooks {
             {
                 return Err(LookError(format!("{}: planks count 1..=64", l.terrain)));
             }
+            if let Pattern::Flecks {
+                period,
+                share_percent,
+                ramp,
+                cluster,
+                ..
+            } = l.pattern
+                && !((4..=128).contains(&period)
+                    && (0.0..=50.0).contains(&share_percent)
+                    && (0.005..=0.5).contains(&ramp)
+                    && (0.0..=1.0).contains(&cluster))
+            {
+                return Err(LookError(format!(
+                    "{}: flecks need period 4..=128 (the texture is 128 texels), share_percent 0..=50, ramp 0.005..=0.5, cluster 0..=1",
+                    l.terrain
+                )));
+            }
             if file.looks[..i].iter().any(|o| o.terrain == l.terrain) {
                 return Err(LookError(format!("{} appears twice", l.terrain)));
             }
@@ -487,11 +517,12 @@ impl TerrainLook {
     fn texture_with_flecks(&self, fleck_percent: u32) -> Vec<u8> {
         let seed = name_hash(&self.terrain);
         let n = TEXTURE_SIZE;
+        let threshold = self.fleck_threshold(seed, fleck_percent);
         let mut out = Vec::with_capacity((n * n * 4) as usize);
         for y in 0..n {
             for x in 0..n {
                 let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
-                let rgb = self.texel(seed, u, v, fleck_percent);
+                let rgb = self.texel(seed, u, v, threshold);
                 out.extend_from_slice(&rgb);
                 out.push(255);
             }
@@ -499,7 +530,48 @@ impl TerrainLook {
         out
     }
 
-    fn texel(&self, seed: u32, u: f32, v: f32, fleck_percent: u32) -> [u8; 3] {
+    /// The glint noise of a texel (`Flecks` only): its own salt, so the glints do not copy the ground's
+    /// noise, plus `cluster` times the 1 m patches of the ground's coarse noise.
+    fn speck(seed: u32, period: u32, cluster: f32, u: f32, v: f32) -> f32 {
+        tile_noise(seed ^ 5, u, v, period) + cluster * (tile_noise(seed, u, v, 4) - 0.5)
+    }
+
+    /// The noise value over which a texel is a glint when `fleck_percent` of the look's share is drawn:
+    /// the matching quantile of the whole tile's noise, so the share of glint texels is the asked one
+    /// (infinity for none, and for a pattern without flecks).
+    fn fleck_threshold(&self, seed: u32, fleck_percent: u32) -> f32 {
+        let Pattern::Flecks {
+            period,
+            share_percent,
+            cluster,
+            ..
+        } = self.pattern
+        else {
+            return f32::INFINITY;
+        };
+        let n = TEXTURE_SIZE;
+        let share = share_percent / 100.0 * fleck_percent as f32 / 100.0;
+        if share <= 0.0 {
+            return f32::INFINITY;
+        }
+        let mut all: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = (i % n, i / n);
+                Self::speck(
+                    seed,
+                    period,
+                    cluster,
+                    x as f32 / n as f32,
+                    y as f32 / n as f32,
+                )
+            })
+            .collect();
+        all.sort_by(f32::total_cmp);
+        let at = (((1.0 - share) * all.len() as f32) as usize).min(all.len() - 1);
+        all[at]
+    }
+
+    fn texel(&self, seed: u32, u: f32, v: f32, threshold: f32) -> [u8; 3] {
         let coarse = tile_noise(seed, u, v, 4);
         let medium = tile_noise(seed ^ 1, u, v, 16);
         let fine = tile_noise(seed ^ 2, u, v, 64);
@@ -537,11 +609,16 @@ impl TerrainLook {
                 }
                 0.5 + 0.5 * (fine - 0.5)
             }
-            Pattern::Flecks { color: fleck } => {
-                let speck = tile_noise(seed ^ 5, u, v, 24);
-                // 100 percent is the threshold of the look itself (0.64); fewer flecks raise it.
-                let threshold = 1.0 - 0.36 * fleck_percent as f32 / 100.0;
-                let k = ((speck - threshold) / 0.06).clamp(0.0, 1.0);
+            Pattern::Flecks {
+                color: fleck,
+                period,
+                ramp,
+                cluster,
+                ..
+            } => {
+                let speck = Self::speck(seed, *period, *cluster, u, v);
+                // Half a glint at the threshold itself, whole one `ramp / 2` above it.
+                let k = (0.5 + (speck - threshold) / *ramp).clamp(0.0, 1.0);
                 for (ch, f) in color.iter_mut().zip(fleck) {
                     *ch += (f32::from(*f) - *ch) * k;
                 }

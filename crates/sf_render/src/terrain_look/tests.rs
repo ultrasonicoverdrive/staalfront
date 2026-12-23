@@ -118,7 +118,9 @@ fn the_looks_say_what_the_types_are() {
     // WP11.6e: the muted look. Grass is dark olive (green leads, red close behind, blue far
     // behind), water a dark grey-teal (it can no longer be "blue" the way the bright water was:
     // that rule was `b > r + 40`; the teal that keeps Veyran grey-blue readable on it has
-    // `b > r + 25` and a green as strong as its blue), ore warm, the bridge a dark red-brown timber.
+    // `b > r + 25` and a green as strong as its blue), the bridge a dark red-brown timber. Ore (WP11.11j4a)
+    // is terracotta earth with blue-grey glints: warm underneath (its ground is red over blue), a cooler grey as a whole
+    // on the minimap.
     assert!(
         grass[1] >= grass[0] && grass[1] > grass[2] + 40.0,
         "grass is olive green"
@@ -127,7 +129,10 @@ fn the_looks_say_what_the_types_are() {
         water[2] > water[0] + 25.0 && water[1] >= water[2] - 5.0 && water[2] >= water[1] - 5.0,
         "water is a blue-green: {water:?}"
     );
-    assert!(ore[0] > ore[2] + 30.0, "ore is warm");
+    assert!(
+        (5.0..=60.0).contains(&(ore[0] - ore[2])) && ore[0] > ore[1] && ore[2] > grass[2] + 30.0,
+        "ore is terracotta earth with blue-grey glints: red over green and over blue, far more blue than the grass: {ore:?}"
+    );
     assert!(bridge[0] > bridge[2] + 20.0, "a bridge is wood");
     let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     // Packed dry earth: a warm tan, lighter than the ground around it and much warmer than the rock.
@@ -424,9 +429,19 @@ fn the_minimap_colours_say_what_the_types_are() {
         spread(rock) <= 20 && (90..=170).contains(&rock[1]),
         "rock is mid grey: {rock:?}"
     );
+    // WP11.11j4a, a rule change: "ore is warm" (`ore[0] > ore[2] + 60`) became "ore is a cool grey" (the standing
+    // choice of the owner: ore is blue-grey, the glints). The minimap colour may lie 40 from the mean of the ground
+    // texture (`the_minimap_colour_stays_near_the_look`) and the ground is terracotta (the unit limits of
+    // `terrain_readability` leave no darker, greyer ground), so the minimap is the cool end of what the limits
+    // allow: blue level with the red (under it by at most 8), green under both, the channels at most 30 apart
+    // (a grey with a tint, not a colour of its own) and more than the rock's.
     assert!(
-        ore[0] > ore[2] + 60 && ore[1] > ore[2],
-        "ore is warm: {ore:?}"
+        ore[2] + 8 >= ore[0]
+            && ore[0] > ore[1]
+            && ore[2] > ore[1]
+            && spread(ore) <= 30
+            && spread(ore) > spread(rock),
+        "ore is a cool grey: {ore:?}"
     );
     assert!(sum(ore) < sum(road), "ore is darker than the road: {ore:?}");
     assert!(
@@ -434,8 +449,8 @@ fn the_minimap_colours_say_what_the_types_are() {
         "the road is a warm tan, lighter than the rock: {road:?}"
     );
     assert!(
-        bridge[0] > bridge[2] + 20 && spread(bridge) < spread(ore) && spread(bridge) > spread(rock),
-        "the bridge is a dark red-brown timber: warm, greyer than the ore, browner than the rock: {bridge:?}"
+        bridge[0] > bridge[2] + 20 && spread(bridge) > spread(ore) && spread(bridge) > spread(rock),
+        "the bridge is a dark red-brown timber: warm, browner than the ore and the rock: {bridge:?}"
     );
     assert!(
         sum(road) > sum(bridge) + 80 && lum(road) > lum(bridge),
@@ -455,7 +470,14 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("road", [180, 146, 92], 0.12, None, false, false),
         ("water", [48, 92, 90], 0.12, None, true, true),
         ("rock", [146, 142, 136], 0.30, None, false, false),
-        ("ore", [98, 59, 38], 0.18, Some([130, 76, 44]), false, false),
+        (
+            "ore",
+            [113, 71, 50],
+            0.10,
+            Some([112, 93, 106]),
+            false,
+            false,
+        ),
         (
             "bridge",
             [88, 40, 30],
@@ -477,7 +499,11 @@ fn the_shipped_terrain_colours_are_pinned() {
     assert_eq!(
         looks.get("ore").unwrap().pattern,
         Pattern::Flecks {
-            color: [226, 138, 66]
+            color: [168, 182, 204],
+            period: 88,
+            share_percent: 14.0,
+            ramp: 0.08,
+            cluster: 0.15,
         }
     );
     assert_eq!(

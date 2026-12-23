@@ -97,7 +97,7 @@ fn the_shipped_rules_are_these_numbers() {
             near: vec!["ore".to_string()],
             layer: Layer::EarthCracked,
             reach_dm: 50,
-            max: 180,
+            max: 255,
         }
     );
     assert_eq!(rules.patches.len(), 3);
