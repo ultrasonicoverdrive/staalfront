@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::charts::{Atlas, FlatLevel, FlatTri};
-use crate::kit::{Mat, Tri};
+use crate::kit::{Mat, P, Tri};
 use crate::shade::{CREASE_COS, corner_normals_crease};
 
 /// An 8-bit RGBA PNG. The colour under alpha 0 is kept exactly (the team mask needs it). The
@@ -89,6 +89,75 @@ pub fn glb_bytes_crease(
     )
 }
 
+/// What a corner hangs on: joints of the skin and their weights, which sum to one (a weight of 0 names joint 0).
+pub type Influence = ([u8; 4], [f32; 4]);
+
+/// A joint of a [`Skin`], unturned in the rest pose.
+#[derive(Clone, Debug)]
+pub struct SkinJoint {
+    pub name: String,
+    /// Its parent, which stands before it; `None` for the one root.
+    pub parent: Option<usize>,
+    /// Where it stands in the model, mm.
+    pub at: P,
+}
+
+/// The keys of a [`SkinChannel`], in the frame of the joint's parent.
+#[derive(Clone, Debug)]
+pub enum SkinKeys {
+    /// Unit quaternions, x y z w.
+    Turn(Vec<[f32; 4]>),
+    /// Metres.
+    Place(Vec<[f32; 3]>),
+}
+
+#[derive(Clone, Debug)]
+pub struct SkinChannel {
+    pub joint: usize,
+    pub keys: SkinKeys,
+}
+
+/// A clip: every channel has a key at each of `times` (seconds).
+#[derive(Clone, Debug)]
+pub struct SkinClip {
+    pub name: String,
+    pub times: Vec<f32>,
+    pub channels: Vec<SkinChannel>,
+}
+
+/// A skeleton with its clips for [`glb_bytes_skinned`].
+pub struct Skin<'a> {
+    pub joints: Vec<SkinJoint>,
+    /// Per level, triangle and corner.
+    pub influence: CornerFn<'a, Influence>,
+    pub clips: Vec<SkinClip>,
+}
+
+/// [`glb_bytes_crease`] on a skeleton (WP11.13c, `docs/conventions.md` section 12 "Skinned models"): `JOINTS_0` and
+/// `WEIGHTS_0` on every mesh, one skin used by the meshes of all levels, its joint nodes under `<stem>_LOD0` only, and a
+/// glTF animation per clip with `LINEAR` keys.
+pub fn glb_bytes_skinned(
+    stem: &str,
+    levels: &[FlatLevel],
+    atlas: &Atlas,
+    png: &[u8],
+    crease_cos: f32,
+    skin: &Skin<'_>,
+) -> Vec<u8> {
+    let uv = |lod: usize, ti: usize, t: &FlatTri| atlas.corner_uv(lod, ti, &t.v);
+    write_glb(
+        stem,
+        levels,
+        &uv,
+        None,
+        "\"alphaMode\":\"OPAQUE\"",
+        ImageSrc::Embed(png),
+        crease_cos,
+        None,
+        Some(skin),
+    )
+}
+
 /// Where the base-colour image of a written GLB lives.
 #[derive(Clone, Copy, Debug)]
 pub enum ImageSrc<'a> {
@@ -116,6 +185,26 @@ pub fn glb_bytes_with(
     crease_cos: f32,
     detail: Option<&[u8]>,
 ) -> Vec<u8> {
+    write_glb(
+        stem, levels, uv_of, colour, alpha, image, crease_cos, detail, None,
+    )
+}
+
+/// The writer itself. `skin` is what [`glb_bytes_skinned`] adds; without it the bytes are those of before.
+#[allow(clippy::too_many_arguments)]
+fn write_glb(
+    stem: &str,
+    levels: &[FlatLevel],
+    uv_of: CornerFn<[f32; 2]>,
+    colour: Option<CornerFn<[f32; 4]>>,
+    alpha: &str,
+    image: ImageSrc<'_>,
+    crease_cos: f32,
+    detail: Option<&[u8]>,
+    skin: Option<&Skin<'_>>,
+) -> Vec<u8> {
+    // The joint nodes come after the nodes of all levels.
+    let first_joint: usize = levels.iter().map(|l| l.nodes.len()).sum();
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<String> = Vec::new();
     let mut accessors: Vec<String> = Vec::new();
@@ -153,13 +242,24 @@ pub fn glb_bytes_with(
             if node.tris == 0 {
                 continue;
             }
+            // A reader ignores the node of a skinned mesh (glTF 2.0, 3.7.3.3), so an origin there would shift the skin.
+            assert!(
+                skin.is_none() || node.origin == [0, 0, 0],
+                "{stem} level {lod}: the node `{}` of a skinned mesh stands at {:?}, not at the origin",
+                node.name,
+                node.origin
+            );
             let mut pos: Vec<[f32; 3]> = Vec::new();
             let mut nrm: Vec<[f32; 3]> = Vec::new();
             let mut uvs: Vec<[f32; 2]> = Vec::new();
             let mut cols: Vec<[f32; 4]> = Vec::new();
+            let mut hung: Vec<Influence> = Vec::new();
             for (ti, t) in level.tris.iter().enumerate().filter(|(_, t)| t.node == ni) {
                 let uv = uv_of(lod, ti, t);
                 let col = colour.map(|f| f(lod, ti, t));
+                if let Some(s) = skin {
+                    hung.extend((s.influence)(lod, ti, t));
+                }
                 for c in 0..3 {
                     pos.push([0, 1, 2].map(|k| metres(t.v[c][k] - node.origin[k])));
                     nrm.push(normals[ti][c]);
@@ -203,6 +303,23 @@ pub fn glb_bytes_with(
                 ));
                 attrs.push(format!("\"{name}\":{}", accessors.len() - 1));
             }
+            if skin.is_some() {
+                let joints: Vec<u8> = hung.iter().flat_map(|h| h.0).collect();
+                let weights: Vec<u8> = hung
+                    .iter()
+                    .flat_map(|h| h.1)
+                    .flat_map(f32::to_le_bytes)
+                    .collect();
+                for (name, component, bytes) in
+                    [("JOINTS_0", 5121, joints), ("WEIGHTS_0", 5126, weights)]
+                {
+                    let bv = view(&mut bin, &bytes, Some(34962));
+                    accessors.push(format!(
+                        "{{\"bufferView\":{bv},\"componentType\":{component},\"count\":{count},\"type\":\"VEC4\"}}"
+                    ));
+                    attrs.push(format!("\"{name}\":{}", accessors.len() - 1));
+                }
+            }
             let (bytes, kind): (Vec<u8>, u32) = if count <= usize::from(u16::MAX) {
                 ((0..count as u16).flat_map(u16::to_le_bytes).collect(), 5123)
             } else {
@@ -236,14 +353,20 @@ pub fn glb_bytes_with(
             }
             if let Some(m) = mesh_of[ni] {
                 let _ = write!(s, ",\"mesh\":{m}");
+                if skin.is_some() {
+                    s.push_str(",\"skin\":0");
+                }
             }
-            let kids: Vec<usize> = level
+            let mut kids: Vec<usize> = level
                 .nodes
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.parent == Some(ni))
                 .map(|(i, _)| base + i)
                 .collect();
+            if skin.is_some() && lod == 0 && node.parent.is_none() {
+                kids.push(first_joint);
+            }
             if !kids.is_empty() {
                 let _ = write!(s, ",\"children\":[{}]", list(kids));
             }
@@ -251,6 +374,87 @@ pub fn glb_bytes_with(
             nodes.push(s);
         }
         roots.push(base);
+    }
+    let mut rig = String::new();
+    if let Some(skin) = skin {
+        for (i, j) in skin.joints.iter().enumerate() {
+            let from = j.parent.map_or([0, 0, 0], |p| skin.joints[p].at);
+            let mut s = format!(
+                "{{\"name\":\"{}\",\"translation\":[{}]",
+                j.name,
+                list([0, 1, 2].map(|k| metres(j.at[k] - from[k])))
+            );
+            let kids: Vec<usize> = (0..skin.joints.len())
+                .filter(|&c| skin.joints[c].parent == Some(i))
+                .map(|c| first_joint + c)
+                .collect();
+            if !kids.is_empty() {
+                let _ = write!(s, ",\"children\":[{}]", list(kids));
+            }
+            s.push('}');
+            nodes.push(s);
+        }
+        let mut floats = |data: &[f32], count: usize, kind: &str, extra: &str| -> usize {
+            let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
+            let bv = view(&mut bin, &bytes, None);
+            accessors.push(format!(
+                "{{\"bufferView\":{bv},\"componentType\":5126,\"count\":{count},\"type\":\"{kind}\"{extra}}}"
+            ));
+            accessors.len() - 1
+        };
+        // A joint is unturned in the rest pose, so its inverse bind matrix (by columns) is a shift.
+        let inverse: Vec<f32> = skin
+            .joints
+            .iter()
+            .flat_map(|j| {
+                let [x, y, z] = j.at.map(|v| metres(-v));
+                [
+                    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0,
+                ]
+            })
+            .collect();
+        let binds = floats(&inverse, skin.joints.len(), "MAT4", "");
+        let mut clips = Vec::new();
+        for clip in &skin.clips {
+            let count = clip.times.len();
+            let ends = format!(
+                ",\"min\":[{}],\"max\":[{}]",
+                clip.times[0],
+                clip.times[count - 1]
+            );
+            let input = floats(&clip.times, count, "SCALAR", &ends);
+            let (mut channels, mut samplers) = (Vec::new(), Vec::new());
+            for c in &clip.channels {
+                let (data, kind, path): (Vec<f32>, &str, &str) = match &c.keys {
+                    SkinKeys::Turn(q) => {
+                        (q.iter().flatten().copied().collect(), "VEC4", "rotation")
+                    }
+                    SkinKeys::Place(p) => {
+                        (p.iter().flatten().copied().collect(), "VEC3", "translation")
+                    }
+                };
+                let output = floats(&data, count, kind, "");
+                channels.push(format!(
+                    "{{\"sampler\":{},\"target\":{{\"node\":{},\"path\":\"{path}\"}}}}",
+                    samplers.len(),
+                    first_joint + c.joint
+                ));
+                samplers.push(format!(
+                    "{{\"input\":{input},\"interpolation\":\"LINEAR\",\"output\":{output}}}"
+                ));
+            }
+            clips.push(format!(
+                "{{\"name\":\"{}\",\"channels\":[{}],\"samplers\":[{}]}}",
+                clip.name,
+                channels.join(","),
+                samplers.join(",")
+            ));
+        }
+        rig = format!(
+            "\"skins\":[{{\"inverseBindMatrices\":{binds},\"skeleton\":{first_joint},\"joints\":[{}]}}],\"animations\":[{}],",
+            list((0..skin.joints.len()).map(|i| first_joint + i)),
+            clips.join(",")
+        );
     }
     let image = match image {
         ImageSrc::Embed(png) => format!(
@@ -274,7 +478,7 @@ pub fn glb_bytes_with(
         None => (String::new(), String::new(), String::new()),
     };
     let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],{rig}\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         list(roots.iter()),
         nodes.join(","),
         meshes.join(","),

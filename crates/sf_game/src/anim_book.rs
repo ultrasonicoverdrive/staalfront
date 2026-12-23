@@ -14,7 +14,8 @@
 //! * **fire**: for the length of the model's `fire` clip after a shot (the effects queue's `Fire`
 //!   event of the unit, shown with its muzzle flash). A shot **wins over walking**: a unit that fires
 //!   on the move shows the shot, because the shot is what the player reads at a distance; legs and
-//!   arms are one clip, there are no layers yet.
+//!   arms are one clip, there are no layers yet. A unit that stands keeps its aim (the last frame of the clip) until
+//!   `fire_hold_seconds` after the shot, so it does not look around between two shots of a fight.
 //! * **die**: a unit destroyed without leaving a wreck (the sim's `Death` with `wreck: None` and
 //!   not a structure: today the infantry) stays in the picture, plays its `die` clip once and holds
 //!   the last frame for `die_hold_seconds`, then goes. A unit that leaves a wreck (vehicles) is
@@ -58,36 +59,22 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     out
 }
 
-/// The stride speed of every shape the trial look draws with its model: the entry of `stride_speeds` of
-/// `anim_look.ron` for `trial.model`, for the shape of the trial role of every faction (and the generic one).
-/// Empty for a roster that has no such role.
-pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
-    let stride = look.stride_speed_of(&look.trial.model);
-    let mut out: Vec<(u8, f32)> = roster
-        .looks()
-        .filter(|(_, l)| l.id == look.trial.role)
-        .map(|(_, l)| (l.shape, stride))
-        .collect();
-    out.extend(
-        roster
-            .faction_looks()
-            .filter(|(_, _, l)| l.id == look.trial.role)
-            .map(|(_, _, l)| (l.shape, stride)),
-    );
-    out
+/// The stride speed of every shape whose model file has an entry in `stride_speeds` of `anim_look.ron` (WP11.13c). A
+/// shape that is not in the list walks at `stride_speed`.
+pub fn model_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+    roster
+        .model_files()
+        .filter_map(|(shape, file)| Some((shape, *look.stride_speeds.get(file)?)))
+        .collect()
 }
 
-/// The book of a run: the shipped look, and with `--anim-trial` (`anim_trial`) the stride speed of the
-/// trial model for the shapes of the trial role ([`trial_strides`]). The runner builds its book here.
-pub fn new_book(
-    anim_trial: bool,
-    roster: Option<&crate::roster::Roster>,
-    tick_seconds: f64,
-) -> AnimBook {
+/// The book of a run: the shipped look, with the walk of every model planted at the stride speed of its own file
+/// ([`model_strides`]). The runner builds its book here.
+pub fn new_book(roster: Option<&crate::roster::Roster>, tick_seconds: f64) -> AnimBook {
     let look = AnimLook::embedded();
     let mut book = AnimBook::new(look.clone(), tick_seconds);
-    if anim_trial && let Some(roster) = roster {
-        book.set_strides(trial_strides(roster, &look));
+    if let Some(roster) = roster {
+        book.set_strides(model_strides(roster, &look));
     }
     book
 }
@@ -467,6 +454,7 @@ impl AnimBook {
                 .is_some_and(|c| c.has(AnimState::Fire))
             {
                 e.pose.fire_since = Some(clock);
+                e.pose.fire_hold = self.look.fire_hold_seconds;
             }
         }
     }

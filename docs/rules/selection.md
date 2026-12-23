@@ -104,7 +104,7 @@ is unchanged.
 
 | Zoom | Own selected | Inspected |
 |---|---|---|
-| models (close, middle) | green ring on the ground around the unit, sized from its model's box (longer side times `RING_GROW`); a box outline around a structure; health bar above the model | the same in red (enemy) or amber (neutral) |
+| models (close, middle) | green ring on the ground around the unit, sized from its model's box (longer side times `RING_GROW`; for an animated man the box of his stance, not of all his poses, and so for the bar and the click box: `infantry_v6.md`, "Two boxes"); a box outline around a structure; health bar above the model | the same in red (enemy) or amber (neutral) |
 | icons (strategic) | the icon gets `ICON_SELECTED` (a white outline drawn **outside** the icon, clearly thicker than the thin white hover outline; hovering a selected icon turns it yellow; all set by the icon shader, which grows the quad for it, so the owner's colour keeps the same area in every state and the plain icon is unchanged) and a health bar above it | same, ring colours do not apply |
 | icon fade band (far zoom) | the ring is drawn while the model is the larger picture (ramp at most one half), around the drawn (scaled) model; the bar follows the same switch, above the drawn model or the icon | |
 

@@ -1,8 +1,10 @@
-//! What unit animation costs (WP11.7e-2): 200 units in three scenes, through the functions the game
+//! What unit animation costs (WP11.7e-2): 200 units in four scenes, through the functions the game
 //! calls every tick and every frame. A measurement, not a test that can fail:
 //!
 //! * `skinned`: the trial rig, mixed states (a third walking, 10 firing every 20 ticks, about 8
 //!   units lying dying at any time), `AnimBook::feed` and the animation clock;
+//! * `rifleman`: the same scene with the painted rifleman of set v6 (WP11.13c, 17 joints, 191 rows): what
+//!   a crowd of the shipped game pays;
 //! * `rigid, update_tick only`: a rigid infantry model whose per-tick hand-over is the one of before
 //!   this WP (`update_tick`, no `on_fire`, no clock);
 //! * `rigid default`: the same rigid model on the path the game takes now with no skinned model
@@ -16,7 +18,7 @@
 //!
 //! Per tick: the hand-over of the motions. Per frame: `on_fire`, `Instancer::build_frame` (the clip
 //! and time of every instance included) and `Renderer::upload_units` (the animation buffer
-//! included), then the draw counts. The scenes alternate in five rounds; the table prints the mean
+//! included, the models of the pack uploaded before), then the draw counts. The scenes alternate in five rounds; the table prints the mean
 //! and the min..max of the rounds per row.
 
 use std::path::PathBuf;
@@ -96,6 +98,7 @@ fn renderer() -> Renderer {
 #[derive(Clone, Copy, PartialEq)]
 enum Scene {
     Skinned,
+    Rifleman,
     RigidOld,
     RigidDefault,
 }
@@ -104,6 +107,7 @@ impl Scene {
     fn label(self) -> &'static str {
         match self {
             Scene::Skinned => "skinned      ",
+            Scene::Rifleman => "rifleman     ",
             Scene::RigidOld => "rigid, tick  ",
             Scene::RigidDefault => "rigid default",
         }
@@ -122,12 +126,19 @@ struct Times {
 }
 
 fn run(scene: Scene) -> Times {
-    let skinned = scene == Scene::Skinned;
-    let (pack, shape) = if skinned {
-        (pack("anim_trial"), 0)
-    } else {
+    let (pack, shape) = match scene {
+        Scene::Skinned => (pack("anim_trial"), 0),
+        Scene::Rifleman => {
+            let pack = pack("set_v6");
+            let at = pack
+                .models
+                .iter()
+                .position(|m| m.name == "meridian_rifleman")
+                .expect("the rifleman is in the pack");
+            (pack, at as u8)
+        }
         // The rigid infantry model of set v3 (`meridian_rifleman.glb`, the second of the pack).
-        (pack("set_v3"), 1)
+        Scene::RigidOld | Scene::RigidDefault => (pack("set_v3"), 1),
     };
     let style = pack.style(&Style::embedded()).unwrap();
     let mut inst = Instancer::new(Style::embedded(), (256.0, 256.0));
@@ -164,13 +175,24 @@ fn run(scene: Scene) -> Times {
             })
             .collect()
     };
+    // The first upload also sends every model of the pack to the graphics card (seconds for the whole set v6 on a
+    // software adapter). That is loading, once a game, and no part of a frame.
+    let began = Instant::now();
+    r.upload_units(&inst);
+    println!(
+        "{}: models loaded in {:.0} ms",
+        scene.label(),
+        began.elapsed().as_secs_f64() * 1e3
+    );
     let mut t = Times::default();
     for tick in 1..=TICKS {
         let list = motions(shape, tick);
         let clock = book.clock_at(u64::from(tick), 0.0);
         let began = Instant::now();
         match scene {
-            Scene::Skinned => book.feed(&mut inst, list, &deaths(tick), clock),
+            Scene::Skinned | Scene::Rifleman => {
+                book.feed(&mut inst, list, &deaths(tick), clock);
+            }
             // The per-tick hand-over of before this WP (the frame code below is this WP's).
             Scene::RigidOld => inst.update_tick(list),
             // The path the game takes now with no skinned model (no deaths are read).
@@ -222,7 +244,12 @@ fn run(scene: Scene) -> Times {
 #[ignore = "a measurement, run by hand in release"]
 fn what_unit_animation_costs() {
     let us = |d: Duration, n: u32| d.as_secs_f64() * 1e6 / f64::from(n);
-    let scenes = [Scene::Skinned, Scene::RigidOld, Scene::RigidDefault];
+    let scenes = [
+        Scene::Skinned,
+        Scene::Rifleman,
+        Scene::RigidOld,
+        Scene::RigidDefault,
+    ];
     for s in scenes {
         run(s);
     }
