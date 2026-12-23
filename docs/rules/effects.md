@@ -378,4 +378,6 @@ A rifle shot or hit is a brief small spark, not a lamp: `spark_bullet` and `spar
 0.25 m growing 1 m/s at alpha 0.5, `flash_bullet` is 0.5 m growing 1.5 m/s. A glow's alpha scales its colour, so it is
 also what goes into the bloom. The hit bursts at `hit_height_m` (0.6 m), inside the legs of a man, which is why a large
 or bright spark lights the ground round his feet. Cannon, rocket, shell, howitzer and blast effects keep their size.
+`flash_precision` (0.7 m) stays the largest small-arms flash on purpose: one deliberate shot every 3 s, 0.06 s long. The
+bounds of the test leave a little room; the exact values are pinned in the table test.
 Pinned by `small_arms_glow_stays_small` and `every_shipped_effect_is_these_numbers` in `sf_data::effects`.
