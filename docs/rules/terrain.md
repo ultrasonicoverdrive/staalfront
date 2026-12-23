@@ -489,11 +489,11 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   mean of a ground by at most dE 1.5 (an upper bound with one card square to the camera, `1 / sin(pitch)` of its
   ground area). No body that is over the limit of 12 on the bare ground falls under it. On **bare cracked earth**
   the Meridian rifleman was under the body limit of 12 (10.4, 11.3 and 11.9) until WP11.11j1b moved the earth's
-  `mean` from (108, 92, 62) to (114, 91, 62) (`far_mean` (110, 94, 63) to (116, 93, 63)): it is now 12.61, 13.45 and
-  14.12 (`the_rifleman_has_room_on_cracked_earth`, worst at least 12.3), and every body on every layer that
+  `mean` from (108, 92, 62) to (114, 91, 62) (`far_mean` (110, 94, 63) to (116, 93, 63)): the
+  rifleman of set v6 is now at 12.85 at the worst (`the_rifleman_has_room_on_cracked_earth`, held to at least 12.7), and every body on every layer that
   carries tufts (so not `mud`) is over 12 with no exception (`tufted_grass_keeps_the_body_limit_of_12`). These limits hold under the default light only; the
-  ignored `splat_layer_margins_report` prints the other lights (smallest on earth: 12.25 under `neutral`, 16.4 `day`,
-  13.9 `overcast`, 28.4 `dusk`). The rifleman's body is darker and greener than the earth, so redder earth widens
+  ignored `splat_layer_margins_report` prints the other lights (smallest on earth: 12.66 under `neutral`, 15.2 `day`,
+  13.0 `overcast`, 26.7 `dusk`). The rifleman's body is greener than the earth, so redder earth widens
   the gap. No test measures a body on `mud`: the report gives the heavy tank only dE 1.5 to 3.4 on pure mud, which
   shows in a narrow band at water (3.7 % of `m1`, 8.2 % of `m2` by weight).
 * **Counts and memory** (shipped numbers). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)

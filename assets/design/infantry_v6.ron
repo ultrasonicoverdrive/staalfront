@@ -78,7 +78,7 @@
             (j: "neck", d: (-20, -20, 0), r: (100, 180), lod: 2, mat: "cloth"),
             (j: "neck", d: (0, 30, 0), r: (72, 76), lod: 0, mat: "cloth"),
         ]),
-        (name: "leg_l", node: "leg_l", bones: ["hip_l", "knee_l", "ankle_l"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, mid_caps: (true, false), rings: [
+        (name: "leg_l", node: "leg_l", bones: ["hip_l", "knee_l", "ankle_l"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
             (j: "hip_l", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_l", d: (95, -220, -30), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_l", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
@@ -86,7 +86,7 @@
             (j: "ankle_l", d: (0, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
             (j: "ankle_l", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
         ]),
-        (name: "leg_r", node: "leg_r", bones: ["hip_r", "knee_r", "ankle_r"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, mid_caps: (true, false), rings: [
+        (name: "leg_r", node: "leg_r", bones: ["hip_r", "knee_r", "ankle_r"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
             (j: "hip_r", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_r", d: (30, -220, 40), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_r", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),

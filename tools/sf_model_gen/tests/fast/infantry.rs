@@ -18,8 +18,8 @@ const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
 /// The two files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
 const PINNED: [(&str, usize, u64); 2] = [
-    ("meridian_rifleman.glb", 263_328, 0x7484_a3d9_72c0_fc57),
-    ("veyran_rifleman.glb", 257_492, 0x0cb3_a666_56be_aeec),
+    ("meridian_rifleman.glb", 445_136, 0x9fb7_bdba_95a2_5f72),
+    ("veyran_rifleman.glb", 437_344, 0x3a7a_eef3_5342_7165),
 ];
 
 /// One run of the generator, shared by the tests of this file and of `infantry_rig`.
@@ -259,7 +259,7 @@ fn no_triangle_of_any_part_faces_inward() {
 
 /// The triangles of both figures per level, pinned: a part that gains or loses a cap or a ring shows here by number.
 /// Level 1 is over the 250 of before WP11.13a because every end the camera can see into is closed there too.
-const TRIANGLES: [[usize; 3]; 2] = [[1312, 278, 60], [1282, 276, 60]];
+const TRIANGLES: [[usize; 3]; 2] = [[1312, 274, 60], [1282, 272, 60]];
 
 #[test]
 fn every_level_is_inside_the_infantry_budget() {
@@ -328,12 +328,19 @@ pub(crate) fn nearest(
     near
 }
 
-/// The parts whose open end the game camera may see a little of, and how many cells of it at most over the eight
-/// headings of one pitch: the muzzle of the rifle and the hip tops of the legs under the jacket are not closed (level
-/// 2 is at its 60 triangles, and the hips are closed by the torso at the other levels), and the Veyran neck skirt is
-/// a sheet with one skin.
-const OPEN_BY_NAME: [(&str, usize); 4] =
-    [("rifle", 42), ("leg_l", 30), ("leg_r", 30), ("skirt_v", 14)];
+/// The parts whose open end the game camera may see a little of: at which level, and how many cells of it at most over
+/// the eight headings of one pitch. Measured: the hip tops of the legs 15 to 25 at level 1 (they stand a little out of
+/// the jacket; none at levels 0 and 2), the muzzle of the rifle 14 to 17 at level 2 (closed at levels 0 and 1; level 2
+/// is at its 60 triangles), and the Veyran neck skirt, a sheet with one skin, up to 6 at level 0 and 11 at level 1.
+/// The hip tops are open on purpose: lids there are hidden but for these cells, and the readability test, which does not
+/// know what hides what, would count them as body (12.34 instead of 12.85 on cracked earth).
+const OPEN_BY_NAME: [(&str, u8, usize); 5] = [
+    ("leg_l", 1, 30),
+    ("leg_r", 1, 30),
+    ("rifle", 2, 20),
+    ("skirt_v", 0, 8),
+    ("skirt_v", 1, 14),
+];
 
 /// No open end shows: from the game's angles the nearest surface of a figure is next to never a back face. The game
 /// culls back faces, so a back face that is nearest is a hole the player looks through (the open shoulders of level 1
@@ -386,8 +393,8 @@ fn no_open_end_shows_to_the_game_camera() {
                     let name = c.parts[at].name.as_str();
                     let most = OPEN_BY_NAME
                         .iter()
-                        .find(|(p, _)| *p == name)
-                        .map_or(5, |p| p.1);
+                        .find(|(p, at, _)| *p == name && *at == lod)
+                        .map_or(5, |p| p.2);
                     if *n > most {
                         bad.push(format!(
                             "{} L{lod} pitch {pitch}: {name} shows {n} cells of its inside, at most {most}",

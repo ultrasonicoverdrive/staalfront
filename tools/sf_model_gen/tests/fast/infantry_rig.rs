@@ -7,10 +7,12 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use sf_model_gen::kit::{Lod, Mat, P, PLAIN, Tri};
+use sf_model_gen::paint::charts::{Atlas, FlatLevel};
+use sf_model_gen::paint::out::{Skin, glb_bytes_skinned};
 use sf_model_gen::v6::infantry::clips::{CLIPS_RON, Clips, FPS, LIMBS, NAMES};
 use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
 use sf_model_gen::v6::infantry::rig::{BONES, Skeleton, bone, corners, hang, influence, skeleton};
-use sf_model_gen::v6::infantry::{loft, paint_static, ring_corners};
+use sf_model_gen::v6::infantry::{loft, model, paint_static, ring_corners};
 use sf_render::glam::Vec3;
 use sf_render::glb::{AxisConvention, LoadedModel, bounds_of, load_glb};
 use sf_render::mesh::MeshData;
@@ -177,7 +179,10 @@ fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
             for (v, s) in mesh.vertices.iter().zip(&mesh.skin) {
                 let at: P = v.position.map(|x| (x * 1000.0).round() as i32);
                 let has = per_joint(
-                    &mut s.joints.into_iter().zip(s.weights.map(|w| f32::from(w) / 255.0)),
+                    &mut s
+                        .joints
+                        .into_iter()
+                        .zip(s.weights.map(|w| f32::from(w) / 255.0)),
                 );
                 let rig = want
                     .get(&at)
@@ -228,11 +233,29 @@ fn a_corner_that_cannot_be_told_is_refused() {
     assert!(bent(52).is_ok());
 }
 
+/// A reader ignores the node of a skinned mesh, so a node off the origin would move the skin unseen: the writer refuses it.
+#[test]
+#[should_panic(expected = "the node `torso` of a skinned mesh stands at [0, 10, 0]")]
+fn a_skinned_mesh_on_a_node_off_the_origin_is_refused() {
+    let c = Config::shipped();
+    let figure = model(&c, &c.figures[0]);
+    let mut levels: Vec<FlatLevel> = figure.lods.iter().map(FlatLevel::new).collect();
+    let atlas = Atlas::build(&levels, &sf_model_gen::paint::Config::shipped());
+    let torso = levels[0].nodes.iter_mut().find(|n| n.name == "torso");
+    torso.expect("the torso").origin = [0, 10, 0];
+    let skin = Skin {
+        joints: Vec::new(),
+        influence: &|_, _, _| [([0; 4], [1.0, 0.0, 0.0, 0.0]); 3],
+        clips: Vec::new(),
+    };
+    glb_bytes_skinned("off", &levels, &atlas, &[], 0.5, &skin);
+}
+
 /// No open end shows in a clip either: a limb that swings or a man who lies turns ends to the camera that the stance
 /// hides. The posed triangles of every third frame, at the three levels, from the pitch of the game and eight headings;
 /// the share of cells whose nearest surface is a back face (the measure of
-/// `infantry::no_open_end_shows_to_the_game_camera`). Standing, jogging and firing the limit is 1 per mille, 3 at level 2.
-/// The dead man shows the neck skirt of the Veyran helmet from inside at level 1 (5.6 per mille), and at level 2 the open
+/// `infantry::no_open_end_shows_to_the_game_camera`). Standing, jogging and firing the limit is 1 per mille at level 0, 2 at level 1 (the hip tops), 3 at level 2.
+/// The dead man shows the neck skirt of the Veyran helmet from inside at level 1 (6.5 per mille), and at level 2 the open
 /// foot of the jacket, the pack and the legs (63): there is no triangle left to close them, and a man is under 12 pixels
 /// tall there.
 #[test]
@@ -243,7 +266,9 @@ fn no_open_end_shows_in_any_clip() {
             let mesh = skin(m, lod);
             for (clip, name) in NAMES.iter().enumerate() {
                 let mut worst = (0.0f64, 0);
-                for i in (0..=baked(m).clips[clip].frames).step_by(if clip == IDLE { 15 } else { 3 }) {
+                for i in
+                    (0..=baked(m).clips[clip].frames).step_by(if clip == IDLE { 15 } else { 3 })
+                {
                     let at = posed(mesh, row(baked(m), clip, i));
                     let tris: Vec<Tri> = mesh
                         .indices
@@ -268,10 +293,14 @@ fn no_open_end_shows_in_any_clip() {
                         worst = (share, i);
                     }
                 }
-                println!("{} L{lod} {name}: {:.2} per mille at frame {}", m.name, worst.0, worst.1);
+                println!(
+                    "{} L{lod} {name}: {:.2} per mille at frame {}",
+                    m.name, worst.0, worst.1
+                );
                 let most = match (lod, clip == DIE) {
-                    (0, _) | (1, false) => 1.0,
-                    (1, true) => 7.0,
+                    (0, _) => 1.0,
+                    (1, false) => 2.0,
+                    (1, true) => 8.0,
                     (_, false) => 3.0,
                     (_, true) => 70.0,
                 };
@@ -628,9 +657,9 @@ fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
         let bounds = bounds_of(m);
         assert!((bounds.diameter() - lo.distance(hi)).abs() < 1e-4);
         let rest = posed(mesh, AnimInstance::REST);
-        let (a, b) = rest.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| {
-            (a.min(*p), b.max(*p))
-        });
+        let (a, b) = rest
+            .iter()
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
         println!("{}: the stance alone {:.3} m", m.name, a.distance(b));
         assert!((bounds.rest_diameter - a.distance(b)).abs() < 1e-4);
         assert!(bounds.rest_diameter < 2.6, "{}", bounds.rest_diameter);

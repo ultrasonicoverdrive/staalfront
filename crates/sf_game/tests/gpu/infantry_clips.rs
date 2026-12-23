@@ -266,7 +266,10 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     mark(&mut img, vp, x);
     // The middle of the picture, enlarged; from the game's camera the man stands on the middle, so a little higher.
     let (w, h) = (CELL / scale, CELL / scale);
-    let (x0, y0) = ((size.0 - w) / 2, (size.1 - h) / 2 - if scale > 1 { h / 8 } else { 0 });
+    let (x0, y0) = (
+        (size.0 - w) / 2,
+        (size.1 - h) / 2 - if scale > 1 { h / 8 } else { 0 },
+    );
     let mut px = Vec::with_capacity((w * h * scale * scale * 4) as usize);
     for y in 0..h * scale {
         for x in 0..w * scale {
@@ -325,8 +328,11 @@ fn the_clips_of_both_riflemen_as_strips() {
                 std::fs::create_dir_all(&dir).expect("shot directory");
                 let (w, h) = (rows[0].width, rows.iter().map(|r| r.height).sum());
                 let px = rows.into_iter().flat_map(|r| r.pixels).collect();
-                image::write_png(&dir.join(format!("{who}_{name}.png")), &Rgba8::new(w, h, px))
-                    .expect("save shot");
+                image::write_png(
+                    &dir.join(format!("{who}_{name}.png")),
+                    &Rgba8::new(w, h, px),
+                )
+                .expect("save shot");
             }
         }
     }

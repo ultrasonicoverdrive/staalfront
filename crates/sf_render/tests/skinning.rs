@@ -202,6 +202,14 @@ fn the_bounds_hold_every_baked_pose() {
         bounds.min.x <= -1.0 && bounds.max.x >= 1.1 - 1e-4,
         "{bounds:?}"
     );
+    // The level of detail goes by the rest pose alone (WP11.13c), whatever the clips reach.
+    let (lo, hi) = skin_mesh(&model)
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.position))
+        .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
+    assert!((bounds.rest_diameter - lo.distance(hi)).abs() < 1e-5);
+    assert!(bounds.rest_diameter < 0.8 * bounds.diameter(), "{bounds:?}");
 }
 
 /// Every vertex of the skin part at every half frame of every clip lies in `bounds_of`.
