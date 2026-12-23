@@ -20,7 +20,9 @@
 //! The team stripes are held against the terrain as well (the four player colours of `units.ron`
 //! as the engine draws them: full strength, the same lighting as a top face).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use sf_data::grade_look::{GradeLook, GradeParams};
 use sf_data::light_look::LightLook;
@@ -53,9 +55,24 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-fn load(path: &str) -> LoadedModel {
-    glb::load_glb_file(&assets().join(path), &AxisConvention::ENGINE)
-        .unwrap_or_else(|e| panic!("{path}: {e}"))
+/// The model at `path`, read and decoded once per program (every test of this program reads the same shipped
+/// files, many of them over and over: one reading per path is the same value as one per call). The model is kept
+/// for the rest of the run, so a test holds a reference, not a copy. It is CPU data only: no GPU object, no device
+/// slot (WP0.114b).
+fn load(path: &str) -> &'static LoadedModel {
+    static MODELS: Mutex<BTreeMap<String, &'static LoadedModel>> = Mutex::new(BTreeMap::new());
+    let mut models = MODELS.lock().unwrap_or_else(PoisonError::into_inner);
+    models.entry(path.to_owned()).or_insert_with(|| {
+        let model = glb::load_glb_file(&assets().join(path), &AxisConvention::ENGINE)
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+        Box::leak(Box::new(model))
+    })
+}
+
+/// The photo tiles of `assets/`, decoded once per program (`terrains` reads them for every light).
+fn photo_set() -> &'static sf_render::terrain_photo::PhotoSet {
+    static PHOTO: OnceLock<sf_render::terrain_photo::PhotoSet> = OnceLock::new();
+    PHOTO.get_or_init(|| sf_render::terrain_photo::PhotoSet::load(&assets()).unwrap())
 }
 
 /// Every Meridian and Veyran unit model of `unit_defs.ron` (infantry, vehicles and vessels), read
@@ -302,14 +319,11 @@ fn mean_of(faces: &[Face]) -> [f64; 3] {
     std::array::from_fn(|k| faces.iter().map(|f| f.colour[k] * f.area).sum::<f64>() / total)
 }
 
-/// The terrain colours as rendered: every texel of the texture of a look, lit as level ground.
-fn ground(light: &Lighting, texture: &[u8]) -> Vec<[f64; 3]> {
+/// The texels of a look's texture in linear light, before any light.
+fn linear_texels(texture: &[u8]) -> Vec<[f64; 3]> {
     texture
         .chunks(4)
-        .map(|p| {
-            let lin = [p[0], p[1], p[2]].map(|c| srgb_to_lin(f64::from(c) / 255.0));
-            shown(light, lin, [0.0, 1.0, 0.0])
-        })
+        .map(|p| [p[0], p[1], p[2]].map(|c| srgb_to_lin(f64::from(c) / 255.0)))
         .collect()
 }
 
@@ -317,64 +331,78 @@ fn mean_px(px: &[[f64; 3]]) -> [f64; 3] {
     std::array::from_fn(|k| px.iter().map(|p| p[k]).sum::<f64>() / px.len() as f64)
 }
 
-/// Every terrain texture of the shipped looks: each type, and each fill level of the ore.
+/// Every terrain texture of the shipped looks, in linear light and before any light: each type, and each fill
+/// level of the ore. Decoded once per program (`terrains` lights it for every light of every test).
+fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
+    static TEXELS: OnceLock<Vec<(String, Vec<[f64; 3]>)>> = OnceLock::new();
+    TEXELS.get_or_init(|| {
+        let looks = TerrainLooks::embedded();
+        let mut out = Vec::new();
+        for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
+            out.push((
+                name.to_owned(),
+                linear_texels(&looks.look_for(name).texture()),
+            ));
+        }
+        // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them, repeat fix
+        // included: the 256 px mip (32 px per metre of the 8 m tile, the density of the generated looks; the
+        // closest zoom shows the full 128 px per metre, which is finer grain, not a wider spread), every
+        // texel scaled by step 1 (`mix(1, ratio, far_amount)`, the ratio of another texel's luminance to the
+        // mean, so the spread of the tile itself) and by step 2 (plus or minus `vary_amount`, taken as
+        // uniform over the whole range, wider than the value noise the shader uses). Step 3 only moves texels.
+        let photo = photo_set();
+        let (far, vary) = (
+            f64::from(photo.repeat.far_amount),
+            f64::from(photo.repeat.vary_amount),
+        );
+        for t in &photo.tiles {
+            let level = t
+                .texture
+                .mip_chain()
+                .into_iter()
+                .find(|l| l.width == 256)
+                .unwrap();
+            let lin = linear_texels(&level.rgba);
+            let lum = |c: &[f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let mean = lin.iter().map(lum).sum::<f64>() / lin.len() as f64;
+            let n = lin.len();
+            let px: Vec<[f64; 3]> = lin
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let other = &lin[(i * 7919 + 13) % n];
+                    let ratio = lum(other) / mean;
+                    let v = ((i * 2_654_435_761) % 1000) as f64 / 500.0 - 1.0;
+                    let k = (1.0 - far + far * ratio) * (1.0 + vary * v);
+                    [c[0] * k, c[1] * k, c[2] * k]
+                })
+                .collect();
+            let name = match t.level {
+                Some(n) => format!("{}{n}_photo", t.terrain),
+                None => format!("{}_photo", t.terrain),
+            };
+            out.push((name, px));
+        }
+        let ore = looks.look_for("ore");
+        for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
+            out.push((format!("ore{i}"), linear_texels(&ore.level_texture(level))));
+        }
+        out
+    })
+}
+
+/// Every terrain texture as rendered: every texel of the texture of a look, lit as level ground.
 fn terrains(light: &Lighting) -> Vec<(String, Vec<[f64; 3]>)> {
-    let looks = TerrainLooks::embedded();
-    let mut out = Vec::new();
-    for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
-        out.push((
-            name.to_owned(),
-            ground(light, &looks.look_for(name).texture()),
-        ));
-    }
-    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them, repeat fix
-    // included: the 256 px mip (32 px per metre of the 8 m tile, the density of the generated looks; the
-    // closest zoom shows the full 128 px per metre, which is finer grain, not a wider spread), every
-    // texel scaled by step 1 (`mix(1, ratio, far_amount)`, the ratio of another texel's luminance to the
-    // mean, so the spread of the tile itself) and by step 2 (plus or minus `vary_amount`, taken as
-    // uniform over the whole range, wider than the value noise the shader uses). Step 3 only moves texels.
-    let photo = sf_render::terrain_photo::PhotoSet::load(&assets()).unwrap();
-    let (far, vary) = (
-        f64::from(photo.repeat.far_amount),
-        f64::from(photo.repeat.vary_amount),
-    );
-    for t in &photo.tiles {
-        let level = t
-            .texture
-            .mip_chain()
-            .into_iter()
-            .find(|l| l.width == 256)
-            .unwrap();
-        let lin: Vec<[f64; 3]> = level
-            .rgba
-            .chunks(4)
-            .map(|p| [p[0], p[1], p[2]].map(|c| srgb_to_lin(f64::from(c) / 255.0)))
-            .collect();
-        let lum = |c: &[f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let mean = lin.iter().map(lum).sum::<f64>() / lin.len() as f64;
-        let n = lin.len();
-        let px: Vec<[f64; 3]> = lin
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let other = &lin[(i * 7919 + 13) % n];
-                let ratio = lum(other) / mean;
-                let v = ((i * 2_654_435_761) % 1000) as f64 / 500.0 - 1.0;
-                let k = (1.0 - far + far * ratio) * (1.0 + vary * v);
-                shown(light, [c[0] * k, c[1] * k, c[2] * k], [0.0, 1.0, 0.0])
-            })
-            .collect();
-        let name = match t.level {
-            Some(n) => format!("{}{n}_photo", t.terrain),
-            None => format!("{}_photo", t.terrain),
-        };
-        out.push((name, px));
-    }
-    let ore = looks.look_for("ore");
-    for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
-        out.push((format!("ore{i}"), ground(light, &ore.level_texture(level))));
-    }
-    out
+    terrain_texels()
+        .iter()
+        .map(|(name, lin)| {
+            let lit = lin
+                .iter()
+                .map(|c| shown(light, *c, [0.0, 1.0, 0.0]))
+                .collect();
+            (name.clone(), lit)
+        })
+        .collect()
 }
 
 /// Every terrain texture with its name, as the shipped looks draw them.
@@ -2476,7 +2504,7 @@ fn splat_layer_margins_report() {
     for (name, light, grade) in shipped_pairs() {
         cases.push((name, light, Some(grade)));
     }
-    let models: Vec<(String, LoadedModel)> =
+    let models: Vec<(String, &LoadedModel)> =
         units().into_iter().map(|f| (f.clone(), load(&f))).collect();
     for (name, light, grade) in &cases {
         let mut worst: Vec<(f64, String)> = Vec::new();
