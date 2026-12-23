@@ -1833,7 +1833,7 @@ mod tests {
     }
 
     /// WP11.13a: the shipped rifleman of both factions, as `unit_defs.ron` names it, has its `muzzle` at the barrel tip,
-    /// and a rifle flash starts there at every level of detail, not at the rule of `effects.ron`.
+    /// and a rifle flash starts there, not at the rule of `effects.ron` (every level: `fast::infantry` of `sf_model_gen`).
     #[test]
     fn a_rifleman_flash_starts_at_the_barrel() {
         use sf_data::units::{Faction, Model};
