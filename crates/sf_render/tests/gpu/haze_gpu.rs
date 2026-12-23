@@ -849,6 +849,42 @@ impl Setup {
     }
 }
 
+/// Put what is drawn round the unit on a live renderer of [`island_scene_with`] to `round`, whatever was there
+/// before (the tree card's instance is emptied, not its mesh). A renderer that draws several pictures shares its
+/// setup, which is most of the run time (`docs/progress.md`, WP0.114b); every test that does so draws its first
+/// picture again at the end and asserts it is the same bit for bit, so a state this does not reset shows.
+fn set_round(r: &mut Renderer, map: &Map, vp: Mat4, round: Round) {
+    let at = unit_spot(map, vp);
+    let model = Mat4::from_translation(Vec3::new(at.x, map.height_at(at.x, at.z), at.z))
+        * Mat4::from_scale(Vec3::new(2.0, 1.2, 1.4));
+    let unit = matches!(round, Round::Unit | Round::UnitAndTree);
+    let one = [sf_render::scene::Instance {
+        model: model.to_cols_array_2d(),
+        color: [0.60, 0.10, 0.08, 1.0],
+    }];
+    r.set_instances(MeshKind::Cube, if unit { &one } else { &[] });
+    if round == Round::StaticBox {
+        r.set_scene(&[SceneObject {
+            mesh: MeshKind::Cube,
+            transform: model,
+            color: [0.60, 0.10, 0.08],
+        }]);
+    } else {
+        r.set_scene(&[]);
+    }
+    if round == Round::Nothing {
+        r.set_shadows(&[]);
+    } else {
+        r.set_shadows(&[unit_shadow(map, at)]);
+    }
+    let tree = sf_render::model::MeshId(sf_render::model::BUILTIN_MESHES as u16);
+    if round == Round::UnitAndTree {
+        put_tree(r, vp, Vec3::new(at.x, map.height_at(at.x, at.z), at.z));
+    } else {
+        r.set_mesh_instances(tree, &[]);
+    }
+}
+
 fn island_scene(msaa: u32, haze: Option<HazeLook>, round: Round) -> (Renderer, Mat4, Map) {
     island_scene_with(Setup::plain(msaa), haze, round)
 }
@@ -941,26 +977,34 @@ fn island_exact(msaa: u32) {
 
 fn island_exact_with(setup: Setup) {
     let msaa = setup.msaa;
-    let (off, vp, map) = {
-        let (mut r, vp, map) = island_scene_with(setup, None, Round::Unit);
-        (render_checked(&mut r), vp, map)
-    };
-    let empty_off = render_checked(&mut island_scene_with(setup, None, Round::Nothing).0);
-    let on = {
-        let mut r = island_scene_with(setup, Some(look()), Round::Unit).0;
-        let img = render_checked(&mut r);
-        let s = r.draw_stats();
-        if setup.ao {
-            // The occlusion's passes ran, so the haze rode on the composite (`fs_both`), not on a pass of its own.
-            assert_eq!(
-                (s.ao_passes, s.haze_passes),
-                (sf_render::ao::PASSES, 0),
-                "{setup:?}"
-            );
-        }
-        img
-    };
-    let empty_on = render_checked(&mut island_scene_with(setup, Some(look()), Round::Nothing).0);
+    // One renderer draws the four pictures (its setup is most of the run time), the first one again at the end:
+    // haze on with the unit (made, drawn once and moved on to its samples or size as `setup` says), the empty
+    // scene hazed, the empty scene clear, the unit clear. The haze is on before the live change, so the mask the
+    // change makes anew is the one the hazed pictures read.
+    let (mut r, vp, map) = island_scene_with(setup, Some(look()), Round::Unit);
+    let on = render_checked(&mut r);
+    let s = r.draw_stats();
+    if setup.ao {
+        // The occlusion's passes ran, so the haze rode on the composite (`fs_both`), not on a pass of its own.
+        assert_eq!(
+            (s.ao_passes, s.haze_passes),
+            (sf_render::ao::PASSES, 0),
+            "{setup:?}"
+        );
+    }
+    set_round(&mut r, &map, vp, Round::Nothing);
+    let empty_on = render_checked(&mut r);
+    r.set_haze(None).unwrap();
+    let empty_off = render_checked(&mut r);
+    set_round(&mut r, &map, vp, Round::Unit);
+    let off = render_checked(&mut r);
+    // The bookend: the first picture again is the first picture, bit for bit.
+    r.set_haze(Some(look())).unwrap();
+    assert!(
+        render_checked(&mut r).pixels == on.pixels,
+        "{setup:?}: the first picture drawn again differs, a state leaked between the pictures"
+    );
+    drop(r);
     let points: Vec<Option<Vec3>> = (0..SIZE * SIZE)
         .map(|i| terrain_point(&map, vp, i % SIZE, i / SIZE))
         .collect();
@@ -1100,13 +1144,21 @@ fn put_tree(r: &mut Renderer, vp: Mat4, at: Vec3) {
 #[test]
 fn a_tree_over_an_island_is_hazed() {
     for msaa in [1, 4] {
-        let unit_off = render_checked(&mut island_scene(msaa, None, Round::Unit).0);
-        let (tree_off, tree_on, cutout_calls) = {
-            let off = render_checked(&mut island_scene(msaa, None, Round::UnitAndTree).0);
-            let mut r = island_scene(msaa, Some(look()), Round::UnitAndTree).0;
-            let on = render_checked(&mut r);
-            (off, on, r.draw_stats().cutout_draw_calls)
-        };
+        // One renderer per sample count draws the four pictures, the first one again at the end.
+        let (mut r, vp, map) = island_scene(msaa, None, Round::Unit);
+        let unit_off = render_checked(&mut r);
+        set_round(&mut r, &map, vp, Round::UnitAndTree);
+        let tree_off = render_checked(&mut r);
+        r.set_haze(Some(look())).unwrap();
+        let tree_on = render_checked(&mut r);
+        let cutout_calls = r.draw_stats().cutout_draw_calls;
+        r.set_haze(None).unwrap();
+        set_round(&mut r, &map, vp, Round::Unit);
+        assert!(
+            render_checked(&mut r).pixels == unit_off.pixels,
+            "MSAA {msaa}: the first picture drawn again differs, a state leaked between the pictures"
+        );
+        drop(r);
         assert_eq!(cutout_calls, 1, "the card is drawn as a cutout");
         let (mut tree, mut hazed) = (0, 0);
         for y in 0..SIZE {
@@ -1162,10 +1214,20 @@ fn the_island_holds_after_set_msaa_and_resize_on_a_live_renderer() {
 /// A static mesh (a structure) on an island is hazed: it writes 0 into the mask; the ground round it stays clear.
 #[test]
 fn a_structure_on_an_island_is_hazed_and_a_unit_is_not() {
-    // One renderer alive at a time (two devices at once can stall the hardware adapter).
-    let off = render_checked(&mut island_scene(1, None, Round::StaticBox).0);
-    let empty_off = render_checked(&mut island_scene(1, None, Round::Nothing).0);
-    let on = render_checked(&mut island_scene(1, Some(look()), Round::StaticBox).0);
+    // One renderer draws the three pictures, the first one again at the end.
+    let (mut r, vp, map) = island_scene(1, None, Round::StaticBox);
+    let off = render_checked(&mut r);
+    set_round(&mut r, &map, vp, Round::Nothing);
+    let empty_off = render_checked(&mut r);
+    set_round(&mut r, &map, vp, Round::StaticBox);
+    r.set_haze(Some(look())).unwrap();
+    let on = render_checked(&mut r);
+    r.set_haze(None).unwrap();
+    assert!(
+        render_checked(&mut r).pixels == off.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
+    );
+    drop(r);
     let (mut body, mut hazed) = (0, 0);
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -1184,21 +1246,6 @@ fn a_structure_on_an_island_is_hazed_and_a_unit_is_not() {
     assert!(body > 300 && hazed * 2 > body, "{hazed} of {body}");
 }
 
-/// The picture of the island scene's map with one object drawn through the game's path (`Instancer` and
-/// `Renderer::upload_units`) at the test unit's spot: `"unit"`, the same model marked as a `"structure"`, or as an
-/// object without a contact shadow (`"shadowless"`, an ore field's class); `None`, no object.
-fn instanced_scene(haze: Option<HazeLook>, object: Option<&str>) -> Rgba8 {
-    let objects: Vec<(&str, f32)> = object.map(|o| (o, 0.0)).into_iter().collect();
-    instanced_scene_of(haze, &objects)
-}
-
-/// [`instanced_scene`] with several objects of the same model in one frame, each `(kind, dx)` standing `dx` metres
-/// east of the test unit's spot, in this order in the instancer's input (ids 1, 2, ...).
-fn instanced_scene_of(haze: Option<HazeLook>, objects: &[(&str, f32)]) -> Rgba8 {
-    let map = test_map();
-    draw_instanced(&mut instanced_renderer(&map), &map, haze, objects)
-}
-
 /// A renderer with the island scene's map, camera and light, and no object: the setup of [`draw_instanced`].
 fn instanced_renderer(map: &Map) -> Renderer {
     let (vp, dist) = map_view(map);
@@ -1211,8 +1258,10 @@ fn instanced_renderer(map: &Map) -> Renderer {
     r
 }
 
-/// One picture of `objects` (see [`instanced_scene_of`]) on a renderer of [`instanced_renderer`], which may have
-/// drawn other objects before: the objects and the haze are set anew.
+/// One picture of `objects` on a renderer of [`instanced_renderer`], which may have drawn other objects before: the
+/// objects and the haze are set anew. An object is `(kind, dx)`: `"unit"`, the same model marked as a `"structure"`,
+/// or as an object without a contact shadow (`"shadowless"`, an ore field's class), standing `dx` metres east of the
+/// test unit's spot, in this order in the instancer's input (ids 1, 2, ...).
 fn draw_instanced(
     r: &mut Renderer,
     map: &Map,
@@ -1307,11 +1356,18 @@ fn a_unit_and_a_structure_of_one_mesh_in_one_frame_are_split_by_the_haze() {
 /// `set_scene` path of the static meshes.)
 #[test]
 fn a_structure_is_hazed_through_the_instancer_and_a_unit_is_not() {
-    let empty = instanced_scene(None, None);
+    // One renderer draws every picture (its setup is most of the run time), the empty one again at the end.
+    let map = test_map();
+    let mut r = instanced_renderer(&map);
+    let mut shot = |haze, object: Option<&str>| {
+        let objects: Vec<(&str, f32)> = object.map(|o| (o, 0.0)).into_iter().collect();
+        draw_instanced(&mut r, &map, haze, &objects)
+    };
+    let empty = shot(None, None);
     let mut shares = Vec::new();
     for object in ["unit", "structure", "shadowless"] {
-        let off = instanced_scene(None, Some(object));
-        let on = instanced_scene(Some(look()), Some(object));
+        let off = shot(None, Some(object));
+        let on = shot(Some(look()), Some(object));
         let (mut body, mut hazed) = (0, 0);
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -1327,6 +1383,10 @@ fn a_structure_is_hazed_through_the_instancer_and_a_unit_is_not() {
         assert!(body > 100, "{object}: only {body} pixels drawn");
         shares.push(hazed as f32 / body as f32);
     }
+    assert!(
+        shot(None, None).pixels == empty.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
+    );
     assert_eq!(shares[0], 0.0, "the unit is hazed");
     assert!(
         shares[1] > 0.5,
