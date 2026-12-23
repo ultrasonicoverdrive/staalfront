@@ -79,7 +79,11 @@ impl LoadLook {
         if fill.is_nan() || fill <= 0.0 {
             return None;
         }
-        let i = self.steps.iter().position(|s| s.fill >= fill.min(1.0))?.max(1);
+        let i = self
+            .steps
+            .iter()
+            .position(|s| s.fill >= fill.min(1.0))?
+            .max(1);
         let (a, b) = (&self.steps[i - 1], &self.steps[i]);
         let t = (fill.min(1.0) - a.fill) / (b.fill - a.fill);
         let mix = |x: f32, y: f32| x * (1.0 - t) + y * t;
@@ -213,15 +217,24 @@ impl VehicleLook {
         }
         let steps = &look.load.steps;
         for (i, s) in steps.iter().enumerate() {
-            range(&format!("load.steps.{i}.sink_m"), s.sink_m, 0.0, MAX_LOAD_SINK_M)?;
+            range(
+                &format!("load.steps.{i}.sink_m"),
+                s.sink_m,
+                0.0,
+                MAX_LOAD_SINK_M,
+            )?;
             for v in [s.scale.0, s.scale.1, s.scale.2] {
                 range(&format!("load.steps.{i}.scale"), v, 0.3, 1.0)?;
             }
         }
-        let rising = steps.windows(2).all(|w| w[0].fill < w[1].fill && w[0].sink_m >= w[1].sink_m);
+        let rising = steps
+            .windows(2)
+            .all(|w| w[0].fill < w[1].fill && w[0].sink_m >= w[1].sink_m);
         let ends = (steps.first().map(|s| s.fill), steps.last().map(|s| s.fill));
         if !rising || steps.len() < 2 || ends != (Some(0.0), Some(1.0)) {
-            return Err("load.steps: fill must rise from 0 to 1 and sink_m may not rise with it".into());
+            return Err(
+                "load.steps: fill must rise from 0 to 1 and sink_m may not rise with it".into(),
+            );
         }
         Ok(look)
     }

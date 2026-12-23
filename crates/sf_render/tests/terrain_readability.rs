@@ -750,7 +750,10 @@ fn nothing_in_the_terrain_is_neon() {
     let (max, min) = (*stone.iter().max().unwrap(), *stone.iter().min().unwrap());
     assert!(max <= 175, "the ore stone {stone:?} is too bright");
     let sat = f64::from(max - min) / f64::from(max);
-    assert!(sat <= 0.82, "the ore stone {stone:?} is too saturated ({sat:.2})");
+    assert!(
+        sat <= 0.82,
+        "the ore stone {stone:?} is too saturated ({sat:.2})"
+    );
 }
 
 /// An sRGB byte colour as a lit top face (level ground) shows it, sRGB 0..1.
@@ -1116,6 +1119,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // 9.02, 10.49), where the set v3 one of `main` missed in 4, 4 and 3: neutral 10 -> 12, day 7 -> 9, overcast 3 -> 5.
     // Its sand tunic is nearer to that earth than the old dark figure. The files of before the ends were closed give
     // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
+    // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
+    // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
+    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65). No line of a ground the game draws by default moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
@@ -1144,7 +1150,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
-        ("overcast", "body mean on bridge_photo", 2),
+        ("overcast", "body mean on bridge_photo", 4),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
@@ -1152,7 +1158,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
-        ("dusk", "body mean on bridge_photo", 18),
+        ("dusk", "body mean on bridge_photo", 21),
         ("dusk", "body mean on grass", 3),
         ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
