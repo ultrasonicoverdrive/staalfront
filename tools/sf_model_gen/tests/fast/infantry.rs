@@ -18,8 +18,8 @@ const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
 /// The two files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
 const PINNED: [(&str, usize, u64); 2] = [
-    ("meridian_rifleman.glb", 261_680, 0x8666_5b93_540c_4a24),
-    ("veyran_rifleman.glb", 257_292, 0x2af3_1246_de2b_8952),
+    ("meridian_rifleman.glb", 263_328, 0x7484_a3d9_72c0_fc57),
+    ("veyran_rifleman.glb", 257_492, 0x0cb3_a666_56be_aeec),
 ];
 
 /// One run of the generator, shared by the tests of this file.
@@ -333,13 +333,13 @@ fn nearest(
 /// 2 is at its 60 triangles, and the hips are closed by the torso at the other levels), and the Veyran neck skirt is
 /// a sheet with one skin.
 const OPEN_BY_NAME: [(&str, usize); 4] =
-    [("rifle", 45), ("leg_l", 40), ("leg_r", 40), ("skirt_v", 15)];
+    [("rifle", 42), ("leg_l", 30), ("leg_r", 30), ("skirt_v", 14)];
 
 /// No open end shows: from the game's angles the nearest surface of a figure is next to never a back face. The game
 /// culls back faces, so a back face that is nearest is a hole the player looks through (the open shoulders of level 1
 /// in the files before this test: 43 per mille of the Meridian figure). Both figures, the three levels, three pitches
 /// around the game's, eight headings each. Two limits per figure, level and pitch: the back-face cells are at most
-/// 2.5 per mille of the figure, and no part has more than 5 of them unless [`OPEN_BY_NAME`] names it.
+/// 2 per mille of the figure, and no part has more than 5 of them unless [`OPEN_BY_NAME`] names it.
 #[test]
 fn no_open_end_shows_to_the_game_camera() {
     let c = Config::shipped();
@@ -376,7 +376,7 @@ fn no_open_end_shows_to_the_game_camera() {
                     "{} L{lod} pitch {pitch}: {sum} of {all} cells, {share:.2} per mille: {named:?}",
                     f.stem
                 );
-                if share > 2.5 {
+                if share > 2.0 {
                     bad.push(format!(
                         "{} L{lod} pitch {pitch}: {share:.2} per mille",
                         f.stem
