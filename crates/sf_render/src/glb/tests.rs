@@ -557,6 +557,8 @@ fn the_test_pack_is_one_model_set_with_one_mesh_per_part_per_level() {
         assert_eq!(chain.switch_px(), &[60.0, 30.0]);
         let b = chain.bounds().unwrap();
         assert!(b.min.y >= 0.0 && b.max.y > 0.5);
+        // No skin: the box of the rest pose is the box, to the bit.
+        assert_eq!((b.rest_min, b.rest_max), (b.min, b.max));
     }
     let style = pack.style(&crate::Style::embedded()).unwrap();
     assert_eq!(style.shape_count(), 14);

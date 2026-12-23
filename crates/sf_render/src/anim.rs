@@ -140,6 +140,9 @@ pub struct AnimPose {
     pub rate: f32,
     /// The clock time of the last shot, while it still counts.
     pub fire_since: Option<f64>,
+    /// Seconds after that shot in which a unit that stands still holds the last frame of its `fire` clip (its aim)
+    /// before it goes back to `idle`; no more than the clip when it is shorter.
+    pub fire_hold: f32,
     /// The clock time the unit was destroyed.
     pub die_since: Option<f64>,
 }
@@ -153,6 +156,7 @@ impl AnimPose {
             base_offset: phase,
             rate: 1.0,
             fire_since: None,
+            fire_hold: 0.0,
             die_since: None,
         }
     }
@@ -160,14 +164,20 @@ impl AnimPose {
     /// What plays at clock time `clock` and how many seconds into its clip. Priority: a death plays
     /// once and holds (nothing overrides it); a shot plays for the length of the model's `fire` clip
     /// (`fire_seconds`, zero when the model has none) and wins over walking, so a unit that fires
-    /// on the move shows the shot; then the base state.
+    /// on the move shows the shot; a unit that stands then keeps its aim until `fire_hold` seconds after the shot (the
+    /// clip holds its last key), a unit that walks does not; then the base state.
     pub fn resolve(&self, clock: f64, fire_seconds: f32) -> (AnimState, f64) {
         if let Some(t) = self.die_since {
             return (AnimState::Die, (clock - t).max(0.0));
         }
         if let Some(t) = self.fire_since {
             let age = clock - t;
-            if fire_seconds > 0.0 && (0.0..f64::from(fire_seconds)).contains(&age) {
+            let shows = if self.base == AnimState::Idle {
+                fire_seconds.max(self.fire_hold)
+            } else {
+                fire_seconds
+            };
+            if fire_seconds > 0.0 && (0.0..f64::from(shows)).contains(&age) {
                 return (AnimState::Fire, age);
             }
         }
@@ -194,6 +204,7 @@ mod tests {
             base_offset: 0.25,
             rate: 2.0,
             fire_since: None,
+            fire_hold: 0.0,
             die_since: None,
         }
     }
@@ -229,6 +240,28 @@ mod tests {
         assert_eq!(p.resolve(20.1, 0.0).0, AnimState::Walk);
         // A shot in the future (clock behind) is not shown.
         assert_eq!(p.resolve(19.9, 0.5).0, AnimState::Walk);
+    }
+
+    #[test]
+    fn a_standing_unit_keeps_its_aim_for_the_hold_and_a_walking_one_does_not() {
+        let mut p = base(AnimState::Idle);
+        p.fire_since = Some(20.0);
+        p.fire_hold = 1.25;
+        assert_eq!(p.resolve(20.25, 0.5), (AnimState::Fire, 0.25));
+        // Past the clip's end: the state holds its last key.
+        assert!(!AnimState::Fire.looping());
+        assert_eq!(p.resolve(21.0, 0.5), (AnimState::Fire, 1.0));
+        assert_eq!(p.resolve(21.25, 0.5).0, AnimState::Idle);
+        // A hold shorter than the clip does not cut it.
+        p.fire_hold = 0.1;
+        assert_eq!(p.resolve(20.4, 0.5).0, AnimState::Fire);
+        // No fire clip, no hold.
+        p.fire_hold = 1.25;
+        assert_eq!(p.resolve(20.1, 0.0).0, AnimState::Idle);
+        // It walks off: the legs go at once.
+        p.base = AnimState::Walk;
+        assert_eq!(p.resolve(20.4, 0.5).0, AnimState::Fire);
+        assert_eq!(p.resolve(20.5, 0.5).0, AnimState::Walk);
     }
 
     #[test]

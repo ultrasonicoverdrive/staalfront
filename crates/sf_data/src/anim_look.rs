@@ -41,6 +41,8 @@ pub struct AnimLook {
     pub walk_rate_max: f32,
     /// Ticks a unit keeps walking after its last move, `0..=40`.
     pub walk_hold_ticks: u32,
+    /// Seconds after a shot in which a standing unit keeps its aim (the last frame of its `fire` clip), `0.0..=10.0`.
+    pub fire_hold_seconds: f32,
     /// Seconds a corpse holds its last frame, `0.0..=60.0`.
     pub die_hold_seconds: f32,
     pub trial: Trial,
@@ -63,6 +65,7 @@ impl AnimLook {
         }
         range("walk_rate_min", look.walk_rate_min, 0.05, 1.0)?;
         range("walk_rate_max", look.walk_rate_max, 1.0, 8.0)?;
+        range("fire_hold_seconds", look.fire_hold_seconds, 0.0, 10.0)?;
         range("die_hold_seconds", look.die_hold_seconds, 0.0, 60.0)?;
         if look.walk_hold_ticks > 40 {
             return Err(format!(
@@ -113,6 +116,7 @@ mod tests {
         assert_eq!(look.walk_rate_min, 0.5);
         assert_eq!(look.walk_rate_max, 2.0);
         assert_eq!(look.walk_hold_ticks, 3);
+        assert_eq!(look.fire_hold_seconds, 1.2);
         assert_eq!(look.die_hold_seconds, 4.0);
         assert_eq!(look.trial.role, "rifleman");
         assert_eq!(look.trial.model, "dev_anim_v1/meridian_rifleman_anim.glb");
@@ -124,7 +128,10 @@ mod tests {
             2.8
         );
         assert_eq!(look.stride_speed_of("some/other.glb"), 1.9);
-        assert_eq!(look.stride_speeds.len(), 2);
+        // The painted riflemen of set v6 (WP11.13c).
+        assert_eq!(look.stride_speed_of("set_v6/meridian_rifleman.glb"), 2.8);
+        assert_eq!(look.stride_speed_of("set_v6/veyran_rifleman.glb"), 2.8);
+        assert_eq!(look.stride_speeds.len(), 4);
     }
 
     #[test]
@@ -148,6 +155,7 @@ mod tests {
         assert!(bad("walk_rate_min: 0.5", "walk_rate_min: 2.0").is_err());
         assert!(bad("walk_rate_max: 2.0", "walk_rate_max: 0.5").is_err());
         assert!(bad("walk_hold_ticks: 3", "walk_hold_ticks: 99").is_err());
+        assert!(bad("fire_hold_seconds: 1.2", "fire_hold_seconds: 11.0").is_err());
         assert!(bad("die_hold_seconds: 4.0", "die_hold_seconds: -1.0").is_err());
         assert!(bad("rifleman_anim.glb\": 2.8", "rifleman_anim.glb\": 0.0").is_err());
         assert!(bad("role: \"rifleman\"", "role: \"\"").is_err());

@@ -14,16 +14,23 @@
     // 0.45 of 0.6 s = 2.8 m/s, which is the speed of the rifleman of unit_defs.ron on open ground (0.7
     // cells/s of 4 m), so it plays at rate 1.0 there, 1.1 on a road and 0.8 on ore, never clamped
     // (`sf_render::glb::rifleman_clips`, pinned by tests/rifleman_clips.rs). A model not listed uses
-    // `stride_speed`.
+    // `stride_speed`. The two riflemen of set v6 (WP11.13c) jog by the same measure: `travel_mm` 756 over `stance` 450
+    // of 600 ms in assets/design/infantry_clips_v6.ron; a test holds the three files to one speed.
     stride_speeds: {
         "dev_anim_v1/trial_rig.glb": 1.9,
         "dev_anim_v1/meridian_rifleman_anim.glb": 2.8,
+        "set_v6/meridian_rifleman.glb": 2.8,
+        "set_v6/veyran_rifleman.glb": 2.8,
     },
     walk_rate_min: 0.5,
     walk_rate_max: 2.0,
     // A unit that moved in one of the last this-many ticks still counts as walking, so a unit that
     // stops for a tick behind a neighbour does not flicker to `idle` and back (ticks are 50 ms).
     walk_hold_ticks: 3,
+    // Seconds after a shot in which a unit that stands still keeps its aim (the last frame of its `fire` clip) before it
+    // looks around again (`idle`). A little over the reload of the rifle (1 s), so a man in a fight stays on his target
+    // from shot to shot. A unit that walks off does so at once.
+    fire_hold_seconds: 1.2,
     // Seconds a destroyed unit holds the last frame of its `die` clip before it is taken away (a unit
     // that leaves a wreck has none of this: the wreck takes over at once).
     die_hold_seconds: 4.0,

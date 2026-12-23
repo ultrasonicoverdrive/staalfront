@@ -500,8 +500,8 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
   joints, clips and the baked size. The checker's geometry rules (ground, orientation, team share,
   size) stay on the rest pose.
 - **Bounds**: picking, culling and the contact shadow use one box per model that holds every row of
-  every clip (per joint the sphere of its vertices, carried through each row; with uniform scales
-  the largest column length is the exact stretch). It is the union over all clips, so a model
+  every clip (per joint the box of its vertices, carried through each row and boxed again; a sphere
+  round that box until WP11.13c, which made a figure with a rifle half a metre longer than it is). It is the union over all clips, so a model
   with a lying death pose gets a wider click box and contact shadow in every pose.
 - **Not yet**: an anchor (`muzzle*`, `fx_*`) under a joint stays at its rest place, and a rigid
   mesh hung under a joint does not follow the clip.
@@ -527,8 +527,8 @@ did. It does not pick a scene (use it with `--crowd --fight`, `--match` or `--sa
 
 A skinned unit model plays the clip that fits what the unit is doing. This is render side only
 (`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`): the simulation is read, never
-written, and no checksum depends on it. A rigid model is never touched, so the default look of every role
-is what it was; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
+written, and no checksum depends on it. A rigid model is never touched. Every infantry role is meant to be
+skinned; `docs/rules/infantry_v6.md` ("Which roles move") lists the roles that are; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
 skinned model of `trial.model` for every faction, as a dev look entry (the generated rifleman since
 WP11.7f-0; the 7-joint trial rig before).
 
@@ -569,8 +569,9 @@ WP11.7f-0; the 7-joint trial rig before).
   in `stride_speeds` of `anim_look.ron`, keyed by the file's path relative to `assets/` (pack directory
   plus file name, as `trial.model`; a key that names no file of `models.ron` is refused by a test)
   (`AnimLook::stride_speed_of`, `walk_rate_at`; WP11.7f-0). The `AnimBook` holds it per shape
-  (`set_strides`, `stride_of`); the runner sets it for `--anim-trial` (`trial_strides`, the shapes of the
-  trial role). A general shape-to-file mapping for the roles of `unit_defs.ron` is 11.7f.
+  (`set_strides`, `stride_of`); the runner sets it for every shape whose model file has an entry
+  (`Roster::model_file_of`, `anim_book::model_strides`; WP11.13c). A skinned file of the roster without an entry fails
+  `every_skinned_file_of_the_roster_gets_its_own_stride`.
 - **Phase**: every unit starts its looping clip at `hash(entity id) * clip length` (a fixed integer hash,
   `anim_book::phase_fraction`; no random state, no clock), each time its base state changes, so a squad
   that sets off together does not step in lockstep.
@@ -585,9 +586,9 @@ WP11.7f-0; the 7-joint trial rig before).
   start while the clock is before it, so nothing runs backwards. A test passes the clock itself (`FrameView::with_anim_clock`), so a screenshot is a fixed
   picture. The instancer asks an `AnimSource` (the `AnimBook`) for each unit's `AnimPose` by id and
   resolves the state at the frame's clock (`AnimPose::resolve`), so the end of a shot needs no tick.
-- **Default game**: with no skinned model loaded the book is inactive: no death notes, no `AnimSource`
-  in the frame, no `on_fire` work (`with_no_skinned_model_the_book_reads_nothing`,
-  `the_default_game_does_no_animation_work`).
+- **Default game**: the book tracks the units whose model is skinned and no other
+  (`the_default_game_tracks_the_skinned_roles_and_no_other`). A game with no skinned model loaded leaves it inactive:
+  no death notes, no `AnimSource` in the frame, no `on_fire` work (`with_no_skinned_model_the_book_reads_nothing`).
 - **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.
 - **Trial rig**: `assets/dev_anim_v1/trial_rig.glb` is written by
   `sf_render::glb::skinned_writer::trial_figure` (seven joints, 8 boxes, 96 triangles, the four clips;
