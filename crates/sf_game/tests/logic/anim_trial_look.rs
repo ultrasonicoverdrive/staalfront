@@ -260,7 +260,7 @@ fn a_killed_rifleman_lies_for_the_clip_and_the_hold_then_goes() {
 
 /// What the game draws round a rifleman is the size of a standing man (WP11.13c): the box that the click, the selection
 /// ring, the health bar and the contact shadow go by is that of his stance, 1.27 x 0.69 m, and not the 1.92 x 1.27 m of
-/// all his poses. So the rings of men side by side in a formation, 1.81 m apart, stay clear of each other. The culling
+/// all his poses. So the rings of men on the march in formation, 1.81 m apart, stay clear of each other. The culling
 /// keeps the farthest point of every pose.
 #[test]
 fn the_drawn_box_of_a_rifleman_is_that_of_his_stance() {

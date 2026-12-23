@@ -134,8 +134,9 @@ role its skeleton moves the role in this list.
 - **Two boxes.** The culling uses what holds every pose of every clip (a box of 2.98 and 2.97 m, `ModelBounds::reach`), so a falling
   man never disappears at the edge of the screen. The click box, the selection ring, the health bar, the contact shadow and
   the level of detail go by the box of the stance (`ModelBounds::rest_min` and `rest_max`, 1.27 x 0.69 m on the ground, 2.27 and 2.26 m
-  across), in every pose: the ring is 1.59 m wide and men in formation stand 1.81 m apart, where the box of all poses
-  would give rings of 2.40 m that overlap (`anim_trial_look::the_drawn_box_of_a_rifleman_is_that_of_his_stance`). The dead man
+  across), in every pose: the ring is 1.59 m wide, as before the clips, and the box of all poses would give one of 2.40 m. Men on
+  the march in formation are 1.81 m apart and their rings stay clear of each other; men who have arrived close up (1.1 m measured
+  in a squad of twelve), so there the rings overlap, with the static figure too (`anim_trial_look::the_drawn_box_of_a_rifleman_is_that_of_his_stance`). The dead man
   keeps the shadow of the standing one; he is never picked or marked. As for the level: with the box of all poses the lower part of the screen drew every soldier at
   level 0 because he would lie down one day. At the start zoom he is at level 1 from the middle to the bottom edge of a 1280 x 720
   window; on 1920 x 1080 he is at level 0 from the middle down, as he was without clips

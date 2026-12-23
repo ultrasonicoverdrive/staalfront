@@ -398,10 +398,12 @@ fn a_selected_squad_at_the_start_zoom() {
         .set_ao(Some(sf_data::ao_look::AoLook::embedded()))
         .expect("the occlusion");
 
-    let mut world = World::new(WorldConfig::new(1).with_map_size(48, 48))
+    // The world as the game builds it: with the crowd, the arrival slots and the formations of `sim.ron`.
+    let world = sf_game::playfield::make_world(WorldConfig::new(1).with_map_size(48, 48), &map)
         .unwrap()
         .with_units(sf_bridge::unit_table(&defs).unwrap())
         .unwrap();
+    let mut world = sf_game::playfield::with_movement(world, &defs);
     let give = |world: &mut World, command: Command| {
         let tick = world.tick();
         world.schedule(tick, LOCAL_PLAYER, command).unwrap();
@@ -434,7 +436,10 @@ fn a_selected_squad_at_the_start_zoom() {
     give(&mut world, go(&men[..12], 24, 24));
     for tick in 1..=last {
         if tick == on {
-            give(&mut world, go(&men[..4], 32, 26));
+            // The four in front, so nobody has to step aside for them.
+            let mut front = men[..12].to_vec();
+            front.sort_by_key(|id| std::cmp::Reverse(world.get(*id).expect("alive").pos.x));
+            give(&mut world, go(&front[..4], 34, 24));
         }
         world.step();
         let list: Vec<Motion> = world
@@ -458,6 +463,18 @@ fn a_selected_squad_at_the_start_zoom() {
         let clock = s.book.clock_at(u64::from(tick), 0.0);
         s.book.feed(&mut s.inst, list, &notes, clock);
     }
+    let near = |a: &EntityId| {
+        let at = |id: &EntityId| {
+            sf_math::render_bridge::vec2_cells_to_metres(world.get(*id).expect("alive").pos)
+        };
+        let [x, z] = at(a);
+        let others = men[..12].iter().filter(|b| *b != a).map(at);
+        others
+            .map(|[u, v]| (u - x).hypot(v - z))
+            .fold(f32::MAX, f32::min)
+    };
+    let gaps: Vec<f32> = men[..12].iter().map(near).collect();
+    println!("metres from each man to the nearest: {gaps:.2?}");
     let walking = |id: &EntityId| {
         let v = world.get(*id).expect("alive");
         v.pos != v.prev_pos
