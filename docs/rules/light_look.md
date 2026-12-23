@@ -11,7 +11,7 @@ number range-checked on load: a bad value is refused with the preset and the fie
 | Field | Meaning | Range |
 |---|---|---|
 | `sun_direction` | the way the light travels (from the sun into the scene); not normalised | each -1..1, y below -0.1 |
-| `sun_color` | colour and strength of the sun, linear RGB | each 0..2 |
+| `sun_color` | colour and strength of the sun, linear RGB | each 0..4 |
 | `sky` | ambient light of a face looking straight up | each 0..1 |
 | `ground` | ambient light of a face looking straight down | each 0..1 |
 | `team_saturation` | saturation of the team colour in the world, 1 = the player colour | 0..1 |
@@ -36,7 +36,7 @@ drawn by this shader and keep the full colour (`light_gpu.rs`, `the_mute_does_no
 1. `--light NAME` on the command line, else
 2. the `light` of the match / mission file (`MissionDef::light`, an optional name; left out in every shipped
    and frozen file, so they all load as before), else
-3. the `active` preset of the file (shipped: `day`).
+3. the `active` preset of the file (shipped: `clear_day` since WP11.18a; `--light day` gives the picture of before).
 
 The grade is the one the light names, unless `--grade NAME` was given. The F1 panel "View" section shows the
 light and the grade with a button each ("next light" takes the next light and its grade, "next" takes
@@ -54,6 +54,27 @@ same way, with its grade unless `--grade` was given (`follow_light`, `a_new_matc
 `Lighting::default()` and `LightParams::DEFAULT`) with the `neutral` grade. `day` (grade `bleach`), `overcast`
 (grade `overcast`) and `dusk` (grade `dusk`) have a stronger sun than the old default, a darker ground ambient
 and a team colour muted to 0.9 saturation and 0.95 value. They were tuned for readability, see below.
+
+### The looks of 2026 (WP11.18a)
+
+`clear_day`, `low_dusk` and `grey_day`, each with the grade of its name, follow `day`, `dusk` and `overcast`, which stay as they were, bit for
+bit. They differ in three things: a stronger sun against a darker, bluer sky (light over 1 is allowed now, the grade's tone curve rolls it off:
+`grade_look.md`), a shadow on the ground that is deeper and softer than the one on units (`shadow_look.md`), and no war-grade greying. `low_dusk` is
+another time of day and not a yellow day: the sun stands at 21 degrees, shadows are 2.59 m per metre of height against 1.26 by day
+(`the_low_dusk_is_another_time_of_day_than_the_clear_day`), and the sunlit road and rock differ by dE 10.4 and 9.6 from those of `clear_day`
+(`the_sunlit_road_and_rock_of_the_low_dusk_are_not_those_of_the_clear_day`, at least 9). New presets stand at the end of the file, so the order and
+the F1 button's cycle of the older ones are unchanged.
+
+| | sunlit body dE (limit 12) | under the occlusion's floor 0.85 | stripes (limit 30), sun / floor |
+|---|---|---|---|
+| `clear_day` | 16.3 | 15.3 | 35.7 / 33.4 |
+| `low_dusk` | 15.3 | 14.4 | 32.6 / 31.7 |
+| `grey_day` | 13.5 | 12.6 | 32.3 / 30.5 |
+
+The team colours on structures (`structures_v6.rs`, `TEAM_DE`) lie further apart than in the look each follows, but for the upright faces of
+`low_dusk` (4.23 against 4.53). The grass keeps more colour than the older looks allow (saturation 0.666, 0.644, 0.636; the rule of at most 85 %
+of the neutral grass is for the older looks, the new ones are pinned): the grass texture is a fresh green, and a lower saturation in the grade
+costs cases in the shade (0.95 with softer greens and a ground shadow of 0.85: 248 bodies against 158).
 
 ## Readability under the shipped looks
 

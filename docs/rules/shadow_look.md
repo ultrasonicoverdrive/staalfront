@@ -103,6 +103,30 @@ Code: `crates/sf_render/src/sun_shadow.rs` (fit of the map, caster pipelines, `S
 | **Contact blobs stay, weaker.** While the sun shadow is on, the opacity of the WP11.7a blobs is multiplied by `blob_factor` (0.5): the map gives the cast shadow, the blob the darkening right under a unit that a 2048 map cannot resolve at far zoom (an ambient-occlusion-like contact). With the shadow off they are as before. | `Renderer::set_shadows` |
 | **Readability in shadow is NOT kept everywhere.** A unit in a structure's shadow on ground in the same shadow, measured with the three limits of `terrain_readability.rs` (unchanged) for every preset with its grade: 4 (neutral), 88 (day), 6 (overcast) and 28 (dusk) of 3060 cases each fall under a limit (join J3c, measured by texture): mostly a body's mean colour on grass and on the photo bridge deck (`bridge_photo`: 39 day, 2 overcast, 18 dusk, plus 2 day close-share cases), a few on water (8 day, 2 overcast), and for day 8 team-stripe cases. Even a strength of 0.3 leaves 4 day cases, so no visible shadow is free of them; the strengths were lowered from the first 0.7/0.75/0.7 to 0.6 to keep the list short. The cases are an exception list pinned exactly. | `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases` |
 
+### The ground has a shadow of its own (WP11.18a)
+
+In an RTS the ground carries the mood and the units must stay readable. `shadow.ground: Some((strength, softness))` gives terrain, tufts and decals
+their own numbers (`Globals.shadow2`, `ground_visibility`); units, structures, props and smoke keep `strength` and `softness` and the 3 x 3 filter.
+The ground's filter is a disc of 12 comparison taps, `softness` texels in radius, turned per pixel by interleaved gradient noise. Without `ground`
+(every older look) the ground takes the old function, bit for bit.
+
+| | ground: strength, radius | units: strength, spacing | shade to sun, level ground / a unit's top |
+|---|---|---|---|
+| `day` (older) | as units | 0.6, 1.0 | 0.549 / 0.549 |
+| `clear_day` | 0.78, 6 | 0.66, 1.0 | 0.396 / 0.489 |
+| `low_dusk` | 0.56, 9 | 0.52, 1.5 | 0.549 / 0.581 |
+| `grey_day` | 0.50, 14 | 0.40, 2.5 | 0.714 / 0.771 |
+
+Cases under a limit in a structure's shadow (body + close share + stripe): `clear_day` 97 + 0 + 0 (`day` 73 + 4 + 11), `low_dusk` 20 + 2 + 1 (`dusk`
+24 + 2 + 0), `grey_day` 9 + 0 + 0 (`overcast` 11 + 0 + 1). How the numbers were chosen (`probe_the_shade`, `SF_SHADE_PROBE`):
+
+* **Day, ground 0.85** gives 158 + 96 + 0, so it stays at 0.78. In a picture at zoom 0.30 the two are hard to tell apart.
+* **Dusk**: the plan's 0.60 and 0.70 gave 94 + 9 + 2. A lower strength on the units makes it worse (0.45 and 0.70: 149 + 8 + 1); it is the
+  ground's strength that counts, because dark men on a dark ground are what misses. The price: the dusk's shade is no deeper than that of `day`,
+  its mood comes from the length and the colour of the shadows.
+
+A texel of the map grows with the zoom (0.016 m at 0.00, 0.070 m at 0.30, 0.188 m at 0.50), and so does the soft edge in metres.
+
 ### Data: `light_look.ron`
 
 | Field | Meaning | Shipped |
@@ -116,6 +140,7 @@ Code: `crates/sf_render/src/sun_shadow.rs` (fit of the map, caster pipelines, `S
 | `shadow_map.blob_factor` | contact blob opacity factor while the sun shadow is on (0 to 1) | `0.5` |
 | `shadow.strength` per preset | share of the sun lost in full shadow (0 to 1) | neutral 0.6, day 0.6, overcast 0.35, dusk 0.6 |
 | `shadow.softness` per preset | filter tap spacing in texels (0.5 to 4) | neutral 1.0, day 1.0, overcast 3.0, dusk 1.5 |
+| `shadow.ground` per preset, optional | strength (0 to 1) and disc radius in texels (0.5 to 16) of the ground's own shadow | the three looks of WP11.18a, above |
 
 Overcast has the weak, soft shadow; day the crisp one. Every value is pinned by `the_shipped_sun_shadows_are_pinned`; a value out of
 range is refused when the file is parsed (`sun_shadow_numbers_out_of_range_are_refused`).
