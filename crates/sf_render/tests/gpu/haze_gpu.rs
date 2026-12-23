@@ -1,9 +1,9 @@
 //! WP11.11k: the distance haze on the GPU, on a ground plane, a terrain with a fog of war, a smoke puff and a box.
 //!
 //! * Off is the old picture bit for bit: no look, `enabled: false`, switched on and off again.
-//! * The picture up to the first start (1.5 focus distances) is unchanged bit for bit; at a low pitch (25 degrees,
-//!   a camera the game does not have) the haze grows up the screen. At the game's own pitches it is under 2 % at
-//!   the top corner by design (`docs/rules/haze_look.md`).
+//! * The tests of the mechanism use a fixed look with haze at every camera (`HazeLook::test_look`). The shipped
+//!   look hazes no screen of the game and records nothing there (WP11.18b); a low camera (25 degrees) keeps it.
+//! * The picture up to the first start is unchanged bit for bit; at a low pitch the haze grows up the screen.
 //! * The GPU is the CPU copy `haze::amount` / `haze::colour` / `haze::blend` within 2/255.
 //! * The haze does not change with the zoom (the same view at twice the distance, with the focus twice as far).
 //! * The shroud of the fog of war is bit for bit the same with the haze on; the explored ground is hazed.
@@ -301,20 +301,28 @@ fn the_picture_up_to_the_first_start_is_unchanged_and_far_ground_is_not() {
 
 #[test]
 fn the_haze_grows_up_the_screen_at_a_low_pitch_and_the_gpu_is_the_cpu_copy() {
-    gpu_is_cpu(1);
+    gpu_is_cpu(1, look());
+}
+
+/// WP11.18b: a low camera (pitch 25, up to 9 focus distances) keeps the shipped haze, and it is the CPU copy's.
+#[test]
+fn the_shipped_haze_stays_for_a_low_camera_and_is_the_cpu_copy() {
+    gpu_is_cpu(1, HazeLook::embedded());
+    let at_6 = haze::amount(&HazeLook::embedded(), 6.0, 1.0, 0.0);
+    assert!((at_6 - 0.2517).abs() < 5e-4, "{at_6}");
 }
 
 #[test]
 fn the_gpu_is_the_cpu_copy_under_msaa_4() {
-    gpu_is_cpu(4);
+    gpu_is_cpu(4, look());
 }
 
-fn gpu_is_cpu(msaa: u32) {
+fn gpu_is_cpu(msaa: u32, l: HazeLook) {
     let (dist, pitch) = (14.0, 25.0);
     let vp = view(Vec3::ZERO, dist, pitch);
     let off = render_checked(&mut scene_msaa(&[ground()], vp, dist, None, msaa));
-    let on = render_checked(&mut scene_msaa(&[ground()], vp, dist, Some(look()), msaa));
-    let (l, c) = (look(), colours());
+    let on = render_checked(&mut scene_msaa(&[ground()], vp, dist, Some(l), msaa));
+    let c = colours();
     let mut last = -1.0_f32;
     let mut worst = 0.0_f32;
     let mut top = 0.0_f32;
@@ -510,15 +518,22 @@ fn shot_with_msaa(
 
 #[test]
 fn the_haze_alone_is_recorded_where_the_occlusion_is_not_and_the_occlusion_alone_adds_none() {
-    three_states(1);
+    three_states(1, look(), 1);
+}
+
+/// WP11.18b: at pitch 45 the shipped look reaches nothing on the screen: no haze pass in any of the three states.
+#[test]
+fn the_shipped_look_records_no_haze_pass_at_a_pitch_of_the_game() {
+    three_states(1, HazeLook::embedded(), 0);
 }
 
 #[test]
 fn the_three_states_of_the_composite_under_msaa_4() {
-    three_states(4);
+    three_states(4, look(), 1);
 }
 
-fn three_states(msaa: u32) {
+/// `hazed`: the haze passes of a frame with `look` and without the occlusion.
+fn three_states(msaa: u32, look: HazeLook, hazed: u32) {
     // Far zoom (300 m at pitch 45, the occlusion's radius is a few pixels): its passes are skipped.
     let far_vp = view(Vec3::ZERO, 300.0, 45.0);
     let near_vp = view(Vec3::ZERO, 14.0, 45.0);
@@ -533,12 +548,12 @@ fn three_states(msaa: u32) {
         let s = r.draw_stats();
         (img, (s.ao_passes, s.haze_passes))
     };
-    let first = frame(far_vp, 300.0, Some(look()), true);
+    let first = frame(far_vp, 300.0, Some(look), true);
     let mut passes_of = |vp, dist, haze: Option<HazeLook>, ao: bool| frame(vp, dist, haze, ao).1;
-    assert_eq!(first.1, (0, 1), "far, both on");
+    assert_eq!(first.1, (0, hazed), "far, both on");
     // Close: the occlusion's five passes, the haze rides on the composite (no pass of its own).
     assert_eq!(
-        passes_of(near_vp, 14.0, Some(look()), true),
+        passes_of(near_vp, 14.0, Some(look), true),
         (sf_render::ao::PASSES, 0),
         "near, both on"
     );
@@ -549,12 +564,12 @@ fn three_states(msaa: u32) {
         "near, occlusion only"
     );
     // The haze without the occlusion: its own pass, near and far.
-    assert_eq!(passes_of(near_vp, 14.0, Some(look()), false), (0, 1));
+    assert_eq!(passes_of(near_vp, 14.0, Some(look), false), (0, hazed));
     // Neither: nothing recorded.
     assert_eq!(passes_of(far_vp, 300.0, None, false), (0, 0));
     // The bookend: the first frame again records the same passes.
-    let again = frame(far_vp, 300.0, Some(look()), true);
-    assert_eq!(again.1, (0, 1), "far, both on, drawn again");
+    let again = frame(far_vp, 300.0, Some(look), true);
+    assert_eq!(again.1, (0, hazed), "far, both on, drawn again");
     assert!(
         again.0.pixels == first.0.pixels,
         "the first picture drawn again differs, a state leaked between the frames"
@@ -1457,138 +1472,92 @@ fn the_islands_are_one_draw_call_while_the_haze_is_on() {
     assert_eq!((s.haze_island_draw_calls, s.haze_island_instances), (0, 0));
 }
 
-/// The haze is visible at the game camera: at zoom 0.12, 1920 x 1080, day light, flat ground without units, the
-/// Lab dE between haze on and off is at least 7 at the top edge and at least 4 in the middle of the top third
-/// (measured 7.24 and 4.39 with the day colours of WP11.11k3a, 11.4 and 7.4 before; the renderer's neutral grade); the centre column below the centre and the rows from 900 down
-/// are the same bit for bit.
+/// WP11.18b: on no screen of the game does the shipped look haze anything: at the zooms 0, 0.12, 0.30 and 0.50, at
+/// 16:9, 21:9 and 32:9, on level ground, the picture with the haze on is the one without it bit for bit, and nothing
+/// of it is recorded: no haze pass, no clear island (the mask is resolved under the same condition).
 #[test]
-fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
-    let (w, h) = (1920, 1080);
+fn no_screen_of_the_game_is_hazed_by_the_shipped_look() {
     let cfg = sf_render::zoom::CameraSettings::embedded()
         .camera_config(sf_render::camera::DVec2::new(512.0, 512.0));
-    let mut cam = sf_render::Camera::new(cfg, w, h);
-    cam.set_zoom(0.12);
-    cam.set_focus(sf_render::camera::DVec2::new(256.0, 256.0));
-    let day = LightLook::embedded().preset("day").unwrap().clone();
-    let shot = |haze: bool| {
-        let mut r = renderer_of_msaa(w, h, 1);
+    let map = flat_test_map();
+    let unit = unit_shadow(&map, Vec3::new(256.0, 0.0, 256.0));
+    for (w, h) in [(320, 180), (640, 270), (640, 180)] {
+        let mut cam = sf_render::Camera::new(cfg, w, h);
+        cam.set_focus(sf_render::camera::DVec2::new(256.0, 256.0));
+        let mut r = renderer_of_msaa(w, h, 4);
         r.set_scene(&[ground()]);
-        r.set_view_proj(cam.view_proj());
-        // The focus where the view axis meets this ground (y = 0), as the game's is where it meets its terrain.
-        r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
-        r.set_haze_light(day.haze);
-        if haze {
-            r.set_haze(Some(HazeLook::embedded())).unwrap();
+        r.set_shadows(&[unit]);
+        r.set_haze_light(colours());
+        let mut frame = |zoom: f64, haze: Option<HazeLook>| {
+            cam.set_zoom(zoom);
+            r.set_view_proj(cam.view_proj());
+            r.set_focus_distance(Some(cam.distance() as f32));
+            r.set_haze(haze).unwrap();
+            let img = render_checked(&mut r);
+            let s = r.draw_stats();
+            (img, (s.haze_passes, s.haze_island_draw_calls))
+        };
+        for zoom in [0.0, 0.12, 0.30, 0.50] {
+            let (off, _) = frame(zoom, None);
+            let (on, recorded) = frame(zoom, Some(HazeLook::embedded()));
+            assert_eq!(recorded, (0, 0), "{w} x {h}, zoom {zoom}: passes, islands");
+            let n = differing(&off, &on);
+            assert_eq!(n, 0, "{w} x {h}, zoom {zoom}: {n} pixels hazed");
         }
-        render_checked(&mut r)
-    };
-    let (off, on) = (shot(false), shot(true));
-    let lab = |img: &Rgba8, x: u32, y: u32| {
-        let p = img.pixel(x, y);
-        lab_of([p[0], p[1], p[2]])
-    };
-    let de_row = |y: u32| {
-        (0..8)
-            .map(|i| {
-                let x = 120 + i * 240;
-                let (a, b) = (lab(&off, x, y), lab(&on, x, y));
-                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-            })
-            .fold(f32::MAX, f32::min)
-    };
-    let (top, third) = (de_row(2), de_row(h / 6));
-    println!("dE at the top edge {top:.2}, in the middle of the top third {third:.2}");
-    assert!(top >= 7.0, "{top}");
-    assert!(third >= 4.0, "{third}");
-    // Below the centre the haze is 0 where the ground is nearer than the focus: the column through the centre, and
-    // every row from 900 down. The sides of the rows between the centre and row 889 are farther than the focus (off
-    // the axis) and take a little haze: the design's "nothing below the centre" holds for the centre column only.
-    for y in h / 2 + 1..h {
-        assert_eq!(
-            off.pixel(w / 2, y),
-            on.pixel(w / 2, y),
-            "centre column ({y})"
-        );
+        // The same scene with a haze that reaches the screen: a pass and the island.
+        assert_eq!(frame(0.0, Some(look())).1, (1, 1), "{w} x {h}");
     }
-    let changed: Vec<(u32, u32)> = (900..h)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .filter(|&(x, y)| off.pixel(x, y) != on.pixel(x, y))
+}
+
+/// The test map with the height (metres, up to 10) that `height` gives each vertex.
+fn map_with(height: impl Fn(u32, u32) -> f32) -> Map {
+    let map = test_map();
+    let heights = (0..=map.height())
+        .flat_map(|z| (0..=map.width()).map(move |x| (x, z)))
+        .map(|(x, z)| (height(x, z) / 10.0 * 65535.0).round() as u16)
         .collect();
-    assert!(
-        changed.is_empty(),
-        "{} pixels from row 900 down change, the first {:?}",
-        changed.len(),
-        changed.first()
-    );
-    save("haze_visible_zoom012_off.png", &off);
-    save("haze_visible_zoom012_on.png", &on);
+    Map::from_parts(
+        map.width(),
+        map.height(),
+        10.0,
+        map.materials().to_vec(),
+        heights,
+        map.cells().to_vec(),
+    )
+    .expect("the test map with other heights")
 }
 
-/// A probe for WP11.11k3a: the two dE of `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`
-/// (top edge, middle of the top third) for other day haze colours, without a rebuild.
-/// `SF_VIS_PROBE="0.30,0.34,0.40;0.2,0.24,0.3"` (linear RGB of `haze.colour`). Run by hand.
+/// WP11.18b: the frame skip measures to the map's own lowest ground. The camera stands over ground at 8 m; on the
+/// plane at 8 m its top corners are 1.9 focus distances away, on the plane at 0 they are 3.5, past the start of the
+/// shipped haze. Level ground at 8 m: skipped. A valley at 0 up the screen: hazed, and seen. One low vertex: hazed too.
 #[test]
-#[ignore = "a probe, run by hand"]
-fn probe_the_haze_visibility() {
-    let Ok(spec) = std::env::var("SF_VIS_PROBE") else {
-        return;
-    };
-    let (w, h) = (1920, 1080);
-    let cfg = sf_render::zoom::CameraSettings::embedded()
-        .camera_config(sf_render::camera::DVec2::new(512.0, 512.0));
-    let mut cam = sf_render::Camera::new(cfg, w, h);
-    cam.set_zoom(0.12);
-    cam.set_focus(sf_render::camera::DVec2::new(256.0, 256.0));
-    let day = LightLook::embedded().preset("day").unwrap().clone();
-    let mut r = renderer_of_msaa(w, h, 1);
-    r.set_scene(&[ground()]);
-    r.set_view_proj(cam.view_proj());
-    r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
-    r.set_haze_light(day.haze);
-    let off = render_checked(&mut r);
-    r.set_haze(Some(HazeLook::embedded())).unwrap();
-    for case in spec.split(';') {
-        let c: Vec<f32> = case.split(',').map(|v| v.parse().unwrap()).collect();
-        let mut hz = day.haze;
-        hz.colour = [c[0], c[1], c[2]];
-        r.set_haze_light(hz);
+fn the_frame_skip_measures_to_the_lowest_ground_of_the_map() {
+    let vp = view(Vec3::new(32.0, 8.0, 40.0), 14.0, 46.0);
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_scene(&[]);
+    r.set_view_proj(vp);
+    r.set_focus_distance(Some(14.0));
+    // A colour that shows at a few hundredths of haze.
+    r.set_haze_light(HazeColours {
+        colour: [1.0; 3],
+        sun_tint: [1.0; 3],
+    });
+    let mut frames = |map: &Map| {
+        r.set_terrain(map);
+        r.set_haze(None).unwrap();
+        let off = render_checked(&mut r);
+        r.set_haze(Some(HazeLook::embedded())).unwrap();
         let on = render_checked(&mut r);
-        let lab = |img: &Rgba8, x: u32, y: u32| {
-            let p = img.pixel(x, y);
-            lab_of([p[0], p[1], p[2]])
-        };
-        let de_row = |y: u32| {
-            (0..8)
-                .map(|i| {
-                    let x = 120 + i * 240;
-                    let (a, b) = (lab(&off, x, y), lab(&on, x, y));
-                    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-                })
-                .fold(f32::MAX, f32::min)
-        };
-        println!(
-            "colour {case}: dE top edge {:.2}, top third {:.2}",
-            de_row(2),
-            de_row(h / 6)
-        );
-    }
-}
-
-/// CIE Lab of an sRGB byte colour (D65).
-fn lab_of(c: [u8; 3]) -> [f32; 3] {
-    let l = c.map(lin);
-    let x = (0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.95047;
-    let y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
-    let z = (0.0193 * l[0] + 0.1192 * l[1] + 0.9505 * l[2]) / 1.08883;
-    let f = |t: f32| {
-        if t > 0.008856 {
-            t.cbrt()
-        } else {
-            7.787 * t + 16.0 / 116.0
-        }
+        (r.draw_stats().haze_passes, differing(&off, &on))
     };
-    let (fx, fy, fz) = (f(x), f(y), f(z));
-    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+    assert_eq!(frames(&map_with(|_, _| 8.0)), (0, 0), "level ground at 8 m");
+    // The top of the screen looks over the edge at z 28 (the level ground there would be met at z 26.5).
+    let (passes, hazed) = frames(&map_with(|_, z| if z < 28 { 0.0 } else { 8.0 }));
+    assert_eq!(passes, 1, "a valley at 0");
+    assert!(hazed > 100, "{hazed} pixels of the valley are hazed");
+    // An odd vertex, which `ground_range` does not read.
+    let pit = map_with(|x, z| if (x, z) == (33, 41) { 0.0 } else { 8.0 });
+    assert_eq!(frames(&pit).0, 1, "one vertex at 0");
 }
 
 // ---------------------------------------------------------------------------------------------

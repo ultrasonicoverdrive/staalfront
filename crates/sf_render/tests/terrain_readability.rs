@@ -1350,7 +1350,8 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
 
 /// Every shipped light with its grade keeps the three limits (unchanged: body dE 12, close share 0.5, stripe dE 30) on
 /// a 16:9 screen (1920 x 1080) where the haze is worst, alone, under the occlusion's measured mean and under its
-/// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The screen's haze there is
+/// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The haze there, of the fixed
+/// test look (WP11.18b: the shipped one is 0 on every screen of the game, a unit under a low camera takes any), is
 /// pinned: 0.2561 at 2.235 focus distances (the top corner of the nearest zoom), so the haze really is on the units'
 /// part of the screen. With the shipped `clear_strength` 1.0 and `share` 0.0 the unit and its ground are evaluated
 /// at haze 0 (hence the name): the haze colours, `near` and `far` cannot fail this test, only the pin above. The
@@ -1365,6 +1366,32 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0() {
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
+/// WP11.18b: on every screen of the game the shipped haze is exactly 0, so the far ground is the ground without haze
+/// (`every_shipped_light_with_its_grade_keeps_the_three_limits`). The farthest level ground, at the nearest zoom, is
+/// 2.235 focus distances away at 16:9, 2.495 at 21:9 and 3.12 at 32:9; the shipped haze starts at 3.2.
+#[test]
+fn the_shipped_haze_is_0_on_every_screen_of_the_game() {
+    let shipped = sf_data::haze_look::HazeLook::embedded();
+    let near = sf_data::haze_look::HazeLook::test_look();
+    for (size, farthest) in [
+        ((1920, 1080), 2.235),
+        ((2560, 1080), 2.495),
+        ((3840, 1080), 3.12),
+    ] {
+        for zoom in [0.0, 0.12, 0.30, 0.50, 1.0] {
+            let (_, u) = top_corner_haze_at(&near, zoom, size);
+            assert!(u < farthest + 5e-3, "{size:?} zoom {zoom}: {u}");
+            assert_eq!(
+                top_corner_haze_at(&shipped, zoom, size).0,
+                0.0,
+                "{size:?} {zoom}"
+            );
+        }
+        let (_, u) = top_corner_haze_at(&near, 0.0, size);
+        assert!((u - farthest).abs() < 5e-3, "{size:?}: {u}");
+    }
+}
+
 /// The same on a 21:9 screen (2560 x 1080), whose top corner is farther: the screen's haze there is pinned (0.3016
 /// at 2.495 focus distances); all three limits hold, alone and under the occlusion's mean and floor.
 #[test]
@@ -1377,7 +1404,8 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
-/// The smallest body dE of a unit (unhazed) against ground with the screen's full haze, per light, plain, over the
+/// The smallest body dE of a unit (unhazed) against ground with the full haze of the test look (WP11.18b: what a low
+/// camera sees; the shipped haze is as strong at 6.1 and 6.9 focus distances), per light, plain, over the
 /// eight amounts and both screen ratios of `tier_amounts` (WP11.11t; was 7.26 / 7.38 / 6.74 / 10.68 at the worst
 /// haze of 16:9 alone: dE is not monotone in the amount). Reported, not a tier: no silhouette lies on that ground
 /// (`the_readability_tiers_hold_behind_the_silhouette`).
@@ -1636,7 +1664,7 @@ fn smallest_of_means(
     worst
 }
 
-/// The screen hazes the tiers are read at: eight amounts from an eighth of the screen's worst to the worst, at
+/// The hazes the tiers are read at: eight amounts from an eighth of the test look's worst on a screen to the worst, at
 /// 16:9 and 21:9 (a unit stands anywhere on the screen, so at any haze up to the worst).
 fn tier_amounts() -> Vec<(String, f64)> {
     let mut out = Vec::new();

@@ -10,14 +10,13 @@
 (
     // Off draws the picture of before, bit for bit (also `--haze off`).
     enabled: true,
-    // The first layer: starts at the focus (the screen's centre; nothing below it is hazed) and rises to about
-    // 0.19 at the top edge of zoom 0.12 and 0.26 in the top corner of the nearest zoom (WP11.11k-2). The units
-    // and the ground round them stay clear (`units` below), so the readability limits are not in its way.
-    near: (start: 1.0, reach: 1.0, max: 0.35),
-    // The second layer: starts just before the top corner of the nearest game zoom (2.235 focus distances at
-    // 1920 x 1080) and takes over beyond it: the camera of the game never looks that far, a low camera does.
-    // The numbers are chosen inside what the readability limits allow there (docs/rules/haze_look.md).
-    far: (start: 2.15, reach: 4.0, max: 0.5),
+    // The first layer, for haze inside a game view: off (max 0) since WP11.18b. With it the clear ground round
+    // every unit (`units` below) stood out as a green disc.
+    near: (start: 1.0, reach: 1.0, max: 0.0),
+    // The second layer: starts past the farthest ground on a screen of the game, which is the top corner of the
+    // nearest zoom (2.235 focus distances at 16:9, 2.495 at 21:9, 3.12 at 32:9, on level ground), so there the
+    // picture is the one without haze, bit for bit. A low camera (a mission's) looks farther: 0.18 at 5, 0.35 at 8.
+    far: (start: 3.2, reach: 4.0, max: 0.5),
     // Height term: `(1 - share) + share * exp(-height / falloff_m)`: the haze is thicker low down, so a
     // tower or a ridge stands out of it. share 0 = the same at every height.
     height: (falloff_m: 60.0, share: 0.6),

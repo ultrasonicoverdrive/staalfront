@@ -400,7 +400,7 @@ pub struct Renderer {
     haze_params: wgpu::Buffer,
     haze_fog: crate::haze::HazeFog,
     haze_light: sf_data::light_look::HazeColours,
-    /// Whether this frame hazes (a look is in force and the camera has a focus).
+    /// Whether this frame hazes (a look is in force, the camera has a focus and the haze reaches the screen).
     haze_active: bool,
     /// The eye-to-focus distance the game gives (`None`: the view axis against the ground decides).
     focus_m: Option<f32>,
@@ -429,6 +429,9 @@ pub struct Renderer {
     light_layout: wgpu::BindGroupLayout,
     /// The lowest and highest ground height of the terrain (metres), for fitting the map.
     ground_range: (f32, f32),
+    /// The height of the map's lowest vertex (metres), 0 without terrain: how far down the ground on the screen
+    /// can lie ([`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
+    lowest_ground: f32,
     /// Where the sun's shadow map was fitted this frame (WP1.18: [`Renderer::sun_light_frame`]); `None`
     /// while the sun shadow is off. One frame behind the picture it fits, like the shadow map itself.
     sun_light_frame: Option<crate::sun_shadow::LightFrame>,
@@ -1075,6 +1078,7 @@ impl Renderer {
             sun_sampler,
             light_layout,
             ground_range: (0.0, 0.0),
+            lowest_ground: 0.0,
             sun_light_frame: None,
             gizmo_layout,
             gizmo_pipeline,
@@ -2942,6 +2946,7 @@ impl Renderer {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
         self.ground_range = ground_range(map);
+        self.lowest_ground = lowest_ground(map);
         self.rebuild_decal_pipeline();
         self.build_tufts(map, &types, &looks);
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
@@ -2994,6 +2999,7 @@ impl Renderer {
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
         self.tufts = None;
+        self.lowest_ground = 0.0;
         self.haze_fog.clear();
     }
 
@@ -3145,7 +3151,10 @@ impl Renderer {
             self.gpu
                 .queue
                 .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
-            self.haze_active = focus.is_some();
+            // WP11.18b: a frame the haze cannot reach records nothing of it (no pass, no islands, no mask resolve).
+            // The uniform above is written all the same: a puff of smoke is hazed at its own distance.
+            self.haze_active =
+                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, self.lowest_ground));
         }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
@@ -4329,6 +4338,12 @@ fn globals_bind_group(
             },
         ],
     })
+}
+
+/// The height of the lowest vertex of `map`, metres. No triangle of any level of detail lies under it.
+fn lowest_ground(map: &sf_data::map::Map) -> f32 {
+    let raw = map.heights().iter().min().copied().unwrap_or(0);
+    f32::from(raw) / 65535.0 * map.height_scale()
 }
 
 /// The lowest and highest ground of a map in metres (every second vertex), for fitting the sun's
