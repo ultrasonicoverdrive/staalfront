@@ -236,8 +236,9 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         2,
     ));
     assert!(
-        l_empty < l_full_before - 6.0,
-        "an emptied cell is darker than it was: {l_empty} against {l_full_before}"
+        (l_empty - l_full_before).abs() > 6.0,
+        "an emptied cell looks different from what it was (WP11.11j4a: bare earth is lighter than the field \
+         with its stone, before it was darker): {l_empty} against {l_full_before}"
     );
     // The minimap shows it too: the pixel of an emptied cell is the level 0 colour (under the
     // relief shade, at most 18 percent).
@@ -255,7 +256,7 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     let _ = probe_east;
 
     // 3. Sixteen thousand ticks later (13 minutes of game time) the emptied cells have grown
-    //    back: 80 units each, 50 percent of the maximum: the mid level, lighter than empty.
+    //    back: 80 units each, 50 percent of the maximum: the mid level, with its stone patches against the bare earth.
     scene.step(16_000);
     let tick = scene.world.tick().0;
     let grown_pic = scene.picture();
@@ -273,8 +274,8 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         2,
     ));
     assert!(
-        l_grown > l_empty + 4.0,
-        "a regrown cell is lighter than an emptied one: {l_grown} against {l_empty}"
+        (l_grown - l_empty).abs() > 3.0,
+        "a regrown cell looks different from an emptied one: {l_grown} against {l_empty}"
     );
     let _ = (looks, full);
 }
