@@ -271,6 +271,20 @@ fn ray_triangle(o: DVec3, d: DVec3, v0: DVec3, v1: DVec3, v2: DVec3) -> Option<f
     (t >= 0.0).then_some(t)
 }
 
+/// The height of the drawn ground of `map` at `(x, z)`, a point on the map: what
+/// [`TerrainGround`]'s `height` gives, read from the map without a copy of its heights.
+pub(crate) fn map_height(map: &Map, x: f64, z: f64) -> f64 {
+    let cx = (x.floor() as i64).clamp(0, i64::from(map.width()) - 1);
+    let cz = (z.floor() as i64).clamp(0, i64::from(map.height()) - 1);
+    let vertex = |dx, dz| f64::from(map.vertex_height(cx + dx, cz + dz));
+    cell_surface(
+        [vertex(0, 0), vertex(1, 0), vertex(0, 1), vertex(1, 1)],
+        x - cx as f64,
+        z - cz as f64,
+        diagonal_nw_se(cx as u32, cz as u32),
+    )
+}
+
 impl Ground for TerrainGround {
     fn height(&self, x: f64, z: f64) -> f64 {
         if !self.contains(x, z) {
