@@ -483,6 +483,7 @@ fn what_a_skinned_draw_costs() {
     let skinned = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
     let mut rigid = skinned.extra_meshes().to_vec();
     for m in &mut rigid {
+        let m = std::sync::Arc::make_mut(m);
         m.skin.clear();
         m.animation = None;
     }
@@ -760,6 +761,7 @@ fn a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour() {
     let white_masked =
         sf_render::texture::BaseTexture::from_rgba(1, 1, vec![255, 255, 255, 0]).unwrap();
     for m in &mut meshes {
+        let m = std::sync::Arc::make_mut(m);
         m.uvs = vec![[0.5, 0.5]; m.vertices.len()];
         m.texture = Some(std::sync::Arc::new(white_masked.clone()));
     }
@@ -795,6 +797,7 @@ fn the_skinned_path_mutes_the_team_colour_and_gets_the_hemisphere() {
     let white_masked =
         sf_render::texture::BaseTexture::from_rgba(1, 1, vec![255, 255, 255, 0]).unwrap();
     for m in &mut meshes {
+        let m = std::sync::Arc::make_mut(m);
         m.uvs = vec![[0.5, 0.5]; m.vertices.len()];
         m.texture = Some(std::sync::Arc::new(white_masked.clone()));
     }

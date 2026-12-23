@@ -5632,6 +5632,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
 * **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
+
 ### WP0.114f note: shorter CI jobs, part 1 (`wp/0.114f-ci-job-times`)
 
 * **What.** `ci.yml`, `scripts/` and docs only; no Rust. (1) `render` and `model-gen` have a dependency cache family of
@@ -5656,3 +5657,26 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Proof of the same tests.** `ci_times.py --counts` on the Linux job logs of run 51233317218 and of the PR run: the same
   passed and ignored per program (one more `sf_data` lib test, from `main` merged in). `ci_times.py` counted one program
   too few after a program whose output came before cargo's `Running` line; fixed with a test, so the comparison is exact.
+
+### WP0.114e note: the models decoded once per program (`wp/0.114e-runner-model-cache`)
+
+* **What.** `sf_render::glb::load_glb_file_cached` keeps every decoded `.glb` (CPU data, `Arc<LoadedModel>`) for the life
+  of the process; `load_pack` and `load_pack_model` use it, so a second roster, a restart, a load, a new match or a replay
+  decodes no model file again (rule: `docs/architecture.md` section 15). `SF_LAPS=1` prints the startup laps of a runner
+  (make_map, make_world, icons, defs, roster with its decode share, the cache's size, sim thread, the rest). Besides the
+  plan: `ModelSet::concat_all` joins the roster's model sets in one pass (the fold of `concat` copied every mesh again
+  at each of 211 models and was 1.8 s once the decoding was gone), and `models.ron` is parsed once per roster build.
+* **Where the plan and the code differ.** The plan puts the key's file stamps in the cache entry for the glb and "every
+  image it names"; the code records the sibling PNGs the decode actually read. Icons (step 3) and the generated map
+  (step 4) are left out: icons 25 to 40 ms of a 5.7 s start (0.5 %); the generated map 0.7 s in 54 of 330 runners (about
+  2 % of the starts, 11 % of a sandbox start before the change).
+* **Gaps.** A file rewritten with the same length inside the clock resolution of the file system is not seen. The cache is
+  never emptied: it holds 70.6 MiB of meshes and 208.5 MiB of decoded textures after the shipped roster (measured with
+  `SF_LAPS=1`). The numbers of one runner start and of the group are in the PR body.
+* **Fix round before the review.** (1) A PNG was stamped after its decode, so one rewritten in between kept its old pixels
+  for the life of the program; every file is now stamped before it is read. (2) The sibling PNGs have cache entries of
+  their own: 33 of the 210 models name one of 7 PNGs (2048 x 2048), which are decoded once each. Textures 624.5 to
+  208.5 MiB, the first `Roster::build` 3.4 to 1.3 s. (3) Meshes sit behind an `Arc`, so a roster, its model set and the
+  instancer share them; a roster copies only the models it scales to a footprint (50.7 MiB of 70.7). A later
+  `Roster::build` 0.19 to 0.06 s. (4) The 211th decode was `neutral_rubble_2x3.glb`, drawn under two footprints
+  (2x3 and 3x3); no file fails.

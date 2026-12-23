@@ -61,7 +61,7 @@ fn tree(opaque: bool) -> LoadedModel {
         let mut model = glb::load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
         if opaque {
             for part in model.levels.iter_mut().flat_map(|l| l.parts.iter_mut()) {
-                part.mesh.foliage.clear();
+                std::sync::Arc::make_mut(&mut part.mesh).foliage.clear();
             }
         }
         return model;
