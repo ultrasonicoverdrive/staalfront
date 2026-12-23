@@ -9,7 +9,7 @@
 use std::ops::Range;
 use std::path::{Component, Path};
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use serde::Deserialize;
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
@@ -18,7 +18,7 @@ use sf_math::Rng;
 use sf_math::hash::Fnv1a64;
 
 use crate::frustum::{Aabb, Frustum};
-use crate::ground::{Ground, TerrainGround};
+use crate::ground::map_height;
 use crate::terrain_look::TuftLook;
 use crate::texture::{BaseTexture, MipLevel};
 
@@ -339,28 +339,94 @@ pub struct TuftField {
     near: Vec<(f32, u32)>,
 }
 
-/// The random words of candidate `k` of metre `(x, z)`: made like the weight mask's patches.
-fn words(seed: u32, x: u32, z: u32, k: u32) -> Rng {
+/// The random words of metre `(x, z)`: made like the weight mask's patches. The candidates of the
+/// metre are drawn from it one after the other.
+fn words(seed: u32, x: u32, z: u32) -> Rng {
     let mut key = Fnv1a64::new();
     key.write_u32(seed);
     key.write_u32(x);
     key.write_u32(z);
-    key.write_u32(k);
     Rng::new(key.finish())
 }
 
-/// Which pictures stand on a ground layer, and how many per square metre: `None` = none at all.
-fn tufts_on(look: &TuftLook, layer: Layer, dry: u8) -> Option<(&'static [u32], f32)> {
+/// The cores of this machine, 1 when it does not say.
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+/// `f(0)`, `f(1)`, ... `f(n - 1)` on at most `workers` threads, collected in order: the result does not
+/// depend on `workers`. This thread is one of them, so a system that refuses more only makes it slower.
+fn parallel_map<T: Send>(n: usize, workers: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    parallel_map_on(n, workers, std::thread::Builder::new, f)
+}
+
+/// [`parallel_map`] with the threads made by `builder` (the tests give one that is refused).
+fn parallel_map_on<T: Send>(
+    n: usize,
+    workers: usize,
+    builder: impl Fn() -> std::thread::Builder,
+    f: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n {
+                return done;
+            }
+            done.push((i, f(i)));
+        }
+    };
+    let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = (1..workers.min(n))
+            .map_while(|_| builder().spawn_scoped(scope, work).ok())
+            .collect();
+        let own = work();
+        let others = jobs
+            .into_iter()
+            .flat_map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        for (i, t) in own.into_iter().chain(others) {
+            out[i] = Some(t);
+        }
+    });
+    out.into_iter().flatten().collect()
+}
+
+/// A candidate's rank is dropped at once when it is at or over this share of the range (the early cut of
+/// `TuftField::scatter`): the expected number kept is this much more than `max_total`, so the exact
+/// `thin` still has the lowest ranks to choose from.
+const EARLY_CUT_MARGIN: f64 = 1.1;
+
+/// How a scatter is carried out. The threads never change which tufts a map gets; the early cut only where a
+/// map has much border (`a_map_of_borders_ends_under_the_cap`).
+#[derive(Clone, Copy)]
+struct How {
+    /// False keeps every candidate until `thin`: the reference the tests compare with.
+    early_cut: bool,
+    /// Threads.
+    workers: usize,
+}
+
+/// Which pictures stand on the metre `texel` (`[dry, earth, mud, stone]` weights) whose leading layer is
+/// `layer`, and how many per square metre: `None` = none at all. Grass thins out towards bare ground
+/// (`bare_from` .. `bare_until`); stones keep their own density.
+fn tufts_on(look: &TuftLook, layer: Layer, texel: [u8; 4]) -> Option<(&'static [u32], f32)> {
     let d = look.density;
     let (cells, share): (&[u32], f32) = match layer {
-        Layer::GrassGreen if dry >= look.mixed_from => (&MIXED, d.green),
+        Layer::GrassGreen if texel[0] >= look.mixed_from => (&MIXED, d.green),
         Layer::GrassGreen => (&GREEN, d.green),
         Layer::GrassDry => (&DRY, d.dry),
         Layer::EarthCracked => (&STONES, d.stones_on_earth),
         Layer::StonePebbles => (&STONES, d.stones_on_stone),
         Layer::Mud => return None,
     };
-    let per_m2 = look.per_m2 * share;
+    let mut per_m2 = look.per_m2 * share;
+    if matches!(layer, Layer::GrassGreen | Layer::GrassDry) {
+        let bare = (u32::from(texel[1]) + u32::from(texel[2]) + u32::from(texel[3])) as f32 / 255.0;
+        per_m2 *= 1.0 - smoothstep(look.bare_from, look.bare_until, bare);
+    }
     (per_m2 > 0.0).then_some((cells, per_m2))
 }
 
@@ -443,6 +509,23 @@ impl TuftField {
         look: &TuftLook,
         set: &TuftSet,
     ) -> Self {
+        let how = How {
+            early_cut: true,
+            workers: cores(),
+        };
+        Self::scatter_with(map, types, family, mask, look, set, how)
+    }
+
+    /// [`TuftField::scatter`], carried out as `how` says.
+    fn scatter_with(
+        map: &Map,
+        types: &TerrainTypes,
+        family: &[String],
+        mask: &WeightMask,
+        look: &TuftLook,
+        set: &TuftSet,
+        how: How,
+    ) -> Self {
         let mut field = Self {
             instances: Vec::new(),
             chunks: Vec::new(),
@@ -454,24 +537,50 @@ impl TuftField {
         let Some(family) = Family::new(map, types, family, look.border_clear_m) else {
             return field;
         };
-        let ground = TerrainGround::new(map);
         let width = mask.width().min(map.width());
         let height = mask.height().min(map.height());
-        // One rank per instance, for the even thinning, and where each chunk ends.
-        let mut ranks: Vec<u32> = Vec::new();
-        let mut ends: Vec<u32> = Vec::new();
-        for cz in 0..height.div_ceil(look.chunk_m) {
-            for cx in 0..width.div_ceil(look.chunk_m) {
-                let (x0, z0) = (cx * look.chunk_m, cz * look.chunk_m);
-                for z in z0..(z0 + look.chunk_m).min(height) {
-                    for x in x0..(x0 + look.chunk_m).min(width) {
-                        if family.member[family.cell_of(x, z)] {
-                            field.metre(&family, &ground, mask, look, (x, z), &mut ranks);
-                        }
+        // How many candidates the map is expected to have (no hashing), for the early cut and the room.
+        // A row of metres a job; the sum runs over the rows in order, so the cores do not matter.
+        let rows = parallel_map(height as usize, how.workers, |z| {
+            (0..width)
+                .filter(|&x| family.member[family.cell_of(x, z as u32)])
+                .filter_map(|x| tufts_on(look, mask.leading(x, z as u32), mask.texel(x, z as u32)))
+                .map(|(_, per_m2)| f64::from(per_m2))
+                .sum::<f64>()
+        });
+        let expected: f64 = rows.iter().sum();
+        let cap = f64::from(look.max_total);
+        // The first rank that is dropped at once; the whole range when nothing needs cutting.
+        let cut = if how.early_cut && expected > cap {
+            (EARLY_CUT_MARGIN * cap / expected * 4_294_967_296.0) as u64
+        } else {
+            1 << 32
+        };
+        let room = expected.min(EARLY_CUT_MARGIN * cap) as usize;
+        // One chunk a job, in index order: the same buffer whatever the number of cores.
+        let columns = width.div_ceil(look.chunk_m);
+        let jobs = (columns * height.div_ceil(look.chunk_m)) as usize;
+        let made = parallel_map(jobs, how.workers, |i| {
+            let (cx, cz) = (i as u32 % columns, i as u32 / columns);
+            let (x0, z0) = (cx * look.chunk_m, cz * look.chunk_m);
+            let mut out = (Vec::new(), Vec::new());
+            for z in z0..(z0 + look.chunk_m).min(height) {
+                for x in x0..(x0 + look.chunk_m).min(width) {
+                    if family.member[family.cell_of(x, z)] {
+                        Self::metre(&family, map, mask, look, (x, z), cut, &mut out);
                     }
                 }
-                ends.push(field.instances.len() as u32);
             }
+            out
+        });
+        // One rank per instance, for the even thinning, and where each chunk ends.
+        field.instances.reserve(room);
+        let mut ranks: Vec<u32> = Vec::with_capacity(room);
+        let mut ends: Vec<u32> = Vec::with_capacity(made.len());
+        for (instances, chunk_ranks) in made {
+            field.instances.extend_from_slice(&instances);
+            ranks.extend_from_slice(&chunk_ranks);
+            ends.push(field.instances.len() as u32);
         }
         thin(
             &mut field.instances,
@@ -508,27 +617,32 @@ impl TuftField {
 
     /// The tufts of metre `(x, z)`.
     fn metre(
-        &mut self,
         family: &Family,
-        ground: &TerrainGround,
+        map: &Map,
         mask: &WeightMask,
         look: &TuftLook,
         (x, z): (u32, u32),
-        ranks: &mut Vec<u32>,
+        cut: u64,
+        (instances, ranks): &mut (Vec<TuftInstance>, Vec<u32>),
     ) {
         let layer = mask.leading(x, z);
-        let Some((cells, per_m2)) = tufts_on(look, layer, mask.texel(x, z)[0]) else {
+        let Some((cells, per_m2)) = tufts_on(look, layer, mask.texel(x, z)) else {
             return;
         };
         let whole = per_m2 as u32;
         // The part of a tuft over the whole number, as the share of the hash range that gives one more.
         let part = f64::from(per_m2.fract()) * 4_294_967_296.0;
+        let mut w = words(look.seed, x, z);
         for k in 0..=whole {
-            let mut w = words(look.seed, x, z, k);
-            if f64::from(w.next_u32()) >= part && k == whole {
+            // Only the last candidate is a chance: one word decides whether it exists at all.
+            if k == whole && f64::from(w.next_u32()) >= part {
                 break;
             }
             let rank = w.next_u32();
+            // The early cut: a dropped candidate draws nothing more.
+            if u64::from(rank) >= cut {
+                continue;
+            }
             let (at, bits) = (w.next_u32(), w.next_u32());
             let px = x as f32 + (at & 0xffff) as f32 / 65536.0;
             let pz = z as f32 + (at >> 16) as f32 / 65536.0;
@@ -538,8 +652,8 @@ impl TuftField {
             let picture = cells[(bits & 255) as usize % cells.len()];
             // Yaw, size and fade hash are the other three bytes.
             let packed = picture | ((bits >> 8) << 3) | ((layer as u32) << 28);
-            self.instances.push(TuftInstance {
-                root: [px, ground.height(f64::from(px), f64::from(pz)) as f32, pz],
+            instances.push(TuftInstance {
+                root: [px, map_height(map, f64::from(px), f64::from(pz)) as f32, pz],
                 packed,
             });
             ranks.push(rank);
@@ -652,6 +766,44 @@ fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
 /// How far the tufts have faded at `distance_m` from the eye, 0 to 1 (`tufts.wgsl` `vs_main`).
 pub fn fade(look: &TuftLook, distance_m: f32) -> f32 {
     smoothstep(look.fade_from_m, look.fade_until_m, distance_m)
+}
+
+/// The two axes of the card of the tuft `packed` in the view `view_proj`, unit vectors: `right` along the
+/// card's bottom edge and `up` along its side (`tufts.wgsl` `vs_main`). They do not depend on where the tuft
+/// stands: `right` is the camera's right axis on the ground, turned by the tuft's own yaw of at most
+/// `yaw_jitter_deg` either way, and `up` leans back by `lean` times the camera's pitch. Without an eye (an
+/// orthographic view) the card stands upright at the tuft's yaw.
+pub fn card_axes(view_proj: Mat4, look: &TuftLook, packed: u32) -> (Vec3, Vec3) {
+    let yaw = ((packed >> 3) & 255) as f32 / 256.0;
+    let camera_right = view_proj.row(0).truncate().with_y(0.0);
+    let forward = view_proj.row(3).truncate();
+    if forward.length() <= 1e-6 || camera_right.length() <= 1e-4 {
+        let (sin, cos) = (yaw * std::f32::consts::TAU).sin_cos();
+        return (Vec3::new(cos, 0.0, sin), Vec3::Y);
+    }
+    let (sin, cos) = ((yaw * 2.0 - 1.0) * look.yaw_jitter_deg.to_radians()).sin_cos();
+    let r = camera_right.normalize();
+    let right = Vec3::new(r.x * cos - r.z * sin, 0.0, r.x * sin + r.z * cos);
+    let tilt = look.lean * (-forward.y / forward.length()).clamp(0.0, 1.0).asin();
+    let back = Vec3::new(right.z, 0.0, -right.x);
+    (right, back * tilt.sin() + Vec3::Y * tilt.cos())
+}
+
+/// How far the colour of a tuft is pulled to its ground at `height` of the card (0 foot, 1 tip), without the
+/// fade of distance: the CPU copy of `tufts.wgsl` `tuft_colour`.
+pub fn ground_pull(look: &TuftLook, height: f32) -> f32 {
+    let over = smoothstep(0.0, look.foot_until, height);
+    look.foot_blend + (look.ground_blend - look.foot_blend) * over
+}
+
+/// The tone of the tuft `packed` for each linear colour channel, before its height: the CPU copy of
+/// `tufts.wgsl` `tuft_tone`. The hidden bit, the picture and the ground do not count.
+pub fn tone(look: &TuftLook, packed: u32) -> [f32; 3] {
+    let h = ((packed >> 3) & 0xff_ffff).wrapping_mul(2_654_435_769);
+    let light = (h >> 24) as f32 / 127.5 - 1.0;
+    let hue = (((h >> 16) & 255) as f32 / 127.5 - 1.0) * look.vary_hue;
+    let light = 1.0 + light * look.vary_light;
+    [light * (1.0 + hue), light, light * (1.0 - hue)]
 }
 
 /// The height of a tuft as a share of its full height, 0 = not drawn: the CPU copy of `vs_main`.

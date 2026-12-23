@@ -166,7 +166,7 @@ fn the_same_map_gives_the_same_tufts() {
     let got = (a.instances().len(), fnv(&a));
     assert_eq!(
         got,
-        (86_550, 0x1653_3afe_2f34_3ccc),
+        (102_504, 0x1300_1073_7a8c_ee28),
         "got ({}, {:#x})",
         got.0,
         got.1
@@ -243,7 +243,10 @@ fn the_density_is_per_square_metre() {
     let near = |got: f32, want: f32| assert!((got - want).abs() <= want * 0.05, "{got} for {want}");
     near(count(1.0, &green), 4096.0);
     near(count(1.2, &green), 4915.0);
-    near(count(1.0, &uniform(&map, [200, 0, 0, 0])), 4096.0 * 0.7);
+    near(
+        count(1.0, &uniform(&map, [200, 0, 0, 0])),
+        4096.0 * look().density.dry,
+    );
     assert_eq!(count(0.0, &green), 0.0);
 }
 
@@ -369,4 +372,297 @@ fn worn_ground_has_no_tufts() {
     assert_eq!((at(0.0), at(l.wear_from)), (1.0, 1.0));
     assert!((0.45..0.55).contains(&at((l.wear_from + l.wear_cut) * 0.5)));
     assert_eq!((at(l.wear_cut), at(1.0)), (0.0, 0.0));
+}
+
+/// What the early cut of the scatter must not change: the tufts that `thin` keeps are the same with and
+/// without it (the cut only drops candidates that `thin` would drop too).
+#[test]
+fn the_early_cut_keeps_the_tufts_of_the_full_thin() {
+    let map = grass(16);
+    let mask = uniform(&map, [0; 4]);
+    let family = ["grass".to_owned()];
+    let types = TerrainTypes::embedded();
+    let mut l = look();
+    l.max_total = 500;
+    let run = |early_cut| {
+        let how = How {
+            early_cut,
+            workers: 1,
+        };
+        TuftField::scatter_with(&map, &types, &family, &mask, &l, &SET, how)
+    };
+    let (cut, full) = (run(true), run(false));
+    assert!((495..=500).contains(&full.instances().len()));
+    assert_eq!(cut.instances(), full.instances());
+}
+
+/// The scatter does not depend on the cores of the machine: the same buffer and the same chunks for any number
+/// of workers, with and without the map's cap, on a map of 8 x 8 chunks.
+#[test]
+fn the_scatter_is_the_same_for_any_number_of_workers() {
+    let map = sf_data::map::generate::generate_cells(64, 64, 1);
+    let mask = own_mask(&map);
+    let family = ["grass".to_owned()];
+    let types = TerrainTypes::embedded();
+    let mut l = look();
+    for max_total in [600_000, 5_000] {
+        l.max_total = max_total;
+        let run = |workers| {
+            let how = How {
+                early_cut: true,
+                workers,
+            };
+            TuftField::scatter_with(&map, &types, &family, &mask, &l, &SET, how)
+        };
+        let one = run(1);
+        assert!(one.instances().len() > 4_000 && one.chunks().len() > 30);
+        for workers in [2, 3, 7, 64, 1000] {
+            let many = run(workers);
+            assert_eq!(one.instances(), many.instances(), "{workers} workers");
+            assert_eq!(one.chunks(), many.chunks(), "{workers} workers");
+        }
+    }
+}
+
+/// On a slope the root of a tuft is on the drawn ground: the same height as the picking ground.
+#[test]
+fn a_tuft_on_a_slope_stands_on_the_ground() {
+    let side = 32u32;
+    // Down along x and up along z, with a kink in every cell so that its diagonal counts.
+    let heights = (0..=side)
+        .flat_map(|z| {
+            (0..=side).map(move |x| (400 * z + 900 * (side - x) + (x * z) % 7 * 150) as u16)
+        })
+        .collect();
+    let map = Map::from_parts(
+        side,
+        side,
+        40.0,
+        vec!["grass".into()],
+        heights,
+        vec![0; (side * side) as usize],
+    )
+    .unwrap()
+    .with_terrain(
+        TerrainLayer::new(8, 8, vec![0; 64]).unwrap(),
+        &TerrainTypes::embedded(),
+    )
+    .unwrap();
+    let field = scatter(&map, &uniform(&map, [0; 4]), &look());
+    use crate::ground::Ground;
+    let ground = crate::ground::TerrainGround::new(&map);
+    assert!(field.instances().len() > 900);
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for i in field.instances() {
+        let [x, y, z] = i.root;
+        assert_eq!(y, ground.height(f64::from(x), f64::from(z)) as f32);
+        (lo, hi) = (lo.min(y), hi.max(y));
+    }
+    assert!(hi - lo > 15.0, "the map must slope: {lo} to {hi}");
+}
+
+/// Where the clear border takes candidates away the early cut leaves too few for the cap: the count pass
+/// does not know the border. On strips of grass two cells wide half of the ground is border, so the map ends
+/// at about 1.1 x 0.5 = 55 % of `max_total`; it never passes the cap.
+#[test]
+fn a_map_of_borders_ends_under_the_cap() {
+    let cells = 24u32;
+    let ids = (0..cells * cells).map(|i| u8::from(i % cells % 3 == 2));
+    let side = cells * 4;
+    let map = Map::from_parts(
+        side,
+        side,
+        1.0,
+        vec!["grass".into()],
+        vec![0; ((side + 1) * (side + 1)) as usize],
+        vec![0; (side * side) as usize],
+    )
+    .unwrap()
+    .with_terrain(
+        TerrainLayer::new(cells, cells, ids.collect()).unwrap(),
+        &TerrainTypes::embedded(),
+    )
+    .unwrap();
+    let mut l = look();
+    l.max_total = 2_000;
+    let n = scatter(&map, &uniform(&map, [0; 4]), &l).instances().len() as f32;
+    println!("{n} tufts of a cap of 2000");
+    assert!((0.50..=0.62).contains(&(n / 2000.0)), "{n} of 2000");
+}
+
+#[test]
+fn grass_tufts_thin_out_towards_bare_ground() {
+    let map = grass(16);
+    let l = look();
+    let count = |texel: [u8; 4]| scatter(&map, &uniform(&map, texel), &l).instances().len() as f32;
+    let all = 4096.0;
+    // [dry, earth, mud, stone]; the bare share is (earth + mud + stone) / 255, from 0.08 to 0.30.
+    assert!((count([0; 4]) - all).abs() <= all * 0.05, "no bare ground");
+    assert_eq!(count([0, 77, 0, 0]), 0.0, "bare at bare_until: no grass");
+    assert_eq!(count([0, 0, 90, 0]), 0.0, "mud counts as bare");
+    assert_eq!(count([0, 0, 0, 90]), 0.0, "stone counts as bare");
+    let near = count([0, 20, 0, 0]);
+    assert!(
+        (near - all).abs() <= all * 0.05,
+        "bare under bare_from: {near}"
+    );
+    let half = count([0, 48, 0, 0]);
+    assert!((all * 0.3..=all * 0.7).contains(&half), "halfway: {half}");
+    let dry = count([180, 48, 0, 0]);
+    assert!(
+        (all * 0.8 * 0.3..=all * 0.8 * 0.7).contains(&dry),
+        "dry grass thins too: {dry}"
+    );
+    // Stones keep their own rule where earth or pebbles lead.
+    let earth = count([0, 200, 0, 0]);
+    assert!(
+        (earth - all * 0.1).abs() <= all * 0.1 * 0.2,
+        "earth: {earth}"
+    );
+    let stone = count([0, 0, 0, 200]);
+    assert!(
+        (stone - all * 0.25).abs() <= all * 0.25 * 0.2,
+        "stone: {stone}"
+    );
+}
+
+/// A camera at `eye` that looks at `target`.
+fn view(eye: Vec3, target: Vec3) -> Mat4 {
+    let proj = glam::camera::rh::proj::directx::perspective(0.8, 1.6, 0.5, 900.0);
+    proj * glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y)
+}
+
+/// The packed bits of a tuft with this yaw byte.
+fn yawed(byte: u32) -> u32 {
+    byte << 3
+}
+
+#[test]
+fn the_card_stands_along_the_camera_and_leans_back() {
+    let mut l = look();
+    l.lean = 0.5;
+    l.yaw_jitter_deg = 0.0;
+    let near = |a: Vec3, b: Vec3| assert!((a - b).length() < 1e-4, "{a:?}, want {b:?}");
+    let half = 0.5 * std::f32::consts::FRAC_PI_4;
+    // 45 degrees down along -z, as the game looks.
+    let game = view(Vec3::new(3.0, 11.0, 14.0), Vec3::new(3.0, 1.0, 4.0));
+    let (right, up) = card_axes(game, &l, yawed(77));
+    near(right, Vec3::X);
+    near(up, Vec3::new(0.0, half.cos(), -half.sin()));
+    // A camera that looks along -x.
+    let (right, up) = card_axes(view(Vec3::new(10.0, 10.0, 0.0), Vec3::ZERO), &l, yawed(77));
+    near(right, Vec3::NEG_Z);
+    near(up, Vec3::new(-half.sin(), half.cos(), 0.0));
+    // The yaw of the tuft: byte 0 is the whole jitter one way, 128 is none.
+    l.yaw_jitter_deg = 15.0;
+    let (sin, cos) = 15f32.to_radians().sin_cos();
+    near(card_axes(game, &l, yawed(0)).0, Vec3::new(cos, 0.0, -sin));
+    near(card_axes(game, &l, yawed(128)).0, Vec3::X);
+    for byte in 0..256 {
+        let (right, up) = card_axes(game, &l, yawed(byte));
+        assert!(right.x >= cos - 1e-5 && right.dot(up).abs() < 1e-5);
+    }
+    // Without lean, and seen from below: upright.
+    l.lean = 0.0;
+    near(card_axes(game, &l, yawed(9)).1, Vec3::Y);
+    l.lean = 0.5;
+    let below = view(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 3.0, 0.0));
+    near(card_axes(below, &l, yawed(9)).1, Vec3::Y);
+    // Orthographic: the yaw, here a quarter turn.
+    let flat = glam::camera::rh::proj::directx::orthographic(-9.0, 9.0, -9.0, 9.0, 0.1, 50.0)
+        * glam::camera::rh::view::look_at_mat4(Vec3::Y * 9.0, Vec3::ZERO, Vec3::NEG_Z);
+    let (right, up) = card_axes(flat, &l, yawed(64));
+    near(right, Vec3::Z);
+    near(up, Vec3::Y);
+}
+
+/// A pan turns no card: two eyes 10 m apart in x give the same axes.
+#[test]
+fn a_pan_turns_no_card() {
+    let l = look();
+    let at = |x: f32| view(Vec3::new(x, 20.0, 40.0), Vec3::new(x, 0.0, 24.0));
+    for byte in [0, 31, 128, 255] {
+        let (a, b) = (
+            card_axes(at(20.0), &l, yawed(byte)),
+            card_axes(at(30.0), &l, yawed(byte)),
+        );
+        assert!((a.0 - b.0).length() < 1e-5 && (a.1 - b.1).length() < 1e-5);
+    }
+}
+
+#[test]
+fn the_foot_takes_the_colour_of_the_ground() {
+    let mut l = look();
+    (l.ground_blend, l.foot_blend, l.foot_until) = (0.2, 0.9, 0.5);
+    let at = |h| ground_pull(&l, h);
+    assert!((at(0.0) - 0.9).abs() < 1e-6 && (at(0.25) - 0.55).abs() < 1e-6);
+    assert!((at(0.5) - 0.2).abs() < 1e-6 && (at(1.0) - 0.2).abs() < 1e-6);
+}
+
+/// Cost of the scatter: `cargo test --release -p sf_render --lib what_the_scatter_costs -- --ignored
+/// --nocapture`. Prints ms for the `m1` map (when present), the generated 256-cell map and a 1024 m map.
+#[test]
+#[ignore = "a measurement"]
+fn what_the_scatter_costs() {
+    let shipped = TerrainLooks::embedded().tufts().unwrap().clone();
+    let maps = [
+        ("m1", Map::load(&assets().join("maps/m1")).ok()),
+        ("m2", Map::load(&assets().join("maps/m2")).ok()),
+        (
+            "generated 256 cells (1024 m)",
+            Some(sf_data::map::generate::generate_cells(256, 256, 1)),
+        ),
+    ];
+    for (name, map) in maps {
+        let Some(map) = map else { continue };
+        let mask = own_mask(&map);
+        let types = TerrainTypes::embedded();
+        let family = ["grass".to_owned()];
+        for workers in [1, 4, cores()] {
+            let how = How {
+                early_cut: true,
+                workers,
+            };
+            let mut best = f64::MAX;
+            let mut n = 0;
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                let field =
+                    TuftField::scatter_with(&map, &types, &family, &mask, &shipped, &SET, how);
+                best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+                n = field.instances().len();
+            }
+            println!(
+                "scatter {name}: {}x{} m, {n} tufts, {workers} workers, {best:.1} ms",
+                map.width(),
+                map.height()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_parallel_map_keeps_the_order_of_its_jobs() {
+    for n in [0, 1, 2, 7, 1000] {
+        for workers in [0, 1, 2, 5] {
+            assert_eq!(
+                parallel_map(n, workers, |i| i * i),
+                (0..n).map(|i| i * i).collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+/// A system that refuses a thread makes the scatter slower, not a panic.
+#[test]
+fn a_refused_thread_leaves_the_work_to_the_others() {
+    let refused = || std::thread::Builder::new().stack_size(1 << 62);
+    std::thread::scope(|s| {
+        assert!(
+            refused().spawn_scoped(s, || ()).is_err(),
+            "it must be refused"
+        );
+    });
+    let got = parallel_map_on(100, 8, refused, |i| i * 3);
+    assert_eq!(got, (0..100).map(|i| i * 3).collect::<Vec<_>>());
 }
