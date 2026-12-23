@@ -1,5 +1,7 @@
 # Look audit 2026 and build order (23-12-2026, base 86e5fe8b)
 
+**Where this audit differs from `buildplan-11.18ab-light-haze.md` or from the hand-over, those count:** haze (11.18b) goes before light (11.18a), the shade ratio by day is 0.40, and the orange ore (#305) is in `main`.
+
 Legend: **[M]** = measured figure recorded in the repo's rule docs (I ran nothing myself), **[R]** = read in code/config/docs, **[G]** = my guess. All hours and all new GPU costs are [G]. "Reference card" = the bench card named in `docs/rules/*_look.md`.
 
 ## 0. Verdict in five lines

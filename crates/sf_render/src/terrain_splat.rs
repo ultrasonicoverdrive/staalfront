@@ -6,7 +6,7 @@
 //! - `R = +X` (texel columns right), encoded as `128 + 127 * n`
 //! - `G = +Z` (texel rows downward), encoded as `128 + 127 * n`
 //! - `B = roughness` (`0..255` = `0..1`)
-//! - `A = metal` (`0`)
+//! - `A = metal` (`0`); in the ore ground (WP11.11j4a) the rank of a stone, averaged plainly like metal
 //!
 //! This is opposite to 11.11h's model detail image (`G` up, `2 * v / 255 - 1`).
 //! Never run splat `_nr` through `detail::decode_normal` or `DetailTexture::mip_chain`;
@@ -35,6 +35,9 @@ pub const LAYER_NAMES: [&str; SPLAT_LAYERS] = [
     "stone_pebbles",
 ];
 
+/// The layer the ore lies on: `earth_cracked`.
+const EARTH_LAYER: usize = 2;
+
 /// Minimum sublayer weight before it participates in the height blend (mirrors `terrain.wgsl`).
 pub const WEIGHT_EPS: f32 = 0.02;
 
@@ -58,6 +61,25 @@ pub struct ManifestLayer {
     pub check_mix_pct: Option<u32>,
 }
 
+/// The ore ground of `splat_manifest.ron` (WP11.11j4a): packed like a layer, but A of `nr` is the rank of a stone.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestOre {
+    pub name: String,
+    pub albedo: String,
+    pub nr: String,
+    pub mean: [u8; 3],
+    pub far_mean: [u8; 3],
+    pub height_mean: u8,
+    /// Mean colour of the orange stones alone and their share of the tile, percent.
+    pub stone_mean: [u8; 3],
+    pub stone_pct: u32,
+    pub relief_mm: u32,
+}
+
+/// The name of the ore ground in the manifest.
+pub const ORE_NAME: &str = "ore";
+
 /// Parsed `assets/terrain/splat/splat_manifest.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +87,9 @@ pub struct SplatManifest {
     pub side: u32,
     pub tile_mm: u32,
     pub layers: Vec<ManifestLayer>,
+    /// Without it the ore is drawn from its painted look.
+    #[serde(default)]
+    pub ore: Option<ManifestOre>,
 }
 
 impl SplatManifest {
@@ -94,6 +119,16 @@ impl SplatManifest {
             }
             check_rel_path(&layer.albedo, &format!("layer {i} albedo"))?;
             check_rel_path(&layer.nr, &format!("layer {i} nr"))?;
+        }
+        if let Some(o) = &self.ore {
+            if o.name != ORE_NAME {
+                return Err(format!(
+                    "splat manifest: the ore ground must be named '{ORE_NAME}', got '{}'",
+                    o.name
+                ));
+            }
+            check_rel_path(&o.albedo, "ore albedo")?;
+            check_rel_path(&o.nr, "ore nr")?;
         }
         if !self.side.is_power_of_two() || !(2..=MAX_TEXTURE_SIDE).contains(&self.side) {
             return Err(format!(
@@ -139,6 +174,8 @@ pub struct SplatSet {
     pub layers: [SplatLayer; SPLAT_LAYERS],
     /// Per-layer linear `far_mean` in `.xyz` and `height_mean / 255.0` in `.w`.
     pub far_mean_linear: [[f32; 4]; SPLAT_LAYERS],
+    /// The ore ground (WP11.11j4a), layer [`SPLAT_LAYERS`] of the arrays; `nr` holds the rank in A.
+    pub ore: Option<SplatLayer>,
 }
 
 impl SplatSet {
@@ -165,29 +202,31 @@ impl SplatSet {
         let mut layers_vec = Vec::with_capacity(SPLAT_LAYERS);
         let mut far_mean_linear = [[0.0f32; 4]; SPLAT_LAYERS];
 
-        for (i, spec) in manifest.layers.iter().enumerate() {
-            let albedo_bytes = read(&spec.albedo)?;
+        let images = |albedo_file: &str, nr_file: &str| {
+            let albedo_bytes = read(albedo_file)?;
             let albedo = BaseTexture::decode(&albedo_bytes, Some("image/png"))
-                .map_err(|e| format!("{}: {e}", spec.albedo))?;
+                .map_err(|e| format!("{albedo_file}: {e}"))?;
             if albedo.width() != side || albedo.height() != side {
                 return Err(format!(
-                    "{}: expected {side}x{side}, got {}x{}",
-                    spec.albedo,
+                    "{albedo_file}: expected {side}x{side}, got {}x{}",
                     albedo.width(),
                     albedo.height()
                 ));
             }
-            let nr_bytes = read(&spec.nr)?;
+            let nr_bytes = read(nr_file)?;
             let nr = DetailTexture::decode(&nr_bytes, Some("image/png"))
-                .map_err(|e| format!("{}: {e}", spec.nr))?;
+                .map_err(|e| format!("{nr_file}: {e}"))?;
             if nr.width() != side || nr.height() != side {
                 return Err(format!(
-                    "{}: expected {side}x{side}, got {}x{}",
-                    spec.nr,
+                    "{nr_file}: expected {side}x{side}, got {}x{}",
                     nr.width(),
                     nr.height()
                 ));
             }
+            Ok((Arc::new(albedo), Arc::new(nr)))
+        };
+        for (i, spec) in manifest.layers.iter().enumerate() {
+            let (albedo, nr) = images(&spec.albedo, &spec.nr)?;
             far_mean_linear[i] = [
                 srgb_to_linear(spec.far_mean[0]),
                 srgb_to_linear(spec.far_mean[1]),
@@ -196,13 +235,26 @@ impl SplatSet {
             ];
             layers_vec.push(SplatLayer {
                 name: spec.name.clone(),
-                albedo: Arc::new(albedo),
-                nr: Arc::new(nr),
+                albedo,
+                nr,
                 far_mean_srgb: spec.far_mean,
                 height_mean: spec.height_mean,
             });
         }
 
+        let ore = match &manifest.ore {
+            Some(o) => {
+                let (albedo, nr) = images(&o.albedo, &o.nr)?;
+                Some(SplatLayer {
+                    name: o.name.clone(),
+                    albedo,
+                    nr,
+                    far_mean_srgb: o.far_mean,
+                    height_mean: o.height_mean,
+                })
+            }
+            None => None,
+        };
         let layers: [SplatLayer; SPLAT_LAYERS] = layers_vec
             .try_into()
             .map_err(|_| "splat set: wrong layer count".to_owned())?;
@@ -211,6 +263,7 @@ impl SplatSet {
             tile_m: manifest.tile_mm as f32 / 1000.0,
             layers,
             far_mean_linear,
+            ore,
         })
     }
 
@@ -241,7 +294,52 @@ impl SplatSet {
             tile_m,
             layers,
             far_mean_linear,
+            ore: None,
         })
+    }
+
+    /// The layers of the texture arrays in order: the grass family, then the ore ground if there is one.
+    pub fn array_layers(&self) -> impl Iterator<Item = &SplatLayer> {
+        self.layers.iter().chain(&self.ore)
+    }
+
+    /// What the middle of a cell of ore shows close by, texel for texel in linear light and before any light: the
+    /// stones of the ore tile under `fill` on the dusty cracked earth (the CPU copy of the ore part of
+    /// `terrain.wgsl` without its repeat break). `None` without an ore tile.
+    pub fn ore_texels(
+        &self,
+        ground: &crate::terrain_look::OreGround,
+        fill: f32,
+    ) -> Option<Vec<[f32; 3]>> {
+        let ore = self.ore.as_ref()?;
+        let earth = &self.layers[EARTH_LAYER];
+        let smooth = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let g = ground;
+        let lies = smooth(0.0, 0.06, fill);
+        let texels = ore.albedo.rgba().chunks_exact(4);
+        Some(
+            texels
+                .zip(ore.nr.rgba().chunks_exact(4))
+                .zip(earth.albedo.rgba().chunks_exact(4))
+                .map(|((o, nr), e)| {
+                    let [rank, height] = [nr[3], o[3]].map(|v| f32::from(v) / 255.0);
+                    let cover = lies
+                        * smooth(
+                            -g.soft_near,
+                            g.soft_near,
+                            fill - rank + g.height_pull * (height - 0.45),
+                        );
+                    std::array::from_fn(|k| {
+                        let dusty = 1.0 + (g.dust_tint[k] - 1.0) * g.dust_amount;
+                        let e = srgb_to_linear(e[k]) * dusty;
+                        e + (srgb_to_linear(o[k]) - e) * cover
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// Number of mip levels in each texture array.
@@ -249,7 +347,7 @@ impl SplatSet {
         self.side.ilog2() + 1
     }
 
-    /// Total GPU bytes of the albedo and `_nr` texture arrays (all 5 layers, all mips).
+    /// Total GPU bytes of the albedo and `_nr` texture arrays (all layers, all mips).
     pub fn gpu_bytes(&self) -> u64 {
         let mut s = u64::from(self.side);
         let mut per_layer = 0u64;
@@ -260,7 +358,7 @@ impl SplatSet {
             }
             s /= 2;
         }
-        per_layer * (SPLAT_LAYERS as u64) * 2
+        per_layer * (self.array_layers().count() as u64) * 2
     }
 }
 

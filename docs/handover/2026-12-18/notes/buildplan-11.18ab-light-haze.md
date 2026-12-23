@@ -3,7 +3,7 @@
 Base: main at 86e5fe8b. Read-only work; no cargo was run. All dE numbers below come from a Python port of the project's readability measure, not from the real tests. Hours and GPU costs are estimates.
 
 **Decided by the orchestrator, 23-12-2026** (reversible, seen on the previews):
-- **18b goes first, 18a second.** 18b is small and takes away the green discs, the thing that looks oldest after the light.
+- **18b goes first, 18a second, on one branch and in one PR** (one CI run, one review). 18b is its own commit, with the haze tests green, before 18a starts; otherwise "every old golden unchanged" cannot be checked for 18a. 18b is small and takes away the green discs, the thing that looks oldest after the light.
 - **Day:** start with the numbers below, and also make one real screenshot at a ground shadow strength of 0.85. The day preview is only a little stronger than today; take the stronger one if the sunlit tiers hold and the shade list does not grow past today's.
 - **Dusk:** first lower the unit shadow strength from 0.60 towards 0.45 until the misses in shade are near today's count. Do not re-pin a list of about 87 without the owner.
 - The old presets stay until 18a is judged, then a small package takes them out.
@@ -83,7 +83,7 @@ Pass order, `renderer.rs` `draw()` (about line 3155):
 | Bloom on scene light: threshold, knee, share | 1.6, 0.5, 0.25 | 1.3, 0.5, 0.25 | off (share 0) |
 | Glow bloom strength, gain | 0.8, 2.5 | 1.0, 3.0 | 0.6, 2.5 |
 
-- **Range.** `sun_color` must widen from 0..2 to 0..4.
+- **Range.** `sun_color` must widen from 0..2 to 0..4. The ground softness of 6, 9 and 14 is outside today's `shadow.softness` range of 0.5 to 4: give it a field of its own with a range up to 16.
 - **"On units"** means everything drawn by `scene.wgsl`: units, structures, props. **"Ground"** means `terrain.wgsl`, `tufts.wgsl`, `decal.wgsl`. Smoke keeps the unit path.
 - **Why units keep more sun in a cast shadow.** At the ground's strength, team stripes fail in shade (smallest 23 by day). At 0.66 none do.
 - **Engine: per-receiver shadow.** Append one `vec4 shadow2` to `Globals`: ground strength, ground radius in texels, kernel flag, spare. Flag 0 is today's 3x3 code, untouched. `Globals` is copied in 11 shaders (`scene`, `terrain`, `tufts`, `decal`, `smoke`, `effect`, `shadow`, `haze_island`, `icon`, `gizmo`, `cell_overlay`) and in the Rust struct.
@@ -94,9 +94,9 @@ Pass order, `renderer.rs` `draw()` (about line 3155):
 ### 2.4 Haze for 18b
 - **The formula does not change.** `amount = (1 - (1 - near(u)) * (1 - far(u))) * height(y) * explored * (1 - mask)`, with `u` the distance in focus distances.
 - **Numbers.** `near.max` 0.35 to 0, so the near layer is off. `far.start` 2.15 to 3.2; reach 4.0, max 0.5 and height (60 m, 0.6) stay.
-- **Effect.** The farthest point of a game screen is at u = 2.235 (16:9), 2.495 (21:9) and 3.12 (32:9, my arithmetic) at the nearest zoom, and less at every steeper pitch. So at every game zoom the amount is exactly 0: bit for bit equal to haze off, stronger than the 1 dE asked. The discs vanish because nothing is left to clear.
-- **What keeps haze.** A low mission camera: 0.14 at u = 5 and 0.21 at u = 8 on low ground.
-- **Engine.** When the largest `u` of the four screen corners on the lowest ground gives amount 0, clear `haze_active` for that frame. The composite then runs AO only, and the islands and the mask resolve are skipped.
+- **Effect.** The farthest point of a game screen is at u = 2.235 (16:9), 2.495 (21:9) and 3.12 (32:9, my arithmetic) at the nearest zoom, and less at every steeper pitch. So at every game zoom the amount is exactly 0: bit for bit equal to haze off, stronger than the 1 dE asked. This holds for flat ground (m1, m2 and playfield256 are flat). With 8 m of relief a corner can pass u = 3.2 at the nearest zoom: from about 3.7 m below the focus at 16:9 and 0.2 m at 32:9. The discs vanish because nothing is left to clear.
+- **What keeps haze.** A low mission camera: 0.18 at u = 5 and 0.35 at u = 8 at height 0.
+- **Engine.** When the largest `u` of the four screen corners on the lowest ground gives amount 0, clear `haze_active` for that frame. A corner ray that misses the ground counts as infinitely far, so the haze stays on. The composite then runs AO only, and the islands and the mask resolve are skipped.
 - **Mask and islands** stay as they are for low cameras.
 - **No veil at far zoom.** With units clear and all ground veiled, the worst body dE is 12.15 / 10.74 / 11.17 (day / dusk / grey) at a veil of 0.10, against the 10.5 tier. At 0.18 it fails. That is a crude bound without the island. A veil that passes is nearly invisible, so I leave it out.
 - **Haze colours of the new presets.** Copy `day`, `dusk`, `overcast`.
@@ -179,12 +179,12 @@ Never a lower limit.
 - `tools/sf_model_gen/tests/fast/structures_v6.rs` :1113, the name list.
 - `sf_render/src/grade_gpu.rs`: uniform size and mode. `sf_render/tests/gpu/grade_gpu.rs`: new tone tests; the existing ones stay.
 - `sf_render/tests/terrain_readability.rs`:
-  - the name asserts (:974);
+  - the name asserts (:1007);
   - `shown` and `graded` must carry linear light above 1 and apply the tone curve before the clamp;
   - the shade test needs separate unit and ground lights and new pinned lists for the three presets;
-  - `FAR_GROUND_BODY_DE` (:1329) gets three rows;
+  - `FAR_GROUND_BODY_DE` (:1379) gets three rows;
   - the grass rule "at most 85 % of neutral saturation" probably fails for the new presets by intent, so replace it with a pinned band.
-- All of the readability edits sit on top of PR 305's 22 grounds.
+- The 22 grounds of PR 305 are in `main`, with the real ore tile (`ore0_tile` to `ore3_tile`) in place of the stand-ins of section 4. Pinned misses in shade there, body / close share / stripe: day 83 / 4 / 11, dusk 26 / 2 / 0, overcast 9 / 0 / 1. "Near today's count" for dusk means 26.
 
 **18a: goldens**
 - None of the existing goldens may move, apart from `ao_msaa1_256`, `ao_msaa4_256` and `ao_only_256` if the AO radius changes.
@@ -195,15 +195,21 @@ Never a lower limit.
 - `haze_look.ron`, `haze.rs`, `renderer.rs`, `docs/rules/haze_look.md`. `composite.wgsl` only if a comment needs it.
 
 **18b: pins that move**
-- `sf_data/src/haze_look/tests.rs`: `the_shipped_look_is_pinned`.
-- `sf_render/src/haze/tests.rs`: the eight literals of `the_shipped_numbers_give_these_values_...` (:111), and `nothing_is_hazed_up_to_the_start_...`.
-- `sf_render/tests/gpu/haze_gpu.rs`:
-  - `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (:1463) turns into its opposite;
-  - golden `haze_256.png` (:749, pitch 30) moves;
-  - the island tests (:994-1441) assume about 0.2 haze at the game camera and need a low camera or a test look;
-  - `the_islands_are_one_draw_call_while_the_haze_is_on` likewise.
-- `terrain_readability.rs`: `worst_screen_haze` becomes 0, so the island and tier tests need their haze amounts restated; `FAR_GROUND_BODY_DE`.
-- `tufts_gpu.rs` :311 and :541, and `gizmo_gpu.rs` :199, use the day haze colours. Check them.
+
+With `near.max` 0 and `far.start` 3.2 the haze is 0 up to u = 3.2, and many tests read the shipped look at a smaller u. **First step: give the tests of the mechanism a fixed test look with the old numbers** (near 1.0 / 1.0 / 0.35, far 2.15 / 4.0 / 0.5) in place of `HazeLook::embedded()`. In `haze_gpu.rs` that is the one function `look()` (:74). They and probably `haze_256.png` then stay as they are. Only tests about the shipped picture use the shipped look. Worked out from the code, not from a run:
+
+- Tests of the shipped look, which change:
+  - `sf_data/src/haze_look/tests.rs`: `the_shipped_look_is_pinned`; `a_broken_look_is_refused_...` replaces the literals `start: 2.15` and `max: 0.35`.
+  - `sf_render/src/haze/tests.rs`: the eight literals of `the_shipped_numbers_give_these_values_...` (:111).
+  - `haze_gpu.rs`: `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (:1463) turns into its opposite.
+  - `terrain_readability.rs`: `worst_screen_haze` becomes 0, so the island and tier tests need their haze amounts restated; `FAR_GROUND_BODY_DE`.
+- Tests of the mechanism, which take the test look:
+  - `sf_render/src/haze/tests.rs`: `each_layer_adds_its_part_...` (u = 3.0), `it_is_thicker_low_down_...` (u = 2.5), `nothing_is_hazed_up_to_the_start_...`, and `the_haze_scales_with_the_focus_distance_...`, which would stay green on 0 against 0 and test nothing.
+  - `haze_gpu.rs`: `the_picture_up_to_the_first_start_...` (:274), golden `haze_256.png` (:749), the island tests (:994-1441), `the_islands_are_one_draw_call_while_the_haze_is_on`. Check :353, :582, :597, :676 and the dust tests from :1653.
+  - `gizmo_gpu.rs`: `a_line_leaves_the_haze_mask_alone` (needs haze above 0.05 at u about 2).
+  - `tufts_gpu.rs`: `a_tuft_outside_an_island_is_hazed_like_the_ground` (needs haze above 0.1 on every tuft pixel).
+- The frame skip: `three_states` in `haze_gpu.rs` (:519, two tests) expects one haze pass at pitch 45; with the test look it stays 1, with the shipped look it is 0. Pin both.
+- **Another crate:** `sf_game/tests/gpu/damage_screenshot.rs`, `a_damaged_structure_at_the_top_of_the_screen_is_hazed_...`, uses the game camera with the shipped look and needs 65 % of the box hazed. Run it; `sf_render` alone does not show it.
 
 **Who chooses a preset**
 - No mission or map file names a light: nothing under `assets/` has `light: Some(..)`. Every match, mission and the menu backdrop take `active`.
@@ -255,7 +261,13 @@ Never run the whole workspace. Targets: `cargo test -p sf_data --lib light_look`
 
 ## 7. Split, steps, risks
 
-**Two PRs, 18a then 18b.** Both edit `renderer.rs` and `terrain_readability.rs`. 18a rebases on PR 305 first, because of `terrain.wgsl` and the readability grounds.
+**One PR, 18b first and then 18a** (see the decisions at the top). Both edit `renderer.rs` and `terrain_readability.rs`. PR 305 is in `main`: branch from there.
+
+**18b steps, about 4 h**
+1. The fixed test look (section 5), then the numbers and CPU pins. 1 h.
+2. Frame skip. 1 h.
+3. Rework the GPU tests that read the shipped look, and the one in `sf_game`. 1.5 h. *Stop: haze tests green, own commit.*
+4. Pictures and docs. 0.5 h.
 
 **18a steps, about 15 h** (the audit's 8 h does not cover the per-receiver shadow and the test harness)
 1. Data and CPU: tone block, new presets, ranges, `tone_map` and `display`, data pins. 2 h. *Stop: targeted data and grade tests green.*
@@ -266,12 +278,6 @@ Never run the whole workspace. Targets: `cargo test -p sf_data --lib light_look`
 6. Bench, pictures, docs. 3 h.
 
 Fallback if step 3 overruns: ship one strength for units and ground (day 0.78). The ported cost is about 16 stripe cases in shade against 11 today.
-
-**18b steps, about 4 h**
-1. Numbers and CPU pins. 1 h.
-2. Frame skip. 1 h.
-3. Rework the GPU tests and the golden. 1.5 h.
-4. Pictures and docs. 0.5 h.
 
 **Risks**
 - The real dE numbers will differ from the port, most on photo tiles and the ore tile.

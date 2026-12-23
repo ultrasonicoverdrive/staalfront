@@ -131,10 +131,10 @@ numbers are pinned separately.
 The terrain type of a cell never changes, so the **look** does: `terrain_look.ron` has a
 `resource` block for the type `ore` with four **fill levels** (cell fill in percent of
 `max`: 0, up to 33, up to 66, up to 100). Each level has its own ground colour, a share of
-the bright flecks (0, 30, 65, 100 percent) and its own flat colour on the minimap. A cell
+the ore stones (`fill`; the painted look without splat tiles: 0, 30, 65, 100 percent of the flecks) and its own flat colour on the minimap. A cell
 shows the first level whose bound is at least its fill, `amount * 100 / max` rounded
 down, and a non-empty cell shows at least the second level (never "empty"). So the
-amounts are seen as: empty bare ground, a few flecks, half the flecks, the full look. A
+amounts are seen as: empty cracked earth, a third of the stones, two thirds, the full field (WP11.11j4a). A
 fresh cell (120 of 160, 75 percent) shows the full look.
 
 The terrain texture array gets one extra layer per level after the layers of the types;
@@ -142,7 +142,7 @@ The terrain texture array gets one extra layer per level after the layers of the
 the cells whose level changed; the renderer rewrites those texels (one write covering the
 rows that changed) and the minimap repaints those cells and is uploaded again. A cell that
 grows by one unit does not change the picture until it crosses a bound. Tests:
-`sf_render/tests/ore_look.rs` (levels, textures against the minimap colours, flecks,
+`sf_render/tests/ore_look.rs` (levels, the ore tile at each level against the minimap colours,
 validation), `sf_ui/tests/minimap_paint.rs`, `sf_game/src/ore_view.rs`,
 `sf_game/tests/ore_screenshot.rs` (the picture of a field full, part emptied and grown
 back; saved to `docs/screenshots/wp7.1` when `SF_SHOT_DIR` is set).

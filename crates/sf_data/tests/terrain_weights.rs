@@ -30,14 +30,16 @@ fn check_mask(label: &str, map: &Map, expected_fnv: u64, expected_shares: [u32; 
     mask
 }
 
+// The masks were re-pinned in WP11.11j4a: the ore band of `terrain_weights.ron` went from 180 to 255, so that the ground
+// under and beside an ore field is wholly cracked earth. Every map here has ore; its earth share rose, the rest is the same rule.
 #[test]
 fn the_generated_64_cell_mask_is_pinned() {
     let map = generate_cells(64, 64, 1);
     check_mask(
         "gen64_seed1",
         &map,
-        0x93edeaf9ae80e20b,
-        [735, 105, 59, 68, 31],
+        0x36e1430c0aac1b7b,
+        [733, 102, 64, 68, 31],
     );
 }
 
@@ -47,27 +49,27 @@ fn another_seed_mask_is_pinned_too() {
     check_mask(
         "gen64_seed7",
         &map,
-        0x71c2e9dab8a0bb77,
-        [735, 104, 61, 66, 31],
+        0xe9d3675925c5ab68,
+        [731, 102, 67, 66, 31],
     );
 }
 
 #[test]
 fn the_test64_mask_is_pinned() {
     let map = Map::load(&map_path("test64")).expect("load test64");
-    check_mask("test64", &map, 0x4c10cf0b122303f3, [458, 66, 205, 152, 116]);
+    check_mask("test64", &map, 0x12f5d85e7b169ea0, [423, 65, 242, 152, 116]);
 }
 
 #[test]
 fn the_m1_mask_is_pinned() {
     let map = Map::load(&map_path("m1")).expect("load m1");
-    check_mask("m1", &map, 0x54b3d5f0c0377987, [788, 127, 45, 37, 0]);
+    check_mask("m1", &map, 0x21e9b14a84aebbb4, [781, 126, 54, 37, 0]);
 }
 
 #[test]
 fn the_m2_mask_is_pinned() {
     let map = Map::load(&map_path("m2")).expect("load m2");
-    check_mask("m2", &map, 0x9cdc8fd25d554bfc, [743, 124, 49, 82, 0]);
+    check_mask("m2", &map, 0x9a4642520fa4856c, [738, 123, 55, 82, 0]);
 }
 
 #[test]
