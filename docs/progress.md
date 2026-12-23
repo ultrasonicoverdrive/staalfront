@@ -5622,5 +5622,12 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   (step 4) are left out: icons 25 to 40 ms of a 5.7 s start (0.5 %); the generated map 0.7 s in 54 of 330 runners (about
   2 % of the starts, 11 % of a sandbox start before the change).
 * **Gaps.** A file rewritten with the same length inside the clock resolution of the file system is not seen. The cache is
-  never emptied: it holds about 70 MiB of meshes and 625 MiB of decoded textures after the shipped roster (measured with
+  never emptied: it holds 70.6 MiB of meshes and 208.5 MiB of decoded textures after the shipped roster (measured with
   `SF_LAPS=1`). The numbers of one runner start and of the group are in the PR body.
+* **Fix round before the review.** (1) A PNG was stamped after its decode, so one rewritten in between kept its old pixels
+  for the life of the program; every file is now stamped before it is read. (2) The sibling PNGs have cache entries of
+  their own: 33 of the 210 models name one of 7 PNGs (2048 x 2048), which are decoded once each. Textures 624.5 to
+  208.5 MiB, the first `Roster::build` 3.4 to 1.3 s. (3) Meshes sit behind an `Arc`, so a roster, its model set and the
+  instancer share them; a roster copies only the models it scales to a footprint (50.7 MiB of 70.7). A later
+  `Roster::build` 0.19 to 0.06 s. (4) The 211th decode was `neutral_rubble_2x3.glb`, drawn under two footprints
+  (2x3 and 3x3); no file fails.

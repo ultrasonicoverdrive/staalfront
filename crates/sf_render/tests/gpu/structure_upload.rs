@@ -35,7 +35,7 @@ fn load(name: &str) -> LoadedModel {
     load_glb_file(&path, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 
-fn meshes(m: &LoadedModel) -> Vec<sf_render::mesh::MeshData> {
+fn meshes(m: &LoadedModel) -> Vec<std::sync::Arc<sf_render::mesh::MeshData>> {
     m.levels
         .iter()
         .flat_map(|l| l.parts.iter().map(|p| p.mesh.clone()))

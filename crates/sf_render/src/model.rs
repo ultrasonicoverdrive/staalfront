@@ -48,6 +48,7 @@
 //! use instead of the placeholder shape size. See [`crate::glb`] for the
 //! loader.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DMat4, DVec4, Mat4, Vec3};
@@ -509,7 +510,8 @@ impl ModelLods {
 #[derive(Clone, Debug)]
 pub struct ModelSet {
     revision: u64,
-    extra: Vec<MeshData>,
+    /// Shared with the model they came from and with every set made from this one (WP0.114e).
+    extra: Vec<Arc<MeshData>>,
     /// Triangles of every mesh, built-in kinds first.
     triangles: Vec<u32>,
     /// Whether each mesh carries running gear (WP11.11o), built-in kinds first.
@@ -523,7 +525,11 @@ impl ModelSet {
     /// A set from extra meshes (ids `BUILTIN_MESHES..`) and one chain per
     /// shape. This is the entry point for WP1.10: load the glTF meshes, push
     /// them as `extra`, build the chains over their ids.
-    pub fn new(extra: Vec<MeshData>, models: Vec<ModelLods>) -> Result<Self, ModelError> {
+    pub fn new<M: Into<Arc<MeshData>>>(
+        extra: Vec<M>,
+        models: Vec<ModelLods>,
+    ) -> Result<Self, ModelError> {
+        let extra: Vec<Arc<MeshData>> = extra.into_iter().map(Into::into).collect();
         let mesh_count = BUILTIN_MESHES + extra.len();
         if models.is_empty() {
             return Err(ModelError::NoLevels);
@@ -537,10 +543,10 @@ impl ModelSet {
         let builtin = MeshKind::ALL.map(|k| builtin_mesh(k).triangle_count());
         let triangles = builtin
             .into_iter()
-            .chain(extra.iter().map(MeshData::triangle_count))
+            .chain(extra.iter().map(|m| m.triangle_count()))
             .collect();
         let gear = std::iter::repeat_n(false, BUILTIN_MESHES)
-            .chain(extra.iter().map(MeshData::has_gear))
+            .chain(extra.iter().map(|m| m.has_gear()))
             .collect();
         Ok(Self {
             revision: NEXT_REVISION.fetch_add(1, Ordering::Relaxed),
@@ -592,7 +598,7 @@ impl ModelSet {
             let switch = specs[..specs.len() - 1].iter().map(|s| s.min_px).collect();
             models.push(ModelLods::new(levels, switch).expect("the style validated its chains"));
         }
-        let extra = extra.into_iter().map(|(_, _, m)| m).collect();
+        let extra: Vec<MeshData> = extra.into_iter().map(|(_, _, m)| m).collect();
         Self::new(extra, models).expect("the chains only name meshes that were registered")
     }
 
@@ -605,7 +611,7 @@ impl ModelSet {
         if BUILTIN_MESHES + self.extra.len() + other.extra.len() > usize::from(u16::MAX) {
             return None;
         }
-        let extra = self.extra.iter().chain(&other.extra).cloned().collect();
+        let extra: Vec<_> = self.extra.iter().chain(&other.extra).cloned().collect();
         let models = self
             .models
             .iter()
@@ -616,9 +622,8 @@ impl ModelSet {
     }
 
     /// The sets one after the other, as `concat` applied from the first to the last, but built in one
-    /// pass: folding `concat` copies every mesh gathered so far at every step (WP0.114e: 211 models of
-    /// a roster took 1.8 s that way). `None` for no sets, or when the mesh table would outgrow a
-    /// [`MeshId`].
+    /// pass; the meshes are shared, not copied. `None` for no sets, or when the mesh table would outgrow
+    /// a [`MeshId`].
     pub fn concat_all<'a>(
         sets: impl IntoIterator<Item = &'a ModelSet> + Clone,
     ) -> Option<ModelSet> {
@@ -664,7 +669,7 @@ impl ModelSet {
     }
 
     /// The meshes beyond the built-in kinds; mesh `BUILTIN_MESHES + i` is `extra_meshes()[i]`.
-    pub fn extra_meshes(&self) -> &[MeshData] {
+    pub fn extra_meshes(&self) -> &[Arc<MeshData>] {
         &self.extra
     }
 
@@ -975,12 +980,12 @@ mod tests {
     fn a_set_refuses_chains_over_missing_meshes() {
         let chain = ModelLods::single(MeshId(BUILTIN_MESHES as u16));
         assert!(matches!(
-            ModelSet::new(vec![], vec![chain.clone()]),
+            ModelSet::new(Vec::<MeshData>::new(), vec![chain.clone()]),
             Err(ModelError::UnknownMesh)
         ));
         assert!(ModelSet::new(vec![MeshData::cube()], vec![chain]).is_ok());
         assert!(matches!(
-            ModelSet::new(vec![], vec![]),
+            ModelSet::new(Vec::<MeshData>::new(), vec![]),
             Err(ModelError::NoLevels)
         ));
     }
@@ -1018,7 +1023,39 @@ mod tests {
             ],
         )
         .unwrap();
-        let c = ModelSet::new(vec![MeshData::cone()], vec![ModelLods::single(MeshId(5))]).unwrap();
+        // A tank of two parts (WP1.10) with an anchor on its turret, the turret's mesh skinned and animated.
+        let part = |mesh, parent, joint| RigPart {
+            mesh,
+            parent,
+            rest: Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0)),
+            joint,
+        };
+        let bounds = ModelBounds {
+            min: Vec3::NEG_ONE,
+            max: Vec3::ONE,
+            reach: 2.0,
+        };
+        let rig = vec![
+            part(MeshId(5), None, Joint::Fixed),
+            part(MeshId(6), Some(0), Joint::Yaw),
+        ];
+        let muzzle = RigAnchor {
+            name: "muzzle".into(),
+            parent: Some(1),
+            local: Mat4::from_translation(Vec3::X),
+        };
+        let chain = ModelLods::with_parts(vec![rig], vec![], bounds)
+            .unwrap()
+            .with_anchors(vec![vec![muzzle]]);
+        let mut turret = MeshData::cone();
+        turret.skin = vec![crate::skin::SkinVertex::default(); turret.vertices.len()];
+        turret.animation = Some(Arc::new(crate::skin::BakedAnimation {
+            joints: 1,
+            clips: Vec::new(),
+            texels: vec![[1.0, 2.0, 3.0, 4.0]; 3],
+        }));
+        assert!(turret.is_skinned());
+        let c = ModelSet::new(vec![MeshData::cube(), turret], vec![chain]).unwrap();
         let folded = a.concat(&b).unwrap().concat(&c).unwrap();
         let all = ModelSet::concat_all([&a, &b, &c]).unwrap();
         assert_eq!(all.models().len(), folded.models().len());
@@ -1026,8 +1063,27 @@ mod tests {
         for i in 0..u8::try_from(folded.models().len()).unwrap() {
             assert_eq!(all.model(i), folded.model(i), "model {i}");
         }
-        // c's mesh 5 is behind a's one and b's two extra meshes: 5 + 3.
-        assert_eq!(all.model(3).level(0).mesh, MeshId(8));
+        // c's meshes 5 and 6 are behind a's one and b's two extra meshes: 5 + 3 and 6 + 3, in its level
+        // and in its parts; its parents, joints, rests and anchors stay.
+        let tank = all.model(3);
+        assert_eq!(tank.level(0).mesh, MeshId(8));
+        assert_eq!(
+            tank.parts(0).iter().map(|p| p.mesh).collect::<Vec<_>>(),
+            [MeshId(8), MeshId(9)]
+        );
+        assert_eq!(tank.parts(0)[1].parent, Some(0));
+        assert_eq!(tank.parts(0)[1].joint, Joint::Yaw);
+        assert_eq!(tank.anchors(0), c.model(0).anchors(0));
+        // The animation came along, and every mesh is the same allocation, not a copy (WP0.114e).
+        assert_eq!(
+            all.extra_meshes()[4].animation,
+            c.extra_meshes()[1].animation
+        );
+        assert!(all.extra_meshes()[4].is_skinned());
+        let sources = [&a, &b, &c].into_iter().flat_map(|s| s.extra_meshes());
+        for (joined, source) in all.extra_meshes().iter().zip(sources) {
+            assert!(Arc::ptr_eq(joined, source));
+        }
         let one = ModelSet::concat_all([&b]).unwrap();
         assert_eq!(one.extra_meshes(), b.extra_meshes());
         assert!(ModelSet::concat_all(std::iter::empty::<&ModelSet>()).is_none());

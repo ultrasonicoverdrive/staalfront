@@ -54,14 +54,14 @@ fn what_textures_cost_per_frame() {
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let mut m = m.clone();
+            let mut m = (**m).clone();
             m.uvs = m
                 .vertices
                 .iter()
                 .map(|v| [v.position[0], v.position[2]])
                 .collect();
             m.texture = Some(pool[i % pool.len()].clone());
-            m
+            std::sync::Arc::new(m)
         })
         .collect();
     for (label, list) in [

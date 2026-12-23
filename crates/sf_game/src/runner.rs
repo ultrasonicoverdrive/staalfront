@@ -4874,14 +4874,16 @@ fn load_roster(
     if std::env::var_os("SF_LAPS").is_some() {
         let now = sf_render::glb::decode_stats();
         eprintln!(
-            "lap   of which glb decode: {} files, {:.1} ms (this thread, since it began)",
+            "lap   of which glb decode: {} files, {} sibling PNGs, {:.1} ms (this thread, since it began)",
             now.files - decoded.files,
+            now.images - decoded.images,
             (now.micros - decoded.micros) as f64 / 1e3
         );
         let held = sf_render::glb::cache_stats();
         eprintln!(
-            "lap   model cache holds {} files, {:.1} MiB of meshes, {:.1} MiB of textures",
+            "lap   model cache holds {} files, {} sibling PNGs, {:.1} MiB of meshes, {:.1} MiB of textures",
             held.models,
+            held.images,
             held.mesh_bytes as f64 / 1048576.0,
             held.texture_bytes as f64 / 1048576.0
         );

@@ -830,7 +830,7 @@ impl Roster {
 
         // The models as one pack: the loaded models in order, then one shape per
         // entry: its model's chain (the meshes are shared) and its icon.
-        // Joined in one pass (`ModelSet::concat_all`): folding `concat` copied every mesh again at each model.
+        // Joined in one pass (`ModelSet::concat_all`); the meshes are shared with `models` and the cache.
         let pack = (!models.is_empty())
             .then(|| {
                 ModelSet::concat_all(models.iter().map(|m| &m.set))
@@ -1210,6 +1210,38 @@ mod tests {
             second.pack().map(|p| p.models.len())
         );
         assert_eq!(first.warnings, second.warnings);
+    }
+
+    /// WP0.114e: a roster holds each mesh once (its models and its model set name the same allocation), and
+    /// a model that is not fitted to a footprint is the cache's own, the same in two rosters.
+    #[test]
+    fn a_roster_shares_its_meshes_instead_of_copying_them() {
+        let ((_, first), (_, second)) = (built(true), built(true));
+        let (first, second) = (first.pack().unwrap(), second.pack().unwrap());
+        let of_models = |pack: &LoadedPack| -> Vec<_> {
+            pack.models
+                .iter()
+                .flat_map(|m| &m.levels)
+                .flat_map(|l| &l.parts)
+                .map(|p| p.mesh.clone())
+                .collect()
+        };
+        let meshes = of_models(second);
+        assert_eq!(meshes.len(), second.set.extra_meshes().len());
+        for (model, set) in meshes.iter().zip(second.set.extra_meshes()) {
+            assert!(std::sync::Arc::ptr_eq(model, set));
+        }
+        let shared = of_models(first)
+            .iter()
+            .zip(&meshes)
+            .filter(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+            .count();
+        assert!(shared > 0, "the vehicles are not fitted, so not copied");
+        let joined = ModelSet::from_style(&base()).concat(&second.set).unwrap();
+        let ours = joined.extra_meshes().iter().rev();
+        for (joined, set) in ours.zip(second.set.extra_meshes().iter().rev()) {
+            assert!(std::sync::Arc::ptr_eq(joined, set));
+        }
     }
 
     #[test]

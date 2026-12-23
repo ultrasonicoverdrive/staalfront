@@ -298,7 +298,7 @@ fn equal_images_upload_once_and_different_ones_twice() {
     assert_eq!(d.uploads, 3, "a different image is a new upload: {d:?}");
     assert_eq!((d.textures, d.bytes), (3, 4 + 2 * one));
     // A set without textures releases them all: only the white texel stays.
-    r.set_model_meshes(&[]);
+    r.set_model_meshes::<sf_render::mesh::MeshData>(&[]);
     assert_eq!(r.texture_stats(), white);
 }
 
@@ -308,7 +308,7 @@ fn equal_images_upload_once_and_different_ones_twice() {
 fn a_key_collision_is_two_uploads_not_one_picture() {
     let model = |image: Image| {
         let m = load(&textured(image)).unwrap();
-        let mut mesh = m.levels[0].parts[0].mesh.clone();
+        let mut mesh = (*m.levels[0].parts[0].mesh).clone();
         let t = (**mesh.texture.as_ref().unwrap()).clone().with_key(7);
         mesh.texture = Some(std::sync::Arc::new(t));
         mesh
@@ -330,7 +330,7 @@ fn a_key_collision_is_two_uploads_not_one_picture() {
 #[should_panic(expected = "a textured mesh with 0 UVs for 4 vertices")]
 fn a_textured_mesh_without_its_uvs_is_refused_at_upload() {
     let m = load(&textured(quadrant_image())).unwrap();
-    let mut mesh = m.levels[0].parts[0].mesh.clone();
+    let mut mesh = (*m.levels[0].parts[0].mesh).clone();
     mesh.uvs.clear();
     let mut r = renderer();
     r.set_model_meshes(&[mesh]);

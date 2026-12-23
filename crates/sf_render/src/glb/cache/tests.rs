@@ -218,7 +218,9 @@ fn a_panic_while_decoding_poisons_nothing() {
     write_model(&path, "tank");
     let axes = AxisConvention::ENGINE;
     let caught = std::panic::catch_unwind(|| {
-        let _ = get_or_decode(&path, &axes, |_| panic!("decode went wrong"));
+        let _ = get_or_decode(models(), model_key(&path, &axes), &path, |_| {
+            panic!("decode went wrong")
+        });
     });
     assert!(caught.is_err());
     // The slot of the panicked file and the map both still work.
@@ -226,6 +228,151 @@ fn a_panic_while_decoding_poisons_nothing() {
     let other = d.join("n.glb");
     write_model(&other, "other");
     assert_eq!(load_glb_file_cached(&other, &axes).unwrap().name, "other");
+}
+
+/// `names` as models in `d`, each naming the one sibling image `skin.png`.
+fn write_states(d: &Path, names: &[&str]) -> Vec<PathBuf> {
+    names
+        .iter()
+        .map(|name| {
+            let path = d.join(format!("{name}.glb"));
+            std::fs::write(&path, writer::write(&scene(name, Some("skin.png")))).unwrap();
+            path
+        })
+        .collect()
+}
+
+fn texture_of(m: &LoadedModel) -> Arc<BaseTexture> {
+    m.levels[0].parts[0].mesh.texture.clone().unwrap()
+}
+
+const STATES: [&str; 5] = ["yard", "yard_d1", "yard_d2", "yard_b1", "yard_b2"];
+
+#[test]
+fn a_png_rewritten_while_it_is_read_shows_at_the_next_ask() {
+    let d = dir("png_race");
+    let path = write_states(&d, &["tank"]).remove(0);
+    let skin = d.join("skin.png");
+    std::fs::write(&skin, png(4, [200, 10, 10])).unwrap();
+    // The reader of the game, and the file changes right after its bytes were taken: the worst moment.
+    let old = cached_model(&path, &AxisConvention::ENGINE, |p| {
+        let image = read_sibling_image(p);
+        std::fs::write(p, png(8, [10, 10, 200])).unwrap();
+        image
+    })
+    .unwrap();
+    assert_eq!(texture_of(&old).width(), 4, "the bytes that were read");
+    let new = load_glb_file_cached(&path, &AxisConvention::ENGINE).unwrap();
+    assert_eq!(texture_of(&new).width(), 8, "old pixels under a new stamp");
+    assert_eq!(*new, load_glb_file(&path, &AxisConvention::ENGINE).unwrap());
+}
+
+#[test]
+fn a_glb_rewritten_while_it_is_read_shows_at_the_next_ask() {
+    let d = dir("glb_race");
+    let path = d.join("m.glb");
+    write_model(&path, "tank");
+    let axes = AxisConvention::ENGINE;
+    let old = get_or_decode(models(), model_key(&path, &axes), &path, |_| {
+        let model = load_glb_file(&path, &axes);
+        write_model(&path, "a_much_longer_name");
+        model
+    })
+    .unwrap();
+    assert_eq!(old.value.name, "tank");
+    assert_eq!(
+        load_glb_file_cached(&path, &axes).unwrap().name,
+        "a_much_longer_name"
+    );
+}
+
+#[test]
+fn models_that_name_one_png_decode_it_once_and_share_it() {
+    let d = dir("states");
+    let paths = write_states(&d, &STATES);
+    std::fs::write(d.join("skin.png"), png(4, [200, 10, 10])).unwrap();
+    let load = |p: &PathBuf| load_glb_file_cached(p, &AxisConvention::ENGINE).unwrap();
+    let before = decode_stats();
+    let first: Vec<_> = paths.iter().map(load).collect();
+    let after = decode_stats();
+    assert_eq!(after.files - before.files, 5);
+    assert_eq!(after.images - before.images, 1, "one PNG, one decode");
+    for (model, path) in first.iter().zip(&paths) {
+        assert!(Arc::ptr_eq(&texture_of(model), &texture_of(&first[0])));
+        let plain = load_glb_file(path, &AxisConvention::ENGINE).unwrap();
+        assert_eq!(**model, plain, "shared or not, the model is the same");
+    }
+    // The PNG changes: every model that names it loads the new one, again decoded once.
+    std::fs::write(d.join("skin.png"), png(8, [10, 10, 200])).unwrap();
+    let before = decode_stats();
+    let second: Vec<_> = paths.iter().map(load).collect();
+    assert_eq!(decode_stats().images - before.images, 1);
+    for model in &second {
+        assert_eq!(texture_of(model).width(), 8);
+        assert!(Arc::ptr_eq(&texture_of(model), &texture_of(&second[0])));
+    }
+}
+
+#[test]
+fn threads_loading_models_that_share_a_png_do_not_lock_each_other_out() {
+    let d = dir("shared_threads");
+    let paths = write_states(&d, &STATES);
+    std::fs::write(d.join("skin.png"), png(4, [200, 10, 10])).unwrap();
+    let barrier = Arc::new(Barrier::new(10));
+    let (send, receive) = std::sync::mpsc::channel();
+    for i in 0..10 {
+        let (paths, barrier, send) = (paths.clone(), barrier.clone(), send.clone());
+        std::thread::spawn(move || {
+            let before = decode_stats();
+            barrier.wait();
+            // Each thread from another file on, and the stats beside it: every lock is asked for in turn.
+            let models: Vec<_> = (0..5)
+                .map(|k| {
+                    cache_stats();
+                    load_glb_file_cached(&paths[(i + k) % 5], &AxisConvention::ENGINE).unwrap()
+                })
+                .collect();
+            let after = decode_stats();
+            let work = (after.files - before.files, after.images - before.images);
+            send.send((texture_of(&models[0]), work)).unwrap();
+        });
+    }
+    // A deadlock is a failed test, not a hanging one.
+    let results: Vec<_> = (0..10)
+        .map(|_| {
+            receive
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .expect("a thread never came back: a deadlock")
+        })
+        .collect();
+    assert_eq!(results.iter().map(|r| r.1.0).sum::<u64>(), 5, "five models");
+    assert_eq!(results.iter().map(|r| r.1.1).sum::<u64>(), 1, "one PNG");
+    assert!(results.iter().all(|r| Arc::ptr_eq(&r.0, &results[0].0)));
+}
+
+#[test]
+fn a_png_that_fails_or_panics_is_tried_again() {
+    let d = dir("png_errors");
+    let path = write_states(&d, &["tank"]).remove(0);
+    let axes = AxisConvention::ENGINE;
+    // Missing, then rubbish: the error of an uncached load, word for word.
+    let same_error = || {
+        let cached = load_glb_file_cached(&path, &axes).unwrap_err();
+        let plain = load_glb_file(&path, &axes).unwrap_err();
+        assert_eq!(cached.to_string(), plain.to_string());
+        cached
+    };
+    assert!(matches!(same_error(), GlbError::Io(_)));
+    std::fs::write(d.join("skin.png"), b"not a png").unwrap();
+    assert!(matches!(same_error(), GlbError::Unsupported(_)));
+    // A panic in the PNG's decode happens under both locks, the model's and the PNG's.
+    let caught = std::panic::catch_unwind(|| {
+        let _ = cached_model(&path, &axes, |_| panic!("decode went wrong"));
+    });
+    assert!(caught.is_err());
+    std::fs::write(d.join("skin.png"), png(4, [1, 2, 3])).unwrap();
+    let model = load_glb_file_cached(&path, &axes).unwrap();
+    assert_eq!(texture_of(&model).width(), 4);
 }
 
 #[test]
@@ -236,7 +383,7 @@ fn the_stats_count_models_meshes_and_textures() {
     std::fs::write(d.join("skin.png"), png(4, [1, 2, 3])).unwrap();
     let model = load_glb_file_cached(&path, &AxisConvention::ENGINE).unwrap();
     let stats = cache_stats();
-    assert!(stats.models >= 1);
+    assert!(stats.models >= 1 && stats.images >= 1, "{stats:?}");
     // The process-wide stats include other tests' files, so only a floor is stated: this model's
     // 4 vertices, 6 indices and its 4 x 2 texel image.
     assert!(stats.texture_bytes >= 4 * 2 * 4, "{stats:?}");

@@ -2057,12 +2057,13 @@ impl Renderer {
     /// models. Their instance lists start empty. Call when the model set
     /// changes, not every frame; [`Renderer::upload_units`] does it when
     /// needed.
-    pub fn set_model_meshes(&mut self, meshes: &[MeshData]) {
+    pub fn set_model_meshes<M: std::borrow::Borrow<MeshData>>(&mut self, meshes: &[M]) {
         self.meshes.truncate(BUILTIN_MESHES);
         // The built-in meshes use only the white texel; the old set's textures go.
         self.materials.reset();
         self.animations.reset();
         for m in meshes {
+            let m: &MeshData = m.borrow();
             let mut gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
             if let (true, Some(anim)) = (m.is_skinned(), &m.animation) {
                 let group = self
