@@ -435,7 +435,7 @@ fn every_measured_model_is_measured_by_its_paint() {
         );
         if has_texture {
             textured += 1;
-            let mean = mean_of(&body(&Lighting::default(), &model, 0, pitch));
+            let mean = mean_of(&body(&Lighting::default(), model, 0, pitch));
             let white = shown(&Lighting::default(), [1.0; 3], [0.0, 1.0, 0.0]);
             let d = de(mean, white);
             assert!(
@@ -485,7 +485,7 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
         let model = load(file);
         assert_eq!(model.levels.len(), 3, "{file}: three levels of detail");
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
-            let faces = body(&Lighting::default(), &model, level, pitch);
+            let faces = body(&Lighting::default(), model, level, pitch);
             assert!(
                 !faces.is_empty(),
                 "{file} L{level} pitch {pitch:.2}: no visible body"
@@ -536,7 +536,7 @@ fn no_unit_hides_in_the_texture_noise() {
     for file in units() {
         let model = load(&file);
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
-            let mean = mean_of(&body(&Lighting::default(), &model, level, pitch));
+            let mean = mean_of(&body(&Lighting::default(), model, level, pitch));
             for (name, px) in &terrains {
                 let mut d: Vec<f64> = px.iter().map(|p| de(mean, *p)).collect();
                 d.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -847,7 +847,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
     for file in units() {
         let model = load(&file);
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
-            let faces: Vec<Face> = body(light, &model, level, pitch)
+            let faces: Vec<Face> = body(light, model, level, pitch)
                 .into_iter()
                 .map(|f| Face {
                     colour: graded(look, &mut cache, hz_unit(f.colour)),
@@ -1382,13 +1382,13 @@ fn tier_scene(light: &Lighting, haze: &sf_data::haze_look::HazeLook) -> TierScen
         let model = load(&file);
         for level in 0..model.levels.len() {
             for (pitch, k) in pitches().into_iter().zip(model_scales()) {
-                let faces = body(light, &model, level, pitch);
+                let faces = body(light, model, level, pitch);
                 bodies.push((
                     format!("{file} lod{level} pitch {:.1}", pitch.to_degrees()),
                     hist_of(faces.iter().map(|f| (f.colour, f.area))),
                 ));
                 behind.push(behind_silhouette(
-                    &model,
+                    model,
                     classes[&file],
                     level,
                     pitch,
@@ -1783,7 +1783,7 @@ fn probe_the_island() {
             let model = load(&file);
             for level in 0..model.levels.len() {
                 for (pitch, k) in pitches().into_iter().zip(model_scales()) {
-                    let b = behind_silhouette(&model, classes[&file], level, pitch, k, &haze);
+                    let b = behind_silhouette(model, classes[&file], level, pitch, k, &haze);
                     n += 1;
                     if b < 1.0 {
                         in_ring += 1;
@@ -2449,7 +2449,7 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
         for (level, (at, pitch)) in (0..model.levels.len())
             .flat_map(|l| pitches().into_iter().enumerate().map(move |p| (l, p)))
         {
-            let mean = mean_of(&body(&light, &model, level, pitch));
+            let mean = mean_of(&body(&light, model, level, pitch));
             for t in &grounds {
                 let (bare, mixed) = (de(mean, t.bare), de(mean, t.mixed));
                 let what = format!(
@@ -2480,7 +2480,7 @@ fn the_rifleman_has_room_on_cracked_earth() {
     let mut worst = f64::MAX;
     for level in 0..model.levels.len() {
         for pitch in pitches() {
-            let mean = mean_of(&body(&light, &model, level, pitch));
+            let mean = mean_of(&body(&light, model, level, pitch));
             worst = worst.min(de(mean, earth.bare));
         }
     }
