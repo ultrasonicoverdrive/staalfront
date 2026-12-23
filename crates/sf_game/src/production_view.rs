@@ -14,7 +14,7 @@ use sf_math::render_bridge::METRES_PER_CELL;
 use sf_render::glam::Vec3;
 use sf_render::pick::project_px;
 use sf_sim::{BuildingFunction, EntityId, FactoryStatus, FactoryView, Kind};
-use sf_ui::{Anchor, Color, Layer, Ui};
+use sf_ui::{Color, Layer, Rect, Ui};
 
 use crate::construction_view::{bar_rects, front_edge};
 use crate::placement_view::GhostFrame;
@@ -213,6 +213,47 @@ pub enum Tone {
     Warn,
 }
 
+/// Which part of the readout a line belongs to: lines of one part may share a row, and the parts give
+/// way in a fixed order when the slot is full ([`rows`]).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The factory and what it is doing.
+    Status,
+    /// The queue, the front item first.
+    Queue,
+    /// The rally cell and the unit on offer.
+    Foot,
+}
+
+/// One line of the readout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub part: Part,
+    pub text: String,
+    /// The line without its details, for a full slot.
+    pub brief: Option<String>,
+    pub tone: Tone,
+    /// How many queue items it stands for.
+    pub items: usize,
+}
+
+impl Line {
+    pub fn new(part: Part, text: impl Into<String>, tone: Tone) -> Line {
+        Line {
+            part,
+            text: text.into(),
+            brief: None,
+            tone,
+            items: 1,
+        }
+    }
+
+    fn or_brief(mut self, brief: String) -> Line {
+        self.brief = Some(brief);
+        self
+    }
+}
+
 /// The words for what a factory is doing; `name` turns a kind into its name.
 pub fn status_words(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> String {
     match status {
@@ -226,81 +267,232 @@ pub fn status_words(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> Str
     }
 }
 
-/// The lines of the readout for the factory `title` with `view`: the status, one line per queue
-/// item (the front item with its progress and the credits paid) and the rally cell; and last the
-/// unit the queue key would add (`next`, with its price and build ticks).
+/// The lines of the readout for the factory `title` with `view`: the status; the queue (the front item
+/// with its progress and the credits paid, then the others, equal ones in a row as one line,
+/// "2-4. 3x rifleman"); the rally cell; and last the unit the queue key would add (`next`, with its
+/// price and build ticks, said in seconds).
 pub fn panel_lines(
     title: &str,
     view: Option<&FactoryView>,
     next: Option<(&str, u32, u32)>,
     name: &dyn Fn(Kind) -> String,
-) -> Vec<(String, Tone)> {
+) -> Vec<Line> {
     let mut lines = Vec::new();
     match view {
-        None => lines.push((format!("{title}: idle, rally not set"), Tone::Plain)),
+        None => lines.push(Line::new(
+            Part::Status,
+            format!("{title}: idle, rally not set"),
+            Tone::Plain,
+        )),
         Some(v) => {
             let tone = if bar_waits(v.status) && !v.queue.is_empty() {
                 Tone::Warn
             } else {
                 Tone::Plain
             };
-            lines.push((format!("{title}: {}", status_words(v.status, name)), tone));
-            for (n, item) in v.queue.iter().enumerate() {
+            let status = format!("{title}: {}", status_words(v.status, name));
+            lines.push(Line::new(Part::Status, status, tone));
+            let mut n = 0;
+            while let Some(item) = v.queue.get(n) {
                 let label = name(item.kind);
                 if n == 0 && v.front_ticks > 0 {
-                    lines.push((
-                        format!(
-                            "1. {label}  {}%  ({} credits paid)",
-                            v.front_permille / 10,
-                            v.front_paid
-                        ),
-                        Tone::Accent,
-                    ));
-                } else {
-                    lines.push((format!("{}. {label}", n + 1), Tone::Plain));
+                    // In short the progress comes first, so a long name never pushes it off the row.
+                    let percent = v.front_permille / 10;
+                    let brief = format!("1. {percent}% {label}");
+                    let text = format!("1. {label}  {percent}%  ({} credits paid)", v.front_paid);
+                    lines.push(Line::new(Part::Queue, text, Tone::Accent).or_brief(brief));
+                    n += 1;
+                    continue;
                 }
+                let equal = v.queue[n..]
+                    .iter()
+                    .take_while(|q| q.kind == item.kind)
+                    .count();
+                let text = match equal {
+                    1 => format!("{}. {label}", n + 1),
+                    _ => format!("{}-{}. {equal}x {label}", n + 1, n + equal),
+                };
+                let mut line = Line::new(Part::Queue, text, Tone::Plain);
+                line.items = equal;
+                lines.push(line);
+                n += equal;
             }
-            lines.push((
-                match v.rally {
-                    Some(c) => format!("rally: {}", c),
-                    None => "rally: not set".to_owned(),
-                },
-                Tone::Plain,
-            ));
+            let rally = match v.rally {
+                Some(c) => format!("rally: {c}"),
+                None => "rally: not set".to_owned(),
+            };
+            lines.push(Line::new(Part::Foot, rally, Tone::Plain));
         }
     }
     if let Some((label, cost, ticks)) = next {
-        lines.push((
-            format!("next: {label} ({cost} credits, {ticks} ticks)"),
-            Tone::Plain,
-        ));
+        let seconds = (ticks + sf_math::TICKS_PER_SECOND / 2) / sf_math::TICKS_PER_SECOND;
+        let brief = format!("next: {label}");
+        let text = format!("{brief} ({cost} credits, {seconds} s)");
+        lines.push(Line::new(Part::Foot, text, Tone::Plain).or_brief(brief));
     }
     lines
 }
 
-/// Draws the readout lines on the left edge of `ui`.
-pub fn draw_panel(ui: &mut Ui, lines: &[(String, Tone)], look: &ProductionLook) {
-    let p = &look.panel;
-    let scale = ui.scale();
-    let px = f32::from(p.text_px) * scale;
-    let size = (f32::from(p.width_px), f32::from(p.line_px));
-    for (n, (text, tone)) in lines.iter().enumerate() {
-        let top = f32::from(p.top_px) + n as f32 * (size.1 + 2.0);
-        let rect = ui.panel(Anchor::TopLeft, (f32::from(p.margin_px), top), size);
-        let (_, text_h) = ui.measure_px(text, px);
-        let c = match tone {
-            Tone::Plain => look.text,
-            Tone::Accent => look.accent,
-            Tone::Warn => look.warn,
-        };
-        ui.text_px_at(
-            rect.x + f32::from(p.pad_px) * scale,
-            rect.y + (rect.h - text_h) * 0.5,
-            text,
-            px,
-            color(c),
-        );
+/// `text` on one line of `room` pixels, or on two broken at a space when it is wider (the second cut
+/// short with "..." when it is still too wide).
+fn wrapped(ui: &Ui, text: &str, px: f32, room: f32) -> Vec<String> {
+    let fits = |t: &str| ui.measure_px(t, px).0 <= room;
+    if !fits(text) {
+        let cut = text
+            .char_indices()
+            .filter(|&(i, c)| c == ' ' && !text[..i].trim().is_empty())
+            .map(|(i, _)| i)
+            .take_while(|&i| fits(text[..i].trim_end()))
+            .last();
+        if let Some(i) = cut {
+            let tail = ui.shorten(text[i..].trim_start(), px, room);
+            return vec![text[..i].trim_end().to_owned(), tail];
+        }
     }
+    vec![ui.shorten(text, px, room)]
+}
+
+/// One row of the readout: the texts that stand beside each other.
+pub type Row = Vec<(String, Tone)>;
+
+/// How much of the readout is given up to make it fit.
+#[derive(Copy, Clone)]
+struct Fit {
+    /// The queue lines, the foot lines and the status are in their short form, on one row each.
+    brief: [bool; 3],
+    /// How many queue lines are shown.
+    queue: usize,
+}
+
+/// The rows of the readout in a plate `width` pixels wide (the selection slot, WP11.17i): the
+/// optional `header`, then the lines. Lines of one part stand beside each other while they fit; a line
+/// too wide for the plate goes on in a second row. When that makes more rows than `max_height` holds,
+/// this gives way, in this order, until it fits: the details of the queue (the credits paid), the
+/// details of the foot (price and time), the last queue lines, for which "+N more" stands, and the
+/// second row of the status. What still does not fit is counted in the last row, so nothing goes
+/// without a word. `scale` is the HUD's scale.
+pub fn rows(
+    ui: &Ui,
+    header: Option<&str>,
+    lines: &[Line],
+    look: &ProductionLook,
+    (width, max_height): (f32, f32),
+    scale: f32,
+) -> Vec<Row> {
+    let p = &look.panel;
+    let px = f32::from(p.text_px) * scale;
+    let gap = (f32::from(p.pad_px) * scale).round();
+    let room = (width - 2.0 * gap).max(0.0);
+    let queue = lines.iter().filter(|l| l.part == Part::Queue).count();
+    // With each text how many things it stands for, for the count of what is left out.
+    let build = |fit: Fit| -> Vec<Vec<(String, Tone, usize)>> {
+        let mut rows: Vec<Vec<(String, Tone, usize)>> = Vec::new();
+        rows.extend(header.map(|h| vec![(ui.shorten(h, px, room), Tone::Plain, 1)]));
+        let [q, f, s] = fit.brief;
+        for (part, brief) in [(Part::Status, s), (Part::Queue, q), (Part::Foot, f)] {
+            let mut of: Vec<Line> = lines.iter().filter(|l| l.part == part).cloned().collect();
+            if part == Part::Queue && fit.queue < of.len() {
+                let left: usize = of.drain(fit.queue..).map(|l| l.items).sum();
+                let mut more = Line::new(part, format!("+{left} more"), Tone::Plain);
+                more.items = left;
+                of.push(more);
+            }
+            // The width taken in the last row, while another line may stand beside it.
+            let mut taken: Option<f32> = None;
+            for line in of {
+                let mut texts = match brief {
+                    true => vec![ui.shorten(line.brief.as_ref().unwrap_or(&line.text), px, room)],
+                    false => wrapped(ui, &line.text, px, room),
+                };
+                let w = ui.measure_px(&texts[0], px).0;
+                match (taken, rows.last_mut()) {
+                    (Some(x), Some(row)) if texts.len() == 1 && x + gap + w <= room => {
+                        row.push((texts.remove(0), line.tone, line.items));
+                        taken = Some(x + gap + w);
+                    }
+                    _ => {
+                        taken = (texts.len() == 1).then_some(w);
+                        rows.extend(texts.into_iter().map(|t| vec![(t, line.tone, line.items)]));
+                    }
+                }
+            }
+        }
+        rows
+    };
+    let details = [[false; 3], [true, false, false], [true, true, false]];
+    let steps = details
+        .into_iter()
+        .map(|brief| Fit { brief, queue })
+        .chain((1..queue).rev().map(|queue| Fit {
+            brief: [true, true, false],
+            queue,
+        }))
+        .chain([Fit {
+            brief: [true; 3],
+            queue: queue.min(1),
+        }]);
+    let shown = |rows: Vec<Vec<(String, Tone, usize)>>| -> Vec<Row> {
+        let plain = |row: Vec<_>| row.into_iter().map(|(t, tone, _)| (t, tone)).collect();
+        rows.into_iter().map(plain).collect()
+    };
+    let mut rows = Vec::new();
+    for fit in steps {
+        rows = build(fit);
+        if rows_height(rows.len(), look, scale) <= max_height {
+            return shown(rows);
+        }
+    }
+    let fits = (1..rows.len())
+        .rev()
+        .find(|&n| rows_height(n, look, scale) <= max_height)
+        .unwrap_or(0);
+    let left = rows.drain(fits.saturating_sub(1)..).flatten();
+    let left: usize = left.map(|(_, _, stands_for)| stands_for).sum();
+    if fits > 0 {
+        rows.push(vec![(format!("+{left} more"), Tone::Plain, left)]);
+    }
+    shown(rows)
+}
+
+/// The height of a plate for `n` rows: the rows and half the padding above and below them.
+pub fn rows_height(n: usize, look: &ProductionLook, scale: f32) -> f32 {
+    let half_pad = (f32::from(look.panel.pad_px) * scale * 0.5).round();
+    n as f32 * (f32::from(look.panel.line_px) * scale).round() + 2.0 * half_pad
+}
+
+/// Draws `rows` inside `rect`, as many as fit. Returns how many it drew.
+pub fn draw_rows(
+    ui: &mut Ui,
+    rows: &[Row],
+    look: &ProductionLook,
+    rect: Rect,
+    scale: f32,
+) -> usize {
+    let p = &look.panel;
+    let px = f32::from(p.text_px) * scale;
+    let pad = (f32::from(p.pad_px) * scale).round();
+    let row = (f32::from(p.line_px) * scale).round();
+    let mut y = rect.y + (f32::from(p.pad_px) * scale * 0.5).round();
+    let mut drawn = 0;
+    for texts in rows {
+        if y + row > rect.bottom() {
+            break;
+        }
+        let mut x = rect.x + pad;
+        for (text, tone) in texts {
+            let c = match tone {
+                Tone::Plain => look.text,
+                Tone::Accent => look.accent,
+                Tone::Warn => look.warn,
+            };
+            let (text_w, text_h) = ui.measure_px(text, px);
+            ui.text_px_at(x, y + (row - text_h) * 0.5, text, px, color(c));
+            x += text_w + pad;
+        }
+        y += row;
+        drawn += 1;
+    }
+    drawn
 }
 
 /// The unit a queue key would add: `menu[index % len]` of the units the factory builds for the
@@ -347,7 +539,7 @@ mod tests {
             Some(("rifle", 100, 60)),
             &name,
         );
-        let texts: Vec<&str> = lines.iter().map(|(t, _)| t.as_str()).collect();
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(
             texts,
             [
@@ -355,11 +547,11 @@ mod tests {
                 "1. kind7  42%  (85 credits paid)",
                 "2. kind9",
                 "rally: (31, 12)",
-                "next: rifle (100 credits, 60 ticks)"
+                "next: rifle (100 credits, 3 s)"
             ]
         );
-        assert_eq!(lines[1].1, Tone::Accent);
-        assert_eq!(lines[0].1, Tone::Plain);
+        assert_eq!(lines[1].tone, Tone::Accent);
+        assert_eq!(lines[0].tone, Tone::Plain);
     }
 
     #[test]
@@ -371,8 +563,8 @@ mod tests {
             &name,
         );
         assert_eq!(
-            l[0],
-            ("factory: waiting for credits".to_owned(), Tone::Warn)
+            (l[0].text.as_str(), l[0].tone),
+            ("factory: waiting for credits", Tone::Warn)
         );
         let l = panel_lines(
             "factory",
@@ -380,7 +572,7 @@ mod tests {
             None,
             &name,
         );
-        assert!(l[0].0.contains("exit blocked"));
+        assert!(l[0].text.contains("exit blocked"));
         assert!(bar_waits(FactoryStatus::WaitingForExit));
         assert!(bar_waits(FactoryStatus::WaitingForMoney));
         assert!(!bar_waits(FactoryStatus::Building));
@@ -397,7 +589,33 @@ mod tests {
     #[test]
     fn a_factory_without_a_view_reads_idle() {
         let l = panel_lines("barracks", None, None, &name);
-        assert_eq!(l[0].0, "barracks: idle, rally not set");
+        assert_eq!(l[0].text, "barracks: idle, rally not set");
+    }
+
+    /// Equal items in a row are one line; the front item, which has a progress, is always its own.
+    #[test]
+    fn equal_items_in_a_row_are_one_line() {
+        let mut v = view(FactoryStatus::Building);
+        let item = |k| QueueItem {
+            kind: Kind(k),
+            free: false,
+        };
+        v.queue = [7, 7, 7, 9, 7].map(item).to_vec();
+        let lines = panel_lines("barracks", Some(&v), None, &name);
+        let queue: Vec<(&str, usize)> = lines
+            .iter()
+            .filter(|l| l.part == Part::Queue)
+            .map(|l| (l.text.as_str(), l.items))
+            .collect();
+        assert_eq!(
+            queue,
+            [
+                ("1. kind7  42%  (85 credits paid)", 1),
+                ("2-3. 2x kind7", 2),
+                ("4. kind9", 1),
+                ("5. kind7", 1)
+            ]
+        );
     }
 
     #[test]

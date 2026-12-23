@@ -1,213 +1,298 @@
 use super::*;
-
-fn look() -> SidebarLook {
-    SidebarLook::embedded()
-}
+use crate::hud_layout::{FrameMode, layout as hud};
 
 fn screen(w: f32, h: f32) -> Rect {
     Rect::new(0.0, 0.0, w, h)
 }
 
+const BAND: f32 = 4.0;
+const SIZES: [(f32, f32); 6] = [
+    (1920.0, 1080.0),
+    (1536.0, 864.0),
+    (3440.0, 1440.0),
+    (1280.0, 720.0),
+    (800.0, 600.0),
+    (2560.0, 1440.0),
+];
+const SCALES: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
+
 #[test]
-fn the_column_lies_on_the_right_edge_above_the_minimap() {
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, true);
-    // 200 wide, 6 from the right and the top; the minimap (200 + 6 margin) and a gap of 4 are left
-    // under it.
-    assert_eq!(l.column, Rect::new(1074.0, 6.0, 200.0, 504.0));
-    assert_eq!(l.column.bottom(), 720.0 - 210.0);
-    // Without a minimap it runs down to the margin.
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, false);
-    assert_eq!(l.column.bottom(), 714.0);
+fn the_deck_lies_bottom_right() {
+    let l = layout(screen(1920.0, 1080.0), 1.0, BAND, true);
+    assert_eq!(l.deck, Rect::new(1312.0, 888.0, 600.0, 184.0));
+    let l = layout(screen(1280.0, 720.0), 1.0, BAND, true);
+    assert_eq!(l.deck, Rect::new(740.0, 552.0, 532.0, 160.0));
+    // Without a minimap the deck stands where it stood: the minimap is a block of its own.
+    let l = layout(screen(1280.0, 720.0), 1.0, BAND, false);
+    assert_eq!(l.deck, Rect::new(740.0, 552.0, 532.0, 160.0));
+}
+
+/// The numbers the e2e script clicks (`scripts/menus_e2e.py`): 1280 x 720, scale 1, compact.
+#[test]
+fn the_parts_stand_where_the_e2e_script_clicks() {
+    let l = layout(screen(1280.0, 720.0), 1.0, BAND, true);
+    assert_eq!(l.slot(0), Rect::new(823.0, 583.0, 52.0, 60.0));
+    assert_eq!(l.slot(0).center(), (849.0, 613.0));
+    assert_eq!(l.tabs[0], Rect::new(823.0, 557.0, 108.0, 22.0));
+    assert_eq!(l.tabs[1].center(), (989.0, 568.0));
+    assert_eq!(l.tools[0], Rect::new(745.0, 557.0, 70.0, 46.0));
+    assert_eq!(l.tools[1], Rect::new(745.0, 609.0, 70.0, 46.0));
+    assert_eq!(l.repeat, Rect::new(745.0, 661.0, 70.0, 46.0));
+    assert_eq!(l.resources, Rect::new(1008.0, 8.0, 264.0, 32.0));
+    assert_eq!((l.columns, l.rows_visible, l.visible_slots()), (8, 2, 16));
 }
 
 #[test]
-fn the_parts_stand_top_to_bottom_money_power_tabs_items() {
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, true);
-    assert!(l.money.bottom() < l.power.y);
-    assert!(l.power.bottom() < l.tabs[0].y);
-    assert_eq!(l.tabs[0].y, l.tabs[1].y);
-    assert_eq!(l.tabs[2].y, l.tabs[3].y);
-    assert!(l.tabs[1].bottom() < l.tabs[2].y);
-    assert!(l.tabs[3].bottom() < l.area.y);
-    // Two columns of tabs in the order of Tab::ALL: structures left, infantry right.
-    assert!(l.tabs[0].x < l.tabs[1].x);
-    assert!(l.tabs[2].x < l.tabs[3].x);
-    // Everything lies inside the column.
-    for r in [l.money, l.power, l.area].into_iter().chain(l.tabs) {
-        assert!(r.x >= l.column.x && r.right() <= l.column.right(), "{r:?}");
-        assert!(
-            r.y >= l.column.y && r.bottom() <= l.column.bottom(),
-            "{r:?}"
-        );
+fn the_parts_stand_in_the_deck_rail_left_tabs_over_the_grid() {
+    for (w, h) in SIZES {
+        for scale in SCALES {
+            let l = layout(screen(w, h), scale, BAND, true);
+            // Rail: three plates, one under the other, left of the tabs and the grid.
+            assert!(l.tools[0].y < l.tools[1].y && l.tools[1].y < l.repeat.y);
+            assert_eq!(l.tools[0].x, l.repeat.x);
+            assert!(l.repeat.right() < l.tabs[0].x && l.repeat.right() < l.area.x);
+            // Tabs over the grid, in Tab::ALL order, as wide as the grid at most.
+            for i in 0..3 {
+                assert!(l.tabs[i].right() <= l.tabs[i + 1].x);
+            }
+            assert!(l.tabs[3].right() <= l.area.right());
+            assert!(l.tabs[0].bottom() < l.area.y);
+            // Everything lies inside the deck.
+            let parts = l.tabs.into_iter().chain(l.tools).chain([l.repeat, l.area]);
+            for r in parts {
+                assert!(
+                    r.x >= l.deck.x && r.right() <= l.deck.right(),
+                    "{w}x{h} {scale}: {r:?}"
+                );
+                assert!(r.y >= l.deck.y && r.bottom() <= l.deck.bottom());
+            }
+            // Money and power lie inside the resources plate, side by side.
+            assert!(l.money.right() < l.power.x);
+            for r in [l.money, l.power] {
+                assert!(r.x >= l.resources.x && r.right() <= l.resources.right());
+                assert!(r.y >= l.resources.y && r.bottom() <= l.resources.bottom());
+            }
+            // The last slot is inside the area.
+            assert!(l.slot(15).bottom() <= l.area.bottom() + 0.5);
+            assert!(l.slot(15).right() <= l.area.right() + 0.5);
+        }
     }
-    // Two columns of items, as many rows as fit.
-    assert_eq!(l.columns, 2);
-    assert_eq!(l.tile, (94.0, 62.0));
-    assert_eq!(l.rows_visible, 5);
-    assert_eq!(l.visible_slots(), 10);
-    assert!(l.slot(9).bottom() <= l.area.bottom());
 }
 
 #[test]
-fn the_sidebar_never_covers_the_edge_scroll_band() {
-    // At every UI scale, even the one where 6 logical pixels are 3 physical ones, no pixel of the
-    // column lies in the band at the right edge or the top (progress item 22).
-    let band = f32::from(sf_engine::Bindings::builtin().edge_margin as u16);
+fn the_deck_and_the_plate_stay_out_of_the_edge_scroll_band() {
+    let band = sf_engine::Bindings::builtin().edge_margin as f32;
     assert_eq!(band, 4.0, "the band of input.ron");
-    for scale in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0] {
-        let s = screen(1920.0, 1080.0);
-        let l = layout(s, scale, &look(), band, true);
-        assert!(
-            l.column.right() <= s.right() - band,
-            "scale {scale}: right {} in the band",
-            l.column.right()
-        );
-        assert!(l.column.y >= band, "scale {scale}: top {}", l.column.y);
-        // A cursor in the band is not on the sidebar, and one on it is not in the band.
-        let in_band = s.right() - band;
-        assert_eq!(l.hit(in_band, 100.0, 0, 3), None);
-        assert!(
-            l.hit(l.column.right() - 1.0, l.column.y + 1.0, 0, 3)
-                .is_some()
-        );
+    for (w, h) in SIZES {
+        for scale in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0] {
+            let s = screen(w, h);
+            let l = layout(s, scale, band, true);
+            assert!(l.deck.right() <= s.right() - band, "{w}x{h} {scale}");
+            assert!(l.deck.bottom() <= s.bottom() - band, "{w}x{h} {scale}");
+            assert!(l.resources.right() <= s.right() - band);
+            assert!(l.resources.y >= band);
+            // A cursor in the band is not on the deck, and one on its last pixel is.
+            assert_eq!(l.hit(s.right() - band, l.deck.y + 1.0, 0, 3), None);
+            assert_eq!(l.hit(l.deck.x + 1.0, s.bottom() - band, 0, 3), None);
+            assert!(
+                l.hit(l.deck.right() - 1.0, l.deck.bottom() - 1.0, 0, 3)
+                    .is_some()
+            );
+        }
     }
-    // And the shipped margin is not a coincidence of the scale: it is at least the band.
-    assert!(f32::from(look().margin_px) >= band);
 }
 
 #[test]
-fn the_column_is_laid_out_in_physical_pixels_at_any_scale() {
-    for scale in [0.5, 1.0, 1.5, 2.0] {
-        let l = layout(screen(1920.0, 1080.0), scale, &look(), 4.0, true);
-        for r in [l.column, l.money, l.power, l.area]
+fn the_deck_is_laid_out_in_physical_pixels_at_any_scale() {
+    for scale in SCALES {
+        let l = layout(screen(1920.0, 1080.0), scale, BAND, true);
+        for r in [l.deck, l.resources, l.money, l.power, l.area]
             .into_iter()
             .chain(l.tabs)
+            .chain(l.tools)
+            .chain([l.repeat])
         {
             for v in [r.x, r.y, r.w, r.h] {
                 assert_eq!(v, v.round(), "scale {scale}: {r:?} is not on whole pixels");
             }
         }
-        // The tiles are as wide as two fit.
-        assert!(l.tile.0 * 2.0 + l.gap <= l.area.w, "scale {scale}");
+        // Eight tiles and their gaps are the grid.
+        assert_eq!(l.tile.0 * 8.0 + l.gap * 7.0, l.area.w, "scale {scale}");
     }
-    // A bigger scale makes the column wider.
-    let a = layout(screen(1920.0, 1080.0), 1.0, &look(), 4.0, true);
-    let b = layout(screen(1920.0, 1080.0), 2.0, &look(), 4.0, true);
-    assert_eq!(b.column.w, 2.0 * a.column.w);
 }
 
+/// A tiny window lays the deck out (shrunk) and does not panic; it is never taller than the window.
 #[test]
-fn a_tiny_window_gets_no_item_rows_and_does_not_panic() {
-    let l = layout(screen(300.0, 200.0), 1.0, &look(), 4.0, true);
-    assert_eq!(l.rows_visible, 0);
-    assert_eq!(l.visible_slots(), 0);
-    // The column has no height left: it takes no clicks.
-    assert_eq!(l.column.h, 0.0);
-    assert_eq!(l.hit(l.column.x + 1.0, l.column.y + 1.0, 0, 5), None);
-    // A window just tall enough for the tabs but no item row: the column takes clicks, no item.
-    let l = layout(screen(600.0, 380.0), 1.0, &look(), 4.0, true);
-    assert_eq!(l.rows_visible, 0);
-    assert_eq!(
-        l.hit(l.column.x + 1.0, l.column.y + 1.0, 0, 5),
-        Some(Hit::Chrome)
-    );
+fn a_tiny_window_gets_a_small_deck_and_does_not_panic() {
+    let l = layout(screen(300.0, 200.0), 1.0, BAND, true);
+    assert!(l.scale < 0.4 && l.deck.w > 0.0);
+    assert!(l.deck.right() <= 300.0 && l.deck.bottom() <= 200.0);
+    assert_eq!((l.columns, l.rows_visible), (8, 2));
 }
 
+/// The hit-test table: at five sizes and five scales the centre and the four corner pixels of every
+/// tab, rail plate and visible tile give the expected `Hit`; one pixel outside the deck gives
+/// `None`; the open middle and the edge band are never the deck's.
 #[test]
-fn a_click_hits_the_tab_the_item_or_the_column() {
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, true);
-    let mid = |r: Rect| r.center();
-    for (i, tab) in Tab::ALL.into_iter().enumerate() {
-        let (x, y) = mid(l.tabs[i]);
-        assert_eq!(l.hit(x, y, 0, 3), Some(Hit::Tab(tab)), "tab {i}");
+fn the_hit_table_holds_at_every_size_and_scale() {
+    for (w, h) in SIZES {
+        for scale in SCALES {
+            let s = screen(w, h);
+            let hud_l = hud(
+                s,
+                scale,
+                crate::hud_layout::shipped_look(),
+                BAND,
+                FrameMode::Centred,
+                true,
+            );
+            let l = layout_in(&hud_l);
+            let items = 40;
+            let corners = |r: Rect| {
+                [
+                    r.center(),
+                    (r.x, r.y),
+                    (r.right() - 1.0, r.y),
+                    (r.x, r.bottom() - 1.0),
+                    (r.right() - 1.0, r.bottom() - 1.0),
+                ]
+            };
+            for (i, tab) in Tab::ALL.into_iter().enumerate() {
+                for (x, y) in corners(l.tabs[i]) {
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Tab(tab)),
+                        "{w}x{h} {scale}"
+                    );
+                }
+            }
+            for (mode, r) in ToolMode::ALL.into_iter().zip(l.tools) {
+                for (x, y) in corners(r) {
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Tool(mode)),
+                        "{w}x{h} {scale}"
+                    );
+                }
+            }
+            for (x, y) in corners(l.repeat) {
+                assert_eq!(l.hit(x, y, 0, items), Some(Hit::Repeat), "{w}x{h} {scale}");
+            }
+            for n in 0..l.visible_slots() {
+                for (x, y) in corners(l.slot(n)) {
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Item(n)),
+                        "{w}x{h} {scale} {n}"
+                    );
+                    // Scrolled one row: the tile shows the item a row further on.
+                    assert_eq!(l.hit(x, y, 1, items), Some(Hit::Item(n + 8)));
+                }
+            }
+            // One pixel outside the deck on each side.
+            let d = l.deck;
+            let mid = d.center();
+            assert_eq!(l.hit(d.x - 1.0, mid.1, 0, items), None);
+            assert_eq!(l.hit(d.right(), mid.1, 0, items), None);
+            assert_eq!(l.hit(mid.0, d.y - 1.0, 0, items), None);
+            assert_eq!(l.hit(mid.0, d.bottom(), 0, items), None);
+            // The open middle (between the slot and the deck, or the window's middle) and the
+            // 4 px band on every window edge are never the deck's.
+            assert_eq!(l.hit(d.x * 0.5, h - 40.0, 0, items), None);
+            for (x, y) in [
+                (1.0, 1.0),
+                (w - 1.0, h - 1.0),
+                (w - 2.0, d.y + 4.0),
+                (d.x + 4.0, h - 2.0),
+            ] {
+                assert_eq!(l.hit(x, y, 0, items), None, "band at {x},{y}");
+            }
+            // The gap between two tiles, and a slot beyond the last item, are the deck.
+            let gap_x = l.slot(0).right() + l.gap * 0.5;
+            if l.gap >= 1.0 {
+                assert_eq!(
+                    l.hit(gap_x.floor(), l.slot(0).center().1, 0, items),
+                    Some(Hit::Chrome)
+                );
+            }
+            let (x, y) = l.slot(5).center();
+            assert_eq!(l.hit(x, y, 0, 3), Some(Hit::Chrome));
+        }
     }
-    // Seven items, the first row shown: slot n is item n.
-    for n in 0..7 {
-        let (x, y) = mid(l.slot(n));
-        assert_eq!(l.hit(x, y, 0, 7), Some(Hit::Item(n)), "slot {n}");
-    }
-    // A slot beyond the last item is the column, not an item.
-    let (x, y) = mid(l.slot(7));
-    assert_eq!(l.hit(x, y, 0, 7), Some(Hit::Chrome));
-    // The gap between two tiles, the money block and the power bar are the column.
-    let gap_x = l.slot(0).right() + l.gap * 0.5;
-    assert_eq!(l.hit(gap_x, mid(l.slot(0)).1, 0, 7), Some(Hit::Chrome));
-    let (x, y) = mid(l.money);
-    assert_eq!(l.hit(x, y, 0, 7), Some(Hit::Chrome));
-    let (x, y) = mid(l.power);
-    assert_eq!(l.hit(x, y, 0, 7), Some(Hit::Chrome));
-    // Outside the column nothing is hit: that click belongs to the map.
-    assert_eq!(l.hit(l.column.x - 1.0, 100.0, 0, 7), None);
-    assert_eq!(l.hit(10.0, 10.0, 0, 7), None);
-    assert_eq!(l.hit(l.column.x + 10.0, l.column.bottom(), 0, 7), None);
 }
 
 #[test]
 fn scrolling_moves_the_items_under_the_slots() {
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, true);
+    let l = layout(screen(1280.0, 720.0), 1.0, BAND, true);
     let (x, y) = l.slot(0).center();
-    // 14 items in 7 rows, 5 shown: after two rows the first slot is item 4.
-    assert_eq!(l.hit(x, y, 0, 14), Some(Hit::Item(0)));
-    assert_eq!(l.hit(x, y, 2, 14), Some(Hit::Item(4)));
-    let (x, y) = l.slot(9).center();
-    assert_eq!(l.hit(x, y, 2, 14), Some(Hit::Item(13)));
+    // 40 items in 5 rows of 8, 2 shown: after two rows the first slot is item 16.
+    assert_eq!(l.hit(x, y, 0, 40), Some(Hit::Item(0)));
+    assert_eq!(l.hit(x, y, 2, 40), Some(Hit::Item(16)));
+    let (x, y) = l.slot(15).center();
+    assert_eq!(l.hit(x, y, 2, 40), Some(Hit::Item(31)));
 }
 
 #[test]
 fn the_wheel_scrolls_a_row_at_a_time_and_stays_inside_the_list() {
-    // 14 items, 2 columns = 7 rows; 5 visible: the first row runs 0 to 2.
-    assert_eq!(clamp_scroll(9, 14, 2, 5), 2);
-    assert_eq!(clamp_scroll(1, 14, 2, 5), 1);
+    // 40 items, 8 columns = 5 rows; 2 visible: the first row runs 0 to 3.
+    assert_eq!(clamp_scroll(9, 40, 8, 2), 3);
+    assert_eq!(clamp_scroll(1, 40, 8, 2), 1);
     // Everything fits: no scrolling.
-    assert_eq!(clamp_scroll(3, 8, 2, 5), 0);
-    assert_eq!(clamp_scroll(3, 0, 2, 5), 0);
+    assert_eq!(clamp_scroll(3, 16, 8, 2), 0);
+    assert_eq!(clamp_scroll(3, 0, 8, 2), 0);
     // Wheel down (negative) scrolls down, up scrolls up, one row whatever the size.
-    assert_eq!(scrolled(0, -1.0, 14, 2, 5), 1);
-    assert_eq!(scrolled(0, -3.5, 14, 2, 5), 1);
-    assert_eq!(scrolled(2, -1.0, 14, 2, 5), 2);
-    assert_eq!(scrolled(2, 1.0, 14, 2, 5), 1);
-    assert_eq!(scrolled(0, 1.0, 14, 2, 5), 0);
-    assert_eq!(scrolled(1, 0.0, 14, 2, 5), 1);
+    assert_eq!(scrolled(0, -1.0, 40, 8, 2), 1);
+    assert_eq!(scrolled(0, -3.5, 40, 8, 2), 1);
+    assert_eq!(scrolled(3, -1.0, 40, 8, 2), 3);
+    assert_eq!(scrolled(2, 1.0, 40, 8, 2), 1);
+    assert_eq!(scrolled(0, 1.0, 40, 8, 2), 0);
+    assert_eq!(scrolled(1, 0.0, 40, 8, 2), 1);
 }
 
 #[test]
-fn the_two_tool_buttons_stand_side_by_side_between_the_power_bar_and_the_tabs() {
-    let l = layout(screen(1280.0, 720.0), 1.0, &look(), 4.0, true);
+fn the_rail_has_repair_sell_and_loop_in_that_order() {
+    let l = layout(screen(1920.0, 1080.0), 1.0, BAND, true);
     let [repair, sell] = l.tools;
-    assert_eq!(repair.y, sell.y);
-    assert!(repair.x < sell.x && repair.right() < sell.x);
-    assert!(l.power.bottom() < repair.y && repair.bottom() < l.tabs[0].y);
-    assert_eq!((repair.h, sell.h), (24.0, 24.0));
-    for r in [repair, sell] {
-        assert!(r.x >= l.column.x && r.right() <= l.column.right());
-    }
-    // A hit on each is that button, whatever the scroll.
+    assert_eq!((repair.w, repair.h), (72.0, 52.0));
+    assert_eq!(sell.y - repair.y, 60.0);
+    assert_eq!(l.repeat.y - sell.y, 60.0);
     let (x, y) = repair.center();
     assert_eq!(l.hit(x, y, 3, 20), Some(Hit::Tool(ToolMode::Repair)));
     let (x, y) = sell.center();
     assert_eq!(l.hit(x, y, 0, 0), Some(Hit::Tool(ToolMode::Sell)));
+    let (x, y) = l.repeat.center();
+    assert_eq!(l.hit(x, y, 0, 0), Some(Hit::Repeat));
 }
 
 #[test]
-fn the_tool_buttons_follow_the_ui_scale() {
-    for scale in [0.5, 1.0, 2.0] {
-        let l = layout(screen(1920.0, 1080.0), scale, &look(), 4.0, true);
-        assert_eq!(l.tools[0].h, (24.0 * scale).round(), "scale {scale}");
-        assert!(l.tools[1].right() <= l.column.right(), "scale {scale}");
+fn the_rail_follows_the_ui_scale() {
+    // 0.75 and 1.0: full plates (52); 1.5 on 1080 is 720 logical high: compact plates (46).
+    for (scale, want) in [(0.75, 39.0), (1.0, 52.0), (1.5, 69.0)] {
+        let l = layout(screen(1920.0, 1080.0), scale, BAND, true);
+        assert_eq!(l.tools[0].h, want, "scale {scale}");
     }
 }
 
+/// S4 of the first review: a tab with more than 16 items has a scroll mark right of the grid, inside
+/// the deck; its thumb moves with the rows and reaches the track's end with the last one.
 #[test]
-fn the_repeat_button_is_the_third_in_the_row_of_buttons() {
-    for scale in [0.5, 1.0, 2.0] {
-        let l = layout(screen(1920.0, 1080.0), scale, &look(), 4.0, true);
-        let [repair, sell] = l.tools;
-        assert_eq!(l.repeat.y, sell.y);
-        assert_eq!((l.repeat.w, l.repeat.h), (sell.w, sell.h));
-        assert!(sell.right() < l.repeat.x, "scale {scale}");
-        assert!(l.repeat.right() <= l.column.right(), "scale {scale}");
-        assert!(repair.x < sell.x);
-        let (x, y) = l.repeat.center();
-        assert_eq!(l.hit(x, y, 0, 0), Some(Hit::Repeat));
+fn a_tab_with_more_rows_than_fit_has_a_scroll_mark() {
+    for (w, h) in SIZES {
+        for scale in SCALES {
+            let l = layout(screen(w, h), scale, BAND, true);
+            let width = 4.0 * l.scale;
+            assert_eq!(l.scroll_mark(0, 0, width), None);
+            assert_eq!(l.scroll_mark(0, 16, width), None);
+            // 17 to 24 items: three rows, two shown.
+            let (track, top) = l.scroll_mark(0, 17, width).expect("a mark");
+            assert!(track.x >= l.area.right() && track.right() <= l.deck.right());
+            assert!(track.x >= l.slot(7).right(), "beside the tiles");
+            assert_eq!((top.y, track.y), (l.area.y, l.area.y));
+            assert!((top.h - track.h * 2.0 / 3.0).abs() <= 1.0);
+            let (_, end) = l.scroll_mark(1, 17, width).unwrap();
+            assert!((end.bottom() - track.bottom()).abs() <= 1.0 && end.y > top.y);
+            // A scroll past the end is the end.
+            assert_eq!(l.scroll_mark(9, 17, width).unwrap().1, end);
+        }
     }
 }

@@ -2,15 +2,16 @@
 //! wait for them are the simulation's (`World::credits`, `World::stalled`), copied into every
 //! snapshot ([`SimSnapshot::credits_of`], [`SimSnapshot::stalled`]); nothing here decides anything.
 //!
-//! Two things are shown. A **readout** in the top right corner, "Credits 1000", in the warning
-//! colour when the credits are few or a structure of the player waits, with a strip under it
-//! ("build paused: no credits") while one waits. And the **progress bar** of a structure that
+//! Two things are shown. A **readout**, "Credits 1000", in the warning colour when the credits are
+//! few or a structure of the player waits: on the deck's resources plate (`sidebar_view`), or, in a
+//! scene without a deck, on that plate's place with a strip under it ("build paused: no credits")
+//! while one waits. And the **progress bar** of a structure that
 //! waits for money: another fill and back colour and two pause strokes at its right end
 //! ([`pause_strokes`]). Every number and word is `assets/config/money_look.ron`
 //! ([`sf_data::money_look`]).
 
 use sf_data::money_look::{MoneyLook, PausedLook};
-use sf_ui::{Anchor, Color, Ui};
+use sf_ui::{Color, Rect, Ui};
 
 use crate::construction_view::BarRects;
 
@@ -44,17 +45,16 @@ pub fn readout_color(look: &MoneyLook, credits: u64, waiting: bool) -> Color {
     Color(c.0, c.1, c.2, c.3)
 }
 
-/// Draws the readout (and, while a build waits, the strip under it) on `ui`. Call it while the
-/// UI of the frame is being built, after the other panels.
-pub fn draw_panel(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook) {
+/// Draws the readout in the resources plate `rect` (a scene without a sidebar: the crowd scene; the
+/// deck's own plate carries the credits when there is one), and, while a build waits, the strip
+/// under it. `scale` is the HUD's scale. Call it while the UI of the frame is being built, after
+/// the other panels.
+pub fn draw_in(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook, rect: Rect, scale: f32) {
     let p = &look.panel;
-    let size = (f32::from(p.width_px), f32::from(p.height_px));
-    let margin = f32::from(p.margin_px);
-    let scale = ui.scale();
     let px = f32::from(p.text_px) * scale;
     let color = readout_color(look, money.credits, money.waiting);
-    let line = |ui: &mut Ui, offset_y: f32, text: &str| {
-        let rect = ui.panel(Anchor::TopRight, (margin, margin + offset_y), size);
+    let line = |ui: &mut Ui, rect: Rect, text: &str| {
+        ui.panel_rect(rect);
         let (_, text_h) = ui.measure_px(text, px);
         ui.text_px_at(
             rect.x + f32::from(p.pad_px) * scale,
@@ -64,9 +64,15 @@ pub fn draw_panel(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook) {
             color,
         );
     };
-    line(ui, 0.0, &readout_text(look, money.credits));
+    line(ui, rect, &readout_text(look, money.credits));
     if money.waiting {
-        line(ui, size.1 + f32::from(p.gap_px), &look.waiting);
+        let below = Rect::new(
+            rect.x,
+            rect.bottom() + f32::from(p.gap_px) * scale,
+            rect.w,
+            rect.h,
+        );
+        line(ui, below, &look.waiting);
     }
 }
 

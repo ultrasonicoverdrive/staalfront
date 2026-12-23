@@ -15,7 +15,7 @@ use sf_data::mission::MissionDef;
 use sf_data::mission_look::MissionLook;
 use sf_sim::PlayerId;
 use sf_sim::triggers::TriggerNote;
-use sf_ui::{Anchor, Color, Ui};
+use sf_ui::{Color, Rect, Ui};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static MissionLook {
@@ -145,34 +145,40 @@ fn color(c: (u8, u8, u8, u8)) -> Color {
     Color(c.0, c.1, c.2, c.3)
 }
 
-/// Draws the panel with `lines` (oldest first) on `ui`; nothing for no lines. Returns whether it drew.
-pub fn draw(ui: &mut Ui, lines: &[String], look: &MissionLook) -> bool {
+/// Draws the panel with `lines` (oldest first) on `ui`, top left at `rect` (the HUD's mission
+/// cluster) and `rect.w` wide, each message wrapped to that width; nothing for no lines. `scale` is
+/// the HUD's scale. Returns the box it drew, `None` for no lines.
+pub fn draw_in(
+    ui: &mut Ui,
+    lines: &[String],
+    look: &MissionLook,
+    rect: Rect,
+    scale: f32,
+) -> Option<Rect> {
     if lines.is_empty() {
-        return false;
+        return None;
     }
-    let scale = ui.scale();
     let (px, gap, pad) = (
         f32::from(look.text_px) * scale,
         f32::from(look.gap_px) * scale,
         f32::from(look.pad_px) * scale,
     );
-    let heights: Vec<f32> = lines.iter().map(|l| ui.measure_px(l, px).1).collect();
-    let inner = heights.iter().sum::<f32>() + gap * (lines.len() - 1) as f32;
-    let height = (inner + 2.0 * pad) / scale;
-    let rect = ui.place(
-        ui.screen(),
-        Anchor::Top,
-        (0.0, f32::from(look.top_px)),
-        (f32::from(look.width_px), height),
-    );
-    ui.fill(rect, color(look.back));
-    let mut y = rect.y + pad;
-    for (line, h) in lines.iter().zip(&heights) {
-        let (w, _) = ui.measure_px(line, px);
-        ui.text_px_at(rect.x + (rect.w - w) * 0.5, y, line, px, color(look.text));
+    let room = (rect.w - 2.0 * pad).max(1.0);
+    let wrapped: Vec<Vec<String>> = lines
+        .iter()
+        .map(|l| crate::menu_view::wrap(l, room, &|t| ui.measure_px(t, px).0))
+        .collect();
+    let rows: Vec<&String> = wrapped.iter().flatten().collect();
+    let heights: Vec<f32> = rows.iter().map(|l| ui.measure_px(l, px).1).collect();
+    let inner = heights.iter().sum::<f32>() + gap * (rows.len().saturating_sub(1)) as f32;
+    let panel = Rect::new(rect.x, rect.y, rect.w, inner + 2.0 * pad);
+    ui.fill(panel, color(look.back));
+    let mut y = panel.y + pad;
+    for (line, h) in rows.iter().zip(&heights) {
+        ui.text_px_at(panel.x + pad, y, line, px, color(look.text));
         y += h + gap;
     }
-    true
+    Some(panel)
 }
 
 #[cfg(test)]

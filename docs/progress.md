@@ -5598,3 +5598,14 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   renderer is what they compare). The `sf_game` `runner::` tests of `game-lib-runner`: see the PR body; none is a fixture.
 * **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
   `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.
+
+### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
+
+* **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
+  block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
+  and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
+* **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
+* **Fix round.** Pictures have two atlas blocks for the whole run and are filtered again once a changed well stands still; signs and dashes beside the bar
+  colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
+* **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
+  the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
