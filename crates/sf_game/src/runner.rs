@@ -443,7 +443,7 @@ pub struct Runner {
     tab_follow: crate::sidebar::TabFollow,
     /// How many refused builds the console has been told about.
     rejected_seen: u64,
-    /// The last refused build in words, and when, for the line under the top bar.
+    /// The last refused build in words, and when, for the line in the notice strip.
     refusal: Option<(String, Instant)>,
     /// The operating system's cursor is hidden right now (only ever while
     /// the software cursor is drawn).
@@ -2117,7 +2117,7 @@ impl Runner {
     /// Building (WP6.2, [`crate::build_mode`]): B chooses the next structure, the select
     /// button places the chosen one on the ghost's cell, the order button puts it away; and
     /// the sim thread is told which place the ghost is on, so that its answer comes back in the
-    /// snapshot. The refusals of the simulation are said on the console and in the top bar.
+    /// snapshot. The refusals of the simulation are said on the console and in the notice strip.
     fn handle_build(&mut self, keys: &Keys, now: Instant) {
         let actions = keys.actions();
         let ui_busy = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
@@ -2163,7 +2163,7 @@ impl Runner {
                 let at = self.now_ms();
                 self.announcer.raise_live(a, at);
             }
-            // Only the local player's own refusals go to its top bar.
+            // Only the local player's own refusals go to its notice strip.
             for r in last[last.len() - new..]
                 .iter()
                 .filter(|r| r.player == commands::LOCAL_PLAYER)
@@ -2319,7 +2319,7 @@ impl Runner {
         })
     }
 
-    /// The second line of the top bar: the chosen structure and the verdict of the ghost, or the
+    /// The build line of the notice strip: the chosen structure and the verdict of the ghost, or the
     /// last refusal for a few seconds.
     fn build_line(&self, now: Instant) -> Option<String> {
         if let Some(mode) = self.tool {
