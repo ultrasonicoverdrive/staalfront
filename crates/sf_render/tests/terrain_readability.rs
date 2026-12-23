@@ -1070,10 +1070,12 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
+        // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
         ("neutral", "body mean on ore0_tile", 10),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
+        // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
         ("day", "body mean on ore0_tile", 7),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
@@ -1083,18 +1085,23 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
         ("day", "stripe [213, 94, 0] on ore", 1),
+        // WP11.11j4a: vermilion on a third orange stone; in the shade the sun no longer lifts the stripe over it.
         ("day", "stripe [213, 94, 0] on ore1_tile", 1),
+        // WP11.11j4a: the same with two thirds stone.
         ("day", "stripe [213, 94, 0] on ore2_tile", 1),
         ("day", "stripe [213, 94, 0] on ore3", 1),
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        // WP11.11j4a: the same on the full field, as on the painted "ore" and "ore3" above.
         ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
+        // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
         ("overcast", "body mean on ore0_tile", 3),
         ("overcast", "body mean on water", 2),
+        // WP11.11j4a: vermilion on the full field: 30.3 with the occlusion alone, under 30 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),

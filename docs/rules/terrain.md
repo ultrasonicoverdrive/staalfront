@@ -210,8 +210,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **No grid**: a noise with a point every `patch_cell_m` picks one of a few offsets of the 4 m tile; where two patches
     meet the higher stone wins, so no stone is cut in half (`the_ore_tile_does_not_repeat_in_the_field`).
   * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser and a little flatter.
-    Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.97
-    against 1.99 at zoom 0.3, 2.47 / 3.06 at 0.45, 2.88 / 4.21 at 0.6, 3.07 / 4.66 at 0.8
+    Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.95
+    against 1.99 at zoom 0.3, 2.51 / 3.06 at 0.45, 2.83 / 4.21 at 0.6, 3.14 / 4.66 at 0.8
     (`the_ore_shimmers_no_more_than_the_painted_ore`).
   * **It is stone, not lava**: no emissive term, a small warm specular, no texel lighter than luma 180.
   * **The colour of the stone** is written once: `stone_color` in `terrain_look.ron`, read with
@@ -219,6 +219,9 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (121, 91, 62) to
     (143, 83, 36). The orange is a little to the yellow side and dark on purpose: the vermilion stripe of the
     colour-blind palette must stay 30 from it in every light.
+  * **Cost**: a screen full of ore at 1920 x 1080 takes 1.02 ms GPU time (1.27 with 4 samples), as much as a screen of
+    grass (1.07 / 1.32); the painted ore took 0.32 (0.54). The earth under a full field is not worked out (that was
+    0.5 ms), the second sample of the repeat break only where two patches meet (`what_the_ore_ground_costs`).
   * Every other ground is the same bit for bit (`only_ore_is_drawn_differently`).
   * The photo ore tiles of the dev switch stay graded onto the old minimap colours (literals in `terrain_photo.rs`);
     they come from an external source and are not part of this look.
