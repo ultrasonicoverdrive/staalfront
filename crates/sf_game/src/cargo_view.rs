@@ -1,4 +1,4 @@
-//! The ore a harvester carries, as a fill bar under it (WP7.2). Presentation only: the load is
+//! The ore a harvester carries, as a fill bar under it (WP7.2) and as the heap in its bin ([`loads`]). Presentation only: the load is
 //! the simulation's (`World::harvester_of`), copied into every snapshot
 //! ([`SimSnapshot::cargo_of`]); nothing here reads or changes anything but the picture.
 //!
@@ -38,6 +38,28 @@ pub fn filled_px(load: u16, capacity: u16, width: f32) -> f32 {
         return 0.0;
     }
     (width * f32::from(load.min(capacity)) / f32::from(capacity)).round()
+}
+
+/// How full a bin with `load` of `capacity` is, `0..=1`: over-full counts as full, no capacity as empty.
+pub fn fill_share(load: u16, capacity: u16) -> f32 {
+    if capacity == 0 {
+        return 0.0;
+    }
+    f32::from(load.min(capacity)) / f32::from(capacity)
+}
+
+/// How full the bin of every harvester of the snapshot is, as `Instancer::set_loads` wants it: `(slot, share)` in
+/// ascending slot order. Nothing, not even a pass over the units, when the snapshot has no harvester.
+pub fn loads(snap: &SimSnapshot) -> impl Iterator<Item = (u32, f32)> + '_ {
+    let views = if snap.has_harvesters() {
+        snap.views()
+    } else {
+        &[]
+    };
+    views.iter().filter_map(move |v| {
+        let (load, capacity) = snap.cargo_of(v.id)?;
+        Some((v.id.index(), fill_share(load, capacity)))
+    })
 }
 
 /// The fill colour: brighter when the harvester is full.
@@ -125,6 +147,15 @@ mod tests {
     fn a_load_above_the_capacity_fills_the_bar_and_no_capacity_fills_nothing() {
         assert_eq!(filled_px(500, 200, 40.0), 40.0);
         assert_eq!(filled_px(10, 0, 40.0), 0.0);
+    }
+
+    #[test]
+    fn the_share_of_a_bin_is_clamped_and_no_capacity_is_empty() {
+        assert_eq!(fill_share(0, 200), 0.0);
+        assert_eq!(fill_share(50, 200), 0.25);
+        assert_eq!(fill_share(200, 200), 1.0);
+        assert_eq!(fill_share(900, 200), 1.0);
+        assert_eq!(fill_share(9, 0), 0.0);
     }
 
     #[test]

@@ -198,7 +198,11 @@ pub fn hidden(level: &FlatLevel, t: &FlatTri, n: [i64; 3], cfg: &Config) -> bool
         && level.nodes[t.node].name == cfg.hide_inner_node
     {
         let cz = t.v.iter().map(|p| p[2]).sum::<i32>() / 3;
-        if cz.abs() > cfg.hide_inner_z_mm && i32::from(sign) * cz.signum() < 0 {
+        let cy = t.v.iter().map(|p| p[1]).sum::<i32>() / 3;
+        if cz.abs() > cfg.hide_inner_z_mm
+            && i32::from(sign) * cz.signum() < 0
+            && cfg.hide_inner_top_mm.is_none_or(|top| cy <= top)
+        {
             return true;
         }
     }
@@ -206,6 +210,9 @@ pub fn hidden(level: &FlatLevel, t: &FlatTri, n: [i64; 3], cfg: &Config) -> bool
 }
 
 type Key = (String, u8, i8);
+
+/// The node of a bin's load (the ore of a harvester).
+pub const LOAD_NODE: &str = "load";
 
 struct Comp {
     tris: Vec<usize>,
@@ -328,6 +335,8 @@ pub struct Chart {
     /// Size in texels, the gutter included.
     pub w: u32,
     pub h: u32,
+    /// How many times the atlas's texel this chart's texel is (1; the load of a bin takes `Config::load_texel`).
+    pub coarse: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -399,6 +408,11 @@ impl Atlas {
                 y: 0,
                 w: 0,
                 h: 0,
+                coarse: if key.0 == LOAD_NODE {
+                    i64::from(cfg.load_texel)
+                } else {
+                    1
+                },
             });
             charts.len() - 1
         };
@@ -478,6 +492,7 @@ impl Atlas {
     }
 
     fn size(&self, c: &Chart, t16: i64) -> (u32, u32) {
+        let t16 = t16 * c.coarse;
         let g = 2 * self.gutter;
         let w = (i64::from(c.rect[2] - c.rect[0]) * 16 + t16 - 1) / t16 + 1;
         let h = (i64::from(c.rect[3] - c.rect[1]) * 16 + t16 - 1) / t16 + 1;
@@ -549,7 +564,7 @@ impl Atlas {
     pub fn uv_px(&self, c: usize, p: P) -> [f64; 2] {
         let ch = &self.charts[c];
         let q = project(ch.axis, ch.sign, p);
-        let t = self.texel16 as f64;
+        let t = (self.texel16 * ch.coarse) as f64;
         [
             f64::from(ch.x + self.gutter) + f64::from(q[0] - ch.rect[0]) * 16.0 / t,
             f64::from(ch.y + self.gutter) + f64::from(q[1] - ch.rect[1]) * 16.0 / t,
@@ -614,7 +629,6 @@ fn div_round(n: i128, d: i128) -> i128 {
 pub fn rasterise(levels: &[FlatLevel], atlas: &Atlas) -> Vec<Option<Texel>> {
     let s = atlas.side as usize;
     let mut out: Vec<Option<Texel>> = vec![None; s * s];
-    let t16 = atlas.texel16;
     let g = i64::from(atlas.gutter);
     for lod in (0..levels.len()).rev() {
         for (ti, tri) in levels[lod].tris.iter().enumerate() {
@@ -622,6 +636,7 @@ pub fn rasterise(levels: &[FlatLevel], atlas: &Atlas) -> Vec<Option<Texel>> {
                 continue;
             };
             let ch = &atlas.charts[ci];
+            let t16 = atlas.texel16 * ch.coarse;
             // Corners in 1/32 mm from the chart's corner.
             let c: [[i64; 2]; 3] = tri.v.map(|p| {
                 let q = project(ch.axis, ch.sign, p);

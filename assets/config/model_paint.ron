@@ -27,6 +27,9 @@
     hide_inner_z_mm: 900,
     // The node those faces belong to (the proof tank's rule; `models` below sets it per kind).
     hide_inner_node: "hull",
+    // The load in a bin (the node `load`: the ore of a harvester) has texels this many times coarser than the model
+    // round it, so the heap does not take the image from the plates.
+    load_texel: 2,
 
     // The vehicles (WP11.12b). `factions`: the camouflage base colour and tones and the grade of the second paint
     // per faction, by the part of the file stem before the first `_`; meridian repeats the numbers of
@@ -34,7 +37,8 @@
     // blue-grey and neutral a worn grey olive, both muted to the same dirty level. `models`: by the rest of the stem,
     // the image `side` of the kind (the two vessels are 18 and 21 m long, so they get 1024), where the inner faces of
     // the `hull` node start to be hidden (the inner track faces: 40 mm to 260 mm under the track's inner
-    // edge; `None` for wheeled vehicles and vessels, whose inward faces are seen from above), and `team_grow_mm`
+    // edge; `None` for wheeled vehicles and vessels, whose inward faces are seen from above), up to which height they
+    // are hidden (`hide_inner_top_mm`, no limit when absent: the lining of the harvester's open bin is seen), and `team_grow_mm`
     // where a kind needs another mask growth than `team.grow_mm` (the gunboat none: with growth its mask passed the
     // checker's 18 % of the texels, docs/rules/vehicle_kit.md).
     factions: [
@@ -60,7 +64,7 @@
     models: [
         (role: "heavy_tank", side: 512, hide_inner_z_mm: Some(900), team_grow_mm: None),
         (role: "light_tank", side: 512, hide_inner_z_mm: Some(760), team_grow_mm: None),
-        (role: "harvester", side: 512, hide_inner_z_mm: Some(940), team_grow_mm: None),
+        (role: "harvester", side: 512, hide_inner_z_mm: Some(940), hide_inner_top_mm: Some(1250), team_grow_mm: None),
         (role: "siege_artillery", side: 512, hide_inner_z_mm: Some(860), team_grow_mm: Some(40)),
         (role: "amphibious_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
         (role: "light_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),

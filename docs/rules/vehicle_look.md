@@ -120,3 +120,30 @@ into this PR) in the fight with `--vehicle-trial`: its twin barrels and muzzle f
 * A unit that leaves the snapshot (fog, death) is forgotten by the book and starts again at phase 0 when it returns (by the book's design; no test of the fog case).
 * The bench numbers above are for a view with few vehicles (see Cost).
 * The `Globals` struct did not change (320 bytes, shader copies in step: the existing test passes).
+
+# The load of the harvester (WP11.12h, harvester load)
+
+Presentation only: `crates/sf_sim/` is untouched; the picture reads the load the snapshot already carries for the cargo bar, which stays. Before, the bin
+had a fixed brown lid at 2200 mm and looked the same empty and full.
+
+Code: `tools/sf_model_gen/src/v6/load.rs` (the heap), `v6/tracked.rs` (the bin, open down to its floor), `src/paint` (ore roles), `crates/sf_render/src/model.rs`
+(`Joint::Load`), `instancing.rs` (`set_loads`), `crates/sf_game/src/cargo_view.rs` (`loads`), `runner.rs` (`apply_loads`, from `build_units`). Data: `load` in
+`assets/design/model_paint_vehicle.ron` (the heap) and `load` in `assets/config/vehicle_look.ron` (how it sinks).
+
+## The rules
+
+| Rule | Pinned by |
+|---|---|
+| The model of a harvester has a node `load` under its `hull`: the heap of a **full** bin, coarse chunks of ore with flat broken faces in small broken ore, two mounds with a valley under the team bars. A picture made without a load list (HUD, editor) shows the full bin. | `tracked::every_model_keeps_the_node_tree_and_the_anchors_of_set_v5`, `the_heap_slide_follows_the_load`, `rules::turret_hangs_under_hull_and_barrel_under_turret` (the asset checker) |
+| `load.steps` of `vehicle_look.ron` say how far the heap has sunk and shrunk at a load; between two steps the numbers run straight. A quarter load is two piles on the bare floor, half a load reaches the walls below the rim, a full one is heaped over it. Over capacity is full; at 0 the part is not drawn and the bin shows its floor. The heap follows every bite without a filter. | `vehicle_look::tests::the_load_sinks_with_what_is_gone_and_an_empty_bin_has_none`, `the_heap_slide_follows_the_load`, `glb::tests::a_node_called_load_is_a_part_that_sinks` |
+| At every load and in every level the heap stays inside the walls and under the bars; full, it stands 400 to 700 mm over the rim, and its top falls at least 250 mm with every quarter that is gone. | `harvester_load::the_heap_stays_inside_the_walls_and_under_the_bars_at_every_load`, `the_heap_stands_over_the_rim_when_full_and_sinks_to_the_floor` |
+| The ore has one colour, `resource.stone_color` of `terrain_look.ron`; the three shades of the heap are shares of it. No emissive term: the load does not glow. | `harvester_load::the_shades_of_the_load_come_from_the_ore_s_one_colour` |
+| The painter gives ore no team colour, camouflage, rivets, chips, dust or mud, and coarser texels (`load_texel`); the bin is shaded as if it were empty, because the heap comes and goes; the lining of the bin is painted (`hide_inner_top_mm`). | `harvester_load::the_painter_paints_ore_as_ore_and_the_lining_of_the_bin` |
+| The game sets the list before every frame, harvesters only. | `runner::vehicle_look_tests::the_default_game_fills_the_bins_of_its_harvesters`, `cargo_view::tests::the_share_of_a_bin_is_clamped_and_no_capacity_is_empty`; in pixels, both factions at the start zoom, `harvester_load_pictures::the_ore_in_the_bins_grows_with_the_load` |
+
+## Gaps
+
+* The readability test measures a harvester's body without its load (cargo, as the team colour is held apart); with a full bin the body limits hold on every ground the game draws (`a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game`), but not on the brown photo bridge of the dev switch `--terrain-photo`: there a full Meridian harvester has dE 11.4 by day against the limit of 12 (10.8 under the mean occlusion).
+* The heap sinks as one piece; its stones are not taken one by one, and ore neither falls in from the scoop nor pours out at the refinery.
+* Where the three scales of a step differ the light on the faces is a few degrees off (the shader turns normals with the model matrix).
+* The heap is baked with the shade of a full bin, so it does not darken as it sinks between the walls.
