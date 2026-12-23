@@ -216,14 +216,17 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
     for px in p.mask.chunks_exact_mut(4) {
         px.copy_from_slice(&[255, 255, 255, 255]);
     }
-    let icon: Vec<u8> = (0..64 * 64).flat_map(|_| [250u8, 250, 250, 255]).collect();
-    bake_glyph(&mut p, &icon, 64, 32);
-    let (side, _) = glyph_pixels(&icon, 64, 44, 32);
+    let icon: Vec<u8> = (0..64 * 64).flat_map(|_| [255u8, 255, 255, 255]).collect();
+    let mut r = Recipe::embedded();
+    (r.glyph_pct, r.glyph_up_pct) = (32, 0);
+    bake_glyph(&mut p, &icon, 64, &r);
+    let (side, _) = glyph_pixels(&icon, 64, 44, 32, &r.badge);
     assert_eq!(side, 14);
-    assert_eq!(glyph_at(44, side), (1, 29));
+    assert_eq!(glyph_at(44, side, 0), (1, 29));
     let at = |x: u32, y: u32| ((y * 60 + x) * 4) as usize;
-    assert_eq!(&p.color[at(1, 29)..at(1, 29) + 4], &[250, 250, 250, 255]);
-    assert_eq!(&p.color[at(14, 42)..at(14, 42) + 4], &[250, 250, 250, 255]);
+    assert_eq!(glyph_at(44, side, 30), (1, 17), "over the name");
+    assert_eq!(&p.color[at(1, 29)..at(1, 29) + 4], &[20, 23, 18, 255]);
+    assert_eq!(&p.color[at(14, 42)..at(14, 42) + 4], &[20, 23, 18, 255]);
     assert_eq!(p.mask[at(14, 42) + 3], 0);
     assert_eq!(p.mask[at(15, 42) + 3], 255, "right of the glyph");
     assert_eq!(p.mask[at(1, 28) + 3], 255, "above the glyph");

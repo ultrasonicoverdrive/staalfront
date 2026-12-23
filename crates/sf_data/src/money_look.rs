@@ -89,11 +89,10 @@ mod tests {
     #[test]
     fn a_look_with_a_zero_size_or_an_empty_word_is_refused() {
         let text = EMBEDDED_MONEY_LOOK;
-        assert!(MoneyLook::parse(&text.replace("width_px: 250", "width_px: 0")).is_err());
         assert!(
             MoneyLook::parse(&text.replace("stroke_width_px: 3", "stroke_width_px: 0")).is_err()
         );
         assert!(MoneyLook::parse(&text.replace("label: \"Credits\"", "label: \"\"")).is_err());
-        assert!(MoneyLook::parse(&text.replace("gap_px: 4", "gap_px: -4")).is_err());
+        assert!(MoneyLook::parse(&text.replace("low_below: 100", "low_below: -100")).is_err());
     }
 }

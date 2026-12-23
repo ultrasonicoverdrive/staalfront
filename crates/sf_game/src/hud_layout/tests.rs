@@ -54,7 +54,7 @@ fn the_blocks_stand_where_the_table_says() {
     assert_eq!(l.selection_slot, Some(r(180.0, 692.0, 400.0, 164.0)));
     assert_eq!(l.deck, r(1030.0, 692.0, 498.0, 164.0));
     assert_eq!(l.resources, r(1160.0, 5.0, 360.0, 24.0));
-    assert_eq!(l.mission, r(16.0, 7.0, 240.0, 20.0));
+    assert_eq!(l.mission, r(16.0, 7.0, 300.0, 20.0));
     // 3440 x 1440: the frame is the centred 16:9 rectangle, full metrics; the fade spans the window.
     let l = at(3440, 1440, 1.0);
     assert_eq!(l.frame, r(440.0, 0.0, 2560.0, 1440.0));
@@ -91,7 +91,7 @@ fn the_blocks_share_one_height_and_one_baseline() {
 #[test]
 fn the_notices_go_under_a_row_that_is_too_narrow() {
     let l = at(800, 600, 1.0);
-    assert_eq!(l.notice, r(264.0, 34.0, 480.0, 24.0));
+    assert_eq!(l.notice, r(324.0, 34.0, 460.0, 24.0));
     assert!(l.notice.y >= l.resources.bottom());
     // A narrow window with full metrics: the mission text ends before the credits.
     let l = at(1080, 1920, 1.0);

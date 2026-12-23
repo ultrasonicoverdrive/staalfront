@@ -508,7 +508,7 @@ impl Window {
             ..UiInput::default()
         };
         if state == State::LongTab {
-            (pointer.cursor, pointer.wheel) = (Some(deck.slot(12).center()), -1.0);
+            (pointer.cursor, pointer.wheel) = (Some(deck.slot(7).center()), -1.0);
         }
         self.hud.frame_from(
             pointer,
@@ -542,14 +542,13 @@ impl Window {
         assert_eq!(self.hud.ui_draw_calls(), 1, "{name}: one draw call");
         assert_eq!(self.hud.ui_dropped_glyphs(), 0, "{name}");
         let l = self.hud.layout().expect("a frame was built").clone();
-        // The pictures are the size of the well: 1:1.
         let set = self.hud.sidebar_pictures().expect("the pictures").set;
-        let well = (l.deck_parts.tile.0 as u16, l.deck_parts.well_h as u16);
-        assert_eq!(set.size(), well, "{name}");
+        assert_eq!(set.len(), 47, "{name}: both factions");
         // The open middle of the lower edge is the world's, pixel for pixel; the deck is not.
         let slot = l.selection_slot.expect("a slot");
         let y = l.deck.center().1 as u32;
-        for x in slot.right() as u32 + 8..l.deck.x as u32 - 8 {
+        // Beyond the soft shadow that the blocks throw on the field.
+        for x in slot.right() as u32 + 40..l.deck.x as u32 - 40 {
             assert_eq!(img.pixel(x, y), self.world.pixel(x, y), "{name}: {x}");
         }
         let covered = (l.deck.x as u32..l.deck.right() as u32)

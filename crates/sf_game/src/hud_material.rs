@@ -276,7 +276,7 @@ mod tests {
         assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 3));
         assert_eq!(m.ink.bone, Color(233, 228, 212, 255));
         assert_eq!(m.ink.brass, Color(240, 207, 134, 255));
-        assert_eq!(m.ink.rust_on_plate, Color(245, 164, 126, 255));
+        assert_eq!(m.ink.rust_on_plate, Color(248, 172, 135, 255));
         assert_eq!(m.top_fade.paint[0], (0, Color(10, 11, 8, 204)));
         assert_eq!(m.top_fade.paint[3], (1000, Color(10, 11, 8, 0)));
     }
@@ -329,25 +329,36 @@ mod tests {
         };
         // The brightest ground of the field a block can stand on: sunlit concrete.
         let field = Color(190, 186, 172, 255);
-        let block = over(
-            m.block.light,
-            over(m.block.glow, over(m.block.paint[0].1, field)),
-        );
-        let button = over(m.button_hover.lip, m.button_hover.paint[0].1);
+        let mut block = over(m.block.glow, over(m.block.paint[0].1, field));
+        // The light from above fades out over `light_px`. The highest text in the second ink, the health
+        // figures, has its capitals in the middle of the name's line: this much of the light is left there.
+        let look = crate::hud_layout::shipped_look();
+        let left = [&look.full.panel, &look.compact.panel].map(|p| {
+            let line = f32::from(p.name_px) * 1.2;
+            let top = f32::from(p.name_at_px) + (line - f32::from(p.text_px) * 0.7) * 0.5;
+            assert!(p.row_at_px > m.block.light_px);
+            (1.0 - top / f32::from(m.block.light_px)).max(0.0)
+        });
+        let (row, light) = (block, m.block.light);
+        let left = (f32::from(light.3) * left[0].max(left[1])) as u8;
+        let dim_block = over(Color(light.0, light.1, light.2, left), block);
+        block = over(light, block);
+        let button = m.button_hover.paint[0].1;
         let tooltip = over(m.tooltip.paint[0].1, field);
         let foot = over(m.tile_foot.paint[2].1, field);
         let ink = m.ink;
         for (what, text, ground) in [
             ("bone on a block", ink.bone, block),
-            ("dim on a block", ink.dim, block),
-            ("brass on a block", ink.brass, block),
-            ("rust on a block", ink.rust_on_plate, block),
+            ("dim on a block", ink.dim, dim_block),
+            ("brass on a block", ink.brass, dim_block),
+            // The rows of words begin under the light.
+            ("rust on a block", ink.rust_on_plate, row),
             ("bone on a button", ink.bone, button),
             ("bone on the tooltip", ink.bone, tooltip),
             ("dim on the tooltip", ink.dim, tooltip),
             ("bone on a tile's foot", ink.bone, foot),
             ("brass on a tile's foot", ink.brass, foot),
-            ("rust on a tile's foot", ink.rust, foot),
+            ("rust on a tile's foot", ink.rust_on_plate, foot),
         ] {
             let got = contrast_x100(luminance_srgb(text), luminance_srgb(ground));
             assert!(got >= 450, "{what}: {}.{:02}:1", got / 100, got % 100);

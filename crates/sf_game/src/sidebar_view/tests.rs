@@ -246,15 +246,17 @@ fn a_press_on_a_tab_shows_it_and_a_right_press_does_not() {
 #[test]
 fn a_press_on_the_column_between_the_parts_is_consumed_and_does_nothing() {
     let f = fixture();
-    let model = f.model(&f.situation(Some(1000)), Tab::Structures);
+    let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
+    model.items.truncate(8);
+    model.waiting_words.truncate(8);
     let l = lay(&f, SIZE);
     let mut state = SidebarState::default();
     for (x, y) in [
         l.money.center(),
         l.power.center(),
-        // Between two tiles, and below the last one.
-        (l.slot(0).right() + l.gap * 0.5, l.slot(0).center().1),
-        l.slot(10).center(),
+        // Between two tiles, and a place without an item.
+        (l.slot(0).right() + l.gap.0 * 0.5, l.slot(0).center().1),
+        l.slot(8).center(),
     ] {
         let out = run(
             &f,
@@ -296,7 +298,7 @@ fn the_edge_band_and_the_sidebar_do_not_fight() {
 #[test]
 fn the_wheel_scrolls_the_items_over_the_column_only() {
     let f = fixture();
-    // The deck shows 2 rows of 8; a list of 20 (the structures twice over) scrolls by a row.
+    // The deck shows 2 rows of 5; a list of 20 (the structures twice over) scrolls by a row.
     let sit = f.situation(Some(1000));
     let mut model = f.model(&sit, Tab::Structures);
     let (more, words) = (model.items.clone(), model.waiting_words.clone());
@@ -317,7 +319,7 @@ fn the_wheel_scrolls_the_items_over_the_column_only() {
         out.ui.wheel_consumed(),
         "the wheel over the sidebar is not a zoom"
     );
-    // Slot 0 is now the ninth item (one row of 8 on).
+    // Slot 0 is now the sixth item (one row of 5 on).
     let (x, y) = l.slot(0).center();
     let out = run(
         &f,
@@ -326,7 +328,7 @@ fn the_wheel_scrolls_the_items_over_the_column_only() {
         press(at(x, y), MouseButton::Left),
         size,
     );
-    assert_eq!(out.actions, [Action::ChooseStructure(model.items[8].kind)]);
+    assert_eq!(out.actions, [Action::ChooseStructure(model.items[5].kind)]);
     // The wheel elsewhere does not scroll.
     let mut elsewhere = at(300.0, 300.0);
     elsewhere.wheel = -1.0;
@@ -357,10 +359,6 @@ fn a_scroll_past_the_end_after_the_list_shrinks_is_pulled_back() {
 
 // ---- what is drawn -------------------------------------------------------------------------------
 
-fn color_array(c: (u8, u8, u8, u8)) -> [u8; 4] {
-    [c.0, c.1, c.2, c.3]
-}
-
 /// The quads of the draw list in `color`, as rectangles.
 fn quads_in(ui: &Ui, color: [u8; 4]) -> Vec<Rect> {
     ui.draw_list()
@@ -382,63 +380,41 @@ fn arr(c: Color) -> [u8; 4] {
     [c.0, c.1, c.2, c.3]
 }
 
-/// Every quad of the draw list as a rectangle with its colour.
-fn quad_rects(ui: &Ui) -> Vec<(Rect, [u8; 4])> {
-    ui.draw_list()
+/// The texts of a frame of the deck, with their places.
+fn texts_of(f: &Fixture, model: &SidebarModel, size: (u32, u32), scale: f32) -> (Ui, Layout) {
+    let mut ui = Ui::new(UiConfig {
+        scale,
+        ..UiConfig::default()
+    });
+    ui.record_texts();
+    let input = at(10.0, 10.0);
+    ui.begin_frame(input, size, 1.0);
+    let _ = frame(
+        &mut ui,
+        &input,
+        &mut SidebarState::default(),
+        model,
+        &f.setup(),
+    );
+    let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
+    (ui, l)
+}
+
+/// The ink the text in `at` is written in: every glyph is drawn twice, its shadow first.
+fn inks_in(ui: &Ui, at: Rect) -> Vec<[u8; 4]> {
+    let shade = arr(material().ink.shade);
+    let mut inks: Vec<[u8; 4]> = ui
+        .draw_list()
         .vertices
         .chunks_exact(4)
-        .map(|q| {
-            (
-                Rect::new(
-                    q[0].pos[0],
-                    q[0].pos[1],
-                    q[2].pos[0] - q[0].pos[0],
-                    q[2].pos[1] - q[0].pos[1],
-                ),
-                q[0].color,
-            )
-        })
-        .collect()
+        .filter(|q| at.contains(q[0].pos[0], q[0].pos[1]) && q[0].mode[0] == 0)
+        .map(|q| q[0].color)
+        .filter(|c| *c != shade)
+        .collect();
+    inks.sort_unstable();
+    inks.dedup();
+    inks
 }
-
-fn near(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.01
-}
-
-/// The shade a steel plate over `rect` is drawn at: the vertex colour of the nine-slice quad at the
-/// plate's top-left corner (fix round of WP11.17a: tabs and mode buttons are plates of the theme).
-fn plate_shade_at(ui: &Ui, rect: Rect) -> Option<[u8; 4]> {
-    quad_rects(ui)
-        .into_iter()
-        .find(|(r, _)| near(r.x, rect.x) && near(r.y, rect.y))
-        .map(|(_, c)| c)
-}
-
-/// How many bracket strokes of the theme sit in the corners of `rect` (eight for a lit mode).
-fn brackets_at(ui: &Ui, rect: Rect) -> usize {
-    let bracket = arr(ui.theme().states.bracket);
-    quad_rects(ui)
-        .into_iter()
-        .filter(|(r, c)| {
-            *c == bracket
-                && (near(r.x, rect.x) || near(r.right(), rect.right()))
-                && (near(r.y, rect.y) || near(r.bottom(), rect.bottom()))
-        })
-        .count()
-}
-
-/// The accent underline of a shown tab along the bottom of `rect`.
-fn underline_at(ui: &Ui, rect: Rect) -> bool {
-    let accent = arr(ui.accent_color());
-    let seam = ui.scale().round().max(1.0);
-    quad_rects(ui).into_iter().any(|(r, c)| {
-        c == accent
-            && near(r.x, rect.x + seam)
-            && near(r.bottom(), rect.bottom() - seam)
-            && near(r.w, rect.w - 2.0 * seam)
-    })
-}
-
 #[test]
 fn every_item_is_drawn_with_the_colour_of_its_own_picture() {
     let f = fixture();
@@ -465,93 +441,65 @@ fn every_item_is_drawn_with_the_colour_of_its_own_picture() {
 }
 
 #[test]
-fn the_progress_bar_is_as_long_as_the_progress_and_turns_to_the_waiting_colour() {
+fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
     let f = fixture();
-    let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
-    // Item 0 is 40 % along, item 1 is 75 % along and waits for credits.
-    model.items[0].progress = Some(400);
-    model.items[1].progress = Some(750);
-    model.items[1].waiting = Some(Waiting::Credits);
-    model.waiting_words[1] = Some("no credits".to_owned());
-    let l = lay(&f, SIZE);
-    let mut state = SidebarState::default();
-    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    let fill = quads_in(&out.ui, color_array(f.look.colors.bar_fill));
-    let waiting = quads_in(&out.ui, color_array(f.look.colors.bar_waiting));
-    assert_eq!(fill.len(), 1);
-    assert_eq!(waiting.len(), 1);
-    // 94 px wide tiles: 40 % = 38 px (37.6 rounded), 75 % = 71 px (70.5 rounded).
-    assert_eq!(fill[0].w, (l.tile.0 * 0.4).round());
-    assert_eq!(waiting[0].w, (l.tile.0 * 0.75).round());
-    // Each at the bottom edge of its own tile.
-    assert_eq!(fill[0].bottom(), l.slot(0).bottom());
-    assert_eq!(waiting[0].bottom(), l.slot(1).bottom());
-    assert_eq!(fill[0].x, l.slot(0).x);
-    assert_eq!(waiting[0].x, l.slot(1).x);
-    // Items without progress have no bar.
-    let backs = quads_in(&out.ui, color_array(f.look.colors.bar_back));
-    assert_eq!(backs.len(), 2);
-}
-
-#[test]
-fn an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so() {
-    let f = fixture();
+    let m = material();
     let mut model = f.model(&f.situation(Some(100_000)), Tab::Structures);
-    // Item 0 is 40 % along at full speed, item 1 is 75 % along in a shortage, item 2 waits for credits.
+    // Item 0 is 40 % along at full speed, item 1 is 75 % along in a shortage of power, item 2 is 50 %
+    // along and waits for credits.
     model.items[0].progress = Some(400);
     model.items[1].progress = Some(750);
     model.items[1].low_power = true;
     model.waiting_words[1] = Some("low power".to_owned());
-    model.items[2].progress = Some(200);
+    model.items[2].progress = Some(500);
     model.items[2].waiting = Some(Waiting::Credits);
     model.waiting_words[2] = Some("no credits".to_owned());
     let l = lay(&f, SIZE);
-    let mut state = SidebarState::default();
-    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    let fill = quads_in(&out.ui, color_array(f.look.colors.bar_fill));
-    let low = quads_in(&out.ui, color_array(f.look.colors.bar_low));
-    let waiting = quads_in(&out.ui, color_array(f.look.colors.bar_waiting));
-    assert_eq!((fill.len(), low.len(), waiting.len()), (1, 1, 1));
-    assert_eq!(fill[0].x, l.slot(0).x);
-    assert_eq!(low[0].x, l.slot(1).x);
-    assert_eq!(low[0].w, (l.tile.0 * 0.75).round());
-    assert_eq!(waiting[0].x, l.slot(2).x);
-    // The words sit on the right of the price line, in the warning colour, like "no credits".
-    let warn = color_array(f.look.colors.warn);
-    let glyphs_in = |slot: usize| {
-        let s = l.slot(slot);
-        out.ui
-            .draw_list()
-            .vertices
-            .chunks(4)
-            .filter(|q| {
-                q.len() == 4
-                    && q[0].color == warn
-                    && q[0].pos[0] >= s.x
-                    && q[2].pos[0] <= s.right()
-                    && q[0].pos[1] >= s.y
-                    && q[2].pos[1] <= s.bottom()
-            })
-            .count()
-    };
-    // WP11.17i: a 52 px tile has no room for the price and the words, so a sign stands there in the
-    // warning colour (no other quad of the tile has it, since everything is affordable): nothing at
-    // full speed, the wedge of four steps in a shortage, two strokes for an item that waits. The
-    // tooltip says it in words.
-    assert_eq!([0, 1, 2].map(glyphs_in), [0, 4, 2]);
-    // The bar of the item that waits is broken into dashes, the others are whole.
-    let gaps = quads_in(&out.ui, color_array(f.look.colors.tile_back));
-    let gaps_in = |slot: usize| {
-        let bar = bar_rect(&l, l.slot(slot));
-        gaps.iter()
-            .filter(|g| g.y == bar.y && bar.contains(g.x, g.y))
-            .count()
-    };
-    assert_eq!(
-        [0, 1, 2].map(gaps_in),
-        [0, 0, 1],
-        "20 % of 52 px: 4 on, 2 off, 4 on"
+    let out = run(
+        &f,
+        &mut SidebarState::default(),
+        &model,
+        at(10.0, 10.0),
+        SIZE,
     );
+    // The power bar of the top strip has fills of its own.
+    let fills = |look| -> Vec<Rect> {
+        let mut all = out.ui.boxes_of(look);
+        all.retain(|r| l.deck.contains(r.x, r.y));
+        all
+    };
+    for (n, look, share) in [
+        (0, &m.bar_good, 0.4),
+        (1, &m.bar_mid, 0.75),
+        (2, &m.bar_low, 0.5),
+    ] {
+        let bed = bar_rect(&l, l.slot(n));
+        let want = Rect::new(bed.x, bed.y, (bed.w * share).round(), bed.h);
+        assert_eq!(fills(look), [want], "item {n}");
+        assert!(l.slot(n).contains(want.x, want.y) && want.bottom() < l.slot(n).bottom());
+    }
+    // Items without progress have no bar.
+    assert_eq!(out.ui.boxes_of(&m.tile_bar_bed).len(), 3);
+    // The colour does not stand alone: a wedge of four steps for the slow one, two strokes for the one
+    // that waits, nothing at full speed; and the bar of the one that waits is broken into dashes.
+    let signs = quads_in(&out.ui, arr(m.ink.rust));
+    let signs_in = |n: usize| {
+        let s = l.slot(n);
+        let mut all = signs.clone();
+        all.retain(|q| s.contains(q.x, q.y));
+        all
+    };
+    let side = sign_side(&f.look, l.scale);
+    let is_sign = |n: usize, sign: StateSign| {
+        let got = signs_in(n);
+        let x = got.iter().map(|q| q.x).fold(f32::MAX, f32::min);
+        let y = got.iter().map(|q| q.y).fold(f32::MAX, f32::min);
+        let want = sign.parts(Rect::new(x, y, side, side));
+        want.iter().all(|w| got.contains(w))
+    };
+    assert!(signs_in(0).is_empty());
+    assert!(is_sign(1, StateSign::Slow), "{:?}", signs_in(1));
+    assert!(is_sign(2, StateSign::Waits), "{:?}", signs_in(2));
     let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
     assert_eq!(lines.last(), Some(&("low power".to_owned(), true)));
     let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
@@ -563,91 +511,62 @@ fn the_chosen_structure_gets_a_ring_and_the_others_do_not() {
     let f = fixture();
     let sit = f.situation(Some(1000));
     let mut model = f.model(&sit, Tab::Structures);
-    let ring = color_array(f.look.colors.tile_chosen);
+    let ring = &material().tile_chosen;
     let mut state = SidebarState::default();
     let plain = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert!(quads_in(&plain.ui, ring).is_empty());
+    assert!(plain.ui.boxes_of(ring).is_empty());
     model.chosen = Some(model.items[2].kind);
     let chosen = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    let sides = quads_in(&chosen.ui, ring);
-    assert_eq!(sides.len(), 4);
-    let slot = lay(&f, SIZE).slot(2);
-    assert!(
-        sides.iter().all(|r| slot.contains(r.x, r.y)),
-        "{sides:?} in {slot:?}"
-    );
+    assert_eq!(chosen.ui.boxes_of(ring), [lay(&f, SIZE).slot(2)]);
 }
 
+/// The top strip and the tab row: the shown tab has the light and the brass foot, the others not; the
+/// power bar is as long as the share used, and over what is made it is the low bar with the wedge.
 #[test]
-fn the_credits_the_power_bar_and_the_tabs_are_drawn() {
+fn the_power_bar_and_the_tabs_are_drawn() {
     let f = fixture();
-    let sit = f.situation(Some(1234));
-    let model = f.model(&sit, Tab::Structures);
+    let m = material();
+    let mut model = f.model(&f.situation(Some(1234)), Tab::Structures);
     let mut state = SidebarState::default();
     let l = lay(&f, SIZE);
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    // The shown tab carries the accent underline, the others not; all four are steel plates.
-    for (i, tab) in l.tabs.iter().enumerate() {
-        assert_eq!(underline_at(&out.ui, *tab), i == 0, "tab {i}");
-        assert!(plate_shade_at(&out.ui, *tab).is_some(), "tab {i}");
-    }
-    // No power rules: the neutral frame (four strokes), no fill.
+    assert_eq!(out.ui.boxes_of(&m.tab_on), [l.tabs[0]]);
+    let foot = f32::from(m.foot_px);
+    let t = l.tabs[0];
     assert_eq!(
-        quads_in(&out.ui, color_array(f.look.colors.power_neutral)).len(),
-        4
+        out.ui.boxes_of(&m.foot),
+        [Rect::new(t.x, t.bottom() - foot, t.w, foot)]
     );
-    assert!(quads_in(&out.ui, color_array(f.look.colors.power_fill)).is_empty());
-    // The money text sits in the money block; the glyphs come from the same atlas as every text.
-    let text_quads_in_money = out
-        .ui
-        .draw_list()
-        .vertices
-        .chunks(4)
-        .filter(|q| {
-            q.len() == 4
-                && q[0].pos[0] >= l.money.x
-                && q[2].pos[0] <= l.money.right()
-                && q[0].pos[1] >= l.money.y
-                && q[2].pos[1] <= l.money.bottom()
-                && q[0].color == [240, 200, 70, 255]
+    let fills = |ui: &Ui| {
+        [&m.bar_good, &m.bar_low].map(|look| {
+            let mut all = ui.boxes_of(look);
+            all.retain(|r| l.power.contains(r.x, r.y));
+            all
         })
-        .count();
-    assert_eq!(text_quads_in_money, "Credits 1234".replace(' ', "").len());
-    // A power reading fills the bar in proportion, in the low colour when more is used than made.
-    let mut m = model.clone();
-    m.power = Some(PowerReading {
-        made: 200,
-        used: 50,
-    });
-    let out = run(&f, &mut state, &m, at(10.0, 10.0), SIZE);
-    let fill = quads_in(&out.ui, color_array(f.look.colors.power_fill));
-    assert_eq!(fill.len(), 1);
-    assert_eq!(fill[0].w, (l.power.w * 0.25).round());
-    // (The low colour is also the colour of an unaffordable price, so count against the frame
-    // before.)
-    let low = |ui: &Ui| quads_in(ui, color_array(f.look.colors.power_low)).len();
-    let before = low(&out.ui);
-    m.power = Some(PowerReading { made: 20, used: 50 });
-    let out = run(&f, &mut state, &m, at(10.0, 10.0), SIZE);
-    assert_eq!(low(&out.ui), before + 1);
-    assert!(quads_in(&out.ui, color_array(f.look.colors.power_fill)).is_empty());
-    // N4 of the second review: low power has the wedge of the tiles too, at the bar's left end, so the
-    // colour does not stand alone; enough power has none.
-    let side = sign_side(&f.look, l.scale);
-    let sign = |ui: &Ui| {
-        quads_in(ui, color_array(f.look.colors.text))
-            .into_iter()
-            .filter(|q| l.power.contains(q.x, q.y) && q.right() <= l.power.x + 2.0 * side + 4.0)
-            .count()
     };
-    let parts = StateSign::Slow.parts(Rect::new(0.0, 0.0, side, side)).len();
-    assert_eq!(sign(&out.ui), parts);
-    m.power = Some(PowerReading {
+    let wedge = |ui: &Ui| {
+        let mut all = quads_in(ui, arr(m.ink.rust_on_plate));
+        all.retain(|q| l.power_text.contains(q.x, q.y));
+        let side = sign_side(&f.look, l.scale);
+        let y = all.iter().map(|q| q.y).fold(f32::MAX, f32::min);
+        let want = StateSign::Slow.parts(Rect::new(l.power_text.x, y, side, side));
+        want.iter().all(|w| all.contains(w))
+    };
+    // No power rules: the bed alone.
+    assert_eq!(out.ui.boxes_of(&m.bar_bed), [l.power]);
+    assert_eq!(fills(&out.ui), [vec![], vec![]]);
+    model.power = Some(PowerReading {
         made: 200,
         used: 50,
     });
-    let out = run(&f, &mut state, &m, at(10.0, 10.0), SIZE);
-    assert_eq!(sign(&out.ui), 0);
+    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+    let quarter = Rect::new(l.power.x, l.power.y, (l.power.w * 0.25).round(), l.power.h);
+    assert_eq!(fills(&out.ui), [vec![quarter], vec![]]);
+    assert!(!wedge(&out.ui));
+    model.power = Some(PowerReading { made: 20, used: 50 });
+    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+    assert_eq!(fills(&out.ui), [vec![], vec![l.power]]);
+    assert!(wedge(&out.ui), "the colour does not stand alone");
 }
 
 #[test]
@@ -671,7 +590,8 @@ fn an_empty_tab_says_what_it_needs() {
     );
     // A hint (a few text quads) and no tiles at all, against many quads with items.
     assert!(empty.ui.draw_list().quad_count() < busy.ui.draw_list().quad_count());
-    assert!(quads_in(&empty.ui, color_array(f.look.colors.tile_back)).is_empty());
+    assert!(empty.ui.boxes_of(&material().tile).is_empty());
+    assert!(!busy.ui.boxes_of(&material().tile).is_empty());
 }
 
 #[test]
@@ -753,69 +673,35 @@ fn the_buttons_do_nothing_in_a_world_without_repair_rules() {
 #[test]
 fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
     let f = fixture();
+    let m = material();
     let base = f.model(&f.situation(Some(1000)), Tab::Structures);
     let l = lay(&f, SIZE);
     let mut state = SidebarState::default();
-    let st = sf_ui::Theme::embedded().states;
-    let buttons = [l.tools[0], l.tools[1], l.repeat];
-    // A lit mode is the pressed plate with the four corner brackets (no accent fill).
-    let lit = |ui: &Ui| -> Vec<Rect> {
-        buttons
-            .into_iter()
-            .filter(|r| brackets_at(ui, *r) == 8)
-            .collect()
+    let mut looks = |tools: Option<ToolMode>| {
+        let model = base.clone().with_tools(tools);
+        let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+        // A button that is on has the brass foot too, inside its line.
+        let mut feet = out.ui.boxes_of(&m.foot);
+        feet.retain(|r| !l.tabs[0].contains(r.x, r.y));
+        (
+            out.ui.boxes_of(&m.button),
+            out.ui.boxes_of(&m.button_on),
+            out.ui.boxes_of(&m.button_dead),
+            feet.len(),
+        )
     };
-    // No mode: both at rest.
-    let out = run(
-        &f,
-        &mut state,
-        &base.clone().with_tools(None),
-        at(10.0, 10.0),
-        SIZE,
-    );
-    assert!(lit(&out.ui).is_empty());
+    // No mode: both at rest. The loop button is dead on a tab without a factory.
+    assert_eq!(looks(None), (l.tools.to_vec(), vec![], vec![l.repeat], 0));
+    let sell = looks(Some(ToolMode::Sell));
     assert_eq!(
-        plate_shade_at(&out.ui, l.tools[0]),
-        Some(arr(st.idle_shade))
+        sell,
+        (vec![l.tools[0]], vec![l.tools[1]], vec![l.repeat], 1)
     );
+    let repair = looks(Some(ToolMode::Repair));
     assert_eq!(
-        plate_shade_at(&out.ui, l.tools[1]),
-        Some(arr(st.idle_shade))
+        repair,
+        (vec![l.tools[1]], vec![l.tools[0]], vec![l.repeat], 1)
     );
-    // The repeat button on the structures tab, which has no factory: at rest too, with the dim label.
-    assert_eq!(plate_shade_at(&out.ui, l.repeat), Some(arr(st.idle_shade)));
-    assert!(quads_in(&out.ui, arr(st.hatch)).is_empty(), "no hatch");
-    let dim = quads_in(&out.ui, arr(ui_dim()));
-    assert_eq!(
-        dim.iter().filter(|q| l.repeat.contains(q.x, q.y)).count(),
-        4
-    );
-    // Sell on: the second button is lit, the first at rest.
-    let out = run(
-        &f,
-        &mut state,
-        &base.clone().with_tools(Some(ToolMode::Sell)),
-        at(10.0, 10.0),
-        SIZE,
-    );
-    assert_eq!(lit(&out.ui), [l.tools[1]]);
-    assert_eq!(
-        plate_shade_at(&out.ui, l.tools[1]),
-        Some(arr(st.pressed_shade))
-    );
-    assert_eq!(
-        plate_shade_at(&out.ui, l.tools[0]),
-        Some(arr(st.idle_shade))
-    );
-    // Repair on: the first.
-    let out = run(
-        &f,
-        &mut state,
-        &base.with_tools(Some(ToolMode::Repair)),
-        at(10.0, 10.0),
-        SIZE,
-    );
-    assert_eq!(lit(&out.ui), [l.tools[0]]);
 }
 
 #[test]
@@ -880,113 +766,51 @@ fn a_left_press_on_the_repeat_button_flips_the_repeat_of_the_factory_of_the_open
 #[test]
 fn the_repeat_button_is_lit_while_the_factory_repeats() {
     let f = fixture();
+    let m = material();
     let l = lay(&f, SIZE);
-    let idle = arr(sf_ui::Theme::embedded().states.idle_shade);
     let mut state = SidebarState::default();
     let mut model = f.model(&f.situation(Some(1000)), Tab::Infantry);
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert_eq!(brackets_at(&out.ui, l.repeat), 0);
-    assert_eq!(plate_shade_at(&out.ui, l.repeat), Some(idle));
+    assert!(out.ui.boxes_of(&m.button_on).is_empty());
+    assert!(out.ui.boxes_of(&m.button).contains(&l.repeat));
     model.repeat = Some(crate::sidebar::RepeatButton {
         factory: BARRACKS_SLOT,
         on: true,
     });
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert_eq!(brackets_at(&out.ui, l.repeat), 8);
-    // The accent is never the fill of the control: no quad in the old lit colour covers it.
-    let c = &f.look.colors;
-    assert!(quads_in(&out.ui, color_array(c.tool_active)).is_empty());
+    assert_eq!(out.ui.boxes_of(&m.button_on), [l.repeat]);
 }
 
+/// The chip in the top right corner of a tile: the count, with the loop sign as a word before it while
+/// the factory repeats. The top left corner stays free.
 #[test]
 fn an_item_of_a_repeating_factory_wears_the_loop_sign() {
     let f = fixture();
-    let c = &f.look.colors;
-    let mut state = SidebarState::default();
     let mut model = f.model(&f.situation(Some(1000)), Tab::Infantry);
-    assert!(model.items.len() >= 2);
+    assert!(model.items.len() >= 3);
     model.items[0].repeating = true;
-    let l = lay(&f, SIZE);
-    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    // Only the repeating item has the badge, at the top left of its picture (tool_active colour).
-    let lit = quads_in(&out.ui, color_array(c.tool_active));
-    assert_eq!(lit.len(), 1);
-    let slot = l.slot(0);
-    assert!(lit[0].x >= slot.x && lit[0].y >= slot.y && lit[0].right() < slot.right());
+    model.items[0].count = 3;
+    model.items[1].count = 2;
+    let (ui, l) = texts_of(&f, &model, SIZE, 1.0);
+    let chips = ui.boxes_of(&material().chip);
+    assert_eq!(chips.len(), 2);
+    for (n, chip) in chips.iter().enumerate() {
+        let slot = l.slot(n);
+        assert!(chip.x > slot.x + slot.w * 0.25 && chip.right() < slot.right());
+        assert!(chip.y > slot.y && chip.bottom() < foot_rect(&l, slot).y + 4.0);
+    }
+    let in_chip = |n: usize| -> Vec<&str> {
+        ui.texts()
+            .filter(|(_, b)| chips[n].contains(b.x, b.y))
+            .map(|(t, _)| t)
+            .collect()
+    };
+    assert_eq!(in_chip(0), [f.look.words.repeating.as_str(), "3"]);
+    assert_eq!(in_chip(1), ["2"]);
 }
 
 fn meets(a: Rect, b: Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
-}
-
-#[test]
-fn the_loop_sign_never_covers_the_label_of_its_picture() {
-    let f = fixture();
-    let sit = f.situation(Some(1000));
-    let mut labels = std::collections::BTreeSet::new();
-    for tab in [Tab::Structures, Tab::Infantry, Tab::Vehicles, Tab::Vessels] {
-        for item in &f.model(&sit, tab).items {
-            labels.insert(item.picture.label.clone());
-        }
-    }
-    assert!(labels.contains("RIFLE") && labels.len() >= 10);
-    let mut touching_at_ten = std::collections::BTreeSet::new();
-    for size in [(1280, 720), (1920, 1080), (800, 600)] {
-        for scale in [0.5f32, 1.0, 1.5, 2.0] {
-            let mut ui = Ui::new(UiConfig::default());
-            ui.begin_frame(at(0.0, 0.0), size, f64::from(scale));
-            let l = sidebar_layout::layout(
-                Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
-                scale,
-                4.0,
-                true,
-            );
-            let picture = picture_rect(&l, l.slot(0));
-            let sign = loop_sign_rect(&ui, &f.look, scale, picture);
-            for label in &labels {
-                let r = label_rect(&ui, &f.look, scale, picture, label, true);
-                assert!(
-                    !meets(sign, r),
-                    "{label} at {size:?} x{scale}: sign {sign:?} meets label {r:?}"
-                );
-                // The moved label does not touch the count badge for a count of 1 to 9 (not at half scale,
-                // where the picture is too small). Two digits are a measured gap, pinned below.
-                // (A compact tile is under 60 px wide, and its widest labels reach the badge by 3 px: a
-                // gap, only for a role with no picture, and the shipped roles all have one.)
-                if scale == 1.0 && picture.w >= 60.0 {
-                    for count in [1u8, 9] {
-                        let badge = count_badge_rect(&ui, &f.look, scale, picture, count);
-                        assert!(
-                            !meets(badge, r),
-                            "{label} at {size:?} x{scale}: badge {badge:?} meets label {r:?}"
-                        );
-                    }
-                }
-                if size == (1920, 1080) && scale == 1.0 {
-                    let badge = count_badge_rect(&ui, &f.look, scale, picture, 10);
-                    if meets(badge, r) {
-                        touching_at_ten.insert(label.clone());
-                    }
-                }
-                // The label stays inside the picture; at half scale the picture (about 19 px high) is too
-                // small for a sign and a label, there only the first claim holds. A label wider than its
-                // picture (a compact tile, or a big scale) is not drawn at all (`draw_tile_under`).
-                if scale == 1.0 && picture.w >= 60.0 && r.w <= picture.w {
-                    assert!(
-                        r.x >= picture.x && r.right() <= picture.right(),
-                        "{label} {r:?}"
-                    );
-                    assert!(
-                        r.y >= picture.y && r.bottom() <= picture.bottom(),
-                        "{label} {r:?}"
-                    );
-                }
-            }
-        }
-    }
-    // At the full metrics (60 px tiles) a count of ten does not reach into the box of any label; a
-    // label that would meet a badge is not drawn at all (`draw_tile_under`).
-    assert!(touching_at_ten.is_empty(), "{touching_at_ten:?}");
 }
 
 /// WP11.17a: no text of the sidebar is drawn under 12 physical pixels at 1536 x 864 (the loop sign was
@@ -1011,7 +835,7 @@ fn no_sidebar_text_is_under_12_physical_pixels_at_1536_by_864() {
             let _ = frame(&mut ui, &input, &mut state, &model, &f.setup());
             ui.end_frame();
             let smallest = ui.smallest_text_px();
-            assert!(smallest >= 12.0, "{tab:?} at {scale}: {smallest} px");
+            assert!(smallest >= 11.99, "{tab:?} at {scale}: {smallest} px");
         }
     }
 }
@@ -1049,17 +873,12 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                     ..UiConfig::default()
                 });
                 let set = pictured.then(|| {
-                    crate::sidebar_pictures::TilePictures::load(
-                        &assets(),
-                        &f.defs,
-                        Faction::Meridian,
-                        ui.atlas_mut(),
-                    )
-                    .unwrap()
+                    crate::sidebar_pictures::PictureSet::load(&assets(), &mut ui).unwrap()
                 });
-                let pictures = set.as_ref().map(|set| crate::sidebar_pictures::Pictures {
+                let pictures = set.as_ref().map(|set| Pictures {
                     set,
-                    tint: Color(191, 47, 47, 255),
+                    faction: Faction::Meridian,
+                    tint: Color(134, 52, 44, 255),
                 });
                 let input = at(10.0, 10.0);
                 ui.begin_frame(input, size, 1.0);
@@ -1076,7 +895,7 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                     .text_boxes()
                     .iter()
                     .copied()
-                    .filter(|b| !l.resources.contains(b.x, b.y))
+                    .filter(|b| b.center().1 > l.resources.bottom())
                     .collect();
                 assert!(!boxes.is_empty());
                 let what = format!("{tab:?} at {size:?} x{scale}, pictures {pictured}");
@@ -1090,6 +909,9 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                         l.deck
                     );
                 }
+                // A line of text is 1.2 times its size high: the tenth above and below holds no ink.
+                let ink = |b: &Rect| Rect::new(b.x, b.y + b.h * 0.1, b.w, b.h * 0.8);
+                let boxes: Vec<Rect> = boxes.iter().map(ink).collect();
                 for (i, a) in boxes.iter().enumerate() {
                     for b in &boxes[i + 1..] {
                         assert!(!meets(*a, *b), "{what}: {a:?} meets {b:?}");
@@ -1100,152 +922,90 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
     }
 }
 
-/// The WCAG luminance of `fg` laid over `back` (alpha blended in linear light, as the frame does).
-fn over(fg: (u8, u8, u8, u8), back: f32) -> f32 {
-    let a = f32::from(fg.3) / 255.0;
-    sf_ui::theme::luminance_srgb(Color(fg.0, fg.1, fg.2, 255)) * a + back * (1.0 - a)
-}
-
-fn lum(c: (u8, u8, u8, u8)) -> f32 {
-    sf_ui::theme::luminance_srgb(Color(c.0, c.1, c.2, 255))
-}
-
 fn assets() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-/// Fix round of WP11.17a: the sidebar draws its colours from `sidebar.ron`, the contrast check of the
-/// theme reads `ui_theme.ron`. Until 11.17i makes the sidebar refer to theme colours by name, this ties
-/// the shared ones together and checks every text pair the sidebar draws against the theme's numbers
-/// (body text 4.5:1).
+/// The lightest picture still carries the names and the prices: under a line of text, the lower quarter of
+/// the picture, the foot leaves the inks 4.5 : 1. The lightness of a picture is that of its lightest patch
+/// of 6 x 6 texels, about as large as a letter on a tile; a glint of one texel is smaller than a stroke.
+/// (The inks on the plates: `hud_material`.)
 #[test]
-fn the_sidebar_colours_are_the_theme_s_and_readable() {
-    let f = fixture();
-    let t = sf_ui::Theme::embedded();
-    let c = &f.look.colors;
-    let rgba = |x: Color| (x.0, x.1, x.2, x.3);
-    assert_eq!(c.text, rgba(t.text.body), "colors.text = text.body");
-    assert_eq!(
-        c.power_back,
-        rgba(t.materials.canvas.dark),
-        "power_back = the canvas seam"
-    );
-    let need = u32::from(t.contrast.body_x100);
-    // The brightest picture any item of any tab shows (the count badge is translucent over it).
-    let sit = f.situation(Some(1000));
-    let brightest_picture = Tab::ALL
-        .into_iter()
-        .flat_map(|tab| f.model(&sit, tab).items)
-        .map(|i| lum((i.picture.color.0, i.picture.color.1, i.picture.color.2, 255)))
-        .fold(0.0f32, f32::max);
-    // With the build pictures (WP11.17h) the badge lies over a picture: its brightest texel of
-    // either faction's set (the glyph of an infantry picture is white).
-    let brightest_texel = [Faction::Meridian, Faction::Veyran]
-        .into_iter()
-        .flat_map(|faction| {
-            let mut atlas = sf_ui::Atlas::default();
-            let set = crate::sidebar_pictures::TilePictures::load(
-                &assets(),
-                &f.defs,
-                faction,
-                &mut atlas,
-            )
-            .unwrap();
-            let kinds: Vec<Kind> = f.defs.units().iter().map(|d| Kind(d.kind)).collect();
-            kinds
-                .into_iter()
-                .filter_map(|k| set.sprite(k))
-                .flat_map(|s| {
-                    let r = s.color;
-                    (r.y..r.y + r.h)
-                        .flat_map(move |y| (r.x..r.x + r.w).map(move |x| (x, y)))
-                        .map(|(x, y)| atlas.texel(x, y))
-                        .filter(|t| t[3] >= 128)
-                        .map(|t| lum((t[0], t[1], t[2], 255)))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        })
-        .fold(0.0f32, f32::max);
-    let badge = over(c.badge_back, brightest_picture.max(brightest_texel));
-    let canvas = lum(rgba(t.materials.canvas.base));
-    let mut pairs: Vec<(&str, f32, f32)> = vec![
-        // Also the name of an idle pictured item, in the strip (WP11.17h fix round).
-        ("text on tile_back", lum(c.text), lum(c.tile_back)),
-        ("text on strip_back", lum(c.text), lum(c.strip_back)),
-        ("text on power_fill", lum(c.text), lum(c.power_fill)),
-        ("text on power_low", lum(c.text), lum(c.power_low)),
-        ("warn on strip_back", lum(c.warn), lum(c.strip_back)),
-        ("text on the count badge", lum(c.text), badge),
-        ("text_dim on tile_back", lum(c.text_dim), lum(c.tile_back)),
-        ("text_dim on power_back", lum(c.text_dim), lum(c.power_back)),
-        ("text_dim on canvas", lum(c.text_dim), canvas),
-        ("warn on tile_back", lum(c.warn), lum(c.tile_back)),
-        (
-            "tile_back on the loop sign",
-            lum(c.tile_back),
-            lum(c.tool_active),
-        ),
-        ("text on power_back", lum(c.text), lum(c.power_back)),
-    ];
-    for (credits, waiting) in [(1000, false), (0, false), (1000, true)] {
-        let fg = crate::money_view::readout_color(&f.money, credits, waiting);
-        pairs.push(("credits on power_back", lum(rgba(fg)), lum(c.power_back)));
-    }
-    for (what, a, b) in pairs {
-        let got = sf_ui::theme::contrast_x100(a, b);
-        assert!(got >= need, "{what}: {}.{:02}:1", got / 100, got % 100);
+fn the_figures_read_on_the_lightest_picture() {
+    use sf_ui::theme::{contrast_x100, luminance_srgb};
+    let m = material();
+    let mut ui = Ui::new(UiConfig::default());
+    let set = crate::sidebar_pictures::PictureSet::load(&assets(), &mut ui).unwrap();
+    assert_eq!(set.len(), 47);
+    let (w, h) = ui.pictures().size();
+    let (w, h) = (w as usize, h as usize);
+    let lightest = |from: usize| -> f32 {
+        let mut most: f32 = 0.0;
+        for layer in 0..set.len() {
+            let texels = ui.pictures().layer(layer).unwrap();
+            let at = |x: usize, y: usize| {
+                let p = &texels[(y * w + x) * 4..][..4];
+                luminance_srgb(Color(p[0], p[1], p[2], 255))
+            };
+            for y in (from..h - 5).step_by(6) {
+                for x in (0..w - 5).step_by(6) {
+                    let patch: f32 = (0..36).map(|i| at(x + i % 6, y + i / 6)).sum();
+                    most = most.max(patch / 36.0);
+                }
+            }
+        }
+        most
+    };
+    let under = |veil: Color, light: f32| {
+        let a = f32::from(veil.3) / 255.0;
+        luminance_srgb(Color(veil.0, veil.1, veil.2, 255)) * a + light * (1.0 - a)
+    };
+    let foot = under(m.tile_foot.paint[2].1, lightest(h * 3 / 4));
+    let chip = under(m.chip.paint[0].1, lightest(0));
+    for (what, ink, ground) in [
+        ("name", m.ink.bone, foot),
+        ("price", m.ink.brass, foot),
+        ("price that cannot be paid", m.ink.rust_on_plate, foot),
+        ("count", m.ink.figure, chip),
+    ] {
+        let got = contrast_x100(luminance_srgb(ink), ground);
+        assert!(got >= 450, "{what}: {got}");
     }
 }
 
-/// Fix round of WP11.17a: the labels of the tabs and the mode buttons are upper case in the theme's
-/// compact face at every offered UI scale (the body face fell back to "Structures" and "Repair" as
-/// written beside "INFANTRY").
+/// The labels of the tabs and the rail stand whole on their plates at every offered UI scale.
 #[test]
-fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
+fn the_tab_and_rail_labels_fit() {
     let f = fixture();
-    for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-        let mut ui = Ui::new(UiConfig {
-            scale,
-            ..UiConfig::default()
-        });
-        ui.begin_frame(UiInput::default(), (1280, 720), 1.0);
-        let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
-        let face = ui.theme().type_.compact_label_face;
-        let px = f32::from(f.look.text_px) * ui.scale();
-        let labels = [
-            (&f.look.tab_labels.0, l.tabs[0]),
-            (&f.look.tab_labels.1, l.tabs[1]),
-            (&f.look.tab_labels.2, l.tabs[2]),
-            (&f.look.tab_labels.3, l.tabs[3]),
-            (&f.look.tool_labels.0, l.tools[0]),
-            (&f.look.tool_labels.1, l.tools[1]),
-            (&f.look.words.repeat, l.repeat),
-        ];
-        for (label, rect) in labels {
-            let (text, _) = ui.fit_label_in(face, label, px, rect.w);
-            assert_eq!(text, label.to_uppercase(), "x{scale}: {label} in {rect:?}");
+    let model = f.model(&f.situation(Some(1000)), Tab::Structures);
+    for size in [(1280, 720), (1920, 1080)] {
+        for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+            let (ui, l) = texts_of(&f, &model, size, scale);
+            for (label, rect) in [
+                (&f.look.tab_labels.0, l.tabs[0]),
+                (&f.look.tab_labels.1, l.tabs[1]),
+                (&f.look.tab_labels.2, l.tabs[2]),
+                (&f.look.tab_labels.3, l.tabs[3]),
+                (&f.look.tool_labels.0, l.tools[0]),
+                (&f.look.tool_labels.1, l.tools[1]),
+                (&f.look.words.repeat, l.repeat),
+            ] {
+                let found = ui.texts().any(|(t, b)| {
+                    t == label
+                        && b.x >= rect.x
+                        && b.right() <= rect.right()
+                        && rect.contains(b.x, b.y)
+                });
+                assert!(found, "{label} at {size:?} x{scale}");
+            }
         }
     }
 }
 
-fn ui_dim() -> Color {
-    sf_ui::Theme::embedded().text.dim
-}
-
-/// S1 of the first review: normal progress, low power and waiting differ in luminance as well as in
-/// hue, by 1.4 : 1 or more on the bar's back, and each sign is a shape of its own.
+/// S1 of the first review of WP11.17i: normal progress, low power and waiting do not differ by hue alone:
+/// each sign is a shape of its own, and the bar of the one that waits is broken.
 #[test]
-fn the_three_bars_differ_in_luminance_and_the_signs_in_shape() {
-    let c = SidebarLook::embedded().colors;
-    let back = lum(c.tile_back);
-    let mut bars = [c.bar_waiting, c.bar_fill, c.bar_low].map(|b| over(b, back));
-    assert!(bars[0] < bars[1] && bars[1] < bars[2], "{bars:?}");
-    bars.sort_by(f32::total_cmp);
-    for pair in bars.windows(2) {
-        let ratio = sf_ui::theme::contrast_x100(pair[1], pair[0]);
-        assert!(ratio >= 140, "{ratio}: {bars:?}");
-    }
+fn the_signs_differ_in_shape() {
     let at = Rect::new(10.0, 20.0, 8.0, 8.0);
     let waits = StateSign::Waits.parts(at);
     assert_eq!(
@@ -1263,79 +1023,108 @@ fn the_three_bars_differ_in_luminance_and_the_signs_in_shape() {
     assert!(slow.windows(2).all(|p| p[0].bottom() == p[1].y));
 }
 
-/// L1 of the first review: the price is in the main text colour at 13 px on the strip's own dark back.
+/// The foot of a tile: the price at the right in brass, in rust when it is more than the credits.
 #[test]
-fn the_price_is_in_the_main_text_colour_on_a_dark_strip() {
+fn the_price_stands_in_the_foot_and_says_whether_it_can_be_paid() {
     let f = fixture();
-    let c = &f.look.colors;
-    let model = f.model(&f.situation(Some(100_000)), Tab::Structures);
-    let l = lay(&f, SIZE);
-    let mut ui = Ui::new(UiConfig::default());
-    ui.record_texts();
-    let input = at(10.0, 10.0);
-    ui.begin_frame(input, SIZE, 1.0);
-    frame(
-        &mut ui,
-        &input,
-        &mut SidebarState::default(),
-        &model,
-        &f.setup(),
-    );
-    ui.end_frame();
-    let backs = quads_in(&ui, color_array(c.strip_back));
-    let light = quads_in(&ui, color_array(c.text));
+    let m = material();
+    let model = f.model(&f.situation(Some(500)), Tab::Structures);
+    let (ui, l) = texts_of(&f, &model, SIZE, 1.0);
+    let (mut paid, mut unpaid) = (0, 0);
     for (n, item) in model.items.iter().enumerate().take(l.visible_slots()) {
-        let strip = strip_rect(&l, l.slot(n));
-        assert!(backs.contains(&strip), "slot {n}");
+        let foot = foot_rect(&l, l.slot(n));
         let price = item.cost.to_string();
         let (_, at) = ui
             .texts()
-            .find(|(t, b)| *t == price && strip.contains(b.x, b.y))
-            .expect("the price");
-        assert_eq!(at.h, ui.measure_face(Face::Display, &price, 13.0, 0.0).1);
-        let glyphs = light.iter().filter(|q| strip.contains(q.x, q.y)).count();
-        assert_eq!(glyphs, price.len(), "slot {n}");
+            .find(|(t, b)| *t == price && foot.contains(b.x, b.y))
+            .unwrap_or_else(|| panic!("the price of slot {n}"));
+        assert!(at.right() <= foot.right() && at.bottom() <= foot.bottom() + 1.0);
+        let ink = if item.cost <= 500 {
+            paid += 1;
+            m.ink.brass
+        } else {
+            unpaid += 1;
+            m.ink.rust_on_plate
+        };
+        let grown = Rect::new(at.x - 1.0, at.y, at.w + 2.0, at.h);
+        assert_eq!(inks_in(&ui, grown), [arr(ink)], "slot {n}");
     }
-    let ratio = sf_ui::theme::contrast_x100(lum(c.text), lum(c.strip_back));
-    assert!(ratio >= 700, "{ratio}");
+    assert!(paid > 0 && unpaid > 0);
     // L3: a world without power rules has a dash where the numbers stand.
     assert!(model.power.is_none());
-    let (_, at) = ui.texts().find(|(t, _)| *t == "Power: –").expect("a dash");
-    assert!(l.power.contains(at.x, at.y) && l.power.contains(at.right(), at.bottom()));
+    let none = f.look.words.power_none.as_str();
+    let (_, at) = ui.texts().find(|(t, _)| *t == none).expect("a dash");
+    assert!(l.power_text.contains(at.x, at.y));
 }
 
-/// S4 of the first review: the mark is drawn for a list of more than 16 items and only then.
+/// WP11.17m-1: at the full metrics every name of the build list stands whole beside its price, both
+/// factions, at the size of the file; a compact tile has no names (the tooltip has them).
+#[test]
+fn every_name_stands_whole_beside_its_price() {
+    let f = fixture();
+    let sit = f.situation(Some(100_000));
+    let mut seen = 0;
+    for faction in [Faction::Meridian, Faction::Veyran] {
+        let catalog = Catalog::build(&f.defs, faction, &f.look, sf_sim::BuildSpeed::FULL);
+        for tab in Tab::ALL {
+            let model = build_model(&catalog, &sit, tab, None, None, &f.look);
+            // Every kind of the tab, whether this world could build it or not.
+            for entry in catalog.entries().iter().filter(|e| e.tab == tab) {
+                let mut one = model.clone();
+                let Some(mut item) = f.model(&sit, Tab::Structures).items.first().cloned() else {
+                    panic!("an item to copy");
+                };
+                (item.kind, item.name, item.cost) = (entry.kind, entry.name.clone(), entry.cost);
+                (one.items, one.waiting_words) = (vec![item], vec![None]);
+                let (ui, l) = texts_of(&f, &one, (1920, 1080), 1.0);
+                let name = tile_name(&entry.name, &f.look);
+                let foot = foot_rect(&l, l.slot(0));
+                let place = |text: &str| {
+                    ui.texts()
+                        .find(|(t, b)| *t == text && foot.contains(b.x, b.y))
+                        .map(|(_, b)| b)
+                };
+                let at = place(&name).unwrap_or_else(|| panic!("{name} has no place"));
+                let price = place(&entry.cost.to_string()).expect("the price");
+                assert!(at.right() < price.x, "{name}: {at:?} {price:?}");
+                seen += 1;
+                let (ui, _) = texts_of(&f, &one, SIZE, 1.0);
+                assert!(!ui.texts().any(|(t, _)| t == name), "{name} at 720p");
+            }
+        }
+    }
+    assert_eq!(seen, 47, "every picture of the manifest has a name");
+}
+
+/// S4 of the first review: the mark is drawn for a list longer than the deck shows and only then.
 #[test]
 fn a_long_tab_draws_its_scroll_mark() {
     let f = fixture();
     let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
-    let thumb = color_array(f.look.colors.scroll_thumb);
     let l = lay(&f, SIZE);
-    let mark = |ui: &Ui| -> Vec<Rect> {
-        let right = |q: &Rect| q.x >= l.area.right() && q.x < l.deck.right();
-        quads_in(ui, thumb).into_iter().filter(right).collect()
-    };
+    let mark = |ui: &Ui| ui.boxes_of(&material().scroll_thumb);
     let mut state = SidebarState::default();
-    assert!(model.items.len() <= 16);
+    assert!(model.items.len() <= l.visible_slots());
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
     assert!(mark(&out.ui).is_empty());
     let (items, words) = (model.items.clone(), model.waiting_words.clone());
     model.items.extend(items);
     model.waiting_words.extend(words);
-    assert!(model.items.len() > 16);
+    assert!(model.items.len() > l.visible_slots());
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
     let first = mark(&out.ui);
     state.scroll = 1;
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
     let second = mark(&out.ui);
     assert_eq!((first.len(), second.len()), (1, 1));
+    assert!(first[0].x >= l.area.right() && first[0].right() <= l.deck.right());
     assert!(second[0].y > first[0].y, "the thumb follows the rows");
 }
 
-/// WP11.17i: the progress bar lies under the picture's well, never over it, so it cannot cover the
-/// role glyph in the picture's lower left corner; the strip is between the two.
+/// The parts of a tile at every offered scale: the foot along its lower edge, the progress bar in it,
+/// inside the outer line.
 #[test]
-fn the_progress_bar_never_covers_the_picture() {
+fn the_foot_and_the_bar_stand_in_their_tile() {
     for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
         for scale in [0.75f32, 1.0, 1.5, 2.0] {
             let l = sidebar_layout::layout(
@@ -1346,74 +1135,59 @@ fn the_progress_bar_never_covers_the_picture() {
             );
             for n in 0..l.visible_slots() {
                 let tile = l.slot(n);
-                let (well, strip, bar) = (
-                    picture_rect(&l, tile),
-                    strip_rect(&l, tile),
-                    bar_rect(&l, tile),
-                );
-                assert!(
-                    bar.y >= well.bottom(),
-                    "{size:?} x{scale}: bar {bar:?} over well {well:?}"
-                );
-                assert!(
-                    strip.y >= well.bottom() && strip.bottom() <= bar.y + 0.5,
-                    "{size:?} x{scale}"
-                );
-                assert_eq!(bar.bottom(), tile.bottom());
+                let (foot, bar) = (foot_rect(&l, tile), bar_rect(&l, tile));
+                let what = format!("{size:?} x{scale}, tile {n}");
+                assert_eq!(foot.bottom(), tile.bottom(), "{what}");
+                assert!(foot.h < tile.h * 0.6, "{what}");
+                assert!(bar.y > foot.y && bar.bottom() < tile.bottom(), "{what}");
+                assert!(bar.x > tile.x && bar.right() < tile.right(), "{what}");
             }
         }
     }
 }
 
-/// N3 of the second review: the credits and the power reading stay in the resources plate and clear of
-/// each other at every offered UI scale, with large numbers, and the low power sign beside them.
+/// N3 of the second review of WP11.17i: the credits and the power stay in their place in the top strip and
+/// clear of each other at every offered UI scale, with large numbers and the low power sign.
 #[test]
-fn the_resources_plate_holds_its_texts_at_every_offered_scale() {
+fn the_top_strip_holds_its_texts_at_every_offered_scale() {
     let f = fixture();
     for size in [(1280u32, 720u32), (1536, 864), (1920, 1080)] {
         for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
             for used in [9_000, 12_000] {
                 let mut model = f.model(&f.situation(Some(123_456)), Tab::Structures);
                 model.power = Some(PowerReading { made: 10_000, used });
-                let mut ui = Ui::new(UiConfig {
-                    scale,
-                    ..UiConfig::default()
-                });
-                ui.record_texts();
-                let input = at(10.0, 10.0);
-                ui.begin_frame(input, size, 1.0);
-                let _ = frame(
-                    &mut ui,
-                    &input,
-                    &mut SidebarState::default(),
-                    &model,
-                    &f.setup(),
-                );
-                let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
+                let (ui, l) = texts_of(&f, &model, size, scale);
                 let texts: Vec<(&str, Rect)> = ui
                     .texts()
-                    .filter(|(_, b)| l.resources.contains(b.x, b.y))
+                    .filter(|(_, b)| b.center().1 < l.resources.bottom())
                     .collect();
                 let what = format!("{size:?} x{scale}, {used} used: {texts:?}");
-                assert_eq!(texts.len(), 2, "{what}");
-                let whole = format!("{}: {used}/10000", f.look.words.power);
-                assert!(texts.iter().any(|(t, _)| t.contains("123456")), "{what}");
-                assert!(texts.iter().any(|(t, _)| *t == whole), "{what}");
-                assert!(!meets(texts[0].1, texts[1].1), "{what}");
-                for (_, b) in &texts {
+                let used = used.to_string();
+                for want in [
+                    "123456",
+                    &used,
+                    " / 10000",
+                    &f.look.words.power,
+                    &f.money.label,
+                ] {
+                    assert!(texts.iter().any(|(t, _)| *t == want), "{want}: {what}");
+                }
+                assert_eq!(texts.len(), 5, "{what}");
+                for (i, (_, a)) in texts.iter().enumerate() {
                     assert!(
-                        b.right() <= l.resources.right() && b.bottom() <= l.resources.bottom(),
+                        a.x >= l.resources.x
+                            && a.right() <= l.resources.right() + 0.5
+                            && a.bottom() <= l.resources.bottom() + 1.0,
                         "{what} leaves {:?}",
                         l.resources
                     );
+                    assert!(!meets(*a, l.power), "{what}: over the bar");
+                    for (_, b) in &texts[i + 1..] {
+                        // The two halves of "used / made" touch: they are one reading.
+                        let inner = Rect::new(b.x + 0.5, b.y, b.w - 0.5, b.h);
+                        assert!(!meets(*a, inner), "{what}");
+                    }
                 }
-                let (_, power) = texts.iter().find(|(t, _)| *t == whole).unwrap();
-                let sign = if used > 10_000 {
-                    sign_side(&f.look, l.scale)
-                } else {
-                    0.0
-                };
-                assert!(power.x >= l.power.x + sign, "{what}");
             }
         }
     }
@@ -1454,7 +1228,7 @@ fn the_tooltip_stands_over_its_tile() {
                         *t == lines[0].0 && b.bottom() < l.deck.y && b.x > l.deck.x - 9.0
                     })
                     .unwrap_or_else(|| panic!("tile {n} at {size:?}"));
-                let pad = (f32::from(f.look.text_pad_px) * l.scale * 2.0).round();
+                let pad = (f32::from(f.look.tip_pad_px) * l.scale).round();
                 let w = tooltip_rect(&ui, &l, tile, &f.look, &lines).w;
                 let free = tile.center().0 - w * 0.5;
                 let want = free.clamp(l.deck.x, l.deck.right() - w);

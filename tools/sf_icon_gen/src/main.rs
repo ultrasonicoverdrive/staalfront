@@ -140,16 +140,14 @@ fn write_pictures(dir: Option<PathBuf>, hardware: bool, only: Option<&str>) -> E
 }
 
 /// `--sheet <dir>`: the contact sheets of the committed build pictures (WP11.17h), one per faction,
-/// `pictures_<faction>.png`: each tile-size picture at 1:1 and at 4 times, on the sidebar's tile back,
-/// the team area in a red player colour. Read from `assets/ui/pictures`; nothing is rendered.
+/// `pictures_<faction>.png`: each picture at 1:1 and at 4 times, the team area in a red
+/// player colour. Read from `assets/ui/pictures`; nothing is rendered.
 fn write_sheets(out: &std::path::Path) -> ExitCode {
     use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe, faction_word};
     let manifest = Manifest::embedded();
-    let size = Recipe::embedded().tile_size();
-    let back = sf_data::sidebar_look::SidebarLook::embedded()
-        .colors
-        .tile_back;
-    let well = [back.0, back.1, back.2];
+    let size = Recipe::embedded().largest();
+    // A finished picture has no see-through pixel: what lies under it does not show.
+    let well = [0, 0, 0];
     let tint = [190, 60, 50];
     let dir = PathBuf::from("assets").join(PICTURE_DIR);
     let mut factions: Vec<_> = manifest.pictures.iter().map(|e| e.faction).collect();

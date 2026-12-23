@@ -202,7 +202,7 @@
             row_px: 17,
             text_px: 14,
             // The queue: the front item large, the others small.
-            queue_gap_px: 4,
+            queue_gap_px: 3,
             front_px: (72, 57),
             next_px: (44, 38),
             next_gap_px: 4,
@@ -238,7 +238,7 @@
             price_px: 14,
             count_px: 14,
             percent_px: 18,
-            percent_at_px: 14,
+            percent_at_px: 17,
             why_px: 12,
         ),
         // The top strip: the height of its row, how far the fade reaches, the distance of the texts from
@@ -252,11 +252,11 @@
             text_px: 16,
             label_px: 13,
             gap_px: 12,
-            power_px: (100, 8),
+            power_px: (94, 8),
             power_segments: 10,
         ),
         // The mission text and the notices: the width and the height of one line, the size of the text.
-        mission: (width_px: 240, line_px: 20, text_px: 16),
+        mission: (width_px: 300, line_px: 20, text_px: 16),
         notice: (width_px: 480, line_px: 24, text_px: 16),
     ),
 )

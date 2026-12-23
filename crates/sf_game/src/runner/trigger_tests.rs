@@ -155,7 +155,8 @@ fn a_mission_that_says_where_to_look_wins_over_the_opening() {
     let deck = r.has_deck();
     r.hud
         .centre_camera(&mut expected, ford, r.viewport, 1.0, deck);
-    assert_eq!(r.camera.focus(), expected.focus());
+    let off = (r.camera.focus() - expected.focus()).length();
+    assert!(off < 1e-6, "{off} m from the ford");
     assert!((r.camera.focus() - base).length() > 50.0);
 }
 

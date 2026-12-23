@@ -688,7 +688,7 @@ fn a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one() {
     lands_at(&mut r, 360.0);
     r.apply_to_game(vec![Outcome::StartMatch]);
     assert!(r.has_deck() && r.sidebar_model().is_some());
-    lands_at(&mut r, 276.0);
+    lands_at(&mut r, 274.0);
     assert!(r.options.replay.is_none(), "a new match is no replay");
     assert!(r.replay.is_none());
     assert!(r.replay_hud().is_none());

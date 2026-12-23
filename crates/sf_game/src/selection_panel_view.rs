@@ -214,9 +214,10 @@ fn fit_one(
     let mut h = d.px(s.row_at_px) + (rows[0].len() + rows[1].len()) as f32 * row + pad;
     if queue > 0 {
         h += d.px(s.front_px.1) + 2.0 * gap;
-        // The picture gives way before the queue is no more than its front and a number.
-        let least = if picture.is_some() { queue.min(4) } else { 1 };
-        if queue_places(queue, room, d) < least {
+        // The picture gives way before the queue is no more than its front and a number; and there is
+        // always a place for that number.
+        let least = if picture.is_some() { 4 } else { 2 };
+        if queue_places(queue, room, d) < queue.min(least) {
             return None;
         }
     }
@@ -387,8 +388,7 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
         }
         ui.painted(rect, &m.tile_edge, Cut::None);
     }
-    // A slot with room for the front alone has no place left that could count the rest.
-    if tiles.len() > shown && small(shown).right() <= at.0 + room + 0.5 {
+    if tiles.len() > shown {
         rest(ui, small(shown), tiles.len() - shown, d);
     }
 }

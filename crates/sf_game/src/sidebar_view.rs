@@ -614,7 +614,7 @@ fn draw_tile(
     let ink = if item.affordable {
         m.ink.brass
     } else {
-        m.ink.rust
+        m.ink.rust_on_plate
     };
     write(ui, price_at, &price, price_px, ink);
     if deck.tile_names {

@@ -8,7 +8,8 @@
 //! any alpha in the pipeline) and with a white and a black team colour (where those differ is the
 //! team area, the mask). The post step ([`finish`]) has no GPU and no floats: it crops to the
 //! model, filters it down into the picture with the recipe's fill, keeps `saturation_pct` of the
-//! saturation, adds the soft ground shadow and the one-pixel dark rim. Its output depends only on
+//! saturation, adds the soft ground shadow and the one-pixel dark rim; [`stage`] lays that on its ground,
+//! in its light (WP11.17m-1). Its output depends only on
 //! the drawn bytes, so the same drawing always gives the same file; different adapters do not draw
 //! the same bytes (see the pipeline page), which is why staleness is judged by the inputs' hash.
 //!
@@ -391,6 +392,7 @@ pub fn finish(
     } else {
         u64::from(height) * u64::from(recipe.shadow.height_pct) / 100 / 2
     };
+    let raise = u64::from(height) * u64::from(recipe.raise_pct) / 100;
     let fill = u64::from(recipe.fill_pct);
     let (bw, bh) = (u64::from(x1 - x0), u64::from(y1 - y0));
     let avail_w = u64::from(width) * fill / 100;
@@ -407,7 +409,10 @@ pub fn finish(
     let oy = if cropped {
         u64::from(height) - out_h
     } else {
-        (u64::from(height) - out_h - shadow_room) / 2
+        // Over the middle, with a row above it for its rim.
+        ((u64::from(height) - out_h - shadow_room) / 2)
+            .saturating_sub(raise)
+            .max(2)
     };
     let area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
     let mut color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
@@ -422,16 +427,173 @@ pub fn finish(
     })
 }
 
+/// `a` to `b` by `t` of 4096.
+fn lerp(a: i64, b: i64, t: i64) -> i64 {
+    a + (b - a) * t / 4096
+}
+
+/// 0 to 4096 over `t` of 4096, slow at both ends.
+fn smooth(t: i64) -> i64 {
+    let t = t.clamp(0, 4096);
+    t * t / 4096 * (3 * 4096 - 2 * t) / 4096
+}
+
+/// Soft spots `cell` pixels large at a pixel: -2048 to 2048, from the hash of the four lattice points
+/// round it.
+fn spots(x: u32, y: u32, cell: u32, seed: u32) -> i64 {
+    let at = |cx: u32, cy: u32| -> i64 {
+        let mut h = seed ^ cx.wrapping_mul(0x9E37_79B1) ^ cy.wrapping_mul(0x85EB_CA77);
+        h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+        i64::from((h ^ (h >> 15)) & 4095) - 2048
+    };
+    let (cx, cy) = (x / cell, y / cell);
+    let part = |v: u32| smooth(i64::from(v % cell) * 4096 / i64::from(cell));
+    let (tx, ty) = (part(x), part(y));
+    let top = lerp(at(cx, cy), at(cx + 1, cy), tx);
+    let low = lerp(at(cx, cy + 1), at(cx + 1, cy + 1), tx);
+    lerp(top, low, ty)
+}
+
+/// The colour of the ground at a pixel of a `width x height` picture, in 1/16 of a grey level.
+fn ground_at(x: u32, y: u32, width: u32, height: u32, g: &sf_data::pictures::Ground) -> [i64; 3] {
+    // The middle of the pixel, in 1/4096 of the picture.
+    let u = (i64::from(x) * 2 + 1) * 2048 / i64::from(width);
+    let v = (i64::from(y) * 2 + 1) * 2048 / i64::from(height);
+    let pct = |p: u8| i64::from(p) * 4096 / 100;
+    let earth = smooth((v - pct(g.from_pct)) * 4096 / (pct(g.to_pct) - pct(g.from_pct)));
+    let foot = smooth((v - pct(g.to_pct)) * 4096 / (4096 - pct(g.to_pct)).max(1));
+    // The pool: a soft bell, (1 - d / 8)^8 of the squared distance in radii.
+    let far = |p: i64, at: u8, r: u8| {
+        let d = (p - pct(at)) * 4096 / pct(r);
+        d * d / 4096
+    };
+    let d =
+        far(u, g.pool_at_pct.0, g.pool_radius_pct.0) + far(v, g.pool_at_pct.1, g.pool_radius_pct.1);
+    let mut bell = (4096 - d / 8).max(0);
+    for _ in 0..3 {
+        bell = bell * bell / 4096;
+    }
+    let pool = lerp(i64::from(g.pool_low_pct), i64::from(g.pool_high_pct), 0) * 4096 / 100
+        + (i64::from(g.pool_high_pct) - i64::from(g.pool_low_pct)) * bell / 100;
+    let grain = |(cell, levels): (u8, u8), seed: u32| {
+        spots(x, y, u32::from(cell), seed) * i64::from(levels) * 16 / 4096
+    };
+    let speck = grain(g.grain.0, g.seed) + grain(g.grain.1, g.seed ^ 0x5F35);
+    let speck = speck * ((v - pct(g.grain_from_pct)) * 2).clamp(0, 4096) / 4096;
+    let of = |h: u8, e: u8, f: u8| {
+        let c = lerp(
+            lerp(i64::from(h) * 16, i64::from(e) * 16, earth),
+            i64::from(f) * 16,
+            foot,
+        );
+        c * pool / 4096 + speck
+    };
+    [
+        of(g.haze.0, g.earth.0, g.foot.0),
+        of(g.haze.1, g.earth.1, g.foot.1),
+        of(g.haze.2, g.earth.2, g.foot.2),
+    ]
+}
+
+/// The outline `alpha` (`width` to a row), softened by three box means of `2 r + 1` pixels each way.
+fn soften(alpha: &[u8], width: usize, r: usize) -> Vec<u32> {
+    let mut a: Vec<u32> = alpha.iter().map(|&v| u32::from(v) * 16).collect();
+    let height = a.len() / width;
+    let n = (2 * r + 1) as u32;
+    for _ in 0..3 {
+        for (count, len, step, line) in [(height, width, 1, width), (width, height, width, 1)] {
+            for i in 0..count {
+                let row: Vec<u32> = (0..len).map(|k| a[i * line + k * step]).collect();
+                for k in 0..len {
+                    let sum: u32 = row[k.saturating_sub(r)..(k + r + 1).min(len)].iter().sum();
+                    a[i * line + k * step] = sum / n;
+                }
+            }
+        }
+    }
+    a
+}
+
+/// Lays the cut-out `pic` on its ground (WP11.17m-1): the ground, the shadow the model throws on it, the
+/// model in the light of the picture, and the whole a little sharper. The result has no see-through
+/// pixel. The mask gets the same light, so the team area keeps the shape of the model.
+pub fn stage(pic: &mut Picture, recipe: &Recipe) {
+    let (w, h) = (pic.width as usize, pic.height as usize);
+    let (t, g) = (&recipe.thrown, &recipe.grade);
+    let outline: Vec<u8> = pic.color.chunks_exact(4).map(|p| p[3]).collect();
+    let soft = soften(&outline, w, usize::from(t.blur_px));
+    let gain = [g.gain_pct.0, g.gain_pct.1, g.gain_pct.2].map(i64::from);
+    let mut flat = vec![[0i64; 3]; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let from = (
+                x.checked_sub(usize::from(t.right_px)),
+                y.checked_sub(usize::from(t.down_px)),
+            );
+            let shade = match from {
+                (Some(sx), Some(sy)) => i64::from(soft[sy * w + sx]),
+                _ => 0,
+            };
+            let left = 16 * 255 * 100 - shade * i64::from(t.alpha_pct);
+            let ground = ground_at(x as u32, y as u32, pic.width, pic.height, &recipe.ground);
+            // From the upper left corner (0) to the lower right one (4096).
+            let along = (x * 2048 / w + y * 2048 / h) as i64;
+            let key = lerp(
+                i64::from(g.key_pct) * 64,
+                i64::from(g.key_far_pct) * 64,
+                along,
+            );
+            let lit = |v: u8, c: usize| i64::from(v) * 16 * key / 6400 * gain[c] / 100;
+            let a = i64::from(pic.color[i * 4 + 3]);
+            for c in 0..3 {
+                let under = ground[c] * left / (16 * 255 * 100);
+                let model = lit(pic.color[i * 4 + c], c).min(255 * 16);
+                flat[i][c] = (model * a + under * (255 - a)) / 255;
+                let m = lit(pic.mask[i * 4 + c], c);
+                pic.mask[i * 4 + c] = ((m + 8) / 16).clamp(0, 255) as u8;
+            }
+        }
+    }
+    // Sharper: what a pixel has over the mean of its 3 x 3 (1 2 1 each way), `sharpen_pct` of it more.
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..3 {
+                let mut mean = 0;
+                for (dy, wy) in [(0usize, 1i64), (1, 2), (2, 1)] {
+                    for (dx, wx) in [(0usize, 1i64), (1, 2), (2, 1)] {
+                        let sy = (y + dy).saturating_sub(1).min(h - 1);
+                        let sx = (x + dx).saturating_sub(1).min(w - 1);
+                        mean += flat[sy * w + sx][c] * wx * wy;
+                    }
+                }
+                let v = flat[y * w + x][c];
+                let v = v + (v - mean / 16) * i64::from(g.sharpen_pct) / 100;
+                pic.color[(y * w + x) * 4 + c] = ((v + 8) / 16).clamp(0, 255) as u8;
+            }
+            pic.color[(y * w + x) * 4 + 3] = 255;
+        }
+    }
+}
+
 /// The glyph of a picture `height` pixels high: the strategic icon `icon` (`side x side` straight
 /// RGBA, the 64 x 64 of `assets/icons`) filtered down by area to `height * pct / 100` pixels square.
+/// In the two colours of `badge`: what is light in the icon the disc's, what is dark the sign's.
 /// `(side, rgba)`.
-pub fn glyph_pixels(icon: &[u8], icon_side: u32, height: u32, pct: u8) -> (u32, Vec<u8>) {
+pub fn glyph_pixels(
+    icon: &[u8],
+    icon_side: u32,
+    height: u32,
+    pct: u8,
+    badge: &sf_data::pictures::Badge,
+) -> (u32, Vec<u8>) {
     let side = (height * u32::from(pct) / 100).max(1);
     let img: Vec<[u8; 4]> = icon
         .chunks_exact(4)
         .map(|p| [p[0], p[1], p[2], p[3]])
         .collect();
-    let out = resample(
+    let mut out = resample(
         &img,
         icon_side,
         (0, 0, icon_side, icon_side),
@@ -439,22 +601,32 @@ pub fn glyph_pixels(icon: &[u8], icon_side: u32, height: u32, pct: u8) -> (u32, 
         side,
         (0, 0, side, side),
     );
+    let (disc, sign) = (badge.disc, badge.sign);
+    for p in out.chunks_exact_mut(4) {
+        let l =
+            (77 * i64::from(p[0]) + 150 * i64::from(p[1]) + 29 * i64::from(p[2])) * 4096 / 65280;
+        let mix = |s: u8, d: u8| lerp(i64::from(s), i64::from(d), l) as u8;
+        p[0] = mix(sign.0, disc.0);
+        p[1] = mix(sign.1, disc.1);
+        p[2] = mix(sign.2, disc.2);
+    }
     (side, out)
 }
 
-/// Where the glyph of a `width x height` picture lies: its top-left corner, one pixel per 44 of
-/// height in from the bottom-left corner.
-pub fn glyph_at(height: u32, side: u32) -> (u32, u32) {
+/// Where the glyph of a picture `height` high lies: its top-left corner, one pixel per 44 of height in
+/// from the left edge and `up_pct` of the height (at least that pixel) over the lower one.
+pub fn glyph_at(height: u32, side: u32, up_pct: u8) -> (u32, u32) {
     let pad = (height / 44).max(1);
-    (pad, height.saturating_sub(side + pad))
+    let up = (height * u32::from(up_pct) / 100).max(pad);
+    (pad, height.saturating_sub(side + up))
 }
 
-/// Bakes the role's strategic icon into the bottom-left corner of `pic` (WP11.17h fix round): the
+/// Bakes the role's strategic icon at the left of `pic` (WP11.17h fix round): the
 /// glyph over the picture, and the team mask cleared under it (so the player's tint does not lie
 /// over the sign). See [`glyph_pixels`].
-pub fn bake_glyph(pic: &mut Picture, icon: &[u8], icon_side: u32, pct: u8) {
-    let (side, g) = glyph_pixels(icon, icon_side, pic.height, pct);
-    let (gx, gy) = glyph_at(pic.height, side);
+pub fn bake_glyph(pic: &mut Picture, icon: &[u8], icon_side: u32, recipe: &Recipe) {
+    let (side, g) = glyph_pixels(icon, icon_side, pic.height, recipe.glyph_pct, &recipe.badge);
+    let (gx, gy) = glyph_at(pic.height, side, recipe.glyph_up_pct);
     for y in 0..side.min(pic.height - gy) {
         for x in 0..side.min(pic.width - gx) {
             let s = ((y * side + x) * 4) as usize;
@@ -511,6 +683,9 @@ pub struct Made {
     pub entry: sf_data::pictures::Entry,
     /// `(file name, png bytes, picture)` per size, in the recipe's order.
     pub files: Vec<(String, Vec<u8>, Picture)>,
+    /// Where the model with its rim and its ground shadow is in each of them, `(x0, y0, x1, y1)`: a
+    /// finished picture has no see-through pixel to measure it by.
+    pub boxes: Vec<(u32, u32, u32, u32)>,
 }
 
 /// Renders every picture the shipped definitions ask for, from the files under `assets`, with the
@@ -547,6 +722,7 @@ pub fn generate(
         .map_err(|e| format!("{}: {e:?}", w.model))?;
         let drawn = draw(&mut renderer, &model, &recipe, lighting).map_err(|e| e.to_string())?;
         let mut files = Vec::new();
+        let mut boxes = Vec::new();
         let top = recipe.crop_pct(&w.role, w.category);
         let glyph = recipe.glyph(&w);
         let icon = match &glyph {
@@ -563,11 +739,14 @@ pub fn generate(
         for &(sw, sh) in &recipe.sizes {
             let mut pic = finish(&drawn, &recipe, u32::from(sw), u32::from(sh), top)
                 .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
+            let cut_out = alpha_box(pic.width, pic.height, &pic.color);
+            stage(&mut pic, &recipe);
             if let Some(img) = &icon {
-                bake_glyph(&mut pic, &img.pixels, img.width, recipe.glyph_pct);
+                bake_glyph(&mut pic, &img.pixels, img.width, &recipe);
             }
             let png = sf_render::texture::encode_png(pic.width, pic.height * 2, &pic.stacked());
             files.push((p::picture_file(&w.file, (sw, sh)), png, pic));
+            boxes.extend(cut_out);
         }
         let hash = p::input_hash_on_disk(
             assets,
@@ -591,6 +770,7 @@ pub fn generate(
                 pngs,
             },
             files,
+            boxes,
         });
     }
     Ok(out)
@@ -648,8 +828,8 @@ pub fn composite(p: &Picture, well: [u8; 3], tint: [u8; 3]) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// The contact sheet of `pictures` (name, picture): per picture the tile size at 1:1 and the same
-/// pixels at 4 times (each pixel a 4 x 4 block), on `well`, the team area in `tint`; four per row.
+/// The contact sheet of `pictures` (name, picture): per picture its pixels at 1:1 and the same
+/// at 4 times (each pixel a 4 x 4 block), on `well`, the team area in `tint`; four per row.
 /// Returns width, height and RGBA.
 pub fn contact_sheet(
     pictures: &[(String, Picture)],
@@ -660,7 +840,7 @@ pub fn contact_sheet(
     const PER_ROW: u32 = 4;
     let (pw, ph) = pictures
         .first()
-        .map_or((60, 44), |(_, p)| (p.width, p.height));
+        .map_or((240, 176), |(_, p)| (p.width, p.height));
     let cell_w = GAP + pw + GAP + 4 * pw + GAP;
     let cell_h = GAP + 4 * ph + GAP;
     let rows = (pictures.len() as u32).div_ceil(PER_ROW).max(1);

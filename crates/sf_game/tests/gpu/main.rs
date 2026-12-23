@@ -41,3 +41,11 @@ mod shadow_screenshot;
 mod sidebar_screenshot;
 mod silo_screenshot;
 mod storage_screenshot;
+
+/// The colour in the middle of a bar's fill (its paint runs from light to dark, `hud_material.ron`): the
+/// mean of the two inner stops.
+fn fill_colour(look: &sf_ui::BoxLook) -> (u8, u8, u8, u8) {
+    let (a, b) = (look.paint[1].1, look.paint[2].1);
+    let mean = |a: u8, b: u8| a / 2 + b / 2;
+    (mean(a.0, b.0), mean(a.1, b.1), mean(a.2, b.2), 255)
+}

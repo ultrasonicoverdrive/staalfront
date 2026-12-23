@@ -26,7 +26,7 @@ use sf_game::playfield::{
 use sf_game::roster::Roster;
 use sf_game::sidebar::{self, Catalog, Situation, Tab};
 use sf_game::sidebar_layout;
-use sf_game::sidebar_pictures::{self, Pictures, TilePictures};
+use sf_game::sidebar_pictures::{self, PictureSet, Pictures};
 use sf_game::sidebar_view::{self, SidebarState};
 use sf_game::sim_snapshot::SimSnapshot;
 use sf_render::camera::DVec2;
@@ -262,8 +262,7 @@ impl Scene {
         let mut ui = Ui::new(UiConfig::default());
         let set = pictures.map(|tint| {
             let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-            let set =
-                TilePictures::load(&assets, &self.defs, Faction::Meridian, ui.atlas_mut()).unwrap();
+            let set = PictureSet::load(&assets, &mut ui).unwrap();
             (set, tint)
         });
         let input = UiInput::default();
@@ -278,9 +277,11 @@ impl Scene {
             minimap: true,
         };
         let mut state = SidebarState { tab, scroll: 0 };
-        let pictures = set
-            .as_ref()
-            .map(|(set, tint)| Pictures { set, tint: *tint });
+        let pictures = set.as_ref().map(|(set, tint)| Pictures {
+            set,
+            faction: Faction::Meridian,
+            tint: *tint,
+        });
         sidebar_view::frame_with_pictures(&mut ui, &input, &mut state, &model, &setup, pictures);
         ui.end_frame();
         r.upload_units(&self.instancer);
@@ -324,7 +325,8 @@ fn opaque(c: (u8, u8, u8)) -> (u8, u8, u8, u8) {
 
 #[test]
 fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
-    let look = SidebarLook::embedded();
+    let m = sf_game::hud_material::shipped();
+    let [good, low] = [&m.bar_good, &m.bar_low].map(crate::fill_colour);
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
@@ -361,72 +363,56 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     });
     let structures = scene.shoot(&mut r, &cam, Tab::Structures);
     save(&format!("sidebar_t{t0:05}_structures.png"), &structures);
-    let plant = scene
-        .catalog
-        .entry(scene.kind("power_plant"))
-        .unwrap()
-        .clone();
+    // Of an item that is not being built (that one is dimmed under its figures): the barracks.
+    let house = scene.catalog.entry(scene.kind("barracks")).unwrap().clone();
     assert!(
-        count_in(&structures, col, opaque(plant.picture.color), 6) > 400,
-        "the picture of the power plant"
+        count_in(&structures, col, opaque(house.picture.color), 6) > 400,
+        "the picture of the barracks"
     );
     assert!(
-        count_in(&structures, bar_strip(0), look.colors.bar_fill, 60) > 10,
+        count_in(&structures, bar_strip(0), good, 45) > 10,
         "the progress bar of the plant"
     );
-    assert_eq!(
-        count_in(&structures, bar_strip(0), look.colors.bar_waiting, 30),
-        0
-    );
-    // The shown tab carries the accent underline (fix round of WP11.17a: tabs are steel plates of
-    // the theme), the others do not.
-    let accent = sf_ui::Theme::embedded().accents.ochre;
-    let accent = (accent.0, accent.1, accent.2, 255);
-    let strip = |t: Rect| Rect::new(t.x, t.bottom() - 5.0, t.w, 5.0);
+    assert_eq!(count_in(&structures, bar_strip(0), low, 45), 0);
+    // The shown tab has the brass foot (WP11.17m-1), the others do not.
+    let brass = crate::fill_colour(&m.foot);
+    let strip = |t: Rect| Rect::new(t.x, t.bottom() - 3.0, t.w, 3.0);
     let tabs = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).tabs;
-    let shown = count_in(&structures, strip(tabs[0]), accent, 6);
-    assert!(shown > 150, "the underline of the shown tab: {shown} px");
+    let shown = count_in(&structures, strip(tabs[0]), brass, 60);
+    assert!(shown > 100, "the foot of the shown tab: {shown} px");
     for t in &tabs[1..] {
-        assert_eq!(count_in(&structures, strip(*t), accent, 6), 0);
+        assert_eq!(count_in(&structures, strip(*t), brass, 60), 0);
     }
-    // The world is what it was outside the column: the buildings are drawn left of it.
-    let world_part = Rect::new(0.0, 0.0, col.x, H as f32);
-    assert!(count_in(&structures, world_part, look.colors.tile_back, 6) == 0);
-
     // The infantry tab: both riflemen in the queue, the front one with its progress.
     let infantry = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("sidebar_t{t0:05}_infantry.png"), &infantry);
-    let rifle_entry = scene.catalog.entry(rifle).unwrap().clone();
-    assert!(count_in(&infantry, col, opaque(rifle_entry.picture.color), 6) > 400);
-    assert!(count_in(&infantry, bar_strip(0), look.colors.bar_fill, 60) > 10);
-    // The queue count: the badge's dark back in the corner of a picture (it shows through the
-    // picture, so the match is loose); the rifleman is queued twice, the scout not at all.
+    let scout_entry = scene.catalog.entry(scene.kind("scout")).unwrap().clone();
+    assert!(count_in(&infantry, col, opaque(scout_entry.picture.color), 6) > 400);
+    assert!(count_in(&infantry, bar_strip(0), good, 45) > 10);
+    // The queue count: the chip's dark back in the corner of a tile (it is a little see-through, so the
+    // match is loose); the rifleman is queued twice, the scout not at all.
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let corner = |n: usize| {
         let slot = layout.slot(n);
-        Rect::new(slot.right() - 14.0, slot.y + 1.0, 12.0, 12.0)
+        Rect::new(slot.right() - 18.0, slot.y + 5.0, 13.0, 14.0)
     };
-    let dark = (
-        look.colors.badge_back.0,
-        look.colors.badge_back.1,
-        look.colors.badge_back.2,
-        255,
-    );
-    let badge = count_in(&infantry, corner(0), dark, 130);
+    let dark = m.chip.paint[0].1;
+    let dark = (dark.0, dark.1, dark.2, 255);
+    let badge = count_in(&infantry, corner(0), dark, 60);
     assert!(
         badge > 30,
         "the queue count of the rifleman: {badge} dark pixels"
     );
     assert_eq!(
-        count_in(&infantry, corner(3), dark, 130),
+        count_in(&infantry, corner(3), dark, 60),
         0,
         "none for the scout"
     );
     // The structures' pictures are not on this tab.
     assert_eq!(
-        count_in(&infantry, col, opaque(plant.picture.color), 0),
+        count_in(&infantry, col, opaque(house.picture.color), 0),
         0,
-        "no power plant on the infantry tab"
+        "no barracks on the infantry tab"
     );
 
     // 500 credits are left for a tank that costs 700: the workshop waits.
@@ -437,24 +423,25 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     let vehicles = scene.shoot(&mut r, &cam, Tab::Vehicles);
     save(&format!("sidebar_t{t1:05}_vehicles_waiting.png"), &vehicles);
     assert!(
-        count_in(&vehicles, bar_strip(1), look.colors.bar_waiting, 40) > 10,
+        count_in(&vehicles, bar_strip(1), low, 45) > 5,
         "the bar of the tank turns to the waiting colour"
     );
     assert_eq!(
-        count_in(&vehicles, bar_strip(1), look.colors.bar_fill, 20),
+        count_in(&vehicles, bar_strip(1), good, 45),
         0,
         "nothing advances"
     );
-    let tank_entry = scene.catalog.entry(tank).unwrap().clone();
-    assert!(count_in(&vehicles, col, opaque(tank_entry.picture.color), 6) > 400);
-
     // The vessels tab: no shipyard stands, so the tab says what it needs and shows no tile.
     let vessels = scene.shoot(&mut r, &cam, Tab::Vessels);
     save(&format!("sidebar_t{t1:05}_vessels.png"), &vessels);
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    assert_eq!(count_in(&vessels, layout.area, look.colors.tile_back, 4), 0);
     assert!(
-        count_in(&vessels, layout.area, look.colors.text_dim, 40) > 30,
+        count_in(
+            &vessels,
+            layout.area,
+            opaque((m.ink.dim.0, m.ink.dim.1, m.ink.dim.2)),
+            40
+        ) > 30,
         "the hint"
     );
     // And the structures tab again at this tick, the plant done: its bar is gone.
@@ -466,22 +453,22 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
 /// a snapshot of the real simulation (`SetRepeat` through the world, `Situation::read`, `sidebar::model`).
 #[test]
 fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_factory_repeats() {
-    let look = SidebarLook::embedded();
+    let m = sf_game::hud_material::shipped();
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
     let barracks = scene.id_of("barracks");
     let rifle = scene.kind("rifleman");
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    let lit = opaque((
-        look.colors.tool_active.0,
-        look.colors.tool_active.1,
-        look.colors.tool_active.2,
-    ));
-    let picture_corner = |n: usize| {
+    // The sign stands in the chip in the top right corner, before the count, in the brass ink.
+    let lit = opaque((m.ink.brass.0, m.ink.brass.1, m.ink.brass.2));
+    let chip = |n: usize| {
         let slot = layout.slot(n);
-        Rect::new(slot.x + 1.0, slot.y + 1.0, 30.0, 14.0)
+        Rect::new(slot.center().0, slot.y + 4.0, slot.w * 0.5 - 4.0, 18.0)
     };
+    let foot = crate::fill_colour(&m.foot);
+    let lit_px =
+        |img: &Rgba8, b: Rect| count_in(img, Rect::new(b.x, b.bottom() - 4.0, b.w, 4.0), foot, 60);
     for _ in 0..2 {
         scene.command(Command::QueueUnit {
             factory: barracks,
@@ -495,8 +482,8 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     // Repeat off: the button is at rest and the item has no sign.
     let off = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("sidebar_t{t0:05}_repeat_off.png"), &off);
-    assert_eq!(bracket_px(&off, layout.repeat), 0);
-    assert_eq!(count_in(&off, picture_corner(0), lit, 6), 0);
+    assert_eq!(lit_px(&off, layout.repeat), 0);
+    assert_eq!(count_in(&off, chip(0), lit, 40), 0);
 
     scene.command(Command::SetRepeat {
         factory: barracks,
@@ -510,46 +497,15 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     });
     let on = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("sidebar_t{t1:05}_repeat_on.png"), &on);
-    let button = bracket_px(&on, layout.repeat);
-    assert!(button > 80, "the button is lit: {button} bracket px");
-    let sign = count_in(&on, picture_corner(0), lit, 6);
-    assert!(sign > 40, "the loop sign on the rifleman: {sign} px");
-    // The label is readable and sits below the sign: no letter ink (text colour) in the band under the
-    // sign (a label centred in the whole picture has its capitals there), plenty of it further down.
-    // The text colour of the look (WP11.17a moved it to the theme's off-white).
-    let ink = look.colors.text;
-    let slot0 = layout.slot(0);
-    let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, slot0.w - 20.0, 14.0);
-    assert_eq!(count_in(&on, band, ink, 40), 0, "label ink under the sign");
-    // WP11.17i: on a compact 52 px tile with a count badge and the loop sign, the label RIFLE would meet
-    // the badge, so it gives way (`draw_tile_under`): none of it is drawn, and the name is the tooltip's.
-    let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, slot0.w - 2.0, 20.0);
-    let label_ink = count_in(&on, below, ink, 40);
-    assert!(
-        label_ink < 20,
-        "the label gave way to the badge: {label_ink} px"
-    );
+    let button = lit_px(&on, layout.repeat);
+    assert!(button > 30, "the button is lit: {button} px of its foot");
+    let sign = count_in(&on, chip(0), lit, 40);
+    assert!(sign > 10, "the loop sign on the rifleman: {sign} px");
     // The scout is not queued: no sign on it.
-    assert_eq!(count_in(&on, picture_corner(3), lit, 6), 0);
+    assert_eq!(count_in(&on, chip(3), lit, 40), 0);
     // On the structures tab there is no factory to act on: the button is dim again.
     let other = scene.shoot(&mut r, &cam, Tab::Structures);
-    assert_eq!(bracket_px(&other, layout.repeat), 0);
-}
-
-/// The pixels of the theme's corner brackets in the four 8 x 8 corners of `rect`: a mode that is
-/// on is the pressed steel plate with four brackets (fix round of WP11.17a; no accent fill).
-fn bracket_px(img: &Rgba8, rect: Rect) -> usize {
-    let b = sf_ui::Theme::embedded().states.bracket;
-    let s = 8.0;
-    [
-        (rect.x, rect.y),
-        (rect.right() - s, rect.y),
-        (rect.x, rect.bottom() - s),
-        (rect.right() - s, rect.bottom() - s),
-    ]
-    .into_iter()
-    .map(|(x, y)| count_in(img, Rect::new(x, y, s, s), (b.0, b.1, b.2, 255), 6))
-    .sum()
+    assert_eq!(lit_px(&other, layout.repeat), 0);
 }
 
 /// WP11.17h fix round: the build pictures through the real renderer (the path the game takes,
@@ -579,25 +535,25 @@ fn the_sidebar_shows_the_build_pictures_through_the_renderer() {
         &format!("sidebar_t{t:05}_structures_pictures.png"),
         &pictures,
     );
-    let plant = scene
+    let house = scene
         .catalog
         .entry(scene.kind("power_plant"))
         .unwrap()
         .clone();
-    let plant_tiles = count_in(&tiles, col, opaque(plant.picture.color), 6);
-    let plant_pictures = count_in(&pictures, col, opaque(plant.picture.color), 6);
+    let plant_tiles = count_in(&tiles, col, opaque(house.picture.color), 6);
+    let plant_pictures = count_in(&pictures, col, opaque(house.picture.color), 6);
     assert!(plant_tiles > 400, "the coloured well: {plant_tiles} px");
     assert!(
         plant_pictures < 40,
         "the coloured well is gone: {plant_pictures} px"
     );
     // The team areas: where the red and the blue tint give different pixels, all of them in the
-    // wells of the shown items (the upper part of a tile, above its strip).
+    // tiles of the shown items.
     let lay = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let wells: Vec<Rect> = (0..10)
         .map(|n| {
             let t = lay.slot(n);
-            Rect::new(t.x, t.y, t.w, (t.h * 0.7).ceil())
+            Rect::new(t.x, t.y, t.w, t.h)
         })
         .collect();
     let mut team = 0;
