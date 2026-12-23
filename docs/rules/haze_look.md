@@ -5,6 +5,10 @@ the fog of war. Nothing here reads or writes `sf_sim`; no checksum depends on it
 `assets/config/haze_look.ron`; off draws the old picture bit for bit. The colours are per light preset (`light_look.ron`,
 `haze: (colour, sun_tint)`), because light and grade are per mission.
 
+**Since WP11.18b no screen of the game is hazed** (level ground, zoom 0 and up, 16:9 to 32:9): the haze is for a low camera (a
+mission's `CameraTo`) and the horizon. See "WP11.18b" below. What this file says about haze at the game's zooms, the discs round the
+units and their colours is how it was from WP11.11k-2 to WP11.18b.
+
 ## What it does
 
 For a point of the world at distance `d` from the eye, with the camera focused `f` metres away (the eye-to-pivot distance the game
@@ -37,6 +41,12 @@ the inverse view-projection. Three states, three entry points of `composite.wgsl
 Smoke is drawn after the composite, so `smoke.wgsl` applies the same `haze_amount` / `fog_explored` / `haze_colour` (text-compared by
 a test) once per puff, at the puff's middle, to the puff's colour before the alpha. Glow particles are drawn inside the scene pass and
 are hazed by the composite (right for a far flash); bloom, when it comes, is added later and is not hazed.
+
+**The frame skip (WP11.18b).** A frame the haze cannot reach records nothing of it: the state is that of "haze off" (the occlusion alone,
+or nothing), no clear islands are drawn and the mask is neither resolved nor kept. `haze::shows` decides it on the CPU: the farthest
+ground of the screen is that of its four corners on the plane at the height of the map's lowest vertex (`haze::farthest_ground`; higher
+ground lies nearer along the same ray); a corner whose ray misses the plane is infinitely far, so the haze stays. `sky_amount` above 0
+keeps it too. The uniform is written all the same, so a puff of smoke keeps its own haze.
 
 The haze reads its own copy of the explored map (`haze::HazeFog`, written by `Renderer::set_fog`, resized by `set_terrain`, off after
 `clear_fog`/`clear_terrain`), so the composite does not depend on the terrain's lifetime. The uniform (`HazeParams`, 208 bytes) is
@@ -75,18 +85,18 @@ is reported below.
 * **What it costs.** One byte a sample plus the resolve: 10.4 MB at 1920 x 1080 MSAA 4, 13.8 MB at 2560 x 1080 MSAA 4, 2.1 MB at one
   sample (`haze_mask::tests::the_mask_costs_one_byte_a_sample_and_the_resolve`; `Renderer::haze_mask_vram_bytes`). Frame cost: below.
 
-Numbers (`haze_look.ron`): `near: (start: 1.0, reach: 1.0, max: 0.35)` (was `(1.5, 3.0, 0.04)`; `far` unchanged); `units: (share: 0.0,
+Numbers of WP11.11k-2 (the shipped layers are in "WP11.18b" below; `units` is unchanged but for `clear_outer`): `near: (start: 1.0, reach: 1.0, max: 0.35)` (was `(1.5, 3.0, 0.04)`; `far` unchanged); `units: (share: 0.0,
 clear_flat: (radii: 1.25, plus_m: 1.0), clear_outer: (radii: 1.5, plus_m: 1.5), clear_strength: 1.0)`, range-checked (share and strength
 0..1, radii 1..6, plus_m 0..8, outer at least flat on both numbers and larger on one). Colours (`light_look.ron`, linear, an air colour
 now that the readability limits are not in the way): neutral (0.28, 0.31, 0.36) / sun (0.36, 0.33, 0.28), day (0.14, 0.15, 0.18) /
 (0.38, 0.35, 0.30), overcast (0.14, 0.145, 0.155) / (0.32, 0.32, 0.32), dusk (0.32, 0.24, 0.20) / (0.40, 0.24, 0.14) (the design gave the
 colours, and day and overcast were darkened in WP11.11k3a, see "WP11.11k3a" below; the sun tints of the first three are mine, a little warmer than the colour; dusk was raised once from the design's (0.20, 0.15, 0.14) / (0.22, 0.13, 0.08) after the first screenshots, where it was not seen).
 
-The haze of flat ground away from units (`haze::tests::the_shipped_numbers_give_these_values_...`, literals): 0 up to the focus (u = 1),
+Until WP11.18b, the haze of flat ground away from units: 0 up to the focus (u = 1),
 0.052 at u = 1.16, 0.118 at 1.41, 0.191 at 1.79 (the top edge of zoom 0.12), 0.256 at 2.235 (the top corner of the nearest zoom at
 1920 x 1080), 0.302 at 2.495 (the same at 2560 x 1080), 0.369 at u = 3, 0.600 at u = 8. Seen: at zoom 0.12, 1920 x 1080, day colours, the
 Lab dE between haze on and off is **7.24 at the top edge and 4.39 in the middle of the top third** (11.4 and 7.4 with the colours before WP11.11k3a) (`haze_gpu::the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`,
-asserted at least 7 and 4). "Nothing below the centre" (the design) holds for the centre column only: off the axis the ground in the
+asserted at least 7 and 4 until WP11.18b). "Nothing below the centre" (the design) holds for the centre column only: off the axis the ground in the
 lower half is farther than the focus and takes a little haze down to row 889 of 1080; from row 900 down the picture is bit for bit the
 same.
 
@@ -122,7 +132,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 |---|---|---|
 | The numbers are RON, range-checked (near/far start 0.5..4, reach 1..16, max 0..0.8; height falloff 1..500, share 0..1; glow amount 0..1, power 1..32; sky 0..1) | `assets/config/haze_look.ron`, `sf_data::haze_look` | `the_shipped_look_is_pinned` (literals), `a_broken_look_is_refused_with_the_name_of_the_number`, `every_number_is_inside_its_range_at_both_ends` |
 | The colours are per light preset, 0..2 per channel, not optional | `light_look.ron` `haze`, `sf_data::light_look::HazeColours` | `the_shipped_haze_colours_are_pinned_and_range_checked` |
-| The formula; nothing up to the first start; monotone; caps; height term; layers combine as two filters | `haze::amount` (CPU copy of `haze_amount`) | `nothing_is_hazed_up_to_the_start_...`, `the_shipped_numbers_give_these_values_...` (WP11.11k-2: 0, 0.0517, 0.1177, 0.1912, 0.2561, 0.3016, 0.3694, 0.5995 as literals), `it_is_thicker_low_down_...`, `each_layer_adds_its_part_...` |
+| The formula; nothing up to the first start; monotone; caps; height term; layers combine as two filters | `haze::amount` (CPU copy of `haze_amount`) | `nothing_is_hazed_up_to_the_start_...`, `the_shipped_numbers_give_these_values_...` (WP11.18b: 0 at 1.0, 2.235, 2.495 and 3.12; 0.0906, 0.1812, 0.3494 at 4, 5, 8 as literals), `it_is_thicker_low_down_...`, `each_layer_adds_its_part_...` |
 | Scale: the same view at twice the distance with twice the focus is the same picture; a wrong focus is not | `HazeParams.eye.w` | `the_haze_scales_with_the_focus_distance_not_with_metres`, `gpu: the_haze_is_the_same_at_every_zoom` |
 | `HazeParams` 208 bytes, the same struct in both shaders; the three functions are the same text in both | `haze.rs`, `composite.wgsl`, `smoke.wgsl` | `the_params_are_a_matrix_and_nine_vec4_...`, `the_haze_functions_are_the_same_text_...` |
 | GPU = CPU copy within 2/255 (measured 0.86) on a ground column at pitch 25 | `fs_both`/`fs_haze_only` | `the_haze_grows_up_the_screen_at_a_low_pitch_and_the_gpu_is_the_cpu_copy` |
@@ -145,12 +155,19 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom; a pale haze colour of the test's own since WP11.11k3a) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
 | WP11.11t: the hazed instances head their list, counted, and every drawn record points at its own instance | the build's partition | `instancing::tests::hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
-| WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 7.24 top edge, 4.39 top third since WP11.11k3a; 11.4 and 7.4 before); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
+| WP11.18b: on no screen of the game is anything hazed: zooms 0, 0.12, 0.30, 0.50 at 16:9, 21:9, 32:9, the picture without haze bit for bit, no haze pass, no island; the CPU amount is 0 there and at zoom 1 | `haze_look.ron`, `haze::shows` | `no_screen_of_the_game_is_hazed_by_the_shipped_look`, `terrain_readability::the_shipped_haze_is_0_on_every_screen_of_the_game`, `the_shipped_look_records_no_haze_pass_at_a_pitch_of_the_game` |
+| WP11.18b: a low camera (pitch 25) keeps the haze, within 2/255 of the CPU copy | the same | `the_shipped_haze_stays_for_a_low_camera_and_is_the_cpu_copy` |
+| WP11.18b: the skip measures to the map's own lowest vertex, takes a missed corner as infinitely far, and stays off while the sky is hazed | `haze::farthest_ground`, `haze::shows`, `Renderer::lowest_ground` | `the_farthest_ground_is_a_top_corners_...`, `a_frame_is_skipped_only_when_the_haze_reaches_none_of_it`, `the_frame_skip_measures_to_the_lowest_ground_of_the_map` |
+| WP11.18b: the tests of the mechanism use a fixed look with haze at every camera, the numbers shipped before | `HazeLook::test_look` | `haze_gpu`, `haze::tests`, `gizmo_gpu`, `tufts_gpu`, `terrain_readability`, `sf_game` `damage_screenshot` |
 | Golden | `tests/golden/haze_256.png` | `the_hazed_scene_matches_the_golden` |
 | `--haze on|off` | `sf_game::args` | `the_distance_haze_is_on_unless_switched_off` |
 | One more GPU stamp: the composite pass alone (`PassTimes::composite_ms`, part of `ao_ms`) | `gpu_timer.rs` | the bench line |
 
 ## Measured readability (limits unchanged: body dE 12, close share 0.5, stripe dE 30)
+
+(WP11.18b: the haze amounts here are those of the fixed test look. A game screen has none now, so there a unit has the margins without
+haze; the limits and the tiers are still held at these amounts, which the shipped haze reaches at 6.1 and 6.9 focus distances, for a
+unit under a low camera. The pitches of these tests stay the game's: the ground behind a silhouette at a low pitch is not measured, a gap.)
 
 With the mask a unit and the ground in its island take `worst * units.share` and `worst * (1 - clear_strength)` of the screen's worst
 haze: 0 and 0 as shipped, so the margins are the ones without haze. Asserted (no exception list) for every light, both haze colours,
@@ -222,7 +239,8 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | WP11.11t: `near.max` 0.6 | not by the tiers (the same reason as the colour; the far-ground minimum stays within 0.1); by `sf_data` `the_shipped_look_is_pinned` and the haze value literals |
 | WP11.11k-2: island flat radius halved in `haze_island.wgsl` | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: the mask ignored in `haze_of` (`unmasked = 1`) | the same two |
-| WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
+| WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (until WP11.18b) |
+@@MUT@@
 | WP11.11k-2: `units.clear_strength` 0.6 in `haze_look.ron` | `terrain_readability::every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0` (24 to 80 of 3060 cases under a limit per light and case, neutral and day measured) |
 | swapping near and far in the formula | not detectable: the two layers combine symmetrically, so only the values of the two layers matter; the pins are on the values |
 
@@ -335,3 +353,24 @@ one rose by 0.40: the new colours are nearer the units' colours in one case and 
 **What moved with it.** Pins that read the shipped day or overcast haze colour: `FAR_GROUND_BODY_DE` (day 5.70 -> 6.10, overcast 6.65 ->
 6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden`. `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`
 uses a pale haze colour of its own now, with its measure and its bound as they were. The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.
+
+## WP11.18b: haze for a low camera only (23-12-2026)
+
+**Why.** Every unit stood in a green disc: its clear island in the hazed ground. WP11.11k3a made the disc fainter; as long as the ground of a
+game screen is hazed and the ground at a unit may not be (the readability tiers), a disc is left.
+
+**What changed.** `near.max` 0.35 -> **0** (the layer is off) and `far.start` 2.15 -> **3.2**. The farthest level ground on a screen of the game
+is the top corner of the nearest zoom: 2.235 focus distances at 16:9, 2.495 at 21:9, 3.12 at 32:9. The haze there is exactly 0. Reach, maximum,
+height, colours, mask and islands are as they were. At height 0 the haze is 0.09 at 4 focus distances, 0.18 at 5, 0.35 at 8. And the frame skip
+("Where it runs").
+
+**On relief** a corner of the nearest zoom can look past 3.2 focus distances where the ground lies lower than the focus; the corner is
+then hazed faintly. The maps `m1` and `m2` are level.
+
+**A look with units in haze has its discs again**: a low camera draws the islands as before.
+
+**Pictures** (`docs/screenshots/wp11.18b/`, with a README): the discs of the haze are gone at zoom 0.12 and 0.30. The far third is as green and
+as contrasted as the near one: it no longer recedes. Round green or brown patches that stay belong to the ground
+(`terrain_weights.ron`, `patches`): they are there with `--haze off` too.
+
+**Not measured:** the time the skip saves.
