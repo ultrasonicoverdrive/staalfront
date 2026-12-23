@@ -249,7 +249,12 @@ fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
             let names = |l: &glb::LoadedLevel| -> Vec<String> {
                 l.parts.iter().map(|p| p.name.clone()).collect()
             };
-            assert_eq!(names(a), names(b), "{stem} LOD{n}: the parts");
+            // Set v6 gave the harvesters one part more: the ore in their bin (WP11.12h).
+            let mut want = names(b);
+            if stem.ends_with("harvester") {
+                want.push("load".into());
+            }
+            assert_eq!(names(a), want, "{stem} LOD{n}: the parts");
             let anchors = |l: &glb::LoadedLevel| -> Vec<(String, Option<usize>, [i64; 3])> {
                 l.anchors
                     .iter()
