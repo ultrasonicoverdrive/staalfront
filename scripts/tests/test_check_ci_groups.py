@@ -186,7 +186,8 @@ class Wp0114f(Base):
 
     STRUCTURES = "cargo test --no-fail-fast -p sf_model_gen -- --nocapture structures_ | bash scripts/ci-min-tests.sh 50"
     SKIP = "cargo test --no-fail-fast -p sf_model_gen -- --nocapture --skip structures_ | bash scripts/ci-min-tests.sh 100"
-    GPU = "cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture"
+    GPU_A = "damage_screenshot:: hud_draw_calls:: rifleman_screenshot:: | bash scripts/ci-min-tests.sh 5"
+    GPU_B_FIRST = "props_screenshot:: defences_screenshot::"
 
     def test_the_shipped_halves_of_sf_model_gen_run_every_target_once(self):
         # Both halves run the lib, bins, test programs and doc tests, each test in exactly one of them.
@@ -229,14 +230,83 @@ class Wp0114f(Base):
     def test_the_gpu_program_in_two_groups_fails(self):
         # Drill: name a program twice. `--test '*'` in game-tests would run gpu a second time.
         out = self.offences("--test logic --test anim_bench", "--test logic --test gpu --test anim_bench")
-        self.assertEqual(out, ["sf_game test gpu must run in exactly one group, runs in: game-gpu, game-tests"])
+        self.assertEqual(out, ["sf_game test gpu runs whole in one group and by module in another"])
 
     def test_a_program_removed_from_a_group_fails(self):
         # Drill: remove a program.
         out = self.offences(" --test sidebar_cost", "")
         self.assertEqual(out, ["sf_game test sidebar_cost must run in exactly one group, runs in: none"])
-        out = self.offences(self.GPU, "true")
-        self.assertEqual(out, ["sf_game test gpu must run in exactly one group, runs in: none"])
+        # The three parts of the gpu program: part A gone, its modules run in none (the rest skips them).
+        gone = "cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture " + self.GPU_A
+        out = self.offences(gone, "true")
+        self.assertEqual(
+            [o.split(" must")[0] for o in out],
+            [f"sf_game test gpu module {m}" for m in ("damage_screenshot", "hud_draw_calls", "rifleman_screenshot")],
+        )
+
+    # WP0.114f-2: the gpu program of sf_game in three groups, by module.
+    def gpu_modules(self):
+        return [m for m in cg.modules_of(workspace(), "sf_game", "test", "gpu")]
+
+    def test_the_shipped_gpu_cut_runs_every_module_once(self):
+        mods = self.gpu_modules()
+        self.assertIn("damage_screenshot", mods)
+        self.assertIn("hud_pictures", mods)
+        self.assertEqual(cg.check(workspace(), SHIPPED), [])
+
+    def test_a_new_gpu_module_lands_in_the_group_of_the_rest(self):
+        ws = workspace()
+        read = ws.read
+        ws.read = lambda rel: (read(rel) + "mod brand_new_screenshot;\n") if rel.endswith("tests/gpu/main.rs") else read(rel)
+        self.assertEqual(cg.check(ws, SHIPPED), [])
+
+    def test_a_module_dropped_from_a_filter_runs_in_none(self):
+        # Dropped from part A's list it is still skipped by the rest; the module falls out.
+        out = self.offences(" rifleman_screenshot:: | bash scripts/ci-min-tests.sh 5", " | bash scripts/ci-min-tests.sh 5")
+        self.assertEqual(out, ["sf_game test gpu module rifleman_screenshot must run in exactly one group, runs in: none"])
+
+    def test_a_module_in_two_filters_runs_twice(self):
+        out = self.offences(self.GPU_B_FIRST, self.GPU_B_FIRST + " damage_screenshot::")
+        self.assertEqual(
+            out, ["sf_game test gpu module damage_screenshot must run in exactly one group, runs in: game-gpu-a, game-gpu-b"]
+        )
+
+    def test_a_module_missing_from_the_skip_list_runs_twice(self):
+        out = self.offences(" --skip sidebar_screenshot::", "")
+        self.assertEqual(
+            out, ["sf_game test gpu module sidebar_screenshot must run in exactly one group, runs in: game-gpu-b, game-gpu"]
+        )
+
+    def test_a_misspelt_filter_matches_no_module(self):
+        out = self.offences("damage_screenshot:: hud", "damage_screenshotx:: hud")
+        self.assertTrue(any("the filter damage_screenshotx:: in the group game-gpu-a matches no module" in o for o in out), out)
+        self.assertTrue(any("module damage_screenshot must run" in o for o in out), out)
+
+    def test_a_filter_without_the_module_colons_is_not_a_module_cut(self):
+        # `damage_screenshot` without `::` is read like any name filter: not a proof for the modules.
+        out = self.offences("damage_screenshot:: hud", "damage_screenshot hud")
+        self.assertTrue(out, out)
+
+    def test_a_group_may_not_mix_only_and_skip_filters(self):
+        out = self.offences("--nocapture damage_screenshot::", "--nocapture --skip x:: damage_screenshot::")
+        self.assertTrue(any("not both" in o for o in out), out)
+
+    def test_shell_bash_with_the_placeholder_is_not_bash(self):
+        # `bash {0}` is GitHub's shell without pipefail: a failed cargo behind the pipe would be green.
+        old = "        shell: bash\n        run: |\n          " + "cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture damage"
+        out = self.offences(old, old.replace("shell: bash", "shell: bash {0}"))
+        self.assertEqual(len(out), 1, out)
+        self.assertTrue(out[0].startswith("a step that ends in scripts/ci-min-tests.sh needs `shell: bash`"), out)
+
+    def test_the_os_line_of_the_test_job_is_pinned(self):
+        line = "        os: ${{ fromJSON(github.event_name == 'pull_request' && '[\"ubuntu-latest\"]' || '[\"ubuntu-latest\",\"windows-latest\"]') }}"
+        self.assertIn(line, SHIPPED)
+        for new in (line.replace("windows-latest", "macos-latest"), line.replace("pull_request", "push"), "        os: [ubuntu-latest]"):
+            # The same line is in the job `lint`: the second one is the job `test`.
+            head, _, tail = SHIPPED.rpartition(line)
+            out = cg.check(workspace(), head + new + tail)
+            self.assertEqual(len(out), 1, out)
+            self.assertTrue(out[0].startswith("the job `test` must have this line"), out)
 
     def test_the_two_save_groups_each_run_their_program(self):
         out = self.offences("-p sf_headless --test save_game\n", "-p sf_headless --test save_economy\n")

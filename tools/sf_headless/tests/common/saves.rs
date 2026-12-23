@@ -171,7 +171,11 @@ fn run_through_saves_from(
             continue;
         }
         let bytes = world.save()?;
-        covered.extend(world.save_coverage());
+        // Only the regular saves count: a claim save is an extra save at a tick of the claim's choosing, and the
+        // coverage record is pinned by the saves every `every` ticks (so one run can do both jobs, WP0.114f).
+        if done <= until && done >= from && done % every == 0 {
+            covered.extend(world.save_coverage());
+        }
         let back: World = World::restore((*fresh).clone(), &bytes)
             .unwrap_or_else(|e| panic!("{name}: restore after tick {done}: {e}"));
         assert_eq!(
