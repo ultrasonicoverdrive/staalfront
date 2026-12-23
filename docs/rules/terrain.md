@@ -88,7 +88,7 @@ are not involved.
 * **The mapping is data**: `assets/config/terrain_look.ron`, one entry per terrain
   type, matched by the type's **name** (ids are what map files store, names are what the
   tools use). An entry has a base colour (sRGB), a `contrast`, a procedural `pattern`
-  (`Noise`, `Cracks`, `Ripples`, `Planks(count)`, `Flecks(color)`) and two style flags:
+  (`Noise`, `Cracks`, `Ripples`, `Planks(count)`, `Flecks{..}`, see "Ore ground" below) and two style flags:
   `flat` (drawn level, no hill shading) and `liquid` (gets a shore line). A type
   without an entry is still drawn, in a colour derived from its name, so adding a type
   to `terrain_types.ron` never breaks the picture; the test
@@ -99,7 +99,7 @@ are not involved.
   section 11) to read from 45 to 80 degrees and to stay apart from the unit colours of the
   factions (sand, olive, weathered blue; slate, charcoal, muted crimson, `content/world.md`):
   dark olive grass, a packed-dry-earth road, a dark grey-teal water, warm light grey rock, a
-  copper-brown ore with muted copper flecks and a dark red-brown timber bridge with planks.
+  brown ore earth with patches of blue-grey stone (WP11.11j4a) and a dark red-brown timber bridge with planks.
   The old look (fresh yellow-green grass, light tan road, saturated blue water, dark gold ore,
   light wooden bridge) is gone; the colours are in `terrain_look.ron` and pinned by
   `the_shipped_terrain_colours_are_pinned`.
@@ -110,7 +110,7 @@ are not involved.
 | road | packed dry earth: tan, low contrast | |
 | water | dark grey-teal with thin light wave crests | flat, liquid |
 | rock | warm light grey with dark cracks | |
-| ore | dark copper-brown with muted copper flecks | |
+| ore | brown earth with patches of dim blue-grey stone and a few bright points (WP11.11j4a) | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps | flat |
 
 Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of the look, `terrain_look.ron` `resource`; `economy.md`): the table above is the full cell.
@@ -118,8 +118,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **The minimap** (WP2.3) draws every cell in one flat colour of its type, taken from the
   same look: `minimap: (r, g, b)` if the entry names one, otherwise its base `color`. The
   look is the one source of a type's colour; the gameplay table `terrain_types.ron` has
-  none. Only ore names a minimap colour (130, 76, 44): its base is the dark ground under
-  the copper flecks, the minimap colour is near the mean of the texture. Tests in
+  none. Only ore names a minimap colour (114, 100, 108 since WP11.11j4a): its base is the brown ground under
+  the stone, the minimap colour is near the mean of the texture. Tests in
   `sf_render::terrain_look` hold that every minimap colour lies within 40 (RGB distance)
   of the mean of its look's texture, that every pair is at least 50 apart, and that each
   says what its type is. **Restated in WP11.6e**, because muted colours cannot keep the old
@@ -192,6 +192,24 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   water and the other type weigh the same. The bridge is flat as well, and so lies like
   a deck over water. Water is not animated (later polish).
 
+* **Ore ground (WP11.11j4a).** The ore look is brown earth with patches of dim blue-grey stone, not orange
+  blobs (it read as lava). `Flecks { color, bright, bright_percent, period, share_percent, ramp, cluster,
+  cluster_period }` in `terrain_look.ron`: the stone is the top `share_percent` of a tileable noise of `period`
+  lattice points, plus `cluster` times a coarse noise of `cluster_period` points (gathers it in patches of
+  about 0.35 m), blended over `ramp`; `bright` replaces the stone on the top `bright_percent` of the stone area.
+  The share is **exact** (a quantile of the tile's own noise, `fleck_threshold`), and a fill level draws
+  `flecks_percent` of it, so the four levels (0, 33, 66, 100 percent of 24 percent) show 0, 7.7, 15.7 and 23.9
+  percent stone (`ore_levels_differ_by_fleck_share`). The empty level is within dE 6 of the cracked earth round
+  the field (`empty_ore_is_close_to_cracked_earth`), the ore band of `terrain_weights.ron` now reaches 255 (it
+  was 180) so the field ends in earth, not an edge. **No shimmer**: the glints are in the texture, whose mip chain
+  averages them with distance (`gpu::ore_glints_gpu`, quarter-pixel shifts at zoom 0.3, 0.6 and 1.0). **The
+  ground cannot be dark**: the unit bodies are mid-dark olive and grey (`terrain_readability`), so a dark neutral
+  earth fails the 12 and 10.5 limits; the ground is mid brown (128,96,62 to 120,84,56). Because of that the
+  minimap colour cannot be truly blue either (it must stay within 40 of the texture mean and 50 from water); it
+  is a cool grey (114,100,108). Rule changes: "ore is warm" on the minimap became "ore is a cool grey" (blue
+  level with the red, within 8; green under both; spread 30 at most and over the rock's); the bridge rule is now
+  "its spread is over the ore's and the rock's". The dev-switch photo ore tiles stay graded onto the old
+  minimap colours (literals in `terrain_photo.rs`); they come from an external source and are not part of this look.
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
   an ordinary layer of the ground array, not a model) and four for ore, one per fill level
@@ -260,7 +278,7 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
   * near `["road"]` -> `EarthCracked`, `reach_dm: 30`, `max: 200`
   * near `["road"]` -> `GrassDry`, `reach_dm: 80`, `max: 150`
   * near `["water"]` -> `Mud`, `reach_dm: 60`, `max: 230`
-  * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 180`
+  * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 255` (180 before WP11.11j4a: the ore band now fades into the cracked earth by one step less, the five weight-mask pins moved with it, measured by putting 180 back)
 * **Patches (two-octave value noise, fixed-point smoothstep):**
   * `GrassDry`: `period_m: 28`, `620..740` permille, `max: 210`, `salt: 1`
   * `EarthCracked`: `period_m: 17`, `720..800` permille, `max: 170`, `salt: 2`

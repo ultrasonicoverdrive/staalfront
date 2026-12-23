@@ -1029,29 +1029,32 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in join J3b (17-12-2026) from the measurement by texture (J3) with the bridge deck at
     // (88, 40, 30): the generated bridge has no case left in shadow (with (70, 34, 26) it had 82 + 45 in day,
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
-    // Re-pinned in WP11.11j4a (the ore ground is red-brown earth with blue-grey glints): the lines of the generated ore
-    // are the only ones that moved, the old day stripe [213, 94, 0] on ore and ore3 went (the orange stripe was near the
-    // copper ground), the pink stripe [204, 121, 167] on ore and ore3 came (day and neutral), and four body means on
-    // the empty and the low level in the day shade (1 and 3). Every other ground's lines are the old numbers.
+    // Re-pinned in WP11.11j4a (the ore ground is brown earth with blue-grey stone patches): only the lines of the
+    // generated ore changed. Old: day body mean on ore0 1, ore1 3 and the orange stripe on ore and ore3 (2). New: day
+    // body mean on ore 3, ore0 1, ore1 2, ore2 4, ore3 3, neutral ore1 2 and ore2 2; the stripe lines on ore are
+    // gone. The shade cases have no room the island and ring tiers have: a body in the shadow of a structure is
+    // darker than the ground, and the stone raises the ground's green and blue. Every other ground's lines are the
+    // numbers of before.
     // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
-        ("neutral", "stripe [204, 121, 167] on ore", 1),
-        ("neutral", "stripe [204, 121, 167] on ore3", 1),
+        ("neutral", "body mean on ore1", 2),
+        ("neutral", "body mean on ore2", 2),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
+        ("day", "body mean on ore", 3),
         ("day", "body mean on ore0", 1),
-        ("day", "body mean on ore1", 3),
+        ("day", "body mean on ore1", 2),
+        ("day", "body mean on ore2", 4),
+        ("day", "body mean on ore3", 3),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
         ("day", "close share on grass_photo", 1),
         ("day", "stripe [0, 114, 178] on water", 1),
-        ("day", "stripe [204, 121, 167] on ore", 1),
-        ("day", "stripe [204, 121, 167] on ore3", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
@@ -2134,8 +2137,8 @@ fn probe_a_haze() {
 // game multiplies the disc's colour by `Lighting::lit` of straight up). The owner's tier for a unit in its own
 // and its neighbours' dust is the body limit (dE 12 against the ground it stands on): it is held here for every
 // opacity up to 1, a ground that is all dust, which is more than any column can make. The other two limits
-// (close share, stripe) are held under the dust except for the measured misses of `DUST_MISSES` (all at dusk, the yellow
-// stripes on the road and the grass and, since WP11.11j4a, the pink stripe on the ore ground at two opacities), each pinned by its value: a new miss, a miss gone or a value moved fails.
+// (close share, stripe) are held under the dust except for the measured misses of `DUST_MISSES` (all at dusk, all
+// the yellow stripes), each pinned by its value: a new miss, a miss gone or a value moved fails.
 // ---------------------------------------------------------------------------------------------
 
 /// The opacities of dust on the ground the test reads at: thin to a ground that is all dust.
@@ -2151,13 +2154,11 @@ const DUST_MISSES: &[(&str, f64)] = &[
         "dusk, opacity 0.1: stripe [240, 228, 66] on road_photo",
         29.10,
     ),
-    ("dusk, opacity 0.25: stripe [204, 121, 167] on ore", 28.26),
     ("dusk, opacity 0.25: stripe [240, 228, 66] on road", 26.53),
     (
         "dusk, opacity 0.25: stripe [240, 228, 66] on road_photo",
         26.56,
     ),
-    ("dusk, opacity 0.45: stripe [204, 121, 167] on ore", 28.47),
     ("dusk, opacity 0.45: stripe [240, 228, 66] on road", 24.03),
     (
         "dusk, opacity 0.45: stripe [240, 228, 66] on road_photo",

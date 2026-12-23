@@ -472,9 +472,9 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("rock", [146, 142, 136], 0.30, None, false, false),
         (
             "ore",
-            [113, 71, 50],
-            0.10,
-            Some([112, 93, 106]),
+            [120, 76, 52],
+            0.07,
+            Some([114, 98, 106]),
             false,
             false,
         ),
@@ -499,11 +499,14 @@ fn the_shipped_terrain_colours_are_pinned() {
     assert_eq!(
         looks.get("ore").unwrap().pattern,
         Pattern::Flecks {
-            color: [168, 182, 204],
+            color: [138, 144, 164],
+            bright: [200, 210, 228],
+            bright_percent: 10.0,
             period: 88,
-            share_percent: 14.0,
+            share_percent: 20.0,
             ramp: 0.08,
-            cluster: 0.15,
+            cluster: 0.5,
+            cluster_period: 12,
         }
     );
     assert_eq!(

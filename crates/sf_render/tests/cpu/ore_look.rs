@@ -37,9 +37,9 @@ fn the_shipped_levels_are_pinned() {
         got,
         vec![
             (0, [128, 96, 62], 0, [130, 98, 64]),
-            (33, [124, 88, 56], 33, [126, 96, 78]),
-            (66, [119, 79, 52], 66, [120, 95, 92]),
-            (100, [113, 71, 50], 100, [112, 93, 106]),
+            (33, [126, 90, 60], 33, [127, 98, 78]),
+            (66, [123, 83, 56], 66, [122, 98, 90]),
+            (100, [120, 76, 52], 100, [114, 98, 106]),
         ]
     );
     // The glints themselves (the look's `Flecks`): colour, lattice points per tile, share of the tile,
@@ -47,11 +47,14 @@ fn the_shipped_levels_are_pinned() {
     assert_eq!(
         looks.look_for("ore").pattern,
         sf_render::terrain_look::Pattern::Flecks {
-            color: [168, 182, 204],
+            color: [138, 144, 164],
+            bright: [200, 210, 228],
+            bright_percent: 10.0,
             period: 88,
-            share_percent: 14.0,
+            share_percent: 20.0,
             ramp: 0.08,
-            cluster: 0.15,
+            cluster: 0.5,
+            cluster_period: 12,
         }
     );
 }
@@ -83,14 +86,14 @@ fn the_top_levels_hold_a_full_cell() {
 }
 
 /// Each level's minimap colour is near the mean of its texture (as for the types), and the
-/// levels get cooler (blue over red) as the cell fills: more blue-grey glints on a redder, darker ground.
+/// levels get cooler (blue over red) as the cell fills: more blue-grey glints on a browner ground.
 #[test]
 fn level_textures_agree_with_their_minimap_colours_and_cool_down() {
     let looks = looks();
     let look = looks.look_for("ore");
     let r = looks.resource().unwrap();
     let mut last_cool = f32::MIN;
-    let mut last_lum = f32::MAX;
+    let mut first_lum = 0.0;
     for (i, level) in r.levels.iter().enumerate() {
         let tex = look.level_texture(level);
         let m = mean(&tex);
@@ -109,14 +112,21 @@ fn level_textures_agree_with_their_minimap_colours_and_cool_down() {
             "level {i} is not cooler than the one below"
         );
         last_cool = cool;
+        // The mean luminance stays within 8 of the empty level's: the unit limits of `terrain_readability`
+        // leave no darker ground, and the stone is only a little lighter than the earth.
         let lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
-        assert!(lum < last_lum, "level {i} is not darker than the one below");
-        last_lum = lum;
+        if i == 0 {
+            first_lum = lum;
+        }
+        assert!(
+            (lum - first_lum).abs() < 8.0,
+            "level {i}: luminance {lum} against {first_lum}"
+        );
         // The minimap says the same: the blue gains on the red with every level.
         let mini_cool = i32::from(level.minimap[2]) - i32::from(level.minimap[0]);
         assert_eq!(
             mini_cool,
-            [-66, -48, -28, -6][i],
+            [-66, -49, -32, -8][i],
             "level {i}: the minimap blue over red"
         );
     }
@@ -150,9 +160,8 @@ fn an_empty_cell_has_no_flecks() {
 }
 
 /// WP11.11j4a: the fill is read from the glints. The share of glint texels rises with every level by
-/// about a third of the look's 14 percent of the tile (measured 0, 5.2, 10.4 and 15.2 percent of the texels whose blue is
-/// over the ground's by 55 or more, a blend of about 0.4; the glint itself covers 0, 4.6, 9.2 and 14.0 percent at its
-/// half-way blend, which is what the look asks for).
+/// about a third of the look's 20 percent of the tile (measured 0, 6.6, 13.2 and 20.0 percent of the texels whose blue is
+/// over the ground's by 55 or more).
 #[test]
 fn ore_levels_differ_by_fleck_share() {
     let looks = looks();
@@ -175,14 +184,14 @@ fn ore_levels_differ_by_fleck_share() {
         );
     }
     assert!(
-        (13.0..=17.0).contains(&share[3]),
-        "a full cell is about 14 percent glints: {}",
+        (19.0..=21.0).contains(&share[3]),
+        "a full cell is about 20 percent stone: {}",
         share[3]
     );
-    // The share is the asked one, not a side effect of the noise: 33 percent of the look's 14 is 4.6.
-    for (i, want) in [0.0, 5.2, 10.4, 15.2].into_iter().enumerate() {
+    // The share is the asked one, not a side effect of the noise: 33 percent of the look's 20 is 6.6.
+    for (i, want) in [0.0, 6.6, 13.3, 20.0].into_iter().enumerate() {
         assert!(
-            (share[i] - want).abs() <= 0.7,
+            (share[i] - want).abs() <= 0.5,
             "level {i}: {} against {want}",
             share[i]
         );
@@ -258,9 +267,10 @@ fn lab_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// WP11.11j4a: the glints are small. The largest connected group of glint texels in any level is at
-/// most 40 texels (a texel is 3 cm: under 0.04 square metres), against 591 for the blobs of the old
-/// look (measured on the old noise at 24 lattice points per tile, 4-connected, wrapping at the tile edge).
+/// WP11.11j4a: the stone gathers in patches that stay small. The largest connected group of stone texels
+/// in any level is at most 1800 texels (about 1.5 m across; a texel is 3 cm), against 591 for the blobs of
+/// the old look at 24 lattice points per tile (4-connected, wrapping at the tile edge), and one patch of the
+/// full level is over 60 texels.
 #[test]
 fn ore_fleck_blobs_are_small() {
     let looks = looks();
@@ -295,10 +305,15 @@ fn ore_fleck_blobs_are_small() {
             largest = largest.max(area);
         }
         println!("level {i}: largest glint group {largest} texels");
+        // WP11.11j4a, second look: patches of stone, not single glints, so the bound is a patch of about
+        // 1.5 m (a texel is 3 cm: 1800 texels), and the full level has real patches (over 60 texels).
         assert!(
-            largest <= 40,
-            "level {i}: a glint group of {largest} texels"
+            largest <= 1800,
+            "level {i}: a stone patch of {largest} texels"
         );
+        if i == 3 {
+            assert!(largest > 60, "the full level has stone patches: {largest}");
+        }
     }
 }
 
@@ -325,8 +340,7 @@ fn the_surface_has_the_level_layers_after_the_types() {
 
 #[test]
 fn a_bad_resource_block_is_refused() {
-    const FLECKS: &str =
-        "Flecks(color: (200, 200, 0), period: 64, share_percent: 10.0, ramp: 0.1, cluster: 0.0)";
+    const FLECKS: &str = "Flecks(color: (200, 200, 0), bright: (250, 250, 250), bright_percent: 10.0, period: 64, share_percent: 10.0, ramp: 0.1, cluster: 0.0, cluster_period: 6)";
     let base = |res: &str| {
         format!(
             "(edge: (ramp_m: 2.0, wobble_m: 0.7, shore: (0.8, 0.9, 0.9), shore_amount: 0.4),
@@ -377,15 +391,20 @@ fn bad_glint_numbers_are_refused() {
               looks: [(terrain: \"ore\", color: (1, 2, 3), contrast: 0.2, pattern: Flecks({flecks}))])"
         )
     };
-    let flecks = |period: u32, share: f32, ramp: f32, cluster: f32| {
+    let flecks_full = |period: u32, share: f32, ramp: f32, cluster: f32, cper: u32, bright: f32| {
         format!(
-            "color: (9, 9, 9), period: {period}, share_percent: {share}, ramp: {ramp}, cluster: {cluster}"
+            "color: (9, 9, 9), bright: (99, 99, 99), bright_percent: {bright}, period: {period}, share_percent: {share}, ramp: {ramp}, cluster: {cluster}, cluster_period: {cper}"
         )
+    };
+    let flecks = |period: u32, share: f32, ramp: f32, cluster: f32| {
+        flecks_full(period, share, ramp, cluster, 6, 10.0)
     };
     assert!(TerrainLooks::from_ron(&file(&flecks(88, 11.0, 0.08, 0.15))).is_ok());
     // The edges of what is allowed are allowed.
     assert!(TerrainLooks::from_ron(&file(&flecks(4, 0.0, 0.005, 0.0))).is_ok());
-    assert!(TerrainLooks::from_ron(&file(&flecks(128, 50.0, 0.5, 1.0))).is_ok());
+    assert!(TerrainLooks::from_ron(&file(&flecks(128, 50.0, 0.5, 2.0))).is_ok());
+    assert!(TerrainLooks::from_ron(&file(&flecks_full(88, 10.0, 0.08, 0.5, 2, 0.0))).is_ok());
+    assert!(TerrainLooks::from_ron(&file(&flecks_full(88, 10.0, 0.08, 0.5, 32, 100.0))).is_ok());
     for (what, bad) in [
         ("period under 4", flecks(3, 11.0, 0.08, 0.15)),
         (
@@ -396,7 +415,19 @@ fn bad_glint_numbers_are_refused() {
         ("negative share", flecks(88, -1.0, 0.08, 0.15)),
         ("ramp under 0.005", flecks(88, 11.0, 0.004, 0.15)),
         ("ramp over 0.5", flecks(88, 11.0, 0.51, 0.15)),
-        ("cluster over 1", flecks(88, 11.0, 0.08, 1.1)),
+        ("cluster over 2", flecks(88, 11.0, 0.08, 2.1)),
+        (
+            "cluster period under 2",
+            flecks_full(88, 11.0, 0.08, 0.5, 1, 10.0),
+        ),
+        (
+            "cluster period over 32",
+            flecks_full(88, 11.0, 0.08, 0.5, 33, 10.0),
+        ),
+        (
+            "bright share over 100",
+            flecks_full(88, 11.0, 0.08, 0.5, 6, 100.5),
+        ),
     ] {
         let e = TerrainLooks::from_ron(&file(&bad)).expect_err(what);
         assert!(e.0.contains("flecks need"), "{what}: {}", e.0);
