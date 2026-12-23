@@ -1372,9 +1372,9 @@ fn the_resources_plate_holds_its_texts_at_every_offered_scale() {
     let f = fixture();
     for size in [(1280u32, 720u32), (1536, 864), (1920, 1080)] {
         for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-            for used in [900, 1200] {
+            for used in [9_000, 12_000] {
                 let mut model = f.model(&f.situation(Some(123_456)), Tab::Structures);
-                model.power = Some(PowerReading { made: 1000, used });
+                model.power = Some(PowerReading { made: 10_000, used });
                 let mut ui = Ui::new(UiConfig {
                     scale,
                     ..UiConfig::default()
@@ -1396,7 +1396,7 @@ fn the_resources_plate_holds_its_texts_at_every_offered_scale() {
                     .collect();
                 let what = format!("{size:?} x{scale}, {used} used: {texts:?}");
                 assert_eq!(texts.len(), 2, "{what}");
-                let whole = format!("{}: {used}/1000", f.look.words.power);
+                let whole = format!("{}: {used}/10000", f.look.words.power);
                 assert!(texts.iter().any(|(t, _)| t.contains("123456")), "{what}");
                 assert!(texts.iter().any(|(t, _)| *t == whole), "{what}");
                 assert!(!meets(texts[0].1, texts[1].1), "{what}");
@@ -1408,7 +1408,7 @@ fn the_resources_plate_holds_its_texts_at_every_offered_scale() {
                     );
                 }
                 let (_, power) = texts.iter().find(|(t, _)| *t == whole).unwrap();
-                let sign = if used > 1000 {
+                let sign = if used > 10_000 {
                     sign_side(&f.look, l.scale)
                 } else {
                     0.0

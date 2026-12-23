@@ -272,13 +272,8 @@ pub fn frame_in(
         && let Some(Hit::Item(i)) = lay.hit(x, y, state.scroll, model.items.len())
     {
         let words = model.waiting_words[i].as_deref();
-        let first = sidebar_layout::clamp_scroll(
-            state.scroll,
-            model.items.len(),
-            lay.columns,
-            lay.rows_visible,
-        );
-        let tile = lay.slot(i - first * lay.columns);
+        // The tooltip stands over the deck, so of the tile only its column matters.
+        let tile = lay.slot(i % lay.columns);
         draw_tooltip(ui, &lay, tile, &model.items[i], words, look);
     }
 
