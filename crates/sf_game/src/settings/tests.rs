@@ -876,3 +876,49 @@ fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
         [key(KeyCode::Tab)]
     );
 }
+
+/// WP11.17i part two: "HUD position" is saved with the other settings, defaults to the centred frame, and a
+/// file from before it loads with the default.
+#[test]
+fn the_hud_position_is_saved_and_an_old_file_loads_with_the_default() {
+    let dir = scratch("hud_edges");
+    let path = dir.join("settings.ron");
+    assert!(!Settings::default().hud_edges);
+    let s = Settings {
+        hud_edges: true,
+        ..Settings::default()
+    };
+    save_to(&path, &s).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("hud_edges: true"), "{text}");
+    let loaded = load_from(&path, &shipped());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(loaded.settings.hud_edges);
+    // A file from before the field.
+    std::fs::write(&path, "(window: Borderless, keys: {})").unwrap();
+    let loaded = load_from(&path, &shipped());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(!loaded.settings.hud_edges);
+    assert_eq!(loaded.settings.window, WindowMode::Borderless);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `hud_edges` of the wrong type makes the file unusable, as any other field that does not read: the
+/// defaults, and one warning that names the file and says it is replaced on the next change.
+#[test]
+fn a_wrongly_typed_hud_position_gives_the_defaults_and_one_warning() {
+    let dir = scratch("hud_edges_typed");
+    let path = dir.join("settings.ron");
+    for wrong in ["1", "\"true\"", "Edges"] {
+        std::fs::write(&path, format!("(ui_scale: 1.5, hud_edges: {wrong})")).unwrap();
+        let loaded = load_from(&path, &shipped());
+        assert_eq!(loaded.settings, Settings::default(), "{wrong}");
+        assert_eq!(loaded.warnings.len(), 1, "{wrong}: {:?}", loaded.warnings);
+        let said = &loaded.warnings[0];
+        assert!(
+            said.contains("settings.ron") && said.contains("default settings"),
+            "{said}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

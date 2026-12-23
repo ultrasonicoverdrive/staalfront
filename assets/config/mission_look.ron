@@ -17,7 +17,6 @@
     // Size of the text and the gap between two lines.
     text_px: 18,
     gap_px: 4,
-    // The text and the panel behind it.
+    // The text; the panel behind it is the HUD's plate.
     text: (240, 232, 200, 255),
-    back: (16, 20, 26, 210),
 )

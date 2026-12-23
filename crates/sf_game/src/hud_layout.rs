@@ -68,6 +68,8 @@ pub struct DeckParts {
     pub tile_gap: f32,
     pub well_h: f32,
     pub bar_h: f32,
+    /// Space under the grid besides `pad`.
+    pub bottom_extra: f32,
 }
 
 impl DeckParts {
@@ -86,6 +88,7 @@ impl DeckParts {
             tile_gap: r(deck.tile_gap_px),
             well_h: r(deck.well_height_px),
             bar_h: r(deck.bar_height_px).max(1.0),
+            bottom_extra: r(deck.bottom_extra_px),
         }
     }
 
@@ -106,7 +109,7 @@ impl DeckParts {
 
     /// The height of the deck.
     pub fn height(&self) -> f32 {
-        2.0 * self.pad + self.tab_h + self.tab_row_gap + self.grid_h()
+        2.0 * self.pad + self.tab_h + self.tab_row_gap + self.grid_h() + self.bottom_extra
     }
 }
 

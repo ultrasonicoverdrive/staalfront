@@ -34,8 +34,6 @@ pub struct MissionLook {
     pub gap_px: u16,
     /// The colour of the text.
     pub text: (u8, u8, u8, u8),
-    /// The colour of the panel.
-    pub back: (u8, u8, u8, u8),
 }
 
 impl MissionLook {
@@ -81,7 +79,6 @@ mod tests {
                 text_px: 18,
                 gap_px: 4,
                 text: (240, 232, 200, 255),
-                back: (16, 20, 26, 210),
             }
         );
     }
