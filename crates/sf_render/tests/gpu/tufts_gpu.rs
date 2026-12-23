@@ -309,7 +309,7 @@ fn take(shot: &Shot) -> Taken {
     // The focus given short, so that all of the picture is in a clear haze.
     r.set_focus_distance(Some(shot.dist * 0.5));
     r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
-    r.set_haze(shot.haze.then(HazeLook::embedded)).unwrap();
+    r.set_haze(shot.haze.then(HazeLook::test_look)).unwrap();
     let image = r.render_to_image().expect("render");
     if let Some(e) = pollster::block_on(scope.pop()) {
         panic!("wgpu validation error: {e}");
@@ -519,7 +519,7 @@ fn a_tuft_on_an_island_is_as_clear_as_the_ground() {
         let p = ground_at(NEAR_M, i);
         // A quarter further out than the pixel is: well inside the flat part of the island.
         let at = [(p.x - FOCUS.x) * 1.25, (p.z - FOCUS.z) * 1.25];
-        let look = HazeLook::embedded();
+        let look = HazeLook::test_look();
         if sf_render::haze_mask::island_value(&look, [half[0], half[1]], at) >= 1.0 {
             assert!(!changed[i], "hazed on the island at {p}");
             tufts += usize::from(tufted[i]);
@@ -537,7 +537,7 @@ fn a_tuft_outside_an_island_is_hazed_like_the_ground() {
     let clear = &ON.image;
     let tufted = differs(clear, &OFF.image);
     let hazed = take(&Shot { haze: true, ..on() }).image;
-    let look = HazeLook::embedded();
+    let look = HazeLook::test_look();
     let colours = LightLook::embedded().preset("day").unwrap().haze;
     let sun = haze::sun_horizontal(Lighting::default().direction);
     let eye = sf_render::surface::eye_from_view_proj(view(NEAR_M));

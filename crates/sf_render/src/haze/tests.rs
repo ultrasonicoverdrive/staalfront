@@ -4,8 +4,9 @@
 use super::*;
 use crate::scene::PlaceholderCamera;
 
+/// The fixed look of the tests of the mechanism, not the shipped one (WP11.18b).
 fn look() -> HazeLook {
-    HazeLook::embedded()
+    HazeLook::test_look()
 }
 
 fn colours() -> HazeColours {
@@ -112,7 +113,7 @@ fn the_shipped_numbers_give_these_values_at_the_distances_of_a_game_view() {
     // Pinned as literals (WP11.11k-2): u = 1.0 (the screen's centre), 1.16 / 1.41 / 1.79 (zoom 0.12: the top-third
     // line, the middle of the top third, the top edge), 2.235 (the top corner of the nearest zoom at 1920 x 1080),
     // 2.495 (the same at 2560 x 1080), 3.0, 8.0 (a camera at pitch 25).
-    let l = look();
+    let l = HazeLook::embedded();
     let at = |u: f32| amount(&l, u * 50.0, 50.0, 0.0);
     assert!((at(1.0) - 0.0).abs() < 1e-9, "{}", at(1.0));
     assert!((at(1.16) - 0.0517).abs() < 5e-4, "{}", at(1.16));

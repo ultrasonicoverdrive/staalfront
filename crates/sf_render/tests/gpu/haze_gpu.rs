@@ -71,8 +71,10 @@ fn render_checked(r: &mut Renderer) -> Rgba8 {
     img
 }
 
+/// The fixed look of the tests of the mechanism (WP11.18b): haze at every camera of the game, whatever
+/// `haze_look.ron` ships. A test about the shipped picture calls `HazeLook::embedded()` itself.
 fn look() -> HazeLook {
-    HazeLook::embedded()
+    HazeLook::test_look()
 }
 
 /// The `day` preset's haze colours (the file the game reads).
@@ -1476,7 +1478,7 @@ fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
         r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
         r.set_haze_light(day.haze);
         if haze {
-            r.set_haze(Some(look())).unwrap();
+            r.set_haze(Some(HazeLook::embedded())).unwrap();
         }
         render_checked(&mut r)
     };
@@ -1544,7 +1546,7 @@ fn probe_the_haze_visibility() {
     r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
     r.set_haze_light(day.haze);
     let off = render_checked(&mut r);
-    r.set_haze(Some(look())).unwrap();
+    r.set_haze(Some(HazeLook::embedded())).unwrap();
     for case in spec.split(';') {
         let c: Vec<f32> = case.split(',').map(|v| v.parse().unwrap()).collect();
         let mut hz = day.haze;

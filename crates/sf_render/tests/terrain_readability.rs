@@ -1228,7 +1228,11 @@ const AO_MEASURED_MEAN: f32 = 0.966;
 /// The haze at the top corner of the screen of the game camera at `zoom`: its amount (the CPU copy
 /// `sf_render::haze::amount`, ground at height 0) and the distance in focus distances.
 /// `size` is the screen in pixels (the game's 16:9 is 1920 x 1080, 21:9 is 2560 x 1080).
-fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
+fn top_corner_haze_at(
+    haze: &sf_data::haze_look::HazeLook,
+    zoom: f64,
+    size: (u32, u32),
+) -> (f32, f32) {
     let cfg = sf_render::zoom::CameraSettings::embedded()
         .camera_config(sf_render::glam::DVec2::new(256.0, 256.0));
     let mut cam = sf_render::Camera::new(cfg, size.0, size.1);
@@ -1246,7 +1250,7 @@ fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
         let t = (ground_y - eye.y) / dir.y;
         let d = if t > 0.0 { t } else { 1.0e6 };
         let focus = cam.distance() as f32;
-        let a = sf_render::haze::amount(&sf_data::haze_look::HazeLook::embedded(), d, focus, 0.0);
+        let a = sf_render::haze::amount(haze, d, focus, 0.0);
         if a > worst.0 {
             worst = (a, d / focus);
         }
@@ -1254,7 +1258,8 @@ fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
     worst
 }
 
-/// The worst haze over the game camera's zooms (the nearest, the two the readability test stands for).
+/// The worst haze over the game camera's zooms (the nearest, the two the readability test stands for) with the fixed
+/// test look (WP11.18b), not the shipped one: the amounts the limits and the tiers are held at.
 fn worst_screen_haze() -> (f32, f32) {
     worst_screen_haze_at((1920, 1080))
 }
@@ -1262,7 +1267,7 @@ fn worst_screen_haze() -> (f32, f32) {
 fn worst_screen_haze_at(size: (u32, u32)) -> (f32, f32) {
     [0.0, 0.12, 0.30]
         .into_iter()
-        .map(|z| top_corner_haze_at(z, size))
+        .map(|z| top_corner_haze_at(&sf_data::haze_look::HazeLook::test_look(), z, size))
         .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a })
 }
 

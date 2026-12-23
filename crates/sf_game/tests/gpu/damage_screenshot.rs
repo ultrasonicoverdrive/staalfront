@@ -952,7 +952,7 @@ fn a_burning_tank_burns_smaller_than_the_burning_building_beside_it() {
 
 /// WP11.11t (improvement plan I5, the game test the engine stack's first round left): a damaged structure at the
 /// top of the screen, through the game's own path (`Instancer`, `upload_units`, the damage stage model, the
-/// effects with the instancer's anchors), is hazed like the ground round it (the haze of `haze_look.ron` with a
+/// effects with the instancer's anchors), is hazed like the ground round it (the fixed test look of the haze, WP11.18b, with a
 /// pale colour of the test's own, the focus at the camera's distance as the game sets it), and its damage smoke still starts at its
 /// `fx_smoke` anchor and is drawn over it.
 #[test]
@@ -999,7 +999,7 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
         sun_tint: [0.38, 0.35, 0.30],
     });
     let off = scene.shoot(&mut r, &cam, &[]);
-    r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
+    r.set_haze(Some(sf_data::haze_look::HazeLook::test_look()))
         .expect("the haze is taken");
     let on = scene.shoot(&mut r, &cam, &[]);
     let on_fx = scene.shoot(&mut r, &cam, &last);

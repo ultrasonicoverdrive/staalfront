@@ -907,7 +907,7 @@ fn no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke() {
         r.set_grade(*grades.preset("bleach").unwrap());
         r.set_focus_distance(Some(6.0));
         r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
-        r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
+        r.set_haze(Some(sf_data::haze_look::HazeLook::test_look()))
             .unwrap();
         r.set_ao(Some(sf_data::ao_look::AoLook::embedded()))
             .unwrap();
