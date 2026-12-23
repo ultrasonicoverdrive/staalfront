@@ -51,7 +51,7 @@ of `terrain_types.ron` required, checked by `check_dust_terrain`):
 
 | Type | amount | lighten | life s | size m | puff colour (sRGB, unlit) |
 |---|---|---|---|---|---|
-| ore (loose bare earth) | 1.00 | 0.55 (0.60 until WP11.11j4a, whose ore earth is lighter: at 0.60 a yellow stripe fell under 30 at dusk) | 2.8 | 2.0 | 182, 159, 127 |
+| ore (loose bare earth) | 1.00 | 0.60 | 2.8 | 2.0 | 170, 146, 121 |
 | road (packed earth) | 0.70 | 0.85 | 3.6 | 2.2 | 212, 195, 163 |
 | grass | 0.35 | 0.55 | 1.6 | 1.4 | 156, 150, 109 |
 | water, rock, bridge | 0 | - | - | - | none |

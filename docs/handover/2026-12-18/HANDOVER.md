@@ -44,7 +44,7 @@ cycle of section 5.
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD, ore) | in each PR |
-| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground: orange faceted stone with dark gaps and a frayed border in place of orange blobs that read as lava (the owner rejected grey rock); minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
 | 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light | 4 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |

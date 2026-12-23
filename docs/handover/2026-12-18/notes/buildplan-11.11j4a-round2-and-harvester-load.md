@@ -1,4 +1,4 @@
-_Written by reading only, before round two of WP11.11j4a. Parts 1 and 2 are done in PR #305; where the code went another way it wins (pieces of rock on a lattice instead of the value noise, a lighter earth instead of a darker one, 4 m patches instead of 9), see `docs/rules/terrain.md` "Ore ground". Part 3 is a later package._
+_Written by reading only, before round two of WP11.11j4a. Parts 1 and 2 (grey rock in brown earth) are out of date: the owner chose orange stone, built in round three of PR #305, see `docs/rules/terrain.md` "Ore ground". Part 3 is a later package; its colour is `TerrainLooks::stone_color`, now orange._
 
 # Sweep PR #305 (WP11.11j4a ore ground), look fix plan, harvester load plan
 

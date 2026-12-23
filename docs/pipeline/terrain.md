@@ -224,7 +224,7 @@ a filtered writer would be smaller, but would move the hashes of grass and road 
 
 How the ore tiles are made: one ground (stones in red soil); the highest stones of its height map take the fleck colour
 of `terrain_look.ron` (226, 138, 66), 0, 4.5, 9.8 and 15 % of the area for levels 0 to 3 (`ORE_MAX_FLECK_AREA` 15 %
-times `flecks_percent` (0, 30, 65, 100 when the tiles were built; the generated look uses 0, 33, 66, 100 since WP11.11j4a and the tiles are not regenerated); each level a superset of the one before); each tile's mean is graded onto the
+times `flecks_percent` 0, 30, 65, 100; each level a superset of the one before); each tile's mean is graded onto the
 **minimap colour** of its level, so `terrain_look.ron` and the minimap are unchanged. No random numbers.
 Fleck-bright share (red at least 190 and 1.5 times the green) of the shipped tiles: 0.0, 3.97, 8.64 and 13.2 %
 (`the_ore_tiles_gain_flecks_with_the_fill_level`, bar: a rise of 3 points per level and none at level 0). The plain ore
