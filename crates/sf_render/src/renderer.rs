@@ -2335,6 +2335,7 @@ impl Renderer {
         book: &crate::smoke::Flipbook,
         look: &sf_data::smoke_look::SmokeLook,
     ) -> Result<(), String> {
+        let _lap = crate::gpu::Lap::new("set_smoke_flipbook");
         let device = &self.gpu.device;
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("smoke params"),

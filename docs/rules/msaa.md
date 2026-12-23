@@ -33,14 +33,14 @@ the 16.7 ms budget; that is the reason for the default of 4. The grade pass p99 
   Each of those is then made once, for the sample count in force; before, the occlusion was made three times, the haze three
   times, the bloom and the terrain pipeline twice. The eight scene pipelines are still made twice: `Renderer::build` makes them
   for one sample and `set_msaa` again.
-* The sample count, the terrain and the three looks may be set in either order, sample count first or last, with the same
-  picture: `set_msaa` and a resize make the occlusion, haze and bloom again when they are on, `set_terrain` the occlusion and
+* Two orders give the same picture: looks, terrain, sample count (the old start) and sample count, terrain, looks (the new
+  one): `set_msaa` and a resize make the occlusion, haze and bloom again when they are on, `set_terrain` the occlusion and
   the haze (the bloom does not need the terrain). This does not hold for every setter: `set_terrain_lod`, for one, does nothing
   without a terrain. Pinned by `look_reload::the_sample_count_first_start_draws_the_picture_of_the_old_order` (both orders on
   one renderer, same pictures bit for bit, with a glow half behind the ground so that the bloom is drawn, and once more
   without the occlusion, whose composite otherwise does the haze) and, for the order
   itself, by `look_reload::the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain` (reads the start's source text).
 * `SF_GPU_TRACE=1` now also prints `sf_render lap: <step> <ms> ms` for the renderer set-up steps (`Renderer::headless`, `build`,
-  `set_msaa`, `set_terrain_with`, `set_ao`, `set_haze`, `set_bloom`, the decal, tuft and smoke pipelines, the terrain pipeline).
+  `set_msaa`, `set_terrain_with`, `set_ao`, `set_haze`, `set_bloom`, `set_smoke_flipbook`, the decal, tuft and smoke pipelines, the terrain pipeline).
   Nested steps print before the step that contains them; a step that returns early and builds nothing prints no line. The
   `Renderer::headless` lap starts once the process has its device slot, so waiting for the slot is not in it.
