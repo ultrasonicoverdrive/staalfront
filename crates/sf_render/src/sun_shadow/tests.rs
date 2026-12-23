@@ -115,6 +115,49 @@ fn full_shadow_keeps_the_ambient_and_takes_strength_of_the_sun() {
     assert!((dark.color - light.color * 0.4).abs().max_element() < 1e-6);
 }
 
+/// WP11.18a: how deep the shade on level ground is against the sun beside it, per light, and that a unit keeps more
+/// of the sun than the ground it stands on. The old looks have one strength for both.
+#[test]
+fn the_shade_on_the_ground_is_as_deep_as_each_look_asks() {
+    let look = LightLook::embedded();
+    let luma = |v: Vec3| v.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    for (name, ground, unit) in [
+        ("day", 0.549, 0.549),
+        ("clear_day", 0.396, 0.489),
+        ("low_dusk", 0.436, 0.516),
+        ("grey_day", 0.714, 0.771),
+    ] {
+        let p = look.preset(name).unwrap();
+        let s = SunShadow::from_params(&p.shadow, &look.shadow_map);
+        let light = Lighting::from_params(&p.light);
+        let sun = luma(light.lit(Vec3::Y));
+        let g = luma(s.ground_in_full_shadow(&light).lit(Vec3::Y)) / sun;
+        let u = luma(s.in_full_shadow(&light).lit(Vec3::Y)) / sun;
+        println!("{name}: shade to sun on level ground {g:.3}, on a unit's top {u:.3}");
+        assert!((g - ground).abs() < 0.005, "{name}: ground {g:.3}");
+        assert!((u - unit).abs() < 0.005, "{name}: unit {u:.3}");
+        assert!(u >= g, "{name}");
+    }
+}
+
+/// WP11.18a: the dusk is another time of day than the day: its shadows are at least twice as long. (The
+/// colours are held apart by `terrain_readability.rs`.)
+#[test]
+fn the_low_dusk_is_another_time_of_day_than_the_clear_day() {
+    let look = LightLook::embedded();
+    let length = |n: &str| {
+        let [x, y, z] = look.preset(n).unwrap().light.sun_direction;
+        (x * x + z * z).sqrt() / -y
+    };
+    println!(
+        "shadow length per metre of height: clear_day {:.2}, low_dusk {:.2}, grey_day {:.2}",
+        length("clear_day"),
+        length("low_dusk"),
+        length("grey_day")
+    );
+    assert!(length("low_dusk") >= 2.0 * length("clear_day"));
+}
+
 /// The texel density over the zoom range of the game camera (`camera.ron`, a 1024 m map, 1920 x
 /// 1080), printed for the PR: the case for one map without cascades.
 #[test]

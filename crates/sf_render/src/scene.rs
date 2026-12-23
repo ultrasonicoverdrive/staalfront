@@ -301,6 +301,9 @@ pub struct Globals {
     pub surface: [f32; 4],
     /// x: the specular anti-aliasing share; the rest is zero.
     pub surface2: [f32; 4],
+    /// The sun shadow on the ground (WP11.18a): x strength, y radius of the disc filter in texels, z 1 when the
+    /// ground has numbers of its own (0 = the shaders take `shadow` for it), w 0.
+    pub shadow2: [f32; 4],
 }
 
 impl Globals {
@@ -321,6 +324,7 @@ impl Globals {
             eye: [0.0; 4],
             surface: [0.0; 4],
             surface2: [0.0; 4],
+            shadow2: [0.0; 4],
         }
     }
 }
@@ -443,7 +447,7 @@ mod tests {
 
     /// The members of `Globals`, in order, with the bytes of their WGSL types: what the Rust struct
     /// holds (WP11.11h pins it so that a new member cannot reach one shader copy and miss another).
-    const GLOBALS: [(&str, u32); 14] = [
+    const GLOBALS: [(&str, u32); 15] = [
         ("view_proj", 64),
         ("light_dir", 16),
         ("light_color", 16),
@@ -458,6 +462,7 @@ mod tests {
         ("eye", 16),
         ("surface", 16),
         ("surface2", 16),
+        ("shadow2", 16),
     ];
 
     /// `(name, bytes)` of the members of the `Globals` struct of a shader text.
@@ -585,10 +590,39 @@ mod tests {
     }
 
     #[test]
+    fn the_ground_visibility_is_one_text_and_only_the_ground_calls_it() {
+        let texts = [
+            include_str!("../../../assets/shaders/terrain.wgsl"),
+            include_str!("../../../assets/shaders/tufts.wgsl"),
+            include_str!("../../../assets/shaders/decal.wgsl"),
+        ]
+        .map(|t| t.replace("\r\n", "\n"));
+        let body = |wgsl: &str| -> String {
+            let at = wgsl
+                .find("fn ground_visibility(")
+                .expect("ground_visibility");
+            let end = wgsl[at..].find("\n}").unwrap();
+            wgsl[at..at + end + 2].to_owned()
+        };
+        for t in &texts {
+            assert_eq!(body(t), body(&texts[0]));
+            // The one call of `sun_visibility` left is the one inside `ground_visibility`.
+            assert_eq!(t.matches("sun_visibility(world, n)").count(), 1);
+            assert_eq!(t.matches("ground_visibility(").count(), 2);
+        }
+        for t in [
+            include_str!("../../../assets/shaders/scene.wgsl"),
+            include_str!("../../../assets/shaders/smoke.wgsl"),
+        ] {
+            assert!(!t.contains("ground_visibility("));
+        }
+    }
+
+    #[test]
     fn globals_size_matches_shader_layout() {
         // mat4x4 (64) + 5 x vec4 (80), since WP11.11c the shadow mat4x4 (64) + vec4 (16), and since
-        // WP11.11g the wind: 3 x vec4 (48).
-        assert_eq!(std::mem::size_of::<Globals>(), 320);
+        // WP11.11g the wind: 3 x vec4 (48). WP11.18a: the ground's own shadow, a vec4 (16).
+        assert_eq!(std::mem::size_of::<Globals>(), 336);
         assert_eq!(std::mem::size_of::<Instance>(), 80);
     }
 }

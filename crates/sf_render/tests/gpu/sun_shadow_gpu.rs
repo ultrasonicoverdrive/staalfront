@@ -116,13 +116,19 @@ fn the_scene_with_the_day_shadow_matches_the_golden() {
     let mut r = renderer();
     r.set_sun_shadow(Some(day()));
     let actual = r.render_to_image().unwrap();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/sun_shadow_256.png");
+    check_golden("sun_shadow_256.png", &actual);
+}
+
+fn check_golden(name: &str, actual: &Rgba8) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
     if std::env::var_os("SF_UPDATE_GOLDEN").is_some_and(|v| v == "1") {
-        image::write_png(&path, &actual).expect("write golden");
+        image::write_png(&path, actual).expect("write golden");
         return;
     }
     let golden = image::read_png(&path).expect("golden (SF_UPDATE_GOLDEN=1 makes it)");
-    let diff = compare(&actual, &golden, TOLERANCE.channel).expect("same size");
+    let diff = compare(actual, &golden, TOLERANCE.channel).expect("same size");
     println!(
         "golden diff: {} of {} pixels, max channel {}",
         diff.differing, diff.total, diff.max_channel
@@ -269,6 +275,190 @@ fn a_skinned_caster_throws_the_shadow_of_its_pose() {
     assert!(r_j.abs() <= 2.0, "the rest pose leaves the jump spot lit");
     assert!(j_j > 15.0, "the jump pose shadows its spot");
     assert!(j_r.abs() <= 2.0, "the jump pose leaves the rest spot lit");
+}
+
+/// WP11.18a: with a shadow of its own the ground takes its own strength and its own soft edge, and what stands on it
+/// keeps the other. A tall block throws its shadow over level terrain and over a flat slab (`scene.wgsl`, "a unit"):
+/// in the core of the shadow the light is `1 - strength` of the sun plus the ambient for each, the edge on the ground
+/// is wider than the one on the slab, and without `ground` the picture is the one of before, bit for bit.
+#[test]
+fn the_ground_takes_its_own_strength_and_a_softer_edge() {
+    use sf_data::light_look::GroundShadow;
+    use sf_data::map::Map;
+    use sf_render::camera::DVec2;
+    use sf_render::glam::Mat4;
+    use sf_render::scene::{MeshKind, SceneObject};
+    use sf_render::{Camera, CameraConfig};
+
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
+    const W: u32 = 512;
+    let mut cam = Camera::new(
+        CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            far_margin: 0.25,
+            ..CameraConfig::default()
+        },
+        W,
+        W,
+    );
+    cam.set_zoom(0.1);
+    cam.set_focus(DVec2::new(32.0, 32.0));
+    // A long wall along x and a sun that travels along +z only: the shadow's edge runs along x. West of the middle the
+    // edge falls on the terrain, east of it on a slab level with the highest ground there.
+    let top = |x: f32, z: f32| map.height_at(x, z);
+    let mut high = f32::MIN;
+    for k in 0..200 {
+        high = high.max(top(32.0 + (k % 10) as f32, 28.0 + (k / 10) as f32));
+    }
+    let boxed = |centre: Vec3, size: Vec3| SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(centre - Vec3::new(0.0, size.y * 0.5, 0.0))
+            * Mat4::from_scale(size),
+        color: [0.5, 0.5, 0.5],
+    };
+    let scene = [
+        boxed(
+            Vec3::new(32.0, high + 1.0, 26.0),
+            Vec3::new(40.0, 10.0, 1.0),
+        ),
+        boxed(
+            Vec3::new(41.0, high - 0.5, 33.0),
+            Vec3::new(14.0, 1.0, 12.0),
+        ),
+    ];
+    let light = Lighting {
+        direction: Vec3::new(0.0, -0.8, 0.8),
+        color: Vec3::splat(0.6),
+        ambient: Vec3::splat(0.2),
+        ambient_ground: Vec3::splat(0.2),
+        ..Lighting::default()
+    };
+    let mut r = Renderer::headless(W, W, &GpuOptions::software())
+        .or_else(|_| Renderer::headless(W, W, &GpuOptions::test_hardware()))
+        .expect("adapter");
+    r.set_scene(&scene);
+    r.set_terrain(&map);
+    r.set_lighting(light);
+    r.set_view_proj(cam.view_proj());
+    let unit = SunShadow {
+        strength: 0.4,
+        softness: 1.0,
+        ground: None,
+        ..day()
+    };
+    let mut frame = |sun: Option<SunShadow>| {
+        r.set_sun_shadow(sun);
+        r.render_to_image().expect("render")
+    };
+    let off = frame(None);
+    let plain = frame(Some(unit));
+    let own = frame(Some(SunShadow {
+        ground: Some(GroundShadow {
+            strength: 0.8,
+            softness: 12.0,
+        }),
+        ..unit
+    }));
+    if let Some(dir) = std::env::var_os("SF_DEBUG_DIR") {
+        for (name, img) in [("off", &off), ("plain", &plain), ("own", &own)] {
+            image::write_png(&PathBuf::from(&dir).join(format!("ground_{name}.png")), img).unwrap();
+        }
+    }
+    // The light at a point of the picture over the light there without a shadow, along a line in z (mean of 9 columns).
+    let lin = |b: u8| sf_render::grade::srgb8_to_linear(b);
+    let line = |img: &Rgba8, x: f32, on: f32| -> Vec<f32> {
+        (0..960)
+            .map(|k| {
+                let z = 27.0 + k as f32 * 0.0125;
+                let (mut a, mut b) = (0.0, 0.0);
+                for i in 0..9 {
+                    let x = x + i as f32 * 0.3;
+                    let y = if on.is_nan() { top(x, z) } else { on };
+                    let c = cam.view_proj() * Vec3::new(x, y, z).extend(1.0);
+                    let n = c.truncate() / c.w;
+                    let s = W as f32;
+                    let px = ((n.x * 0.5 + 0.5) * s) as u32;
+                    let py = ((0.5 - n.y * 0.5) * s) as u32;
+                    a += lin(img.pixel(px.min(W - 1), py.min(W - 1))[1]);
+                    b += lin(off.pixel(px.min(W - 1), py.min(W - 1))[1]);
+                }
+                a / b
+            })
+            .collect()
+    };
+    // The core (the least light) and the width of the edge (samples between 20 % and 80 % of the way down).
+    let measure = |v: &[f32]| {
+        let core = v.iter().copied().fold(f32::MAX, f32::min);
+        let edge = v
+            .iter()
+            .filter(|x| (0.2..0.8).contains(&((1.0 - **x) / (1.0 - core))))
+            .count();
+        (core, edge)
+    };
+    let ground = f32::NAN;
+    let (g_plain, g_own) = (
+        measure(&line(&plain, 30.0, ground)),
+        measure(&line(&own, 30.0, ground)),
+    );
+    let (s_plain, s_own) = (
+        measure(&line(&plain, 37.0, high)),
+        measure(&line(&own, 37.0, high)),
+    );
+    println!("ground: core, edge {g_plain:?} -> {g_own:?}; slab: {s_plain:?} -> {s_own:?}");
+    // The core on a level face: ambient 0.2 plus the sun 0.6 at 45 degrees times 1 - strength.
+    let core = |strength: f32| {
+        let sun = 0.6 * std::f32::consts::FRAC_1_SQRT_2;
+        (0.2 + sun * (1.0 - strength)) / (0.2 + sun)
+    };
+    assert!((g_own.0 - core(0.8)).abs() < 0.04, "{}", core(0.8));
+    assert!((g_plain.0 - core(0.4)).abs() < 0.04, "{}", core(0.4));
+    assert!((s_own.0 - core(0.4)).abs() < 0.04, "{}", core(0.4));
+    assert_eq!(s_plain, s_own, "the slab's shadow does not change");
+    assert!(
+        g_own.1 >= 2 * g_plain.1.max(1),
+        "the ground's edge is softer"
+    );
+}
+
+/// WP11.18a: the default test scene cannot show the ground's shadow (its plane is a mesh), so this golden is the block
+/// of `the_terrain_receives_the_sun_shadow` in the `clear_day` light with its soft shadow on the terrain.
+#[test]
+fn the_soft_shadow_on_the_ground_matches_its_golden() {
+    use sf_data::map::Map;
+    use sf_render::camera::DVec2;
+    use sf_render::glam::Mat4;
+    use sf_render::scene::{MeshKind, SceneObject};
+    use sf_render::{Camera, CameraConfig};
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
+    let mut cam = Camera::new(
+        CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            far_margin: 0.25,
+            ..CameraConfig::default()
+        },
+        SIZE,
+        SIZE,
+    );
+    cam.set_zoom(0.05);
+    cam.set_focus(DVec2::new(32.0, 32.0));
+    let look = LightLook::embedded();
+    let p = look.preset("clear_day").unwrap();
+    let mut r = renderer();
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(Vec3::new(30.0, map.height_at(30.0, 30.0), 30.0))
+            * Mat4::from_scale(Vec3::new(4.0, 6.0, 4.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_terrain(&map);
+    r.set_view_proj(cam.view_proj());
+    r.set_lighting(Lighting::from_params(&p.light));
+    r.set_sun_shadow(Some(SunShadow::from_params(&p.shadow, &look.shadow_map)));
+    check_golden("shadow_ground_soft_256.png", &r.render_to_image().unwrap());
 }
 
 /// A sun shadow of strength 0 is off: no shadow pass and the picture of without, bit for bit.

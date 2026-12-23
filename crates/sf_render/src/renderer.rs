@@ -3092,6 +3092,7 @@ impl Renderer {
                 1.0 / sun.map.size as f32,
                 sun.map.normal_offset * frame.texel,
             ];
+            globals.shadow2 = sun.ground_field();
         }
         self.gpu
             .queue

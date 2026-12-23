@@ -17,7 +17,7 @@
 
 use glam::camera::rh;
 use glam::{Mat4, Vec3, Vec4};
-use sf_data::light_look::{ShadowMapParams, ShadowParams};
+use sf_data::light_look::{GroundShadow, ShadowMapParams, ShadowParams};
 
 use crate::scene::Lighting;
 
@@ -31,6 +31,8 @@ pub struct SunShadow {
     pub strength: f32,
     /// Spacing of the 3 x 3 filter taps, in shadow-map texels.
     pub softness: f32,
+    /// The shadow on the ground when it has numbers of its own (WP11.18a); `None` = the two above.
+    pub ground: Option<GroundShadow>,
     pub map: ShadowMapParams,
 }
 
@@ -40,6 +42,7 @@ impl SunShadow {
         Self {
             strength: shadow.strength,
             softness: shadow.softness,
+            ground: shadow.ground,
             map: *map,
         }
     }
@@ -52,13 +55,29 @@ impl SunShadow {
     }
 
     /// The light a surface receives where the map says it is fully in shadow: the sun's light times
-    /// `1 - strength`, the ambient as it is. The CPU copy of `sun_visibility` = 0 in the shaders
+    /// `1 - strength`, the ambient as it is: a unit, a structure, a prop. The CPU copy of `sun_visibility` = 0 in the shaders
     /// (`lit = ambient + sun * diffuse * (1 - strength * (1 - visibility))`).
     pub fn in_full_shadow(&self, light: &Lighting) -> Lighting {
         Lighting {
             color: light.color * (1.0 - self.strength),
             ..*light
         }
+    }
+
+    /// [`SunShadow::in_full_shadow`] for the ground (terrain, tufts, decals): its own strength where the preset
+    /// gives it one (WP11.18a), the same one otherwise. The CPU copy of `ground_visibility`.
+    pub fn ground_in_full_shadow(&self, light: &Lighting) -> Lighting {
+        let strength = self.ground.map_or(self.strength, |g| g.strength);
+        Lighting {
+            color: light.color * (1.0 - strength),
+            ..*light
+        }
+    }
+
+    /// `Globals::shadow2`: the ground's strength, its radius in texels and the flag that it has them.
+    pub fn ground_field(&self) -> [f32; 4] {
+        self.ground
+            .map_or([0.0; 4], |g| [g.strength, g.softness, 1.0, 0.0])
     }
 }
 
