@@ -147,6 +147,35 @@ fn glint_texels(tex: &[u8], ground: [u8; 3]) -> usize {
         .count()
 }
 
+/// WP11.11j4a: the stone is dim, not white, and only a few points in it are bright. Of the stone texels of
+/// the full level (blue over the ground's by 55) the share whose blue is over 200 (the bright points, blue
+/// 228; the stone's own is 164) lies between 5 and 20 percent (the look asks for 10), and the mean of the
+/// stone texels stays well under white (every channel under 190). With `bright_percent` at 0 the first fails,
+/// with the bright colour used for the whole stone the second does.
+#[test]
+fn the_stone_is_dim_with_a_few_bright_points() {
+    let looks = looks();
+    let look = looks.look_for("ore");
+    let r = looks.resource().unwrap();
+    let level = &r.levels[3];
+    let tex = look.level_texture(level);
+    let stone: Vec<&[u8]> = tex
+        .chunks(4)
+        .filter(|p| i32::from(p[2]) > i32::from(level.color[2]) + 55)
+        .collect();
+    let bright = stone.iter().filter(|p| p[2] > 200).count();
+    let share = 100.0 * bright as f32 / stone.len() as f32;
+    println!(
+        "bright share of the stone {share:.1} percent of {} texels",
+        stone.len()
+    );
+    assert!((5.0..=20.0).contains(&share), "bright share {share}");
+    for c in 0..3 {
+        let m = stone.iter().map(|p| f32::from(p[c])).sum::<f32>() / stone.len() as f32;
+        assert!(m < 190.0, "the stone is too light in channel {c}: {m}");
+    }
+}
+
 /// An empty cell has no glints at all: its texture is the ground colour with the look's variation only.
 #[test]
 fn an_empty_cell_has_no_flecks() {
