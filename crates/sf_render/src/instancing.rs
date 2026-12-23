@@ -2522,6 +2522,57 @@ mod tests {
         assert_eq!(inst.mesh_instances(shared).len(), 8);
     }
 
+    /// The level of detail goes by the box of the stance, not by the box of all poses of all clips (WP11.13c): two
+    /// models with one box, the second small in its stance, are drawn at different levels from the same distance.
+    #[test]
+    fn the_level_of_detail_goes_by_the_stance_not_by_the_box_of_all_poses() {
+        use crate::mesh::MeshData;
+        use crate::model::{ModelBounds, ModelLods, RigPart};
+        let mesh = |n: usize| MeshId((crate::model::BUILTIN_MESHES + n) as u16);
+        let chain = |near: usize, rest_diameter: f32| {
+            let level = |n| {
+                vec![RigPart {
+                    mesh: mesh(n),
+                    parent: None,
+                    rest: Mat4::IDENTITY,
+                    joint: crate::model::Joint::Fixed,
+                }]
+            };
+            let bounds = ModelBounds {
+                min: Vec3::splat(-1.0),
+                max: Vec3::splat(1.0),
+                rest_diameter,
+                reach: 2.0,
+            };
+            ModelLods::with_parts(vec![level(near), level(near + 1)], vec![50.0], bounds).unwrap()
+        };
+        let set = ModelSet::new(
+            vec![MeshData::cube(); 4],
+            vec![chain(0, 12.0_f32.sqrt()), chain(2, 0.05)],
+        )
+        .unwrap();
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_models(set);
+        inst.update_tick([0, 1].map(|shape| {
+            let at = v2(30 + 4 * i32::from(shape), 32);
+            let mut m = motion(at, at, 0, 0);
+            m.shape = shape;
+            m
+        }));
+        let cam = camera(0.0, (32.0, 32.0), 64.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let view = FrameView {
+            eye: Some(crate::model::EyeView::from_view_proj(
+                cam.view_proj(),
+                720.0,
+            )),
+            ..FrameView::models_only(&frustum, 0.0)
+        };
+        inst.build_frame(&view, |_, _| 0.0);
+        let drawn = [0, 1, 2, 3].map(|n| inst.mesh_instances(mesh(n)).len());
+        assert_eq!(drawn, [1, 0, 0, 1], "near and far mesh of each model");
+    }
+
     /// An instancer with the real heavy tank of set v4 as every shape (two muzzles on the barrel).
     fn tank_instancer() -> (Instancer, crate::model::ModelLods) {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
