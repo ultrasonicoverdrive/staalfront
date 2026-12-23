@@ -33,37 +33,70 @@ const SCALES: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 /// the e2e script and the screenshots (`docs/rules/hud.md`).
 #[test]
 fn the_blocks_stand_where_the_table_says() {
-    // 1920 x 1080, full metrics.
+    // 1920 x 1080, full metrics: three blocks of 220 on one baseline.
     let l = at(1920, 1080, 1.0);
     assert!(!l.compact);
     assert_eq!(l.frame, r(0.0, 0.0, 1920.0, 1080.0));
-    assert_eq!(l.minimap.unwrap().block, r(8.0, 816.0, 248.0, 256.0));
-    assert_eq!(l.minimap.unwrap().map, r(16.0, 840.0, 232.0, 232.0));
-    assert_eq!(l.selection_slot, Some(r(264.0, 912.0, 520.0, 160.0)));
-    assert_eq!(l.deck, r(1312.0, 888.0, 600.0, 184.0));
-    assert_eq!(l.resources, r(1624.0, 8.0, 288.0, 36.0));
-    assert_eq!(l.mission, r(8.0, 8.0, 260.0, 20.0));
-    assert_eq!(l.play, r(0.0, 0.0, 1920.0, 888.0));
+    assert_eq!(l.minimap.unwrap().block, r(12.0, 848.0, 220.0, 220.0));
+    assert_eq!(l.minimap.unwrap().map, r(18.0, 854.0, 208.0, 208.0));
+    assert_eq!(l.minimap.unwrap().toggle, r(22.0, 858.0, 26.0, 26.0));
+    assert_eq!(l.selection_slot, Some(r(240.0, 848.0, 542.0, 220.0)));
+    assert_eq!(l.deck, r(1252.0, 848.0, 656.0, 220.0));
+    assert_eq!(l.top, r(0.0, 0.0, 1920.0, 84.0));
+    assert_eq!(l.resources, r(1460.0, 9.0, 440.0, 26.0));
+    assert_eq!(l.mission, r(20.0, 10.0, 480.0, 24.0));
+    assert_eq!(l.notice, r(720.0, 9.0, 480.0, 26.0));
+    assert_eq!(l.play, r(0.0, 0.0, 1920.0, 848.0));
     // 1536 x 864, compact.
     let l = at(1536, 864, 1.0);
     assert!(l.compact);
-    assert_eq!(l.minimap.unwrap().block, r(8.0, 632.0, 216.0, 224.0));
-    assert_eq!(l.selection_slot, Some(r(232.0, 692.0, 440.0, 164.0)));
-    assert_eq!(l.deck, r(996.0, 696.0, 532.0, 160.0));
-    assert_eq!(l.resources, r(1264.0, 8.0, 264.0, 32.0));
-    assert_eq!(l.mission, r(8.0, 8.0, 240.0, 18.0));
-    // 3440 x 1440: the frame is the centred 16:9 rectangle, full metrics.
+    assert_eq!(l.minimap.unwrap().block, r(8.0, 692.0, 164.0, 164.0));
+    assert_eq!(l.selection_slot, Some(r(180.0, 692.0, 400.0, 164.0)));
+    assert_eq!(l.deck, r(1030.0, 692.0, 498.0, 164.0));
+    assert_eq!(l.resources, r(1160.0, 5.0, 360.0, 24.0));
+    assert_eq!(l.mission, r(16.0, 7.0, 300.0, 20.0));
+    // 3440 x 1440: the frame is the centred 16:9 rectangle, full metrics; the fade spans the window.
     let l = at(3440, 1440, 1.0);
     assert_eq!(l.frame, r(440.0, 0.0, 2560.0, 1440.0));
-    assert_eq!(l.minimap.unwrap().block, r(448.0, 1176.0, 248.0, 256.0));
-    assert_eq!(l.selection_slot, Some(r(704.0, 1272.0, 520.0, 160.0)));
-    assert_eq!(l.deck, r(2392.0, 1248.0, 600.0, 184.0));
-    assert_eq!(l.resources, r(2704.0, 8.0, 288.0, 36.0));
+    assert_eq!(l.minimap.unwrap().block, r(452.0, 1208.0, 220.0, 220.0));
+    assert_eq!(l.selection_slot, Some(r(680.0, 1208.0, 542.0, 220.0)));
+    assert_eq!(l.deck, r(2332.0, 1208.0, 656.0, 220.0));
+    assert_eq!(l.resources, r(2540.0, 9.0, 440.0, 26.0));
+    assert_eq!(l.top, r(0.0, 0.0, 3440.0, 84.0));
     // 1280 x 720 (the e2e size): compact, the slot narrowed to leave 300 open.
     let l = at(1280, 720, 1.0);
-    assert_eq!(l.deck, r(740.0, 552.0, 532.0, 160.0));
-    assert_eq!(l.selection_slot, Some(r(232.0, 548.0, 208.0, 164.0)));
+    assert_eq!(l.deck, r(774.0, 548.0, 498.0, 164.0));
+    assert_eq!(l.selection_slot, Some(r(180.0, 548.0, 294.0, 164.0)));
     assert_eq!(l.deck.x - l.selection_slot.unwrap().right(), 300.0);
+    assert_eq!(l.notice, r(400.0, 5.0, 480.0, 24.0));
+}
+
+/// The three blocks have one height and one baseline at every size and scale.
+#[test]
+fn the_blocks_share_one_height_and_one_baseline() {
+    for scale in SCALES {
+        for (w, h) in SIZES {
+            let l = at(w, h, scale);
+            let map = l.minimap.unwrap().block;
+            assert_eq!((map.y, map.h, map.w), (l.deck.y, l.deck.h, l.deck.h));
+            let slot = l.selection_slot.unwrap();
+            if slot.x > map.x {
+                assert_eq!((slot.y, slot.h), (map.y, map.h), "{w}x{h} at {scale}");
+            }
+        }
+    }
+}
+
+/// Where the middle of the top row is too narrow for the notices they begin under the row.
+#[test]
+fn the_notices_go_under_a_row_that_is_too_narrow() {
+    let l = at(800, 600, 1.0);
+    assert_eq!(l.notice, r(324.0, 34.0, 460.0, 24.0));
+    assert!(l.notice.y >= l.resources.bottom());
+    // A narrow window with full metrics: the mission text ends before the credits.
+    let l = at(1080, 1920, 1.0);
+    assert!(!l.compact);
+    assert!(l.mission.right() <= l.resources.x - 8.0 && l.mission.w > 400.0);
 }
 
 /// The deck's size is the sum of its parts at every scale, rounded part by part.
@@ -121,7 +154,7 @@ fn no_two_blocks_overlap_and_all_lie_in_the_frame() {
                 }
             }
             if let Some(m) = l.minimap {
-                for part in [m.strip, m.toggle, m.map] {
+                for part in [m.toggle, m.map] {
                     assert!(
                         part.x >= m.block.x
                             && part.y >= m.block.y
@@ -131,7 +164,9 @@ fn no_two_blocks_overlap_and_all_lie_in_the_frame() {
                         m.block
                     );
                 }
-                assert!(!overlap(m.toggle, m.map));
+                // The toggle lies over the map, in its corner.
+                assert!(m.map.contains(m.toggle.x, m.toggle.y));
+                assert!(m.toggle.right() <= m.map.right() && m.toggle.w < m.map.w * 0.5);
             }
         }
     }
@@ -174,15 +209,15 @@ fn coverage_stays_under_the_budget() {
     };
     let big = cover(&at(1920, 1080, 1.0));
     let small = cover(&at(1536, 864, 1.0));
-    // Measured with the shipped numbers: minimap block + slot + deck + resources, 267,456 of
-    // 2,073,600 px, and 214,112 of 1,327,104 px.
+    // Measured with the shipped numbers: map, slot and deck, 311,960 of 2,073,600 px, and 174,168 of
+    // 1,327,104 px.
     assert!(
-        (0.1285..0.1295).contains(&big),
+        (0.1500..0.1510).contains(&big),
         "1920 x 1080 covers {:.2} %",
         big * 100.0
     );
     assert!(
-        (0.1605..0.162).contains(&small),
+        (0.1308..0.1317).contains(&small),
         "1536 x 864 covers {:.2} %",
         small * 100.0
     );
@@ -202,17 +237,17 @@ fn the_open_middle_is_at_least_300() {
                     "{w}x{h} scale {scale}: open middle {}",
                     l.deck.x - s.right()
                 );
-                assert!(s.w >= (160.0 * l.scale).round());
+                assert!(s.w >= (260.0 * l.scale).round());
             }
         }
     }
-    // 800 x 600 and 1280 x 720 at UI scale 2 (laid out at 720 / 440): no room beside the minimap block,
-    // so the slot stands over it, as wide as the block.
+    // 800 x 600 and 1280 x 720 at UI scale 2 (laid out at 720 / 440): no room beside the map block,
+    // so the slot stands over it, 280 wide.
     let l = at(800, 600, 1.0);
-    assert_eq!(l.selection_slot, Some(r(8.0, 196.0, 216.0, 164.0)));
+    assert_eq!(l.selection_slot, Some(r(8.0, 256.0, 280.0, 164.0)));
     let l = at(1280, 720, 2.0);
     let (s, m) = (l.selection_slot.unwrap(), l.minimap.unwrap().block);
-    assert_eq!((s.x, s.w, s.bottom()), (m.x, m.w, m.y - 13.0));
+    assert_eq!((s.x, s.w, s.bottom()), (m.x, 458.0, m.y - 13.0));
     assert!(s.h >= 150.0 * l.scale, "{s:?}");
     // Without a minimap there is no slot.
     let l = layout(
@@ -237,7 +272,7 @@ fn compact_metrics_switch_on_below_900() {
     assert!(!at(2560, 1440, 1.0).compact);
     assert!(at(2560, 1440, 1.75).compact, "822 logical");
     // A wide window: the frame's height is the window's.
-    assert!(at(3440, 1440, 1.0).metrics.deck.tile_px == (60, 66));
+    assert!(at(3440, 1440, 1.0).metrics.deck.tile_px == (112, 79));
 }
 
 #[test]
@@ -247,9 +282,9 @@ fn a_wide_window_keeps_the_hud_in_16_9_unless_edges_are_asked() {
     let edges = layout(window, 1.0, shipped_look(), BAND, FrameMode::Edges, true);
     assert_eq!(centred.frame, r(440.0, 0.0, 2560.0, 1440.0));
     assert_eq!(edges.frame, window);
-    assert_eq!(edges.minimap.unwrap().block.x, 8.0);
-    assert_eq!(edges.deck.right(), 3440.0 - 8.0);
-    assert_eq!(edges.resources.right(), 3440.0 - 8.0);
+    assert_eq!(edges.minimap.unwrap().block.x, 12.0);
+    assert_eq!(edges.deck.right(), 3440.0 - 12.0);
+    assert_eq!(edges.resources.right(), 3440.0 - 20.0);
     // A 16:9 and a narrower window are their own frame in both modes.
     for (w, h) in [(1920.0, 1080.0), (1280.0, 1024.0)] {
         let window = Rect::new(0.0, 0.0, w, h);

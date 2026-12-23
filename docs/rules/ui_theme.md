@@ -131,20 +131,8 @@ inside the button's rectangle. The accent is **ochre** for neutral and Meridian,
 
 ## The HUD
 
-The HUD's panels are canvas (they all go through `Ui::panel_rect`), its Dots button steel, the minimap bed recess. The
-sidebar's **tabs and mode buttons are steel plates of the theme** (fix round): the shown tab is `Selected` (the accent
-underline, kept under the cursor), a tab under the cursor `Hover`, a tab with nothing to build that is not shown has the
-theme's `text.dim` label; Repair, Sell and Loop are `Lit` while their mode is on, `Hover` under the cursor, `Disabled`
-(hatched) while their rules or factory are missing. Their old fills (`tab`, `tab_hover`, `tab_active`, `tab_empty_text`,
-`tool`, `tool_hover`) are gone from `sidebar.ron`; `tool_active` stays for the loop sign on an item. The rest of the
-sidebar keeps its own fills (dark item backs, off-white text, muted state colours, the chosen ring), and the colours it
-shares with the theme are tied by tests until 11.17i refers to the theme by name:
-`menu_look::tests::the_menu_colours_are_the_theme_s` (title, notice, hint, heading, ring, panel border) and
-`sidebar_view::tests::the_sidebar_colours_are_the_theme_s_and_readable` (text, power back, and every text pair the
-sidebar draws at 4.5:1: text and dim text on the item back, the count badge over the brightest picture, the power back
-and canvas; warnings on the item back; the loop sign's word; the credits in each of their colours). Not checked: the
-power figure over the green or red fill of the power bar (older than this package), and the picture label on a bright
-picture (about 1.4:1 on yellow; 11.17h replaces the pictures).
+Since WP11.17m-1 the in-game HUD has a material of its own, painted by the shader (`hud.md`, "Material"; `hud_material.ron`), and takes nothing from this
+theme but the faces and the 12 px floor. The theme is the menus', the debug panels' and the cutscenes'.
 
 ## Draw calls
 
@@ -155,7 +143,7 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
 ## One atlas, one draw (WP11.17g)
 
 * **One atlas.** Everything the UI shows lives in the one RGBA8 atlas, 1024 texels wide: glyphs of both faces, the white
-  texel and the four materials, the cursors, the build pictures (WP11.17h) and the minimap image. The game gives it
+  texel and the four materials, the grain of the HUD's steel, the cursors and the minimap image. (The build pictures are layers of a texture array beside it since WP11.17m-1.) The game gives it
   1024 rows up front (`Hud::new`, `ATLAS_ROWS`; 4 MiB of VRAM) and takes the minimap's slot first, so the atlas never
   grows during a match and its texture is made once (`hud::tests::the_game_ui_reserves_1024_square`;
   `gpu::hud_draw_calls` runs 200 more frames with fog updates and checks 1024 x 1024 and no dropped glyph). A fresh `Ui`
@@ -163,7 +151,7 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
   every glyph again at the new size and the packer never frees: after several scale changes the 1024 rows can be passed
   (the atlas then grows, which is correct but makes the texture again). Not new; the "no growth" pin is for one scale.
 * **The mode per vertex.** A vertex carries `mode` (`Texture::mode`: 0 coverage for glyphs and skin, 1 colour for the
-  cursors, the build pictures and the minimap image; pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
+  cursors and the minimap image, 2 a box the shader paints from its record in a storage buffer (`sf_ui::plate`), 3 a layer of the picture array (`sf_ui::picture`); pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
   The atlas is bound once with two views: binding 0 plain, binding 2 the sRGB view on an sRGB target (the plain view on
   any other). The fragment shader samples both and keeps one by the mode, so the hardware decodes a colour picture
   before filtering exactly as the second bind group did before; no quad starts a batch.

@@ -75,14 +75,14 @@ fn the_model_is_centred_and_fills_the_picture() {
     let p = finish(&drawn(), &r, 60, 44, 100).unwrap();
     let (x0, _, x1, _) = alpha_box(60, 44, &p.color).unwrap();
     // The box is 4:3, the picture 60:44 wider: the width is the limit... after the shadow room the
-    // height is (44 * 86 % - 2) = 35, so the box is 46 x 35 with its rim, centred.
+    // height is (44 * 92 % - 2) = 38, so the box is 50 x 38, 52 wide with its rim, centred.
     assert_eq!(
         (x0 + x1) as i32 - 60,
         0,
         "centred left to right: {x0}..{x1}"
     );
     let w = x1 - x0;
-    assert!((44..=50).contains(&w), "width {w}");
+    assert!((50..=53).contains(&w), "width {w}");
 }
 
 /// The team mask: opaque where the white-team and black-team drawings differ (the left half of the
@@ -189,7 +189,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (2, "43d437d6ec627d57");
+const SOURCE_PIN: (u32, &str) = (3, "12669f4b0ee7b990");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -216,14 +216,17 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
     for px in p.mask.chunks_exact_mut(4) {
         px.copy_from_slice(&[255, 255, 255, 255]);
     }
-    let icon: Vec<u8> = (0..64 * 64).flat_map(|_| [250u8, 250, 250, 255]).collect();
-    bake_glyph(&mut p, &icon, 64, 32);
-    let (side, _) = glyph_pixels(&icon, 64, 44, 32);
+    let icon: Vec<u8> = (0..64 * 64).flat_map(|_| [255u8, 255, 255, 255]).collect();
+    let mut r = Recipe::embedded();
+    (r.glyph_pct, r.glyph_up_pct) = (32, 0);
+    bake_glyph(&mut p, &icon, 64, &r);
+    let (side, _) = glyph_pixels(&icon, 64, 44, 32, &r.badge);
     assert_eq!(side, 14);
-    assert_eq!(glyph_at(44, side), (1, 29));
+    assert_eq!(glyph_at(44, side, 0), (1, 29));
     let at = |x: u32, y: u32| ((y * 60 + x) * 4) as usize;
-    assert_eq!(&p.color[at(1, 29)..at(1, 29) + 4], &[250, 250, 250, 255]);
-    assert_eq!(&p.color[at(14, 42)..at(14, 42) + 4], &[250, 250, 250, 255]);
+    assert_eq!(glyph_at(44, side, 30), (1, 17), "over the name");
+    assert_eq!(&p.color[at(1, 29)..at(1, 29) + 4], &[20, 23, 18, 255]);
+    assert_eq!(&p.color[at(14, 42)..at(14, 42) + 4], &[20, 23, 18, 255]);
     assert_eq!(p.mask[at(14, 42) + 3], 0);
     assert_eq!(p.mask[at(15, 42) + 3], 255, "right of the glyph");
     assert_eq!(p.mask[at(1, 28) + 3], 255, "above the glyph");

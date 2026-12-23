@@ -12,37 +12,60 @@
 //   yaw_deg         the camera's turn round the model, degrees from the model's front (+X) towards +Z
 //   pitch_deg       how far the camera looks down, degrees above the horizon
 //   supersample     the model is drawn this many times larger than the largest size, then filtered down
-//   sizes           width x height of the pictures written; the first is the build tile's (the game
-//                   loads it), the others are for larger wells (portraits, high UI scales); the last is
-//                   the master (four times the tile) that 11.17i filters down to the exact well size
+//   sizes           width x height of the pictures written: one master, which the game lays in its picture
+//                   array and lets the graphics card scale (more may be named; the game takes the largest)
 //   fill_pct        how much of the picture the model and its shadow fill on the limiting side
+//   raise_pct       how far a whole model stands over the middle, percent of the picture's height: the
+//                   dark foot of a tile (name and price) lies over the lower part
 //   infantry_top_pct  an infantry figure shows only its top part (head to thigh), standing on the
 //                   picture's lower edge: a whole figure is a sliver in the well
 //   whole           infantry roles shown whole all the same: a crew whose weapon stands beside it
-//   glyph_pct       the role's strategic icon baked into the bottom-left corner of every infantry
+//   glyph_pct       the role's strategic icon baked in at the left of every infantry
 //                   picture, its side in percent of the picture's height (0 = none)
+//   glyph_up_pct    how far over the lower edge the icon stands: over the name in the foot of a tile
+//   badge           the two colours of that sign: what is light in the icon becomes `disc`, what is dark
+//                   `sign`, so it is a quiet dark disc and not a white one
 //   team_neutral    the team colour the picture is drawn with (sRGB); the game tints the team area
 //                   with the player's muted colour through the mask under each picture
 //   mask_threshold  a pixel is team area where the white-team and black-team drawings differ by more
 //   saturation_pct  saturation kept by the post step
 //   rim             a dark line one pixel out from the model's edge, so it reads on any well
 //   shadow          a soft ellipse under the model's lowest point
+//   ground          what the model stands on (WP11.17m-1): `haze` at the top, `earth` from `from_pct` to
+//                   `to_pct` of the height, `foot` at the lower edge; brighter in a pool of light round
+//                   `pool_at_pct` (`pool_radius_pct`; from `pool_low_pct` outside to `pool_high_pct` in the
+//                   middle); `grain`: two layers of soft spots, (size in pixels, grey levels), from `grain_from_pct`
+//                   of the height down
+//   thrown          the shadow the model throws: its own outline, soft (`blur_px`), moved right and down
+//   grade           the light of the picture: `key_pct` in the upper left corner to `key_far_pct` in the lower
+//                   right one, times `gain_pct` per channel; `sharpen_pct` of the local contrast added
 (
-    version: 2,
+    version: 3,
     light: "day",
     sun_direction_pct: (-30, -80, 60),
     exposure_pct: 180,
     yaw_deg: -40,
     pitch_deg: 32,
     supersample: 4,
-    sizes: [(60, 44), (120, 88), (240, 176)],
-    fill_pct: 86,
+    sizes: [(240, 176)],
+    fill_pct: 92,
+    raise_pct: 5,
     infantry_top_pct: 58,
     whole: ["heavy_gun_team"],
-    glyph_pct: 32,
+    glyph_pct: 26,
+    glyph_up_pct: 30,
+    badge: (disc: (20, 23, 18), sign: (224, 217, 194)),
     team_neutral: (128, 128, 120),
     mask_threshold: 6,
-    saturation_pct: 88,
-    rim: (color: (14, 14, 12), alpha_pct: 80),
+    saturation_pct: 76,
+    rim: (color: (14, 14, 12), alpha_pct: 55),
     shadow: (color: (0, 0, 0), alpha_pct: 40, width_pct: 90, height_pct: 10),
+    ground: (
+        haze: (86, 90, 82), earth: (112, 110, 92), foot: (74, 70, 54),
+        from_pct: 18, to_pct: 48,
+        pool_at_pct: (50, 60), pool_radius_pct: (42, 34), pool_low_pct: 78, pool_high_pct: 150,
+        grain: ((18, 13), (6, 9)), grain_from_pct: 25, seed: 1911,
+    ),
+    thrown: (blur_px: 6, right_px: 8, down_px: 6, alpha_pct: 55),
+    grade: (key_pct: 112, key_far_pct: 82, gain_pct: (116, 113, 106), sharpen_pct: 60),
 )
