@@ -105,9 +105,7 @@ In order; reorder only with the owner.
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-6. **HUD, second part** (merged, #307). Left from the second review of #294: room for the readout
-   under six rows of mission text at UI scale 2, a short status that keeps
-   its reason, and a word when several factories are selected.
+6. **HUD, second part:** done (#307), nothing left here.
 7. **HUD and menu:** packages b, c, d, e, 10.5b-1, f; j and the HUD half of
    k are replaced by WP11.17m (section 2), k's alerts and sound stay
    (`notes/hud-plan.md`, `notes/menu-plan.md`).

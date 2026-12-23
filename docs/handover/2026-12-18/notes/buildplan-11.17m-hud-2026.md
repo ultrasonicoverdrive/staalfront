@@ -142,14 +142,16 @@ Today: one draw call, one atlas, vertex = position, uv, colour, mode (four bytes
 | Sweep | new `mode 3`: angle against progress, over the picture | one quad per tile |
 | Bars | `mode 2` plus a segment term | one quad for each of today's |
 | Command, tab and status icons | one distance-field sheet from own SVG outlines, 17 used in the drawings | about 256 x 256 of atlas, sharp at every scale |
-| Tile pictures | existing quads, new masters from `sf_icon_gen`; 480 x 352 for 4K portraits | a texture of its own, see below |
+| Tile pictures | existing quads, new masters from `sf_icon_gen` | a texture of its own, see below |
 | Minimap | baked on the CPU as today, but smooth: 416 x 416 with soft borders, hill shade, shore; fog blended at 1 texel per cell and filtered | some 10 ms once; update only the changed fog and ore |
 | Live turning model in the portrait | render to texture, 340 x 400 with depth | later; about 0.3 ms |
 | Text shadow | glyph drawn twice | twice the text quads |
 
 **Where the pictures live.** They do not fit the present atlas. With 44 bitmaps (Meridian) or 50 (Veyran) at the new tile size the 1024 x 1024 atlas doubles at 1080p, which breaks the pin "1080p stays in 1024" (`hud.rs`, tests) and the 1024 decision, and at 4K they take 1760 to 2080 of 2048 rows. So: the pictures get their own texture array, one 240 x 176 layer per bitmap with mips, made once when the HUD is made, and a vertex mode of their own that carries the layer in the free mode bytes. Same draw call, one more binding. Glyphs, icons, grain and the minimap stay in the atlas, which stays 1024 x 1024 at 1080p. About 50 layers with mips are 11 MiB as RGBA8. The GPU scales, so 720p to 4K need no second set; at 4K the tile (224 x 158) is just under the master. This is part of package 3 (then 8 h). If the minimum card or the array limit speaks against it, the fallback is a second atlas of 2048 x 2048, never a larger first one.
 
-**Portrait.** 170 x 200 is upright and the master is 240 x 176. Package 7 makes upright portrait masters of 340 x 400, for the selected thing only: one layer, uploaded when the kind changes.
+**Portrait.** 170 x 200 is upright and the master is 240 x 176. Package 7 makes upright portrait masters of 340 x 400, for the selected thing only, in a small texture of its own, uploaded when the kind changes (it does not fit a layer of 240 x 176).
+
+**For the builder of the array:** the shader divides the UV by the atlas size, so the new mode needs its own division; the UI sampler has no linear mip filter; many tests make a `UiRenderer` without pictures, so give it a stand-in layer; scaling on the GPU gives up the 1:1 picture rule of `hud.md`: compare the sharpness at 1080p and change that rule and its tests on purpose.
 
 A render-to-texture minimap is not needed: the bake gives this look without a second scene pass.
 
