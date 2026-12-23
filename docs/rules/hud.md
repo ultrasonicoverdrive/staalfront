@@ -151,4 +151,4 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `ui_boxes`, `hud_draw_calls` and `hud_pictures`, which makes `docs/screenshots/wp11.17m-1/`.
+`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes `docs/screenshots/wp11.17m-1/`.

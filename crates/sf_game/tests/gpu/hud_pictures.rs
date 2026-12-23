@@ -7,8 +7,8 @@
 //!
 //! The asserts check what the pictures must show: the open middle is the world's, and the whole HUD is
 //! one draw call. With `SF_SAVE_SHOTS=<dir>` the pictures are saved, and four more are made: a tooltip
-//! on a waiting tile, UI scale 2 at 2560 x 1440, a 3440 x 1440 window and a tab with more than 16
-//! items (`docs/screenshots/wp11.17i/`).
+//! on a waiting tile, 1366 x 768 and 2560 x 1440 at their own scale, UI scale 2, a 3440 x 1440 window and a tab with
+//! more items than the deck shows (`docs/screenshots/wp11.17m-1/`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -584,6 +584,14 @@ fn the_hud_in_four_states_at_two_sizes() {
         // `--no-hud`: the same match and selection without a HUD.
         let mut win = Window::new(scene, (1920, 1080), 1.0);
         win.shoot_hidden(scene, State::Units, "no_hud");
+        // The state the HUD plan was drawn in, at the sizes between and above.
+        for size in [(1366, 768), (2560, 1440)] {
+            drop(win);
+            win = Window::new(scene, size, 1.0);
+            for (state, name) in four {
+                win.shoot(scene, state, name);
+            }
+        }
         // One renderer at a time: a second live one on the software adapter stalls the next picture.
         drop(win);
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::FullQueue, "ui_scale_2");

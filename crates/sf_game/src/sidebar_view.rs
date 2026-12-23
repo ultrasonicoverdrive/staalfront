@@ -298,20 +298,18 @@ fn draw_power(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     let ink = if low { m.ink.rust_on_plate } else { m.ink.bone };
     let used = reading.used.to_string();
     // The figures give way to their place together: six digits are smaller, never cut.
-    let whole = format!("{used} / {}", reading.made);
-    let room = lay.power_text.right() - x;
-    let wide = measure(ui, &whole, text_px).0.max(1.0);
-    let px = (text_px * (room / wide).min(1.0)).max(12.0);
+    let made = format!(" / {}", reading.made);
+    // A pixel less than the room: the size of a text is rounded to its glyphs, its place to a pixel.
+    let room = lay.power_text.right() - x - 1.0;
+    let wide = |px: f32| measure(ui, &used, px).0 + measure(ui, &made, px).0;
+    let mut px = text_px.max(12.0);
+    while px > 12.0 && wide(px) > room {
+        px = (px - 0.5).max(12.0);
+    }
     let size = measure(ui, &used, px);
     let at = middle(lay.power_text, x, size);
     write(ui, at, &used, px, ink);
-    write(
-        ui,
-        (at.0 + size.0, at.1),
-        &format!(" / {}", reading.made),
-        px,
-        m.ink.dim,
-    );
+    write(ui, (at.0 + size.0, at.1), &made, px, m.ink.dim);
 }
 
 /// The look and the ink of a rail button: dead without its rules, pressed in with a brass foot while its
