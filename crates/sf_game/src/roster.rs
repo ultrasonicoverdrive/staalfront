@@ -36,7 +36,7 @@
 //! # One role, a model per faction
 //!
 //! A role has one generic `model` and may have a `models` entry per faction
-//! (set v4: `meridian_rifleman.glb` and `veyran_rifleman.glb` are one role).
+//! (the rifleman of set v6: `meridian_rifleman.glb` and `veyran_rifleman.glb` are one role).
 //! Which one a unit is drawn with follows its **owner**: [`faction_of_owner`]
 //! maps the owner number to a faction (the sandbox's seats), and
 //! [`Roster::look_for`] picks the faction's entry if the role has one that

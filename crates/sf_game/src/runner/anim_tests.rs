@@ -199,11 +199,11 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
     (shape(Faction::Meridian), shape(Faction::Veyran))
 }
 
-/// The 16 vehicle and vessel models of art set v6 (WP11.12b) and the Meridian construction center, vehicle factory
+/// The 16 vehicle and vessel models of art set v6 (WP11.12b), the rifleman of both factions (WP11.13a) and the Meridian construction center, vehicle factory
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_VEHICLES: [&str; 49] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 51] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -238,6 +238,7 @@ const PAINTED_VEHICLES: [&str; 49] = [
     "meridian_refinery_heavily_damaged",
     "meridian_refinery_scaffolding",
     "meridian_repair_truck",
+    "meridian_rifleman",
     "meridian_siege_artillery",
     "meridian_vehicle_factory",
     "meridian_vehicle_factory_damaged",
@@ -251,6 +252,7 @@ const PAINTED_VEHICLES: [&str; 49] = [
     "veyran_heavy_tank",
     "veyran_light_tank",
     "veyran_repair_truck",
+    "veyran_rifleman",
     "veyran_siege_artillery",
     "veyran_transport_truck",
 ];
@@ -301,14 +303,14 @@ const PAINTED_PROPS: [&str; 40] = [
 ];
 
 #[test]
-fn the_default_game_draws_exactly_the_painted_vehicles_textured() {
+fn the_default_game_draws_exactly_the_painted_models_textured() {
     let r = runner("--sandbox");
     let mut textured = textured_models(&r);
     textured.sort();
-    let (props, vehicles): (Vec<_>, Vec<_>) = textured
+    let (props, others): (Vec<_>, Vec<_>) = textured
         .into_iter()
         .partition(|n| n.starts_with("neutral_prop_"));
-    assert_eq!(vehicles, PAINTED_VEHICLES);
+    assert_eq!(others, PAINTED_UNITS_AND_STRUCTURES);
     assert_eq!(props, PAINTED_PROPS);
     // Each faction keeps its own heavy tank model.
     let (meridian, veyran) = trial_role_shapes(&r);
@@ -322,14 +324,14 @@ fn the_vehicle_trial_draws_the_heavy_tank_with_the_textured_model() {
     // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the others stay.
     let mut textured = textured_models(&r);
     textured.sort();
-    let (props, vehicles): (Vec<_>, Vec<_>) = textured
+    let (props, others): (Vec<_>, Vec<_>) = textured
         .into_iter()
         .partition(|n| n.starts_with("neutral_prop_"));
-    let want: Vec<&str> = PAINTED_VEHICLES
+    let want: Vec<&str> = PAINTED_UNITS_AND_STRUCTURES
         .into_iter()
         .filter(|n| *n != "veyran_heavy_tank")
         .collect();
-    assert_eq!(vehicles, want);
+    assert_eq!(others, want);
     assert_eq!(props, PAINTED_PROPS);
     // Both factions draw the role with that one model.
     let (meridian, veyran) = trial_role_shapes(&r);

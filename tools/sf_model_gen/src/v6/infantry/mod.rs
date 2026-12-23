@@ -14,7 +14,8 @@ use crate::paint::{self, out};
 use crate::v6::props::geo::tri;
 use crate::v6::props::paint::{AoScenes, Baked, bake};
 pub use config::{Config, Figure};
-use config::{NODES, Part};
+pub use config::Part;
+use config::NODES;
 
 type V = [f64; 3];
 
@@ -40,44 +41,122 @@ fn between(a: P, b: P) -> V {
     [0, 1, 2].map(|k| f64::from(b[k] - a[k]))
 }
 
-/// The skin of a part at a level: the kept rings, each square to the path (halfway between its two neighbours at a
-/// bend), joined by quads, closed by fans.
-pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
-    let mut m = Mesh::new();
-    let level = usize::from(lod.0);
-    let n = [part.sides.0, part.sides.1, part.sides.2][level];
-    if n == 0 {
-        return m;
-    }
-    let grow = if part.boxy >= 1000 {
-        1000
-    } else {
-        [c.grow.0, c.grow.1, c.grow.2][level]
-    };
-    let kept: Vec<_> = part.rings.iter().filter(|r| r.lod >= lod.0).collect();
+/// The path of a part at a level: the kept rings, their centres and the direction of the path at each (halfway between
+/// its two neighbours at a bend).
+pub(crate) struct Path<'a> {
+    kept: Vec<&'a config::Ring>,
+    centre: Vec<P>,
+    /// The unit direction into and out of each ring (the same at an end).
+    legs: Vec<(V, V)>,
+    along: Vec<V>,
+}
+
+/// The least part of `up` that must be square to the path, and the least length of the sum of two unit legs: guards
+/// against a division by nearly nothing, not tuning (a part that trips them has no cross-section to draw).
+const DEGENERATE: f64 = 0.05;
+
+/// The path of `part` at `level`.
+///
+/// # Errors
+/// Two kept rings on one centre, a path that folds back on itself, or `up` along the path: naming the field.
+pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>, String> {
+    let kept: Vec<(usize, &config::Ring)> = part
+        .rings
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.lod >= level)
+        .collect();
     let centre: Vec<P> = kept
         .iter()
-        .map(|r| {
+        .map(|(_, r)| {
             let j = c.joints[&r.j];
             [0, 1, 2].map(|k| j[k] + r.d[k])
         })
         .collect();
     let last = kept.len() - 1;
-    let along: Vec<V> = (0..=last)
-        .map(|i| {
-            let before = unit(between(centre[i.saturating_sub(1)], centre[i]));
-            let after = unit(between(centre[i], centre[(i + 1).min(last)]));
-            unit([0, 1, 2].map(|k| before[k] + after[k]))
-        })
-        .collect();
+    for i in 1..=last {
+        if centre[i] == centre[i - 1] {
+            return Err(format!(
+                "rings[{}].d: on the centre of rings[{}] at level {level}",
+                kept[i].0,
+                kept[i - 1].0
+            ));
+        }
+    }
+    let up = unit(part.up.map(f64::from));
+    let mut legs = Vec::new();
+    let mut along = Vec::new();
+    for i in 0..=last {
+        let before = unit(between(centre[i.saturating_sub(1)], centre[i]));
+        let after = unit(between(centre[i], centre[(i + 1).min(last)]));
+        let (before, after) = if i == 0 {
+            (after, after)
+        } else if i == last {
+            (before, before)
+        } else {
+            (before, after)
+        };
+        // An end ring is square to its one segment.
+        let sum: V = if i == 0 || i == last {
+            after
+        } else {
+            [0, 1, 2].map(|k| before[k] + after[k])
+        };
+        if dot(sum, sum).sqrt() < DEGENERATE {
+            return Err(format!(
+                "rings[{}].d: the path folds back at level {level}",
+                kept[i].0
+            ));
+        }
+        let d = unit(sum);
+        let square: V = [0, 1, 2].map(|k| up[k] - d[k] * dot(up, d));
+        if dot(square, square).sqrt() < DEGENERATE {
+            return Err(format!(
+                "up: {:?} lies along the path at rings[{}], level {level}",
+                part.up, kept[i].0
+            ));
+        }
+        legs.push((before, after));
+        along.push(d);
+    }
+    Ok(Path {
+        kept: kept.into_iter().map(|(_, r)| r).collect(),
+        centre,
+        legs,
+        along,
+    })
+}
+
+/// The corners of the kept rings of a part at a level, ring by ring.
+///
+/// A ring of four corners is the rectangle of its two half sizes, the flats at that distance from the centre whatever
+/// `boxy` says and without `grow`: its corners stand on the diagonals, so as a circle of four it would be drawn at 0.71
+/// of the size the data claims. At a bend such a ring is also stretched along the bend, so the tube keeps its width
+/// measured square to both of its segments (a mitre without it is thinner by the cosine of half the bend). Rings of
+/// more corners are not stretched.
+fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Vec<Vec<P>> {
+    let grow = if part.boxy >= 1000 || n == 4 {
+        1000
+    } else {
+        [c.grow.0, c.grow.1, c.grow.2][level]
+    };
+    let boxy = if n == 4 { 1000 } else { part.boxy };
     let up = unit(part.up.map(f64::from));
     // Four corners stand at the diagonals, so a box is square to its `up`.
     let turn = if n == 4 { 8 } else { 0 };
-    let rings: Vec<Vec<P>> = (0..=last)
+    (0..path.kept.len())
         .map(|i| {
-            let d = along[i];
+            let d = path.along[i];
             let u = unit([0, 1, 2].map(|k| up[k] - d[k] * dot(up, d)));
             let w = cross(d, u);
+            // The mitre: along `bend` (in the ring's plane) the ring is longer by 1 / cos of half the bend.
+            let (before, after) = path.legs[i];
+            let bend = unit([0, 1, 2].map(|k| after[k] - before[k]));
+            let stretch = if n == 4 {
+                1.0 / dot(before, d).max(DEGENERATE) - 1.0
+            } else {
+                0.0
+            };
             (0..n)
                 .map(|k| {
                     let a = (k * 64 / n) as i32 + turn;
@@ -87,17 +166,51 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
                     );
                     // From the circle to the square round it.
                     let square = 1.0 / cs.abs().max(sn.abs());
-                    let f = 1.0 + (square - 1.0) * f64::from(part.boxy) / 1000.0;
+                    let f = 1.0 + (square - 1.0) * f64::from(boxy) / 1000.0;
                     let g = f * f64::from(grow) / 1000.0;
                     let (ra, rb) = (
-                        f64::from(kept[i].r.0) * cs * g,
-                        f64::from(kept[i].r.1) * sn * g,
+                        f64::from(path.kept[i].r.0) * cs * g,
+                        f64::from(path.kept[i].r.1) * sn * g,
                     );
-                    [0, 1, 2].map(|q| centre[i][q] + (ra * u[q] + rb * w[q]).round() as i32)
+                    let o: V = [0, 1, 2].map(|q| ra * u[q] + rb * w[q]);
+                    let m = stretch * dot(o, bend);
+                    [0, 1, 2].map(|q| path.centre[i][q] + (o[q] + m * bend[q]).round() as i32)
                 })
                 .collect()
         })
-        .collect();
+        .collect()
+}
+
+/// The corners of the kept rings of a part at a level as [`loft`] joins them, ring by ring; empty when the level
+/// leaves the part out.
+pub fn ring_corners(c: &Config, part: &Part, lod: Lod) -> Vec<Vec<P>> {
+    let level = usize::from(lod.0);
+    let n = [part.sides.0, part.sides.1, part.sides.2][level];
+    if n == 0 {
+        return Vec::new();
+    }
+    let path = path(c, part, lod.0).expect("checked when the file loads");
+    corners(c, part, &path, n, level)
+}
+
+/// The skin of a part at a level: the kept rings, each square to the path (halfway between its two neighbours at a
+/// bend), joined by quads, closed by fans.
+pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
+    let mut m = Mesh::new();
+    let level = usize::from(lod.0);
+    let n = [part.sides.0, part.sides.1, part.sides.2][level];
+    if n == 0 {
+        return m;
+    }
+    let path = path(c, part, lod.0).expect("checked when the file loads");
+    let rings = corners(c, part, &path, n, level);
+    let Path {
+        kept,
+        centre,
+        along,
+        ..
+    } = path;
+    let last = kept.len() - 1;
     let mat = |i: usize| -> Mat {
         let at = c.materials.iter().position(|(n, _)| *n == kept[i].mat);
         Mat(at.expect("checked") as u8)
@@ -152,7 +265,7 @@ pub fn model(c: &Config, f: &Figure) -> Model {
                 }
                 Node::part(node, [0, 0, 0], m)
             })
-            .chain([Node::empty("muzzle", c.muzzle)])
+            .chain([Node::empty("muzzle", c.muzzle_at())])
             .collect()
     })
 }

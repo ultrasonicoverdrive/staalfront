@@ -301,8 +301,8 @@ pub struct UnitDef {
     /// [`UnitDef::models`], and the stand-in when a model cannot be used.
     pub model: Model,
     /// Looks per faction, where a faction's units of this role are not drawn
-    /// with `model` (the infantry of set v3: `meridian_rifleman.glb` and
-    /// `veyran_rifleman.glb` for one role). Keys are factions of the role.
+    /// with `model` (the rifleman: `set_v6/meridian_rifleman.glb` and
+    /// `set_v6/veyran_rifleman.glb` for one role). Keys are factions of the role.
     /// Presentation only: the simulation never sees it. Absent = none.
     #[serde(default, deserialize_with = "faction_models")]
     pub models: BTreeMap<Faction, Model>,

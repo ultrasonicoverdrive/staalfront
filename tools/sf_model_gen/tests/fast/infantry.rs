@@ -1,7 +1,8 @@
 //! WP11.13a: the painted rifleman of set v6 (`src/v6/infantry`, `assets/design/infantry_v6.ron`,
-//! `docs/rules/infantry_v6.md`). The measures, the limb widths, the triangle budgets, the muzzle and the rifle at every
-//! level, the team patches from above, the two helmets, the refusal of a bad file, and that the committed files are what
-//! the generator writes, pass the checker and load in the engine with their anchor. CPU only.
+//! `docs/rules/infantry_v6.md`). The measures, the limb widths measured on the mesh, the triangle budgets, the muzzle and
+//! the rifle at every level, the team patches from above, the outline of the two helmets, the refusal of a bad file, and
+//! that the committed files are what the generator writes, pass the checker and load in the engine with the `muzzle`
+//! anchor at the barrel tip at every level. CPU only.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -9,7 +10,7 @@ use std::sync::LazyLock;
 use sf_asset_check::{Checker, Status};
 use sf_model_gen::kit::{Lod, Model, P, TEAM, Tri};
 use sf_model_gen::v6::infantry::config::{Config, INFANTRY_RON};
-use sf_model_gen::v6::infantry::{all, files, loft, model, spread_mask};
+use sf_model_gen::v6::infantry::{all, files, loft, model, ring_corners, spread_mask};
 use sf_render::glb::{AxisConvention, load_glb_file};
 
 const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
@@ -106,7 +107,9 @@ fn seen_team_share(m: &Model, lod: usize) -> f64 {
 #[test]
 fn the_rifleman_has_these_measures() {
     let c = Config::shipped();
-    assert_eq!(c.muzzle, [980, 1165, 45]);
+    // The muzzle is a joint by name, not a second copy of its numbers.
+    assert_eq!((c.muzzle.as_str(), c.muzzle_at()), ("tip", [980, 1165, 45]));
+    assert_eq!(c.joints["tip"], [980, 1165, 45]);
     assert_eq!(c.grow, (1000, 1050, 1080));
     assert_eq!((c.paint.side, c.paint.mask_steps), (512, 8));
     let m = models();
@@ -125,18 +128,101 @@ fn the_rifleman_has_these_measures() {
     assert!((880..=1000).contains(&long), "{long}");
 }
 
-/// At the start zoom a pixel is about 50 mm: a limb is at least 100 mm through at every ring that is drawn there.
+/// The least width of a flat convex outline: over its edges, the furthest corner from the line of the edge.
+fn least_width(ring: &[[f64; 3]]) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .filter_map(|k| {
+            let (a, b) = (ring[k], ring[(k + 1) % n]);
+            let e = [0, 1, 2].map(|q| b[q] - a[q]);
+            let len = e.iter().map(|x| x * x).sum::<f64>().sqrt();
+            (len > 1e-6).then(|| {
+                ring.iter()
+                    .map(|p| {
+                        let d = [0, 1, 2].map(|q| p[q] - a[q]);
+                        let c = [
+                            d[1] * e[2] - d[2] * e[1],
+                            d[2] * e[0] - d[0] * e[2],
+                            d[0] * e[1] - d[1] * e[0],
+                        ];
+                        c.iter().map(|x| x * x).sum::<f64>().sqrt() / len
+                    })
+                    .fold(0.0, f64::max)
+            })
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+/// A ring as it is seen along `axis`: its corners moved into the plane square to it.
+fn seen_along(ring: &[P], axis: [f64; 3]) -> Vec<[f64; 3]> {
+    ring.iter()
+        .map(|p| {
+            let p = p.map(f64::from);
+            let t = (0..3).map(|q| p[q] * axis[q]).sum::<f64>();
+            [0, 1, 2].map(|q| p[q] - axis[q] * t)
+        })
+        .collect()
+}
+
+/// At the start zoom (level 1) a pixel is about 50 mm, so an arm or a leg is at least 100 mm through there. Measured on
+/// the mesh the generator lofts, not on the half sizes in the data: every stretch of a limb between two rings is seen
+/// along its own length, and the outline of both of its rings must be 100 mm at the narrowest. (A ring of four corners
+/// as a circle of four was 0.71 of its half sizes, and a mitred elbow thinner again by the cosine of half the bend.)
 #[test]
 fn no_limb_is_thinner_than_two_pixels_at_play_distance() {
     let c = Config::shipped();
+    let mut least = f64::MAX;
     for name in ["arm_l", "arm_r", "leg_l", "leg_r"] {
         let p = c.parts.iter().find(|p| p.name == name).unwrap();
-        for (i, r) in p.rings.iter().enumerate().filter(|(_, r)| r.lod >= 1) {
-            let hand_end = r.mat == "skin" && i + 1 == p.rings.len();
-            let least = if hand_end { 48 } else { 50 };
-            assert!(r.r.0.min(r.r.1) >= least, "{name} ring {i}: {:?}", r.r);
+        let rings = ring_corners(&c, p, Lod(1));
+        assert!(rings.len() >= 2, "{name}: drawn at level 1");
+        // These are the corners the mesh is made of.
+        let drawn: std::collections::BTreeSet<P> =
+            loft(&c, p, Lod(1)).tris.iter().flat_map(|t| t.v).collect();
+        let listed: std::collections::BTreeSet<P> = rings.iter().flatten().copied().collect();
+        assert_eq!(drawn, listed, "{name}");
+        let middle = |r: &[P]| {
+            [0, 1, 2].map(|q| r.iter().map(|p| f64::from(p[q])).sum::<f64>() / r.len() as f64)
+        };
+        for (i, pair) in rings.windows(2).enumerate() {
+            let (a, b) = (middle(&pair[0]), middle(&pair[1]));
+            let d = [0, 1, 2].map(|q| b[q] - a[q]);
+            let len = d.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let axis = d.map(|x| x / len);
+            for ring in pair {
+                let w = least_width(&seen_along(ring, axis));
+                least = least.min(w);
+                assert!(w >= 100.0, "{name} stretch {i}: {w:.1} mm through");
+            }
         }
     }
+    println!("thinnest limb at level 1: {least:.1} mm");
+    // And not by making everything fat: the thinnest place is a hand or an ankle of about 104 mm.
+    assert!(least < 112.0, "{least:.1}");
+}
+
+/// A ring of four corners is the rectangle of its half sizes, whatever `boxy` says: the flats of the left hip at level 1
+/// are 2 x 118 and 2 x 110 mm apart, where a circle of four was 0.71 of that (and 1.05 for `grow`).
+#[test]
+fn a_ring_of_four_corners_has_the_size_it_claims() {
+    let c = Config::shipped();
+    let p = c.parts.iter().find(|p| p.name == "leg_l").unwrap();
+    assert_eq!((p.sides.1, p.boxy), (4, 0));
+    // The hip ring: the first, square to its one stretch, half sizes 118 and 110.
+    let ring = &ring_corners(&c, p, Lod(1))[0];
+    assert_eq!((p.rings[0].r, ring.len()), ((118, 110), 4));
+    let side = |a: P, b: P| {
+        (0..3)
+            .map(|q| f64::from(a[q] - b[q]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let (one, other) = (side(ring[0], ring[1]), side(ring[1], ring[2]));
+    let (short, long) = (one.min(other), one.max(other));
+    assert!(
+        (short - 220.0).abs() < 2.5 && (long - 236.0).abs() < 2.5,
+        "{short:.1} x {long:.1}"
+    );
 }
 
 #[test]
@@ -212,6 +298,38 @@ fn the_team_mask_shows_from_above() {
     }
 }
 
+/// The cells of 10 mm a mesh covers seen straight from above (+X the front, +Z the right side).
+fn from_above(tris: &[Tri]) -> std::collections::BTreeSet<(i32, i32)> {
+    let mut cells = std::collections::BTreeSet::new();
+    for t in tris {
+        let v = t.v.map(|p| [f64::from(p[0]) / 10.0, f64::from(p[2]) / 10.0]);
+        let area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+        if area.abs() < 1e-9 {
+            continue;
+        }
+        let span = |k: usize| {
+            let lo = v.iter().map(|p| p[k]).fold(f64::MAX, f64::min).floor() as i32;
+            lo..=v.iter().map(|p| p[k]).fold(f64::MIN, f64::max).ceil() as i32
+        };
+        for a in span(0) {
+            for b in span(1) {
+                let (px, py) = (f64::from(a) + 0.5, f64::from(b) + 0.5);
+                let inside = (0..3).all(|k| {
+                    let (q, r) = (v[(k + 1) % 3], v[(k + 2) % 3]);
+                    ((r[0] - q[0]) * (py - q[1]) - (r[1] - q[1]) * (px - q[0])) / area >= 0.0
+                });
+                if inside {
+                    cells.insert((a, b));
+                }
+            }
+        }
+    }
+    cells
+}
+
+/// The two factions are told apart from above by the helmet: the outline of the whole head node (the helmet, the head
+/// under it and, for Veyran, the neck skirt) as the camera's plan view sees it. Both the same helmet leaves no
+/// difference at all; a brim and a skirt must each show.
 #[test]
 fn the_two_helmets_differ_from_above() {
     let c = Config::shipped();
@@ -220,12 +338,25 @@ fn the_two_helmets_differ_from_above() {
             .find("head")
             .unwrap()
             .clone();
-        let b = bounds(&head.mesh.tris);
-        [b.0[0], b.1[0], b.0[2], b.1[2]]
+        from_above(&head.mesh.tris)
     };
+    assert_eq!(
+        (c.figures[0].kit.as_str(), c.figures[1].kit.as_str()),
+        ("meridian", "veyran")
+    );
     let (m, v) = (outline(0), outline(1));
+    let only_m = m.difference(&v).count();
+    let only_v = v.difference(&m).count();
+    let both = m.union(&v).count();
+    println!("from above: {only_m} cells only Meridian, {only_v} only Veyran, {both} in all");
+    // Each helmet has a part the other lacks (the round brim, the skirt), and together they are a visible share of
+    // the outline. PHASE-TWO: set the three floors from the printed numbers.
+    assert!(only_m * 100 >= both * 2, "the brim: {only_m} of {both}");
+    assert!(only_v * 100 >= both * 2, "the skirt: {only_v} of {both}");
+    assert!((only_m + only_v) * 100 >= both * 6, "{only_m} + {only_v} of {both}");
     // The skirt of the Veyran helmet reaches at least 30 mm further back.
-    assert!(m[0] - v[0] >= 30, "{m:?} {v:?}");
+    let back = |s: &std::collections::BTreeSet<(i32, i32)>| s.iter().map(|c| c.0).min().unwrap() * 10;
+    assert!(back(&m) - back(&v) >= 30, "{} {}", back(&m), back(&v));
 }
 
 #[test]
@@ -257,18 +388,111 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         (
             "(\"boots\", \"plain\")",
             "(\"boots\", \"rubber\")",
-            "materials.boots",
+            "materials.boots: `rubber` is no surface",
         ),
         ("side: 512", "side: 4096", "paint.side"),
         ("mask_steps: 8", "mask_steps: 40", "paint.mask_steps"),
         ("strength: 900", "strength: 950", "team.paint.strength"),
         ("grow: (1000,", "grow: (900,", "grow: 900"),
-        ("muzzle: (980,", "muzzle: (9800,", "muzzle"),
+        // The muzzle names a joint; a joint is within 2 m.
+        ("muzzle: \"tip\"", "muzzle: \"nozzle\"", "muzzle: no joint `nozzle`"),
+        ("\"tip\": (980,", "\"tip\": (9800,", "joints.tip"),
+        // The part.
+        ("boxy: 600", "boxy: 1600", "parts.nose.boxy: 1600"),
+        (
+            "sides: (8, 0, 0), up: (1, 0, 0)",
+            "sides: (8, 0, 0), up: (0, 0, 0)",
+            "parts.canteen.up: no direction",
+        ),
+        (
+            "sides: (10, 0, 0), up: (0, 1, 0)",
+            "sides: (10, 0, 0), up: (0, 0, 1)",
+            "parts.canister.up: [0, 0, 1] lies along the path",
+        ),
+        ("r: (24, 20), lod: 0", "r: (24, 20), lod: 3", "parts.nose.rings[0].lod: 3"),
+        (
+            "d: (5, 130, 0), r: (80, 140)",
+            "d: (0, -160, 0), r: (80, 140)",
+            "parts.pack.rings[1].d: on the centre of rings[0]",
+        ),
+        (
+            "d: (30, 180, 190), r: (66, 66), lod: 1, mat: \"roll\"",
+            "d: (30, 180, 190), r: (66, 66), lod: 0, mat: \"roll\"",
+            "parts.roll.rings: 1 at level 1",
+        ),
+        ("name: \"pouch_r\"", "name: \"pouch_l\"", "parts: `pouch_l` twice"),
+        // The materials and the figures.
+        (
+            "(\"roll\", \"sandbag\")",
+            "(\"pack\", \"sandbag\")",
+            "materials: `pack` twice",
+        ),
+        (
+            "(\"team\", \"team\")",
+            "(\"team\", \"plain\")",
+            "materials.team: the material `team` and the surface `team` go together",
+        ),
+        (
+            "(\"leather\", \"plain\")",
+            "(\"leather\", \"team\")",
+            "materials.leather: the material `team` and the surface `team` go together",
+        ),
+        (
+            "(\"wood\", \"wood\"), (\"team\", \"team\"),",
+            "(\"wood\", \"wood\"),",
+            "materials: no `team`",
+        ),
+        (
+            "stem: \"veyran_rifleman\"",
+            "stem: \"meridian_rifleman\"",
+            "figures: the stem `meridian_rifleman` twice",
+        ),
+        (
+            "kit: \"veyran\"",
+            "kit: \"meridian\"",
+            "figures: the kit `meridian` twice",
+        ),
+        (
+            "\"gun\": (62, 64, 70), ",
+            "",
+            "figures.meridian_rifleman.palette: no `gun`",
+        ),
+        (
+            "\"gun\": (58, 60, 66), ",
+            "\"gun\": (58, 60, 66), \"silk\": (1, 2, 3), ",
+            "figures.veyran_rifleman.palette: `silk` is no material",
+        ),
+        // The paint.
+        (
+            "crease_cos_permille: 250",
+            "crease_cos_permille: 2500",
+            "paint.crease_cos_permille = 2500",
+        ),
+        ("ao_reach_mm: 260", "ao_reach_mm: 0", "paint.ao_reach_mm = 0"),
+        ("ao_offset_mm: 12", "ao_offset_mm: -1", "paint.ao_offset_mm = -1"),
+        ("ao_offset_mm: 12", "ao_offset_mm: 260", "paint.ao_offset_mm = 260"),
+        ("ao_strength: 620", "ao_strength: 1620", "paint.ao_strength = 1620"),
+        ("ground: 880", "ground: 1880", "paint.low.ground = 1880"),
+        ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
     ] {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);
         assert!(e.contains(says), "{from}: {e}");
     }
+    // No figure at all, and more materials than a mesh can number.
+    let (a, b) = (
+        INFANTRY_RON.find("    figures: [").unwrap(),
+        INFANTRY_RON.find("    // Material and its surface").unwrap(),
+    );
+    let none = format!("{}    figures: [],\n{}", &INFANTRY_RON[..a], &INFANTRY_RON[b..]);
+    let e = Config::parse(&none).expect_err("no figures");
+    assert!(e.contains("figures: none"), "{e}");
+    let many: String = (0..250).map(|i| format!("(\"m{i}\", \"plain\"), ")).collect();
+    let from = "(\"wood\", \"wood\"),";
+    assert!(INFANTRY_RON.contains(from));
+    let e = Config::parse(&INFANTRY_RON.replacen(from, &format!("{from} {many}"), 1))
+        .expect_err("262 materials");
+    assert!(e.contains("materials: 262, at most 255"), "{e}");
 }
 
 /// The mask goes out into empty texels only, one texel a step.
@@ -313,7 +537,25 @@ fn the_engine_loads_both_and_the_checker_passes_them() {
         let r = checker.check_bytes(name, bytes);
         assert_eq!(r.status(), Status::Pass, "{name}: {:#?}", r.findings);
         assert!(r.findings.is_empty(), "{name}: {:#?}", r.findings);
+        // The engine's loader on the written file: three levels, each with one anchor, `muzzle`, at the joint the data
+        // names (millimetres there, metres and the same axes here).
         let m = load_glb_file(&path, &AxisConvention::ENGINE).expect("loads");
         assert_eq!(m.levels.len(), 3);
+        let want = Config::shipped().muzzle_at().map(|v| v as f32 / 1000.0);
+        assert_eq!(want, [0.98, 1.165, 0.045]);
+        for (lod, level) in m.levels.iter().enumerate() {
+            let names: Vec<&str> = level.anchors.iter().map(|a| a.name.as_str()).collect();
+            assert_eq!(names, ["muzzle"], "{name} L{lod}");
+            let a = &level.anchors[0];
+            let (mut to_unit, mut parent) = (a.local, a.parent);
+            while let Some(i) = parent {
+                to_unit = level.parts[i].rest * to_unit;
+                parent = level.parts[i].parent;
+            }
+            let at = to_unit.w_axis;
+            for (got, want) in [at.x, at.y, at.z].into_iter().zip(want) {
+                assert!((got - want).abs() < 1e-4, "{name} L{lod}: {at:?}");
+            }
+        }
     }
 }

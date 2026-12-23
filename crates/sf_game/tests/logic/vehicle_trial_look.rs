@@ -1,6 +1,7 @@
 //! The dev look entry of WP11.8-0 (`--vehicle-trial`): with it the heavy tank is drawn with the textured
 //! Blender-made model of `assets/source/vehicles/`, without it the textured models of the shipped look
-//! are the 16 painted vehicles of art set v6 (WP11.12b) and the painted props of `prop_looks.ron`
+//! are the 16 painted vehicles of art set v6 (WP11.12b), the two painted riflemen (WP11.13a), the painted structures
+//! and the painted props of `prop_looks.ron`
 //! (WP11.12o), and the definitions the simulation is built from are the same either way. CPU only.
 
 use std::path::PathBuf;
@@ -33,7 +34,7 @@ fn textured(m: &LoadedModel) -> bool {
 }
 
 #[test]
-fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_set_v6() {
+fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_props_of_set_v6() {
     let r = roster(&UnitDefs::embedded());
     let pack = r.pack().expect("the roles use glTF models");
     let mut names: Vec<&str> = pack
@@ -44,7 +45,7 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
         .collect();
     names.sort_unstable();
     // The props (WP11.12o) are told apart by their prefix, as in the lib test
-    // `runner::anim_tests::the_default_game_draws_exactly_the_painted_vehicles_textured`; their names are
+    // `runner::anim_tests::the_default_game_draws_exactly_the_painted_models_textured`; their names are
     // checked against the model files of `prop_looks.ron` instead of a third copy of the list.
     // The construction center's states (WP11.12l-2) are structures, not vehicles: split off as in anim_tests.
     let (centre, names): (Vec<&str>, Vec<&str>) = names.iter().partition(|n| {
@@ -100,7 +101,7 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
             "meridian_vehicle_factory_scaffolding",
         ]
     );
-    let (props, vehicles): (Vec<&str>, Vec<&str>) =
+    let (props, units): (Vec<&str>, Vec<&str>) =
         names.iter().partition(|n| n.starts_with("neutral_prop_"));
     let stems: Vec<String> = sf_game::prop_looks::PropLooks::shipped()
         .looks
@@ -123,8 +124,9 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
         );
     }
     assert_eq!(props.len(), 40, "{props:?}");
+    // The 16 vehicles and vessels (WP11.12b) and the rifleman of both factions (WP11.13a).
     assert_eq!(
-        vehicles,
+        units,
         [
             "meridian_amphibious_transport",
             "meridian_harvester",
@@ -132,6 +134,7 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
             "meridian_light_tank",
             "meridian_light_transport",
             "meridian_repair_truck",
+            "meridian_rifleman",
             "meridian_siege_artillery",
             "neutral_ferry",
             "neutral_supply_truck",
@@ -140,6 +143,7 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
             "veyran_heavy_tank",
             "veyran_light_tank",
             "veyran_repair_truck",
+            "veyran_rifleman",
             "veyran_siege_artillery",
             "veyran_transport_truck",
         ]

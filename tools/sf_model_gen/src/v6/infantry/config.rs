@@ -103,8 +103,8 @@ pub struct Config {
     /// Material name and its surface (a name of `PaintCfg::kinds`).
     pub materials: Vec<(String, String)>,
     pub joints: BTreeMap<String, P>,
-    /// Where the shot leaves the barrel.
-    pub muzzle: P,
+    /// The joint the shot leaves the barrel at ([`Config::muzzle_at`]).
+    pub muzzle: String,
     /// Half sizes of the round parts per level, per mille: a ring of few corners is drawn wider to keep its outline.
     pub grow: (i32, i32, i32),
     pub parts: Vec<Part>,
@@ -118,53 +118,113 @@ impl Config {
     /// What is wrong with it, naming the field.
     pub fn parse(text: &str) -> Result<Self, String> {
         let c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
+        c.check_materials()?;
+        c.check_figures()?;
         for (k, p) in &c.joints {
             if p.iter().any(|v| v.abs() > 2000) {
                 return Err(format!("joints.{k}: {p:?} is over 2 m from the origin"));
             }
         }
-        if c.muzzle.iter().any(|v| v.abs() > 2000) {
-            return Err(format!("muzzle: {:?} is over 2 m away", c.muzzle));
+        if !c.joints.contains_key(&c.muzzle) {
+            return Err(format!("muzzle: no joint `{}`", c.muzzle));
         }
         for g in [c.grow.0, c.grow.1, c.grow.2] {
             if !(1000..=1400).contains(&g) {
                 return Err(format!("grow: {g} must be 1000 to 1400"));
             }
         }
-        if !c.materials.iter().any(|(n, _)| n == TEAM) {
+        for (i, p) in c.parts.iter().enumerate() {
+            if c.parts[..i].iter().any(|o| o.name == p.name) {
+                return Err(format!("parts: `{}` twice", p.name));
+            }
+            c.check_part(p)
+                .map_err(|e| format!("parts.{}.{e}", p.name))?;
+        }
+        c.check_paint()?;
+        Ok(c)
+    }
+
+    /// The material list: a mesh numbers its materials in a byte, the painter finds them by name, and the team mask
+    /// is the material `team` on the surface `team` and nothing else.
+    fn check_materials(&self) -> Result<(), String> {
+        if self.materials.len() > 255 {
+            return Err(format!(
+                "materials: {}, at most 255",
+                self.materials.len()
+            ));
+        }
+        for (i, (m, k)) in self.materials.iter().enumerate() {
+            if self.materials[..i].iter().any(|(o, _)| o == m) {
+                return Err(format!("materials: `{m}` twice"));
+            }
+            if !PaintCfg::is_surface(k) {
+                return Err(format!("materials.{m}: `{k}` is no surface"));
+            }
+            if (m == TEAM) != (k == TEAM) {
+                return Err(format!(
+                    "materials.{m}: the material `team` and the surface `team` go together, found `{k}`"
+                ));
+            }
+        }
+        if !self.materials.iter().any(|(n, _)| n == TEAM) {
             return Err("materials: no `team`".into());
         }
-        for f in &c.figures {
-            for (m, _) in &c.materials {
+        Ok(())
+    }
+
+    fn check_figures(&self) -> Result<(), String> {
+        if self.figures.is_empty() {
+            return Err("figures: none".into());
+        }
+        for (i, f) in self.figures.iter().enumerate() {
+            let before = &self.figures[..i];
+            if before.iter().any(|o| o.stem == f.stem) {
+                return Err(format!("figures: the stem `{}` twice", f.stem));
+            }
+            if before.iter().any(|o| o.kit == f.kit) {
+                return Err(format!("figures: the kit `{}` twice", f.kit));
+            }
+            for (m, _) in &self.materials {
                 if !f.palette.contains_key(m) {
                     return Err(format!("figures.{}.palette: no `{m}`", f.stem));
                 }
             }
+            for k in f.palette.keys() {
+                if !self.materials.iter().any(|(m, _)| m == k) {
+                    return Err(format!(
+                        "figures.{}.palette: `{k}` is no material",
+                        f.stem
+                    ));
+                }
+            }
         }
-        for p in &c.parts {
-            c.check_part(p)
-                .map_err(|e| format!("parts.{}.{e}", p.name))?;
-        }
-        let pt = &c.paint;
+        Ok(())
+    }
+
+    /// The ranges of [`Paint`]: those of `PaintCfg::parse` for the fields [`Config::paint_cfg`] overwrites, and its own.
+    fn check_paint(&self) -> Result<(), String> {
+        let pt = &self.paint;
+        let range = |name: &str, v: i32, lo: i32, hi: i32| {
+            if (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("paint.{name} = {v}: must be {lo} to {hi}"))
+            }
+        };
         if !(64..=1024).contains(&pt.side) {
             return Err(format!("paint.side = {}: must be 64 to 1024", pt.side));
         }
         if pt.mask_steps > 16 {
             return Err(format!("paint.mask_steps = {}: at most 16", pt.mask_steps));
         }
-        if !(0..=1000).contains(&pt.ao_strength) || pt.ao_reach_mm <= 0 {
-            return Err("paint.ao_strength 0 to 1000 and paint.ao_reach_mm above 0".into());
-        }
-        if !(0..=1000).contains(&pt.low.ground) || pt.low.to_mm <= 0 {
-            return Err("paint.low: ground 0 to 1000 and to_mm above 0".into());
-        }
-        pt.team.check()?;
-        for (m, k) in &c.materials {
-            if !PaintCfg::is_surface(k) {
-                return Err(format!("materials.{m}: `{k}` is no surface"));
-            }
-        }
-        Ok(c)
+        range("crease_cos_permille", pt.crease_cos_permille, -1000, 1000)?;
+        range("ao_reach_mm", pt.ao_reach_mm, 1, 2000)?;
+        // The rays start this far above the surface: below it they hit the surface itself, past the reach nothing.
+        range("ao_offset_mm", pt.ao_offset_mm, 0, pt.ao_reach_mm.max(1) - 1)?;
+        range("ao_strength", pt.ao_strength, 0, 1000)?;
+        range("low.ground", pt.low.ground, 0, 1000)?;
+        range("low.to_mm", pt.low.to_mm, 1, 4000)?;
+        pt.team.check()
     }
 
     fn check_part(&self, p: &Part) -> Result<(), String> {
@@ -205,7 +265,17 @@ impl Config {
                 return Err(format!("rings[{i}].mat: no material `{}`", r.mat));
             }
         }
+        for (lod, s) in [p.sides.0, p.sides.1, p.sides.2].into_iter().enumerate() {
+            if s != 0 {
+                super::path(self, p, lod as u8)?;
+            }
+        }
         Ok(())
+    }
+
+    /// Where the shot leaves the barrel: the joint [`Config::muzzle`] names.
+    pub fn muzzle_at(&self) -> P {
+        self.joints[&self.muzzle]
     }
 
     /// The shipped file.

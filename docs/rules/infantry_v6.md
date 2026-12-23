@@ -7,18 +7,39 @@ roles still use set v3.
 - **Data.** `assets/design/infantry_v6.ron` holds everything: the named joints of the stance, the parts, the palettes and
   the paint. `tools/sf_model_gen/src/v6/infantry` reads and checks it. Write the files with
   `cargo run -p sf_model_gen -- --set v6 --only infantry` (`--check` compares).
+- **A bad file is refused with the field named** (`fast::infantry::a_bad_infantry_file_is_refused_with_the_field_named`):
+  no figure, a stem or a kit twice, a palette that lacks a material or has a key that is none; a material twice, more
+  than 255 of them, a surface that is none, the material `team` without the surface `team` or the other way round; a
+  part name twice, a node that is none, a kit nobody wears, corners other than 0 or 3 to 24, fewer than two rings at a
+  level that is drawn, `boxy` outside 0 to 1000, an `up` that is zero or lies along the path, two rings in a row on one
+  centre, a path that folds back, a ring with an unknown joint or material, half sizes outside 1 to 600 or a level over
+  2; a joint over 2 m away, a `muzzle` that is no joint, `grow` outside 1000 to 1400; and the ranges of the paint
+  (`side`, `mask_steps`, `crease_cos_permille`, `ao_reach_mm`, `ao_offset_mm` below the reach, `ao_strength`, `low`,
+  the team paint).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
 - **Levels.** 1500 / 250 / 60 triangles at most. The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
   legs, the helmet, the pack and the rifle; the arms are gone.
-- **Widths.** A pixel at the start zoom is about 50 mm, so no limb is thinner than 100 mm there. The rifle is thicker than
-  life on purpose.
-- **Muzzle.** Every level has an empty node `muzzle` at the barrel tip. The rifle flash starts there instead of at the
-  fallback of `effects.ron`.
+- **Widths.** A pixel at the start zoom is about 50 mm, so no arm or leg is thinner than 100 mm at level 1. That is
+  measured on the lofted mesh, not on the half sizes in the data: every stretch between two rings is seen along its own
+  length and both of its rings must be 100 mm at the narrowest
+  (`fast::infantry::no_limb_is_thinner_than_two_pixels_at_play_distance`; the thinnest is a hand, 104 mm). Two rules
+  of the loft make the data mean what it says:
+  a ring of four corners is the rectangle of its two half sizes, whatever `boxy` is and without `grow` (as a circle of
+  four its flats were at 0.71 of the half size, 77 mm for a ring of 50), and at a bend such a ring is stretched along
+  the bend, so the tube is as wide seen along either stretch (a plain mitre is thinner by the cosine of half the bend).
+  Rings of more corners are not stretched: at level 0 a sharp elbow is thinner than its rings say, which shows only
+  closer than the start zoom. The rifle is thicker than life on purpose.
+- **Muzzle.** Every level has an empty node `muzzle` at the barrel tip. The data names the joint (`muzzle: "tip"`), the
+  last ring of the rifle stands on the same joint. The rifle flash starts there instead of at the fallback of
+  `effects.ron`; `fast::infantry::the_engine_loads_both_and_the_checker_passes_them` loads the written files with the
+  engine's loader and finds the anchor at (0.98, 1.165, 0.045) m at every level.
 - **Factions.** Meridian: sand tunic, green-grey trousers, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
   webbing, a darker flat-topped helmet with a neck skirt, a canister under the pack.
-- **Team colour.** Worn paint on the helmet band, both shoulder patches and the pack flap, nowhere else. The mask is
+- **Team colour.** Worn paint on the helmet band, both shoulder patches, the pack flap and the top of the pack (the
+  pack's last ring is team material, so its top cap is too; at level 2 that cap is the only team surface left), nowhere
+  else. The mask is
   carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
   7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`).
 - **Readability.** The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked

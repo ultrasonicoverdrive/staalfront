@@ -5685,11 +5685,29 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 
 * **What.** The rifleman of both factions is a painted set v6 model with three levels (1280 or 1282 / 250 / 60 triangles)
   and a `muzzle` node, made by `sf_model_gen --set v6 --only infantry` from `assets/design/infantry_v6.ron` (rule:
-  `docs/rules/infantry_v6.md`, pictures: `docs/screenshots/wp11.13a`). `sf_sim` is untouched. Two HUD pictures follow.
+  `docs/rules/infantry_v6.md`, pictures: `docs/screenshots/wp11.13a`). `sf_sim` is untouched. The rifleman's HUD pictures
+  are redrawn from the new model: six files, both factions at three sizes.
 * **Readability.** No limit moved. The set v3 rifleman was 6 + 6 of the day and 1 + 1 of the dusk cases in structure shadow
   under a limit, and the far-ground minimum of overcast (6.10); the new one has no case in shadow and that minimum is 6.41.
   On cracked earth the worst dE is 13.05 (was 12.61) and the floor of that test went from 12.3 to 12.7.
-* **Where the plan and the code differ.** A first round with lighter sand trousers came to 11.14 on cracked earth, under the
-  limit; they are green-grey for that reason.
+* **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13a-infantry-first-cut.md`).
+  (1) Trousers: a first round with lighter sand trousers came to 11.14 on cracked earth, under the limit; they are
+  green-grey for that reason. (2) Image side: the plan says 256, the files have PHASE-TWO. (3) Muzzle: the plan has it
+  about 0.72 m out and 1.22 m up with the rifle across the chest; the rifle is in the shoulder and points forward, so
+  the tip is 0.98 m out and 1.165 m up. (4) Shoulders: the plan says 0.54 m across, the figure measures PHASE-TWO over the
+  shoulder patches (wider, so the two patches read from above). (5) Rifle: the plan says 1.10 m, it is PHASE-TWO long.
+  (6) One data file: the plan has a paint file of its own (`infantry_paint_v6.ron`); shapes, palettes and paint are
+  all in `assets/design/infantry_v6.ron`, which takes the rest of the paint from `props_paint_v6.ron`. (7) Level 1:
+  the plan has limbs of six and a helmet of eight corners; inside 250 triangles the limbs have four and the helmet six.
+* **Fix round before the review.** (1) Limbs: at level 1 an arm or a leg has four corners, and as a circle of four its
+  flats were at 0.71 of the half sizes the data and the test claimed (77 mm for a ring of 50). A ring of four corners
+  is now the rectangle of its half sizes and is stretched at a bend; the test measures the lofted mesh. (2) The data
+  file is checked as the props' paint file is, and further (the list is in the rule); the refusal test has a row for
+  each. (3) `muzzle` names a joint instead of repeating its numbers. (4) The written files are loaded with the engine's
+  loader and the anchor is asserted at every level, which closes "not verified" point one of the plan. (5) The helmet
+  test compares the outline from above. (6) Tests that listed the textured models, the files of the folder or the
+  stubs of the generator name the two riflemen (`anim_tests`, `vehicle_trial_look`, `pins::vehicles`,
+  `pins::design_sheets`); the close-up screenshot test measures hue and saturation toward the team colour instead of
+  counting pixels of the exact palette colour. PHASE-TWO numbers.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the set v3 files.

@@ -2582,8 +2582,8 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
 }
 
 /// WP11.11j1b: the Meridian rifleman, the unit nearest to the bare cracked earth, keeps room over the limit of 12
-/// on it at every level of detail and pitch (measured 13.05 at the worst, `meridian_rifleman.glb` L0 pitch 0, with
-/// the earth's mean at (114, 91, 62)); a ground colour moved back toward the old (108, 92, 62) takes it under.
+/// on it at every level of detail and pitch (measured 13.05 at the worst for the painted rifleman of WP11.13a, with
+/// the earth's mean at (114, 91, 62); the test prints the level and pitch of the worst case).
 #[test]
 fn the_rifleman_has_room_on_cracked_earth() {
     let light = Lighting::default();
@@ -2596,13 +2596,17 @@ fn the_rifleman_has_room_on_cracked_earth() {
         .find(|f| f.ends_with("meridian_rifleman.glb"))
         .expect("the Meridian rifleman is a unit");
     let model = load(&file);
-    let mut worst = f64::MAX;
+    let (mut worst, mut at) = (f64::MAX, (0, 0));
     for level in 0..model.levels.len() {
-        for pitch in pitches() {
+        for (i, pitch) in pitches().into_iter().enumerate() {
             let mean = mean_of(&body(&light, model, level, pitch));
-            worst = worst.min(de(mean, earth.bare));
+            let d = de(mean, earth.bare);
+            if d < worst {
+                (worst, at) = (d, (level, i));
+            }
         }
     }
+    println!("worst {worst:.2} at L{} pitch {}", at.0, at.1);
     assert!(
         worst >= 12.7,
         "worst {worst:.2}: the earth or the body moved"

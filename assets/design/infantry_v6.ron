@@ -6,7 +6,9 @@
 //
 // A part is a skin lofted over its rings. A ring stands at joint `j` plus `d`, with half sizes `r` (along `up`, across
 // it); `lod` is the last level that keeps it; `mat` paints the skin from this ring to the next. `sides` are the corners
-// at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2. `boxy` 0 is round, 1000 square.
+// at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2.
+// `boxy` 0 is round, 1000 square. A ring of four corners is always the rectangle of its half sizes (the flats at `r`
+// from the centre, no `grow`), so an arm or a leg at level 1 is as thick as its rings say: at least 52 here, 104 mm.
 (
     figures: [
         (stem: "meridian_rifleman", kit: "meridian", palette: {
@@ -38,7 +40,8 @@
         "butt": (60, 1275, 185), "grip": (290, 1248, 150), "guard": (446, 1229, 126), "front": (686, 1200, 90),
         "tip": (980, 1165, 45),
     },
-    muzzle: (980, 1165, 45),
+    // The joint the shot leaves the barrel at: the last ring of the rifle stands on it.
+    muzzle: "tip",
     grow: (1000, 1050, 1080),
     parts: [
         // ---- The body ----
@@ -86,7 +89,7 @@
             (j: "elbow_l", d: (22, 0, 14), r: (70, 70), lod: 1, mat: "cloth"),
             (j: "hand_l", d: (-65, -22, -62), r: (52, 52), lod: 1, mat: "skin"),
             (j: "hand_l", d: (-25, -10, -20), r: (58, 60), lod: 0, mat: "skin"),
-            (j: "hand_l", d: (22, -2, 22), r: (48, 52), lod: 1, mat: "skin"),
+            (j: "hand_l", d: (22, -2, 22), r: (52, 52), lod: 1, mat: "skin"),
         ]),
         (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
             (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "cloth"),
@@ -96,7 +99,7 @@
             (j: "elbow_r", d: (52, -8, -22), r: (68, 70), lod: 1, mat: "cloth"),
             (j: "hand_r", d: (-75, -30, 50), r: (52, 54), lod: 1, mat: "skin"),
             (j: "hand_r", d: (-30, -10, 20), r: (58, 60), lod: 0, mat: "skin"),
-            (j: "hand_r", d: (30, 5, -10), r: (50, 48), lod: 1, mat: "skin"),
+            (j: "hand_r", d: (30, 5, -10), r: (52, 52), lod: 1, mat: "skin"),
         ]),
         // ---- The head and the two helmets ----
         (name: "head", node: "head", sides: (10, 4, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
