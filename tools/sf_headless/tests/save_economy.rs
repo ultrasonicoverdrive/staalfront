@@ -139,7 +139,11 @@ fn run_of(name: &str) -> &'static Run {
 
 /// The run of `name` through saves every [`EVERY`] ticks ends in the committed pin.
 fn check_run(name: &str) {
-    assert_eq!(run_of(name).last, expected(name), "{name}: final checksum through saves");
+    assert_eq!(
+        run_of(name).last,
+        expected(name),
+        "{name}: final checksum through saves"
+    );
 }
 
 #[test]
