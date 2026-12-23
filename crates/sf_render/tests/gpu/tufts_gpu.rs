@@ -1,8 +1,10 @@
-//! WP11.11j2: the grass tufts on the GPU, on a flat 64 x 48 m grass map with solid ground layers.
+//! WP11.11j2, WP11.11j2b: the grass tufts on the GPU, on a flat 64 x 48 m grass map with solid ground layers.
 //!
 //! * Off is the picture of before, bit for bit; without the splat there are no tufts.
 //! * A tuft is ground: gone in the shroud, dimmed in the fog, hazed like the ground and clear on a unit's
 //!   island; it is gone on worn ground, in a structure's rectangle and past the fade.
+//! * A tuft writes no depth: the occlusion does not see it, a model always covers it, a contact shadow
+//!   darkens it; the card turns to the eye and leans back; the colour is pulled to the ground's.
 //! * Goldens `tests/golden/tufts_msaa1_256.png` and `tufts_msaa4_256.png`.
 //!
 //! The tests that run at the same time share one device ([`device`]); each picture sets every setting it
@@ -13,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use glam::{Mat4, Vec2, Vec3};
+use sf_data::ao_look::AoLook;
 use sf_data::foliage_look::FoliageLook;
 use sf_data::haze_look::HazeLook;
 use sf_data::light_look::LightLook;
@@ -23,12 +26,12 @@ use sf_render::detail::DetailTexture;
 use sf_render::foliage::WindFrame;
 use sf_render::haze;
 use sf_render::image::{Rgba8, Tolerance, compare, read_png, write_png};
-use sf_render::scene::Lighting;
+use sf_render::scene::{Lighting, MeshKind, SceneObject};
 use sf_render::shadow::ShadowInstance;
 use sf_render::terrain_look::{TerrainLooks, TuftLook};
 use sf_render::terrain_splat::{LAYER_NAMES, SPLAT_LAYERS, SplatLayer, SplatSet, srgb_to_linear};
 use sf_render::texture::BaseTexture;
-use sf_render::tufts::{TuftBlocker, TuftSet};
+use sf_render::tufts::{TuftBlocker, TuftField, TuftKind, TuftSet, card_axes, tone};
 use sf_render::{FogShading, GpuOptions, Renderer};
 
 const SIZE: u32 = 256;
@@ -136,6 +139,14 @@ struct Shot {
     blockers: Vec<TuftBlocker>,
     wind: WindFrame,
     look: Option<TuftLook>,
+    /// The picture moved sideways, pixels.
+    shift_px: f32,
+    /// Degrees of the camera above the horizon.
+    pitch: f32,
+    /// Models of the scene.
+    objects: Vec<SceneObject>,
+    /// The occlusion, drawn alone as grey.
+    ao: bool,
 }
 
 /// The fog of war over the map.
@@ -167,6 +178,10 @@ fn on() -> Shot {
         blockers: Vec::new(),
         wind: WindFrame::CALM,
         look: None,
+        shift_px: 0.0,
+        pitch: 50.0,
+        objects: Vec::new(),
+        ao: false,
     }
 }
 
@@ -214,7 +229,11 @@ fn new_renderer() -> Renderer {
 }
 
 fn view(dist: f32) -> Mat4 {
-    let pitch = 50f32.to_radians();
+    view_at(dist, 50.0)
+}
+
+fn view_at(dist: f32, pitch_deg: f32) -> Mat4 {
+    let pitch = pitch_deg.to_radians();
     let eye = FOCUS + Vec3::new(0.0, pitch.sin(), pitch.cos()) * dist;
     let proj = glam::camera::rh::proj::directx::perspective(45f32.to_radians(), 1.0, 0.5, 600.0);
     proj * glam::camera::rh::view::look_at_mat4(eye, FOCUS, Vec3::Y)
@@ -245,7 +264,10 @@ fn take(shot: &Shot) -> Taken {
         .device
         .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
     assert_eq!(r.set_msaa(shot.msaa), shot.msaa);
-    r.set_scene(&[]);
+    r.set_scene(&shot.objects);
+    r.set_ao(shot.ao.then(AoLook::embedded))
+        .expect("the occlusion");
+    r.set_ao_debug(shot.ao);
     r.set_lighting(Lighting::default());
     r.set_wind(shot.wind);
     r.set_terrain_splat(shot.splat.then(|| GROUND.clone()));
@@ -276,7 +298,8 @@ fn take(shot: &Shot) -> Taken {
         let texels = sf_render::fog::texels(w, h, &visible, &explored, 1);
         assert!(r.set_fog((w, h), &texels, FOG));
     }
-    r.set_view_proj(view(shot.dist));
+    let shift = Vec3::new(shot.shift_px * 2.0 / SIZE as f32, 0.0, 0.0);
+    r.set_view_proj(Mat4::from_translation(shift) * view_at(shot.dist, shot.pitch));
     let units = if shot.unit {
         vec![unit_shadow()]
     } else {
@@ -652,4 +675,494 @@ fn tufts_take_the_wind() {
     let (a, b) = (blown(0.4), blown(1.3));
     assert!(count(&differs(&a, &b)) > 1000);
     assert!(count(&differs(&a, calm)) > 1000);
+}
+
+/// A box on the ground at the focus, `w` wide, `h` high, `d` deep.
+fn boxed(w: f32, h: f32, d: f32) -> SceneObject {
+    boxed_at(FOCUS.x, FOCUS.z, w, h, d)
+}
+
+/// A box on the ground at `(x, z)`.
+fn boxed_at(x: f32, z: f32, w: f32, h: f32, d: f32) -> SceneObject {
+    SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(Vec3::new(x, 0.0, z))
+            * Mat4::from_scale(Vec3::new(w, h, d)),
+        color: [0.5, 0.45, 0.4],
+    }
+}
+
+/// A look with the shipped numbers and `change` applied.
+fn look_with(change: impl FnOnce(&mut TuftLook)) -> Option<TuftLook> {
+    let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
+    change(&mut look);
+    Some(look)
+}
+
+/// WP11.11j2b: the occlusion reads the depth of the scene pass, and a tuft writes none: with it on or off
+/// the occlusion picture is the same bytes, here beside a box that darkens it.
+#[test]
+fn the_occlusion_does_not_see_the_tufts() {
+    let _device = device();
+    for msaa in [1, 4] {
+        let shot = Shot {
+            msaa,
+            ao: true,
+            objects: vec![boxed(2.0, 1.5, 2.0)],
+            ..on()
+        };
+        let with = take(&shot);
+        assert!(with.instances > 100);
+        let off = take(&without(&shot));
+        let dark = off
+            .image
+            .pixels
+            .chunks_exact(4)
+            .filter(|p| p[0] < 250)
+            .count();
+        assert!(
+            dark > 200,
+            "msaa {msaa}: the box must darken the picture: {dark}"
+        );
+        let n = count(&differs(&with.image, &off.image));
+        assert_eq!(n, 0, "msaa {msaa}: occlusion pixels that see a tuft");
+    }
+}
+
+/// A model stands in the grass: it is drawn after the tufts and tested against the ground, so no tuft covers
+/// any pixel of it.
+#[test]
+fn no_tuft_covers_a_model() {
+    let _device = device();
+    for msaa in [1, 4] {
+        let shot = Shot {
+            msaa,
+            // On the green: a metre of grass in front of its face (the focus has stones there), dense and
+            // tall so that much of it stands before the box on the screen.
+            look: look_with(|l| (l.per_m2, l.scale_min, l.scale_max) = (4.0, 1.8, 2.0)),
+            objects: vec![boxed_at(29.5, 22.8, 2.5, 1.5, 2.0)],
+            ..on()
+        };
+        let with = take(&shot).image;
+        let off = take(&without(&shot)).image;
+        let empty = take(&Shot {
+            objects: Vec::new(),
+            ..without(&shot)
+        })
+        .image;
+        // The model's pixels without its edge, where the resolve of 4 samples mixes it with the grass.
+        let edge = differs(&off, &empty);
+        let size = SIZE as usize;
+        let model: Vec<bool> = (0..edge.len())
+            .map(|i| {
+                let (x, y) = (i % size, i / size);
+                x > 0
+                    && y > 0
+                    && x + 1 < size
+                    && y + 1 < size
+                    && [i - 1, i + 1, i - size, i + size].iter().all(|&n| edge[n])
+                    && edge[i]
+            })
+            .collect();
+        // The grass that would show where the model stands: the same ground with and without tufts, no box.
+        let grass = take(&Shot {
+            objects: Vec::new(),
+            ..shot.clone()
+        })
+        .image;
+        let in_grass = differs(&grass, &empty);
+        // Of the tufts before the model only its lower part can tell: a tuft behind it is hidden either way.
+        let (mut covered, mut seen, mut before) = (0, 0, 0);
+        for i in (0..model.len()).filter(|&i| model[i]) {
+            seen += 1;
+            // The ground at this pixel is behind the front face, so a tuft here is rooted before the face
+            // when the pixel is within a tuft's height of the face's foot (z 23.8).
+            before += usize::from(in_grass[i] && ground_at(NEAR_M, i).z > 23.0);
+            covered += usize::from(with.pixels[i * 4..i * 4 + 4] != off.pixels[i * 4..i * 4 + 4]);
+        }
+        println!("msaa {msaa}: {seen} model pixels, {before} of them low before the grass");
+        assert!(seen > 1500, "msaa {msaa}: the box: {seen} pixels");
+        assert!(before > 150, "msaa {msaa}: grass before the box: {before}");
+        assert_eq!(
+            covered, 0,
+            "msaa {msaa}: {covered} model pixels under a tuft"
+        );
+    }
+}
+
+/// A contact shadow lies over the tufts in it (they no longer hide the shadow with their depth).
+#[test]
+fn a_contact_shadow_darkens_the_tufts_in_it() {
+    let _device = device();
+    let shot = Shot { unit: true, ..on() };
+    let (shadowed, ground) = (take(&shot).image, take(&without(&shot)).image);
+    let in_shadow = differs(&ground, &OFF.image);
+    let tufted = differs(&shadowed, &ground);
+    let (mut tufts, mut darker) = (0, 0);
+    for i in (0..in_shadow.len()).filter(|&i| in_shadow[i] && tufted[i]) {
+        let sum = |img: &Rgba8| {
+            img.pixels[i * 4..i * 4 + 3]
+                .iter()
+                .map(|&c| u32::from(c))
+                .sum::<u32>()
+        };
+        tufts += 1;
+        darker += usize::from(sum(&shadowed) < sum(&ON.image));
+    }
+    println!("{darker} of {tufts} tuft pixels in the shadow are darker");
+    assert!(tufts > 100, "{tufts} tuft pixels in the shadow");
+    assert!(darker * 10 >= tufts * 9, "{darker} of {tufts}");
+}
+
+/// From steep above a card that stands upright is edge-on; leaned back and turned to the eye it shows its face.
+#[test]
+fn tufts_show_their_face_from_above() {
+    let _device = device();
+    let pixels = |lean: f32| {
+        let shot = Shot {
+            pitch: 80.0,
+            look: look_with(|l| l.lean = lean),
+            ..on()
+        };
+        let ground = take(&Shot {
+            pitch: 80.0,
+            ..without(&shot)
+        });
+        count(&differs(&take(&shot).image, &ground.image))
+    };
+    let (upright, leaned) = (pixels(0.0), pixels(0.5));
+    println!("tuft pixels at pitch 80: {upright} upright, {leaned} leaned");
+    assert!(upright > 100, "{upright}");
+    assert!(leaned * 10 >= upright * 18, "{leaned} against {upright}");
+}
+
+/// The foot line of a card is level on the screen wherever the tuft stands: tufts near the sides, without their own
+/// yaw and the pull of the foot, each a patch of changed pixels.
+#[test]
+fn the_foot_line_is_level_near_the_side_of_the_screen() {
+    let _device = device();
+    let img = take(&Shot {
+        look: look_with(|l| {
+            (l.per_m2, l.scale_min, l.scale_max) = (0.6, 1.4, 1.4);
+            (l.yaw_jitter_deg, l.foot_blend) = (0.0, 0.0);
+        }),
+        ..on()
+    })
+    .image;
+    let mut left = differs(&img, &OFF.image);
+    let size = SIZE as usize;
+    let (mut measured, mut sides) = (0, [0, 0]);
+    for start in 0..left.len() {
+        if !left[start] {
+            continue;
+        }
+        // The patch of pixels joined to `start`.
+        let mut patch = vec![start];
+        left[start] = false;
+        let mut at = 0;
+        while at < patch.len() {
+            let (x, y) = (patch[at] % size, patch[at] / size);
+            at += 1;
+            for ny in y.saturating_sub(1)..=(y + 1).min(size - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(size - 1) {
+                    if std::mem::take(&mut left[ny * size + nx]) {
+                        patch.push(ny * size + nx);
+                    }
+                }
+            }
+        }
+        let (x0, x1) = (
+            patch.iter().map(|i| i % size).min().unwrap(),
+            patch.iter().map(|i| i % size).max().unwrap(),
+        );
+        let middle = ((x0 + x1) as f32 / 2.0 / size as f32 - 0.5).abs() * 2.0;
+        // One whole tuft (not two joined, not cut by the picture's edge), over half way to the side.
+        if x0 == 0 || x1 == size - 1 || !(8..=26).contains(&(x1 - x0)) || middle < 0.5 {
+            continue;
+        }
+        let z = ground_at(NEAR_M, *patch.iter().max().unwrap()).z;
+        if !(21.0..25.0).contains(&z) {
+            continue;
+        }
+        let foot = |from: usize, to: usize| {
+            let there = patch.iter().filter(|&&i| (from..to).contains(&(i % size)));
+            there.map(|i| i / size).max().unwrap_or(0) as i32
+        };
+        // The left and the right half of the foot.
+        let (mid, bottom) = ((x0 + x1) / 2, patch.iter().max().unwrap() / size);
+        let off = (foot(x0, mid) - foot(mid, x1 + 1)).abs();
+        println!("tuft at x {x0}..{x1}, foot at {bottom}: {off} px between its halves");
+        assert!(
+            off <= 1,
+            "x {x0}..{x1}, y {bottom}: the foot line slopes by {off} px"
+        );
+        measured += 1;
+        sides[usize::from(x0 > size / 2)] += 1;
+    }
+    assert!(measured >= 4 && sides.iter().all(|&n| n > 0), "{sides:?}");
+}
+
+/// The shader turns every card as `tufts::card_axes` does, here with the largest yaw there is: the lowest pixel of a
+/// tuft a fifth of its width to the left and to the right of its root is on the foot line of the CPU copy.
+#[test]
+fn the_cards_stand_where_the_cpu_copy_puts_them() {
+    let _device = device();
+    let dist = 5.0;
+    let (mut right_place, mut all) = (0, 0);
+    for seed in 1..=4 {
+        let look = look_with(|l| {
+            (l.per_m2, l.scale_min, l.scale_max) = (0.4, 2.0, 2.0);
+            l.seed = seed;
+            (l.yaw_jitter_deg, l.foot_blend) = (30.0, 0.0);
+        });
+        let shot = Shot {
+            look: look.clone(),
+            dist,
+            ..on()
+        };
+        let drawn = differs(&take(&shot).image, &take(&without(&shot)).image);
+        let look = look.unwrap();
+        let grass = ["grass".to_owned()];
+        let types = TerrainTypes::embedded();
+        let field = TuftField::scatter(&map(), &types, &grass, &weights(), &look, &TUFTS);
+        for t in field.instances() {
+            let cell = &TUFTS.cells[t.cell() as usize];
+            if cell.kind == TuftKind::Stones {
+                continue;
+            }
+            let (right, _) = card_axes(view(dist), &look, t.packed);
+            let foot = |side: f32| {
+                let p = Vec3::from_array(t.root) + right * (cell.size_m[0] * 2.0 * side);
+                let c = view(dist).project_point3(p);
+                Vec2::new(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) * SIZE as f32
+            };
+            let ends = [foot(-0.2), foot(0.2)];
+            let room = 12.0..SIZE as f32 - 12.0;
+            if !ends
+                .iter()
+                .all(|p| room.contains(&p.x) && room.contains(&p.y))
+            {
+                continue;
+            }
+            // Only a card at a slope can tell.
+            if (ends[0].y - ends[1].y).abs() <= 5.0 {
+                continue;
+            }
+            for p in ends {
+                // The lowest pixel of the tuft in this column and its neighbours, up to 10 pixels off.
+                let low = (0..20)
+                    .rev()
+                    .map(|k| p.y as usize - 10 + k)
+                    .find(|y| (0..3).any(|dx| drawn[y * SIZE as usize + p.x as usize - 1 + dx]));
+                all += 1;
+                right_place +=
+                    usize::from(low.is_some_and(|y| (y as f32 + 0.5 - p.y).abs() <= 2.0));
+            }
+        }
+    }
+    println!("{right_place} of {all} sloping feet on the line of the CPU copy");
+    assert!(all >= 20, "{all} feet");
+    // Where two tufts overlap the lower one is measured.
+    assert!(right_place * 10 >= all * 8, "{right_place} of {all}");
+}
+
+/// The shimmer of `mip_bias`, from stills: the picture moved by quarters of a pixel, and how much the tuft pixels
+/// change. At the shipped bias at most 1.2 times as much as at bias 0.
+#[test]
+fn the_mip_bias_does_not_shimmer() {
+    let _device = device();
+    let spread = |bias: f32| {
+        let images: Vec<Rgba8> = (0..4)
+            .map(|k| {
+                take(&Shot {
+                    msaa: 4,
+                    shift_px: k as f32 / 4.0,
+                    look: look_with(|l| l.mip_bias = bias),
+                    ..on()
+                })
+                .image
+            })
+            .collect();
+        let bare = take(&Shot {
+            msaa: 4,
+            ..without(&on())
+        })
+        .image;
+        let tufted = differs(&images[0], &bare);
+        let (mut sum, mut n) = (0.0f32, 0);
+        for i in (0..tufted.len()).filter(|&i| tufted[i]) {
+            let v: Vec<f32> = images
+                .iter()
+                .map(|m| f32::from(m.pixels[i * 4 + 1]))
+                .collect();
+            let mean = v.iter().sum::<f32>() / v.len() as f32;
+            sum += (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt();
+            n += 1;
+        }
+        assert!(n > 1000, "{n}");
+        sum / n as f32
+    };
+    let shipped = TerrainLooks::embedded().tufts().unwrap().mip_bias;
+    let (none, now) = (spread(0.0), spread(shipped));
+    println!("spread over the shifts: {none:.3} at bias 0, {now:.3} at {shipped}");
+    assert!(now <= none * 1.2, "{now} against {none}");
+}
+
+/// The colour of single tufts with `look` against the same tufts with no tone at all, at `at` of the card's height
+/// over the root: the packed bits of the tuft and the ratio of the linear red and green. The tufts stand apart
+/// (one a square metre), keep their picture's colour (`ground_blend` 0) and are found by their CPU copies.
+fn tones(at: f32, change: impl Fn(&mut TuftLook)) -> (TuftLook, Vec<(u32, [f32; 2])>) {
+    let look = |tone: bool| {
+        look_with(|l| {
+            l.per_m2 = 1.0;
+            (l.ground_blend, l.foot_blend) = (0.0, 0.0);
+            (l.vary_light, l.vary_hue, l.height_light) = (0.0, 0.0, 0.0);
+            if tone {
+                change(l);
+            }
+        })
+    };
+    let shot = |look| Shot { look, ..on() };
+    let toned = look(true).unwrap();
+    let with = take(&shot(look(true))).image;
+    let plain = take(&shot(look(false))).image;
+    let grass = ["grass".to_owned()];
+    let types = TerrainTypes::embedded();
+    let field = TuftField::scatter(&map(), &types, &grass, &weights(), &toned, &TUFTS);
+    let mut out = Vec::new();
+    for t in field.instances() {
+        // Stones do not reach this high in their cards.
+        let cell = &TUFTS.cells[t.cell() as usize];
+        if cell.kind == TuftKind::Stones {
+            continue;
+        }
+        let root = Vec3::from_array(t.root);
+        let (_, up) = card_axes(view(NEAR_M), &toned, t.packed);
+        let size = ((t.packed >> 11) & 255) as f32 / 255.0;
+        let scale = toned.scale_min + (toned.scale_max - toned.scale_min) * size;
+        let p = view(NEAR_M).project_point3(root + up * (cell.size_m[1] * scale * at));
+        if p.x.abs() >= 0.99 || p.y.abs() >= 0.99 {
+            continue;
+        }
+        let x = ((p.x * 0.5 + 0.5) * SIZE as f32) as usize;
+        let y = ((0.5 - p.y * 0.5) * SIZE as f32) as usize;
+        let i = y * SIZE as usize + x;
+        // Between two blades the pixel is the ground.
+        if plain.pixels[i * 4..i * 4 + 4] == OFF.image.pixels[i * 4..i * 4 + 4] {
+            continue;
+        }
+        let (a, b) = (linear(&with, i), linear(&plain, i));
+        out.push((t.packed, [a.x / b.x, a.y / b.y]));
+    }
+    assert!(out.len() >= 15, "{} tufts", out.len());
+    (toned, out)
+}
+
+/// Every tuft has the tone that `tufts::tone` gives its bits (nine in ten here: where two overlap the other one
+/// may show), and they differ: some lighter and some darker, some yellower and some bluer.
+#[test]
+fn every_tuft_has_its_own_tone() {
+    let _device = device();
+    let (look, seen) = tones(0.2, |l| (l.vary_light, l.vary_hue) = (0.3, 0.3));
+    let near = seen
+        .iter()
+        .filter(|(packed, [r, g])| {
+            let want = tone(&look, *packed);
+            (r / want[0] - 1.0).abs() < 0.06 && (g / want[1] - 1.0).abs() < 0.06
+        })
+        .count();
+    println!(
+        "{near} of {} tufts have the tone of the CPU copy",
+        seen.len()
+    );
+    assert!(near * 10 >= seen.len() * 9, "{near} of {}", seen.len());
+    let share = |on: &dyn Fn(&[f32; 2]) -> bool| {
+        seen.iter().filter(|(_, c)| on(c)).count() as f32 / seen.len() as f32
+    };
+    assert!(share(&|c| c[1] > 1.1) > 0.15, "lighter");
+    assert!(share(&|c| c[1] < 0.9) > 0.15, "darker");
+    assert!(share(&|c| c[0] / c[1] > 1.1) > 0.15, "yellower");
+    assert!(share(&|c| c[0] / c[1] < 0.9) > 0.15, "bluer");
+}
+
+/// `height_light` darkens the foot of a tuft and less so higher up, by `1 + height_light * (2 h - 1)`. (Over half
+/// the height too few pixels are all blade to measure one tuft.)
+#[test]
+fn a_tuft_is_darkest_at_its_foot() {
+    let _device = device();
+    let median = |at: f32| {
+        let (_, seen) = tones(at, |l| l.height_light = 0.6);
+        let mut green: Vec<f32> = seen.iter().map(|(_, c)| c[1]).collect();
+        green.sort_unstable_by(f32::total_cmp);
+        green[green.len() / 2]
+    };
+    let (foot, upper) = (median(0.1), median(0.4));
+    println!("against no height light: {foot:.2} at 0.1 of the height, {upper:.2} at 0.4");
+    assert!((foot - 0.52).abs() < 0.06, "{foot}");
+    assert!((upper - 0.88).abs() < 0.06, "{upper}");
+}
+
+/// `mip_bias` under 0 keeps the blades of a small card: more contrast between neighbouring pixels of the tufts.
+#[test]
+fn the_mip_bias_keeps_the_blades() {
+    let _device = device();
+    let contrast = |bias: f32| {
+        let img = take(&Shot {
+            look: look_with(|l| l.mip_bias = bias),
+            ..on()
+        })
+        .image;
+        let tufted = differs(&img, &OFF.image);
+        let (mut sum, mut n) = (0.0f32, 0);
+        for i in (0..tufted.len() - 1).filter(|i| (i + 1) % SIZE as usize != 0) {
+            if tufted[i] && tufted[i + 1] {
+                sum += (linear(&img, i).y / linear(&img, i + 1).y).ln().abs();
+                n += 1;
+            }
+        }
+        assert!(n > 1000, "{n}");
+        sum / n as f32
+    };
+    let (none, shipped) = (contrast(0.0), contrast(-1.0));
+    println!("contrast of neighbours: {none:.4} at bias 0, {shipped:.4} at -1");
+    assert!(shipped > none * 1.15, "{shipped} against {none}");
+}
+
+/// `ground_blend` pulls the colour of a tuft to the ground it stands on: the tuft pixels of a full pull are
+/// near the ground's own picture, those of no pull are not.
+#[test]
+fn the_ground_blend_pulls_the_colour() {
+    let _device = device();
+    let off = &OFF.image;
+    let mean_off_by = |blend: f32, foot: f32| {
+        let shot = Shot {
+            look: look_with(|l| (l.ground_blend, l.foot_blend, l.foot_until) = (blend, foot, 1.0)),
+            ..on()
+        };
+        let img = take(&shot).image;
+        let tufted: Vec<usize> = differs(&img, off)
+            .iter()
+            .enumerate()
+            .filter(|d| *d.1)
+            .map(|d| d.0)
+            .collect();
+        assert!(tufted.len() > 1000, "{}", tufted.len());
+        let total: f32 = tufted
+            .iter()
+            .map(|&i| off_by(&img, i, linear(off, i)))
+            .sum();
+        total / tufted.len() as f32
+    };
+    let (none, full) = (mean_off_by(0.0, 0.0), mean_off_by(1.0, 1.0));
+    println!("mean distance to the ground: {none:.2} at blend 0, {full:.2} at blend 1");
+    // The ground has its own value noise and detail on top of its mean: a full pull gets near, not equal.
+    let ratio = full / none;
+    assert!(
+        (ratio - 0.597).abs() <= 0.03,
+        "ratio {ratio:.3}: {full} at 1, {none} at 0"
+    );
+    // `foot_blend` alone, falling off over the whole height, brings the tuft nearer too.
+    let foot = mean_off_by(0.0, 1.0);
+    println!("{foot:.2} with the foot pulled");
+    assert!(foot < none * 0.85, "{foot}");
 }

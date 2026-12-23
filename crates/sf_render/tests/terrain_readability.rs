@@ -2266,18 +2266,28 @@ struct Tufted {
     bare: [f64; 3],
     tuft: [f64; 3],
     mixed: [f64; 3],
+    /// The tuft in the tone farthest from the ground that a tuft of the scatter can have: the mean over the
+    /// whole tuft. Its tip alone is lighter and is not measured.
+    farthest: [f64; 3],
 }
 
-/// Every pair of ground layer and tuft that the scatter makes, with the shipped numbers. The share of the
-/// screen is an upper bound at the flattest pitch of the readability views: every card at its largest size,
-/// none behind another, two cards at right angles (together at most `sqrt(2)` of one that faces the camera).
+/// Every pair of ground layer and tuft that the scatter makes, with the shipped numbers.
 fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
+    tufted_grounds_with(
+        light,
+        TerrainLooks::embedded().tufts().expect("the shipped tufts"),
+    )
+}
+
+/// [`tufted_grounds`] with the tuft numbers `look`. The share of the screen is an upper bound at the flattest
+/// pitch of the readability views: every card at its largest size, none behind another, one card turned to
+/// the eye (a card square to the line of sight and leaned back covers at most `1 / sin(pitch)` of its
+/// ground area on the screen).
+fn tufted_grounds_with(light: &Lighting, look: &sf_render::terrain_look::TuftLook) -> Vec<Tufted> {
     use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
 
     let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
     let splat = SplatManifest::from_ron(&text).unwrap();
-    let looks = TerrainLooks::embedded();
-    let look = looks.tufts().expect("the shipped tufts");
     let set = sf_render::tufts::TuftSet::load(&assets(), &look.manifest).unwrap();
     let d = look.density;
     let up = [0.0, 1.0, 0.0];
@@ -2293,30 +2303,53 @@ fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
             .far_mean
             .map(|c| srgb_to_lin(f64::from(c) / 255.0));
         for cell in &set.cells[cells] {
-            // The mean of the opaque texels, in linear light.
+            // The mean of the opaque texels, in linear light, darker at the foot and lighter at the tip, each
+            // pulled to the ground as the shader does at its height (`own` is the part that is not the ground).
+            let [u0, v0, u1, v1] = cell.uv.map(f64::from);
             let mut sum = [0.0; 3];
             let mut n = 0.0;
-            for p in cell.picture.rgba().chunks_exact(4).filter(|p| p[3] >= 128) {
-                for k in 0..3 {
-                    sum[k] += srgb_to_lin(f64::from(p[k]) / 255.0);
+            let mut own = 0.0;
+            for (i, p) in cell.picture.rgba().chunks_exact(4).enumerate() {
+                if p[3] < 128 {
+                    continue;
                 }
+                let v = ((i / 256) as f64 + 0.5) / 256.0;
+                let height = (v1 - v) / (v1 - v0);
+                let shade = 1.0 + f64::from(look.height_light) * (2.0 * height - 1.0);
+                let keep = 1.0 - f64::from(sf_render::tufts::ground_pull(look, height as f32));
+                for k in 0..3 {
+                    sum[k] += srgb_to_lin(f64::from(p[k]) / 255.0) * shade * keep;
+                }
+                own += keep;
                 n += 1.0;
             }
-            let [u0, v0, u1, v1] = cell.uv.map(f64::from);
             let card = (u1 - u0) * (v1 - v0) * 65536.0;
-            let pull = f64::from(look.ground_blend);
-            let tuft = std::array::from_fn(|k| sum[k] / n * (1.0 - pull) + far[k] * pull);
+            let tuft = std::array::from_fn(|k| sum[k] / n + far[k] * (1.0 - own / n));
             let share = f64::from(look.per_m2 * density * look.scale_max * look.scale_max)
                 * f64::from(cell.size_m[0] * cell.size_m[1])
                 * (n / card)
-                * std::f64::consts::SQRT_2
-                / pitches().into_iter().fold(f64::MAX, f64::min).tan();
+                / pitches().into_iter().fold(f64::MAX, f64::min).sin();
+            // Every tone that differs in the two bytes the hash gives, a step apart.
+            let farthest = (0..4096u32)
+                .map(|i| {
+                    let tone = sf_render::tufts::tone(look, (i * 4093) << 3);
+                    let own = std::array::from_fn(|k| {
+                        sum[k] / n * f64::from(tone[k]) + far[k] * (1.0 - own / n)
+                    });
+                    shown(light, own, up)
+                })
+                .max_by(|a, b| {
+                    let bare = shown(light, far, up);
+                    de(*a, bare).total_cmp(&de(*b, bare))
+                })
+                .expect("tones");
             let mixed = std::array::from_fn(|k| far[k] + (tuft[k] - far[k]) * share.min(1.0));
             out.push(Tufted {
                 name: format!("{} on {}", cell.name, splat.layers[layer].name),
                 bare: shown(light, far, up),
                 tuft: shown(light, tuft, up),
                 mixed: shown(light, mixed, up),
+                farthest,
             });
         }
     }
@@ -2326,16 +2359,51 @@ fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
 /// The most a grass tuft may differ from its ground.
 const MAX_TUFT_DE: f64 = 8.0;
 
+/// The measured dE of every grass tuft to its bare ground at the shipped numbers (WP11.11j2b), by name.
+const TUFT_DE: [(&str, f64); 6] = [
+    ("green_a on grass_green", 4.39),
+    ("green_b on grass_green", 4.45),
+    ("green_c on grass_green", 4.18),
+    ("mixed on grass_green", 4.85),
+    ("dry_a on grass_dry", 4.51),
+    ("dry_b on grass_dry", 4.34),
+];
+
 /// WP11.11j2: a tuft belongs to its ground, so that grassland reads as one surface. The stone clusters are
-/// things on the ground, not the ground, and are only printed.
+/// things on the ground, not the ground, and are only printed. WP11.11j2b: the six values are pinned, and each
+/// is at least 0.3 nearer to the ground than the same tuft with no pull to it (`ground_blend` 0).
 #[test]
 fn a_tuft_is_close_to_the_ground_it_stands_on() {
+    let light = Lighting::default();
+    let mut unpulled = TerrainLooks::embedded().tufts().unwrap().clone();
+    unpulled.ground_blend = 0.0;
+    unpulled.foot_blend = 0.0;
+    let loose = tufted_grounds_with(&light, &unpulled);
     let mut grass = 0;
-    for t in tufted_grounds(&Lighting::default()) {
-        let d = de(t.tuft, t.bare);
-        println!("{}: dE {d:.1}, mixed {:.1}", t.name, de(t.mixed, t.bare));
+    for (t, free) in tufted_grounds(&light).into_iter().zip(loose) {
+        let (d, d0) = (de(t.tuft, t.bare), de(free.tuft, free.bare));
+        println!(
+            "{}: dE {d:.2} (no pull {d0:.2}), mixed {:.2}, farthest tone {:.2}",
+            t.name,
+            de(t.mixed, t.bare),
+            de(t.farthest, t.bare)
+        );
         if !t.name.starts_with("stones") {
             assert!(d <= MAX_TUFT_DE, "{}: dE {d:.2}", t.name);
+            let far = de(t.farthest, t.bare);
+            assert!(far <= MAX_TUFT_DE, "{}: farthest tone {far:.2}", t.name);
+            let want = TUFT_DE.iter().find(|w| w.0 == t.name).expect(&t.name).1;
+            assert!(
+                (d - want).abs() <= 0.1,
+                "{}: dE {d:.2}, pinned {want}",
+                t.name
+            );
+            assert!(
+                d + 0.3 <= d0,
+                "{}: {d:.2} against {d0:.2} with no pull",
+                t.name
+            );
+            assert!(de(t.mixed, t.bare) <= 2.5, "{}: mixed", t.name);
             grass += 1;
         }
     }
