@@ -124,7 +124,7 @@ fn the_shade_on_the_ground_is_as_deep_as_each_look_asks() {
     for (name, ground, unit) in [
         ("day", 0.549, 0.549),
         ("clear_day", 0.396, 0.489),
-        ("low_dusk", 0.436, 0.516),
+        ("low_dusk", 0.549, 0.581),
         ("grey_day", 0.714, 0.771),
     ] {
         let p = look.preset(name).unwrap();

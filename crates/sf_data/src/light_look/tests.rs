@@ -262,7 +262,7 @@ fn the_shipped_sun_shadows_are_pinned() {
     assert!(s("overcast").0 < s("day").0 && s("overcast").1 > s("day").1);
     // WP11.18a: the new looks give the ground a darker, softer shadow of its own; the old ones do not.
     assert_eq!(s("clear_day"), (0.66, 1.0));
-    assert_eq!(s("low_dusk"), (0.60, 1.5));
+    assert_eq!(s("low_dusk"), (0.52, 1.5));
     assert_eq!(s("grey_day"), (0.40, 2.5));
     let g = |n: &str| {
         let g = look.preset(n).unwrap().shadow.ground;
@@ -272,7 +272,7 @@ fn the_shipped_sun_shadows_are_pinned() {
         assert_eq!(g(old), None, "{old}");
     }
     assert_eq!(g("clear_day"), Some((0.78, 6.0)));
-    assert_eq!(g("low_dusk"), Some((0.70, 9.0)));
+    assert_eq!(g("low_dusk"), Some((0.56, 9.0)));
     assert_eq!(g("grey_day"), Some((0.50, 14.0)));
 }
 

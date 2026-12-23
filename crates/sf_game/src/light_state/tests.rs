@@ -7,11 +7,11 @@ fn embedded(mission: Option<&str>) -> LightState {
 }
 
 #[test]
-fn the_shipped_game_starts_on_day_with_the_bleach_grade() {
+fn the_shipped_game_starts_on_the_clear_day_with_its_grade() {
     let l = embedded(None);
-    assert_eq!(l.name(), "day");
-    assert_eq!(l.grade_name(), "bleach");
-    assert_eq!(l.params().ground, [0.12, 0.11, 0.10]);
+    assert_eq!(l.name(), "clear_day");
+    assert_eq!(l.grade_name(), "clear_day");
+    assert_eq!(l.params().ground, [0.11, 0.10, 0.09]);
     l.check_grades(&sf_data::grade_look::GradeLook::embedded())
         .unwrap();
 }
@@ -20,7 +20,7 @@ fn the_shipped_game_starts_on_day_with_the_bleach_grade() {
 fn a_mission_that_names_a_light_gets_it_and_one_that_does_not_gets_the_active_one() {
     assert_eq!(embedded(Some("dusk")).name(), "dusk");
     assert_eq!(embedded(Some("dusk")).grade_name(), "dusk");
-    assert_eq!(embedded(None).name(), "day");
+    assert_eq!(embedded(None).name(), "clear_day");
     let e = LightState::embedded(Some("midnight")).err().unwrap();
     assert!(e.contains("midnight"), "{e}");
 }
@@ -41,11 +41,23 @@ fn the_lighting_handed_to_the_renderer_is_the_preset() {
 fn the_cycle_visits_every_preset_and_comes_back() {
     let mut l = embedded(None);
     let mut seen = vec![l.name().to_owned()];
-    for _ in 0..4 {
+    for _ in 0..7 {
         l.cycle();
         seen.push(l.name().to_owned());
     }
-    assert_eq!(seen, ["day", "overcast", "dusk", "neutral", "day"]);
+    assert_eq!(
+        seen,
+        [
+            "clear_day",
+            "low_dusk",
+            "grey_day",
+            "neutral",
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day"
+        ]
+    );
 }
 
 #[test]
@@ -66,5 +78,5 @@ fn a_reloaded_file_keeps_the_chosen_preset_and_a_bad_one_keeps_the_old_presets()
     // The chosen preset is gone from the new file: the file's own choice is used.
     let renamed = EMBEDDED_LIGHT_LOOK.replacen("name: \"overcast\"", "name: \"grey\"", 1);
     l.reload(&renamed, &grades).unwrap();
-    assert_eq!(l.name(), "day");
+    assert_eq!(l.name(), "clear_day");
 }
