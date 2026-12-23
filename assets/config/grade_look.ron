@@ -3,10 +3,17 @@
 // no checksum depends on this file. Order of the steps: exposure, white balance, curve (slope, toe,
 // shoulder, white point), global saturation, greens band, bleach bypass, split tone; vignette and
 // grain come last, per pixel. `neutral` must stay the identity (a test checks it).
+//
+// `tone` (WP11.18a, optional) is the tone curve in front of all of it, on linear light that may be far over 1:
+//   pre_exposure   stops, -2..2
+//   knee           light up to this level is left alone (0..0.95); above it the brightest channel rolls off
+//                  towards 1 and never reaches it, and the other channels keep their ratio to it
+//   desat          how fast what is far over the knee pales to white (0..1)
+// Without it light over 1 is cut off, channel by channel (the looks of before WP11.18a).
 (
     // The preset the game starts with: change this one word to change the look of the game
-    // ("neutral", "bleach", "overcast" or "dusk"). The F1 panel cycles through them while it runs.
-    active: "bleach",
+    // ("neutral", "bleach", "overcast", "dusk", "clear_day", "low_dusk" or "grey_day"). The F1 panel cycles through them while it runs.
+    active: "clear_day",
     // How many times a second the grain changes (it is held for one film frame).
     grain_hz: 24,
     presets: [
@@ -107,6 +114,81 @@
                 vignette: 0.18,
                 vignette_start: 0.45,
                 grain: 0.025,
+            ),
+        ),
+        (
+            name: "clear_day",
+            look: (
+                tone: Some((pre_exposure: 0.0, knee: 0.76, desat: 0.15)),
+                exposure: 0.0,
+                temperature: 0.05,
+                tint: 0.0,
+                slope: 1.08,
+                toe: 0.9,
+                shoulder: 0.3,
+                white_point: 1.15,
+                saturation: 1.0,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -4.0,
+                green_saturation: 0.85,
+                bleach: 0.08,
+                shadow_tint: (-0.008, 0.0, 0.012),
+                highlight_tint: (0.010, 0.005, -0.008),
+                split_balance: 0.0,
+                vignette: 0.14,
+                vignette_start: 0.5,
+                grain: 0.02,
+            ),
+        ),
+        (
+            name: "low_dusk",
+            look: (
+                tone: Some((pre_exposure: 0.0, knee: 0.76, desat: 0.15)),
+                exposure: 0.0,
+                temperature: 0.04,
+                tint: 0.0,
+                slope: 1.08,
+                toe: 0.9,
+                shoulder: 0.3,
+                white_point: 1.15,
+                saturation: 1.0,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -6.0,
+                green_saturation: 0.8,
+                bleach: 0.08,
+                shadow_tint: (-0.025, 0.0, 0.045),
+                highlight_tint: (0.045, 0.018, -0.035),
+                split_balance: 0.0,
+                vignette: 0.2,
+                vignette_start: 0.45,
+                grain: 0.025,
+            ),
+        ),
+        (
+            name: "grey_day",
+            look: (
+                tone: Some((pre_exposure: 0.0, knee: 0.76, desat: 0.15)),
+                exposure: 0.0,
+                temperature: -0.14,
+                tint: 0.03,
+                slope: 1.08,
+                toe: 0.6,
+                shoulder: 0.3,
+                white_point: 1.16,
+                saturation: 0.98,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -5.0,
+                green_saturation: 0.85,
+                bleach: 0.06,
+                shadow_tint: (0.0, 0.0, 0.0),
+                highlight_tint: (0.0, 0.0, 0.0),
+                split_balance: 0.0,
+                vignette: 0.12,
+                vignette_start: 0.5,
+                grain: 0.02,
             ),
         ),
     ],

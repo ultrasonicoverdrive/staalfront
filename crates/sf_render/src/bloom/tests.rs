@@ -57,6 +57,7 @@ fn the_emissive_parameters_are_gain_least_side_and_share() {
     let light = BloomLight {
         strength: 0.6,
         gain: 2.0,
+        scene: sf_data::light_look::SceneBloom::OFF,
     };
     // min_px 3.0 bloom pixels are 12 full pixels; the share is the source's.
     assert_eq!(

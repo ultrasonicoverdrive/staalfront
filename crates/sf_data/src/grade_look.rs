@@ -18,6 +18,9 @@ pub const EMBEDDED_GRADE_LOOK: &str = include_str!("../../../assets/config/grade
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GradeParams {
+    /// The tone curve in front of everything else (WP11.18a); `None` cuts light over 1 off.
+    #[serde(default)]
+    pub tone: Option<ToneParams>,
     /// Stops added before anything else, `-3.0..=3.0`.
     pub exposure: f32,
     /// White balance, blue to orange, `-1.0..=1.0` (positive is warmer).
@@ -58,6 +61,19 @@ pub struct GradeParams {
     pub grain: f32,
 }
 
+/// The tone curve of a grade (WP11.18a, `sf_render::grade::tone_map`): what happens to linear light
+/// over the knee before the grade, which only takes `0.0..=1.0`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToneParams {
+    /// Stops added before the curve, `-2.0..=2.0`.
+    pub pre_exposure: f32,
+    /// Light whose brightest channel is at most this is left alone, `0.0..=0.95`.
+    pub knee: f32,
+    /// How fast light far over the knee pales to white, `0.0..=1.0`.
+    pub desat: f32,
+}
+
 /// A named grade.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +98,7 @@ impl GradeParams {
     /// The identity look, the same numbers as the `neutral` preset of the shipped file (a test
     /// compares them). The renderer starts with it, so a test that sets no look sees no grade.
     pub const NEUTRAL: GradeParams = GradeParams {
+        tone: None,
         exposure: 0.0,
         temperature: 0.0,
         tint: 0.0,
@@ -108,7 +125,8 @@ impl GradeParams {
     /// together with another (`toe` with a `slope` away from 1, the band's centre and width with a
     /// shift or a saturation change, `vignette_start` with a vignette) do not count by themselves.
     pub fn is_neutral(&self) -> bool {
-        self.exposure == 0.0
+        self.tone.is_none()
+            && self.exposure == 0.0
             && self.temperature == 0.0
             && self.tint == 0.0
             && self.slope == 1.0
@@ -145,6 +163,11 @@ impl GradeParams {
             ("vignette_start".into(), self.vignette_start, 0.0, 0.95),
             ("grain".into(), self.grain, 0.0, 0.1),
         ];
+        if let Some(t) = &self.tone {
+            checks.push(("tone.pre_exposure".into(), t.pre_exposure, -2.0, 2.0));
+            checks.push(("tone.knee".into(), t.knee, 0.0, 0.95));
+            checks.push(("tone.desat".into(), t.desat, 0.0, 1.0));
+        }
         for (i, v) in self.shadow_tint.iter().enumerate() {
             checks.push((format!("shadow_tint[{i}]"), *v, -0.2, 0.2));
         }
@@ -233,7 +256,18 @@ mod tests {
     fn the_preset_names_and_their_order_are_pinned() {
         let look = GradeLook::embedded();
         let names: Vec<&str> = look.presets.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["neutral", "bleach", "overcast", "dusk"]);
+        assert_eq!(
+            names,
+            [
+                "neutral",
+                "bleach",
+                "overcast",
+                "dusk",
+                "clear_day",
+                "low_dusk",
+                "grey_day"
+            ]
+        );
     }
 
     #[test]
@@ -311,6 +345,55 @@ mod tests {
         assert_eq!(film(d), [0.2, 0.0, 0.18, 0.45, 0.025]);
         assert_eq!(d.shadow_tint, [-0.02, 0.0, 0.03]);
         assert_eq!(d.highlight_tint, [0.03, 0.012, -0.025]);
+        for old in ["neutral", "bleach", "overcast", "dusk"] {
+            assert_eq!(look.preset(old).unwrap().tone, None, "{old}");
+        }
+        // The looks of WP11.18a, all with the same tone curve.
+        let c = look.preset("clear_day").unwrap();
+        assert_eq!(curve(c), [0.0, 0.05, 0.0, 1.08, 0.9, 0.3, 1.15, 1.0]);
+        assert_eq!(band(c), [115.0, 100.0, -4.0, 0.85]);
+        assert_eq!(film(c), [0.08, 0.0, 0.14, 0.5, 0.02]);
+        assert_eq!(c.shadow_tint, [-0.008, 0.0, 0.012]);
+        assert_eq!(c.highlight_tint, [0.010, 0.005, -0.008]);
+        let l = look.preset("low_dusk").unwrap();
+        assert_eq!(curve(l), [0.0, 0.04, 0.0, 1.08, 0.9, 0.3, 1.15, 1.0]);
+        assert_eq!(band(l), [115.0, 100.0, -6.0, 0.80]);
+        assert_eq!(film(l), [0.08, 0.0, 0.20, 0.45, 0.025]);
+        assert_eq!(l.shadow_tint, [-0.025, 0.0, 0.045]);
+        assert_eq!(l.highlight_tint, [0.045, 0.018, -0.035]);
+        let g = look.preset("grey_day").unwrap();
+        assert_eq!(curve(g), [0.0, -0.14, 0.03, 1.08, 0.6, 0.3, 1.16, 0.98]);
+        assert_eq!(band(g), [115.0, 100.0, -5.0, 0.85]);
+        assert_eq!(film(g), [0.06, 0.0, 0.12, 0.5, 0.02]);
+        assert_eq!((g.shadow_tint, g.highlight_tint), ([0.0; 3], [0.0; 3]));
+        let tone = ToneParams {
+            pre_exposure: 0.0,
+            knee: 0.76,
+            desat: 0.15,
+        };
+        for new in [c, l, g] {
+            assert_eq!(new.tone, Some(tone));
+        }
+    }
+
+    #[test]
+    fn the_tone_block_is_range_checked_and_a_look_with_one_is_not_neutral() {
+        let good = EMBEDDED_GRADE_LOOK;
+        for (from, to, words) in [
+            (
+                "pre_exposure: 0.0",
+                "pre_exposure: 2.5",
+                "tone.pre_exposure must be -2 to 2",
+            ),
+            ("knee: 0.76", "knee: 1.0", "tone.knee must be 0 to 0.95"),
+            ("desat: 0.15", "desat: 1.5", "tone.desat must be 0 to 1"),
+        ] {
+            let e = GradeLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+            assert!(e.contains("clear_day") && e.contains(words), "{e}");
+        }
+        let tone = GradeLook::embedded().preset("clear_day").unwrap().tone;
+        let n = GradeParams::NEUTRAL;
+        assert!(!GradeParams { tone, ..n }.is_neutral());
     }
 
     #[test]
@@ -427,17 +510,17 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_game_starts_with_bleach_and_a_24_hz_grain() {
+    fn the_shipped_game_starts_with_clear_day_and_a_24_hz_grain() {
         let look = GradeLook::embedded();
-        assert_eq!(look.active, "bleach");
+        assert_eq!(look.active, "clear_day");
         assert_eq!(look.grain_hz, 24);
-        assert_eq!(look.active_look(), look.preset("bleach").unwrap());
+        assert_eq!(look.active_look(), look.preset("clear_day").unwrap());
     }
 
     #[test]
     fn the_active_preset_must_exist_and_the_grain_rate_must_be_sane() {
         let good = EMBEDDED_GRADE_LOOK;
-        let e = GradeLook::parse(&good.replacen("active: \"bleach\"", "active: \"dawn\"", 1))
+        let e = GradeLook::parse(&good.replacen("active: \"clear_day\"", "active: \"dawn\"", 1))
             .unwrap_err();
         assert!(e.contains("active") && e.contains("dawn"), "{e}");
         let e = GradeLook::parse(&good.replacen("grain_hz: 24", "grain_hz: 0", 1)).unwrap_err();
@@ -451,7 +534,10 @@ mod tests {
         assert_eq!(look.next_name("neutral"), "bleach");
         assert_eq!(look.next_name("bleach"), "overcast");
         assert_eq!(look.next_name("overcast"), "dusk");
-        assert_eq!(look.next_name("dusk"), "neutral");
+        assert_eq!(look.next_name("dusk"), "clear_day");
+        assert_eq!(look.next_name("clear_day"), "low_dusk");
+        assert_eq!(look.next_name("low_dusk"), "grey_day");
+        assert_eq!(look.next_name("grey_day"), "neutral");
         assert_eq!(look.next_name("nonsense"), "neutral");
     }
 }

@@ -28,7 +28,7 @@ pub struct LightParams {
     /// The direction the sun's light travels in (from the sun into the scene), not normalised; each
     /// component `-1.0..=1.0`, the vertical one below `-0.1` (the sun stands above the horizon).
     pub sun_direction: [f32; 3],
-    /// Colour and strength of the sun, each channel `0.0..=2.0`.
+    /// Colour and strength of the sun, each channel `0.0..=4.0`.
     pub sun_color: [f32; 3],
     /// Ambient light a surface facing straight up receives, each channel `0.0..=1.0`.
     pub sky: [f32; 3],
@@ -68,6 +68,56 @@ pub struct BloomLight {
     pub strength: f32,
     /// `0.0..=8.0`.
     pub gain: f32,
+    /// The light of the scene itself that blooms (WP11.18a); left out it is off.
+    #[serde(default)]
+    pub scene: SceneBloom,
+}
+
+/// The share of the scene's own light that enters the bloom (WP11.18a): `share` of what lies over
+/// `threshold`, with a soft knee. Share 0 is off: no pass, the picture of before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneBloom {
+    /// Linear light of the brightest channel, `0.5..=8.0` while the share is above 0.
+    pub threshold: f32,
+    /// Half the width of the soft start round the threshold, `0.0..=2.0` and at most the threshold.
+    pub knee: f32,
+    /// `0.0..=1.0`.
+    pub share: f32,
+}
+
+impl SceneBloom {
+    /// No light of the scene blooms.
+    pub const OFF: SceneBloom = SceneBloom {
+        threshold: 0.0,
+        knee: 0.0,
+        share: 0.0,
+    };
+
+    fn check(&self) -> Result<(), String> {
+        if !(0.0..=1.0).contains(&self.share) {
+            return Err(format!(
+                "bloom.scene.share must be 0 to 1, not {}",
+                self.share
+            ));
+        }
+        if self.share == 0.0 {
+            return Ok(());
+        }
+        if !(0.5..=8.0).contains(&self.threshold) {
+            return Err(format!(
+                "bloom.scene.threshold must be 0.5 to 8, not {}",
+                self.threshold
+            ));
+        }
+        if !(0.0..=self.threshold.min(2.0)).contains(&self.knee) {
+            return Err(format!(
+                "bloom.scene.knee must be 0 to 2 and at most the threshold, not {}",
+                self.knee
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl BloomLight {
@@ -82,7 +132,7 @@ impl BloomLight {
         if !self.gain.is_finite() || !(0.0..=8.0).contains(&self.gain) {
             return Err(format!("bloom.gain must be 0 to 8, not {}", self.gain));
         }
-        Ok(())
+        self.scene.check()
     }
 }
 
@@ -119,6 +169,20 @@ pub struct ShadowParams {
     pub strength: f32,
     /// The spacing of the 3 x 3 filter taps in shadow-map texels, `0.5..=4.0`: larger is a softer edge.
     pub softness: f32,
+    /// The shadow on the ground (terrain, tufts, decals) when it has numbers of its own (WP11.18a);
+    /// `None` = the ground takes the two above with the same 3 x 3 filter.
+    #[serde(default)]
+    pub ground: Option<GroundShadow>,
+}
+
+/// The sun shadow as the ground receives it (WP11.18a): darker and softer than on what stands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundShadow {
+    /// The share of the sun's light fully shadowed ground loses, `0.0..=1.0`.
+    pub strength: f32,
+    /// The radius of the 12-tap disc filter in shadow-map texels, `0.5..=16.0`.
+    pub softness: f32,
 }
 
 impl ShadowParams {
@@ -135,6 +199,21 @@ impl ShadowParams {
                 "shadow.softness must be 0.5 to 4, not {}",
                 self.softness
             ));
+        }
+        if let Some(g) = &self.ground {
+            for (name, v, lo, hi) in [
+                ("strength", g.strength, 0.0, 1.0),
+                ("softness", g.softness, 0.5, 16.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    return Err(format!(
+                        "shadow.ground.{name} must be {lo} to {hi}, not {v}"
+                    ));
+                }
+            }
+            if self.strength == 0.0 {
+                return Err("shadow.ground needs a shadow.strength above 0".to_string());
+            }
         }
         Ok(())
     }
@@ -228,7 +307,7 @@ impl LightParams {
             checks.push((format!("sun_direction[{i}]"), *v, -1.0, 1.0));
         }
         for (i, v) in self.sun_color.iter().enumerate() {
-            checks.push((format!("sun_color[{i}]"), *v, 0.0, 2.0));
+            checks.push((format!("sun_color[{i}]"), *v, 0.0, 4.0));
         }
         for (i, v) in self.sky.iter().enumerate() {
             checks.push((format!("sky[{i}]"), *v, 0.0, 1.0));

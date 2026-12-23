@@ -631,21 +631,25 @@ fn the_lights_strength_and_gain_act_and_zero_is_off() {
     let base = rise(BloomLight {
         strength: 0.6,
         gain: 2.0,
+        scene: sf_data::light_look::SceneBloom::OFF,
     });
     let stronger = rise(BloomLight {
         strength: 1.2,
         gain: 2.0,
+        scene: sf_data::light_look::SceneBloom::OFF,
     });
     let gainier = rise(BloomLight {
         strength: 0.6,
         gain: 4.0,
+        scene: sf_data::light_look::SceneBloom::OFF,
     });
     println!("rise at 8 px: {base:?}, strength x2 {stronger:?}, gain x2 {gainier:?}");
     assert!(stronger.0 > base.0 && gainier.0 > base.0);
     assert_eq!(
         rise(BloomLight {
             strength: 0.0,
-            gain: 2.0
+            gain: 2.0,
+            scene: sf_data::light_look::SceneBloom::OFF,
         })
         .1,
         0,
@@ -654,7 +658,8 @@ fn the_lights_strength_and_gain_act_and_zero_is_off() {
     assert_eq!(
         rise(BloomLight {
             strength: 0.6,
-            gain: 0.0
+            gain: 0.0,
+            scene: sf_data::light_look::SceneBloom::OFF,
         })
         .1,
         0,
@@ -816,6 +821,7 @@ fn pictures_for_the_pr() {
             r.set_bloom_light(BloomLight {
                 strength: *st,
                 gain: *g,
+                scene: sf_data::light_look::SceneBloom::OFF,
             });
             let img = render_checked(&mut r);
             image::write_png(&dir.join(format!("{light_name}_s{st}_g{g}.png")), &img).unwrap();

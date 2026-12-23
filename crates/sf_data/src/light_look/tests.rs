@@ -6,11 +6,33 @@ use crate::mission::{EMBEDDED_M1, MissionDef};
 fn the_preset_names_their_order_and_the_active_one_are_pinned() {
     let look = LightLook::embedded();
     let names: Vec<&str> = look.presets.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
-    assert_eq!(look.active, "day");
+    assert_eq!(
+        names,
+        [
+            "neutral",
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day"
+        ]
+    );
+    assert_eq!(look.active, "clear_day");
     // The grade each light goes with.
     let grades: Vec<&str> = look.presets.iter().map(|p| p.grade.as_str()).collect();
-    assert_eq!(grades, ["neutral", "bleach", "overcast", "dusk"]);
+    assert_eq!(
+        grades,
+        [
+            "neutral",
+            "bleach",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day"
+        ]
+    );
 }
 
 #[test]
@@ -61,6 +83,25 @@ fn the_shipped_lights_are_pinned() {
     assert_eq!(dusk.sky, [0.16, 0.19, 0.28]);
     assert_eq!(dusk.ground, [0.10, 0.09, 0.09]);
     assert_eq!((dusk.team_saturation, dusk.team_value), (0.9, 0.95));
+    // The looks of WP11.18a.
+    let clear = p("clear_day");
+    assert_eq!(clear.sun_direction, [0.62, -0.62, 0.48]);
+    assert_eq!(clear.sun_color, [1.42, 1.30, 1.10]);
+    assert_eq!(clear.sky, [0.20, 0.24, 0.32]);
+    assert_eq!(clear.ground, [0.11, 0.10, 0.09]);
+    let low = p("low_dusk");
+    assert_eq!(low.sun_direction, [0.80, -0.36, 0.48]);
+    assert_eq!(low.sun_color, [2.7, 1.85, 1.15]);
+    assert_eq!(low.sky, [0.13, 0.17, 0.31]);
+    assert_eq!(low.ground, [0.10, 0.07, 0.06]);
+    let grey = p("grey_day");
+    assert_eq!(grey.sun_direction, [0.35, -0.85, 0.40]);
+    assert_eq!(grey.sun_color, [0.70, 0.72, 0.74]);
+    assert_eq!(grey.sky, [0.42, 0.46, 0.52]);
+    assert_eq!(grey.ground, [0.15, 0.15, 0.14]);
+    for l in [clear, low, grey] {
+        assert_eq!((l.team_saturation, l.team_value), (0.9, 0.95));
+    }
 }
 
 #[test]
@@ -90,7 +131,7 @@ fn every_acting_number_is_range_checked_with_a_clear_message() {
         ),
         (
             "sun_color: (1.0, 0.95, 0.87),",
-            "sun_color: (3.0, 0.95, 0.87),",
+            "sun_color: (4.5, 0.95, 0.87),",
             "sun_color[0]",
         ),
         (
@@ -118,7 +159,8 @@ fn every_acting_number_is_range_checked_with_a_clear_message() {
     let e =
         LightLook::parse(&good.replacen("name: \"neutral\"", "name: \"plain\"", 1)).unwrap_err();
     assert!(e.contains("neutral"), "{e}");
-    let e = LightLook::parse(&good.replacen("active: \"day\"", "active: \"noon\"", 1)).unwrap_err();
+    let e = LightLook::parse(&good.replacen("active: \"clear_day\"", "active: \"noon\"", 1))
+        .unwrap_err();
     assert!(e.contains("noon"), "{e}");
     assert!(
         LightLook::parse(&good.replacen("team_value: 0.95,", "team_value: 0.0 / 0.0,", 1)).is_err()
@@ -128,7 +170,7 @@ fn every_acting_number_is_range_checked_with_a_clear_message() {
 #[test]
 fn a_mission_names_its_light_and_without_one_the_active_preset_is_used() {
     let look = LightLook::embedded();
-    assert_eq!(look.for_mission(None).unwrap().name, "day");
+    assert_eq!(look.for_mission(None).unwrap().name, "clear_day");
     assert_eq!(look.for_mission(Some("dusk")).unwrap().name, "dusk");
     assert_eq!(look.for_mission(Some("neutral")).unwrap().grade, "neutral");
     let e = look.for_mission(Some("midnight")).unwrap_err();
@@ -176,11 +218,23 @@ fn the_cycle_visits_every_preset_and_comes_back() {
     let look = LightLook::embedded();
     let mut name = "day";
     let mut seen = vec![name];
-    for _ in 0..4 {
+    for _ in 0..7 {
         name = look.next_name(name);
         seen.push(name);
     }
-    assert_eq!(seen, ["day", "overcast", "dusk", "neutral", "day"]);
+    assert_eq!(
+        seen,
+        [
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day",
+            "neutral",
+            "day"
+        ]
+    );
     assert_eq!(look.next_name("nowhere"), "neutral");
 }
 
@@ -206,6 +260,20 @@ fn the_shipped_sun_shadows_are_pinned() {
     assert_eq!(s("dusk"), (0.6, 1.5));
     // Overcast is the weak, soft one; day the crisp one.
     assert!(s("overcast").0 < s("day").0 && s("overcast").1 > s("day").1);
+    // WP11.18a: the new looks give the ground a darker, softer shadow of its own; the old ones do not.
+    assert_eq!(s("clear_day"), (0.66, 1.0));
+    assert_eq!(s("low_dusk"), (0.60, 1.5));
+    assert_eq!(s("grey_day"), (0.40, 2.5));
+    let g = |n: &str| {
+        let g = look.preset(n).unwrap().shadow.ground;
+        g.map(|g| (g.strength, g.softness))
+    };
+    for old in ["neutral", "day", "overcast", "dusk"] {
+        assert_eq!(g(old), None, "{old}");
+    }
+    assert_eq!(g("clear_day"), Some((0.78, 6.0)));
+    assert_eq!(g("low_dusk"), Some((0.70, 9.0)));
+    assert_eq!(g("grey_day"), Some((0.50, 14.0)));
 }
 
 #[test]
@@ -226,6 +294,28 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
     assert!(e.contains("overcast") && e.contains("strength"), "{e}");
     let e = bad("softness: 3.0", "softness: 0.25");
     assert!(e.contains("overcast") && e.contains("softness"), "{e}");
+    // The ground's own numbers (WP11.18a) have their own ranges.
+    let e = bad(
+        "(strength: 0.78, softness: 6.0)",
+        "(strength: 1.1, softness: 6.0)",
+    );
+    assert!(
+        e.contains("clear_day") && e.contains("shadow.ground.strength"),
+        "{e}"
+    );
+    let e = bad(
+        "(strength: 0.78, softness: 6.0)",
+        "(strength: 0.78, softness: 17.0)",
+    );
+    assert!(
+        e.contains("clear_day") && e.contains("shadow.ground.softness"),
+        "{e}"
+    );
+    let e = bad(
+        "(strength: 0.66, softness: 1.0, ground",
+        "(strength: 0.0, softness: 1.0, ground",
+    );
+    assert!(e.contains("shadow.ground needs"), "{e}");
 }
 
 #[test]
@@ -260,6 +350,10 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
             sun_tint: [0.40, 0.24, 0.14]
         }
     );
+    // The looks of WP11.18a take the haze of the look they follow.
+    assert_eq!(h("clear_day"), h("day"));
+    assert_eq!(h("low_dusk"), h("dusk"));
+    assert_eq!(h("grey_day"), h("overcast"));
     let good = EMBEDDED_LIGHT_LOOK;
     for (from, to, words) in [
         (
@@ -292,30 +386,42 @@ fn the_shipped_bloom_of_every_light_is_pinned_and_range_checked() {
         b("neutral"),
         BloomLight {
             strength: 0.8,
-            gain: 2.5
+            gain: 2.5,
+            scene: SceneBloom::OFF,
         }
     );
     assert_eq!(
         b("day"),
         BloomLight {
             strength: 0.8,
-            gain: 2.5
+            gain: 2.5,
+            scene: SceneBloom::OFF,
         }
     );
     assert_eq!(
         b("overcast"),
         BloomLight {
             strength: 0.6,
-            gain: 2.5
+            gain: 2.5,
+            scene: SceneBloom::OFF,
         }
     );
     assert_eq!(
         b("dusk"),
         BloomLight {
             strength: 1.0,
-            gain: 3.0
+            gain: 3.0,
+            scene: SceneBloom::OFF,
         }
     );
+    // The looks of WP11.18a glow as the look they follow.
+    for (new, old) in [
+        ("clear_day", "day"),
+        ("low_dusk", "dusk"),
+        ("grey_day", "overcast"),
+    ] {
+        assert_eq!(b(new), b(old), "{new}");
+    }
     let good = EMBEDDED_LIGHT_LOOK;
     for (from, to, words) in [
         (

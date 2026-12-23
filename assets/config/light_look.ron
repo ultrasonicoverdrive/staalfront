@@ -12,7 +12,12 @@
 //   grade           the preset of grade_look.ron that goes with this light
 //   shadow          the sun shadow of this light (WP11.11c): `strength` is the share of the sun's light
 //                   a fully shadowed surface loses (0..1; the ambient stays), `softness` the spacing of
-//                   the 3 x 3 filter taps in shadow-map texels (0.5..4, larger = softer edge)
+//                   the 3 x 3 filter taps in shadow-map texels (0.5..4, larger = softer edge). `ground`
+//                   (WP11.18a, optional) gives the ground (terrain, tufts, decals) a shadow of its own:
+//                   `strength` as above, `softness` the radius of a 12-tap disc in shadow-map texels
+//                   (0.5..16). Without it the ground takes the numbers of everything else.
+//                   In an RTS the ground carries the mood and the units must stay readable, so units,
+//                   structures and props keep more of the sun in a cast shadow than the ground does.
 //
 // shadow_map (WP11.11c, one for every preset; docs/rules/shadow_look.md):
 //   size            side of the square depth map, texels (512, 1024, 2048 or 4096)
@@ -29,12 +34,16 @@
 //
 // bloom (WP11.11l, docs/rules/bloom_look.md): how strong the bloom is in this light: `gain` (0..8) times the
 // glow that is drawn into the bloom target, `strength` (0..2) times the blurred result that is added to
-// the picture. The shape of the bloom (levels, scatter, shares) is bloom_look.ron.
+// the picture. The shape of the bloom (levels, scatter, shares) is bloom_look.ron. `scene` (WP11.18a, optional)
+// lets the light of the scene itself bloom: `share` (0..1, 0 = off) of what lies over `threshold` (0.5..8,
+// linear light), with a soft `knee` (0..2) below it.
 //
 // `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
+// `clear_day`, `low_dusk` and `grey_day` (WP11.18a) are the looks of 2026: deeper, longer shadows and the tone
+// curve of their grades. `day`, `overcast` and `dusk` are the looks of before, kept bit for bit.
 // A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
 (
-    active: "day",
+    active: "clear_day",
     shadow_map: (
         size: 2048,
         depth_bias: 2,
@@ -104,6 +113,51 @@
             shadow: (strength: 0.6, softness: 1.5),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
             bloom: (strength: 1.0, gain: 3.0),
+        ),
+        (
+            name: "clear_day",
+            grade: "clear_day",
+            light: (
+                sun_direction: (0.62, -0.62, 0.48),
+                sun_color: (1.42, 1.30, 1.10),
+                sky: (0.20, 0.24, 0.32),
+                ground: (0.11, 0.10, 0.09),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.66, softness: 1.0, ground: Some((strength: 0.78, softness: 6.0))),
+            haze: (colour: (0.14, 0.15, 0.18), sun_tint: (0.38, 0.35, 0.30)),
+            bloom: (strength: 0.8, gain: 2.5),
+        ),
+        (
+            name: "low_dusk",
+            grade: "low_dusk",
+            light: (
+                sun_direction: (0.80, -0.36, 0.48),
+                sun_color: (2.7, 1.85, 1.15),
+                sky: (0.13, 0.17, 0.31),
+                ground: (0.10, 0.07, 0.06),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.60, softness: 1.5, ground: Some((strength: 0.70, softness: 9.0))),
+            haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
+            bloom: (strength: 1.0, gain: 3.0),
+        ),
+        (
+            name: "grey_day",
+            grade: "grey_day",
+            light: (
+                sun_direction: (0.35, -0.85, 0.40),
+                sun_color: (0.70, 0.72, 0.74),
+                sky: (0.42, 0.46, 0.52),
+                ground: (0.15, 0.15, 0.14),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.40, softness: 2.5, ground: Some((strength: 0.50, softness: 14.0))),
+            haze: (colour: (0.14, 0.145, 0.155), sun_tint: (0.32, 0.32, 0.32)),
+            bloom: (strength: 0.6, gain: 2.5),
         ),
     ],
 )

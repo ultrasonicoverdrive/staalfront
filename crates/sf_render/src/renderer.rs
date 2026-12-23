@@ -145,6 +145,7 @@ pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_
 pub const DEFAULT_BLOOM_LIGHT: sf_data::light_look::BloomLight = sf_data::light_look::BloomLight {
     strength: 0.8,
     gain: 2.5,
+    scene: sf_data::light_look::SceneBloom::OFF,
 };
 
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
