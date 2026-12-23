@@ -97,6 +97,7 @@ fn the_shipped_rules_are_these_numbers() {
             near: vec!["ore".to_string()],
             layer: Layer::EarthCracked,
             reach_dm: 50,
+            // 180 until WP11.11j4a: the ground under the ore tile is wholly cracked earth.
             max: 255,
         }
     );
