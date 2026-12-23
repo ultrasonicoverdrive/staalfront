@@ -191,7 +191,7 @@ the slot order. Re-pins: see "What moved" below.
   any own structure that is not going up or being sold it sells (`repair_mode::target`; tests in `repair_mode/tests.rs`). The
   simulation checks everything again at its tick (`what_a_click_sends_the_simulation_accepts`).
 * **Cursor** (`cursor.md`): in a mode the spanner (`repair`) or the coin (`sell`) of the placeholder set over a structure the click
-  can act on, the forbidden sign over anything else, the scroll arrows of the screen edge still first. The line under the top bar
+  can act on, the forbidden sign over anything else, the scroll arrows of the screen edge still first. The line in the notice strip
   says what the mode does (`repair_look.ron`).
 * **On the structure** (`repair_look.ron`): a **repair sign** (a square badge with a plus, floating above the structure, in the
   warning colours while the owner cannot pay) and a **sale progress bar** under the front edge (lower than the construction and storage

@@ -30,7 +30,7 @@
         waiting_back: (120, 44, 24, 235),
         waiting_plus: (255, 176, 126, 255),
     ),
-    // What the line under the top bar says while a mode is on.
+    // What the line in the notice strip says while a mode is on.
     hint_repair: "Repair: click one of your structures (right click or Esc to leave)",
     hint_sell: "Sell: click one of your structures (right click or Esc to leave)",
 )

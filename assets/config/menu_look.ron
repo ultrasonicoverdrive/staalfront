@@ -88,7 +88,7 @@
     ),
     // Quick save, quick load and autosave (WP13.3a, docs/rules/save.md). The folder lies beside the settings
     // file; autosaves rotate through `auto_files`, the oldest is overwritten. `notice_ms` is how long the line
-    // "Game saved" (or the reason a save or load was refused) stays under the top bar. `autosave_minutes_max`
+    // "Game saved" (or the reason a save or load was refused) stays in the notice strip. `autosave_minutes_max`
     // is the most a hand-edited settings file may ask for.
     saves: (
         folder: "saves",
@@ -112,7 +112,7 @@
         list: (width_px: 900, label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
     ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
-    // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line under the top bar says
+    // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line in the notice strip says
     // `{speed}` (asked), `{measured}` (what the sim really reaches: ticks seen per second over the 20 of 1x, with an x
     // after it), `{at}` of `{total}` minutes and seconds of game time and `{view}`; a held replay, which steps tick by tick, also the `{tick}`. The verdict is said at
     // the end of the replay, in the colour of its kind.
