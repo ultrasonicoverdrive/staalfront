@@ -5633,6 +5633,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
 
+* **WP11.11j4a ore ground (23-12-2026, presentation only; `sf_sim`, save and checksum untouched).** The ore field was orange paint in round blobs with a hard, stepped edge (read as lava). Now: chunks of faceted orange stone with dark gaps in marbled strands on the cracked earth, from a generated tile with height, slope, roughness and a rank per stone; a field loses whole stones as it empties, its edge is frayed, the 4 m repeat is hidden and it shimmers no more than the paint did. Without the splat tiles ore is the painted look, bit for bit. A first version with grey rock in brown earth was built and rejected by the owner. Rules and numbers: `docs/rules/terrain.md` "Ore ground". Gaps: from the start zoom the middle-sized stones of a heap still run together, and heaps line up in short rows here and there; the ore lies flat (relief is shading only) until the crystals (j4b); the photo ore tiles are not regenerated.
 ### WP0.114f note: shorter CI jobs, part 1 (`wp/0.114f-ci-job-times`)
 
 * **What.** `ci.yml`, `scripts/` and docs only; no Rust. (1) `render` and `model-gen` have a dependency cache family of
@@ -5773,12 +5774,45 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   too), `pins::models` and the docs carry 1500 / 320 / 60 and 3000 / 640 / 120. (3) `far_caps: (true, true)` on both
   arms, both boots and the bed roll: 1312 / 264 / 60 and 1282 / 262 / 60 triangles. The pack flap stays. (4)
   `fast::infantry::no_open_end_shows_to_the_game_camera`: nearest triangle per cell with back faces kept, three
-  pitches, eight headings, both figures, three levels; at most 2.5 per mille back-face cells and at most 5 cells a
-  part, the rifle, the two legs and the Veyran skirt named with their own limits.
-  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files, the
-  six HUD pictures and the pictures of the package are redone.
+  pitches, eight headings, both figures, three levels; at most 2 per mille back-face cells and at most 5 cells a
+  part, the rifle, the two legs and the Veyran skirt named with their own limits (42, 30 and 14 cells). Measured:
+  1.28 to 1.59 per mille at level 1 (43 before), under 0.5 at levels 0 and 2; what is left is the muzzle (37 cells at
+  most), the hip tops (25) and the skirt (11).
+  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files
+  (263 328 and 257 492 bytes), the six HUD pictures and the pictures of the package are redone, `firing.jpg`
+  excepted (three runs caught no flash). The cap rule alone, with `far_caps` as before, writes the old files byte
+  for byte (`--check` clean), so no other pin moves by it. Team share 11.3 / 11.0 / 4.8 and 10.5 / 11.3 / 4.8 %;
+  cracked earth 12.85; far ground overcast 6.15 (pin 6.12 kept). (6) Main came in with the ore tile of WP11.11j4a
+  as ground of the readability test. **In a structure's shadow on the empty ore field (`ore0_tile`, cracked earth)
+  the painted Meridian rifleman is under 12 in all its 6 cases in neutral and day and in 5 in overcast (worst 10.49,
+  9.02, 10.49); the set v3 one missed in 4, 4 and 3.** The pinned counts of that list go 10 to 12, 7 to 9 and 3 to
+  5. The files of before this round give the same counts, so the closed ends are not the cause: the sand tunic is
+  nearer to that earth than the old dark figure. Open point for the palette (11.13b). Out of the shadow the lowest
+  of the painted rifleman alone on its island is now on that ground too: 14.37 / 16.32 (day, Meridian / Veyran),
+  12.52 / 15.77 (overcast), 17.77 / 20.06 (dusk), 13.81 / 16.54 (neutral); the limit of 12 holds.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the files they named: 28 the set v4 riflemen, 5 the set v3 ones.
+
+### WP11.17m-1 note: the HUD of 2026, plate, layout and pictures (23-12-2026, `wp/11.17m-1-hud-plate`)
+
+* **Done.** Packages 1 to 3 of the HUD 2026 plan. Plates, tiles, buttons and bars are painted by the UI shader from `hud_material.ron` (gradient, worn edge, inner light, grain, soft shadow), still in
+  one draw call. The map, the selection and the deck have one height; the deck has 5 x 2 tiles of 112 x 79 with the name and the price; the map has no title bar; the credits, the power, the notices
+  and the mission text stand on a fade along the top; the scale follows the window's height. The build pictures have their own ground, light, shadow and badge, and live in a texture array with mips.
+* **Changed on purpose.** "A picture is drawn 1:1" is given up (`docs/rules/hud.md`, "The pictures", with the measured sharpness). The known rest of WP11.17i-2 is solved: at 1366 x 768 the price of
+  the next unit stands with the picture beside it.
+* **Numbers.** Building the HUD on the processor, release, mean per frame (origin/main, then this branch): nothing selected 41 -> 45 us, a barracks with a queue selected 82 -> 71 us, the
+  sidebar alone 42 -> 50 us (430 -> 479 quads). The first version took 137 us: the widest digit was looked up for every digit, and a shaded text was laid out twice; both are gone, with the same pixels.
+  Still one draw call. The cost of the new shader on the graphics card is not measured. A picture in a tile at 1080p keeps 0.83 to 0.89 of the sharpness of an exact filter. The 47 masters are 2.8 MB
+  in the repository and about 10 MiB on the card with their mips.
+* **Time split.** Work from 13:07 to 14:15 and from 17:45 to 19:40; in the last stretch most of the clock went to builds and test runs (the software-adapter pictures take six minutes a time, a
+  release build of `sf_game` six).
+* **Not done.** Icons, commands and tooltips of the selection, keys on the tiles (packages 4, 5), smooth map (6), upright pictures (7), motion and the mission text that fades to its first row (8), glass (9).
+
+### WP0.114f part 2 note: the Windows `game-gpu` group in three, runner hardware, two checker holes (23-12-2026, `wp/0.114f-2-ci-split`)
+
+* **Measured** (`main` run 51408067712, the job logs through `scripts/ci_times.py`; per-module seconds are the gaps between libtest result lines, so an indication). Windows `game-gpu`: 28 min = setup 53 s + compile 268 s + tests 1348 s (72 passed, 4 ignored) of 1618 s for the step. Linux: 344 s = compile 139 s + tests 205 s. So the tests are the cost (83 %), and Windows is 6.6 times slower than Linux on the test part and 1.9 times on the compile part. The adapter on Windows is `Microsoft Basic Render Driver [Cpu, Dx12]` (WARP, software). Windows seconds per module: `damage_screenshot` 188, `hud_draw_calls` 160 (one test), `props_screenshot` 102, `rifleman_screenshot` 102, `defences_screenshot` 84, `faction_models_screenshot` 84, `selection_screenshot` 68, `ai_screenshot` 60, `build_screenshot` 59, `sidebar_screenshot` 47, the other 20 modules 15 to 32 each (together 395). The Linux order is the same; no one test explains the time, so it is not a regression of one test.
+* **Done.** (1) `game-gpu` is cut by module in three groups: `game-gpu-a` (`damage_screenshot`, `hud_draw_calls`, `rifleman_screenshot`; 450 s of tests on Windows), `game-gpu-b` (`props`, `defences`, `faction_models`, `selection`, `ai`, `sidebar`; 444 s) and `game-gpu` (`--skip` of the nine, so a new module lands there; 455 s). Expected Windows job on a slow run: about 53 + 268 + 450 = 12.9 min each (from 28). The Windows time differs a lot per run: the tests took 1348 s in this run and 486 s in `main` run 51419313577 (whole job 13.7 min), so an ordinary run should be well below 12. Two extra jobs, so `main` has 32 and a pull request 15 (Linux only, each part about 2.5 min). (2) A step prints the processor and the graphics adapters of the runner at the start of every test job on both systems. (3) `scripts/check_ci_groups.py` reads the `mod x;` lines of `tests/<name>/main.rs` and proves that each module is selected by exactly one group (filters `x::`, `--skip x::`; a filter that matches no module, a module in none or in two, and a program run whole and by module are offences); it also pins the `os` line of the job `test` and no longer takes `shell: bash {0}` for `shell: bash`. Tests in `scripts/tests/test_check_ci_groups.py`. (4) `save_economy`: each scenario runs once (`run_of`, a `OnceLock` per name); the claims, the pin and the coverage come from that run; coverage is now recorded only at the saves every 97 ticks, not at claim saves, so the pinned set is the old one.
+* **Not done.** `terrain_readability` (step 7, other builders). The Windows group runs on `main` only, so its new time shows after the merge. 12 minutes is not reached with three parts (compile 268 s is paid in each); four would give about 10.5 min for one more job.
 
 ### WP11.13c note: the riflemen jog, fire and fall (`wp/11.13c-infantry-rig`, 23-12-2026)
 

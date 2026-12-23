@@ -1,4 +1,4 @@
-# The build pictures (WP11.17h)
+# The build pictures (WP11.17h, staged in WP11.17m-1)
 
 The sidebar's build tiles show a small picture of each role: the role's own model, the `.glb` the game draws
 for that faction, rendered by the project's own engine and code. No outside art, no photo, no concept image
@@ -16,9 +16,8 @@ cargo run -p sf_icon_gen -- --sheet <dir>       # contact sheets of the committe
 It writes, under `assets/ui/pictures/`, for every priced role and each of its factions whose model for that
 faction is a glTF file (`sf_data::pictures::wanted`; 47 today, 22 Meridian and 25 Veyran):
 
-* `<role>_<faction>_<w>x<h>.png` for each size of `recipe.ron` (60 x 44 for the build tile, 120 x 88 for larger
-  wells, and the 240 x 176 master, four times the tile, that WP11.17i filters down to the exact well size). Each file
-  is `w x 2h`: the picture on top, its
+* `<role>_<faction>_240x176.png`: one master, which the game lays in its picture array and the graphics card scales (WP11.17m-1; the
+  60 x 44 and 120 x 88 files are gone; `sizes` in `recipe.ron` may name more). The file is `w x 2h`: the picture on top, its
   **team mask** under it (rgb = the light on the team area as drawn with a white team colour, alpha = team
   coverage);
 * `pictures.ron`: one entry per picture (role, faction, model, file stem, `inputs`, the hash of what it was
@@ -49,13 +48,18 @@ The commit is the one made with the software adapter, like the goldens.
    (`resample`): each output pixel weighs every source pixel it covers by the overlap, exact fractional
    edges, colour premultiplied by alpha (round 1 took 4 x 4 point samples, about 16 of the 200 source pixels
    under a tile pixel, and aliased fine patterns; `a_fine_pattern_filters_to_its_mean`).
-6. **Glyph** (infantry): the role's strategic icon (`icon` of `unit_defs.ron`, `assets/icons/<icon>.png`,
+6. **Stage** (`stage`, WP11.17m-1): the cut-out is laid on its own ground, so a finished picture has no see-through pixel. The
+   ground (`ground`) is haze above, earth below, with two layers of soft spots and a pool of light round the model; the model
+   throws its own outline as a soft shadow (`thrown`); then the light of the picture (`grade`): brighter in the upper left, a slightly
+   warm gain, and local contrast added. The mask gets the same light. A whole model stands `raise_pct` over the middle, because the foot
+   of a tile (name, price) lies over the lower part.
+7. **Badge** (infantry): the role's strategic icon (`icon` of `unit_defs.ron`, `assets/icons/<icon>.png`,
    the project's own generated icons) filtered down by the same area filter to `glyph_pct` of the
-   picture's height (14 px at the tile) and laid over the bottom-left corner, the team mask cleared under
-   it. Rifleman, scout and engineer models look alike at tile size; every infantry role has its own sign
-   (checked: `an_infantry_picture_carries_its_role_glyph`).
+   picture's height, in the two colours of `badge` (light sign on a dark disc), at the left, `glyph_up_pct` over the lower edge so that it stands over the
+   tile's name; the team mask is cleared under it. Rifleman, scout and engineer models look alike at tile size; every
+   infantry role has its own sign (`an_infantry_picture_carries_its_role_glyph`).
 
-The game draws the picture, then the mask times the player's colour muted as the world's light mutes it
+The game draws the picture with the mask's light times the player's colour over the team area, muted as the world's light mutes it
 (`sidebar_pictures::tint`, `Lighting::mute_team`, the 11.11b rule). So the tile shows what the model will
 look like on the field, in the player's colour.
 
@@ -90,8 +94,8 @@ the new one while showing the old shape.
   test `the_generator_source_matches_the_recipe_version` pins `(version, FNV-1a of src/pictures.rs)`: any
   change of the generator's code fails it until someone decides whether to bump, regenerate and re-pin.
 * The GPU test `sf_icon_gen --test gpu_pictures` draws two models afresh (light tank, rocket trooper) and
-  compares with the committed files where the model sits (within a pixel or so) and the mean colour of its
-  opaque pixels (within 2 sRGB levels per channel). Measured: WARP, the laptop's GTX 1650 and CI's lavapipe
+  compares with the committed files where the team area sits (within a pixel or so) and the mean colour of its
+  picture (within 1 sRGB level per channel; ground included, so an exposure 10 % lower moves it by 2). WP11.17h's figures: Measured: WARP, the laptop's GTX 1650 and CI's lavapipe
   all 0 off (CI run of 7354c8d6); an exposure 10 % lower moves the means by 4. A change of the
   renderer's shaders that keeps outline and mean colour is still not caught.
 * Any edit of the `day` preset, `recipe.ron` or a model makes the pictures stale, and
@@ -100,22 +104,14 @@ the new one while showing the old shape.
 
 ## What is measured on the committed files (`sf_icon_gen --test shipped_pictures`)
 
-At tile size, on the sidebar's tile back (fix round, recipe version 2): the model's box fills 70 to 92 % of the
-picture on its limiting side (84 to 88 %), centred left to right (an infantry picture within 3 px, its glyph's
-square left out of the box), and top to bottom (a whole model) or standing on the lower edge (a cropped figure);
-at least 20 % of the picture is opaque (lowest 24 %, `radar_meridian`); the brightest tenth of the model has a
-contrast of at least 2.8:1 against the tile back (lowest 2.90, `harvester_meridian`; 3:1 with round 1's point
-samples, which the area filter mixes with the dark seams); mean saturation at most 0.32 (highest 0.268); every
-picture has a team area of at least 12 pixels (lowest 15, `radar_meridian`); no two pictures are equal at any
-size; every infantry picture carries its role's glyph at every size and no two infantry roles share one.
+On the masters (recipe version 3): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.1 : 1 against
+its own ground in the upper corners (lowest 2.23, `harvester_meridian`); mean saturation at most 0.26 (highest 0.228, `heavy_tank_meridian`); a team area of at
+least 300 pixels (lowest 340, `radar_meridian`); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles
+share one. How the model fills its picture and where it stands is measured where it is drawn, on the box before the ground
+is laid (`gpu_pictures`: a tank and an infantry figure).
 
 ## Size and VRAM
 
-47 pictures x 3 sizes = 141 PNG files, 2,435,797 bytes (2.32 MiB) in the repository: 205,185 at 60 x 44,
-583,234 at 120 x 88, 1,647,378 at 240 x 176 (round 1: 1,858,508 with 192 x 144). The game loads only the
-tile size of the local player's faction into the UI atlas: two sprites of 60 x 44 per picture (with margins
-62 x 46). The atlas is 1024 texels wide since WP11.17a; in the game's atlas (the skin and the 24 cursors fill
-128 rows) one faction's pictures grow it to 512 rows: 2 MiB of VRAM instead of 512 KiB. In a fresh atlas
-Meridian's set makes 256 rows and both sets 512 (all pinned exactly,
-`sidebar_pictures::tests::the_atlas_room_of_the_pictures_is_pinned`). A second faction is loaded only when a
-match with it starts.
+47 PNG files, 2,785,808 bytes (2.66 MiB) in the repository (141 files and 2,435,797 bytes before WP11.17m-1). The game loads all of them once, at the start of the
+HUD: a texture array of 47 layers of 240 x 176 RGBA with 8 mips, 47 x 240 x 176 x 4 x 4/3 = 10.1 MiB of VRAM. The pictures take no room in the UI atlas any more
+(`sidebar_pictures::tests::the_pictures_take_no_room_in_the_atlas`), and nothing is filtered or uploaded after the start.

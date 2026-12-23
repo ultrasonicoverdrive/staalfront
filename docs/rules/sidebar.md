@@ -13,11 +13,10 @@ Rules in our own words (clean-room, B5); no Red Alert art or layout was used (B1
 ## What it shows
 
 **Since WP11.17i the sidebar is the deck** (`hud.md`): a low block bottom right, no longer a column on the right edge. This
-file keeps what did not change: which items a tab shows, what an item says, what a click does, the pictures. Where the text
-below still says "column", "two per row" or "top right", read the deck of `hud.md`: three rail plates (Repair, Sell, Loop) on
-the left, four tabs over a grid of 8 columns and 2 rows of tiles on the right; the credits and the power bar are the
-resources plate top right; the minimap is a block bottom left with its own toggle. All sizes are `assets/config/hud.ron`
-(`sf_data::hud_look`) and `hud_layout::layout`; `sidebar.ron` keeps the words, the text sizes and the colours.
+file keeps what did not change: which items a tab shows, what an item says, what a click does, which picture an item has. How it looks and where it stands is `hud.md`
+(rebuilt in WP11.17m-1); where the text below still says "column", "two per row", "strip", "well" or "top right", read the deck of `hud.md`: three rail buttons (Repair, Sell, Loop) on
+the left, four tabs over a grid of 5 columns and 2 rows of tiles on the right, the picture over the whole tile with the name and the price in its dark foot; the credits and the
+power stand in the top strip. All sizes are `assets/config/hud.ron`, all paint `assets/config/hud_material.ron`; `sidebar.ron` keeps the words and the colours of items without a picture.
 
 ## The loop button (WP6.10)
 
@@ -25,16 +24,10 @@ A third button in the row of Repair and Sell, **Loop** (`sidebar.ron`: `words.re
 **primary factory of the open tab** (`Situation::primary`: the selected one, else the lowest slot) and is **lit while that factory repeats**
 (`SidebarModel::repeat`, a `RepeatButton { factory, on }`). A left click sends `SetRepeat { factory, on: !on }`
 (`RepeatButton::click`); a right click does nothing. On the structures tab, and on a unit tab whose factory does not stand, the button is
-silent, a plate at rest with the dim label (WP11.17i). It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
-its picture (`words.repeating` at `repeating_px`, 8 px, drawn at the theme's 12 px floor; `Item::repeating`; colour `tool_active`). The label of that item is centred in
-the picture **below** the sign (`sidebar_view::label_rect`, `loop_sign_rect`), so the sign never covers a letter; the test
-`the_loop_sign_never_covers_the_label_of_its_picture` calls both functions for every label of the shipped catalog at 1280 x 720, 1920 x 1080 and
-800 x 600, scale 0.5 to 2, and checks that the boxes do not meet (at scale 1 and above the label also stays inside the picture; at scale 0.5 the picture is too small for
-sign and label and only the first claim holds). `picture_rect` and `count_badge_rect` are the functions `draw_tile` and the test share. **Gap, measured**: a count badge of
-one digit never reaches the moved label (all labels, scale 1 to 2), but with a count of ten or more the badge reaches into the glyph box of
-DECOY, ROCKT and SCOUT (1280 x 720, scale 1; the set is pinned in the test); nothing was widened for it. **When it can happen**: not for a unit item
-with the shipped config. A unit item counts only the queue of its primary factory (`sidebar.rs`, `item`'s `view.queue.iter().filter(..).count()`,
-not summed over factories), and that queue holds at most `queue_limit` items (`assets/config/production.ron`: 5; `sf_sim/src/production.rs`, `QueueFull` at `items.len() >= queue_limit`; the
+silent, a plate at rest with the dim label (WP11.17i). It does not depend on the repair rules. A queued item of a repeating factory has the word "loop" before its count, in the chip at the top
+right of its picture (`words.repeating`, `Item::repeating`; `an_item_of_a_repeating_factory_wears_the_loop_sign`,
+`no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale`). A unit item counts only the queue of its primary factory
+(`sidebar.rs`, `item`), and that queue holds at most `queue_limit` items (`assets/config/production.ron`: 5; `sf_sim/src/production.rs`, `QueueFull`; the
 repeat refill checks the same limit), so the count is 5 at most; it only reaches ten if `queue_limit` is raised to 10 or more (the data allows up to `MAX_QUEUE_LIMIT`, 20).
 For a structure item the count is the number of structures of that kind going up at once (`sidebar.rs`, `sit.buildings`), and the code has no cap on that
 (`PlacementError` has no such case; credits, space and the entity limit are the only limits), so ten at once is possible in play but not tested and unlikely; the badge count on a structure tile is not pinned by a test beyond the counts 1 and 2. The screenshot test checks the pixels. Mouse only: no key in this WP (letters such as R and L are free in `input.ron`, but a key needs a decision with the
@@ -218,35 +211,28 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
 
 * **Which picture.** The local player's faction's: every priced role, for each of its factions whose model for that
   faction is a glTF file, has one (`sf_data::pictures::wanted`, 22 Meridian, 25 Veyran;
-  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game filters that faction's
-  240 x 176 masters to the size of the tile's well (`hud.md`, "The pictures").
-* **Where.** The picture fills the item's picture well, 1:1 (`sidebar_pictures::draw`,
-  `a_picture_and_its_mask_fill_the_well`, `hud::tests::the_pictures_follow_the_size_of_the_well`).
-  The well is not filled with the role's colour and **no label is drawn over a picture**
-  (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`): over a bright picture a label read at about 1.4:1.
-  The name stands in the tooltip (`hud.md`, "The deck"); the strip has the price and, right of it, the percentage, the sign
-  or the words of a waiting item (`no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs with the pictures too).
-* **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in its
-  bottom-left corner: rifleman, scout and engineer models look alike at tile size, their signs do not
+  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game takes that faction's
+  layers from the picture array (`hud.md`, "The pictures").
+* **Where.** The picture fills the tile (`sidebar_pictures::draw`, `a_picture_fills_its_tile_and_the_foot_has_the_name_and_the_price`),
+  with the name and the price on its dark foot and the percentage or the reason of a wait over a veil. The coloured label is
+  drawn only on a tile without a picture (`a_set_without_one_role_draws_that_tile_coloured`).
+* **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in a
+  badge at its left, over the name: rifleman, scout and engineer models look alike at tile size, their signs do not
   (`an_infantry_picture_carries_its_role_glyph`).
-* **Team colour.** The picture is drawn with a muted neutral team colour; its mask is drawn over it times the local
+* **Team colour.** The picture is drawn with a muted neutral team colour; on its team area the shader lays the light of its mask times the local
   player's colour as the world's light mutes it (`sidebar_pictures::tint`, `Lighting::mute_team` of the match's light
   preset), so the tile shows the model as it will stand on the field. Chrome (tabs, ring, hover) never takes the
   team colour.
-* **Layering and draw calls.** The items are drawn in three passes: the tiles (back, and the coloured tile of an item
-  without a picture), then all pictures (one run of the sprite texture), then what lies over them (count badge, loop
-  sign, strip, bar, chosen ring, hover). Since WP11.17g a picture costs no batch (the colour mode is per vertex, the
-  whole UI is one draw call, `ui_theme.md`); the passes keep the painter's order (one run of pictures, pinned in the
-  same test).
+* **Draw calls.** None of its own: a picture is a quad of the one draw call that names its layer (`ui_theme.md`).
 * **Stale pictures.** A picture is stale when its model, an image the model names, `recipe.ron`, the light preset, the
   crop of its role or (infantry) its glyph changed after it was made, when a file's bytes are not those the generator
   wrote, or when a file lies in the folder that no picture names; `sf_asset_check --pictures assets` (and its test)
   fails then. The fix is the one command. Any edit of the `day` preset, `recipe.ron` or a model makes the pictures
   stale (`the_committed_pictures_are_fresh` turns red in whichever lane made it).
-* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once per size of the well; a faction whose files cannot be read keeps
-  the coloured tiles and is reported once (`a_wrong_asset_root_keeps_the_tiles_and_reports_once`); the chosen set
+* **Loading.** `Hud::set_sidebar_pictures` reads the pictures of both factions once, at the start; when they cannot be read the tiles keep
+  their colours and it is reported once (`a_wrong_asset_root_keeps_the_tiles_and_reports_once`); the chosen set
   reaches the sidebar the HUD draws (`the_hud_draws_the_pictures_it_was_given`); a set without one role draws that
-  item's coloured tile with its name (`a_set_without_one_role_draws_that_tile_coloured_with_its_label`).
+  item's coloured tile with its name (`a_set_without_one_role_draws_that_tile_coloured`).
 
 ## Performance
 

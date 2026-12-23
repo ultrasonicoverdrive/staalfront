@@ -39,6 +39,22 @@ file layout and packing are in `assets/terrain/splat/README.md`; every number is
 3. **Height** goes to the albedo alpha (`height: (lo, hi)`); the **normal** is the wrapped Sobel slope of the
    same height times `relief_mm`; **roughness** maps into `roughness: (lo, hi)`.
 
+## The ore ground (`src/ore.rs`, WP11.11j4a)
+
+A tile of its own, not a layer of the grass family; drawn at twice the size and averaged in linear light.
+
+1. **Strands**: two bent value noises; the `strand_pct` highest percent of the tile is strand, the rest bed. A strand
+   lies up to `ridge_mm` higher.
+2. **Stones** (`stones`, largest class first): placed at random, inside the strands but for `bed_pct`; each is a
+   stretched, turned lump cut by a handful of planes, so it has flat faces and sharp edges. The highest one wins.
+3. **Colour**: rust to amber along `ore_ramp`, moved by strand, stone, face and fine noise; some stones and rinds are
+   crust. Fresh edges are lighter, deep gaps keep `gap_floor_pct` of the light. Bed: crust with ore dust.
+4. **Rank** (A of `ore_nr.png`): when a stone goes as the field empties: drawn per stone, but a stone never goes before the
+   one it lies on (that would leave a hole in it); the crust goes late. Then spread so that every value has the same
+   share of the tile.
+
+Tests: seam, share per rank, dark gaps, config and bytes pinned.
+
 ## Tufts (`src/tufts.rs`, part r2)
 
 Eight cells of 256 texels (4 x 2) with a 4 texel clear border: three green, two dry, one mixed grass tuft,
@@ -82,8 +98,8 @@ their measured means; the side is one config number (mud at 1024 has the same me
 
 ## Cost
 
-Repository: 10 PNGs, 6.4 MB together (0.34 to 0.76 MB each). GPU, RGBA8 with a full mip chain: 10 x 1 MiB x
-4/3 = 13.3 MiB (`gpu_byte_cost_is_modest`); at 1024 it would be 53.3 MiB.
+Repository: 12 PNGs, 7.3 MB together (0.29 to 0.76 MB each). GPU, RGBA8 with a full mip chain: 12 x 1 MiB x
+4/3 = 16 MiB (`gpu_byte_cost_is_modest`); at 1024 it would be 64 MiB.
 
 ## Known gaps
 

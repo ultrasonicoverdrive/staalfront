@@ -19,13 +19,13 @@ Where a note and the code differ, the code wins.
   colour (#295); WP13.3c saves keep their order (#296); WP0.114b shared test
   fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
   first part (#294); WP0.114f part 1 shorter CI jobs (#300);
-  WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #305 WP11.11j4a ore
-  ground and #307 WP11.17i-2 HUD, second part, both in a fix round. Being
-  built, perhaps without a PR yet: WP11.13a, the first new soldiers. Ask the
+  WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303);
+  WP11.17i-2 HUD, second part (#307); WP11.11j4a orange ore ground (#305).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #308
+  WP11.13a, the first new soldiers (third round); the 2026 HUD follows. Ask the
   running session before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
-  #303, Windows included. The tests of the Windows `game-gpu` group took
+  #309, Windows included. The tests of the Windows `game-gpu` group took
   436 s on `main` at #300, and 1325 s and 1360 s in the two runs at #303.
   The cause is not known: a slower machine, or something merged in between
   (#301, #304, #303); the Linux group did not get slower. Part 2 of WP0.114f
@@ -43,15 +43,62 @@ cycle of section 5.
 
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
-| 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD, ore) | in each PR |
-| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
-| 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light | 4 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
-| 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
+| 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD) | in each PR |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | **Done, #305.** Warm orange, dense, broken stone; the plan's blue-grey was rejected by the owner and no longer counts. Crystals, harvester load, minimap and dust follow the same orange. Left over: item 5 of the list below | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light; also print the processor type, run the Windows `game-gpu` group of #300 again and split that group (section 1) | 5 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
+| 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; **Replaced by 11.18b**, item 3 of the list below | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
 
+**Order since 23-12-2026: everything to a 2026 look first** (owner). Engine
+work the look needs may be done without asking; no rain or storm yet. The
+audit with all packages, acceptance and budget is
+`notes/buildplan-11.18-look-2026.md`. Where the table above, section 3 or a
+plan says otherwise, this list counts:
+
+1. Orange ore (done, #305) and the 2026 HUD, `wp/11.17m-1-hud-plate`
+   (`notes/buildplan-11.17m-hud-2026.md`, packages 1 to 3; the later ones as
+   slots allow).
+2. Riflemen, #308: the last fix round is running.
+3. **11.18b haze only far away (no more green discs), then 11.18a light, tone
+   curve and grade,** together in one PR:
+   `notes/buildplan-11.18ab-light-haze.md`. They replace row 4 of the table
+   (k3b).
+4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
+   written, not compiled; `notes/sweep-11.13c.md` lists what the next round
+   must fix.
+5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: written, not
+   compiled; plan `notes/buildplan-11.11j4a-round2-and-harvester-load.md`,
+   part 3. In the same PR two look points from the review of #305, both small
+   shader changes in `eval_ore` (`terrain.wgsl`):
+   - The heaps lie in short horizontal rows. Turn the tile for odd `k`: swap
+     the axes of the sample position, of both gradients and of the normal.
+   - The patch seams cut stones. In `lean`: height factor 1.5 to 4, bias 1.15
+     to 1.0.
+   - With it: skip the two edge noises mid-field (`inside < 1.0`); correct the
+     lines that say no stone is cut (`terrain.wgsl`, `docs/rules/terrain.md`);
+     add `stone_color` to the neon test with its own limit and reason; say in
+     the rules that `--splat off` keeps the new minimap colours. Shimmer at
+     zoom 0.3 has only 3 % room in CI.
+   - For j4b: middle-sized stones fewer and larger, and a test that holds
+     `SplatSet::ore_texels` to the picture of the shader.
+6. 11.18c ground dressing (roads, ragged aprons, no flat sheets).
+7. WP11.13b, the nine other soldier roles, `notes/buildplan-11.13b-infantry-roles.md`,
+   then the crew of the heavy gun team as a package of its own. **Every
+   soldier role must move** (owner), so the line "stays as it is" in that plan
+   no longer counts.
+8. 11.14g props on the match maps; 11.18d wind on the loose parts of
+   buildings (owner's wish: flags, tarps, cables, antennas; walls stay stiff).
+9. 11.12s with 11.11q1, then 11.11q2 effects; 11.12n wrecks; 11.11n2 water;
+   11.11r1 local lights; 11.18e sharpness; the menu backdrop.
+10. Ore crystals j4b, row 3 (0.114f part 2) and row 6 (1.19) where a slot is
+    free; 1.19 before the effects. Row 5 (j2c) is put off.
+
 Rows 2 to 5 all touch `terrain_readability.rs` or the terrain and
 haze pins: one after the other.
+
+The branches of items 1 (HUD), 4 and 5 are not on GitHub yet: they stand in
+local worktrees until their first push.
 
 ## 3. Queue after the assignment
 
@@ -68,7 +115,8 @@ In order; reorder only with the owner.
 3. **Infantry 11.13.** First package: `notes/buildplan-11.13a-infantry-first-cut.md`,
    which also gives the new order of the packages. 11.13a was started on
    23-12-2026, ahead of the rules packages, because the owner puts the
-   picture first; the packages after it keep their place in this queue. Behind it: plan
+   picture first; 11.13c and 11.13b follow in the order of section 2. The
+   packages after those keep their place in this queue. Behind it: plan
    `notes/infantry-11.13-plan.md`, amended by
    `notes/ideas-fyrox.md` §1: 11.13d is a stateless cross-fade that can be
    interrupted, a transition table with a "via" clip in `anim_look.ron`,
@@ -88,12 +136,9 @@ In order; reorder only with the owner.
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-6. **HUD, second part** `wp/11.17i-2-hud` (being built on 23-12-2026): the `hud_edges` setting,
-   `--no-hud`, the match start centred on the play rectangle, a filled
-   selection panel. Also from the second review of #294: room for the readout
-   under six rows of mission text at UI scale 2, a short status that keeps
-   its reason, and a word when several factories are selected.
-7. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
+6. **HUD, second part:** done (#307), nothing left here.
+7. **HUD and menu:** packages b, c, d, e, 10.5b-1, f; j and the HUD half of
+   k are replaced by WP11.17m (section 2), k's alerts and sound stay
    (`notes/hud-plan.md`, `notes/menu-plan.md`).
 8. One picture of a whole Meridian base with everything together.
 
@@ -149,22 +194,42 @@ In order; reorder only with the owner.
 
 **Models** (owner, 22-12-2026; the first build changed on 23-12-2026). **This table counts over `CLAUDE.md`,
 `PLAN.md` §12, `docs/conventions.md`, the agent files and the plans in
-`notes/`**, which still name older models and efforts; `CLAUDE.md` and the
-agent files are changed only after the owner has read the diff. One
-exception: fix rounds of infantry 11.13 run on Fable, effort low (owner,
-17-12-2026). He made no
-exception for packages marked [xhigh].
+`notes/`**, which still name older models and efforts; `CLAUDE.md`,
+`docs/conventions.md` and the agent files are changed only after the owner has
+read the diff. Infantry
+11.13 follows this table too, after #308 (owner, 23-12-2026). Packages marked
+[xhigh] are no exception either.
 
 | Work | Agent and model |
 |---|---|
 | First build | Opus 5.6, effort low, told to follow `.claude/agents/bouwer-sonnet.md` |
-| Every fix round | Opus 5.6, effort medium, on the same branch, told to follow `.claude/agents/bouwer-sonnet.md` |
-| Review gate | Opus 5.6, effort high, told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
-| Plan, research, sweep before the first review | `onderzoeker` with `model: fable`, effort low |
+| Simple work: texts, pinned numbers, pictures | Sonnet, effort low |
+| Fix round | Opus 5.6 on the same branch: effort low for small points, medium for hard ones |
+| Build plan | `onderzoeker` with `model: fable`, effort low, only for new or hard engine work |
+| Sweep before the first review | The same, only for a large or risky PR; the orchestrator decides |
+| Review gate | Opus 5.6, effort high for engine and look, medium for small work; told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
+| Third agent, no laptop | Only when a builder waits for its result |
 
-**Cycle per package.** Build by the plan. Fable low sweeps the PR. Fix
-round. Review gate on Opus high. Fix round if asked. Merge when CI is green.
-The reviewer's small text points may be closed by the orchestrator.
+**As fast and as cheap as possible** (owner, 23-12-2026). One check instead of
+two; small packages, each with a fresh agent and a short brief; related work in
+one PR, so one CI run and one review. An agent that runs for hours reads its
+own history again at every step: rather stop it and start a fresh one on the
+branch. When the usage limit is near, let builders commit after every step.
+
+**Cycle per package.** Plan if needed, build, sweep if large or risky, review
+gate, fix round if asked, merge when CI is green. The reviewer's small text
+points may be closed by the orchestrator.
+
+**Look check 2026** (owner, 23-12-2026). The review of every PR that changes
+what the player sees also judges whether it looks dated against what is
+possible in 2026. The reviewer opens the pictures and gives one word,
+"modern", "mixed" or "dated", then the points that make it dated in order of
+weight, each with a buildable fix: material, light and depth; sharpness and
+size; use of space; icons against bare words; motion and feedback; whether it
+matches the world around it. "Dated" blocks the merge, unless a package that
+fixes it is already in the queue. The yardstick is a current RTS in the mood
+of Company of Heroes 3, as far as our own engine carries it at 60 fps;
+nothing is copied. Builders and plans use the same yardstick.
 
 **Speed first.** Builders run only the tests of what they change, open the
 PR early and do not wait for CI; CI runs the rest. No wide picker run on the
@@ -217,7 +282,9 @@ on. The Rust painter stays; no Blender pipeline. No aircraft.
 Vehicle team share top-down 10–18 % at LOD0; panels at most 1.2 m.
 Structures: team share band (50,150) permille; factory barrel-vault roofs;
 barracks two plank huts; about 25 texels/m; images 1024 for footprints 2x2
-and smaller, 2048 otherwise, with a VRAM budget. Ore crystals blue-grey.
+and smaller, 2048 otherwise, with a VRAM budget. Ore, crystals and
+harvester load warm orange (owner, 23-12-2026; blue-grey was rejected).
+Everything to a 2026 look before new features; all soldier roles move.
 Buildings are hazed. Terrain tiles 512 px with a 4 m repeat.
 
 **Readability with all veils on.** Body dE 12 on the unit's island, 10.5
@@ -280,12 +347,12 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2), `buildplan-11.11k3-haze-rim.md` (k3b) |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `sweep-11.13c.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
 | Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
-| History: sweeps, fix plans, re-sweeps of merged packages | `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
+| History: sweeps, fix plans, re-sweeps of merged packages | `buildplan-11.11k3-haze-rim.md` (k3b, replaced by 11.18b), `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
 
 **Outside the repo, on the owner's laptop.** Concept pictures and the
 Barlow Condensed fonts; ask the owner where. Reference only. SemiBold is already

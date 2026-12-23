@@ -1,20 +1,24 @@
-//! Drawing the build deck and its resources plate, and reading their clicks (WP11.1, rebuilt for the
-//! deck in WP11.17i, `docs/rules/hud.md`). The model ([`SidebarModel`]) says what to show, the layout
-//! ([`crate::sidebar_layout`], on [`crate::hud_layout`]) where; this builds the quads on the UI and
-//! turns a press on a tab, a rail plate or an item into a state change or an [`Action`]. The words,
-//! colours and text sizes are `assets/config/sidebar.ron` ([`sf_data::sidebar_look`]), the sizes of
-//! the parts `assets/config/hud.ron`.
+//! Drawing the build deck and the credits and the power of the top strip, and reading their clicks
+//! (WP11.1, the deck of WP11.17i, painted anew in WP11.17m-1, `docs/rules/hud.md`). The model
+//! ([`SidebarModel`]) says what to show, the layout ([`crate::sidebar_layout`], on
+//! [`crate::hud_layout`]) where; this builds the quads on the UI and turns a press on a tab, a rail
+//! button or an item into a state change or an [`Action`]. The words are `assets/config/sidebar.ron`
+//! ([`sf_data::sidebar_look`]), the sizes `assets/config/hud.ron`, the materials and the inks
+//! `assets/config/hud_material.ron` ([`crate::hud_material`]).
 //!
-//! The deck and the resources plate are blocking panels: a click anywhere on them is the UI's, so
-//! it never reaches the map (no selection box, no order behind it). A press acts when the button
-//! goes down, as the genre does.
+//! The deck and the credits are blocking blocks: a click anywhere on them is the UI's, so it never
+//! reaches the map (no selection box, no order behind it). A press acts when the button goes down, as
+//! the genre does.
 
+use sf_data::hud_look::Metrics;
 use sf_data::money_look::MoneyLook;
-use sf_data::sidebar_look::{Rgba, SidebarLook};
-use sf_ui::{ButtonState, Color, Face, MaterialKind, PlateLabel, Rect, Ui, UiInput};
+use sf_data::sidebar_look::SidebarLook;
+use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
+use crate::hud_material::{bar, fill_bar, measure, middle, shipped as material, write, write_in};
 use crate::money_view;
+use crate::production_view::sentence;
 use crate::repair_mode::ToolMode;
 use crate::sidebar::{Action, Button, Item, SidebarModel, Tab, power_fill};
 use crate::sidebar_layout::{self, Hit, Layout};
@@ -44,127 +48,48 @@ impl Default for SidebarState {
     }
 }
 
-fn color(c: Rgba) -> Color {
-    Color(c.0, c.1, c.2, c.3)
+/// The name of an item as its tile shows it: the short one of `sidebar.ron` where it has one, else its
+/// own with a capital.
+pub fn tile_name(name: &str, look: &SidebarLook) -> String {
+    look.short_name(name)
+        .map_or_else(|| sentence(name), str::to_owned)
 }
 
-/// The colour of a picture tile.
-fn tile_color(c: (u8, u8, u8)) -> Color {
-    Color(c.0, c.1, c.2, 255)
-}
-
-/// The picture well of the item whose slot is `tile`: the top of the tile, as wide as the tile. The
-/// picture is drawn 1:1 into it (filtered to this very size, `sidebar_pictures`); the strip with the
-/// price and the state lies under it and the progress bar under that, so the bar never covers the
-/// picture, and with it never the role glyph baked into a picture's bottom left corner.
-pub(crate) fn picture_rect(lay: &Layout, tile: Rect) -> Rect {
-    Rect::new(tile.x, tile.y, tile.w, lay.parts.well_h.min(tile.h))
-}
-
-/// The strip under the well: the price left, the percent or the reason it waits right.
-pub(crate) fn strip_rect(lay: &Layout, tile: Rect) -> Rect {
-    let top = tile.y + lay.parts.well_h.min(tile.h);
-    Rect::new(
-        tile.x,
-        top,
-        tile.w,
-        (tile.bottom() - lay.parts.bar_h - top).max(0.0),
-    )
-}
-
-/// The progress bar of a tile: the lowest rows of its strip.
-pub(crate) fn bar_rect(lay: &Layout, tile: Rect) -> Rect {
-    let h = lay.parts.bar_h.min(tile.h);
+/// The dark foot of a tile: the name and the price stand on it.
+pub(crate) fn foot_rect(lay: &Layout, tile: Rect) -> Rect {
+    let h = lay.parts.foot_h.min(tile.h);
     Rect::new(tile.x, tile.bottom() - h, tile.w, h)
 }
 
-/// The box of the count badge (the number of this item going up or waiting), top right of `picture`.
-fn count_badge_rect(ui: &Ui, look: &SidebarLook, scale: f32, picture: Rect, count: u8) -> Rect {
-    let pad = (f32::from(look.text_pad_px) * scale).round();
-    let (w, h) = ui.measure_px(&count.to_string(), f32::from(look.small_px) * scale);
+/// The progress bar of a tile: along its lower edge, inside the outer line.
+pub(crate) fn bar_rect(lay: &Layout, tile: Rect) -> Rect {
+    let line = lay.scale.round().max(1.0);
+    let h = lay.parts.bar_h.min(tile.h);
     Rect::new(
-        picture.right() - w - 2.0 * pad,
-        picture.y,
-        w + 2.0 * pad,
-        h + pad,
-    )
-}
-
-/// The box of the loop sign at the top left of `picture` (WP6.10): the word `words.repeating` at
-/// `repeating_px`, a padding left and right, no padding above or below; the height is whole pixels, rounded up, so the label
-/// that is centred below it (also on whole pixels) never meets it.
-fn loop_sign_rect(ui: &Ui, look: &SidebarLook, scale: f32, picture: Rect) -> Rect {
-    let pad = (f32::from(look.text_pad_px) * scale).round();
-    let (w, h) = ui.measure_face(
-        Face::Display,
-        &look.words.repeating,
-        f32::from(look.repeating_px) * scale,
-        0.0,
-    );
-    Rect::new(picture.x, picture.y, w + 2.0 * pad, h.ceil())
-}
-
-/// The box of the label of a picture, centred in the picture; under the loop sign when the item
-/// `repeating` wears one, so the two boxes never meet.
-fn label_rect(
-    ui: &Ui,
-    look: &SidebarLook,
-    scale: f32,
-    picture: Rect,
-    label: &str,
-    repeating: bool,
-) -> Rect {
-    let mut area = picture;
-    if repeating {
-        let sign = loop_sign_rect(ui, look, scale, picture);
-        area.y += sign.h;
-        area.h = (area.h - sign.h).max(0.0);
-    }
-    let (w, h) = ui.measure_px(label, f32::from(look.label_px) * scale);
-    // Never above the area: at a very small UI scale the 12 px floor of the theme (WP11.17a) makes
-    // the label taller than the room under the sign, and it then hangs down instead of up into it.
-    Rect::new(
-        (area.x + (area.w - w) * 0.5).round(),
-        (area.y + (area.h - h) * 0.5).round().max(area.y.ceil()),
-        w,
+        tile.x + line,
+        tile.bottom() - line - h,
+        tile.w - 2.0 * line,
         h,
     )
 }
 
-/// The label box lies wholly inside the picture.
-fn label_fits(picture: Rect, label: Rect) -> bool {
-    label.x >= picture.x
-        && label.right() <= picture.right()
-        && label.y >= picture.y
-        && label.bottom() <= picture.bottom()
+/// What one frame of the deck is drawn with.
+struct Pen<'a> {
+    lay: &'a Layout,
+    metrics: &'a Metrics,
+    look: &'a SidebarLook,
+    cursor: Option<(f32, f32)>,
 }
 
-/// Text with its box centred in `rect`.
-fn centered(ui: &mut Ui, face: Face, rect: Rect, text: &str, px: f32, c: Color) {
-    let (w, h) = ui.measure_face(face, text, px, 0.0);
-    ui.text_face_at(
-        face,
-        (
-            (rect.x + (rect.w - w) * 0.5).round(),
-            (rect.y + (rect.h - h) * 0.5).round(),
-        ),
-        text,
-        px,
-        c,
-        0.0,
-    );
-}
+impl Pen<'_> {
+    /// A size of the files at the HUD's scale.
+    fn px(&self, v: u16) -> f32 {
+        f32::from(v) * self.lay.scale
+    }
 
-/// A frame of `thickness` px round `rect`.
-fn ring(ui: &mut Ui, rect: Rect, thickness: f32, c: Color) {
-    let t = thickness.max(1.0);
-    ui.fill(Rect::new(rect.x, rect.y, rect.w, t), c);
-    ui.fill(Rect::new(rect.x, rect.bottom() - t, rect.w, t), c);
-    ui.fill(Rect::new(rect.x, rect.y + t, t, rect.h - 2.0 * t), c);
-    ui.fill(
-        Rect::new(rect.right() - t, rect.y + t, t, rect.h - 2.0 * t),
-        c,
-    );
+    fn over(&self, r: Rect) -> bool {
+        self.cursor.is_some_and(|(x, y)| r.contains(x, y))
+    }
 }
 
 /// The two data files the sidebar is drawn from.
@@ -261,17 +186,35 @@ pub fn frame_in(
         lay.rows_visible,
     );
 
-    // Two blocking blocks: the resources plate (top right) and the deck (bottom right).
-    ui.panel_rect(lay.resources);
-    ui.panel_rect(lay.deck);
-    draw_money(ui, &lay, model, look, money);
-    draw_power(ui, &lay, model, look);
-    draw_tools(ui, &lay, model, look, cursor);
-    draw_tabs(ui, &lay, model, state.tab, look, cursor);
-    draw_items(ui, &lay, model, state.scroll, look, cursor, pictures);
-    draw_scroll_mark(ui, &lay, state.scroll, model.items.len(), look);
+    let pen = Pen {
+        lay: &lay,
+        metrics: &hud.metrics,
+        look,
+        cursor,
+    };
+    // Two blocking blocks: the credits and the power (in the top strip) and the deck (bottom right).
+    ui.block_rect(lay.resources);
+    if let Some(credits) = model.credits {
+        let low = model.waiting_for_credits;
+        money_view::readout(
+            ui,
+            lay.money,
+            &hud.metrics.top,
+            lay.scale,
+            money,
+            credits,
+            low,
+        );
+    }
+    draw_power(ui, &pen, model);
+    ui.block_rect(lay.deck);
+    ui.painted(lay.deck, &material().block, Cut::TopLeft);
+    draw_tools(ui, &pen, model);
+    draw_tabs(ui, &pen, model, state.tab);
+    draw_items(ui, &pen, model, state.scroll, pictures);
+    draw_scroll_mark(ui, &pen, state.scroll, model.items.len());
     if let Some(hint) = &model.empty_hint {
-        draw_empty_hint(ui, &lay, hint, look);
+        draw_empty_hint(ui, &pen, hint);
     }
     if let Some((x, y)) = cursor
         && let Some(Hit::Item(i)) = lay.hit(x, y, state.scroll, model.items.len())
@@ -313,282 +256,176 @@ pub fn frame_in(
     actions
 }
 
-/// The credits, in the resources plate: the figure of the display face, in the warning colour when
-/// they are few or a build waits.
-fn draw_money(
-    ui: &mut Ui,
-    lay: &Layout,
-    model: &SidebarModel,
-    look: &SidebarLook,
-    money: &MoneyLook,
-) {
-    let Some(credits) = model.credits else { return };
-    let px = f32::from(look.text_px) * lay.scale * f32::from(look.credits_text_pct) / 100.0;
-    let text = money_view::readout_text(money, credits);
-    let c = money_view::readout_color(money, credits, model.waiting_for_credits);
-    let (_, h) = ui.measure_face(Face::Display, &text, px, 0.0);
-    ui.text_face_at(
-        Face::Display,
-        (
-            lay.money.x
-                + (f32::from(look.credits_inset_px) * lay.scale)
-                    .round()
-                    .min(lay.money.w),
-            (lay.money.y + (lay.money.h - h) * 0.5).round(),
-        ),
-        &text,
-        px,
-        c,
-        0.0,
-    );
-}
-
-/// The power bar, in the resources plate: a recess bed, the fill, and "made / used" over it.
-fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLook) {
-    let c = &look.colors;
-    let px = f32::from(look.small_px) * lay.scale;
-    ui.fill(lay.power, color(c.power_back));
-    match model.power {
-        None => {
-            // A world without power rules: an empty bar with a dash for the numbers.
-            ring(
-                ui,
-                lay.power,
-                lay.scale.round().max(1.0),
-                color(c.power_neutral),
-            );
-            let text = format!("{}: {}", look.words.power, look.words.power_none);
-            let text = ui.shorten_in(Face::Display, &text, px, lay.power.w);
-            centered(ui, Face::Display, lay.power, &text, px, color(c.text_dim));
+/// The power, in the top strip: its name, a bar in segments and "used / made". Used over made, it is
+/// the low bar with the sign of the tiles beside it, so the colour does not stand alone; nearly all of
+/// it used is the middle one.
+fn draw_power(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
+    let (m, lay, top) = (material(), pen.lay, &pen.metrics.top);
+    let (label_px, text_px) = (pen.px(top.label_px), pen.px(top.text_px));
+    let segments = u32::from(top.power_segments);
+    ui.painted(lay.divider, &m.top_line, Cut::None);
+    let label = &pen.look.words.power;
+    let size = measure(ui, label, label_px);
+    let gap = (label_px * 0.5).round();
+    let at = middle(lay.resources, lay.power.x - gap - size.0, size);
+    write(ui, at, label, label_px, m.ink.dim);
+    let Some(reading) = model.power else {
+        // A world without power rules: an empty bar with a dash for the numbers.
+        bar(ui, lay.power, 0, &m.bar_good, segments);
+        let none = &pen.look.words.power_none;
+        let size = measure(ui, none, text_px);
+        write(
+            ui,
+            middle(lay.power_text, lay.power_text.x, size),
+            none,
+            text_px,
+            m.ink.dim,
+        );
+        return;
+    };
+    let (permille, low) = power_fill(reading);
+    let fill = if low { &m.bar_low } else { &m.bar_good };
+    bar(ui, lay.power, permille, fill, segments);
+    let mut x = lay.power_text.x;
+    if low {
+        let side = sign_side(pen.look, lay.scale);
+        let y = (lay.power_text.y + (lay.power_text.h - side) * 0.5).round();
+        for part in StateSign::Slow.parts(Rect::new(x, y, side, side)) {
+            ui.fill(part, m.ink.rust);
         }
-        Some(reading) => {
-            let (permille, low) = power_fill(reading);
-            let fill = Rect::new(
-                lay.power.x,
-                lay.power.y,
-                (lay.power.w * f32::from(permille) / 1000.0).round(),
-                lay.power.h,
-            );
-            ui.fill(fill, color(if low { c.power_low } else { c.power_fill }));
-            // Low power has the sign of the tiles too, left of the numbers, so the colour does not
-            // stand alone.
-            let mut room = lay.power;
-            if low {
-                let pad = (f32::from(look.text_pad_px) * lay.scale).round();
-                let side = sign_side(look, lay.scale);
-                let y = (room.y + (room.h - side) * 0.5).round();
-                for part in StateSign::Slow.parts(Rect::new(room.x + pad, y, side, side)) {
-                    ui.fill(part, color(c.text));
-                }
-                room = Rect::new(room.x + pad + side, room.y, room.w - pad - side, room.h);
-            }
-            let text = format!("{}: {}/{}", look.words.power, reading.used, reading.made);
-            let text = ui.shorten_in(Face::Display, &text, px, room.w);
-            centered(ui, Face::Display, room, &text, px, color(c.text));
-        }
+        x += side + (gap * 0.5).round();
     }
+    let ink = if low { m.ink.rust } else { m.ink.bone };
+    let used = reading.used.to_string();
+    // The figures give way to their place together: six digits are smaller, never cut.
+    let made = format!(" / {}", reading.made);
+    // A pixel less than the room: the size of a text is rounded to its glyphs, its place to a pixel.
+    let room = lay.power_text.right() - x - 1.0;
+    let wide = |px: f32| measure(ui, &used, px).0 + measure(ui, &made, px).0;
+    let mut px = text_px.max(12.0);
+    while px > 12.0 && wide(px) > room {
+        px = (px - 0.5).max(12.0);
+    }
+    let size = measure(ui, &used, px);
+    let at = middle(lay.power_text, x, size);
+    write(ui, at, &used, px, ink);
+    write(ui, (at.0 + size.0, at.1), &made, px, m.ink.dim);
 }
 
-/// The state of a mode plate: dead without its rules, lit while its mode is on, hovered, else at
-/// rest.
-fn tool_state(live: bool, on: bool, hovered: bool) -> ButtonState {
+/// The look and the ink of a rail button: dead without its rules, pressed in with a brass foot while its
+/// mode is on, lighter under the pointer, else at rest.
+fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxLook, Color) {
+    let m = material();
     if !live {
-        ButtonState::Disabled
+        (&m.button_dead, m.ink.off)
     } else if on {
-        ButtonState::Lit
+        (&m.button_on, m.ink.brass)
     } else if hovered {
-        ButtonState::Hover
+        (&m.button_hover, m.ink.bone)
     } else {
-        ButtonState::Idle
+        (&m.button, m.ink.bone)
     }
 }
 
-/// The rail: Repair, Sell (WP6.6) and Loop (WP6.10) as steel plates of the theme; the one whose mode
-/// is on is lit (pressed plate and corner brackets). Repair and Sell are hatched in a world without
-/// their rules. Loop on a tab without a factory is a plate at rest with the theme's dim label, as a tab
-/// with nothing to build is: it is not switched off, there is only nothing here to repeat.
-fn draw_tools(
-    ui: &mut Ui,
-    lay: &Layout,
-    model: &SidebarModel,
-    look: &SidebarLook,
-    cursor: Option<(f32, f32)>,
-) {
-    let how = PlateLabel {
-        px: Some(f32::from(look.text_px) * lay.scale),
-        face: Some(ui.theme().type_.compact_label_face),
-        ..PlateLabel::default()
+/// The brass foot along the lower edge of `rect`: this one is on.
+fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
+    let m = material();
+    let h = (f32::from(m.foot_px) * scale).round().max(1.0);
+    let at = Rect::new(rect.x, rect.bottom() - h, rect.w, h);
+    ui.painted(at, &m.foot, Cut::None);
+}
+
+/// The rail: Repair, Sell (WP6.6) and Loop (WP6.10). Repair and Sell are dead in a world without their
+/// rules, Loop on a tab without a factory.
+fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
+    let lay = pen.lay;
+    let labels = [&pen.look.tool_labels.0, &pen.look.tool_labels.1];
+    let mode = |m: ToolMode| {
+        let on = model.tools.is_some_and(|t| t.mode == Some(m));
+        (
+            lay.tools[m.index()],
+            labels[m.index()],
+            model.tools.is_some(),
+            on,
+        )
     };
-    let over = |r: Rect| cursor.is_some_and(|(x, y)| r.contains(x, y));
-    let labels = [&look.tool_labels.0, &look.tool_labels.1];
-    for mode in ToolMode::ALL {
-        let rect = lay.tools[mode.index()];
-        let live = model.tools.is_some();
-        let on = model.tools.is_some_and(|t| t.mode == Some(mode));
-        let state = tool_state(live, on, live && over(rect));
-        ui.button_look_ex(rect, labels[mode.index()], state, how);
-    }
-    let rect = lay.repeat;
-    let live = model.repeat.is_some();
+    let [repair, sell] = ToolMode::ALL.map(mode);
     let on = model.repeat.is_some_and(|r| r.on);
-    let state = tool_state(true, on, live && over(rect));
-    let how = PlateLabel {
-        color: (!live).then(|| ui.theme().text.dim),
-        ..how
-    };
-    ui.button_look_ex(rect, &look.words.repeat, state, how);
+    let live = model.repeat.is_some();
+    let repeat = (lay.repeat, &pen.look.words.repeat, live, on);
+    let px = pen.px(pen.metrics.deck.rail_px);
+    for (rect, label, live, on) in [repair, sell, repeat] {
+        let (look, ink) = button_look(live, on, pen.over(rect));
+        ui.painted(rect, look, Cut::None);
+        write_in(ui, rect, label, px, ink);
+        if on {
+            let line = lay.scale.round().max(1.0);
+            draw_foot(ui, rect.inset(line), lay.scale);
+        }
+    }
 }
 
-/// The four tabs: steel plates; the shown one carries the accent underline (also under the
-/// cursor), a tab with nothing to build that is not shown has the theme's dim label.
-fn draw_tabs(
-    ui: &mut Ui,
-    lay: &Layout,
-    model: &SidebarModel,
-    shown: Tab,
-    look: &SidebarLook,
-    cursor: Option<(f32, f32)>,
-) {
-    let px = f32::from(look.text_px) * lay.scale;
-    let dim = ui.theme().text.dim;
-    let face = Some(ui.theme().type_.compact_label_face);
+/// The four tabs: words in a row over one line; the shown one is bright, on a little light, with a brass
+/// foot; a tab with nothing to build that is not shown is off.
+fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
+    let (m, lay) = (material(), pen.lay);
+    let px = pen.px(pen.metrics.deck.tab_px);
+    let line = lay.scale.round().max(1.0);
+    let row = Rect::new(lay.area.x, lay.tabs[0].bottom() - line, lay.area.w, line);
+    ui.painted(row, &m.tab_line, Cut::None);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
-        let hovered = cursor.is_some_and(|(x, y)| rect.contains(x, y));
-        let is_shown = tab == shown;
-        let state = if hovered {
-            ButtonState::Hover
-        } else if is_shown {
-            ButtonState::Selected
+        let ink = if tab == shown {
+            ui.painted(rect, &m.tab_on, Cut::None);
+            draw_foot(ui, rect, lay.scale);
+            m.ink.bone
+        } else if pen.over(rect) {
+            ui.painted(rect, &m.tab_hover, Cut::None);
+            m.ink.bone
+        } else if model.counts[i] == 0 {
+            m.ink.off
         } else {
-            ButtonState::Idle
+            m.ink.dim
         };
-        let how = PlateLabel {
-            px: Some(px),
-            color: (model.counts[i] == 0 && !is_shown && !hovered).then_some(dim),
-            selected: is_shown,
-            face,
-        };
-        ui.button_look_ex(rect, tab.pick(&look.tab_labels), state, how);
+        write_in(ui, rect, tab.pick(&pen.look.tab_labels), px, ink);
     }
 }
 
-/// The items: for each tile its back, its picture (or the coloured tile), and what lies over them
-/// (badges, signs, the strip, the bar, the ring, the hover). WP11.17g made the passes of WP11.17h
-/// pointless (the mode is per vertex), so one tile is drawn whole after the other.
+/// The items, one tile whole after the other: the picture is one quad of the same draw call.
 fn draw_items(
     ui: &mut Ui,
-    lay: &Layout,
+    pen: &Pen,
     model: &SidebarModel,
     scroll: usize,
-    look: &SidebarLook,
-    cursor: Option<(f32, f32)>,
     pictures: Option<Pictures<'_>>,
 ) {
-    for n in 0..lay.visible_slots() {
-        let index = scroll * lay.columns + n;
+    for n in 0..pen.lay.visible_slots() {
+        let index = scroll * pen.lay.columns + n;
         let Some(item) = model.items.get(index) else {
             break;
         };
-        let rect = lay.slot(n);
-        let sprite = pictures.and_then(|p| p.set.sprite(item.kind));
-        draw_tile_under(ui, lay, rect, item, sprite.is_some(), look);
-        if let (Some(p), Some(s)) = (pictures, sprite) {
-            sidebar_pictures::draw(ui, picture_rect(lay, rect), s, p.tint);
-        }
         let words = model.waiting_words[index].as_deref();
-        draw_tile(
-            ui,
-            lay,
-            rect,
-            item,
-            words,
-            model.chosen == Some(item.kind),
-            look,
-            cursor,
-        );
+        let chosen = model.chosen == Some(item.kind);
+        draw_tile(ui, pen, pen.lay.slot(n), item, words, chosen, pictures);
     }
 }
 
 /// The scroll mark of a tab with more rows than the deck shows: a bar right of the grid whose thumb
 /// stands where the shown rows are in the list ([`Layout::scroll_mark`]).
-fn draw_scroll_mark(ui: &mut Ui, lay: &Layout, scroll: usize, items: usize, look: &SidebarLook) {
-    let width = f32::from(look.scroll_px) * lay.scale;
-    if let Some((track, thumb)) = lay.scroll_mark(scroll, items, width) {
-        ui.fill(track, color(look.colors.scroll_back));
-        ui.fill(thumb, color(look.colors.scroll_thumb));
+fn draw_scroll_mark(ui: &mut Ui, pen: &Pen, scroll: usize, items: usize) {
+    let width = pen.px(pen.look.scroll_px);
+    if let Some((track, thumb)) = pen.lay.scroll_mark(scroll, items, width) {
+        ui.painted(track, &material().tile_bar_bed, Cut::None);
+        ui.painted(thumb, &material().scroll_thumb, Cut::None);
     }
 }
 
-/// Draws the hint of an empty tab in the item area. It gives way (fix round of WP11.17a) when the
-/// item area is lower than the text, and is cut short with "..." when it is wider than the grid.
-fn draw_empty_hint(ui: &mut Ui, lay: &Layout, text: &str, look: &SidebarLook) {
-    let px = f32::from(look.small_px) * lay.scale;
-    let rect = Rect::new(
-        lay.area.x,
-        lay.area.y,
-        lay.area.w,
-        lay.tile.1.min(lay.area.h),
-    );
-    let text = ui.shorten_in(Face::Display, text, px, rect.w);
-    if ui.measure_face(Face::Display, &text, px, 0.0).1 <= rect.h {
-        centered(
-            ui,
-            Face::Display,
-            rect,
-            &text,
-            px,
-            color(look.colors.text_dim),
-        );
-    }
-}
-
-/// The tile's back and, for an item without a build picture (WP11.17h), the coloured tile with the
-/// short name. An item with a picture leaves its well to the picture: no colour, no label.
-fn draw_tile_under(
-    ui: &mut Ui,
-    lay: &Layout,
-    rect: Rect,
-    item: &Item,
-    pictured: bool,
-    look: &SidebarLook,
-) {
-    let c = &look.colors;
-    ui.fill(rect, color(c.tile_back));
-    if pictured {
-        return;
-    }
-    // The picture: a coloured tile with the short name.
-    let picture = picture_rect(lay, rect);
-    ui.fill(picture, tile_color(item.picture.color));
-    let label = label_rect(
-        ui,
-        look,
-        lay.scale,
-        picture,
-        &item.picture.label,
-        item.repeating,
-    );
-    // The label gives way when it does not fit inside the picture (under the loop sign at a small
-    // UI scale, where the 12 px floor makes it taller than the room): the count badge, the price
-    // and the picture still tell the item (fix round of WP11.17a, `docs/rules/ui_theme.md`); so does it
-    // when it would meet the count badge (a compact tile, WP11.17i).
-    let badge_meets = item.count > 0 && {
-        let badge = count_badge_rect(ui, look, lay.scale, picture, item.count);
-        badge.x < label.right()
-            && label.x < badge.right()
-            && badge.y < label.bottom()
-            && label.y < badge.bottom()
-    };
-    if label_fits(picture, label) && !badge_meets {
-        ui.text_px_at(
-            label.x,
-            label.y,
-            &item.picture.label,
-            f32::from(look.label_px) * lay.scale,
-            color(c.text),
-        );
-    }
+/// The hint of an empty tab in the middle of the item area; cut short with "..." when it is wider than
+/// the grid.
+fn draw_empty_hint(ui: &mut Ui, pen: &Pen, text: &str) {
+    let px = pen.px(pen.metrics.deck.tab_px);
+    let text = ui.shorten_in(crate::hud_material::FACE, text, px, pen.lay.area.w);
+    write_in(ui, pen.lay.area, &text, px, material().ink.dim);
 }
 
 /// The sign of an item that does not go at full speed, for a tile without room for the words: a
@@ -642,137 +479,170 @@ fn sign_side(look: &SidebarLook, scale: f32) -> f32 {
     (f32::from(look.state_sign_px) * scale).round().max(4.0)
 }
 
-/// The gaps that break the filled part (`fill` pixels) of the bar `bar` into dashes: `dash.0` logical
-/// pixels on, `dash.1` off.
-fn dash_gaps(bar: Rect, fill: f32, dash: (u16, u16), scale: f32) -> Vec<Rect> {
-    let on = (f32::from(dash.0) * scale).round().max(1.0);
-    let off = (f32::from(dash.1) * scale).round().max(1.0);
-    let n = (fill / (on + off)).ceil().max(0.0) as usize;
-    (0..n)
-        .map(|i| on + i as f32 * (on + off))
-        .filter(|&x| x < fill)
-        .map(|x| Rect::new(bar.x + x, bar.y, off.min(fill - x), bar.h))
-        .collect()
+/// The count chip in the top right corner of `tile`, with the loop sign (WP6.10) as a word before the
+/// figure when the factory repeats. `None` = nothing to say.
+fn chip_text(item: &Item, look: &SidebarLook) -> Option<(String, String)> {
+    let sign = match item.repeating {
+        true => look.words.repeating.clone(),
+        false => String::new(),
+    };
+    let count = match item.count {
+        0 => String::new(),
+        n => n.to_string(),
+    };
+    (item.repeating || item.count > 0).then_some((sign, count))
 }
 
-/// What lies over a tile's picture: the count badge, the loop sign, the strip, the bar, the ring
-/// and the hover. The tile has no room for the item's name (60 px wide): the name is in the tooltip
-/// ([`draw_tooltip`]), the strip says the price and the state.
-#[allow(clippy::too_many_arguments)]
+fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) {
+    let Some((sign, count)) = chip_text(item, pen.look) else {
+        return;
+    };
+    let (m, deck) = (material(), &pen.metrics.deck);
+    let pad = pen.px(pen.look.chip_pad_px).round();
+    let (sign_px, count_px) = (pen.px(deck.why_px), pen.px(deck.count_px));
+    let (sw, sh) = measure(ui, &sign, sign_px);
+    let (cw, ch) = measure(ui, &count, count_px);
+    let between = if sign.is_empty() || count.is_empty() {
+        0.0
+    } else {
+        pad
+    };
+    let w = (sw + between + cw + 2.0 * pad).round();
+    let h = sh.max(ch).round();
+    let edge = pen.px(4).round();
+    let chip = Rect::new(tile.right() - edge - w, tile.y + edge, w, h);
+    ui.painted(chip, &m.chip, Cut::None);
+    let at = middle(chip, chip.x + pad, (sw, sh));
+    write(ui, at, &sign, sign_px, m.ink.brass);
+    let at = middle(chip, chip.right() - pad - cw, (cw, ch));
+    write(ui, at, &count, count_px, m.ink.figure);
+}
+
+/// The middle of a tile that is being built: how far along it is, or the sign and the words of why it
+/// waits. Words that do not fit leave the sign alone; the tooltip has them.
+fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&str>) {
+    let (m, deck) = (material(), &pen.metrics.deck);
+    let sign = StateSign::of(item);
+    let (text, px, ink) = match (item.waiting.is_some(), words, item.progress) {
+        (true, Some(words), _) => (sentence(words), pen.px(deck.why_px), m.ink.rust),
+        (false, _, Some(permille)) => {
+            let ink = if sign.is_some() {
+                m.ink.rust
+            } else {
+                m.ink.figure
+            };
+            (format!("{}%", permille / 10), pen.px(deck.percent_px), ink)
+        }
+        _ => return,
+    };
+    let (w, h) = measure(ui, &text, px);
+    let side = sign.map_or(0.0, |_| sign_side(pen.look, pen.lay.scale));
+    let gap = if sign.is_some() {
+        (side * 0.4).round()
+    } else {
+        0.0
+    };
+    let room = tile.w - 2.0 * pen.lay.scale.round().max(1.0);
+    let fits = side + gap + w <= room;
+    let line = Rect::new(
+        tile.x,
+        tile.y + pen.px(deck.percent_at_px).round(),
+        tile.w,
+        h,
+    );
+    let whole = if fits { side + gap + w } else { side };
+    let x = (tile.x + (tile.w - whole) * 0.5).round();
+    if let Some(sign) = sign {
+        let y = (line.y + (line.h - side) * 0.5).round();
+        for part in sign.parts(Rect::new(x, y, side, side)) {
+            ui.fill(part, m.ink.rust);
+        }
+    }
+    if fits {
+        write(ui, (x + side + gap, line.y), &text, px, ink);
+    }
+}
+
+/// One tile: its picture (or the colour and the short name of a role without one), the dark foot with the
+/// name and the price, the count, and what it is doing.
 fn draw_tile(
     ui: &mut Ui,
-    lay: &Layout,
-    rect: Rect,
+    pen: &Pen,
+    tile: Rect,
     item: &Item,
     words: Option<&str>,
     chosen: bool,
-    look: &SidebarLook,
-    cursor: Option<(f32, f32)>,
+    pictures: Option<Pictures<'_>>,
 ) {
-    let c = &look.colors;
-    let scale = lay.scale;
-    let small = f32::from(look.small_px) * scale;
-    let pad = (f32::from(look.text_pad_px) * scale).round();
-    let picture = picture_rect(lay, rect);
-    // The count of this item that is going up or waits in a queue, top right.
-    if item.count > 0 {
-        let text = item.count.to_string();
-        let badge = count_badge_rect(ui, look, scale, picture, item.count);
-        ui.fill(badge, color(c.badge_back));
-        ui.text_px_at(
-            badge.x + pad,
-            badge.y + (pad * 0.5).round(),
-            &text,
-            small,
-            color(c.text),
-        );
-    }
-    // The loop sign (WP6.10) on an item of a factory that repeats, top left. The label of that item
-    // sits below it (`label_rect`), so the sign never covers a letter.
-    if item.repeating {
-        let text = &look.words.repeating;
-        let badge = loop_sign_rect(ui, look, scale, picture);
-        ui.fill(badge, color(c.tool_active));
-        ui.text_face_at(
-            Face::Display,
-            (badge.x + pad, badge.y),
-            text,
-            f32::from(look.repeating_px) * scale,
-            color(c.tile_back),
-            0.0,
-        );
-    }
-    // The strip under the picture: the price left, why it waits (or how far along it is) right, in
-    // the condensed face, so four digits and a percent fit a 52 px tile.
-    // The strip has a darker back of its own, so the price reads over any picture and canvas.
-    let strip = strip_rect(lay, rect);
-    ui.fill(strip, color(c.strip_back));
-    let price = item.cost.to_string();
-    let price_px = f32::from(look.price_px) * scale;
-    let (price_w, th) = ui.measure_face(Face::Display, &price, price_px, 0.0);
-    let centred = |h: f32| (strip.y + (strip.h - h) * 0.5).round();
-    let ty = centred(th);
-    let price_color = if item.affordable { c.text } else { c.warn };
-    ui.text_face_at(
-        Face::Display,
-        (rect.x + pad, ty),
-        &price,
-        price_px,
-        color(price_color),
-        0.0,
-    );
-    // On the right: why it waits, else how far along it is in percent. Words that do not fit beside
-    // the price give way to a sign (two strokes: it waits; a wedge pointing down: it goes slower), and
-    // the tooltip says why in words.
-    let right_text = match (words, item.progress) {
-        (Some(words), _) => Some((words.to_owned(), c.warn)),
-        (None, Some(permille)) => Some((format!("{}%", permille / 10), c.text)),
-        (None, None) => None,
-    };
-    if let Some((text, text_color)) = right_text {
-        let (w, h) = ui.measure_face(Face::Display, &text, small, 0.0);
-        let x = (rect.right() - w - pad).round();
-        if x >= rect.x + pad + price_w + pad {
-            let at = (x, centred(h));
-            ui.text_face_at(Face::Display, at, &text, small, color(text_color), 0.0);
-        } else if let Some(sign) = StateSign::of(item) {
-            let side = sign_side(look, scale);
-            let at = Rect::new(rect.right() - pad - side, centred(side), side, side);
-            for part in sign.parts(at) {
-                ui.fill(part, color(c.warn));
+    let (m, lay, deck) = (material(), pen.lay, &pen.metrics.deck);
+    let line = lay.scale.round().max(1.0);
+    let inner = tile.inset(line);
+    ui.painted(tile, &m.tile, Cut::None);
+    let foot = foot_rect(lay, inner);
+    match pictures.and_then(|p| p.layer(item.kind).map(|l| (l, p.tint))) {
+        Some((layer, tint)) => sidebar_pictures::draw(ui, inner, layer, tint, &m.tile_framing),
+        None => {
+            let c = item.picture.color;
+            ui.fill(inner, Color(c.0, c.1, c.2, 255));
+            // The label stands over the foot; it gives way to the figures of an item that is being built.
+            let free = Rect::new(inner.x, inner.y, inner.w, inner.h - foot.h);
+            let px = pen.px(pen.look.label_px);
+            let (w, h) = measure(ui, &item.picture.label, px);
+            let busy = item.progress.is_some() || chip_text(item, pen.look).is_some();
+            if !busy && w <= free.w && h <= free.h {
+                write_in(ui, free, &item.picture.label, px, m.ink.bone);
             }
         }
     }
-    // The progress bar along the bottom edge, under the picture and its glyph.
-    if let Some(permille) = item.progress {
-        let bar = bar_rect(lay, rect);
-        ui.fill(bar, color(c.bar_back));
-        let fill = (bar.w * f32::from(permille.min(1000)) / 1000.0).round();
-        let fill_color = if item.waiting.is_some() {
-            c.bar_waiting
-        } else if item.low_power {
-            c.bar_low
-        } else {
-            c.bar_fill
-        };
-        ui.fill(Rect::new(bar.x, bar.y, fill, bar.h), color(fill_color));
-        if item.waiting.is_some() {
-            // A bar that stands still is broken into dashes, whatever its colour.
-            for gap in dash_gaps(bar, fill, look.bar_dash_px, scale) {
-                ui.fill(gap, color(c.tile_back));
-            }
-        }
+    if item.progress.is_some() || item.waiting.is_some() {
+        ui.painted(inner, &m.tile_busy, Cut::None);
+    } else if !item.affordable {
+        ui.painted(inner, &m.tile_unpaid, Cut::None);
     }
+    ui.painted(foot, &m.tile_foot, Cut::None);
+    ui.painted(tile, &m.tile_edge, Cut::None);
+    // Under the texts: the light of the pointer never greys them.
     if chosen {
-        ring(
-            ui,
-            rect,
-            (f32::from(look.chosen_ring_px) * scale).round(),
-            color(c.tile_chosen),
-        );
+        ui.painted(tile, &m.tile_chosen, Cut::None);
+    } else if pen.over(tile) {
+        ui.painted(tile, &m.tile_hover, Cut::None);
     }
-    if cursor.is_some_and(|(x, y)| rect.contains(x, y)) {
-        ui.fill(rect, color(c.tile_hover));
+
+    // The foot: the price right, the name left where there is room for all of it.
+    let bar = bar_rect(lay, tile);
+    let inset = pen.px(deck.text_inset_px).round();
+    let price = item.cost.to_string();
+    let price_px = pen.px(deck.price_px);
+    let (pw, ph) = measure(ui, &price, price_px);
+    let price_at = ((tile.right() - inset - pw).round(), (bar.y - ph).round());
+    let ink = if item.affordable {
+        m.ink.brass
+    } else {
+        m.ink.rust
+    };
+    write(ui, price_at, &price, price_px, ink);
+    if deck.tile_names {
+        let name = tile_name(&item.name, pen.look);
+        let px = pen.px(deck.name_px);
+        let (w, h) = measure(ui, &name, px);
+        if tile.x + inset + w + (inset * 0.5) <= price_at.0 {
+            // On the price's own line: the two sizes share the lower edge of their letters.
+            let y = price_at.1 + ((ph - h) * 0.8).round();
+            write(ui, (tile.x + inset, y), &name, px, m.ink.bone);
+        }
+    }
+    draw_chip(ui, pen, tile, item);
+    draw_state(ui, pen, tile, item, words);
+    if let Some(permille) = item.progress {
+        ui.painted(bar, &m.tile_bar_bed, Cut::None);
+        // A bar that stands still is broken into dashes, whatever its colour.
+        let dash = pen.px(pen.look.bar_dash_px);
+        let (fill, parts) = match StateSign::of(item) {
+            Some(StateSign::Waits) => (&m.bar_low, (bar.w / dash).round() as u32),
+            Some(StateSign::Slow) => (&m.bar_mid, 1),
+            None => (&m.bar_good, 1),
+        };
+        fill_bar(ui, bar, permille, fill, parts);
     }
 }
 
@@ -786,7 +656,7 @@ pub(crate) fn tooltip_lines(
     let tps = sf_math::TICKS_PER_SECOND;
     let secs = (item.ticks + tps / 2) / tps;
     let mut lines = vec![
-        (item.name.clone(), false),
+        (sentence(&item.name), false),
         (
             format!("{} {}", look.words.cost, item.cost),
             !item.affordable,
@@ -797,14 +667,14 @@ pub(crate) fn tooltip_lines(
         ),
     ];
     if let Some(w) = words {
-        lines.push((w.to_owned(), true));
+        lines.push((sentence(w), true));
     }
     lines
 }
 
-/// The size and place of the tooltip of `lines` for the item in `tile`: centred on the tile, kept
-/// between the deck's left and right edges, its lower edge a tile gap over the deck's top edge, so
-/// it never covers the deck, the minimap or a selection slot beside it.
+/// The place of the tooltip of `lines` for the item in `tile`: centred on the tile, kept between the
+/// deck's left and right edges, `tip_gap_px` over the deck, so it never covers the deck, the map or a
+/// selection beside it. It is `tip_width_px` wide, or as wide as its longest line.
 pub(crate) fn tooltip_rect(
     ui: &Ui,
     lay: &Layout,
@@ -812,32 +682,38 @@ pub(crate) fn tooltip_rect(
     look: &SidebarLook,
     lines: &[(String, bool)],
 ) -> Rect {
-    let scale = lay.scale;
-    let pad = (f32::from(look.text_pad_px) * scale * 2.0).round();
-    let line_h = |i: usize| {
-        let px = f32::from(if i == 0 { look.text_px } else { look.small_px }) * scale;
-        ui.measure_face(Face::Display, &lines[i].0, px, 0.0)
-    };
-    let (mut w, mut h) = (0.0_f32, 0.0_f32);
-    for i in 0..lines.len() {
-        let (lw, lh) = line_h(i);
+    let px = |v: u16| f32::from(v) * lay.scale;
+    let pad = px(look.tip_pad_px).round();
+    let (mut w, mut h) = (px(look.tip_width_px) - 2.0 * pad, 0.0_f32);
+    for (i, (text, _)) in lines.iter().enumerate() {
+        let (lw, lh) = measure(ui, text, tip_px(look, lay, i));
         w = w.max(lw);
-        h += lh;
+        h += lh.ceil();
     }
-    let (w, h) = (w + 2.0 * pad, h + 2.0 * pad);
+    let (w, h) = ((w + 2.0 * pad).round(), h + 2.0 * pad);
     Rect::new(
         (tile.x + (tile.w - w) * 0.5)
             .min(lay.deck.right() - w)
             .max(lay.deck.x)
             .round(),
-        (lay.deck.y - lay.parts.tile_gap * 2.0 - h).round(),
+        (lay.deck.y - px(look.tip_gap_px) - h).round(),
         w,
         h,
     )
 }
 
-/// The tooltip over the deck while the cursor is on a tile: a canvas plate (it does not take the
-/// pointer, the tile under the cursor stays the one it is on).
+/// The size of line `i` of the tooltip: the name, then the others.
+fn tip_px(look: &SidebarLook, lay: &Layout, i: usize) -> f32 {
+    let v = if i == 0 {
+        look.tip_title_px
+    } else {
+        look.tip_text_px
+    };
+    f32::from(v) * lay.scale
+}
+
+/// The tooltip over the deck while the pointer is on a tile. It does not take the pointer: the tile under
+/// it stays the one it is on.
 fn draw_tooltip(
     ui: &mut Ui,
     lay: &Layout,
@@ -846,24 +722,23 @@ fn draw_tooltip(
     words: Option<&str>,
     look: &SidebarLook,
 ) {
+    let m = material();
     let lines = tooltip_lines(item, words, look);
     let rect = tooltip_rect(ui, lay, tile, look, &lines);
-    ui.plate(rect, MaterialKind::Canvas, Color::WHITE);
-    let c = &look.colors;
-    let pad = (f32::from(look.text_pad_px) * lay.scale * 2.0).round();
+    ui.painted(rect, &m.tooltip, Cut::None);
+    let pad = (f32::from(look.tip_pad_px) * lay.scale).round();
     let mut y = rect.y + pad;
     for (i, (text, warn)) in lines.iter().enumerate() {
-        let px = f32::from(if i == 0 { look.text_px } else { look.small_px }) * lay.scale;
-        let (_, h) = ui.measure_face(Face::Display, text, px, 0.0);
-        let col = if *warn {
-            c.warn
+        let px = tip_px(look, lay, i);
+        let ink = if *warn {
+            m.ink.rust
         } else if i == 0 {
-            c.text
+            m.ink.bone
         } else {
-            c.text_dim
+            m.ink.dim
         };
-        ui.text_face_at(Face::Display, (rect.x + pad, y), text, px, color(col), 0.0);
-        y += h;
+        write(ui, (rect.x + pad, y), text, px, ink);
+        y += measure(ui, text, px).1.ceil();
     }
 }
 

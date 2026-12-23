@@ -42,3 +42,35 @@ mod shadow_screenshot;
 mod sidebar_screenshot;
 mod silo_screenshot;
 mod storage_screenshot;
+
+/// The colour in the middle of a bar's fill (its paint runs from light to dark, `hud_material.ron`): the
+/// mean of the two inner stops.
+fn fill_colour(look: &sf_ui::BoxLook) -> (u8, u8, u8, u8) {
+    let (a, b) = (look.paint[1].1, look.paint[2].1);
+    let mean = |a: u8, b: u8| a / 2 + b / 2;
+    (mean(a.0, b.0), mean(a.1, b.1), mean(a.2, b.2), 255)
+}
+
+/// How many pixels of `r` have a colour of the fill `look`, from its light top to its dark foot (within
+/// 30 levels over the three channels).
+fn fill_px(img: &sf_render::image::Rgba8, r: sf_ui::Rect, look: &sf_ui::BoxLook) -> usize {
+    let shades: Vec<[i32; 3]> = look
+        .paint
+        .windows(2)
+        .flat_map(|p| {
+            let (a, b) = (p[0].1.to_array(), p[1].1.to_array());
+            (0..=4).map(move |k| {
+                [0, 1, 2].map(|c| (i32::from(a[c]) * (4 - k) + i32::from(b[c]) * k) / 4)
+            })
+        })
+        .collect();
+    (r.y as u32..(r.bottom() as u32).min(img.height))
+        .flat_map(|y| (r.x as u32..(r.right() as u32).min(img.width)).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = img.pixel(x, y);
+            let off =
+                |s: &[i32; 3]| -> i32 { (0..3).map(|c| (i32::from(p[c]) - s[c]).abs()).sum() };
+            shades.iter().any(|s| off(s) <= 30)
+        })
+        .count()
+}

@@ -363,11 +363,22 @@ pub fn factory_lines(
     }
     if let Some((label, cost, ticks)) = next {
         let seconds = (ticks + sf_math::TICKS_PER_SECOND / 2) / sf_math::TICKS_PER_SECOND;
-        let brief = format!("next: {label}");
-        let text = format!("{brief} ({cost} credits, {seconds} s)");
+        // In short the price stays: it is what the player decides on.
+        let brief = format!("next: {label} ({cost})");
+        let text = format!("next: {label} ({cost} credits, {seconds} s)");
         lines.push(Line::new(Part::Foot, text, Tone::Plain).or_brief(brief));
     }
     lines
+}
+
+/// The ink of a line of `tone` on a plate of the HUD.
+pub fn ink(tone: Tone) -> Color {
+    let ink = &crate::hud_material::shipped().ink;
+    match tone {
+        Tone::Plain => ink.bone,
+        Tone::Accent => ink.brass,
+        Tone::Warn => ink.rust,
+    }
 }
 
 /// The face of the selection readout and the panel: the condensed display face, as the deck's names and
@@ -596,13 +607,9 @@ pub fn draw_rows(
         }
         let mut x = rect.x + pad;
         for (text, tone) in texts {
-            let c = match tone {
-                Tone::Plain => look.text,
-                Tone::Accent => look.accent,
-                Tone::Warn => look.warn,
-            };
             let (text_w, text_h) = measure(ui, text, px);
-            ui.text_face_at(FACE, (x, y + (row - text_h) * 0.5), text, px, color(c), 0.0);
+            let at = (x.round(), (y + (row - text_h) * 0.5).round());
+            crate::hud_material::write(ui, at, text, px, ink(*tone));
             x += text_w + pad;
         }
         y += row;

@@ -2,8 +2,8 @@
 
 use serde::Deserialize;
 
-/// An sRGB color with straight (non-premultiplied) alpha.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// An sRGB color with straight (non-premultiplied) alpha. The default is transparent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
 
 impl Color {

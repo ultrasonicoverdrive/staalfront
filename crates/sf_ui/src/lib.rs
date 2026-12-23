@@ -24,7 +24,10 @@
 //!   through `sf_render::Renderer::render_with`. The game can also draw on a
 //!   **world layer** ([`Ui::world_layer`]) that lies under the panels
 //!   (selection rings, health bars, the drag rectangle of WP3.3); its indices
-//!   come first in the same index range, so it costs no extra draw call.
+//!   come first in the same index range, so it costs no extra draw call. The
+//!   HUD's plates, wells and bars are boxes the shader paints from a distance
+//!   field ([`plate`]) and its build pictures layers of a texture array
+//!   ([`picture`]), both in that same call (WP11.17m-1).
 //! * **Layout** is nine anchors plus offsets, relative to the window or to
 //!   another rectangle ([`layout`]). Sizes and offsets are logical pixels; the
 //!   effective scale is the `scale` setting (`assets/config/ui.ron`) times the
@@ -52,6 +55,8 @@ pub mod draw;
 pub mod gpu;
 pub mod layout;
 pub mod minimap;
+pub mod picture;
+pub mod plate;
 pub mod skin;
 pub mod text;
 pub mod theme;
@@ -67,6 +72,8 @@ pub use minimap::{
     FOG, Minimap, MinimapFog, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
     fog_states, fogged_color, fov_polygon, fov_quad,
 };
+pub use picture::PictureArray;
+pub use plate::{BoxLook, BoxParams, Cut, GrainLook};
 pub use text::Face;
 pub use theme::{Accent, MaterialKind, TextRole, Theme};
 pub use ui::{AreaResponse, ButtonState, MouseButton, PlateLabel, Response, Ui, UiInput};

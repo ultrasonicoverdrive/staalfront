@@ -47,7 +47,8 @@ role its skeleton moves the role in this list.
   (`fast::infantry::a_far_cap_has_the_material_of_the_end_ring`).
   `fast::infantry::no_open_end_shows_to_the_game_camera` looks at both figures at the three levels from pitches 45,
   52.6 and 60 degrees over eight headings: per 10 mm cell the nearest triangle, back faces included. Back-face cells
-  are at most 2.5 per mille of the figure, and no part has more than 5 of them. Named exceptions, with their own
+  are at most 2 per mille of the figure (measured: 1.59 at the worst, a Veyran man at level 1 from 45 degrees; 43 before
+  the ends were closed), and no part has more than 5 of them. Named exceptions, with their own
   limits: the muzzle of the rifle and the hip tops of the legs stay open (level 2 is full at 60 triangles and both
   are all but hidden), and the Veyran neck skirt is a sheet with one skin.
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
@@ -77,13 +78,15 @@ role its skeleton moves the role in this list.
   else. The Meridian band is 90 mm high, the Veyran one 54: the Meridian red is the quieter colour at the start zoom. The mask is
   carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
   7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`): 11.3 /
-  11.4 % for Meridian and 10.5 / 11.6 % for Veyran at levels 0 / 1, 4.8 % for both at level 2. From straight above at
+  11.0 % for Meridian and 10.5 / 11.3 % for Veyran at levels 0 / 1, 4.8 % for both at level 2. From straight above at
   level 2 the checker allows 40 %; the Meridian figure is close under it, so the top of the pack is 76 mm deep, not 80.
 - **Image.** One image of 256 x 256 per figure (the plan's size; 512 looked the same in the game at the start zoom and
-  at zoom 0.05). The files are 261 680 and 257 292 bytes.
+  at zoom 0.05). The files are 263 328 and 257 492 bytes.
 - **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
   in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
-  earth (limit 12, now 12.84 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
+  earth (limit 12, now 12.85 at the worst), a greener one to the hazed grass. On the empty ore field (the same earth
+  as a tile, `ore0_tile`) it keeps 12.52 in the open, but in a structure's shadow it is under 12 in every case by day
+  and in neutral light (9.02 at the worst): pinned as measured in `terrain_readability`, and open for the palette. Measure with `terrain_readability` after
   every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
   `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift

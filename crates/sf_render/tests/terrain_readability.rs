@@ -387,6 +387,21 @@ fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
         for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
             out.push((format!("ore{i}"), linear_texels(&ore.level_texture(level))));
         }
+        // WP11.11j4a: the ore ground the game draws (the tile with whole stones on the cracked earth); the "ore"
+        // entries above are the painted look a game without the splat tiles shows.
+        let set = sf_render::terrain_splat::SplatSet::load(
+            &assets(),
+            sf_render::terrain_splat::SPLAT_MANIFEST_PATH,
+        )
+        .expect("splat set");
+        let res = looks.resource().unwrap();
+        for (i, level) in res.levels.iter().enumerate() {
+            let px = set
+                .ore_texels(&res.ground, level.fill)
+                .expect("the ore tile");
+            let px = px.iter().map(|c| c.map(f64::from)).collect();
+            out.push((format!("ore{i}_tile"), px));
+        }
         out
     })
 }
@@ -476,7 +491,11 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
             "ore0",
             "ore1",
             "ore2",
-            "ore3"
+            "ore3",
+            "ore0_tile",
+            "ore1_tile",
+            "ore2_tile",
+            "ore3_tile"
         ]
     );
     let units = units();
@@ -525,8 +544,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     for (name, (d, close)) in &worst {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
-    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels: 18 grounds.
-    assert_eq!(checked, units.len() * 3 * 2 * 18);
+    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels, painted and as the tile (WP11.11j4a): 22 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 22);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the
@@ -764,6 +783,8 @@ struct GradedMargins {
     close_share: f64,
     /// Smallest team stripe against terrain mean, dE.
     stripe_de: f64,
+    /// Which stripe on which ground that is.
+    stripe_case: String,
     /// The cases that miss a threshold: a description and the number of cases it stands for.
     failing: std::collections::BTreeMap<String, usize>,
     /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
@@ -841,6 +862,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         body_de: f64::MAX,
         close_share: 0.0,
         stripe_de: f64::MAX,
+        stripe_case: String::new(),
         failing: Default::default(),
         worst: Default::default(),
         failing_files: Default::default(),
@@ -922,7 +944,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
             );
             for (name, tm) in &terrains {
                 let d = de(stripe, *tm);
-                m.stripe_de = m.stripe_de.min(d);
+                if d < m.stripe_de {
+                    m.stripe_de = d;
+                    m.stripe_case = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
+                }
                 if d < MIN_STRIPE_DE {
                     let key = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
                     let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
@@ -964,8 +989,16 @@ fn print_margins(name: &str, m: &GradedMargins) {
         m.grass.0,
         m.grass.1
     );
+    let body = m.unit_body.iter().min_by(|a, b| a.1.total_cmp(b.1));
+    println!(
+        "    smallest body: {body:?}, smallest stripe: {}",
+        m.stripe_case
+    );
     for (case, n) in &m.failing {
         println!("    {case}: {n} cases");
+    }
+    for ((unit, ground), d) in m.unit_body.iter().filter(|(_, d)| **d < MIN_MEAN_DE) {
+        println!("        {unit} on {ground}: dE {d:.2}");
     }
 }
 
@@ -993,8 +1026,8 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     for (name, light, look) in &pairs {
         let m = graded_margins(light, look);
         print_margins(name, &m);
-        // 27 unit models x 3 levels x 2 pitches x 18 grounds, plus 8 stripe colours x 18 grounds.
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        // 27 unit models x 3 levels x 2 pitches x 22 grounds, plus 8 stripe colours x 22 grounds.
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
         assert!(
             m.body_de >= MIN_MEAN_DE && m.close_share <= MAX_CLOSE_SHARE,
@@ -1050,12 +1083,24 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
     // Re-pinned in WP11.13a: the cases that left the list (day grass 14 -> 8 and grass_photo 15 -> 9, dusk 4 -> 3 each)
     // are exactly those of the dark set v3 Meridian rifleman; the painted one has none. The rest are other set v3 men.
+    // Re-pinned in WP11.11j4a: the ground list has the ore tile of the game now (`ore0_tile` .. `ore3_tile`). Every new
+    // line is one of those: an empty field is cracked earth (ground this test did not measure before), and the
+    // vermilion of the colour-blind palette is near orange stone as it is near the painted ore. No old line moved.
+    // Re-pinned in WP11.13a after the merge of WP11.11j4a: on the empty ore field (`ore0_tile`, cracked earth) the
+    // painted Meridian rifleman misses in all its 6 cases in neutral and day and in 5 in overcast (worst dE 10.49,
+    // 9.02, 10.49), where the set v3 one of `main` missed in 4, 4 and 3: neutral 10 -> 12, day 7 -> 9, overcast 3 -> 5.
+    // Its sand tunic is nearer to that earth than the old dark figure. The files of before the ends were closed give
+    // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
+        // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
+        ("neutral", "body mean on ore0_tile", 12),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 8),
         ("day", "body mean on grass_photo", 9),
+        // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
+        ("day", "body mean on ore0_tile", 9),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1064,14 +1109,24 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
         ("day", "stripe [213, 94, 0] on ore", 1),
+        // WP11.11j4a: vermilion on a third orange stone; in the shade the sun no longer lifts the stripe over it.
+        ("day", "stripe [213, 94, 0] on ore1_tile", 1),
+        // WP11.11j4a: the same with two thirds stone.
+        ("day", "stripe [213, 94, 0] on ore2_tile", 1),
         ("day", "stripe [213, 94, 0] on ore3", 1),
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        // WP11.11j4a: the same on the full field, as on the painted "ore" and "ore3" above.
+        ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
+        // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
+        ("overcast", "body mean on ore0_tile", 5),
         ("overcast", "body mean on water", 2),
+        // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
+        ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 3),
         ("dusk", "body mean on grass_photo", 3),
@@ -1090,7 +1145,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         );
         let m = graded_margins(&shade, &grade);
         print_margins(&format!("{name}/shade"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         for ((file, case), (n, worst)) in &m.failing_files {
             println!("    shade {name}: {file}: {case}: {n}, worst {worst:.2}");
         }
@@ -1157,7 +1212,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
     for (name, light, look) in shipped_pairs() {
         let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
         print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         for ((unit, ground), d) in &m.unit_body {
             if *d < MIN_MEAN_DE {
                 failing.push(format!("{name}: {unit} on {ground} body dE {d:.2}"));
@@ -1294,7 +1349,7 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
             for (case, haze) in island_cases(&name, worst) {
                 let m = graded_margins_hazed(&l, &look, Some(haze));
                 print_margins(&format!("{size:?} {case}/{tag}/island"), &m);
-                assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{case}");
+                assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{case}");
                 for ((unit, ground), d) in &m.unit_body {
                     if *d < MIN_MEAN_DE {
                         failing.push(format!("{case}/{tag}: {unit} on {ground} body dE {d:.2}"));

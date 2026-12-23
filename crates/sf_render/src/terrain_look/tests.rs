@@ -455,7 +455,7 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("road", [180, 146, 92], 0.12, None, false, false),
         ("water", [48, 92, 90], 0.12, None, true, true),
         ("rock", [146, 142, 136], 0.30, None, false, false),
-        ("ore", [98, 59, 38], 0.18, Some([130, 76, 44]), false, false),
+        ("ore", [98, 59, 38], 0.18, Some([141, 82, 36]), false, false),
         (
             "bridge",
             [88, 40, 30],

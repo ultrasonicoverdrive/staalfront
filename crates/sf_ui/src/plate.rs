@@ -1,0 +1,480 @@
+//! The boxes of the HUD (WP11.17m-1): plates, wells, tiles, buttons and bars, each **one quad** whose
+//! paint the shader works out from a distance field (`ui.wgsl`, mode 2): a dark outer line, a lit
+//! inner edge, a vertical gradient, light from above, a dark foot, the grain of rolled steel and a
+//! soft shadow under it. A box is sharp at any scale and needs no texture but the grain tile.
+//!
+//! [`BoxLook`] is what a data file says (logical pixels, sRGB colours; the game's are in
+//! `assets/config/hud_material.ron`); [`BoxParams`] is that look on one rectangle at one scale, as the
+//! shader reads it. Everything a look does not name is off.
+
+use bytemuck::{Pod, Zeroable};
+use serde::Deserialize;
+
+use crate::color::Color;
+use crate::layout::Rect;
+
+/// Side of the grain tile in texels. An engine constant shared with `ui.wgsl` (pinned by a test).
+pub const GRAIN_SIDE: u32 = 256;
+
+/// The corner of a box that is cut off along a diagonal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cut {
+    #[default]
+    None,
+    TopRight,
+    TopLeft,
+}
+
+/// The lit edge just inside a box's outer line: brightest at the top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Rim {
+    pub width_px: u16,
+    pub top: Color,
+    /// The colour `mid_px` under the top.
+    pub mid: Color,
+    pub mid_px: u16,
+    pub foot: Color,
+}
+
+/// How a box is painted. Sizes in logical pixels, colours sRGB with alpha last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BoxLook {
+    pub radius_px: u16,
+    /// The size of the cut corner; which corner is cut is the caller's ([`Cut`]).
+    pub cut_px: u16,
+    /// The vertical gradient: four stops, permille of the height and the colour there.
+    pub paint: [(u16, Color); 4],
+    /// A soft light in the paint: its colour, its centre and its radii, permille of the box.
+    pub glow: Color,
+    pub glow_at: (i16, i16),
+    pub glow_radius: (u16, u16),
+    /// The outer line.
+    pub line_px: u16,
+    pub line: Color,
+    pub rim: Rim,
+    /// One line of light along the top, inside the rim.
+    pub lip_px: u16,
+    pub lip: Color,
+    /// Light falling from the top.
+    pub light_px: u16,
+    pub light: Color,
+    /// Dark at the foot.
+    pub foot_px: u16,
+    pub foot: Color,
+    /// Shadow from every edge inwards: a well.
+    pub inset_px: u16,
+    pub inset: Color,
+    /// The strength of the grain, percent of the tile's.
+    pub grain_pct: u8,
+    /// The soft shadow under the box, and a tight one close to it.
+    pub shadow_blur_px: u16,
+    pub shadow_down_px: u16,
+    pub shadow: Color,
+    pub contact_blur_px: u16,
+    pub contact: Color,
+    /// A line of light under the box's lower edge: the lower lip of a recess.
+    pub under_px: u16,
+    pub under: Color,
+    /// The gap between two segments of a bar (the pitch is the caller's).
+    pub gap_px: u16,
+    pub gap: Color,
+}
+
+impl BoxLook {
+    /// What is wrong with the look, or `Ok`.
+    pub fn check(&self, name: &str) -> Result<(), String> {
+        if self.paint.windows(2).any(|w| w[0].0 > w[1].0) || self.paint[3].0 > 1000 {
+            return Err(format!(
+                "{name}.paint: the stops go down the box, 0 to 1000 permille"
+            ));
+        }
+        if self.glow.3 > 0 && (self.glow_radius.0 == 0 || self.glow_radius.1 == 0) {
+            return Err(format!("{name}.glow_radius must be above 0"));
+        }
+        if self.shadow_blur_px > 64 || self.contact_blur_px > 16 {
+            return Err(format!(
+                "{name}: a shadow of at most 64 px and a tight one of at most 16"
+            ));
+        }
+        if self.grain_pct > 100 {
+            return Err(format!("{name}.grain_pct is at most 100"));
+        }
+        Ok(())
+    }
+
+    /// A box of one colour.
+    pub fn flat(c: Color) -> BoxLook {
+        BoxLook {
+            paint: [(0, c), (0, c), (0, c), (1000, c)],
+            ..BoxLook::default()
+        }
+    }
+}
+
+/// One box as the shader reads it (`BoxParams` in `ui.wgsl`): 13 vectors of 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct BoxParams {
+    pub rect: [f32; 4],
+    pub shape: [f32; 4],
+    pub stops: [f32; 4],
+    pub glow: [f32; 4],
+    pub edge: [f32; 4],
+    pub inner: [f32; 4],
+    pub shadow: [f32; 4],
+    pub segment: [f32; 4],
+    pub paint: [u32; 4],
+    pub c_edge: [u32; 4],
+    pub c_light: [u32; 4],
+    pub c_dark: [u32; 4],
+    pub c_under: [u32; 4],
+}
+
+fn pack(c: Color) -> u32 {
+    u32::from_le_bytes(c.to_array())
+}
+
+impl BoxParams {
+    /// `look` on `rect` (physical pixels) at `scale`. Lines are whole pixels, at least one. `pitch` is
+    /// the distance between two segments (0 = a whole bar); `grain` the grain tile's first texel in the
+    /// atlas (`None` = no grain).
+    pub fn new(
+        look: &BoxLook,
+        rect: Rect,
+        cut: Cut,
+        pitch: f32,
+        scale: f32,
+        grain: Option<(u32, u32)>,
+    ) -> BoxParams {
+        let line = |v: u16| {
+            if v == 0 {
+                0.0
+            } else {
+                (f32::from(v) * scale).round().max(1.0)
+            }
+        };
+        let far = |v: u16| f32::from(v) * scale;
+        let part = |v: f32| v / 1000.0;
+        let most = (rect.w.min(rect.h) * 0.5).max(0.0);
+        let corner = match cut {
+            _ if look.cut_px == 0 => 0.0,
+            Cut::None => 0.0,
+            Cut::TopRight => 1.0,
+            Cut::TopLeft => 2.0,
+        };
+        // A part without a colour is off, whatever its size says.
+        let lit = |c: Color, v: f32| if c.3 > 0 { v } else { 0.0 };
+        let p = look.paint;
+        let (gx, gy) = grain.unwrap_or((0, 0));
+        BoxParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            shape: [
+                far(look.radius_px).min(most),
+                far(look.cut_px).min(most),
+                corner,
+                scale.round().max(1.0),
+            ],
+            stops: p.map(|(at, _)| part(f32::from(at))),
+            glow: [
+                part(f32::from(look.glow_at.0)),
+                part(f32::from(look.glow_at.1)),
+                lit(look.glow, part(f32::from(look.glow_radius.0))),
+                part(f32::from(look.glow_radius.1)),
+            ],
+            edge: [
+                line(look.line_px),
+                line(look.rim.width_px),
+                far(look.rim.mid_px),
+                lit(look.lip, line(look.lip_px)),
+            ],
+            inner: [
+                lit(look.light, far(look.light_px)),
+                lit(look.foot, far(look.foot_px)),
+                lit(look.inset, far(look.inset_px)),
+                match grain {
+                    Some(_) => f32::from(look.grain_pct) / 100.0,
+                    None => 0.0,
+                },
+            ],
+            shadow: [
+                lit(look.shadow, far(look.shadow_blur_px)),
+                far(look.shadow_down_px),
+                lit(look.contact, far(look.contact_blur_px)),
+                lit(look.under, line(look.under_px)),
+            ],
+            segment: [
+                if look.gap_px == 0 { 0.0 } else { pitch },
+                line(look.gap_px),
+                gx as f32,
+                gy as f32,
+            ],
+            paint: p.map(|(_, c)| pack(c)),
+            c_edge: [
+                pack(look.glow),
+                pack(look.line),
+                pack(look.rim.top),
+                pack(look.rim.mid),
+            ],
+            c_light: [
+                pack(look.rim.foot),
+                pack(look.lip),
+                pack(look.light),
+                pack(look.foot),
+            ],
+            c_dark: [
+                pack(look.inset),
+                pack(look.shadow),
+                pack(look.contact),
+                pack(look.gap),
+            ],
+            c_under: [pack(look.under), 0, 0, 0],
+        }
+    }
+
+    /// The box itself, without its shadow.
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.rect[0], self.rect[1], self.rect[2], self.rect[3])
+    }
+
+    /// Whether this box is painted as `look`, whatever its place, size and scale.
+    pub fn is(&self, look: &BoxLook) -> bool {
+        let of = BoxParams::new(look, self.rect(), Cut::None, 0.0, 1.0, None);
+        let colours = |b: &BoxParams| (b.paint, b.c_edge, b.c_light, b.c_dark, b.c_under);
+        self.stops == of.stops && colours(self) == colours(&of)
+    }
+
+    /// What the quad must cover: the box and its shadows. A box without a shadow is its own quad.
+    pub fn bounds(&self) -> Rect {
+        let [blur, down, contact, under] = self.shadow;
+        let (soft, down) = if blur > 0.0 { (blur, down) } else { (0.0, 0.0) };
+        // The tight shadow lies one logical pixel lower than the box.
+        let tight = if contact > 0.0 {
+            contact + self.shape[3]
+        } else {
+            0.0
+        };
+        let side = soft.max(tight).ceil();
+        let up = (soft - down).max(tight).max(0.0).ceil();
+        let foot = (soft + down).max(tight).max(under).ceil();
+        Rect::new(
+            self.rect[0] - side,
+            self.rect[1] - up,
+            self.rect[2] + 2.0 * side,
+            self.rect[3] + up + foot,
+        )
+    }
+}
+
+/// The grain of rolled steel: how strong each layer is, in grey levels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrainLook {
+    pub seed: u32,
+    /// A fine speckle, texel by texel.
+    pub fine: u8,
+    /// Long strokes along the rolling direction, `brush_cell` texels long, one texel high.
+    pub brush: u8,
+    pub brush_cell: u32,
+    /// Broad clouds of `cloud_cell` texels.
+    pub cloud: u8,
+    pub cloud_cell: u32,
+}
+
+impl GrainLook {
+    /// What is wrong with the look, or `Ok`.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, cell) in [
+            ("brush_cell", self.brush_cell),
+            ("cloud_cell", self.cloud_cell),
+        ] {
+            if cell == 0 || !GRAIN_SIDE.is_multiple_of(cell) {
+                return Err(format!("grain.{name} must divide {GRAIN_SIDE}"));
+            }
+        }
+        if u32::from(self.fine) + u32::from(self.brush) + u32::from(self.cloud) > 64 {
+            return Err("grain: all layers together at most 64 levels".into());
+        }
+        Ok(())
+    }
+}
+
+/// Noise in `-1000..=1000` on a lattice of `cw` x `ch` texels that wraps at the tile's side.
+fn wrapped(x: u32, y: u32, (cw, ch): (u32, u32), seed: u32) -> i32 {
+    let (nx, ny) = (GRAIN_SIDE / cw, GRAIN_SIDE / ch);
+    let (cx, cy) = (x / cw, y / ch);
+    let (fx, fy) = ((x % cw) as i32, (y % ch) as i32);
+    let (w, h) = (cw as i32, ch as i32);
+    let v = |i: u32, j: u32| {
+        (crate::skin::hash((cx + i) % nx, (cy + j) % ny, seed) % 2001) as i32 - 1000
+    };
+    let top = v(0, 0) * (w - fx) + v(1, 0) * fx;
+    let foot = v(0, 1) * (w - fx) + v(1, 1) * fx;
+    (top * (h - fy) + foot * fy) / (w * h)
+}
+
+/// The grain tile: [`GRAIN_SIDE`] square, grey around 128, opaque, RGBA8; it repeats without a seam.
+/// Integer arithmetic only, so the bytes are the same on every machine.
+pub fn grain_tile(look: &GrainLook) -> Vec<u8> {
+    let mut out = Vec::with_capacity((GRAIN_SIDE * GRAIN_SIDE * 4) as usize);
+    let clouds = (look.cloud_cell, look.cloud_cell);
+    for y in 0..GRAIN_SIDE {
+        for x in 0..GRAIN_SIDE {
+            let fine = wrapped(x, y, (1, 1), look.seed) * i32::from(look.fine);
+            let brush = wrapped(x, y, (look.brush_cell, 1), look.seed ^ 0x51ed);
+            let cloud = wrapped(x, y, clouds, look.seed ^ 0x9e37);
+            let sum = fine + brush * i32::from(look.brush) + cloud * i32::from(look.cloud);
+            let g = (128 + sum / 1000).clamp(0, 255) as u8;
+            out.extend_from_slice(&[g, g, g, 255]);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GRAIN: GrainLook = GrainLook {
+        seed: 7,
+        fine: 6,
+        brush: 6,
+        brush_cell: 32,
+        cloud: 4,
+        cloud_cell: 64,
+    };
+
+    fn look() -> BoxLook {
+        BoxLook {
+            radius_px: 3,
+            cut_px: 12,
+            paint: [
+                (0, Color(10, 20, 30, 255)),
+                (500, Color(1, 2, 3, 255)),
+                (500, Color(1, 2, 3, 255)),
+                (1000, Color(4, 5, 6, 255)),
+            ],
+            line_px: 1,
+            line: Color(9, 9, 9, 255),
+            grain_pct: 75,
+            shadow_blur_px: 13,
+            shadow_down_px: 4,
+            shadow: Color(0, 0, 0, 158),
+            ..BoxLook::default()
+        }
+    }
+
+    /// The shader's struct has the same fields in the same order, and the same grain side.
+    #[test]
+    fn the_params_are_what_the_shader_reads() {
+        assert_eq!(std::mem::size_of::<BoxParams>(), 13 * 16);
+        let wgsl = crate::gpu::EMBEDDED_SHADER;
+        assert!(wgsl.contains(&format!("const GRAIN_SIDE: i32 = {GRAIN_SIDE};")));
+        let body = wgsl.split("struct BoxParams {").nth(1).unwrap();
+        let body = body.split("};").next().unwrap();
+        let fields: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with("//"))
+            .filter_map(|l| l.split_once(':').map(|(name, _)| name))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "rect", "shape", "stops", "glow", "edge", "inner", "shadow", "segment", "paint",
+                "c_edge", "c_light", "c_dark", "c_under"
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_are_whole_pixels_and_never_vanish() {
+        let r = Rect::new(10.0, 20.0, 200.0, 100.0);
+        for (scale, want) in [(0.4, 1.0), (1.0, 1.0), (1.4, 1.0), (2.0, 2.0)] {
+            let b = BoxParams::new(&look(), r, Cut::TopLeft, 0.0, scale, None);
+            assert_eq!(b.edge[0], want, "{scale}");
+        }
+        let b = BoxParams::new(&look(), r, Cut::TopLeft, 0.0, 2.0, Some((5, 6)));
+        assert_eq!(b.shape, [6.0, 24.0, 2.0, 2.0]);
+        assert_eq!((b.inner[3], b.segment[2], b.segment[3]), (0.75, 5.0, 6.0));
+        assert_eq!(b.paint[0].to_le_bytes(), [10, 20, 30, 255]);
+        let bare = BoxLook {
+            shadow: Color::TRANSPARENT,
+            ..look()
+        };
+        let b = BoxParams::new(&bare, r, Cut::None, 0.0, 1.0, None);
+        assert_eq!((b.shadow[0], b.shape[2]), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_quad_covers_the_shadow_and_a_plain_box_is_its_own_quad() {
+        let r = Rect::new(100.0, 100.0, 200.0, 100.0);
+        let b = BoxParams::new(&look(), r, Cut::None, 0.0, 1.0, None);
+        assert_eq!(b.rect(), r);
+        assert_eq!(b.bounds(), Rect::new(87.0, 91.0, 226.0, 126.0));
+        let flat = BoxLook::flat(Color::WHITE);
+        let b = BoxParams::new(&flat, r, Cut::None, 0.0, 1.0, None);
+        assert_eq!(b.bounds(), r);
+    }
+
+    #[test]
+    fn a_box_knows_its_look() {
+        let r = Rect::new(0.0, 0.0, 50.0, 50.0);
+        let b = BoxParams::new(&look(), r, Cut::TopRight, 0.0, 1.5, Some((3, 3)));
+        assert!(b.is(&look()));
+        assert!(!b.is(&BoxLook::flat(Color::WHITE)));
+    }
+
+    #[test]
+    fn a_look_that_makes_no_sense_is_refused() {
+        assert!(look().check("x").is_ok());
+        let mut l = look();
+        l.paint[1].0 = 1001;
+        assert!(l.check("x").unwrap_err().contains("x.paint"));
+        let l = BoxLook {
+            glow: Color::WHITE,
+            ..look()
+        };
+        assert!(l.check("x").unwrap_err().contains("glow_radius"));
+        let l = BoxLook {
+            shadow_blur_px: 65,
+            ..look()
+        };
+        assert!(l.check("x").is_err());
+        let l = GrainLook {
+            brush_cell: 28,
+            ..GRAIN
+        };
+        assert!(l.check().unwrap_err().contains("brush_cell"));
+        let l = GrainLook { fine: 60, ..GRAIN };
+        assert!(l.check().is_err());
+    }
+
+    /// The tile is grey around the middle, not flat, and its last column runs on into the first (a step
+    /// over the seam is no larger than the largest inside).
+    #[test]
+    fn the_grain_repeats_without_a_seam() {
+        let smooth = GrainLook { fine: 0, ..GRAIN };
+        let t = grain_tile(&smooth);
+        let s = GRAIN_SIDE as usize;
+        let at = |x: usize, y: usize| i32::from(t[(y * s + x) * 4]);
+        assert_eq!(t.len(), s * s * 4);
+        let mean = t.chunks_exact(4).map(|p| u64::from(p[0])).sum::<u64>() / (s * s) as u64;
+        assert!((125..=131).contains(&mean), "{mean}");
+        let (lo, hi) = t
+            .chunks_exact(4)
+            .fold((255, 0), |(l, h), p| (p[0].min(l), p[0].max(h)));
+        assert!(hi - lo >= 8, "{lo}..{hi}");
+        let inside = (0..s)
+            .flat_map(|y| (1..s).map(move |x| (x, y)))
+            .map(|(x, y)| (at(x, y) - at(x - 1, y)).abs())
+            .max()
+            .unwrap();
+        let seam = (0..s)
+            .map(|y| (at(0, y) - at(s - 1, y)).abs())
+            .max()
+            .unwrap();
+        assert!(seam <= inside, "seam {seam}, inside {inside}");
+    }
+}

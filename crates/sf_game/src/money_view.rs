@@ -3,17 +3,18 @@
 //! snapshot ([`SimSnapshot::credits_of`], [`SimSnapshot::stalled`]); nothing here decides anything.
 //!
 //! Two things are shown. A **readout**, "Credits 1000", in the warning colour when the credits are
-//! few or a structure of the player waits: on the deck's resources plate (`sidebar_view`), or, in a
-//! scene without a deck, on that plate's place with a strip under it ("build paused: no credits")
-//! while one waits. And the **progress bar** of a structure that
+//! few or a structure of the player waits: in the top strip ([`readout`], drawn by `sidebar_view`), or, in a
+//! scene without a deck, by [`draw_in`] with "build paused: no credits" under it while one waits. And the **progress bar** of a structure that
 //! waits for money: another fill and back colour and two pause strokes at its right end
 //! ([`pause_strokes`]). Every number and word is `assets/config/money_look.ron`
 //! ([`sf_data::money_look`]).
 
+use sf_data::hud_look::Top;
 use sf_data::money_look::{MoneyLook, PausedLook};
 use sf_ui::{Color, Rect, Ui};
 
 use crate::construction_view::BarRects;
+use crate::hud_material::{measure, middle, write};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static MoneyLook {
@@ -30,50 +31,62 @@ pub struct MoneyHud {
     pub waiting: bool,
 }
 
-/// The text of the readout: the label and the number.
-pub fn readout_text(look: &MoneyLook, credits: u64) -> String {
-    format!("{} {}", look.label, credits)
+/// The credits in the top strip, at the right end of `rect`: the label, then the figure, in the warning
+/// ink when they are few or a build waits. The figure ends at a fixed place, so it does not walk while it
+/// counts.
+pub fn readout(
+    ui: &mut Ui,
+    rect: Rect,
+    top: &Top,
+    scale: f32,
+    look: &MoneyLook,
+    credits: u64,
+    waiting: bool,
+) {
+    let (px, label_px) = (
+        f32::from(top.credits_px) * scale,
+        f32::from(top.label_px) * scale,
+    );
+    let figure = credits.to_string();
+    let size = measure(ui, &figure, px);
+    let at = middle(rect, rect.right() - size.0, size);
+    write(ui, at, &figure, px, readout_color(look, credits, waiting));
+    let size = measure(ui, &look.label, label_px);
+    let x = at.0 - (label_px * 0.5).round() - size.0;
+    write(
+        ui,
+        middle(rect, x, size),
+        &look.label,
+        label_px,
+        shipped_ink().dim,
+    );
 }
 
-/// The colour of the readout: the warning colour when the credits are few or a build waits.
+/// The ink of the figure: the warning ink when the credits are few or a build waits.
 pub fn readout_color(look: &MoneyLook, credits: u64, waiting: bool) -> Color {
-    let c = if waiting || credits < look.low_below {
-        look.low
+    if waiting || credits < look.low_below {
+        shipped_ink().rust
     } else {
-        look.text
-    };
-    Color(c.0, c.1, c.2, c.3)
+        shipped_ink().credits
+    }
 }
 
-/// Draws the readout in the resources plate `rect` (a scene without a sidebar: the crowd scene; the
-/// deck's own plate carries the credits when there is one), and, while a build waits, the strip
-/// under it. `scale` is the HUD's scale. Call it while the UI of the frame is being built, after
-/// the other panels.
-pub fn draw_in(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook, rect: Rect, scale: f32) {
-    let p = &look.panel;
-    let px = f32::from(p.text_px) * scale;
-    let color = readout_color(look, money.credits, money.waiting);
-    let line = |ui: &mut Ui, rect: Rect, text: &str| {
-        ui.panel_rect(rect);
-        let (_, text_h) = ui.measure_px(text, px);
-        ui.text_px_at(
-            rect.x + f32::from(p.pad_px) * scale,
-            rect.y + (rect.h - text_h) * 0.5,
-            text,
-            px,
-            color,
-        );
-    };
-    line(ui, rect, &readout_text(look, money.credits));
+/// Draws the credits in `rect`, the place of the credits and the power in the top strip (a scene without
+/// a deck: the crowd scene; with one the deck's own frame does it), and, while a build waits, the words
+/// under them. `scale` is the HUD's scale.
+pub fn draw_in(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook, rect: Rect, top: &Top, scale: f32) {
+    ui.block_rect(rect);
+    readout(ui, rect, top, scale, look, money.credits, money.waiting);
     if money.waiting {
-        let below = Rect::new(
-            rect.x,
-            rect.bottom() + f32::from(p.gap_px) * scale,
-            rect.w,
-            rect.h,
-        );
-        line(ui, below, &look.waiting);
+        let px = f32::from(top.text_px) * scale;
+        let (w, _) = measure(ui, &look.waiting, px);
+        let at = (rect.right() - w, rect.bottom());
+        write(ui, at, &look.waiting, px, shipped_ink().rust);
     }
+}
+
+fn shipped_ink() -> &'static crate::hud_material::Ink {
+    &crate::hud_material::shipped().ink
 }
 
 /// The colours of the bar of a structure that waits for money, as [`Color`]s: fill and back.
@@ -112,20 +125,33 @@ mod tests {
         gap_px: 4,
     };
 
+    /// The credits in the top strip: the figure ends at the right edge of its place whatever it is, the
+    /// label stands before it.
     #[test]
     fn the_readout_says_the_label_and_the_credits() {
         let look = MoneyLook::embedded();
-        assert_eq!(readout_text(&look, 1000), "Credits 1000");
-        assert_eq!(readout_text(&look, 0), "Credits 0");
+        let top = &crate::hud_layout::shipped_look().full.top;
+        for credits in [0, 1000, 123_456] {
+            let mut ui = Ui::new(sf_ui::UiConfig::default());
+            ui.record_texts();
+            ui.begin_frame(sf_ui::UiInput::default(), (1920, 1080), 1.0);
+            let rect = Rect::new(100.0, 0.0, 300.0, 44.0);
+            readout(&mut ui, rect, top, 1.0, &look, credits, false);
+            let texts: Vec<_> = ui.texts().collect();
+            let place = |want: &str| texts.iter().find(|(t, _)| *t == want).expect("drawn").1;
+            let (figure, label) = (place(&credits.to_string()), place("Credits"));
+            assert!((figure.right() - rect.right()).abs() <= 1.0, "{figure:?}");
+            assert!(label.right() < figure.x && label.x >= rect.x);
+        }
     }
 
     #[test]
-    fn few_credits_or_a_waiting_build_use_the_warning_colour() {
+    fn few_credits_or_a_waiting_build_use_the_warning_ink() {
         let look = MoneyLook::embedded();
-        let c = |c: (u8, u8, u8, u8)| Color(c.0, c.1, c.2, c.3);
-        assert_eq!(readout_color(&look, 100, false), c(look.text));
-        assert_eq!(readout_color(&look, 99, false), c(look.low));
-        assert_eq!(readout_color(&look, 5000, true), c(look.low));
+        let ink = &crate::hud_material::shipped().ink;
+        assert_eq!(readout_color(&look, 100, false), ink.credits);
+        assert_eq!(readout_color(&look, 99, false), ink.rust);
+        assert_eq!(readout_color(&look, 5000, true), ink.rust);
     }
 
     #[test]

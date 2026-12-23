@@ -110,7 +110,7 @@ are not involved.
 | road | packed dry earth: tan, low contrast | |
 | water | dark grey-teal with thin light wave crests | flat, liquid |
 | rock | warm light grey with dark cracks | |
-| ore | dark copper-brown with muted copper flecks | |
+| ore | dark copper-brown with muted copper flecks; with the splat tiles orange stone, see "Ore ground" | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps | flat |
 
 Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of the look, `terrain_look.ron` `resource`; `economy.md`): the table above is the full cell.
@@ -118,8 +118,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **The minimap** (WP2.3) draws every cell in one flat colour of its type, taken from the
   same look: `minimap: (r, g, b)` if the entry names one, otherwise its base `color`. The
   look is the one source of a type's colour; the gameplay table `terrain_types.ron` has
-  none. Only ore names a minimap colour (130, 76, 44): its base is the dark ground under
-  the copper flecks, the minimap colour is near the mean of the texture. Tests in
+  none. Only ore names a minimap colour, (141, 82, 36) since WP11.11j4a: the mean of the orange ground the game
+  draws (it was (130, 76, 44), near the mean of the painted look). Tests in
   `sf_render::terrain_look` hold that every minimap colour lies within 40 (RGB distance)
   of the mean of its look's texture, that every pair is at least 50 apart, and that each
   says what its type is. **Restated in WP11.6e**, because muted colours cannot keep the old
@@ -192,6 +192,39 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   water and the other type weigh the same. The bridge is flat as well, and so lies like
   a deck over water. Water is not animated (later polish).
 
+* **Ore ground (WP11.11j4a).** Chunks of orange, faceted ore stone with dark gaps, in marbled strands, on the cracked
+  earth. Drawn by `terrain.wgsl` `eval_ore` when the splat tiles are loaded; without them (`--splat off`,
+  `--terrain-photo`, a manifest without `ore`) ore is the painted `Flecks` look, bit for bit as before.
+  * **The tile** `assets/terrain/splat/ore_*.png` comes from `sf_terrain_gen` (`ore.rs`, numbers in
+    `terrain_gen.ron` `ore`): four size classes of stones are placed in strands (50 % of the tile; stones up to 1.2 m across in heaps, open brown earth between), each stone is cut by
+    planes, so it has flat faces and edges; colour runs from rust to amber by strand, stone and face; deep gaps get
+    little light. Integers only. A of `ore_nr.png` holds the **rank** of the stone: 0 is the last to go, 255 the
+    first, and every rank has the same share of the tile.
+  * **How much ore is left** is the `fill` of the level (0, 0.36, 0.70, 1.15): a stone shows while its rank is under
+    the fill, so 0, 36, 67 and 100 percent of the tile are covered and a field loses whole stones, here and there, and
+    the others stay where they are (`a_field_loses_whole_stones_and_the_others_stay`, `the_rank_of_the_ore_is_its_share_of_the_tile`).
+  * **Under it lies the cracked earth** of the grass family (ore is a member of the family while its tile is on) with
+    a little ore dust, so there is no edge between field and surroundings: the empty level is within dE 4 of
+    `earth_cracked`. The ore band of `terrain_weights.ron` reaches 255 (it was 180). The outline of a field is frayed
+    by two noises (`the_edge_of_a_field_is_ragged`).
+  * **No grid**: a noise with a point every `patch_cell_m` picks one of a few offsets of the 4 m tile; where two patches
+    meet the higher stone wins, so no stone is cut in half (`the_ore_tile_does_not_repeat_in_the_field`).
+  * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser.
+    Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.77
+    against 1.99 at zoom 0.3, 2.44 / 3.06 at 0.45, 2.74 / 4.21 at 0.6, 3.15 / 4.66 at 0.8
+    (`the_ore_shimmers_no_more_than_the_painted_ore`).
+  * **It is stone, not lava**: no emissive term, a small warm specular, no texel lighter than luma 180.
+  * **The colour of the stone** is written once: `stone_color` in `terrain_look.ron`, read with
+    `TerrainLooks::stone_color` (a harvester's load and the crystals are to use it); a test holds it to the tile.
+  * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (121, 91, 62) to
+    (141, 82, 36). The orange is a little to the yellow side and dark on purpose: the vermilion stripe of the
+    colour-blind palette must stay 30 from it in every light.
+  * **Cost**: a screen full of ore at 1920 x 1080 takes 1.02 ms GPU time (1.27 with 4 samples), as much as a screen of
+    grass (1.07 / 1.32); the painted ore took 0.32 (0.54). The earth under a full field is not worked out (that was
+    0.5 ms) (`what_the_ore_ground_costs`).
+  * Every other ground is the same bit for bit (`only_ore_is_drawn_differently`).
+  * The photo ore tiles of the dev switch stay graded onto the old minimap colours (literals in `terrain_photo.rs`);
+    they come from an external source and are not part of this look.
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
   an ordinary layer of the ground array, not a model) and four for ore, one per fill level
@@ -214,7 +247,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
   switch the shader takes the old path. The picture was measured bit-identical once on a DX12 adapter against origin/main (not a committed test); the existing golden screenshot tests, which CI runs on the software adapter, show the off path within their tolerance (measured max channel 0), and the committed guard is a unit test that no set means photo_on = 0 and no layer mapped. Presentation only; no sim data.
 * **Generated splat tiles** (WP11.12r, wired by WP11.11j1 behind `--splat on|off`, default `on` when enabled in `terrain_look.ron`).
-  `assets/terrain/splat/` holds five tileable sets made by `tools/sf_terrain_gen` (no photos):
+  `assets/terrain/splat/` holds five tileable sets and the ore ground (WP11.11j4a) made by `tools/sf_terrain_gen` (no photos):
   `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, 4 m per repeat, albedo with the height
   in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). The minimap keeps each
   type's fixed colour from `terrain_look.ron`; it does not sample the tiles (decision 18-12-2026). The splat
@@ -260,7 +293,7 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
   * near `["road"]` -> `EarthCracked`, `reach_dm: 30`, `max: 200`
   * near `["road"]` -> `GrassDry`, `reach_dm: 80`, `max: 150`
   * near `["water"]` -> `Mud`, `reach_dm: 60`, `max: 230`
-  * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 180`
+  * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 255` (180 before WP11.11j4a: the ore band now fades into the cracked earth by one step less, the five weight-mask pins moved with it, measured by putting 180 back)
 * **Patches (two-octave value noise, fixed-point smoothstep):**
   * `GrassDry`: `period_m: 28`, `620..740` permille, `max: 210`, `salt: 1`
   * `EarthCracked`: `period_m: 17`, `720..800` permille, `max: 170`, `salt: 2`
@@ -341,7 +374,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   `R + G + B + A <= 255` holds strictly at every mip.
 * **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
   Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
-  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a)
   (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
   are copied verbatim from `scene.wgsl`.
 * **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on
