@@ -17,7 +17,7 @@ check mix shares).
 | `earth_cracked` | (114, 91, 62) | 17 | 0.8-0.9 | plates of 0.25-0.6 m, dark cracks of 1-2 cm, finer sub-cracks |
 | `mud` | (60, 50, 37) | 10 | 0.35-0.6 | puddles of 0.4-0.6 m (flat, dark, glossy, crisp shore) between clods of 8-20 cm |
 | `stone_pebbles` | (116, 112, 102) | 21 | 0.6-0.8 | pebbles of 2.5-10 cm in three tints with contact shadows, a few stones of 12-20 cm |
-| `ore` (WP11.11j4a) | (131, 76, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 0.9 m across in marbled strands, 57 % of the tile, dark crust between |
+| `ore` (WP11.11j4a) | (130, 75, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 1.2 m across in heaps, 57 % of the tile, open dark earth between |
 
 `ore` is not a layer of the grass family: it has its own entry in the manifest and lies on `earth_cracked` where a cell
 holds ore. Its **`ore_nr.png` A is the rank of the stone** (0 = the last to go, 255 = the first; every value has the

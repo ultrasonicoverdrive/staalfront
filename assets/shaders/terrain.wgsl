@@ -549,8 +549,8 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     let k = floor(n);
     let ua = uv + ore_offset(k);
     let ub = uv + ore_offset(k + 1.0);
-    // Only the strip where two patches meet takes both offsets, the rest of a patch one.
-    let t = clamp((n - k - 0.25) / 0.5, 0.0, 1.0);
+    // The heart of a patch takes one offset, the wide rim where two patches meet both.
+    let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
     var c = vec4<f32>(0.0);
     var nr = vec4<f32>(0.0);
     if (t < 1.0) {

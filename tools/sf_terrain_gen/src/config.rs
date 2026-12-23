@@ -350,8 +350,8 @@ impl Config {
         }
         for (i, s) in o.stones.iter().enumerate() {
             let (r0, r1) = s.radius_mm;
-            // Under two texels a stone is noise; over an eighth of the tile it wraps onto its own rim.
-            if r0 < 2 * self.tile_mm / self.side || r0 > r1 || r1 > self.tile_mm / 8 {
+            // Under two texels a stone is noise; over a fifth of the tile it wraps onto its own rim.
+            if r0 < 2 * self.tile_mm / self.side || r0 > r1 || r1 > self.tile_mm / 5 {
                 return Err(format!("ore: stones {i}: radius_mm out of range"));
             }
             if s.count > 4000

@@ -53,12 +53,12 @@
         terrain: "ore",
         levels: [
             (up_to_percent: 0, color: (102, 60, 68), flecks_percent: 0, minimap: (121, 91, 62), fill: 0.0),
-            (up_to_percent: 33, color: (110, 52, 52), flecks_percent: 30, minimap: (136, 91, 53), fill: 0.36),
-            (up_to_percent: 66, color: (112, 58, 46), flecks_percent: 65, minimap: (142, 89, 45), fill: 0.70),
-            (up_to_percent: 100, color: (98, 59, 38), flecks_percent: 100, minimap: (143, 83, 36), fill: 1.15),
+            (up_to_percent: 33, color: (110, 52, 52), flecks_percent: 30, minimap: (135, 90, 53), fill: 0.36),
+            (up_to_percent: 66, color: (112, 58, 46), flecks_percent: 65, minimap: (141, 88, 45), fill: 0.70),
+            (up_to_percent: 100, color: (98, 59, 38), flecks_percent: 100, minimap: (141, 82, 36), fill: 1.15),
         ],
         // The mean colour of the orange stones of the tile: loads and crystals take the ore's colour from here.
-        stone_color: (174, 99, 33),
+        stone_color: (170, 97, 32),
         ground: (
             // Patches of the ground take the 4 m tile at another offset; a slow noise makes it lighter and darker.
             patch_cell_m: 3.6, vary_cell_m: 6.0, vary_amount: 0.12,
@@ -66,9 +66,9 @@
             edge_coarse_m: 1.8, edge_fine_m: 0.6, edge_noise: 3.0, edge_from: 0.16, edge_width: 0.62,
             // Outline of a stone, in rank: crisp close by, soft where a pixel holds many stones.
             soft_near: 0.05, soft_far: 0.50, height_pull: 0.10,
-            // From afar the tile is sampled coarser and flatter: no restless grit, no shimmer (the start zoom, 0.3, has
+            // From afar the tile is sampled coarser: no restless grit, no shimmer (the start zoom, 0.3, has
             // about 2.2 of these footprints, zoom 0.1 about 1.2).
-            far_blur: 0.34, far_relief: 0.6, far_from_lod: 1.4, far_until_lod: 2.0,
+            far_blur: 0.22, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             // Ore dust on the cracked earth under the stones and where they lay.
             dust_tint: (1.19, 0.92, 0.84), dust_amount: 0.45,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
@@ -111,7 +111,7 @@
             contrast: 0.18,
             pattern: Flecks(color: (226, 138, 66)),
             // Near the mean of the ore tile (WP11.11j4a); this painted look averages about (130, 76, 44).
-            minimap: (143, 83, 36),
+            minimap: (141, 82, 36),
         ),
         (
             // A deck: flat, with planks across the tile. Join J3b (17-12-2026): lifted from (70, 34, 26) to

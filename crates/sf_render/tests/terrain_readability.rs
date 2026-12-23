@@ -1101,7 +1101,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
         ("overcast", "body mean on ore0_tile", 3),
         ("overcast", "body mean on water", 2),
-        // WP11.11j4a: vermilion on the full field: 30.3 with the occlusion alone, under 30 in shade.
+        // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),

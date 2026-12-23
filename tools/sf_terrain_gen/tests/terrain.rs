@@ -160,11 +160,11 @@ fn config_checks_reject_bad_values() {
         )
         .contains("two colours")
     );
-    assert!(bad("strand_cells: (6, 13)", "strand_cells: (1, 13)").contains("strand_cells"));
-    assert!(bad("strand_pct: 54", "strand_pct: 96").contains("strand_pct"));
-    assert!(bad("gap_floor_pct: 22", "gap_floor_pct: 101").contains("percent"));
+    assert!(bad("strand_cells: (5, 11)", "strand_cells: (1, 11)").contains("strand_cells"));
+    assert!(bad("strand_pct: 50", "strand_pct: 96").contains("strand_pct"));
+    assert!(bad("gap_floor_pct: 15", "gap_floor_pct: 101").contains("percent"));
     assert!(bad("radius_mm: (22, 42)", "radius_mm: (10, 42)").contains("radius_mm"));
-    assert!(bad("radius_mm: (220, 440)", "radius_mm: (220, 501)").contains("radius_mm"));
+    assert!(bad("radius_mm: (340, 620)", "radius_mm: (340, 801)").contains("radius_mm"));
     assert!(bad("height_pct: 62", "height_pct: 5").contains("out of range"));
     assert!(bad("tints: [(176, 166, 150), ", "tints: [").contains("tints"));
 }
@@ -206,9 +206,9 @@ const PINS: [(&str, usize, u64); 25] = [
     ("mud_nr.png", 287163, 0x01ea658882a9dcfd),
     ("stone_pebbles_albedo.png", 714388, 0xe67ab70ff2573797),
     ("stone_pebbles_nr.png", 639744, 0x5c6b6c57a9c69537),
-    ("ore_albedo.png", 437544, 0xe4206619f6a2f94b),
-    ("ore_nr.png", 521168, 0x91425265b28cf24d),
-    ("splat_manifest.ron", 1842, 0x487330a20274a67e),
+    ("ore_albedo.png", 387406, 0xfd2d50e5c1d41292),
+    ("ore_nr.png", 474356, 0xb83047e4bb8935c4),
+    ("splat_manifest.ron", 1842, 0x588ddd3c113e8bf1),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -219,8 +219,8 @@ const PINS: [(&str, usize, u64); 25] = [
     ("mud_nr.rgba", 1048576, 0xd3675e37d270ae96),
     ("stone_pebbles_albedo.rgba", 1048576, 0x00396d8c2b098d54),
     ("stone_pebbles_nr.rgba", 1048576, 0x237e10f81d8c1a87),
-    ("ore_albedo.rgba", 1048576, 0xe61a9eb3fcd9eecf),
-    ("ore_nr.rgba", 1048576, 0x47a4ffd95c256bcd),
+    ("ore_albedo.rgba", 1048576, 0x05ea589ac9d894eb),
+    ("ore_nr.rgba", 1048576, 0xacd76b5079282718),
 ];
 
 #[test]
@@ -986,7 +986,7 @@ const FAR_MEANS: [(&str, [u8; 3], [u8; 3]); 5] = [
 #[test]
 fn the_shipped_ore_config_is_pinned() {
     let o = Config::shipped().ore;
-    assert_eq!((o.name.as_str(), o.seed), ("ore", 1601));
+    assert_eq!((o.name.as_str(), o.seed), ("ore", 1602));
     assert_eq!(
         o.ore_ramp,
         [[112, 54, 24], [173, 89, 28], [212, 124, 36], [231, 156, 58]]
@@ -995,7 +995,7 @@ fn the_shipped_ore_config_is_pinned() {
     assert_eq!((o.dust, o.dust_pct), ([128, 72, 42], 45));
     assert_eq!(
         (o.strand_cells, o.strand_bend_pct, o.strand_pct, o.ridge_mm),
-        ((6, 13), 7, 54, 200)
+        ((5, 11), 7, 50, 200)
     );
     let stones: Vec<(u32, (u32, u32), i32)> = o
         .stones
@@ -1005,10 +1005,10 @@ fn the_shipped_ore_config_is_pinned() {
     assert_eq!(
         stones,
         [
-            (60, (220, 440), -6),
-            (150, (120, 220), -6),
-            (110, (65, 110), -18),
-            (120, (22, 42), -22)
+            (35, (340, 620), -6),
+            (52, (170, 290), -6),
+            (70, (70, 130), -18),
+            (90, (22, 42), -22)
         ]
     );
 }
@@ -1056,7 +1056,8 @@ fn the_rank_of_the_ore_is_its_share_of_the_tile() {
     assert!(last > first + 40, "{last} against {first}");
 }
 
-/// The gaps between the stones are dark: a deep texel is under half as light as a high one, and the orange stones
+/// The ground between the stones is dark: a deep texel (a gap, or the open brown earth between two heaps) is under
+/// 5/9 as light as a high one, and the orange stones
 /// are over half the tile.
 #[test]
 fn the_ore_is_dense_with_dark_gaps() {
@@ -1079,5 +1080,5 @@ fn the_ore_is_dense_with_dark_gaps() {
     };
     let (low, high) = (mean_luma(&|h| h < 40), mean_luma(&|h| h > 140));
     println!("mean luma low {low}, high {high}");
-    assert!(2 * low < high, "low {low}, high {high}");
+    assert!(9 * low < 5 * high, "low {low}, high {high}");
 }

@@ -222,7 +222,7 @@ fn is_ore(p: [u8; 4]) -> bool {
 }
 
 /// The edge of a field is ragged, not the edge of its cells: along a straight border the last stone lies now nearer
-/// and now farther (a standard deviation over 0.3 m), and never far outside the cells.
+/// and now farther (a standard deviation over 0.38 m; the outline of the stones alone gives 0.33), and never far outside the cells.
 #[test]
 fn the_edge_of_a_field_is_ragged() {
     let map = map_of(|x, _| if x < CELLS / 2 { ORE } else { GRASS });
@@ -245,7 +245,7 @@ fn the_edge_of_a_field_is_ragged() {
     println!(
         "last stone against the border: mean {mean:.2} m, spread {spread:.2} m, farthest {far:.2} m"
     );
-    assert!(spread > 0.3, "the edge is a line: {spread}");
+    assert!(spread > 0.38, "the edge is a line: {spread}");
     assert!(mean.abs() < 2.5 && far < 2.5, "mean {mean}, farthest {far}");
 }
 
@@ -279,7 +279,7 @@ fn only_ore_is_drawn_differently() {
     assert!(painted != shipped, "the ore tile is drawn");
 }
 
-/// What a screen full of ore costs the GPU, painted against shipped (a measurement, not a test that can fail):
+/// What a screen full of ore costs the GPU, painted and shipped, beside a screen full of grass (a measurement, not a test that can fail):
 /// 1920 x 1080 at zoom 0.1, 0.3 and 0.6, 1 and 4 samples, median of 120 frames, three rounds. Needs a real GPU with
 /// timestamp queries: `cargo test --release -p sf_render --test gpu what_the_ore_ground_costs -- --ignored --nocapture`.
 #[test]
