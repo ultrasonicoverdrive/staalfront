@@ -33,11 +33,7 @@ fn cross(a: V, b: V) -> V {
 /// The unit vector, or zero for a zero vector.
 fn unit(a: V) -> V {
     let l = dot(a, a).sqrt();
-    if l < 1e-9 {
-        [0.0; 3]
-    } else {
-        a.map(|c| c / l)
-    }
+    if l < 1e-9 { [0.0; 3] } else { a.map(|c| c / l) }
 }
 
 fn between(a: P, b: P) -> V {
@@ -112,12 +108,7 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
     for i in 0..last {
         for k in 0..n as usize {
             let k1 = (k + 1) % n as usize;
-            let (a, b, d, e) = (
-                rings[i][k],
-                rings[i][k1],
-                rings[i + 1][k1],
-                rings[i + 1][k],
-            );
+            let (a, b, d, e) = (rings[i][k], rings[i][k1], rings[i + 1][k1], rings[i + 1][k]);
             // Outside is away from the path, measured at the middle of the quad.
             let out: V = [0, 1, 2].map(|q| {
                 f64::from(a[q] + b[q] + d[q] + e[q]) * 2.0
@@ -127,11 +118,7 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
             add(a, d, e, mat(i), out);
         }
     }
-    let caps = if level == 0 {
-        part.caps
-    } else {
-        part.far_caps
-    };
+    let caps = if level == 0 { part.caps } else { part.far_caps };
     for (i, closed, sign) in [(0, caps.0, -1000.0), (last, caps.1, 1000.0)] {
         if closed {
             let r = &rings[i];
@@ -227,8 +214,9 @@ pub fn paint(c: &Config, model: &Model) -> Vec<u8> {
             .collect(),
     };
     let low = c.paint.low;
-    let shade =
-        |_: usize, _: usize, p: P| low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000;
+    let shade = |_: usize, _: usize, p: P| {
+        low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000
+    };
     let Baked {
         atlas,
         mut rgba,

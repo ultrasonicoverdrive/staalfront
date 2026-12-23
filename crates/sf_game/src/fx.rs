@@ -1854,8 +1854,9 @@ mod tests {
             inst.set_models(set);
             let at = sf_math::Vec2::from_ints(5, 5);
             let east = sf_math::Facing::new(0);
-            inst.update_tick([Motion::from_fixed(0, 0, at, at, east, east)
-                .with_id(UnitId::from_parts(2, 0))]);
+            inst.update_tick([
+                Motion::from_fixed(0, 0, at, at, east, east).with_id(UnitId::from_parts(2, 0))
+            ]);
             let anchors = DrawnAnchors {
                 instancer: &inst,
                 ground: &ground,

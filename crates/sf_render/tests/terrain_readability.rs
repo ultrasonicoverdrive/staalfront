@@ -444,7 +444,10 @@ fn every_measured_model_is_measured_by_its_paint() {
             );
         }
     }
-    assert_eq!(textured, 14, "the painted vehicles and vessels of set v6");
+    assert_eq!(
+        textured, 16,
+        "the painted vehicles, vessels and riflemen of set v6"
+    );
 }
 
 /// Both factions, every unit model, every level of detail, against every terrain look (and every
@@ -1031,12 +1034,14 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
     // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
+    // Re-pinned in WP11.13a: the cases that left the list (day grass 14 -> 8 and grass_photo 15 -> 9, dusk 4 -> 3 each)
+    // are exactly those of the dark set v3 Meridian rifleman; the painted one has none. The rest are other set v3 men.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
         ("day", "body mean on bridge_photo", 39),
-        ("day", "body mean on grass", 14),
-        ("day", "body mean on grass_photo", 15),
+        ("day", "body mean on grass", 8),
+        ("day", "body mean on grass_photo", 9),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1054,8 +1059,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on grass_photo", 1),
         ("overcast", "body mean on water", 2),
         ("dusk", "body mean on bridge_photo", 18),
-        ("dusk", "body mean on grass", 4),
-        ("dusk", "body mean on grass_photo", 4),
+        ("dusk", "body mean on grass", 3),
+        ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
@@ -1329,7 +1334,8 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
     ("neutral", 6.24),
     ("day", 6.10),
-    ("overcast", 6.10),
+    // Was 6.10 (the set v3 rifleman); the painted rifleman of WP11.13a is still the lowest, on grass.
+    ("overcast", 6.41),
     ("dusk", 10.24),
 ];
 
@@ -2576,7 +2582,7 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
 }
 
 /// WP11.11j1b: the Meridian rifleman, the unit nearest to the bare cracked earth, keeps room over the limit of 12
-/// on it at every level of detail and pitch (measured 12.61 at the worst, `meridian_rifleman.glb` L0 pitch 0, with
+/// on it at every level of detail and pitch (measured 13.05 at the worst, `meridian_rifleman.glb` L0 pitch 0, with
 /// the earth's mean at (114, 91, 62)); a ground colour moved back toward the old (108, 92, 62) takes it under.
 #[test]
 fn the_rifleman_has_room_on_cracked_earth() {
@@ -2598,7 +2604,7 @@ fn the_rifleman_has_room_on_cracked_earth() {
         }
     }
     assert!(
-        worst >= 12.3,
+        worst >= 12.7,
         "worst {worst:.2}: the earth or the body moved"
     );
 }

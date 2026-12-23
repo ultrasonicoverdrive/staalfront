@@ -4,6 +4,7 @@
 //! the generator writes, pass the checker and load in the engine with their anchor. CPU only.
 
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use sf_asset_check::{Checker, Status};
 use sf_model_gen::kit::{Lod, Model, P, TEAM, Tri};
@@ -12,6 +13,22 @@ use sf_model_gen::v6::infantry::{all, files, loft, model, spread_mask};
 use sf_render::glb::{AxisConvention, load_glb_file};
 
 const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
+
+/// The two files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
+/// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
+const PINNED: [(&str, usize, u64); 2] = [
+    ("meridian_rifleman.glb", 422_400, 0x9052_ee20_decb_f099),
+    ("veyran_rifleman.glb", 409_148, 0x3e17_9ff2_dd2c_b2d1),
+];
+
+/// One run of the generator, shared by the tests of this file.
+static MADE: LazyLock<Vec<(String, Vec<u8>)>> = LazyLock::new(files);
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -93,10 +110,7 @@ fn the_rifleman_has_these_measures() {
     assert_eq!(c.grow, (1000, 1050, 1080));
     assert_eq!((c.paint.side, c.paint.mask_steps), (512, 8));
     let m = models();
-    assert_eq!(
-        m.iter().map(|m| m.stem.as_str()).collect::<Vec<_>>(),
-        STEMS
-    );
+    assert_eq!(m.iter().map(|m| m.stem.as_str()).collect::<Vec<_>>(), STEMS);
     let height = m
         .iter()
         .map(|m| bounds(&m.lods[0].world_tris()).1[1])
@@ -130,7 +144,11 @@ fn every_level_is_inside_the_infantry_budget() {
     for m in models() {
         let t = m.triangles();
         // `sf_asset_check::class::budget`, as literals.
-        assert!(t[0] <= 1500 && t[1] <= 250 && t[2] <= 60, "{}: {t:?}", m.stem);
+        assert!(
+            t[0] <= 1500 && t[1] <= 250 && t[2] <= 60,
+            "{}: {t:?}",
+            m.stem
+        );
         assert!(t[2] >= 50 && t[1] >= 200, "{}: {t:?}", m.stem);
     }
 }
@@ -150,7 +168,10 @@ fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
                 .collect();
             assert!(near.len() >= 3);
             for p in near {
-                assert!((p[1] - at[1]).abs() < 40 && (p[2] - at[2]).abs() < 40, "{p:?}");
+                assert!(
+                    (p[1] - at[1]).abs() < 40 && (p[2] - at[2]).abs() < 40,
+                    "{p:?}"
+                );
             }
         }
     }
@@ -175,9 +196,17 @@ fn the_team_mask_shows_from_above() {
             let share = seen_team_share(&m, lod) * strength;
             println!("{} L{lod}: {share:.1} per mille", m.stem);
             if lod < 2 {
-                assert!((70.0..=120.0).contains(&share), "{} L{lod}: {share:.1}", m.stem);
+                assert!(
+                    (70.0..=120.0).contains(&share),
+                    "{} L{lod}: {share:.1}",
+                    m.stem
+                );
             } else {
-                assert!((20.0..=120.0).contains(&share), "{} L{lod}: {share:.1}", m.stem);
+                assert!(
+                    (20.0..=120.0).contains(&share),
+                    "{} L{lod}: {share:.1}",
+                    m.stem
+                );
             }
         }
     }
@@ -187,7 +216,10 @@ fn the_team_mask_shows_from_above() {
 fn the_two_helmets_differ_from_above() {
     let c = Config::shipped();
     let outline = |i: usize| {
-        let head = model(&c, &c.figures[i]).lods[0].find("head").unwrap().clone();
+        let head = model(&c, &c.figures[i]).lods[0]
+            .find("head")
+            .unwrap()
+            .clone();
         let b = bounds(&head.mesh.tris);
         [b.0[0], b.1[0], b.0[2], b.1[2]]
     };
@@ -213,12 +245,20 @@ fn the_figure_stands_on_the_ground_inside_its_cell() {
 fn a_bad_infantry_file_is_refused_with_the_field_named() {
     for (from, to, says) in [
         ("node: \"head\"", "node: \"hat\"", "node: `hat`"),
-        ("only: Some(\"veyran\")", "only: Some(\"nobody\")", "only: no figure"),
+        (
+            "only: Some(\"veyran\")",
+            "only: Some(\"nobody\")",
+            "only: no figure",
+        ),
         ("sides: (10, 4, 3)", "sides: (10, 2, 3)", "sides: 2"),
         ("(j: \"hip_l\"", "(j: \"hip\"", "no joint `hip`"),
         ("r: (118, 110)", "r: (0, 110)", ".r: (0, 110)"),
         ("mat: \"trousers\"", "mat: \"silk\"", "no material `silk`"),
-        ("(\"boots\", \"plain\")", "(\"boots\", \"rubber\")", "materials.boots"),
+        (
+            "(\"boots\", \"plain\")",
+            "(\"boots\", \"rubber\")",
+            "materials.boots",
+        ),
         ("side: 512", "side: 4096", "paint.side"),
         ("mask_steps: 8", "mask_steps: 40", "paint.mask_steps"),
         ("strength: 900", "strength: 950", "team.paint.strength"),
@@ -240,12 +280,27 @@ fn the_mask_is_carried_into_the_gaps() {
     covered[13] = true;
     spread_mask(&mut px, &covered, 5, 1);
     let a = |i: usize| px[i * 4 + 3];
-    assert_eq!([a(12), a(13), a(11), a(7), a(10), a(6)], [30, 255, 30, 30, 255, 255]);
+    assert_eq!(
+        [a(12), a(13), a(11), a(7), a(10), a(6)],
+        [30, 255, 30, 30, 255, 255]
+    );
+}
+
+#[test]
+fn both_files_have_their_pinned_length_and_hash() {
+    let found: Vec<_> = MADE
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.len(), fnv1a(bytes)))
+        .collect();
+    for (name, len, hash) in &found {
+        println!("    (\"{name}\", {len}, {hash:#018x}),");
+    }
+    assert_eq!(found, PINNED);
 }
 
 #[test]
 fn the_engine_loads_both_and_the_checker_passes_them() {
-    let made = files();
+    let made = &*MADE;
     assert_eq!(made.len(), 2);
     let checker = Checker::embedded();
     for ((name, bytes), stem) in made.iter().zip(STEMS) {

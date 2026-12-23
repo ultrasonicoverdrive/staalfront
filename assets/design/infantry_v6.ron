@@ -10,7 +10,7 @@
 (
     figures: [
         (stem: "meridian_rifleman", kit: "meridian", palette: {
-            "cloth": (196, 178, 130), "trousers": (198, 184, 146), "web": (232, 216, 174), "pack": (158, 128, 82),
+            "cloth": (182, 174, 138), "trousers": (174, 180, 140), "web": (232, 216, 174), "pack": (158, 128, 82),
             "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
             "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
         }),
@@ -206,7 +206,7 @@
             edge_mm: 6, edge_jitter_mm: 6,
         ),
         cloth: (weave_mm: 9, weave_depth: 90, fold_cell: 210, fold_width: 90, fold_depth: 170, tone_cell: 110,
-                tone_depth: 260, dirt_mm: 420, dirt_colour: (120, 104, 78), dirt_depth: 380),
+                tone_depth: 260, dirt_mm: 420, dirt_colour: (108, 100, 82), dirt_depth: 380),
         plain: (cell: 60, depth: 200),
         metal: (cell: 60, depth: 240, streak_cell: 30, streak_len: 200, streak_depth: 300),
         wood: (grain_long: 500, grain_short: 18, grain_width: 130, grain_depth: 260, tone_cell: 200, tone_depth: 260,

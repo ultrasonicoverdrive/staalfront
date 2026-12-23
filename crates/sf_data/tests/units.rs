@@ -925,12 +925,12 @@ fn every_role_is_wired_to_its_art_set() {
             }
         }
     }
-    // The v3 infantry: four roles of two factions and six single files; the v5 files: 13
+    // The v3 infantry: three roles of two factions and six single files (WP11.13a: the rifleman is on set v6); the v5 files: 13
     // faction files of the pairs and 7 single files (transport truck, light transport,
     // amphibious transport, gunboat, supply truck, ferry, heavy gun team); WP11.6c: the other 15
     // structure looks of both factions, the ore silo (2), the decoy, the bunker and nine mission
     // objects (11); WP11.6d: the ore field (1).
-    assert_eq!(counted[0], 8 + 6, "the set v3 infantry files");
+    assert_eq!(counted[0], 6 + 6, "the set v3 infantry files");
     // WP11.12b: 16 of those files are the painted vehicles of set v6 (10 files of the five roles of
     // both factions, the transport truck, the light and amphibious transport, the gunboat, the
     // supply truck and the ferry); the heavy gun team stays on set v5.
@@ -938,7 +938,8 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
     // WP11.12l-4: and the Meridian refinery (1 more, out of the v5 count likewise).
     // WP11.12l-5: and the Meridian power plant, radar and ore silo (3 more, out of the v5 count likewise).
-    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1 + 3, "the set v6 files");
+    // WP11.13a: and the rifleman of both factions (2 more, out of the v3 count).
+    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1 + 3 + 2, "the set v6 files");
     assert_eq!(
         counted[2],
         v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3,
@@ -962,8 +963,8 @@ fn models_per_faction_are_checked_like_the_generic_model() {
 
     // A file that is not there.
     let e = replace_units(
-        "set_v3/veyran_rifleman.glb",
-        "set_v3/veyran_rifleman_v9.glb",
+        "set_v6/veyran_rifleman.glb",
+        "set_v6/veyran_rifleman_v9.glb",
     )
     .unwrap_err();
     assert!(
@@ -972,7 +973,7 @@ fn models_per_faction_are_checked_like_the_generic_model() {
     );
     assert!(e.line.is_some(), "{e}");
     // A path that leaves assets/.
-    let e = replace_units("set_v3/veyran_rifleman.glb", "../veyran_rifleman.glb").unwrap_err();
+    let e = replace_units("set_v6/veyran_rifleman.glb", "../veyran_rifleman.glb").unwrap_err();
     assert!(e.message.contains("not a plain relative path"), "{e}");
     // A faction that does not exist is a parse error with a line.
     let e = replace_units(
