@@ -79,6 +79,7 @@ fn the_shipped_look_is_pinned() {
             map_px: 208,
             toggle_px: (26, 26),
             toggle_at_px: 4,
+            toggle_text_px: 12,
         }
     );
     assert_eq!((f.slot.width_px, f.slot.over_map_px), (542, 400));
@@ -164,6 +165,7 @@ fn the_shipped_look_is_pinned() {
             map_px: 154,
             toggle_px: (24, 24),
             toggle_at_px: 3,
+            toggle_text_px: 12,
         }
     );
     assert_eq!((c.slot.width_px, c.slot.over_map_px), (400, 280));

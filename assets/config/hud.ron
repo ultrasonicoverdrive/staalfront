@@ -87,7 +87,7 @@
         // The height of every block.
         height_px: 220,
         // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 208, toggle_px: (26, 26), toggle_at_px: 4),
+        minimap: (map_px: 208, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
         slot: (width_px: 542, over_map_px: 400),
         // The inside of the selection. `*_at_px` count from the plate's top.
@@ -176,7 +176,7 @@
         // The height of every block.
         height_px: 164,
         // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 154, toggle_px: (24, 24), toggle_at_px: 3),
+        minimap: (map_px: 154, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
         slot: (width_px: 400, over_map_px: 280),
         // The inside of the selection. `*_at_px` count from the plate's top.

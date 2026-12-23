@@ -29,6 +29,8 @@ pub struct MinimapBlock {
     pub toggle_px: (u16, u16),
     /// Its distance from the map's top left corner, both ways.
     pub toggle_at_px: u16,
+    /// Size of its label.
+    pub toggle_text_px: u16,
 }
 
 /// The selection slot; it is as high as every block.
@@ -379,6 +381,7 @@ impl Metrics {
             }
         }
         for (name, v) in [
+            ("minimap.toggle_text_px", m.toggle_text_px),
             ("panel.name_px", p.name_px),
             ("panel.text_px", p.text_px),
             ("deck.tab_px", d.tab_px),

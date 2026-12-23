@@ -1,12 +1,12 @@
 // The sidebar (WP11.1, docs/rules/sidebar.md). Read by sf_data::sidebar_look, compiled into the game,
 // checked when it is parsed. Presentation only: no checksum depends on it.
 //
-// The words, colours and text sizes of the build deck (WP11.17i): the credits and the power bar on the
-// resources plate, the rail (Repair, Sell, Loop), four build tabs and a grid of build items. Where each
-// of them stands and how big it is lives in `hud.ron` (WP11.17i moved the geometry there). Sizes in
-// logical pixels (the UI scale is applied on top), colours sRGB with alpha last. What each item costs
-// and how long it takes is `unit_defs.ron`; the picture of an item is the `build_picture` of its record
-// there (a role without one gets the default picture of its tab below).
+// The words of the build deck (WP11.17i) and the few sizes that are its own: the rail (Repair, Sell,
+// Loop), four build tabs and a grid of build items. Where each part stands and how large its text is
+// lives in `hud.ron`, what it is made of in `hud_material.ron` (WP11.17m-1). Sizes in logical pixels
+// (the UI scale is applied on top). What each item costs and how long it takes is `unit_defs.ron`; the
+// picture of an item is the `build_picture` of its record there (a role without one gets the default
+// picture of its tab below).
 (
     // The labels of the two mode plates of the rail, Repair then Sell (WP6.6; the third is the repeat
     // toggle of the factory of the open tab, WP6.10, `words.repeat`). Click one and a left click on one of
@@ -20,26 +20,37 @@
     // With the factory standing and nothing to build, the tab says `words.nothing`.
     empty_hints: ("Needs a construction centre", "Needs a barracks", "Needs a vehicle factory", "Needs a shipyard"),
 
-    // Text sizes: `text_px` the tabs and the rail, `small_px` the state and the badge, `price_px` the
-    // price in a tile's strip.
-    text_px: 14,
-    small_px: 12,
-    price_px: 13,
+    // The name on a tile where the full one does not fit beside the price: the name, then the short one.
+    // The tooltip always has the full name. A test measures every name that is shown.
+    short_names: [
+        ("advanced defences", "Heavy defences"),
+        ("amphibious transport", "Amphibian"),
+        ("combat engineer", "Sapper"),
+        ("decoy emplacement", "Decoy"),
+        ("demolition team", "Demolition"),
+        ("fortified bunker", "Bunker"),
+        ("heavy gun team", "Gun team"),
+        ("light transport", "Transport"),
+        ("rocket trooper", "Rocket"),
+        ("siege artillery", "Artillery"),
+        ("transport truck", "Truck"),
+        ("vehicle factory", "Factory"),
+    ],
+
+    // The tooltip: its width, the space round its text, the size of the name and of the other lines, and
+    // its distance from the deck.
+    tip_width_px: 240,
+    tip_pad_px: 10,
+    tip_title_px: 18,
+    tip_text_px: 15,
+    tip_gap_px: 8,
+    // The label of a tile without a picture, and the space left and right in a count chip.
     label_px: 17,
-    // The loop sign on an item of a repeating factory (WP6.10), at the top left of its picture. That
-    // item draws its label below the sign, so the two never overlap.
-    repeating_px: 8,
-    // The credits figure, in percent of `text_px`, and its distance from the left edge of its block.
-    credits_text_pct: 115,
-    credits_inset_px: 6,
-    // The padding of the queue count and of the strip text; the width of the ring round the chosen
-    // structure.
-    text_pad_px: 3,
-    chosen_ring_px: 2,
+    chip_pad_px: 4,
     // The sign of an item that waits (two strokes) or goes slower (a wedge), where its words do not fit
-    // beside the price; the bar of an item that waits is broken into dashes (pixels on, pixels off).
-    state_sign_px: 8,
-    bar_dash_px: (4, 2),
+    // beside the price; the bar of an item that waits is broken into dashes, one every `bar_dash_px`.
+    state_sign_px: 12,
+    bar_dash_px: 6,
     // The width of the scroll mark right of the grid, on a tab with more rows than the deck shows.
     scroll_px: 4,
 
@@ -68,47 +79,5 @@
         cost: "Cost",
         time: "Time",
         seconds: "s",
-    ),
-
-    // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a). The tabs and the
-    // mode buttons are steel plates of the theme with its state marks (the shown tab an accent
-    // underline, a mode that is on the pressed plate with corner brackets, a dead one hatched), so
-    // they have no colours here. `text` must equal the theme's `text.body` and `power_back` its
-    // canvas seam (`the_sidebar_colours_are_the_theme_s_and_readable`). State colours (green, amber,
-    // red) are for progress, power and waiting; the chosen ring is a lighter brass than the accent.
-    colors: (
-        // The loop sign on an item of a repeating factory (its word is `tile_back`).
-        tool_active: (214, 196, 140, 255),
-        tile_back: (30, 33, 27, 255),
-        // The strip under a picture: the price and the state stand on it.
-        strip_back: (12, 13, 11, 255),
-        tile_hover: (255, 250, 235, 36),
-        // The ring round the structure that is chosen to be placed (a light brass, beside the accent).
-        tile_chosen: (222, 182, 96, 255),
-        text: (232, 228, 214, 255),
-        text_dim: (186, 182, 166, 255),
-        // The price of an item the player cannot pay now, and the state words of a waiting item.
-        warn: (230, 124, 84, 255),
-        // The progress bar: the part that is done, its back, and the part while the item waits. The
-        // three fills also differ in luminance, by 1.4 : 1 or more each (low power the brightest,
-        // waiting the darkest).
-        bar_fill: (128, 196, 116, 235),
-        bar_back: (12, 13, 11, 190),
-        bar_waiting: (214, 100, 62, 245),
-        // The part that is done while the item advances at less than full speed (low power, WP6.4).
-        bar_low: (250, 214, 120, 245),
-        // 240, not 220, since the WP11.17h fix round: over the brightest texel of a build picture the
-        // count stays at 4.5:1.
-        badge_back: (16, 18, 14, 240),
-        // The power bar: its back, the neutral frame while no power rules exist, the fill and the fill
-        // when more power is used than made. The words lie over the fill, so both fills are dark enough
-        // for `text` (4.5 : 1) and light enough to stand out from the back (3 : 1).
-        power_back: (22, 24, 20, 255),
-        power_neutral: (90, 92, 78, 255),
-        power_fill: (69, 109, 60, 255),
-        power_low: (168, 68, 40, 255),
-        // The scroll mark: its track and the thumb.
-        scroll_back: (12, 13, 11, 255),
-        scroll_thumb: (232, 228, 214, 255),
     ),
 )

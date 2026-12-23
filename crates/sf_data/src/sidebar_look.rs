@@ -1,22 +1,19 @@
 //! How the build deck looks (WP11.1; the geometry moved to `hud.ron` in WP11.17i), in
-//! `assets/config/sidebar.ron`: the text sizes, the colours, the words and the default picture of a
-//! role that has none. Presentation only; what an item costs and how long it takes is `unit_defs.ron`, and what the sidebar does is
+//! `assets/config/sidebar.ron`: the words, the short names, the tooltip and the default picture of a
+//! role that has none (the text sizes of the deck are `hud.ron`, its colours `hud_material.ron`). Presentation only; what an item costs and how long it takes is `unit_defs.ron`, and what the sidebar does is
 //! `docs/rules/sidebar.md`.
 //!
 //! ```
 //! use sf_data::sidebar_look::SidebarLook;
 //!
 //! let look = SidebarLook::embedded();
-//! assert!(look.small_px >= 12 && look.chosen_ring_px > 0);
+//! assert_eq!(look.short_name("fortified bunker"), Some("Bunker"));
 //! ```
 
 use serde::Deserialize;
 
 /// The shipped file, compiled in, like the other tables.
 pub const EMBEDDED_SIDEBAR_LOOK: &str = include_str!("../../../assets/config/sidebar.ron");
-
-/// An sRGB colour with alpha last.
-pub type Rgba = (u8, u8, u8, u8);
 
 /// The four build tabs' values, in the order structures, infantry, vehicles, vessels.
 pub type PerTab<T> = (T, T, T, T);
@@ -53,51 +50,6 @@ pub struct Words {
     pub seconds: String,
 }
 
-/// The colours of the sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Colors {
-    /// The loop sign on an item of a repeating factory (WP6.10). The tabs and the mode buttons are
-    /// steel plates of the shared theme (`ui_theme.ron`) since the fix round of WP11.17a.
-    pub tool_active: Rgba,
-    /// The back of an item.
-    pub tile_back: Rgba,
-    /// The back of the strip under a picture (the price and the state).
-    pub strip_back: Rgba,
-    /// Laid over the item under the cursor.
-    pub tile_hover: Rgba,
-    /// The ring round the structure chosen to be placed.
-    pub tile_chosen: Rgba,
-    /// Text.
-    pub text: Rgba,
-    /// Less important text (the price).
-    pub text_dim: Rgba,
-    /// A price the player cannot pay now, and the words of a waiting item.
-    pub warn: Rgba,
-    /// The part of the progress bar that is done.
-    pub bar_fill: Rgba,
-    /// The back of the progress bar.
-    pub bar_back: Rgba,
-    /// The fill while the item waits.
-    pub bar_waiting: Rgba,
-    /// The fill while the item advances at less than full speed (low power, WP6.4).
-    pub bar_low: Rgba,
-    /// The back of the queue count.
-    pub badge_back: Rgba,
-    /// The back of the power bar.
-    pub power_back: Rgba,
-    /// The power bar while the world has no power rules.
-    pub power_neutral: Rgba,
-    /// The power bar's fill.
-    pub power_fill: Rgba,
-    /// The fill when more power is used than made.
-    pub power_low: Rgba,
-    /// The track of the scroll mark.
-    pub scroll_back: Rgba,
-    /// The thumb of the scroll mark.
-    pub scroll_thumb: Rgba,
-}
-
 /// The look of the sidebar.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,28 +60,26 @@ pub struct SidebarLook {
     pub tab_labels: PerTab<String>,
     /// What an empty unit tab says while the factory for it does not stand.
     pub empty_hints: PerTab<String>,
-    /// Size of the text.
-    pub text_px: u16,
-    /// Size of the small text (the state, the count).
-    pub small_px: u16,
-    /// Size of the price in a tile's strip.
-    pub price_px: u16,
-    /// Size of the label on a picture.
+    /// Names (as the game shows them, lower case) and the short one a tile has room for.
+    pub short_names: Vec<(String, String)>,
+    /// Width of the tooltip.
+    pub tip_width_px: u16,
+    /// Space round the text of the tooltip.
+    pub tip_pad_px: u16,
+    /// Size of the name in the tooltip.
+    pub tip_title_px: u16,
+    /// Size of its other lines.
+    pub tip_text_px: u16,
+    /// Distance of the tooltip from the deck.
+    pub tip_gap_px: u16,
+    /// Size of the label of a tile without a picture.
     pub label_px: u16,
-    /// Size of the loop sign on a picture (WP6.10 follow-up); the label of that picture sits below it.
-    pub repeating_px: u16,
-    /// Size of the credits figure, in percent of `text_px`.
-    pub credits_text_pct: u16,
-    /// Distance of the credits figure from the left edge of its block.
-    pub credits_inset_px: u16,
-    /// Padding of the queue count and of the strip text.
-    pub text_pad_px: u16,
-    /// Width of the ring round the chosen structure.
-    pub chosen_ring_px: u16,
+    /// Space left and right in a count chip.
+    pub chip_pad_px: u16,
     /// Side of the sign of an item that waits or goes slower.
     pub state_sign_px: u16,
-    /// The dashes of the bar of an item that waits: pixels on, pixels off.
-    pub bar_dash_px: (u16, u16),
+    /// The distance between two dashes of the bar of an item that waits.
+    pub bar_dash_px: u16,
     /// Width of the scroll mark.
     pub scroll_px: u16,
     /// The colour of the default picture, per tab.
@@ -138,8 +88,6 @@ pub struct SidebarLook {
     pub default_label_chars: u8,
     /// The words.
     pub words: Words,
-    /// The colours.
-    pub colors: Colors,
 }
 
 impl SidebarLook {
@@ -147,16 +95,12 @@ impl SidebarLook {
     pub fn parse(text: &str) -> Result<SidebarLook, String> {
         let look: SidebarLook = ron::from_str(text).map_err(|e| e.to_string())?;
         for (name, v) in [
-            ("text_px", look.text_px),
-            ("small_px", look.small_px),
+            ("tip_width_px", look.tip_width_px),
+            ("tip_title_px", look.tip_title_px),
+            ("tip_text_px", look.tip_text_px),
             ("label_px", look.label_px),
-            ("repeating_px", look.repeating_px),
-            ("credits_text_pct", look.credits_text_pct),
-            ("chosen_ring_px", look.chosen_ring_px),
-            ("price_px", look.price_px),
             ("state_sign_px", look.state_sign_px),
-            ("bar_dash_px.0", look.bar_dash_px.0),
-            ("bar_dash_px.1", look.bar_dash_px.1),
+            ("bar_dash_px", look.bar_dash_px),
             ("scroll_px", look.scroll_px),
         ] {
             if v == 0 {
@@ -166,13 +110,27 @@ impl SidebarLook {
         if look.default_label_chars == 0 || look.default_label_chars > 6 {
             return Err("default_label_chars must be 1 to 6".into());
         }
-        if look.credits_text_pct > 300 {
-            return Err("credits_text_pct must be 1 to 300".into());
+        if look.tip_title_px < 12 || look.tip_text_px < 12 || look.label_px < 12 {
+            return Err("no text of the sidebar is under 12 px".into());
         }
-        if look.text_pad_px > 16 || look.chosen_ring_px > 8 {
-            return Err("text_pad_px or chosen_ring_px is too large".into());
+        if look.chip_pad_px > 16 || look.tip_width_px <= 2 * look.tip_pad_px {
+            return Err("chip_pad_px or tip_pad_px is too large".into());
+        }
+        for (i, (name, short)) in look.short_names.iter().enumerate() {
+            if short.is_empty() || short.chars().count() >= name.chars().count() {
+                return Err(format!("short_names: {short} is not shorter than {name}"));
+            }
+            if look.short_names[..i].iter().any(|(n, _)| n == name) {
+                return Err(format!("short_names: {name} stands there twice"));
+            }
         }
         Ok(look)
+    }
+
+    /// The short name of `name`, if it has one.
+    pub fn short_name(&self, name: &str) -> Option<&str> {
+        let hit = self.short_names.iter().find(|(n, _)| n == name);
+        hit.map(|(_, short)| short.as_str())
     }
 
     /// The shipped look. Panics if the shipped file is wrong (a test reads it).
@@ -201,31 +159,27 @@ mod tests {
         );
         assert_eq!(
             (
-                look.text_px,
-                look.small_px,
-                look.label_px,
-                look.repeating_px
+                look.tip_width_px,
+                look.tip_pad_px,
+                look.tip_title_px,
+                look.tip_text_px,
+                look.tip_gap_px
             ),
-            (14, 12, 17, 8)
+            (240, 10, 18, 15, 8)
         );
         assert_eq!(
             (
-                look.price_px,
+                look.label_px,
+                look.chip_pad_px,
                 look.state_sign_px,
                 look.bar_dash_px,
                 look.scroll_px
             ),
-            (13, 8, (4, 2), 4)
+            (17, 4, 12, 6, 4)
         );
-        assert_eq!(
-            (
-                look.credits_text_pct,
-                look.credits_inset_px,
-                look.text_pad_px,
-                look.chosen_ring_px
-            ),
-            (115, 6, 3, 2)
-        );
+        assert_eq!(look.short_names.len(), 12);
+        assert_eq!(look.short_name("vehicle factory"), Some("Factory"));
+        assert_eq!(look.short_name("refinery"), None);
         assert_eq!(
             look.default_colors,
             (
@@ -263,43 +217,21 @@ mod tests {
                 "Needs a shipyard".to_owned()
             )
         );
-        assert_eq!(
-            look.colors,
-            Colors {
-                tool_active: (214, 196, 140, 255),
-                tile_back: (30, 33, 27, 255),
-                strip_back: (12, 13, 11, 255),
-                tile_hover: (255, 250, 235, 36),
-                tile_chosen: (222, 182, 96, 255),
-                text: (232, 228, 214, 255),
-                text_dim: (186, 182, 166, 255),
-                warn: (230, 124, 84, 255),
-                bar_fill: (128, 196, 116, 235),
-                bar_back: (12, 13, 11, 190),
-                bar_waiting: (214, 100, 62, 245),
-                bar_low: (250, 214, 120, 245),
-                badge_back: (16, 18, 14, 240),
-                power_back: (22, 24, 20, 255),
-                power_neutral: (90, 92, 78, 255),
-                power_fill: (69, 109, 60, 255),
-                power_low: (168, 68, 40, 255),
-                scroll_back: (12, 13, 11, 255),
-                scroll_thumb: (232, 228, 214, 255),
-            }
-        );
     }
 
     #[test]
     fn a_broken_look_is_refused() {
         let good = EMBEDDED_SIDEBAR_LOOK;
-        let zero = good.replacen("small_px: 12", "small_px: 0", 1);
-        assert!(SidebarLook::parse(&zero).unwrap_err().contains("small_px"));
-        let ring = good.replacen("chosen_ring_px: 2", "chosen_ring_px: 20", 1);
-        assert!(SidebarLook::parse(&ring).unwrap_err().contains("too large"));
+        let broken = |from: &str, to: &str| {
+            assert!(good.contains(from), "{from}");
+            SidebarLook::parse(&good.replacen(from, to, 1)).unwrap_err()
+        };
+        assert!(broken("label_px: 17", "label_px: 0").contains("label_px"));
+        assert!(broken("tip_text_px: 15", "tip_text_px: 11").contains("under 12 px"));
+        assert!(broken("tip_pad_px: 10", "tip_pad_px: 120").contains("too large"));
+        assert!(broken("\"Bunker\"", "\"The fortified bunker\"").contains("not shorter"));
+        assert!(broken("(\"light transport\"", "(\"combat engineer\"").contains("twice"));
         // The geometry is `hud.ron`'s now: the old fields are refused, not ignored.
-        let old = good.replacen("text_px: 14,", "text_px: 14, width_px: 200,", 1);
-        assert!(SidebarLook::parse(&old).is_err());
-        let unknown = good.replacen("text_px: 14", "text_px: 14, unknown: 1", 1);
-        assert!(SidebarLook::parse(&unknown).is_err());
+        broken("label_px: 17,", "label_px: 17, width_px: 200,");
     }
 }
