@@ -153,15 +153,15 @@
         // Every tuft is turned from that axis by its own yaw, up to this many degrees either way.
         yaw_jitter_deg: 12.0,
         // The foot is pulled to the ground's colour by this much, down to ground_blend at this share of the height.
-        foot_blend: 1.0,
-        foot_until: 0.6,
+        foot_blend: 0.7,
+        foot_until: 0.35,
         // Every tuft has its own tone: up to this share lighter or darker, and yellower or bluer.
         vary_light: 0.18,
         vary_hue: 0.08,
         // The tip is this share lighter than the picture and the foot this share darker.
-        height_light: 0.20,
+        height_light: 0.30,
         // Shift of the mip level, -2 to 0: under 0 the blades stay sharp when a card is small on the screen.
-        mip_bias: -0.5,
+        mip_bias: -0.4,
         // Grass tufts thin out where earth, mud and stone together weigh this share of the mask (0 to 1):
         // the density starts to fall at the first number and is zero at the second. Stones keep their rule.
         bare_from: 0.08,

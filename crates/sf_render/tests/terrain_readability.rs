@@ -2361,12 +2361,12 @@ const MAX_TUFT_DE: f64 = 8.0;
 
 /// The measured dE of every grass tuft to its bare ground at the shipped numbers (WP11.11j2b), by name.
 const TUFT_DE: [(&str, f64); 6] = [
-    ("green_a on grass_green", 3.39),
-    ("green_b on grass_green", 3.43),
-    ("green_c on grass_green", 3.17),
-    ("mixed on grass_green", 4.62),
-    ("dry_a on grass_dry", 3.58),
-    ("dry_b on grass_dry", 3.35),
+    ("green_a on grass_green", 4.39),
+    ("green_b on grass_green", 4.45),
+    ("green_c on grass_green", 4.18),
+    ("mixed on grass_green", 4.85),
+    ("dry_a on grass_dry", 4.51),
+    ("dry_b on grass_dry", 4.34),
 ];
 
 /// WP11.11j2: a tuft belongs to its ground, so that grassland reads as one surface. The stone clusters are

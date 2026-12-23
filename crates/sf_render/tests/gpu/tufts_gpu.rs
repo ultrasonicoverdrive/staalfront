@@ -913,7 +913,7 @@ fn the_mip_bias_does_not_shimmer() {
                 take(&Shot {
                     msaa: 4,
                     shift_px: k as f32 / 4.0,
-                    look: look_with(|l| (l.mip_bias, l.foot_blend) = (bias, l.ground_blend)),
+                    look: look_with(|l| l.mip_bias = bias),
                     ..on()
                 })
                 .image
@@ -940,7 +940,6 @@ fn the_mip_bias_does_not_shimmer() {
     };
     let shipped = TerrainLooks::embedded().tufts().unwrap().mip_bias;
     let (none, now) = (spread(0.0), spread(shipped));
-    for b in [-0.5, -1.0, -2.0] { println!("TMP {b}: {}", spread(b)); }
     println!("spread over the shifts: {none:.3} at bias 0, {now:.3} at {shipped}");
     assert!(now <= none * 1.2, "{now} against {none}");
 }
@@ -1095,7 +1094,7 @@ fn the_ground_blend_pulls_the_colour() {
     // The ground has its own value noise and detail on top of its mean: a full pull gets near, not equal.
     let ratio = full / none;
     assert!(
-        (ratio - 0.556).abs() <= 0.03,
+        (ratio - 0.597).abs() <= 0.03,
         "ratio {ratio:.3}: {full} at 1, {none} at 0"
     );
 }
