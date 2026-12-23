@@ -1,6 +1,6 @@
 # Hand-over, Staalfront look-v2 programme
 
-Last update: 23-12-2026. Written so a new chat can carry on without the old
+Last update: 24-12-2026. Written so a new chat can carry on without the old
 one. Read sections 1 to 3, then start on section 2. The plans, checks and
 research are in [`notes/`](notes/); section 9 says which file is which.
 Where a note and the code differ, the code wins.
@@ -23,18 +23,18 @@ Where a note and the code differ, the code wins.
   WP11.17i-2 HUD, second part (#307); WP11.11j4a orange ore ground (#305);
   WP11.17m-1 the 2026 HUD, first part (#311); WP11.13a the new riflemen (#308);
   WP0.114f part 2 the Windows `game-gpu` group in three (#312); WP11.12h
-  harvester load (#313).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026
-  two are being built: 11.18b with 11.18a
-  (`wp/11.18ab-light-haze`) and 11.13c (`wp/11.13c-infantry-rig`). Ask the
-  running session before starting one of them again.
+  harvester load (#313); WP11.13c riflemen that jog, fire and fall (#315).
+- **Open PRs:** `gh pr list --state open`. On 24-12-2026: 11.18b with 11.18a
+  (#316, `wp/11.18ab-light-haze`, in its first fix round) and faster builds of
+  `sf_game` (#317, `wp/0.117-split-sf-game`, approved). Being built: HUD G1
+  and G2 (`wp/11.17m-2-hud-steel`). Ask the running session before starting
+  one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #312, Windows included. The tests of the Windows `game-gpu` group take
   between 436 s and 1360 s from run to run: the runners differ that much. #312
   cut the group in three and prints the processor of each runner; compare the
   next runs of `main`.
-- **Not built yet:** Veyran structures, neutral objects, infantry 11.13b and
-  11.13c (being built), the
+- **Not built yet:** Veyran structures, neutral objects, infantry 11.13b, the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
   guards).
@@ -62,16 +62,20 @@ plan says otherwise, this list counts:
 
 1. Orange ore (#305) and the 2026 HUD, first part (#311): done. The rest of
    the HUD goes on in worn steel, with a radar map, icons and command buttons:
-   `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8. First the HUD
-   goes out of `sf_game` into a crate of its own, if a measurement shows that
-   it saves enough compile time: `notes/buildplan-0.117-split-sf-game.md`.
+   `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8. The split of
+   `sf_game` in `notes/buildplan-0.117-split-sf-game.md` was measured and
+   dropped: one derived function was the cost, and #317 took it out (an edit
+   of `hud.rs` builds in 26 s, was 96).
 2. Riflemen, #308: done.
 3. **11.18b haze only far away (no more green discs), then 11.18a light, tone
    curve and grade,** together in one PR:
    `notes/buildplan-11.18ab-light-haze.md`. They replace row 4 of the table
    (k3b).
 4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
-   being built; `notes/sweep-11.13c.md` lists what this round must fix.
+   done, #315. Left for small packages: a man who dies in a frame of more than
+   one tick vanishes without falling (`SimSnapshot::deaths` holds the last tick
+   only; make it a queue, as `drain_fx` does); more than one fall, a stronger
+   kick and a blend between clips (11.13d), for all roles together.
 5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: done, #313;
    plan `notes/buildplan-11.11j4a-round2-and-harvester-load.md`,
    part 3. In the same PR two look points from the review of #305, both small
@@ -87,7 +91,8 @@ plan says otherwise, this list counts:
      zoom 0.3 has only 3 % room in CI.
    - For j4b: middle-sized stones fewer and larger, and a test that holds
      `SplatSet::ore_texels` to the picture of the shader.
-6. 11.18c ground dressing: roads, ragged aprons, no flat sheets, no round
+6. 11.18c ground dressing, plan `notes/buildplan-11.18c-ground.md`, packages
+   c1 to c5 one after the other; step 7 of 0.114f (row 3) goes first. Roads, ragged aprons, no flat sheets, no round
    brown and yellow patches (they show more once 11.18b is in), and mud,
    tyre tracks, puddles as wet ground, rubble. Then the ore crystals j4b, with
    a light warm glow on the big crystals only (owner).
@@ -104,8 +109,6 @@ plan says otherwise, this list counts:
 
 Rows 2 to 5 all touch `terrain_readability.rs` or the terrain and
 haze pins: one after the other.
-
-The branch of item 4 is not on GitHub until its first push.
 
 ## 3. Queue after the assignment
 
@@ -152,7 +155,7 @@ In order; reorder only with the owner.
 ## 4. Known open points
 
 - A clear, saturated disc shows round every unit by day: the haze island
-  (WP11.11k3). Islands are not depth tested (final review A7).
+  (WP11.11k3). Goes with #316.
 - The rifle flash of #299 was never seen in play: the pictures ran too slowly
   to catch it. Look once at zoom 0.30 with 30 frames a second or more. Too
   weak: `flash_bullet.size_m` 0.5 to 0.6.
@@ -354,8 +357,8 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `sweep-11.13c.md`, `buildplan-0.117-split-sf-game.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
-| Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `buildplan-11.18c-ground.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
+| Build plans that are done | `buildplan-11.13c-infantry-rig.md`, `buildplan-0.117-split-sf-game.md` (measured, not carried out), `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
