@@ -18,14 +18,16 @@ Where a note and the code differ, the code wins.
   look (#292); WP0.114c renderer start (#293); WP11.11j1b cracked-earth
   colour (#295); WP13.3c saves keep their order (#296); WP0.114b shared test
   fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
-  first part (#294); WP0.114f part 1 shorter CI jobs (#300).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #303 WP0.114e model
-  cache and #304 WP11.11k3a haze colour by day. Being built, perhaps without
-  a PR yet: WP11.11j4a ore ground and WP11.17i-2 HUD, second part. Ask the
-  running session before starting one of them again.
+  first part (#294); WP0.114f part 1 shorter CI jobs (#300);
+  WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #305 WP11.11j4a ore
+  ground. Being built, perhaps without a PR yet: WP11.17i-2 HUD, second part,
+  and WP11.13a, the first new soldiers. Ask the running session before
+  starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
-  #294. #300 split the jobs: its first run on `main` shows whether the Windows
-  groups and the new caches work.
+  #303, Windows included. The Windows `game-gpu` group takes about 7 or about
+  22 minutes in its tests, on the same code: probably the machine GitHub
+  gives. Split it in part 2 of WP0.114f.
 - **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
@@ -61,7 +63,9 @@ In order; reorder only with the owner.
    checksum tag 19, save tag 18); D 15.2a storage 4000 and defence cutoff
    700 (old saves and replays are then refused; it also switches on the
    ignored earn test of WP0.14).
-3. **Infantry 11.13**, plan `notes/infantry-11.13-plan.md`, amended by
+3. **Infantry 11.13.** First package: `notes/buildplan-11.13a-infantry-first-cut.md`,
+   which also gives the new order of the packages. Behind it: plan
+   `notes/infantry-11.13-plan.md`, amended by
    `notes/ideas-fyrox.md` §1: 11.13d is a stateless cross-fade that can be
    interrupted, a transition table with a "via" clip in `anim_look.ron`,
    dual-quaternion rows, upper-body mixes baked offline in 11.13e, no
@@ -139,14 +143,14 @@ In order; reorder only with the owner.
 
 ## 5. How the work is done
 
-**Models** (owner, 22-12-2026). **This table counts over `CLAUDE.md`,
+**Models** (owner, 22-12-2026; the first build changed on 23-12-2026). **This table counts over `CLAUDE.md`,
 `docs/conventions.md` and the agent files**, which still name older models and
 efforts; they are changed only after the owner has read the diff. He made no
-exception for packages marked [xhigh]: they also start on Sonnet.
+exception for packages marked [xhigh].
 
 | Work | Agent and model |
 |---|---|
-| First build | `bouwer-sonnet` with `model: sonnet`, effort medium |
+| First build | Opus 5.6, effort low, told to follow `.claude/agents/bouwer-sonnet.md` |
 | Every fix round | Opus 5.6, effort medium, on the same branch, told to follow `.claude/agents/bouwer-sonnet.md` |
 | Review gate | Opus 5.6, effort high, told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
 | Plan, research, sweep before the first review | `onderzoeker` with `model: fable`, effort low |
@@ -269,7 +273,7 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
 | Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
