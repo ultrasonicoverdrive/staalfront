@@ -339,7 +339,7 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
     let mut r = renderer(&scene.map);
     let cam = scene.camera(0.34, (89.0, 86.0));
     let ink = &sf_game::hud_material::shipped().ink;
-    let [brass, rust] = [ink.brass, ink.rust_on_plate].map(|c| (c.0, c.1, c.2, c.3));
+    let [brass, rust] = [ink.brass, ink.rust].map(|c| (c.0, c.1, c.2, c.3));
     let barracks = scene.factory("barracks");
     let workshop = scene.factory("vehicle_factory");
     let (rifle, tank) = (scene.kind("rifleman"), scene.kind("light_tank"));
@@ -516,7 +516,7 @@ fn the_rally_line_runs_from_the_exit_to_the_flag_while_the_factory_is_selected()
     let look = *production_view::shipped_look();
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
-    let cam = scene.camera(0.34, (89.0, 86.0));
+    let cam = scene.camera(0.34, (91.0, 91.0));
     let barracks = scene.factory("barracks");
     let workshop = scene.factory("vehicle_factory");
     scene.command(Command::SetRally {

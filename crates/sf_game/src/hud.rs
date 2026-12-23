@@ -1766,7 +1766,7 @@ mod tests {
         ] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
-        assert!(said.iter().any(|t| t.starts_with("time ")), "the tooltip");
+        assert!(said.iter().any(|t| t.starts_with("time: ")), "the tooltip");
         for text in &said {
             for word in ["fps", "tick", "units", "entities"] {
                 assert!(!text.contains(word), "{word}: {text}");

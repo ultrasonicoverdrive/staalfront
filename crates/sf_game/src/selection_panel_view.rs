@@ -288,7 +288,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Rect> {
     let (_, name_h) = measure(ui, &name, name_px);
     let line = Rect::new(x, at.y + d.px(s.name_at_px), w, name_h);
     let colour = match &one.other {
-        Some(other) if other.hostile => m.ink.rust_on_plate,
+        Some(other) if other.hostile => m.ink.rust,
         _ => m.ink.bone,
     };
     write(ui, (x, line.y), &name, name_px, colour);

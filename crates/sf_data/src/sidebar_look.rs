@@ -203,8 +203,8 @@ mod tests {
                 nothing: "Nothing to build".into(),
                 repeat: "Loop".into(),
                 repeating: "loop".into(),
-                cost: "Cost".into(),
-                time: "Time".into(),
+                cost: "Cost:".into(),
+                time: "Time:".into(),
                 seconds: "s".into(),
             }
         );

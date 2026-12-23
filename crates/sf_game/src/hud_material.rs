@@ -24,9 +24,8 @@ pub struct Ink {
     /// The one accent: a price, a button that is on.
     pub brass: Color,
     pub credits: Color,
-    /// What cannot be paid or waits, on a picture and on a plate.
+    /// What cannot be paid or waits.
     pub rust: Color,
-    pub rust_on_plate: Color,
     /// The figures on a picture.
     pub figure: Color,
     /// The shadow under a text, and how far down it lies.
@@ -158,7 +157,6 @@ impl HudMaterial {
             ("brass", i.brass),
             ("credits", i.credits),
             ("rust", i.rust),
-            ("rust_on_plate", i.rust_on_plate),
             ("figure", i.figure),
         ] {
             if c.3 != 255 {
@@ -278,7 +276,7 @@ mod tests {
         assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 3));
         assert_eq!(m.ink.bone, Color(233, 228, 212, 255));
         assert_eq!(m.ink.brass, Color(240, 207, 134, 255));
-        assert_eq!(m.ink.rust_on_plate, Color(248, 172, 135, 255));
+        assert_eq!(m.ink.rust, Color(248, 172, 135, 255));
         assert_eq!(m.top_fade.paint[0], (0, Color(10, 11, 8, 204)));
         assert_eq!(m.top_fade.paint[3], (1000, Color(10, 11, 8, 0)));
     }
@@ -354,13 +352,13 @@ mod tests {
             ("dim on a block", ink.dim, dim_block),
             ("brass on a block", ink.brass, dim_block),
             // The rows of words begin under the light.
-            ("rust on a block", ink.rust_on_plate, row),
+            ("rust on a block", ink.rust, row),
             ("bone on a button", ink.bone, button),
             ("bone on the tooltip", ink.bone, tooltip),
             ("dim on the tooltip", ink.dim, tooltip),
             ("bone on a tile's foot", ink.bone, foot),
             ("brass on a tile's foot", ink.brass, foot),
-            ("rust on a tile's foot", ink.rust_on_plate, foot),
+            ("rust on a tile's foot", ink.rust, foot),
         ] {
             let got = contrast_x100(luminance_srgb(text), luminance_srgb(ground));
             assert!(got >= 450, "{what}: {}.{:02}:1", got / 100, got % 100);

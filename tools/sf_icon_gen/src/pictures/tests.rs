@@ -189,7 +189,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (3, "fb7f967d620fee54");
+const SOURCE_PIN: (u32, &str) = (3, "12669f4b0ee7b990");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {

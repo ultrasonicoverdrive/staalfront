@@ -545,7 +545,7 @@ fn the_power_bar_and_the_tabs_are_drawn() {
         })
     };
     let wedge = |ui: &Ui| {
-        let mut all = quads_in(ui, arr(m.ink.rust_on_plate));
+        let mut all = quads_in(ui, arr(m.ink.rust));
         all.retain(|q| l.power_text.contains(q.x, q.y));
         let side = sign_side(&f.look, l.scale);
         let y = all.iter().map(|q| q.y).fold(f32::MAX, f32::min);
@@ -965,7 +965,7 @@ fn the_figures_read_on_the_lightest_picture() {
     for (what, ink, ground) in [
         ("name", m.ink.bone, foot),
         ("price", m.ink.brass, foot),
-        ("price that cannot be paid", m.ink.rust_on_plate, foot),
+        ("price that cannot be paid", m.ink.rust, foot),
         ("count", m.ink.figure, chip),
     ] {
         let got = contrast_x100(luminance_srgb(ink), ground);
@@ -1044,7 +1044,7 @@ fn the_price_stands_in_the_foot_and_says_whether_it_can_be_paid() {
             m.ink.brass
         } else {
             unpaid += 1;
-            m.ink.rust_on_plate
+            m.ink.rust
         };
         let grown = Rect::new(at.x - 1.0, at.y, at.w + 2.0, at.h);
         assert_eq!(inks_in(&ui, grown), [arr(ink)], "slot {n}");

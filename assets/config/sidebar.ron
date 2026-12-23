@@ -76,8 +76,8 @@
         repeat: "Loop",
         repeating: "loop",
         // The tooltip of an item: the price, the build time and the unit of that time.
-        cost: "Cost",
-        time: "Time",
+        cost: "Cost:",
+        time: "Time:",
         seconds: "s",
     ),
 )

@@ -559,7 +559,7 @@ pub fn stage(pic: &mut Picture, recipe: &Recipe) {
     // Sharper: what a pixel has over the mean of its 3 x 3 (1 2 1 each way), `sharpen_pct` of it more.
     for y in 0..h {
         for x in 0..w {
-            for c in 0..3 {
+            for (c, &v) in flat[y * w + x].iter().enumerate() {
                 let mut mean = 0;
                 for (dy, wy) in [(0usize, 1i64), (1, 2), (2, 1)] {
                     for (dx, wx) in [(0usize, 1i64), (1, 2), (2, 1)] {
@@ -568,7 +568,6 @@ pub fn stage(pic: &mut Picture, recipe: &Recipe) {
                         mean += flat[sy * w + sx][c] * wx * wy;
                     }
                 }
-                let v = flat[y * w + x][c];
                 let v = v + (v - mean / 16) * i64::from(g.sharpen_pct) / 100;
                 pic.color[(y * w + x) * 4 + c] = ((v + 8) / 16).clamp(0, 255) as u8;
             }

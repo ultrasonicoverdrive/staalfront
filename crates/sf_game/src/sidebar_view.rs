@@ -291,11 +291,11 @@ fn draw_power(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
         let side = sign_side(pen.look, lay.scale);
         let y = (lay.power_text.y + (lay.power_text.h - side) * 0.5).round();
         for part in StateSign::Slow.parts(Rect::new(x, y, side, side)) {
-            ui.fill(part, m.ink.rust_on_plate);
+            ui.fill(part, m.ink.rust);
         }
         x += side + (gap * 0.5).round();
     }
-    let ink = if low { m.ink.rust_on_plate } else { m.ink.bone };
+    let ink = if low { m.ink.rust } else { m.ink.bone };
     let used = reading.used.to_string();
     // The figures give way to their place together: six digits are smaller, never cut.
     let made = format!(" / {}", reading.made);
@@ -524,7 +524,7 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
     let (m, deck) = (material(), &pen.metrics.deck);
     let sign = StateSign::of(item);
     let (text, px, ink) = match (item.waiting.is_some(), words, item.progress) {
-        (true, Some(words), _) => (sentence(words), pen.px(deck.why_px), m.ink.rust_on_plate),
+        (true, Some(words), _) => (sentence(words), pen.px(deck.why_px), m.ink.rust),
         (false, _, Some(permille)) => {
             let ink = if sign.is_some() {
                 m.ink.rust
@@ -618,7 +618,7 @@ fn draw_tile(
     let ink = if item.affordable {
         m.ink.brass
     } else {
-        m.ink.rust_on_plate
+        m.ink.rust
     };
     write(ui, price_at, &price, price_px, ink);
     if deck.tile_names {
@@ -731,7 +731,7 @@ fn draw_tooltip(
     for (i, (text, warn)) in lines.iter().enumerate() {
         let px = tip_px(look, lay, i);
         let ink = if *warn {
-            m.ink.rust_on_plate
+            m.ink.rust
         } else if i == 0 {
             m.ink.bone
         } else {

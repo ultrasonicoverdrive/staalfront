@@ -148,6 +148,8 @@ fn the_shipped_look_is_pinned() {
             label_px: 15,
             gap_px: 18,
             power_px: (130, 10),
+            power_label_px: 39,
+            power_figures_px: 106,
             power_segments: 10,
         }
     );
@@ -234,6 +236,8 @@ fn the_shipped_look_is_pinned() {
             label_px: 13,
             gap_px: 12,
             power_px: (94, 8),
+            power_label_px: 34,
+            power_figures_px: 94,
             power_segments: 10,
         }
     );

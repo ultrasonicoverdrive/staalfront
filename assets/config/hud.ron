@@ -164,6 +164,9 @@
             label_px: 15,
             gap_px: 18,
             power_px: (130, 10),
+            // The places of the word before the bar and of the figures after it.
+            power_label_px: 39,
+            power_figures_px: 106,
             power_segments: 10,
         ),
         // The mission text and the notices: the width and the height of one line, the size of the text.
@@ -253,6 +256,9 @@
             label_px: 13,
             gap_px: 12,
             power_px: (94, 8),
+            // The places of the word before the bar and of the figures after it.
+            power_label_px: 34,
+            power_figures_px: 94,
             power_segments: 10,
         ),
         // The mission text and the notices: the width and the height of one line, the size of the text.

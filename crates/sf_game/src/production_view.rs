@@ -377,7 +377,7 @@ pub fn ink(tone: Tone) -> Color {
     match tone {
         Tone::Plain => ink.bone,
         Tone::Accent => ink.brass,
-        Tone::Warn => ink.rust_on_plate,
+        Tone::Warn => ink.rust,
     }
 }
 

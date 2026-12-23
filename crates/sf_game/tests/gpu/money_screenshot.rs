@@ -311,7 +311,7 @@ const STRIP: (u32, u32, u32, u32) = (W - 270, 35, W, 60);
 fn the_bar_pauses_when_the_money_is_gone_and_the_readout_follows_the_credits() {
     let money = money_view::shipped_look();
     let ink = &sf_game::hud_material::shipped().ink;
-    let (text, low) = (rgba(ink.credits), rgba(ink.rust_on_plate));
+    let (text, low) = (rgba(ink.credits), rgba(ink.rust));
     let normal_fill = Scene::new().roster.stages().bar.fill;
     let paused_fill = money.paused.fill;
     let mut scene = Scene::new();

@@ -124,7 +124,7 @@ pub fn layout_in(hud: &HudLayout) -> Layout {
     let r = |v: u16| (f32::from(v) * hud.scale).round();
     let small_gap = (r(t.gap_px) * 0.5).round();
     let (bar_w, bar_h) = (r(t.power_px.0), r(t.power_px.1).max(1.0));
-    let figures = (f32::from(t.text_px) * hud.scale * 5.9).round();
+    let figures = r(t.power_figures_px);
     let power_text = Rect::new(res.right() - figures, res.y, figures, res.h);
     let power = Rect::new(
         power_text.x - small_gap - bar_w,
@@ -132,7 +132,7 @@ pub fn layout_in(hud: &HudLayout) -> Layout {
         bar_w,
         bar_h,
     );
-    let label = (f32::from(t.label_px) * hud.scale * 2.6).round();
+    let label = r(t.power_label_px);
     let line = hud.scale.round().max(1.0);
     let divider_h = (res.h * 0.75).round();
     let divider = Rect::new(

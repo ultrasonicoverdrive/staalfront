@@ -348,7 +348,6 @@ mod tests {
         let look = MissionLook {
             show_ms: 1000,
             max_lines: 2,
-            ..*shipped_look()
         };
         let mut b = NoteBoard::new();
         b.apply(&[msg(0)], &host(), PlayerId(0), 0, &look);

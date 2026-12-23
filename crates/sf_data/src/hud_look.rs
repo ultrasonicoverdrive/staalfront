@@ -145,6 +145,9 @@ pub struct Top {
     /// The power bar, and its number of segments.
     pub power_px: (u16, u16),
     pub power_segments: u16,
+    /// The places of the word before the bar and of the figures after it.
+    pub power_label_px: u16,
+    pub power_figures_px: u16,
 }
 
 /// A stack of lines at the top: its width, the height of one line and the size of its text.
@@ -371,6 +374,8 @@ impl Metrics {
             ("top.power_px.0", t.power_px.0),
             ("top.power_px.1", t.power_px.1),
             ("top.power_segments", t.power_segments),
+            ("top.power_label_px", t.power_label_px),
+            ("top.power_figures_px", t.power_figures_px),
             ("mission.width_px", self.mission.width_px),
             ("mission.line_px", self.mission.line_px),
             ("notice.width_px", self.notice.width_px),

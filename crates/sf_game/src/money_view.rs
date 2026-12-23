@@ -65,7 +65,7 @@ pub fn readout(
 /// The ink of the figure: the warning ink when the credits are few or a build waits.
 pub fn readout_color(look: &MoneyLook, credits: u64, waiting: bool) -> Color {
     if waiting || credits < look.low_below {
-        shipped_ink().rust_on_plate
+        shipped_ink().rust
     } else {
         shipped_ink().credits
     }
@@ -81,7 +81,7 @@ pub fn draw_in(ui: &mut Ui, money: &MoneyHud, look: &MoneyLook, rect: Rect, top:
         let px = f32::from(top.text_px) * scale;
         let (w, _) = measure(ui, &look.waiting, px);
         let at = (rect.right() - w, rect.bottom());
-        write(ui, at, &look.waiting, px, shipped_ink().rust_on_plate);
+        write(ui, at, &look.waiting, px, shipped_ink().rust);
     }
 }
 
@@ -150,8 +150,8 @@ mod tests {
         let look = MoneyLook::embedded();
         let ink = &crate::hud_material::shipped().ink;
         assert_eq!(readout_color(&look, 100, false), ink.credits);
-        assert_eq!(readout_color(&look, 99, false), ink.rust_on_plate);
-        assert_eq!(readout_color(&look, 5000, true), ink.rust_on_plate);
+        assert_eq!(readout_color(&look, 99, false), ink.rust);
+        assert_eq!(readout_color(&look, 5000, true), ink.rust);
     }
 
     #[test]
