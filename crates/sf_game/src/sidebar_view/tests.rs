@@ -631,6 +631,23 @@ fn the_credits_the_power_bar_and_the_tabs_are_drawn() {
     let out = run(&f, &mut state, &m, at(10.0, 10.0), SIZE);
     assert_eq!(low(&out.ui), before + 1);
     assert!(quads_in(&out.ui, color_array(f.look.colors.power_fill)).is_empty());
+    // N4 of the second review: low power has the wedge of the tiles too, at the bar's left end, so the
+    // colour does not stand alone; enough power has none.
+    let side = sign_side(&f.look, l.scale);
+    let sign = |ui: &Ui| {
+        quads_in(ui, color_array(f.look.colors.text))
+            .into_iter()
+            .filter(|q| l.power.contains(q.x, q.y) && q.right() <= l.power.x + 2.0 * side + 4.0)
+            .count()
+    };
+    let parts = StateSign::Slow.parts(Rect::new(0.0, 0.0, side, side)).len();
+    assert_eq!(sign(&out.ui), parts);
+    m.power = Some(PowerReading {
+        made: 200,
+        used: 50,
+    });
+    let out = run(&f, &mut state, &m, at(10.0, 10.0), SIZE);
+    assert_eq!(sign(&out.ui), 0);
 }
 
 #[test]
@@ -953,7 +970,7 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
                 }
                 // The label stays inside the picture; at half scale the picture (about 19 px high) is too
                 // small for a sign and a label, there only the first claim holds. A label wider than its
-                // picture (a compact tile, or a big scale) is not drawn at all (`draw_tile_back`).
+                // picture (a compact tile, or a big scale) is not drawn at all (`draw_tile_under`).
                 if scale == 1.0 && picture.w >= 60.0 && r.w <= picture.w {
                     assert!(
                         r.x >= picture.x && r.right() <= picture.right(),
@@ -968,7 +985,7 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
         }
     }
     // At the full metrics (60 px tiles) a count of ten does not reach into the box of any label; a
-    // label that would meet a badge is not drawn at all (`draw_tile_back`).
+    // label that would meet a badge is not drawn at all (`draw_tile_under`).
     assert!(touching_at_ten.is_empty(), "{touching_at_ten:?}");
 }
 
@@ -1003,7 +1020,7 @@ fn no_sidebar_text_is_under_12_physical_pixels_at_1536_by_864() {
 /// that has a count, an item that waits and one that is under way, no two texts of the sidebar meet
 /// and none leaves the column (the 12 px floor makes text larger than the boxes made for it at 0.75;
 /// what gives way is written in `docs/rules/ui_theme.md`). With the build pictures (WP11.17h) too,
-/// where an idle item's name stands in the strip right of its price.
+/// where an idle item's name is only in the tooltip.
 #[test]
 fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
     let f = fixture();
@@ -1053,7 +1070,8 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                 let _ =
                     frame_with_pictures(&mut ui, &input, &mut state, &model, &f.setup(), pictures);
                 let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
-                // The resources plate's own readout is not the deck's text (its own test).
+                // The resources plate's own readout is not the deck's text
+                // (`the_resources_plate_holds_its_texts_at_every_offered_scale`).
                 let boxes: Vec<Rect> = ui
                     .text_boxes()
                     .iter()
@@ -1345,4 +1363,110 @@ fn the_progress_bar_never_covers_the_picture() {
             }
         }
     }
+}
+
+/// N3 of the second review: the credits and the power reading stay in the resources plate and clear of
+/// each other at every offered UI scale, with large numbers, and the low power sign beside them.
+#[test]
+fn the_resources_plate_holds_its_texts_at_every_offered_scale() {
+    let f = fixture();
+    for size in [(1280u32, 720u32), (1536, 864), (1920, 1080)] {
+        for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+            for used in [900, 1200] {
+                let mut model = f.model(&f.situation(Some(123_456)), Tab::Structures);
+                model.power = Some(PowerReading { made: 1000, used });
+                let mut ui = Ui::new(UiConfig {
+                    scale,
+                    ..UiConfig::default()
+                });
+                ui.record_texts();
+                let input = at(10.0, 10.0);
+                ui.begin_frame(input, size, 1.0);
+                let _ = frame(
+                    &mut ui,
+                    &input,
+                    &mut SidebarState::default(),
+                    &model,
+                    &f.setup(),
+                );
+                let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
+                let texts: Vec<(&str, Rect)> = ui
+                    .texts()
+                    .filter(|(_, b)| l.resources.contains(b.x, b.y))
+                    .collect();
+                let what = format!("{size:?} x{scale}, {used} used: {texts:?}");
+                assert_eq!(texts.len(), 2, "{what}");
+                let whole = format!("{}: {used}/1000", f.look.words.power);
+                assert!(texts.iter().any(|(t, _)| t.contains("123456")), "{what}");
+                assert!(texts.iter().any(|(t, _)| *t == whole), "{what}");
+                assert!(!meets(texts[0].1, texts[1].1), "{what}");
+                for (_, b) in &texts {
+                    assert!(
+                        b.right() <= l.resources.right() && b.bottom() <= l.resources.bottom(),
+                        "{what} leaves {:?}",
+                        l.resources
+                    );
+                }
+                let (_, power) = texts.iter().find(|(t, _)| *t == whole).unwrap();
+                let sign = if used > 1000 {
+                    sign_side(&f.look, l.scale)
+                } else {
+                    0.0
+                };
+                assert!(power.x >= l.power.x + sign, "{what}");
+            }
+        }
+    }
+}
+
+/// S4 of the second review: the tooltip stands centred over the tile it is about, and is kept between
+/// the deck's edges for the outer columns; the second row and a scrolled tab count from their own tile.
+#[test]
+fn the_tooltip_stands_over_its_tile() {
+    let f = fixture();
+    let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
+    let (items, words) = (model.items.clone(), model.waiting_words.clone());
+    for _ in 0..3 {
+        model.items.extend(items.clone());
+        model.waiting_words.extend(words.clone());
+    }
+    let mut clamped = 0;
+    for size in [(1280, 720), (1920, 1080)] {
+        let l = lay(&f, size);
+        for scroll in [0, 1] {
+            for n in 0..l.visible_slots() {
+                let tile = l.slot(n);
+                let mut state = SidebarState {
+                    scroll,
+                    ..SidebarState::default()
+                };
+                let mut ui = Ui::new(UiConfig::default());
+                ui.record_texts();
+                let input = at(tile.center().0, tile.center().1);
+                ui.begin_frame(input, size, 1.0);
+                let _ = frame(&mut ui, &input, &mut state, &model, &f.setup());
+                let i = scroll * l.columns + n;
+                let lines =
+                    tooltip_lines(&model.items[i], model.waiting_words[i].as_deref(), &f.look);
+                let (_, name) = ui
+                    .texts()
+                    .find(|(t, b)| {
+                        *t == lines[0].0 && b.bottom() < l.deck.y && b.x > l.deck.x - 9.0
+                    })
+                    .unwrap_or_else(|| panic!("tile {n} at {size:?}"));
+                let pad = (f32::from(f.look.text_pad_px) * l.scale * 2.0).round();
+                let w = tooltip_rect(&ui, &l, tile, &f.look, &lines).w;
+                let free = tile.center().0 - w * 0.5;
+                let want = free.clamp(l.deck.x, l.deck.right() - w);
+                assert!(
+                    (name.x - pad - want).abs() <= 1.0,
+                    "tile {n} at {size:?}, scroll {scroll}: {} for {want}",
+                    name.x - pad
+                );
+                clamped += usize::from(free > l.deck.right() - w);
+            }
+        }
+    }
+    // (The rail plates left of the grid leave the first column its room.)
+    assert!(clamped > 0);
 }

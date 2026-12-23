@@ -2519,7 +2519,7 @@ impl Runner {
     }
 
     /// The lines of the queue readout of the selected factory (WP6.5).
-    fn production_lines(&self) -> Vec<(String, crate::production_view::Tone)> {
+    fn production_lines(&self) -> Vec<crate::production_view::Line> {
         if self.replay.is_some() {
             return Vec::new();
         }

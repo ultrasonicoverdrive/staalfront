@@ -522,7 +522,7 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, slot0.w - 20.0, 14.0);
     assert_eq!(count_in(&on, band, ink, 40), 0, "label ink under the sign");
     // WP11.17i: on a compact 52 px tile with a count badge and the loop sign, the label RIFLE would meet
-    // the badge, so it gives way (`draw_tile_back`): none of it is drawn, and the name is the tooltip's.
+    // the badge, so it gives way (`draw_tile_under`): none of it is drawn, and the name is the tooltip's.
     let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, slot0.w - 2.0, 20.0);
     let label_ink = count_in(&on, below, ink, 40);
     assert!(

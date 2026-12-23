@@ -124,8 +124,9 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
     let stats = || HudStats {
         selected: 1,
         build_line: Some("Power plant: choose a place".to_owned()),
-        production: vec![(
-            "Rifleman 40 %".to_owned(),
+        production: vec![sf_game::production_view::Line::new(
+            sf_game::production_view::Part::Status,
+            "Rifleman 40 %",
             sf_game::production_view::Tone::Plain,
         )],
         sidebar: Some(sidebar::model(

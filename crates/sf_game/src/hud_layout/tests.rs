@@ -48,7 +48,7 @@ fn the_blocks_stand_where_the_table_says() {
     let l = at(1536, 864, 1.0);
     assert!(l.compact);
     assert_eq!(l.minimap.unwrap().block, r(8.0, 632.0, 216.0, 224.0));
-    assert_eq!(l.selection_slot, Some(r(232.0, 720.0, 440.0, 136.0)));
+    assert_eq!(l.selection_slot, Some(r(232.0, 692.0, 440.0, 164.0)));
     assert_eq!(l.deck, r(996.0, 696.0, 532.0, 160.0));
     assert_eq!(l.resources, r(1264.0, 8.0, 264.0, 32.0));
     assert_eq!(l.mission, r(8.0, 8.0, 240.0, 18.0));
@@ -62,7 +62,7 @@ fn the_blocks_stand_where_the_table_says() {
     // 1280 x 720 (the e2e size): compact, the slot narrowed to leave 300 open.
     let l = at(1280, 720, 1.0);
     assert_eq!(l.deck, r(740.0, 552.0, 532.0, 160.0));
-    assert_eq!(l.selection_slot, Some(r(232.0, 576.0, 208.0, 136.0)));
+    assert_eq!(l.selection_slot, Some(r(232.0, 548.0, 208.0, 164.0)));
     assert_eq!(l.deck.x - l.selection_slot.unwrap().right(), 300.0);
 }
 
@@ -175,14 +175,14 @@ fn coverage_stays_under_the_budget() {
     let big = cover(&at(1920, 1080, 1.0));
     let small = cover(&at(1536, 864, 1.0));
     // Measured with the shipped numbers: minimap block + slot + deck + resources, 267,456 of
-    // 2,073,600 px, and 201,792 of 1,327,104 px.
+    // 2,073,600 px, and 214,112 of 1,327,104 px.
     assert!(
         (0.1285..0.1295).contains(&big),
         "1920 x 1080 covers {:.2} %",
         big * 100.0
     );
     assert!(
-        (0.151..0.153).contains(&small),
+        (0.1605..0.162).contains(&small),
         "1536 x 864 covers {:.2} %",
         small * 100.0
     );
@@ -195,7 +195,8 @@ fn the_open_middle_is_at_least_300() {
     for scale in SCALES {
         for (w, h) in SIZES {
             let l = at(w, h, scale);
-            if let Some(s) = l.selection_slot {
+            let s = l.selection_slot.unwrap();
+            if s.x > l.minimap.unwrap().block.x {
                 assert!(
                     l.deck.x - s.right() >= (300.0 * l.scale).round(),
                     "{w}x{h} scale {scale}: open middle {}",
@@ -205,9 +206,15 @@ fn the_open_middle_is_at_least_300() {
             }
         }
     }
-    // 800 x 600: no room for a slot, and none is offered.
-    assert_eq!(at(800, 600, 1.0).selection_slot, None);
-    // Without a minimap there is no slot beside it.
+    // 800 x 600 and 1280 x 720 at UI scale 2 (laid out at 720 / 440): no room beside the minimap block,
+    // so the slot stands over it, as wide as the block.
+    let l = at(800, 600, 1.0);
+    assert_eq!(l.selection_slot, Some(r(8.0, 196.0, 216.0, 164.0)));
+    let l = at(1280, 720, 2.0);
+    let (s, m) = (l.selection_slot.unwrap(), l.minimap.unwrap().block);
+    assert_eq!((s.x, s.w, s.bottom()), (m.x, m.w, m.y - 13.0));
+    assert!(s.h >= 150.0 * l.scale, "{s:?}");
+    // Without a minimap there is no slot.
     let l = layout(
         Rect::new(0.0, 0.0, 1920.0, 1080.0),
         1.0,

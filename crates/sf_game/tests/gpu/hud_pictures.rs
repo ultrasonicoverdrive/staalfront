@@ -34,7 +34,7 @@ use sf_render::{
     Camera, CameraConfig, FrameView, Frustum, GpuOptions, Ground, IconAtlas, Instancer, ModelSet,
     Renderer, Style, TerrainGround,
 };
-use sf_sim::{EntityId, Kind, PlayerId, World};
+use sf_sim::{Cell, EntityId, FactoryStatus, FactoryView, Kind, PlayerId, QueueItem, World};
 use sf_ui::UiInput;
 
 const P0: PlayerId = PlayerId(0);
@@ -252,16 +252,33 @@ impl Scene {
                 Some(("rifleman", 100, 60)),
                 &name,
             ),
-            State::FullQueue | State::Tooltip => vec![
-                (
-                    "Vehicle factory: waiting for credits".to_owned(),
-                    production_view::Tone::Warn,
-                ),
-                (
-                    "1. light tank  40%".to_owned(),
-                    production_view::Tone::Accent,
-                ),
-            ],
+            State::FullQueue | State::Tooltip => {
+                // A full queue of the vehicle factory, waiting for credits.
+                let kind = |id: &str| Kind(self.defs.kind_of(id).unwrap());
+                let queue = [
+                    "light_tank",
+                    "light_tank",
+                    "light_tank",
+                    "harvester",
+                    "light_tank",
+                ];
+                let view = FactoryView {
+                    queue: queue
+                        .map(|id| QueueItem {
+                            kind: kind(id),
+                            free: false,
+                        })
+                        .to_vec(),
+                    front_permille: 400,
+                    front_ticks: 80,
+                    status: FactoryStatus::WaitingForMoney,
+                    rally: Some(Cell::new(34, 60)),
+                    repeat: false,
+                    front_paid: 320,
+                };
+                let next = Some(("harvester", 1400, 300));
+                production_view::panel_lines("vehicle factory", Some(&view), next, &name)
+            }
             _ => Vec::new(),
         };
         HudStats {
@@ -428,6 +445,7 @@ fn the_hud_in_four_states_at_two_sizes() {
         }
     }
     if saving() {
+        Window::new(scene, (1280, 720), 2.0).shoot(scene, State::FullQueue, "ui_scale_2");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
     }

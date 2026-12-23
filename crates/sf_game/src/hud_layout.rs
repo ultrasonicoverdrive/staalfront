@@ -16,8 +16,8 @@
 //! * **Metrics.** A frame lower than 900 logical pixels takes the compact metrics.
 //! * **Fit.** The HUD is laid out at `min(scale, window_w / 780, window_h / 440)`: a window too small
 //!   for the HUD at the chosen UI scale makes the HUD stop growing instead of overlapping.
-//! * **Slot.** The selection slot is narrowed to leave 300 logical pixels of open middle and left
-//!   out when it would be under 160.
+//! * **Slot.** The selection slot is narrowed to leave 300 logical pixels of open middle; when it
+//!   would be under 160 wide there (a large UI scale) it stands over the minimap block instead.
 
 use sf_data::hud_look::{Deck, HudLook, Metrics};
 use sf_render::Camera;
@@ -127,7 +127,8 @@ pub struct HudLayout {
     pub metrics: Metrics,
     /// The minimap block; `None` in a scene without a minimap.
     pub minimap: Option<MinimapBlock>,
-    /// The selection slot; `None` when the window has no room for it (or no minimap beside it).
+    /// The selection slot, beside the minimap block or, without room there, over it; `None` without
+    /// a minimap.
     pub selection_slot: Option<Rect>,
     /// The build deck.
     pub deck: Rect,
@@ -237,14 +238,23 @@ pub fn layout(
         }
     });
 
-    let selection_slot = minimap.map(|m| m.block).and_then(|m| {
+    let mission = Rect::new(
+        frame.x + margin,
+        frame.y + margin,
+        r(metrics.mission.width_px),
+        r(metrics.mission.line_px),
+    );
+    let selection_slot = minimap.map(|m| m.block).map(|m| {
         let x = m.right() + gutter;
         let room = deck.x - r(look.open_middle_min_px) - x;
         let w = r(metrics.slot.width_px).min(room.floor());
-        (w >= r(look.slot_min_px)).then(|| {
-            let h = r(metrics.slot.height_px);
-            Rect::new(x, frame.bottom() - margin - h, w, h)
-        })
+        let h = r(metrics.slot.height_px);
+        if w >= r(look.slot_min_px) {
+            return Rect::new(x, frame.bottom() - margin - h, w, h);
+        }
+        let bottom = m.y - gutter;
+        let h = h.min(bottom - (mission.bottom() + gutter)).max(0.0);
+        Rect::new(m.x, bottom - h, m.w, h)
     });
 
     let resources = {
@@ -254,12 +264,6 @@ pub fn layout(
         );
         Rect::new(frame.right() - margin - w, frame.y + margin, w, h)
     };
-    let mission = Rect::new(
-        frame.x + margin,
-        frame.y + margin,
-        r(metrics.mission.width_px),
-        r(metrics.mission.line_px),
-    );
     // The notice strip is centred on the frame, narrowed to the space between the two top clusters.
     let notice = {
         let (lo, hi) = (mission.right() + gutter, resources.x - gutter);
@@ -292,6 +296,10 @@ pub fn layout(
 /// The camera focus that puts `target` (a ground point, the camera's own units) in the middle of
 /// `play` instead of the middle of the window: `target` less the ground distance between the two
 /// centres. Without a ground point under a centre (the camera looks at the sky) it is `target`.
+///
+/// The offset is measured on the terrain under the view as it is, so it is exact on flat ground; on
+/// hills the target lands off the middle by what the height differs, some metres, and while the
+/// minimap is dragged that error changes with the ground under the view.
 pub fn focus_for(camera: &Camera, target: DVec2, play: Rect, window: Rect) -> DVec2 {
     let centre = |r: Rect| DVec2::new(f64::from(r.x + r.w * 0.5), f64::from(r.y + r.h * 0.5));
     match (

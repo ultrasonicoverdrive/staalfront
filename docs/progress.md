@@ -5567,3 +5567,5 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
 * **Fix round.** Pictures have two atlas blocks for the whole run and are filtered again once a changed well stands still; signs and dashes beside the bar
   colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
+* **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
+  the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.

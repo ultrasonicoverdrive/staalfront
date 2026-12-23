@@ -287,6 +287,13 @@ impl Ui {
         self.scale
     }
 
+    /// Draws what follows in this frame at `scale` instead of the configured one, and returns the
+    /// scale that was in force: for a HUD that is laid out smaller than asked to fit its window.
+    /// [`Ui::begin_frame`] sets the configured scale again.
+    pub fn set_frame_scale(&mut self, scale: f32) -> f32 {
+        std::mem::replace(&mut self.scale, scale)
+    }
+
     /// The window as a rectangle in physical pixels.
     pub fn screen(&self) -> Rect {
         self.screen

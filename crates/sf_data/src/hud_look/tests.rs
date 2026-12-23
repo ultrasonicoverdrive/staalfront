@@ -72,7 +72,7 @@ fn the_shipped_look_is_pinned() {
         ),
         (216, 24, 200, (60, 20))
     );
-    assert_eq!((c.slot.width_px, c.slot.height_px), (440, 136));
+    assert_eq!((c.slot.width_px, c.slot.height_px), (440, 164));
     let d = c.deck;
     assert_eq!(
         (d.pad_px, d.rail_plate_px, d.rail_gap_px, d.rail_to_grid_px),
@@ -98,7 +98,7 @@ fn the_shipped_look_is_pinned() {
         (264, 32, 8, 116)
     );
     assert_eq!((c.mission.width_px, c.mission.line_px), (240, 18));
-    assert_eq!((c.notice.width_px, c.notice.line_px), (420, 24));
+    assert_eq!((c.notice.width_px, c.notice.line_px), (480, 24));
 }
 
 /// The metric set switches at the logical height of `compact_below_px`, and only there.

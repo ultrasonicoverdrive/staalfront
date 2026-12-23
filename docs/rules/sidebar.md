@@ -113,9 +113,8 @@ needs no code change). Roles without a picture follow after those that have one,
 Everything is read from the snapshot of the simulation; nothing is counted in the presentation.
 
 * The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **price** in
-  credits (bottom left; since WP11.17i in the main text colour on a dark strip). An item with a rendered picture names itself in the strip instead: its short name on the
-  right of the price line while nothing else stands there (idle), cut short with "..." when the room is narrower
-  (`every_pictured_tile_names_its_item`).
+  credits (bottom left; since WP11.17i in the main text colour on a dark strip). The name of an item with a rendered picture is in the
+  tooltip only (WP11.17i, `hud.md`): the tile has no room for it.
 * **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
   (`the_progress_bar_is_as_long_as_the_progress_and_turns_to_the_waiting_colour`), and the percentage on the right
   of the price line.
@@ -225,10 +224,8 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   `a_picture_and_its_mask_fill_the_well`, `hud::tests::the_pictures_follow_the_size_of_the_well`).
   The well is not filled with the role's colour and **no label is drawn over a picture**
   (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`): over a bright picture a label read at about 1.4:1.
-  The short name stands in the strip instead, right of the price, in `text` on `tile_back` (4.5:1 or more, the pair
-  of `the_sidebar_colours_are_the_theme_s_and_readable`), while the item is idle; the percentage or the words of a
-  waiting item take its place (fix round of WP11.17h, `every_pictured_tile_names_its_item`; with the pictures
-  `no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs too).
+  The name stands in the tooltip (`hud.md`, "The deck"); the strip has the price and, right of it, the percentage, the sign
+  or the words of a waiting item (`no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs with the pictures too).
 * **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in its
   bottom-left corner: rifleman, scout and engineer models look alike at tile size, their signs do not
   (`an_infantry_picture_carries_its_role_glyph`).
@@ -265,7 +262,7 @@ the same quad count with 0 and with 5,000 extra entities) and has an `--ignored`
 Click sounds (audio is another work package) (menus and settings exist since
 WP11.5a: `menus.md`; the UI scale of the settings multiplies everything here, the sidebar keeps out of the edge band at every
 scale it offers, and while a menu is open the sidebar is built blind: no hover, no click); a hand-made picture (the pictures are rendered from the models since WP11.17h);
-a tooltip with the full name and the build time (WP11.17j; the tile shows the short name and the price); hotkeys for the tabs;
+hotkeys for the tabs;
 a rally-point button (the rally point is set by right-click since WP6.9, `production.md`); showing the other factories' queues (an item shows its primary factory's queue only); a
 second queue for structures (a structure is placed at once and goes up where it stands, WP6.2/WP6.3); a faction
 other than the local seat's (the catalog is built for the faction of `LOCAL_PLAYER`).

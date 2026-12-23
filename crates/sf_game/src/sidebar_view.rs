@@ -272,7 +272,14 @@ pub fn frame_in(
         && let Some(Hit::Item(i)) = lay.hit(x, y, state.scroll, model.items.len())
     {
         let words = model.waiting_words[i].as_deref();
-        draw_tooltip(ui, &lay, &model.items[i], words, look);
+        let first = sidebar_layout::clamp_scroll(
+            state.scroll,
+            model.items.len(),
+            lay.columns,
+            lay.rows_visible,
+        );
+        let tile = lay.slot(i - first * lay.columns);
+        draw_tooltip(ui, &lay, tile, &model.items[i], words, look);
     }
 
     // The clicks. A press on a tab shows it; a press on an item is its action.
@@ -363,9 +370,21 @@ fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLoo
                 lay.power.h,
             );
             ui.fill(fill, color(if low { c.power_low } else { c.power_fill }));
+            // Low power has the sign of the tiles too, left of the numbers, so the colour does not
+            // stand alone.
+            let mut room = lay.power;
+            if low {
+                let pad = (f32::from(look.text_pad_px) * lay.scale).round();
+                let side = sign_side(look, lay.scale);
+                let y = (room.y + (room.h - side) * 0.5).round();
+                for part in StateSign::Slow.parts(Rect::new(room.x + pad, y, side, side)) {
+                    ui.fill(part, color(c.text));
+                }
+                room = Rect::new(room.x + pad + side, room.y, room.w - pad - side, room.h);
+            }
             let text = format!("{}: {}/{}", look.words.power, reading.used, reading.made);
-            let text = ui.shorten_in(Face::Display, &text, px, lay.power.w);
-            centered(ui, Face::Display, lay.power, &text, px, color(c.text));
+            let text = ui.shorten_in(Face::Display, &text, px, room.w);
+            centered(ui, Face::Display, room, &text, px, color(c.text));
         }
     }
 }
@@ -618,6 +637,11 @@ impl StateSign {
     }
 }
 
+/// The side of the square a [`StateSign`] stands in, pixels.
+fn sign_side(look: &SidebarLook, scale: f32) -> f32 {
+    (f32::from(look.state_sign_px) * scale).round().max(4.0)
+}
+
 /// The gaps that break the filled part (`fill` pixels) of the bar `bar` into dashes: `dash.0` logical
 /// pixels on, `dash.1` off.
 fn dash_gaps(bar: Rect, fill: f32, dash: (u16, u16), scale: f32) -> Vec<Rect> {
@@ -711,7 +735,7 @@ fn draw_tile(
             let at = (x, centred(h));
             ui.text_face_at(Face::Display, at, &text, small, color(text_color), 0.0);
         } else if let Some(sign) = StateSign::of(item) {
-            let side = (f32::from(look.state_sign_px) * scale).round().max(4.0);
+            let side = sign_side(look, scale);
             let at = Rect::new(rect.right() - pad - side, centred(side), side, side);
             for part in sign.parts(at) {
                 ui.fill(part, color(c.warn));
@@ -777,12 +801,13 @@ pub(crate) fn tooltip_lines(
     lines
 }
 
-/// The size and place of the tooltip of `lines` over the deck: right-aligned with the deck, its
-/// lower edge a tile gap over the deck's top edge, so it never covers the deck, the minimap or the
-/// selection slot (the deck's left edge is at least 300 px from the slot).
+/// The size and place of the tooltip of `lines` for the item in `tile`: centred on the tile, kept
+/// between the deck's left and right edges, its lower edge a tile gap over the deck's top edge, so
+/// it never covers the deck, the minimap or a selection slot beside it.
 pub(crate) fn tooltip_rect(
     ui: &Ui,
     lay: &Layout,
+    tile: Rect,
     look: &SidebarLook,
     lines: &[(String, bool)],
 ) -> Rect {
@@ -800,7 +825,10 @@ pub(crate) fn tooltip_rect(
     }
     let (w, h) = (w + 2.0 * pad, h + 2.0 * pad);
     Rect::new(
-        (lay.deck.right() - w).round(),
+        (tile.x + (tile.w - w) * 0.5)
+            .min(lay.deck.right() - w)
+            .max(lay.deck.x)
+            .round(),
         (lay.deck.y - lay.parts.tile_gap * 2.0 - h).round(),
         w,
         h,
@@ -809,9 +837,16 @@ pub(crate) fn tooltip_rect(
 
 /// The tooltip over the deck while the cursor is on a tile: a canvas plate (it does not take the
 /// pointer, the tile under the cursor stays the one it is on).
-fn draw_tooltip(ui: &mut Ui, lay: &Layout, item: &Item, words: Option<&str>, look: &SidebarLook) {
+fn draw_tooltip(
+    ui: &mut Ui,
+    lay: &Layout,
+    tile: Rect,
+    item: &Item,
+    words: Option<&str>,
+    look: &SidebarLook,
+) {
     let lines = tooltip_lines(item, words, look);
-    let rect = tooltip_rect(ui, lay, look, &lines);
+    let rect = tooltip_rect(ui, lay, tile, look, &lines);
     ui.plate(rect, MaterialKind::Canvas, Color::WHITE);
     let c = &look.colors;
     let pad = (f32::from(look.text_pad_px) * lay.scale * 2.0).round();

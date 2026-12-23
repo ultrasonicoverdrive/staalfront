@@ -24,7 +24,7 @@
     // that ratio and the window's height; a narrower window is its own frame.
     frame_ratio: (16, 9),
     // The open middle between the selection slot and the deck is at least this wide; a slot is
-    // narrowed to keep it and left out when it would be narrower than `slot_min_px`.
+    // narrowed to keep it, and stands over the minimap block when it would be narrower than `slot_min_px`.
     open_middle_min_px: 300,
     slot_min_px: 160,
     // The most the standing blocks may cover of the window at scale 1, in permille: at 1920 x 1080
@@ -79,7 +79,7 @@
     ),
     compact: (
         minimap: (width_px: 216, strip_px: 24, map_px: 200, toggle_px: (60, 20)),
-        slot: (width_px: 440, height_px: 136),
+        slot: (width_px: 440, height_px: 164),
         deck: (
             pad_px: 5,
             rail_plate_px: (70, 46),
@@ -95,6 +95,6 @@
         ),
         resources: (width_px: 264, height_px: 32, pad_px: 8, power_width_px: 116),
         mission: (width_px: 240, line_px: 18),
-        notice: (width_px: 420, line_px: 24),
+        notice: (width_px: 480, line_px: 24),
     ),
 )
