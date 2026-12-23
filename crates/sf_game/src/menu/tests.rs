@@ -608,6 +608,39 @@ fn the_accessibility_page_sets_the_ui_scale_and_the_player_colours() {
     assert!(!colours[0].selected && colours[1].selected);
 }
 
+/// WP11.17i part two: "HUD position" is the last row of the accessibility page, so no row above it moves,
+/// and its two choices set `hud_edges`.
+#[test]
+fn the_hud_position_row_is_last_on_the_accessibility_page_and_sets_the_setting() {
+    let mut m = menu();
+    m.open_pause();
+    click(&mut m, Item::OpenSettings);
+    click(&mut m, Item::Page(Page::Accessibility));
+    let a = model(&m);
+    let labels: Vec<&str> = a
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Setting { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, ["UI scale", "Player colours", "HUD position"]);
+    let hud = row(&a, "HUD position");
+    assert_eq!(texts(hud), ["Centred", "Screen edges"]);
+    assert!(hud[0].selected && !hud[1].selected);
+    assert_eq!(
+        click(&mut m, Item::SetHudEdges(true)),
+        [Outcome::Changed(Change::HudEdges)]
+    );
+    assert!(m.settings().hud_edges);
+    let a = model(&m);
+    let hud = row(&a, "HUD position");
+    assert!(!hud[0].selected && hud[1].selected);
+    click(&mut m, Item::SetHudEdges(false));
+    assert!(!m.settings().hud_edges);
+}
+
 /// All the rows of the key list, from every page.
 fn all_key_rows(m: &mut Menu, fit: Fit) -> Vec<(String, Vec<Control>)> {
     let mut out = Vec::new();

@@ -56,6 +56,10 @@ pub struct Settings {
     /// The factor the UI is drawn at (the window's DPI factor is applied on top).
     pub ui_scale: f32,
     pub palette: PaletteChoice,
+    /// "HUD position" (WP11.17i part two): `false` = the HUD stands in the centred 16:9 frame on a
+    /// window wider than that, `true` = at the edges of the whole window. A host setting; it changes
+    /// nothing in the simulation. Only has an effect on a window wider than 16:9.
+    pub hud_edges: bool,
     /// The keys the player changed: the whole binding list of each such action, over `input.ron`.
     pub keys: BTreeMap<Action, Vec<Binding>>,
     /// The volumes and the original Red Alert audio switch (WP11.5b).
@@ -78,6 +82,7 @@ impl Default for Settings {
             vsync: d.vsync,
             ui_scale: d.ui_scale,
             palette: d.palette,
+            hud_edges: false,
             keys: BTreeMap::new(),
             sound: SoundSettings::default(),
             ai_level: None,

@@ -48,6 +48,18 @@
         // The header of the selection slot: "3 selected", or "inspecting" for an enemy unit.
         selected: "selected",
         inspecting: "inspecting",
+        // The tag of a readout that is the first of several selected: "first of 3 selected".
+        first_of: "first of {n} selected",
+        // The tag of something that is not ours.
+        enemy: "enemy",
+        // What a unit is doing, one word each, in the selection panel.
+        idle: "idle",
+        moving: "moving",
+        attacking: "attacking",
+        holding: "holding",
+        guarding: "guarding",
+        // What a harvester carries.
+        cargo: "cargo {held} / {capacity}",
     ),
 
     full: (

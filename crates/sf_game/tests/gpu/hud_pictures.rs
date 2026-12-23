@@ -63,12 +63,41 @@ fn save(name: &str, img: &Rgba8) {
 enum State {
     Nothing,
     Factory,
+    /// A group of the player's mobile units of at least two kinds.
     Units,
+    /// One unit.
+    OneUnit,
     FullQueue,
     /// [`State::FullQueue`] with the pointer on a tile that waits for credits.
     Tooltip,
     /// More items than the deck shows, one row scrolled.
     LongTab,
+}
+
+/// The vehicle factory's full queue of the pictures, waiting for credits.
+fn full_queue_view(scene: &Scene) -> Option<FactoryView> {
+    let kind = |id: &str| Kind(scene.defs.kind_of(id).unwrap());
+    let queue = [
+        "light_tank",
+        "light_tank",
+        "light_tank",
+        "harvester",
+        "light_tank",
+    ];
+    Some(FactoryView {
+        queue: queue
+            .map(|id| QueueItem {
+                kind: kind(id),
+                free: false,
+            })
+            .to_vec(),
+        front_permille: 400,
+        front_ticks: 80,
+        status: FactoryStatus::WaitingForMoney,
+        rally: Some(Cell::new(34, 60)),
+        repeat: false,
+        front_paid: 320,
+    })
 }
 
 struct Scene {
@@ -185,6 +214,33 @@ impl Scene {
         r
     }
 
+    /// The player's mobile units, ascending by id.
+    fn own_units(&self, snap: &SimSnapshot) -> Vec<EntityId> {
+        snap.views()
+            .iter()
+            .filter(|v| v.owner == P0)
+            .filter(|v| {
+                sf_game::selection::facts(snap, v.id)
+                    .is_some_and(|f| f.class == sf_sim::UnitClass::Mobile)
+            })
+            .map(|v| v.id)
+            .collect()
+    }
+
+    /// The selection panel the game builds for `ids` ([`sf_game::selection_panel::build`]).
+    fn panel(
+        &self,
+        snap: &SimSnapshot,
+        ids: &[EntityId],
+    ) -> Option<sf_game::selection_panel::Panel> {
+        let mut selection = sf_game::selection::Selection::new(P0);
+        for (i, &id) in ids.iter().enumerate() {
+            selection.click(snap, Some(id), i > 0);
+        }
+        let words = &sf_game::hud_layout::shipped_look().words;
+        sf_game::selection_panel::build(snap, &selection, words, &|k| self.catalog.name_of(k))
+    }
+
     /// The first own entity of the role `name`.
     fn own(&self, name: &str) -> EntityId {
         let kind = Kind(self.defs.kind_of(name).unwrap());
@@ -198,6 +254,7 @@ impl Scene {
 
     fn stats(&self, snap: &SimSnapshot, state: State) -> HudStats {
         let barracks = self.own("barracks");
+        let units = self.own_units(snap);
         let selected: &[EntityId] = match state {
             State::Factory | State::FullQueue | State::Tooltip => &[barracks],
             _ => &[],
@@ -254,37 +311,38 @@ impl Scene {
             ),
             State::FullQueue | State::Tooltip => {
                 // A full queue of the vehicle factory, waiting for credits.
-                let kind = |id: &str| Kind(self.defs.kind_of(id).unwrap());
-                let queue = [
-                    "light_tank",
-                    "light_tank",
-                    "light_tank",
-                    "harvester",
-                    "light_tank",
-                ];
-                let view = FactoryView {
-                    queue: queue
-                        .map(|id| QueueItem {
-                            kind: kind(id),
-                            free: false,
-                        })
-                        .to_vec(),
-                    front_permille: 400,
-                    front_ticks: 80,
-                    status: FactoryStatus::WaitingForMoney,
-                    rally: Some(Cell::new(34, 60)),
-                    repeat: false,
-                    front_paid: 320,
-                };
+                let view = full_queue_view(self);
                 let next = Some(("harvester", 1400, 300));
-                production_view::panel_lines("vehicle factory", Some(&view), next, &name)
+                production_view::panel_lines("vehicle factory", view.as_ref(), next, &name)
             }
             _ => Vec::new(),
         };
+        let panel = match state {
+            State::Factory => self.panel(snap, &[barracks]),
+            State::Units => self.panel(snap, &units),
+            State::OneUnit => self.panel(snap, &units[..1]),
+            State::FullQueue | State::Tooltip => {
+                // The vehicle factory of the full queue is made up: the panel takes the queue from the same
+                // function the game uses for a snapshot's factory.
+                let kind = |id: &str| Kind(self.defs.kind_of(id).unwrap());
+                let mut panel = self.panel(snap, &[barracks]);
+                if let (Some(sf_game::selection_panel::Panel::One(one)), Some(view)) =
+                    (&mut panel, full_queue_view(self))
+                {
+                    one.kind = kind("vehicle_factory");
+                    one.name = name(one.kind);
+                    one.health = Some((1500, 1800));
+                    one.queue = Some(sf_game::selection_panel::queue_of(&view, &name));
+                }
+                panel
+            }
+            _ => None,
+        };
         HudStats {
+            panel,
             selected: match state {
                 State::Nothing | State::LongTab => 0,
-                State::Units => 5,
+                State::Units => units.len() as u32,
                 _ => 1,
             },
             build_line: (state == State::FullQueue)
@@ -359,6 +417,43 @@ impl Window {
         }
     }
 
+    /// The same frame as [`Window::shoot`] with `--no-hud` on: the picture is the world's, pixel for pixel,
+    /// and the HUD has drawn nothing.
+    fn shoot_hidden(&mut self, scene: &Scene, state: State, name: &str) {
+        let snap = SimSnapshot::capture(&scene.world);
+        let stats = scene.stats(&snap, state);
+        self.hud.set_hidden(true);
+        let pointer = UiInput {
+            cursor: Some((self.size.0 as f32 * 0.4, self.size.1 as f32 * 0.4)),
+            ..UiInput::default()
+        };
+        self.hud.frame_from(
+            pointer,
+            self.size,
+            self.scale,
+            &mut self.camera,
+            &snap,
+            &GhostBook::new(),
+            stats,
+            None,
+        );
+        let img = self.hud.draw_to_image(&mut self.r).expect("render");
+        self.hud.set_hidden(false);
+        save(
+            &format!("hud_{name}_{}x{}.png", self.size.0, self.size.1),
+            &img,
+        );
+        for (x, y) in [
+            (10, 10),
+            (self.size.0 - 10, 10),
+            (100, self.size.1 - 100),
+            (self.size.0 - 100, self.size.1 - 100),
+        ] {
+            assert_eq!(img.pixel(x, y), self.world.pixel(x, y), "{name}: {x},{y}");
+        }
+        assert_eq!(img, self.world, "{name}: no HUD, the world as it is");
+    }
+
     /// The HUD in `state` over the match, checked and saved under `name`.
     fn shoot(&mut self, scene: &Scene, state: State, name: &str) {
         let snap = SimSnapshot::capture(&scene.world);
@@ -431,7 +526,8 @@ fn the_hud_in_four_states_at_two_sizes() {
     let four = [
         (State::Nothing, "nothing_selected"),
         (State::Factory, "factory_selected"),
-        (State::Units, "units_selected"),
+        (State::OneUnit, "one_unit"),
+        (State::Units, "mixed_group"),
         (State::FullQueue, "full_queue"),
     ];
     for size in [(1280, 720), (1920, 1080)] {
@@ -445,7 +541,11 @@ fn the_hud_in_four_states_at_two_sizes() {
         }
     }
     if saving() {
+        // `--no-hud`: the same match and selection without a HUD.
+        let mut win = Window::new(scene, (1920, 1080), 1.0);
+        win.shoot_hidden(scene, State::Units, "no_hud");
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::FullQueue, "ui_scale_2");
+        Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
     }

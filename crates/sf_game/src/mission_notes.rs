@@ -147,13 +147,17 @@ fn color(c: (u8, u8, u8, u8)) -> Color {
 
 /// Draws the panel with `lines` (oldest first) on `ui`, top left at `rect` (the HUD's mission
 /// cluster) and `rect.w` wide, each message wrapped to that width; nothing for no lines. `scale` is
-/// the HUD's scale. Returns the box it drew, `None` for no lines.
+/// the HUD's scale. With a `max_bottom` the box ends there at the latest: the oldest messages go first,
+/// and a last message that is still too tall loses its last rows (the one that is left ends in "..."),
+/// but one row always stays (WP11.17i part two: the selection slot under it keeps room for two rows of
+/// its readout). Returns the box it drew, `None` for no lines.
 pub fn draw_in(
     ui: &mut Ui,
     lines: &[String],
     look: &MissionLook,
     rect: Rect,
     scale: f32,
+    max_bottom: Option<f32>,
 ) -> Option<Rect> {
     if lines.is_empty() {
         return None;
@@ -168,13 +172,39 @@ pub fn draw_in(
         .iter()
         .map(|l| crate::menu_view::wrap(l, room, &|t| ui.measure_px(t, px).0))
         .collect();
-    let rows: Vec<&String> = wrapped.iter().flatten().collect();
+    let inner_of = |ui: &Ui, rows: &[&String]| {
+        rows.iter().map(|l| ui.measure_px(l, px).1).sum::<f32>()
+            + gap * (rows.len().saturating_sub(1)) as f32
+    };
+    let allowed = max_bottom.map(|b| b - rect.y - 2.0 * pad);
+    let too_tall = |ui: &Ui, rows: &[&String]| allowed.is_some_and(|a| inner_of(ui, rows) > a);
+    // The oldest messages first, as whole messages.
+    let mut first = 0;
+    while first + 1 < wrapped.len()
+        && too_tall(ui, &wrapped[first..].iter().flatten().collect::<Vec<_>>())
+    {
+        first += 1;
+    }
+    let mut rows: Vec<&String> = wrapped[first..].iter().flatten().collect();
+    // What is left of one message too tall: its first rows, the last of them cut with "...".
+    let cut = rows.len();
+    while rows.len() > 1 && too_tall(ui, &rows) {
+        rows.pop();
+    }
+    let ellipsis = (rows.len() < cut).then(|| {
+        let last = rows[rows.len() - 1];
+        ui.shorten(&format!("{}...", last.trim_end()), px, room)
+    });
     let heights: Vec<f32> = rows.iter().map(|l| ui.measure_px(l, px).1).collect();
-    let inner = heights.iter().sum::<f32>() + gap * (rows.len().saturating_sub(1)) as f32;
+    let inner = inner_of(ui, &rows);
     let panel = Rect::new(rect.x, rect.y, rect.w, inner + 2.0 * pad);
     ui.fill(panel, color(look.back));
     let mut y = panel.y + pad;
-    for (line, h) in rows.iter().zip(&heights) {
+    for (i, (line, h)) in rows.iter().zip(&heights).enumerate() {
+        let line = match (&ellipsis, i + 1 == rows.len()) {
+            (Some(cut), true) => cut,
+            _ => line,
+        };
         ui.text_px_at(panel.x + pad, y, line, px, color(look.text));
         y += h + gap;
     }

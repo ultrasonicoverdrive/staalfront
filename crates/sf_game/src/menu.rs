@@ -89,6 +89,8 @@ pub enum Item {
     /// The choice with this index in `ui_scales`.
     SetUiScale(usize),
     SetPalette(PaletteChoice),
+    /// "HUD position": at the edges of a wide window (`true`) or in the centred 16:9 frame.
+    SetHudEdges(bool),
     /// Choose this volume, in percent.
     SetVolume(Volume, u8),
     /// Play the test sound at this volume.
@@ -115,6 +117,8 @@ pub enum Change {
     Vsync,
     UiScale,
     Palette,
+    /// The HUD's place on a window wider than 16:9 (WP11.17i part two).
+    HudEdges,
     Keys,
     /// A volume: the audio takes the new mix and the test sound of that slider plays.
     Volume(Volume),
@@ -810,6 +814,10 @@ impl Menu {
                 self.settings.palette = choice;
                 vec![Outcome::Changed(Change::Palette)]
             }
+            Item::SetHudEdges(edges) => {
+                self.settings.hud_edges = edges;
+                vec![Outcome::Changed(Change::HudEdges)]
+            }
             Item::SetVolume(which, percent) => {
                 self.settings.sound.set_volume(which, percent);
                 vec![Outcome::Changed(Change::Volume(which))]
@@ -1140,6 +1148,15 @@ impl Menu {
                     Row::Setting {
                         label: w.player_colours.clone(),
                         controls: vec![standard_button, blind_button],
+                    },
+                    // Last, so no row above it moves (WP11.17i part two).
+                    Row::Setting {
+                        label: w.hud_position.clone(),
+                        controls: vec![
+                            Control::new(&w.hud_centred, Item::SetHudEdges(false))
+                                .chosen(!s.hud_edges),
+                            Control::new(&w.hud_edges, Item::SetHudEdges(true)).chosen(s.hud_edges),
+                        ],
                     },
                 ];
             }

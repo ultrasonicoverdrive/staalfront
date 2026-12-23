@@ -267,6 +267,29 @@ pub fn status_words(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> Str
     }
 }
 
+/// What a factory is doing in few words, the reason first: "waiting: credits". For a full slot, where
+/// the long form ("waiting for credits") would be cut off at its end.
+pub fn status_short(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> String {
+    match status {
+        FactoryStatus::Idle => "idle".to_owned(),
+        FactoryStatus::Building => "building".to_owned(),
+        FactoryStatus::WaitingForMoney => "waiting: credits".to_owned(),
+        FactoryStatus::WaitingForExit => "waiting: exit blocked".to_owned(),
+        FactoryStatus::MissingPrerequisite(k) => format!("needs {}", name(k)),
+        FactoryStatus::Stopped => "stopped".to_owned(),
+        FactoryStatus::NotStanding => "not standing".to_owned(),
+    }
+}
+
+/// The tone of the status line of a factory with `view`.
+pub fn status_tone(view: &FactoryView) -> Tone {
+    if bar_waits(view.status) && !view.queue.is_empty() {
+        Tone::Warn
+    } else {
+        Tone::Plain
+    }
+}
+
 /// The lines of the readout for the factory `title` with `view`: the status; the queue (the front item
 /// with its progress and the credits paid, then the others, equal ones in a row as one line,
 /// "2-4. 3x rifleman"); the rally cell; and last the unit the queue key would add (`next`, with its
@@ -285,13 +308,10 @@ pub fn panel_lines(
             Tone::Plain,
         )),
         Some(v) => {
-            let tone = if bar_waits(v.status) && !v.queue.is_empty() {
-                Tone::Warn
-            } else {
-                Tone::Plain
-            };
             let status = format!("{title}: {}", status_words(v.status, name));
-            lines.push(Line::new(Part::Status, status, tone));
+            // Short, the reason stays and the name gives way: "waiting: credits - vehicle fac...".
+            let brief = format!("{} - {title}", status_short(v.status, name));
+            lines.push(Line::new(Part::Status, status, status_tone(v)).or_brief(brief));
             let mut n = 0;
             while let Some(item) = v.queue.get(n) {
                 let label = name(item.kind);

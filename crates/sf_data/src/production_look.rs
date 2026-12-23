@@ -36,6 +36,40 @@ pub struct ProductionLook {
     pub warn: (u8, u8, u8, u8),
     /// The rally flag.
     pub rally: RallyLook,
+    /// The selection panel in the slot (WP11.17i part two).
+    pub selection: SelectionLook,
+}
+
+/// The selection panel's own numbers and colours (WP11.17i part two): the name, the health bar, the
+/// small texts of a tile and the plates behind them. Sizes are logical pixels (the HUD's scale is
+/// applied on top); the picture and the tile are the build deck's (`hud.ron`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectionLook {
+    /// The size of the name.
+    pub name_px: u16,
+    /// The size of the health numbers, the counts and the percent of a tile.
+    pub small_px: u16,
+    /// The height of a health bar.
+    pub bar_height_px: u16,
+    /// The padding of a small text in a tile, a count chip or a well without a picture.
+    pub text_pad_px: u16,
+    /// The space between two parts of the panel (the picture and the text, two tiles, a bar and
+    /// what is over it).
+    pub gap_px: u16,
+    /// The back of a bar and of a well without a picture.
+    pub back: (u8, u8, u8, u8),
+    /// The chip behind a count over a picture.
+    pub chip: (u8, u8, u8, u8),
+    /// The fill of a health bar above `mid_permille`, between the two, and under `low_permille`.
+    pub good: (u8, u8, u8, u8),
+    pub mid: (u8, u8, u8, u8),
+    pub low: (u8, u8, u8, u8),
+    /// The health, in permille, under which the bar is `mid`, and under which `low`.
+    pub mid_permille: u16,
+    pub low_permille: u16,
+    /// The colour of the name and of the bar of something that is not ours.
+    pub enemy: (u8, u8, u8, u8),
 }
 
 /// The readout panel.
@@ -97,6 +131,16 @@ impl ProductionLook {
         if p.width_px == 0 || p.line_px == 0 || p.text_px == 0 {
             return Err("panel: width_px, line_px and text_px must be above 0".into());
         }
+        let s = &look.selection;
+        if s.name_px == 0 || s.small_px == 0 || s.bar_height_px == 0 {
+            return Err("selection: name_px, small_px and bar_height_px must be above 0".into());
+        }
+        if s.low_permille >= s.mid_permille || s.mid_permille > 1000 {
+            return Err(format!(
+                "selection: low_permille {} must be under mid_permille {}, which is at most 1000",
+                s.low_permille, s.mid_permille
+            ));
+        }
         let r = &look.rally;
         if r.pole_height_px == 0
             || r.pole_width_px == 0
@@ -156,6 +200,28 @@ mod tests {
         );
         assert_eq!(look.rally.line, (255, 240, 150, 255));
         assert_eq!(look.rally.line_width_px, 2);
+        let s = look.selection;
+        assert_eq!(
+            (
+                s.name_px,
+                s.small_px,
+                s.bar_height_px,
+                s.gap_px,
+                s.text_pad_px
+            ),
+            (16, 12, 6, 6, 3)
+        );
+        assert_eq!((s.back, s.chip), ((10, 14, 20, 220), (10, 14, 20, 200)));
+        assert_eq!(
+            (s.good, s.mid, s.low, s.enemy),
+            (
+                (126, 190, 110, 255),
+                (214, 184, 96, 255),
+                (200, 84, 70, 255),
+                (214, 120, 100, 255)
+            )
+        );
+        assert_eq!((s.mid_permille, s.low_permille), (600, 250));
     }
 
     #[test]
@@ -178,6 +244,12 @@ mod tests {
             ProductionLook::parse(&no_text)
                 .unwrap_err()
                 .contains("panel")
+        );
+        let swapped = good.replacen("low_permille: 250", "low_permille: 700", 1);
+        assert!(
+            ProductionLook::parse(&swapped)
+                .unwrap_err()
+                .contains("low_permille")
         );
         assert!(ProductionLook::parse("(bar: 3)").is_err());
         let extra = good.replacen("waiting:", "extra: 1,\n    waiting:", 1);

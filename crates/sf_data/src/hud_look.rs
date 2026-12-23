@@ -110,6 +110,18 @@ pub struct Words {
     pub selected: String,
     /// The header of the selection slot while an enemy unit is inspected.
     pub inspecting: String,
+    /// The tag of a readout that is the first of several selected: "first of 3 selected" (`{n}`).
+    pub first_of: String,
+    /// The tag of something that is not ours.
+    pub enemy: String,
+    /// What a unit is doing, in one word each (the selection panel).
+    pub idle: String,
+    pub moving: String,
+    pub attacking: String,
+    pub holding: String,
+    pub guarding: String,
+    /// What a harvester carries: "cargo 120 / 500" (`{held}`, `{capacity}`).
+    pub cargo: String,
 }
 
 /// The look of the HUD's layout.
@@ -283,6 +295,14 @@ impl HudLook {
             || look.words.dots.is_empty()
             || look.words.selected.is_empty()
             || look.words.inspecting.is_empty()
+            || look.words.first_of.is_empty()
+            || look.words.enemy.is_empty()
+            || look.words.idle.is_empty()
+            || look.words.moving.is_empty()
+            || look.words.attacking.is_empty()
+            || look.words.holding.is_empty()
+            || look.words.guarding.is_empty()
+            || look.words.cargo.is_empty()
         {
             return Err("words must not be empty".into());
         }

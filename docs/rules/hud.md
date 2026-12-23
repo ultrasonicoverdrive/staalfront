@@ -23,7 +23,7 @@ use the same `HudLayout` of the frame (`Hud::layout()`); the tests below call th
   (`Ui::set_frame_scale`). Only the menu over it and the strategic icons keep the UI scale of the settings. At 1280 x 720 and UI scale 2 the
   buttons stand clear of every block and a press reaches one target (`the_result_buttons_stand_clear_of_every_block`).
 * **Open middle.** The selection slot is at most `deck.x - 300 * s - x` wide; between slot and deck at least 300 px stay free for the map. Where that leaves
-  less than 160 * s (UI scale 2 up to 1920 x 1080, 800 x 600) the slot stands over the minimap block, as wide as the block.
+  less than 160 * s (from UI scale 1.25 at 1280 x 720 and 1536 x 864, UI scale 2 up to 1920 x 1080, 800 x 600) the slot stands over the minimap block, as wide as the block.
 * **Coverage.** The standing blocks cover at most 14 % (1920 x 1080) and 16.5 % (1536 x 864); measured 12.90 % and 16.13 %.
 * **Play rectangle.** The window less the deck's height, or the whole window when no deck is drawn (crowd scene, replay:
   `HudLayout::with_deck`); `focus_for` puts a target in its middle (minimap click, group double tap, mission camera).
@@ -97,11 +97,49 @@ The old top bar is gone: the dots toggle lives in the minimap block's strip (sam
 top-centre strip, shortened to its width. The strip is 480 wide in both sets, which at UI scale 1 from 1280 x 720 up holds the replay line, the repair and sale hints and every refusal
 of a structure whole (`the_notice_strip_shows_its_longest_lines_whole`). The replay's line has the tick only while the replay is held, where the viewer steps tick by tick.
 
-## Not done (second part)
+## The selection panel (second part)
 
-The `hud_edges` setting and its menu row, `--no-hud`, the e2e scenario beyond the new coordinates, the `hud_m1_1920.png` golden, the match opening's focus on
-the base through the play rectangle (a start-part line of `runner.rs`, avoided because of open PRs on it), the mission clock (no source), tooltips on tabs
-and rail plates, a tooltip delay, and fallback tiles (no picture) hide their label when it would meet the count badge. Dead data left in `production_look.ron`, `mission_look.ron`, `money_look.ron`
+`selection_panel::build` (pure, from the snapshot, the selection and `hud.ron` words) gives `HudStats::panel`; `selection_panel_view::draw` draws it in the
+slot. The numbers are `production_look.ron` (`selection`, `panel`) and the build deck's own picture well and tile (`hud.ron`); the pictures are the deck's
+atlas blocks, so nothing is read or uploaded for the panel. Still one draw call.
+
+* **One thing** (a unit, a structure, an enemy being inspected). The picture on the left (the deck's well, 1:1; a well without a picture holds the name), on its right
+  the name and the health as a number ("35 / 50") with a bar under them, then the readout rows: what it is doing ("moving", "cargo 4 / 20" for a harvester), and the tag
+  "enemy" in the warning tone for something that is not ours (no orders are shown for it). The bar is green from 60 %, amber from 25 %, red under that
+  (`mid_permille`, `low_permille`); the number says the same, so colour is not the only sign.
+* **A factory.** The same, with its status ("waiting for credits", short "waiting: credits"), the rally cell and the unit on offer as rows, and the queue as small tiles
+  under them: the picture, the item's number at its upper left, for the front item its percent at the lower right and a progress bar under the tile (the waiting
+  colour while the factory waits). The tiles that do not fit are one last tile "+N". The credits paid and the equal-items merge of the text readout are not on the
+  tiles; the text readout stands where the panel does not fit (below).
+* **A group.** "N selected", then a picture for each kind with its count ("3x") at the lower right, the most numerous kind first (equal counts by kind number) and the
+  hit points of the kind as a thin bar under the picture. Two rows of kinds when the slot has the height, else one. What has no place is one last cell "+N"
+  (units, not kinds). A picture is not a button: there is no click behaviour on the panel yet (the game has none for groups either).
+* **Several selected with a factory among them** show the first factory (the lowest id), as before, and say so: "first of 3 selected" (`words.first_of`), in the
+  panel and over the text readout (F3 of the second review).
+* **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width), then
+  the whole panel, and the **text readout of the first part stands in its place** with all its rules ("+N more", the rows that give way). A panel whose readout rows would
+  be only "+N more" does not stand either. So nothing goes without a word: `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word` counts the queued items on the drawn
+  texts (number tiles plus the last tile, or the text readout) at 6 sizes and scales, for 0 to 5 queued.
+* **Status words.** A short status keeps its reason and loses the name first: "waiting: credits - vehicle factory" (F2); the panel has the name in its own row.
+* **Mission lines over the slot (F1).** While something is selected the mission lines are cut so that the slot keeps two rows of readout: the oldest messages go as whole
+  messages, a last message that is still too tall loses its last rows (the row that stays ends in "..."), one row always stays. Without a selection they are not cut.
+  `six_rows_of_mission_text_leave_the_readout_two_rows` (three messages of several rows at UI scale 2, 1280 x 720 and 1536 x 864).
+
+## The opening, the setting, `--no-hud` (second part)
+
+* **The match opens on the base in the middle of the play rectangle**, not of the window: `Runner::opening` holds the base (not for `--focus` and not for a loaded game's
+  camera), and the first frame with a window calls `Runner::apply_opening` once (`a_match_opens_with_its_base_in_the_middle_of_the_play_rectangle`).
+* **`hud_edges`** (`settings.ron`, default false, an old file loads with the default): the row "HUD position: Centred / Screen edges" is the last row of the Accessibility page,
+  so no row above it moves. Applied at once (`Change::HudEdges` to `Hud::set_hud_edges`) and at the start. Only changes a window wider than 16:9
+  (`the_hud_position_setting_moves_the_frame_on_a_wide_window`).
+* **`--no-hud`**: `Hud::frame` builds nothing but the menu (no blocks, no notices, no result banner, no pictures read); the play rectangle is the whole window. The world's own
+  rings and bars stay. `no_hud_draws_nothing_but_the_menu`; the picture `hud_no_hud_1920x1080` is the match pixel for pixel (checked in the GPU test).
+
+## Not done (after the second part)
+
+The e2e scenario beyond the new coordinates, the `hud_m1_1920.png` golden, the mission clock (no source), tooltips on tabs
+and rail plates, a tooltip delay, clicks on the panel (selecting or removing a kind), a cancel by right click on a queue tile, the panel for a structure's power and
+for the enemy's orders, and fallback tiles (no picture) hide their label when it would meet the count badge. Dead data left in `production_look.ron`, `mission_look.ron`, `money_look.ron`
 (`panel.width_px` etc.) and `menu_look.replay.strip_height`.
 
 ## Tests

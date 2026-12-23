@@ -5609,3 +5609,11 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
 * **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
+
+### WP11.17i-2 note: the HUD, second part (23-12-2026, `wp/11.17i-2-hud`)
+
+* **Done.** The selection slot is a panel (`selection_panel` model, `selection_panel_view` drawing): one thing with its picture, name, health and state; a group as pictures with
+  counts; a factory's queue as small tiles with progress; the text readout of the first part stands where the panel does not fit. The second review's F1 (two rows of readout
+  under the mission text), F2 ("waiting: credits" keeps its reason) and F3 ("first of 3 selected"), the F4 text fixes; the match opens with its base in the play rectangle; the `hud_edges`
+  setting and its row; `--no-hud`. Rules: `docs/rules/hud.md`, `docs/rules/menus.md`.
+* **Not done.** Clicks on the panel, the e2e scenario, the golden, tab tooltips; see `hud.md`. Measurements and pictures: the PR body and `docs/screenshots/wp11.17i-2/`.

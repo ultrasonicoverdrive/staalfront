@@ -35,6 +35,25 @@
     text: (225, 230, 240, 255),
     accent: (120, 220, 255, 255),
     warn: (255, 110, 80, 255),
+    // The selection panel in the selection slot (WP11.17i part two, docs/rules/hud.md): the name, the
+    // health bar, the small texts of a tile. The picture and the tile are the build deck's (hud.ron).
+    // The bar is green above `mid_permille`, amber between, red under `low_permille`; the number beside
+    // it says the same, so the colour is never the only sign.
+    selection: (
+        name_px: 16,
+        small_px: 12,
+        bar_height_px: 6,
+        gap_px: 6,
+        text_pad_px: 3,
+        back: (10, 14, 20, 220),
+        chip: (10, 14, 20, 200),
+        good: (126, 190, 110, 255),
+        mid: (214, 184, 96, 255),
+        low: (200, 84, 70, 255),
+        mid_permille: 600,
+        low_permille: 250,
+        enemy: (214, 120, 100, 255),
+    ),
     // The rally flag: a pole and a flag standing on the middle of the cell. The flag of the
     // selected factory has its own colour. `line` and `line_width_px`: the line from the exit cell
     // of a selected factory to its flag (WP6.9).

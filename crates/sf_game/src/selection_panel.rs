@@ -1,0 +1,386 @@
+//! What the selection slot's panel shows (WP11.17i part two): the model, built from the snapshot, the
+//! selection and the factory's queue. Pure: no drawing here ([`crate::selection_panel_view`]) and no
+//! numbers of a look. Presentation only: nothing in the simulation reads it.
+//!
+//! Three forms: **one** unit or structure (its picture, name, health and what it is doing; a factory also
+//! has its queue as tiles), **a group** (a picture and a count for each kind), and one **enemy** unit
+//! that is being inspected (the one form with a tag and no orders).
+
+use std::collections::BTreeMap;
+
+use sf_data::hud_look::Words;
+use sf_sim::{EntityId, FactoryStatus, Kind};
+
+use crate::production_view::{self, Line, Part, Tone};
+use crate::selection::Selection;
+use crate::sim_snapshot::SimSnapshot;
+
+/// The panel of one frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Panel {
+    One(One),
+    Group(Group),
+}
+
+/// One thing: a unit, a structure or a factory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct One {
+    pub kind: Kind,
+    pub name: String,
+    /// Not ours: inspected.
+    pub enemy: Option<String>,
+    /// Hit points and the most it has.
+    pub health: Option<(u32, u32)>,
+    /// What it is doing, in words ("moving", "cargo 120 / 500").
+    pub state: Option<String>,
+    /// "first of 3 selected": the readout is the first factory's of several things selected.
+    pub tag: Option<String>,
+    /// A factory: its status and its queue.
+    pub queue: Option<Queue>,
+}
+
+/// The queue of a factory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queue {
+    /// The status line, without the factory's name (the panel has that): "waiting for credits", and in
+    /// short "waiting: credits".
+    pub status: Line,
+    /// The items in order, the front one first.
+    pub tiles: Vec<Tile>,
+}
+
+/// One queued item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub kind: Kind,
+    pub name: String,
+    /// The front item's progress in permille while it has any to show; the others have none.
+    pub permille: Option<u16>,
+    /// The factory is not gaining progress.
+    pub waits: bool,
+}
+
+/// Several things.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    /// How many are selected, all kinds together.
+    pub total: usize,
+    /// The kinds, the most numerous first, equal counts by kind number.
+    pub entries: Vec<Entry>,
+}
+
+/// One kind of a group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub kind: Kind,
+    pub name: String,
+    pub count: u32,
+    /// The hit points of all of the kind together, and the most they have.
+    pub hp: u64,
+    pub max_hp: u64,
+}
+
+/// The health, in permille of the most, rounded down; 0 for nothing to measure against.
+pub fn permille(hp: u64, max: u64) -> u16 {
+    if max == 0 {
+        return 0;
+    }
+    (hp.min(max) * 1000 / max) as u16
+}
+
+/// The queue of a factory with `view`: its status line without the factory's name, and a tile for each
+/// item, the front one with its progress. The one place that turns a [`sf_sim::FactoryView`] into the
+/// panel's queue (the game and the pictures both call it).
+pub fn queue_of(f: &sf_sim::FactoryView, name: &dyn Fn(Kind) -> String) -> Queue {
+    let text = production_view::status_words(f.status, name);
+    let mut status = Line::new(Part::Status, text, production_view::status_tone(f));
+    status.brief = Some(production_view::status_short(f.status, name));
+    Queue {
+        status,
+        tiles: f
+            .queue
+            .iter()
+            .enumerate()
+            .map(|(i, q)| Tile {
+                kind: q.kind,
+                name: name(q.kind),
+                permille: (i == 0 && f.front_ticks > 0).then_some(f.front_permille),
+                waits: production_view::bar_waits(f.status),
+            })
+            .collect(),
+    }
+}
+
+/// What a unit is doing, in the words of `hud.ron`.
+pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<String> {
+    use sf_sim::Order;
+    let order = snap.order_of(id)?;
+    let word = match order {
+        Order::Idle => &words.idle,
+        Order::HoldPosition => &words.holding,
+        Order::Move(_) | Order::AttackMove(_) | Order::Scatter => &words.moving,
+        Order::Guard(_) => &words.guarding,
+        _ => &words.attacking,
+    };
+    let mut text = word.clone();
+    if let Some((held, capacity)) = snap.cargo_of(id) {
+        let cargo = words
+            .cargo
+            .replace("{held}", &held.to_string())
+            .replace("{capacity}", &capacity.to_string());
+        text = format!("{text}, {cargo}");
+    }
+    Some(text)
+}
+
+/// The panel for the selection, `None` when there is nothing to show: nothing selected or inspected.
+/// `name` turns a kind into its name.
+pub fn build(
+    snap: &SimSnapshot,
+    selection: &Selection,
+    words: &Words,
+    name: &dyn Fn(Kind) -> String,
+) -> Option<Panel> {
+    let own = selection.ids();
+    if own.is_empty() {
+        let id = selection.inspected()?;
+        let v = snap.get(id)?;
+        return Some(Panel::One(One {
+            kind: v.kind,
+            name: name(v.kind),
+            enemy: Some(words.enemy.clone()),
+            health: health_of(snap, id),
+            state: None,
+            tag: None,
+            queue: None,
+        }));
+    }
+    // A selection with a factory in it shows the first factory (the lowest id), as the readout always did.
+    if let Some((id, _)) = production_view::selected_factory(snap, selection) {
+        let v = snap.get(id)?;
+        let tag = (own.len() > 1).then(|| words.first_of.replace("{n}", &own.len().to_string()));
+        let queue = snap.factory_of(id).map(|f| queue_of(f, name));
+        // A factory without a view yet (none in the snapshot) still gets its name and a status.
+        let queue = queue.or_else(|| {
+            Some(Queue {
+                status: Line::new(
+                    Part::Status,
+                    production_view::status_words(FactoryStatus::Idle, name),
+                    Tone::Plain,
+                ),
+                tiles: Vec::new(),
+            })
+        });
+        return Some(Panel::One(One {
+            kind: v.kind,
+            name: name(v.kind),
+            enemy: None,
+            health: health_of(snap, id),
+            state: None,
+            tag,
+            queue,
+        }));
+    }
+    if own.len() == 1 {
+        let id = own[0];
+        let v = snap.get(id)?;
+        return Some(Panel::One(One {
+            kind: v.kind,
+            name: name(v.kind),
+            enemy: None,
+            health: health_of(snap, id),
+            state: state_words(snap, id, words),
+            tag: None,
+            queue: None,
+        }));
+    }
+    let mut by_kind: BTreeMap<Kind, Entry> = BTreeMap::new();
+    for &id in own {
+        let Some(v) = snap.get(id) else { continue };
+        let e = by_kind.entry(v.kind).or_insert_with(|| Entry {
+            kind: v.kind,
+            name: name(v.kind),
+            count: 0,
+            hp: 0,
+            max_hp: 0,
+        });
+        e.count += 1;
+        e.hp += u64::from(v.hp);
+        e.max_hp += u64::from(snap.max_hp(&v));
+    }
+    let mut entries: Vec<Entry> = by_kind.into_values().collect();
+    entries.sort_by(|a, b| b.count.cmp(&a.count).then(a.kind.cmp(&b.kind)));
+    Some(Panel::Group(Group {
+        total: own.len(),
+        entries,
+    }))
+}
+
+fn health_of(snap: &SimSnapshot, id: EntityId) -> Option<(u32, u32)> {
+    let v = snap.get(id)?;
+    v.has_stats.then(|| (v.hp, snap.max_hp(&v)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_data::units::UnitDefs;
+    use sf_sim::PlayerId;
+
+    const P0: PlayerId = PlayerId(0);
+
+    fn words() -> Words {
+        crate::hud_layout::shipped_look().words.clone()
+    }
+
+    fn name(k: Kind) -> String {
+        format!("kind{}", k.0)
+    }
+
+    #[test]
+    fn health_is_rounded_down_and_bounded() {
+        assert_eq!(permille(0, 0), 0);
+        assert_eq!(permille(50, 200), 250);
+        assert_eq!(permille(199, 200), 995);
+        assert_eq!(permille(300, 200), 1000);
+    }
+
+    /// The selection of `ids` of the snapshot of these views.
+    fn select(snap: &SimSnapshot, ids: &[EntityId]) -> Selection {
+        let mut s = Selection::new(P0);
+        for (i, &id) in ids.iter().enumerate() {
+            s.click(snap, Some(id), i > 0);
+        }
+        s
+    }
+
+    /// One unit: its kind, name and health as the snapshot has them, and what it does; the enemy form
+    /// has the tag and no state.
+    #[test]
+    fn one_unit_has_its_name_health_and_state_and_an_enemy_has_a_tag() {
+        let (views, table) =
+            SimSnapshot::test_views(&[("rifleman", 0, 3, 3, 35), ("rifleman", 1, 9, 9, 20)]);
+        let snap = SimSnapshot::of_views(views, table);
+        let (own, enemy) = (snap.views()[0].id, snap.views()[1].id);
+        let defs = UnitDefs::embedded();
+        let rifleman = Kind(defs.kind_of("rifleman").unwrap());
+        let max = snap.max_hp(&snap.views()[0]);
+        let sel = select(&snap, &[own]);
+        let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name) else {
+            panic!("one unit is the one form")
+        };
+        assert_eq!(
+            (
+                one.kind,
+                one.name.as_str(),
+                one.health,
+                one.state.as_deref()
+            ),
+            (
+                rifleman,
+                name(rifleman).as_str(),
+                Some((35, max)),
+                Some("idle")
+            )
+        );
+        assert!(one.enemy.is_none() && one.queue.is_none() && one.tag.is_none());
+        // An inspected enemy: the tag, its health, no orders.
+        let mut sel = Selection::new(P0);
+        sel.click(&snap, Some(enemy), false);
+        let Some(Panel::One(e)) = build(&snap, &sel, &words(), &name) else {
+            panic!("an inspected enemy is the one form")
+        };
+        assert_eq!(e.enemy.as_deref(), Some("enemy"));
+        assert_eq!(e.state, None);
+        assert_eq!(e.health.map(|h| h.0), Some(20));
+        // Nothing selected, nothing shown.
+        assert_eq!(build(&snap, &Selection::new(P0), &words(), &name), None);
+    }
+
+    /// A group: one entry per kind, the most numerous first, equal counts by kind number, the health of
+    /// a kind summed.
+    #[test]
+    fn a_group_has_a_count_for_each_kind_the_most_numerous_first() {
+        let (views, table) = SimSnapshot::test_views(&[
+            ("light_tank", 0, 3, 3, 100),
+            ("rifleman", 0, 4, 3, 10),
+            ("rifleman", 0, 5, 3, 20),
+            ("rifleman", 0, 6, 3, 30),
+            ("harvester", 0, 7, 3, 50),
+        ]);
+        let snap = SimSnapshot::of_views(views, table);
+        let ids: Vec<EntityId> = snap.views().iter().map(|v| v.id).collect();
+        let Some(Panel::Group(g)) = build(&snap, &select(&snap, &ids), &words(), &name) else {
+            panic!("five things are a group")
+        };
+        let defs = UnitDefs::embedded();
+        let kind = |r: &str| Kind(defs.kind_of(r).unwrap());
+        assert_eq!(g.total, 5);
+        let counts: Vec<(Kind, u32)> = g.entries.iter().map(|e| (e.kind, e.count)).collect();
+        let mut singles = [kind("light_tank"), kind("harvester")];
+        singles.sort();
+        assert_eq!(
+            counts,
+            [(kind("rifleman"), 3), (singles[0], 1), (singles[1], 1)]
+        );
+        assert_eq!(g.entries[0].hp, 60);
+    }
+
+    /// A factory: its queue as tiles with the front one's progress, its status without the name, and the
+    /// first of several selected carries the tag.
+    #[test]
+    fn a_factory_has_its_queue_as_tiles_and_the_first_of_several_has_a_tag() {
+        let scenario = sf_headless::scenario::Scenario::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/scenarios/match.ron"),
+        )
+        .unwrap();
+        let mut world = scenario.build_world().unwrap();
+        while world.tick().0 < 740 {
+            world.step();
+        }
+        let snap = SimSnapshot::capture(&world);
+        let defs = UnitDefs::embedded();
+        let barracks = Kind(defs.kind_of("barracks").unwrap());
+        let id = snap
+            .views()
+            .iter()
+            .find(|v| v.owner == P0 && v.kind == barracks)
+            .expect("the barracks stands at tick 740")
+            .id;
+        let view = snap.factory_of(id).expect("a factory view").clone();
+        assert!(!view.queue.is_empty());
+        let Some(Panel::One(one)) = build(&snap, &select(&snap, &[id]), &words(), &name) else {
+            panic!("one factory is the one form")
+        };
+        let q = one.queue.expect("a queue");
+        assert_eq!(q.tiles.len(), view.queue.len());
+        assert_eq!(
+            q.tiles.iter().map(|t| t.kind).collect::<Vec<_>>(),
+            view.queue.iter().map(|i| i.kind).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            q.tiles[0].permille,
+            (view.front_ticks > 0).then_some(view.front_permille)
+        );
+        assert!(q.tiles[1..].iter().all(|t| t.permille.is_none()));
+        assert!(
+            !q.status.text.contains(&one.name),
+            "the name is the panel's"
+        );
+        assert_eq!(one.tag, None);
+        // The power plant and the barracks together: the barracks' readout, tagged.
+        let plant = snap
+            .views()
+            .iter()
+            .find(|v| v.owner == P0 && v.kind == Kind(defs.kind_of("power_plant").unwrap()))
+            .expect("a power plant")
+            .id;
+        let Some(Panel::One(two)) = build(&snap, &select(&snap, &[plant, id]), &words(), &name)
+        else {
+            panic!("a factory among several keeps the factory form")
+        };
+        assert_eq!(two.kind, barracks);
+        assert_eq!(two.tag.as_deref(), Some("first of 2 selected"));
+    }
+}

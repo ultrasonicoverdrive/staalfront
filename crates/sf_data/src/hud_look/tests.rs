@@ -23,6 +23,29 @@ fn the_shipped_look_is_pinned() {
         ),
         ("Dots", "selected", "inspecting")
     );
+    let w = &l.words;
+    assert_eq!(
+        [
+            w.first_of.as_str(),
+            w.enemy.as_str(),
+            w.idle.as_str(),
+            w.moving.as_str(),
+            w.attacking.as_str(),
+            w.holding.as_str(),
+            w.guarding.as_str(),
+            w.cargo.as_str()
+        ],
+        [
+            "first of {n} selected",
+            "enemy",
+            "idle",
+            "moving",
+            "attacking",
+            "holding",
+            "guarding",
+            "cargo {held} / {capacity}"
+        ]
+    );
 
     let f = l.full;
     assert_eq!(
