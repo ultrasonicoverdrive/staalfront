@@ -5633,6 +5633,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
 
+* **WP11.11j4a ore ground (23-12-2026, presentation only; `sf_sim`, save and checksum untouched).** The ore field was orange paint in round blobs with a hard, stepped edge (read as lava). Now: chunks of faceted orange stone with dark gaps in marbled strands on the cracked earth, from a generated tile with height, slope, roughness and a rank per stone; a field loses whole stones as it empties, its edge is frayed, the 4 m repeat is hidden and it shimmers no more than the paint did. Without the splat tiles ore is the painted look, bit for bit. A first version with grey rock in brown earth was built and rejected by the owner. Rules and numbers: `docs/rules/terrain.md` "Ore ground". Gaps: from the start zoom the middle-sized stones of a heap still run together, and heaps line up in short rows here and there; the ore lies flat (relief is shading only) until the crystals (j4b); the photo ore tiles are not regenerated.
 ### WP0.114f note: shorter CI jobs, part 1 (`wp/0.114f-ci-job-times`)
 
 * **What.** `ci.yml`, `scripts/` and docs only; no Rust. (1) `render` and `model-gen` have a dependency cache family of

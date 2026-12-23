@@ -166,14 +166,20 @@ fn tuft_config_checks_reject_bad_values() {
     assert!(bad("(name: \"green_b\"", "(name: \"green_a\"").contains("twice"));
     // A blade as tall as the card would touch the top row.
     assert!(bad("size_mm: (150, 340)", "size_mm: (150, 400)").contains("size_mm"));
-    assert!(bad("count: 90", "count: 0").contains("out of range"));
+    assert!(
+        bad(
+            "world_mm: (500, 400), count: 90",
+            "world_mm: (500, 400), count: 0"
+        )
+        .contains("out of range")
+    );
 }
 
 // ---------------------------------------------------------------- pins
 
 fn tuft_files() -> Vec<(String, Vec<u8>)> {
     let (c, t, a) = shipped();
-    all_files(c, t, a)
+    all_files(c, t, &sf_terrain_gen::ore::build(c), a)
         .into_iter()
         .filter(|(n, _)| n.starts_with("tufts/"))
         .collect()

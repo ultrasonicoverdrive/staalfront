@@ -101,6 +101,9 @@ pub struct ResourceLevel {
     pub flecks_percent: u8,
     /// The flat colour of a cell of this level on the minimap, sRGB.
     pub minimap: [u8; 3],
+    /// How full of stones the ore ground is drawn (WP11.11j4a): the stones whose rank is under it lie there.
+    /// 0 = none; over 1 also the bare crust between them covers the earth.
+    pub fill: f32,
 }
 
 /// The looks of a resource terrain type by fill level (WP7.1, `docs/rules/economy.md`).
@@ -112,6 +115,91 @@ pub struct ResourceLooks {
     pub terrain: String,
     /// From empty to full.
     pub levels: Vec<ResourceLevel>,
+    /// The colour of the ore's stones, sRGB: the one source for all else that shows this ore (a harvester's load,
+    /// a crystal). A test holds it on the measured colour of the tile.
+    pub stone_color: [u8; 3],
+    pub ground: OreGround,
+}
+
+/// How the ore tile of the splat set is laid (WP11.11j4a, `terrain.wgsl` `eval_ore`). Not used while the splat is
+/// off: ore is then drawn from its painted `Flecks` look.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OreGround {
+    /// The 4 m tile must not show as a grid: patches of about this size take it at another offset (0 = off).
+    pub patch_cell_m: f32,
+    /// A slow light and dark: lattice spacing in metres and strength.
+    pub vary_cell_m: f32,
+    pub vary_amount: f32,
+    /// The ragged edge of a field: the spacing of its two noises in metres, how far they move it, where between
+    /// the middle of the next cell (0) and that of the field's own cell (1) the first stones lie and over what
+    /// part of that way they fill up.
+    pub edge_coarse_m: f32,
+    pub edge_fine_m: f32,
+    pub edge_noise: f32,
+    pub edge_from: f32,
+    pub edge_width: f32,
+    /// Softness of a stone's outline (in rank) close by and far away, and how much longer the high middle of a
+    /// stone stays than its rim.
+    pub soft_near: f32,
+    pub soft_far: f32,
+    pub height_pull: f32,
+    /// Seen from far the ground is sampled `1 + far_blur` times coarser and keeps `far_relief` of its slopes, so that
+    /// it is calm; that comes in between two footprints (log2 of the tile's texels under a pixel).
+    pub far_blur: f32,
+    pub far_relief: f32,
+    pub far_from_lod: f32,
+    pub far_until_lod: f32,
+    /// What ore dust does to the earth of the field: a factor per channel and how much of it.
+    pub dust_tint: [f32; 3],
+    pub dust_amount: f32,
+    /// Specular colour of the stones at normal incidence, linear.
+    pub specular: [f32; 3],
+}
+
+impl OreGround {
+    /// Range checks, each refusal naming its key.
+    fn validate(&self) -> Result<(), String> {
+        let check = |name: &str, v: f32, lo: f32, hi: f32| {
+            if v.is_finite() && (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("ground.{name} must be {lo}..={hi}"))
+            }
+        };
+        if self.patch_cell_m != 0.0 {
+            check("patch_cell_m (or 0 for off)", self.patch_cell_m, 1.0, 64.0)?;
+        }
+        check("vary_cell_m", self.vary_cell_m, 1.0, 64.0)?;
+        check("vary_amount", self.vary_amount, 0.0, 0.3)?;
+        check("edge_coarse_m", self.edge_coarse_m, 0.2, 8.0)?;
+        check("edge_fine_m", self.edge_fine_m, 0.1, 8.0)?;
+        check("edge_noise", self.edge_noise, 0.0, 4.0)?;
+        // No stone in the middle of the next cell, all of them in the middle of the field's own.
+        check("edge_from", self.edge_from, 0.0, 0.9)?;
+        check("edge_width", self.edge_width, 0.05, 1.0)?;
+        if self.edge_from + self.edge_width > 1.0 {
+            return Err("ground.edge_from + edge_width must be at most 1".into());
+        }
+        check("soft_near", self.soft_near, 0.005, 0.5)?;
+        check("soft_far", self.soft_far, self.soft_near, 1.0)?;
+        check("height_pull", self.height_pull, 0.0, 0.5)?;
+        check("far_blur", self.far_blur, 0.0, 2.0)?;
+        check("far_relief", self.far_relief, 0.0, 1.0)?;
+        check("far_from_lod", self.far_from_lod, 0.0, 8.0)?;
+        check("far_until_lod", self.far_until_lod, 0.1, 9.0)?;
+        if self.far_until_lod <= self.far_from_lod {
+            return Err("ground.far_until_lod must be over far_from_lod".into());
+        }
+        for t in self.dust_tint {
+            check("dust_tint", t, 0.3, 2.0)?;
+        }
+        check("dust_amount", self.dust_amount, 0.0, 1.0)?;
+        for s in self.specular {
+            check("specular", s, 0.0, 0.3)?;
+        }
+        Ok(())
+    }
 }
 
 impl ResourceLooks {
@@ -322,6 +410,19 @@ impl TerrainLooks {
             }
         }
         if let Some(r) = &file.resource {
+            r.ground
+                .validate()
+                .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
+            let fills = r.levels.iter().map(|l| l.fill);
+            if !fills.clone().all(|f| (0.0..=2.0).contains(&f))
+                || !fills.is_sorted_by(|a, b| a < b)
+                || r.levels.first().is_some_and(|l| l.fill != 0.0)
+            {
+                return Err(LookError(format!(
+                    "{}: the fill of the levels must start at 0 and rise strictly, at most 2",
+                    r.terrain
+                )));
+            }
             let ls = &r.levels;
             let ok = (1..=8).contains(&ls.len())
                 && ls[0].up_to_percent == 0
@@ -366,6 +467,11 @@ impl TerrainLooks {
     /// The fill levels of the resource terrain type, if the file has them.
     pub fn resource(&self) -> Option<&ResourceLooks> {
         self.resource.as_ref()
+    }
+
+    /// The colour of the ore's stones, sRGB: the one source for everything else that shows the same ore.
+    pub fn stone_color(&self) -> Option<[u8; 3]> {
+        self.resource.as_ref().map(|r| r.stone_color)
     }
 
     /// The terrain splat settings, if the file has them.
@@ -584,6 +690,8 @@ pub struct TerrainSurface {
 pub struct ResourceLayers {
     /// The terrain type id of the resource (`ore`).
     pub type_id: u8,
+    /// The layer of the type itself: a map drawn without ore state.
+    pub plain_layer: u8,
     /// The layer of level 0; level `n` is `first_layer + n`.
     pub first_layer: u8,
     /// The style bits of the type, kept in the index texel.
@@ -649,6 +757,7 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
         }
         Some(ResourceLayers {
             type_id,
+            plain_layer: layer_of[usize::from(type_id)],
             first_layer,
             style: look.style_bits(),
             levels,
