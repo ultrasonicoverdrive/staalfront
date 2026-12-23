@@ -16,7 +16,6 @@ use sf_ui::Rect;
 use crate::hud_layout::{self, DeckParts, FrameMode, HudLayout};
 use crate::repair_mode::ToolMode;
 use crate::sidebar::Tab;
-use sf_data::sidebar_look::SidebarLook;
 
 /// The rectangles of the deck and the resources plate, in physical pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,15 +68,8 @@ pub enum Hit {
 
 /// Lays the deck out in `screen` (physical pixels) at UI `scale`, in the shipped `hud.ron` and the
 /// default frame. `edge_band_px` is the width of the edge-scroll band; no block is nearer to a
-/// window edge. `minimap`: the scene has a minimap block. The look is only here so a caller that
-/// has one passes it on; the geometry is `hud.ron`.
-pub fn layout(
-    screen: Rect,
-    scale: f32,
-    _look: &SidebarLook,
-    edge_band_px: f32,
-    minimap: bool,
-) -> Layout {
+/// window edge. `minimap`: the scene has a minimap block.
+pub fn layout(screen: Rect, scale: f32, edge_band_px: f32, minimap: bool) -> Layout {
     let hud = hud_layout::layout(
         screen,
         scale,
@@ -172,6 +164,27 @@ impl Layout {
     /// How many items are on the screen at once.
     pub fn visible_slots(&self) -> usize {
         self.columns * self.rows_visible
+    }
+
+    /// The scroll mark of a list of `items` whose first shown row is `scroll`: the track, `width`
+    /// pixels wide in the deck's padding right of the grid, and the thumb in it, as long as the shown
+    /// rows are of all rows. `None` when every row is shown.
+    pub fn scroll_mark(&self, scroll: usize, items: usize, width: f32) -> Option<(Rect, Rect)> {
+        let rows = items.div_ceil(self.columns.max(1));
+        if rows <= self.rows_visible {
+            return None;
+        }
+        let room = self.deck.right() - self.area.right();
+        let w = width.round().clamp(1.0, room.max(1.0));
+        let x = self.area.right() + ((room - w) * 0.5).floor();
+        let track = Rect::new(x, self.area.y, w, self.area.h);
+        let row_h = track.h / rows as f32;
+        let top = (track.y
+            + clamp_scroll(scroll, items, self.columns, self.rows_visible) as f32 * row_h)
+            .round();
+        let h = (self.rows_visible as f32 * row_h).round();
+        let thumb = Rect::new(x, top, w, h.min(track.bottom() - top));
+        Some((track, thumb))
     }
 
     /// What lies at `(x, y)`: `None` outside the deck. `scroll` is the first row shown and

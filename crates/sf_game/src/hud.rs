@@ -135,19 +135,52 @@ pub struct Hud {
     dots: Option<Vec<Color>>,
     /// What the menu's clicks asked for in the last frame; the runner takes them.
     menu_actions: Vec<Item>,
-    /// The build pictures packed into the atlas so far, one set per faction (WP11.17h).
-    pictures: Vec<crate::sidebar_pictures::TilePictures>,
-    /// Factions whose pictures could not be loaded (said once; their coloured tiles stay).
-    pictures_failed: Vec<sf_data::units::Faction>,
+    /// The build pictures in the atlas: one faction's set (WP11.17h).
+    pictures: Option<crate::sidebar_pictures::TilePictures>,
+    /// The atlas room every set is written into.
+    picture_room: crate::sidebar_pictures::PictureRoom,
+    /// The faction whose pictures could not be loaded, and the well they were asked for: said once,
+    /// its coloured tiles stay, tried again when the well has another size.
+    pictures_failed: Option<(sf_data::units::Faction, Option<(u16, u16)>)>,
+    /// How often a set was read and filtered (tests: not every frame).
+    picture_loads: u32,
+    /// The size of a tile's well, once it stands still.
+    well: Well,
     /// The faction whose set the sidebar draws and the tint of its team area.
     active_pictures: Option<(sf_data::units::Faction, Color)>,
     /// The asset root the pictures were read from, kept to filter them again when a tile's well
     /// changes size (a window resize, another UI scale).
     pictures_root: Option<std::path::PathBuf>,
-    /// The blocks of the last frame (hit tests of the next frame's camera moves read it).
+    /// The blocks of the last frame.
     layout: Option<HudLayout>,
     /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
     frame_mode: FrameMode,
+}
+
+/// The size of a tile's picture well from frame to frame. Filtering a set reads some 25 files, so the
+/// pictures follow the well only when it has kept one size for a few frames, not at every step of a
+/// window that is being dragged.
+#[derive(Clone, Copy, Debug, Default)]
+struct Well {
+    /// The size the pictures are made for; `None` before the first frame.
+    settled: Option<(u16, u16)>,
+    /// The size of the last frame, and for how many frames it has not changed.
+    last: (u16, u16),
+    frames: u16,
+}
+
+impl Well {
+    /// Takes this frame's size; it counts at once in the first frame, else after `wait` frames.
+    fn note(&mut self, size: (u16, u16), wait: u16) {
+        if size == self.last {
+            self.frames = self.frames.saturating_add(1);
+        } else {
+            (self.last, self.frames) = (size, 0);
+        }
+        if self.settled.is_none() || self.frames >= wait {
+            self.settled = Some(size);
+        }
+    }
 }
 
 /// `assets/config/ui.ron`, or the defaults when it is missing or broken.
@@ -215,8 +248,11 @@ impl Hud {
             user_scale: 1.0,
             dots: None,
             menu_actions: Vec::new(),
-            pictures: Vec::new(),
-            pictures_failed: Vec::new(),
+            pictures: None,
+            picture_room: crate::sidebar_pictures::PictureRoom::default(),
+            pictures_failed: None,
+            picture_loads: 0,
+            well: Well::default(),
             active_pictures: None,
             pictures_root: None,
             layout: None,
@@ -236,10 +272,10 @@ impl Hud {
     }
 
     /// [`Hud::set_sidebar_pictures`] with the asset root `assets` (asked for only when a faction's
-    /// pictures are read). Returns the error to report: on the first failed read of a faction only,
-    /// later calls for it choose the coloured tiles without reading again. A set is read at the size
-    /// of the last frame's well (the recipe's tile size before the first frame) and filtered again
-    /// when the well changes ([`Hud::fit_pictures`]).
+    /// pictures are read). Returns the error to report: on the first failed read of a faction, and
+    /// again when a well of another size failed too; other calls for it choose the coloured tiles
+    /// without reading. A set is read at the size of the tile's well (the recipe's tile size before the
+    /// first frame) and filtered again when the well changes ([`Hud::fit_pictures`]).
     pub fn set_sidebar_pictures_from(
         &mut self,
         assets: impl FnOnce() -> std::path::PathBuf,
@@ -247,81 +283,82 @@ impl Hud {
         tint: Color,
     ) -> Option<String> {
         let mut report = None;
-        let have = match self.pictures.iter().any(|p| p.faction() == faction) {
-            true => true,
-            false if self.pictures_failed.contains(&faction) => false,
-            false => {
-                let defs = sf_data::units::UnitDefs::embedded();
-                let root = assets();
-                let size = self
-                    .well_size()
-                    .unwrap_or_else(|| sf_data::pictures::Recipe::embedded().tile_size());
-                let loaded = crate::sidebar_pictures::TilePictures::load_sized(
-                    &root,
-                    &defs,
-                    faction,
-                    self.ui.atlas_mut(),
-                    size,
-                );
-                match loaded {
-                    Ok(set) => {
-                        self.pictures_root = Some(root);
-                        self.pictures.push(set);
-                        true
-                    }
-                    Err(e) => {
-                        report = Some(e);
-                        self.pictures_failed.push(faction);
-                        false
-                    }
+        let mut have = self
+            .pictures
+            .as_ref()
+            .is_some_and(|p| p.faction() == faction);
+        if !have && self.pictures_failed != Some((faction, self.well.settled)) {
+            let size = self
+                .well
+                .settled
+                .unwrap_or_else(|| sf_data::pictures::Recipe::embedded().tile_size());
+            match self.load_pictures(assets(), faction, size) {
+                Ok(()) => (have, self.pictures_failed) = (true, None),
+                Err(e) => {
+                    report = Some(e);
+                    self.pictures_failed = Some((faction, self.well.settled));
                 }
             }
-        };
+        }
         self.active_pictures = have.then_some((faction, tint));
         report
     }
 
-    /// The exact size of a tile's well in the last frame's layout, pixels (`None` before a frame).
-    fn well_size(&self) -> Option<(u16, u16)> {
-        self.layout.as_ref().map(|l| {
-            let p = &l.deck_parts;
-            (p.tile.0 as u16, p.well_h as u16)
-        })
+    /// Reads and filters the set of `faction` for a well of `size` pixels into the pictures' room,
+    /// over the set that was there. On an error the set there stays as it was.
+    fn load_pictures(
+        &mut self,
+        root: std::path::PathBuf,
+        faction: sf_data::units::Faction,
+        size: (u16, u16),
+    ) -> Result<(), String> {
+        self.picture_loads += 1;
+        let set = crate::sidebar_pictures::TilePictures::load_in(
+            &root,
+            &sf_data::pictures::Manifest::embedded(),
+            &sf_data::units::UnitDefs::embedded(),
+            faction,
+            self.ui.atlas_mut(),
+            &mut self.picture_room,
+            size,
+        )?;
+        self.pictures = Some(set);
+        self.pictures_root = Some(root);
+        Ok(())
     }
 
-    /// Filters the pictures again to the size of `layout`'s well when it changed, so a picture is
-    /// drawn 1:1 into its well (WP11.17i). A set that cannot be resized (the atlas is full) is
-    /// dropped: its tiles go back to the coloured ones, said once on the error stream.
+    /// Notes the size of `layout`'s tile well and, when it has changed and stands still, filters the
+    /// pictures again to it, so a picture is drawn 1:1 into its well (WP11.17i). Every other frame
+    /// this compares two sizes and nothing else. A set that cannot be read again stays as it is,
+    /// stretched to the well, said once on the error stream.
     fn fit_pictures(&mut self, layout: &HudLayout) {
         let p = &layout.deck_parts;
         let size = (p.tile.0 as u16, p.well_h as u16);
+        let first = self.well.settled.is_none();
+        self.well
+            .note(size, hud_layout::shipped_look().picture_settle_frames);
+        if first && let Some((_, at)) = &mut self.pictures_failed {
+            // A read that failed before the first frame is not tried again for its size.
+            *at = self.well.settled;
+        }
+        let (Some(size), Some(set)) = (self.well.settled, &self.pictures) else {
+            return;
+        };
+        if set.asked() == size {
+            return;
+        }
+        let faction = set.faction();
         let Some(root) = self.pictures_root.clone() else {
             return;
         };
-        let defs = sf_data::units::UnitDefs::embedded();
-        let mut failed = Vec::new();
-        for set in &mut self.pictures {
-            if set.size() != size
-                && let Err(e) = set.resize(&root, &defs, self.ui.atlas_mut(), size)
-            {
-                eprintln!(
-                    "sf_game: build pictures of {:?} at {}x{}: {e}; the coloured tiles stay",
-                    set.faction(),
-                    size.0,
-                    size.1
-                );
-                failed.push(set.faction());
+        if let Err(e) = self.load_pictures(root, faction, size) {
+            eprintln!(
+                "sf_game: build pictures of {faction:?} at {}x{}: {e}; the old size stays",
+                size.0, size.1
+            );
+            if let Some(set) = &mut self.pictures {
+                set.keep_for(size);
             }
-        }
-        for f in failed {
-            self.pictures_failed.push(f);
-            self.pictures.retain(|p| p.faction() != f);
-        }
-        if self
-            .active_pictures
-            .is_some_and(|(f, _)| self.pictures_failed.contains(&f))
-        {
-            self.active_pictures = None;
         }
     }
 
@@ -329,8 +366,8 @@ impl Hud {
     pub fn sidebar_pictures(&self) -> Option<crate::sidebar_pictures::Pictures<'_>> {
         self.active_pictures.and_then(|(faction, tint)| {
             self.pictures
-                .iter()
-                .find(|p| p.faction() == faction)
+                .as_ref()
+                .filter(|p| p.faction() == faction)
                 .map(|set| crate::sidebar_pictures::Pictures { set, tint })
         })
     }
@@ -488,14 +525,7 @@ impl Hud {
             menu.is_some(),
         );
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
-        let hud = hud_layout::layout(
-            self.ui.screen(),
-            self.ui.scale(),
-            hud_layout::shipped_look(),
-            self.edge_band,
-            self.frame_mode,
-            self.minimap.is_some(),
-        );
+        let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
         self.fit_pictures(&hud);
         self.layout = Some(hud.clone());
         self.notice_strip(&stats, &hud);
@@ -525,6 +555,8 @@ impl Hud {
         // The minimap block, bottom left: the strip with the dots toggle, the map under it.
         if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
             ui.panel_rect(block.block);
+            accent_edge(ui, block.block, hud.scale);
+            strip_title(ui, &block, hud.scale);
             let label = &hud_layout::shipped_look().words.dots;
             if ui
                 .button_ex("toggle-dots", block.toggle, label, true, self.show_dots)
@@ -633,16 +665,36 @@ impl Hud {
         }
     }
 
+    /// Where every block stands in a window of `window` physical pixels at DPI factor `scale_factor`;
+    /// `deck`: the frame draws the build deck (without one the whole window is the play rectangle).
+    fn lay_out(&self, window: (u32, u32), scale_factor: f64, deck: bool) -> HudLayout {
+        hud_layout::layout(
+            Rect::new(0.0, 0.0, window.0 as f32, window.1 as f32),
+            self.ui.config().effective_scale(scale_factor),
+            hud_layout::shipped_look(),
+            self.edge_band,
+            self.frame_mode,
+            self.minimap.is_some(),
+        )
+        .with_deck(deck)
+    }
+
     /// Puts the camera's focus on `target` so that it lands in the middle of the part of the window the
-    /// player plays in (the window less the deck's height), as of the last frame's layout; before a
-    /// frame it is the plain focus. For a group recalled by a double tap and the mission's camera;
-    /// not for `--focus` and not for a loaded game's saved camera, which stay exact.
-    pub fn centre_camera(&self, camera: &mut Camera, target: DVec2) {
-        let at = match &self.layout {
-            Some(l) => hud_layout::focus_for(camera, target, l.play, l.window),
-            None => target,
-        };
-        camera.set_focus(at);
+    /// player plays in: the window less the deck's height, or all of it without a `deck`. The layout
+    /// is made here for the window as it is now (`window` physical pixels, DPI factor
+    /// `scale_factor`), so it holds before the first frame and right after a resize too. For a group
+    /// recalled by a double tap and the mission's camera; not for `--focus` and not for a loaded
+    /// game's saved camera, which stay exact.
+    pub fn centre_camera(
+        &self,
+        camera: &mut Camera,
+        target: DVec2,
+        window: (u32, u32),
+        scale_factor: f64,
+        deck: bool,
+    ) {
+        let l = self.lay_out(window, scale_factor, deck);
+        camera.set_focus(hud_layout::focus_for(camera, target, l.play, l.window));
     }
 
     /// The blocks of the last frame, `None` before the first.
@@ -724,19 +776,12 @@ impl Hud {
     fn draw_panels(&mut self, input: &UiInput, stats: &HudStats, hud: &HudLayout) {
         let pictures = self.active_pictures.and_then(|(faction, tint)| {
             self.pictures
-                .iter()
-                .find(|p| p.faction() == faction)
+                .as_ref()
+                .filter(|p| p.faction() == faction)
                 .map(|set| crate::sidebar_pictures::Pictures { set, tint })
         });
-        self.sidebar_actions = draw_panels(
-            &mut self.ui,
-            input,
-            stats,
-            &mut self.sidebar,
-            pictures,
-            hud,
-            self.edge_band,
-        );
+        self.sidebar_actions =
+            draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -807,19 +852,17 @@ fn draw_panels(
     sidebar: &mut crate::sidebar_view::SidebarState,
     pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
     hud: &HudLayout,
-    edge_band_px: f32,
 ) -> Vec<crate::sidebar::Action> {
     let mut actions = Vec::new();
     match &stats.sidebar {
         Some(model) => {
-            let setup = crate::sidebar_view::Setup {
+            let looks = crate::sidebar_view::Looks {
                 look: crate::sidebar_view::shipped_look(),
                 money: crate::money_view::shipped_look(),
-                edge_band_px,
-                minimap: hud.minimap.is_some(),
             };
             actions =
-                crate::sidebar_view::frame_in(ui, input, sidebar, model, &setup, pictures, hud);
+                crate::sidebar_view::frame_in(ui, input, sidebar, model, looks, pictures, hud);
+            accent_edge(ui, hud.deck, hud.scale);
         }
         None => {
             if let Some(money) = &stats.money {
@@ -837,10 +880,33 @@ fn draw_panels(
     actions
 }
 
+/// The thin edge in the accent colour along the top of `block` (the deck and the minimap block).
+fn accent_edge(ui: &mut Ui, block: Rect, scale: f32) {
+    let t = (f32::from(hud_layout::shipped_look().accent_edge_px) * scale)
+        .round()
+        .max(1.0);
+    let accent = ui.accent_color();
+    ui.fill(Rect::new(block.x, block.y, block.w, t), accent);
+}
+
+/// The title in the minimap block's strip, left of the dots toggle.
+fn strip_title(ui: &mut Ui, block: &hud_layout::MinimapBlock, scale: f32) {
+    let look = hud_layout::shipped_look();
+    let px = f32::from(look.title_px) * scale;
+    let (strip, pad) = (block.strip, (f32::from(look.margin_px) * scale).round());
+    let room = block.toggle.x - strip.x - 2.0 * pad;
+    let title = ui.shorten_in(sf_ui::Face::Display, &look.words.map, px, room);
+    let (_, h) = ui.measure_face(sf_ui::Face::Display, &title, px, 0.0);
+    let at = (strip.x + pad, (strip.y + (strip.h - h) * 0.5).round());
+    let heading = ui.theme().text.heading;
+    ui.text_face_at(sf_ui::Face::Display, at, &title, px, heading, 0.0);
+}
+
 /// The selection slot beside the minimap block (WP11.17i, until the selection panel of a later
-/// package): "N selected" or "inspecting" over the production readout of the selected factory. Not
+/// package): "N selected" or "inspecting" over the production readout of the selected factory, on a
+/// plate as high as its lines, at most [`HudLayout::selection_slot`], on the slot's lower edge. Not
 /// drawn while nothing is selected and no factory shows its queue, nor when the window has no room
-/// for it ([`HudLayout::selection_slot`]).
+/// for it.
 fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout) {
     let Some(slot) = hud.selection_slot else {
         return;
@@ -856,15 +922,19 @@ fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout) {
     if header.is_none() && stats.production.is_empty() {
         return;
     }
-    ui.panel_rect(slot);
-    crate::production_view::draw_in(
+    let look = crate::production_view::shipped_look();
+    let rows = crate::production_view::rows(
         ui,
         header.as_deref(),
         &stats.production,
-        crate::production_view::shipped_look(),
-        slot,
+        look,
+        (slot.w, slot.h),
         hud.scale,
     );
+    let h = crate::production_view::rows_height(rows.len(), look, hud.scale).min(slot.h);
+    let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
+    ui.panel_rect(plate);
+    crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
 }
 
 #[cfg(test)]
@@ -967,6 +1037,13 @@ mod tests {
         }
     }
 
+    /// Runs frames until the pictures have followed the well.
+    fn settle(hud: &mut Hud, size: (u32, u32), dpi: f64, stats: &HudStats) {
+        for _ in 0..=hud_layout::shipped_look().picture_settle_frames {
+            run(hud, size, dpi, UiInput::default(), stats.clone());
+        }
+    }
+
     /// The quads drawn from the sprites (the pictures and their masks) by the HUD's panels.
     fn sprite_quads(hud: &mut Hud, stats: &HudStats) -> usize {
         run(hud, (1280, 720), 1.0, UiInput::default(), stats.clone());
@@ -1039,22 +1116,10 @@ mod tests {
         let faction = sf_data::units::Faction::Meridian;
         assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
         // 1920 x 1080 at scale 1: full metrics, a 60 x 44 well.
-        run(
-            &mut hud,
-            (1920, 1080),
-            1.0,
-            UiInput::default(),
-            stats.clone(),
-        );
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
         // 1280 x 720: compact, 52 x 38.
-        run(
-            &mut hud,
-            (1280, 720),
-            1.0,
-            UiInput::default(),
-            stats.clone(),
-        );
+        settle(&mut hud, (1280, 720), 1.0, &stats);
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
         // The picture quads are as big as the well, 1:1: 52 x 38 each.
         let pics: Vec<Rect> = hud
@@ -1075,16 +1140,274 @@ mod tests {
         assert!(!pics.is_empty());
         assert!(pics.iter().all(|r| (r.w, r.h) == (52.0, 38.0)), "{pics:?}");
         // Back at 1080p, then at scale 1.5 (a 90 x 66 well in a 1920 x 1080 window at 720 logical: compact 78 x 57).
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
+        settle(&mut hud, (1920, 1080), 1.5, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (78, 57));
+    }
+
+    /// D1 and D2 of the first review: the pictures are read once and then left alone; a window that
+    /// is dragged through many sizes reads nothing until it stands still, and then once.
+    #[test]
+    fn the_pictures_are_read_once_per_size_that_stands_still() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Meridian;
+        let tint = Color(191, 47, 47, 255);
+        let mut hud = Hud::new(&assets());
+        let frame = |hud: &mut Hud, size| {
+            // As the runner does: the choice every frame, then the frame.
+            assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+            run(hud, size, 1.0, UiInput::default(), stats.clone());
+        };
+        for _ in 0..50 {
+            frame(&mut hud, (1920, 1080));
+        }
+        assert_eq!(hud.picture_loads, 1, "50 frames at one size");
+        // Dragged smaller, a step each frame (the HUD shrinks with the window, and its wells).
+        let wells: std::collections::BTreeSet<_> = (0..40)
+            .map(|i| {
+                frame(&mut hud, (780 - 8 * i, 440 - 4 * i));
+                hud.well.last
+            })
+            .collect();
+        assert!(wells.len() > 10, "{wells:?}");
+        assert_eq!(hud.picture_loads, 1, "nothing is read while it moves");
+        assert!(hud.sidebar_pictures().is_some(), "the old size is shown");
+        for _ in 0..50 {
+            frame(&mut hud, (1280, 720));
+        }
+        assert_eq!(hud.picture_loads, 2, "once when it stands still");
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
+    }
+
+    /// D2 of the first review: UI scales 1 to 2 and back at 1080p, 1440p and 4K always end with the
+    /// pictures, and no glyph is dropped for them.
+    #[test]
+    fn a_sweep_of_ui_scales_and_windows_keeps_the_pictures() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Veyran;
+        let mut hud = hud_with_minimap();
+        let tint = Color(191, 47, 47, 255);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.ui.atlas().height(), ATLAS_ROWS, "1080p stays in 1024");
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((2560, 1440), 1.0),
+            ((3840, 2160), 2.0),
+        ] {
+            for scale in [1.0f32, 1.25, 1.5, 2.0, 1.5, 1.25, 1.0] {
+                hud.set_user_scale(scale);
+                settle(&mut hud, size, dpi, &stats);
+                let what = format!("{size:?} dpi {dpi} scale {scale}");
+                let set = hud
+                    .sidebar_pictures()
+                    .unwrap_or_else(|| panic!("{what}"))
+                    .set;
+                assert_eq!(Some(set.asked()), hud.well.settled, "{what}");
+                if set.asked().0 <= 120 {
+                    assert_eq!(set.size(), set.asked(), "{what}: 1:1");
+                }
+                assert!(hud.ui.draw_list().quads_with(sf_ui::Texture::Sprites) > 0);
+                assert_eq!(hud.ui.dropped_glyphs(), 0, "{what}");
+            }
+        }
+    }
+
+    /// D2 of the first review: a set that could not be read is tried again when the well has another
+    /// size, not before; a set that cannot be read again at a new size stays on the tiles.
+    #[test]
+    fn a_failed_set_is_tried_again_at_a_new_size() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Meridian;
+        let tint = Color(191, 47, 47, 255);
+        let bad = || std::env::temp_dir().join("sf_game_no_assets_here");
+        let mut hud = Hud::new(&assets());
+        assert!(hud.set_sidebar_pictures_from(bad, faction, tint).is_some());
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        assert!(hud.sidebar_pictures().is_none(), "the same size: not tried");
+        settle(&mut hud, (1280, 720), 1.0, &stats);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        assert!(hud.sidebar_pictures().is_some(), "a new size: tried again");
+        // The files are gone when the well changes: the old pictures stay, asked for once.
+        hud.pictures_root = Some(bad());
+        let loads = hud.picture_loads;
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.picture_loads, loads + 1);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
+    }
+
+    /// S2 and S3 of the first review: a camera move before the first frame, and right after a resize,
+    /// lands in the middle of the play rectangle of the window as it is; without a deck that is the
+    /// middle of the window.
+    #[test]
+    fn a_camera_move_is_centred_for_the_window_as_it_is_now() {
+        let target = DVec2::new(130.0, 120.0);
+        let camera = |size: (u32, u32)| {
+            Camera::new(
+                CameraConfig {
+                    map_size: DVec2::new(256.0, 256.0),
+                    ..CameraConfig::default()
+                },
+                size.0,
+                size.1,
+            )
+        };
+        let lands = |hud: &Hud, size: (u32, u32), deck: bool, play_h: f64| {
+            let mut cam = camera(size);
+            hud.centre_camera(&mut cam, target, size, 1.0, deck);
+            let at = DVec2::new(f64::from(size.0) * 0.5, play_h * 0.5);
+            let got = cam.ground_point(at).unwrap();
+            assert!((got - target).length() < 1.0e-6, "{size:?} {deck}: {got:?}");
+        };
+        let mut hud = hud_with_minimap();
+        assert!(hud.layout().is_none(), "no frame yet");
+        // 1080 less the full deck and its margin, 720 less the compact one.
+        lands(&hud, (1920, 1080), true, 888.0);
         run(
             &mut hud,
             (1920, 1080),
             1.0,
             UiInput::default(),
-            stats.clone(),
+            sidebar_stats(),
         );
-        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
-        run(&mut hud, (1920, 1080), 1.5, UiInput::default(), stats);
-        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (78, 57));
+        lands(&hud, (1280, 720), true, 552.0);
+        lands(&hud, (1280, 720), false, 720.0);
+    }
+
+    /// S3 of the first review: the play rectangle leaves out the deck only when the frame draws one
+    /// (a match), not in the crowd scene or a replay, which have none.
+    #[test]
+    fn the_play_rectangle_is_the_whole_window_without_a_deck() {
+        let mut hud = hud_with_minimap();
+        let window = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
+        assert_eq!(hud.layout().unwrap().play, window);
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        assert_eq!(
+            hud.layout().unwrap().play,
+            Rect::new(0.0, 0.0, 1920.0, 888.0)
+        );
+    }
+
+    /// L2 of the first review: the plate of the selection slot is as high as its lines, on the slot's
+    /// lower edge, and a line too wide for a narrow slot goes on in a second row.
+    #[test]
+    fn the_selection_slot_is_as_high_as_its_lines_and_wraps_a_long_one() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let units = HudStats {
+            selected: 5,
+            ..HudStats::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), units);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        // One row of 22 and 5 above and below.
+        let x = slot.center().0;
+        assert!(hud.ui.blocks_pointer_at(x, slot.bottom() - 31.0));
+        assert!(!hud.ui.blocks_pointer_at(x, slot.bottom() - 33.0));
+        let waiting = HudStats {
+            selected: 1,
+            production: vec![(
+                "Vehicle factory: waiting for credits".to_owned(),
+                Tone::Warn,
+            )],
+            ..HudStats::default()
+        };
+        run(&mut hud, (1280, 720), 1.0, UiInput::default(), waiting);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        let rows: Vec<(String, Rect)> = hud
+            .ui
+            .texts()
+            .filter(|(_, b)| slot.contains(b.x, b.y))
+            .map(|(t, b)| (t.to_owned(), b))
+            .collect();
+        let words: Vec<&str> = rows.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(words[0], "1 selected");
+        assert_eq!(words[1..].join(" "), "Vehicle factory: waiting for credits");
+        assert_eq!(words.len(), 3);
+        assert!(rows.iter().all(|(_, b)| b.right() <= slot.right()));
+        // Too many rows for the slot: one row a line, so that the last line is still there.
+        let name = |_: sf_sim::Kind| "rocket trooper".to_owned();
+        let mut full = crate::production_view::panel_lines(
+            "barracks",
+            None,
+            Some(("rocket trooper", 300, 160)),
+            &name,
+        );
+        full.insert(
+            0,
+            (
+                "1. rocket trooper  95% (287 credits paid)".to_owned(),
+                Tone::Accent,
+            ),
+        );
+        full.insert(
+            1,
+            (
+                "2. rocket trooper  0% (0 credits paid)".to_owned(),
+                Tone::Accent,
+            ),
+        );
+        let last = full.last().unwrap().0.chars().take(12).collect::<String>();
+        let lines = full.len();
+        let stats = HudStats {
+            selected: 1,
+            production: full,
+            ..HudStats::default()
+        };
+        run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats);
+        let rows: Vec<(&str, Rect)> = hud
+            .ui
+            .texts()
+            .filter(|(_, b)| slot.contains(b.x, b.y))
+            .collect();
+        assert_eq!(rows.len(), 1 + lines, "{rows:?}");
+        assert!(
+            rows.last().unwrap().0.starts_with(&last),
+            "{last}: {rows:?}"
+        );
+    }
+
+    /// L4 of the first review: the strip of the minimap block has its title, and the block and the
+    /// deck an accent edge along the top.
+    #[test]
+    fn the_minimap_strip_has_a_title_and_the_blocks_an_accent_edge() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        run(
+            &mut hud,
+            (1280, 720),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        let l = hud.layout().unwrap().clone();
+        let block = l.minimap.unwrap();
+        let (_, title) = hud.ui.texts().find(|(t, _)| *t == "Map").expect("a title");
+        assert!(block.strip.contains(title.x, title.y) && title.bottom() <= block.strip.bottom());
+        assert!(title.right() <= block.toggle.x);
+        let accent = hud.ui.accent_color().to_array();
+        for b in [block.block, l.deck] {
+            let edge = hud.ui.draw_list().vertices.chunks_exact(4).any(|q| {
+                q[0].color == accent && q[0].pos == [b.x, b.y] && q[2].pos == [b.right(), b.y + 2.0]
+            });
+            assert!(edge, "{b:?}");
+        }
     }
 
     /// The merge of 7460c3b drew the production readout twice (text drawn over itself): the panels of
@@ -1133,43 +1456,79 @@ mod tests {
     /// The slot says how many are selected, or that an enemy is inspected, in the words of `hud.ron`.
     #[test]
     fn the_selection_slot_has_a_header() {
-        let mut hud = hud_with_minimap();
-        let stats = HudStats {
-            selected: 3,
-            ..HudStats::default()
-        };
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
-        let slot = hud.layout().unwrap().selection_slot.unwrap();
-        assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.y + 1.0));
-        let boxes = hud.ui.text_boxes().to_vec();
-        let header = boxes
-            .iter()
-            .find(|b| b.x >= slot.x && b.y >= slot.y && b.bottom() <= slot.bottom());
-        assert!(header.is_some(), "a header line in the slot");
-        let words = &hud_layout::shipped_look().words;
-        assert_eq!(
-            (words.selected.as_str(), words.inspecting.as_str()),
-            ("selected", "inspecting")
-        );
+        for (stats, want) in [
+            (
+                HudStats {
+                    selected: 3,
+                    ..HudStats::default()
+                },
+                "3 selected",
+            ),
+            (
+                HudStats {
+                    inspecting: true,
+                    ..HudStats::default()
+                },
+                "inspecting",
+            ),
+        ] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.bottom() - 2.0));
+            let said: Vec<&str> = hud
+                .ui
+                .texts()
+                .filter(|(_, b)| slot.contains(b.x, b.y) && slot.contains(b.right(), b.bottom()))
+                .map(|(t, _)| t)
+                .collect();
+            assert_eq!(said, [want]);
+        }
     }
 
-    /// WP11.17i: the player's HUD shows no developer numbers (fps, units, tick): `HudStats` has no
-    /// field for them (the F1 panel has the numbers). Naming every field here makes a new one a
-    /// compile error until this test is looked at.
+    /// WP11.17i: the player's HUD shows no developer numbers: a frame with every block filled says
+    /// nothing of frames per second, ticks or a unit count (the F1 panel has them).
     #[test]
     fn the_player_hud_shows_no_developer_numbers() {
-        let HudStats {
-            selected: _,
-            inspecting: _,
-            build_line: _,
-            notice_line: _,
-            money: _,
-            production: _,
-            result: _,
-            sidebar: _,
-            replay: _,
-            mission_lines: _,
-        } = HudStats::default();
+        let name = |_: sf_sim::Kind| "rifleman".to_owned();
+        let stats = HudStats {
+            selected: 3,
+            build_line: Some("Power plant: choose a place".to_owned()),
+            notice_line: Some("Game saved".to_owned()),
+            production: crate::production_view::panel_lines(
+                "Barracks",
+                None,
+                Some(("rifleman", 100, 60)),
+                &name,
+            ),
+            mission_lines: vec!["Hold the bridge".to_owned()],
+            ..sidebar_stats()
+        };
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let on_tile = UiInput {
+            cursor: Some((1420.0, 960.0)),
+            ..UiInput::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
+        let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
+        // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
+        for word in [
+            "3 selected",
+            "game saved",
+            "map",
+            "structures",
+            "credits 10000",
+        ] {
+            assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
+        }
+        assert!(said.iter().any(|t| t.starts_with("time ")), "the tooltip");
+        for text in &said {
+            for word in ["fps", "tick", "units", "entities"] {
+                assert!(!text.contains(word), "{word}: {text}");
+            }
+        }
     }
 
     /// Every block takes the pointer where it is drawn, and nothing beside it does: the open middle,
@@ -1194,7 +1553,13 @@ mod tests {
             let blocked = |hud: &Hud, x: f32, y: f32| hud.ui.blocks_pointer_at(x, y);
             let mm = l.minimap.unwrap();
             let mut on = vec![l.deck, l.resources, mm.block];
-            on.extend(l.selection_slot);
+            // The slot's plate is as high as its one line ("2 selected").
+            let look = crate::production_view::shipped_look();
+            let h = crate::production_view::rows_height(1, look, l.scale);
+            on.extend(
+                l.selection_slot
+                    .map(|s| Rect::new(s.x, s.bottom() - h, s.w, h)),
+            );
             for r in &on {
                 for (x, y) in [r.center(), (r.x, r.y), (r.right() - 1.0, r.bottom() - 1.0)] {
                     assert!(blocked(&hud, x, y), "{size:?} {dpi}: ({x}, {y}) in {r:?}");
@@ -1275,14 +1640,16 @@ mod tests {
         assert!(!hud.show_dots, "a click on the toggle turns the dots off");
     }
 
-    /// The notice strip: every line of it stays between the two top clusters and clear of the other blocks.
+    /// The notice strip: every line of it, however long, is drawn, and stays between the two top
+    /// clusters and clear of the other blocks.
     #[test]
     fn the_notice_strip_stays_between_the_top_clusters() {
+        let long = " and a very long reason why this place will not do".repeat(4);
         let stats = HudStats {
-            build_line: Some("Power plant: choose a place".to_owned()),
-            notice_line: Some("Game saved".to_owned()),
+            build_line: Some(format!("Power plant: choose a place{long}")),
+            notice_line: Some(format!("Game saved{long}")),
             replay: Some(ReplayHud {
-                line: "REPLAY 4x (3.6x) - 12:40 / 30:00 - tick 15200 - view: player 0".to_owned(),
+                line: format!("REPLAY 4x (3.6x) - 12:40 / 30:00{long}"),
                 verdict: None,
             }),
             mission_lines: vec!["Hold the bridge until the convoy has passed".to_owned()],
@@ -1296,24 +1663,19 @@ mod tests {
             ((3440, 1440), 1.0),
         ] {
             let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
-            let strips: Vec<Rect> = hud
-                .ui
-                .text_boxes()
-                .iter()
-                .copied()
-                .filter(|b| {
-                    b.y < l.mission.y + 3.0 * l.notice.h
-                        && b.x > l.mission.right()
-                        && b.right() < l.resources.x
-                })
-                .collect();
-            assert!(strips.len() >= 3, "{size:?}: {strips:?}");
-            let others = [l.resources, l.deck, l.minimap.unwrap().block];
-            for t in &strips {
+            let others = [l.resources, l.deck, l.minimap.unwrap().block, l.mission];
+            for start in ["REPLAY", "Power plant", "Game saved"] {
+                let (text, t) = hud
+                    .ui
+                    .texts()
+                    .find(|(t, _)| t.starts_with(start))
+                    .unwrap_or_else(|| panic!("{size:?}: {start} is not drawn"));
+                assert!(text.ends_with("..."), "{size:?}: {text}");
                 assert!(
-                    t.x >= l.notice.x && t.right() <= l.notice.right() + 1.0,
+                    t.x >= l.notice.x && t.right() <= l.notice.right(),
                     "{size:?}: {t:?} outside {:?}",
                     l.notice
                 );

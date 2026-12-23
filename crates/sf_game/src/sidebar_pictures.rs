@@ -15,7 +15,7 @@ use sf_data::units::{Faction, UnitDefs};
 use sf_render::glam::Vec3;
 use sf_render::scene::Lighting;
 use sf_sim::Kind;
-use sf_ui::{Atlas, AtlasRect, Color, Rect, Ui};
+use sf_ui::{Atlas, AtlasRect, Color, Rect, Ui, atlas};
 
 /// One picture in the atlas: the colour picture and the team mask under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,20 +24,87 @@ pub struct Sprite {
     pub mask: AtlasRect,
 }
 
-/// One role's picture: what is drawn now, and the room the atlas gave it (a smaller well later
-/// writes into the same room; a larger one takes new room and clears this).
+/// One role's picture in the set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Slot {
     kind: Kind,
     sprite: Sprite,
-    room: (AtlasRect, AtlasRect),
+}
+
+/// Rows of the two blocks of the atlas the pictures live in ([`PictureRoom`]), without the margin.
+/// Engine constants (texture sizes, not a look). `SMALL_ROWS` holds 25 pictures and their masks at
+/// the wells of a 1080p window at any UI scale and of a 1440p one up to scale 1.5; `LARGE_ROWS` up to
+/// about 140 x 102 (a 4K window at scale 2). Together with the skin, the cursors and the minimap they
+/// leave over 400 of the atlas's 2048 rows for glyphs.
+const SMALL_ROWS: u32 = 342;
+const LARGE_ROWS: u32 = 838;
+/// Width of a block: the whole atlas less the margin.
+const BLOCK_WIDTH: u32 = atlas::WIDTH - 2 * atlas::PAD;
+
+/// The room of the build pictures in a UI atlas: at most two blocks, each taken once and written
+/// again for every size and faction. The atlas cannot free room, so a set never takes room of its
+/// own: however often the well changes size, no more than these two blocks are ever used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PictureRoom {
+    small: Option<AtlasRect>,
+    large: Option<AtlasRect>,
+}
+
+/// How many bitmaps of `size` stand side by side and one under the other in a block `rows` high,
+/// each with its margin.
+fn cells(rows: u32, size: (u16, u16)) -> (u32, u32) {
+    let pad = 2 * atlas::PAD;
+    (
+        (BLOCK_WIDTH + pad) / (u32::from(size.0) + pad),
+        (rows + pad) / (u32::from(size.1) + pad),
+    )
+}
+
+/// The largest size of the shape of `asked`, and not above it, at which `n` bitmaps fit a block
+/// `rows` high.
+fn fit(rows: u32, n: u32, asked: (u16, u16)) -> (u16, u16) {
+    let (w, h) = (u32::from(asked.0.max(1)), u32::from(asked.1.max(1)));
+    (1..=w)
+        .rev()
+        .map(|x| (x as u16, ((h * x + w / 2) / w).max(1) as u16))
+        .find(|&s| {
+            let (cols, lines) = cells(rows, s);
+            cols * lines >= n
+        })
+        .unwrap_or((1, 1))
+}
+
+impl PictureRoom {
+    /// The block for `n` bitmaps of `asked` pixels and the size they get in it: the small block when
+    /// it holds them, else the large one, else (the atlas has no room for a large one) the size that
+    /// fits the block there is. `None` when the atlas has no room for any block.
+    fn take(
+        &mut self,
+        atlas: &mut Atlas,
+        n: u32,
+        asked: (u16, u16),
+    ) -> Option<(AtlasRect, (u16, u16))> {
+        if fit(SMALL_ROWS, n, asked) != asked {
+            self.large = self.large.or_else(|| atlas.alloc(BLOCK_WIDTH, LARGE_ROWS));
+            if let Some(b) = self.large {
+                return Some((b, fit(LARGE_ROWS, n, asked)));
+            }
+        }
+        if self.small.is_none() && self.large.is_none() {
+            self.small = atlas.alloc(BLOCK_WIDTH, SMALL_ROWS);
+        }
+        let b = self.small.or(self.large)?;
+        Some((b, fit(b.h, n, asked)))
+    }
 }
 
 /// The tile pictures of one faction, packed into a UI atlas.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TilePictures {
     faction: Faction,
-    /// The size every picture is drawn at, pixels: the exact size of the tile's well.
+    /// The size asked for: the tile's well, pixels.
+    asked: (u16, u16),
+    /// The size of every picture in the atlas: `asked`, or less when the block cannot hold that.
     size: (u16, u16),
     /// By kind, ascending.
     slots: Vec<Slot>,
@@ -63,14 +130,12 @@ fn entries<'a>(
         .collect()
 }
 
-/// Reads the master picture of `entry` (the recipe's largest size, the picture over its mask) and
-/// filters both halves down to `size`: `(colour, mask)` RGBA8, each `size.0 x size.1`.
-fn filtered(
+/// Reads the master picture of `entry` (the recipe's largest size): RGBA8, the picture over its mask.
+fn read_master(
     assets: &Path,
     entry: &sf_data::pictures::Entry,
     master: (u16, u16),
-    size: (u16, u16),
-) -> Result<(Vec<u8>, Vec<u8>), String> {
+) -> Result<Vec<u8>, String> {
     let (mw, mh) = (u32::from(master.0), u32::from(master.1));
     let path = assets.join(PICTURE_DIR).join(entry.file_of(master));
     let img =
@@ -84,129 +149,105 @@ fn filtered(
             2 * mh
         ));
     }
-    let half = (mw * mh * 4) as usize;
-    let (w, h) = (u32::from(size.0), u32::from(size.1));
-    Ok((
-        box_filter(&img.pixels[..half], mw, mh, w, h),
-        box_filter(&img.pixels[half..], mw, mh, w, h),
-    ))
+    Ok(img.pixels)
 }
 
 impl TilePictures {
-    /// [`TilePictures::load_sized`] at the recipe's tile size (60 x 44).
+    /// [`TilePictures::load_in`] with the shipped manifest, at the recipe's tile size (60 x 44), in a
+    /// room of its own.
     pub fn load(
         assets: &Path,
         defs: &UnitDefs,
         faction: Faction,
         atlas: &mut Atlas,
     ) -> Result<TilePictures, String> {
-        Self::load_sized(assets, defs, faction, atlas, Recipe::embedded().tile_size())
-    }
-
-    /// Reads the picture of every role `faction` has an entry for in the shipped manifest from
-    /// `assets/ui/pictures/`, filters it from the master size down to `size` (the exact size of the
-    /// tile's well: the picture is drawn 1:1) and packs each (picture and mask) into `atlas`. Fails on
-    /// a file that cannot be read, has the wrong size, names a role the definitions do not have, or
-    /// does not fit.
-    pub fn load_sized(
-        assets: &Path,
-        defs: &UnitDefs,
-        faction: Faction,
-        atlas: &mut Atlas,
-        size: (u16, u16),
-    ) -> Result<TilePictures, String> {
-        Self::load_from(
+        Self::load_in(
             assets,
             &Manifest::embedded(),
-            &Recipe::embedded(),
             defs,
             faction,
             atlas,
-            size,
+            &mut PictureRoom::default(),
+            Recipe::embedded().tile_size(),
         )
     }
 
-    /// [`TilePictures::load_sized`] with a given manifest and recipe.
-    pub fn load_from(
+    /// Reads the picture of every role `faction` has an entry for in `manifest` from
+    /// `assets/ui/pictures/`, filters it from the master size down to `asked` (the exact size of the
+    /// tile's well, so the picture is drawn 1:1; less when the well is too large for the atlas) and
+    /// writes all of them, picture and mask, into `room`, over the set that was there. The atlas
+    /// changes once, in one rectangle. Fails, with the atlas and the set in it as they were, on a file
+    /// that cannot be read or has the wrong size, on a role the definitions do not have, and when the
+    /// atlas has no room.
+    pub fn load_in(
         assets: &Path,
         manifest: &Manifest,
-        recipe: &Recipe,
         defs: &UnitDefs,
         faction: Faction,
         atlas: &mut Atlas,
-        size: (u16, u16),
+        room: &mut PictureRoom,
+        asked: (u16, u16),
     ) -> Result<TilePictures, String> {
-        let size = (size.0.max(1), size.1.max(1));
+        let asked = (asked.0.max(1), asked.1.max(1));
+        let master = Recipe::embedded().largest();
+        let mut entries = entries(manifest, defs, faction)?;
+        entries.sort_by_key(|(kind, _)| *kind);
+        let n = 2 * entries.len() as u32;
+        // The files first: a set that cannot be read leaves the atlas alone.
+        let masters = entries
+            .iter()
+            .map(|(_, e)| read_master(assets, e, master))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (block, size) = room
+            .take(atlas, n, asked)
+            .ok_or("the UI atlas has no room for the pictures")?;
         let (w, h) = (u32::from(size.0), u32::from(size.1));
-        let mut slots = Vec::new();
-        for (kind, e) in entries(manifest, defs, faction)? {
-            let (color, mask) = filtered(assets, e, recipe.largest(), size)?;
-            let full = || format!("{}: the UI atlas is full", e.file);
-            let color = atlas.add(w, h, &color).ok_or_else(full)?;
-            let mask = atlas.add(w, h, &mask).ok_or_else(full)?;
+        let (cols, _) = cells(block.h, size);
+        let pad = 2 * atlas::PAD;
+        // The whole block is written, so nothing of a former set stays between the pictures.
+        let mut buf = vec![0u8; (block.w * block.h * 4) as usize];
+        let mut put = |i: u32, pixels: &[u8]| -> AtlasRect {
+            let (x, y) = (i % cols * (w + pad), i / cols * (h + pad));
+            let line = (w * 4) as usize;
+            for (row, src) in pixels.chunks_exact(line).enumerate() {
+                let at = (((y + row as u32) * block.w + x) * 4) as usize;
+                buf[at..at + line].copy_from_slice(src);
+            }
+            AtlasRect {
+                x: block.x + x,
+                y: block.y + y,
+                w,
+                h,
+            }
+        };
+        let (mw, mh) = (u32::from(master.0), u32::from(master.1));
+        let half = (mw * mh * 4) as usize;
+        let mut slots = Vec::with_capacity(entries.len());
+        for (i, ((kind, _), px)) in (0u32..).zip(entries.iter().zip(&masters)) {
+            let color = put(2 * i, &box_filter(&px[..half], mw, mh, w, h));
+            let mask = put(2 * i + 1, &box_filter(&px[half..], mw, mh, w, h));
             slots.push(Slot {
-                kind,
+                kind: *kind,
                 sprite: Sprite { color, mask },
-                room: (color, mask),
             });
         }
-        slots.sort_by_key(|s| s.kind);
+        atlas.write(block, &buf);
         Ok(TilePictures {
             faction,
+            asked,
             size,
             slots,
         })
     }
 
-    /// Draws the pictures at another `size` (the well changed with the window or the UI scale):
-    /// filtered again from the master and written into the room each picture has when it fits, else
-    /// into new room (the old room is cleared). On an error the set is unusable ([`Hud`] drops it).
-    pub fn resize(
-        &mut self,
-        assets: &Path,
-        defs: &UnitDefs,
-        atlas: &mut Atlas,
-        size: (u16, u16),
-    ) -> Result<(), String> {
-        let size = (size.0.max(1), size.1.max(1));
-        if size == self.size {
-            return Ok(());
-        }
-        let manifest = Manifest::embedded();
-        let master = Recipe::embedded().largest();
-        let (w, h) = (u32::from(size.0), u32::from(size.1));
-        let faction = self.faction;
-        for (kind, e) in entries(&manifest, defs, faction)? {
-            let Ok(i) = self.slots.binary_search_by_key(&kind, |s| s.kind) else {
-                continue;
-            };
-            let (color, mask) = filtered(assets, e, master, size)?;
-            let slot = &mut self.slots[i];
-            let mut put = |room: &mut AtlasRect, pixels: &[u8]| -> Result<AtlasRect, String> {
-                if w > room.w || h > room.h {
-                    // Too small a room: clear it, take a new one.
-                    let blank = vec![0u8; (room.w * room.h * 4) as usize];
-                    atlas.write(*room, &blank);
-                    *room = atlas
-                        .alloc(w, h)
-                        .ok_or_else(|| format!("{}: the UI atlas is full", e.file))?;
-                }
-                // The picture on a blank room, so the pixels round it stay transparent.
-                let mut buf = vec![0u8; (room.w * room.h * 4) as usize];
-                for row in 0..h {
-                    let (src, dst) = ((row * w * 4) as usize, (row * room.w * 4) as usize);
-                    buf[dst..dst + (w * 4) as usize]
-                        .copy_from_slice(&pixels[src..src + (w * 4) as usize]);
-                }
-                atlas.write(*room, &buf);
-                Ok(AtlasRect { w, h, ..*room })
-            };
-            let c = put(&mut slot.room.0, &color)?;
-            let m = put(&mut slot.room.1, &mask)?;
-            slot.sprite = Sprite { color: c, mask: m };
-        }
-        self.size = size;
-        Ok(())
+    /// The well this set was made for, pixels.
+    pub fn asked(&self) -> (u16, u16) {
+        self.asked
+    }
+
+    /// Keeps the pictures as they are for a well of `asked` pixels (they could not be read again).
+    pub(crate) fn keep_for(&mut self, asked: (u16, u16)) {
+        self.asked = asked;
     }
 
     /// Whose pictures these are.
@@ -214,7 +255,7 @@ impl TilePictures {
         self.faction
     }
 
-    /// The size every picture is drawn at, pixels.
+    /// The size of every picture in the atlas, pixels.
     pub fn size(&self) -> (u16, u16) {
         self.size
     }
@@ -256,25 +297,12 @@ pub fn tint(player: [u8; 3], light: &LightParams) -> Color {
     Color(b[0], b[1], b[2], 255)
 }
 
-/// Where a picture of `size` pixels is drawn in `well`: at its own size, 1:1, never scaled (it was
-/// filtered to the well's exact size), centred on whole pixels. A well smaller than the picture (a
-/// rounding at an odd scale) cuts nothing off: the picture stays centred and the tile's back shows
-/// no gap on the other sides.
-pub fn picture_rect(well: Rect, size: (u16, u16)) -> Rect {
-    let (w, h) = (f32::from(size.0), f32::from(size.1));
-    Rect::new(
-        (well.x + (well.w - w) * 0.5).round(),
-        (well.y + (well.h - h) * 0.5).round(),
-        w,
-        h,
-    )
-}
-
-/// Draws `sprite` into `well`: the picture as it is, then its team mask times `tint` over it.
-pub fn draw(ui: &mut Ui, well: Rect, sprite: Sprite, size: (u16, u16), tint: Color) {
-    let rect = picture_rect(well, size);
-    ui.sprite(rect, sprite.color, Color::WHITE);
-    ui.sprite(rect, sprite.mask, tint);
+/// Draws `sprite` over the whole `well`: the picture as it is, then its team mask times `tint` over
+/// it. The set is made at the well's own size, so this is 1:1; only while the well is changing size
+/// (`picture_settle_frames` of `hud.ron`) or when it is too large for the atlas is it stretched.
+pub fn draw(ui: &mut Ui, well: Rect, sprite: Sprite, tint: Color) {
+    ui.sprite(well, sprite.color, Color::WHITE);
+    ui.sprite(well, sprite.mask, tint);
 }
 
 #[cfg(test)]

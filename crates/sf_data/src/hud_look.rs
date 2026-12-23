@@ -102,6 +102,8 @@ pub struct Metrics {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
+    /// The title in the minimap's strip.
+    pub map: String,
     /// The label of the dots toggle in the minimap's strip.
     pub dots: String,
     /// The header of the selection slot after the count: "3 selected".
@@ -130,6 +132,12 @@ pub struct HudLook {
     pub slot_min_px: u16,
     /// The coverage budget at 1920 x 1080 and at 1536 x 864, in permille.
     pub coverage_permille: (u16, u16),
+    /// Height of the accent edge on top of the deck and the minimap block.
+    pub accent_edge_px: u16,
+    /// Size of the title in the minimap's strip.
+    pub title_px: u16,
+    /// For how many frames a tile's well keeps its size before the pictures are made for it.
+    pub picture_settle_frames: u16,
     /// The words of the blocks.
     pub words: Words,
     pub full: Metrics,
@@ -265,7 +273,14 @@ impl HudLook {
         if look.coverage_permille.0 > 1000 || look.coverage_permille.1 > 1000 {
             return Err("coverage_permille is at most 1000".into());
         }
-        if look.words.dots.is_empty()
+        if look.accent_edge_px == 0 || look.accent_edge_px > 4 {
+            return Err("accent_edge_px must be 1 to 4".into());
+        }
+        if look.title_px == 0 {
+            return Err("title_px must be above 0".into());
+        }
+        if look.words.map.is_empty()
+            || look.words.dots.is_empty()
             || look.words.selected.is_empty()
             || look.words.inspecting.is_empty()
         {

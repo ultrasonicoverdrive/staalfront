@@ -324,14 +324,7 @@ impl Scene {
 }
 
 fn column() -> Rect {
-    sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    )
-    .deck
+    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).deck
 }
 
 /// The part of the picture that is the map: everything above the deck.
@@ -340,14 +333,7 @@ fn map_area() -> Rect {
 }
 
 fn tools() -> [Rect; 2] {
-    sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    )
-    .tools
+    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).tools
 }
 
 /// How many pixels of `img` inside `area` are within `tol` steps (summed over the channels) of `c`.

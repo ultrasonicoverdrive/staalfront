@@ -11,6 +11,11 @@ fn the_shipped_look_is_pinned() {
     assert_eq!((l.open_middle_min_px, l.slot_min_px), (300, 160));
     assert_eq!(l.coverage_permille, (140, 165));
     assert_eq!(
+        (l.accent_edge_px, l.title_px, l.picture_settle_frames),
+        (2, 14, 10)
+    );
+    assert_eq!(l.words.map, "Map");
+    assert_eq!(
         (
             l.words.dots.as_str(),
             l.words.selected.as_str(),
@@ -131,6 +136,7 @@ fn a_look_that_cannot_hold_its_parts_is_refused() {
         )
         .contains("1000")
     );
+    assert!(broken("accent_edge_px: 2", "accent_edge_px: 9").contains("accent_edge_px"));
     assert!(broken("power_width_px: 128", "power_width_px: 400").contains("power bar"));
     assert!(broken("toggle_px: (60, 20)", "toggle_px: (60, 40)").contains("toggle"));
 }

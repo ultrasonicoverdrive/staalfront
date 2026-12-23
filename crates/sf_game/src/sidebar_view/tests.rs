@@ -109,11 +109,10 @@ fn run(
     Frame { ui, actions }
 }
 
-fn lay(f: &Fixture, size: (u32, u32)) -> Layout {
+fn lay(_: &Fixture, size: (u32, u32)) -> Layout {
     sidebar_layout::layout(
         Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
         1.0,
-        &f.look,
         4.0,
         true,
     )
@@ -535,12 +534,24 @@ fn an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so() {
             })
             .count()
     };
-    // WP11.17i: a 52 px tile has no room for the price and the words, so the words are not drawn in
-    // the tile (no glyph in the warning colour; the third item's price is not in it either, since
-    // everything is affordable): the bar's own colour says it, and the tooltip says it in words.
-    for n in 0..3 {
-        assert_eq!(glyphs_in(n), 0, "slot {n}");
-    }
+    // WP11.17i: a 52 px tile has no room for the price and the words, so a sign stands there in the
+    // warning colour (no other quad of the tile has it, since everything is affordable): nothing at
+    // full speed, the wedge of four steps in a shortage, two strokes for an item that waits. The
+    // tooltip says it in words.
+    assert_eq!([0, 1, 2].map(glyphs_in), [0, 4, 2]);
+    // The bar of the item that waits is broken into dashes, the others are whole.
+    let gaps = quads_in(&out.ui, color_array(f.look.colors.tile_back));
+    let gaps_in = |slot: usize| {
+        let bar = bar_rect(&l, l.slot(slot));
+        gaps.iter()
+            .filter(|g| g.y == bar.y && bar.contains(g.x, g.y))
+            .count()
+    };
+    assert_eq!(
+        [0, 1, 2].map(gaps_in),
+        [0, 0, 1],
+        "20 % of 52 px: 4 on, 2 off, 4 on"
+    );
     let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
     assert_eq!(lines.last(), Some(&("low power".to_owned(), true)));
     let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
@@ -754,10 +765,13 @@ fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
         plate_shade_at(&out.ui, l.tools[1]),
         Some(arr(st.idle_shade))
     );
-    // (The repeat button is dead on the structures tab, which has no factory: hatched.)
+    // The repeat button on the structures tab, which has no factory: at rest too, with the dim label.
+    assert_eq!(plate_shade_at(&out.ui, l.repeat), Some(arr(st.idle_shade)));
+    assert!(quads_in(&out.ui, arr(st.hatch)).is_empty(), "no hatch");
+    let dim = quads_in(&out.ui, arr(ui_dim()));
     assert_eq!(
-        plate_shade_at(&out.ui, l.repeat),
-        Some(arr(st.disabled_shade))
+        dim.iter().filter(|q| l.repeat.contains(q.x, q.y)).count(),
+        4
     );
     // Sell on: the second button is lit, the first at rest.
     let out = run(
@@ -907,7 +921,6 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
             let l = sidebar_layout::layout(
                 Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
                 scale,
-                &f.look,
                 4.0,
                 true,
             );
@@ -1039,7 +1052,7 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                 };
                 let _ =
                     frame_with_pictures(&mut ui, &input, &mut state, &model, &f.setup(), pictures);
-                let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
+                let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
                 // The resources plate's own readout is not the deck's text (its own test).
                 let boxes: Vec<Rect> = ui
                     .text_boxes()
@@ -1141,6 +1154,10 @@ fn the_sidebar_colours_are_the_theme_s_and_readable() {
     let mut pairs: Vec<(&str, f32, f32)> = vec![
         // Also the name of an idle pictured item, in the strip (WP11.17h fix round).
         ("text on tile_back", lum(c.text), lum(c.tile_back)),
+        ("text on strip_back", lum(c.text), lum(c.strip_back)),
+        ("text on power_fill", lum(c.text), lum(c.power_fill)),
+        ("text on power_low", lum(c.text), lum(c.power_low)),
+        ("warn on strip_back", lum(c.warn), lum(c.strip_back)),
         ("text on the count badge", lum(c.text), badge),
         ("text_dim on tile_back", lum(c.text_dim), lum(c.tile_back)),
         ("text_dim on power_back", lum(c.text_dim), lum(c.power_back)),
@@ -1175,7 +1192,7 @@ fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
             ..UiConfig::default()
         });
         ui.begin_frame(UiInput::default(), (1280, 720), 1.0);
-        let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
+        let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
         let face = ui.theme().type_.compact_label_face;
         let px = f32::from(f.look.text_px) * ui.scale();
         let labels = [
@@ -1194,17 +1211,114 @@ fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
     }
 }
 
+fn ui_dim() -> Color {
+    sf_ui::Theme::embedded().text.dim
+}
+
+/// S1 of the first review: normal progress, low power and waiting differ in luminance as well as in
+/// hue, by 1.4 : 1 or more on the bar's back, and each sign is a shape of its own.
+#[test]
+fn the_three_bars_differ_in_luminance_and_the_signs_in_shape() {
+    let c = SidebarLook::embedded().colors;
+    let back = lum(c.tile_back);
+    let mut bars = [c.bar_waiting, c.bar_fill, c.bar_low].map(|b| over(b, back));
+    assert!(bars[0] < bars[1] && bars[1] < bars[2], "{bars:?}");
+    bars.sort_by(f32::total_cmp);
+    for pair in bars.windows(2) {
+        let ratio = sf_ui::theme::contrast_x100(pair[1], pair[0]);
+        assert!(ratio >= 140, "{ratio}: {bars:?}");
+    }
+    let at = Rect::new(10.0, 20.0, 8.0, 8.0);
+    let waits = StateSign::Waits.parts(at);
+    assert_eq!(
+        waits,
+        [
+            Rect::new(10.0, 20.0, 3.0, 8.0),
+            Rect::new(15.0, 20.0, 3.0, 8.0)
+        ]
+    );
+    let slow = StateSign::Slow.parts(at);
+    assert_eq!(
+        slow.iter().map(|r| r.w).collect::<Vec<_>>(),
+        [8.0, 6.0, 4.0, 2.0]
+    );
+    assert!(slow.windows(2).all(|p| p[0].bottom() == p[1].y));
+}
+
+/// L1 of the first review: the price is in the main text colour at 13 px on the strip's own dark back.
+#[test]
+fn the_price_is_in_the_main_text_colour_on_a_dark_strip() {
+    let f = fixture();
+    let c = &f.look.colors;
+    let model = f.model(&f.situation(Some(100_000)), Tab::Structures);
+    let l = lay(&f, SIZE);
+    let mut ui = Ui::new(UiConfig::default());
+    ui.record_texts();
+    let input = at(10.0, 10.0);
+    ui.begin_frame(input, SIZE, 1.0);
+    frame(
+        &mut ui,
+        &input,
+        &mut SidebarState::default(),
+        &model,
+        &f.setup(),
+    );
+    ui.end_frame();
+    let backs = quads_in(&ui, color_array(c.strip_back));
+    let light = quads_in(&ui, color_array(c.text));
+    for (n, item) in model.items.iter().enumerate().take(l.visible_slots()) {
+        let strip = strip_rect(&l, l.slot(n));
+        assert!(backs.contains(&strip), "slot {n}");
+        let price = item.cost.to_string();
+        let (_, at) = ui
+            .texts()
+            .find(|(t, b)| *t == price && strip.contains(b.x, b.y))
+            .expect("the price");
+        assert_eq!(at.h, ui.measure_face(Face::Display, &price, 13.0, 0.0).1);
+        let glyphs = light.iter().filter(|q| strip.contains(q.x, q.y)).count();
+        assert_eq!(glyphs, price.len(), "slot {n}");
+    }
+    let ratio = sf_ui::theme::contrast_x100(lum(c.text), lum(c.strip_back));
+    assert!(ratio >= 700, "{ratio}");
+}
+
+/// S4 of the first review: the mark is drawn for a list of more than 16 items and only then.
+#[test]
+fn a_long_tab_draws_its_scroll_mark() {
+    let f = fixture();
+    let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
+    let thumb = color_array(f.look.colors.scroll_thumb);
+    let l = lay(&f, SIZE);
+    let mark = |ui: &Ui| -> Vec<Rect> {
+        let right = |q: &Rect| q.x >= l.area.right() && q.x < l.deck.right();
+        quads_in(ui, thumb).into_iter().filter(right).collect()
+    };
+    let mut state = SidebarState::default();
+    assert!(model.items.len() <= 16);
+    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+    assert!(mark(&out.ui).is_empty());
+    let (items, words) = (model.items.clone(), model.waiting_words.clone());
+    model.items.extend(items);
+    model.waiting_words.extend(words);
+    assert!(model.items.len() > 16);
+    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+    let first = mark(&out.ui);
+    state.scroll = 1;
+    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
+    let second = mark(&out.ui);
+    assert_eq!((first.len(), second.len()), (1, 1));
+    assert!(second[0].y > first[0].y, "the thumb follows the rows");
+}
+
 /// WP11.17i: the progress bar lies under the picture's well, never over it, so it cannot cover the
 /// role glyph in the picture's lower left corner; the strip is between the two.
 #[test]
 fn the_progress_bar_never_covers_the_picture() {
-    let f = fixture();
     for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
         for scale in [0.75f32, 1.0, 1.5, 2.0] {
             let l = sidebar_layout::layout(
                 Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
                 scale,
-                &f.look,
                 4.0,
                 true,
             );

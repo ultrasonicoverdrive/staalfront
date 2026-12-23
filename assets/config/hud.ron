@@ -28,11 +28,21 @@
     open_middle_min_px: 300,
     slot_min_px: 160,
     // The most the standing blocks may cover of the window at scale 1, in permille: at 1920 x 1080
-    // and at 1536 x 864 (hud.md, "What the budget counts").
+    // and at 1536 x 864 (docs/rules/hud.md, "One layout", the point "Coverage").
     coverage_permille: (140, 165),
+
+    // The edge in the accent colour along the top of the deck and of the minimap block.
+    accent_edge_px: 2,
+    // The size of the title in the minimap's strip.
+    title_px: 14,
+    // For so many frames a tile's well keeps one size before the build pictures are filtered to it
+    // again (a window that is being dragged); until then they are drawn stretched.
+    picture_settle_frames: 10,
 
     // The words of the blocks themselves (the build deck's words are `sidebar.ron`).
     words: (
+        // The title at the left of the minimap's strip.
+        map: "Map",
         // The label of the toggle in the minimap's strip; lit (underlined) while the dots show.
         dots: "Dots",
         // The header of the selection slot: "3 selected", or "inspecting" for an enemy unit.

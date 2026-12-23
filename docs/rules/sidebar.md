@@ -25,7 +25,7 @@ A third button in the row of Repair and Sell, **Loop** (`sidebar.ron`: `words.re
 **primary factory of the open tab** (`Situation::primary`: the selected one, else the lowest slot) and is **lit while that factory repeats**
 (`SidebarModel::repeat`, a `RepeatButton { factory, on }`). A left click sends `SetRepeat { factory, on: !on }`
 (`RepeatButton::click`); a right click does nothing. On the structures tab, and on a unit tab whose factory does not stand, the button is
-dim and silent. It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
+silent, a plate at rest with the dim label (WP11.17i). It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
 its picture (`words.repeating` at `repeating_px`, 8 px, drawn at the theme's 12 px floor; `Item::repeating`; colour `tool_active`). The label of that item is centred in
 the picture **below** the sign (`sidebar_view::label_rect`, `loop_sign_rect`), so the sign never covers a letter; the test
 `the_loop_sign_never_covers_the_label_of_its_picture` calls both functions for every label of the shipped catalog at 1280 x 720, 1920 x 1080 and
@@ -113,7 +113,7 @@ needs no code change). Roles without a picture follow after those that have one,
 Everything is read from the snapshot of the simulation; nothing is counted in the presentation.
 
 * The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **price** in
-  credits (bottom left). An item with a rendered picture names itself in the strip instead: its short name on the
+  credits (bottom left; since WP11.17i in the main text colour on a dark strip). An item with a rendered picture names itself in the strip instead: its short name on the
   right of the price line while nothing else stands there (idle), cut short with "..." when the room is narrower
   (`every_pictured_tile_names_its_item`).
 * **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
@@ -129,9 +129,10 @@ Everything is read from the snapshot of the simulation; nothing is counted in th
   (`MissingPrerequisite`). It is shown on the item being built, the front of the queue, and not on the ones behind it
   (`a_unit_that_waits_for_credits_says_so_on_the_item_at_the_front_only`,
   `a_finished_unit_with_no_free_exit_says_the_exit_is_blocked`,
-  `a_structure_that_waits_for_credits_says_so`).
+  `a_structure_that_waits_for_credits_says_so`). Since WP11.17i a tile without room for the words shows a sign instead and
+  the bar is broken into dashes (`hud.md`, "The deck"); the tooltip has the words. Low power has a sign of its own.
 * **Low power (WP6.4):** an item that is being built, does not wait and goes on at less than full speed because its
-  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is the amber
+  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is the light amber
   `bar_low` colour (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the same
   place and manner as "no credits", with a bar colour of its own because the item is advancing, only slowly
   (`an_item_that_is_being_built_in_a_shortage_says_low_power`, `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not`,
@@ -218,10 +219,10 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
 
 * **Which picture.** The local player's faction's: every priced role, for each of its factions whose model for that
   faction is a glTF file, has one (`sf_data::pictures::wanted`, 22 Meridian, 25 Veyran;
-  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game loads the tile size
-  (60 x 44, the first size of `recipe.ron`) of that faction into the UI atlas once (`Hud::set_sidebar_pictures`).
-* **Where.** In the item's picture well, at its own size times the UI scale at most, smaller when the well is smaller,
-  the aspect kept, centred on whole pixels (`sidebar_pictures::picture_rect`, pinned by `the_picture_fits_its_well`).
+  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game filters that faction's
+  240 x 176 masters to the size of the tile's well (`hud.md`, "The pictures").
+* **Where.** The picture fills the item's picture well, 1:1 (`sidebar_pictures::draw`,
+  `a_picture_and_its_mask_fill_the_well`, `hud::tests::the_pictures_follow_the_size_of_the_well`).
   The well is not filled with the role's colour and **no label is drawn over a picture**
   (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`): over a bright picture a label read at about 1.4:1.
   The short name stands in the strip instead, right of the price, in `text` on `tile_back` (4.5:1 or more, the pair
@@ -245,7 +246,7 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   wrote, or when a file lies in the folder that no picture names; `sf_asset_check --pictures assets` (and its test)
   fails then. The fix is the one command. Any edit of the `day` preset, `recipe.ron` or a model makes the pictures
   stale (`the_committed_pictures_are_fresh` turns red in whichever lane made it).
-* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once; a faction whose files cannot be read keeps
+* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once per size of the well; a faction whose files cannot be read keeps
   the coloured tiles and is reported once (`a_wrong_asset_root_keeps_the_tiles_and_reports_once`); the chosen set
   reaches the sidebar the HUD draws (`the_hud_draws_the_pictures_it_was_given`); a set without one role draws that
   item's coloured tile with its name (`a_set_without_one_role_draws_that_tile_coloured_with_its_label`).

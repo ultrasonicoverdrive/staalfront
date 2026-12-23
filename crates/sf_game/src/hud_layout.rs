@@ -139,11 +139,21 @@ pub struct HudLayout {
     pub mission: Rect,
     /// The first line of the notice strip; further lines go down from it.
     pub notice: Rect,
-    /// The part of the window the player plays in: the window less the deck's height at the bottom.
+    /// The part of the window the player plays in: the window less the deck's height at the bottom
+    /// (the whole window when no deck is drawn, [`HudLayout::with_deck`]).
     pub play: Rect,
 }
 
 impl HudLayout {
+    /// This layout for a frame that draws the build deck, or one that does not (the crowd scene, a
+    /// replay): without a deck the player plays in the whole window.
+    pub fn with_deck(mut self, drawn: bool) -> HudLayout {
+        if !drawn {
+            self.play = self.window;
+        }
+        self
+    }
+
     /// The blocking blocks that stand all the time (the coverage budget counts these).
     pub fn standing_blocks(&self) -> Vec<Rect> {
         let mut v = vec![self.deck, self.resources];

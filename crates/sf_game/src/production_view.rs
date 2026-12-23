@@ -228,7 +228,7 @@ pub fn status_words(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> Str
 
 /// The lines of the readout for the factory `title` with `view`: the status, one line per queue
 /// item (the front item with its progress and the credits paid) and the rally cell; and last the
-/// unit the queue key would add (`next`, with its price and build ticks).
+/// unit the queue key would add (`next`, with its price and build ticks, said in seconds).
 pub fn panel_lines(
     title: &str,
     view: Option<&FactoryView>,
@@ -271,54 +271,101 @@ pub fn panel_lines(
     }
     if let Some((label, cost, ticks)) = next {
         lines.push((
-            format!("next: {label} ({cost} credits, {ticks} ticks)"),
+            format!(
+                "next: {label} ({cost} credits, {} s)",
+                (ticks + sf_math::TICKS_PER_SECOND / 2) / sf_math::TICKS_PER_SECOND
+            ),
             Tone::Plain,
         ));
     }
     lines
 }
 
-/// Draws the readout lines inside `rect` (the selection slot, WP11.17i), under an optional `header`
-/// line, one row each, as many as fit; a line wider than the slot is cut short with "...". `scale`
-/// is the HUD's scale. Returns how many lines it drew.
-pub fn draw_in(
-    ui: &mut Ui,
+/// `text` on one line of `room` pixels, or on two broken at a space when it is wider (the second cut
+/// short with "..." when it is still too wide).
+fn wrapped(ui: &Ui, text: &str, px: f32, room: f32) -> Vec<String> {
+    let fits = |t: &str| ui.measure_px(t, px).0 <= room;
+    if !fits(text) {
+        let cut = text
+            .char_indices()
+            .filter(|&(i, c)| c == ' ' && !text[..i].trim().is_empty())
+            .map(|(i, _)| i)
+            .take_while(|&i| fits(text[..i].trim_end()))
+            .last();
+        if let Some(i) = cut {
+            let tail = ui.shorten(text[i..].trim_start(), px, room);
+            return vec![text[..i].trim_end().to_owned(), tail];
+        }
+    }
+    vec![ui.shorten(text, px, room)]
+}
+
+/// The rows of the readout in a plate `width` pixels wide (the selection slot, WP11.17i): the
+/// optional `header`, then the lines, each on one row or, when it is too wide, on two. When that makes
+/// more rows than fit in `max_height`, every line has one row, cut short with "...", so that no line
+/// is lost to the second half of another. `scale` is the HUD's scale.
+pub fn rows(
+    ui: &Ui,
     header: Option<&str>,
     lines: &[(String, Tone)],
+    look: &ProductionLook,
+    (width, max_height): (f32, f32),
+    scale: f32,
+) -> Vec<(String, Tone)> {
+    let p = &look.panel;
+    let px = f32::from(p.text_px) * scale;
+    let room = (width - 2.0 * (f32::from(p.pad_px) * scale).round()).max(0.0);
+    let all = || {
+        let header = header.map(|h| (h, Tone::Plain)).into_iter();
+        header.chain(lines.iter().map(|(t, tone)| (t.as_str(), *tone)))
+    };
+    let rows: Vec<_> = all()
+        .flat_map(|(text, tone)| {
+            wrapped(ui, text, px, room)
+                .into_iter()
+                .map(move |t| (t, tone))
+        })
+        .collect();
+    if rows_height(rows.len(), look, scale) <= max_height {
+        return rows;
+    }
+    all()
+        .map(|(text, tone)| (ui.shorten(text, px, room), tone))
+        .collect()
+}
+
+/// The height of a plate for `n` rows: the rows and half the padding above and below them.
+pub fn rows_height(n: usize, look: &ProductionLook, scale: f32) -> f32 {
+    let half_pad = (f32::from(look.panel.pad_px) * scale * 0.5).round();
+    n as f32 * (f32::from(look.panel.line_px) * scale).round() + 2.0 * half_pad
+}
+
+/// Draws `rows` inside `rect`, as many as fit. Returns how many it drew.
+pub fn draw_rows(
+    ui: &mut Ui,
+    rows: &[(String, Tone)],
     look: &ProductionLook,
     rect: Rect,
     scale: f32,
 ) -> usize {
     let p = &look.panel;
     let px = f32::from(p.text_px) * scale;
-    let (pad, row) = (
-        (f32::from(p.pad_px) * scale).round(),
-        (f32::from(p.line_px) * scale).round(),
-    );
-    let mut y = rect.y + (pad * 0.5).round();
-    let mut put = |ui: &mut Ui, text: &str, c: Color| -> bool {
-        if y + row > rect.bottom() {
-            return false;
-        }
-        let text = ui.shorten(text, px, (rect.w - 2.0 * pad).max(0.0));
-        let (_, text_h) = ui.measure_px(&text, px);
-        ui.text_px_at(rect.x + pad, y + (row - text_h) * 0.5, &text, px, c);
-        y += row;
-        true
-    };
-    if let Some(h) = header {
-        put(ui, h, color(look.text));
-    }
+    let pad = (f32::from(p.pad_px) * scale).round();
+    let row = (f32::from(p.line_px) * scale).round();
+    let mut y = rect.y + (f32::from(p.pad_px) * scale * 0.5).round();
     let mut drawn = 0;
-    for (text, tone) in lines {
+    for (text, tone) in rows {
+        if y + row > rect.bottom() {
+            break;
+        }
         let c = match tone {
             Tone::Plain => look.text,
             Tone::Accent => look.accent,
             Tone::Warn => look.warn,
         };
-        if !put(ui, text, color(c)) {
-            break;
-        }
+        let (_, text_h) = ui.measure_px(text, px);
+        ui.text_px_at(rect.x + pad, y + (row - text_h) * 0.5, text, px, color(c));
+        y += row;
         drawn += 1;
     }
     drawn
@@ -376,7 +423,7 @@ mod tests {
                 "1. kind7  42%  (85 credits paid)",
                 "2. kind9",
                 "rally: (31, 12)",
-                "next: rifle (100 credits, 60 ticks)"
+                "next: rifle (100 credits, 3 s)"
             ]
         );
         assert_eq!(lines[1].1, Tone::Accent);

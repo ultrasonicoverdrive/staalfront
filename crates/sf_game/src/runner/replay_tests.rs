@@ -677,7 +677,21 @@ fn a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one() {
     assert!(r.options.replay.is_some(), "restart: still a replay");
     assert!(r.replay.is_some());
     assert!(r.replay_hud().is_some());
+    // A replay draws no build deck, so a camera move lands in the middle of the window; a match has one
+    // and the target lands above it (WP11.17i). No frame was drawn: the layout is made when it is asked.
+    let lands_at = |r: &mut Runner, y: f64| {
+        let target = DVec2::new(190.0, 190.0);
+        r.camera.set_viewport(1280, 720);
+        r.viewport = (1280, 720);
+        r.centre_camera(1.0, target);
+        let got = r.camera.ground_point(DVec2::new(640.0, y)).unwrap();
+        assert!((got - target).length() < 0.01, "{got:?} at {y}");
+    };
+    assert!(!r.has_deck() && r.sidebar_model().is_none());
+    lands_at(&mut r, 360.0);
     r.apply_to_game(vec![Outcome::StartMatch]);
+    assert!(r.has_deck() && r.sidebar_model().is_some());
+    lands_at(&mut r, 276.0);
     assert!(r.options.replay.is_none(), "a new match is no replay");
     assert!(r.replay.is_none());
     assert!(r.replay_hud().is_none());

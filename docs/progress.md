@@ -5481,15 +5481,6 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
   the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
 * **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
-  never ends (the route stays `Wanted`), also for a plain `Move`.
-
-### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
-
-* **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
-  block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
-  and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
-* **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
-
   never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
 
 ### WP0.114d note: driver install in CI (`wp/0.114d-ci-driver-install`)
@@ -5511,3 +5502,10 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   `*.archive.ubuntu.com` host; that wider pattern is shown by the stub test only.
 * **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
   "no GPU adapter" anyway).
+
+### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
+
+* **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
+  block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
+  and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
+* **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.

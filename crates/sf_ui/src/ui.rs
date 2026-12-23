@@ -161,6 +161,8 @@ pub struct Ui {
     /// The box of every text drawn since [`Ui::begin_frame`], physical pixels (fix round of
     /// WP11.17a: the tests check that no two texts meet and none leaves its panel).
     text_boxes: Vec<Rect>,
+    /// The words of `text_boxes`, kept only after [`Ui::record_texts`] (tests).
+    texts: Option<Vec<String>>,
     pub(crate) font: Font,
     /// The display face for titles and headings (fix round of WP11.17a).
     display: Font,
@@ -201,6 +203,7 @@ impl Ui {
             accent: Accent::default(),
             smallest_text: f32::INFINITY,
             text_boxes: Vec::new(),
+            texts: None,
             font: Font::embedded(),
             display: Font::of(Face::Display),
             atlas,
@@ -252,6 +255,20 @@ impl Ui {
     /// drawn at, the measured size with its letter spacing), in drawing order.
     pub fn text_boxes(&self) -> &[Rect] {
         &self.text_boxes
+    }
+
+    /// Keep the words of every text from now on ([`Ui::texts`]). For tests of what a frame says; the
+    /// game never asks, so a frame of the game copies no text.
+    pub fn record_texts(&mut self) {
+        self.texts = Some(Vec::new());
+        self.text_boxes.clear();
+    }
+
+    /// The texts drawn since [`Ui::begin_frame`] with their boxes, in drawing order; none without
+    /// [`Ui::record_texts`].
+    pub fn texts(&self) -> impl Iterator<Item = (&str, Rect)> {
+        let words = self.texts.iter().flatten().map(String::as_str);
+        words.zip(self.text_boxes.iter().copied())
     }
 
     /// A text size in physical pixels as it is drawn: whole pixels, never under the floor of the
@@ -323,6 +340,9 @@ impl Ui {
         self.blockers.clear();
         self.smallest_text = f32::INFINITY;
         self.text_boxes.clear();
+        if let Some(texts) = &mut self.texts {
+            texts.clear();
+        }
         self.input = input;
         self.scale = self.cfg.effective_scale(dpi);
         self.screen = Rect::new(0.0, 0.0, screen.0 as f32, screen.1 as f32);
@@ -530,6 +550,9 @@ impl Ui {
             self.smallest_text = self.smallest_text.min(px);
             let (w, h) = self.measure_face(face, text, px, tracking);
             self.text_boxes.push(Rect::new(x, y, w, h));
+            if let Some(texts) = &mut self.texts {
+                texts.push(text.to_owned());
+            }
         }
         let font = match face {
             Face::Body => &self.font,

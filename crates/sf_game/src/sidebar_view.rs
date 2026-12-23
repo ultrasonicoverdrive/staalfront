@@ -162,7 +162,16 @@ fn ring(ui: &mut Ui, rect: Rect, thickness: f32, c: Color) {
     );
 }
 
-/// What the sidebar is drawn with besides the model.
+/// The two data files the sidebar is drawn from.
+#[derive(Copy, Clone, Debug)]
+pub struct Looks<'a> {
+    /// `sidebar.ron`.
+    pub look: &'a SidebarLook,
+    /// `money_look.ron`: the word and the colours of the credits.
+    pub money: &'a MoneyLook,
+}
+
+/// What a caller that has no HUD layout ([`frame`], [`frame_with_pictures`]) says besides the model.
 #[derive(Copy, Clone, Debug)]
 pub struct Setup<'a> {
     /// `sidebar.ron`.
@@ -208,7 +217,11 @@ pub fn frame_with_pictures(
         crate::hud_layout::FrameMode::default(),
         setup.minimap,
     );
-    frame_in(ui, input, state, model, setup, pictures, &hud)
+    let looks = Looks {
+        look: setup.look,
+        money: setup.money,
+    };
+    frame_in(ui, input, state, model, looks, pictures, &hud)
 }
 
 /// [`frame_with_pictures`] in the HUD layout `hud`, which the HUD's other blocks share: drawing and
@@ -218,11 +231,10 @@ pub fn frame_in(
     input: &UiInput,
     state: &mut SidebarState,
     model: &SidebarModel,
-    setup: &Setup<'_>,
+    Looks { look, money }: Looks<'_>,
     pictures: Option<Pictures<'_>>,
     hud: &HudLayout,
 ) -> Vec<Action> {
-    let Setup { look, money, .. } = *setup;
     let lay = sidebar_layout::layout_in(hud);
     let cursor = input.cursor;
     let over = |r: Rect| cursor.is_some_and(|(x, y)| r.contains(x, y));
@@ -252,6 +264,7 @@ pub fn frame_in(
     draw_tools(ui, &lay, model, look, cursor);
     draw_tabs(ui, &lay, model, state.tab, look, cursor);
     draw_items(ui, &lay, model, state.scroll, look, cursor, pictures);
+    draw_scroll_mark(ui, &lay, state.scroll, model.items.len(), look);
     if let Some(hint) = &model.empty_hint {
         draw_empty_hint(ui, &lay, hint, look);
     }
@@ -330,7 +343,7 @@ fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLoo
     ui.fill(lay.power, color(c.power_back));
     match model.power {
         None => {
-            // No power rules (WP6.4 is not built): a neutral frame that says so.
+            // A world without power rules: an empty bar with a dash for the numbers.
             ring(
                 ui,
                 lay.power,
@@ -357,8 +370,8 @@ fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLoo
     }
 }
 
-/// The state of a mode plate: dead without its rules (or without a factory, for Loop), lit while
-/// its mode is on, hovered, else at rest.
+/// The state of a mode plate: dead without its rules, lit while its mode is on, hovered, else at
+/// rest.
 fn tool_state(live: bool, on: bool, hovered: bool) -> ButtonState {
     if !live {
         ButtonState::Disabled
@@ -372,7 +385,9 @@ fn tool_state(live: bool, on: bool, hovered: bool) -> ButtonState {
 }
 
 /// The rail: Repair, Sell (WP6.6) and Loop (WP6.10) as steel plates of the theme; the one whose mode
-/// is on is lit (pressed plate and corner brackets), a dead one is hatched.
+/// is on is lit (pressed plate and corner brackets). Repair and Sell are hatched in a world without
+/// their rules. Loop on a tab without a factory is a plate at rest with the theme's dim label, as a tab
+/// with nothing to build is: it is not switched off, there is only nothing here to repeat.
 fn draw_tools(
     ui: &mut Ui,
     lay: &Layout,
@@ -397,7 +412,11 @@ fn draw_tools(
     let rect = lay.repeat;
     let live = model.repeat.is_some();
     let on = model.repeat.is_some_and(|r| r.on);
-    let state = tool_state(live, on, live && over(rect));
+    let state = tool_state(true, on, live && over(rect));
+    let how = PlateLabel {
+        color: (!live).then(|| ui.theme().text.dim),
+        ..how
+    };
     ui.button_look_ex(rect, &look.words.repeat, state, how);
 }
 
@@ -456,7 +475,7 @@ fn draw_items(
         let sprite = pictures.and_then(|p| p.set.sprite(item.kind));
         draw_tile_under(ui, lay, rect, item, sprite.is_some(), look);
         if let (Some(p), Some(s)) = (pictures, sprite) {
-            sidebar_pictures::draw(ui, picture_rect(lay, rect), s, p.set.size(), p.tint);
+            sidebar_pictures::draw(ui, picture_rect(lay, rect), s, p.tint);
         }
         let words = model.waiting_words[index].as_deref();
         draw_tile(
@@ -469,6 +488,16 @@ fn draw_items(
             look,
             cursor,
         );
+    }
+}
+
+/// The scroll mark of a tab with more rows than the deck shows: a bar right of the grid whose thumb
+/// stands where the shown rows are in the list ([`Layout::scroll_mark`]).
+fn draw_scroll_mark(ui: &mut Ui, lay: &Layout, scroll: usize, items: usize, look: &SidebarLook) {
+    let width = f32::from(look.scroll_px) * lay.scale;
+    if let Some((track, thumb)) = lay.scroll_mark(scroll, items, width) {
+        ui.fill(track, color(look.colors.scroll_back));
+        ui.fill(thumb, color(look.colors.scroll_thumb));
     }
 }
 
@@ -543,6 +572,65 @@ fn draw_tile_under(
     }
 }
 
+/// The sign of an item that does not go at full speed, for a tile without room for the words: a
+/// shape, so the state is not told by a colour alone.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StateSign {
+    /// It stands still (no credits, a blocked exit, a stopped factory, a missing structure).
+    Waits,
+    /// It goes slower than at full speed (low power).
+    Slow,
+}
+
+impl StateSign {
+    /// The sign of `item`; `None` while it goes at full speed or is not being built.
+    pub(crate) fn of(item: &Item) -> Option<StateSign> {
+        if item.waiting.is_some() {
+            Some(StateSign::Waits)
+        } else {
+            item.low_power.then_some(StateSign::Slow)
+        }
+    }
+
+    /// The rectangles the sign is made of in the square `at`: two upright strokes, or a wedge pointing
+    /// down in four steps.
+    pub(crate) fn parts(self, at: Rect) -> Vec<Rect> {
+        match self {
+            StateSign::Waits => {
+                let w = (at.w * 0.34).round().max(1.0);
+                vec![
+                    Rect::new(at.x, at.y, w, at.h),
+                    Rect::new(at.right() - w, at.y, w, at.h),
+                ]
+            }
+            StateSign::Slow => {
+                let edge = |v: f32| (v * at.w / 8.0).round();
+                let row = |v: f32| at.y + (v * at.h / 4.0).round();
+                (0..4)
+                    .map(|i| {
+                        let i = i as f32;
+                        let (x0, x1) = (at.x + edge(i), at.right() - edge(i));
+                        Rect::new(x0, row(i), (x1 - x0).max(1.0), row(i + 1.0) - row(i))
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The gaps that break the filled part (`fill` pixels) of the bar `bar` into dashes: `dash.0` logical
+/// pixels on, `dash.1` off.
+fn dash_gaps(bar: Rect, fill: f32, dash: (u16, u16), scale: f32) -> Vec<Rect> {
+    let on = (f32::from(dash.0) * scale).round().max(1.0);
+    let off = (f32::from(dash.1) * scale).round().max(1.0);
+    let n = (fill / (on + off)).ceil().max(0.0) as usize;
+    (0..n)
+        .map(|i| on + i as f32 * (on + off))
+        .filter(|&x| x < fill)
+        .map(|x| Rect::new(bar.x + x, bar.y, off.min(fill - x), bar.h))
+        .collect()
+}
+
 /// What lies over a tile's picture: the count badge, the loop sign, the strip, the bar, the ring
 /// and the hover. The tile has no room for the item's name (60 px wide): the name is in the tooltip
 /// ([`draw_tooltip`]), the strip says the price and the state.
@@ -591,21 +679,25 @@ fn draw_tile(
     }
     // The strip under the picture: the price left, why it waits (or how far along it is) right, in
     // the condensed face, so four digits and a percent fit a 52 px tile.
+    // The strip has a darker back of its own, so the price reads over any picture and canvas.
     let strip = strip_rect(lay, rect);
+    ui.fill(strip, color(c.strip_back));
     let price = item.cost.to_string();
-    let (price_w, th) = ui.measure_face(Face::Display, &price, small, 0.0);
-    let ty = (strip.y + (strip.h - th) * 0.5).round();
-    let price_color = if item.affordable { c.text_dim } else { c.warn };
+    let price_px = f32::from(look.price_px) * scale;
+    let (price_w, th) = ui.measure_face(Face::Display, &price, price_px, 0.0);
+    let centred = |h: f32| (strip.y + (strip.h - h) * 0.5).round();
+    let ty = centred(th);
+    let price_color = if item.affordable { c.text } else { c.warn };
     ui.text_face_at(
         Face::Display,
         (rect.x + pad, ty),
         &price,
-        small,
+        price_px,
         color(price_color),
         0.0,
     );
-    // On the right: why it waits, else how far along it is in percent. It gives way to the price
-    // when the two do not fit side by side: the bar's colour still tells that the item waits, and
+    // On the right: why it waits, else how far along it is in percent. Words that do not fit beside
+    // the price give way to a sign (two strokes: it waits; a wedge pointing down: it goes slower), and
     // the tooltip says why in words.
     let right_text = match (words, item.progress) {
         (Some(words), _) => Some((words.to_owned(), c.warn)),
@@ -613,10 +705,17 @@ fn draw_tile(
         (None, None) => None,
     };
     if let Some((text, text_color)) = right_text {
-        let (w, _) = ui.measure_face(Face::Display, &text, small, 0.0);
+        let (w, h) = ui.measure_face(Face::Display, &text, small, 0.0);
         let x = (rect.right() - w - pad).round();
         if x >= rect.x + pad + price_w + pad {
-            ui.text_face_at(Face::Display, (x, ty), &text, small, color(text_color), 0.0);
+            let at = (x, centred(h));
+            ui.text_face_at(Face::Display, at, &text, small, color(text_color), 0.0);
+        } else if let Some(sign) = StateSign::of(item) {
+            let side = (f32::from(look.state_sign_px) * scale).round().max(4.0);
+            let at = Rect::new(rect.right() - pad - side, centred(side), side, side);
+            for part in sign.parts(at) {
+                ui.fill(part, color(c.warn));
+            }
         }
     }
     // The progress bar along the bottom edge, under the picture and its glyph.
@@ -632,6 +731,12 @@ fn draw_tile(
             c.bar_fill
         };
         ui.fill(Rect::new(bar.x, bar.y, fill, bar.h), color(fill_color));
+        if item.waiting.is_some() {
+            // A bar that stands still is broken into dashes, whatever its colour.
+            for gap in dash_gaps(bar, fill, look.bar_dash_px, scale) {
+                ui.fill(gap, color(c.tile_back));
+            }
+        }
     }
     if chosen {
         ring(

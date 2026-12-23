@@ -1922,13 +1922,11 @@ impl Runner {
                 additive_step = false;
                 if let Recall::Centre([x, y]) = recall {
                     // In the middle of the part of the window the deck leaves free (WP11.17i).
-                    self.hud.centre_camera(
-                        &mut self.camera,
-                        DVec2::new(
-                            f64::from(x * METRES_PER_CELL),
-                            f64::from(y * METRES_PER_CELL),
-                        ),
+                    let at = DVec2::new(
+                        f64::from(x * METRES_PER_CELL),
+                        f64::from(y * METRES_PER_CELL),
                     );
+                    self.centre_camera(ctx.scale_factor(), at);
                 }
             }
         }
@@ -2191,11 +2189,24 @@ impl Runner {
         }
     }
 
+    /// Whether this scene draws the build deck: [`Runner::sidebar_model`] gives one.
+    fn has_deck(&self) -> bool {
+        self.replay.is_none() && self.catalog.is_some()
+    }
+
+    /// Puts `target` (metres) in the middle of the part of the window the player plays in
+    /// ([`Hud::centre_camera`]), for the window as it is now.
+    fn centre_camera(&mut self, scale_factor: f64, target: DVec2) {
+        let deck = self.has_deck();
+        self.hud
+            .centre_camera(&mut self.camera, target, self.viewport, scale_factor, deck);
+    }
+
     /// The sidebar of this frame (WP11.1, [`crate::sidebar`]): what the shown tab offers the local
     /// player, read from the snapshot. `None` in the scenes without one.
     fn sidebar_model(&self) -> Option<crate::sidebar::SidebarModel> {
         // A replay has no sidebar: nobody builds in it (WP13.2b).
-        if self.replay.is_some() {
+        if !self.has_deck() {
             return None;
         }
         let catalog = self.catalog.as_ref()?;
@@ -4112,7 +4123,7 @@ impl App for Runner {
             self.mission
                 .frame(&self.sim, commands::LOCAL_PLAYER, self.now_ms());
         if let Some((x, z)) = mission_camera {
-            self.hud.centre_camera(&mut self.camera, DVec2::new(x, z));
+            self.centre_camera(ctx.scale_factor(), DVec2::new(x, z));
         }
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.

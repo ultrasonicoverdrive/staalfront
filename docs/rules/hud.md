@@ -21,8 +21,12 @@ use the same `HudLayout` of the frame (`Hud::layout()`); the tests below call th
 * **Parts are rounded one by one** (`DeckParts`), so the deck is the exact sum of its parts.
 * **Open middle.** The selection slot is at most `deck.x - 300 * s - x` wide and absent under 160 * s; between slot and deck at least 300 px stay free for the map.
 * **Coverage.** The standing blocks cover at most 14 % (1920 x 1080) and 16.5 % (1536 x 864); measured 12.90 % and 15.20 %.
-* **Play rectangle.** The window less the deck's height; `focus_for` puts a target in its middle (minimap click, group double
-  tap, mission camera). `--focus` and a loaded game's camera stay exact.
+* **Play rectangle.** The window less the deck's height, or the whole window when no deck is drawn (crowd scene, replay:
+  `HudLayout::with_deck`); `focus_for` puts a target in its middle (minimap click, group double tap, mission camera).
+  `Hud::centre_camera` computes the layout for the window as it is, so a move before the first frame or right after a resize is
+  right too. `--focus` and a loaded game's camera stay exact.
+* **Accent and title.** The deck and the minimap block have a thin accent edge along the top (`hud.ron`: `accent_edge_px`); the
+  minimap block's strip says "Map" (`words.map`, `title_px`).
 
 ## Pinned numbers (1280 x 720, scale 1, compact)
 
@@ -34,16 +38,38 @@ resources (1624, 8, 288, 36). Tests: `hud_layout::tests::the_blocks_stand_where_
 ## The deck
 
 Left: three rail plates (Repair, Sell, Loop). Right: four tabs, over a grid of 8 columns x 2 rows of tiles (the wheel over the deck scrolls a row).
-A tile is the well (the picture) and a strip under it with the price left and the percent or the waiting words right (hidden when they do not fit); the progress bar is
-the lowest rows of the tile, under the picture, so it never covers the role glyph in the picture's corner. A tile has no room for the item's name: the name,
+A tile is the well (the picture) and a dark strip under it (`strip_back`) with the price left (`price_px`, 13, in the main text colour; the warning colour
+when it cannot be paid) and the percent or the waiting words right; the progress bar is the lowest rows of the tile, under the picture, so it never covers
+the role glyph in the picture's corner. No state is told by colour alone:
+
+* **advances**: the percent, a whole green bar;
+* **low power**: a wedge pointing down where the percent was, a whole bar in light amber;
+* **waits** (credits, exit, a structure): two upright strokes, a bar broken into dashes (`bar_dash_px`) in dark orange.
+
+The words stand in place of the sign when the tile has room for them. The three bar colours differ in luminance by 1.4 : 1 or more.
+A tab with more than 16 items has a scroll mark in the deck's right margin (`Layout::scroll_mark`): the track is all its rows, the thumb the two shown.
+A tile has no room for the item's name: the name,
 cost, time and the waiting reason are the **tooltip** on hover (`sidebar.ron` words `cost`, `time`, `seconds`), a plate above the deck's right edge. Tabs
-and rail plates have none yet.
+and rail plates have none yet. In a world without power rules the power bar is empty with a dash (`power_none`). Loop on a tab without a factory is a plate at rest
+with a dim label.
+
+## The selection slot
+
+The slot is where the plate may stand; the plate is as high as its rows, on the slot's lower edge. A line wider than the slot goes on in a second row; when that
+makes more rows than the slot holds, every line has one row, cut short with "...", so no line is lost.
 
 ## The pictures
 
 The loader filters the 240 x 176 master to the exact size of the well in the window (`sf_data::pictures::filter::box_filter`, integer box filter, the
-function the generator uses) and the tile draws it 1:1; a changed well filters again (`Hud::fit_pictures`, into the same atlas room when it fits).
-The generator's source pin covers both files.
+function the generator uses) and the tile draws it 1:1. The generator's source pin covers both files; the game's 60 x 44 set differs from the committed
+`_60x44.png` files by at most 7.4 levels per channel on average (the generator filters its own larger drawing and draws outline and glyph per size), and
+each is nearer to its own file than to any other role's.
+
+* **When.** A changed well filters again once it has stood still for `picture_settle_frames` (10) frames; until then the old set is drawn at the new size.
+  A frame with nothing to do reads no file and no table (`Hud::fit_pictures` returns first). A set that could not be read is tried again at the next size.
+* **Room.** The atlas cannot free room, so the pictures have two blocks for the whole run (`PictureRoom`): 342 rows for wells up to about
+  90 x 66 and 838 rows for larger ones, each taken when first needed. Every later size and the other faction go into the same block. A well too large even
+  for the large block (4K at UI scale 4) gets the largest set of the same shape that fits, drawn larger.
 
 ## What left the player's HUD
 
@@ -55,12 +81,13 @@ top-centre strip, shortened to its width.
 
 The `hud_edges` setting and its menu row, `--no-hud`, the e2e scenario beyond the new coordinates, the `hud_m1_1920.png` golden, the match opening's focus on
 the base through the play rectangle (a start-part line of `runner.rs`, avoided because of open PRs on it), the mission clock (no source), tooltips on tabs
-and rail plates, a tooltip delay, and fallback tiles (no picture) hide their label when it would meet the count badge. Very large wells may not fit the
-atlas: the tiles then stay coloured with a message on stderr. Dead data left in `production_look.ron`, `mission_look.ron`, `money_look.ron`
+and rail plates, a tooltip delay, and fallback tiles (no picture) hide their label when it would meet the count badge. Dead data left in `production_look.ron`, `mission_look.ron`, `money_look.ron`
 (`panel.width_px` etc.) and `menu_look.replay.strip_height`.
 
 ## Tests
 
 `hud_layout::tests` (table, sum of parts, no overlap, edge band, coverage, open middle, compact switch, wide window, small window, focus),
 `sidebar_layout::tests` (hit table at 6 sizes x 5 scales), `hud::tests` (a click is the UI's on a block and the game's beside it, dots toggle,
-notice strip, pictures follow the well, the runner calls `set_sidebar_pictures`), `sidebar_view::tests`, `sf_data hud_look::tests`.
+notice strip, pictures follow the well and are read once per size that stands still, a sweep of UI scales, a failed set, the camera before the first
+frame, the slot's height, no developer numbers), `sidebar_pictures::tests` (room, sweep, against the generator), `sidebar_view::tests`,
+`sf_data hud_look::tests`; pictures: `tests/gpu/hud_pictures.rs` (`docs/screenshots/wp11.17i/`).

@@ -27,7 +27,7 @@ pub type PerTab<T> = (T, T, T, T);
 pub struct Words {
     /// The label of the power bar.
     pub power: String,
-    /// What the power bar says while the world has no power rules.
+    /// What the power bar says for its numbers while the world has no power rules.
     pub power_none: String,
     /// On an item whose factory waits for credits.
     pub waiting_credits: String,
@@ -62,6 +62,8 @@ pub struct Colors {
     pub tool_active: Rgba,
     /// The back of an item.
     pub tile_back: Rgba,
+    /// The back of the strip under a picture (the price and the state).
+    pub strip_back: Rgba,
     /// Laid over the item under the cursor.
     pub tile_hover: Rgba,
     /// The ring round the structure chosen to be placed.
@@ -90,6 +92,10 @@ pub struct Colors {
     pub power_fill: Rgba,
     /// The fill when more power is used than made.
     pub power_low: Rgba,
+    /// The track of the scroll mark.
+    pub scroll_back: Rgba,
+    /// The thumb of the scroll mark.
+    pub scroll_thumb: Rgba,
 }
 
 /// The look of the sidebar.
@@ -104,8 +110,10 @@ pub struct SidebarLook {
     pub empty_hints: PerTab<String>,
     /// Size of the text.
     pub text_px: u16,
-    /// Size of the small text (price, state).
+    /// Size of the small text (the state, the count).
     pub small_px: u16,
+    /// Size of the price in a tile's strip.
+    pub price_px: u16,
     /// Size of the label on a picture.
     pub label_px: u16,
     /// Size of the loop sign on a picture (WP6.10 follow-up); the label of that picture sits below it.
@@ -118,6 +126,12 @@ pub struct SidebarLook {
     pub text_pad_px: u16,
     /// Width of the ring round the chosen structure.
     pub chosen_ring_px: u16,
+    /// Side of the sign of an item that waits or goes slower.
+    pub state_sign_px: u16,
+    /// The dashes of the bar of an item that waits: pixels on, pixels off.
+    pub bar_dash_px: (u16, u16),
+    /// Width of the scroll mark.
+    pub scroll_px: u16,
     /// The colour of the default picture, per tab.
     pub default_colors: PerTab<(u8, u8, u8)>,
     /// How many letters of the id the default picture shows.
@@ -139,6 +153,11 @@ impl SidebarLook {
             ("repeating_px", look.repeating_px),
             ("credits_text_pct", look.credits_text_pct),
             ("chosen_ring_px", look.chosen_ring_px),
+            ("price_px", look.price_px),
+            ("state_sign_px", look.state_sign_px),
+            ("bar_dash_px.0", look.bar_dash_px.0),
+            ("bar_dash_px.1", look.bar_dash_px.1),
+            ("scroll_px", look.scroll_px),
         ] {
             if v == 0 {
                 return Err(format!("{name} must be above 0"));
@@ -191,6 +210,15 @@ mod tests {
         );
         assert_eq!(
             (
+                look.price_px,
+                look.state_sign_px,
+                look.bar_dash_px,
+                look.scroll_px
+            ),
+            (13, 8, (4, 2), 4)
+        );
+        assert_eq!(
+            (
                 look.credits_text_pct,
                 look.credits_inset_px,
                 look.text_pad_px,
@@ -212,7 +240,7 @@ mod tests {
             look.words,
             Words {
                 power: "Power".into(),
-                power_none: "no power rules".into(),
+                power_none: "–".into(),
                 waiting_credits: "no credits".into(),
                 exit_blocked: "exit blocked".into(),
                 stopped: "stopped".into(),
@@ -240,6 +268,7 @@ mod tests {
             Colors {
                 tool_active: (214, 196, 140, 255),
                 tile_back: (30, 33, 27, 255),
+                strip_back: (12, 13, 11, 255),
                 tile_hover: (255, 250, 235, 36),
                 tile_chosen: (222, 182, 96, 255),
                 text: (232, 228, 214, 255),
@@ -247,13 +276,15 @@ mod tests {
                 warn: (230, 124, 84, 255),
                 bar_fill: (128, 196, 116, 235),
                 bar_back: (12, 13, 11, 190),
-                bar_waiting: (230, 124, 84, 245),
-                bar_low: (224, 174, 72, 245),
+                bar_waiting: (214, 100, 62, 245),
+                bar_low: (250, 214, 120, 245),
                 badge_back: (16, 18, 14, 240),
                 power_back: (22, 24, 20, 255),
                 power_neutral: (90, 92, 78, 255),
-                power_fill: (128, 196, 116, 255),
-                power_low: (230, 124, 84, 255),
+                power_fill: (69, 109, 60, 255),
+                power_low: (168, 68, 40, 255),
+                scroll_back: (12, 13, 11, 255),
+                scroll_thumb: (232, 228, 214, 255),
             }
         );
     }

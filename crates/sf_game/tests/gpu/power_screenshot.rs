@@ -266,14 +266,7 @@ impl Scene {
 }
 
 fn column() -> Rect {
-    sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    )
-    .deck
+    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).deck
 }
 
 /// How many pixels of `img` inside `area` are within `tol` steps (summed over the channels) of `c`.
@@ -294,14 +287,7 @@ fn count_in(img: &Rgba8, area: Rect, c: (u8, u8, u8, u8), tol: i32) -> usize {
 
 /// The strip along the bottom edge of the item in slot `n` (where its progress bar is).
 fn bar_strip(n: usize) -> Rect {
-    let look = SidebarLook::embedded();
-    let layout = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    );
+    let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let slot = layout.slot(n);
     let h = layout.parts.bar_h;
     Rect::new(slot.x, slot.bottom() - h, slot.w, h)
@@ -312,14 +298,7 @@ fn opaque(c: (u8, u8, u8)) -> (u8, u8, u8, u8) {
 }
 
 fn power_bar() -> Rect {
-    sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    )
-    .power
+    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).power
 }
 
 fn area(r: Rect) -> usize {
