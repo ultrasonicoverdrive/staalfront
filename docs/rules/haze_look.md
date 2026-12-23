@@ -240,7 +240,12 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | WP11.11k-2: island flat radius halved in `haze_island.wgsl` | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: the mask ignored in `haze_of` (`unmasked = 1`) | the same two |
 | WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (until WP11.18b) |
-@@MUT@@
+| WP11.18b: `far.start` back to 2.15 | `no_screen_of_the_game_is_hazed_...`, `the_shipped_haze_stays_for_a_low_camera_...`, `the_shipped_haze_is_0_on_every_screen_of_the_game`, the haze value literals |
+| WP11.18b: `far.max` 0 | `the_shipped_haze_stays_for_a_low_camera_...`, `the_frame_skip_measures_...`, `a_frame_is_skipped_only_when_...`, the haze value literals |
+| WP11.18b: the skip decided at the focus distance | `the_shipped_haze_stays_for_a_low_camera_...`, `the_frame_skip_measures_...`, `no_screen_of_the_game_...` (its control with the test look), `a_frame_is_skipped_only_when_...` |
+| WP11.18b: no skip (`focus.is_some()`) | `no_screen_of_the_game_is_hazed_...`, `the_shipped_look_records_no_haze_pass_...`, `the_frame_skip_measures_...` |
+| WP11.18b: the lowest ground taken as 0, or as `ground_range.0` | `the_frame_skip_measures_to_the_lowest_ground_of_the_map` (each alone) |
+| WP11.18b: a corner that misses the ground counts as distance 0 | `the_farthest_ground_is_a_top_corners_...`, `a_frame_is_skipped_only_when_...` |
 | WP11.11k-2: `units.clear_strength` 0.6 in `haze_look.ron` | `terrain_readability::every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0` (24 to 80 of 3060 cases under a limit per light and case, neutral and day measured) |
 | swapping near and far in the formula | not detectable: the two layers combine symmetrically, so only the values of the two layers matter; the pins are on the values |
 
@@ -372,5 +377,8 @@ then hazed faintly. The maps `m1` and `m2` are level.
 **Pictures** (`docs/screenshots/wp11.18b/`, with a README): the discs of the haze are gone at zoom 0.12 and 0.30. The far third is as green and
 as contrasted as the near one: it no longer recedes. Round green or brown patches that stay belong to the ground
 (`terrain_weights.ron`, `patches`): they are there with `--haze off` too.
+
+Under a low camera by day the haze is faint (the picture): the dark day and overcast colours of WP11.11k3a were chosen to hide the discs. On a
+game screen that reason is gone; under a low camera with units it still holds.
 
 **Not measured:** the time the skip saves.

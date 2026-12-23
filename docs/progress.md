@@ -5807,3 +5807,14 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Time split.** Work from 13:07 to 14:15 and from 17:45 to 19:40; in the last stretch most of the clock went to builds and test runs (the software-adapter pictures take six minutes a time, a
   release build of `sf_game` six).
 * **Not done.** Icons, commands and tooltips of the selection, keys on the tiles (packages 4, 5), smooth map (6), upright pictures (7), motion and the mission text that fades to its first row (8), glass (9).
+
+### WP11.18b note: haze for a low camera only (23-12-2026, `wp/11.18ab-light-haze`)
+
+* **Done.** The green discs round the units are gone: they were the clear islands in the hazed ground, and no screen of the game is hazed any
+  more. `haze_look.ron`: `near.max` 0.35 -> 0, `far.start` 2.15 -> 3.2, past the farthest level ground of the nearest zoom (2.235, 2.495 and 3.12
+  focus distances at 16:9, 21:9 and 32:9). A low camera keeps the haze (0.18 at 5 focus distances, 0.35 at 8).
+* **Frame skip.** A frame whose farthest corner, on the map's lowest vertex, has no haze records no haze pass, no islands and no mask resolve.
+* **Tests.** The tests of the mechanism read a fixed look (`HazeLook::test_look`, the numbers shipped before); the readability limits and tiers are
+  held at its amounts, unchanged. No golden moved.
+* **Not done.** The time saved was not measured. The ground behind a silhouette under a low camera is not in the readability test. Rules, mutations and
+  pictures: `docs/rules/haze_look.md`, `docs/screenshots/wp11.18b/`.
