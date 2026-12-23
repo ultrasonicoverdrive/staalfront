@@ -184,19 +184,23 @@ fn the_default_game_fills_the_bins_of_its_harvesters() {
     assert_eq!(r.instancer.load_share(miner.id.index()), Some(0.0));
     let tank = view_of(&r, "heavy_tank");
     assert_eq!(r.instancer.load_share(tank.id.index()), None);
+    // The scene's first harvester has no orders; `--harvest` adds those that mine.
     let mut tick = 3;
-    let (load, capacity) = loop {
+    let (slot, load, capacity) = loop {
         tick += 200;
-        assert!(tick < 6000, "the harvester of the sandbox never mined");
+        assert!(tick < 6000, "no harvester of the sandbox ever mined");
         step_to(&mut r, tick);
-        match r.snap.cargo_of(miner.id) {
-            Some((load, capacity)) if load > 0 => break (load, capacity),
-            _ => {}
+        let loaded = r.snap.views().iter().find_map(|v| {
+            let (load, capacity) = r.snap.cargo_of(v.id)?;
+            (load > 0).then_some((v.id.index(), load, capacity))
+        });
+        if let Some(found) = loaded {
+            break found;
         }
     };
     r.build_units(0.0, 0.0, None);
     assert_eq!(
-        r.instancer.load_share(miner.id.index()),
+        r.instancer.load_share(slot),
         Some(f32::from(load) / f32::from(capacity))
     );
 }
