@@ -146,6 +146,63 @@ pub struct PreviewCfg {
     pub swatches: Vec<Swatch>,
 }
 
+/// One size class of the ore's stones (WP11.11j4a).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StoneClass {
+    /// How many are placed on the tile (fewer when they do not find a place in 12 tries each).
+    pub count: u32,
+    /// Smallest and largest radius (small ones are more common), and height in percent of the radius.
+    pub radius_mm: (u32, u32),
+    pub height_pct: u32,
+    /// How far inside a strand (percent of the noise's range over the strand's rim) it keeps; 0 = anywhere in it.
+    pub heart_pct: u32,
+    /// Share of the tries outside its strand that still place a stone, percent.
+    pub bed_pct: u32,
+    /// Shift along the ore's colour ramp, percent (small stones darker).
+    pub tone_pct: i32,
+}
+
+/// The ore ground (WP11.11j4a, `ore.rs`): not one of the grass-family layers, a tile of its own.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OreCfg {
+    pub name: String,
+    pub seed: u32,
+    /// Orange stone from rust to a fresh face, and the crust from dark to light (sRGB, mixed in linear light).
+    pub ore_ramp: Vec<[u8; 3]>,
+    pub crust_ramp: Vec<[u8; 3]>,
+    /// Ore dust on the bare crust, and its largest share, percent.
+    pub dust: [u8; 3],
+    pub dust_pct: u32,
+    /// The strands the stones lie in: noise cells across the tile (coarse, fine), how far it is bent and the
+    /// share of the tile inside a strand, percent; how much higher a strand lies.
+    pub strand_cells: (u32, u32),
+    pub strand_bend_pct: u32,
+    pub strand_pct: u32,
+    pub ridge_mm: u32,
+    /// Largest class first.
+    pub stones: Vec<StoneClass>,
+    /// Stones of bare crust inside a strand, and orange stones among those in the bed, percent.
+    pub crust_stone_pct: u32,
+    pub bed_ore_pct: u32,
+    /// How much longer than round a stone may be, percent.
+    pub stretch_pct: u32,
+    /// Roughness of the faces, mm.
+    pub chip_mm: u32,
+    /// How far the colour moves along the ramp from the rim of a strand (rust) to its heart (amber), by stone, by
+    /// face and by fine noise, percent.
+    pub heart_tone_pct: u32,
+    pub stone_tone_pct: u32,
+    pub facet_tone_pct: u32,
+    pub mottle_pct: u32,
+    /// How much of a rinded face is crust, how fresh an edge is, percent.
+    pub rind_pct: u32,
+    pub edge_pct: u32,
+    /// The least light left in a deep gap, percent.
+    pub gap_floor_pct: u32,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -154,6 +211,7 @@ pub struct Config {
     /// Ground covered by one tile, millimetres per side.
     pub tile_mm: u32,
     pub layers: Vec<LayerCfg>,
+    pub ore: OreCfg,
     pub tufts: TuftsCfg,
     pub preview: PreviewCfg,
 }
@@ -233,6 +291,10 @@ impl Config {
         if self.layers.is_empty() || mix != 100 {
             return Err(format!("mix_pct of the layers adds to {mix}, not 100"));
         }
+        if names.contains(&self.ore.name) {
+            return Err(format!("ore: {} is also a layer", self.ore.name));
+        }
+        self.validate_ore()?;
         self.validate_tufts()?;
         let p = &self.preview;
         if p.ambient_pct > 100 || p.light.2 <= 0 {
@@ -245,6 +307,60 @@ impl Config {
                     "preview: {ppm} px/m does not divide the {} texel tile",
                     self.side
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_ore(&self) -> Result<(), String> {
+        let o = &self.ore;
+        if o.name.is_empty() || !o.name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            return Err(format!("ore {:?}: name must be lower case and _", o.name));
+        }
+        if o.ore_ramp.len() < 2 || o.crust_ramp.len() < 2 {
+            return Err("ore: a ramp needs two colours".into());
+        }
+        let (a, b) = o.strand_cells;
+        if !(2..=32).contains(&a) || !(2..=32).contains(&b) {
+            return Err("ore: strand_cells not in 2..=32".into());
+        }
+        if !(5..=95).contains(&o.strand_pct) || o.strand_bend_pct > 25 || o.ridge_mm > 200 {
+            return Err("ore: strand_pct, strand_bend_pct or ridge_mm out of range".into());
+        }
+        for p in [
+            o.dust_pct,
+            o.crust_stone_pct,
+            o.bed_ore_pct,
+            o.stretch_pct,
+            o.chip_mm,
+            o.heart_tone_pct,
+            o.stone_tone_pct,
+            o.facet_tone_pct,
+            o.mottle_pct,
+            o.rind_pct,
+            o.edge_pct,
+            o.gap_floor_pct,
+        ] {
+            if p > 100 {
+                return Err("ore: a percent over 100".into());
+            }
+        }
+        if o.stones.is_empty() {
+            return Err("ore: no stones".into());
+        }
+        for (i, s) in o.stones.iter().enumerate() {
+            let (r0, r1) = s.radius_mm;
+            // Under two texels a stone is noise; over a fifth of the tile it wraps onto its own rim.
+            if r0 < 2 * self.tile_mm / self.side || r0 > r1 || r1 > self.tile_mm / 5 {
+                return Err(format!("ore: stones {i}: radius_mm out of range"));
+            }
+            if s.count > 4000
+                || !(10..=150).contains(&s.height_pct)
+                || s.heart_pct > 30
+                || s.bed_pct > 100
+                || s.tone_pct.abs() > 60
+            {
+                return Err(format!("ore: stones {i}: a value is out of range"));
             }
         }
         Ok(())

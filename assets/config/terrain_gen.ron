@@ -53,6 +53,27 @@
          // warm grey, cool grey, buff
          tints: [(176, 166, 150), (150, 153, 156), (186, 166, 128)]),
     ],
+    // The ore ground (WP11.11j4a, tools/sf_terrain_gen/src/ore.rs): broken orange stones in ragged strands on
+    // a rust-brown crust. A tile of its own beside the five layers, with a rank per stone in the alpha of
+    // ore_nr.png: a field that empties loses whole stones. Nothing in it glows.
+    ore: (
+        name: "ore", seed: 1602,
+        // rust, orange, amber, fresh face
+        ore_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), (231, 156, 58)],
+        crust_ramp: [(72, 46, 34), (98, 64, 45), (122, 82, 56)],
+        dust: (128, 72, 42), dust_pct: 45,
+        // The marbled strands: 5 and 11 noise cells a tile, half the ground, 20 cm higher than the bed.
+        strand_cells: (5, 11), strand_bend_pct: 7, strand_pct: 50, ridge_mm: 200,
+        stones: [
+            (count: 35, radius_mm: (340, 620), height_pct: 62, heart_pct: 3, bed_pct: 0, tone_pct: -6),
+            (count: 52, radius_mm: (170, 290), height_pct: 70, heart_pct: 0, bed_pct: 2, tone_pct: -6),
+            (count: 70, radius_mm: (70, 130), height_pct: 80, heart_pct: 0, bed_pct: 8, tone_pct: -18),
+            (count: 90, radius_mm: (22, 42), height_pct: 80, heart_pct: 0, bed_pct: 30, tone_pct: -22),
+        ],
+        crust_stone_pct: 6, bed_ore_pct: 5, stretch_pct: 18, chip_mm: 14,
+        heart_tone_pct: 35, stone_tone_pct: 45, facet_tone_pct: 50, mottle_pct: 20, rind_pct: 45, edge_pct: 35,
+        gap_floor_pct: 15,
+    ),
     // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
     // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's
     // variants 1..8). Grass: `count` blades of `size_mm` height and `width` texels at the root,

@@ -5,7 +5,7 @@
       (near: ["road"],  layer: EarthCracked, reach_dm: 30, max: 200),
       (near: ["road"],  layer: GrassDry,     reach_dm: 80, max: 150),
       (near: ["water"], layer: Mud,          reach_dm: 60, max: 230),
-      (near: ["ore"],   layer: EarthCracked, reach_dm: 50, max: 180),
+      (near: ["ore"],   layer: EarthCracked, reach_dm: 50, max: 255),
   ],
   patches: [
       (layer: GrassDry,     period_m: 28, from_permille: 620, to_permille: 740, max: 210, salt: 1),
