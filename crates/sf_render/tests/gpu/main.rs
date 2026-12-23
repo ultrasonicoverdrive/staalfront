@@ -31,7 +31,7 @@ mod icon_atlas_screenshot;
 mod instancing_screenshot;
 mod light_gpu;
 mod msaa_gpu;
-mod ore_glints_gpu;
+mod ore_ground_gpu;
 mod painted_tank_pictures;
 mod screenshot;
 mod set_v5_load;

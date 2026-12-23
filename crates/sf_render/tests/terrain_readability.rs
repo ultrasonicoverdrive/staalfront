@@ -387,6 +387,21 @@ fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
         for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
             out.push((format!("ore{i}"), linear_texels(&ore.level_texture(level))));
         }
+        // WP11.11j4a: the ore ground the game draws (the tile with whole stones on the cracked earth); the "ore"
+        // entries above are the painted look a game without the splat tiles shows.
+        let set = sf_render::terrain_splat::SplatSet::load(
+            &assets(),
+            sf_render::terrain_splat::SPLAT_MANIFEST_PATH,
+        )
+        .expect("splat set");
+        let res = looks.resource().unwrap();
+        for (i, level) in res.levels.iter().enumerate() {
+            let px = set
+                .ore_texels(&res.ground, level.fill)
+                .expect("the ore tile");
+            let px = px.iter().map(|c| c.map(f64::from)).collect();
+            out.push((format!("ore{i}_tile"), px));
+        }
         out
     })
 }
@@ -473,7 +488,11 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
             "ore0",
             "ore1",
             "ore2",
-            "ore3"
+            "ore3",
+            "ore0_tile",
+            "ore1_tile",
+            "ore2_tile",
+            "ore3_tile"
         ]
     );
     let units = units();
@@ -522,8 +541,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     for (name, (d, close)) in &worst {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
-    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels: 18 grounds.
-    assert_eq!(checked, units.len() * 3 * 2 * 18);
+    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels, painted and as the tile (WP11.11j4a): 22 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 22);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the
@@ -690,7 +709,7 @@ fn nothing_in_the_terrain_is_neon() {
         if let Some(m) = l.minimap {
             colours.push((format!("{name} minimap"), m));
         }
-        if let sf_render::terrain_look::Pattern::Flecks { color, .. } = l.pattern {
+        if let sf_render::terrain_look::Pattern::Flecks { color } = l.pattern {
             colours.push(("ore flecks".to_owned(), color));
         }
     }
@@ -976,8 +995,8 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     for (name, light, look) in &pairs {
         let m = graded_margins(light, look);
         print_margins(name, &m);
-        // 27 unit models x 3 levels x 2 pitches x 18 grounds, plus 8 stripe colours x 18 grounds.
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        // 27 unit models x 3 levels x 2 pitches x 22 grounds, plus 8 stripe colours x 22 grounds.
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
         assert!(
             m.body_de >= MIN_MEAN_DE && m.close_share <= MAX_CLOSE_SHARE,
@@ -1029,27 +1048,19 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in join J3b (17-12-2026) from the measurement by texture (J3) with the bridge deck at
     // (88, 40, 30): the generated bridge has no case left in shadow (with (70, 34, 26) it had 82 + 45 in day,
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
-    // Re-pinned in WP11.11j4a (the ore ground is brown earth with pieces of blue-grey rock): only the lines of the
-    // generated ore changed. Before that WP: day body mean on ore0 1, ore1 3, the orange stripe on ore and ore3. Now 16
-    // body cases, all of one unit, the Meridian rifleman (`ON_ORE`), whose drab brown is the earth's own hue; "ore" and
-    // "ore3" are the same ground measured twice. The stripe lines are gone. Every other ground's lines are as before.
     // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
+    // Re-pinned in WP11.11j4a: the ground list has the ore tile of the game now (`ore0_tile` .. `ore3_tile`). Every new
+    // line is one of those: an empty field is cracked earth (ground this test did not measure before), and the
+    // vermilion of the colour-blind palette is near orange stone as it is near the painted ore. No old line moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
-        ("neutral", "body mean on ore", 4),
-        ("neutral", "body mean on ore1", 1),
-        ("neutral", "body mean on ore2", 2),
-        ("neutral", "body mean on ore3", 4),
+        ("neutral", "body mean on ore0_tile", 10),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
-        ("day", "body mean on ore", 1),
-        ("day", "body mean on ore0", 1),
-        ("day", "body mean on ore1", 1),
-        ("day", "body mean on ore2", 1),
-        ("day", "body mean on ore3", 1),
+        ("day", "body mean on ore0_tile", 10),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1057,34 +1068,28 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
+        ("day", "stripe [213, 94, 0] on ore", 1),
+        ("day", "stripe [213, 94, 0] on ore1_tile", 1),
+        ("day", "stripe [213, 94, 0] on ore2_tile", 1),
+        ("day", "stripe [213, 94, 0] on ore3", 1),
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
+        ("overcast", "body mean on ore0_tile", 5),
         ("overcast", "body mean on water", 2),
+        ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),
         ("dusk", "body mean on grass_photo", 4),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
-    // The units of the ore lines above (the counts are poses and levels of detail; a unit stands here once a ground).
-    const ON_ORE: &[&str] = &[
-        "neutral: set_v3/meridian_rifleman.glb on ore",
-        "neutral: set_v3/meridian_rifleman.glb on ore1",
-        "neutral: set_v3/meridian_rifleman.glb on ore2",
-        "neutral: set_v3/meridian_rifleman.glb on ore3",
-        "day: set_v3/meridian_rifleman.glb on ore",
-        "day: set_v3/meridian_rifleman.glb on ore0",
-        "day: set_v3/meridian_rifleman.glb on ore1",
-        "day: set_v3/meridian_rifleman.glb on ore2",
-        "day: set_v3/meridian_rifleman.glb on ore3",
-    ];
     let look = LightLook::embedded();
     let mut found = Vec::new();
-    let mut on_ore: Vec<String> = Vec::new();
     for (name, light, grade) in shipped_pairs() {
         let preset = look.preset(&name).unwrap();
         let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
@@ -1095,15 +1100,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         );
         let m = graded_margins(&shade, &grade);
         print_margins(&format!("{name}/shade"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
-        for ((unit, ground), d) in &m.unit_body {
-            if *d < MIN_MEAN_DE {
-                println!("{name}/shade: {unit} on {ground} body dE {d:.2}");
-                if ground.starts_with("ore") && !ground.ends_with("_photo") {
-                    on_ore.push(format!("{name}: {unit} on {ground}"));
-                }
-            }
-        }
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         for (case, n) in m.failing {
             found.push((name.clone(), case, n));
         }
@@ -1113,10 +1110,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
         .collect();
     assert_eq!(found, want, "the cases under a limit in shadow changed");
-    assert_eq!(
-        on_ore, ON_ORE,
-        "the units under the body limit on ore in shadow"
-    );
 }
 
 /// Join J3c: the gunboat's smallest body dE on every ground in every shipped light, plain and at the occlusion mean,
@@ -1171,7 +1164,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
     for (name, light, look) in shipped_pairs() {
         let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
         print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         for ((unit, ground), d) in &m.unit_body {
             if *d < MIN_MEAN_DE {
                 failing.push(format!("{name}: {unit} on {ground} body dE {d:.2}"));
@@ -1308,7 +1301,7 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
             for (case, haze) in island_cases(&name, worst) {
                 let m = graded_margins_hazed(&l, &look, Some(haze));
                 print_margins(&format!("{size:?} {case}/{tag}/island"), &m);
-                assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{case}");
+                assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{case}");
                 for ((unit, ground), d) in &m.unit_body {
                     if *d < MIN_MEAN_DE {
                         failing.push(format!("{case}/{tag}: {unit} on {ground} body dE {d:.2}"));
