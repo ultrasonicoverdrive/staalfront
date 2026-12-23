@@ -62,7 +62,7 @@
     // placed; it is being built, so that the figures on the picture read.
     tile_hover: (
         radius_px: 3,
-        paint: ((0, (255, 246, 220, 34)), (0, (255, 246, 220, 34)), (0, (255, 246, 220, 34)), (1000, (255, 246, 220, 12))),
+        paint: ((0, (255, 246, 220, 30)), (0, (255, 246, 220, 30)), (0, (255, 246, 220, 30)), (1000, (255, 246, 220, 8))),
         line_px: 2, line: (233, 228, 212, 235),
     ),
     tile_unpaid: (
@@ -76,7 +76,9 @@
     ),
     tile_busy: (
         radius_px: 3,
-        paint: ((0, (12, 13, 9, 120)), (0, (12, 13, 9, 120)), (0, (12, 13, 9, 120)), (1000, (12, 13, 9, 120))),
+        paint: ((0, (12, 13, 9, 62)), (0, (12, 13, 9, 62)), (0, (12, 13, 9, 62)), (1000, (12, 13, 9, 62))),
+        // Darkest behind the figures, so the picture still shows round them.
+        glow: (12, 13, 9, 190), glow_at: (500, 420), glow_radius: (520, 460),
     ),
     // The chip behind the count and the loop sign.
     chip: (

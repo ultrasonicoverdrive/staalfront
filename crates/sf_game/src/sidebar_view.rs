@@ -524,7 +524,7 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
     let (m, deck) = (material(), &pen.metrics.deck);
     let sign = StateSign::of(item);
     let (text, px, ink) = match (item.waiting.is_some(), words, item.progress) {
-        (true, Some(words), _) => (words.to_owned(), pen.px(deck.why_px), m.ink.rust),
+        (true, Some(words), _) => (sentence(words), pen.px(deck.why_px), m.ink.rust_on_plate),
         (false, _, Some(permille)) => {
             let ink = if sign.is_some() {
                 m.ink.rust
@@ -601,6 +601,12 @@ fn draw_tile(
     }
     ui.painted(foot, &m.tile_foot, Cut::None);
     ui.painted(tile, &m.tile_edge, Cut::None);
+    // Under the texts: the light of the pointer never greys them.
+    if chosen {
+        ui.painted(tile, &m.tile_chosen, Cut::None);
+    } else if pen.over(tile) {
+        ui.painted(tile, &m.tile_hover, Cut::None);
+    }
 
     // The foot: the price right, the name left where there is room for all of it.
     let bar = bar_rect(lay, tile);
@@ -638,11 +644,6 @@ fn draw_tile(
         };
         fill_bar(ui, bar, permille, fill, parts);
     }
-    if chosen {
-        ui.painted(tile, &m.tile_chosen, Cut::None);
-    } else if pen.over(tile) {
-        ui.painted(tile, &m.tile_hover, Cut::None);
-    }
 }
 
 /// The lines of the tooltip of `item`: its name, what it costs, how long it takes and, in the
@@ -666,7 +667,7 @@ pub(crate) fn tooltip_lines(
         ),
     ];
     if let Some(w) = words {
-        lines.push((w.to_owned(), true));
+        lines.push((sentence(w), true));
     }
     lines
 }

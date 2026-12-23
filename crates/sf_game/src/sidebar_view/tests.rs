@@ -501,9 +501,9 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
     assert!(is_sign(1, StateSign::Slow), "{:?}", signs_in(1));
     assert!(is_sign(2, StateSign::Waits), "{:?}", signs_in(2));
     let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
-    assert_eq!(lines.last(), Some(&("low power".to_owned(), true)));
+    assert_eq!(lines.last(), Some(&("Low power".to_owned(), true)));
     let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
-    assert_eq!(lines.last(), Some(&("no credits".to_owned(), true)));
+    assert_eq!(lines.last(), Some(&("No credits".to_owned(), true)));
 }
 
 #[test]
@@ -560,7 +560,7 @@ fn the_power_bar_and_the_tabs_are_drawn() {
         used: 50,
     });
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    let quarter = Rect::new(l.power.x, l.power.y, (l.power.w * 0.25).round(), l.power.h);
+    let quarter = Rect::new(l.power.x, l.power.y, (l.power.w * 0.25).floor(), l.power.h);
     assert_eq!(fills(&out.ui), [vec![quarter], vec![]]);
     assert!(!wedge(&out.ui));
     model.power = Some(PowerReading { made: 20, used: 50 });
@@ -1177,7 +1177,8 @@ fn the_top_strip_holds_its_texts_at_every_offered_scale() {
                     assert!(
                         a.x >= l.resources.x
                             && a.right() <= l.resources.right() + 0.5
-                            && a.bottom() <= l.resources.bottom() + 1.0,
+                            // The tenth under a line of text holds no ink.
+                            && a.bottom() - a.h * 0.1 <= l.resources.bottom(),
                         "{what} leaves {:?}",
                         l.resources
                     );

@@ -233,7 +233,9 @@ pub fn fill_bar(ui: &mut Ui, rect: Rect, permille: u16, fill: &BoxLook, segments
     if permille == 0 {
         return;
     }
-    let w = (rect.w * f32::from(permille.min(1000)) / 1000.0).round();
+    let w = rect.w * f32::from(permille.min(1000)) / 1000.0;
+    // Down for a bar in parts: a full part does not start the next one with a sliver.
+    let w = if segments > 1 { w.floor() } else { w.round() };
     let w = w.clamp(1.0, rect.w.max(1.0));
     let pitch = if segments > 1 {
         rect.w / segments as f32
