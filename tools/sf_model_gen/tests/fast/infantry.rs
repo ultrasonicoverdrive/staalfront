@@ -36,38 +36,54 @@ fn part(name: &str, lod: u8) -> Vec<Tri> {
     loft(&c, p, Lod(lod)).tris
 }
 
-/// Triangle corners: how many `(all, team)` columns of a 10 mm raster show from above, the highest triangle counting.
-fn from_above(m: &Model, lod: usize) -> (usize, usize) {
+/// The team material's share of the figure (per mille) as the game camera sees it at the start zoom (52.6 degrees down),
+/// over eight headings: a raster of 10 mm cells square to the view, the nearest triangle counting.
+fn seen_team_share(m: &Model, lod: usize) -> f64 {
     let team = m.materials.iter().position(|x| x.name == TEAM).unwrap() as u8;
-    let mut top = std::collections::BTreeMap::<(i32, i32), (i64, bool)>::new();
-    for t in m.lods[lod].world_tris() {
-        let n = t.normal();
-        if n[1] <= 0 {
-            continue;
-        }
-        let r = |k: usize, f: fn(i32, i32) -> i32| t.v.iter().map(|p| p[k]).reduce(f).unwrap();
-        for x in r(0, i32::min).div_euclid(10)..=r(0, i32::max).div_euclid(10) {
-            for z in r(2, i32::min).div_euclid(10)..=r(2, i32::max).div_euclid(10) {
-                let (px, pz) = (i64::from(x * 10 + 5), i64::from(z * 10 + 5));
-                let inside = (0..3).all(|k| {
-                    let (a, b) = (t.v[k], t.v[(k + 1) % 3]);
-                    let e = (i64::from(b[2] - a[2])) * (px - i64::from(a[0]))
-                        - (i64::from(b[0] - a[0])) * (pz - i64::from(a[2]));
-                    e >= 0
-                });
-                if !inside {
-                    continue;
-                }
-                let a = t.v[0].map(i64::from);
-                let y = a[1] - (n[0] * (px - a[0]) + n[2] * (pz - a[2])) / n[1];
-                let e = top.entry((x, z)).or_insert((i64::MIN, false));
-                if y > e.0 {
-                    *e = (y, t.mat.0 == team);
+    let (sp, cp) = 52.6f64.to_radians().sin_cos();
+    let (mut all, mut hit) = (0usize, 0usize);
+    for heading in 0..8 {
+        let (sy, cy) = (f64::from(heading) * 45.0 + 20.0).to_radians().sin_cos();
+        let mut near = std::collections::BTreeMap::<(i64, i64), (f64, bool)>::new();
+        for t in m.lods[lod].world_tris() {
+            // Right, up and towards the camera.
+            let v = t.v.map(|p| {
+                let [x, y, z] = p.map(f64::from);
+                let (fore, side) = (x * cy + z * sy, z * cy - x * sy);
+                [side / 10.0, (y * cp - fore * sp) / 10.0, fore * cp + y * sp]
+            });
+            let area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1])
+                - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+            let out = t.normal().map(|n| n as f64);
+            if (out[0] * cy + out[2] * sy) * cp + out[1] * sp <= 0.0 || area.abs() < 1e-9 {
+                continue;
+            }
+            let span = |k: usize| {
+                let lo = v.iter().map(|p| p[k]).fold(f64::MAX, f64::min).floor() as i64;
+                lo..=v.iter().map(|p| p[k]).fold(f64::MIN, f64::max).ceil() as i64
+            };
+            for a in span(0) {
+                for b in span(1) {
+                    let (px, py) = (a as f64 + 0.5, b as f64 + 0.5);
+                    let w = [0, 1, 2].map(|k| {
+                        let (q, r) = (v[(k + 1) % 3], v[(k + 2) % 3]);
+                        ((r[0] - q[0]) * (py - q[1]) - (r[1] - q[1]) * (px - q[0])) / area
+                    });
+                    if w.iter().any(|w| *w < 0.0) {
+                        continue;
+                    }
+                    let depth = (0..3).map(|k| w[k] * v[k][2]).sum::<f64>();
+                    let e = near.entry((a, b)).or_insert((f64::MIN, false));
+                    if depth > e.0 {
+                        *e = (depth, t.mat.0 == team);
+                    }
                 }
             }
         }
+        all += near.len();
+        hit += near.values().filter(|n| n.1).count();
     }
-    (top.len(), top.values().filter(|t| t.1).count())
+    hit as f64 * 1000.0 / all as f64
 }
 
 #[test]
@@ -148,15 +164,21 @@ fn the_rifle_is_kept_at_level_two() {
     assert!((near.1[0] - far.1[0]).abs() < 20 && (near.0[0] - far.0[0]).abs() < 20);
 }
 
-/// The painted patches in the geometry (the checker reads the mask, this reads the material).
+/// The helmet band, the shoulder patches and the pack flap: 7 to 12 % of what the camera sees at the two levels shown
+/// from the start zoom in, once the strength of the paint is counted. Far away the pack's top and nothing else is team
+/// material (the helmet band comes from the image it shares with level 0), so there only a floor holds.
 #[test]
 fn the_team_mask_shows_from_above() {
+    let strength = f64::from(Config::shipped().paint.team.strength) / 1000.0;
     for m in models() {
         for lod in 0..3 {
-            let (all, team) = from_above(&m, lod);
-            let share = team * 1000 / all;
-            println!("{} L{lod}: {share} per mille", m.stem);
-            assert!((50..=300).contains(&share), "{} L{lod}: {share}", m.stem);
+            let share = seen_team_share(&m, lod) * strength;
+            println!("{} L{lod}: {share:.1} per mille", m.stem);
+            if lod < 2 {
+                assert!((70.0..=120.0).contains(&share), "{} L{lod}: {share:.1}", m.stem);
+            } else {
+                assert!((20.0..=120.0).contains(&share), "{} L{lod}: {share:.1}", m.stem);
+            }
         }
     }
 }

@@ -10,14 +10,14 @@
 (
     figures: [
         (stem: "meridian_rifleman", kit: "meridian", palette: {
-            "cloth": (196, 178, 130), "trousers": (164, 150, 112), "web": (232, 216, 174), "pack": (158, 128, 82),
-            "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (84, 60, 44), "leather": (120, 80, 52),
-            "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (236, 230, 216),
+            "cloth": (196, 178, 130), "trousers": (198, 184, 146), "web": (232, 216, 174), "pack": (158, 128, 82),
+            "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
+            "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
         }),
         (stem: "veyran_rifleman", kit: "veyran", palette: {
             "cloth": (150, 162, 178), "trousers": (112, 120, 134), "web": (66, 58, 54), "pack": (116, 104, 92),
             "roll": (130, 126, 120), "helmet": (84, 92, 108), "boots": (52, 48, 50), "leather": (82, 64, 54),
-            "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (236, 230, 216),
+            "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (232, 226, 212),
         }),
     ],
     // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
@@ -79,9 +79,9 @@
         ]),
         // ---- The arms: the shoulder patch is the team colour ----
         (name: "arm_l", node: "arm_l", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
-            (j: "shoulder_l", d: (-15, 25, 55), r: (54, 56), lod: 0, mat: "team"),
+            (j: "shoulder_l", d: (-15, 25, 55), r: (54, 56), lod: 0, mat: "cloth"),
             (j: "shoulder_l", d: (0, 10, -10), r: (88, 92), lod: 1, mat: "team"),
-            (j: "shoulder_l", d: (112, -142, 4), r: (84, 86), lod: 1, mat: "cloth"),
+            (j: "shoulder_l", d: (88, -112, -2), r: (82, 84), lod: 1, mat: "cloth"),
             (j: "elbow_l", d: (-32, 38, -6), r: (74, 74), lod: 0, mat: "cloth"),
             (j: "elbow_l", d: (22, 0, 14), r: (70, 70), lod: 1, mat: "cloth"),
             (j: "hand_l", d: (-65, -22, -62), r: (52, 52), lod: 1, mat: "skin"),
@@ -89,9 +89,9 @@
             (j: "hand_l", d: (22, -2, 22), r: (48, 52), lod: 1, mat: "skin"),
         ]),
         (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
-            (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "team"),
+            (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "cloth"),
             (j: "shoulder_r", d: (0, 10, 10), r: (92, 88), lod: 1, mat: "team"),
-            (j: "shoulder_r", d: (0, -150, 74), r: (86, 84), lod: 1, mat: "cloth"),
+            (j: "shoulder_r", d: (0, -118, 58), r: (84, 82), lod: 1, mat: "cloth"),
             (j: "elbow_r", d: (-12, 45, -14), r: (74, 72), lod: 0, mat: "cloth"),
             (j: "elbow_r", d: (52, -8, -22), r: (68, 70), lod: 1, mat: "cloth"),
             (j: "hand_r", d: (-75, -30, 50), r: (52, 54), lod: 1, mat: "skin"),
@@ -122,23 +122,23 @@
         ]),
         (name: "helmet_v", node: "head", only: Some("veyran"), sides: (16, 6, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
             (j: "head", d: (-6, 0, 0), r: (184, 168), lod: 2, mat: "helmet"),
-            (j: "head", d: (-6, 24, 0), r: (177, 161), lod: 1, mat: "team"),
-            (j: "head", d: (-6, 96, 0), r: (160, 144), lod: 1, mat: "helmet"),
+            (j: "head", d: (-6, 30, 0), r: (174, 158), lod: 1, mat: "team"),
+            (j: "head", d: (-6, 84, 0), r: (163, 147), lod: 1, mat: "helmet"),
             (j: "head", d: (-6, 158, 0), r: (122, 106), lod: 2, mat: "helmet"),
         ]),
         // The neck skirt: its front half is inside the head.
         (name: "skirt_v", node: "head", only: Some("veyran"), sides: (12, 3, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
-            (j: "head", d: (-82, -66, 0), r: (150, 178), lod: 1, mat: "helmet"),
+            (j: "head", d: (-124, -66, 0), r: (152, 178), lod: 1, mat: "helmet"),
             (j: "head", d: (-30, 12, 0), r: (152, 160), lod: 1, mat: "helmet"),
         ]),
         // ---- The kit ----
         (name: "pack", node: "torso", sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
             (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
-            (j: "back", d: (5, 130, 0), r: (92, 160), lod: 2, mat: "pack"),
+            (j: "back", d: (5, 130, 0), r: (80, 140), lod: 2, mat: "team"),
         ]),
         (name: "flap", node: "torso", sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "back", d: (-60, -40, 0), r: (46, 140), lod: 1, mat: "team"),
-            (j: "back", d: (-50, 146, 0), r: (54, 140), lod: 1, mat: "team"),
+            (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
+            (j: "back", d: (-56, 146, 0), r: (46, 108), lod: 1, mat: "team"),
         ]),
         (name: "roll", node: "torso", only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
             (j: "back", d: (30, 180, -190), r: (66, 66), lod: 1, mat: "roll"),
@@ -198,15 +198,15 @@
         ao_offset_mm: 12,
         ao_strength: 620,
         // The painted light: the figure is darker toward the ground.
-        low: (ground: 780, to_mm: 1000),
+        low: (ground: 880, to_mm: 1000),
         team: (
-            strength: 900, carrier: (190, 182, 166), carrier_mix: 400,
-            dirt_cell_mm: 120, dirt_depth: 220, streak_cell_mm: 30, streak_len_mm: 200, streak_depth: 200,
-            fade_cell_mm: 140, fade_from: 420, fade_depth: 120, chip_cell_mm: 26, chip_from: 830,
-            edge_mm: 10, edge_jitter_mm: 8,
+            strength: 900, carrier: (212, 202, 184), carrier_mix: 400,
+            dirt_cell_mm: 120, dirt_depth: 150, streak_cell_mm: 30, streak_len_mm: 200, streak_depth: 200,
+            fade_cell_mm: 140, fade_from: 420, fade_depth: 50, chip_cell_mm: 26, chip_from: 880,
+            edge_mm: 6, edge_jitter_mm: 6,
         ),
         cloth: (weave_mm: 9, weave_depth: 90, fold_cell: 210, fold_width: 90, fold_depth: 170, tone_cell: 110,
-                tone_depth: 260, dirt_mm: 420, dirt_colour: (92, 78, 58), dirt_depth: 520),
+                tone_depth: 260, dirt_mm: 420, dirt_colour: (120, 104, 78), dirt_depth: 380),
         plain: (cell: 60, depth: 200),
         metal: (cell: 60, depth: 240, streak_cell: 30, streak_len: 200, streak_depth: 300),
         wood: (grain_long: 500, grain_short: 18, grain_width: 130, grain_depth: 260, tone_cell: 200, tone_depth: 260,
