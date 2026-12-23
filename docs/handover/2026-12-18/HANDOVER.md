@@ -1,124 +1,107 @@
 # Hand-over, Staalfront look-v2 programme
 
-Last update: 20-12-2026. Written so a new chat can carry on without the old
+Last update: 23-12-2026. Written so a new chat can carry on without the old
 one. Read sections 1 to 3, then start on section 2. The plans, checks and
 research are in [`notes/`](notes/); section 9 says which file is which.
 Where a note and the code differ, the code wins.
 
 ## 1. State
 
-- **Everything built so far is in `main`.** The look-v2 join went in as
-  merge commit `f9876e36` (PR #276, 19-12-2026), after a final review on
-  Opus high by three readers (no code blocker) and CI green on Linux and
-  Windows.
-- **No work-package PR is open.** The old stacked PRs are closed; their
-  branches still exist on origin. `join/look-v2` equals `main` at
-  `f9876e36` and is no longer used.
-- **Nothing is running.** No builder, no reviewer.
-- **In `main`:** engine upgrades (grade, light, sun shadows, MSAA, decals,
-  soft smoke, foliage, normal maps, part animation, SSAO, haze, bloom, haze
-  mask, dust trails); the Rust texture painter and v6 vehicles; Meridian
-  structures; destructible props (sim, crushing, save format 8, force
-  fire); terrain tiles and tufts (assets only, not yet drawn); the UI skin,
-  build pictures and the HUD in one draw; test tiers, shared test binaries,
-  CI without fail-fast; playable invariants on shipped data.
-- **Not built yet:** terrain blending (j1), tufts (j2), Veyran structures,
-  neutral objects, infantry 11.13, the fx atlas 11.12s, the HUD deck
-  11.17i and the later HUD and menu packages, the rules packages
+- **Everything built so far is in `main`, PR by PR.** No join branch is in
+  use any more.
+- **Merged since 20-12-2026:** WP1.17 look hot reload; WP11.11q0 particle
+  curves; WP11.11j0 terrain weights (#280); WP11.11j1 terrain splat (#284);
+  WP1.18 gizmos (#285); WP0.113 picker and slot speed (#282); WP0.109 final-review fixes (all but A3, the dust disc on
+  slopes); WP11.11j2 grass tufts (#288); WP0.114 A test groups in CI (#287);
+  WP5.7 force fire inside the minimum range (#289); WP4.2b a route search
+  always ends (#291); WP0.114d CI package install (#290); WP11.11j2b tuft
+  look (#292); WP0.114c renderer start (#293); WP11.11j1b cracked-earth
+  colour (#295).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #294 WP11.17i HUD
+  deck (first part), #296 WP13.3c saves keep their order; WP0.114b
+  shared test fixtures is being built and its branch may not be on origin
+  yet: ask the running session before starting it again.
+- **CI on `main`:** read the newest run before any merge. The run of #292 was
+  red on Windows by the fault that #296 fixes.
+- **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
+  fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
   guards).
 
 ## 2. Assignment: what to build next, in this order
 
-The owner's order (20-12): picture first. Each row is one work package,
-built on Opus medium by its plan, branch from `origin/main`, PR against
-`main`, with the cycle of section 5. The decisions in each plan's "Risks
-and decisions" table are taken as the plan recommends, unless a row below
-says otherwise.
+The owner's order: picture first, and speed of work above all. Each row is
+one work package, branch from `origin/main`, PR against `main`, with the
+cycle of section 5.
 
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
-| 1 | WP1.17 `wp/1.17-look-hot-reload` | Debug builds reload 10 look files while the game runs (grade, light, haze, bloom, AO, smoke, decal, surface, foliage, shadow, plus the dust block of `effects.ron`); the other 12 look files print "restart needed"; sim data is never reloaded; no watcher under `--shots` or `--bench`; a test pins the shader poll | 6 | Indirectly: tuning goes from minutes to seconds | `notes/buildplan-1.17-1.18-1.19.md` |
-| 2 | WP11.11q0 `wp/11.11q0-particle-curves` | Optional alpha and size curves per effect; plateau A on `dust_trail` (road trail from about 0.49 to 0.74 mean opacity, the 0.6 cap unchanged); smoke puffs sorted back to front | 6 | **Yes**: clear dust trails, smoke columns overlap correctly | `notes/buildplan-11.11q0-11.11j0.md` |
-| 3 | WP11.11j0 `wp/11.11j0-terrain-weights` | CPU generator in `sf_data` of an RGBA8 weight mask (1 texel per metre) for the grass sublayers, from slope, roads, water, ore and seeded integer noise; bytes pinned per map; not yet called by the game | 4.5 | Not by itself; it is the input of row 4 | `notes/buildplan-11.11q0-11.11j0.md` |
-| 4 | WP11.11j1 `wp/11.11j1-terrain-splat` | The terrain shader reads the j0 mask and height-blends the five 512 px sublayers, also at borders between terrain types | plan first | **Yes, the largest step**: ground goes from tiles with regular borders to continuous land | No build plan yet. Have a Fable low planner write one from `notes/engine-upgrades-plan.md` (j1 part), `notes/ideas-fyrox.md` §2 and section 12 of the j0 plan |
-| 5 | WP1.18 `wp/1.18-gizmos` | World-space debug lines; six F1 toggles (weapon range, footprints, body radius, haze islands, sun-shadow fit, terrain tiles), off by default | 7 | No: a tool for the open engine points | `notes/buildplan-1.17-1.18-1.19.md` |
-| 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md` |
+| 1 | The open PRs of section 1 | Finish, review, merge | | **Yes** (#294) | in each PR |
+| 2 | WP11.11l2 `wp/11.11l2-small-arms-glow` | Bullet sparks and rifle flashes smaller and dimmer; now they stand as lamps at the feet of the men | 2 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part b |
+| 3 | WP0.114b `wp/0.114b-test-fixtures` (being built on 23-12-2026) | Models loaded once in `terrain_readability`; haze and occlusion tests share a renderer | 6 | No: faster PRs | `notes/buildplan-0.114-test-speed.md`, PR B |
+| 4 | WP11.11j4a `wp/11.11j4a-ore-ground` | Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | same file as row 2, part a |
+| 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
+| 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
 
-**What may run at the same time.** Rows 1, 2, 5 and 6 share
-`renderer.rs`, `runner.rs`, `fx.rs` or `debug_ui.rs`: build them one after
-the other, each on top of the merged one before. Row 3 touches only
-`sf_data` and may run on the second laptop slot beside row 1 or 2. Row 4
-starts when rows 2 and 3 are merged.
-
-**Corrections the plans made to the research** (the plans are right):
-- Shader hot reload is **not** dead in the game. The poll runs every frame
-  in `Renderer::render_with`. What is missing is a test and the
-  `--shots`/`--bench` guard; WP1.17 adds both. Do not write "fixes a dead
-  poll" in the PR.
-- There are 22 look files, not about 10.
-- Gizmos need no new snapshot field; the body size is already there.
-- There is no dust golden picture; no picture pin moves in q0.
-- Shipped maps are flat, so j0 gives no stone on them.
+Rows 3, 4 and 5 all touch `terrain_readability.rs` or the terrain pins: one
+after the other. Row 2 touches configs and effect tests; it also lowers the day bloom
+gain, so bloom pins and goldens may move.
 
 ## 3. Queue after the assignment
 
 In order; reorder only with the owner.
 
-1. **Follow-ups of the final review**, one small PR
-   `wp/0.109-final-review-fixes`. All are `should` or `nit`:
-   A2 GPU test of the split hazed draw; A3 dust disc on slopes; A4 rename
-   two readability tests that compute at haze 0; A5 `BloomGpu::new`
-   refuses `levels < 2`; A6 `msaa_supported` checks the mask format;
-   B2 test that scan radius covers contact distance; B5 force fire inside
-   minimum range; B6 an ignored `save_props` test runs nowhere;
-   C4 `PLAN.md` lines on WP0.14 and WP11.17, add 11.17g and
-   `sf_terrain_gen`; C6, C7 `sf_ui` docs; C9 theme loader accepts
-   `min_text_px` 10; C10 rule index. Reports: `notes/final-review-A.md`,
-   `-B.md`, `-C.md`.
-2. **11.11j2 tufts**: scatter by the leading layer of the j0 mask, fade by
-   distance (`notes/resweep-268-fix1.md` point 7).
-3. **11.17i HUD deck** `wp/11.17i-hud-deck` (14 h), plan
-   `notes/buildplan-11.17g-i.md`. Carry-over: the loader box-filters from
-   the 240x176 master to the exact well size and draws 1:1; the progress
-   bar must not cover the role glyph; a 60 px tile has no room for the
-   name (choose: tooltips, or the name elsewhere); extend the generator
-   source pin when the filter moves to `sf_data::pictures`.
-4. **Rules packages**, plan `notes/buildplan-rules-A-H.md`: E 15.2b
+1. **Grass in motion.** Nobody has watched the tufts with a moving camera;
+   shimmer and turning are pinned by tests only. Look at it once in the game.
+2. **Rules packages**, plan `notes/buildplan-rules-A-H.md`: E 15.2b
    economy probe; G 0.15 guards; C 11.2e refusal feedback; B 6.12 cancel
    construction (alone; touches `sf_sim`; `Command::CancelStructure`,
    checksum tag 19, save tag 18); D 15.2a storage 4000 and defence cutoff
    700 (old saves and replays are then refused; it also switches on the
    ignored earn test of WP0.14).
-5. **Infantry 11.13**, plan `notes/infantry-11.13-plan.md`, amended by
+3. **Infantry 11.13**, plan `notes/infantry-11.13-plan.md`, amended by
    `notes/ideas-fyrox.md` §1: 11.13d is a stateless cross-fade that can be
    interrupted, a transition table with a "via" clip in `anim_look.ron`,
    dual-quaternion rows, upper-body mixes baked offline in 11.13e, no
    runtime mask; clip marks as 11.13h after 11.13f. Includes the olive
    camo on `veyran_scout.glb`.
-6. **Content that needs the Rust generators:** Veyran structures
+4. **Content that needs the Rust generators:** Veyran structures
    (`notes/structures-11.12l-plan.md`, `structures-build-sheets.md`); l7
    (flag in full team colour); neutral objects
    (`notes/neutral-objects-plan.md`); fx atlas 11.12s
    (`notes/content-11.12r-s-plan.md`); radar and ore silo images back to
    1024 with the VRAM ledger X2.
-7. **Engine, later:** WP1.21 buffer viewer; WP1.22 split `renderer.rs` by
+5. **Engine, later:** WP1.21 buffer viewer; WP1.22 split `renderer.rs` by
    feature (only when no other engine package runs; all GPU goldens
    bit-identical); texture and model hot reload; WP11.11u `cull_px` and
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-8. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
+6. **HUD, second part** `wp/11.17i-2-hud`: the `hud_edges` setting,
+   `--no-hud`, the match start centred on the play rectangle, a filled
+   selection panel. Take it right after #294 when nothing of section 2 waits.
+7. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
    (`notes/hud-plan.md`, `notes/menu-plan.md`).
-9. One picture of a whole Meridian base with everything together.
+8. One picture of a whole Meridian base with everything together.
 
 ## 4. Known open points
 
 - A dark unhazed blot shows round a far unit. Islands are not depth
   tested (final review A7). Ideas: shift the island up the screen by
   height/tan(pitch), or weaken haze near units. WP1.18 makes it visible.
-- Faint dust trail: WP11.11q0 addresses it. Raise the 0.6 cap only if the
-  picture still asks for it.
+- The dust disc on slopes (final review A3) is still open.
+- The heavy tank on pure mud is at dE 1.5 to 3.4 and no test measures a body
+  on mud. Small today (a band at water), urgent once vehicles wear the ground
+  to mud (WP11.11j3).
+- Close to the ground a patch of too green grass shows as a round island on
+  dry land (seen in the pictures of #292); no package yet.
+- The farthest tuft tone is at dE 7.87 of 8 and the shimmer test at 1.16 of
+  1.2. When a change turns one red, lower `vary_light` or `mip_bias`; do not
+  raise the limit.
+- Route search (#291): the `Replan` branch after an empty cut in
+  `path/job.rs` cannot be reached; no test saves and restores a search in
+  flight from a dip; the map that ran for ever (1 in 6,000) was not run
+  again.
 - No test checks the "within 128 px of a glow" readability tier.
 - The yellow stripe on a dusty road at dusk is under its limit (23.11
   against 30); denser dust shows it more often (X1).
@@ -132,6 +115,8 @@ In order; reorder only with the owner.
   (`runner::last_match_tests`, `quick_save_tests`, `replay_tests`,
   `save_tests::a_damaged_or_unknown_host_section_is_refused`); each passes
   alone. Likely shared temp folders. Belongs in WP0.15.
+- The slowest CI job on `main` is `test (windows-latest, game-tests)`, about
+  35 min; on PRs the lint and test jobs run on Linux only (10 to 15 min).
 - AI waves leave in a straggle since the wide bodies (1 to 9 cells);
   accepted, but no tuning package is planned yet (B3).
 - A shipyard whose exit is not on water is accepted; no test checks that a
@@ -141,31 +126,38 @@ In order; reorder only with the owner.
 
 ## 5. How the work is done
 
-**Models.**
+**Models** (owner, 22-12-2026). **This table counts over `CLAUDE.md`,
+`docs/conventions.md` and the agent files**, which still name older models and
+efforts; they are changed only after the owner has read the diff. He made no
+exception for packages marked [xhigh]: they also start on Sonnet.
 
 | Work | Agent and model |
 |---|---|
-| Every build and every fix round | `bouwer-sonnet` or `bouwer-opus-low` with `model: opus`, effort medium |
-| Every plan, sweep, outcome check, fix plan, research | `onderzoeker` with `model: fable`, effort low |
-| Review gate before a merge into `main` | `reviewer` |
-| Final review of a large batch | `reviewer` with `model: opus`, effort high |
+| First build | `bouwer-sonnet` with `model: sonnet`, effort medium |
+| Every fix round | Opus 5.6, effort medium, on the same branch, told to follow `.claude/agents/bouwer-sonnet.md` |
+| Review gate | Opus 5.6, effort high, told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
+| Plan, research, sweep before the first review | `onderzoeker` with `model: fable`, effort low |
 
-**Cycle per package.** Build by the plan. Fable low checks the outcome and
-writes a fix plan. Fix round by that plan. Fable low re-sweep. Review gate.
-Merge when CI is green on Linux and Windows.
+**Cycle per package.** Build by the plan. Fable low sweeps the PR. Fix
+round. Review gate on Opus high. Fix round if asked. Merge when CI is green.
+The reviewer's small text points may be closed by the orchestrator.
+
+**Speed first.** Builders run only the tests of what they change, open the
+PR early and do not wait for CI; CI runs the rest. No wide picker run on the
+laptop. Every package looks at the run time of its own tests.
 
 **Limits.** At most 2 builders on the laptop (cargo slots a and b) plus 1
-agent that does not load the laptop. Builders do not wait for CI. Do not
-poll CI; read it when an agent reports. A push to a branch cancels that
-branch's running CI.
+agent that does not load the laptop. A push to a branch cancels that
+branch's running CI, and a merge to `main` cancels the run of `main`: read
+the run of `main` first, then merge.
 
 **Builder commands** (never `cargo test --workspace` or a bare
 `cargo test` locally):
 
 ```
-scripts/cargo-slot.sh <a|b> fmt -p <crates> -- --check
-scripts/cargo-slot.sh <a|b> clippy -j 2 -p <crates and reverse deps> --all-targets -- -D warnings
-python -I scripts/pick_tests.py --base origin/main --run --slot <a|b> [--also <crate>/<target>]
+python -I scripts/cargo_slot.py <a|b> fmt -p <crates> -- --check
+python -I scripts/cargo_slot.py <a|b> clippy -p <crates> --all-targets -- -D warnings
+python -I scripts/cargo_slot.py <a|b> test -p <crate> --test <target> <filter>
 python -I scripts/pick_tests.py --check
 ```
 
@@ -180,13 +172,18 @@ measurements without it.
 - Tell each builder which existing worktree to use, or to branch in a new
   one from `origin/main`; give it a cargo slot.
 - Look at every picture before showing it to the owner.
+- Never keep a headless renderer in a `static`: it holds the only device slot
+  of the process and every other GPU test hangs. No output for 5 minutes is a
+  hang; look for the cause.
+- Give each agent its own scratch folder; two builders once overwrote each
+  other's PR text.
+- A new CI scenario also needs a line in
+  `tools/sf_headless/tests/save_game.rs`.
+- `docs/progress.md` conflicts on nearly every merge: keep both sides.
 - Commit trailers name the model that ran. PR bodies end with the Claude
   Code line.
 
-**Open with the owner on process:** whether the next batch collects in a
-new join branch (review as late as possible, as look-v2 did) or goes PR by
-PR into `main`. Until he answers: PR by PR into `main`, each with the
-review gate.
+PR by PR into `main`, each with the review gate; no join branch.
 
 ## 6. Standing decisions
 
@@ -247,7 +244,6 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 ## 8. Open with the owner (none blocks)
 
-- Join branch or PR by PR for the next batch (section 5).
 - The seven proposed `CLAUDE.md` and agent-file changes (closed PR #271).
 - Hotkey letters.
 - 20 asset files without a licence line (motion-comic images, briefing
@@ -260,15 +256,15 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans ready to build | `buildplan-1.17-1.18-1.19.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.17g-i.md` (i part), `buildplan-rules-A-H.md` |
+| Build plans with work left | `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-0.114-test-speed.md` (B), `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
+| Build plans that are done | `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
 | History: sweeps, fix plans, re-sweeps of merged packages | `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
 
 **Outside the repo, on the owner's laptop.** Concept pictures and the
-Barlow Condensed fonts are in the folder `staalfront-render` in his user
-folder (`concept\`, `fonts\barlow\`). Reference only. SemiBold is already
+Barlow Condensed fonts; ask the owner where. Reference only. SemiBold is already
 in the repo under `assets/fonts/`. The owner's decisions are also kept in
 Claude Code's memory files for this project; sections 5 to 7 repeat them.
 
@@ -277,10 +273,8 @@ Claude Code's memory files for this project; sections 5 to 7 repeat them.
 1. Read `CLAUDE.md`, `PLAN.md` §1 and §5, and this file.
 2. `git fetch origin`; `gh pr list --state open`;
    `gh run list --branch main --limit 1`.
-3. Start row 1 of section 2 on laptop slot a with its plan; row 3 may
-   start on slot b. Have a Fable low planner write the j1 plan meanwhile.
-4. After each build: Fable low check, fix round, re-sweep, review gate,
-   merge on green.
+3. Finish the open PRs, then go on with section 2 in order.
+4. Each package follows the cycle of section 5.
 5. Tell the owner in Dutch what changed, with pictures you looked at
    first.
 6. Keep this file current: update sections 1 to 4 after each merge.

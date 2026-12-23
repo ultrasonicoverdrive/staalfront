@@ -1029,8 +1029,8 @@ in the numbers above).
 * **Bug.** A two-sector leg was cut at the first cell inside the far sector. When that cell lay in a pocket of the far
   sector (a run of border cells the portal graph prices high, walled in on the far side), the next leg searched only the
   far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
-* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
-  state, save tag or checksum field.
+* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector, and a leg that ends in a dip goes
+  on from there (next point). No new state, save tag or checksum field.
 * **A ring that fills in a dip.** A leg may now pass through a pocket of the far sector and come back. If the ring (8
   waypoints) filled up there, the next refill found the frontier in the far sector with the crossing's portals still on
   the path and asked for a replan. `next_leg` now goes on with the same leg from there. Measured on random maps with a
