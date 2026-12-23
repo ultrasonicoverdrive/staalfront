@@ -148,10 +148,7 @@ impl Config {
     /// is the material `team` on the surface `team` and nothing else.
     fn check_materials(&self) -> Result<(), String> {
         if self.materials.len() > 255 {
-            return Err(format!(
-                "materials: {}, at most 255",
-                self.materials.len()
-            ));
+            return Err(format!("materials: {}, at most 255", self.materials.len()));
         }
         for (i, (m, k)) in self.materials.iter().enumerate() {
             if self.materials[..i].iter().any(|(o, _)| o == m) {
@@ -191,10 +188,7 @@ impl Config {
             }
             for k in f.palette.keys() {
                 if !self.materials.iter().any(|(m, _)| m == k) {
-                    return Err(format!(
-                        "figures.{}.palette: `{k}` is no material",
-                        f.stem
-                    ));
+                    return Err(format!("figures.{}.palette: `{k}` is no material", f.stem));
                 }
             }
         }
@@ -220,7 +214,12 @@ impl Config {
         range("crease_cos_permille", pt.crease_cos_permille, -1000, 1000)?;
         range("ao_reach_mm", pt.ao_reach_mm, 1, 2000)?;
         // The rays start this far above the surface: below it they hit the surface itself, past the reach nothing.
-        range("ao_offset_mm", pt.ao_offset_mm, 0, pt.ao_reach_mm.max(1) - 1)?;
+        range(
+            "ao_offset_mm",
+            pt.ao_offset_mm,
+            0,
+            pt.ao_reach_mm.max(1) - 1,
+        )?;
         range("ao_strength", pt.ao_strength, 0, 1000)?;
         range("low.ground", pt.low.ground, 0, 1000)?;
         range("low.to_mm", pt.low.to_mm, 1, 4000)?;

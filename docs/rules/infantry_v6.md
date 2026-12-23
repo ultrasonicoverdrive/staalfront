@@ -24,7 +24,7 @@ roles still use set v3.
 - **Widths.** A pixel at the start zoom is about 50 mm, so no arm or leg is thinner than 100 mm at level 1. That is
   measured on the lofted mesh, not on the half sizes in the data: every stretch between two rings is seen along its own
   length and both of its rings must be 100 mm at the narrowest
-  (`fast::infantry::no_limb_is_thinner_than_two_pixels_at_play_distance`; the thinnest is a hand, 104 mm). Two rules
+  (`fast::infantry::no_limb_is_thinner_than_two_pixels_at_play_distance`; the thinnest is a hand, 103.1 mm). Two rules
   of the loft make the data mean what it says:
   a ring of four corners is the rectangle of its two half sizes, whatever `boxy` is and without `grow` (as a circle of
   four its flats were at 0.71 of the half size, 77 mm for a ring of 50), and at a bend such a ring is stretched along
@@ -42,7 +42,10 @@ roles still use set v3.
   else. The mask is
   carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
   7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`).
-- **Readability.** The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
+- **Image.** One image of 256 x 256 per figure (the plan's size; 512 looked the same in the game at the start zoom and
+  at zoom 0.05). The files are 257 268 and 254 256 bytes.
+- **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
+  in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
   earth (limit 12, now 13.05 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
   every change of the palette.
 - **Not there yet.** No skeleton and no clips: the figure slides when it walks and does not fall when it dies.

@@ -17,7 +17,7 @@
             "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
         }),
         (stem: "veyran_rifleman", kit: "veyran", palette: {
-            "cloth": (150, 162, 178), "trousers": (112, 120, 134), "web": (66, 58, 54), "pack": (116, 104, 92),
+            "cloth": (146, 158, 174), "trousers": (108, 116, 130), "web": (66, 58, 54), "pack": (116, 104, 92),
             "roll": (130, 126, 120), "helmet": (84, 92, 108), "boots": (52, 48, 50), "leather": (82, 64, 54),
             "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (232, 226, 212),
         }),
@@ -193,7 +193,7 @@
         ]),
     ],
     paint: (
-        side: 512,
+        side: 256,
         // The team mask is carried this many texels into the gaps, so the small mips of the start zoom keep it.
         mask_steps: 8,
         crease_cos_permille: 250,

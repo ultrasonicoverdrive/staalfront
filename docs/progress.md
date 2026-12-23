@@ -5692,10 +5692,10 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   On cracked earth the worst dE is 13.05 (was 12.61) and the floor of that test went from 12.3 to 12.7.
 * **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13a-infantry-first-cut.md`).
   (1) Trousers: a first round with lighter sand trousers came to 11.14 on cracked earth, under the limit; they are
-  green-grey for that reason. (2) Image side: the plan says 256, the files have PHASE-TWO. (3) Muzzle: the plan has it
+  green-grey for that reason. (2) Image side: the first files had 512; it is 256 as planned since the fix round (below). (3) Muzzle: the plan has it
   about 0.72 m out and 1.22 m up with the rifle across the chest; the rifle is in the shoulder and points forward, so
-  the tip is 0.98 m out and 1.165 m up. (4) Shoulders: the plan says 0.54 m across, the figure measures PHASE-TWO over the
-  shoulder patches (wider, so the two patches read from above). (5) Rifle: the plan says 1.10 m, it is PHASE-TWO long.
+  the tip is 0.98 m out and 1.165 m up. (4) Shoulders: the plan says 0.54 m across, the figure measures 0.69 m over the
+  shoulder patches (wider, so the two patches read from above). (5) Rifle: the plan says 1.10 m, it is 0.935 m long.
   (6) One data file: the plan has a paint file of its own (`infantry_paint_v6.ron`); shapes, palettes and paint are
   all in `assets/design/infantry_v6.ron`, which takes the rest of the paint from `props_paint_v6.ron`. (7) Level 1:
   the plan has limbs of six and a helmet of eight corners; inside 250 triangles the limbs have four and the helmet six.
@@ -5708,6 +5708,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   test compares the outline from above. (6) Tests that listed the textured models, the files of the folder or the
   stubs of the generator name the two riflemen (`anim_tests`, `vehicle_trial_look`, `pins::vehicles`,
   `pins::design_sheets`); the close-up screenshot test measures hue and saturation toward the team colour instead of
-  counting pixels of the exact palette colour. PHASE-TWO numbers.
+  counting pixels of the exact palette colour: 139 red pixels of the 1849 of the Meridian figure, 203 blue of the 1999
+  of the Veyran one, none of the other side's colour on either (software adapter). (7) Image side 512 to 256: at
+  the start zoom and at zoom 0.05 the game pictures of both sides are the same to the eye, the HUD picture is
+  slightly softer; the files go from 422 and 409 KB to 257 268 and 254 256 bytes. (8) At 256 the Veyran rifleman came
+  to 11.77 on water in the day's structure shadow (two cases under 12, none at 512); its cloth and trousers are four
+  levels darker, (146, 158, 174) and (108, 116, 130), and it has none again. (9) Measured after the round: the
+  thinnest place of a limb at level 1 is 103.1 mm; the team share seen from above is 9.9 / 10.3 / 5.1 % (Meridian,
+  levels 0 to 2) and 10.5 / 11.7 / 5.1 % (Veyran); cracked earth is 13.05 at the worst as before (level 0, pitch 0);
+  the far-ground minimum of overcast is 6.12 (was 6.41 with the first files: the jacket and legs of level 2 are wider).
+  The cases in structure shadow are the pinned ones; `terrain_readability` prints them per file, and with the set v3
+  riflemen wired back in the only lines more are the Meridian set v3 rifleman's (day 6 + 6, dusk 1 + 1). The painted
+  rifleman alone is at least 15.93 / 16.86 (day, Meridian / Veyran), 16.56 / 16.35 (overcast), 17.71 / 20.11 (dusk)
+  and 16.75 / 16.58 (neutral) against the ground of its island, and no silhouette of it has ring ground behind it.
+  (10) Level 1 at the start zoom, before and after the round: `docs/screenshots/wp11.13a/fix_round_level1.jpg`. The
+  arms and legs are a little fuller; the figures do not read as boxes.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the set v3 files.

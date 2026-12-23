@@ -769,6 +769,9 @@ struct GradedMargins {
     /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
     /// close-share case (WP11.11p fix round: the misses under dust are pinned by value).
     worst: std::collections::BTreeMap<String, f64>,
+    /// The body and close-share cases of `failing` per unit file, with the worst value of each (WP11.13a: whose
+    /// cases a pinned count stands for).
+    failing_files: std::collections::BTreeMap<(String, String), (usize, f64)>,
     checked: usize,
     /// The smallest body mean dE of each unit file on each ground (over its levels and pitches).
     unit_body: std::collections::BTreeMap<(String, String), f64>,
@@ -840,6 +843,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         stripe_de: f64::MAX,
         failing: Default::default(),
         worst: Default::default(),
+        failing_files: Default::default(),
         checked: 0,
         unit_body: Default::default(),
         grass: (
@@ -871,6 +875,11 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     let key = format!("body mean on {name}");
                     let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
                     *w = w.min(d);
+                    let by = m
+                        .failing_files
+                        .entry((file.clone(), key.clone()))
+                        .or_insert((0, f64::MAX));
+                    *by = (by.0 + 1, by.1.min(d));
                     *m.failing.entry(key).or_default() += 1;
                 }
                 let close: f64 = faces
@@ -884,6 +893,11 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     let key = format!("close share on {name}");
                     let w = m.worst.entry(key.clone()).or_insert(0.0);
                     *w = w.max(close);
+                    let by = m
+                        .failing_files
+                        .entry((file.clone(), key.clone()))
+                        .or_insert((0, 0.0));
+                    *by = (by.0 + 1, by.1.max(close));
                     *m.failing.entry(key).or_default() += 1;
                 }
                 m.checked += 1;
@@ -1077,6 +1091,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         let m = graded_margins(&shade, &grade);
         print_margins(&format!("{name}/shade"), &m);
         assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        for ((file, case), (n, worst)) in &m.failing_files {
+            println!("    shade {name}: {file}: {case}: {n}, worst {worst:.2}");
+        }
         for (case, n) in m.failing {
             found.push((name.clone(), case, n));
         }
@@ -1334,8 +1351,10 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
     ("neutral", 6.24),
     ("day", 6.10),
-    // Was 6.10 (the set v3 rifleman); the painted rifleman of WP11.13a is still the lowest, on grass.
-    ("overcast", 6.41),
+    // Was 6.10 (the set v3 rifleman); the painted Meridian rifleman of WP11.13a is still the lowest, at level 2 on
+    // grass: 6.41 with the first files, 6.12 since a ring of four corners is the rectangle of its half sizes (the
+    // jacket and the legs of level 2 are wider, so more of the mean is cloth; the files of before give 6.41 again).
+    ("overcast", 6.12),
     ("dusk", 10.24),
 ];
 
@@ -1615,6 +1634,9 @@ struct Tiers {
     /// Reported, not a tier: a unit against ground with the screen's full haze (ground no unit stands against
     /// once (b) is vacuous).
     far: std::collections::BTreeMap<String, (f64, String)>,
+    /// Reported (WP11.13a): the same minima of (a) and (b) for the painted rifleman of each faction alone, keyed
+    /// `<light> <tier> <stem>`. No ring entry means no silhouette of it has ring ground behind it.
+    riflemen: std::collections::BTreeMap<String, (f64, String)>,
     failing: Vec<String>,
 }
 
@@ -1694,6 +1716,16 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                     if d < MIN_MEAN_DE {
                         t.failing.push(format!("(a) {case}: {why} {d:.2}"));
                     }
+                    for stem in ["meridian_rifleman", "veyran_rifleman"] {
+                        let own = |i: usize| scene.bodies[i].0.contains(stem);
+                        let (d, why) = smallest_of_means(
+                            &scene, &look, &mut cache, colour, &means, island, own,
+                        );
+                        if d < f64::MAX {
+                            let key = format!("{name:9} (a) island {stem}");
+                            keep_least(&mut t.riflemen, &key, d, format!("{case}: {why}"));
+                        }
+                    }
                     for step in &steps {
                         let v = f64::from(*step) / 64.0;
                         let g = w * (1.0 - v * strength);
@@ -1711,6 +1743,20 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                         if d < RING_BODY_DE {
                             t.failing
                                 .push(format!("(b) {case}/ground {g:.3}: {why} {d:.2}"));
+                        }
+                        for stem in ["meridian_rifleman", "veyran_rifleman"] {
+                            let own = |i: usize| {
+                                scene.bodies[i].0.contains(stem)
+                                    && scene.behind[i] < 1.0
+                                    && (scene.behind[i] * 64.0).floor() as u32 == *step
+                            };
+                            let (d, why) = smallest_of_means(
+                                &scene, &look, &mut cache, colour, &means, g, own,
+                            );
+                            if d < f64::MAX {
+                                let key = format!("{name:9} (b) ring   {stem}");
+                                keep_least(&mut t.riflemen, &key, d, format!("{case}: {why}"));
+                            }
                         }
                     }
                     if tag == "plain" {
@@ -1754,6 +1800,9 @@ fn the_readability_tiers_hold_behind_the_silhouette() {
         for (name, (d, why)) in m {
             println!("{tier:10} {name:9}: {d:6.2}  {why}");
         }
+    }
+    for (key, (d, why)) in &t.riflemen {
+        println!("rifleman   {key}: {d:6.2}  {why}");
     }
     assert!(t.failing.is_empty(), "{:#?}", t.failing);
     for (name, pinned) in FAR_GROUND_BODY_DE {

@@ -18,8 +18,8 @@ const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
 /// The two files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
 const PINNED: [(&str, usize, u64); 2] = [
-    ("meridian_rifleman.glb", 422_400, 0x9052_ee20_decb_f099),
-    ("veyran_rifleman.glb", 409_148, 0x3e17_9ff2_dd2c_b2d1),
+    ("meridian_rifleman.glb", 257_268, 0x4a88_7e21_2999_e737),
+    ("veyran_rifleman.glb", 254_256, 0x6ad9_c3e8_a9fb_9373),
 ];
 
 /// One run of the generator, shared by the tests of this file.
@@ -111,7 +111,7 @@ fn the_rifleman_has_these_measures() {
     assert_eq!((c.muzzle.as_str(), c.muzzle_at()), ("tip", [980, 1165, 45]));
     assert_eq!(c.joints["tip"], [980, 1165, 45]);
     assert_eq!(c.grow, (1000, 1050, 1080));
-    assert_eq!((c.paint.side, c.paint.mask_steps), (512, 8));
+    assert_eq!((c.paint.side, c.paint.mask_steps), (256, 8));
     let m = models();
     assert_eq!(m.iter().map(|m| m.stem.as_str()).collect::<Vec<_>>(), STEMS);
     let height = m
@@ -125,6 +125,7 @@ fn the_rifleman_has_these_measures() {
     assert!((600..=720).contains(&shoulders), "{shoulders}");
     let rifle = bounds(&part("rifle", 0));
     let long = rifle.1[0] - rifle.0[0];
+    println!("shoulders {shoulders} mm, rifle {long} mm, heights {height:?}");
     assert!((880..=1000).contains(&long), "{long}");
 }
 
@@ -302,8 +303,10 @@ fn the_team_mask_shows_from_above() {
 fn from_above(tris: &[Tri]) -> std::collections::BTreeSet<(i32, i32)> {
     let mut cells = std::collections::BTreeSet::new();
     for t in tris {
-        let v = t.v.map(|p| [f64::from(p[0]) / 10.0, f64::from(p[2]) / 10.0]);
-        let area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+        let v =
+            t.v.map(|p| [f64::from(p[0]) / 10.0, f64::from(p[2]) / 10.0]);
+        let area =
+            (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
         if area.abs() < 1e-9 {
             continue;
         }
@@ -349,13 +352,18 @@ fn the_two_helmets_differ_from_above() {
     let only_v = v.difference(&m).count();
     let both = m.union(&v).count();
     println!("from above: {only_m} cells only Meridian, {only_v} only Veyran, {both} in all");
-    // Each helmet has a part the other lacks (the round brim, the skirt), and together they are a visible share of
-    // the outline. PHASE-TWO: set the three floors from the printed numbers.
-    assert!(only_m * 100 >= both * 2, "the brim: {only_m} of {both}");
-    assert!(only_v * 100 >= both * 2, "the skirt: {only_v} of {both}");
-    assert!((only_m + only_v) * 100 >= both * 6, "{only_m} + {only_v} of {both}");
+    // Measured: 22 cells only Meridian (its brim is 12 mm wider than the Veyran helmet), 185 only Veyran (the neck
+    // skirt), 1173 in all, so 17.6 % of the outline differs and nearly all of that is the skirt. With one helmet for
+    // both all three counts are 0.
+    assert!(only_m >= 10, "the brim: {only_m} of {both}");
+    assert!(only_v * 100 >= both * 10, "the skirt: {only_v} of {both}");
+    assert!(
+        (only_m + only_v) * 100 >= both * 12,
+        "{only_m} + {only_v} of {both}"
+    );
     // The skirt of the Veyran helmet reaches at least 30 mm further back.
-    let back = |s: &std::collections::BTreeSet<(i32, i32)>| s.iter().map(|c| c.0).min().unwrap() * 10;
+    let back =
+        |s: &std::collections::BTreeSet<(i32, i32)>| s.iter().map(|c| c.0).min().unwrap() * 10;
     assert!(back(&m) - back(&v) >= 30, "{} {}", back(&m), back(&v));
 }
 
@@ -390,12 +398,16 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "(\"boots\", \"rubber\")",
             "materials.boots: `rubber` is no surface",
         ),
-        ("side: 512", "side: 4096", "paint.side"),
+        ("side: 256", "side: 4096", "paint.side"),
         ("mask_steps: 8", "mask_steps: 40", "paint.mask_steps"),
         ("strength: 900", "strength: 950", "team.paint.strength"),
         ("grow: (1000,", "grow: (900,", "grow: 900"),
         // The muzzle names a joint; a joint is within 2 m.
-        ("muzzle: \"tip\"", "muzzle: \"nozzle\"", "muzzle: no joint `nozzle`"),
+        (
+            "muzzle: \"tip\"",
+            "muzzle: \"nozzle\"",
+            "muzzle: no joint `nozzle`",
+        ),
         ("\"tip\": (980,", "\"tip\": (9800,", "joints.tip"),
         // The part.
         ("boxy: 600", "boxy: 1600", "parts.nose.boxy: 1600"),
@@ -409,7 +421,11 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "sides: (10, 0, 0), up: (0, 0, 1)",
             "parts.canister.up: [0, 0, 1] lies along the path",
         ),
-        ("r: (24, 20), lod: 0", "r: (24, 20), lod: 3", "parts.nose.rings[0].lod: 3"),
+        (
+            "r: (24, 20), lod: 0",
+            "r: (24, 20), lod: 3",
+            "parts.nose.rings[0].lod: 3",
+        ),
         (
             "d: (5, 130, 0), r: (80, 140)",
             "d: (0, -160, 0), r: (80, 140)",
@@ -420,7 +436,11 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "d: (30, 180, 190), r: (66, 66), lod: 0, mat: \"roll\"",
             "parts.roll.rings: 1 at level 1",
         ),
-        ("name: \"pouch_r\"", "name: \"pouch_l\"", "parts: `pouch_l` twice"),
+        (
+            "name: \"pouch_r\"",
+            "name: \"pouch_l\"",
+            "parts: `pouch_l` twice",
+        ),
         // The materials and the figures.
         (
             "(\"roll\", \"sandbag\")",
@@ -468,10 +488,26 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "crease_cos_permille: 2500",
             "paint.crease_cos_permille = 2500",
         ),
-        ("ao_reach_mm: 260", "ao_reach_mm: 0", "paint.ao_reach_mm = 0"),
-        ("ao_offset_mm: 12", "ao_offset_mm: -1", "paint.ao_offset_mm = -1"),
-        ("ao_offset_mm: 12", "ao_offset_mm: 260", "paint.ao_offset_mm = 260"),
-        ("ao_strength: 620", "ao_strength: 1620", "paint.ao_strength = 1620"),
+        (
+            "ao_reach_mm: 260",
+            "ao_reach_mm: 0",
+            "paint.ao_reach_mm = 0",
+        ),
+        (
+            "ao_offset_mm: 12",
+            "ao_offset_mm: -1",
+            "paint.ao_offset_mm = -1",
+        ),
+        (
+            "ao_offset_mm: 12",
+            "ao_offset_mm: 260",
+            "paint.ao_offset_mm = 260",
+        ),
+        (
+            "ao_strength: 620",
+            "ao_strength: 1620",
+            "paint.ao_strength = 1620",
+        ),
         ("ground: 880", "ground: 1880", "paint.low.ground = 1880"),
         ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
     ] {
@@ -482,12 +518,20 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
     // No figure at all, and more materials than a mesh can number.
     let (a, b) = (
         INFANTRY_RON.find("    figures: [").unwrap(),
-        INFANTRY_RON.find("    // Material and its surface").unwrap(),
+        INFANTRY_RON
+            .find("    // Material and its surface")
+            .unwrap(),
     );
-    let none = format!("{}    figures: [],\n{}", &INFANTRY_RON[..a], &INFANTRY_RON[b..]);
+    let none = format!(
+        "{}    figures: [],\n{}",
+        &INFANTRY_RON[..a],
+        &INFANTRY_RON[b..]
+    );
     let e = Config::parse(&none).expect_err("no figures");
     assert!(e.contains("figures: none"), "{e}");
-    let many: String = (0..250).map(|i| format!("(\"m{i}\", \"plain\"), ")).collect();
+    let many: String = (0..250)
+        .map(|i| format!("(\"m{i}\", \"plain\"), "))
+        .collect();
     let from = "(\"wood\", \"wood\"),";
     assert!(INFANTRY_RON.contains(from));
     let e = Config::parse(&INFANTRY_RON.replacen(from, &format!("{from} {many}"), 1))

@@ -13,9 +13,9 @@ use crate::paint::noise::ramp;
 use crate::paint::{self, out};
 use crate::v6::props::geo::tri;
 use crate::v6::props::paint::{AoScenes, Baked, bake};
-pub use config::{Config, Figure};
-pub use config::Part;
 use config::NODES;
+pub use config::Part;
+pub use config::{Config, Figure};
 
 type V = [f64; 3];
 
@@ -51,9 +51,13 @@ pub(crate) struct Path<'a> {
     along: Vec<V>,
 }
 
-/// The least part of `up` that must be square to the path, and the least length of the sum of two unit legs: guards
-/// against a division by nearly nothing, not tuning (a part that trips them has no cross-section to draw).
-const DEGENERATE: f64 = 0.05;
+/// The least part of `up` that must be square to the path: a guard against a division by nearly nothing, not tuning
+/// (with less, the ring has no direction to measure its first half size along).
+const UP_SQUARE: f64 = 0.01;
+
+/// The least cosine of half a bend: a path that turns back sharper than this (151 degrees) is refused, since a mitre
+/// there would be four times as long as the tube is wide. A guard like [`UP_SQUARE`].
+const HALF_BEND_COS: f64 = 0.25;
 
 /// The path of `part` at `level`.
 ///
@@ -102,7 +106,7 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
         } else {
             [0, 1, 2].map(|k| before[k] + after[k])
         };
-        if dot(sum, sum).sqrt() < DEGENERATE {
+        if (i != 0 && i != last) && dot(sum, sum).sqrt() < 2.0 * HALF_BEND_COS {
             return Err(format!(
                 "rings[{}].d: the path folds back at level {level}",
                 kept[i].0
@@ -110,7 +114,7 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
         }
         let d = unit(sum);
         let square: V = [0, 1, 2].map(|k| up[k] - d[k] * dot(up, d));
-        if dot(square, square).sqrt() < DEGENERATE {
+        if dot(square, square).sqrt() < UP_SQUARE {
             return Err(format!(
                 "up: {:?} lies along the path at rings[{}], level {level}",
                 part.up, kept[i].0
@@ -153,7 +157,7 @@ fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Ve
             let (before, after) = path.legs[i];
             let bend = unit([0, 1, 2].map(|k| after[k] - before[k]));
             let stretch = if n == 4 {
-                1.0 / dot(before, d).max(DEGENERATE) - 1.0
+                1.0 / dot(before, d).max(HALF_BEND_COS) - 1.0
             } else {
                 0.0
             };
