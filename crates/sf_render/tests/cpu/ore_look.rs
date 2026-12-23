@@ -95,13 +95,13 @@ fn the_shipped_levels_are_pinned() {
     assert_eq!(
         got,
         vec![
-            (0, [102, 60, 68], 0, [118, 91, 60], 0.0),
-            (33, [110, 52, 52], 30, [135, 91, 52], 0.36),
-            (66, [112, 58, 46], 65, [141, 89, 44], 0.70),
-            (100, [98, 59, 38], 100, [143, 83, 36], 1.15),
+            (0, [102, 60, 68], 0, [121, 91, 62], 0.0),
+            (33, [110, 52, 52], 30, [135, 90, 53], 0.36),
+            (66, [112, 58, 46], 65, [141, 88, 45], 0.70),
+            (100, [98, 59, 38], 100, [141, 82, 36], 1.15),
         ]
     );
-    assert_eq!(looks.stone_color(), Some([174, 99, 33]));
+    assert_eq!(looks.stone_color(), Some([170, 97, 32]));
     assert_eq!(
         r.ground,
         OreGround {
@@ -116,11 +116,11 @@ fn the_shipped_levels_are_pinned() {
             soft_near: 0.05,
             soft_far: 0.50,
             height_pull: 0.10,
-            far_blur: 0.45,
-            far_relief: 0.9,
+            far_blur: 0.22,
+            far_relief: 1.0,
             far_from_lod: 1.4,
             far_until_lod: 2.0,
-            dust_tint: [1.10, 0.91, 0.74],
+            dust_tint: [1.19, 0.92, 0.84],
             dust_amount: 0.45,
             specular: [0.06, 0.042, 0.026],
         }
@@ -265,7 +265,7 @@ fn the_stones_are_the_ore_colour_and_no_light() {
 }
 
 /// An empty field is the cracked earth round it with a little ore dust, so a worked-out field does not end in an edge:
-/// its mean is within dE 8 of the `far_mean` of the layer `earth_cracked` (sRGB, CIE76).
+/// its mean is within dE 4 of the `far_mean` of the layer `earth_cracked` (sRGB, CIE76).
 #[test]
 fn empty_ore_is_close_to_cracked_earth() {
     let earth = SPLAT.layers[2].far_mean_srgb;
@@ -276,7 +276,7 @@ fn empty_ore_is_close_to_cracked_earth() {
     let d = lab_distance(level_means()[0], earth.map(f32::from));
     println!("empty ore against the cracked earth: dE {d:.2}");
     assert!(
-        d <= 8.0,
+        d <= 4.0,
         "an empty field is dE {d:.1} from the cracked earth"
     );
 }

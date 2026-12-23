@@ -367,6 +367,14 @@ struct SplatEval {
     detail_fade: f32,
 };
 
+// How far the detail of the ground has faded to its mean colour with the distance: 0 near, 1 far.
+fn splat_detail_fade(world: vec3<f32>) -> f32 {
+    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        return smoothstep(params.splat_detail_from_m, params.splat_detail_until_m, length(world - globals.eye.xyz));
+    }
+    return 0.0;
+}
+
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
@@ -394,11 +402,7 @@ fn eval_splat(
         w5[4] = w5[4] * (1.0 - mud_t);
     }
 
-    var detail_fade = 0.0;
-    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
-        let dist = length(world - globals.eye.xyz);
-        detail_fade = smoothstep(params.splat_detail_from_m, params.splat_detail_until_m, dist);
-    }
+    let detail_fade = splat_detail_fade(world);
 
     var far_alb = vec3<f32>(0.0);
     var fh = 0.0;
@@ -518,6 +522,9 @@ fn ore_offset(k: f32) -> vec2<f32> {
     return sin(vec2<f32>(3.0, 7.0) * k);
 }
 
+// The fill from which the ore ground hides the earth under it.
+const ORE_COVERS_ALL: f32 = 1.1;
+
 struct OreEval {
     albedo: vec3<f32>,
     // How much of the pixel is ore ground, 0..1; the rest is the earth under it.
@@ -542,20 +549,29 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     let k = floor(n);
     let ua = uv + ore_offset(k);
     let ub = uv + ore_offset(k + 1.0);
-    let ca = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
-    let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
-    let na = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
-    let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
+    // The heart of a patch takes one offset, the wide rim where two patches meet both.
     let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
-    let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - ca.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
-    let w = smoothstep(-0.1, 0.1, lean);
-    let c = mix(ca, cb, w);
-    let nr = mix(na, nb, w);
+    var c = vec4<f32>(0.0);
+    var nr = vec4<f32>(0.0);
+    if (t < 1.0) {
+        c = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
+        nr = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
+    }
+    if (t > 0.0) {
+        let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
+        let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
+        let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - c.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
+        let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
+        c = mix(c, cb, w);
+        nr = mix(nr, nb, w);
+    }
     // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
     // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
     let soft = mix(params.ore_soft.x, params.ore_soft.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
     var out: OreEval;
-    out.cover = smoothstep(-soft, soft, fill - nr.a + params.ore_soft.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    let test_rank = smoothstep(-soft, soft, fill - nr.a + params.ore_soft.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
+    out.cover = max(test_rank, smoothstep(1.0, ORE_COVERS_ALL, fill));
     let v = value_noise(p * params.ore_vary_freq) * 2.0 - 1.0;
     out.albedo = c.rgb * (1.0 + params.ore_vary_amount * v);
     out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, params.ore_far.y, far);
@@ -599,7 +615,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var splat_f0 = vec3<f32>(0.04);
     if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
         // Inside a uniform stretch: one sample, no weights.
-        if (params.splat_on != 0u && is_splat_family(c00.x)) {
+        if (params.ore_on != 0u && ore_fill_of(c00.x) >= ORE_COVERS_ALL) {
+            // The middle of a full field: the earth would be hidden, so it is not worked out.
+            albedo = vec3<f32>(0.0);
+            splat_weight = 1.0;
+            splat_fade = splat_detail_fade(world);
+        } else if (params.splat_on != 0u && is_splat_family(c00.x)) {
             let s = eval_splat(in.world_xz, world, dpx, dpy);
             albedo = s.albedo;
             splat_weight = 1.0;

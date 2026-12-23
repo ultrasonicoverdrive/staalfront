@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
+use ab_glyph::{Font as _, FontRef, GlyphId, PxScale, ScaleFont as _};
 
 use crate::atlas::{Atlas, AtlasRect};
 
@@ -68,6 +68,8 @@ impl LineMetrics {
 pub struct Font {
     font: FontRef<'static>,
     face: Face,
+    /// The widest digit: the cell of every digit of the display face.
+    widest_digit: GlyphId,
 }
 
 impl Default for Font {
@@ -89,7 +91,16 @@ impl Font {
             Face::Display => DISPLAY_BYTES,
         };
         let font = FontRef::try_from_slice(bytes).expect("the embedded font is valid");
-        Self { font, face }
+        let width = |id: &GlyphId| font.h_advance_unscaled(*id);
+        let widest_digit = ('0'..='9')
+            .map(|d| font.glyph_id(d))
+            .max_by(|a, b| width(a).total_cmp(&width(b)))
+            .expect("ten digits");
+        Self {
+            font,
+            face,
+            widest_digit,
+        }
     }
 
     /// Which face this is.
@@ -118,10 +129,19 @@ impl Font {
         }
     }
 
-    /// Advance of `ch` at `px`.
+    /// Advance of `ch` at `px`. The digits of the display face all take the widest digit's
+    /// (WP11.17m-1): a figure that counts does not shift the text beside it.
     pub fn advance(&self, ch: char, px: f32) -> f32 {
         let s = self.font.as_scaled(self.scale(px));
-        s.h_advance(s.glyph_id(ch))
+        s.h_advance(match self.one_width(ch) {
+            true => self.widest_digit,
+            false => s.glyph_id(ch),
+        })
+    }
+
+    /// Whether `ch` is set in a cell as wide as the widest digit.
+    fn one_width(&self, ch: char) -> bool {
+        self.face == Face::Display && ch.is_ascii_digit()
     }
 
     /// Place every character of `text` (lines split at `\n`, kerning applied).
@@ -137,12 +157,23 @@ impl Font {
             let mut prev = None;
             for ch in line.chars() {
                 let id = s.glyph_id(ch);
-                if let Some(p) = prev {
+                let own = s.h_advance(id);
+                // No kerning beside a digit's cell: its width is what keeps the figures in place.
+                let digit = self.one_width(ch);
+                let cell = match digit {
+                    true => s.h_advance(self.widest_digit),
+                    false => own,
+                };
+                if let Some(p) = prev.filter(|_| !digit) {
                     x += s.kern(p, id);
                 }
-                out.push(PlacedChar { ch, x, baseline });
-                x += s.h_advance(id);
-                prev = Some(id);
+                out.push(PlacedChar {
+                    ch,
+                    x: x + (cell - own) * 0.5,
+                    baseline,
+                });
+                x += cell;
+                prev = (!digit).then_some(id);
             }
             width = width.max(x);
             lines += 1;
@@ -253,6 +284,20 @@ impl GlyphCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_digits_of_the_display_face_are_all_as_wide() {
+        let f = Font::of(Face::Display);
+        let width = |t: &str| f.measure(t, 24.0).0;
+        // "1" is the narrowest digit of the face, "0" is not: without the cells these differ.
+        assert!((width("1111") - width("0000")).abs() < 1e-3);
+        assert!((width("1,184") - width("8,888")).abs() < 1e-3);
+        // Each glyph stands in the middle of its cell.
+        let (placed, _) = f.layout("111", 24.0);
+        let step = placed[2].x - placed[1].x;
+        assert!((step - f.advance('0', 24.0)).abs() < 1e-3);
+        assert!(placed[0].x > 0.0);
+    }
 
     #[test]
     fn measurement_scales_with_size_and_grows_with_text() {

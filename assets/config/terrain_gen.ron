@@ -57,22 +57,22 @@
     // a rust-brown crust. A tile of its own beside the five layers, with a rank per stone in the alpha of
     // ore_nr.png: a field that empties loses whole stones. Nothing in it glows.
     ore: (
-        name: "ore", seed: 1601,
+        name: "ore", seed: 1602,
         // rust, orange, amber, fresh face
         ore_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), (231, 156, 58)],
         crust_ramp: [(72, 46, 34), (98, 64, 45), (122, 82, 56)],
         dust: (128, 72, 42), dust_pct: 45,
-        // The marbled strands: 6 and 13 noise cells a tile, over half the ground, 20 cm higher than the bed.
-        strand_cells: (6, 13), strand_bend_pct: 7, strand_pct: 54, ridge_mm: 200,
+        // The marbled strands: 5 and 11 noise cells a tile, half the ground, 20 cm higher than the bed.
+        strand_cells: (5, 11), strand_bend_pct: 7, strand_pct: 50, ridge_mm: 200,
         stones: [
-            (count: 60, radius_mm: (220, 440), height_pct: 62, heart_pct: 5, bed_pct: 0, tone_pct: -6),
-            (count: 150, radius_mm: (120, 220), height_pct: 72, heart_pct: 0, bed_pct: 5, tone_pct: -6),
-            (count: 110, radius_mm: (65, 110), height_pct: 80, heart_pct: 0, bed_pct: 15, tone_pct: -18),
-            (count: 120, radius_mm: (22, 42), height_pct: 80, heart_pct: 0, bed_pct: 40, tone_pct: -22),
+            (count: 35, radius_mm: (340, 620), height_pct: 62, heart_pct: 3, bed_pct: 0, tone_pct: -6),
+            (count: 52, radius_mm: (170, 290), height_pct: 70, heart_pct: 0, bed_pct: 2, tone_pct: -6),
+            (count: 70, radius_mm: (70, 130), height_pct: 80, heart_pct: 0, bed_pct: 8, tone_pct: -18),
+            (count: 90, radius_mm: (22, 42), height_pct: 80, heart_pct: 0, bed_pct: 30, tone_pct: -22),
         ],
         crust_stone_pct: 6, bed_ore_pct: 5, stretch_pct: 18, chip_mm: 14,
         heart_tone_pct: 35, stone_tone_pct: 45, facet_tone_pct: 50, mottle_pct: 20, rind_pct: 45, edge_pct: 35,
-        gap_floor_pct: 22,
+        gap_floor_pct: 15,
     ),
     // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
     // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's

@@ -348,7 +348,7 @@ pub fn build(config: &Config) -> OreTile {
                 let dy = (y * 256 + 128 - s.cy) * texel / 256 * 4096 / s.r;
                 let (c, sn) = (i64::from(c), i64::from(sn));
                 let px = ((c * dx + sn * dy) / i64::from(long)) as i32;
-                let py = (((c * dy - sn * dx) >> 12) * i64::from(long) >> 12) as i32;
+                let py = ((((c * dy - sn * dx) >> 12) * i64::from(long)) >> 12) as i32;
                 let (mut low, mut second, mut which) = (i32::MAX, i32::MAX, 0);
                 for (k, p) in set.iter().enumerate() {
                     let h = p.c - mul(px, p.nx) - mul(py, p.ny);

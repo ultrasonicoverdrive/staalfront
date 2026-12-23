@@ -1,32 +1,27 @@
-//! The committed build pictures (WP11.17h) read as their roles at tile size: measured on the files
-//! under `assets/ui/pictures/`, as the sidebar shows them (on the tile's back, `sidebar.ron`). No GPU:
-//! the pictures were made by `sf_icon_gen --pictures`; whether they are fresh is the asset check's
-//! (`sf_data::pictures::stale_pictures`).
+//! The committed build pictures (WP11.17h, staged in WP11.17m-1) read as their roles: measured on the
+//! files under `assets/ui/pictures/`. No GPU: the pictures were made by `sf_icon_gen --pictures`; whether
+//! they are fresh is the asset check's (`sf_data::pictures::stale_pictures`), and how the model stands in
+//! its picture is measured where it is drawn (`gpu_pictures.rs`): a finished picture lies on its own
+//! ground and has no see-through pixel to measure a box by.
 //!
-//! Floors and caps (measured on the shipped set when they were set, the lowest and highest in the
-//! comments): the model's box fills 70 to 92 % of the picture on its limiting side; it is centred left
-//! to right within a pixel, and top to bottom within 2 pixels (a whole model, which leaves room for
-//! its shadow under it) or stands on the lower edge (an infantry figure, cut at the thigh); at least
-//! `MIN_COVER` of the picture is opaque; the brightest tenth of the model stands out from the tile's
-//! back by a contrast of at least `MIN_CONTRAST`; the mean saturation is at most `MAX_SATURATION`;
-//! every faction model shows a team area; no two pictures are the same.
+//! Floors and caps, with the shipped set's lowest or highest when they were set: the lightest tenth of the
+//! middle of the picture stands out from its own ground by `MIN_CONTRAST`; the mean saturation is at most
+//! `MAX_SATURATION`; every faction model shows a team area; no two pictures are the same.
 
 use std::path::PathBuf;
 
 use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe};
 use sf_data::units::{Category, UnitDefs};
-use sf_icon_gen::pictures::{Picture, alpha_box, glyph_at, glyph_pixels, mean_saturation};
+use sf_icon_gen::pictures::{Picture, glyph_at, glyph_pixels, mean_saturation};
 
-/// Opaque pixels (alpha at least 128), percent of the tile picture.
-const MIN_COVER: u32 = 20;
-/// WCAG-style contrast of the 90th percentile luminance of the model against the tile's back, in
-/// hundredths. 300 with the point-sampled filter; the area filter of the WP11.17h fix round averages
-/// the dark seams in, and the lowest (harvester_meridian) came to 290.
-const MIN_CONTRAST: u32 = 280;
-/// Mean saturation of the opaque pixels, thousandths.
-const MAX_SATURATION: u32 = 320;
-/// Team-area pixels (mask alpha at least 128), at least this many in each tile picture.
-const MIN_TEAM_PX: u32 = 12;
+/// WCAG-style contrast of the 90th percentile luminance of the middle of the picture against its ground in
+/// the two upper corners, in hundredths. Measured lowest: 223 (harvester_meridian).
+const MIN_CONTRAST: u32 = 210;
+/// Mean saturation of the picture, thousandths. Measured highest: 228 (heavy_tank_meridian).
+const MAX_SATURATION: u32 = 260;
+/// Team-area pixels (mask alpha at least 128), at least this many in each picture. Measured lowest: 340
+/// (radar_meridian).
+const MIN_TEAM_PX: u32 = 300;
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -72,35 +67,23 @@ fn luminance(p: &[u8]) -> f64 {
     0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
 }
 
-/// Contrast (hundredths) of the brightest tenth of the opaque pixels against `back`.
-fn contrast(p: &Picture, back: [u8; 3]) -> u32 {
-    let mut l: Vec<f64> = p
-        .color
-        .chunks_exact(4)
-        .filter(|px| px[3] >= 128)
-        .map(luminance)
-        .collect();
-    l.sort_by(f64::total_cmp);
-    let top = l[l.len() * 9 / 10];
-    ((top + 0.05) / (luminance(&back) + 0.05) * 100.0) as u32
-}
-
-/// The picture's colour without the glyph of an infantry picture (its square made transparent), so
-/// the model's own box is measured.
-fn without_glyph(p: &Picture, cat: Category) -> Vec<u8> {
-    let mut c = p.color.clone();
-    let r = Recipe::embedded();
-    if cat != Category::Infantry || r.glyph_pct == 0 {
-        return c;
-    }
-    let side = p.height * u32::from(r.glyph_pct) / 100;
-    let (gx, gy) = glyph_at(p.height, side);
-    for y in gy..gy + side {
-        for x in gx..gx + side {
-            c[((y * p.width + x) * 4 + 3) as usize] = 0;
-        }
-    }
-    c
+/// Contrast (hundredths) of the lightest tenth of the middle of the picture against the ground in its two
+/// upper corners.
+fn contrast(p: &Picture) -> u32 {
+    let (w, h) = (p.width, p.height);
+    let sorted = |inside: &dyn Fn(u32, u32) -> bool| -> Vec<f64> {
+        let px = p.color.chunks_exact(4).enumerate();
+        let mut l: Vec<f64> = px
+            .filter(|(i, _)| inside(*i as u32 % w, *i as u32 / w))
+            .map(|(_, c)| luminance(c))
+            .collect();
+        l.sort_by(f64::total_cmp);
+        l
+    };
+    let ground = sorted(&|x, y| y < h / 8 && (x < w / 10 || x >= w - w / 10));
+    let model = sorted(&|x, y| (w / 6..w - w / 6).contains(&x) && (h / 8..h * 6 / 7).contains(&y));
+    let (ground, top) = (ground[ground.len() / 2], model[model.len() * 9 / 10]);
+    ((top + 0.05) / (ground + 0.05) * 100.0) as u32
 }
 
 fn count(rgba: &[u8]) -> u32 {
@@ -108,70 +91,28 @@ fn count(rgba: &[u8]) -> u32 {
 }
 
 #[test]
-fn every_picture_reads_at_tile_size() {
-    let size = Recipe::embedded().tile_size();
-    let (w, h) = (u32::from(size.0), u32::from(size.1));
-    let back = sf_data::sidebar_look::SidebarLook::embedded()
-        .colors
-        .tile_back;
-    let back = [back.0, back.1, back.2];
-    let mut report = Vec::new();
+fn every_picture_reads_as_its_role() {
     let mut fails = Vec::new();
-    for (name, cat, p) in pictures(size) {
-        let model = without_glyph(&p, cat);
-        let (x0, y0, x1, y1) = alpha_box(w, h, &model).expect("a model");
-        let fill = ((x1 - x0) * 100 / w).max((y1 - y0) * 100 / h);
-        let dx = (x0 + x1) as i32 - w as i32;
-        let dy = (y0 + y1) as i32 - h as i32;
-        let cover = count(&p.color) * 100 / (w * h);
-        let c = contrast(&p, back);
-        let s = mean_saturation(&p.color);
-        let team = count(&p.mask);
-        report.push(format!(
-            "{name}: fill {fill} %, centre off {dx}/2 {dy}/2 px, cover {cover} %, contrast {c}, saturation {s}, team {team} px"
-        ));
-        let mut bad = |why: String| fails.push(format!("{name}: {why}"));
-        if !(70..=92).contains(&fill) {
-            bad(format!("fill {fill} % not in 70..=92"));
-        }
-        // The glyph of an infantry picture covers part of the figure's lower left, and its square is
-        // left out of the box measured: up to 3 px more off centre there (5/2 px measured).
-        let glyph = cat == Category::Infantry && Recipe::embedded().glyph_pct > 0;
-        let dx_max = if glyph { 6 } else { 2 };
-        if dx.abs() > dx_max {
-            bad(format!("off centre left to right by {dx}/2 px"));
-        }
-        let cropped = Recipe::embedded().crop_pct(name.rsplit_once('_').unwrap().0, cat) < 100;
-        if cropped {
-            if y1 != h {
-                bad(format!(
-                    "an infantry figure ends at row {y1}, not on the lower edge"
-                ));
+    for &size in &Recipe::embedded().sizes {
+        for (name, _, p) in pictures(size) {
+            let (c, s) = (contrast(&p), mean_saturation(&p.color));
+            let team = count(&p.mask);
+            println!("{name}: contrast {c}, saturation {s}, team {team} px");
+            let mut bad = |why: String| fails.push(format!("{name}: {why}"));
+            if p.color.chunks_exact(4).any(|px| px[3] != 255) {
+                bad("a see-through pixel".into());
             }
-        } else if dy.abs() > 4 {
-            bad(format!("off centre top to bottom by {dy}/2 px"));
-        }
-        if cover < MIN_COVER {
-            bad(format!("cover {cover} % under {MIN_COVER}"));
-        }
-        if c < MIN_CONTRAST {
-            bad(format!("contrast {c} under {MIN_CONTRAST}"));
-        }
-        if s > MAX_SATURATION {
-            bad(format!("saturation {s} over {MAX_SATURATION}"));
-        }
-        if team < MIN_TEAM_PX {
-            bad(format!("team area {team} px under {MIN_TEAM_PX}"));
-        }
-        // The team area lies on the model.
-        for (m, c) in p.mask.chunks_exact(4).zip(p.color.chunks_exact(4)) {
-            if m[3] > 0 && c[3] == 0 {
-                bad("team area outside the model".into());
-                break;
+            if c < MIN_CONTRAST {
+                bad(format!("contrast {c} under {MIN_CONTRAST}"));
+            }
+            if s > MAX_SATURATION {
+                bad(format!("saturation {s} over {MAX_SATURATION}"));
+            }
+            if team < MIN_TEAM_PX {
+                bad(format!("team area {team} px under {MIN_TEAM_PX}"));
             }
         }
     }
-    println!("{}", report.join("\n"));
     assert!(fails.is_empty(), "{fails:#?}");
 }
 
@@ -193,16 +134,16 @@ fn every_size_is_there_and_no_two_pictures_are_the_same() {
     }
 }
 
-/// Each infantry picture carries its role's strategic icon in its bottom-left corner (WP11.17h fix
+/// Each infantry picture carries its role's strategic icon as a badge at its left, over a tile's name (WP11.17h fix
 /// round: rifleman, scout and engineer models look alike at tile size): at every size, where the
 /// glyph (the icon filtered down by area) is opaque the file has exactly its pixels and no team area.
-/// The icons of the infantry roles differ from each other at tile size, so the glyphs tell them apart.
+/// The badges of the infantry roles differ from each other, so the glyphs tell them apart.
 #[test]
 fn an_infantry_picture_carries_its_role_glyph() {
     let recipe = Recipe::embedded();
     let defs = UnitDefs::embedded();
     assert!(recipe.glyph_pct > 0);
-    let mut tile_glyphs: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut glyphs: Vec<(String, Vec<u8>)> = Vec::new();
     for &size in &recipe.sizes {
         let h = u32::from(size.1);
         for (name, cat, p) in pictures(size) {
@@ -220,8 +161,9 @@ fn an_infantry_picture_carries_its_role_glyph() {
                 continue;
             };
             let icon = sf_render::image::read_png(&assets().join(&glyph)).unwrap();
-            let (side, g) = glyph_pixels(&icon.pixels, icon.width, h, recipe.glyph_pct);
-            let (gx, gy) = glyph_at(h, side);
+            let (side, g) =
+                glyph_pixels(&icon.pixels, icon.width, h, recipe.glyph_pct, &recipe.badge);
+            let (gx, gy) = glyph_at(h, side, recipe.glyph_up_pct);
             let mut opaque = 0;
             for y in 0..side {
                 for x in 0..side {
@@ -247,16 +189,14 @@ fn an_infantry_picture_carries_its_role_glyph() {
                 opaque > side * side / 4,
                 "{name} {size:?}: {opaque} opaque glyph px"
             );
-            if size == recipe.tile_size() {
-                tile_glyphs.push((e.role.clone(), g));
-            }
+            glyphs.push((e.role.clone(), g));
         }
     }
-    tile_glyphs.sort();
-    tile_glyphs.dedup();
-    assert!(tile_glyphs.len() >= 8, "{}", tile_glyphs.len());
-    for (i, (a, ga)) in tile_glyphs.iter().enumerate() {
-        for (b, gb) in &tile_glyphs[i + 1..] {
+    glyphs.sort();
+    glyphs.dedup();
+    assert!(glyphs.len() >= 8, "{}", glyphs.len());
+    for (i, (a, ga)) in glyphs.iter().enumerate() {
+        for (b, gb) in &glyphs[i + 1..] {
             if a != b {
                 assert_ne!(ga, gb, "{a} and {b} have the same glyph");
             }

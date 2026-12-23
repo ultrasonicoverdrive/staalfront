@@ -29,6 +29,8 @@ use crate::atlas::Atlas;
 use crate::color::{Color, UiConfig};
 use crate::draw::{DrawList, Layer, Texture, Uv};
 use crate::layout::{Anchor, Rect, place, place_physical};
+use crate::picture::PictureArray;
+use crate::plate::{BoxLook, BoxParams, Cut, GrainLook};
 use crate::skin::Skin;
 use crate::text::{Face, Font, GlyphCache};
 use crate::theme::{Accent, MaterialKind, Theme};
@@ -174,6 +176,10 @@ pub struct Ui {
     /// The slot's texels being assembled (kept to spare the allocation of a fog update).
     pub(crate) minimap_scratch: Vec<u8>,
     glyphs: GlyphCache,
+    /// The build pictures ([`Ui::set_pictures`]).
+    pictures: PictureArray,
+    /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
+    grain: Option<(u32, u32)>,
     pub(crate) skin: Skin,
     pub(crate) list: DrawList,
     /// What the game draws under the panels ([`Ui::world_layer`]).
@@ -211,6 +217,8 @@ impl Ui {
             minimap_size: None,
             minimap_scratch: Vec::new(),
             glyphs: GlyphCache::default(),
+            pictures: PictureArray::default(),
+            grain: None,
             skin,
             list: DrawList::default(),
             under: DrawList::default(),
@@ -335,6 +343,27 @@ impl Ui {
     /// Glyphs the atlas had no room for (should stay 0).
     pub fn dropped_glyphs(&self) -> u32 {
         self.glyphs.dropped
+    }
+
+    /// The build pictures of the UI, one layer each ([`crate::picture`]). Refused, with the old ones
+    /// kept, when they are not all of `size`.
+    pub fn set_pictures(&mut self, size: (u32, u32), layers: Vec<Vec<u8>>) -> Result<(), String> {
+        self.pictures.set(size, layers)
+    }
+
+    pub fn pictures(&self) -> &PictureArray {
+        &self.pictures
+    }
+
+    /// Packs the grain of `look` into the atlas for the boxes that ask for it ([`Ui::painted`]); once: a
+    /// second call keeps the first tile. `false` when the atlas has no room.
+    pub fn set_grain(&mut self, look: &GrainLook) -> bool {
+        if self.grain.is_none() {
+            let side = crate::plate::GRAIN_SIDE;
+            let tile = crate::plate::grain_tile(look);
+            self.grain = self.atlas.add(side, side, &tile).map(|r| (r.x, r.y));
+        }
+        self.grain.is_some()
     }
 
     // ---- frame ----
@@ -510,6 +539,57 @@ impl Ui {
         self.list.nine_slice(&skin, rect, border, shade);
     }
 
+    /// A box painted as `look` over `rect` (WP11.17m-1, [`crate::plate`]), its corner cut as `cut` says.
+    /// Does not block input.
+    pub fn painted(&mut self, rect: Rect, look: &BoxLook, cut: Cut) {
+        self.painted_ex(rect, look, cut, 0.0, 255);
+    }
+
+    /// [`Ui::painted`] with segments every `pitch` physical pixels (0 = none) and faded to `alpha`.
+    pub fn painted_ex(&mut self, rect: Rect, look: &BoxLook, cut: Cut, pitch: f32, alpha: u8) {
+        let params = BoxParams::new(look, rect, cut, pitch, self.scale, self.grain);
+        self.list.painted(params, alpha);
+    }
+
+    /// The places of the boxes painted as `look` this frame, in drawing order (tests).
+    pub fn boxes_of(&self, look: &BoxLook) -> Vec<Rect> {
+        let boxes = self.list.boxes.iter();
+        boxes.filter(|b| b.is(look)).map(BoxParams::rect).collect()
+    }
+
+    /// Build picture `layer` over the whole of `rect`, cut to its shape and never stretched
+    /// ([`crate::picture::cover`]), with `tint` over the team area. Does not block input.
+    pub fn picture(&mut self, rect: Rect, layer: u8, tint: Color, zoom: f32, at: (f32, f32)) {
+        if usize::from(layer) < self.pictures.len() {
+            let uv = crate::picture::cover(self.pictures.size(), rect, zoom, at);
+            self.list.picture(rect, layer, uv, tint);
+        }
+    }
+
+    /// [`Ui::text_face_at`] over a shadow in `shade`, `down` physical pixels lower: text on a picture or
+    /// on the field. The two are one text in [`Ui::text_boxes`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_shaded_at(
+        &mut self,
+        face: Face,
+        at: (f32, f32),
+        text: &str,
+        px: f32,
+        color: Color,
+        shade: Color,
+        down: f32,
+    ) {
+        if shade.3 == 0 {
+            return self.text_face_at(face, at, text, px, color, 0.0);
+        }
+        // Laid out once: the letters are the quads of their shadow again, `down` higher.
+        let (px, down) = (self.text_size(px), down.round());
+        let first = self.list.quad_count();
+        let size = self.glyphs_at(face, (at.0, at.1 + down), text, px, shade, 0.0);
+        self.list.repeat(first, -down, color);
+        self.note_text(at, size, text, px);
+    }
+
     /// A panel of `size` (logical px) anchored in the window.
     pub fn panel(&mut self, anchor: Anchor, offset: (f32, f32), size: (f32, f32)) -> Rect {
         let rect = self.place(self.screen, anchor, offset, size);
@@ -553,19 +633,39 @@ impl Ui {
         tracking: f32,
     ) {
         let px = self.text_size(px);
-        if !text.trim().is_empty() {
-            self.smallest_text = self.smallest_text.min(px);
-            let (w, h) = self.measure_face(face, text, px, tracking);
-            self.text_boxes.push(Rect::new(x, y, w, h));
-            if let Some(texts) = &mut self.texts {
-                texts.push(text.to_owned());
-            }
+        let size = self.measure_face(face, text, px, tracking);
+        self.note_text((x, y), size, text, px);
+        self.glyphs_at(face, (x, y), text, px, color, tracking);
+    }
+
+    /// Remembers a drawn text for [`Ui::text_boxes`] and its kin. Blank text is not one.
+    fn note_text(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), text: &str, px: f32) {
+        if text.trim().is_empty() {
+            return;
         }
+        self.smallest_text = self.smallest_text.min(px);
+        self.text_boxes.push(Rect::new(x, y, w, h));
+        if let Some(texts) = &mut self.texts {
+            texts.push(text.to_owned());
+        }
+    }
+
+    /// The glyphs of `text` alone; `px` is a size of [`Ui::text_size`]. Returns the size of the block
+    /// (without the tracking).
+    fn glyphs_at(
+        &mut self,
+        face: Face,
+        (x, y): (f32, f32),
+        text: &str,
+        px: f32,
+        color: Color,
+        tracking: f32,
+    ) -> (f32, f32) {
         let font = match face {
             Face::Body => &self.font,
             Face::Display => &self.display,
         };
-        let (placed, _) = font.layout(text, px);
+        let (placed, size) = font.layout(text, px);
         for (i, p) in placed.into_iter().enumerate() {
             let p = crate::text::PlacedChar {
                 x: p.x + i as f32 * tracking,
@@ -589,6 +689,7 @@ impl Ui {
             ];
             self.list.quad(Texture::Atlas, rect, uv, color);
         }
+        size
     }
 
     /// Text at the default size, its box anchored in `parent`. Returns the
@@ -1392,5 +1493,33 @@ mod tests {
         assert_eq!(crate::atlas::WIDTH, 1024);
         assert_eq!((ui.atlas().width(), ui.atlas().height()), (1024, 128));
         assert_eq!(ui.atlas().pixels().len(), 512 * 1024);
+    }
+
+    /// A shaded text is its shadow and then the same letters on top: the quads of the two texts drawn one
+    /// after the other, but one text for [`Ui::text_boxes`]. Without a shade it is the plain text.
+    #[test]
+    fn a_shaded_text_is_the_shadow_and_the_letters_as_one_text() {
+        let (ink, shade) = (Color(240, 207, 134, 255), Color(0, 0, 0, 150));
+        let (face, words, at) = (Face::Display, "Cost: 1,184", (20.4, 30.6));
+        let draw = |f: &dyn Fn(&mut Ui)| {
+            let mut ui = Ui::new(UiConfig::default());
+            ui.begin_frame(UiInput::default(), (400, 200), 1.0);
+            f(&mut ui);
+            ui
+        };
+        let one = draw(&|ui| ui.text_shaded_at(face, at, words, 18.0, ink, shade, 2.0));
+        let two = draw(&|ui| {
+            ui.text_face_at(face, (at.0, at.1 + 2.0), words, 18.0, shade, 0.0);
+            ui.text_face_at(face, at, words, 18.0, ink, 0.0);
+        });
+        // Ten glyphs (the space has none), each twice.
+        assert_eq!(one.list.quad_count(), 20);
+        assert_eq!(one.list.vertices, two.list.vertices);
+        assert_eq!(one.list.indices, two.list.indices);
+        assert_eq!(one.text_boxes(), &two.text_boxes()[1..]);
+        let clear = draw(&|ui| {
+            ui.text_shaded_at(face, at, words, 18.0, ink, Color::TRANSPARENT, 2.0);
+        });
+        assert_eq!(clear.list.vertices[..], two.list.vertices[40..]);
     }
 }

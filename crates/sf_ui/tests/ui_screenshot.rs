@@ -17,7 +17,8 @@ use sf_render::camera::DVec2;
 use sf_render::image::{self, Rgba8};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 use sf_ui::{
-    Anchor, Color, Minimap, MinimapGeometry, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon,
+    Anchor, BoxLook, Color, Cut, Minimap, MinimapGeometry, Rect, Ui, UiConfig, UiInput, UiRenderer,
+    fov_polygon,
 };
 
 const W: u32 = 640;
@@ -840,4 +841,140 @@ fn a_small_change_uploads_only_its_rectangle() {
     }
     let (tb, _) = frame(&mut r, &mut ui, &mut b);
     assert_eq!(tb, whole, "behind the log: the whole atlas");
+}
+
+/// WP11.17m-1: the parts of a painted box in the rendered pixels: its paint from top to bottom, the outer
+/// line, a cut corner that shows the field, the soft shadow under it and none over it, and the gaps of a
+/// bar in segments.
+#[test]
+fn a_painted_box_has_its_paint_line_cut_shadow_and_segments() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let (red, blue) = (Color(200, 20, 20, 255), Color(20, 20, 200, 255));
+    let white = Color(255, 255, 255, 255);
+    let look = BoxLook {
+        cut_px: 30,
+        paint: [(0, red), (500, red), (500, blue), (1000, blue)],
+        line_px: 3,
+        line: white,
+        shadow_blur_px: 8,
+        shadow_down_px: 6,
+        shadow: Color(0, 0, 0, 255),
+        ..BoxLook::default()
+    };
+    let bar = BoxLook {
+        paint: [(0, white); 4],
+        gap_px: 4,
+        gap: Color(0, 0, 0, 255),
+        ..BoxLook::default()
+    };
+    ui.begin_frame(UiInput::default(), (W, H), 1.0);
+    // The field: light, so that a shadow shows.
+    ui.fill(
+        Rect::new(0.0, 0.0, W as f32, H as f32),
+        Color(180, 180, 180, 255),
+    );
+    let b = Rect::new(100.0, 100.0, 200.0, 100.0);
+    ui.painted(b, &look, Cut::TopRight);
+    let s = Rect::new(400.0, 100.0, 100.0, 20.0);
+    ui.painted_ex(s, &bar, Cut::None, 25.0, 255);
+    ui.end_frame();
+    let img = shoot(&mut r, &mut ui);
+    save("painted_box.png", &img);
+    let close = |p: [u8; 4], c: Color| {
+        let want = [c.0, c.1, c.2];
+        (0..3).all(|i| p[i].abs_diff(want[i]) <= 6)
+    };
+    let field = px(&img, 20.0, 20.0);
+    assert!(close(px(&img, 200.0, 120.0), red), "paint, upper half");
+    assert!(close(px(&img, 200.0, 180.0), blue), "paint, lower half");
+    for (x, y) in [
+        (101.0, 150.0),
+        (298.0, 150.0),
+        (200.0, 101.0),
+        (200.0, 198.0),
+    ] {
+        assert!(close(px(&img, x, y), white), "the line at {x},{y}");
+    }
+    // The upper right corner is cut, the upper left one is not.
+    assert!(!close(px(&img, 294.0, 105.0), red) && !close(px(&img, 294.0, 105.0), white));
+    assert!(close(px(&img, 105.0, 105.0), red), "no cut at the left");
+    // Shadow under the box, darkest beside it; none over it.
+    let under = |d: f32| lum(px(&img, 200.0, 200.0 + d));
+    assert!(under(3.0) + 60 < lum(field), "{} {field:?}", under(3.0));
+    // Three pixels inside the shadow's own edge it covers 77 % of the field (180): 42 is left.
+    assert!(
+        (lum(px(&img, 200.0, 203.0)) - 42).abs() <= 12,
+        "{}",
+        under(3.0)
+    );
+    assert!(under(3.0) < under(9.0) && under(9.0) < under(40.0));
+    assert!((lum(px(&img, 200.0, 85.0)) - lum(field)).abs() <= 2);
+    // Four segments of 25 with a gap of 4 at the end of each.
+    for n in 0..4 {
+        let x = 400.0 + 25.0 * n as f32;
+        assert!(close(px(&img, x + 10.0, 110.0), white), "segment {n}");
+        let dark = (0..25).filter(|i| lum(px(&img, x + *i as f32, 110.0)) < 60);
+        let want = if n < 3 { 3..=5 } else { 0..=5 };
+        assert!(want.contains(&dark.count()), "gap {n}");
+    }
+}
+
+/// WP11.17m-1: a picture of the array shows its own colours, with the player's colour over the team area
+/// (alpha) alone; the layer is the one asked for.
+#[test]
+fn a_picture_takes_the_players_colour_on_its_team_area_only() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let (w, h) = (64usize, 32usize);
+    let layer = |left: [u8; 4], right: [u8; 4]| -> Vec<u8> {
+        (0..w * h)
+            .flat_map(|i| if i % w < w / 2 { left } else { right })
+            .collect()
+    };
+    let layers = vec![
+        layer([10, 10, 10, 0], [10, 10, 10, 0]),
+        layer([40, 160, 40, 0], [255, 255, 255, 255]),
+    ];
+    ui.set_pictures((64, 32), layers).unwrap();
+    ui.begin_frame(UiInput::default(), (W, H), 1.0);
+    let at = Rect::new(100.0, 100.0, 128.0, 64.0);
+    ui.picture(at, 1, Color(134, 52, 44, 255), 1.0, (0.5, 0.5));
+    ui.end_frame();
+    let img = shoot(&mut r, &mut ui);
+    save("picture_layer.png", &img);
+    let off = |p: [u8; 4], c: [u8; 3]| (0..3).map(|i| p[i].abs_diff(c[i])).max().unwrap();
+    let (own, team) = (px(&img, 130.0, 130.0), px(&img, 200.0, 130.0));
+    assert!(off(own, [40, 160, 40]) <= 3, "its own colour: {own:?}");
+    assert!(off(team, [134, 52, 44]) <= 3, "the player's: {team:?}");
+}
+
+/// WP11.17m-1: a picture drawn at three quarters of its size keeps its finest lines: the sampler reads half
+/// a mip level sharper. Without that the second level, in which these lines are gone, greys them.
+#[test]
+fn a_smaller_picture_keeps_its_fine_lines() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let (w, h) = (64usize, 32usize);
+    let lines: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            if i % 2 == 0 {
+                [255, 255, 255, 0]
+            } else {
+                [0, 0, 0, 0]
+            }
+        })
+        .collect();
+    ui.set_pictures((64, 32), vec![lines]).unwrap();
+    ui.begin_frame(UiInput::default(), (W, H), 1.0);
+    let at = Rect::new(100.0, 100.0, 48.0, 24.0);
+    ui.picture(at, 0, Color(255, 255, 255, 255), 1.0, (0.5, 0.5));
+    ui.end_frame();
+    let img = shoot(&mut r, &mut ui);
+    let row: Vec<_> = (4..44)
+        .map(|x| lum(px(&img, 100.0 + x as f32, 112.0)))
+        .collect();
+    let range = row.iter().max().unwrap() - row.iter().min().unwrap();
+    // 122 with the half level, 68 without.
+    assert!(range > 95, "{range} {row:?}");
 }

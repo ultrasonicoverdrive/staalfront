@@ -30,6 +30,8 @@ fn check_mask(label: &str, map: &Map, expected_fnv: u64, expected_shares: [u32; 
     mask
 }
 
+// The masks were re-pinned in WP11.11j4a: the ore band of `terrain_weights.ron` went from 180 to 255, so that the ground
+// under and beside an ore field is wholly cracked earth. Every map here has ore; its earth share rose, the rest is the same rule.
 #[test]
 fn the_generated_64_cell_mask_is_pinned() {
     let map = generate_cells(64, 64, 1);

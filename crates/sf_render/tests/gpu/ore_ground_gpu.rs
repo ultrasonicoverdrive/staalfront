@@ -222,7 +222,7 @@ fn is_ore(p: [u8; 4]) -> bool {
 }
 
 /// The edge of a field is ragged, not the edge of its cells: along a straight border the last stone lies now nearer
-/// and now farther (a standard deviation over 0.3 m), and never far outside the cells.
+/// and now farther (a standard deviation over 0.38 m; the outline of the stones alone gives 0.33), and never far outside the cells.
 #[test]
 fn the_edge_of_a_field_is_ragged() {
     let map = map_of(|x, _| if x < CELLS / 2 { ORE } else { GRASS });
@@ -245,7 +245,7 @@ fn the_edge_of_a_field_is_ragged() {
     println!(
         "last stone against the border: mean {mean:.2} m, spread {spread:.2} m, farthest {far:.2} m"
     );
-    assert!(spread > 0.3, "the edge is a line: {spread}");
+    assert!(spread > 0.38, "the edge is a line: {spread}");
     assert!(mean.abs() < 2.5 && far < 2.5, "mean {mean}, farthest {far}");
 }
 
@@ -279,7 +279,7 @@ fn only_ore_is_drawn_differently() {
     assert!(painted != shipped, "the ore tile is drawn");
 }
 
-/// What a screen full of ore costs the GPU, painted against shipped (a measurement, not a test that can fail):
+/// What a screen full of ore costs the GPU, painted and shipped, beside a screen full of grass (a measurement, not a test that can fail):
 /// 1920 x 1080 at zoom 0.1, 0.3 and 0.6, 1 and 4 samples, median of 120 frames, three rounds. Needs a real GPU with
 /// timestamp queries: `cargo test --release -p sf_render --test gpu what_the_ore_ground_costs -- --ignored --nocapture`.
 #[test]
@@ -296,23 +296,26 @@ fn what_the_ore_ground_costs() {
     // Wide enough to fill the screen at every zoom measured.
     let side = 64;
     let types = TerrainTypes::embedded();
-    let map = Map::from_parts(
-        side * 4,
-        side * 4,
-        64.0,
-        vec!["grass".into()],
-        vec![0; ((side * 4 + 1) * (side * 4 + 1)) as usize],
-        vec![0; (side * side * 16) as usize],
-    )
-    .unwrap()
-    .with_terrain(
-        TerrainLayer::new(side, side, vec![ORE; (side * side) as usize]).unwrap(),
-        &types,
-    )
-    .unwrap();
+    let filled = |id: u8| {
+        Map::from_parts(
+            side * 4,
+            side * 4,
+            64.0,
+            vec!["grass".into()],
+            vec![0; ((side * 4 + 1) * (side * 4 + 1)) as usize],
+            vec![0; (side * side * 16) as usize],
+        )
+        .unwrap()
+        .with_terrain(
+            TerrainLayer::new(side, side, vec![id; (side * side) as usize]).unwrap(),
+            &types,
+        )
+        .unwrap()
+    };
+    let (ore, grass) = (filled(ORE), filled(GRASS));
     r.set_scene(&[]);
     let mut tag = 0;
-    println!("msaa zoom | scene ms: painted shipped");
+    println!("msaa zoom | scene ms: painted shipped   grass");
     for round in 0..3 {
         for msaa in [1, 4] {
             r.set_msaa(msaa);
@@ -326,9 +329,10 @@ fn what_the_ore_ground_costs() {
                 c.set_zoom(zoom);
                 c.set_focus(DVec2::new(size / 2.0, size / 2.0));
                 r.set_view_proj(c.view_proj());
-                let ms = [None, Some(SPLAT.clone())].map(|set| {
+                let tiles = || Some(SPLAT.clone());
+                let ms = [(None, &ore), (tiles(), &ore), (tiles(), &grass)].map(|(set, map)| {
                     r.set_terrain_splat(set);
-                    r.set_terrain(&map);
+                    r.set_terrain(map);
                     let first = tag + 20;
                     let mut scene = Vec::new();
                     while scene.len() < 120 && tag < first + 1200 {
@@ -344,8 +348,8 @@ fn what_the_ore_ground_costs() {
                     scene.get(scene.len() / 2).copied().unwrap_or(f64::NAN)
                 });
                 println!(
-                    "{msaa:>4} {zoom:>4} | {:>17.3} {:>7.3}  (round {round})",
-                    ms[0], ms[1]
+                    "{msaa:>4} {zoom:>4} | {:>17.3} {:>7.3} {:>7.3}  (round {round})",
+                    ms[0], ms[1], ms[2]
                 );
             }
         }

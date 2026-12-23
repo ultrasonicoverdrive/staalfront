@@ -780,6 +780,8 @@ struct GradedMargins {
     close_share: f64,
     /// Smallest team stripe against terrain mean, dE.
     stripe_de: f64,
+    /// Which stripe on which ground that is.
+    stripe_case: String,
     /// The cases that miss a threshold: a description and the number of cases it stands for.
     failing: std::collections::BTreeMap<String, usize>,
     /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
@@ -854,6 +856,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         body_de: f64::MAX,
         close_share: 0.0,
         stripe_de: f64::MAX,
+        stripe_case: String::new(),
         failing: Default::default(),
         worst: Default::default(),
         checked: 0,
@@ -924,7 +927,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
             );
             for (name, tm) in &terrains {
                 let d = de(stripe, *tm);
-                m.stripe_de = m.stripe_de.min(d);
+                if d < m.stripe_de {
+                    m.stripe_de = d;
+                    m.stripe_case = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
+                }
                 if d < MIN_STRIPE_DE {
                     let key = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
                     let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
@@ -966,8 +972,16 @@ fn print_margins(name: &str, m: &GradedMargins) {
         m.grass.0,
         m.grass.1
     );
+    let body = m.unit_body.iter().min_by(|a, b| a.1.total_cmp(b.1));
+    println!(
+        "    smallest body: {body:?}, smallest stripe: {}",
+        m.stripe_case
+    );
     for (case, n) in &m.failing {
         println!("    {case}: {n} cases");
+    }
+    for ((unit, ground), d) in m.unit_body.iter().filter(|(_, d)| **d < MIN_MEAN_DE) {
+        println!("        {unit} on {ground}: dE {d:.2}");
     }
 }
 
@@ -1056,11 +1070,13 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
+        // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
         ("neutral", "body mean on ore0_tile", 10),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
-        ("day", "body mean on ore0_tile", 10),
+        // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
+        ("day", "body mean on ore0_tile", 7),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1069,18 +1085,23 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
         ("day", "stripe [213, 94, 0] on ore", 1),
+        // WP11.11j4a: vermilion on a third orange stone; in the shade the sun no longer lifts the stripe over it.
         ("day", "stripe [213, 94, 0] on ore1_tile", 1),
+        // WP11.11j4a: the same with two thirds stone.
         ("day", "stripe [213, 94, 0] on ore2_tile", 1),
         ("day", "stripe [213, 94, 0] on ore3", 1),
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        // WP11.11j4a: the same on the full field, as on the painted "ore" and "ore3" above.
         ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
-        ("overcast", "body mean on ore0_tile", 5),
+        // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
+        ("overcast", "body mean on ore0_tile", 3),
         ("overcast", "body mean on water", 2),
+        // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),

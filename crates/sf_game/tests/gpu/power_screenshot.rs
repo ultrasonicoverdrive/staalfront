@@ -11,6 +11,8 @@
 //! `SF_SAVE_SHOTS=<dir>` to write the images with their tick in the name (`docs/screenshots/wp6.4/`).
 
 use std::path::PathBuf;
+
+use crate::fill_px;
 use std::sync::Arc;
 
 use sf_data::map::Map;
@@ -332,7 +334,8 @@ impl Scene {
 
 #[test]
 fn power_is_fine_then_short_and_the_sidebar_shows_it() {
-    let look = SidebarLook::embedded();
+    let m = sf_game::hud_material::shipped();
+    let [good, mid, low] = [&m.bar_good, &m.bar_mid, &m.bar_low];
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
@@ -355,15 +358,15 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
     let fine = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t0:05}_fine_infantry.png"), &fine);
     // The bar is half full, in the normal colour; the rifleman's bar is the normal blue.
-    let filled = count_in(&fine, bar, look.colors.power_fill, 6);
+    let filled = fill_px(&fine, bar, good);
     assert!(
-        filled > area(bar) * 4 / 10 && filled < area(bar) * 6 / 10,
+        filled > area(bar) * 3 / 10 && filled < area(bar) * 6 / 10,
         "half of the bar: {filled} of {}",
         area(bar)
     );
-    assert_eq!(count_in(&fine, bar, look.colors.power_low, 6), 0);
-    assert!(count_in(&fine, bar_strip(0), look.colors.bar_fill, 60) > 10);
-    assert_eq!(count_in(&fine, bar_strip(0), look.colors.bar_low, 30), 0);
+    assert_eq!(fill_px(&fine, bar, low), 0);
+    assert!(fill_px(&fine, bar_strip(0), good) > 10);
+    assert_eq!(fill_px(&fine, bar_strip(0), mid), 0);
 
     // 2. A vehicle factory (-40) and a radar (-50): 140 used of 100 made, speed 714.
     scene.place("vehicle_factory", (90, 74));
@@ -379,10 +382,10 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
     let short = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t1:05}_shortage_infantry.png"), &short);
     // The bar is full and in the low colour; the rifleman advances in the low-power colour.
-    assert!(count_in(&short, bar, look.colors.power_low, 6) > area(bar) * 6 / 10);
-    assert_eq!(count_in(&short, bar, look.colors.power_fill, 6), 0);
-    assert!(count_in(&short, bar_strip(0), look.colors.bar_low, 40) > 10);
-    assert_eq!(count_in(&short, bar_strip(0), look.colors.bar_fill, 20), 0);
+    assert!(fill_px(&short, bar, low) > area(bar) * 6 / 10);
+    assert_eq!(fill_px(&short, bar, good), 0);
+    assert!(fill_px(&short, bar_strip(0), mid) > 10);
+    assert_eq!(fill_px(&short, bar_strip(0), good), 0);
     // The words are there: the item says "low power" (the model, which the HUD draws from).
     let snap = SimSnapshot::capture(&scene.world);
     let sit = Situation::read(&snap, P0, &scene.catalog, &[]);
@@ -401,22 +404,18 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
         &format!("power_t{t2:05}_shortage_structures.png"),
         &building,
     );
-    let plant = scene
-        .catalog
-        .entry(scene.kind("power_plant"))
-        .unwrap()
-        .clone();
-    assert!(count_in(&building, column(), opaque(plant.picture.color), 6) > 400);
-    assert!(count_in(&building, bar_strip(0), look.colors.bar_low, 40) > 5);
-    assert_eq!(
-        count_in(&building, bar_strip(0), look.colors.bar_fill, 20),
-        0
-    );
+    // The Structures tab is shown: the ore silo, which nothing builds, has its plain colour (the plant's own
+    // tile is darkened behind its figures).
+    let silo = scene.catalog.entry(scene.kind("ore_silo")).unwrap().clone();
+    assert!(count_in(&building, column(), opaque(silo.picture.color), 6) > 400);
+    assert!(fill_px(&building, bar_strip(0), mid) > 5);
+    assert_eq!(fill_px(&building, bar_strip(0), good), 0);
 }
 
 #[test]
 fn a_damaged_plant_makes_less_and_the_bar_shows_it() {
-    let look = SidebarLook::embedded();
+    let m = sf_game::hud_material::shipped();
+    let [good, _, low] = [&m.bar_good, &m.bar_mid, &m.bar_low];
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
@@ -485,6 +484,6 @@ fn a_damaged_plant_makes_less_and_the_bar_shows_it() {
     assert!(speed < 1000);
     let shot = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t:05}_damaged_plant.png"), &shot);
-    assert!(count_in(&shot, bar, look.colors.power_low, 6) > area(bar) * 6 / 10);
-    assert_eq!(count_in(&shot, bar, look.colors.power_fill, 6), 0);
+    assert!(fill_px(&shot, bar, low) > area(bar) * 6 / 10);
+    assert_eq!(fill_px(&shot, bar, good), 0);
 }

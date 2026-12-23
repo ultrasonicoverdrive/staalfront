@@ -118,7 +118,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **The minimap** (WP2.3) draws every cell in one flat colour of its type, taken from the
   same look: `minimap: (r, g, b)` if the entry names one, otherwise its base `color`. The
   look is the one source of a type's colour; the gameplay table `terrain_types.ron` has
-  none. Only ore names a minimap colour, (143, 83, 36) since WP11.11j4a: the mean of the orange ground the game
+  none. Only ore names a minimap colour, (141, 82, 36) since WP11.11j4a: the mean of the orange ground the game
   draws (it was (130, 76, 44), near the mean of the painted look). Tests in
   `sf_render::terrain_look` hold that every minimap colour lies within 40 (RGB distance)
   of the mean of its look's texture, that every pair is at least 50 apart, and that each
@@ -196,29 +196,32 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   earth. Drawn by `terrain.wgsl` `eval_ore` when the splat tiles are loaded; without them (`--splat off`,
   `--terrain-photo`, a manifest without `ore`) ore is the painted `Flecks` look, bit for bit as before.
   * **The tile** `assets/terrain/splat/ore_*.png` comes from `sf_terrain_gen` (`ore.rs`, numbers in
-    `terrain_gen.ron` `ore`): four size classes of stones are placed in strands (54 % of the tile), each stone is cut by
+    `terrain_gen.ron` `ore`): four size classes of stones are placed in strands (50 % of the tile; stones up to 1.2 m across in heaps, open brown earth between), each stone is cut by
     planes, so it has flat faces and edges; colour runs from rust to amber by strand, stone and face; deep gaps get
     little light. Integers only. A of `ore_nr.png` holds the **rank** of the stone: 0 is the last to go, 255 the
     first, and every rank has the same share of the tile.
   * **How much ore is left** is the `fill` of the level (0, 0.36, 0.70, 1.15): a stone shows while its rank is under
-    the fill, so 0, 36, 67 and 100 percent of the tile are covered and a field loses whole stones, the small ones in
-    the bed first (`a_field_loses_whole_stones_and_the_others_stay`, `the_rank_of_the_ore_is_its_share_of_the_tile`).
+    the fill, so 0, 36, 67 and 100 percent of the tile are covered and a field loses whole stones, here and there, and
+    the others stay where they are (`a_field_loses_whole_stones_and_the_others_stay`, `the_rank_of_the_ore_is_its_share_of_the_tile`).
   * **Under it lies the cracked earth** of the grass family (ore is a member of the family while its tile is on) with
-    a little ore dust, so there is no edge between field and surroundings: the empty level is within dE 8 of
+    a little ore dust, so there is no edge between field and surroundings: the empty level is within dE 4 of
     `earth_cracked`. The ore band of `terrain_weights.ron` reaches 255 (it was 180). The outline of a field is frayed
     by two noises (`the_edge_of_a_field_is_ragged`).
   * **No grid**: a noise with a point every `patch_cell_m` picks one of a few offsets of the 4 m tile; where two patches
     meet the higher stone wins, so no stone is cut in half (`the_ore_tile_does_not_repeat_in_the_field`).
-  * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser and a little flatter.
-    Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.97
-    against 1.99 at zoom 0.3, 2.47 / 3.06 at 0.45, 2.88 / 4.21 at 0.6, 3.07 / 4.66 at 0.8
+  * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser.
+    Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.77
+    against 1.99 at zoom 0.3, 2.44 / 3.06 at 0.45, 2.74 / 4.21 at 0.6, 3.15 / 4.66 at 0.8
     (`the_ore_shimmers_no_more_than_the_painted_ore`).
   * **It is stone, not lava**: no emissive term, a small warm specular, no texel lighter than luma 180.
   * **The colour of the stone** is written once: `stone_color` in `terrain_look.ron`, read with
     `TerrainLooks::stone_color` (a harvester's load and the crystals are to use it); a test holds it to the tile.
-  * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (118, 91, 60) to
-    (143, 83, 36). The orange is a little to the yellow side and dark on purpose: the vermilion stripe of the
+  * **The minimap** colour of a level is the mean of what the cell shows, within 3 steps, from earth (121, 91, 62) to
+    (141, 82, 36). The orange is a little to the yellow side and dark on purpose: the vermilion stripe of the
     colour-blind palette must stay 30 from it in every light.
+  * **Cost**: a screen full of ore at 1920 x 1080 takes 1.02 ms GPU time (1.27 with 4 samples), as much as a screen of
+    grass (1.07 / 1.32); the painted ore took 0.32 (0.54). The earth under a full field is not worked out (that was
+    0.5 ms) (`what_the_ore_ground_costs`).
   * Every other ground is the same bit for bit (`only_ore_is_drawn_differently`).
   * The photo ore tiles of the dev switch stay graded onto the old minimap colours (literals in `terrain_photo.rs`);
     they come from an external source and are not part of this look.
