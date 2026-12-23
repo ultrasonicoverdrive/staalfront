@@ -2190,6 +2190,54 @@ mod tests {
         }
     }
 
+    /// The words are capitals as a player reads them ("Rifleman", "Idle"), in the display face, and
+    /// the last tile of a queue too long for the panel says how many items it stands for.
+    #[test]
+    fn the_panel_says_names_in_capitals_and_counts_the_items_behind_the_last_tile() {
+        assert_eq!(crate::production_view::FACE, sf_ui::Face::Display);
+        assert_eq!(
+            crate::production_view::sentence("vehicle factory"),
+            "Vehicle factory"
+        );
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let stats = HudStats {
+            selected: 1,
+            panel: Some(Panel::One(one("rifleman", Some((35, 50)), Some("idle")))),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        let raw: Vec<String> = texts_in(&hud, slot).into_iter().map(|(t, _)| t).collect();
+        assert!(
+            raw.iter().any(|t| t == "Rifleman") && raw.iter().any(|t| t == "Idle"),
+            "{raw:?}"
+        );
+        // Twelve queued items do not all get a tile at 1280 x 720: the last tile counts the rest.
+        for queued in [12usize, 20] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let stats = HudStats {
+                selected: 1,
+                panel: Some(factory(queued)),
+                ..sidebar_stats()
+            };
+            run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats);
+            let words = slot_words(&hud);
+            let shown = words
+                .iter()
+                .filter(|w| !w.starts_with('+') && w.parse::<usize>().is_ok())
+                .count();
+            let more = words
+                .iter()
+                .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
+                .sum::<usize>();
+            if more > 0 {
+                assert_eq!(shown + more, queued, "{queued} queued: {words:?}");
+            }
+        }
+    }
+
     /// A group: a count for each kind, the most numerous first, and "+N" for what has no place.
     #[test]
     fn the_panel_of_a_group_counts_each_kind_and_says_how_many_more() {
