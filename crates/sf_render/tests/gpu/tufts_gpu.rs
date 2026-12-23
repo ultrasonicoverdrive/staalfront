@@ -67,7 +67,7 @@ static GROUND: LazyLock<SplatSet> = LazyLock::new(|| {
     let shipped = [
         [75, 91, 25],
         [104, 96, 47],
-        [110, 94, 63],
+        [116, 93, 63],
         [61, 51, 38],
         [119, 115, 105],
     ];
@@ -1123,9 +1123,10 @@ fn the_mip_bias_keeps_the_blades() {
         assert!(n > 1000, "{n}");
         sum / n as f32
     };
-    let (none, shipped) = (contrast(0.0), contrast(-1.0));
-    println!("contrast of neighbours: {none:.4} at bias 0, {shipped:.4} at -1");
-    assert!(shipped > none * 1.15, "{shipped} against {none}");
+    // -1 is a test value, sharper than the -0.4 the game ships: the difference shows clearly.
+    let (none, sharper) = (contrast(0.0), contrast(-1.0));
+    println!("contrast of neighbours: {none:.4} at bias 0, {sharper:.4} at -1");
+    assert!(sharper > none * 1.15, "{sharper} against {none}");
 }
 
 /// `ground_blend` pulls the colour of a tuft to the ground it stands on: the tuft pixels of a full pull are

@@ -29,7 +29,7 @@
         // Cracked earth: plates of 0.25 to 0.6 m (Voronoi), cracks of 1 to 2 cm, finer sub-cracks.
         // Patches small and weak (0.5 m, 10 %): larger ones showed as a plaid every 4 m at 32 px/m.
         (name: "earth_cracked", kind: Cracked, seed: 1301,
-         mean: (108, 92, 62), contrast: 18,
+         mean: (114, 91, 62), contrast: 18,
          low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 10,
          patch_mm: 500, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
          height: (20, 200), relief_mm: 12, roughness: (204, 230), mix_pct: 3),
