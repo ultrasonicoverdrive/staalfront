@@ -22,9 +22,10 @@ Where a note and the code differ, the code wins.
   WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303);
   WP11.17i-2 HUD, second part (#307); WP11.11j4a orange ore ground (#305);
   WP11.17m-1 the 2026 HUD, first part (#311); WP11.13a the new riflemen (#308);
-  WP0.114f part 2 the Windows `game-gpu` group in three (#312).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #313
-  WP11.12h harvester load, in review; being built: 11.18b with 11.18a
+  WP0.114f part 2 the Windows `game-gpu` group in three (#312); WP11.12h
+  harvester load (#313).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026
+  two are being built: 11.18b with 11.18a
   (`wp/11.18ab-light-haze`) and 11.13c (`wp/11.13c-infantry-rig`). Ask the
   running session before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
@@ -70,8 +71,8 @@ plan says otherwise, this list counts:
    (k3b).
 4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
    being built; `notes/sweep-11.13c.md` lists what this round must fix.
-5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: #313, in
-   review; plan `notes/buildplan-11.11j4a-round2-and-harvester-load.md`,
+5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: done, #313;
+   plan `notes/buildplan-11.11j4a-round2-and-harvester-load.md`,
    part 3. In the same PR two look points from the review of #305, both small
    shader changes in `eval_ore` (`terrain.wgsl`):
    - The heaps lie in short horizontal rows. Turn the tile for odd `k`: swap
