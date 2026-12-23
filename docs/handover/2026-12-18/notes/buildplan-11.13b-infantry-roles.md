@@ -2,6 +2,17 @@
 
 Read-only, written 23-12-2026. Nothing was compiled or run. Line numbers are of `origin/wp/11.13a-rifleman-v6` at fc56a586 (for `unit_defs.ron` the same as `origin/main`). All sizes and triangle counts below are proposals or hand counts from `assets/design/infantry_v6.ron`.
 
+## Read first: built after 11.13c, on the skinned body
+
+The order changed on 23-12-2026: 11.13c (jog, fire, fall) goes first. Everything below was written for static figures. What changes:
+
+- **Section 4 "Poses, no skeleton" is replaced.** Each role is born skinned on the shared body, bones and clips of 11.13c. An arm pose becomes a hold pose per weapon in `assets/design/infantry_clips_v6.ron`; the table of arm poses stays as the list of hold poses. `arms_free` with rings along a bone comes with 11.13c; do not build it twice.
+- **Extra work, about 2 h:** a hold pose per weapon, a stride entry per file in the look data, `bone`/`chain` rows for each new part, and for the demolition team two skeletons in one skin (34 joints, inside the limit of 64).
+- **Section 11 "Static poses slide when walking" no longer applies.** In its place: check that the tube, the drum and the case do not cut through the body in the jog and the fall.
+- **From the look check of #308, taken along here:** variation between men (three tone steps on cloth and pack, chosen per unit by id, render side only), folds in the cloth painted into the image, and eyes, brow and shadow under the helmet in the face. All three in the painter and the look data, no extra triangles.
+- **From #308 after its fix rounds:** the image side of the rifleman is 256, so section 2 weighs 256 against 512 for the pair, not 512 against 1024. Read the pins and triangle counts from `main`, not from this plan.
+- New total: about 24 h. Split as section 10 says.
+
 ## 0. What this plan leans on from 11.13a (not merged yet)
 
 - The loft recipe and data layout as they stand: `tools/sf_model_gen/src/v6/infantry/mod.rs:45` (`loft`), `:134` (`model`), `:249` (`files`); `config.rs:16` (`NODES`), `:19` (`Figure`), `:45` (`Part`), `:119` (`parse`).
@@ -44,10 +55,10 @@ Metres. Triangles as level 0 / 1 / 2. Thin things are over-thick on purpose (1 p
 | rocket_trooper | rifle, magazine, flap | Tube 1.30 long, 0.16 across, rear flare 0.22 (60/18/6); sight box 0.10 x 0.06 x 0.08 and grip (24/0/0); two spare rounds 0.45 x 0.10 standing on the pack (56/7/0) | Meridian: sand tube, cone shield 0.22 at the front. Veyran: dark tube, wider rear flare 0.24 | M 1360/249/60, room 140/1/0; V 1362/249/60 |
 | engineer | rifle, magazine, flap, bed roll or canister | Cable drum 0.30 across, 0.34 wide, across the pack top (116/16/0); toolbox 0.40 x 0.16 x 0.20 in the right hand (20/12/6, Veyran level 1: one end closed, 10); spade 0.60 on the pack side (22/0/0) | Palette and helmet only | M 1342/246/60; V 1344/250/60, room 0 at level 1 |
 | scout | rifle, magazine, pack, flap, roll or canister, helmet (and skirt) | Hat (M 92/28/10, V 78/28/10); pistol 0.24 long, 0.05 thick (20/10/6); binoculars on the chest (40/0/0); hip satchel 0.22 x 0.18 x 0.09 with a team lid (24/10/10) | Meridian: bush hat, brim 0.44, crown 0.22. Veyran: field cap 0.22 x 0.30 with a peak. The hats replace the helmets as faction tell | M 1192/216/60, room 308/34/0; V 1178/216/60 |
-| sniper | helmet, pack, flap, bed roll | Hood 0.34 (82/28/10); back cape 0.60 wide to mid thigh, starting behind the shoulder patches (68/20/10 as the far blob); rifle 1.45 long by moved joints (same cost); scope 0.30 x 0.07 with mounts (68/6/0); folded bipod (20/0/0) | Meridian only | 1302/238/60, room 198/12/0 |
+| sniper | helmet, pack, flap, bed roll | Hood 0.34 (82/28/10); back cape 0.60 wide to mid thigh, starting behind the shoulder patches (68/20/10 as the far blob); rifle 1.28 long by moved joints (same cost); scope 0.30 x 0.07 with mounts (68/6/0); folded bipod (20/0/0) | Meridian only | 1302/238/60, room 198/12/0 |
 | medic | rifle, magazine, flap, canister | Pack repainted pale (0); hip bag 0.30 x 0.22 x 0.12 with a chest strap (44/12/6); emblem on the pack lid and the bag flap (40/14/0); rolled stretcher 0.60 x 0.11 on the pack (28/0/0) | Veyran only | 1298/250/60, room 202/0/0 |
 | demolition_team | each man: rifle, magazine, flap, canister | Man 1: satchel 0.34 x 0.30 x 0.16 held at the belly, strap and fuse coil (56/12/6). Man 2: satchel at the hip (20/12/6), pole charge 1.50 x 0.05 with a block 0.20 x 0.14 x 0.14 (22/10/0), wire reel 0.24 on the pack (60/0/0). Men 0.90 apart across, 0.30 staggered along, origin under the middle | Veyran only | 2530/482/120, room 470/18/0 |
-| combat_engineer | flap, canister | Carbine 0.75 long by moved joints (36/6/6); cable drum as the engineer, 4 corners at level 1 (116/12/0); spade upright above the left shoulder, blade 0.20 x 0.16, pale (22/7/0) | Veyran only | 1372/249/60, room 128/1/0 |
+| combat_engineer | flap, canister | Carbine 0.68 long by moved joints (36/16/6); cable drum as the engineer, 4 corners and one closed end at level 1 (116/10/0); spade upright above the left shoulder, blade 0.20 x 0.16, pale, level 0 only (22/0/0) | Veyran only | 1372/250/60, room 128/0/0 |
 | civilian | helmet, pack, flap, roll, rifle, magazine, pouches, straps, canteen, chin strap | Flat cap 0.24 (68/16/10); coat skirt to the knee, 0.48 across at the hem (48/12/8); suitcase 0.45 x 0.14 x 0.30 (20/12/6); scarf (16/0/0) | Neutral | 1016/208/58, room 484/42/2 |
 | technician | as the civilian | Hard hat 0.30, pale (82/28/10); toolbox as the engineer (20/12/6); bib (10/0/0); belt ring repainted leather (0) | Neutral | 976/208/50, room 524/42/10 |
 

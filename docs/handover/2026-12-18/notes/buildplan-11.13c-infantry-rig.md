@@ -92,7 +92,7 @@ Level 1 is what the player sees at the start zoom; design and judge every clip t
 
 ## 6. Cost for many soldiers
 
-- Per vertex 24 texel loads (4 x 3 x 2), also in the sun shadow pass; per instance 16 bytes; per file one draw per level that has instances (at most 6 skinned draws for two factions) and a 131 x 51 texture of about 107 KiB.
+- Per vertex 24 texel loads (4 x 3 x 2), also in the sun shadow pass; per instance 16 bytes; per file one draw per level that has instances (at most 6 skinned draws for two factions) and a 131 x 51 texture of about 104 KiB.
 - Estimate, not measured: 300 soldiers at level 1 are in the order of 10 million loads a frame over both passes. Small for a GPU, but unmeasured on the minimum card.
 - **Measure once:** (a) `anim_bench` with a third scene on `set_v6/meridian_rifleman.glb`, one release run; (b) `sf_game --bench --crowd --fight` once on `main` after 11.13a and once on the branch, same frames, and report mean and worst frame time plus `skinned_instances` and `skinned_draw_calls` (`crates/sf_render/src/renderer.rs:205-209`). Build release once and reuse it for the look shots.
 - **Stop:** more than 0.5 ms per frame extra at 200 soldiers at the start zoom. Do not tune silently; report. The cheap fixes then are an early-out for zero weights in the shader, or a shadow level one coarser, both engine packages of their own.
@@ -100,7 +100,7 @@ Level 1 is what the player sees at the start zoom; design and judge every clip t
 ## 7. 11.13c before 11.13b?
 
 **Yes, c first.**
-- Seen first: sliding men and men that vanish when killed are the largest remaining defect of the new rifleman, and the rifleman is the most common soldier. After c, riflemen jog, fire and fall; the other ten roles are still set v3 for either order.
+- Seen first: sliding men and men that vanish when killed are the largest remaining defect of the new rifleman, and the rifleman is the most common soldier. After c, riflemen jog, fire and fall; the other nine roles and the gun team are still the old sets for either order.
 - Done twice if b goes first: every role file would be built static, pinned, pictured and wired, then re-opened for `bone`/`chain`, re-pinned, re-pictured and its goldens moved again. With c first, each role of b is born skinned on the shared body and shared clips.
 - Price: b grows by about 2 h (a hold pose per weapon, a stride entry per file, rows per file), and two-figure roles need two skeletons in one skin (34 joints, inside 64). That belongs in b's plan.
 
