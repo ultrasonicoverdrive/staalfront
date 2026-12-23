@@ -1213,7 +1213,8 @@ fn the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground() {
 }
 
 /// A harvester with a full bin keeps the two body limits in every shipped light, plain and under the mean occlusion, on
-/// every ground the game draws by default. The orange ore pulls the mean toward brown, so on the brown photo bridge
+/// every ground of the list below, which the game draws by default (the `mud` layer is not in it, nor a structure's
+/// shadow, haze or dust). The orange ore pulls the mean toward brown, so on the brown photo bridge
 /// of the dev switch `--terrain-photo` a full Meridian harvester is under the limit; those tiles are left out here and
 /// the gap is written down in `docs/rules/vehicle_look.md`.
 #[test]
