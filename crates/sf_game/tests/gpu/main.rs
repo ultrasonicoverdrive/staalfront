@@ -23,6 +23,7 @@ mod force_fire_screenshot;
 mod gizmo_pictures;
 mod harvest_screenshot;
 mod hud_draw_calls;
+mod hud_pictures;
 mod look_reload;
 mod map_m2_screenshot;
 mod match_screenshot;

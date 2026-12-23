@@ -81,8 +81,10 @@
 //! them open. While hidden they cost nothing. In debug builds
 //! `assets/config/units.ron` is hot-reloaded like the input and audio RON.
 //!
-//! **HUD (WP1.12).** `sf_ui` draws a top bar (fps, units, tick, a button that
-//! toggles the unit dots) and the minimap bottom-right ([`hud`]). The UI sees
+//! **HUD (WP1.12, WP11.17i).** `sf_ui` draws the build deck bottom right, the minimap
+//! block bottom left (its strip has the button that toggles the unit dots), the selection
+//! slot, the credits and power plate and the notice strip ([`hud`], [`hud_layout`]); fps,
+//! units and tick are in the F1 panel. The UI sees
 //! the mouse first: a press or wheel over it never reaches the camera. A
 //! click on the terrain plays a sound where it lands.
 //!
@@ -129,6 +131,7 @@ pub mod gear_book;
 pub mod grade_state;
 pub mod hitch;
 pub mod hud;
+pub mod hud_layout;
 pub mod light_state;
 pub mod look_reload;
 pub mod looks;

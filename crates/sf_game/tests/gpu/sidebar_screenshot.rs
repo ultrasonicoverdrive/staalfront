@@ -291,14 +291,7 @@ impl Scene {
 }
 
 fn column() -> Rect {
-    sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    )
-    .column
+    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).deck
 }
 
 /// How many pixels of `img` inside `area` are within `tol` steps (summed over the channels) of `c`.
@@ -319,16 +312,9 @@ fn count_in(img: &Rgba8, area: Rect, c: (u8, u8, u8, u8), tol: i32) -> usize {
 
 /// The strip along the bottom edge of the item in slot `n` (where its progress bar is).
 fn bar_strip(n: usize) -> Rect {
-    let look = SidebarLook::embedded();
-    let layout = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    );
+    let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let slot = layout.slot(n);
-    let h = f32::from(look.bar_height_px);
+    let h = layout.parts.bar_h;
     Rect::new(slot.x, slot.bottom() - h, slot.w, h)
 }
 
@@ -397,14 +383,7 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     let accent = sf_ui::Theme::embedded().accents.ochre;
     let accent = (accent.0, accent.1, accent.2, 255);
     let strip = |t: Rect| Rect::new(t.x, t.bottom() - 5.0, t.w, 5.0);
-    let tabs = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    )
-    .tabs;
+    let tabs = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).tabs;
     let shown = count_in(&structures, strip(tabs[0]), accent, 6);
     assert!(shown > 150, "the underline of the shown tab: {shown} px");
     for t in &tabs[1..] {
@@ -422,13 +401,7 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     assert!(count_in(&infantry, bar_strip(0), look.colors.bar_fill, 60) > 10);
     // The queue count: the badge's dark back in the corner of a picture (it shows through the
     // picture, so the match is loose); the rifleman is queued twice, the scout not at all.
-    let layout = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    );
+    let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let corner = |n: usize| {
         let slot = layout.slot(n);
         Rect::new(slot.right() - 14.0, slot.y + 1.0, 12.0, 12.0)
@@ -478,13 +451,7 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     // The vessels tab: no shipyard stands, so the tab says what it needs and shows no tile.
     let vessels = scene.shoot(&mut r, &cam, Tab::Vessels);
     save(&format!("sidebar_t{t1:05}_vessels.png"), &vessels);
-    let layout = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    );
+    let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     assert_eq!(count_in(&vessels, layout.area, look.colors.tile_back, 4), 0);
     assert!(
         count_in(&vessels, layout.area, look.colors.text_dim, 40) > 30,
@@ -505,13 +472,7 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     let cam = scene.camera();
     let barracks = scene.id_of("barracks");
     let rifle = scene.kind("rifleman");
-    let layout = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &look,
-        4.0,
-        true,
-    );
+    let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let lit = opaque((
         look.colors.tool_active.0,
         look.colors.tool_active.1,
@@ -558,11 +519,16 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     // The text colour of the look (WP11.17a moved it to the theme's off-white).
     let ink = look.colors.text;
     let slot0 = layout.slot(0);
-    let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, 80.0, 14.0);
+    let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, slot0.w - 20.0, 14.0);
     assert_eq!(count_in(&on, band, ink, 40), 0, "label ink under the sign");
-    let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, 92.0, 20.0);
+    // WP11.17i: on a compact 52 px tile with a count badge and the loop sign, the label RIFLE would meet
+    // the badge, so it gives way (`draw_tile_under`): none of it is drawn, and the name is the tooltip's.
+    let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, slot0.w - 2.0, 20.0);
     let label_ink = count_in(&on, below, ink, 40);
-    assert!(label_ink > 60, "the label RIFLE is drawn: {label_ink} px");
+    assert!(
+        label_ink < 20,
+        "the label gave way to the badge: {label_ink} px"
+    );
     // The scout is not queued: no sign on it.
     assert_eq!(count_in(&on, picture_corner(3), lit, 6), 0);
     // On the structures tab there is no factory to act on: the button is dim again.
@@ -627,13 +593,7 @@ fn the_sidebar_shows_the_build_pictures_through_the_renderer() {
     );
     // The team areas: where the red and the blue tint give different pixels, all of them in the
     // wells of the shown items (the upper part of a tile, above its strip).
-    let lay = sidebar_layout::layout(
-        Rect::new(0.0, 0.0, W as f32, H as f32),
-        1.0,
-        &SidebarLook::embedded(),
-        4.0,
-        true,
-    );
+    let lay = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let wells: Vec<Rect> = (0..10)
         .map(|n| {
             let t = lay.slot(n);

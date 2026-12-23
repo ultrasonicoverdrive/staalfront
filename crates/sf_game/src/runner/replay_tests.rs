@@ -455,14 +455,14 @@ fn the_replay_line_shows_mode_speed_and_tick() {
     let hud = replay_hud(look, &replay, 15_200, 72);
     assert_eq!(
         hud.line,
-        "REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0"
+        "REPLAY 4x (3.6x) · 12:40 / 30:00 · view: player 0"
     );
     assert_eq!(hud.verdict, None);
     replay.speed = Speed::Max;
     replay.watching = None;
     assert_eq!(
         replay_hud(look, &replay, 15_200, 400).line,
-        "REPLAY max (20.0x) · 12:40 / 30:00 · tick 15200 · view: whole map"
+        "REPLAY max (20.0x) · 12:40 / 30:00 · view: whole map"
     );
     replay.held = true;
     assert_eq!(
@@ -472,14 +472,11 @@ fn the_replay_line_shows_mode_speed_and_tick() {
     replay.jumping = Some(0);
     assert_eq!(
         replay_hud(look, &replay, 15_200, 0).line,
-        "REPLAY jumping · 12:40 / 30:00 · tick 15200 · view: whole map"
+        "REPLAY jumping · 12:40 / 30:00 · view: whole map"
     );
     replay.verdict = Some(ReplayVerdict::Proven);
     let ended = replay_hud(look, &replay, 36_000, 0);
-    assert_eq!(
-        ended.line,
-        "REPLAY ended · 30:00 / 30:00 · tick 36000 · view: whole map"
-    );
+    assert_eq!(ended.line, "REPLAY ended · 30:00 / 30:00 · view: whole map");
     let verdict = ended.verdict.unwrap();
     assert_eq!(
         (verdict.text.as_str(), verdict.colour, verdict.px),
@@ -507,13 +504,13 @@ fn the_replay_line_shows_mode_speed_and_tick() {
         )
     );
 
-    // Through the runner: a replay has the line with the tick it stands at, a game that is played has none.
+    // Through the runner: a replay has the line with the time it stands at, a game that is played has none.
     let (mut r, _dir) = replay_runner("hud", 200);
     step_to(&mut r, 40);
     let hud = r.replay_hud().expect("a replay has a line");
     assert!(
         hud.line
-            .starts_with("REPLAY 1x (0.0x) · 0:02 / 0:10 · tick 40 · view: player "),
+            .starts_with("REPLAY 1x (0.0x) · 0:02 / 0:10 · view: player "),
         "{}",
         hud.line
     );
@@ -677,7 +674,21 @@ fn a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one() {
     assert!(r.options.replay.is_some(), "restart: still a replay");
     assert!(r.replay.is_some());
     assert!(r.replay_hud().is_some());
+    // A replay draws no build deck, so a camera move lands in the middle of the window; a match has one
+    // and the target lands above it (WP11.17i). No frame was drawn: the layout is made when it is asked.
+    let lands_at = |r: &mut Runner, y: f64| {
+        let target = DVec2::new(190.0, 190.0);
+        r.camera.set_viewport(1280, 720);
+        r.viewport = (1280, 720);
+        r.centre_camera(1.0, target);
+        let got = r.camera.ground_point(DVec2::new(640.0, y)).unwrap();
+        assert!((got - target).length() < 0.01, "{got:?} at {y}");
+    };
+    assert!(!r.has_deck() && r.sidebar_model().is_none());
+    lands_at(&mut r, 360.0);
     r.apply_to_game(vec![Outcome::StartMatch]);
+    assert!(r.has_deck() && r.sidebar_model().is_some());
+    lands_at(&mut r, 276.0);
     assert!(r.options.replay.is_none(), "a new match is no replay");
     assert!(r.replay.is_none());
     assert!(r.replay_hud().is_none());

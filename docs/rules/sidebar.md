@@ -12,37 +12,12 @@ Rules in our own words (clean-room, B5); no Red Alert art or layout was used (B1
 
 ## What it shows
 
-A column on the right edge of the window, 200 logical pixels wide, scaled with the UI scale, top to bottom:
-
-1. **Credits** ("Credits 1000"), in the warning colour when the credits are few or a build waits for them: the
-   readout and colours of `money_look.ron` (WP7.4), moved into the column. Without a sidebar (the crowd scene) the old
-   readout in the top right corner stays. In a world without money rules the block is empty.
-   **The strip "build paused: no credits" of the old readout is gone from the column** (decided in WP11.1, fix
-   round 1): the column has no room for a second line, and the same news is shown twice already: the credits figure
-   turns the warning colour while any build of the player waits for credits (`SidebarModel::waiting_for_credits`, also
-   when the tab of the waiting item is closed), and the waiting item itself says "no credits" with the bar in the
-   waiting colour. A structure going up on the map keeps its pause strokes (`economy.md`, "Paused bar").
-2. **The power bar.** `sidebar::power_reading` returns the local player's `PowerReading { made, used }` from the snapshot
-   (WP6.4: the totals the simulation counted, `power.md`; `the_power_bar_reads_what_the_simulation_counted`), and `None`
-   in a world without power rules, where the bar draws a neutral frame saying "Power: no power rules". The bar fills with
-   what is used against the larger of made and used, in the low colour when more is used than made (`power_fill`, tested;
-   the drawing of both states is `the_credits_the_power_bar_and_the_tabs_are_drawn`; shots in `docs/screenshots/wp6.4/`).
-3. **Four tabs**: Structures, Infantry, Vehicles, Vessels, two by two. The tabs are steel plates of the UI theme
-   (WP11.17a fix round, `ui_theme.md`): the tab shown carries the accent underline; a tab with nothing to build has the
-   theme's dim label (4.5:1 on steel) but can still be opened.
-4. **A grid of items**, two per row, as many rows as fit. The wheel over the column scrolls it a row at a time
-   (the wheel there is not a camera zoom).
-5. **The minimap** stays where it was, bottom right, 200 px wide, under the column (`bottom_reserve_px` is the room
-   it takes). It is not part of the sidebar's code and keeps working.
-
-All sizes, words and colours are `sidebar.ron`, down to the credits figure's size and inset
-(`credits_text_pct`, `credits_inset_px`), the strip under a picture (`strip_pct`), the frame round a picture
-(`picture_inset_px`), the padding of the count and the strip text (`text_pad_px`) and the ring of the chosen structure
-(`chosen_ring_px`), all pinned in `the_shipped_look_is_pinned`; the halves and doubles left in `sidebar_view.rs` are
-geometry (centring, both sides of a padding), not looks; the picture of an item is data (below). The layout is
-`sidebar_layout::layout`, a pure function of the window, the scale and the look
-(`the_column_lies_on_the_right_edge_above_the_minimap`, `the_parts_stand_top_to_bottom_money_power_tabs_items`,
-`the_column_is_laid_out_in_physical_pixels_at_any_scale`, `a_tiny_window_gets_no_item_rows_and_does_not_panic`).
+**Since WP11.17i the sidebar is the deck** (`hud.md`): a low block bottom right, no longer a column on the right edge. This
+file keeps what did not change: which items a tab shows, what an item says, what a click does, the pictures. Where the text
+below still says "column", "two per row" or "top right", read the deck of `hud.md`: three rail plates (Repair, Sell, Loop) on
+the left, four tabs over a grid of 8 columns and 2 rows of tiles on the right; the credits and the power bar are the
+resources plate top right; the minimap is a block bottom left with its own toggle. All sizes are `assets/config/hud.ron`
+(`sf_data::hud_look`) and `hud_layout::layout`; `sidebar.ron` keeps the words, the text sizes and the colours.
 
 ## The loop button (WP6.10)
 
@@ -50,7 +25,7 @@ A third button in the row of Repair and Sell, **Loop** (`sidebar.ron`: `words.re
 **primary factory of the open tab** (`Situation::primary`: the selected one, else the lowest slot) and is **lit while that factory repeats**
 (`SidebarModel::repeat`, a `RepeatButton { factory, on }`). A left click sends `SetRepeat { factory, on: !on }`
 (`RepeatButton::click`); a right click does nothing. On the structures tab, and on a unit tab whose factory does not stand, the button is
-dim and silent. It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
+silent, a plate at rest with the dim label (WP11.17i). It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
 its picture (`words.repeating` at `repeating_px`, 8 px, drawn at the theme's 12 px floor; `Item::repeating`; colour `tool_active`). The label of that item is centred in
 the picture **below** the sign (`sidebar_view::label_rect`, `loop_sign_rect`), so the sign never covers a letter; the test
 `the_loop_sign_never_covers_the_label_of_its_picture` calls both functions for every label of the shipped catalog at 1280 x 720, 1920 x 1080 and
@@ -79,7 +54,7 @@ still fit in the default window, `the_parts_stand_top_to_bottom_money_power_tabs
 tabs and items it unlocked disappear from the first tick (`Situation::read`). In a world without repair rules the buttons are drawn dim and do
 nothing. Tests: `sidebar_view/tests.rs` (clicks, lit button, dim buttons), `sidebar_layout/tests.rs` (the row and the hit test).
 
-## The edge band (progress item 22, decided)
+## The edge band (progress item 22, decided; WP11.17i: every block keeps out of it, `hud.md`)
 
 The window edge scrolls the camera in a band of `edge_margin` physical pixels (`input.ron`, 4), and the cursor shows
 the scroll arrow there (`cursor.md`, row 1: the band wins over everything). Two decisions:
@@ -138,9 +113,8 @@ needs no code change). Roles without a picture follow after those that have one,
 Everything is read from the snapshot of the simulation; nothing is counted in the presentation.
 
 * The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **price** in
-  credits (bottom left). An item with a rendered picture names itself in the strip instead: its short name on the
-  right of the price line while nothing else stands there (idle), cut short with "..." when the room is narrower
-  (`every_pictured_tile_names_its_item`).
+  credits (bottom left; since WP11.17i in the main text colour on a dark strip). The name of an item with a rendered picture is in the
+  tooltip only (WP11.17i, `hud.md`): the tile has no room for it.
 * **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
   (`the_progress_bar_is_as_long_as_the_progress_and_turns_to_the_waiting_colour`), and the percentage on the right
   of the price line.
@@ -154,9 +128,10 @@ Everything is read from the snapshot of the simulation; nothing is counted in th
   (`MissingPrerequisite`). It is shown on the item being built, the front of the queue, and not on the ones behind it
   (`a_unit_that_waits_for_credits_says_so_on_the_item_at_the_front_only`,
   `a_finished_unit_with_no_free_exit_says_the_exit_is_blocked`,
-  `a_structure_that_waits_for_credits_says_so`).
+  `a_structure_that_waits_for_credits_says_so`). Since WP11.17i a tile without room for the words shows a sign instead and
+  the bar is broken into dashes (`hud.md`, "The deck"); the tooltip has the words. Low power has a sign of its own.
 * **Low power (WP6.4):** an item that is being built, does not wait and goes on at less than full speed because its
-  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is the amber
+  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is the light amber
   `bar_low` colour (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the same
   place and manner as "no credits", with a bar colour of its own because the item is advancing, only slowly
   (`an_item_that_is_being_built_in_a_shortage_says_low_power`, `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not`,
@@ -243,16 +218,14 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
 
 * **Which picture.** The local player's faction's: every priced role, for each of its factions whose model for that
   faction is a glTF file, has one (`sf_data::pictures::wanted`, 22 Meridian, 25 Veyran;
-  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game loads the tile size
-  (60 x 44, the first size of `recipe.ron`) of that faction into the UI atlas once (`Hud::set_sidebar_pictures`).
-* **Where.** In the item's picture well, at its own size times the UI scale at most, smaller when the well is smaller,
-  the aspect kept, centred on whole pixels (`sidebar_pictures::picture_rect`, pinned by `the_picture_fits_its_well`).
+  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game filters that faction's
+  240 x 176 masters to the size of the tile's well (`hud.md`, "The pictures").
+* **Where.** The picture fills the item's picture well, 1:1 (`sidebar_pictures::draw`,
+  `a_picture_and_its_mask_fill_the_well`, `hud::tests::the_pictures_follow_the_size_of_the_well`).
   The well is not filled with the role's colour and **no label is drawn over a picture**
   (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`): over a bright picture a label read at about 1.4:1.
-  The short name stands in the strip instead, right of the price, in `text` on `tile_back` (4.5:1 or more, the pair
-  of `the_sidebar_colours_are_the_theme_s_and_readable`), while the item is idle; the percentage or the words of a
-  waiting item take its place (fix round of WP11.17h, `every_pictured_tile_names_its_item`; with the pictures
-  `no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs too).
+  The name stands in the tooltip (`hud.md`, "The deck"); the strip has the price and, right of it, the percentage, the sign
+  or the words of a waiting item (`no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs with the pictures too).
 * **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in its
   bottom-left corner: rifleman, scout and engineer models look alike at tile size, their signs do not
   (`an_infantry_picture_carries_its_role_glyph`).
@@ -270,7 +243,7 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   wrote, or when a file lies in the folder that no picture names; `sf_asset_check --pictures assets` (and its test)
   fails then. The fix is the one command. Any edit of the `day` preset, `recipe.ron` or a model makes the pictures
   stale (`the_committed_pictures_are_fresh` turns red in whichever lane made it).
-* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once; a faction whose files cannot be read keeps
+* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once per size of the well; a faction whose files cannot be read keeps
   the coloured tiles and is reported once (`a_wrong_asset_root_keeps_the_tiles_and_reports_once`); the chosen set
   reaches the sidebar the HUD draws (`the_hud_draws_the_pictures_it_was_given`); a set without one role draws that
   item's coloured tile with its name (`a_set_without_one_role_draws_that_tile_coloured_with_its_label`).
@@ -289,7 +262,7 @@ the same quad count with 0 and with 5,000 extra entities) and has an `--ignored`
 Click sounds (audio is another work package) (menus and settings exist since
 WP11.5a: `menus.md`; the UI scale of the settings multiplies everything here, the sidebar keeps out of the edge band at every
 scale it offers, and while a menu is open the sidebar is built blind: no hover, no click); a hand-made picture (the pictures are rendered from the models since WP11.17h);
-a tooltip with the full name and the build time (WP11.17j; the tile shows the short name and the price); hotkeys for the tabs;
+hotkeys for the tabs;
 a rally-point button (the rally point is set by right-click since WP6.9, `production.md`); showing the other factories' queues (an item shows its primary factory's queue only); a
 second queue for structures (a structure is placed at once and goes up where it stands, WP6.2/WP6.3); a faction
 other than the local seat's (the catalog is built for the faction of `LOCAL_PLAYER`).

@@ -1,0 +1,100 @@
+// Where the blocks of the in-game HUD stand (WP11.17i, docs/rules/hud.md). Read by sf_data::hud_look,
+// compiled into the game, checked when it is parsed. Presentation only: no checksum depends on it.
+//
+// A low deck of three blocks and two small clusters (hud.md): the minimap block bottom left with the
+// selection slot beside it, the build deck bottom right, the resources plate top right, the mission
+// cluster top left and the notice strip top centre. The middle of the bottom edge and both side edges
+// stay field. Sizes are logical pixels (the UI scale is applied on top); the numbers of the deck's
+// inside add up to its size, and the layout test pins every sum.
+//
+// Two metric sets: `full` for a HUD frame at least `compact_below_px` logical pixels high, `compact`
+// under it.
+(
+    // The window, in logical pixels, that the HUD still lays out without overlap. A window smaller
+    // than this (a large UI scale in a small window) makes the HUD stop growing: it is laid out at
+    // `min(scale, window_w / fit_w, window_h / fit_h)`.
+    fit_min_px: (780, 440),
+    // A HUD frame lower than this (logical pixels) takes the `compact` metrics.
+    compact_below_px: 900,
+    // The distance of a block from the frame; never less than the edge-scroll band of the window.
+    margin_px: 8,
+    // The space between the minimap block and the selection slot.
+    gutter_px: 8,
+    // The HUD frame on a window wider than this ratio (width, height) is the centred rectangle of
+    // that ratio and the window's height; a narrower window is its own frame.
+    frame_ratio: (16, 9),
+    // The open middle between the selection slot and the deck is at least this wide; a slot is
+    // narrowed to keep it, and stands over the minimap block when it would be narrower than `slot_min_px`.
+    open_middle_min_px: 300,
+    slot_min_px: 160,
+    // The most the standing blocks may cover of the window at scale 1, in permille: at 1920 x 1080
+    // and at 1536 x 864 (docs/rules/hud.md, "One layout", the point "Coverage").
+    coverage_permille: (140, 165),
+
+    // The edge in the accent colour along the top of the deck and of the minimap block.
+    accent_edge_px: 2,
+    // The size of the title in the minimap's strip.
+    title_px: 14,
+    // For so many frames a tile's well keeps one size before the build pictures are filtered to it
+    // again (a window that is being dragged); until then they are drawn stretched.
+    picture_settle_frames: 10,
+
+    // The words of the blocks themselves (the build deck's words are `sidebar.ron`).
+    words: (
+        // The title at the left of the minimap's strip.
+        map: "Map",
+        // The label of the toggle in the minimap's strip; lit (underlined) while the dots show.
+        dots: "Dots",
+        // The header of the selection slot: "3 selected", or "inspecting" for an enemy unit.
+        selected: "selected",
+        inspecting: "inspecting",
+    ),
+
+    full: (
+        // The minimap block: a strip on top (the dots toggle at its right) and the map under it.
+        minimap: (width_px: 248, strip_px: 24, map_px: 232, toggle_px: (60, 20)),
+        // The selection slot.
+        slot: (width_px: 520, height_px: 160),
+        deck: (
+            pad_px: 6,
+            // The rail on the left: three plates (Repair, Sell, Loop).
+            rail_plate_px: (72, 52),
+            rail_gap_px: 8,
+            // Between the rail and the tabs and the grid.
+            rail_to_grid_px: 8,
+            // The tab row: four tabs; its height and the space between two tabs and under it.
+            tab_height_px: 28,
+            tab_gap_px: 4,
+            tab_row_gap_px: 4,
+            // The tiles: eight columns, two rows. The well is the picture area on top, the strip
+            // (price and state) under it; the progress bar lies in the strip's lowest rows.
+            tile_px: (60, 68),
+            tile_gap_px: 4,
+            well_height_px: 44,
+            bar_height_px: 5,
+        ),
+        resources: (width_px: 288, height_px: 36, pad_px: 8, power_width_px: 128),
+        mission: (width_px: 260, line_px: 20),
+        notice: (width_px: 480, line_px: 26),
+    ),
+    compact: (
+        minimap: (width_px: 216, strip_px: 24, map_px: 200, toggle_px: (60, 20)),
+        slot: (width_px: 440, height_px: 164),
+        deck: (
+            pad_px: 5,
+            rail_plate_px: (70, 46),
+            rail_gap_px: 6,
+            rail_to_grid_px: 8,
+            tab_height_px: 22,
+            tab_gap_px: 4,
+            tab_row_gap_px: 4,
+            tile_px: (52, 60),
+            tile_gap_px: 4,
+            well_height_px: 38,
+            bar_height_px: 5,
+        ),
+        resources: (width_px: 264, height_px: 32, pad_px: 8, power_width_px: 116),
+        mission: (width_px: 240, line_px: 18),
+        notice: (width_px: 480, line_px: 24),
+    ),
+)

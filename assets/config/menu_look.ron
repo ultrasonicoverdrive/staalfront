@@ -114,7 +114,7 @@
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line under the top bar says
     // `{speed}` (asked), `{measured}` (what the sim really reaches: ticks seen per second over the 20 of 1x, with an x
-    // after it), `{at}` of `{total}` minutes and seconds of game time, the `{tick}` and `{view}`. The verdict is said at
+    // after it), `{at}` of `{total}` minutes and seconds of game time and `{view}`; a held replay, which steps tick by tick, also the `{tick}`. The verdict is said at
     // the end of the replay, in the colour of its kind.
     replay: (
         jump_minutes: (1, 5),
@@ -127,10 +127,10 @@
         verdict_proven: (140, 220, 150, 255),
         verdict_diverged: (255, 110, 100, 255),
         verdict_unverified: (255, 200, 110, 255),
-        line: "REPLAY {speed} ({measured}) · {at} / {total} · tick {tick} · {view}",
+        line: "REPLAY {speed} ({measured}) · {at} / {total} · {view}",
         line_held: "REPLAY paused · {at} / {total} · tick {tick} · {view}",
-        line_jumping: "REPLAY jumping · {at} / {total} · tick {tick} · {view}",
-        line_ended: "REPLAY ended · {at} / {total} · tick {tick} · {view}",
+        line_jumping: "REPLAY jumping · {at} / {total} · {view}",
+        line_ended: "REPLAY ended · {at} / {total} · {view}",
         view_player: "view: player {n}",
         view_all: "view: whole map",
         proven: "Replay complete",

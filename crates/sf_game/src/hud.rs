@@ -1,6 +1,7 @@
-//! The demo HUD (WP1.12): a top bar with a label and a button, and the
-//! minimap bottom-right. No gameplay; it only exercises `sf_ui` (anchors,
-//! text, buttons, input consumption, minimap click and field-of-view frame).
+//! The in-game HUD (WP1.12, rebuilt as the low deck in WP11.17i, `docs/rules/hud.md`): the minimap
+//! block bottom left with the selection slot beside it, the build deck and the resources plate on the
+//! right, the mission cluster and the notice strip at the top. Where each stands is
+//! [`crate::hud_layout`], computed once per frame; drawing and hit tests read the same rectangles.
 //!
 //! Frame order in `main.rs`: [`Hud::frame`] builds the UI from this frame's
 //! input and may move the camera (minimap click); the camera then asks
@@ -8,9 +9,8 @@
 //! wheel that belongs to the UI never reaches it; [`Hud::draw`] renders the
 //! scene with the UI on top.
 //!
-//! The HUD keeps 6 logical pixels from the window edges: the engine's
-//! screen-edge scrolling (4 px band, `input.ron`) would otherwise pan the
-//! camera while the cursor rests on the minimap's outer pixels.
+//! Every block keeps the margin of `hud.ron` from the frame and never less than the edge-scroll band
+//! (`input.ron`, 4 px) from a window edge, on all four sides.
 
 use std::path::Path;
 
@@ -21,23 +21,23 @@ use sf_engine::winit::event::MouseButton as WinitButton;
 use sf_math::render_bridge::vec2_cells_to_metres;
 use sf_render::camera::DVec2;
 use sf_render::{Camera, RenderError, Renderer};
-use sf_ui::{Anchor, Color, Minimap, MouseButton, Ui, UiConfig, UiInput, UiRenderer, fov_polygon};
+use sf_ui::{
+    Anchor, Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon,
+};
 
+use crate::hud_layout::{self, FrameMode, HudLayout};
 use crate::menu::{Item, Menu};
 
 /// Longest side of the baked minimap image in pixels.
 const MINIMAP_BAKE_SIDE: u32 = 256;
 /// Rows the game's UI atlas is given up front (WP11.17g): with the fixed width 1024 a square of
 /// 4 MiB that holds the glyphs, the skin, the cursors, both factions' build pictures and the
-/// minimap's slot. An engine constant (a texture size, not a look); pinned by
-/// `the_game_ui_reserves_1024_square`.
+/// minimap's slot. Tile wells above about 90 x 66 pixels (2560 x 1440 and 4K at UI scale 2) need
+/// the pictures' large block: the atlas then grows once, to 2048 rows. An engine constant (a texture
+/// size, not a look); pinned by `the_game_ui_reserves_1024_square`.
 const ATLAS_ROWS: u32 = 1024;
-/// Margin to the window edges and the minimap size, logical pixels.
+/// The least distance the verdict strip of a replay keeps from the window's edges, logical pixels.
 const EDGE: f32 = 6.0;
-const MINIMAP_SIZE: f32 = 200.0;
-/// The width of the top bar and of the line under it, logical pixels, and the least it is narrowed to.
-const TOP_BAR_WIDTH: f32 = 520.0;
-const TOP_BAR_LEAST: f32 = 300.0;
 
 /// The text size (physical pixels) and the strip width (logical pixels) of a verdict whose text is `text_w` physical
 /// pixels wide at `px0`: the strip is as wide as the text and a `pad` (logical) on each side need, at least `bar_width`;
@@ -59,20 +59,6 @@ fn verdict_fit(
     (px, bar_width.max(w / scale + 2.0 * pad))
 }
 
-/// The width of the top bar in logical pixels for a window `screen_px` wide at UI `scale`. The bar is
-/// centred; with the sidebar on the right edge (WP11.1) it is narrowed so that it does not reach over
-/// the column at a larger UI scale (WP11.5a: at 150 % in a 1280-pixel window the "Dots" button lay on
-/// the credits). Unchanged where it fitted before.
-fn top_bar_width(screen_px: f32, scale: f32, sidebar: bool) -> f32 {
-    if !sidebar {
-        return TOP_BAR_WIDTH;
-    }
-    let look = crate::sidebar_view::shipped_look();
-    let reserved = f32::from(look.width_px) + 2.0 * f32::from(look.margin_px);
-    let room = screen_px / scale - 2.0 * reserved;
-    TOP_BAR_WIDTH.min(room.max(TOP_BAR_LEAST))
-}
-
 /// Colors of the four players' unit dots (same order as the unit styles).
 const OWNER_DOTS: [Color; 4] = [
     Color(230, 70, 60, 255),
@@ -81,10 +67,10 @@ const OWNER_DOTS: [Color; 4] = [
     Color(80, 210, 110, 255),
 ];
 
-/// What a replay shows under the top bar (WP13.2b): its line, and once it has ended the verdict.
+/// What a replay shows in the notice strip (WP13.2b): its line, and once it has ended the verdict.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayHud {
-    /// "REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0".
+    /// "REPLAY 4x (3.6x) · 12:40 / 30:00 · view: player 0".
     pub line: String,
     /// The verdict, in the colour of its kind and at its text size; `None` while the replay plays.
     pub verdict: Option<VerdictHud>,
@@ -99,28 +85,27 @@ pub struct VerdictHud {
     pub px: u16,
 }
 
-/// Numbers shown in the top bar.
+/// What the HUD shows besides the deck. The developer numbers (frames per second, units, tick) are
+/// not here: the F1 panel shows them (WP11.17i).
 #[derive(Clone, Debug, Default)]
 pub struct HudStats {
-    pub fps: u32,
-    pub units: u32,
     /// Own units selected (WP3.3).
     pub selected: u32,
     /// A unit of someone else is being inspected (and nothing of ours is
     /// selected).
     pub inspecting: bool,
-    pub tick: u64,
-    /// A second line under the top bar: what is being built and whether the ghost's place is
+    /// A line of the notice strip: what is being built and whether the ghost's place is
     /// allowed (WP6.2). Nothing while no structure is chosen.
     pub build_line: Option<String>,
-    /// A line for what a save or a load did, under the build line (or straight under the top bar): "Game
+    /// A line for what a save or a load did, under the build line (or first in the notice strip): "Game
     /// saved", or why it was refused (WP13.3a). It goes away by itself (`saves.notice_ms`).
     pub notice_line: Option<String>,
     /// The credits of the local player and whether a build waits for them (WP7.4); `None` in a
     /// world without money rules.
     pub money: Option<crate::money_view::MoneyHud>,
-    /// The queue readout of the selected factory (WP6.5); empty when none is selected.
-    pub production: Vec<(String, crate::production_view::Tone)>,
+    /// The queue readout of the selected factory (WP6.5), shown in the selection slot; empty when none
+    /// is selected.
+    pub production: Vec<crate::production_view::Line>,
     /// The result of the match once it is decided (WP7.6); `None` before, and in a world without a
     /// match. The banner is drawn from it ([`crate::match_view::draw_result`]).
     pub result: Option<sf_sim::MatchResult>,
@@ -151,12 +136,52 @@ pub struct Hud {
     dots: Option<Vec<Color>>,
     /// What the menu's clicks asked for in the last frame; the runner takes them.
     menu_actions: Vec<Item>,
-    /// The build pictures packed into the atlas so far, one set per faction (WP11.17h).
-    pictures: Vec<crate::sidebar_pictures::TilePictures>,
-    /// Factions whose pictures could not be loaded (said once; their coloured tiles stay).
-    pictures_failed: Vec<sf_data::units::Faction>,
-    /// The set the sidebar draws (an index of `pictures`) and the tint of its team area.
-    active_pictures: Option<(usize, Color)>,
+    /// The build pictures in the atlas: one faction's set (WP11.17h).
+    pictures: Option<crate::sidebar_pictures::TilePictures>,
+    /// The atlas room every set is written into.
+    picture_room: crate::sidebar_pictures::PictureRoom,
+    /// The faction whose pictures could not be loaded, and the well they were asked for: said once,
+    /// its coloured tiles stay, tried again when the well has another size.
+    pictures_failed: Option<(sf_data::units::Faction, Option<(u16, u16)>)>,
+    /// How often a set was read and filtered (tests: not every frame).
+    picture_loads: u32,
+    /// The size of a tile's well, once it stands still.
+    well: Well,
+    /// The faction whose set the sidebar draws and the tint of its team area.
+    active_pictures: Option<(sf_data::units::Faction, Color)>,
+    /// The asset root the pictures were read from, kept to filter them again when a tile's well
+    /// changes size (a window resize, another UI scale).
+    pictures_root: Option<std::path::PathBuf>,
+    /// The blocks of the last frame.
+    layout: Option<HudLayout>,
+    /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
+    frame_mode: FrameMode,
+}
+
+/// The size of a tile's picture well from frame to frame. Filtering a set reads some 25 files, so the
+/// pictures follow the well only when it has kept one size for a few frames, not at every step of a
+/// window that is being dragged.
+#[derive(Clone, Copy, Debug, Default)]
+struct Well {
+    /// The size the pictures are made for; `None` before the first frame.
+    settled: Option<(u16, u16)>,
+    /// The size of the last frame, and for how many frames it has not changed.
+    last: (u16, u16),
+    frames: u16,
+}
+
+impl Well {
+    /// Takes this frame's size; it counts at once in the first frame, else after `wait` frames.
+    fn note(&mut self, size: (u16, u16), wait: u16) {
+        if size == self.last {
+            self.frames = self.frames.saturating_add(1);
+        } else {
+            (self.last, self.frames) = (size, 0);
+        }
+        if self.settled.is_none() || self.frames >= wait {
+            self.settled = Some(size);
+        }
+    }
 }
 
 /// `assets/config/ui.ron`, or the defaults when it is missing or broken.
@@ -209,7 +234,7 @@ impl Hud {
         let base_config = load_config(assets);
         let mut ui = Ui::new(base_config.clone());
         // One 1024 x 1024 atlas for the whole HUD from the start (WP11.17g), the minimap's slot
-        // taken first: the atlas never grows during a match, so its texture is made once.
+        // taken first: at the usual sizes it never grows, so its texture is made once (`ATLAS_ROWS`).
         ui.reserve_atlas_height(ATLAS_ROWS);
         ui.reserve_minimap(MINIMAP_BAKE_SIDE);
         Self {
@@ -224,9 +249,15 @@ impl Hud {
             user_scale: 1.0,
             dots: None,
             menu_actions: Vec::new(),
-            pictures: Vec::new(),
-            pictures_failed: Vec::new(),
+            pictures: None,
+            picture_room: crate::sidebar_pictures::PictureRoom::default(),
+            pictures_failed: None,
+            picture_loads: 0,
+            well: Well::default(),
             active_pictures: None,
+            pictures_root: None,
+            layout: None,
+            frame_mode: FrameMode::default(),
         }
     }
 
@@ -242,8 +273,10 @@ impl Hud {
     }
 
     /// [`Hud::set_sidebar_pictures`] with the asset root `assets` (asked for only when a faction's
-    /// pictures are read). Returns the error to report: on the first failed read of a faction only,
-    /// later calls for it choose the coloured tiles without reading again.
+    /// pictures are read). Returns the error to report: on the first failed read of a faction, and
+    /// again when a well of another size failed too; other calls for it choose the coloured tiles
+    /// without reading. A set is read at the size of the tile's well (the recipe's tile size before the
+    /// first frame) and filtered again when the well changes ([`Hud::fit_pictures`]).
     pub fn set_sidebar_pictures_from(
         &mut self,
         assets: impl FnOnce() -> std::path::PathBuf,
@@ -251,38 +284,91 @@ impl Hud {
         tint: Color,
     ) -> Option<String> {
         let mut report = None;
-        let at = match self.pictures.iter().position(|p| p.faction() == faction) {
-            Some(i) => Some(i),
-            None if self.pictures_failed.contains(&faction) => None,
-            None => {
-                let defs = sf_data::units::UnitDefs::embedded();
-                match crate::sidebar_pictures::TilePictures::load(
-                    &assets(),
-                    &defs,
-                    faction,
-                    self.ui.atlas_mut(),
-                ) {
-                    Ok(set) => {
-                        self.pictures.push(set);
-                        Some(self.pictures.len() - 1)
-                    }
-                    Err(e) => {
-                        report = Some(e);
-                        self.pictures_failed.push(faction);
-                        None
-                    }
+        let mut have = self
+            .pictures
+            .as_ref()
+            .is_some_and(|p| p.faction() == faction);
+        if !have && self.pictures_failed != Some((faction, self.well.settled)) {
+            let size = self
+                .well
+                .settled
+                .unwrap_or_else(|| sf_data::pictures::Recipe::embedded().tile_size());
+            match self.load_pictures(assets(), faction, size) {
+                Ok(()) => (have, self.pictures_failed) = (true, None),
+                Err(e) => {
+                    report = Some(e);
+                    self.pictures_failed = Some((faction, self.well.settled));
                 }
             }
-        };
-        self.active_pictures = at.map(|i| (i, tint));
+        }
+        self.active_pictures = have.then_some((faction, tint));
         report
+    }
+
+    /// Reads and filters the set of `faction` for a well of `size` pixels into the pictures' room,
+    /// over the set that was there. On an error the set there stays as it was.
+    fn load_pictures(
+        &mut self,
+        root: std::path::PathBuf,
+        faction: sf_data::units::Faction,
+        size: (u16, u16),
+    ) -> Result<(), String> {
+        self.picture_loads += 1;
+        let set = crate::sidebar_pictures::TilePictures::load_in(
+            &root,
+            &sf_data::pictures::Manifest::embedded(),
+            &sf_data::units::UnitDefs::embedded(),
+            faction,
+            self.ui.atlas_mut(),
+            &mut self.picture_room,
+            size,
+        )?;
+        self.pictures = Some(set);
+        self.pictures_root = Some(root);
+        Ok(())
+    }
+
+    /// Notes the size of `layout`'s tile well and, when it has changed and stands still, filters the
+    /// pictures again to it, so a picture is drawn 1:1 into its well (WP11.17i). Every other frame
+    /// this compares two sizes and nothing else. A set that cannot be read again stays as it is,
+    /// stretched to the well, said once on the error stream.
+    fn fit_pictures(&mut self, layout: &HudLayout) {
+        let p = &layout.deck_parts;
+        let size = (p.tile.0 as u16, p.well_h as u16);
+        let first = self.well.settled.is_none();
+        self.well
+            .note(size, hud_layout::shipped_look().picture_settle_frames);
+        if first && let Some((_, at)) = &mut self.pictures_failed {
+            // A read that failed before the first frame is not tried again for its size.
+            *at = self.well.settled;
+        }
+        let (Some(size), Some(set)) = (self.well.settled, &self.pictures) else {
+            return;
+        };
+        if set.asked() == size {
+            return;
+        }
+        let faction = set.faction();
+        let Some(root) = self.pictures_root.clone() else {
+            return;
+        };
+        if let Err(e) = self.load_pictures(root, faction, size) {
+            eprintln!(
+                "sf_game: build pictures of {faction:?} at {}x{}: {e}; the old size stays",
+                size.0, size.1
+            );
+            if let Some(set) = &mut self.pictures {
+                set.keep_for(size);
+            }
+        }
     }
 
     /// The build pictures the sidebar draws now, if any.
     pub fn sidebar_pictures(&self) -> Option<crate::sidebar_pictures::Pictures<'_>> {
-        self.active_pictures.and_then(|(i, tint)| {
+        self.active_pictures.and_then(|(faction, tint)| {
             self.pictures
-                .get(i)
+                .as_ref()
+                .filter(|p| p.faction() == faction)
                 .map(|set| crate::sidebar_pictures::Pictures { set, tint })
         })
     }
@@ -431,85 +517,32 @@ impl Hud {
         menu: Option<&Menu>,
     ) {
         let (width, height) = window;
-        let ui = &mut self.ui;
         // With a menu open the game's panels are built blind (the input they get sees nothing).
-        let input =
-            crate::menu_view::begin_frame(ui, real, (width, height), scale_factor, menu.is_some());
-
-        // Top bar: a label and a button.
-        let bar_width = top_bar_width(width as f32, ui.scale(), stats.sidebar.is_some());
-        let bar = ui.panel(Anchor::Top, (0.0, EDGE), (bar_width, 32.0));
-        let text = ui.theme().text.body;
-        ui.text_in(
-            bar,
-            Anchor::Left,
-            (12.0, 0.0),
-            &format!(
-                "{} fps   {} units   {}   tick {}",
-                stats.fps,
-                stats.units,
-                if stats.inspecting {
-                    "inspecting".to_owned()
-                } else {
-                    format!("{} selected", stats.selected)
-                },
-                stats.tick
-            ),
-            text,
+        let input = crate::menu_view::begin_frame(
+            &mut self.ui,
+            real,
+            (width, height),
+            scale_factor,
+            menu.is_some(),
         );
-        // The lines under the top bar, each one strip further down: the replay's line and verdict (WP13.2b), what is
-        // being built (WP6.2), and what a save or a load did (WP13.3a).
-        // The height of a line and the gap between two are `menu_look.ron` (`replay.strip_height`, `strip_gap`).
-        let look = &crate::menu_look::MenuLook::embedded().replay;
-        let (strip_h, strip_gap) = (f32::from(look.strip_height), f32::from(look.strip_gap));
-        let mut below = 0.0;
-        let mut strip = |ui: &mut Ui, width: f32| {
-            let at = ui.panel(
-                Anchor::Top,
-                (0.0, EDGE + 32.0 + 4.0 + below),
-                (width, strip_h),
-            );
-            below += strip_h + strip_gap;
-            at
-        };
-        if let Some(replay) = &stats.replay {
-            let at = strip(ui, bar_width);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &replay.line, text);
-            if let Some(v) = &replay.verdict {
-                // The strip is as wide as the sentence needs, and the sentence is made smaller when even the whole
-                // window is too narrow for it.
-                let scale = ui.scale();
-                let pad = f32::from(look.verdict_pad);
-                let px0 = f32::from(v.px) * scale;
-                let (text_w, _) = ui.measure_px(&v.text, px0);
-                let (px, width) = verdict_fit(text_w, px0, scale, pad, bar_width, ui.screen().w);
-                let pad = pad * scale;
-                let at = strip(ui, width);
-                let (_, text_h) = ui.measure_px(&v.text, px);
-                ui.text_px_at(
-                    at.x + pad,
-                    at.y + (at.h - text_h) * 0.5,
-                    &v.text,
-                    px,
-                    Color(v.colour.0, v.colour.1, v.colour.2, v.colour.3),
-                );
-            }
-        }
-        if let Some(line) = &stats.build_line {
-            let at = strip(ui, bar_width);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
-        }
-        if let Some(line) = &stats.notice_line {
-            let at = strip(ui, bar_width);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
-        }
-        self.draw_panels(&input, &stats);
+        // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
+        let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
+        self.fit_pictures(&hud);
+        self.layout = Some(hud.clone());
+        // The whole HUD at its own scale, the notice lines, the toggle and the banner included; only the
+        // menu over it keeps the scale of the settings.
+        let ui_scale = self.ui.set_frame_scale(hud.scale);
+        self.notice_strip(&stats, &hud);
         let ui = &mut self.ui;
-        crate::mission_notes::draw(
+        let mission = crate::mission_notes::draw_in(
             ui,
             &stats.mission_lines,
             crate::mission_notes::shipped_look(),
+            hud.mission,
+            hud.scale,
         );
+        self.draw_panels(&input, &stats, &hud, mission);
+        let ui = &mut self.ui;
         let mut menu_actions = Vec::new();
         if crate::match_view::draw_result(ui, stats.result, crate::commands::LOCAL_PLAYER)
             && menu.is_none()
@@ -523,24 +556,19 @@ impl Hud {
                 bottom,
             ));
         }
-        let button = ui.place(bar, Anchor::Right, (6.0, 0.0), (110.0, 22.0));
-        let label = if self.show_dots {
-            "Dots: on"
-        } else {
-            "Dots: off"
-        };
-        if ui.button("toggle-dots", button, label, true).clicked {
-            self.show_dots = !self.show_dots;
-        }
 
-        // Minimap bottom-right.
-        if let Some(minimap) = &self.minimap {
-            let frame = ui.place(
-                ui.screen(),
-                Anchor::BottomRight,
-                (EDGE, EDGE),
-                (MINIMAP_SIZE, MINIMAP_SIZE),
-            );
+        // The minimap block, bottom left: the strip with the dots toggle, the map under it.
+        if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
+            ui.panel_rect(block.block);
+            accent_edge(ui, block.block, hud.scale);
+            strip_title(ui, &block, hud.scale);
+            let label = &hud_layout::shipped_look().words.dots;
+            if ui
+                .button_ex("toggle-dots", block.toggle, label, true, self.show_dots)
+                .clicked
+            {
+                self.show_dots = !self.show_dots;
+            }
             let map = minimap.map_size();
             let fov = fov_polygon(camera, (width as f32, height as f32), map);
             let palette = &self.dots;
@@ -560,16 +588,124 @@ impl Hud {
             if let Some((x, z)) = ui.minimap(
                 minimap,
                 "minimap",
-                frame,
+                block.map,
                 Some(&fov),
                 dots.into_iter().flatten(),
             ) {
-                camera.set_focus(DVec2::new(f64::from(x), f64::from(z)));
+                // A click puts the spot in the middle of the part of the window the player plays in,
+                // not under the deck.
+                let target = DVec2::new(f64::from(x), f64::from(z));
+                camera.set_focus(hud_layout::focus_for(camera, target, hud.play, hud.window));
             }
         }
         // The menu over everything (WP11.5a), with the real pointer.
+        ui.set_frame_scale(ui_scale);
         menu_actions.extend(crate::menu_view::finish_frame(ui, real, menu));
         self.menu_actions = menu_actions;
+    }
+
+    /// The notice strip at the top centre: the replay's line and verdict (WP13.2b), what is being
+    /// built (WP6.2), and what a save or a load did (WP13.3a), one line each, one under the other.
+    /// The gap between two is `menu_look.ron` (`replay.strip_gap`); the height of a line and the
+    /// width are `hud.ron`.
+    fn notice_strip(&mut self, stats: &HudStats, hud: &HudLayout) {
+        let ui = &mut self.ui;
+        let text = ui.theme().text.body;
+        let look = &crate::menu_look::MenuLook::embedded().replay;
+        let gap = (f32::from(look.strip_gap) * hud.scale).round();
+        let first = hud.notice;
+        let resources = hud.resources;
+        let mut row = 0.0;
+        let mut strip = |ui: &mut Ui, width: f32| {
+            // Centred on the notice strip; a wide verdict that would reach under the resources plate
+            // starts below it.
+            let x = (first.x + (first.w - width) * 0.5).round().max(0.0);
+            let mut y = first.y + row;
+            if x + width > resources.x && x < resources.right() {
+                y = y.max(resources.bottom() + gap);
+            }
+            let at = Rect::new(x, y, width, first.h);
+            ui.panel_rect(at);
+            row = (y - first.y) + first.h + gap;
+            at
+        };
+        // A line is shortened (with an ellipsis) to the strip, never drawn over its edge.
+        let fit = |ui: &Ui, at: Rect, line: &str| {
+            let room = at.w - 24.0 * hud.scale;
+            ui.shorten_in(sf_ui::Face::Body, line, ui.text_px(), room)
+        };
+        if let Some(replay) = &stats.replay {
+            let at = strip(ui, first.w);
+            let line = fit(ui, at, &replay.line);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            if let Some(v) = &replay.verdict {
+                // The strip is as wide as the sentence needs, and the sentence is made smaller when even the whole
+                // window is too narrow for it.
+                let scale = ui.scale();
+                let pad = f32::from(look.verdict_pad);
+                let px0 = f32::from(v.px) * scale;
+                let (text_w, _) = ui.measure_px(&v.text, px0);
+                let (px, width) =
+                    verdict_fit(text_w, px0, scale, pad, first.w / scale, ui.screen().w);
+                let pad = pad * scale;
+                let at = strip(ui, width * scale);
+                let (_, text_h) = ui.measure_px(&v.text, px);
+                ui.text_px_at(
+                    at.x + pad,
+                    at.y + (at.h - text_h) * 0.5,
+                    &v.text,
+                    px,
+                    Color(v.colour.0, v.colour.1, v.colour.2, v.colour.3),
+                );
+            }
+        }
+        if let Some(line) = &stats.build_line {
+            let at = strip(ui, first.w);
+            let line = fit(ui, at, line);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+        }
+        if let Some(line) = &stats.notice_line {
+            let at = strip(ui, first.w);
+            let line = fit(ui, at, line);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+        }
+    }
+
+    /// Where every block stands in a window of `window` physical pixels at DPI factor `scale_factor`;
+    /// `deck`: the frame draws the build deck (without one the whole window is the play rectangle).
+    fn lay_out(&self, window: (u32, u32), scale_factor: f64, deck: bool) -> HudLayout {
+        hud_layout::layout(
+            Rect::new(0.0, 0.0, window.0 as f32, window.1 as f32),
+            self.ui.config().effective_scale(scale_factor),
+            hud_layout::shipped_look(),
+            self.edge_band,
+            self.frame_mode,
+            self.minimap.is_some(),
+        )
+        .with_deck(deck)
+    }
+
+    /// Puts the camera's focus on `target` so that it lands in the middle of the part of the window the
+    /// player plays in: the window less the deck's height, or all of it without a `deck`. The layout
+    /// is made here for the window as it is now (`window` physical pixels, DPI factor
+    /// `scale_factor`), so it holds before the first frame and right after a resize too. For a group
+    /// recalled by a double tap and the mission's camera; not for `--focus` and not for a loaded
+    /// game's saved camera, which stay exact.
+    pub fn centre_camera(
+        &self,
+        camera: &mut Camera,
+        target: DVec2,
+        window: (u32, u32),
+        scale_factor: f64,
+        deck: bool,
+    ) {
+        let l = self.lay_out(window, scale_factor, deck);
+        camera.set_focus(hud_layout::focus_for(camera, target, l.play, l.window));
+    }
+
+    /// The blocks of the last frame, `None` before the first.
+    pub fn layout(&self) -> Option<&HudLayout> {
+        self.layout.as_ref()
     }
 
     /// The tab the sidebar shows (WP11.1): the model of the next frame is built for it.
@@ -641,23 +777,24 @@ impl Hud {
         self.ui.world_layer()
     }
 
-    /// The panels below the top bar ([`draw_panels`]) with the build pictures chosen by
+    /// The panels of the frame ([`draw_panels`]) with the build pictures chosen by
     /// [`Hud::set_sidebar_pictures`]; keeps what the sidebar's clicks asked for.
-    fn draw_panels(&mut self, input: &UiInput, stats: &HudStats) {
-        let pictures = self.active_pictures.and_then(|(i, tint)| {
+    fn draw_panels(
+        &mut self,
+        input: &UiInput,
+        stats: &HudStats,
+        hud: &HudLayout,
+        mission: Option<Rect>,
+    ) {
+        let pictures = self.active_pictures.and_then(|(faction, tint)| {
             self.pictures
-                .get(i)
+                .as_ref()
+                .filter(|p| p.faction() == faction)
                 .map(|set| crate::sidebar_pictures::Pictures { set, tint })
         });
-        self.sidebar_actions = draw_panels(
-            &mut self.ui,
-            input,
-            stats,
-            &mut self.sidebar,
-            self.edge_band,
-            self.minimap.is_some(),
-            pictures,
-        );
+        self.sidebar_actions =
+            draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
+        selection_slot(&mut self.ui, stats, hud, mission);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -718,51 +855,113 @@ impl Hud {
     }
 }
 
-/// The panels of a frame below the top bar: the sidebar (which shows the credits itself) or, without
-/// one, the credits readout in the corner, then the production readout. Each once; returns what the
-/// sidebar's clicks asked for.
+/// The panels of a frame: the deck with its resources plate or, without a deck (the crowd scene),
+/// the credits readout on the plate's place. Returns what the deck's clicks asked for.
 fn draw_panels(
     ui: &mut Ui,
     input: &UiInput,
     stats: &HudStats,
     sidebar: &mut crate::sidebar_view::SidebarState,
-    edge_band_px: f32,
-    minimap: bool,
     pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
+    hud: &HudLayout,
 ) -> Vec<crate::sidebar::Action> {
     let mut actions = Vec::new();
     match &stats.sidebar {
         Some(model) => {
-            let setup = crate::sidebar_view::Setup {
+            let looks = crate::sidebar_view::Looks {
                 look: crate::sidebar_view::shipped_look(),
                 money: crate::money_view::shipped_look(),
-                edge_band_px,
-                minimap,
             };
-            actions = crate::sidebar_view::frame_with_pictures(
-                ui, input, sidebar, model, &setup, pictures,
-            );
+            actions =
+                crate::sidebar_view::frame_in(ui, input, sidebar, model, looks, pictures, hud);
+            accent_edge(ui, hud.deck, hud.scale);
         }
         None => {
             if let Some(money) = &stats.money {
-                crate::money_view::draw_panel(ui, money, crate::money_view::shipped_look());
+                crate::money_view::draw_in(
+                    ui,
+                    money,
+                    crate::money_view::shipped_look(),
+                    hud.resources,
+                    hud.scale,
+                );
             }
         }
     }
-    if !stats.production.is_empty() {
-        crate::production_view::draw_panel(
-            ui,
-            &stats.production,
-            crate::production_view::shipped_look(),
-        );
-    }
     actions
+}
+
+/// The thin edge in the accent colour along the top of `block` (the deck and the minimap block).
+fn accent_edge(ui: &mut Ui, block: Rect, scale: f32) {
+    let t = (f32::from(hud_layout::shipped_look().accent_edge_px) * scale)
+        .round()
+        .max(1.0);
+    let accent = ui.accent_color();
+    ui.fill(Rect::new(block.x, block.y, block.w, t), accent);
+}
+
+/// The title in the minimap block's strip, left of the dots toggle.
+fn strip_title(ui: &mut Ui, block: &hud_layout::MinimapBlock, scale: f32) {
+    let look = hud_layout::shipped_look();
+    let px = f32::from(look.title_px) * scale;
+    let (strip, pad) = (block.strip, (f32::from(look.margin_px) * scale).round());
+    let room = block.toggle.x - strip.x - 2.0 * pad;
+    let title = ui.shorten_in(sf_ui::Face::Display, &look.words.map, px, room);
+    let (_, h) = ui.measure_face(sf_ui::Face::Display, &title, px, 0.0);
+    let at = (strip.x + pad, (strip.y + (strip.h - h) * 0.5).round());
+    let heading = ui.theme().text.heading;
+    ui.text_face_at(sf_ui::Face::Display, at, &title, px, heading, 0.0);
+}
+
+/// The selection slot (WP11.17i, until the selection panel of a later package): "N selected" or
+/// "inspecting" over the production readout of the selected factory, on a plate as high as its rows,
+/// at most [`HudLayout::selection_slot`], on the slot's lower edge and under `mission`, the box the
+/// mission lines took. One selected factory has no header: its readout begins with its name. Not drawn
+/// while nothing is selected and no factory shows its queue.
+fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout, mission: Option<Rect>) {
+    let Some(slot) = hud.selection_slot else {
+        return;
+    };
+    let words = &hud_layout::shipped_look().words;
+    let header = if stats.inspecting {
+        Some(words.inspecting.clone())
+    } else if stats.selected > 1 || (stats.selected == 1 && stats.production.is_empty()) {
+        Some(format!("{} {}", stats.selected, words.selected))
+    } else {
+        None
+    };
+    if header.is_none() && stats.production.is_empty() {
+        return;
+    }
+    let gutter = f32::from(hud_layout::shipped_look().gutter_px) * hud.scale;
+    let top = mission
+        .filter(|m| m.x < slot.right() && slot.x < m.right())
+        .map_or(slot.y, |m| slot.y.max((m.bottom() + gutter).ceil()));
+    let look = crate::production_view::shipped_look();
+    let rows = crate::production_view::rows(
+        ui,
+        header.as_deref(),
+        &stats.production,
+        look,
+        (slot.w, slot.bottom() - top),
+        hud.scale,
+    );
+    if rows.is_empty() {
+        return;
+    }
+    let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
+    let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
+    ui.panel_rect(plate);
+    crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::production_view::Tone;
+    use crate::fog_view::GhostBook;
+    use crate::menu::Item;
+    use crate::production_view::{Line, Part, Tone};
+    use sf_render::CameraConfig;
 
     /// The verdict strip takes the width of its text, and a window too narrow for it makes the text smaller.
     #[test]
@@ -785,55 +984,43 @@ mod tests {
         assert_eq!(px, 20.0);
     }
 
-    fn quads(stats: &HudStats, only_production: bool) -> usize {
-        let mut ui = Ui::new(UiConfig::default());
-        let input = UiInput::default();
-        ui.begin_frame(input, (1280, 720), 1.0);
-        if only_production {
-            crate::production_view::draw_panel(
-                &mut ui,
-                &stats.production,
-                crate::production_view::shipped_look(),
-            );
-        } else {
-            let mut state = crate::sidebar_view::SidebarState::default();
-            draw_panels(&mut ui, &input, stats, &mut state, 4.0, false, None);
-        }
-        ui.draw_list().quad_count()
-    }
-
-    /// At every UI scale of the settings the centred top bar stays left of the sidebar in a 1280-wide
-    /// window (up to 150 %), is what it always was at 100 %, and without a sidebar is unchanged.
-    #[test]
-    fn the_top_bar_does_not_reach_over_the_sidebar() {
-        let side = crate::sidebar_view::shipped_look();
-        let (w, band) = (1280.0_f32, 4.0_f32);
-        for scale in [0.75_f32, 1.0, 1.25, 1.5] {
-            let bar = top_bar_width(w, scale, true) * scale;
-            let column = crate::sidebar_layout::layout(
-                sf_ui::Rect::new(0.0, 0.0, w, 720.0),
-                scale,
-                side,
-                band,
-                true,
-            )
-            .column;
-            assert!(
-                w * 0.5 + bar * 0.5 <= column.x,
-                "scale {scale}: the bar reaches {} and the column starts at {}",
-                w * 0.5 + bar * 0.5,
-                column.x
-            );
-        }
-        assert_eq!(top_bar_width(1280.0, 1.0, true), 520.0);
-        assert_eq!(top_bar_width(1920.0, 1.5, true), 520.0);
-        assert_eq!(top_bar_width(1280.0, 1.5, false), 520.0);
-        // A window too narrow for it does not make it vanish.
-        assert_eq!(top_bar_width(1280.0, 2.0, true), 300.0);
-    }
-
     fn assets() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+    }
+
+    /// A HUD with a baked minimap (as `attach` leaves it, without a GPU).
+    fn hud_with_minimap() -> Hud {
+        let mut hud = Hud::new(&assets());
+        let map = sf_data::map::generate::generate(64, 64, 1);
+        let minimap = Minimap::bake(&map, 64);
+        hud.set_minimap_image(&minimap);
+        hud.minimap = Some(minimap);
+        hud
+    }
+
+    /// One CPU frame of the game's HUD in a window of `size` at DPI factor `dpi`, the pointer at
+    /// `cursor`, `down` pressing the left button; returns nothing, the HUD keeps the frame.
+    fn run(hud: &mut Hud, size: (u32, u32), dpi: f64, input: UiInput, stats: HudStats) {
+        let (views, table) = SimSnapshot::test_views(&[]);
+        let snap = SimSnapshot::of_views(views, table);
+        let mut camera = Camera::new(
+            CameraConfig {
+                map_size: DVec2::new(64.0, 64.0),
+                ..CameraConfig::default()
+            },
+            size.0,
+            size.1,
+        );
+        hud.frame_from(
+            input,
+            size,
+            dpi,
+            &mut camera,
+            &snap,
+            &GhostBook::new(),
+            stats,
+            None,
+        );
     }
 
     /// The structures tab of a Meridian player with everything standing, as the HUD gets it.
@@ -869,16 +1056,22 @@ mod tests {
         }
     }
 
+    /// Runs frames until the pictures have followed the well.
+    fn settle(hud: &mut Hud, size: (u32, u32), dpi: f64, stats: &HudStats) {
+        for _ in 0..=hud_layout::shipped_look().picture_settle_frames {
+            run(hud, size, dpi, UiInput::default(), stats.clone());
+        }
+    }
+
     /// The quads drawn from the sprites (the pictures and their masks) by the HUD's panels.
     fn sprite_quads(hud: &mut Hud, stats: &HudStats) -> usize {
-        let input = UiInput::default();
-        hud.ui.begin_frame(input, (1280, 720), 1.0);
-        hud.draw_panels(&input, stats);
+        run(hud, (1280, 720), 1.0, UiInput::default(), stats.clone());
         hud.ui.draw_list().quads_with(sf_ui::Texture::Sprites)
     }
 
     /// WP11.17g: the game's UI atlas is 1024 x 1024 from the start, with the minimap's slot taken
-    /// before anything else, so it never grows (and its texture is never made again) in a match.
+    /// before anything else, so it does not grow in a match at the usual sizes; the large block of the
+    /// build pictures (big wells) makes it 2048 rows once.
     #[test]
     fn the_game_ui_reserves_1024_square() {
         assert_eq!(ATLAS_ROWS, 1024);
@@ -893,12 +1086,12 @@ mod tests {
     }
 
     /// WP11.17h fix round: the pictures the runner chooses with `set_sidebar_pictures` reach the
-    /// sidebar the HUD draws: two sprite quads (the picture and its tinted mask) per shown item; none
-    /// before a set is chosen.
+    /// deck the HUD draws: two sprite quads (the picture and its tinted mask) per shown item; none
+    /// before a set is chosen. The deck shows up to 16 tiles (WP11.17i).
     #[test]
     fn the_hud_draws_the_pictures_it_was_given() {
         let stats = sidebar_stats();
-        let shown = stats.sidebar.as_ref().unwrap().items.len().min(10);
+        let shown = stats.sidebar.as_ref().unwrap().items.len().min(16);
         let mut hud = Hud::new(&assets());
         assert_eq!(sprite_quads(&mut hud, &stats), 0);
         let report = hud.set_sidebar_pictures_from(
@@ -908,7 +1101,7 @@ mod tests {
         );
         assert_eq!(report, None);
         assert!(hud.sidebar_pictures().is_some());
-        assert_eq!(shown, 10);
+        assert!(shown >= 8, "the structures tab has {shown} items");
         assert_eq!(sprite_quads(&mut hud, &stats), 2 * shown);
     }
 
@@ -923,8 +1116,8 @@ mod tests {
         let faction = sf_data::units::Faction::Meridian;
         let first = hud.set_sidebar_pictures_from(bad, faction, tint);
         assert!(
-            first.is_some_and(|e| e.contains("60x44")),
-            "the file is named"
+            first.is_some_and(|e| e.contains("240x176")),
+            "the master file is named"
         );
         let again =
             hud.set_sidebar_pictures_from(|| panic!("the root is asked for again"), faction, tint);
@@ -933,21 +1126,884 @@ mod tests {
         assert_eq!(sprite_quads(&mut hud, &stats), 0);
     }
 
-    /// The merge of 7460c3b drew the production readout twice (a darker panel, text drawn over
-    /// itself): the panels of a frame lay it out exactly once.
+    /// WP11.17i: the pictures are filtered to the exact size of the tile's well in the window at
+    /// hand and drawn 1:1; a window that changes the well filters them again (no leftover size).
+    #[test]
+    fn the_pictures_follow_the_size_of_the_well() {
+        let stats = sidebar_stats();
+        let mut hud = Hud::new(&assets());
+        let tint = Color(191, 47, 47, 255);
+        let faction = sf_data::units::Faction::Meridian;
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        // 1920 x 1080 at scale 1: full metrics, a 60 x 44 well.
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
+        // 1280 x 720: compact, 52 x 38.
+        settle(&mut hud, (1280, 720), 1.0, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
+        // The picture quads are as big as the well, 1:1: 52 x 38 each.
+        let pics: Vec<Rect> = hud
+            .ui
+            .draw_list()
+            .vertices
+            .chunks_exact(4)
+            .filter(|q| q[0].texture() == sf_ui::Texture::Sprites)
+            .map(|q| {
+                Rect::new(
+                    q[0].pos[0],
+                    q[0].pos[1],
+                    q[2].pos[0] - q[0].pos[0],
+                    q[2].pos[1] - q[0].pos[1],
+                )
+            })
+            .collect();
+        assert!(!pics.is_empty());
+        assert!(pics.iter().all(|r| (r.w, r.h) == (52.0, 38.0)), "{pics:?}");
+        // Back at 1080p, then at scale 1.5 (a 90 x 66 well in a 1920 x 1080 window at 720 logical: compact 78 x 57).
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
+        settle(&mut hud, (1920, 1080), 1.5, &stats);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (78, 57));
+    }
+
+    /// D1 and D2 of the first review: the pictures are read once and then left alone; a window that
+    /// is dragged through many sizes reads nothing until it stands still, and then once.
+    #[test]
+    fn the_pictures_are_read_once_per_size_that_stands_still() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Meridian;
+        let tint = Color(191, 47, 47, 255);
+        let mut hud = Hud::new(&assets());
+        let frame = |hud: &mut Hud, size| {
+            // As the runner does: the choice every frame, then the frame.
+            assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+            run(hud, size, 1.0, UiInput::default(), stats.clone());
+        };
+        for _ in 0..50 {
+            frame(&mut hud, (1920, 1080));
+        }
+        assert_eq!(hud.picture_loads, 1, "50 frames at one size");
+        // Dragged smaller, a step each frame (the HUD shrinks with the window, and its wells).
+        let wells: std::collections::BTreeSet<_> = (0..40)
+            .map(|i| {
+                frame(&mut hud, (780 - 8 * i, 440 - 4 * i));
+                hud.well.last
+            })
+            .collect();
+        assert!(wells.len() > 10, "{wells:?}");
+        assert_eq!(hud.picture_loads, 1, "nothing is read while it moves");
+        assert!(hud.sidebar_pictures().is_some(), "the old size is shown");
+        for _ in 0..50 {
+            frame(&mut hud, (1280, 720));
+        }
+        assert_eq!(hud.picture_loads, 2, "once when it stands still");
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
+    }
+
+    /// D2 of the first review: UI scales 1 to 2 and back at 1080p, 1440p and 4K always end with the
+    /// pictures, and no glyph is dropped for them.
+    #[test]
+    fn a_sweep_of_ui_scales_and_windows_keeps_the_pictures() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Veyran;
+        let mut hud = hud_with_minimap();
+        let tint = Color(191, 47, 47, 255);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.ui.atlas().height(), ATLAS_ROWS, "1080p stays in 1024");
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((2560, 1440), 1.0),
+            ((3840, 2160), 2.0),
+        ] {
+            for scale in [1.0f32, 1.25, 1.5, 2.0, 1.5, 1.25, 1.0] {
+                hud.set_user_scale(scale);
+                settle(&mut hud, size, dpi, &stats);
+                let what = format!("{size:?} dpi {dpi} scale {scale}");
+                let set = hud
+                    .sidebar_pictures()
+                    .unwrap_or_else(|| panic!("{what}"))
+                    .set;
+                assert_eq!(Some(set.asked()), hud.well.settled, "{what}");
+                if set.asked().0 <= 120 {
+                    assert_eq!(set.size(), set.asked(), "{what}: 1:1");
+                }
+                assert!(hud.ui.draw_list().quads_with(sf_ui::Texture::Sprites) > 0);
+                assert_eq!(hud.ui.dropped_glyphs(), 0, "{what}");
+            }
+        }
+    }
+
+    /// D2 of the first review: a set that could not be read is tried again when the well has another
+    /// size, not before; a set that cannot be read again at a new size stays on the tiles.
+    #[test]
+    fn a_failed_set_is_tried_again_at_a_new_size() {
+        let stats = sidebar_stats();
+        let faction = sf_data::units::Faction::Meridian;
+        let tint = Color(191, 47, 47, 255);
+        let bad = || std::env::temp_dir().join("sf_game_no_assets_here");
+        let mut hud = Hud::new(&assets());
+        assert!(hud.set_sidebar_pictures_from(bad, faction, tint).is_some());
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        assert!(hud.sidebar_pictures().is_none(), "the same size: not tried");
+        settle(&mut hud, (1280, 720), 1.0, &stats);
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        assert!(hud.sidebar_pictures().is_some(), "a new size: tried again");
+        // The files are gone when the well changes: the old pictures stay, asked for once.
+        hud.pictures_root = Some(bad());
+        let loads = hud.picture_loads;
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(hud.picture_loads, loads + 1);
+        assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
+    }
+
+    /// S2 and S3 of the first review: a camera move before the first frame, and right after a resize,
+    /// lands in the middle of the play rectangle of the window as it is; without a deck that is the
+    /// middle of the window.
+    #[test]
+    fn a_camera_move_is_centred_for_the_window_as_it_is_now() {
+        let target = DVec2::new(130.0, 120.0);
+        let camera = |size: (u32, u32)| {
+            Camera::new(
+                CameraConfig {
+                    map_size: DVec2::new(256.0, 256.0),
+                    ..CameraConfig::default()
+                },
+                size.0,
+                size.1,
+            )
+        };
+        let lands = |hud: &Hud, size: (u32, u32), deck: bool, play_h: f64| {
+            let mut cam = camera(size);
+            hud.centre_camera(&mut cam, target, size, 1.0, deck);
+            let at = DVec2::new(f64::from(size.0) * 0.5, play_h * 0.5);
+            let got = cam.ground_point(at).unwrap();
+            assert!((got - target).length() < 1.0e-6, "{size:?} {deck}: {got:?}");
+        };
+        let mut hud = hud_with_minimap();
+        assert!(hud.layout().is_none(), "no frame yet");
+        // 1080 less the full deck and its margin, 720 less the compact one.
+        lands(&hud, (1920, 1080), true, 888.0);
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        lands(&hud, (1280, 720), true, 552.0);
+        lands(&hud, (1280, 720), false, 720.0);
+    }
+
+    /// S3 of the first review: the play rectangle leaves out the deck only when the frame draws one
+    /// (a match), not in the crowd scene or a replay, which have none.
+    #[test]
+    fn the_play_rectangle_is_the_whole_window_without_a_deck() {
+        let mut hud = hud_with_minimap();
+        let window = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
+        assert_eq!(hud.layout().unwrap().play, window);
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        assert_eq!(
+            hud.layout().unwrap().play,
+            Rect::new(0.0, 0.0, 1920.0, 888.0)
+        );
+    }
+
+    /// L2 of the first review: the plate of the selection slot is as high as its lines, on the slot's
+    /// lower edge, and a line too wide for a narrow slot goes on in a second row.
+    #[test]
+    fn the_selection_slot_is_as_high_as_its_lines_and_wraps_a_long_one() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let units = HudStats {
+            selected: 5,
+            ..HudStats::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), units);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        // One row of 22 and 5 above and below.
+        let x = slot.center().0;
+        assert!(hud.ui.blocks_pointer_at(x, slot.bottom() - 31.0));
+        assert!(!hud.ui.blocks_pointer_at(x, slot.bottom() - 33.0));
+        let waiting = HudStats {
+            selected: 1,
+            production: vec![Line::new(
+                Part::Status,
+                "Vehicle factory: waiting for credits",
+                Tone::Warn,
+            )],
+            ..HudStats::default()
+        };
+        run(&mut hud, (1280, 720), 1.0, UiInput::default(), waiting);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        let rows = texts_in(&hud, slot);
+        let words: Vec<&str> = rows.iter().map(|(t, _)| t.as_str()).collect();
+        // No "1 selected" over it: the readout begins with the factory's name.
+        assert_eq!(words.join(" "), "Vehicle factory: waiting for credits");
+        assert_eq!(words.len(), 2);
+        assert!(rows.iter().all(|(_, b)| b.right() <= slot.right()));
+    }
+
+    /// The texts that begin in `r`.
+    fn texts_in(hud: &Hud, r: Rect) -> Vec<(String, Rect)> {
+        hud.ui
+            .texts()
+            .filter(|(_, b)| r.contains(b.x, b.y))
+            .map(|(t, b)| (t.to_owned(), b))
+            .collect()
+    }
+
+    /// The shipped definitions' Meridian catalog.
+    fn catalog() -> crate::sidebar::Catalog {
+        crate::sidebar::Catalog::build(
+            &sf_data::units::UnitDefs::embedded(),
+            sf_data::units::Faction::Meridian,
+            crate::sidebar_view::shipped_look(),
+            sf_sim::BuildSpeed::FULL,
+        )
+    }
+
+    /// M1 of the second review: whatever is queued, at every supported size every item of the queue, the
+    /// rally cell and the unit on offer are on the screen, or a row says how many are not. On the drawn
+    /// texts, with the longest unit names of the game, all inside the slot and none over another.
+    #[test]
+    fn a_full_queue_loses_nothing_without_a_word() {
+        let catalog = catalog();
+        let mut units: Vec<(sf_sim::Kind, String)> = catalog
+            .entries()
+            .iter()
+            .filter(|e| !catalog.is_structure(e.kind))
+            .map(|e| (e.kind, e.name.clone()))
+            .collect();
+        units.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
+        let name = |k: sf_sim::Kind| catalog.name_of(k);
+        // The number of items a queue text stands for.
+        let stands_for = |text: &str| -> usize {
+            if let Some(n) = text.strip_prefix('+') {
+                return n.strip_suffix(" more").unwrap().parse().unwrap();
+            }
+            let Some((at, rest)) = text.split_once(". ") else {
+                return 0;
+            };
+            match at.split_once('-') {
+                Some(_) => rest.split_once('x').unwrap().0.parse().unwrap(),
+                None => usize::from(at.parse::<usize>().is_ok()),
+            }
+        };
+        for (size, scale) in [
+            ((1280, 720), 1.0),
+            ((1536, 864), 1.0),
+            ((1920, 1080), 1.0),
+            ((1280, 720), 2.0),
+            ((1536, 864), 2.0),
+            ((1920, 1080), 2.0),
+            ((800, 600), 1.0),
+        ] {
+            for queued in 0..=5usize {
+                for equal in [false, true] {
+                    for (selected, mission) in [(1, false), (1, true), (3, true)] {
+                        let what = format!(
+                            "{size:?} x{scale}, {queued} (equal {equal}), {selected}, mission {mission}"
+                        );
+                        let queue: Vec<_> = (0..queued)
+                            .map(|i| sf_sim::QueueItem {
+                                kind: units[if equal { 0 } else { i }].0,
+                                free: false,
+                            })
+                            .collect();
+                        let view = sf_sim::FactoryView {
+                            front_permille: if queued > 0 { 950 } else { 0 },
+                            front_ticks: if queued > 0 { 300 } else { 0 },
+                            front_paid: if queued > 0 { 1_330 } else { 0 },
+                            status: if queued > 0 {
+                                sf_sim::FactoryStatus::WaitingForMoney
+                            } else {
+                                sf_sim::FactoryStatus::Idle
+                            },
+                            queue,
+                            rally: Some(sf_sim::Cell::new(127, 127)),
+                            repeat: false,
+                        };
+                        let next = Some((units[0].1.as_str(), 1_400, 300));
+                        let stats = HudStats {
+                            selected,
+                            production: crate::production_view::panel_lines(
+                                "vehicle factory",
+                                Some(&view),
+                                next,
+                                &name,
+                            ),
+                            mission_lines: if mission {
+                                vec![
+                                    "Hold the bridge until help is there".to_owned(),
+                                    "Destroy the radar".to_owned(),
+                                ]
+                            } else {
+                                Vec::new()
+                            },
+                            ..sidebar_stats()
+                        };
+                        let mut hud = hud_with_minimap();
+                        hud.ui.record_texts();
+                        hud.set_user_scale(scale);
+                        run(&mut hud, size, 1.0, UiInput::default(), stats);
+                        let slot = hud.layout().unwrap().selection_slot.unwrap();
+                        // The mission lines are drawn first; over the minimap the slot begins under them.
+                        let (above, texts): (Vec<_>, Vec<_>) = {
+                            let mut all = texts_in(&hud, slot);
+                            let starts = |t: &str| {
+                                t.starts_with("3 selected") || t.starts_with("vehicle factory")
+                            };
+                            let at = all.iter().position(|(t, _)| starts(t)).unwrap();
+                            let rest = all.split_off(at);
+                            (all, rest)
+                        };
+                        let words: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
+                        let all = words.join("|");
+                        assert!(all.contains("vehicle factory: "), "{what}: {all}");
+                        // Only at UI scale 2, under long mission lines, is there no room
+                        // for the rally cell and the next unit; the last row counts them too.
+                        let gone = usize::from(!all.contains("rally: (127, 127)"))
+                            + usize::from(!all.contains("next: "));
+                        let small = scale == 2.0 && mission;
+                        assert!(gone == 0 || small, "{what}: {all}");
+                        assert_eq!(
+                            words.iter().map(|t| stands_for(t)).sum::<usize>(),
+                            queued + gone,
+                            "{what}: {all}"
+                        );
+                        assert!(
+                            all.contains("95%") || queued == 0 || gone > 0,
+                            "{what}: {all}"
+                        );
+                        assert_eq!(all.contains("3 selected"), selected == 3, "{what}: {all}");
+                        if size != (1280, 720) && size != (800, 600) && scale == 1.0 {
+                            assert!(!all.contains(" more"), "{what}: {all}");
+                        }
+                        for (i, (text, a)) in texts.iter().enumerate() {
+                            assert!(
+                                a.right() <= slot.right() && a.bottom() <= slot.bottom(),
+                                "{what}: {text} at {a:?} leaves {slot:?}"
+                            );
+                            for (other, b) in texts[i + 1..].iter().chain(&above) {
+                                let meet = a.x < b.right()
+                                    && b.x < a.right()
+                                    && a.y < b.bottom()
+                                    && b.y < a.bottom();
+                                assert!(!meet, "{what}: {text} meets {other}");
+                            }
+                        }
+                        // Under the mission lines, which stand above the slot when it is over the minimap.
+                        for (text, m) in hud.ui.texts() {
+                            if text.starts_with("Destroy") {
+                                assert!(texts.iter().all(|(_, t)| t.y >= m.bottom()), "{what}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// S1 of the second review: the longest lines the notice strip gets stand in it whole at the two
+    /// reference sizes of the compact set and at 1080p: the replay's line, the repair and sale hints
+    /// and every refusal of every structure.
+    #[test]
+    fn the_notice_strip_shows_its_longest_lines_whole() {
+        let catalog = catalog();
+        let structures: Vec<String> = catalog
+            .entries()
+            .iter()
+            .filter(|e| catalog.is_structure(e.kind))
+            .map(|e| e.name.clone())
+            .collect();
+        let look = &crate::menu_look::MenuLook::embedded().replay;
+        let replay = |line: &str, speed: &str| {
+            [
+                ("{speed}", speed),
+                ("{measured}", "19.9x"),
+                ("{at}", "112:40"),
+                ("{total}", "130:00"),
+                ("{tick}", "135200"),
+                ("{view}", "view: whole map"),
+            ]
+            .iter()
+            .fold(line.to_owned(), |l, (from, to)| l.replace(from, to))
+        };
+        let repair = crate::repair_view::shipped_look();
+        let mut lines = vec![
+            replay(&look.line, "max"),
+            replay(&look.line_held, "max"),
+            replay(&look.line_jumping, "max"),
+            replay(&look.line_ended, "max"),
+            repair.hint_repair.clone(),
+            repair.hint_sell.clone(),
+        ];
+        use sf_sim::PlacementError as E;
+        for error in [
+            E::BadTerrain,
+            E::Occupied,
+            E::UnitInTheWay,
+            E::TooFarFromBase,
+            E::ExitBlocked,
+            E::EntityLimit,
+        ] {
+            let words = crate::placement_view::describe(error, &|_| String::new());
+            lines.extend(
+                structures
+                    .iter()
+                    .map(|name| format!("Build {name}: refused, {words}")),
+            );
+        }
+        for size in [(1280, 720), (1536, 864), (1920, 1080)] {
+            for line in &lines {
+                assert!(!line.contains('{'), "{line}");
+                let stats = HudStats {
+                    build_line: Some(line.clone()),
+                    replay: Some(ReplayHud {
+                        line: line.clone(),
+                        verdict: None,
+                    }),
+                    ..sidebar_stats()
+                };
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                run(&mut hud, size, 1.0, UiInput::default(), stats);
+                let whole = hud.ui.texts().filter(|(t, _)| t == line).count();
+                assert_eq!(whole, 2, "{size:?}: {line}");
+            }
+        }
+    }
+
+    /// S2 of the second review: at 1280 x 720 with UI scale 2 the banner of a decided match and its
+    /// buttons are as large as the rest of the HUD, stand clear of every block, and a press on one
+    /// reaches that button and nothing else.
+    #[test]
+    fn the_result_buttons_stand_clear_of_every_block() {
+        for (size, scale) in [
+            ((1280, 720), 2.0),
+            ((1280, 720), 1.0),
+            ((1920, 1080), 2.0),
+            ((800, 600), 1.0),
+        ] {
+            let stats = || HudStats {
+                selected: 1,
+                production: crate::production_view::panel_lines(
+                    "vehicle factory",
+                    None,
+                    Some(("light tank", 700, 200)),
+                    &|_| String::new(),
+                ),
+                notice_line: Some("Game saved".to_owned()),
+                result: Some(sf_sim::MatchResult {
+                    tick: sf_sim::Tick(100),
+                    verdict: sf_sim::Verdict::Won(crate::commands::LOCAL_PLAYER),
+                }),
+                ..sidebar_stats()
+            };
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            hud.set_user_scale(scale);
+            run(&mut hud, size, 1.0, UiInput::default(), stats());
+            let l = hud.layout().unwrap().clone();
+            let menu = crate::menu_look::MenuLook::embedded();
+            let r = &menu.result_buttons;
+            let mut asked = Vec::new();
+            for word in [&menu.words.restart, &menu.words.main_menu] {
+                let label = hud
+                    .ui
+                    .texts()
+                    .find(|(t, _)| *t == word.to_uppercase())
+                    .unwrap()
+                    .1;
+                let (x, y) = label.center();
+                let (w, h) = (f32::from(r.width_px), f32::from(r.height_px));
+                let (w, h) = (w * l.scale, h * l.scale);
+                let button = Rect::new(x - w * 0.5, y - h * 0.5, w, h);
+                let what = format!("{word} at {size:?} x{scale}: {button:?}");
+                assert!(hud.ui.blocks_pointer_at(button.x + 2.0, y), "{what}");
+                assert!(!hud.ui.blocks_pointer_at(button.x - 3.0, y), "{what}");
+                let blocks = [
+                    Some(l.deck),
+                    Some(l.resources),
+                    Some(l.notice),
+                    l.selection_slot,
+                ];
+                for b in blocks
+                    .into_iter()
+                    .flatten()
+                    .chain(l.minimap.map(|m| m.block))
+                {
+                    let clear = button.right() <= b.x
+                        || b.right() <= button.x
+                        || button.bottom() <= b.y
+                        || b.bottom() <= button.y;
+                    assert!(clear, "{what} meets {b:?}");
+                }
+                let mut input = UiInput {
+                    cursor: Some((x, y)),
+                    ..UiInput::default()
+                };
+                input.pressed[0] = true;
+                input.down[0] = true;
+                run(&mut hud, size, 1.0, input, stats());
+                let mut actions = hud.take_menu_actions();
+                assert!(hud.take_sidebar_actions().is_empty(), "{what}");
+                input.pressed[0] = false;
+                input.down[0] = false;
+                input.released[0] = true;
+                run(&mut hud, size, 1.0, input, stats());
+                actions.extend(hud.take_menu_actions());
+                assert!(hud.take_sidebar_actions().is_empty(), "{what}");
+                assert_eq!(actions.len(), 1, "{what}");
+                asked.extend(actions);
+            }
+            assert_eq!(asked, [Item::Restart, Item::MainMenu]);
+            // The strategic icons keep the scale of the settings.
+            assert_eq!(hud.scale(), scale);
+        }
+    }
+
+    /// L4 of the first review: the strip of the minimap block has its title, and the block and the
+    /// deck an accent edge along the top.
+    #[test]
+    fn the_minimap_strip_has_a_title_and_the_blocks_an_accent_edge() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        run(
+            &mut hud,
+            (1280, 720),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        let l = hud.layout().unwrap().clone();
+        let block = l.minimap.unwrap();
+        let (_, title) = hud.ui.texts().find(|(t, _)| *t == "Map").expect("a title");
+        assert!(block.strip.contains(title.x, title.y) && title.bottom() <= block.strip.bottom());
+        assert!(title.right() <= block.toggle.x);
+        let accent = hud.ui.accent_color().to_array();
+        for b in [block.block, l.deck] {
+            let edge = hud.ui.draw_list().vertices.chunks_exact(4).any(|q| {
+                q[0].color == accent && q[0].pos == [b.x, b.y] && q[2].pos == [b.right(), b.y + 2.0]
+            });
+            assert!(edge, "{b:?}");
+        }
+    }
+
+    /// The merge of 7460c3b drew the production readout twice (text drawn over itself): the panels of
+    /// a frame lay it out exactly once, in the selection slot.
     #[test]
     fn the_production_readout_is_drawn_once_per_frame() {
         let stats = HudStats {
             production: vec![
-                ("barracks: rifleman 40%".to_owned(), Tone::Plain),
-                ("vehicle factory: idle".to_owned(), Tone::Accent),
+                Line::new(Part::Status, "barracks: rifleman 40%", Tone::Plain),
+                Line::new(Part::Foot, "vehicle factory: idle", Tone::Accent),
             ],
             ..HudStats::default()
         };
-        let once = quads(&stats, true);
-        assert!(once > 0);
-        assert_eq!(quads(&stats, false), once);
-        // Nothing to show: nothing drawn.
-        assert_eq!(quads(&HudStats::default(), false), 0);
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            stats.clone(),
+        );
+        let slot = hud.layout().unwrap().selection_slot.expect("a slot");
+        let boxes: Vec<Rect> = hud.ui.text_boxes().to_vec();
+        // Two lines, no header (nothing selected): two text boxes, both inside the slot.
+        let in_slot: Vec<_> = boxes
+            .iter()
+            .filter(|b| {
+                b.x >= slot.x
+                    && b.right() <= slot.right()
+                    && b.y >= slot.y
+                    && b.bottom() <= slot.bottom()
+            })
+            .collect();
+        assert_eq!(in_slot.len(), 2, "{boxes:?} in {slot:?}");
+        // Nothing to show: no slot is drawn.
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
+        assert!(!hud.ui.blocks_pointer_at(slot.x + 1.0, slot.y + 1.0));
+    }
+
+    /// The slot says how many are selected, or that an enemy is inspected, in the words of `hud.ron`.
+    #[test]
+    fn the_selection_slot_has_a_header() {
+        for (stats, want) in [
+            (
+                HudStats {
+                    selected: 3,
+                    ..HudStats::default()
+                },
+                "3 selected",
+            ),
+            (
+                HudStats {
+                    inspecting: true,
+                    ..HudStats::default()
+                },
+                "inspecting",
+            ),
+        ] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.bottom() - 2.0));
+            let said: Vec<&str> = hud
+                .ui
+                .texts()
+                .filter(|(_, b)| slot.contains(b.x, b.y) && slot.contains(b.right(), b.bottom()))
+                .map(|(t, _)| t)
+                .collect();
+            assert_eq!(said, [want]);
+        }
+    }
+
+    /// WP11.17i: the player's HUD shows no developer numbers: a frame with every block filled says
+    /// nothing of frames per second, ticks or a unit count (the F1 panel has them).
+    #[test]
+    fn the_player_hud_shows_no_developer_numbers() {
+        let name = |_: sf_sim::Kind| "rifleman".to_owned();
+        let stats = HudStats {
+            selected: 3,
+            build_line: Some("Power plant: choose a place".to_owned()),
+            notice_line: Some("Game saved".to_owned()),
+            production: crate::production_view::panel_lines(
+                "Barracks",
+                None,
+                Some(("rifleman", 100, 60)),
+                &name,
+            ),
+            mission_lines: vec!["Hold the bridge".to_owned()],
+            ..sidebar_stats()
+        };
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let on_tile = UiInput {
+            cursor: Some((1420.0, 960.0)),
+            ..UiInput::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
+        let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
+        // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
+        for word in [
+            "3 selected",
+            "game saved",
+            "map",
+            "structures",
+            "credits 10000",
+        ] {
+            assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
+        }
+        assert!(said.iter().any(|t| t.starts_with("time ")), "the tooltip");
+        for text in &said {
+            for word in ["fps", "tick", "units", "entities"] {
+                assert!(!text.contains(word), "{word}: {text}");
+            }
+        }
+    }
+
+    /// Every block takes the pointer where it is drawn, and nothing beside it does: the open middle,
+    /// both side flanks and the four edge bands are the game's (a click there starts a selection or
+    /// scrolls the camera).
+    #[test]
+    fn a_click_is_the_uis_on_a_block_and_the_games_beside_it() {
+        let stats = HudStats {
+            selected: 2,
+            ..sidebar_stats()
+        };
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((2560, 1440), 1.0),
+            ((3440, 1440), 1.0),
+            ((1920, 1080), 1.5),
+        ] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, dpi, UiInput::default(), stats.clone());
+            let l = hud.layout().unwrap().clone();
+            let blocked = |hud: &Hud, x: f32, y: f32| hud.ui.blocks_pointer_at(x, y);
+            let mm = l.minimap.unwrap();
+            let mut on = vec![l.deck, l.resources, mm.block];
+            // The slot's plate is as high as its one line ("2 selected").
+            let look = crate::production_view::shipped_look();
+            let h = crate::production_view::rows_height(1, look, l.scale);
+            on.extend(
+                l.selection_slot
+                    .map(|s| Rect::new(s.x, s.bottom() - h, s.w, h)),
+            );
+            for r in &on {
+                for (x, y) in [r.center(), (r.x, r.y), (r.right() - 1.0, r.bottom() - 1.0)] {
+                    assert!(blocked(&hud, x, y), "{size:?} {dpi}: ({x}, {y}) in {r:?}");
+                }
+                // One pixel beside the block is not blocked, unless another block is there.
+                for (x, y) in [
+                    (r.x - 1.0, r.center().1),
+                    (r.right(), r.center().1),
+                    (r.center().0, r.y - 1.0),
+                    (r.center().0, r.bottom()),
+                ] {
+                    if !on.iter().any(|o| o.contains(x, y)) {
+                        assert!(
+                            !blocked(&hud, x, y),
+                            "{size:?} {dpi}: ({x}, {y}) beside {r:?}"
+                        );
+                    }
+                }
+            }
+            // The open middle, the flanks and the edge bands.
+            let (w, h) = (size.0 as f32, size.1 as f32);
+            let slot_right = l.selection_slot.map_or(mm.block.right(), |s| s.right());
+            let mid = (slot_right + l.deck.x) * 0.5;
+            for (x, y) in [
+                (mid, h - 40.0),
+                (mid, h * 0.5),
+                (2.0, h * 0.5),
+                (w - 3.0, h * 0.5),
+                (w * 0.5, 2.0),
+                (w * 0.5, h - 2.0),
+                (w - 1.0, l.deck.y + 4.0),
+                (l.deck.x + 4.0, h - 1.0),
+                (1.0, mm.block.y + 4.0),
+                (mm.block.x + 4.0, h - 1.0),
+                (w - 1.0, 1.0),
+            ] {
+                assert!(
+                    !blocked(&hud, x, y),
+                    "{size:?} {dpi}: ({x}, {y}) must be the game's"
+                );
+            }
+        }
+    }
+
+    /// The dots toggle lives in the minimap's strip (the id it had in the top bar), blocks the
+    /// pointer, and a click flips it.
+    #[test]
+    fn the_dots_toggle_is_in_the_minimap_strip_and_a_click_flips_it() {
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
+        let toggle = hud.layout().unwrap().minimap.unwrap().toggle;
+        let strip = hud.layout().unwrap().minimap.unwrap().strip;
+        assert!(
+            strip.contains(toggle.x, toggle.y)
+                && strip.contains(toggle.right() - 1.0, toggle.bottom() - 1.0)
+        );
+        assert!(hud.show_dots);
+        let (x, y) = toggle.center();
+        let press = UiInput {
+            cursor: Some((x, y)),
+            down: [true, false, false],
+            pressed: [true, false, false],
+            ..UiInput::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, press, HudStats::default());
+        let release = UiInput {
+            cursor: Some((x, y)),
+            released: [true, false, false],
+            ..UiInput::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, release, HudStats::default());
+        assert!(!hud.show_dots, "a click on the toggle turns the dots off");
+    }
+
+    /// The notice strip: every line of it, however long, is drawn, and stays between the two top
+    /// clusters and clear of the other blocks.
+    #[test]
+    fn the_notice_strip_stays_between_the_top_clusters() {
+        let long = " and a very long reason why this place will not do".repeat(4);
+        let stats = HudStats {
+            build_line: Some(format!("Power plant: choose a place{long}")),
+            notice_line: Some(format!("Game saved{long}")),
+            replay: Some(ReplayHud {
+                line: format!("REPLAY 4x (3.6x) - 12:40 / 30:00{long}"),
+                verdict: None,
+            }),
+            mission_lines: vec!["Hold the bridge until the convoy has passed".to_owned()],
+            ..sidebar_stats()
+        };
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((1280, 720), 1.5),
+            ((800, 600), 1.0),
+            ((3440, 1440), 1.0),
+        ] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            run(&mut hud, size, dpi, UiInput::default(), stats.clone());
+            let l = hud.layout().unwrap().clone();
+            let others = [l.resources, l.deck, l.minimap.unwrap().block, l.mission];
+            for start in ["REPLAY", "Power plant", "Game saved"] {
+                let (text, t) = hud
+                    .ui
+                    .texts()
+                    .find(|(t, _)| t.starts_with(start))
+                    .unwrap_or_else(|| panic!("{size:?}: {start} is not drawn"));
+                assert!(text.ends_with("..."), "{size:?}: {text}");
+                assert!(
+                    t.x >= l.notice.x && t.right() <= l.notice.right(),
+                    "{size:?}: {t:?} outside {:?}",
+                    l.notice
+                );
+                for o in &others {
+                    assert!(
+                        !(t.x < o.right()
+                            && o.x < t.right()
+                            && t.y < o.bottom()
+                            && o.y < t.bottom()),
+                        "{size:?}: {t:?} meets {o:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The runner chooses the build pictures every frame it has a catalog: without that call the
+    /// deck shows coloured tiles (the pin of WP11.17h's open point).
+    #[test]
+    fn the_runner_calls_set_sidebar_pictures_before_it_builds_the_hud() {
+        let src = include_str!("runner.rs").replace("\r\n", "\n");
+        let call = src
+            .find("self.hud.set_sidebar_pictures(local_faction(), tint);")
+            .expect("the runner chooses the pictures of the local faction");
+        let frame = src
+            .find("\n            .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);")
+            .expect("the runner builds the HUD frame");
+        assert!(
+            call < frame,
+            "the pictures are chosen before the frame is built"
+        );
+        let guard = src[..call].rfind("if self.catalog.is_some()").unwrap();
+        assert!(call - guard < 300, "inside the catalog check");
     }
 }
