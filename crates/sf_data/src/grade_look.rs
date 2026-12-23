@@ -350,8 +350,8 @@ mod tests {
         }
         // The looks of WP11.18a, all with the same tone curve.
         let c = look.preset("clear_day").unwrap();
-        assert_eq!(curve(c), [-0.3, -0.02, 0.0, 1.12, 1.0, 0.3, 1.23, 1.12]);
-        assert_eq!(band(c), [95.0, 100.0, -6.0, 0.61]);
+        assert_eq!(curve(c), [-0.3, 0.0, 0.0, 1.10, 1.0, 0.3, 1.18, 1.0]);
+        assert_eq!(band(c), [95.0, 100.0, -4.0, 0.8]);
         assert_eq!(film(c), [0.0, 0.0, 0.14, 0.5, 0.02]);
         assert_eq!(c.shadow_tint, [-0.008, 0.0, 0.012]);
         assert_eq!(c.highlight_tint, [0.010, 0.005, -0.008]);

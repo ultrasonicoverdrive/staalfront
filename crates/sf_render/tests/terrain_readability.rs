@@ -1054,7 +1054,7 @@ fn graded_readability_report() {
 /// WP11.18a: the HSV saturation of the graded grass in the looks of 2026, pinned. They take their mood from the light
 /// and not from grey, so the rule that a look mutes the grass to 85 % of the neutral one is for the older looks only.
 const GRASS_SATURATION: [(&str, f64); 3] = [
-    ("clear_day", 0.614),
+    ("clear_day", 0.556),
     ("low_dusk", 0.644),
     ("grey_day", 0.636),
 ];
@@ -1201,14 +1201,26 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
-        // WP11.18a: the ground keeps 0.22 of the sun and a unit 0.34. More bodies than in `day` (88 against 73), all of
-        // them drab men and hulls on dark ground; no close share and no stripe is under its limit any more (4 and 11).
-        // The muted, earthy grass costs cases on grass (6 -> 20) and the contrast wins them back on the photo bridge.
-        ("clear_day", "body mean on bridge_photo", 11),
-        ("clear_day", "body mean on grass", 20),
-        ("clear_day", "body mean on grass_photo", 20),
-        ("clear_day", "body mean on ore0_tile", 25),
-        ("clear_day", "body mean on water", 12),
+        // WP11.18a: the ground keeps 0.28 of the sun and a unit 0.34. 85 + 3 + 10 cases against 73 + 4 + 11 in `day`: drab
+        // men and hulls on dark ground, and the two colour-blind stripes of `day`. The grass is as muted as in `day`.
+        ("clear_day", "body mean on bridge_photo", 33),
+        ("clear_day", "body mean on grass", 8),
+        ("clear_day", "body mean on grass_photo", 8),
+        ("clear_day", "body mean on ore0_tile", 23),
+        ("clear_day", "body mean on water", 13),
+        ("clear_day", "close share on grass", 1),
+        ("clear_day", "close share on grass_photo", 1),
+        ("clear_day", "close share on ore0_tile", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore0", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
+        ("clear_day", "stripe [204, 121, 167] on rock", 1),
+        ("clear_day", "stripe [204, 121, 167] on rock_photo", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore2_tile", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3_photo", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3_tile", 1),
         // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
         ("low_dusk", "body mean on bridge_photo", 20),
@@ -1745,7 +1757,7 @@ const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     ("overcast", 6.12),
     ("dusk", 10.24),
     // The looks of WP11.18a.
-    ("clear_day", 6.41),
+    ("clear_day", 6.53),
     ("low_dusk", 8.12),
     ("grey_day", 4.75),
 ];

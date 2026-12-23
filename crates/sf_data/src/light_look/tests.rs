@@ -271,7 +271,7 @@ fn the_shipped_sun_shadows_are_pinned() {
     for old in ["neutral", "day", "overcast", "dusk"] {
         assert_eq!(g(old), None, "{old}");
     }
-    assert_eq!(g("clear_day"), Some((0.78, 6.0)));
+    assert_eq!(g("clear_day"), Some((0.72, 6.0)));
     assert_eq!(g("low_dusk"), Some((0.56, 9.0)));
     assert_eq!(g("grey_day"), Some((0.50, 14.0)));
 }
@@ -296,7 +296,7 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
     assert!(e.contains("overcast") && e.contains("softness"), "{e}");
     // The ground's own numbers (WP11.18a) have their own ranges.
     let e = bad(
-        "(strength: 0.78, softness: 6.0)",
+        "(strength: 0.72, softness: 6.0)",
         "(strength: 1.1, softness: 6.0)",
     );
     assert!(
@@ -304,8 +304,8 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
         "{e}"
     );
     let e = bad(
-        "(strength: 0.78, softness: 6.0)",
-        "(strength: 0.78, softness: 17.0)",
+        "(strength: 0.72, softness: 6.0)",
+        "(strength: 0.72, softness: 17.0)",
     );
     assert!(
         e.contains("clear_day") && e.contains("shadow.ground.softness"),

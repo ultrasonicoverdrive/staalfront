@@ -121,19 +121,20 @@
             look: (
                 tone: Some((pre_exposure: 0.0, knee: 0.76, desat: 0.15)),
                 exposure: -0.3,
-                temperature: -0.02,
+                temperature: 0.0,
                 tint: 0.0,
-                slope: 1.12,
+                slope: 1.10,
                 toe: 1.0,
                 shoulder: 0.3,
-                white_point: 1.23,
-                saturation: 1.12,
+                white_point: 1.18,
+                saturation: 1.0,
                 // The grass (hue 73) lies in the middle of this band, the road and the ore (under 45) outside it: the grass
-                // is muted to the colour it has in `day`, a little warmer, and the rest keeps its saturation.
+                // is muted to the colour it has in `day` and the rest keeps its saturation. Above 1 the saturation makes a kink
+                // that the 33-step table of the shader cannot follow (`grade_gpu.rs` allows 2 of 255).
                 green_centre: 95.0,
                 green_width: 100.0,
-                green_hue_shift: -6.0,
-                green_saturation: 0.61,
+                green_hue_shift: -4.0,
+                green_saturation: 0.8,
                 bleach: 0.0,
                 shadow_tint: (-0.008, 0.0, 0.012),
                 highlight_tint: (0.010, 0.005, -0.008),

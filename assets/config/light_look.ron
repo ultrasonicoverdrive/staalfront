@@ -127,7 +127,7 @@
                 team_saturation: 0.9,
                 team_value: 0.95,
             ),
-            shadow: (strength: 0.66, softness: 1.0, ground: Some((strength: 0.78, softness: 6.0))),
+            shadow: (strength: 0.66, softness: 1.0, ground: Some((strength: 0.72, softness: 6.0))),
             haze: (colour: (0.14, 0.15, 0.18), sun_tint: (0.38, 0.35, 0.30)),
             bloom: (strength: 0.8, gain: 2.5),
         ),

@@ -61,24 +61,25 @@ and a team colour muted to 0.9 saturation and 0.95 value. They were tuned for re
 bit. They differ in three things: a stronger sun against a darker, bluer sky (light over 1 is allowed now, the grade's tone curve rolls it off:
 `grade_look.md`), a shadow on the ground that is deeper and softer than the one on units (`shadow_look.md`), and no war-grade greying. `low_dusk` is
 another time of day and not a yellow day: the sun stands at 21 degrees, shadows are 2.59 m per metre of height against 1.26 by day
-(`the_low_dusk_is_another_time_of_day_than_the_clear_day`), and the sunlit road and rock differ by dE 9.3 and 9.9 from those of `clear_day`
+(`the_low_dusk_is_another_time_of_day_than_the_clear_day`), and the sunlit road and rock differ by dE 12.6 and 10.1 from those of `clear_day`
 (`the_sunlit_road_and_rock_of_the_low_dusk_are_not_those_of_the_clear_day`, at least 9). New presets stand at the end of the file, so the order and
 the F1 button's cycle of the older ones are unchanged.
 
 | | sunlit body dE (limit 12) | under the occlusion's floor 0.85 | stripes (limit 30), sun / floor |
 |---|---|---|---|
-| `clear_day` | 17.1 | 15.9 | 36.6 / 34.1 |
+| `clear_day` | 15.1 | 14.3 | 32.5 / 30.3 |
 | `low_dusk` | 15.3 | 14.4 | 32.6 / 31.7 |
 | `grey_day` | 13.5 | 12.6 | 32.3 / 30.5 |
 
 The team colours on structures (`structures_v6.rs`, `TEAM_DE`) lie further apart than in the look each follows, but for the upright faces of
-`low_dusk` (4.23 against 4.53). The grass keeps more colour than the older looks allow (saturation 0.614, 0.644, 0.636; the rule of at most 85 %
+`low_dusk` (4.23 against 4.53). The grass keeps more colour than the older looks allow (saturation 0.556, 0.644, 0.636; the rule of at most 85 %
 of the neutral grass is for the older looks, the new ones are pinned): the grass texture is a fresh green, and less
 colour on the grass alone costs cases in the shade.
 
-In `clear_day` the grass is as muted as in `day` and a little warmer: mean colour of plain grass in the game's picture (map m1, zoom 0.30)
-`day` (79, 89, 44), HSV saturation 0.504; `clear_day` (83, 88, 45), 0.494. The green band of its grade is centred on 95 for that (the grass has hue 73;
-the road and the ore lie outside the band), and more contrast and overall saturation give units and team colours back what the greens lose.
+In `clear_day` the grass is as muted as in `day`: mean colour of plain grass in the game's picture (map m1, zoom 0.30)
+`day` (79, 89, 44), HSV saturation 0.504; `clear_day` (80, 88, 44), 0.503. The green band of its grade is centred on 95 for that (the grass has hue 73;
+the road and the ore lie outside the band). An overall saturation above 1 would
+win back cases in the shade, but it makes a kink in the grade that the 33-step table on the graphics card misses by up to 21 of 255.
 
 ## Readability under the shipped looks
 
