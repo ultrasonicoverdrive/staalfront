@@ -177,7 +177,7 @@ fn a_shown_shot_slides_the_drawn_muzzle_back_and_it_returns() {
 /// start of the sandbox, and the share of the capacity once one has mined.
 #[test]
 fn the_default_game_fills_the_bins_of_its_harvesters() {
-    let mut r = runner("--sandbox");
+    let mut r = runner("--sandbox --harvest");
     step_to(&mut r, 3);
     let miner = view_of(&r, "harvester");
     r.build_units(0.0, 0.0, None);
