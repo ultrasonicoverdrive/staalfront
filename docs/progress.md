@@ -1029,8 +1029,8 @@ in the numbers above).
 * **Bug.** A two-sector leg was cut at the first cell inside the far sector. When that cell lay in a pocket of the far
   sector (a run of border cells the portal graph prices high, walled in on the far side), the next leg searched only the
   far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
-* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
-  state, save tag or checksum field.
+* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector, and a leg that ends in a dip goes
+  on from there (next point). No new state, save tag or checksum field.
 * **A ring that fills in a dip.** A leg may now pass through a pocket of the far sector and come back. If the ring (8
   waypoints) filled up there, the next refill found the frontier in the far sector with the crossing's portals still on
   the path and asked for a replan. `next_leg` now goes on with the same leg from there. Measured on random maps with a
@@ -5572,3 +5572,29 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   frames were smaller. No tank flash was caught (the screenshot comes after its 0.14 s), so there is no tank picture.
 * **Gap.** The hit height of 0.6 m is unchanged: the spark is still born inside the legs, only too small to light the
   ground. Moving it up is a placement change for every hit and was left.
+
+### WP13.3c note: saves keep their order (`wp/13.3c-save-order`)
+
+* **Found.** `a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot` failed once in the Windows CI of `main`
+  (run 51215988903): the autosave was queued before the quick save that was asked for first.
+* **Cause.** `poll_files` looked at each waiting ask in turn. When the sim thread answered two asks between two of those
+  looks, the later one was taken this frame and the earlier one the next. With two quick saves the older file was then
+  written last and stayed.
+* **Fix.** Once an ask still waits, the later ones wait too. No change to the save format or to `sf_sim`.
+
+### WP0.114b note: shared test fixtures (`wp/0.114b-test-fixtures`)
+
+* **What.** Test files only (`haze_gpu.rs`, `ao_gpu.rs`, `terrain_readability.rs`). A test that drew several pictures
+  on renderers that differ only in settings now draws them on one renderer and ends with a bookend: its first picture
+  again, bit for bit (`render_checked(..).pixels == first.pixels`). `terrain_readability` reads each model, the photo
+  tiles and the terrain textures once per program (`load`, `photo_set`, `terrain_texels`).
+* **Where the plan and the code differ.** The plan lists `terrain_readability` models as keyed by path in a map; done
+  as such, but the leaked `&'static LoadedModel` is CPU data only (no device slot). The plan's 16 renderers of the
+  live-change test come down to 4, not fewer: a transition needs a renderer that drew with the old samples or size
+  first, so one per setup. A shared renderer is never in a `static` (the slot of the process, see `tufts_gpu.rs::device`);
+  every one lives in its test and drops at its end.
+* **Not changed.** `a_dust_disc_is_whole_and_lies_on_the_ground` (2 renderers, under 5 s to win), `ao_gpu::flat_ground_*`
+  (under 5 s), `with_both_the_haze_...` (cheap scene renderers), `look_reload` and the "same clock" tests (the fresh
+  renderer is what they compare). The `sf_game` `runner::` tests of `game-lib-runner`: see the PR body; none is a fixture.
+* **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
+  `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.

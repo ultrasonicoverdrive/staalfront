@@ -599,6 +599,10 @@ fn the_edge_of_a_unit_standing_before_a_dark_foot_keeps_its_value() {
         boxed(0.0, 0.0, 1.6, 1.2, 1.6),
         boxed(0.0, 1.7, 0.5, 1.2, 0.5),
     ];
+    // One renderer draws every picture (its setup is most of the run time); the first picture is drawn again at the
+    // end and must be the same bit for bit.
+    let mut r = scene(&objects, view(Vec3::ZERO, 14.0, 45.0), None, false);
+    let mut first_shot: Option<Rgba8> = None;
     for (name, ao) in [
         ("shipped", look()),
         (
@@ -612,8 +616,14 @@ fn the_edge_of_a_unit_standing_before_a_dark_foot_keeps_its_value() {
         let mut foot = 1.0_f32;
         for step in 0..4 {
             let vp = view(Vec3::new(step as f32 * 0.012, 0.0, 0.0), 14.0, 45.0);
-            let img = ao_image(&objects, vp, ao, 1);
-            let plain = render_checked(&mut scene(&objects, vp, None, false));
+            r.set_view_proj(vp);
+            r.set_ao(Some(ao)).expect("the occlusion is taken");
+            r.set_ao_debug(true);
+            let img = render_checked(&mut r);
+            first_shot.get_or_insert_with(|| img.clone());
+            r.set_ao(None).expect("the occlusion is off");
+            r.set_ao_debug(false);
+            let plain = render_checked(&mut r);
             save(
                 &format!("ao_only_pair_{}.png", name.replace(' ', "_")),
                 &img,
@@ -640,6 +650,14 @@ fn the_edge_of_a_unit_standing_before_a_dark_foot_keeps_its_value() {
             "{name}: the unit's edge is dimmed by the foot behind it: {worst}"
         );
     }
+    // The bookend: the first picture again is the first picture, bit for bit.
+    r.set_view_proj(view(Vec3::ZERO, 14.0, 45.0));
+    r.set_ao(Some(look())).expect("the occlusion is taken");
+    r.set_ao_debug(true);
+    assert!(
+        render_checked(&mut r).pixels == first_shot.expect("a first picture").pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
+    );
 }
 
 #[test]

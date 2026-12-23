@@ -19,6 +19,7 @@ use super::writer::{Gate, SaveWriter};
 use super::*;
 use crate::menu::Item;
 use crate::quick_save::Kind;
+use crate::runner::quick_save::PendingFile;
 
 /// How a gated writer worked: the threads that wrote, and whether the last write was complete.
 #[derive(Default)]
@@ -177,6 +178,39 @@ fn a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot() {
     assert_eq!(tick_of(&f.quick_path()), 200, "the later quick save stays");
     assert_eq!(tick_of(&f.auto_path(0)), 100);
     assert_eq!(tick_of(&f.auto_path(1)), 200);
+}
+
+/// Saves are queued in the order they were asked for, whichever answer is there first: a save that is answered
+/// does not pass an earlier one that still waits (WP13.3c; else the older of two quick saves is written last).
+#[test]
+fn an_answered_save_does_not_pass_an_earlier_one_that_waits() {
+    let d = dir("writer_order");
+    let mut r = game("--match m1_ai", &d, 0);
+    let gate = Gate::closed();
+    gated(&mut r, &gate);
+    step_to(&mut r, 100);
+    // The first ask is answered at tick 200 only, the second one before the next tick.
+    r.pending_files.push(PendingFile {
+        request: r.sim.request_save_at(Tick(200)),
+        kind: Kind::Quick,
+    });
+    r.request_file(Kind::Auto);
+    step_to(&mut r, 150);
+    r.poll_files();
+    assert_eq!(r.writer.in_flight(), 0, "the second waits for the first");
+    assert_eq!(r.pending_files.len(), 2);
+    step_to(&mut r, 200);
+    until_queued(&mut r);
+    let f = files(&r);
+    assert_eq!(
+        r.writer.paths_in_flight(),
+        [f.quick_path(), f.auto_path(0)],
+        "in the order they were asked for"
+    );
+    gate.open();
+    assert!(until_written(&mut r).iter().all(Result::is_ok));
+    assert_eq!(tick_of(&f.quick_path()), 200);
+    assert_eq!(tick_of(&f.auto_path(0)), 100);
 }
 
 /// A scene change waits for the write: when it returns the file is whole, the result is told, nothing is in flight.
