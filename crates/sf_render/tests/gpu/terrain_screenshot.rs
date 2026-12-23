@@ -204,6 +204,20 @@ fn typed_map_shows_every_terrain_type() {
     assert!(seen_close.iter().filter(|&&n| n >= 1).count() >= 3);
 }
 
+/// The mean colour of the pixels up to `reach` from `(x, y)`.
+fn mean_round(img: &Rgba8, x: u32, y: u32, reach: u32) -> [u8; 4] {
+    let (mut sum, mut n) = ([0_u32; 4], 0);
+    for v in y.saturating_sub(reach)..=(y + reach).min(img.height - 1) {
+        for u in x.saturating_sub(reach)..=(x + reach).min(img.width - 1) {
+            for (s, p) in sum.iter_mut().zip(img.pixel(u, v)) {
+                *s += u32::from(p);
+            }
+            n += 1;
+        }
+    }
+    sum.map(|s| (s / n) as u8)
+}
+
 /// The middle of each cell of the terrain layer that is in view has its
 /// type's colours (the middle of a cell stays pure, the borders are 2 m soft;
 /// the test map's relief is gentle, so shading only scales them). Ground types
@@ -225,7 +239,12 @@ fn check_cell_colours(map: &Map, img: &Rgba8, c: &Camera, seen: &mut [usize; 6])
             let Some((px, py)) = project(c, Vec3::new(mx as f32, h, mz as f32)) else {
                 continue;
             };
-            let p = img.pixel(px, py);
+            // Ore is earth with pieces of rock in it (WP11.11j4a), so one pixel may be either: the mean over the
+            // 2 m round the middle is what is brown.
+            let p = match project(c, Vec3::new(mx as f32 + 1.0, h, mz as f32)) {
+                Some((qx, _)) if name == "ore" => mean_round(img, px, py, qx.abs_diff(px)),
+                _ => img.pixel(px, py),
+            };
             let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
             let ok = match name {
                 // WP11.6e: dark olive, green level with red (a shaded slope can tip it a few

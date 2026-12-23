@@ -118,7 +118,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **The minimap** (WP2.3) draws every cell in one flat colour of its type, taken from the
   same look: `minimap: (r, g, b)` if the entry names one, otherwise its base `color`. The
   look is the one source of a type's colour; the gameplay table `terrain_types.ron` has
-  none. Only ore names a minimap colour (114, 100, 108 since WP11.11j4a): its base is the brown ground under
+  none. Only ore names a minimap colour (112, 100, 106 since WP11.11j4a): its base is the brown ground under
   the stone, the minimap colour is near the mean of the texture. Tests in
   `sf_render::terrain_look` hold that every minimap colour lies within 40 (RGB distance)
   of the mean of its look's texture, that every pair is at least 50 apart, and that each

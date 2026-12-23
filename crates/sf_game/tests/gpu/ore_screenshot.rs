@@ -96,9 +96,19 @@ fn patch(img: &Rgba8, (x, y): (u32, u32), r: u32) -> [f32; 3] {
     sum.map(|s| s / n)
 }
 
-/// How cool a colour is: blue over red. The rock is blue-grey and the earth brown, so it rises with the fill.
-fn cool(c: [f32; 3]) -> f32 {
-    c[2] / c[0]
+/// How cool `cells` look: the blue over the red of their mean colour. The rock is blue-grey and the earth brown, so
+/// it rises with the fill.
+fn coolness(img: &Rgba8, camera: &Camera, cells: &[Cell]) -> f32 {
+    let mut sum = [0.0_f32; 3];
+    for &c in cells {
+        for (s, v) in sum
+            .iter_mut()
+            .zip(patch(img, project(camera, c, 0.0), PATCH))
+        {
+            *s += v;
+        }
+    }
+    sum[2] / sum[0]
 }
 
 struct Scene {
@@ -195,7 +205,6 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
 
     // 1. Tick 0: every cell holds 120 of 160 (75 percent): the top level.
     assert!(field.iter().all(|&c| scene.layer_of(c) == full));
-    let ground = 0.0_f32; // the playfield is flat
     let full_pic = scene.picture();
     save("tick-00000-full", &full_pic, &scene.minimap);
 
@@ -229,18 +238,17 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         .expect("an east cell at the low level");
     assert_eq!(scene.layer_of(probe_west), empty);
     let _ = mid;
-    let c_empty = cool(patch(
-        &half_pic,
-        project(&scene.camera, probe_west, ground),
-        PATCH,
-    ));
-    let c_full = cool(patch(
-        &full_pic,
-        project(&scene.camera, probe_west, ground),
-        PATCH,
-    ));
+    // The cells that hold nothing now, all of them: a single cell may show more or less rock than its share.
+    let emptied: Vec<Cell> = west
+        .iter()
+        .copied()
+        .filter(|&c| scene.world.ore_at(c) == 0)
+        .collect();
+    let c_empty = coolness(&half_pic, &scene.camera, &emptied);
+    let c_full = coolness(&full_pic, &scene.camera, &emptied);
+    println!("blue over red: empty {c_empty:.3}, full {c_full:.3}");
     assert!(
-        c_full > c_empty + 0.05,
+        c_full > c_empty + 0.03,
         "an emptied cell is warmer than it was when full: blue over red {c_empty} against {c_full}"
     );
     // The minimap shows it too: the pixel of an emptied cell is the level 0 colour (under the
@@ -271,14 +279,10 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     let amount = scene.world.ore_at(probe_west);
     assert!((79..=81).contains(&amount), "regrown to {amount}");
     assert_eq!(scene.layer_of(probe_west), mid);
-    let c_grown = cool(patch(
-        &grown_pic,
-        project(&scene.camera, probe_west, ground),
-        PATCH,
-    ));
+    let c_grown = coolness(&grown_pic, &scene.camera, &emptied);
     println!("blue over red: empty {c_empty:.3}, regrown {c_grown:.3}, full {c_full:.3}");
     assert!(
-        c_grown > c_empty + 0.02 && c_grown < c_full,
+        c_grown > c_empty + 0.01 && c_grown < c_full - 0.01,
         "a regrown cell lies between empty and full: {c_empty} {c_grown} {c_full}"
     );
     let _ = (looks, full);
