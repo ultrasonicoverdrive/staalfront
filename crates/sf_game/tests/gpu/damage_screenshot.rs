@@ -496,6 +496,19 @@ impl Scene {
     }
 }
 
+/// Pixels that differ at all between the two pictures inside `rect` (WP11.11k3a: the haze test counts these, not the
+/// visibly changed ones: the day haze colour is dark now, so the 24 levels of `changed` no longer tell a hazed
+/// pixel from a clear one; a clear pixel is bit for bit the one without haze).
+fn differing(a: &Rgba8, b: &Rgba8, rect: [u32; 4]) -> usize {
+    let mut n = 0;
+    for y in rect[1]..=rect[3] {
+        for x in rect[0]..=rect[2] {
+            n += usize::from(a.pixel(x, y) != b.pixel(x, y));
+        }
+    }
+    n
+}
+
 /// Pixels that differ visibly between the two pictures inside `rect`.
 fn changed(a: &Rgba8, b: &Rgba8, rect: [u32; 4]) -> usize {
     let mut n = 0;
@@ -1007,7 +1020,7 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
     save(&format!("haze_power_plant_top_on_tick{tick}.png"), &on_fx);
     let body = scene.crop(&cam, plant, 6.0);
     let area = ((body[2] - body[0] + 1) * (body[3] - body[1] + 1)) as usize;
-    let hazed = changed(&off, &on, body);
+    let hazed = differing(&off, &on, body);
     let at = scene
         .anchor_px(&cam, plant, "fx_smoke")
         .expect("the damaged model has fx_smoke_0");
@@ -1016,9 +1029,10 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
         "plant at y {:.0} of {H}: {hazed} of {area} px of its box hazed, smoke near fx_smoke {smoke} px",
         top(&cam).unwrap()
     );
-    // The box is the structure and the ground round it. Measured: 8901 of 11700 (0.76; the darkest pixels change by
-    // less than the 24 levels `changed` counts); with the structure drawn with the units' clear (the mutation
-    // `slot.hazed = 0`) its own pixels stay as they were: see docs/rules/haze_look.md.
+    // The box is the structure and the ground round it. Measured (WP11.11k3a, day colours (0.14, 0.15, 0.18)): 11679 of
+    // 11700 pixels differ (the first version counted a change of over 24 levels: 8901, 0.76, with the old colours, 3632
+    // with the new, which is why it counts any change now); with the structure drawn with the units' clear (the mutation
+    // `slot.hazed = 0`) only 2326 differ, the ground round it: see docs/rules/haze_look.md.
     assert!(
         hazed as f32 > 0.65 * area as f32,
         "the structure is not hazed: {hazed} of {area}"
