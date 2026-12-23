@@ -245,9 +245,21 @@ PLAN.md).
 - **CI groups (WP0.114):** the job `test` of `ci.yml` is cut in groups that run side by side; every test target
   runs in exactly one of them, and `scripts/check_ci_groups.py` (CI lint) fails otherwise. It also refuses
   what would hide a missing or red test (another step condition than the group, `continue-on-error`, a matrix
-  `exclude`) and checks that the release and smoke commands still stand there word for word. A new crate lands in
-  `rest`, a new sf_game test program in `game-tests`, a new sf_headless one in `headless-rest`: nothing to edit.
-  Giving a package its own group: add the group, its `include` line and its step, and one `--exclude` in `rest`.
+  `exclude`) and checks that the release and smoke commands still stand there word for word (the three release
+  steps of sf_math, sf_data and sf_sim stand in the job `headless`, which runs on both systems for every PR).
+  A new crate lands in `rest`, a new sf_headless test program in `headless-rest`: nothing to edit. A new sf_game
+  test program must be named in the `game-tests` line (`gpu` has its own group `game-gpu`, so `--test '*'` is gone);
+  the lint says so when it is not. Giving a package its own group: add the group, its `include` line and its
+  step, and one `--exclude` in `rest`. A group may take half of a package's tests by name (`-- X` and
+  `-- --skip X`, the same substring match: `model-gen-structures` and `model-gen` for `structures_`, `game-lib-runner` and
+  `game-lib-rest` for `runner::`); every such step ends in `| bash scripts/ci-min-tests.sh N` (with `shell: bash`),
+  which fails when fewer than N tests passed, so a filter that matches nothing is a red job, not a green empty one.
+  N is about half of what the step runs; lower it by hand when tests are removed on purpose.
+  Cache families (`cache:` in the matrix; one group per family saves, on a push only): `workspace` (`rest`, smoke),
+  `render`, `model-gen`, `game`, `headless-rest`. Cargo unifies features per command, so a group that builds
+  with `-p X` needs a family of its own when its feature set differs from the saver's: `-p sf_render` and
+  `-p sf_model_gen` differ from `rest` and from each other on Linux (WP0.114f; `cargo tree -e features -f '{p}[{f}]'
+  --target <triple>` for each command and compare), and the dependencies were rebuilt although the cache matched.
   A changed layout is proved with `scripts/ci_times.py --counts` on the job logs of two runs: the same tests ran.
   Linux packages are installed by `scripts/ci-apt-install.sh` (WP0.114d): three attempts in one budget of 6 minutes,
   a short limit on the download only, the last attempt on the main archive. `check_ci_groups.py` requires that line in
