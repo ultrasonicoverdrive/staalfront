@@ -122,10 +122,7 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
         ..Situation::default()
     };
     let stats = || HudStats {
-        fps: 60,
-        units: 2,
         selected: 1,
-        tick: 100,
         build_line: Some("Power plant: choose a place".to_owned()),
         production: vec![(
             "Rifleman 40 %".to_owned(),

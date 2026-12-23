@@ -88,6 +88,8 @@ pub struct PanelData {
     pub sim_tick: u64,
     pub checksum: Option<u64>,
     pub entities: usize,
+    /// Units the local player sees (the HUD used to show this number; WP11.17i moved it here).
+    pub shown_units: usize,
     /// The simulation thread (WP1.15): tick time and whether it keeps up.
     pub sim: SimPanel,
     /// Original Red Alert audio (WP11.7): `None` = no audio system.
@@ -438,6 +440,7 @@ fn simulation(ui: &mut egui::Ui, data: &PanelData) {
         None => ui.label("checksum -"),
     };
     ui.label(format!("{} entities", data.entities));
+    ui.label(format!("{} units shown", data.shown_units));
     for line in &data.storage {
         ui.label(line);
     }
@@ -832,6 +835,7 @@ mod tests {
                 }),
             },
             sim_tick: 1234,
+            shown_units: 37,
             checksum: Some(0x00de_adbe_ef12_3456),
             entities: 1350,
             ..PanelData::default()
@@ -896,6 +900,7 @@ mod tests {
             "unit instances visible 40 / 1350",
             "9 / 60 tiles",
             "ticks run 1234",
+            "37 units shown",
             "checksum 00deadbeef123456",
             "LOD colouring",
             "Cell grid (4 m)",

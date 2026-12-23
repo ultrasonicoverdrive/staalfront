@@ -33,6 +33,7 @@ pub mod harvest;
 pub mod haze_look;
 pub mod light_look;
 pub mod map;
+pub mod hud_look;
 pub mod match_look;
 pub mod mission;
 pub mod mission_look;

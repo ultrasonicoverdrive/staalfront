@@ -1,45 +1,25 @@
 // The sidebar (WP11.1, docs/rules/sidebar.md). Read by sf_data::sidebar_look, compiled into the game,
 // checked when it is parsed. Presentation only: no checksum depends on it.
 //
-// A column on the right edge of the window: the credits, the power bar, four build tabs and a grid of
-// build items; the minimap stays under it. Sizes in logical pixels (the UI scale is applied on top),
-// colours sRGB with alpha last. What each item costs and how long it takes is `unit_defs.ron`; the
-// picture of an item is the `build_picture` of its record there (a role without one gets the default
-// picture of its tab below).
+// The words, colours and text sizes of the build deck (WP11.17i): the credits and the power bar on the
+// resources plate, the rail (Repair, Sell, Loop), four build tabs and a grid of build items. Where each
+// of them stands and how big it is lives in `hud.ron` (WP11.17i moved the geometry there). Sizes in
+// logical pixels (the UI scale is applied on top), colours sRGB with alpha last. What each item costs
+// and how long it takes is `unit_defs.ron`; the picture of an item is the `build_picture` of its record
+// there (a role without one gets the default picture of its tab below).
 (
-    // The column. `margin_px` is the distance from the right and the top edge of the window: it is at
-    // least the width of the edge-scroll band of `input.ron` (`edge_margin`, 4 px), so the sidebar
-    // never covers the pixels that scroll the camera (progress item 22). `bottom_reserve_px` is the
-    // room left under the column for the minimap (its 200 px and its margin) and the gap above it.
-    width_px: 200,
-    margin_px: 6,
-    bottom_reserve_px: 210,
-    // Space between the parts, and inside the column.
-    gap_px: 4,
-    pad_px: 4,
-
-    money_height_px: 26,
-    power_height_px: 16,
-    // The row of buttons under the power bar: Repair and Sell (WP6.6) and the repeat toggle of the
-    // factory of the open tab (WP6.10, `words.repeat`). Click one and a left
-    // click on one of your structures repairs or sells it; right click, Esc or the button again leaves.
-    tool_height_px: 24,
+    // The labels of the two mode plates of the rail, Repair then Sell (WP6.6; the third is the repeat
+    // toggle of the factory of the open tab, WP6.10, `words.repeat`). Click one and a left click on one of
+    // your structures repairs or sells it; right click, Esc or the plate again leaves.
     tool_labels: ("Repair", "Sell"),
 
-    // The tabs, in a grid.
-    tab_height_px: 24,
-    tab_columns: 2,
+    // The tabs.
     tab_labels: ("Structures", "Infantry", "Vehicles", "Vessels"),
     // What an empty tab says while the structure it needs does not stand, per tab: the structures
     // tab needs a standing construction centre (the anchor), a unit tab the factory of its units.
     // With the factory standing and nothing to build, the tab says `words.nothing`.
     empty_hints: ("Needs a construction centre", "Needs a barracks", "Needs a vehicle factory", "Needs a shipyard"),
 
-    // The build items, in a grid under the tabs.
-    tile_columns: 2,
-    tile_height_px: 62,
-    // The progress bar along the bottom edge of an item.
-    bar_height_px: 5,
     // Text sizes.
     text_px: 14,
     small_px: 12,
@@ -50,11 +30,8 @@
     // The credits figure, in percent of `text_px`, and its distance from the left edge of its block.
     credits_text_pct: 115,
     credits_inset_px: 6,
-    // The strip under a picture (price and state), in percent of `small_px`.
-    strip_pct: 150,
-    // The frame of tile back left round a picture; the padding of the queue count and of the strip
-    // text; the width of the ring round the chosen structure.
-    picture_inset_px: 1,
+    // The padding of the queue count and of the strip text; the width of the ring round the chosen
+    // structure.
     text_pad_px: 3,
     chosen_ring_px: 2,
 
@@ -78,6 +55,10 @@
         // that repeats.
         repeat: "Loop",
         repeating: "loop",
+        // The tooltip of an item: the price, the build time and the unit of that time.
+        cost: "Cost",
+        time: "Time",
+        seconds: "s",
     ),
 
     // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a). The tabs and the

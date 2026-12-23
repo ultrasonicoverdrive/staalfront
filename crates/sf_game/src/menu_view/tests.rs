@@ -446,8 +446,8 @@ fn the_banner_buttons_stand_under_the_banner_and_answer() {
     assert_eq!(click(100.0, y), None);
 }
 
-/// The sidebar stays out of the edge-scroll band at every UI scale the accessibility page offers
-/// (`sidebar.md`): a cursor is on the sidebar or in the band, never both.
+/// The deck and the resources plate stay out of the edge-scroll band at every UI scale the
+/// accessibility page offers (`hud.md`): a cursor is on a block or in the band, never both.
 #[test]
 fn the_sidebar_keeps_out_of_the_edge_band_at_every_ui_scale_of_the_settings() {
     let look_sidebar = crate::sidebar_view::shipped_look();
@@ -461,10 +461,10 @@ fn the_sidebar_keeps_out_of_the_edge_band_at_every_ui_scale_of_the_settings() {
                 band,
                 true,
             );
-            let c = lay.column;
+            let (c, r) = (lay.deck, lay.resources);
             assert!(c.right() <= w - band, "right edge at {w}x{h} scale {scale}");
-            assert!(c.y >= band, "top edge at {w}x{h} scale {scale}");
-            assert!(c.bottom() <= h, "{w}x{h} scale {scale}");
+            assert!(c.bottom() <= h - band, "bottom edge at {w}x{h} scale {scale}");
+            assert!(r.right() <= w - band && r.y >= band, "{w}x{h} scale {scale}");
         }
     }
 }

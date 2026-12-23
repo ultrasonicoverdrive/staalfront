@@ -14,7 +14,7 @@ use sf_math::render_bridge::METRES_PER_CELL;
 use sf_render::glam::Vec3;
 use sf_render::pick::project_px;
 use sf_sim::{BuildingFunction, EntityId, FactoryStatus, FactoryView, Kind};
-use sf_ui::{Anchor, Color, Layer, Ui};
+use sf_ui::{Color, Layer, Rect, Ui};
 
 use crate::construction_view::{bar_rects, front_edge};
 use crate::placement_view::GhostFrame;
@@ -278,29 +278,50 @@ pub fn panel_lines(
     lines
 }
 
-/// Draws the readout lines on the left edge of `ui`.
-pub fn draw_panel(ui: &mut Ui, lines: &[(String, Tone)], look: &ProductionLook) {
+/// Draws the readout lines inside `rect` (the selection slot, WP11.17i), under an optional `header`
+/// line, one row each, as many as fit; a line wider than the slot is cut short with "...". `scale`
+/// is the HUD's scale. Returns how many lines it drew.
+pub fn draw_in(
+    ui: &mut Ui,
+    header: Option<&str>,
+    lines: &[(String, Tone)],
+    look: &ProductionLook,
+    rect: Rect,
+    scale: f32,
+) -> usize {
     let p = &look.panel;
-    let scale = ui.scale();
     let px = f32::from(p.text_px) * scale;
-    let size = (f32::from(p.width_px), f32::from(p.line_px));
-    for (n, (text, tone)) in lines.iter().enumerate() {
-        let top = f32::from(p.top_px) + n as f32 * (size.1 + 2.0);
-        let rect = ui.panel(Anchor::TopLeft, (f32::from(p.margin_px), top), size);
-        let (_, text_h) = ui.measure_px(text, px);
+    let (pad, row) = (
+        (f32::from(p.pad_px) * scale).round(),
+        (f32::from(p.line_px) * scale).round(),
+    );
+    let mut y = rect.y + (pad * 0.5).round();
+    let mut put = |ui: &mut Ui, text: &str, c: Color| -> bool {
+        if y + row > rect.bottom() {
+            return false;
+        }
+        let text = ui.shorten(text, px, (rect.w - 2.0 * pad).max(0.0));
+        let (_, text_h) = ui.measure_px(&text, px);
+        ui.text_px_at(rect.x + pad, y + (row - text_h) * 0.5, &text, px, c);
+        y += row;
+        true
+    };
+    if let Some(h) = header {
+        put(ui, h, color(look.text));
+    }
+    let mut drawn = 0;
+    for (text, tone) in lines {
         let c = match tone {
             Tone::Plain => look.text,
             Tone::Accent => look.accent,
             Tone::Warn => look.warn,
         };
-        ui.text_px_at(
-            rect.x + f32::from(p.pad_px) * scale,
-            rect.y + (rect.h - text_h) * 0.5,
-            text,
-            px,
-            color(c),
-        );
+        if !put(ui, text, color(c)) {
+            break;
+        }
+        drawn += 1;
     }
+    drawn
 }
 
 /// The unit a queue key would add: `menu[index % len]` of the units the factory builds for the

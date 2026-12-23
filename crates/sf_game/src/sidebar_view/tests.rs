@@ -289,18 +289,23 @@ fn the_edge_band_and_the_sidebar_do_not_fight() {
         assert!(!out.ui.pointer_over_ui(), "x = {x}");
         assert!(out.actions.is_empty());
     }
-    // And the last pixel column of the sidebar (it ends at 1274, 6 from the edge) is the sidebar's.
-    let out = run(&f, &mut state, &model, at(1273.0, y), SIZE);
+    // And the last pixel column of the deck (it ends 8 px from the edge) is the deck's.
+    let out = run(&f, &mut state, &model, at(l.deck.right() - 1.0, y), SIZE);
     assert!(out.ui.pointer_over_ui());
 }
 
 #[test]
 fn the_wheel_scrolls_the_items_over_the_column_only() {
     let f = fixture();
-    // Everything standing and a window too short for all nine structures: 2 rows of 2 fit.
+    // The deck shows 2 rows of 8; a list of 20 (the structures twice over) scrolls by a row.
     let sit = f.situation(Some(1000));
-    let model = f.model(&sit, Tab::Structures);
-    let size = (1280, 500);
+    let mut model = f.model(&sit, Tab::Structures);
+    let (more, words) = (model.items.clone(), model.waiting_words.clone());
+    model.items.extend(more);
+    model.waiting_words.extend(words);
+    model.items.truncate(20);
+    model.waiting_words.truncate(20);
+    let size = SIZE;
     let l = lay(&f, size);
     assert_eq!(l.rows_visible, 2, "{l:?}");
     assert!(model.items.len() > l.visible_slots());
@@ -313,7 +318,7 @@ fn the_wheel_scrolls_the_items_over_the_column_only() {
         out.ui.wheel_consumed(),
         "the wheel over the sidebar is not a zoom"
     );
-    // Slot 0 is now the third item.
+    // Slot 0 is now the ninth item (one row of 8 on).
     let (x, y) = l.slot(0).center();
     let out = run(
         &f,
@@ -322,7 +327,7 @@ fn the_wheel_scrolls_the_items_over_the_column_only() {
         press(at(x, y), MouseButton::Left),
         size,
     );
-    assert_eq!(out.actions, [Action::ChooseStructure(model.items[2].kind)]);
+    assert_eq!(out.actions, [Action::ChooseStructure(model.items[8].kind)]);
     // The wheel elsewhere does not scroll.
     let mut elsewhere = at(300.0, 300.0);
     elsewhere.wheel = -1.0;
@@ -530,11 +535,16 @@ fn an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so() {
             })
             .count()
     };
-    // "low power" is eight letters (the space draws no quad), "no credits" is nine; the third item's
-    // price is not in the warning colour (everything is affordable), so only the words count.
-    assert_eq!(glyphs_in(1), "lowpower".len());
-    assert_eq!(glyphs_in(2), "nocredits".len());
-    assert_eq!(glyphs_in(0), 0);
+    // WP11.17i: a 52 px tile has no room for the price and the words, so the words are not drawn in
+    // the tile (no glyph in the warning colour; the third item's price is not in it either, since
+    // everything is affordable): the bar's own colour says it, and the tooltip says it in words.
+    for n in 0..3 {
+        assert_eq!(glyphs_in(n), 0, "slot {n}");
+    }
+    let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
+    assert_eq!(lines.last(), Some(&("low power".to_owned(), true)));
+    let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
+    assert_eq!(lines.last(), Some(&("no credits".to_owned(), true)));
 }
 
 #[test]
@@ -901,34 +911,37 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
                 4.0,
                 true,
             );
-            let picture = picture_rect(&ui, &f.look, l.slot(0));
-            let sign = loop_sign_rect(&ui, &f.look, picture);
+            let picture = picture_rect(&l, l.slot(0));
+            let sign = loop_sign_rect(&ui, &f.look, scale, picture);
             for label in &labels {
-                let r = label_rect(&ui, &f.look, picture, label, true);
+                let r = label_rect(&ui, &f.look, scale, picture, label, true);
                 assert!(
                     !meets(sign, r),
                     "{label} at {size:?} x{scale}: sign {sign:?} meets label {r:?}"
                 );
                 // The moved label does not touch the count badge for a count of 1 to 9 (not at half scale,
                 // where the picture is too small). Two digits are a measured gap, pinned below.
-                if scale >= 1.0 {
+                // (A compact tile is under 60 px wide, and its widest labels reach the badge by 3 px: a
+                // gap, only for a role with no picture, and the shipped roles all have one.)
+                if scale == 1.0 && picture.w >= 60.0 {
                     for count in [1u8, 9] {
-                        let badge = count_badge_rect(&ui, &f.look, picture, count);
+                        let badge = count_badge_rect(&ui, &f.look, scale, picture, count);
                         assert!(
                             !meets(badge, r),
                             "{label} at {size:?} x{scale}: badge {badge:?} meets label {r:?}"
                         );
                     }
                 }
-                if size == (1280, 720) && scale == 1.0 {
-                    let badge = count_badge_rect(&ui, &f.look, picture, 10);
+                if size == (1920, 1080) && scale == 1.0 {
+                    let badge = count_badge_rect(&ui, &f.look, scale, picture, 10);
                     if meets(badge, r) {
                         touching_at_ten.insert(label.clone());
                     }
                 }
                 // The label stays inside the picture; at half scale the picture (about 19 px high) is too
-                // small for a sign and a label, there only the first claim holds.
-                if scale >= 1.0 {
+                // small for a sign and a label, there only the first claim holds. A label wider than its
+                // picture (a compact tile, or a big scale) is not drawn at all (`draw_tile_back`).
+                if scale == 1.0 && picture.w >= 60.0 && r.w <= picture.w {
                     assert!(
                         r.x >= picture.x && r.right() <= picture.right(),
                         "{label} {r:?}"
@@ -941,13 +954,9 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
             }
         }
     }
-    // The gap: with a count of ten or more the badge reaches into the boxes of the widest labels (the
-    // glyph boxes, not necessarily the ink). A change of this set has to be written into `sidebar.md`.
-    let want: std::collections::BTreeSet<String> = ["DECOY", "ROCKT", "SCOUT"]
-        .into_iter()
-        .map(String::from)
-        .collect();
-    assert_eq!(touching_at_ten, want);
+    // At the full metrics (60 px tiles) a count of ten does not reach into the box of any label; a
+    // label that would meet a badge is not drawn at all (`draw_tile_back`).
+    assert!(touching_at_ten.is_empty(), "{touching_at_ten:?}");
 }
 
 /// WP11.17a: no text of the sidebar is drawn under 12 physical pixels at 1536 x 864 (the loop sign was
@@ -1031,17 +1040,23 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                 let _ =
                     frame_with_pictures(&mut ui, &input, &mut state, &model, &f.setup(), pictures);
                 let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
-                let boxes = ui.text_boxes().to_vec();
+                // The resources plate's own readout is not the deck's text (its own test).
+                let boxes: Vec<Rect> = ui
+                    .text_boxes()
+                    .iter()
+                    .copied()
+                    .filter(|b| !l.resources.contains(b.x, b.y))
+                    .collect();
                 assert!(!boxes.is_empty());
                 let what = format!("{tab:?} at {size:?} x{scale}, pictures {pictured}");
                 for b in &boxes {
                     assert!(
-                        b.x >= l.column.x
-                            && b.right() <= l.column.right()
-                            && b.y >= l.column.y
-                            && b.bottom() <= l.column.bottom(),
+                        b.x >= l.deck.x
+                            && b.right() <= l.deck.right()
+                            && b.y >= l.deck.y
+                            && b.bottom() <= l.deck.bottom(),
                         "{what}: {b:?} leaves the column {:?}",
-                        l.column
+                        l.deck
                     );
                 }
                 for (i, a) in boxes.iter().enumerate() {

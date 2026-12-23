@@ -1,13 +1,13 @@
-//! How the sidebar looks (WP11.1), in `assets/config/sidebar.ron`: the size and the parts of the
-//! column, the colours, the words and the default picture of a role that has none. Presentation
-//! only; what an item costs and how long it takes is `unit_defs.ron`, and what the sidebar does is
+//! How the build deck looks (WP11.1; the geometry moved to `hud.ron` in WP11.17i), in
+//! `assets/config/sidebar.ron`: the text sizes, the colours, the words and the default picture of a
+//! role that has none. Presentation only; what an item costs and how long it takes is `unit_defs.ron`, and what the sidebar does is
 //! `docs/rules/sidebar.md`.
 //!
 //! ```
 //! use sf_data::sidebar_look::SidebarLook;
 //!
 //! let look = SidebarLook::embedded();
-//! assert!(look.width_px > 0 && look.tile_columns > 0);
+//! assert!(look.small_px >= 12 && look.chosen_ring_px > 0);
 //! ```
 
 use serde::Deserialize;
@@ -45,6 +45,12 @@ pub struct Words {
     pub repeat: String,
     /// The small sign on an item of a factory that repeats (WP6.10).
     pub repeating: String,
+    /// In the tooltip of an item, before its price.
+    pub cost: String,
+    /// In the tooltip of an item, before its build time.
+    pub time: String,
+    /// In the tooltip of an item, after its build time in whole seconds.
+    pub seconds: String,
 }
 
 /// The colours of the sidebar.
@@ -90,38 +96,12 @@ pub struct Colors {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SidebarLook {
-    /// Width of the column.
-    pub width_px: u16,
-    /// Distance from the right and the top edge of the window; at least the edge-scroll band.
-    pub margin_px: u16,
-    /// Room left under the column for the minimap.
-    pub bottom_reserve_px: u16,
-    /// Space between the parts.
-    pub gap_px: u16,
-    /// Space inside the column.
-    pub pad_px: u16,
-    /// Height of the credits block.
-    pub money_height_px: u16,
-    /// Height of the power bar.
-    pub power_height_px: u16,
-    /// Height of the row with the Repair and Sell buttons (WP6.6).
-    pub tool_height_px: u16,
     /// The names of the two buttons, Repair then Sell.
     pub tool_labels: (String, String),
-    /// Height of a tab.
-    pub tab_height_px: u16,
-    /// Tabs per row.
-    pub tab_columns: u8,
     /// The names of the tabs.
     pub tab_labels: PerTab<String>,
     /// What an empty unit tab says while the factory for it does not stand.
     pub empty_hints: PerTab<String>,
-    /// Items per row.
-    pub tile_columns: u8,
-    /// Height of an item.
-    pub tile_height_px: u16,
-    /// Height of the progress bar of an item.
-    pub bar_height_px: u16,
     /// Size of the text.
     pub text_px: u16,
     /// Size of the small text (price, state).
@@ -134,10 +114,6 @@ pub struct SidebarLook {
     pub credits_text_pct: u16,
     /// Distance of the credits figure from the left edge of its block.
     pub credits_inset_px: u16,
-    /// Height of the strip under a picture, in percent of `small_px`.
-    pub strip_pct: u16,
-    /// The tile back left round a picture.
-    pub picture_inset_px: u16,
     /// Padding of the queue count and of the strip text.
     pub text_pad_px: u16,
     /// Width of the ring round the chosen structure.
@@ -157,49 +133,25 @@ impl SidebarLook {
     pub fn parse(text: &str) -> Result<SidebarLook, String> {
         let look: SidebarLook = ron::from_str(text).map_err(|e| e.to_string())?;
         for (name, v) in [
-            ("width_px", look.width_px),
-            ("money_height_px", look.money_height_px),
-            ("power_height_px", look.power_height_px),
-            ("tool_height_px", look.tool_height_px),
-            ("tab_height_px", look.tab_height_px),
-            ("tile_height_px", look.tile_height_px),
-            ("bar_height_px", look.bar_height_px),
             ("text_px", look.text_px),
             ("small_px", look.small_px),
             ("label_px", look.label_px),
             ("repeating_px", look.repeating_px),
             ("credits_text_pct", look.credits_text_pct),
-            ("strip_pct", look.strip_pct),
             ("chosen_ring_px", look.chosen_ring_px),
         ] {
             if v == 0 {
                 return Err(format!("{name} must be above 0"));
             }
         }
-        if look.tab_columns == 0 || look.tab_columns > 4 {
-            return Err("tab_columns must be 1 to 4".into());
-        }
-        if look.tile_columns == 0 || look.tile_columns > 6 {
-            return Err("tile_columns must be 1 to 6".into());
-        }
         if look.default_label_chars == 0 || look.default_label_chars > 6 {
             return Err("default_label_chars must be 1 to 6".into());
         }
-        // The tile has to be wide enough for its parts: with the gaps and the padding the columns
-        // must leave at least 24 px each.
-        let inner = i32::from(look.width_px) - 2 * i32::from(look.pad_px);
-        let gaps = i32::from(look.gap_px) * (i32::from(look.tile_columns) - 1);
-        if (inner - gaps) / i32::from(look.tile_columns) < 24 {
-            return Err("width_px is too small for tile_columns".into());
+        if look.credits_text_pct > 300 {
+            return Err("credits_text_pct must be 1 to 300".into());
         }
-        if look.credits_text_pct > 300 || look.strip_pct > 300 {
-            return Err("credits_text_pct and strip_pct must be 1 to 300".into());
-        }
-        if look.picture_inset_px > 8 || look.text_pad_px > 16 || look.chosen_ring_px > 8 {
-            return Err("picture_inset_px, text_pad_px or chosen_ring_px is too large".into());
-        }
-        if look.bar_height_px >= look.tile_height_px {
-            return Err("bar_height_px must be less than tile_height_px".into());
+        if look.text_pad_px > 16 || look.chosen_ring_px > 8 {
+            return Err("text_pad_px or chosen_ring_px is too large".into());
         }
         Ok(look)
     }
@@ -218,29 +170,7 @@ mod tests {
     #[test]
     fn the_shipped_look_is_pinned() {
         let look = SidebarLook::embedded();
-        assert_eq!(
-            (
-                look.width_px,
-                look.margin_px,
-                look.bottom_reserve_px,
-                look.gap_px,
-                look.pad_px
-            ),
-            (200, 6, 210, 4, 4)
-        );
-        assert_eq!(
-            (
-                look.money_height_px,
-                look.power_height_px,
-                look.tool_height_px,
-                look.tab_height_px,
-                look.tile_height_px,
-                look.bar_height_px
-            ),
-            (26, 16, 24, 24, 62, 5)
-        );
         assert_eq!(look.tool_labels, ("Repair".to_owned(), "Sell".to_owned()));
-        assert_eq!((look.tab_columns, look.tile_columns), (2, 2));
         assert_eq!(
             look.tab_labels,
             (
@@ -263,12 +193,10 @@ mod tests {
             (
                 look.credits_text_pct,
                 look.credits_inset_px,
-                look.strip_pct,
-                look.picture_inset_px,
                 look.text_pad_px,
                 look.chosen_ring_px
             ),
-            (115, 6, 150, 1, 3, 2)
+            (115, 6, 3, 2)
         );
         assert_eq!(
             look.default_colors,
@@ -293,6 +221,9 @@ mod tests {
                 nothing: "Nothing to build".into(),
                 repeat: "Loop".into(),
                 repeating: "loop".into(),
+                cost: "Cost".into(),
+                time: "Time".into(),
+                seconds: "s".into(),
             }
         );
         assert_eq!(
@@ -330,27 +261,14 @@ mod tests {
     #[test]
     fn a_broken_look_is_refused() {
         let good = EMBEDDED_SIDEBAR_LOOK;
-        let zero = good.replacen("tile_height_px: 62", "tile_height_px: 0", 1);
-        assert!(
-            SidebarLook::parse(&zero)
-                .unwrap_err()
-                .contains("tile_height_px")
-        );
-        let thin = good.replacen("width_px: 200", "width_px: 40", 1);
-        assert!(SidebarLook::parse(&thin).unwrap_err().contains("too small"));
-        let columns = good.replacen("tab_columns: 2", "tab_columns: 0", 1);
-        assert!(
-            SidebarLook::parse(&columns)
-                .unwrap_err()
-                .contains("tab_columns")
-        );
-        let bar = good.replacen("bar_height_px: 5", "bar_height_px: 62", 1);
-        assert!(
-            SidebarLook::parse(&bar)
-                .unwrap_err()
-                .contains("bar_height_px")
-        );
-        let unknown = good.replacen("gap_px: 4", "gap_px: 4, unknown: 1", 1);
+        let zero = good.replacen("small_px: 12", "small_px: 0", 1);
+        assert!(SidebarLook::parse(&zero).unwrap_err().contains("small_px"));
+        let ring = good.replacen("chosen_ring_px: 2", "chosen_ring_px: 20", 1);
+        assert!(SidebarLook::parse(&ring).unwrap_err().contains("too large"));
+        // The geometry is `hud.ron`'s now: the old fields are refused, not ignored.
+        let old = good.replacen("text_px: 14,", "text_px: 14, width_px: 200,", 1);
+        assert!(SidebarLook::parse(&old).is_err());
+        let unknown = good.replacen("text_px: 14", "text_px: 14, unknown: 1", 1);
         assert!(SidebarLook::parse(&unknown).is_err());
     }
 }

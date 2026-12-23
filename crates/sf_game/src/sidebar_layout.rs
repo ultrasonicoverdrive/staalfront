@@ -1,30 +1,40 @@
-//! Where the parts of the sidebar are (WP11.1): the geometry of the column, the hit test from a
-//! click to a tab or an item, and the scrolling of the item grid. Pure functions of the window
-//! size, the UI scale and `sidebar.ron`; no window and no drawing, so a test can lay the sidebar
-//! out at any size and click on it.
+//! Where the parts of the build deck are (WP11.1, rebuilt for the deck in WP11.17i): the geometry of
+//! the deck's inside, the hit test from a click to a tab, a rail plate or an item, and the scrolling
+//! of the item grid. Pure functions of the window size, the UI scale and `hud.ron`; no window and
+//! no drawing, so a test can lay the deck out at any size and click on it.
 //!
-//! The column lies on the right edge of the window with a margin of at least the edge-scroll band
-//! (`input.ron`, `edge_margin`), so the pixels that scroll the camera are never the sidebar's: a
-//! cursor is either on the sidebar or in the band, never both (progress item 22).
+//! The deck's place is [`crate::hud_layout`]'s: bottom right, a rail of three plates (Repair, Sell,
+//! Loop) on its left, a row of four tabs, a grid of eight by two tiles. The resources plate (the
+//! credits and the power bar) is a block of its own at the top right; its parts are here too, so
+//! drawing and hit test read one layout. Every block keeps out of the edge-scroll band
+//! (`input.ron`, `edge_margin`) on all four sides: a cursor is either on a block or in the band,
+//! never both (progress item 22).
 
-use sf_data::sidebar_look::SidebarLook;
+use sf_data::hud_look::Deck;
 use sf_ui::Rect;
 
+use crate::hud_layout::{self, DeckParts, FrameMode, HudLayout};
 use crate::repair_mode::ToolMode;
 use crate::sidebar::Tab;
+use sf_data::sidebar_look::SidebarLook;
 
-/// The rectangles of the sidebar, in physical pixels.
+/// The rectangles of the deck and the resources plate, in physical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
-    /// The whole column; it takes every click inside it.
-    pub column: Rect,
-    /// The credits.
+    /// The scale the HUD is laid out at (the UI scale, or less in a small window): sizes of text
+    /// and signs follow it.
+    pub scale: f32,
+    /// The whole deck; it takes every click inside it.
+    pub deck: Rect,
+    /// The resources plate (a block of its own, top right); it takes every click inside it.
+    pub resources: Rect,
+    /// The credits, in the resources plate.
     pub money: Rect,
-    /// The power bar.
+    /// The power bar, in the resources plate.
     pub power: Rect,
-    /// The Repair and Sell buttons (WP6.6), in [`ToolMode::ALL`] order, side by side under the power bar.
+    /// The Repair and Sell plates (WP6.6), in [`ToolMode::ALL`] order, top of the rail.
     pub tools: [Rect; 2],
-    /// The repeat button (WP6.10), right of the Sell button in the same row.
+    /// The repeat plate (WP6.10), under the Sell plate.
     pub repeat: Rect,
     /// The four tabs, in [`Tab::ALL`] order.
     pub tabs: [Rect; 4],
@@ -38,108 +48,112 @@ pub struct Layout {
     pub columns: usize,
     /// Rows of items that fit in the area.
     pub rows_visible: usize,
+    /// The parts of the deck, for the tile's well, strip and bar.
+    pub parts: DeckParts,
 }
 
-/// What a point on the sidebar is on.
+/// What a point on the deck is on.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Hit {
-    /// A Repair or Sell button.
+    /// A Repair or Sell plate.
     Tool(ToolMode),
-    /// The repeat button (WP6.10).
+    /// The repeat plate (WP6.10).
     Repeat,
     /// A tab.
     Tab(Tab),
     /// The item with this index in the tab's list (scrolling already taken into account).
     Item(usize),
-    /// The column, but nothing that does anything.
+    /// The deck, but nothing that does anything.
     Chrome,
 }
 
-fn px(v: u16, scale: f32) -> f32 {
-    (f32::from(v) * scale).round()
-}
-
-/// Lays the sidebar out in `screen` (physical pixels) at UI `scale`. `edge_band_px` is the width of
-/// the edge-scroll band; the margin is never less. With `minimap` the column stops above the
-/// minimap's room, else it runs down to the margin.
+/// Lays the deck out in `screen` (physical pixels) at UI `scale`, in the shipped `hud.ron` and the
+/// default frame. `edge_band_px` is the width of the edge-scroll band; no block is nearer to a
+/// window edge. `minimap`: the scene has a minimap block. The look is only here so a caller that
+/// has one passes it on; the geometry is `hud.ron`.
 pub fn layout(
     screen: Rect,
     scale: f32,
-    look: &SidebarLook,
+    _look: &SidebarLook,
     edge_band_px: f32,
     minimap: bool,
 ) -> Layout {
-    let margin = px(look.margin_px, scale).max(edge_band_px.ceil());
-    let (gap, pad) = (px(look.gap_px, scale), px(look.pad_px, scale));
-    let width = px(look.width_px, scale);
-    let top = margin;
-    let bottom = screen.bottom()
-        - if minimap {
-            px(look.bottom_reserve_px, scale)
-        } else {
-            margin
-        };
-    let column = Rect::new(
-        screen.right() - margin - width,
-        top,
-        width,
-        (bottom - top).max(0.0),
+    let hud = hud_layout::layout(
+        screen,
+        scale,
+        hud_layout::shipped_look(),
+        edge_band_px,
+        FrameMode::default(),
+        minimap,
     );
-    let inner_x = column.x + pad;
-    let inner_w = (column.w - 2.0 * pad).max(0.0);
+    layout_in(&hud)
+}
 
-    let mut y = column.y + pad;
-    let money = Rect::new(inner_x, y, inner_w, px(look.money_height_px, scale));
-    y += money.h + gap;
-    let power = Rect::new(inner_x, y, inner_w, px(look.power_height_px, scale));
-    y += power.h + gap;
-
-    let tool_h = px(look.tool_height_px, scale);
-    let tool_w = ((inner_w - 2.0 * gap) / 3.0).floor();
+/// The deck's inside in the HUD layout `hud`.
+pub fn layout_in(hud: &HudLayout) -> Layout {
+    let p = hud.deck_parts;
+    let deck = hud.deck;
+    let rail_x = deck.x + p.pad;
     let mut tools = [Rect::default(); 2];
     for (i, tool) in tools.iter_mut().enumerate() {
-        *tool = Rect::new(inner_x + i as f32 * (tool_w + gap), y, tool_w, tool_h);
-    }
-    let repeat = Rect::new(inner_x + 2.0 * (tool_w + gap), y, tool_w, tool_h);
-    y += tool_h + gap;
-
-    let tab_columns = usize::from(look.tab_columns);
-    let tab_w = ((inner_w - gap * (tab_columns as f32 - 1.0)) / tab_columns as f32).floor();
-    let tab_h = px(look.tab_height_px, scale);
-    let mut tabs = [Rect::default(); 4];
-    for (i, tab) in tabs.iter_mut().enumerate() {
-        let (col, row) = (i % tab_columns, i / tab_columns);
-        *tab = Rect::new(
-            inner_x + col as f32 * (tab_w + gap),
-            y + row as f32 * (tab_h + gap),
-            tab_w,
-            tab_h,
+        *tool = Rect::new(
+            rail_x,
+            deck.y + p.pad + i as f32 * (p.plate.1 + p.plate_gap),
+            p.plate.0,
+            p.plate.1,
         );
     }
-    let tab_rows = Tab::ALL.len().div_ceil(tab_columns);
-    y += tab_rows as f32 * (tab_h + gap);
+    let repeat = Rect::new(
+        rail_x,
+        deck.y + p.pad + 2.0 * (p.plate.1 + p.plate_gap),
+        p.plate.0,
+        p.plate.1,
+    );
+    let grid_x = rail_x + p.plate.0 + p.rail_to_grid;
+    let tab_w = ((p.grid_w() - 3.0 * p.tab_gap) / 4.0).floor();
+    let mut tabs = [Rect::default(); 4];
+    for (i, tab) in tabs.iter_mut().enumerate() {
+        *tab = Rect::new(
+            grid_x + i as f32 * (tab_w + p.tab_gap),
+            deck.y + p.pad,
+            tab_w,
+            p.tab_h,
+        );
+    }
+    let area = Rect::new(
+        grid_x,
+        deck.y + p.pad + p.tab_h + p.tab_row_gap,
+        p.grid_w(),
+        p.grid_h(),
+    );
 
-    let columns = usize::from(look.tile_columns);
-    let tile_w = ((inner_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
-    let tile_h = px(look.tile_height_px, scale);
-    let area_h = (column.bottom() - pad - y).max(0.0);
-    let rows_visible = if area_h < tile_h {
-        0
-    } else {
-        ((area_h + gap) / (tile_h + gap)).floor() as usize
-    };
+    // The resources plate: the credits left, the power bar right, both as high as the plate's inside.
+    let res = hud.resources;
+    let pad = (f32::from(hud.metrics.resources.pad_px) * hud.scale).round();
+    let power_w = (f32::from(hud.metrics.resources.power_width_px) * hud.scale).round();
+    let inner_h = (res.h - 2.0 * pad).max(0.0);
+    let power = Rect::new(res.right() - pad - power_w, res.y + pad, power_w, inner_h);
+    let money = Rect::new(
+        res.x + pad,
+        res.y + pad,
+        (power.x - pad - (res.x + pad)).max(0.0),
+        inner_h,
+    );
     Layout {
-        column,
+        scale: hud.scale,
+        deck,
+        resources: res,
         money,
         power,
         tools,
         repeat,
         tabs,
-        area: Rect::new(inner_x, y, inner_w, area_h),
-        tile: (tile_w, tile_h),
-        gap,
-        columns,
-        rows_visible,
+        area,
+        tile: p.tile,
+        gap: p.tile_gap,
+        columns: usize::from(Deck::COLUMNS),
+        rows_visible: usize::from(Deck::ROWS),
+        parts: p,
     }
 }
 
@@ -160,10 +174,10 @@ impl Layout {
         self.columns * self.rows_visible
     }
 
-    /// What lies at `(x, y)`: `None` outside the column. `scroll` is the first row shown and
+    /// What lies at `(x, y)`: `None` outside the deck. `scroll` is the first row shown and
     /// `items` how many items the tab has.
     pub fn hit(&self, x: f32, y: f32, scroll: usize, items: usize) -> Option<Hit> {
-        if !self.column.contains(x, y) {
+        if !self.deck.contains(x, y) {
             return None;
         }
         if self.repeat.contains(x, y) {

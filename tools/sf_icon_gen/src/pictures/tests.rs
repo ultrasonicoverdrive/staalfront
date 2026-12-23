@@ -189,16 +189,23 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (2, "dca72709aca64a79");
+const SOURCE_PIN: (u32, &str) = (2, "0000000000000000");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
-    let src = include_str!("../pictures.rs").replace("\r\n", "\n");
+    // WP11.17i: the box filter moved to `sf_data::pictures::filter` (the game uses it for the exact
+    // well size); it is part of what the generator draws, so the pin covers both files.
+    let src = format!(
+        "{}{}",
+        include_str!("../pictures.rs"),
+        include_str!("../../../../crates/sf_data/src/pictures/filter.rs")
+    )
+    .replace("\r\n", "\n");
     let h = sf_data::pictures::hash_text(sf_data::pictures::file_hash(src.as_bytes()));
     assert_eq!(
         (Recipe::embedded().version, h.as_str()),
         SOURCE_PIN,
-        "src/pictures.rs changed: bump the recipe's version if what it draws changed, regenerate, re-pin"
+        "src/pictures.rs or the filter changed: bump the recipe's version if what it draws changed, regenerate, re-pin"
     );
 }
 

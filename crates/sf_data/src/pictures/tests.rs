@@ -330,3 +330,33 @@ fn an_orphan_file_is_found() {
     assert!(o[0].contains("a_meridian_192x144.png"), "{o:#?}");
     assert!(o[1].contains("gone_veyran_60x44.png"), "{o:#?}");
 }
+
+/// WP11.17i: the filter the game uses for the exact well size (moved here from the generator).
+#[test]
+fn the_box_filter_averages_every_source_pixel() {
+    use super::filter::box_filter;
+    // The same size is the same bytes.
+    let img: Vec<u8> = (0..16u8).flat_map(|i| [i, i, i, 255]).collect();
+    assert_eq!(box_filter(&img, 4, 4, 4, 4), img);
+    // 4 x 4 into 2 x 2: each output is the mean of its four.
+    let out = box_filter(&img, 4, 4, 2, 2);
+    // Pixels 0 1 4 5 -> mean 2.5 -> 3 (rounded half up); then 2 3 6 7 -> 4.5 -> 5; 8 9 12 13 -> 10.5 -> 11; 10 11 14 15 -> 12.5 -> 13.
+    assert_eq!(
+        out.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>(),
+        vec![3, 5, 11, 13]
+    );
+    // Transparent pixels do not darken the colour of the rest (premultiplied): half the pixels are
+    // red and opaque, half are transparent black; the result is red at half alpha.
+    let half: Vec<u8> = [[255u8, 0, 0, 255], [0, 0, 0, 0]].concat();
+    assert_eq!(box_filter(&half, 2, 1, 1, 1), vec![255, 0, 0, 128]);
+    // The master of the recipe into the tile size: a flat colour stays that colour.
+    let (mw, mh) = Recipe::embedded().largest();
+    let flat: Vec<u8> = (0..mw as usize * mh as usize)
+        .flat_map(|_| [40u8, 90, 160, 255])
+        .collect();
+    for (w, h) in [(60u32, 44u32), (52, 38), (45, 33), (120, 88)] {
+        let out = box_filter(&flat, u32::from(mw), u32::from(mh), w, h);
+        assert_eq!(out.len(), (w * h * 4) as usize);
+        assert!(out.chunks_exact(4).all(|p| p == [40, 90, 160, 255]), "{w}x{h}");
+    }
+}

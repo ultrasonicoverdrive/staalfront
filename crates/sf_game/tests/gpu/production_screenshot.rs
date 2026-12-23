@@ -34,6 +34,18 @@ use sf_ui::{Ui, UiConfig, UiInput, UiRenderer};
 
 const W: u32 = 960;
 const H: u32 = 540;
+
+/// The HUD's blocks in this window at scale 1 (WP11.17i): the rectangles the game draws and hits.
+fn hud() -> sf_game::hud_layout::HudLayout {
+    sf_game::hud_layout::layout(
+        sf_ui::Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        sf_game::hud_layout::shipped_look(),
+        4.0,
+        sf_game::hud_layout::FrameMode::Centred,
+        true,
+    )
+}
 const P0: PlayerId = PlayerId(0);
 
 fn renderer(map: &Map) -> Renderer {
@@ -267,7 +279,8 @@ impl Scene {
             next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t)),
             &name,
         );
-        production_view::draw_panel(&mut ui, &lines, look);
+        let slot = hud().selection_slot.expect("a slot");
+        production_view::draw_in(&mut ui, None, &lines, look, slot, 1.0);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());

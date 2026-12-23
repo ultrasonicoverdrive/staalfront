@@ -129,6 +129,7 @@ pub mod gear_book;
 pub mod grade_state;
 pub mod hitch;
 pub mod hud;
+pub mod hud_layout;
 pub mod light_state;
 pub mod look_reload;
 pub mod looks;

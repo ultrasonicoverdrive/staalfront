@@ -298,7 +298,7 @@ fn column() -> Rect {
         4.0,
         true,
     )
-    .column
+    .deck
 }
 
 /// How many pixels of `img` inside `area` are within `tol` steps (summed over the channels) of `c`.
@@ -328,7 +328,7 @@ fn bar_strip(n: usize) -> Rect {
         true,
     );
     let slot = layout.slot(n);
-    let h = f32::from(look.bar_height_px);
+    let h = layout.parts.bar_h;
     Rect::new(slot.x, slot.bottom() - h, slot.w, h)
 }
 
