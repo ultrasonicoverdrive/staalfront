@@ -433,9 +433,9 @@ fn load_glb_file_with(
 /// What the calling thread has spent reading and decoding `.glb` files so far ([`decode_stats`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DecodeStats {
-    /// Files read and decoded by [`load_glb_file`] on this thread, failed ones included.
+    /// Files read and decoded by [`load_glb_file`] on this thread; one that was read and then failed to decode counts too.
     pub files: u64,
-    /// Sibling PNGs read and decoded on this thread, failed ones included.
+    /// Sibling PNGs read and decoded on this thread; one that was read and then failed to decode counts too.
     pub images: u64,
     /// Microseconds the files took, their sibling PNGs included.
     pub micros: u64,

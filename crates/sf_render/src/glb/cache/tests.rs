@@ -65,15 +65,31 @@ fn write_model(path: &Path, name: &str) {
     std::fs::write(path, writer::write(&scene(name, None))).unwrap();
 }
 
+/// A PNG whose first texel is `rgb`. The others all differ, so a wider image is a longer file whatever the encoder
+/// makes of it: the tests tell a rewritten file by its length, not by the clock.
 fn png(width: u32, rgb: [u8; 3]) -> Vec<u8> {
-    let rgba: Vec<u8> = (0..width * 2)
-        .flat_map(|_| [rgb[0], rgb[1], rgb[2], 255])
+    let rgba: Vec<u8> = (0..width as u8 * 2)
+        .flat_map(|i| {
+            let v = i.wrapping_mul(37);
+            [
+                rgb[0] ^ v,
+                rgb[1] ^ v.rotate_left(3),
+                rgb[2] ^ v.rotate_left(5),
+                255,
+            ]
+        })
         .collect();
     crate::texture::encode_png(width, 2, &rgba)
 }
 
 fn decodes_since(before: DecodeStats) -> u64 {
     decode_stats().files - before.files
+}
+
+#[test]
+fn the_two_test_images_differ_in_length_by_more_than_a_few_bytes() {
+    let (narrow, wide) = (png(4, [200, 10, 10]).len(), png(8, [10, 10, 200]).len());
+    assert!(wide >= narrow + 8, "{narrow} and {wide} bytes");
 }
 
 #[test]
