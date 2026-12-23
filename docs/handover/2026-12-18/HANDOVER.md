@@ -20,10 +20,10 @@ Where a note and the code differ, the code wins.
   fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
   first part (#294); WP0.114f part 1 shorter CI jobs (#300);
   WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303);
-  WP11.17i-2 HUD, second part (#307).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #305 WP11.11j4a ore
-  ground, #308 WP11.13a, the first new soldiers (third round). Ask the running session
-  before starting one of them again.
+  WP11.17i-2 HUD, second part (#307); WP11.11j4a orange ore ground (#305).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #308
+  WP11.13a, the first new soldiers (third round); the 2026 HUD follows. Ask the
+  running session before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #303, Windows included. The tests of the Windows `game-gpu` group took
   436 s on `main` at #300, and 1325 s and 1360 s in the two runs at #303.
@@ -44,7 +44,7 @@ cycle of section 5.
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD, ore) | in each PR |
-| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground. **The owner rejected the blue-grey stones of the plan (23-12-2026): the ore stays warm orange and dense, but as broken chunks and veins in relief that catch the light, with a ragged border; no glow.** Crystals, harvester load, minimap and dust follow the same orange. Being built in #305, whose text still describes the grey round until the new look is pushed; the plan's colours no longer count | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | **Done, #305.** Warm orange, dense, broken stone; the plan's blue-grey was rejected by the owner and no longer counts. Crystals, harvester load, minimap and dust follow the same orange. Left over: item 5 of the list below | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
 | 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light; also print the processor type, run the Windows `game-gpu` group of #300 again and split that group (section 1) | 5 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
@@ -56,19 +56,31 @@ audit with all packages, acceptance and budget is
 `notes/buildplan-11.18-look-2026.md`. Where the table above, section 3 or a
 plan says otherwise, this list counts:
 
-1. Orange ore, #305, and the 2026 HUD, `wp/11.17m-1-hud-plate`
+1. Orange ore (done, #305) and the 2026 HUD, `wp/11.17m-1-hud-plate`
    (`notes/buildplan-11.17m-hud-2026.md`, packages 1 to 3; the later ones as
    slots allow).
-2. Riflemen, #308: the last fix round is written, not compiled.
+2. Riflemen, #308: the last fix round is running.
 3. **11.18b haze only far away (no more green discs), then 11.18a light, tone
-   curve and grade,** after #305 is in `main`:
+   curve and grade,** together in one PR:
    `notes/buildplan-11.18ab-light-haze.md`. They replace row 4 of the table
    (k3b).
 4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
    written, not compiled; `notes/sweep-11.13c.md` lists what the next round
    must fix.
 5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: written, not
-   compiled; after #305.
+   compiled. In the same PR two look points from the review of #305, both small
+   shader changes in `eval_ore` (`terrain.wgsl`):
+   - The heaps lie in short horizontal rows. Turn the tile for odd `k`: swap
+     the axes of the sample position, of both gradients and of the normal.
+   - The patch seams cut stones. In `lean`: height factor 1.5 to 4, bias 1.15
+     to 1.0.
+   - With it: skip the two edge noises mid-field (`inside < 1.0`); correct the
+     lines that say no stone is cut (`terrain.wgsl`, `docs/rules/terrain.md`);
+     add `stone_color` to the neon test with its own limit and reason; say in
+     the rules that `--splat off` keeps the new minimap colours. Shimmer at
+     zoom 0.3 has only 3 % room in CI.
+   - For j4b: middle-sized stones fewer and larger, and a test that holds
+     `SplatSet::ore_texels` to the picture of the shader.
 6. 11.18c ground dressing (roads, ragged aprons, no flat sheets).
 7. WP11.13b, the nine other soldier roles, `notes/buildplan-11.13b-infantry-roles.md`,
    then the crew of the heavy gun team as a package of its own. **Every
@@ -180,10 +192,9 @@ In order; reorder only with the owner.
 `PLAN.md` §12, `docs/conventions.md`, the agent files and the plans in
 `notes/`**, which still name older models and efforts; `CLAUDE.md`,
 `docs/conventions.md` and the agent files are changed only after the owner has
-read the diff. One
-exception: fix rounds of infantry 11.13 run on Fable, effort low (owner,
-17-12-2026). He made no
-exception for packages marked [xhigh].
+read the diff. Infantry
+11.13 follows this table too, after #308 (owner, 23-12-2026). Packages marked
+[xhigh] are no exception either.
 
 | Work | Agent and model |
 |---|---|
