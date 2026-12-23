@@ -98,6 +98,8 @@ pub struct Deck {
     pub rail_to_grid_px: u16,
     /// Height of the tab row.
     pub tab_height_px: u16,
+    /// Space between two tabs.
+    pub tab_gap_px: u16,
     /// Space between the tab row and the grid.
     pub tab_row_gap_px: u16,
     /// One tile: width and height. The picture fills it.

@@ -6,7 +6,8 @@
 //! The menus do not use it: they keep the plates of `ui_theme.ron`.
 
 use serde::Deserialize;
-use sf_ui::{BoxLook, Color, Cut, Face, GrainLook, Rect, Ui};
+use sf_data::units::Faction;
+use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Ui};
 
 /// The shipped file, compiled in, like the other tables.
 pub const EMBEDDED_HUD_MATERIAL: &str = include_str!("../../../assets/config/hud_material.ron");
@@ -52,14 +53,49 @@ impl Framing {
     }
 }
 
+/// The paint of the frames by the side the player has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sides {
+    pub meridian: Color,
+    pub veyran: Color,
+    /// Nobody's side: plain steel.
+    pub neutral: Color,
+}
+
+impl Sides {
+    /// The paint of `faction`.
+    pub fn of(&self, faction: Faction) -> Color {
+        match faction {
+            Faction::Meridian => self.meridian,
+            Faction::Veyran => self.veyran,
+            Faction::Neutral => self.neutral,
+        }
+    }
+}
+
+/// Where the straps and the seam of each block lie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fittings {
+    pub map: Fitting,
+    pub selection: Fitting,
+    pub deck: Fitting,
+}
+
 /// The materials of the HUD, by what they are for.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HudMaterial {
     pub grain: GrainLook,
+    pub sides: Sides,
     pub block: BoxLook,
+    /// The frame of a compact HUD against that of a full one.
+    pub frame_compact_pct: u16,
+    pub fittings: Fittings,
     pub well: BoxLook,
     pub well_edge: BoxLook,
+    pub map_glass: BoxLook,
     pub tile: BoxLook,
     pub tile_foot: BoxLook,
     pub tile_edge: BoxLook,
@@ -72,9 +108,10 @@ pub struct HudMaterial {
     pub button_hover: BoxLook,
     pub button_on: BoxLook,
     pub button_dead: BoxLook,
-    pub tab_line: BoxLook,
-    pub tab_on: BoxLook,
+    pub tab: BoxLook,
     pub tab_hover: BoxLook,
+    pub tab_on: BoxLook,
+    pub tab_off: BoxLook,
     pub foot: BoxLook,
     /// Height of the brass foot of the shown tab and of a button that is on.
     pub foot_px: u16,
@@ -95,11 +132,12 @@ pub struct HudMaterial {
 
 impl HudMaterial {
     /// Every box look with its name in the file.
-    pub fn boxes(&self) -> [(&'static str, &BoxLook); 29] {
+    pub fn boxes(&self) -> [(&'static str, &BoxLook); 31] {
         [
             ("block", &self.block),
             ("well", &self.well),
             ("well_edge", &self.well_edge),
+            ("map_glass", &self.map_glass),
             ("tile", &self.tile),
             ("tile_foot", &self.tile_foot),
             ("tile_edge", &self.tile_edge),
@@ -112,9 +150,10 @@ impl HudMaterial {
             ("button_hover", &self.button_hover),
             ("button_on", &self.button_on),
             ("button_dead", &self.button_dead),
-            ("tab_line", &self.tab_line),
-            ("tab_on", &self.tab_on),
+            ("tab", &self.tab),
             ("tab_hover", &self.tab_hover),
+            ("tab_on", &self.tab_on),
+            ("tab_off", &self.tab_off),
             ("foot", &self.foot),
             ("bar_bed", &self.bar_bed),
             ("bar_good", &self.bar_good),
@@ -135,6 +174,13 @@ impl HudMaterial {
         m.grain.check()?;
         for (name, look) in m.boxes() {
             look.check(name)?;
+        }
+        if !(50..=100).contains(&m.frame_compact_pct) {
+            return Err("frame_compact_pct must be 50 to 100".into());
+        }
+        let f = &m.fittings;
+        for (name, fitting) in [("map", f.map), ("selection", f.selection), ("deck", f.deck)] {
+            fitting.check(&format!("fittings.{name}"))?;
         }
         if m.foot_px == 0 || m.foot_px > 6 {
             return Err("foot_px must be 1 to 6".into());
@@ -185,10 +231,35 @@ impl HudMaterial {
     }
 }
 
-/// The shipped materials, read once.
+/// The materials in use; `None` until they are asked for.
+static MATERIAL: std::sync::RwLock<Option<&'static HudMaterial>> = std::sync::RwLock::new(None);
+
+/// The materials in use: the shipped ones, or the last file that was read again ([`reload`]).
 pub fn shipped() -> &'static HudMaterial {
-    static MATERIAL: std::sync::OnceLock<HudMaterial> = std::sync::OnceLock::new();
-    MATERIAL.get_or_init(HudMaterial::embedded)
+    let now = *MATERIAL.read().unwrap_or_else(|e| e.into_inner());
+    now.unwrap_or_else(|| {
+        let mut slot = MATERIAL.write().unwrap_or_else(|e| e.into_inner());
+        slot.get_or_insert_with(|| Box::leak(Box::new(HudMaterial::embedded())))
+    })
+}
+
+/// Takes `text` as the materials from now on (the live reload of a debug build, the picture tests). A
+/// wrong file changes nothing. The grain stays the one the atlas holds. Each reload keeps its few
+/// kilobytes until the game ends, so that what is drawn may hold on to a look.
+pub fn reload(text: &str) -> Result<(), String> {
+    let read: &'static HudMaterial = Box::leak(Box::new(HudMaterial::parse(text)?));
+    *MATERIAL.write().unwrap_or_else(|e| e.into_inner()) = Some(read);
+    Ok(())
+}
+
+/// A block of the HUD in its steel frame, `compact` for the small set of sizes.
+pub fn framed_block(ui: &mut Ui, rect: Rect, cut: Cut, fitting: &Fitting, compact: bool) {
+    let m = shipped();
+    let size = match compact {
+        true => f32::from(m.frame_compact_pct) / 100.0,
+        false => 1.0,
+    };
+    ui.framed(rect, &m.block, cut, fitting, size);
 }
 
 /// The face of every text of the HUD.

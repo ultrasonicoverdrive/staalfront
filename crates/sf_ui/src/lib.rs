@@ -73,7 +73,7 @@ pub use minimap::{
     fog_states, fogged_color, fov_polygon, fov_quad,
 };
 pub use picture::PictureArray;
-pub use plate::{BoxLook, BoxParams, Cut, GrainLook};
+pub use plate::{BoxLook, BoxParams, Cut, Fitting, Frame, GrainLook};
 pub use text::Face;
 pub use theme::{Accent, MaterialKind, TextRole, Theme};
 pub use ui::{AreaResponse, ButtonState, MouseButton, PlateLabel, Response, Ui, UiInput};

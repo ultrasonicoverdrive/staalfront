@@ -61,6 +61,8 @@ pub struct DeckParts {
     pub plate_gap: f32,
     pub rail_to_grid: f32,
     pub tab_h: f32,
+    /// Between two tabs.
+    pub tab_gap: f32,
     pub tab_row_gap: f32,
     pub tile: (f32, f32),
     /// Between two columns and between two rows.
@@ -80,6 +82,7 @@ impl DeckParts {
             plate_gap: r(deck.rail_gap_px),
             rail_to_grid: r(deck.rail_to_grid_px),
             tab_h: r(deck.tab_height_px),
+            tab_gap: r(deck.tab_gap_px),
             tab_row_gap: r(deck.tab_row_gap_px),
             tile: (r(deck.tile_px.0), r(deck.tile_px.1)),
             tile_gap: (r(deck.tile_gap_px.0), r(deck.tile_gap_px.1)),

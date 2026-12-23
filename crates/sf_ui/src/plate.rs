@@ -16,13 +16,114 @@ use crate::layout::Rect;
 /// Side of the grain tile in texels. An engine constant shared with `ui.wgsl` (pinned by a test).
 pub const GRAIN_SIDE: u32 = 256;
 
-/// The corner of a box that is cut off along a diagonal.
+/// The corners of a box that are cut off along a diagonal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cut {
     #[default]
     None,
     TopRight,
-    TopLeft,
+    BottomLeft,
+    /// Top left and bottom right.
+    Diagonal,
+    /// Both upper corners: a part mounted on top of a block.
+    Top,
+    /// Both lower corners: a plate that hangs from the window's edge.
+    Bottom,
+}
+
+impl Cut {
+    /// Which corners are cut: top left, top right, bottom right, bottom left.
+    pub const fn corners(self) -> [bool; 4] {
+        match self {
+            Cut::None => [false; 4],
+            Cut::TopRight => [false, true, false, false],
+            Cut::BottomLeft => [false, false, false, true],
+            Cut::Diagonal => [true, false, true, false],
+            Cut::Top => [true, true, false, false],
+            Cut::Bottom => [false, false, true, true],
+        }
+    }
+}
+
+/// The steel frame round a plate (WP11.17m-2): a painted rim, gussets over its corners, straps over
+/// its sides, rivets, and the wear on them. A width of 0 is no frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Frame {
+    pub width_px: u16,
+    /// The side of the steel plate over a corner, and the width of a strap.
+    pub gusset_px: u16,
+    pub strap_px: u16,
+    /// Radius of a rivet, tenths of a pixel (0 = no rivets).
+    pub rivet_tenths: u16,
+    /// The rim wears the colour of the player's side ([`crate::Ui::set_side`]) instead of `paint`.
+    pub side: bool,
+    pub paint: Color,
+    pub steel: Color,
+    /// Bare metal where the paint is gone, and the primer round it.
+    pub bare: Color,
+    pub primer: Color,
+    pub rust: Color,
+    /// How worn a place must be to show primer, to begin to show bare metal and to be bare, permille
+    /// (a corner is worn about 1250 on average): lower is more wear.
+    pub primer_from: u16,
+    pub bare_from: (u16, u16),
+    /// The strength of the grime on the paint and the rust on the steel, percent.
+    pub grime_pct: u8,
+    pub rust_pct: u8,
+    /// The shade the rim throws on the panel: its reach in tenths of a pixel, its strength.
+    pub shade_tenths: u16,
+    pub shade_pct: u8,
+}
+
+impl Frame {
+    fn check(&self, name: &str) -> Result<(), String> {
+        if self.width_px == 0 {
+            return Ok(());
+        }
+        if !(4..=16).contains(&self.width_px) || self.rivet_tenths > 5 * self.width_px {
+            return Err(format!(
+                "{name}.frame: 4 to 16 px wide, and a rivet within it"
+            ));
+        }
+        let (from, to) = self.bare_from;
+        if self.primer_from >= from || from >= to {
+            return Err(format!(
+                "{name}.frame: primer_from, then the two of bare_from, each above the last"
+            ));
+        }
+        if self.grime_pct > 100 || self.rust_pct > 100 || self.shade_pct > 100 {
+            return Err(format!("{name}.frame: a strength is at most 100 percent"));
+        }
+        if self.shade_tenths == 0 {
+            return Err(format!("{name}.frame.shade_tenths must be above 0"));
+        }
+        Ok(())
+    }
+}
+
+/// Where the straps and the seam of one framed plate lie, permille of its width and height (0 = none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Fitting {
+    /// Two straps over the top and the foot.
+    pub straps: (u16, u16),
+    /// One over the left and the right side.
+    pub side_strap: u16,
+    pub seam: u16,
+}
+
+impl Fitting {
+    /// What is wrong with it, or `Ok`.
+    pub fn check(&self, name: &str) -> Result<(), String> {
+        match [self.straps.0, self.straps.1, self.side_strap, self.seam]
+            .into_iter()
+            .all(|v| v < 1000)
+        {
+            true => Ok(()),
+            false => Err(format!("{name}: permille of the plate, under 1000")),
+        }
+    }
 }
 
 /// The lit edge just inside a box's outer line: brightest at the top.
@@ -77,6 +178,11 @@ pub struct BoxLook {
     /// A line of light under the box's lower edge: the lower lip of a recess.
     pub under_px: u16,
     pub under: Color,
+    /// The highlight on a glass, and how far down it reaches, permille of the height.
+    pub glass: Color,
+    pub glass_reach: u16,
+    /// The steel frame.
+    pub frame: Frame,
     /// The gap between two segments of a bar (the pitch is the caller's).
     pub gap_px: u16,
     pub gap: Color,
@@ -101,7 +207,10 @@ impl BoxLook {
         if self.grain_pct > 100 {
             return Err(format!("{name}.grain_pct is at most 100"));
         }
-        Ok(())
+        if self.glass.3 > 0 && self.glass_reach == 0 {
+            return Err(format!("{name}.glass_reach must be above 0"));
+        }
+        self.frame.check(name)
     }
 
     /// A box of one colour.
@@ -113,23 +222,29 @@ impl BoxLook {
     }
 }
 
-/// One box as the shader reads it (`BoxParams` in `ui.wgsl`): 13 vectors of 16 bytes.
+/// One box as the shader reads it (`BoxParams` in `ui.wgsl`): 19 vectors of 16 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct BoxParams {
     pub rect: [f32; 4],
     pub shape: [f32; 4],
+    pub cuts: [f32; 4],
     pub stops: [f32; 4],
     pub glow: [f32; 4],
     pub edge: [f32; 4],
     pub inner: [f32; 4],
     pub shadow: [f32; 4],
     pub segment: [f32; 4],
+    pub frame: [f32; 4],
+    pub straps: [f32; 4],
+    pub wear: [f32; 4],
+    pub weather: [f32; 4],
     pub paint: [u32; 4],
     pub c_edge: [u32; 4],
     pub c_light: [u32; 4],
     pub c_dark: [u32; 4],
     pub c_under: [u32; 4],
+    pub c_frame: [u32; 4],
 }
 
 fn pack(c: Color) -> u32 {
@@ -158,12 +273,6 @@ impl BoxParams {
         let far = |v: u16| f32::from(v) * scale;
         let part = |v: f32| v / 1000.0;
         let most = (rect.w.min(rect.h) * 0.5).max(0.0);
-        let corner = match cut {
-            _ if look.cut_px == 0 => 0.0,
-            Cut::None => 0.0,
-            Cut::TopRight => 1.0,
-            Cut::TopLeft => 2.0,
-        };
         // A part without a colour is off, whatever its size says.
         let lit = |c: Color, v: f32| if c.3 > 0 { v } else { 0.0 };
         let p = look.paint;
@@ -172,10 +281,13 @@ impl BoxParams {
             rect: [rect.x, rect.y, rect.w, rect.h],
             shape: [
                 far(look.radius_px).min(most),
-                far(look.cut_px).min(most),
-                corner,
+                lit(look.glass, part(f32::from(look.glass_reach))),
+                0.0,
                 scale.round().max(1.0),
             ],
+            cuts: cut
+                .corners()
+                .map(|on| if on { far(look.cut_px).min(most) } else { 0.0 }),
             stops: p.map(|(at, _)| part(f32::from(at))),
             glow: [
                 part(f32::from(look.glow_at.0)),
@@ -210,6 +322,10 @@ impl BoxParams {
                 gx as f32,
                 gy as f32,
             ],
+            frame: [0.0; 4],
+            straps: [0.0; 4],
+            wear: [0.0; 4],
+            weather: [0.0; 4],
             paint: p.map(|(_, c)| pack(c)),
             c_edge: [
                 pack(look.glow),
@@ -229,8 +345,62 @@ impl BoxParams {
                 pack(look.contact),
                 pack(look.gap),
             ],
-            c_under: [pack(look.under), 0, 0, 0],
+            c_under: [pack(look.under), pack(look.glass), pack(look.frame.rust), 0],
+            c_frame: [
+                0,
+                pack(look.frame.steel),
+                pack(look.frame.bare),
+                pack(look.frame.primer),
+            ],
         }
+    }
+
+    /// This box with the frame of `look`: `unit` physical pixels for each pixel of the file (a small HUD
+    /// has a thinner frame), `side` the colour of the player's side for a rim that wears it. The cut
+    /// corners go with the frame. Without a frame in the look, or without a wear tile, it stays as it is.
+    pub fn framed(
+        mut self,
+        look: &BoxLook,
+        fitting: &Fitting,
+        unit: f32,
+        side: Color,
+    ) -> BoxParams {
+        let f = &look.frame;
+        if f.width_px == 0 {
+            return self;
+        }
+        let (w, h) = (self.rect[2], self.rect[3]);
+        let most = (w.min(h) * 0.5).max(0.0);
+        let cut = (f32::from(look.cut_px) * unit).min(most);
+        self.cuts = self.cuts.map(|c| if c > 0.0 { cut } else { 0.0 });
+        self.frame = [
+            f32::from(f.width_px),
+            f32::from(f.gusset_px),
+            f32::from(f.strap_px) * 0.5,
+            f32::from(f.rivet_tenths) / 10.0,
+        ];
+        let along = |v: u16, side: f32| (f32::from(v) / 1000.0 * side).round() / unit;
+        self.straps = [
+            along(fitting.straps.0, w),
+            along(fitting.straps.1, w),
+            along(fitting.side_strap, h),
+            along(fitting.seam, w),
+        ];
+        let part = |v: u16| f32::from(v) / 1000.0;
+        self.wear = [
+            unit,
+            part(f.primer_from),
+            part(f.bare_from.0),
+            part(f.bare_from.1),
+        ];
+        self.weather = [
+            f32::from(f.shade_tenths) / 10.0,
+            f32::from(f.shade_pct) / 100.0,
+            f32::from(f.grime_pct) / 100.0,
+            f32::from(f.rust_pct) / 100.0,
+        ];
+        self.c_frame[0] = pack(if f.side { side } else { f.paint });
+        self
     }
 
     /// The box itself, without its shadow.
@@ -241,7 +411,12 @@ impl BoxParams {
     /// Whether this box is painted as `look`, whatever its place, size and scale.
     pub fn is(&self, look: &BoxLook) -> bool {
         let of = BoxParams::new(look, self.rect(), Cut::None, 0.0, 1.0, None);
-        let colours = |b: &BoxParams| (b.paint, b.c_edge, b.c_light, b.c_dark, b.c_under);
+        // Not the paint of a frame: that is the player's side.
+        let steel = |b: &BoxParams| [b.c_frame[1], b.c_frame[2], b.c_frame[3]];
+        let colours = |b: &BoxParams| {
+            let lines = (b.c_edge, b.c_light, b.c_dark, b.c_under);
+            (b.paint, lines, steel(b))
+        };
         self.stops == of.stops && colours(self) == colours(&of)
     }
 
@@ -280,6 +455,9 @@ pub struct GrainLook {
     /// Broad clouds of `cloud_cell` texels.
     pub cloud: u8,
     pub cloud_cell: u32,
+    /// Scratches in the paint of a frame: how many on the tile, how long they are at most.
+    pub scratches: u16,
+    pub scratch_px: u16,
 }
 
 impl GrainLook {
@@ -295,6 +473,9 @@ impl GrainLook {
         }
         if u32::from(self.fine) + u32::from(self.brush) + u32::from(self.cloud) > 64 {
             return Err("grain: all layers together at most 64 levels".into());
+        }
+        if self.scratches > 200 || !(4..=64).contains(&self.scratch_px) {
+            return Err("grain: at most 200 scratches of 4 to 64 px".into());
         }
         Ok(())
     }
@@ -314,11 +495,62 @@ fn wrapped(x: u32, y: u32, (cw, ch): (u32, u32), seed: u32) -> i32 {
     (top * (h - fy) + foot * fy) / (w * h)
 }
 
-/// The grain tile: [`GRAIN_SIDE`] square, grey around 128, opaque, RGBA8; it repeats without a seam.
-/// Integer arithmetic only, so the bytes are the same on every machine.
+/// The sum of `octaves` (cell, weight) of [`wrapped`] noise over the tile, as a byte: 128 is the mean and
+/// 40 levels are one standard deviation.
+fn even_noise(octaves: &[(u32, i32)], seed: u32) -> Vec<u8> {
+    let side = GRAIN_SIDE;
+    let sums: Vec<i64> = (0..side * side)
+        .map(|i| {
+            let (x, y) = (i % side, i / side);
+            octaves
+                .iter()
+                .map(|&(cell, weight)| {
+                    i64::from(wrapped(x, y, (cell, cell), seed ^ (cell * 7919)) * weight)
+                })
+                .sum()
+        })
+        .collect();
+    let n = sums.len() as i64;
+    let mean = sums.iter().sum::<i64>() / n;
+    let spread = (sums.iter().map(|v| (v - mean) * (v - mean)).sum::<i64>() / n).isqrt();
+    sums.iter()
+        .map(|v| (128 + (v - mean) * 40 / spread.max(1)).clamp(0, 255) as u8)
+        .collect()
+}
+
+/// The scratches: thin strokes, most of them slanting down to the right, strongest in their middle.
+fn scratch_marks(look: &GrainLook) -> Vec<u8> {
+    let side = GRAIN_SIDE as i32;
+    let mut out = vec![0u8; (side * side) as usize];
+    let pick =
+        |i: u32, what: u32, n: u32| (crate::skin::hash(i, what, look.seed ^ 0x5c7a) % n) as i32;
+    for i in 0..u32::from(look.scratches) {
+        let (x, y) = (pick(i, 0, GRAIN_SIDE), pick(i, 1, GRAIN_SIDE));
+        let long = 4 + pick(i, 2, u32::from(look.scratch_px) - 3);
+        // Sixteenths of a pixel down for each pixel along.
+        let slope = pick(i, 3, 26) - 8;
+        let strong = 90 + pick(i, 4, 110);
+        for k in 0..long {
+            let at = ((y + k * slope / 16).rem_euclid(side) * side + (x + k) % side) as usize;
+            let fade = 2 * (k + 1).min(long - k);
+            out[at] = out[at].max((strong * fade.min(long) / long) as u8);
+        }
+    }
+    out
+}
+
+/// The wear tile: [`GRAIN_SIDE`] square, RGBA8, data and not a colour; it repeats without a seam. Red is
+/// the grain of rolled steel around 128. The other three are for a [`Frame`]: green the patches where
+/// paint wears off and alpha broad clouds (both 128 with 40 levels to a standard deviation), blue the
+/// scratches. One tile, so the frame takes no more room in the atlas. Integer arithmetic only, so the
+/// bytes are the same on every machine.
 pub fn grain_tile(look: &GrainLook) -> Vec<u8> {
     let mut out = Vec::with_capacity((GRAIN_SIDE * GRAIN_SIDE * 4) as usize);
     let clouds = (look.cloud_cell, look.cloud_cell);
+    let patches = [(16, 100), (8, 80), (4, 70), (2, 60), (1, 35)];
+    let patches = even_noise(&patches, look.seed ^ 0x3d21);
+    let broad = even_noise(&[(64, 100), (32, 80), (16, 50)], look.seed ^ 0x77b3);
+    let scratches = scratch_marks(look);
     for y in 0..GRAIN_SIDE {
         for x in 0..GRAIN_SIDE {
             let fine = wrapped(x, y, (1, 1), look.seed) * i32::from(look.fine);
@@ -326,7 +558,8 @@ pub fn grain_tile(look: &GrainLook) -> Vec<u8> {
             let cloud = wrapped(x, y, clouds, look.seed ^ 0x9e37);
             let sum = fine + brush * i32::from(look.brush) + cloud * i32::from(look.cloud);
             let g = (128 + sum / 1000).clamp(0, 255) as u8;
-            out.extend_from_slice(&[g, g, g, 255]);
+            let i = (y * GRAIN_SIDE + x) as usize;
+            out.extend_from_slice(&[g, patches[i], scratches[i], broad[i]]);
         }
     }
     out
@@ -343,6 +576,8 @@ mod tests {
         brush_cell: 32,
         cloud: 4,
         cloud_cell: 64,
+        scratches: 40,
+        scratch_px: 30,
     };
 
     fn look() -> BoxLook {
@@ -368,7 +603,7 @@ mod tests {
     /// The shader's struct has the same fields in the same order, and the same grain side.
     #[test]
     fn the_params_are_what_the_shader_reads() {
-        assert_eq!(std::mem::size_of::<BoxParams>(), 13 * 16);
+        assert_eq!(std::mem::size_of::<BoxParams>(), 19 * 16);
         let wgsl = crate::gpu::EMBEDDED_SHADER;
         assert!(wgsl.contains(&format!("const GRAIN_SIDE: i32 = {GRAIN_SIDE};")));
         let body = wgsl.split("struct BoxParams {").nth(1).unwrap();
@@ -382,8 +617,9 @@ mod tests {
         assert_eq!(
             fields,
             [
-                "rect", "shape", "stops", "glow", "edge", "inner", "shadow", "segment", "paint",
-                "c_edge", "c_light", "c_dark", "c_under"
+                "rect", "shape", "cuts", "stops", "glow", "edge", "inner", "shadow", "segment",
+                "frame", "straps", "wear", "weather", "paint", "c_edge", "c_light", "c_dark",
+                "c_under", "c_frame"
             ]
         );
     }
@@ -392,11 +628,14 @@ mod tests {
     fn lines_are_whole_pixels_and_never_vanish() {
         let r = Rect::new(10.0, 20.0, 200.0, 100.0);
         for (scale, want) in [(0.4, 1.0), (1.0, 1.0), (1.4, 1.0), (2.0, 2.0)] {
-            let b = BoxParams::new(&look(), r, Cut::TopLeft, 0.0, scale, None);
+            let b = BoxParams::new(&look(), r, Cut::Diagonal, 0.0, scale, None);
             assert_eq!(b.edge[0], want, "{scale}");
         }
-        let b = BoxParams::new(&look(), r, Cut::TopLeft, 0.0, 2.0, Some((5, 6)));
-        assert_eq!(b.shape, [6.0, 24.0, 2.0, 2.0]);
+        let b = BoxParams::new(&look(), r, Cut::Diagonal, 0.0, 2.0, Some((5, 6)));
+        assert_eq!(
+            (b.shape, b.cuts),
+            ([6.0, 0.0, 0.0, 2.0], [24.0, 0.0, 24.0, 0.0])
+        );
         assert_eq!((b.inner[3], b.segment[2], b.segment[3]), (0.75, 5.0, 6.0));
         assert_eq!(b.paint[0].to_le_bytes(), [10, 20, 30, 255]);
         let bare = BoxLook {
@@ -404,7 +643,7 @@ mod tests {
             ..look()
         };
         let b = BoxParams::new(&bare, r, Cut::None, 0.0, 1.0, None);
-        assert_eq!((b.shadow[0], b.shape[2]), (0.0, 0.0));
+        assert_eq!((b.shadow[0], b.cuts), (0.0, [0.0; 4]));
     }
 
     #[test]

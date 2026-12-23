@@ -27,7 +27,7 @@ use sf_ui::{
 };
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
-use crate::hud_material::{FACE, measure, middle, shipped as material, write};
+use crate::hud_material::{FACE, framed_block, measure, middle, shipped as material, write};
 use crate::menu::{Item, Menu};
 
 /// Longest side of the baked minimap image in pixels.
@@ -147,6 +147,8 @@ pub struct Hud {
     pictures_failed: bool,
     /// The faction whose pictures the deck shows and the tint of its team area.
     active_pictures: Option<(sf_data::units::Faction, Color)>,
+    /// The player's side: its colour is on the frames.
+    side: Option<sf_data::units::Faction>,
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
     world_scale: f32,
@@ -229,6 +231,7 @@ impl Hud {
             pictures: None,
             pictures_failed: false,
             active_pictures: None,
+            side: None,
             world_scale: 1.0,
             layout: None,
             frame_mode: FrameMode::default(),
@@ -255,6 +258,7 @@ impl Hud {
         tint: Color,
     ) -> Option<String> {
         self.active_pictures = Some((faction, tint));
+        self.side = Some(faction);
         if self.pictures.is_some() || self.pictures_failed {
             return None;
         }
@@ -466,6 +470,9 @@ impl Hud {
         // The whole HUD at its own scale, the notice lines, the toggle and the banner included; only the
         // menu over it keeps the scale of the settings.
         let ui_scale = self.ui.set_frame_scale(hud.scale);
+        if let Some(side) = self.side {
+            self.ui.set_side(material().sides.of(side));
+        }
         // The top strip has no plate: a fade over the field as wide as the window.
         self.ui.painted(hud.top, &material().top_fade, Cut::None);
         self.notice_strip(&stats, &hud);
@@ -511,8 +518,14 @@ impl Hud {
         if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
             let m = material();
             ui.block_rect(block.block);
-            ui.painted(block.block, &m.block, Cut::TopRight);
-            ui.painted(block.map, &m.well, Cut::TopRight);
+            framed_block(
+                ui,
+                block.block,
+                Cut::BottomLeft,
+                &m.fittings.map,
+                hud.compact,
+            );
+            ui.painted(block.map, &m.well, Cut::None);
             // The toggle takes the pointer before the map under it does.
             let toggle = ui.area("toggle-dots", block.toggle);
             let over = input
@@ -546,7 +559,7 @@ impl Hud {
                 Some(&fov),
                 dots.into_iter().flatten(),
             );
-            ui.painted(block.map, &m.well_edge, Cut::TopRight);
+            ui.painted(block.map, &m.map_glass, Cut::None);
             let (look, ink) = match (self.show_dots, over) {
                 (true, _) => (&m.button_on, m.ink.brass),
                 (false, true) => (&m.button_hover, m.ink.bone),
@@ -910,6 +923,7 @@ fn selection_slot(
             deck: &hud.metrics.deck,
             scale: hud.scale,
             height: hud.deck.h,
+            compact: hud.compact,
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
@@ -933,7 +947,8 @@ fn selection_slot(
     let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
     ui.block_rect(plate);
-    ui.painted(plate, &material().block, Cut::TopRight);
+    let fitting = &material().fittings.selection;
+    framed_block(ui, plate, Cut::TopRight, fitting, hud.compact);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
 }
 

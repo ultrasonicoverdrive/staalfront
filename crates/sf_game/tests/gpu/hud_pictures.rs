@@ -114,10 +114,17 @@ struct Scene {
     defs: UnitDefs,
     catalog: Catalog,
     look: SidebarLook,
+    /// The side whose build list, pictures and frame the HUD shows.
+    side: Faction,
 }
 
 impl Scene {
-    fn new() -> Scene {
+    fn new(side: Faction) -> Scene {
+        if saving() {
+            // The material as it is on disk, so that a tuned number needs no build.
+            let text = std::fs::read_to_string(assets().join("config/hud_material.ron")).unwrap();
+            sf_game::hud_material::reload(&text).expect("hud_material.ron");
+        }
         let scenario = Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
         let mut world = scenario.build_world().unwrap();
         while world.tick().0 < TICK {
@@ -156,7 +163,7 @@ impl Scene {
         let look = SidebarLook::embedded();
         let catalog = Catalog::build(
             &defs,
-            Faction::Meridian,
+            side,
             &look,
             sf_game::playfield::shipped_build_speed(),
         );
@@ -170,6 +177,7 @@ impl Scene {
             defs,
             catalog,
             look,
+            side,
         }
     }
 
@@ -249,7 +257,10 @@ impl Scene {
 
     /// The faction of `owner` and its colour as the light of the scene mutes it, as the game gives them.
     fn livery(&self, owner: PlayerId) -> Option<sf_game::selection_panel::Livery> {
-        let faction = sf_game::sandbox::faction_of_owner(owner.0)?;
+        let faction = match owner == P0 {
+            true => self.side,
+            false => sf_game::sandbox::faction_of_owner(owner.0)?,
+        };
         let colour = self.instancer.style().srgb(owner.0);
         let tint = sf_game::sidebar_pictures::tint(colour, self.light.params());
         Some(sf_game::selection_panel::Livery { faction, tint })
@@ -415,7 +426,7 @@ impl Window {
             scene.light.params(),
         );
         assert_eq!(
-            hud.set_sidebar_pictures_from(assets, Faction::Meridian, tint),
+            hud.set_sidebar_pictures_from(assets, scene.side, tint),
             None
         );
         let map_size = DVec2::new(f64::from(scene.map.width()), f64::from(scene.map.height()));
@@ -560,7 +571,7 @@ impl Window {
 
 #[test]
 fn the_hud_in_four_states_at_two_sizes() {
-    let scene = &mut Scene::new();
+    let scene = &mut Scene::new(Faction::Meridian);
     let four = [
         (State::Nothing, "nothing_selected"),
         (State::Factory, "factory_selected"),
@@ -598,5 +609,19 @@ fn the_hud_in_four_states_at_two_sizes() {
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
+    }
+}
+
+/// WP11.17m-2: the HUD of each side at 1920 x 1080: the frame wears the side's colour. The match under it
+/// is the first player's, whichever side the HUD is of.
+#[test]
+fn the_hud_wears_the_colour_of_each_side() {
+    for (side, name) in [
+        (Faction::Meridian, "steel_meridian"),
+        (Faction::Veyran, "steel_veyran"),
+    ] {
+        let scene = &mut Scene::new(side);
+        let mut win = Window::new(scene, (1920, 1080), 1.0);
+        win.shoot(scene, State::FullQueue, name);
     }
 }

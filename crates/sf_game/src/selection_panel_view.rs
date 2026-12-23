@@ -16,7 +16,8 @@ use sf_sim::Kind;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 
 use crate::hud_material::{
-    FACE, bar, fill_bar, measure, middle, segments, shipped as material, write, write_in,
+    FACE, bar, fill_bar, framed_block, measure, middle, segments, shipped as material, write,
+    write_in,
 };
 use crate::production_view::{Line, Part, Tone, ink, sentence};
 use crate::selection_panel::{self, Entry, Group, Livery, One, Panel, Tile};
@@ -32,6 +33,8 @@ pub struct Draw<'a> {
     /// The HUD's scale, and the height of every block, physical pixels.
     pub scale: f32,
     pub height: f32,
+    /// The small set of sizes: a thinner frame.
+    pub compact: bool,
     pub pictures: Option<Pictures<'a>>,
     /// The readout lines of the factory besides its status and queue: the rally and the next unit.
     pub lines: &'a [Line],
@@ -85,7 +88,8 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
     let h = d.height.min(area.h);
     let at = Rect::new(area.x, area.bottom() - h, width.min(area.w), h);
     ui.block_rect(at);
-    ui.painted(at, &material().block, Cut::TopRight);
+    let fitting = &material().fittings.selection;
+    framed_block(ui, at, Cut::TopRight, fitting, d.compact);
     at
 }
 

@@ -16,7 +16,9 @@ use sf_data::sidebar_look::SidebarLook;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
-use crate::hud_material::{bar, fill_bar, measure, middle, shipped as material, write, write_in};
+use crate::hud_material::{
+    bar, fill_bar, framed_block, measure, middle, shipped as material, write, write_in,
+};
 use crate::money_view;
 use crate::production_view::sentence;
 use crate::repair_mode::ToolMode;
@@ -208,7 +210,8 @@ pub fn frame_in(
     }
     draw_power(ui, &pen, model);
     ui.block_rect(lay.deck);
-    ui.painted(lay.deck, &material().block, Cut::TopLeft);
+    let fitting = &material().fittings.deck;
+    framed_block(ui, lay.deck, Cut::Diagonal, fitting, hud.compact);
     draw_tools(ui, &pen, model);
     draw_tabs(ui, &pen, model, state.tab);
     draw_items(ui, &pen, model, state.scroll, pictures);
@@ -365,26 +368,26 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     }
 }
 
-/// The four tabs: words in a row over one line; the shown one is bright, on a little light, with a brass
-/// foot; a tab with nothing to build that is not shown is off.
+/// The four tabs: plates in a row; the shown one is brass with a bright foot, a tab with nothing to build
+/// that is not shown is flat.
 fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
     let (m, lay) = (material(), pen.lay);
     let px = pen.px(pen.metrics.deck.tab_px);
     let line = lay.scale.round().max(1.0);
-    let row = Rect::new(lay.area.x, lay.tabs[0].bottom() - line, lay.area.w, line);
-    ui.painted(row, &m.tab_line, Cut::None);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
         let ink = if tab == shown {
             ui.painted(rect, &m.tab_on, Cut::None);
-            draw_foot(ui, rect, lay.scale);
+            draw_foot(ui, rect.inset(line), lay.scale);
             m.ink.bone
         } else if pen.over(rect) {
             ui.painted(rect, &m.tab_hover, Cut::None);
             m.ink.bone
         } else if model.counts[i] == 0 {
+            ui.painted(rect, &m.tab_off, Cut::None);
             m.ink.off
         } else {
+            ui.painted(rect, &m.tab, Cut::None);
             m.ink.dim
         };
         write_in(ui, rect, tab.pick(&pen.look.tab_labels), px, ink);

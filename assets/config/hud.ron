@@ -87,7 +87,7 @@
         // The height of every block.
         height_px: 220,
         // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 208, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12),
+        minimap: (map_px: 202, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
         slot: (width_px: 542, over_map_px: 400),
         // The inside of the selection. `*_at_px` count from the plate's top.
@@ -131,6 +131,8 @@
             rail_to_grid_px: 8,
             // The tab row: four tabs side by side; the space under it.
             tab_height_px: 30,
+            // Between two tabs.
+            tab_gap_px: 4,
             tab_row_gap_px: 7,
             // The tiles: five columns, two rows. The picture fills the tile; its dark foot, `foot_px`
             // high, holds the name and the price; the progress bar lies along the lower edge.
@@ -179,7 +181,7 @@
         // The height of every block.
         height_px: 164,
         // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 154, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12),
+        minimap: (map_px: 150, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
         slot: (width_px: 400, over_map_px: 280),
         // The inside of the selection. `*_at_px` count from the plate's top.
@@ -223,6 +225,8 @@
             rail_to_grid_px: 10,
             // The tab row: four tabs side by side; the space under it.
             tab_height_px: 24,
+            // Between two tabs.
+            tab_gap_px: 4,
             tab_row_gap_px: 6,
             // The tiles: five columns, two rows. The picture fills the tile; its dark foot, `foot_px`
             // high, holds the name and the price; the progress bar lies along the lower edge.

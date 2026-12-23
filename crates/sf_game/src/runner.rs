@@ -2924,6 +2924,12 @@ impl Runner {
                         eprintln!("sf_game: light_look.ron rejected, keeping the old one: {e}")
                     }
                 },
+                Target::HudMaterial => match crate::hud_material::reload(&text) {
+                    Ok(()) => println!("look reloaded: {}", path.display()),
+                    Err(e) => {
+                        eprintln!("sf_game: hud_material.ron rejected, keeping the old one: {e}")
+                    }
+                },
                 other => match self.reload_looks.take(other, &text) {
                     Ok(Change::EffectsDust(effects)) => match self.fx.set_dust(&effects) {
                         Ok(()) => {

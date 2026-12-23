@@ -105,10 +105,15 @@ pub fn layout_in(hud: &HudLayout) -> Layout {
         p.plate.1,
     );
     let grid_x = rail_x + p.plate.0 + p.rail_to_grid;
-    let tab_w = (p.grid_w() / 4.0).floor();
+    let tab_w = ((p.grid_w() - 3.0 * p.tab_gap) / 4.0).floor();
     let mut tabs = [Rect::default(); 4];
     for (i, tab) in tabs.iter_mut().enumerate() {
-        *tab = Rect::new(grid_x + i as f32 * tab_w, deck.y + p.pad, tab_w, p.tab_h);
+        *tab = Rect::new(
+            grid_x + i as f32 * (tab_w + p.tab_gap),
+            deck.y + p.pad,
+            tab_w,
+            p.tab_h,
+        );
     }
     let area = Rect::new(
         grid_x,

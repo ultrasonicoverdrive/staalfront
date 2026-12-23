@@ -21,8 +21,11 @@ struct Screen {
 struct BoxParams {
     // x, y, w, h.
     rect: vec4<f32>,
-    // Corner radius, cut size, cut corner (0 none, 1 top right, 2 top left), one logical pixel.
+    // Corner radius, how far across the box the highlight of a glass reaches (0 = no glass), unused, one
+    // logical pixel.
     shape: vec4<f32>,
+    // The size of the cut at each corner: top left, top right, bottom right, bottom left (0 = none).
+    cuts: vec4<f32>,
     // Where the four stops of the vertical gradient lie, 0..1.
     stops: vec4<f32>,
     // The glow: centre and radii, in parts of the box.
@@ -35,6 +38,17 @@ struct BoxParams {
     shadow: vec4<f32>,
     // Segments: pitch and gap (0 = none); the grain tile's first texel in the atlas.
     segment: vec4<f32>,
+    // The steel frame, in frame units (`wear.x` pixels each): the width of the rim (0 = no frame), the
+    // side of a corner's gusset, half the width of a strap, the radius of a rivet.
+    frame: vec4<f32>,
+    // Where the two straps over the top and the foot, the straps over the sides and the seam lie, frame
+    // units from the box's corner (0 = none).
+    straps: vec4<f32>,
+    // Pixels in a frame unit; how much wear shows the primer; bare metal from here to there.
+    wear: vec4<f32>,
+    // The shade the rim throws on the panel: reach (frame units) and strength; the strength of the
+    // grime on the paint and of the rust on the steel.
+    weather: vec4<f32>,
     // The colours at the four stops.
     paint: vec4<u32>,
     // Glow, outer line, inner edge at the top, inner edge at its middle.
@@ -43,8 +57,10 @@ struct BoxParams {
     c_light: vec4<u32>,
     // Inner shadow, soft shadow, tight shadow, segment gap.
     c_dark: vec4<u32>,
-    // The line of light under the box, then unused.
+    // The line of light under the box, the highlight of a glass, the rust, then unused.
     c_under: vec4<u32>,
+    // The frame's paint, its steel, bare metal, primer.
+    c_frame: vec4<u32>,
 };
 
 // Side of the grain tile (`plate::GRAIN_SIDE`).
@@ -109,13 +125,16 @@ fn vs_main(in: VertexIn) -> VertexOut {
 }
 
 // The signed distance from `p` to the box: negative inside.
-fn box_distance(p: vec2<f32>, rect: vec4<f32>, shape: vec4<f32>) -> f32 {
+fn box_distance(p: vec2<f32>, rect: vec4<f32>, shape: vec4<f32>, cuts: vec4<f32>) -> f32 {
     let half_size = rect.zw * 0.5;
     let q = abs(p - rect.xy - half_size) - half_size + vec2<f32>(shape.x);
     var d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - shape.x;
-    if (shape.z > 0.5) {
-        let from_side = select(p.x - rect.x, rect.x + rect.z - p.x, shape.z < 1.5);
-        d = max(d, (shape.y - from_side - (p.y - rect.y)) * 0.70710678);
+    if (any(cuts > vec4<f32>(0.0))) {
+        let a = p - rect.xy;
+        let z = rect.xy + rect.zw - p;
+        let over = cuts - vec4<f32>(a.x + a.y, z.x + a.y, z.x + z.y, a.x + z.y);
+        let c = select(vec4<f32>(-1.0e6), over * 0.70710678, cuts > vec4<f32>(0.0));
+        d = max(d, max(max(c.x, c.y), max(c.z, c.w)));
     }
     return d;
 }
@@ -152,24 +171,133 @@ fn soft(d: f32, blur: f32) -> f32 {
     return 1.0 - smoothstep(-blur, blur, d);
 }
 
+// The steel of a frame at `at` (frame units from the box's corner): how high it stands, whether it is
+// a strap or a gusset bolted over the rim, how far the nearest rivet is, how far the box's edge.
+fn frame_shape(b: BoxParams, at: vec2<f32>) -> vec4<f32> {
+    let size = b.rect.zw / b.wear.x;
+    let t = -box_distance(b.rect.xy + at * b.wear.x, b.rect, b.shape, b.cuts) / b.wear.x;
+    let width = b.frame.x;
+    let middle = width * 0.5;
+    let fold = min(at, size - at);
+    let right = at.x * 2.0 > size.x;
+    let foot = at.y * 2.0 > size.y;
+    let upper = select(b.cuts.x, b.cuts.y, right);
+    let lower = select(b.cuts.w, b.cuts.z, right);
+    let cut = select(upper, lower, foot) / b.wear.x;
+    var rivet = 99.0;
+    if (b.frame.w > 0.0) {
+        rivet = length(fold - vec2<f32>(middle + cut * 0.5));
+    }
+    var strap = clamp(b.frame.y - max(fold.x, fold.y) + 0.5, 0.0, 1.0)
+        * clamp(width + 1.3 - t, 0.0, 1.0);
+    let on = clamp(width + 2.0 - t, 0.0, 1.0);
+    for (var i = 0; i < 2; i++) {
+        let x = b.straps[i];
+        if (x > 0.0) {
+            strap = max(strap, clamp(b.frame.z - abs(at.x - x) + 0.5, 0.0, 1.0) * on);
+            rivet = min(rivet, length(vec2<f32>(at.x - x, fold.y - middle)));
+        }
+    }
+    if (b.straps.z > 0.0) {
+        strap = max(strap, clamp(b.frame.z - abs(at.y - b.straps.z) + 0.5, 0.0, 1.0) * on);
+        rivet = min(rivet, length(vec2<f32>(fold.x - middle, at.y - b.straps.z)));
+    }
+    let up = smoothstep(0.6, 2.4, t) * 2.0;
+    let down = smoothstep(width - 2.6, width - 0.8, t) * 2.6;
+    let dome = sqrt(max(b.frame.w * b.frame.w - rivet * rivet, 0.0));
+    return vec4<f32>(up - down + strap * 1.3 + dome, strap, rivet, t);
+}
+
+// Where the light of a frame comes from: the upper left, as the light on the build pictures does; half
+// way between it and the eye; how flat the steel lies. Engine constants: they are the shape of the
+// light, what it falls on is `hud_material.ron`.
+const FRAME_LIGHT: vec3<f32> = vec3<f32>(-0.4043, -0.6931, 0.5968);
+const FRAME_GLINT: vec3<f32> = vec3<f32>(-0.2262, -0.3878, 0.8935);
+const FRAME_FLAT: f32 = 1.25;
+
+// The frame at pixel `p`, `d` from the box's edge: side paint and bolted steel with chamfers, rivets,
+// chips, primer, grime, rust and scratches. Alpha is where it covers the panel.
+fn frame_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
+    let unit = b.wear.x;
+    let at = (p - b.rect.xy) / unit;
+    let here = frame_shape(b, at);
+    let t = here.w;
+    let width = b.frame.x;
+    let radius = b.frame.w;
+    let rivet = here.z;
+    let cover = max(
+        max(clamp((width - t) * unit + 0.5, 0.0, 1.0), here.y),
+        clamp((radius + 0.9 - rivet) * unit + 0.5, 0.0, 1.0) * step(0.1, radius),
+    );
+    if (cover <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    // The wear tile lies still on the screen and grows with the frame.
+    let side = f32(GRAIN_SIDE);
+    let where_ = b.segment.zw + 0.5 + fract(p / unit / side) * (side - 1.0);
+    let tile = textureSampleLevel(tex, samp, where_ / vec2<f32>(textureDimensions(tex)), 0.0);
+    let noise = (tile.g * 255.0 - 128.0) / 40.0;
+    let cloud = (tile.a * 255.0 - 128.0) / 40.0;
+    let fine = (tile.r * 255.0 - 128.0) / 5.0;
+
+    let step_ = 0.5;
+    let near = frame_shape(b, at - vec2<f32>(step_ * 0.5)).x;
+    let hx = frame_shape(b, at + vec2<f32>(step_ * 0.5, -step_ * 0.5)).x;
+    let hy = frame_shape(b, at + vec2<f32>(-step_ * 0.5, step_ * 0.5)).x;
+    let rough = (noise * 0.05 + fine * 0.03) * 0.5;
+    let n = normalize(vec3<f32>((near - hx) / step_ + rough, (near - hy) / step_ + rough, FRAME_FLAT));
+    let lit = clamp(dot(n, FRAME_LIGHT), 0.0, 1.0);
+    let glint = pow(clamp(dot(n, FRAME_GLINT), 0.0, 1.0), 26.0);
+
+    // Paint goes first where hands and boots come: the outer edge, the inner edge, round a rivet.
+    let edge = exp(-max(t - 0.6, 0.0) / 1.7) * 1.25
+        + exp(-abs(t - (width - 2.4))) * 0.55
+        + exp(-max(rivet - radius, 0.0) / 1.2) * 0.7;
+    let worn = noise * 0.62 + edge;
+    let bolted = max(step(0.5, here.y), step(rivet, radius + 0.2));
+    let primer = smoothstep(b.wear.y, b.wear.z, worn) * (1.0 - bolted) * 0.62;
+    let chip = smoothstep(b.wear.z, b.wear.w, worn) * 0.8;
+
+    let steel = unpack4x8unorm(b.c_frame.y).rgb * (1.0 + cloud * 0.08 + fine * 0.05);
+    var c = unpack4x8unorm(b.c_frame.x).rgb * (1.0 + cloud * 0.10 + fine * 0.04);
+    c *= 1.0 - smoothstep(0.6, 2.2, cloud * 0.5 - noise) * b.weather.z;
+    c = mix(c, steel, bolted);
+    c = mix(c, steel * 1.12, step(rivet, radius + 0.2));
+    c = mix(c, unpack4x8unorm(b.c_frame.w).rgb, primer);
+    c = mix(c, unpack4x8unorm(b.c_frame.z).rgb, chip);
+    let rust = smoothstep(0.35, 1.5, noise + cloud * 0.4) * here.y * b.weather.w;
+    c = mix(c, unpack4x8unorm(b.c_under.z).rgb, rust);
+    c += tile.b * 0.16;
+    c = c * (0.38 + 0.94 * lit) + glint * (0.18 + 0.27 * chip);
+    let ring = (rivet - radius - 0.7) / 0.75;
+    c *= 1.0 - 0.6 * exp(-ring * ring);
+    if (b.straps.w > 0.0) {
+        let q = at.x - b.straps.w;
+        c *= 1.0 - 0.72 * exp(-q * q / 0.36);
+        c += exp(-(q - 1.1) * (q - 1.1) / 0.25) * 0.10;
+    }
+    c *= 1.10 - 0.34 * clamp(at.y * unit / b.rect.w, 0.0, 1.0);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), cover);
+}
+
 // A box at pixel `p`: its paint, edges and light, over its shadow. sRGB, straight alpha.
 fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
-    let d = box_distance(p, b.rect, b.shape);
+    let d = box_distance(p, b.rect, b.shape, b.cuts);
     let logical = b.shape.w;
     let from_top = p.y - b.rect.y;
     let from_foot = b.rect.y + b.rect.w - p.y;
 
     var out = vec4<f32>(0.0);
     if (b.shadow.x > 0.0) {
-        let s = box_distance(p - vec2<f32>(0.0, b.shadow.y), b.rect, b.shape);
+        let s = box_distance(p - vec2<f32>(0.0, b.shadow.y), b.rect, b.shape, b.cuts);
         out = faded(b.c_dark.y, soft(s, b.shadow.x));
     }
     if (b.shadow.z > 0.0) {
-        let s = box_distance(p - vec2<f32>(0.0, logical), b.rect, b.shape);
+        let s = box_distance(p - vec2<f32>(0.0, logical), b.rect, b.shape, b.cuts);
         out = lay(out, faded(b.c_dark.z, soft(s, b.shadow.z)));
     }
     if (b.shadow.w > 0.0) {
-        let s = box_distance(p - vec2<f32>(0.0, b.shadow.w), b.rect, b.shape);
+        let s = box_distance(p - vec2<f32>(0.0, b.shadow.w), b.rect, b.shape, b.cuts);
         out = lay(out, faded(b.c_under.x, 0.5 - s));
     }
     let cover = clamp(0.5 - d, 0.0, 1.0);
@@ -189,15 +317,16 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
         let k = 1.0 + 2.0 * n * b.inner.w;
         c = vec4<f32>(clamp(c.rgb * k, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
     }
-    let frame = b.edge.x + b.edge.y;
+    let band = b.frame.x * b.wear.x;
+    let frame = b.edge.x + b.edge.y + band;
     if (b.inner.x > 0.0) {
         c = lay(c, faded(b.c_light.z, 1.0 - (from_top - frame) / b.inner.x));
     }
     if (b.inner.y > 0.0) {
-        c = lay(c, faded(b.c_light.w, 1.0 - from_foot / b.inner.y));
+        c = lay(c, faded(b.c_light.w, 1.0 - (from_foot - band) / b.inner.y));
     }
     if (b.inner.z > 0.0) {
-        let k = clamp(1.0 + (d + b.edge.x) / b.inner.z, 0.0, 1.0);
+        let k = clamp(1.0 + (d + b.edge.x + band) / b.inner.z, 0.0, 1.0);
         c = lay(c, faded(b.c_dark.x, k * k));
     }
     if (b.segment.x > 0.0) {
@@ -206,7 +335,7 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
     }
     if (b.edge.w > 0.0) {
         // The lip follows the top of the box, the cut corner included.
-        let up = box_distance(p - vec2<f32>(0.0, b.edge.w), b.rect, b.shape);
+        let up = box_distance(p - vec2<f32>(0.0, b.edge.w), b.rect, b.shape, b.cuts);
         let k = clamp(up + frame + 0.5, 0.0, 1.0) * clamp(0.5 - d - frame, 0.0, 1.0);
         c = lay(c, faded(b.c_light.y, k));
     }
@@ -222,6 +351,25 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
             part_of(b.edge.z, b.rect.w, from_top),
         );
         c = lay(c, vec4<f32>(rim.rgb, rim.a * clamp(d + frame + 0.5, 0.0, 1.0)));
+    }
+    if (b.shape.y > 0.0) {
+        // The glass: one highlight from the upper left that ends along a slanted line.
+        let at = (p - b.rect.xy) / b.rect.w;
+        let k = (at.x * 0.375 + at.y * 0.927) / b.shape.y;
+        c = lay(c, faded(b.c_under.y, (1.0 - 0.65 * k) * clamp((1.0 - k) * b.rect.w * b.shape.y, 0.0, 1.0)));
+    }
+    if (band > 0.0) {
+        // Under the rim: its shade on the panel, deepest at the top, and a line of light at the foot.
+        let inside = (-d - band) / b.wear.x;
+        let low = step(b.rect.w * 0.5, from_top);
+        if (inside < 5.0 * b.weather.x) {
+            let k = exp(-max(inside, 0.0) / b.weather.x) * (1.0 - 0.45 * low) * b.weather.y;
+            let foot = (inside - 0.9) / 0.55;
+            c = vec4<f32>(c.rgb * (1.0 - k) + 0.10 * low * exp(-foot * foot), c.a);
+        }
+        if (inside < 4.0) {
+            c = lay(c, frame_colour(b, p));
+        }
     }
     if (b.edge.x > 0.0) {
         c = lay(c, faded(b.c_edge.y, d + b.edge.x + 0.5));
