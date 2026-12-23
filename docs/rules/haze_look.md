@@ -78,14 +78,14 @@ is reported below.
 Numbers (`haze_look.ron`): `near: (start: 1.0, reach: 1.0, max: 0.35)` (was `(1.5, 3.0, 0.04)`; `far` unchanged); `units: (share: 0.0,
 clear_flat: (radii: 1.25, plus_m: 1.0), clear_outer: (radii: 1.5, plus_m: 1.5), clear_strength: 1.0)`, range-checked (share and strength
 0..1, radii 1..6, plus_m 0..8, outer at least flat on both numbers and larger on one). Colours (`light_look.ron`, linear, an air colour
-now that the readability limits are not in the way): neutral (0.28, 0.31, 0.36) / sun (0.36, 0.33, 0.28), day (0.30, 0.34, 0.40) /
-(0.38, 0.35, 0.30), overcast (0.30, 0.31, 0.33) / (0.32, 0.32, 0.32), dusk (0.32, 0.24, 0.20) / (0.40, 0.24, 0.14) (the design gave the
-colours; the sun tints of the first three are mine, a little warmer than the colour; dusk was raised once from the design's (0.20, 0.15, 0.14) / (0.22, 0.13, 0.08) after the first screenshots, where it was not seen).
+now that the readability limits are not in the way): neutral (0.28, 0.31, 0.36) / sun (0.36, 0.33, 0.28), day (0.14, 0.15, 0.18) /
+(0.38, 0.35, 0.30), overcast (0.14, 0.145, 0.155) / (0.32, 0.32, 0.32), dusk (0.32, 0.24, 0.20) / (0.40, 0.24, 0.14) (the design gave the
+colours, and day and overcast were darkened in WP11.11k3a, see "WP11.11k3a" below; the sun tints of the first three are mine, a little warmer than the colour; dusk was raised once from the design's (0.20, 0.15, 0.14) / (0.22, 0.13, 0.08) after the first screenshots, where it was not seen).
 
 The haze of flat ground away from units (`haze::tests::the_shipped_numbers_give_these_values_...`, literals): 0 up to the focus (u = 1),
 0.052 at u = 1.16, 0.118 at 1.41, 0.191 at 1.79 (the top edge of zoom 0.12), 0.256 at 2.235 (the top corner of the nearest zoom at
 1920 x 1080), 0.302 at 2.495 (the same at 2560 x 1080), 0.369 at u = 3, 0.600 at u = 8. Seen: at zoom 0.12, 1920 x 1080, day colours, the
-Lab dE between haze on and off is **11.4 at the top edge and 7.4 in the middle of the top third** (`haze_gpu::the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`,
+Lab dE between haze on and off is **7.24 at the top edge and 4.39 in the middle of the top third** (11.4 and 7.4 with the colours before WP11.11k3a) (`haze_gpu::the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`,
 asserted at least 7 and 4). "Nothing below the centre" (the design) holds for the centre column only: off the axis the ground in the
 lower half is farther than the focus and takes a little haze down to row 889 of 1080; from row 900 down the picture is bit for bit the
 same.
@@ -142,10 +142,10 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | WP11.11k-2: a unit and its ground inside the flat part are the haze-off picture bit for bit; past the outer edge the hazed picture without the unit bit for bit (no halo larger than the island) and hazed; MSAA 1 and 4 | mask, island, composite | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: a static mesh on an island is hazed (68 % of its and its shadow's pixels change); the `set_scene` path | blend constant `STATIC_CLEAR` | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
 | WP11.11t: through `Instancer` and `upload_units` a structure and a shadowless object are hazed, a unit of the same model on the same spot is not (none of its pixels change) | `Instancer::mesh_hazed`, the split draw | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
-| WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
+| WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom; a pale haze colour of the test's own since WP11.11k3a) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
 | WP11.11t: the hazed instances head their list, counted, and every drawn record points at its own instance | the build's partition | `instancing::tests::hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
-| WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 11.4 top edge, 7.4 top third); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
+| WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 7.24 top edge, 4.39 top third since WP11.11k3a; 11.4 and 7.4 before); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
 | Golden | `tests/golden/haze_256.png` | `the_hazed_scene_matches_the_golden` |
 | `--haze on|off` | `sf_game::args` | `the_distance_haze_is_on_unless_switched_off` |
 | One more GPU stamp: the composite pass alone (`PassTimes::composite_ms`, part of `ao_ms`) | `gpu_timer.rs` | the bench line |
@@ -177,8 +177,8 @@ body dE per tier (over the eight hazes, both ratios, both colours, plain / ao 0.
 | Light | (a) island, limit 12 | (b) ring behind the silhouette, limit 10.5 | far ground (reported) |
 |---|---|---|---|
 | neutral | 14.36 | 17.09 | 6.24 |
-| day | 12.16 | 15.60 | 5.70 |
-| overcast | 12.49 | 15.52 | 6.65 |
+| day | 12.16 | 15.60 | 6.10 |
+| overcast | 12.49 | 15.52 | 6.10 |
 | dusk | 14.32 | 18.08 | 10.24 |
 
 The flat part cannot be smaller: `(1.0, 1.0)` puts 66 bodies' ground in the ring (least 0.88), `(1.0, 0.5)` 131 (least 0.40); and a
@@ -280,3 +280,58 @@ fade that was tried and reverted).
 * `sky_amount` is shipped 0: no sky is drawn yet; the value is range-checked and drawn on depth-1 pixels (not pinned by a test at a value above 0: gap).
 * The depth is read at MSAA sample 0 (as the occlusion does): a one-pixel fringe at silhouettes can take the haze of the neighbour.
 * The haze-only pass was not timed separately.
+
+## WP11.11k3a: the haze colour by day (23-12-2026)
+
+**Why.** By day every unit stood in a round disc of clear, saturated ground inside pale hazed ground. The disc is the haze island
+(above); its contrast is the haze's own visibility. At the scene's ground the day haze colour (0.30, 0.34, 0.40) was much brighter than
+the ground, so the island's edge was a step in lightness (dL 4.0 in the game picture) and in saturation. No `haze_look.ron` number
+removes the disc inside the readability limits (see `docs/handover/2026-12-18/notes/buildplan-11.11k3-haze-rim.md`, "Facts"); the
+colour is the one value that lowers the lightness step without taking the haze away.
+
+**What changed (data only).** `light_look.ron`: day `haze.colour` (0.30, 0.34, 0.40) -> **(0.14, 0.15, 0.18)**, overcast (0.30, 0.31,
+0.33) -> **(0.14, 0.145, 0.155)**. The sun tints, neutral and dusk are as they were. Pinned by
+`sf_data light_look::tests::the_shipped_haze_colours_are_pinned_and_range_checked`.
+
+**How it was chosen.** By calculation first (`terrain_readability.rs::probe_the_disc`, `haze_gpu.rs::probe_the_haze_visibility`, both
+ignored probes that read candidates from the environment, no rebuild): for each candidate colour the dE and dL between the day grass
+unhazed and at haze 0.11 (the value the game picture gave at a unit), through the light and the bleach grade; and the two dE of
+`the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`. The limits 7 and 4 of that test are unchanged. Among 40
+candidates the best lightness step that still passes them is a dimmer, less blue colour:
+
+| Day colour | dE top edge / top third (limit 7 / 4) | disc dE / dL at haze 0.11 (calculation) |
+|---|---|---|
+| (0.30, 0.34, 0.40), before | 11.42 / 7.35 | 12.27 / 5.78 |
+| (0.20, 0.23, 0.27) | 8.27 / 5.46 | 9.40 / 3.38 |
+| (0.15, 0.17, 0.20) | 7.16 / 4.97 | 7.66 / 2.01 |
+| **(0.14, 0.15, 0.18), shipped** | **7.24 / 4.39** | **7.14 / 1.57** |
+| (0.14, 0.14, 0.17) | 7.30 / 3.86 (fails the third) | 6.88 / 1.38 |
+| (0.12, 0.14, 0.17) | 7.27 / 3.86 (fails the third) | 6.88 / 1.28 |
+| (0.10, 0.12, 0.15) | 6.83 / 3.95 (fails both) | 6.40 / 0.80 |
+
+The disc's dE cannot go much under 7 by colour alone: the visible dE of the haze and the disc's dE are the same quantity measured at
+two amounts (about 0.26 at the top of the picture, 0.11 at a unit), so every colour that keeps the haze visible keeps most of the step.
+What goes is most of the lightness step (about 4.5 to 1.1 without the ground's own difference); what stays is a saturation step (blue 45 to 56 of 255 inside against outside).
+
+**In the game picture** (`docs/screenshots/wp11.11k3a/`, scene `scene.ron`, day, zoom 0.3, 1600 x 900, same camera, units and pixels before
+and after): the squad's disc, ground inside (a patch between the riflemen) against ground outside (a patch about 140 px left), dE 10.50 -> 6.07,
+dL 3.90 -> 0.46; the light tank's disc 9.69 -> 5.55, dL 3.76 -> 0.80; overcast squad 8.83 -> 5.40, dL 3.37 -> 0.30. The terrain's own
+variation between the two patches (haze off) is dE 0.3 to 0.75. The discs are fainter but are still seen: see the pictures.
+
+**Far column** (`terrain_readability.rs::probe_the_tiers` with `SF_TIER_PROBE=far`, ignored; unit at haze 0 against ground at the
+screen's haze, plain, smallest body dE over both haze colours, the eight amounts of both screen ratios; `FAR_GROUND_BODY_DE`):
+
+| Light | before | after | at the full haze of 21:9 (0.302) / 16:9 (0.256) after | reaches 10.5 |
+|---|---|---|---|---|
+| neutral | 6.24 | 6.24 | 7.27 | no |
+| day | 5.70 | 6.10 | 6.10 | no |
+| overcast | 6.65 | 6.10 | 6.10 | no |
+| dusk | 10.24 | 10.24 | 10.24 | no |
+
+No light reaches 10.5 with the unit at haze 0, dusk included (10.24). So the island cannot simply be dropped: the screen-space rim of
+the plan (steps 3 to 7, a later package) is still needed. The probe decides nothing here. The overcast far column fell by 0.55 and the day
+one rose by 0.40: the new colours are nearer the units' colours in one case and farther in the other; both are reported, not held.
+
+**What moved with it.** Pins that read the shipped day or overcast haze colour: `FAR_GROUND_BODY_DE` (day 5.70 -> 6.10, overcast 6.65 ->
+6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden`. `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`
+uses a pale haze colour of its own now, with its measure and its bound as they were. The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.

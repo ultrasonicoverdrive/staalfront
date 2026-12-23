@@ -5599,6 +5599,29 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
   `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.
 
+### WP11.11k3a note: haze colour by day (`wp/11.11k3a-haze-colour`)
+
+* **What.** `light_look.ron` only: day `haze.colour` (0.30, 0.34, 0.40) -> (0.14, 0.15, 0.18), overcast (0.30, 0.31, 0.33) -> (0.14, 0.145,
+  0.155). Neutral, dusk and every sun tint are as they were. Steps 1 and 2 of `docs/handover/2026-12-18/notes/buildplan-11.11k3-haze-rim.md`;
+  the screen-space rim (steps 3 to 7) is a later package.
+* **Measured.** Disc round a squad in the game picture (day, zoom 0.3, same pixels): dE 10.50 -> 6.07, dL 3.90 -> 0.46; overcast dE 8.83 ->
+  5.40, dL 3.37 -> 0.30. The haze stays visible at the limits of `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`
+  (7 / 4, not loosened): 7.24 / 4.39 (was 11.42 / 7.35). The saturation step stays; the disc is weaker, not gone (pictures in
+  `docs/screenshots/wp11.11k3a/`).
+* **Far column** (`probe_the_tiers` with `SF_TIER_PROBE=far`, unit at haze 0): neutral 6.24, day 6.10 (was 5.70), overcast 6.10 (was
+  6.65), dusk 10.24; none reaches 10.5, so the island cannot be dropped and the rim is still needed. `FAR_GROUND_BODY_DE` re-pinned.
+* **Where the plan and the code differ.** The plan's "my calculation gives dL 5.0 -> 1.0 at (0.12, 0.14, 0.18)" holds for the lightness but
+  (0.12, 0.14, 0.17) fails the third of the visibility test (3.86 under 4); the shipped colour is the best of about 40 candidates that
+  hold 7 / 4. The game does not read the config at run time in a `--shots` run (the watcher is off there and the release build has none),
+  so each look try was a rebuild of the dev `sf_game` (19 s), not a file swap.
+* **Moved.** The sf_data colour pin, `FAR_GROUND_BODY_DE` (day, overcast), the `haze_256.png` golden (the old colour on the old golden: 0 of
+  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
+  it asks whether the haze reaches the structure, so it has a pale haze colour of its own now and no longer the shipped
+  one; its measure (over 24 levels) and its bound (0.65) are as they were. The haze,
+  bloom, tufts and gizmo GPU tests of sf_render, `look_reload` and the other two `damage_screenshot` tests passed unchanged.
+* **Gaps.** The discs are not gone; the fog of war was lifted for the pictures by a scratch copy of the unit definitions; the pictures
+  were taken on a GPU adapter, not the software one; no number was measured on the unhazed units' contrast in play beyond the limits.
+
 ### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
 
 * **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
