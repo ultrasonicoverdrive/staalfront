@@ -14,7 +14,7 @@ use sf_math::render_bridge::METRES_PER_CELL;
 use sf_render::glam::Vec3;
 use sf_render::pick::project_px;
 use sf_sim::{BuildingFunction, EntityId, FactoryStatus, FactoryView, Kind};
-use sf_ui::{Color, Layer, Rect, Ui};
+use sf_ui::{Color, Face, Layer, Rect, Ui};
 
 use crate::construction_view::{bar_rects, front_edge};
 use crate::placement_view::GhostFrame;
@@ -304,7 +304,7 @@ pub fn panel_lines(
     match view {
         None => lines.push(Line::new(
             Part::Status,
-            format!("{title}: idle, rally not set"),
+            format!("{title}: idle"),
             Tone::Plain,
         )),
         Some(v) => {
@@ -337,11 +337,11 @@ pub fn panel_lines(
                 lines.push(line);
                 n += equal;
             }
-            let rally = match v.rally {
-                Some(c) => format!("rally: {c}"),
-                None => "rally: not set".to_owned(),
-            };
-            lines.push(Line::new(Part::Foot, rally, Tone::Plain));
+            // A cell number says nothing to a player; the flag on the map shows where. No rally point,
+            // no line.
+            if v.rally.is_some() {
+                lines.push(Line::new(Part::Foot, "rally point set", Tone::Plain));
+            }
         }
     }
     if let Some((label, cost, ticks)) = next {
@@ -353,10 +353,31 @@ pub fn panel_lines(
     lines
 }
 
+/// The face of the selection readout and the panel: the condensed display face, as the deck's names and
+/// prices (the 12 px floor of the UI stays).
+pub const FACE: Face = Face::Display;
+
+/// `text` with its first letter in capitals: how a player reads a name or a state.
+pub fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn measure(ui: &Ui, text: &str, px: f32) -> (f32, f32) {
+    ui.measure_face(FACE, text, px, 0.0)
+}
+
+fn shorten(ui: &Ui, text: &str, px: f32, room: f32) -> String {
+    ui.shorten_in(FACE, text, px, room)
+}
+
 /// `text` on one line of `room` pixels, or on two broken at a space when it is wider (the second cut
 /// short with "..." when it is still too wide).
 fn wrapped(ui: &Ui, text: &str, px: f32, room: f32) -> Vec<String> {
-    let fits = |t: &str| ui.measure_px(t, px).0 <= room;
+    let fits = |t: &str| measure(ui, t, px).0 <= room;
     if !fits(text) {
         let cut = text
             .char_indices()
@@ -365,11 +386,11 @@ fn wrapped(ui: &Ui, text: &str, px: f32, room: f32) -> Vec<String> {
             .take_while(|&i| fits(text[..i].trim_end()))
             .last();
         if let Some(i) = cut {
-            let tail = ui.shorten(text[i..].trim_start(), px, room);
+            let tail = shorten(ui, text[i..].trim_start(), px, room);
             return vec![text[..i].trim_end().to_owned(), tail];
         }
     }
-    vec![ui.shorten(text, px, room)]
+    vec![shorten(ui, text, px, room)]
 }
 
 /// One row of the readout: the texts that stand beside each other.
@@ -407,7 +428,7 @@ pub fn rows(
     // With each text how many things it stands for, for the count of what is left out.
     let build = |fit: Fit| -> Vec<Vec<(String, Tone, usize)>> {
         let mut rows: Vec<Vec<(String, Tone, usize)>> = Vec::new();
-        rows.extend(header.map(|h| vec![(ui.shorten(h, px, room), Tone::Plain, 1)]));
+        rows.extend(header.map(|h| vec![(shorten(ui, &sentence(h), px, room), Tone::Plain, 1)]));
         let [q, f, s] = fit.brief;
         for (part, brief) in [(Part::Status, s), (Part::Queue, q), (Part::Foot, f)] {
             let mut of: Vec<Line> = lines.iter().filter(|l| l.part == part).cloned().collect();
@@ -421,10 +442,15 @@ pub fn rows(
             let mut taken: Option<f32> = None;
             for line in of {
                 let mut texts = match brief {
-                    true => vec![ui.shorten(line.brief.as_ref().unwrap_or(&line.text), px, room)],
-                    false => wrapped(ui, &line.text, px, room),
+                    true => vec![shorten(
+                        ui,
+                        &sentence(line.brief.as_ref().unwrap_or(&line.text)),
+                        px,
+                        room,
+                    )],
+                    false => wrapped(ui, &sentence(&line.text), px, room),
                 };
-                let w = ui.measure_px(&texts[0], px).0;
+                let w = measure(ui, &texts[0], px).0;
                 match (taken, rows.last_mut()) {
                     (Some(x), Some(row)) if texts.len() == 1 && x + gap + w <= room => {
                         row.push((texts.remove(0), line.tone, line.items));
@@ -505,8 +531,8 @@ pub fn draw_rows(
                 Tone::Accent => look.accent,
                 Tone::Warn => look.warn,
             };
-            let (text_w, text_h) = ui.measure_px(text, px);
-            ui.text_px_at(x, y + (row - text_h) * 0.5, text, px, color(c));
+            let (text_w, text_h) = measure(ui, text, px);
+            ui.text_face_at(FACE, (x, y + (row - text_h) * 0.5), text, px, color(c), 0.0);
             x += text_w + pad;
         }
         y += row;
@@ -566,7 +592,7 @@ mod tests {
                 "barracks: building",
                 "1. kind7  42%  (85 credits paid)",
                 "2. kind9",
-                "rally: (31, 12)",
+                "rally point set",
                 "next: rifle (100 credits, 3 s)"
             ]
         );
@@ -609,7 +635,7 @@ mod tests {
     #[test]
     fn a_factory_without_a_view_reads_idle() {
         let l = panel_lines("barracks", None, None, &name);
-        assert_eq!(l[0].text, "barracks: idle, rally not set");
+        assert_eq!(l[0].text, "barracks: idle");
     }
 
     /// Equal items in a row are one line; the front item, which has a progress, is always its own.

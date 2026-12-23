@@ -52,6 +52,15 @@ pub struct SelectionLook {
     pub small_px: u16,
     /// The height of a health bar.
     pub bar_height_px: u16,
+    /// The margin between the panel's edge and what is in it: more than the stitched line of the plate,
+    /// which lies 6 px inside the edge.
+    pub margin_px: u16,
+    /// The strip under a queue tile's picture (the ordinal, the percent, the progress bar).
+    pub strip_px: u16,
+    /// The picture of one thing stands on a dark plate as high as the panel's inside, at least this
+    /// high, at most `portrait_max_px` (a factory's plate is taller than its portrait needs).
+    pub portrait_min_px: u16,
+    pub portrait_max_px: u16,
     /// The padding of a small text in a tile, a count chip or a well without a picture.
     pub text_pad_px: u16,
     /// The space between two parts of the panel (the picture and the text, two tiles, a bar and
@@ -135,6 +144,12 @@ impl ProductionLook {
         if s.name_px == 0 || s.small_px == 0 || s.bar_height_px == 0 {
             return Err("selection: name_px, small_px and bar_height_px must be above 0".into());
         }
+        if s.margin_px < 7
+            || s.strip_px <= look.bar.height_px
+            || s.portrait_min_px > s.portrait_max_px
+        {
+            return Err("selection: margin_px must clear the 6 px stitch, strip_px hold the bar, portrait_min_px be at most portrait_max_px".into());
+        }
         if s.low_permille >= s.mid_permille || s.mid_permille > 1000 {
             return Err(format!(
                 "selection: low_permille {} must be under mid_permille {}, which is at most 1000",
@@ -210,6 +225,15 @@ mod tests {
                 s.text_pad_px
             ),
             (16, 12, 6, 6, 3)
+        );
+        assert_eq!(
+            (
+                s.margin_px,
+                s.strip_px,
+                s.portrait_min_px,
+                s.portrait_max_px
+            ),
+            (8, 20, 72, 96)
         );
         assert_eq!((s.back, s.chip), ((10, 14, 20, 220), (10, 14, 20, 200)));
         assert_eq!(

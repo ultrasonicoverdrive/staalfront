@@ -7,8 +7,8 @@
 //! use sf_data::hud_look::HudLook;
 //!
 //! let look = HudLook::embedded();
-//! assert_eq!(look.full.deck.tile_px, (60, 68));
-//! assert_eq!(look.compact.deck.tile_px, (52, 60));
+//! assert_eq!(look.full.deck.tile_px, (60, 66));
+//! assert_eq!(look.compact.deck.tile_px, (52, 58));
 //! ```
 
 use serde::Deserialize;
@@ -64,6 +64,9 @@ pub struct Deck {
     pub well_height_px: u16,
     /// Height of a tile's progress bar, in the lowest rows of its strip.
     pub bar_height_px: u16,
+    /// Space under the grid besides `pad_px`: the stitched line of the deck's frame lies 6 px inside
+    /// its edge, and the bars of the lowest tiles must not touch it.
+    pub bottom_extra_px: u16,
 }
 
 /// The resources plate: the credits left, the power bar right.
@@ -192,6 +195,7 @@ impl Deck {
             + u32::from(self.tab_height_px)
             + u32::from(self.tab_row_gap_px)
             + self.grid_height_px()
+            + u32::from(self.bottom_extra_px)
     }
 
     /// Height of the rail: three plates and two gaps.

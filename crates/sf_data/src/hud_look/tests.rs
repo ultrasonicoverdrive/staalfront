@@ -69,8 +69,9 @@ fn the_shipped_look_is_pinned() {
     );
     assert_eq!(
         (d.tile_px, d.tile_gap_px, d.well_height_px, d.bar_height_px),
-        ((60, 68), 4, 44, 5)
+        ((60, 66), 4, 44, 5)
     );
+    assert_eq!(d.bottom_extra_px, 4);
     assert_eq!((d.width_px(), d.height_px()), (600, 184));
     assert_eq!(d.rail_height_px(), 172);
     assert_eq!(
@@ -107,8 +108,9 @@ fn the_shipped_look_is_pinned() {
     );
     assert_eq!(
         (d.tile_px, d.tile_gap_px, d.well_height_px, d.bar_height_px),
-        ((52, 60), 4, 38, 5)
+        ((52, 58), 4, 38, 5)
     );
+    assert_eq!(d.bottom_extra_px, 4);
     assert_eq!((d.width_px(), d.height_px()), (532, 160));
     assert_eq!(d.rail_height_px(), 150);
     assert_eq!(
@@ -128,10 +130,10 @@ fn the_shipped_look_is_pinned() {
 #[test]
 fn the_metrics_switch_below_900_logical_pixels() {
     let l = HudLook::embedded();
-    assert_eq!(l.metrics(899.0).deck.tile_px, (52, 60));
-    assert_eq!(l.metrics(900.0).deck.tile_px, (60, 68));
-    assert_eq!(l.metrics(1440.0).deck.tile_px, (60, 68));
-    assert_eq!(l.metrics(440.0).deck.tile_px, (52, 60));
+    assert_eq!(l.metrics(899.0).deck.tile_px, (52, 58));
+    assert_eq!(l.metrics(900.0).deck.tile_px, (60, 66));
+    assert_eq!(l.metrics(1440.0).deck.tile_px, (60, 66));
+    assert_eq!(l.metrics(440.0).deck.tile_px, (52, 58));
 }
 
 fn broken(from: &str, to: &str) -> String {
@@ -148,9 +150,9 @@ fn an_unknown_field_is_refused() {
 
 #[test]
 fn a_look_that_cannot_hold_its_parts_is_refused() {
-    assert!(broken("tile_px: (60, 68)", "tile_px: (0, 68)").contains("tile_px"));
+    assert!(broken("tile_px: (60, 66)", "tile_px: (0, 68)").contains("tile_px"));
     // A tile too low for its well, its bar and a line of text.
-    assert!(broken("tile_px: (60, 68)", "tile_px: (60, 55)").contains("no room"));
+    assert!(broken("tile_px: (60, 66)", "tile_px: (60, 55)").contains("no room"));
     assert!(broken("fit_min_px: (780, 440)", "fit_min_px: (0, 440)").contains("fit_min_px"));
     assert!(
         broken(

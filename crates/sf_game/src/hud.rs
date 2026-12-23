@@ -1009,6 +1009,14 @@ fn selection_slot(
             }),
             tile: hud.deck_parts.tile,
             bar_h: hud.deck_parts.bar_h,
+            tile_back: {
+                let c = crate::sidebar_view::shipped_look().colors.tile_back;
+                sf_ui::Color(c.0, c.1, c.2, c.3)
+            },
+            strip_back: {
+                let c = crate::sidebar_view::shipped_look().colors.strip_back;
+                sf_ui::Color(c.0, c.1, c.2, c.3)
+            },
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
@@ -1423,7 +1431,7 @@ mod tests {
             selected: 1,
             production: vec![Line::new(
                 Part::Status,
-                "Vehicle factory: waiting for credits",
+                "Vehicle factory: waiting for credits to build it",
                 Tone::Warn,
             )],
             ..HudStats::default()
@@ -1433,7 +1441,10 @@ mod tests {
         let rows = texts_in(&hud, slot);
         let words: Vec<&str> = rows.iter().map(|(t, _)| t.as_str()).collect();
         // No "1 selected" over it: the readout begins with the factory's name.
-        assert_eq!(words.join(" "), "Vehicle factory: waiting for credits");
+        assert_eq!(
+            words.join(" "),
+            "Vehicle factory: waiting for credits to build it"
+        );
         assert_eq!(words.len(), 2);
         assert!(rows.iter().all(|(_, b)| b.right() <= slot.right()));
     }
@@ -1545,8 +1556,9 @@ mod tests {
                         // The mission lines are drawn first; over the minimap the slot begins under them.
                         let (above, texts): (Vec<_>, Vec<_>) = {
                             let mut all = texts_in(&hud, slot);
-                            let starts =
-                                |t: &str| t.contains("3 selected") || t.contains("vehicle");
+                            let starts = |t: &str| {
+                                t.contains("3 selected") || t.to_lowercase().contains("vehicle")
+                            };
                             let at = all
                                 .iter()
                                 .position(|(t, _)| starts(t))
@@ -1555,12 +1567,12 @@ mod tests {
                             (all, rest)
                         };
                         let words: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
-                        let all = words.join("|");
+                        let all = words.join("|").to_lowercase();
                         // The reason comes first and the name gives way (F2): "waiting: credits - vehicle...".
                         assert!(all.contains("vehicle"), "{what}: {all}");
                         // Only at UI scale 2, under long mission lines, is there no room
                         // for the rally cell and the next unit; the last row counts them too.
-                        let gone = usize::from(!all.contains("rally: (127, 127)"))
+                        let gone = usize::from(!all.contains("rally point set"))
                             + usize::from(!all.contains("next: "));
                         let small = scale == 2.0 && mission;
                         assert!(gone == 0 || small, "{what}: {all}");
@@ -1859,11 +1871,11 @@ mod tests {
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
             let slot = hud.layout().unwrap().selection_slot.unwrap();
             assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.bottom() - 2.0));
-            let said: Vec<&str> = hud
+            let said: Vec<String> = hud
                 .ui
                 .texts()
                 .filter(|(_, b)| slot.contains(b.x, b.y) && slot.contains(b.right(), b.bottom()))
-                .map(|(t, _)| t)
+                .map(|(t, _)| t.to_lowercase())
                 .collect();
             assert_eq!(said, [want]);
         }
@@ -2130,7 +2142,7 @@ mod tests {
 
     fn foot_lines() -> Vec<Line> {
         vec![
-            Line::new(Part::Foot, "rally: (34, 60)", Tone::Plain),
+            Line::new(Part::Foot, "rally point set", Tone::Plain),
             Line::new(
                 Part::Foot,
                 "next: harvester (1400 credits, 5 s)",
@@ -2142,7 +2154,10 @@ mod tests {
     /// The words the HUD drew in the selection slot.
     fn slot_words(hud: &Hud) -> Vec<String> {
         let slot = hud.layout().unwrap().selection_slot.unwrap();
-        texts_in(hud, slot).into_iter().map(|(t, _)| t).collect()
+        texts_in(hud, slot)
+            .into_iter()
+            .map(|(t, _)| t.to_lowercase())
+            .collect()
     }
 
     /// One thing: its name, its health as a number, what it is doing and a tag for an enemy; the plate
@@ -2312,7 +2327,10 @@ mod tests {
             words.iter().any(|w| w == "waiting for credits"),
             "{words:?}"
         );
-        assert!(words.iter().any(|w| w.starts_with("rally:")), "{words:?}");
+        assert!(
+            words.iter().any(|w| w.starts_with("rally point")),
+            "{words:?}"
+        );
     }
 
     /// F1 of the second review: under six rows of mission text at UI scale 2 the readout keeps two rows;

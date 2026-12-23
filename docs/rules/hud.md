@@ -35,10 +35,10 @@ use the same `HudLayout` of the frame (`Hud::layout()`); the tests below call th
 
 ## Pinned numbers (1280 x 720, scale 1, compact)
 
-deck (740, 552, 532, 160); first tile (823, 583, 52, 60), centre (849, 613); tab 0 (823, 557, 108, 22); rail plates x = 745, y = 557 / 609 / 661, 70 x 46;
+deck (740, 552, 532, 160); first tile (823, 583, 52, 58), centre (849, 612); tab 0 (823, 557, 108, 22); rail plates x = 745, y = 557 / 609 / 661, 70 x 46;
 slot (232, 548, 208, 164); resources (1008, 8, 264, 32). 1920 x 1080: deck (1312, 888, 600, 184), minimap block (8, 816, 248, 256), slot (264, 912, 520, 160),
 resources (1624, 8, 288, 36). Tests: `hud_layout::tests::the_blocks_stand_where_the_table_says`, `sidebar_layout::tests::the_parts_stand_where_the_e2e_script_clicks`.
-`scripts/menus_e2e.py` clicks the first tile at (849, 613).
+`scripts/menus_e2e.py` clicks the first tile at (849, 612).
 
 ## The deck
 
