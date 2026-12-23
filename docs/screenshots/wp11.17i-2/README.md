@@ -2,7 +2,7 @@
 
 Made by the GPU test `hud_pictures` (`SF_SAVE_SHOTS=<dir>`, software adapter), through the same drawing path as the game. The size is in the name.
 
-* `one_unit_*`: a rifleman, picture on its dark plate, name, health, state.
+* `one_unit_*`: a rifleman, picture on its dark plate (filtered to its exact size, 1:1), name, health, state.
 * `mixed_group_*`: nine selected, a picture and a count for each kind, health bar under each.
 * `full_queue_*`: a vehicle factory with a full queue: status, rally, next, queue tiles with the front item's percent in the strip.
 * `factory_selected_*`, `nothing_selected_*`, `tooltip_waiting_*`: the other states of the first part under the new look.

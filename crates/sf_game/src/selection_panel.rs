@@ -3,14 +3,15 @@
 //! numbers of a look. Presentation only: nothing in the simulation reads it.
 //!
 //! Three forms: **one** unit or structure (its picture, name, health and what it is doing; a factory also
-//! has its queue as tiles), **a group** (a picture and a count for each kind), and one **enemy** unit
-//! that is being inspected (the one form with a tag and no orders).
+//! has its queue as tiles), **a group** (a picture and a count for each kind), and one thing of **someone
+//! else's** that is being inspected (the one form with a tag, enemy or neutral, and no orders).
 
 use std::collections::BTreeMap;
 
 use sf_data::hud_look::Words;
-use sf_sim::{EntityId, FactoryStatus, Kind};
+use sf_sim::{EntityId, FactoryStatus, Kind, Order};
 
+use crate::cursor::{Relation, relation};
 use crate::production_view::{self, Line, Part, Tone};
 use crate::selection::Selection;
 use crate::sim_snapshot::SimSnapshot;
@@ -27,8 +28,8 @@ pub enum Panel {
 pub struct One {
     pub kind: Kind,
     pub name: String,
-    /// Not ours: inspected.
-    pub enemy: Option<String>,
+    /// Not ours: inspected. Whose it is.
+    pub other: Option<Other>,
     /// Hit points and the most it has.
     pub health: Option<(u32, u32)>,
     /// What it is doing, in words ("moving", "cargo 120 / 500").
@@ -37,6 +38,15 @@ pub struct One {
     pub tag: Option<String>,
     /// A factory: its status and its queue.
     pub queue: Option<Queue>,
+}
+
+/// The tag of a thing that is not ours.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Other {
+    /// "enemy" or "neutral".
+    pub word: String,
+    /// It is an enemy's: the tag and the name are in the warning colours. Nothing neutral is.
+    pub hostile: bool,
 }
 
 /// The queue of a factory.
@@ -111,18 +121,23 @@ pub fn queue_of(f: &sf_sim::FactoryView, name: &dyn Fn(Kind) -> String) -> Queue
     }
 }
 
-/// What a unit is doing, in the words of `hud.ron`.
-pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<String> {
-    use sf_sim::Order;
-    let order = snap.order_of(id)?;
-    let word = match order {
+/// The word of an order. No catch-all: a new order must be given its word here.
+fn order_word(order: Order, words: &Words) -> &str {
+    match order {
         Order::Idle => &words.idle,
         Order::HoldPosition => &words.holding,
         Order::Move(_) | Order::AttackMove(_) | Order::Scatter => &words.moving,
         Order::Guard(_) => &words.guarding,
-        _ => &words.attacking,
-    };
-    let mut text = word.clone();
+        // Each goes for a target and fires at it: a thing, one the unit chose itself, the ground, a prop.
+        Order::Attack(_) | Order::Pursue(_) | Order::AttackGround(_) | Order::AttackProp { .. } => {
+            &words.attacking
+        }
+    }
+}
+
+/// What a unit is doing, in the words of `hud.ron`.
+pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<String> {
+    let mut text = order_word(snap.order_of(id)?, words).to_owned();
     if let Some((held, capacity)) = snap.cargo_of(id) {
         let cargo = words
             .cargo
@@ -148,7 +163,17 @@ pub fn build(
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
-            enemy: Some(words.enemy.clone()),
+            other: match relation(selection, v.owner) {
+                Relation::Own => None,
+                Relation::Neutral => Some(Other {
+                    word: words.neutral.clone(),
+                    hostile: false,
+                }),
+                Relation::Enemy => Some(Other {
+                    word: words.enemy.clone(),
+                    hostile: true,
+                }),
+            },
             health: health_of(snap, id),
             state: None,
             tag: None,
@@ -174,7 +199,7 @@ pub fn build(
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
-            enemy: None,
+            other: None,
             health: health_of(snap, id),
             state: None,
             tag,
@@ -187,7 +212,7 @@ pub fn build(
         return Some(Panel::One(One {
             kind: v.kind,
             name: name(v.kind),
-            enemy: None,
+            other: None,
             health: health_of(snap, id),
             state: state_words(snap, id, words),
             tag: None,
@@ -283,18 +308,76 @@ mod tests {
                 Some("idle")
             )
         );
-        assert!(one.enemy.is_none() && one.queue.is_none() && one.tag.is_none());
+        assert!(one.other.is_none() && one.queue.is_none() && one.tag.is_none());
         // An inspected enemy: the tag, its health, no orders.
         let mut sel = Selection::new(P0);
         sel.click(&snap, Some(enemy), false);
         let Some(Panel::One(e)) = build(&snap, &sel, &words(), &name) else {
             panic!("an inspected enemy is the one form")
         };
-        assert_eq!(e.enemy.as_deref(), Some("enemy"));
+        let tag = |o: &One| o.other.clone().map(|o| (o.word, o.hostile));
+        assert_eq!(tag(&e), Some(("enemy".to_owned(), true)));
         assert_eq!(e.state, None);
         assert_eq!(e.health.map(|h| h.0), Some(20));
         // Nothing selected, nothing shown.
         assert_eq!(build(&snap, &Selection::new(P0), &words(), &name), None);
+    }
+
+    /// A neutral thing (a civilian, a fuel depot) that is inspected is nobody's enemy: its own word, not
+    /// in the warning tone.
+    #[test]
+    fn an_inspected_neutral_thing_is_not_tagged_as_an_enemy() {
+        use crate::sandbox::{NEUTRAL, VEYRAN};
+        let (views, table) = SimSnapshot::test_views(&[
+            ("civilian", NEUTRAL, 3, 3, 10),
+            ("fuel_depot", NEUTRAL, 9, 9, 50),
+            ("rifleman", VEYRAN, 20, 9, 50),
+        ]);
+        let snap = SimSnapshot::of_views(views, table);
+        for (view, want) in
+            snap.views()
+                .iter()
+                .zip([("neutral", false), ("neutral", false), ("enemy", true)])
+        {
+            let mut sel = Selection::new(P0);
+            sel.click(&snap, Some(view.id), false);
+            let Some(Panel::One(one)) = build(&snap, &sel, &words(), &name) else {
+                panic!("an inspected thing is the one form")
+            };
+            let other = one.other.expect("it is not ours");
+            assert_eq!((other.word.as_str(), other.hostile), want);
+        }
+    }
+
+    /// Every order has its own word; a new order does not compile without one (`order_word`).
+    #[test]
+    fn every_order_has_its_word() {
+        use sf_math::{Fx, Vec2};
+        use sf_sim::GuardTarget;
+        let w = words();
+        let (at, id) = (Vec2::from_ints(3, 4), EntityId::new(0, 0));
+        for (order, want) in [
+            (Order::Idle, "idle"),
+            (Order::HoldPosition, "holding"),
+            (Order::Move(at), "moving"),
+            (Order::AttackMove(at), "moving"),
+            (Order::Scatter, "moving"),
+            (Order::Guard(GuardTarget::Point(at)), "guarding"),
+            (Order::Guard(GuardTarget::Entity(id)), "guarding"),
+            (Order::Attack(id), "attacking"),
+            (Order::Pursue(id), "attacking"),
+            (Order::AttackGround(at), "attacking"),
+            (
+                Order::AttackProp {
+                    index: 0,
+                    at,
+                    edge: Fx::HALF,
+                },
+                "attacking",
+            ),
+        ] {
+            assert_eq!(order_word(order, &w), want, "{order:?}");
+        }
     }
 
     /// A group: one entry per kind, the most numerous first, equal counts by kind number, the health of

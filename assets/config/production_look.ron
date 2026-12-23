@@ -38,7 +38,7 @@
     // The selection panel in the selection slot (WP11.17i part two, docs/rules/hud.md): the name, the
     // health bar, the small texts of a tile. The picture and the tile are the build deck's (hud.ron).
     // The bar is green above `mid_permille`, amber between, red under `low_permille`; the number beside
-    // it says the same, so the colour is never the only sign.
+    // the bar of one thing says the same (a group's cell has the bar's length alone).
     selection: (
         name_px: 16,
         small_px: 12,

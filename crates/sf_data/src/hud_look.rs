@@ -115,8 +115,10 @@ pub struct Words {
     pub inspecting: String,
     /// The tag of a readout that is the first of several selected: "first of 3 selected" (`{n}`).
     pub first_of: String,
-    /// The tag of something that is not ours.
+    /// The tag of an enemy's thing that is inspected.
     pub enemy: String,
+    /// The tag of a thing of nobody's (a civilian, a neutral object) that is inspected.
+    pub neutral: String,
     /// What a unit is doing, in one word each (the selection panel).
     pub idle: String,
     pub moving: String,
@@ -125,6 +127,45 @@ pub struct Words {
     pub guarding: String,
     /// What a harvester carries: "cargo 120 / 500" (`{held}`, `{capacity}`).
     pub cargo: String,
+    /// What a factory is doing.
+    pub factory: FactoryWords,
+}
+
+/// What a factory is doing, in words; the `_short` ones for a full slot, the reason first. `{name}` is
+/// the structure that is missing.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactoryWords {
+    pub idle: String,
+    pub building: String,
+    pub waiting_credits: String,
+    pub waiting_credits_short: String,
+    pub waiting_exit: String,
+    pub waiting_exit_short: String,
+    pub needs: String,
+    pub needs_short: String,
+    pub stopped: String,
+    pub not_standing: String,
+    /// The factory has a rally point (the flag on the map shows where).
+    pub rally_set: String,
+}
+
+impl FactoryWords {
+    fn all(&self) -> [&String; 11] {
+        [
+            &self.idle,
+            &self.building,
+            &self.waiting_credits,
+            &self.waiting_credits_short,
+            &self.waiting_exit,
+            &self.waiting_exit_short,
+            &self.needs,
+            &self.needs_short,
+            &self.stopped,
+            &self.not_standing,
+            &self.rally_set,
+        ]
+    }
 }
 
 /// The look of the HUD's layout.
@@ -301,14 +342,24 @@ impl HudLook {
             || look.words.inspecting.is_empty()
             || look.words.first_of.is_empty()
             || look.words.enemy.is_empty()
+            || look.words.neutral.is_empty()
             || look.words.idle.is_empty()
             || look.words.moving.is_empty()
             || look.words.attacking.is_empty()
             || look.words.holding.is_empty()
             || look.words.guarding.is_empty()
             || look.words.cargo.is_empty()
+            || look.words.factory.all().iter().any(|w| w.is_empty())
         {
             return Err("words must not be empty".into());
+        }
+        for (field, word) in [
+            ("needs", &look.words.factory.needs),
+            ("needs_short", &look.words.factory.needs_short),
+        ] {
+            if !word.contains("{name}") {
+                return Err(format!("words.factory.{field} must hold {{name}}"));
+            }
         }
         look.full.check("full")?;
         look.compact.check("compact")?;

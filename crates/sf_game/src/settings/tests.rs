@@ -902,3 +902,23 @@ fn the_hud_position_is_saved_and_an_old_file_loads_with_the_default() {
     assert_eq!(loaded.settings.window, WindowMode::Borderless);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A `hud_edges` of the wrong type makes the file unusable, as any other field that does not read: the
+/// defaults, and one warning that names the file and says it is replaced on the next change.
+#[test]
+fn a_wrongly_typed_hud_position_gives_the_defaults_and_one_warning() {
+    let dir = scratch("hud_edges_typed");
+    let path = dir.join("settings.ron");
+    for wrong in ["1", "\"true\"", "Edges"] {
+        std::fs::write(&path, format!("(ui_scale: 1.5, hud_edges: {wrong})")).unwrap();
+        let loaded = load_from(&path, &shipped());
+        assert_eq!(loaded.settings, Settings::default(), "{wrong}");
+        assert_eq!(loaded.warnings.len(), 1, "{wrong}: {:?}", loaded.warnings);
+        let said = &loaded.warnings[0];
+        assert!(
+            said.contains("settings.ron") && said.contains("default settings"),
+            "{said}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -254,30 +254,37 @@ impl Line {
     }
 }
 
+/// The shipped words for what a factory is doing (`hud.ron`, `words.factory`).
+fn factory_words() -> &'static sf_data::hud_look::FactoryWords {
+    &crate::hud_layout::shipped_look().words.factory
+}
+
 /// The words for what a factory is doing; `name` turns a kind into its name.
 pub fn status_words(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> String {
+    let w = factory_words();
     match status {
-        FactoryStatus::Idle => "idle".to_owned(),
-        FactoryStatus::Building => "building".to_owned(),
-        FactoryStatus::WaitingForMoney => "waiting for credits".to_owned(),
-        FactoryStatus::WaitingForExit => "exit blocked, holding the queue".to_owned(),
-        FactoryStatus::MissingPrerequisite(k) => format!("needs a {} first", name(k)),
-        FactoryStatus::Stopped => "stopped".to_owned(),
-        FactoryStatus::NotStanding => "not standing".to_owned(),
+        FactoryStatus::Idle => w.idle.clone(),
+        FactoryStatus::Building => w.building.clone(),
+        FactoryStatus::WaitingForMoney => w.waiting_credits.clone(),
+        FactoryStatus::WaitingForExit => w.waiting_exit.clone(),
+        FactoryStatus::MissingPrerequisite(k) => w.needs.replace("{name}", &name(k)),
+        FactoryStatus::Stopped => w.stopped.clone(),
+        FactoryStatus::NotStanding => w.not_standing.clone(),
     }
 }
 
 /// What a factory is doing in few words, the reason first: "waiting: credits". For a full slot, where
 /// the long form ("waiting for credits") would be cut off at its end.
 pub fn status_short(status: FactoryStatus, name: &dyn Fn(Kind) -> String) -> String {
+    let w = factory_words();
     match status {
-        FactoryStatus::Idle => "idle".to_owned(),
-        FactoryStatus::Building => "building".to_owned(),
-        FactoryStatus::WaitingForMoney => "waiting: credits".to_owned(),
-        FactoryStatus::WaitingForExit => "waiting: exit blocked".to_owned(),
-        FactoryStatus::MissingPrerequisite(k) => format!("needs {}", name(k)),
-        FactoryStatus::Stopped => "stopped".to_owned(),
-        FactoryStatus::NotStanding => "not standing".to_owned(),
+        FactoryStatus::WaitingForMoney => w.waiting_credits_short.clone(),
+        FactoryStatus::WaitingForExit => w.waiting_exit_short.clone(),
+        FactoryStatus::MissingPrerequisite(k) => w.needs_short.replace("{name}", &name(k)),
+        FactoryStatus::Idle
+        | FactoryStatus::Building
+        | FactoryStatus::Stopped
+        | FactoryStatus::NotStanding => status_words(status, name),
     }
 }
 
@@ -304,7 +311,7 @@ pub fn panel_lines(
     match view {
         None => lines.push(Line::new(
             Part::Status,
-            format!("{title}: idle"),
+            format!("{title}: {}", factory_words().idle),
             Tone::Plain,
         )),
         Some(v) => {
@@ -340,7 +347,8 @@ pub fn panel_lines(
             // A cell number says nothing to a player; the flag on the map shows where. No rally point,
             // no line.
             if v.rally.is_some() {
-                lines.push(Line::new(Part::Foot, "rally point set", Tone::Plain));
+                let set = factory_words().rally_set.as_str();
+                lines.push(Line::new(Part::Foot, set, Tone::Plain));
             }
         }
     }
@@ -396,6 +404,44 @@ fn wrapped(ui: &Ui, text: &str, px: f32, room: f32) -> Vec<String> {
 /// One row of the readout: the texts that stand beside each other.
 pub type Row = Vec<(String, Tone)>;
 
+/// The readout as it fits its plate ([`rows`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Readout {
+    pub rows: Vec<Row>,
+    /// How many things (queue items, lines) are not on a row but counted by a "+N more"; 0 when the
+    /// whole readout stands.
+    pub left_out: usize,
+}
+
+/// One text of a row while the readout is being fitted.
+struct Piece {
+    text: String,
+    tone: Tone,
+    /// How many things it stands for.
+    items: usize,
+    /// It only counts what is left out ("+3 more").
+    counts: bool,
+}
+
+impl Piece {
+    fn new(text: String, tone: Tone, items: usize) -> Piece {
+        Piece {
+            text,
+            tone,
+            items,
+            counts: false,
+        }
+    }
+
+    /// "+N more" for `left` things that have no row.
+    fn more(left: usize) -> Piece {
+        Piece {
+            counts: true,
+            ..Piece::new(format!("+{left} more"), Tone::Plain, left)
+        }
+    }
+}
+
 /// How much of the readout is given up to make it fit.
 #[derive(Copy, Clone)]
 struct Fit {
@@ -411,7 +457,7 @@ struct Fit {
 /// this gives way, in this order, until it fits: the details of the queue (the credits paid), the
 /// details of the foot (price and time), the last queue lines, for which "+N more" stands, and the
 /// second row of the status. What still does not fit is counted in the last row, so nothing goes
-/// without a word. `scale` is the HUD's scale.
+/// without a word ([`Readout::left_out`] is that count). `scale` is the HUD's scale.
 pub fn rows(
     ui: &Ui,
     header: Option<&str>,
@@ -419,29 +465,28 @@ pub fn rows(
     look: &ProductionLook,
     (width, max_height): (f32, f32),
     scale: f32,
-) -> Vec<Row> {
+) -> Readout {
     let p = &look.panel;
     let px = f32::from(p.text_px) * scale;
     let gap = (f32::from(p.pad_px) * scale).round();
     let room = (width - 2.0 * gap).max(0.0);
     let queue = lines.iter().filter(|l| l.part == Part::Queue).count();
-    // With each text how many things it stands for, for the count of what is left out.
-    let build = |fit: Fit| -> Vec<Vec<(String, Tone, usize)>> {
-        let mut rows: Vec<Vec<(String, Tone, usize)>> = Vec::new();
-        rows.extend(header.map(|h| vec![(shorten(ui, &sentence(h), px, room), Tone::Plain, 1)]));
+    let build = |fit: Fit| -> Vec<Vec<Piece>> {
+        let mut rows: Vec<Vec<Piece>> = Vec::new();
+        rows.extend(header.map(|h| {
+            let text = shorten(ui, &sentence(h), px, room);
+            vec![Piece::new(text, Tone::Plain, 1)]
+        }));
         let [q, f, s] = fit.brief;
         for (part, brief) in [(Part::Status, s), (Part::Queue, q), (Part::Foot, f)] {
-            let mut of: Vec<Line> = lines.iter().filter(|l| l.part == part).cloned().collect();
+            let mut of: Vec<&Line> = lines.iter().filter(|l| l.part == part).collect();
+            let mut more = None;
             if part == Part::Queue && fit.queue < of.len() {
-                let left: usize = of.drain(fit.queue..).map(|l| l.items).sum();
-                let mut more = Line::new(part, format!("+{left} more"), Tone::Plain);
-                more.items = left;
-                of.push(more);
+                more = Some(Piece::more(of.drain(fit.queue..).map(|l| l.items).sum()));
             }
-            // The width taken in the last row, while another line may stand beside it.
-            let mut taken: Option<f32> = None;
-            for line in of {
-                let mut texts = match brief {
+            // Each line as the pieces it takes: one, or two when it goes on in a second row.
+            let pieces = of.into_iter().map(|line| {
+                let texts = match brief {
                     true => vec![shorten(
                         ui,
                         &sentence(line.brief.as_ref().unwrap_or(&line.text)),
@@ -450,15 +495,21 @@ pub fn rows(
                     )],
                     false => wrapped(ui, &sentence(&line.text), px, room),
                 };
-                let w = measure(ui, &texts[0], px).0;
+                let piece = |t| Piece::new(t, line.tone, line.items);
+                texts.into_iter().map(piece).collect::<Vec<_>>()
+            });
+            // The width taken in the last row, while another line may stand beside it.
+            let mut taken: Option<f32> = None;
+            for mut of_line in pieces.chain(more.map(|m| vec![m])) {
+                let w = measure(ui, &of_line[0].text, px).0;
                 match (taken, rows.last_mut()) {
-                    (Some(x), Some(row)) if texts.len() == 1 && x + gap + w <= room => {
-                        row.push((texts.remove(0), line.tone, line.items));
+                    (Some(x), Some(row)) if of_line.len() == 1 && x + gap + w <= room => {
+                        row.append(&mut of_line);
                         taken = Some(x + gap + w);
                     }
                     _ => {
-                        taken = (texts.len() == 1).then_some(w);
-                        rows.extend(texts.into_iter().map(|t| vec![(t, line.tone, line.items)]));
+                        taken = (of_line.len() == 1).then_some(w);
+                        rows.extend(of_line.into_iter().map(|p| vec![p]));
                     }
                 }
             }
@@ -477,9 +528,14 @@ pub fn rows(
             brief: [true; 3],
             queue: queue.min(1),
         }]);
-    let shown = |rows: Vec<Vec<(String, Tone, usize)>>| -> Vec<Row> {
-        let plain = |row: Vec<_>| row.into_iter().map(|(t, tone, _)| (t, tone)).collect();
-        rows.into_iter().map(plain).collect()
+    let shown = |rows: Vec<Vec<Piece>>| -> Readout {
+        let counted = rows.iter().flatten().filter(|p| p.counts);
+        let left_out = counted.map(|p| p.items).sum();
+        let plain = |row: Vec<Piece>| row.into_iter().map(|p| (p.text, p.tone)).collect();
+        Readout {
+            rows: rows.into_iter().map(plain).collect(),
+            left_out,
+        }
     };
     let mut rows = Vec::new();
     for fit in steps {
@@ -493,9 +549,9 @@ pub fn rows(
         .find(|&n| rows_height(n, look, scale) <= max_height)
         .unwrap_or(0);
     let left = rows.drain(fits.saturating_sub(1)..).flatten();
-    let left: usize = left.map(|(_, _, stands_for)| stands_for).sum();
+    let left: usize = left.map(|p| p.items).sum();
     if fits > 0 {
-        rows.push(vec![(format!("+{left} more"), Tone::Plain, left)]);
+        rows.push(vec![Piece::more(left)]);
     }
     shown(rows)
 }
@@ -636,6 +692,27 @@ mod tests {
     fn a_factory_without_a_view_reads_idle() {
         let l = panel_lines("barracks", None, None, &name);
         assert_eq!(l[0].text, "barracks: idle");
+    }
+
+    /// A plate too low for the readout says how many things it leaves out, in the last row and as a number;
+    /// one that holds all of it leaves nothing out.
+    #[test]
+    fn the_readout_counts_what_it_leaves_out() {
+        let ui = Ui::new(sf_ui::UiConfig::default());
+        let look = ProductionLook::embedded();
+        let lines = ["one", "two", "three", "four"].map(|t| Line::new(Part::Queue, t, Tone::Plain));
+        let fit = |rows: usize| {
+            // A width for one of these on a row, not two.
+            let max = rows_height(rows, &look, 1.0);
+            super::rows(&ui, None, &lines, &look, (60.0, max), 1.0)
+        };
+        assert_eq!((fit(4).rows.len(), fit(4).left_out), (4, 0));
+        for (n, left) in [(3, 2), (2, 3), (1, 4)] {
+            let r = fit(n);
+            assert_eq!((r.rows.len(), r.left_out), (n, left));
+            assert_eq!(r.rows[n - 1][0].0, format!("+{left} more"));
+        }
+        assert!(fit(0).rows.is_empty());
     }
 
     /// Equal items in a row are one line; the front item, which has a progress, is always its own.

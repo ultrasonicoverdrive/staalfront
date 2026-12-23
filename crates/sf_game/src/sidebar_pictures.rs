@@ -108,6 +108,8 @@ pub struct TilePictures {
     size: (u16, u16),
     /// By kind, ascending.
     slots: Vec<Slot>,
+    /// The master file of each slot's picture (the portrait reads it).
+    masters: Vec<String>,
 }
 
 /// The file entries of `faction` and the role kinds they are for.
@@ -130,14 +132,10 @@ fn entries<'a>(
         .collect()
 }
 
-/// Reads the master picture of `entry` (the recipe's largest size): RGBA8, the picture over its mask.
-fn read_master(
-    assets: &Path,
-    entry: &sf_data::pictures::Entry,
-    master: (u16, u16),
-) -> Result<Vec<u8>, String> {
+/// Reads the master picture `file` (the recipe's largest size): RGBA8, the picture over its mask.
+fn read_master(assets: &Path, file: &str, master: (u16, u16)) -> Result<Vec<u8>, String> {
     let (mw, mh) = (u32::from(master.0), u32::from(master.1));
-    let path = assets.join(PICTURE_DIR).join(entry.file_of(master));
+    let path = assets.join(PICTURE_DIR).join(file);
     let img =
         sf_render::image::read_png(&path).map_err(|err| format!("{}: {err}", path.display()))?;
     if (img.width, img.height) != (mw, 2 * mh) {
@@ -194,9 +192,10 @@ impl TilePictures {
         entries.sort_by_key(|(kind, _)| *kind);
         let n = 2 * entries.len() as u32;
         // The files first: a set that cannot be read leaves the atlas alone.
-        let masters = entries
+        let files: Vec<String> = entries.iter().map(|(_, e)| e.file_of(master)).collect();
+        let masters = files
             .iter()
-            .map(|(_, e)| read_master(assets, e, master))
+            .map(|f| read_master(assets, f, master))
             .collect::<Result<Vec<_>, _>>()?;
         let (block, size) = room
             .take(atlas, n, asked)
@@ -237,6 +236,7 @@ impl TilePictures {
             asked,
             size,
             slots,
+            masters: files,
         })
     }
 
@@ -276,6 +276,109 @@ impl TilePictures {
             .binary_search_by_key(&kind, |s| s.kind)
             .ok()
             .map(|i| self.slots[i].sprite)
+    }
+
+    /// The master file of `kind`'s picture, if it has one.
+    fn master_of(&self, kind: Kind) -> Option<&str> {
+        self.slots
+            .binary_search_by_key(&kind, |s| s.kind)
+            .ok()
+            .map(|i| self.masters[i].as_str())
+    }
+}
+
+/// The large picture of the one selected thing (WP11.17i part two): one room in the atlas for the whole
+/// run, as large as a master picture and its mask beside each other, filled again only when the kind or
+/// the size changes. The file is read when the kind changes; the pixels are kept, so another size only
+/// filters them again. A size above the master's is drawn stretched: there is no finer picture.
+#[derive(Clone, Debug, Default)]
+pub struct Portrait {
+    room: Option<AtlasRect>,
+    master: (u16, u16),
+    source: Option<Source>,
+    /// What stands in the room: its size and where.
+    made: Option<((u16, u16), Sprite)>,
+    /// How often a file was read and the room was filled (tests: not every frame).
+    pub(crate) reads: u32,
+    pub(crate) fills: u32,
+}
+
+/// The master the portrait was made from.
+#[derive(Clone, Debug)]
+struct Source {
+    of: (Faction, Kind),
+    /// `None`: it could not be read (said once, not tried again until another kind is shown).
+    pixels: Option<Vec<u8>>,
+}
+
+impl Portrait {
+    /// Takes the room in `atlas`. An atlas without room for it leaves the portrait to the deck's picture.
+    pub fn reserve(atlas: &mut Atlas) -> Portrait {
+        let master = Recipe::embedded().largest();
+        let (w, h) = (u32::from(master.0), u32::from(master.1));
+        Portrait {
+            room: atlas.alloc(2 * w + 2 * atlas::PAD, h),
+            master,
+            ..Portrait::default()
+        }
+    }
+
+    /// The picture of `kind` in `set`'s faction at `size` pixels, made now when the room holds another.
+    /// `None` when the kind has no picture or its file cannot be read.
+    pub fn sprite(
+        &mut self,
+        atlas: &mut Atlas,
+        assets: &Path,
+        set: &TilePictures,
+        kind: Kind,
+        size: (u16, u16),
+    ) -> Option<Sprite> {
+        let room = self.room?;
+        let file = set.master_of(kind)?;
+        let of = (set.faction, kind);
+        if self.source.as_ref().is_none_or(|s| s.of != of) {
+            self.reads += 1;
+            let pixels = read_master(assets, file, self.master)
+                .map_err(|e| eprintln!("sf_game: the large picture: {e}; the small one stands in"))
+                .ok();
+            (self.source, self.made) = (Some(Source { of, pixels }), None);
+        }
+        let pixels = self.source.as_ref()?.pixels.as_ref()?;
+        let size = match size.0 > self.master.0 || size.1 > self.master.1 {
+            true => self.master,
+            false => (size.0.max(1), size.1.max(1)),
+        };
+        if let Some((_, sprite)) = self.made.filter(|m| m.0 == size) {
+            return Some(sprite);
+        }
+        self.fills += 1;
+        let (mw, mh) = (u32::from(self.master.0), u32::from(self.master.1));
+        let (w, h) = (u32::from(size.0), u32::from(size.1));
+        // The whole room is written, so nothing of a larger picture stays beside this one.
+        let mut buf = vec![0u8; (room.w * room.h * 4) as usize];
+        let line = (w * 4) as usize;
+        let mask_x = mw + 2 * atlas::PAD;
+        let (color, mask) = pixels.split_at((mw * mh * 4) as usize);
+        for (x, half) in [(0, color), (mask_x, mask)] {
+            let small = box_filter(half, mw, mh, w, h);
+            for (row, src) in small.chunks_exact(line).enumerate() {
+                let at = ((row as u32 * room.w + x) * 4) as usize;
+                buf[at..at + line].copy_from_slice(src);
+            }
+        }
+        atlas.write(room, &buf);
+        let at = |x: u32| AtlasRect {
+            x: room.x + x,
+            y: room.y,
+            w,
+            h,
+        };
+        let sprite = Sprite {
+            color: at(0),
+            mask: at(mask_x),
+        };
+        self.made = Some((size, sprite));
+        Some(sprite)
     }
 }
 

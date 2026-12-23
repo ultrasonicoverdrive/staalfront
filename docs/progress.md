@@ -5687,4 +5687,6 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   counts; a factory's queue as small tiles with progress; the text readout of the first part stands where the panel does not fit. The second review's F1 (two rows of readout
   under the mission text), F2 ("waiting: credits" keeps its reason) and F3 ("first of 3 selected"), the F4 text fixes; the match opens with its base in the play rectangle; the `hud_edges`
   setting and its row; `--no-hud`. Rules: `docs/rules/hud.md`, `docs/rules/menus.md`.
+* **Fix round.** The large picture is made 1:1 from the master in an atlas room of its own; the notice strip in the display face; `--no-hud` centres camera moves on the whole window; a mission's
+  `CameraTo` wins over the opening; neutral things are not tagged enemy; the factory's words are in `hud.ron`.
 * **Not done.** Clicks on the panel, the e2e scenario, the golden, tab tooltips; see `hud.md`. Measurements and pictures: the PR body and `docs/screenshots/wp11.17i-2/`.

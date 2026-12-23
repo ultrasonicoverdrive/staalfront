@@ -28,6 +28,7 @@ fn the_shipped_look_is_pinned() {
         [
             w.first_of.as_str(),
             w.enemy.as_str(),
+            w.neutral.as_str(),
             w.idle.as_str(),
             w.moving.as_str(),
             w.attacking.as_str(),
@@ -38,12 +39,29 @@ fn the_shipped_look_is_pinned() {
         [
             "first of {n} selected",
             "enemy",
+            "neutral",
             "idle",
             "moving",
             "attacking",
             "holding",
             "guarding",
             "cargo {held} / {capacity}"
+        ]
+    );
+    assert_eq!(
+        w.factory.all().map(String::as_str),
+        [
+            "idle",
+            "building",
+            "waiting for credits",
+            "waiting: credits",
+            "exit blocked, holding the queue",
+            "waiting: exit blocked",
+            "needs a {name} first",
+            "needs {name}",
+            "stopped",
+            "not standing",
+            "rally point set"
         ]
     );
 

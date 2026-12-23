@@ -21,9 +21,7 @@ use sf_engine::winit::event::MouseButton as WinitButton;
 use sf_math::render_bridge::vec2_cells_to_metres;
 use sf_render::camera::DVec2;
 use sf_render::{Camera, RenderError, Renderer};
-use sf_ui::{
-    Anchor, Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon,
-};
+use sf_ui::{Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon};
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
 use crate::menu::{Item, Menu};
@@ -147,6 +145,8 @@ pub struct Hud {
     /// The faction whose pictures could not be loaded, and the well they were asked for: said once,
     /// its coloured tiles stay, tried again when the well has another size.
     pictures_failed: Option<(sf_data::units::Faction, Option<(u16, u16)>)>,
+    /// The large picture of the one selected thing.
+    portrait: crate::sidebar_pictures::Portrait,
     /// How often a set was read and filtered (tests: not every frame).
     picture_loads: u32,
     /// The size of a tile's well, once it stands still.
@@ -243,6 +243,8 @@ impl Hud {
         // taken first: at the usual sizes it never grows, so its texture is made once (`ATLAS_ROWS`).
         ui.reserve_atlas_height(ATLAS_ROWS);
         ui.reserve_minimap(MINIMAP_BAKE_SIDE);
+        // Beside the minimap's slot, on the rows that one takes anyway.
+        let portrait = crate::sidebar_pictures::Portrait::reserve(ui.atlas_mut());
         Self {
             ui,
             gpu: None,
@@ -258,6 +260,7 @@ impl Hud {
             pictures: None,
             picture_room: crate::sidebar_pictures::PictureRoom::default(),
             pictures_failed: None,
+            portrait,
             picture_loads: 0,
             well: Well::default(),
             active_pictures: None,
@@ -396,15 +399,15 @@ impl Hud {
         };
     }
 
-    /// The UI scale of the player's settings (WP11.5a): everything the HUD draws, the sidebar and the
-    /// menus included, is scaled by `ui.ron`'s scale times this (and the window's DPI factor). The
-    /// sidebar keeps out of the edge-scroll band at any scale ([`crate::sidebar_layout::layout`]).
     /// `--no-hud`: with `true` [`Hud::frame`] builds nothing but the menu (no deck, no blocks, no
     /// notices, no result banner, no pictures read), and the play rectangle is the whole window.
     pub fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
     }
 
+    /// The UI scale of the player's settings (WP11.5a): everything the HUD draws, the sidebar and the
+    /// menus included, is scaled by `ui.ron`'s scale times this (and the window's DPI factor). The
+    /// sidebar keeps out of the edge-scroll band at any scale ([`crate::sidebar_layout::layout`]).
     pub fn set_user_scale(&mut self, scale: f32) {
         self.user_scale = scale;
         self.apply_config();
@@ -549,11 +552,7 @@ impl Hud {
             menu.is_some(),
         );
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
-        let hud = self.lay_out(
-            window,
-            scale_factor,
-            stats.sidebar.is_some() && !self.hidden,
-        );
+        let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
         if self.hidden {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
@@ -680,50 +679,50 @@ impl Hud {
             row = (y - first.y) + first.h + gap;
             at
         };
-        // A line is shortened (with an ellipsis) to the strip, never drawn over its edge.
-        let fit = |ui: &Ui, at: Rect, line: &str| {
-            let room = at.w - 24.0 * hud.scale;
-            ui.shorten_in(sf_ui::Face::Body, line, ui.text_px(), room)
+        // The display face, as every text of the HUD. A line is shortened (with an ellipsis) to the
+        // strip, never drawn over its edge, and stands in the middle of its height.
+        let face = sf_ui::Face::Display;
+        let write = |ui: &mut Ui, at: Rect, line: &str| {
+            let (px, pad) = (ui.text_px(), 12.0 * hud.scale);
+            let line = ui.shorten_in(face, line, px, at.w - 2.0 * pad);
+            let (_, h) = ui.measure_face(face, &line, px, 0.0);
+            let y = (at.y + (at.h - h) * 0.5).round();
+            ui.text_face_at(face, (at.x + pad, y), &line, px, text, 0.0);
         };
         if let Some(replay) = &stats.replay {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, &replay.line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, &replay.line);
             if let Some(v) = &replay.verdict {
                 // The strip is as wide as the sentence needs, and the sentence is made smaller when even the whole
                 // window is too narrow for it.
                 let scale = ui.scale();
                 let pad = f32::from(look.verdict_pad);
                 let px0 = f32::from(v.px) * scale;
-                let (text_w, _) = ui.measure_px(&v.text, px0);
+                let (text_w, _) = ui.measure_face(face, &v.text, px0, 0.0);
                 let (px, width) =
                     verdict_fit(text_w, px0, scale, pad, first.w / scale, ui.screen().w);
                 let pad = pad * scale;
                 let at = strip(ui, width * scale);
-                let (_, text_h) = ui.measure_px(&v.text, px);
-                ui.text_px_at(
-                    at.x + pad,
-                    at.y + (at.h - text_h) * 0.5,
-                    &v.text,
-                    px,
-                    Color(v.colour.0, v.colour.1, v.colour.2, v.colour.3),
-                );
+                let (_, text_h) = ui.measure_face(face, &v.text, px, 0.0);
+                let y = (at.y + (at.h - text_h) * 0.5).round();
+                let c = v.colour;
+                let c = Color(c.0, c.1, c.2, c.3);
+                ui.text_face_at(face, (at.x + pad, y), &v.text, px, c, 0.0);
             }
         }
         if let Some(line) = &stats.build_line {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, line);
         }
         if let Some(line) = &stats.notice_line {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, line);
         }
     }
 
     /// Where every block stands in a window of `window` physical pixels at DPI factor `scale_factor`;
-    /// `deck`: the frame draws the build deck (without one the whole window is the play rectangle).
+    /// `deck`: the scene has a build deck. Without one, and with the HUD hidden (`--no-hud`), the whole
+    /// window is the play rectangle.
     fn lay_out(&self, window: (u32, u32), scale_factor: f64, deck: bool) -> HudLayout {
         hud_layout::layout(
             Rect::new(0.0, 0.0, window.0 as f32, window.1 as f32),
@@ -733,7 +732,7 @@ impl Hud {
             self.frame_mode,
             self.minimap.is_some(),
         )
-        .with_deck(deck)
+        .with_deck(deck && !self.hidden)
     }
 
     /// Puts the camera's focus on `target` so that it lands in the middle of the part of the window the
@@ -779,6 +778,14 @@ impl Hud {
     /// Puts the sidebar back on its default tab at scroll 0 (a Restart or a new scene).
     pub fn reset_sidebar(&mut self) {
         self.sidebar = crate::sidebar_view::SidebarState::default();
+    }
+
+    /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
+    #[cfg(test)]
+    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map, side: u32) {
+        let minimap = Minimap::bake(map, side);
+        self.set_minimap_image(&minimap);
+        self.minimap = Some(minimap);
     }
 
     /// Sets the sidebar's tab and scroll (the tests put it somewhere before a restart).
@@ -845,7 +852,12 @@ impl Hud {
         });
         self.sidebar_actions =
             draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
-        selection_slot(&mut self.ui, stats, hud, mission, pictures);
+        // The large picture of one thing: made here, when the panel asks for another kind or size.
+        let (portrait, root) = (&mut self.portrait, self.pictures_root.as_deref());
+        let mut large = |ui: &mut Ui, kind, size| {
+            portrait.sprite(ui.atlas_mut(), root?, pictures?.set, kind, size)
+        };
+        selection_slot(&mut self.ui, stats, hud, mission, pictures, &mut large);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -975,6 +987,7 @@ fn selection_slot(
     hud: &HudLayout,
     mission: Option<Rect>,
     pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
+    large: crate::selection_panel_view::LargePicture,
 ) {
     let Some(slot) = hud.selection_slot else {
         return;
@@ -1021,7 +1034,7 @@ fn selection_slot(
             lines: &stats.production,
             selected_word: &words.selected,
         };
-        if crate::selection_panel_view::draw(ui, panel, area, &d) {
+        if crate::selection_panel_view::draw(ui, panel, area, &d, large) {
             return;
         }
     }
@@ -1032,7 +1045,8 @@ fn selection_slot(
         look,
         (slot.w, slot.bottom() - top),
         hud.scale,
-    );
+    )
+    .rows;
     if rows.is_empty() {
         return;
     }
@@ -1079,9 +1093,7 @@ mod tests {
     fn hud_with_minimap() -> Hud {
         let mut hud = Hud::new(&assets());
         let map = sf_data::map::generate::generate(64, 64, 1);
-        let minimap = Minimap::bake(&map, 64);
-        hud.set_minimap_image(&minimap);
-        hud.minimap = Some(minimap);
+        hud.bake_minimap_for_test(&map, 64);
         hud
     }
 
@@ -2113,7 +2125,7 @@ mod tests {
         One {
             kind: sf_sim::Kind(1),
             name: name.to_owned(),
-            enemy: None,
+            other: None,
             health,
             state: state.map(str::to_owned),
             tag: None,
@@ -2169,7 +2181,10 @@ mod tests {
             hud.ui.record_texts();
             hud.set_user_scale(scale);
             let mut unit = one("rifleman", Some((35, 50)), Some("moving"));
-            unit.enemy = Some("enemy".to_owned());
+            unit.other = Some(crate::selection_panel::Other {
+                word: "enemy".to_owned(),
+                hostile: true,
+            });
             let stats = HudStats {
                 selected: 1,
                 panel: Some(Panel::One(unit)),
@@ -2561,6 +2576,124 @@ mod tests {
         assert_eq!(a.layout().unwrap().deck, before);
     }
 
+    /// The notice strip speaks the display face, its lines and its verdict in the middle of their strips.
+    #[test]
+    fn the_notice_strip_is_in_the_display_face() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let (line, verdict) = ("REPLAY 4x - 12:40 / 30:00", "The replay is exact");
+        let stats = HudStats {
+            replay: Some(ReplayHud {
+                line: line.to_owned(),
+                verdict: Some(VerdictHud {
+                    text: verdict.to_owned(),
+                    colour: (255, 255, 255, 255),
+                    px: 22,
+                }),
+            }),
+            notice_line: Some("Game saved".to_owned()),
+            ..HudStats::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let notice = hud.layout().unwrap().notice;
+        for (i, (want, px)) in [(line, None), (verdict, Some(22.0)), ("Game saved", None)]
+            .into_iter()
+            .enumerate()
+        {
+            let px = px.unwrap_or(hud.ui.text_px());
+            let (_, at) = hud.ui.texts().find(|(t, _)| *t == want).expect(want);
+            let (w, h) = hud.ui.measure_face(sf_ui::Face::Display, want, px, 0.0);
+            assert!((at.w - w).abs() < 0.01 && (at.h - h).abs() < 0.01, "{want}");
+            assert_ne!(w, hud.ui.measure_px(want, px).0, "the faces differ");
+            let gap = f32::from(crate::menu_look::MenuLook::embedded().replay.strip_gap);
+            let strip = notice.y + i as f32 * (notice.h + gap);
+            let off = (at.y + at.h * 0.5) - (strip + notice.h * 0.5);
+            assert!(off.abs() <= 0.5, "{want}: {off} px off the middle");
+        }
+    }
+
+    /// A HUD with the Meridian pictures and the panel of one `role`.
+    fn hud_and_stats_of(role: &str) -> (Hud, HudStats) {
+        let mut hud = hud_with_minimap();
+        let tint = Color(191, 47, 47, 255);
+        let faction = sf_data::units::Faction::Meridian;
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        let defs = sf_data::units::UnitDefs::embedded();
+        let mut thing = one(role, Some((35, 50)), Some("idle"));
+        thing.kind = sf_sim::Kind(defs.kind_of(role).unwrap());
+        let stats = HudStats {
+            selected: 1,
+            panel: Some(Panel::One(thing)),
+            ..sidebar_stats()
+        };
+        (hud, stats)
+    }
+
+    /// The large picture of one thing is as sharp as the screen: its texels are the quad's pixels, on
+    /// whole pixels, at every size up to the master's; it is not the deck's small picture stretched.
+    #[test]
+    fn the_portrait_is_drawn_one_to_one() {
+        for role in ["rifleman", "barracks"] {
+            for (size, scale) in [((1280, 720), 1.0), ((1920, 1080), 1.0), ((2560, 1440), 1.5)] {
+                let what = format!("{role} {size:?} x{scale}");
+                let (mut hud, stats) = hud_and_stats_of(role);
+                hud.set_user_scale(scale);
+                run(&mut hud, size, 1.0, UiInput::default(), stats);
+                let slot = hud.layout().unwrap().selection_slot.unwrap();
+                let quads: Vec<_> = hud
+                    .ui
+                    .draw_list()
+                    .vertices
+                    .chunks_exact(4)
+                    .filter(|q| q[0].texture() == sf_ui::Texture::Sprites)
+                    .filter(|q| slot.contains(q[0].pos[0], q[0].pos[1]))
+                    .map(|q| (q[0].pos, q[2].pos, q[0].uv, q[2].uv))
+                    .collect();
+                assert_eq!(quads.len(), 2, "{what}: the picture and its mask");
+                for (p0, p1, t0, t1) in quads {
+                    let on_screen = (p1[0] - p0[0], p1[1] - p0[1]);
+                    assert_eq!(on_screen, (t1[0] - t0[0], t1[1] - t0[1]), "{what}");
+                    assert!(on_screen.1 >= 72.0 * scale, "{what}: {on_screen:?}");
+                    assert_eq!((p0[0].fract(), p0[1].fract()), (0.0, 0.0), "{what}");
+                }
+            }
+        }
+    }
+
+    /// The large picture is read when another kind is selected and filtered when the size changes; a
+    /// frame without a change reads nothing and writes nothing into the atlas.
+    #[test]
+    fn the_portrait_is_made_only_when_the_kind_or_the_size_changes() {
+        let (mut hud, stats) = hud_and_stats_of("rifleman");
+        let (_, tank) = hud_and_stats_of("light_tank");
+        let made = |hud: &Hud| (hud.portrait.reads, hud.portrait.fills);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(made(&hud), (1, 1));
+        let revision = hud.ui.atlas().revision();
+        for _ in 0..20 {
+            run(
+                &mut hud,
+                (1920, 1080),
+                1.0,
+                UiInput::default(),
+                stats.clone(),
+            );
+        }
+        assert_eq!(made(&hud), (1, 1));
+        assert_eq!(hud.ui.atlas().revision(), revision, "nothing is uploaded");
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            tank.clone(),
+        );
+        assert_eq!(made(&hud), (2, 2), "another kind");
+        hud.set_user_scale(1.25);
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), tank);
+        assert_eq!(made(&hud), (2, 3), "another size: the pixels were kept");
+    }
+
     /// `--no-hud`: nothing but the menu is built: no text, no pointer taken, no deck action, and the whole
     /// window is the play rectangle.
     #[test]
@@ -2596,6 +2729,16 @@ mod tests {
             hud.layout().unwrap().play,
             Rect::new(0.0, 0.0, 1920.0, 1080.0)
         );
+        // A camera move lands in the middle of the window too, deck or not (the runner says there is one).
+        let target = DVec2::new(130.0, 120.0);
+        let config = CameraConfig {
+            map_size: DVec2::new(256.0, 256.0),
+            ..CameraConfig::default()
+        };
+        let mut camera = Camera::new(config, 1920, 1080);
+        hud.centre_camera(&mut camera, target, (1920, 1080), 1.0, true);
+        let middle = camera.ground_point(DVec2::new(960.0, 540.0)).unwrap();
+        assert!((middle - target).length() < 1.0e-6, "{middle:?}");
         // Shown again, the same stats draw a deck.
         hud.set_hidden(false);
         run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);

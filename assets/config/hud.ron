@@ -50,8 +50,9 @@
         inspecting: "inspecting",
         // The tag of a readout that is the first of several selected: "first of 3 selected".
         first_of: "first of {n} selected",
-        // The tag of something that is not ours.
+        // The tag of something that is not ours: an enemy's, or nobody's (a civilian, a neutral object).
         enemy: "enemy",
+        neutral: "neutral",
         // What a unit is doing, one word each, in the selection panel.
         idle: "idle",
         moving: "moving",
@@ -60,6 +61,21 @@
         guarding: "guarding",
         // What a harvester carries.
         cargo: "cargo {held} / {capacity}",
+        // What a factory is doing, in the readout and the panel; the `_short` ones stand where the long
+        // one has no place, the reason first. `{name}` is the structure that is missing.
+        factory: (
+            idle: "idle",
+            building: "building",
+            waiting_credits: "waiting for credits",
+            waiting_credits_short: "waiting: credits",
+            waiting_exit: "exit blocked, holding the queue",
+            waiting_exit_short: "waiting: exit blocked",
+            needs: "needs a {name} first",
+            needs_short: "needs {name}",
+            stopped: "stopped",
+            not_standing: "not standing",
+            rally_set: "rally point set",
+        ),
     ),
 
     full: (

@@ -1,8 +1,9 @@
 //! The selection slot's panel, drawn (WP11.17i part two): one picture, name, health bar and state; a
 //! factory's queue as small tiles; a group as pictures with counts. The model is
 //! [`crate::selection_panel`]; the numbers are `production_look.ron` (`selection`, `panel`) and the
-//! picture and the tile are the build deck's (`hud.ron`). The pictures are the deck's own atlas blocks
-//! ([`crate::sidebar_pictures`]): no file is read and nothing is uploaded here.
+//! picture and the tile are the build deck's (`hud.ron`). The small pictures are the deck's own atlas
+//! blocks ([`crate::sidebar_pictures`]); the large one of a single thing has a room of its own, filled
+//! only when the kind or the size changes ([`crate::sidebar_pictures::Portrait`]).
 //!
 //! [`draw`] makes the plate as high as its parts need, on the lower edge of the area it is given, or
 //! returns `false` when the parts do not fit: the caller then draws the plain text readout
@@ -15,7 +16,7 @@ use sf_ui::{Color, Rect, Ui};
 
 use crate::production_view::{self, FACE, Line, Part, Tone, sentence};
 use crate::selection_panel::{self, Group, One, Panel, Tile};
-use crate::sidebar_pictures::{self, Pictures};
+use crate::sidebar_pictures::{self, Pictures, Sprite};
 
 /// Everything [`draw`] needs besides the model and the room.
 pub struct Draw<'a> {
@@ -57,10 +58,14 @@ pub fn health_colour(look: &ProductionLook, permille: u16) -> (u8, u8, u8, u8) {
     }
 }
 
+/// Gives the large picture of a kind at a size in pixels; `None` = the deck's small one stands in.
+pub type LargePicture<'a> = &'a mut dyn FnMut(&mut Ui, Kind, (u16, u16)) -> Option<Sprite>;
+
 /// Draws `panel` on the lower edge of `area`; `false` when it does not fit (nothing is drawn then).
-pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw) -> bool {
+/// `large` is asked for the picture of a single thing, once, when it is drawn.
+pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw, large: LargePicture) -> bool {
     match panel {
-        Panel::One(one) => draw_one(ui, one, area, d),
+        Panel::One(one) => draw_one(ui, one, area, d, large),
         Panel::Group(group) => draw_group(ui, group, area, d),
     }
 }
@@ -116,8 +121,13 @@ fn one_lines(one: &One, d: &Draw) -> Vec<Line> {
     if let Some(tag) = &one.tag {
         lines.push(Line::new(Part::Status, tag.clone(), Tone::Plain));
     }
-    if let Some(enemy) = &one.enemy {
-        lines.push(Line::new(Part::Status, enemy.clone(), Tone::Warn));
+    if let Some(other) = &one.other {
+        let tone = if other.hostile {
+            Tone::Warn
+        } else {
+            Tone::Plain
+        };
+        lines.push(Line::new(Part::Status, other.word.clone(), tone));
     }
     if let Some(state) = &one.state {
         lines.push(Line::new(Part::Status, state.clone(), Tone::Plain));
@@ -182,7 +192,7 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw) -> Option<OnePlan> {
         } else {
             // The readout's rows carry their own half padding in `rows`; this plate has its margins.
             let pad = px(d, p.pad_px);
-            let rows = production_view::rows(
+            let production_view::Readout { rows, left_out } = production_view::rows(
                 ui,
                 None,
                 &lines,
@@ -191,12 +201,9 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw) -> Option<OnePlan> {
                 d.scale,
             );
             let h = rows.len() as f32 * row;
-            // Rows that only count what did not fit ("+3 more") are no readout: the plain text
-            // readout, which has the whole slot, is better then.
-            let counted = rows
-                .iter()
-                .any(|r| r.len() == 1 && r[0].0.starts_with('+') && r[0].0.ends_with(" more"));
-            if rows.is_empty() || h > room || counted {
+            // A readout that leaves something out is none: the plain text readout, which has the whole
+            // slot, is better then.
+            if rows.is_empty() || h > room || left_out > 0 {
                 continue;
             }
             (rows, h)
@@ -218,7 +225,7 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw) -> Option<OnePlan> {
     None
 }
 
-fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> bool {
+fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw, large: LargePicture) -> bool {
     let Some(plan) = plan_one(ui, one, area, d) else {
         return false;
     };
@@ -234,14 +241,18 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> bool {
     let mut left = 0.0;
     if plan.with_picture {
         // The picture on the dark plate of the deck's tiles, as high as the panel's inside (at most the
-        // portrait's largest); the sprite is the deck's well stretched to it.
+        // portrait's largest), filtered to exactly that size.
         let inside = plan.total - 2.0 * m;
-        let ph = inside.min(px(d, s.portrait_max_px));
+        let ph = inside.min(px(d, s.portrait_max_px)).round();
         let pw = (ph * d.well.0 / d.well.1).round();
         let back = Rect::new(plate.x + m, plate.y + m, pw, inside);
         ui.fill(back, d.tile_back);
         let rect = Rect::new(back.x, back.y + ((inside - ph) * 0.5).round(), pw, ph);
-        picture(ui, rect, one.kind, &one.name, d);
+        let sharp = large(ui, one.kind, (pw as u16, ph as u16));
+        match (sharp, d.pictures) {
+            (Some(sprite), Some(p)) => sidebar_pictures::draw(ui, rect, sprite, p.tint),
+            _ => picture(ui, rect, one.kind, &one.name, d),
+        }
         left = pw + gap;
     }
     let (tx, tw) = (plate.x + m + left, plate.w - 2.0 * m - left);
@@ -253,9 +264,9 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> bool {
     let room = tw - if hp_w > 0.0 { hp_w + gap } else { 0.0 };
     let name = ui.shorten_in(FACE, &sentence(&one.name), name_px, room.max(0.0));
     let (_, name_h) = width(ui, &name, name_px);
-    let colour = match one.enemy {
-        Some(_) => c(s.enemy),
-        None => ui.theme().text.heading,
+    let colour = match &one.other {
+        Some(other) if other.hostile => c(s.enemy),
+        _ => ui.theme().text.heading,
     };
     text(
         ui,

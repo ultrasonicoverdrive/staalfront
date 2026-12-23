@@ -791,6 +791,95 @@ fn the_production_key_does_nothing_in_a_replay() {
     assert_eq!(r.sim.counters().refused_in_replay, 0, "not even sent");
 }
 
+/// WP11.17i part two: a click on a picture of the selection panel, left or right, is the panel's: no order, no
+/// structure placed, no selection begun. The same right click on the open ground beside it is an order.
+#[test]
+fn a_click_on_a_tile_of_the_panel_passes_no_order_through() {
+    use sf_engine::winit::event::MouseButton;
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    let map = make_map(&r.options).expect("the map loads");
+    r.hud.bake_minimap_for_test(&map, 64);
+    let snap = r.snap.clone();
+    for v in snap.views() {
+        if v.owner == crate::commands::LOCAL_PLAYER {
+            r.selection.click(&snap, Some(v.id), true);
+        }
+    }
+    let commands = |r: &Runner| {
+        barrier(r);
+        let saved = r.sim.save(std::time::Duration::from_secs(120)).unwrap();
+        let ours = saved.log.iter().filter(|c| c.player == PlayerId(0));
+        ours.count()
+    };
+    // A frame with the pointer at `at` and `button` pressed: the HUD's frame, then the handlers of the game.
+    let click = |r: &mut Runner, at: (f32, f32), button: MouseButton| {
+        let mut input = InputState::new();
+        input.set_window_size(1280, 720);
+        input.cursor_moved(f64::from(at.0), f64::from(at.1));
+        input.mouse_button(button, ElementState::Pressed);
+        let mut actions = ActionState::default();
+        actions.update(&input, &Bindings::builtin());
+        let stats = r.frame_stats(Instant::now(), 1.0);
+        let Some(crate::selection_panel::Panel::Group(group)) = &stats.panel else {
+            panic!("two kinds are a group: {:?}", stats.panel)
+        };
+        assert_eq!(group.entries.len(), 2);
+        let i = usize::from(button == MouseButton::Right) * 2;
+        let mut pointer = sf_ui::UiInput {
+            cursor: Some(at),
+            ..sf_ui::UiInput::default()
+        };
+        (pointer.pressed[i], pointer.down[i]) = (true, true);
+        let snap = r.snap.clone();
+        r.hud.frame_from(
+            pointer,
+            r.viewport,
+            1.0,
+            &mut r.camera,
+            &snap,
+            &r.ghosts,
+            stats,
+            None,
+        );
+        // The ground under the pointer, as if nothing stood in between: only the panel can stop the click.
+        r.hover.point = Some(sf_math::Vec2::from_ints(60, 40));
+        let keys = Keys::new(&input, &actions);
+        r.handle_play_before_selection(&keys, Instant::now());
+        r.handle_play_after_selection(&keys, RightClick::Order);
+    };
+    r.frame_stats(Instant::now(), 1.0);
+    let none = commands(&r);
+    click(&mut r, (640.0, 300.0), MouseButton::Right);
+    let ordered = commands(&r);
+    assert!(ordered > none, "a right click on the ground is an order");
+    // The first picture of the group: 8 px inside the plate, on its lowest row.
+    let slot = r.hud.layout().unwrap().selection_slot.unwrap();
+    let tile = (slot.x + 20.0, slot.bottom() - 30.0);
+    for button in [MouseButton::Left, MouseButton::Right] {
+        click(&mut r, tile, button);
+        assert!(
+            r.hud.pointer_over_ui(),
+            "{button:?}: the pointer is on the panel"
+        );
+        assert_eq!(commands(&r), ordered, "{button:?} went through the panel");
+        assert_eq!(r.selection.len(), 2, "{button:?}");
+        assert!(!select_press_starts_selection(
+            r.hud.pointer_over_ui(),
+            false,
+            false
+        ));
+    }
+    // With a structure chosen the left click on the panel places nothing.
+    r.build.cycle();
+    assert!(r.build.is_active());
+    click(&mut r, tile, MouseButton::Left);
+    assert_eq!(commands(&r), ordered, "a structure went through the panel");
+}
+
 /// A tool, not a test: writes a save of `m1_ai` at tick 1200 whose stored end checksum is wrong, to the path in
 /// `SF_DIVERGED_OUT`, for the screenshot of the diverged verdict (`docs/screenshots/wp13.2b/`).
 #[test]

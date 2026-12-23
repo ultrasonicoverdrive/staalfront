@@ -2241,8 +2241,37 @@ impl Runner {
             .centre_camera(&mut self.camera, target, self.viewport, scale_factor, deck);
     }
 
-    /// Puts the base a match opens on in the middle of the play rectangle, once (the first frame with a
-    /// window): until then the camera stands on it exactly, as if the whole window were the field.
+    /// What this frame's HUD shows, and the camera moves that come before it. The dead leave the selection
+    /// first, so no block of the frame shows them. Then the opening, then the mission's notes (WP10.3a):
+    /// a mission that says where to look in the frame the match opens has the last word.
+    fn frame_stats(&mut self, now: Instant, scale_factor: f64) -> HudStats {
+        self.selection.forget_the_dead(&self.snap);
+        self.apply_opening(scale_factor);
+        let now_ms = self.now_ms();
+        let (mission_camera, mission_lines) =
+            self.mission
+                .frame(&self.sim, commands::LOCAL_PLAYER, now_ms);
+        if let Some((x, z)) = mission_camera {
+            self.centre_camera(scale_factor, DVec2::new(x, z));
+        }
+        HudStats {
+            selected: self.selection.len() as u32,
+            inspecting: self.selection.inspected().is_some(),
+            build_line: self.build_line(now),
+            notice_line: self.notice_line(now),
+            money: self.money_hud(),
+            production: self.production_lines(),
+            panel: self.selection_panel(),
+            result: self.snap.match_result(),
+            sidebar: self.sidebar_model(),
+            replay: self.replay_hud(),
+            mission_lines,
+        }
+    }
+
+    /// Puts the base a match opens on in the middle of the play rectangle, once (the first frame; the
+    /// window's size is known then): until then the camera stands on it exactly, as if the whole window
+    /// were the field.
     fn apply_opening(&mut self, scale_factor: f64) {
         if let Some(base) = self.opening.take() {
             self.centre_camera(scale_factor, base);
@@ -4180,19 +4209,7 @@ impl App for Runner {
         self.shots_before_render();
         // Build the UI first (it may move the camera on a minimap click), then
         // let the camera read the input the UI left over.
-        self.selection.forget_the_dead(&self.snap);
-        // The mission's notes (WP10.3a): messages on the panel, a camera move of the local player.
-        let (mission_camera, mission_lines) =
-            self.mission
-                .frame(&self.sim, commands::LOCAL_PLAYER, self.now_ms());
-        if let Some((x, z)) = mission_camera {
-            self.centre_camera(ctx.scale_factor(), DVec2::new(x, z));
-        }
-        // A match opens with its base in the middle of the play rectangle (WP11.17i part two), once the
-        // window and its size are known.
-        if self.renderer.is_some() {
-            self.apply_opening(ctx.scale_factor());
-        }
+        let stats = self.frame_stats(now, ctx.scale_factor());
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
         if self.catalog.is_some() {
@@ -4200,19 +4217,6 @@ impl App for Runner {
             let tint = crate::sidebar_pictures::tint(player, self.light.params());
             self.hud.set_sidebar_pictures(local_faction(), tint);
         }
-        let stats = HudStats {
-            selected: self.selection.len() as u32,
-            inspecting: self.selection.inspected().is_some(),
-            build_line: self.build_line(now),
-            notice_line: self.notice_line(now),
-            money: self.money_hud(),
-            production: self.production_lines(),
-            panel: self.selection_panel(),
-            result: self.snap.match_result(),
-            sidebar: self.sidebar_model(),
-            replay: self.replay_hud(),
-            mission_lines,
-        };
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
             .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);
@@ -5948,7 +5952,9 @@ mod tests {
         let mut expected = r.camera.clone();
         r.hud
             .centre_camera(&mut expected, base, r.viewport, 1.0, r.has_deck());
-        r.apply_opening(1.0);
+        // The frame's own path, which the window's `render` takes too.
+        let stats = r.frame_stats(Instant::now(), 1.0);
+        assert!(stats.sidebar.is_some(), "a match has a deck");
         assert!(r.opening.is_none(), "once");
         let moved = r.camera.focus();
         assert!(
@@ -5956,8 +5962,8 @@ mod tests {
             "the base moved up from the window's middle"
         );
         assert_eq!(moved, expected.focus());
-        // A second call changes nothing.
-        r.apply_opening(1.0);
+        // A second frame changes nothing.
+        r.frame_stats(Instant::now(), 1.0);
         assert_eq!(r.camera.focus(), moved);
         // An exact `--focus` is left alone.
         let r = runner("--match --focus 100,100");

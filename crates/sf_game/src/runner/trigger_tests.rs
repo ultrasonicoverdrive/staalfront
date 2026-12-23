@@ -6,6 +6,9 @@
 use sf_sim::{MatchResult, Tick};
 
 use std::path::Path;
+use std::time::Instant;
+
+use sf_render::camera::DVec2;
 
 use super::save_tests::{differing, runner, save_now, scratch, step_to};
 use crate::sim_thread::ReplayVerdict;
@@ -131,4 +134,48 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     let mut watch = runner(&format!("--match --replay {}", late.display()));
     step_to(&mut watch, 20);
     assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+}
+
+/// WP11.17i part two: a mission that moves the camera in the very frame the match opens has the last word;
+/// the opening (the base in the play rectangle) does not come over it.
+#[test]
+fn a_mission_that_says_where_to_look_wins_over_the_opening() {
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    let base = r.opening.expect("the mission has a base to open on");
+    // The `CameraTo` of tick 10 waits in the queue when the first frame is made.
+    step_to(&mut r, 11);
+    r.frame_stats(Instant::now(), 1.0);
+    assert!(r.opening.is_none(), "the opening is over");
+    let ford = DVec2::new(266.0, 154.0);
+    let mut expected = r.camera.clone();
+    let deck = r.has_deck();
+    r.hud
+        .centre_camera(&mut expected, ford, r.viewport, 1.0, deck);
+    assert_eq!(r.camera.focus(), expected.focus());
+    assert!((r.camera.focus() - base).length() > 50.0);
+}
+
+/// A unit that died since the last frame is gone from this frame's panel, count and picture.
+#[test]
+fn a_dead_unit_leaves_the_panel_in_the_same_frame() {
+    let mut r = runner("--match");
+    let alive = r
+        .snap
+        .views()
+        .iter()
+        .find(|v| v.owner == crate::commands::LOCAL_PLAYER)
+        .expect("the player has something")
+        .id;
+    r.selection.click(&r.snap, Some(alive), false);
+    let before = r.frame_stats(Instant::now(), 1.0);
+    assert_eq!(before.selected, 1);
+    assert!(before.panel.is_some());
+    // The next snapshot does not have it.
+    r.snap = std::sync::Arc::new(crate::sim_snapshot::SimSnapshot::blank());
+    let after = r.frame_stats(Instant::now(), 1.0);
+    assert_eq!((after.selected, after.panel), (0, None));
 }
