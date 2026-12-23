@@ -5853,4 +5853,6 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the rifle, the other infantry roles stand still on set v3. **A man who dies in a frame that covers more than one tick (a stall over 50 ms,
   a fast replay) is gone without a fall**: `SimSnapshot::deaths` holds the last tick only (follow-up 31 solved this for the effects,
   not for the animations of WP11.7e-2); the repair is a queue like `drain_fx`, a package of its own. The kick of a shot is small at the start zoom.
-@@TIME@@
+* **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
+  (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
+  8 minutes on a strip test that made a renderer for every moment (now one: 44 s).
