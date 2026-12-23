@@ -522,8 +522,8 @@ did. It does not pick a scene (use it with `--crowd --fight`, `--match` or `--sa
 
 A skinned unit model plays the clip that fits what the unit is doing. This is render side only
 (`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`): the simulation is read, never
-written, and no checksum depends on it. A rigid model is never touched. In the shipped look the riflemen of
-both factions are skinned (WP11.13c, `docs/rules/infantry_v6.md`) and nothing else; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
+written, and no checksum depends on it. A rigid model is never touched. Every infantry role is meant to be
+skinned; `docs/rules/infantry_v6.md` ("Which roles move") lists the roles that are; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
 skinned model of `trial.model` for every faction, as a dev look entry (the generated rifleman since
 WP11.7f-0; the 7-joint trial rig before).
 
@@ -581,7 +581,7 @@ WP11.7f-0; the 7-joint trial rig before).
   start while the clock is before it, so nothing runs backwards. A test passes the clock itself (`FrameView::with_anim_clock`), so a screenshot is a fixed
   picture. The instancer asks an `AnimSource` (the `AnimBook`) for each unit's `AnimPose` by id and
   resolves the state at the frame's clock (`AnimPose::resolve`), so the end of a shot needs no tick.
-- **Default game**: the book tracks the riflemen and no other unit
+- **Default game**: the book tracks the units whose model is skinned and no other
   (`the_default_game_tracks_the_skinned_roles_and_no_other`). A game with no skinned model loaded leaves it inactive:
   no death notes, no `AnimSource` in the frame, no `on_fire` work (`with_no_skinned_model_the_book_reads_nothing`).
 - **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.

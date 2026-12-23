@@ -4,6 +4,15 @@ WP11.13a, WP11.13c. The rifleman of both factions, painted, on a skeleton with f
 `veyran_rifleman.glb`. Presentation only: size, footprint, speed and every checksum are those of before. The other infantry
 roles still use set v3.
 
+## Which roles move
+
+Every infantry role is to stand, jog, fire (if armed) and fall on a skeleton (owner, 23-12-2026). A package that gives a
+role its skeleton moves the role in this list.
+
+| Moves | Does not move yet |
+|---|---|
+| `rifleman` (WP11.13c) | `rocket_trooper`, `engineer`, `scout`, `sniper`, `medic`, `demolition_team`, `combat_engineer`, `civilian`, `technician` (WP11.13b); `heavy_gun_team` (a package of its own after it) |
+
 - **Data.** `assets/design/infantry_v6.ron` holds the figure: the named joints of the stance, the skeleton, the parts, the palettes and
   the paint; `assets/design/infantry_clips_v6.ron` holds the clips. `tools/sf_model_gen/src/v6/infantry` reads and checks it. Write the files with
   `cargo run -p sf_model_gen -- --set v6 --only infantry` (`--check` compares).
