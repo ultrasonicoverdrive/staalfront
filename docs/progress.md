@@ -5549,3 +5549,12 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   struct-copy check reads the shader's `Globals`, not comments;
   `tufts_gpu` passed after the rewrap).
 * **Pictures.** `docs/screenshots/wp11.11j1b/`. The splat and tuft GPU goldens did not move.
+
+### WP13.3c note: saves keep their order (`wp/13.3c-save-order`)
+
+* **Found.** `a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot` failed once in the Windows CI of `main`
+  (run 51215988903): the autosave was queued before the quick save that was asked for first.
+* **Cause.** `poll_files` looked at each waiting ask in turn. When the sim thread answered two asks between two of those
+  looks, the later one was taken this frame and the earlier one the next. With two quick saves the older file was then
+  written last and stayed.
+* **Fix.** Once an ask still waits, the later ones wait too. No change to the save format or to `sf_sim`.

@@ -46,7 +46,7 @@ fn match_in_assets(assets: &std::path::Path, name: &str) -> bool {
 
 /// A save that was asked of the sim thread and waits for its answer.
 pub(super) struct PendingFile {
-    request: SaveRequest,
+    pub(super) request: SaveRequest,
     pub(super) kind: Kind,
 }
 
@@ -447,7 +447,9 @@ impl Runner {
         let mut ended: Vec<(Kind, Result<SaveDone, String>)> = Vec::new();
         let mut waiting = Vec::new();
         for pending in std::mem::take(&mut self.pending_files) {
-            if !queue {
+            // In the order they were asked for: an answer that comes between two looks of this loop must not
+            // pass an earlier ask, or the older of two quick saves is written last and stays.
+            if !queue || !waiting.is_empty() {
                 waiting.push(pending);
                 continue;
             }

@@ -1705,7 +1705,8 @@ Point 1 of #188 ("the file is written on the render thread"). `sf_game` only: no
   has not ended. Quick load (F9) and the list's Load refuse with "A save is still being made" (`save_busy`) while it is true, and Delete of a
   file with a write on its way is refused (`saves_delete_busy`). Decision for the **second save in flight: it is queued**, not refused.
   The thread writes in the order of the queue, so two quick saves end with the later one in `quick.sfsg`, and every autosave the player
-  or the timer asked for is kept. An autosave takes the slot with the oldest file **among the slots with no write in flight**
+  or the timer asked for is kept. The queue follows the order in which the saves were asked for: a save the sim thread has answered waits behind an
+  earlier one it has not (WP13.3c, `an_answered_save_does_not_pass_an_earlier_one_that_waits`). An autosave takes the slot with the oldest file **among the slots with no write in flight**
   (`SaveFiles::path_avoiding`: a slot with a job in flight counts as written after every file there is; with all slots busy the choice is
   `path_of`'s and the writes follow each other, `an_autosave_with_every_slot_busy_takes_the_plain_choice`). Without that, two autosaves queued together would both see the same oldest file and
   choose the same slot (`a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`, `an_autosave_avoids_the_slots_of_writes_in_flight`).
