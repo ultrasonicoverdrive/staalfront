@@ -1,12 +1,12 @@
 // Grass tufts (WP11.11j2, WP11.11j2b, docs/rules/terrain.md "Grass tufts"): one card a tuft, turned to the
-// eye and leaned back, one instance of 16 bytes each, drawn in the scene pass straight after the ground
+// camera (the same way for every tuft, but for a small yaw of its own) and leaned back, one instance of 16 bytes each, drawn in the scene pass straight after the ground
 // decals. A tuft is ground: it is lit as level ground, takes the terrain's sun shadow and fog of war, leaves
 // the haze mask alone and writes no depth (the occlusion, the haze and the smoke see the ground under it).
 // It shrinks on worn ground and thins out, shrinks and takes the ground's colour with distance.
 //
 // An instance is `root` (the foot of the tuft in the world, metres) and `bits` (keep in step with
-// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw in 1/256 turn (bit 3 mirrors the
-// picture; the whole yaw turns the card only when there is no eye), 11..19 the size
+// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw (bit 3 mirrors the
+// picture; the whole byte is a small turn from the camera's axis, or in 1/256 turn the card's yaw without an eye), 11..19 the size
 // between scale_min and scale_max, 19..27 the fade hash, 27 hidden, 28..31 the leading ground layer.
 
 // A copy of the scene's `Globals` (scene.wgsl, terrain.wgsl, decal.wgsl; a test checks it).
@@ -121,7 +121,8 @@ struct TuftParams {
     fade: vec4<f32>,
     // cutoff, ground_blend, scale_min, scale_max - scale_min.
     look: vec4<f32>,
-    // lean, 0, 0, 0: how far the card leans back from the eye, as a share of the eye's elevation.
+    // How far the card leans back, as a share of the camera's pitch; the largest yaw of a tuft from the
+    // camera's axis, radians; the pull to the ground's colour at the foot, and the height where it is over.
     lean: vec4<f32>,
     // vary_light, vary_hue, height_light, mip_bias: how far the tone of one tuft goes from the picture's, how
     // much lighter the tip and darker the foot is, and the shift of the mip level.
@@ -200,6 +201,8 @@ struct VertexOut {
     @location(4) @interpolate(flat) ground: u32,
     // The colour of the picture is taken times this: the tuft's own tone, and its height.
     @location(5) tone: vec3<f32>,
+    // Height in the card, 0 at the foot to 1 at the tip.
+    @location(6) height: f32,
 };
 
 // The tone of one tuft: a little lighter or darker, and a little yellower or bluer, than its picture. From an
@@ -239,18 +242,21 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let top = f32(corner >= 2u);
     let yaw = f32((in.bits >> 3u) & 255u) / 256.0 * 6.2831853;
     let scale = tuft.look.z + tuft.look.w * f32((in.bits >> 11u) & 255u) / 255.0;
-    // Without an eye (orthographic): the card stands upright at its own yaw. With one it is turned square
-    // to the line of sight and leaned back (CPU copy: tufts::card_axes).
+    // Without an eye (orthographic) the card stands upright at its own yaw. With one it stands along the
+    // camera's right axis, turned by a small yaw of its own, and leans back by a share of the camera's pitch.
+    // Nothing here depends on where the tuft is, so a pan turns no card (CPU copy: tufts::card_axes).
     var across = vec3<f32>(cos(yaw), 0.0, sin(yaw));
     var up = vec3<f32>(0.0, 1.0, 0.0);
-    let eye = globals.eye.xyz;
-    let to_eye = eye - in.root;
-    let flat_m = length(to_eye.xz);
-    if (dot(eye, eye) > 1e-6 && flat_m > 1e-4) {
-        across = vec3<f32>(to_eye.z, 0.0, -to_eye.x) / flat_m;
-        let tilt = tuft.lean.x * atan2(max(to_eye.y, 0.0), flat_m);
-        let away = -to_eye.xz / flat_m;
-        up = vec3<f32>(away.x * sin(tilt), cos(tilt), away.y * sin(tilt));
+    let vp = globals.view_proj;
+    let camera_right = vec2<f32>(vp[0].x, vp[2].x);
+    let forward = vec3<f32>(vp[0].w, vp[1].w, vp[2].w);
+    if (length(forward) > 1e-6 && length(camera_right) > 1e-4) {
+        let turn = (yaw / 3.14159265 - 1.0) * tuft.lean.y;
+        let r = normalize(camera_right);
+        let c = vec2<f32>(r.x * cos(turn) - r.y * sin(turn), r.x * sin(turn) + r.y * cos(turn));
+        across = vec3<f32>(c.x, 0.0, c.y);
+        let tilt = tuft.lean.x * asin(clamp(-forward.y / length(forward), 0.0, 1.0));
+        up = vec3<f32>(c.y * sin(tilt), cos(tilt), -c.x * sin(tilt));
     }
     // Bit 0 of the yaw mirrors the picture, not the card.
     var u_right = right;
@@ -270,6 +276,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.picture = picture;
     out.fade = fade;
     out.ground = in.bits >> 28u;
+    out.height = top;
     out.tone = tuft_tone(in.bits) * (1.0 + tuft.tone.z * (2.0 * top - 1.0));
     return out;
 }
@@ -284,12 +291,14 @@ fn seen_at(world: vec3<f32>) -> vec2<f32> {
     return smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), seen);
 }
 
-// The colour of a tuft: its picture in its own tone, pulled to the mean of the ground it stands on, lit as level ground, dimmed where
+// The colour of a tuft: its picture in its own tone, pulled to the mean of the ground it stands on (most at
+// its foot, so that the card has no lower edge to see; CPU copy: tufts::ground_pull), lit as level ground, dimmed where
 // it is explored but not visible, and going to the shroud's colour with the ground under it. (Taking the
 // alpha down instead, as a decal does, would leave bright specks along the edge of the shroud: the ground
 // is mixed already.)
 fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
-    let pull = max(tuft.look.y, in.fade);
+    let own = mix(tuft.lean.z, tuft.look.y, smoothstep(0.0, tuft.lean.w, in.height));
+    let pull = max(own, in.fade);
     let albedo = mix(texel * in.tone, params.splat_far_mean[in.ground].rgb, pull);
     let n = vec3<f32>(0.0, 1.0, 0.0);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);

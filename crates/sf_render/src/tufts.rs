@@ -9,7 +9,7 @@
 use std::ops::Range;
 use std::path::{Component, Path};
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use serde::Deserialize;
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
@@ -355,33 +355,40 @@ fn cores() -> usize {
 }
 
 /// `f(0)`, `f(1)`, ... `f(n - 1)` on at most `workers` threads, collected in order: the result does not
-/// depend on `workers`.
+/// depend on `workers`. This thread is one of them, so a system that refuses more only makes it slower.
 fn parallel_map<T: Send>(n: usize, workers: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let workers = workers.min(n);
-    if workers <= 1 {
-        return (0..n).map(f).collect();
-    }
+    parallel_map_on(n, workers, std::thread::Builder::new, f)
+}
+
+/// [`parallel_map`] with the threads made by `builder` (the tests give one that is refused).
+fn parallel_map_on<T: Send>(
+    n: usize,
+    workers: usize,
+    builder: impl Fn() -> std::thread::Builder,
+    f: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n {
+                return done;
+            }
+            done.push((i, f(i)));
+        }
+    };
     let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
     std::thread::scope(|scope| {
-        let jobs: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= n {
-                            return done;
-                        }
-                        done.push((i, f(i)));
-                    }
-                })
-            })
+        let jobs: Vec<_> = (1..workers.min(n))
+            .map_while(|_| builder().spawn_scoped(scope, work).ok())
             .collect();
-        for job in jobs {
-            for (i, t) in job.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
-                out[i] = Some(t);
-            }
+        let own = work();
+        let others = jobs
+            .into_iter()
+            .flat_map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        for (i, t) in own.into_iter().chain(others) {
+            out[i] = Some(t);
         }
     });
     out.into_iter().flatten().collect()
@@ -761,26 +768,32 @@ pub fn fade(look: &TuftLook, distance_m: f32) -> f32 {
     smoothstep(look.fade_from_m, look.fade_until_m, distance_m)
 }
 
-/// The two axes of a tuft's card, unit vectors: `right` along the card's bottom edge and `up` along its
-/// side (`tufts.wgsl` `vs_main`). With an eye the card is square to the line of sight (`right` is the
-/// horizontal perpendicular of `eye - root`) and leans away from the eye by `lean` times the eye's
-/// elevation over the root; directly over the root, and without an eye (`None`, an orthographic view), the
-/// card stands upright at `yaw` (turns).
-pub fn card_axes(eye: Option<Vec3>, root: Vec3, lean: f32, yaw: f32) -> (Vec3, Vec3) {
-    let turned = (yaw * std::f32::consts::TAU).sin_cos();
-    let upright = (Vec3::new(turned.1, 0.0, turned.0), Vec3::Y);
-    let Some(eye) = eye else {
-        return upright;
-    };
-    let to_eye = eye - root;
-    let flat = to_eye.x.hypot(to_eye.z);
-    if flat <= 1e-4 {
-        return upright;
+/// The two axes of the card of the tuft `packed` in the view `view_proj`, unit vectors: `right` along the
+/// card's bottom edge and `up` along its side (`tufts.wgsl` `vs_main`). They do not depend on where the tuft
+/// stands: `right` is the camera's right axis on the ground, turned by the tuft's own yaw of at most
+/// `yaw_jitter_deg` either way, and `up` leans back by `lean` times the camera's pitch. Without an eye (an
+/// orthographic view) the card stands upright at the tuft's yaw.
+pub fn card_axes(view_proj: Mat4, look: &TuftLook, packed: u32) -> (Vec3, Vec3) {
+    let yaw = ((packed >> 3) & 255) as f32 / 256.0;
+    let camera_right = view_proj.row(0).truncate().with_y(0.0);
+    let forward = view_proj.row(3).truncate();
+    if forward.length() <= 1e-6 || camera_right.length() <= 1e-4 {
+        let (sin, cos) = (yaw * std::f32::consts::TAU).sin_cos();
+        return (Vec3::new(cos, 0.0, sin), Vec3::Y);
     }
-    let tilt = lean * to_eye.y.max(0.0).atan2(flat);
-    let right = Vec3::new(to_eye.z, 0.0, -to_eye.x) / flat;
-    let away = Vec3::new(-to_eye.x, 0.0, -to_eye.z) / flat;
-    (right, away * tilt.sin() + Vec3::Y * tilt.cos())
+    let (sin, cos) = ((yaw * 2.0 - 1.0) * look.yaw_jitter_deg.to_radians()).sin_cos();
+    let r = camera_right.normalize();
+    let right = Vec3::new(r.x * cos - r.z * sin, 0.0, r.x * sin + r.z * cos);
+    let tilt = look.lean * (-forward.y / forward.length()).clamp(0.0, 1.0).asin();
+    let back = Vec3::new(right.z, 0.0, -right.x);
+    (right, back * tilt.sin() + Vec3::Y * tilt.cos())
+}
+
+/// How far the colour of a tuft is pulled to its ground at `height` of the card (0 foot, 1 tip), without the
+/// fade of distance: the CPU copy of `tufts.wgsl` `tuft_colour`.
+pub fn ground_pull(look: &TuftLook, height: f32) -> f32 {
+    let over = smoothstep(0.0, look.foot_until, height);
+    look.foot_blend + (look.ground_blend - look.foot_blend) * over
 }
 
 /// The tone of the tuft `packed` for each linear colour channel, before its height: the CPU copy of

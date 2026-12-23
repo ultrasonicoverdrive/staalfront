@@ -526,41 +526,77 @@ fn grass_tufts_thin_out_towards_bare_ground() {
     );
 }
 
+/// A camera at `eye` that looks at `target`.
+fn view(eye: Vec3, target: Vec3) -> Mat4 {
+    let proj = glam::camera::rh::proj::directx::perspective(0.8, 1.6, 0.5, 900.0);
+    proj * glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y)
+}
+
+/// The packed bits of a tuft with this yaw byte.
+fn yawed(byte: u32) -> u32 {
+    byte << 3
+}
+
 #[test]
-fn the_card_turns_to_the_eye_and_leans_back() {
-    let root = Vec3::new(3.0, 1.0, 4.0);
-    let eye = root + Vec3::new(0.0, 10.0, 10.0);
-    let (right, up) = card_axes(Some(eye), root, 0.5, 0.3);
-    assert!(
-        right.dot(eye - root).abs() < 1e-5,
-        "square to the line of sight"
-    );
-    assert!(right.y.abs() < 1e-6 && (right.length() - 1.0).abs() < 1e-5);
-    assert!(
-        (right - Vec3::X).length() < 1e-5,
-        "to the right of the screen"
-    );
-    let tilt = 0.5 * std::f32::consts::FRAC_PI_4;
-    assert!((up.y - tilt.cos()).abs() < 1e-5, "up.y {}", up.y);
-    assert!(
-        (up.z + tilt.sin()).abs() < 1e-5,
-        "leaned away from the eye: {up:?}"
-    );
-    assert!(up.x.abs() < 1e-6 && up.dot(right).abs() < 1e-6);
-    // No lean: upright. Looking from below the root: upright.
-    assert_eq!(card_axes(Some(eye), root, 0.0, 0.3).1, Vec3::Y);
-    assert_eq!(
-        card_axes(Some(Vec3::new(3.0, 0.0, 14.0)), root, 0.5, 0.3).1,
-        Vec3::Y
-    );
-    // Straight above, and with no eye: the yaw (a quarter turn).
-    for eye in [Some(root + Vec3::Y * 9.0), None] {
-        let (right, up) = card_axes(eye, root, 0.5, 0.25);
-        assert!(
-            (right - Vec3::Z).length() < 1e-5 && up == Vec3::Y,
-            "{right:?}"
-        );
+fn the_card_stands_along_the_camera_and_leans_back() {
+    let mut l = look();
+    l.lean = 0.5;
+    l.yaw_jitter_deg = 0.0;
+    let near = |a: Vec3, b: Vec3| assert!((a - b).length() < 1e-4, "{a:?}, want {b:?}");
+    let half = 0.5 * std::f32::consts::FRAC_PI_4;
+    // 45 degrees down along -z, as the game looks.
+    let game = view(Vec3::new(3.0, 11.0, 14.0), Vec3::new(3.0, 1.0, 4.0));
+    let (right, up) = card_axes(game, &l, yawed(77));
+    near(right, Vec3::X);
+    near(up, Vec3::new(0.0, half.cos(), -half.sin()));
+    // A camera that looks along -x.
+    let (right, up) = card_axes(view(Vec3::new(10.0, 10.0, 0.0), Vec3::ZERO), &l, yawed(77));
+    near(right, Vec3::NEG_Z);
+    near(up, Vec3::new(-half.sin(), half.cos(), 0.0));
+    // The yaw of the tuft: byte 0 is the whole jitter one way, 128 is none.
+    l.yaw_jitter_deg = 15.0;
+    let (sin, cos) = 15f32.to_radians().sin_cos();
+    near(card_axes(game, &l, yawed(0)).0, Vec3::new(cos, 0.0, -sin));
+    near(card_axes(game, &l, yawed(128)).0, Vec3::X);
+    for byte in 0..256 {
+        let (right, up) = card_axes(game, &l, yawed(byte));
+        assert!(right.x >= cos - 1e-5 && right.dot(up).abs() < 1e-5);
     }
+    // Without lean, and seen from below: upright.
+    l.lean = 0.0;
+    near(card_axes(game, &l, yawed(9)).1, Vec3::Y);
+    l.lean = 0.5;
+    let below = view(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 3.0, 0.0));
+    near(card_axes(below, &l, yawed(9)).1, Vec3::Y);
+    // Orthographic: the yaw, here a quarter turn.
+    let flat = glam::camera::rh::proj::directx::orthographic(-9.0, 9.0, -9.0, 9.0, 0.1, 50.0)
+        * glam::camera::rh::view::look_at_mat4(Vec3::Y * 9.0, Vec3::ZERO, Vec3::NEG_Z);
+    let (right, up) = card_axes(flat, &l, yawed(64));
+    near(right, Vec3::Z);
+    near(up, Vec3::Y);
+}
+
+/// A pan turns no card: two eyes 10 m apart in x give the same axes.
+#[test]
+fn a_pan_turns_no_card() {
+    let l = look();
+    let at = |x: f32| view(Vec3::new(x, 20.0, 40.0), Vec3::new(x, 0.0, 24.0));
+    for byte in [0, 31, 128, 255] {
+        let (a, b) = (
+            card_axes(at(20.0), &l, yawed(byte)),
+            card_axes(at(30.0), &l, yawed(byte)),
+        );
+        assert!((a.0 - b.0).length() < 1e-5 && (a.1 - b.1).length() < 1e-5);
+    }
+}
+
+#[test]
+fn the_foot_takes_the_colour_of_the_ground() {
+    let mut l = look();
+    (l.ground_blend, l.foot_blend, l.foot_until) = (0.2, 0.9, 0.5);
+    let at = |h| ground_pull(&l, h);
+    assert!((at(0.0) - 0.9).abs() < 1e-6 && (at(0.25) - 0.55).abs() < 1e-6);
+    assert!((at(0.5) - 0.2).abs() < 1e-6 && (at(1.0) - 0.2).abs() < 1e-6);
 }
 
 /// Cost of the scatter: `cargo test --release -p sf_render --lib what_the_scatter_costs -- --ignored
@@ -617,16 +653,16 @@ fn the_parallel_map_keeps_the_order_of_its_jobs() {
     }
 }
 
+/// A system that refuses a thread makes the scatter slower, not a panic.
 #[test]
-fn the_card_follows_an_eye_to_the_side() {
-    let root = Vec3::new(3.0, 1.0, 4.0);
-    // 3 m east and 4 m south on the ground, 5 m up: elevation 45 degrees.
-    let (right, up) = card_axes(Some(root + Vec3::new(3.0, 5.0, 4.0)), root, 0.5, 0.3);
-    assert!(
-        (right - Vec3::new(0.8, 0.0, -0.6)).length() < 1e-5,
-        "{right:?}"
-    );
-    let tilt = 0.5 * std::f32::consts::FRAC_PI_4;
-    let want = Vec3::new(-0.6 * tilt.sin(), tilt.cos(), -0.8 * tilt.sin());
-    assert!((up - want).length() < 1e-5, "{up:?}");
+fn a_refused_thread_leaves_the_work_to_the_others() {
+    let refused = || std::thread::Builder::new().stack_size(1 << 62);
+    std::thread::scope(|s| {
+        assert!(
+            refused().spawn_scoped(s, || ()).is_err(),
+            "it must be refused"
+        );
+    });
+    let got = parallel_map_on(100, 8, refused, |i| i * 3);
+    assert_eq!(got, (0..100).map(|i| i * 3).collect::<Vec<_>>());
 }

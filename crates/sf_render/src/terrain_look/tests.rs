@@ -567,10 +567,13 @@ fn the_shipped_tuft_numbers_are_pinned() {
         cutoff: 0.5,
         ground_blend: 0.25,
         lean: 0.5,
+        yaw_jitter_deg: 12.0,
+        foot_blend: 1.0,
+        foot_until: 0.6,
         vary_light: 0.18,
         vary_hue: 0.08,
-        height_light: 0.35,
-        mip_bias: -1.0,
+        height_light: 0.20,
+        mip_bias: -0.5,
         bare_from: 0.08,
         bare_until: 0.30,
         fade_from_m: 55.0,
@@ -633,6 +636,9 @@ fn the_loader_refuses_broken_tuft_numbers() {
     refused("ground_blend", "1.5", "tufts.ground_blend");
     refused("lean", "0.9", "tufts.lean");
     refused("lean", "-0.1", "tufts.lean");
+    refused("yaw_jitter_deg", "30.5", "tufts.yaw_jitter_deg");
+    refused("foot_blend", "1.1", "tufts.foot_blend");
+    refused("foot_until", "0.0", "tufts.foot_until");
     refused("vary_light", "0.31", "tufts.vary_light");
     refused("vary_hue", "-0.01", "tufts.vary_hue");
     refused("height_light", "0.61", "tufts.height_light");

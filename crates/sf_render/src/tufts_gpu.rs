@@ -53,7 +53,12 @@ impl TuftParams {
                 look.scale_min,
                 look.scale_max - look.scale_min,
             ],
-            lean: [look.lean, 0.0, 0.0, 0.0],
+            lean: [
+                look.lean,
+                look.yaw_jitter_deg.to_radians(),
+                look.foot_blend,
+                look.foot_until,
+            ],
             tone: [
                 look.vary_light,
                 look.vary_hue,

@@ -2266,7 +2266,8 @@ struct Tufted {
     bare: [f64; 3],
     tuft: [f64; 3],
     mixed: [f64; 3],
-    /// The tuft in the tone farthest from the ground that a tuft of the scatter can have.
+    /// The tuft in the tone farthest from the ground that a tuft of the scatter can have: the mean over the
+    /// whole tuft. Its tip alone is lighter and is not measured.
     farthest: [f64; 3],
 }
 
@@ -2302,10 +2303,12 @@ fn tufted_grounds_with(light: &Lighting, look: &sf_render::terrain_look::TuftLoo
             .far_mean
             .map(|c| srgb_to_lin(f64::from(c) / 255.0));
         for cell in &set.cells[cells] {
-            // The mean of the opaque texels, in linear light, darker at the foot and lighter at the tip.
+            // The mean of the opaque texels, in linear light, darker at the foot and lighter at the tip, each
+            // pulled to the ground as the shader does at its height (`own` is the part that is not the ground).
             let [u0, v0, u1, v1] = cell.uv.map(f64::from);
             let mut sum = [0.0; 3];
             let mut n = 0.0;
+            let mut own = 0.0;
             for (i, p) in cell.picture.rgba().chunks_exact(4).enumerate() {
                 if p[3] < 128 {
                     continue;
@@ -2313,14 +2316,15 @@ fn tufted_grounds_with(light: &Lighting, look: &sf_render::terrain_look::TuftLoo
                 let v = ((i / 256) as f64 + 0.5) / 256.0;
                 let height = (v1 - v) / (v1 - v0);
                 let shade = 1.0 + f64::from(look.height_light) * (2.0 * height - 1.0);
+                let keep = 1.0 - f64::from(sf_render::tufts::ground_pull(look, height as f32));
                 for k in 0..3 {
-                    sum[k] += srgb_to_lin(f64::from(p[k]) / 255.0) * shade;
+                    sum[k] += srgb_to_lin(f64::from(p[k]) / 255.0) * shade * keep;
                 }
+                own += keep;
                 n += 1.0;
             }
             let card = (u1 - u0) * (v1 - v0) * 65536.0;
-            let pull = f64::from(look.ground_blend);
-            let tuft = std::array::from_fn(|k| sum[k] / n * (1.0 - pull) + far[k] * pull);
+            let tuft = std::array::from_fn(|k| sum[k] / n + far[k] * (1.0 - own / n));
             let share = f64::from(look.per_m2 * density * look.scale_max * look.scale_max)
                 * f64::from(cell.size_m[0] * cell.size_m[1])
                 * (n / card)
@@ -2330,7 +2334,7 @@ fn tufted_grounds_with(light: &Lighting, look: &sf_render::terrain_look::TuftLoo
                 .map(|i| {
                     let tone = sf_render::tufts::tone(look, (i * 4093) << 3);
                     let own = std::array::from_fn(|k| {
-                        sum[k] / n * f64::from(tone[k]) * (1.0 - pull) + far[k] * pull
+                        sum[k] / n * f64::from(tone[k]) + far[k] * (1.0 - own / n)
                     });
                     shown(light, own, up)
                 })
@@ -2373,6 +2377,7 @@ fn a_tuft_is_close_to_the_ground_it_stands_on() {
     let light = Lighting::default();
     let mut unpulled = TerrainLooks::embedded().tufts().unwrap().clone();
     unpulled.ground_blend = 0.0;
+    unpulled.foot_blend = 0.0;
     let loose = tufted_grounds_with(&light, &unpulled);
     let mut grass = 0;
     for (t, free) in tufted_grounds(&light).into_iter().zip(loose) {
