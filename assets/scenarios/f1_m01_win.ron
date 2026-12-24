@@ -56,5 +56,17 @@ Scenario(
     power: Some((shortage_floor_permille: 250, defence_cutoff_permille: 1000)),
     vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
     ticks: 14000,
-    commands: [],
+    commands: [
+        (tick: 1, player: 0, command: BuildStructure(kind: 1, cell: (3, 54))),
+        (tick: 202, player: 0, command: BuildStructure(kind: 3, cell: (7, 50))),
+        (tick: 470, player: 0, command: BuildStructure(kind: 2, cell: (7, 59))),
+        (tick: 470, player: 0, command: QueueUnit(factory: (24, 0), kind: 12)),
+        (tick: 470, player: 0, command: SetRepeat(factory: (24, 0), on: true)),
+        (tick: 8900, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0), Id(30, 0), Id(31, 0), Id(32, 0), Id(34, 0), Id(35, 0), Id(36, 0), Id(37, 0), Id(38, 0), Id(39, 0), Id(40, 0), Id(41, 0), Id(42, 0), Id(43, 0), Id(49, 0), Id(50, 0)], target: (18, 48))),
+        (tick: 9000, player: 0, command: OrderAttackMove(ids: [Id(51, 0)], target: (18, 48))),
+        (tick: 9100, player: 0, command: OrderAttackMove(ids: [Id(52, 0)], target: (18, 48))),
+        (tick: 9500, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0), Id(30, 0), Id(31, 0), Id(32, 0), Id(34, 0), Id(35, 0), Id(36, 0), Id(37, 0), Id(38, 0), Id(39, 0), Id(41, 0), Id(42, 0), Id(43, 0), Id(49, 0), Id(50, 0), Id(51, 0), Id(52, 0)], target: (27, 35))),
+        (tick: 10300, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(26, 0), Id(27, 0), Id(30, 0), Id(31, 0), Id(32, 0), Id(34, 0), Id(35, 0), Id(36, 0), Id(41, 0), Id(49, 0), Id(51, 0), Id(52, 0)], target: (32, 33))),
+        (tick: 12100, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 1), Id(5, 0), Id(9, 1), Id(11, 1), Id(26, 0), Id(27, 0), Id(29, 0), Id(30, 0), Id(31, 0), Id(32, 0), Id(35, 0), Id(36, 0), Id(41, 0), Id(43, 1), Id(51, 0), Id(52, 0)], target: (49, 31))),
+    ],
 )

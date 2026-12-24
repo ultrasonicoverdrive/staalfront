@@ -828,7 +828,7 @@ fn play(p: &mut Play, plan: Plan, bound: u64) -> Course {
             let from = idle.first().and_then(|&id| snapshot.get(id));
             let target = match (near, from) {
                 (Some(e), Some(_)) => Some(e),
-                (None, Some(v)) if ready => {
+                (None, Some(v)) if ready && !enemies.is_empty() => {
                     course.attacks += 1;
                     let from = cell_of(v.pos);
                     enemies.into_iter().min_by_key(|&e| far2(e, from))
@@ -1278,10 +1278,10 @@ fn a_standing_barracks_keeps_the_mission_going() {
 // --- The pinned game ----------------------------------------------------------------------------------------
 
 /// The tick `f1_m01_win` is won in, and the player's losses on the way.
-const WON: u64 = 0;
-const LOST: u32 = 0;
+const WON: u64 = 12_955;
+const LOST: u32 = 16;
 /// The tick `f1_m01_idle` is lost in.
-const IDLE_LOST: u64 = 0;
+const IDLE_LOST: u64 = 11_694;
 
 fn pinned_scenario(name: &str) -> Scenario {
     Scenario::load(&scenario_path(&format!("{name}.ron"))).unwrap()
@@ -1408,6 +1408,7 @@ fn line(tick: u64, command: &Command) -> String {
 /// Plays [`ORDINARY`] on the world of `f1_m01_win` and prints its commands for that file, with the end the file then
 /// comes to and its checksum.
 #[test]
+#[ignore = "prints; run it when the mission changes and the games are pinned again"]
 fn print_the_commands_of_the_pinned_game() {
     let mut world = Box::new(pinned_scenario("f1_m01_idle").build_world().unwrap());
     // The start commands run in tick 0; the player gives his first in tick 1.
@@ -1427,5 +1428,4 @@ fn print_the_commands_of_the_pinned_game() {
     let head = text.split("    commands: [").next().unwrap();
     let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
     run_scenario("with these", &Scenario::load_text(&path, &text).unwrap());
-    panic!("shown");
 }

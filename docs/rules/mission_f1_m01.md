@@ -118,4 +118,18 @@ its props change, copy them to that directory and pin both games again; `print_t
 ignored test) prints the commands. The other tests play the shipped data by state and pin no tick but the times of the
 triggers.
 
-@@TIMES@@
+**How long it takes**, played by scripts (1200 ticks are a minute). The scripts see the whole map and look round every
+five seconds, so a human is slower and loses more.
+
+| player | what he does | end | his losses |
+|---|---|---|---|
+| ordinary (`f1_m01_win`) | plant, barracks, refinery; up to 40 riflemen; holds the base against the patrol (down at 7:44), takes the camp (down at 9:08), beats the group of 10:00 | wins at tick 12955, 10:47 | 16 |
+| no refinery | the same without income | wins at 11:06 | 23 |
+| one early group | 20 or 27 riflemen, all at once at the camp (down before 3:00), then the patrol | loses to the group of 10:00, about 14:40 | all 30 |
+| twenty early, with a refinery | attacks before the patrol comes | loses at 12:58 | 36 |
+| careless | everybody runs to the camp alone, nobody at home | loses at 10:19 | all 30 |
+| nobody (`f1_m01_idle`) | nothing | loses at tick 11694, 9:45 | all 5 |
+
+Only the first and the last row are pinned; the others were measured on 24-12-2026, and the tests hold who wins. Against
+the patrol alone five riflemen kept at the base, with the fallen replaced, are enough (15 losses); twelve lose four.
+Against the group of 10:00 riflemen at the base alone are not enough: a player needs an income or a good squad left.
