@@ -16,6 +16,7 @@ use std::sync::Arc;
 use sf_data::map::Map;
 use sf_data::sidebar_look::SidebarLook;
 use sf_data::units::{Faction, UnitDefs};
+use sf_game::command_bar::{self, Aim};
 use sf_game::fog_view::GhostBook;
 use sf_game::hud::{Hud, HudStats};
 use sf_game::hud_mounts::{self, GroupCell};
@@ -262,16 +263,32 @@ impl Scene {
             .collect()
     }
 
+    fn select(snap: &SimSnapshot, ids: &[EntityId]) -> sf_game::selection::Selection {
+        let mut selection = sf_game::selection::Selection::new(P0);
+        for (i, &id) in ids.iter().enumerate() {
+            selection.click(snap, Some(id), i > 0);
+        }
+        selection
+    }
+
+    /// The command buttons of `ids`, of a factory with several kinds to build.
+    fn commands(
+        &self,
+        snap: &SimSnapshot,
+        ids: &[EntityId],
+        aim: Option<Aim>,
+    ) -> Option<command_bar::CommandBar> {
+        let bindings = sf_engine::Bindings::builtin();
+        command_bar::build(snap, &Self::select(snap, ids), 3, aim, &bindings)
+    }
+
     /// The selection panel the game builds for `ids` ([`sf_game::selection_panel::build`]).
     fn panel(
         &self,
         snap: &SimSnapshot,
         ids: &[EntityId],
     ) -> Option<sf_game::selection_panel::Panel> {
-        let mut selection = sf_game::selection::Selection::new(P0);
-        for (i, &id) in ids.iter().enumerate() {
-            selection.click(snap, Some(id), i > 0);
-        }
+        let selection = Self::select(snap, ids);
         let words = &sf_game::hud_layout::shipped_look().words;
         let livery = |owner| self.livery(owner);
         let name = |k| self.catalog.name_of(k);
@@ -421,8 +438,15 @@ impl Scene {
             }
             _ => None,
         };
+        let commands = match state {
+            State::Nothing | State::LongTab | State::Enemy => None,
+            State::Units => self.commands(snap, &units, None),
+            State::OneUnit => self.commands(snap, &units[..1], None),
+            _ => self.commands(snap, &[barracks], None),
+        };
         HudStats {
             panel,
+            commands,
             selected: match state {
                 State::Nothing | State::LongTab | State::Enemy => 0,
                 State::Units => units.len() as u32,
@@ -557,6 +581,29 @@ impl Window {
         assert_eq!(img, self.world, "{name}: no HUD, the world as it is");
     }
 
+    /// One frame of `stats` with the pointer at `cursor`, saved under `name`.
+    fn shoot_stats(
+        &mut self,
+        snap: &SimSnapshot,
+        stats: HudStats,
+        cursor: Option<(f32, f32)>,
+        name: &str,
+    ) {
+        let pointer = UiInput {
+            cursor,
+            ..UiInput::default()
+        };
+        let ghosts = GhostBook::new();
+        let (size, camera) = (self.size, &mut self.camera);
+        self.hud.frame_from(
+            pointer, size, self.scale, camera, snap, &ghosts, stats, None,
+        );
+        let img = self.hud.draw_to_image(&mut self.r).expect("render");
+        assert_eq!(self.hud.ui_draw_calls(), 1, "{name}: one draw call");
+        assert_eq!(self.hud.ui_dropped_glyphs(), 0, "{name}");
+        save(&format!("cmd_{name}_{}x{}.png", size.0, size.1), &img);
+    }
+
     /// The HUD in `state` over the match, checked and saved under `name`.
     fn shoot(&mut self, scene: &Scene, state: State, name: &str) -> Rgba8 {
         let snap = SimSnapshot::capture(&scene.world);
@@ -663,6 +710,206 @@ fn the_hud_in_four_states_at_two_sizes() {
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
+    }
+}
+
+/// WP11.17m-5: the signs of the HUD on one sheet, stamped by the game's own painter: large, at the sizes they have at
+/// UI scale 2 and at scale 1 in both layouts, each as it can be used and off. Every one has ink in every cell.
+#[test]
+fn the_sheet_of_signs() {
+    use sf_game::hud_material;
+    use sf_ui::{Color, Cut, Rect, Ui, UiConfig, UiRenderer};
+    let hud = sf_game::hud_layout::shipped_look();
+    let signs = [
+        Sign::Structure,
+        Sign::Soldier,
+        Sign::Vehicle,
+        Sign::Vessel,
+        Sign::Spanner,
+        Sign::Tag,
+        Sign::Loop,
+        Sign::Attack,
+        Sign::Stop,
+        Sign::Hold,
+        Sign::Guard,
+        Sign::Scatter,
+        Sign::Fire,
+        Sign::Rally,
+        Sign::Add,
+        Sign::Next,
+        Sign::Cancel,
+    ];
+    let mut real = Vec::new();
+    for m in [&hud.full, &hud.compact] {
+        for px in [
+            m.deck.rail_sign_px,
+            m.deck.tab_sign_px,
+            m.panel.commands.sign_px,
+        ] {
+            real.push(f32::from(px));
+        }
+    }
+    let twice = real.iter().map(|px| px * 2.0);
+    let sizes: Vec<f32> = [72.0]
+        .into_iter()
+        .chain(twice)
+        .chain(real.clone())
+        .collect();
+    let (half, gap) = (56.0_f32, 6.0_f32);
+    let rows: Vec<f32> = sizes.iter().map(|s| s + 14.0).collect();
+    let size = (
+        (signs.len() as f32 * (2.0 * half + gap) + gap) as u32,
+        (rows.iter().sum::<f32>() + (rows.len() as f32 + 1.0) * gap) as u32,
+    );
+    let mut r = Renderer::headless(size.0, size.1, &GpuOptions::software())
+        .or_else(|e| match std::env::var_os("CI") {
+            Some(_) => Err(e),
+            None => Renderer::headless(size.0, size.1, &GpuOptions::test_hardware()),
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    r.set_scene(&[]);
+    let mut ui = Ui::new(UiConfig::default());
+    let m = hud_material::shipped();
+    assert!(ui.set_grain(&m.grain));
+    ui.begin_frame(UiInput::default(), size, 1.0);
+    let mut live = Vec::new();
+    for (column, &sign) in signs.iter().enumerate() {
+        let x = gap + column as f32 * (2.0 * half + gap);
+        let mut y = gap;
+        for (&side, &h) in sizes.iter().zip(&rows) {
+            let on = (&m.button, m.ink.bone);
+            let off = (&m.button_dead, m.ink.off);
+            // The large one has the whole width to itself.
+            let halves: Vec<(&sf_ui::BoxLook, Color)> = match side > half {
+                true => vec![on],
+                false => vec![on, off],
+            };
+            let w = 2.0 * half / halves.len() as f32;
+            for (i, (look, ink)) in halves.into_iter().enumerate() {
+                let rect = Rect::new(x + i as f32 * w, y, w, h);
+                ui.painted(rect, look, Cut::None);
+                let left = (rect.x + (w - side) * 0.5).round();
+                let at = Rect::new(left, y + 7.0, side, side);
+                hud_material::stamp(&mut ui, sign, at, ink);
+                if i == 0 {
+                    live.push((sign, at));
+                }
+            }
+            y += h + gap;
+        }
+    }
+    ui.end_frame();
+    let mut painter = UiRenderer::new(&r.gpu().device, r.color_format());
+    let img = r
+        .render_to_image_with(|t| painter.render(t, &mut ui))
+        .expect("render");
+    save("signs.png", &img);
+    for (sign, at) in live {
+        let light = (0..(at.w * at.h) as u32)
+            .map(|i| (i % at.w as u32, i / at.w as u32))
+            .filter(|&(x, y)| img.pixel(at.x as u32 + x, at.y as u32 + y)[1] > 150)
+            .count();
+        let share = light as f32 / (at.w * at.h);
+        assert!(
+            (0.08..0.9).contains(&share),
+            "{sign:?} at {}: {share}",
+            at.w
+        );
+    }
+}
+
+/// WP11.17m-5: the command buttons of a squad, tanks, a harvester, a mixed group and a factory, one with its aim
+/// on, one with the pointer on a button (the tooltip) and one that is off. Each window is one draw call and
+/// drops no glyph; the pictures are for the eye.
+#[test]
+fn the_command_buttons_of_each_selection() {
+    use sf_sim::Command;
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut squads = Vec::new();
+    for (role, n) in [("rifleman", 5), ("light_tank", 3), ("harvester", 1)] {
+        let old: Vec<EntityId> = scene.world.snapshot().iter().map(|v| v.id).collect();
+        for i in 0..n {
+            let command = Command::SpawnUnit {
+                kind: Kind(scene.defs.kind_of(role).unwrap()),
+                pos: sf_math::Vec2::from_ints(24 + 2 * i, 60 + 2 * squads.len() as i32),
+                owner: P0,
+            };
+            let tick = scene.world.tick();
+            scene.world.schedule(tick, P0, command).expect("a spawn");
+        }
+        scene.world.step();
+        let new = scene.world.snapshot().iter().map(|v| v.id);
+        squads.push(new.filter(|id| !old.contains(id)).collect::<Vec<_>>());
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let mixed = squads.concat();
+    let hint = &sf_game::hud_layout::shipped_look().words.commands;
+    let stats = |scene: &Scene, ids: &[EntityId], aim: Option<Aim>| HudStats {
+        panel: scene.panel(&snap, ids),
+        commands: scene.commands(&snap, ids, aim),
+        selected: ids.len() as u32,
+        build_line: aim.map(|_| hint.attack.hint.clone()),
+        ..scene.stats(&snap, State::Nothing)
+    };
+    let mut sizes = vec![((1366, 768), 1.0)];
+    if saving() {
+        sizes.extend([((1920, 1080), 1.0), ((2560, 1440), 2.0)]);
+    }
+    for (size, scale) in sizes {
+        let mut win = Window::new(scene, size, scale);
+        for side in [Faction::Meridian, Faction::Veyran] {
+            win.wear(scene, side);
+            let own = match side {
+                Faction::Meridian => "meridian",
+                _ => "veyran",
+            };
+            for (name, ids) in [
+                ("soldier", &squads[0][..1]),
+                ("squad", &squads[0]),
+                ("tank", &squads[1][..1]),
+                ("tanks", &squads[1]),
+                ("harvester", &squads[2]),
+                ("mixed", &mixed),
+            ] {
+                let s = stats(scene, ids, None);
+                win.shoot_stats(&snap, s, None, &format!("{own}_{name}"));
+            }
+            let s = stats(scene, &mixed, Some(Aim::Attack));
+            win.shoot_stats(&snap, s, None, &format!("{own}_aim"));
+            // The pointer over the third button of the first row, and over the first of the harvester's (off).
+            let slot = win.hud.layout().unwrap().selection_slot.unwrap();
+            for (name, ids) in [("tip", &mixed[..]), ("tip_off", &squads[2])] {
+                let looks = sf_game::hud_material::shipped();
+                let look = match name {
+                    "tip" => &looks.button,
+                    _ => &looks.button_dead,
+                };
+                win.shoot_stats(
+                    &snap,
+                    stats(scene, ids, None),
+                    None,
+                    &format!("{own}_{name}_away"),
+                );
+                let inside = |r: &sf_ui::Rect| slot.contains(r.center().0, r.center().1);
+                let at = win.hud.boxes_of(look).into_iter().find(inside);
+                let at = at.expect("a button").center();
+                let s = stats(scene, ids, None);
+                win.shoot_stats(&snap, s, Some(at), &format!("{own}_{name}"));
+            }
+            // A factory with units: its queue and their buttons.
+            let mut s = scene.stats(&snap, State::FullQueue);
+            if let Some(sf_game::selection_panel::Panel::One(one)) = &mut s.panel {
+                one.tag = Some("first of 4 selected".to_owned());
+            }
+            s.commands = scene.commands(&snap, &squads[1], None);
+            win.shoot_stats(&snap, s, None, &format!("{own}_factory_and_units"));
+            for state in [State::Factory, State::FullQueue] {
+                let s = scene.stats(&snap, state);
+                win.shoot_stats(&snap, s, None, &format!("{own}_{state:?}"));
+            }
+        }
     }
 }
 

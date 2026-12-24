@@ -118,6 +118,8 @@ pub mod bench_scene;
 pub mod build_mode;
 pub mod cargo_view;
 pub mod cell_overlay;
+pub mod command_bar;
+pub mod command_view;
 pub mod commands;
 pub mod construction_view;
 pub mod cursor;
