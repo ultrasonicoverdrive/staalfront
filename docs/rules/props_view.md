@@ -11,7 +11,7 @@ world back as it was (test `the_demo_match_gives_the_world_its_props_and_a_match
 is missing or does not fit is an error naming the file (`a_props_file_that_is_missing_or_wrong_is_an_error_naming_the_file`); the game then does not
 start, like any other bad match file. `runner::match_fresh` calls it after `matchplay::configure`, so a loaded game, a replay and a restart build their
 world the same way. The demo match `assets/matches/props_demo.ron` (the match m1 plus `maps/m1/props_demo.ron`, 55 props) exists to look at them
-until the maps get their own (WP11.14g); no pinned scenario reads it.
+close to the base; the matches `m1`, `m1_ai` and `m2_ai` have the props of their map (WP11.14g, `props.md`). No pinned scenario reads it.
 
 ## The table once, then what changed (no copy per frame)
 
@@ -44,6 +44,13 @@ until the maps get their own (WP11.14g); no pinned scenario reads it.
 * **Fallen.** The look of what it left (`fallen` in `prop_looks.ron`: a lying trunk for trees, a low box for broken hedges and fences, rubble for stone and
   houses), turned `direction x 16` steps of 256 (16 directions, step 0 along +x, the way `Facing` counts). It lies at once unless its fall was watched (WP11.14j, below):
   Indestructible kinds have no fallen look.
+* **Place and size** (WP11.14g). A tree stands off the middle of its cell, up to 0.35 of a cell along x and along y, and is drawn at 0.85 to 1.15 of its model (a
+  sapling 0.75 to 1.15). A rock has less room: a small one stands up to 0.1 of a cell off and is 0.7 to 1.0 of its model, a large one stands in the middle and is 0.9 to 1.02. Both are
+  fixed by a hash of its cell (`loose` in `prop_looks.ron`, `Loose::of`), so a wood shows no rows. How
+  it is turned was already in the props file. The model, its sun shadow, the fall, what it leaves, the dust and the smoke all take the one place (`Row::at`) and size
+  (`Motion::with_size`, which the box, the level of detail and the culling follow). The trunk and the rocks stay inside the cell, and the roots of a broadleaf may
+  reach 1.6 m into the next one (`the_rocks_and_the_trunk_stay_inside_the_cell`; a rock is measured by its farthest point from its middle, so at every turn it stays wholly inside, 0 m over the line). A click finds the prop by that cell as before. What joins its neighbours
+  (hedge, fence, walls), houses, cliffs and tank traps stand in the middle at the model's size. Test: `trees_stand_loose_in_their_cells_and_hedges_in_the_middle`.
 * **Ids.** A prop's id is `(PROP_SLOT_BASE + index, PROP_GENERATION)` = `(1 << 20 + index, u32::MAX - 2)`. `PROP_SLOT_BASE` is `MAX_ENTITIES`, so no
   entity can have the slot; the instancer's level-of-detail state is per slot, so a prop keeps one level for the whole game. `prop_view::prop_index_of(id)` reads
   the index back (force-fire, WP11.14k). A pick of a prop names no entity of the snapshot (`props_in_sight_are_drawn_...`).
@@ -108,5 +115,5 @@ and `posed_matrix`. Tests: `props_view.rs` (the last five), `props_screenshot.rs
 
 ## Not done
 
-Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the real maps (WP11.14g); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
+Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
 headless renderer was run, see the screenshots).

@@ -1549,3 +1549,43 @@ fn a_no_icon_motion_is_a_model_and_never_an_icon() {
         "a drag over the whole screen in the icon band finds the unit and not the prop"
     );
 }
+
+/// WP11.14g: a motion with a size of its own is drawn that much larger, its box and the tiles' allowance go along, and one
+/// without is drawn as before.
+#[test]
+fn a_motion_with_a_size_of_its_own_is_drawn_and_marked_that_large() {
+    let plain = still(0, 0, 1, (120.0, 128.0));
+    let large = still(0, 0, 2, (136.0, 128.0)).with_size(1.5);
+    assert_eq!((plain.size(), large.size()), (1.0, 1.5));
+    assert_eq!(plain.with_size(f32::NAN).size(), 1.0);
+    let style = style_ron("(mesh: Cube, size: (6.0, 6.0, 6.0))", "");
+    let mut inst = instancer_with(style, &[plain, large]);
+    let cam = camera(1.0, (128.0, 128.0));
+    build(&mut inst, &cam, 0.0, Blend::MODELS, 1.0, flat);
+    // The model itself: the matrix each is drawn with, found by its place, 1.5 to 1 along all three axes.
+    let drawn = |x: f32| {
+        let all = inst.instances(MeshKind::Cube);
+        assert_eq!(all.len(), 2);
+        let m = all.iter().find(|i| (i.model[3][0] - x).abs() < 1e-3);
+        m.unwrap().model
+    };
+    let (small, big) = (drawn(120.0), drawn(136.0));
+    for axis in 0..3 {
+        let long = |m: &[[f32; 4]; 4]| Vec3::from_slice(&m[axis]).length();
+        assert!(long(&small) > 0.1, "{small:?}");
+        assert!(
+            (long(&big) - 1.5 * long(&small)).abs() < 1e-4,
+            "{big:?} {small:?}"
+        );
+    }
+    let mut sizes = Vec::new();
+    inst.mark_selected(|_| true, |d| sizes.push((d.id.index(), d.size)));
+    sizes.sort_by_key(|s| s.0);
+    let [a, b] = [sizes[0].1, sizes[1].1];
+    for k in 0..3 {
+        assert!((b[k] - 1.5 * a[k]).abs() < 1e-4, "{a:?} {b:?}");
+    }
+    assert_eq!(inst.largest_size, 1.5);
+    inst.update_tick([plain]);
+    assert_eq!(inst.largest_size, 1.0);
+}

@@ -43,6 +43,7 @@ fn recorded(dir: &TempDir, level: Option<&str>) -> (String, Scenario) {
         match_path: "matches/m1_ai.ron".into(),
         speed_raw: 98_304,
         ai_level: level.map(str::to_owned),
+        props: None,
     };
     let text = render_recording("bonus", 7, (96, 96), &game, TICKS, &[]).unwrap();
     let path = dir.join(&format!("{}.ron", level.unwrap_or("file")));
@@ -88,6 +89,39 @@ fn a_record_at_a_level_builds_the_world_with_its_income_bonus() {
     assert_ne!(got.2, none.2, "the bonus is part of the rules digest");
     // The built world after its first tick (what the game's sim thread starts with) has it too.
     assert_eq!(s.build_world().unwrap().income_bonus(PlayerId(1)), UNFAIR);
+}
+
+/// WP11.14g: a record carries the number of its match's props and loads with it; the same record without the number (as
+/// every record of `m1_ai` from before the map had props) or with another one is refused, and the message says why. The
+/// record of a match without props has no such key, so the old ones of those matches read as they did.
+#[test]
+fn a_record_of_other_props_is_refused_by_name() {
+    let dir = TempDir::new("record_props");
+    let (text, s) = recorded(&dir, None);
+    let digest = s.game.as_ref().unwrap().props.expect("m1_ai has props");
+    let key = format!(",props:Some({digest})");
+    assert!(text.contains(&key), "{text}");
+    for (other, says) in [
+        (String::new(), "it was made without any"),
+        (format!(",props:Some({})", digest ^ 1), "are not the ones"),
+    ] {
+        let path = dir.join("other.ron");
+        std::fs::write(&path, text.replace(&key, &other)).unwrap();
+        let e = Scenario::load(&path).unwrap_err().to_string();
+        assert!(e.contains(says) && e.contains("another game"), "{e}");
+    }
+    let bare = GameSpec {
+        assets: assets().to_string_lossy().into_owned(),
+        match_path: "matches/m1_duel.ron".into(),
+        speed_raw: 98_304,
+        ai_level: None,
+        props: None,
+    };
+    let text = render_recording("bare", 7, (96, 96), &bare, TICKS, &[]).unwrap();
+    assert!(!text.contains("props"), "{text}");
+    let path = dir.join("bare.ron");
+    std::fs::write(&path, &text).unwrap();
+    assert_eq!(Scenario::load(&path).unwrap().game.unwrap().props, None);
 }
 
 /// `--profiles A,B`: the bonus of the profile on a seat goes with that seat, on either start site (the tournament

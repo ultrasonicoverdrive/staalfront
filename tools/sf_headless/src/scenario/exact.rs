@@ -399,7 +399,8 @@ impl RecordedCommand {
 
 /// The text of a recorded game as a scenario file: the `game` block (what the world is made of), the
 /// seed, the map size, the number of ticks the record covers and the commands, one per line in the
-/// order they were handed to the world.
+/// order they were handed to the world. The `game` block gets the number of the match's props
+/// ([`super::GameSpec::props`]).
 pub fn render_recording(
     name: &str,
     seed: u64,
@@ -422,7 +423,10 @@ pub fn render_recording(
         "    map: (width: {}, height: {}),\n",
         map.0, map.1
     ));
-    out.push_str(&format!("    game: Some({}),\n", ron::to_string(game)?));
+    out.push_str(&format!(
+        "    game: Some({}),\n",
+        ron::to_string(&game.with_props_of_match())?
+    ));
     out.push_str(&format!("    ticks: {ticks},\n"));
     out.push_str("    recorded: [\n");
     for c in commands {

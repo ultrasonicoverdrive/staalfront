@@ -1,0 +1,93 @@
+// Where the trees, hedges, fences, rocks and houses of a map stand (WP11.14g, docs/rules/props.md "Props on the
+// maps"): the rules of the scatter tool and the list of maps it writes a props file for.
+//
+//   cargo run -p sf_headless --example gen_map_props            writes assets/maps/<map>/<file> of every map below
+//   cargo run -p sf_headless --example gen_map_props -- --check  writes nothing, fails when a file differs
+//
+// A new map is a new entry in `maps`; no code. All distances are cells (1 cell = 4 m) and Chebyshev (a square
+// round the cell), all chances are per mille. Every number is a choice of this project.
+(
+    // The only terrain a prop may stand on.
+    ground: ["grass"],
+    // What stays free of props, and how far round it.
+    clear: (
+        yard: 4,      // round a construction centre: nothing at all
+        reach: 14,    // round a construction centre: only the yard copses (its build radius 8, the longest structure 5, a lane)
+        objects: 2,   // round every other starting object
+        lane: 3,      // round the middle line of a route (so a lane is 2 x 3 - 1 = 5 cells wide or more)
+        ore: 3,       // round ore ground
+        road: 1,      // round a road
+        bridge: 4,    // round a bridge
+        water: 2,     // round water: the shore
+        edge: 1,      // along the border of the map
+        tall_south: 2, // a tall prop hides what is behind it: none within so many cells south of a lane, ore or a road
+        // Before a start position, `from` to `to` cells along the straight line to every other one and `width` cells to each
+        // side: who attacks the base gathers there. With a wood on it the site it guards won 64 of 100 games and lost 18.
+        front: (from: 12, to: 26, width: 5),
+    ),
+    // The routes that stay open: between every two start positions (`ways` of them, the next one at least `apart`
+    // cells from the middle third of those before it), and from a start position to each ore field that is not more
+    // than `field_share` per mille of the shortest such way.
+    lanes: (ways: 2, apart: 9, room: 2, field_share: 1500),
+    // The kinds that hide a unit behind them.
+    tall: ["pine", "broadleaf", "house_small", "house_large"],
+    // Small groups inside the reach of a construction centre, so the first view is not bare. `spots` are offsets
+    // from its middle, in the order they are tried. The cells (8, 62) to (13, 64) of m1 stay free: the scripted opening
+    // of the save and replay tests builds its first power plant there.
+    yard_copses: (
+        count: 4,
+        least: 3,
+        spots: [(-8, -5), (7, -5), (6, -3), (-7, -3), (-3, -8), (3, -7), (-8, 5), (7, 5), (-4, 6), (3, 6)],
+        shape: [(0, 0), (1, 0), (0, 1), (1, -1), (-1, 0)],
+        kinds: [("broadleaf", 40), ("pine", 20), ("sapling", 25), ("rock_small", 15)],
+    ),
+    // What a wood is made of: a name, the trees of the heart and those of the rim, with their weights.
+    woods: [
+        (name: "pine", heart: [("pine", 76), ("broadleaf", 10), ("sapling", 14)], rim: [("pine", 35), ("sapling", 55), ("broadleaf", 10)]),
+        (name: "broadleaf", heart: [("broadleaf", 76), ("pine", 10), ("sapling", 14)], rim: [("broadleaf", 32), ("sapling", 58), ("pine", 10)]),
+    ],
+    // Dense within `heart` of the squared radius, thinner to `rim_chance` at the edge; `lump` roughens the edge.
+    // Where the coarse noise is under `clearing` the heart is open but for a tree here and there.
+    wood: (radius: (4, 7), heart: 420, heart_chance: 800, rim_chance: 260, lump: 300, clearing: 170, apart: 3, least_free: 620),
+    // A plot with a hedge or a fence round it, a gate in two opposite sides and here and there a tree at a corner.
+    // `ploughed`: the chance that the ground inside is ploughed (`ploughed` in the props file, for the picture only).
+    // `near_farm`: a place loses so many points (of 1000) for every cell between it and the nearest farm, up to 20 cells.
+    field: (width: (9, 14), height: (8, 11), gate: 3, fence: 300, corner_tree: 500, ploughed: 700, least_free: 700,
+        near_farm: 25),
+    // House, barn, fence and a few trees on a plot of this shape (`plan`: kind, cell, facing); the plot is turned
+    // half way or left as it is. Two farms are at least `apart` cells from each other.
+    farm: (
+        apart: 26,
+        size: (11, 9),
+        plan: [
+            ("house_large", (2, 2), 0), ("house_small", (7, 2), 64),
+            ("broadleaf", (0, 1), 0), ("broadleaf", (6, 0), 90), ("pine", (10, 0), 30), ("sapling", (1, 5), 200),
+            ("fence", (0, 8), 0), ("fence", (1, 8), 0), ("fence", (2, 8), 0), ("fence", (3, 8), 0),
+            ("fence", (7, 8), 0), ("fence", (8, 8), 0), ("fence", (9, 8), 0),
+            ("fence", (10, 7), 64), ("fence", (10, 6), 64), ("fence", (10, 5), 64), ("fence", (10, 4), 64),
+            ("stone_wall", (5, 3), 0), ("broadleaf", (0, 6), 140),
+        ],
+    ),
+    // A hedge on both sides of a road, `offset` cells from its edge, on for `past` cells where the road ends in open
+    // ground: `run` cells of hedge, then `gap` cells open.
+    road_hedge: (offset: 3, past: 12, run: 7, gap: 3, sapling: 90),
+    // Loose rock at the foot of rock ground: in lumps, thick against it, thin one cell farther.
+    foot: (lump: 430, near: 650, far: 250, kinds: [("rock_small", 68), ("rock_large", 14), ("sapling", 18)]),
+    // A few trees together in the open.
+    copse: (radius: 2, chance: 550, least_free: 900, kinds: [("broadleaf", 40), ("pine", 30), ("sapling", 30)]),
+    // How many groups the seed places, per 10,000 cells of ground (a symmetric map: a group and its half turn are two).
+    per_10000: (farms: 3, fields: 5, woods: 14, copses: 8),
+    // The best of so many places is taken for a group.
+    tries: 60,
+
+    // The maps. `symmetry`: HalfTurn (every group also stands turned 180 degrees round the centre; the terrain must be
+    // so too) or None. `matches`: every starting object of these match files is kept clear. `seeded`: per mille of
+    // the counts of `per_10000`; 0 leaves only the yard copses and what `by_hand` places. `by_hand` goes before the
+    // seeded groups, in the order written: Wood((x, y), radius, "kind"), Copse((x, y)), Field((x, y), (width, height)),
+    // Farm((x, y), turned), with (x, y) the middle of a wood or copse and the north-west cell of a field or farm. The
+    // keep-clear rules hold for these as well: what would stand in the way of a route is left out.
+    maps: [
+        (map: "m1", file: "props.ron", seed: 11161, symmetry: None, matches: ["m1", "m1_ai"], seeded: 1000, by_hand: []),
+        (map: "m2", file: "props.ron", seed: 11142, symmetry: HalfTurn, matches: ["m2_ai"], seeded: 1000, by_hand: []),
+    ],
+)

@@ -289,6 +289,9 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.54 (`only_the_heaviest_use_makes_mud`). It does so in torn patches
     of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
     from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
+  * **Ploughed plots** (WP11.14g, `wear.field`): the plots a map's props file lists lie there from the start in furrows 4 m apart, from 0.42 to 0.20, with a ragged rim, a bend and
+    stretches worked less. They are the map's, like a road, so they do not wait to be seen and come back with fresh ground (`a_ploughed_plot_has_furrows_from_the_start_and_keeps_them`). No water stands on them until units wear them further:
+    where the shader would put a puddle (`wear::puddle_near`, the same grid as `terrain.wgsl` `puddle`) a tuft of grass stands in the furrow (`ground_kept_dry_where_puddles_would_lie_has_none`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.
   * **Not saved**: after a load the skirts and paths come back with the first frame, the traffic does not (`a_loaded_game_has_the_ground_of_its_own_structures_only`). The base then stands
     there at once, where it was built one by one, so its tongues and paths may run otherwise than before the save.

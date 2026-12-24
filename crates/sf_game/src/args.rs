@@ -238,6 +238,9 @@ pub struct Options {
     /// `--hitch-log FILE` (WP1.16a): write the hitch log (every frame over 50 ms with its parts, the
     /// totals, the slow sim ticks) to `FILE` as JSON when the game ends.
     pub hitch_log: Option<PathBuf>,
+    /// `--gpu-times` (WP11.14g): the exit summary also gives the GPU time of the frames, in every scene but the
+    /// benchmark (which reports its own): what a place on a map costs, with `--focus`, `--zoom` and `--exit-after`.
+    pub gpu_times: bool,
     /// `--replay FILE` (WP1.16a, only with `--match`): play a save file or a record (`--record`) from the
     /// match's start, without anyone at the keyboard. Since WP13.2a it is tick-exact: the sim thread feeds each
     /// command at the tick it arrived at, runs no AI, takes no command and holds at the end of the log. A save
@@ -328,6 +331,7 @@ impl Options {
             sim_delay: Duration::ZERO,
             record: None,
             hitch_log: None,
+            gpu_times: false,
             replay: None,
             save_at: None,
             load: None,
@@ -653,6 +657,7 @@ impl Options {
                 "--no-reserve" => o.reserve = false,
                 "--record" => o.record = value(&mut o.warnings).map(PathBuf::from),
                 "--hitch-log" => o.hitch_log = value(&mut o.warnings).map(PathBuf::from),
+                "--gpu-times" => o.gpu_times = true,
                 "--replay" => o.replay = value(&mut o.warnings).map(PathBuf::from),
                 "--save-at" => {
                     let tick = value(&mut o.warnings);
@@ -1222,6 +1227,9 @@ mod tests {
             Some(PathBuf::from("h.json"))
         );
         assert_eq!(parse(Preset::Game, "--hitch-log").warnings.len(), 1);
+        // The GPU times are a switch, off unless asked for.
+        assert!(!parse(Preset::Game, "--match").gpu_times);
+        assert!(parse(Preset::Game, "--match --gpu-times").gpu_times);
         let replay = parse(Preset::Game, "--match --replay play.ron");
         assert_eq!(replay.replay, Some(PathBuf::from("play.ron")));
         assert_eq!(parse(Preset::Game, "--replay play.ron").replay, None);

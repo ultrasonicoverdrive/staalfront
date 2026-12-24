@@ -109,7 +109,7 @@ fn use_keeps_the_ground_what_it_is() {
 
     let look = DecalLook::embedded().wear;
     let mut feed = WearFeed::new(&look, &defs);
-    feed.start(&map);
+    feed.start(&map, &[]);
     let (w, h) = (map.width(), map.height());
     let mut worn = vec![0u8; (w * h) as usize];
     let mut snap = SimSnapshot::capture(&world);

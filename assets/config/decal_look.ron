@@ -71,6 +71,8 @@
         // share of what is missing. A pass within `same_m` of the track that lies there deepens it, any other wears it away by
         // `fade` of its share, so that much-used ground keeps the ruts of its commonest way and not a tangle.
         rut: (tracked: 0.05, wheeled: 0.03, harvester: 0.11, same_m: 0.7, fade: 0.5),
+        // A ploughed plot of the map (`ploughed` in its props file): furrows, `every_m` apart, of `ridge` and `hollow`.
+        field: (ridge: 0.42, hollow: 0.20, every_m: 4.0, rim_m: 1.5),
         // The most that goes to the graphics card in one frame.
         upload_kib: 16,
     ),
