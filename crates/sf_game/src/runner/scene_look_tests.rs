@@ -3,7 +3,7 @@
 //! placeholders.
 
 use super::Runner;
-use super::save_tests::{human_script, play_script, runner, save_now, scratch};
+use super::save_tests::{play_script, runner, save_now, scratch};
 
 #[test]
 fn a_replaced_scene_hands_its_light_grade_and_sun_shadow_to_the_renderer() {
@@ -57,22 +57,35 @@ fn worn(r: &Runner) -> usize {
     (0..w * h).filter(|i| r.wear.at(i % w, i / w) > 0.0).count()
 }
 
+/// A base with two harvesters beside an ore field of `m1`.
+const BASE: &str = r#"(name: "wear", map: "m1", seed: 7, players: [
+    (id: 0, faction: Meridian, credits: 0, objects: [
+        (role: "construction_center", cell: (74, 17)),
+        (role: "refinery", cell: (71, 25)),
+        (role: "power_plant", cell: (81, 17)),
+        (role: "harvester", cell: (69, 30)),
+        (role: "harvester", cell: (68, 24)),
+    ]),
+    (id: 1, faction: Veyran, credits: 0, objects: [(role: "construction_center", cell: (12, 68))]),
+])"#;
+
 /// A save holds no worn ground (WP11.18c2, WP11.18c6). A game loaded over a running one starts on fresh ground; its first
-/// frame wears it round every structure in sight. The way of the harvesters is gone, and since the base now stands there
-/// at once, and was built one by one, its paths may run otherwise.
+/// frame wears it round every structure in sight. What the wheels of the harvesters did in 30 seconds is gone.
 #[test]
 fn a_loaded_game_has_the_ground_of_its_own_structures_only() {
     let dir = scratch("wear");
     let file = dir.join("wear.sfsave");
-    let script = human_script();
-    let mut r = runner("--match m1_ai");
-    for tick in (10..=1_600).step_by(10) {
-        play_script(&mut r, &script, tick);
+    let match_file = dir.join("wear.ron");
+    std::fs::write(&match_file, BASE).unwrap();
+    let base = format!("--match {}", match_file.display());
+    let mut r = runner(&base);
+    for tick in (10..=600).step_by(10) {
+        play_script(&mut r, &[], tick);
         wear_a_frame(&mut r);
     }
     let before = worn(&r);
     save_now(&mut r, &file).expect("the save is written");
-    let fresh = runner(&format!("--load {}", file.display()));
+    let fresh = runner(&format!("--load {} {base}", file.display()));
     let options = r.options.clone();
     r.replace_scene(fresh, options);
     assert_eq!(worn(&r), 0, "the ground of the game before is still there");
