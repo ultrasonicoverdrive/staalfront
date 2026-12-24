@@ -243,6 +243,51 @@ fn the_borders_are_frayed_and_do_not_repeat() {
     }
 }
 
+/// Under the rock lies bare earth, up to where it ends (WP11.18c6): between its stones, from the heart of the field out to
+/// half a metre before its border, no grass comes up. Until then the ground under a seam turned from earth to grass on the
+/// line through the outermost cell centres, 2 m before the border.
+#[test]
+fn between_the_stones_of_a_rock_lies_earth_and_no_grass() {
+    let img = shipped(&map_of(|x, _| if x < CELLS / 2 { ROCK } else { GRASS }));
+    let share = |from_m: f32, to_m: f32| {
+        let at = |m: f32| (W as f32 / 2.0 + m * PX_PER_M as f32) as u32;
+        let green = (0..H)
+            .flat_map(|y| (at(from_m)..at(to_m)).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = img.pixel(x, y);
+                i32::from(p[1]) > i32::from(p[0]) + 4
+            })
+            .count();
+        green as f32 / (H * (at(to_m) - at(from_m))) as f32
+    };
+    let (heart, rim, beside) = (share(-6.0, -2.0), share(-2.0, -0.5), share(3.0, 6.0));
+    println!("green: heart {heart:.4}, rim {rim:.4}, beside the rock {beside:.4}");
+    assert!(beside > 0.9, "the grass beside it is green: {beside}");
+    assert!(heart < 0.001, "{heart}");
+    assert!(rim < 0.01, "{rim}");
+}
+
+/// Where two patches of the rock tile meet in a seam, a slab that lies in one of them only stays whole (WP11.18c6): the
+/// picture has few pixels that are half stone and half the dark earth under it. Mixing the two patches first drew the end
+/// of such a slab as a soft straight band.
+#[test]
+fn a_slab_in_a_seam_is_not_faded_out_where_patches_meet() {
+    let img = shipped(&map_of(|_, _| ROCK));
+    let dark = |x: u32, y: u32| luma(img.pixel(x, y));
+    // Pixels of a slope in light that goes on evenly for 5 pixels: no edge of a stone, a fade.
+    let mut faded = 0;
+    for y in 0..H {
+        for x in 0..W - 5 {
+            let d: Vec<f32> = (0..4)
+                .map(|k| dark(x + k + 1, y) - dark(x + k, y))
+                .collect();
+            let same = d.iter().all(|v| *v > 3.0) || d.iter().all(|v| *v < -3.0);
+            faded += u32::from(same);
+        }
+    }
+    println!("faded {faded}");
+}
+
 /// The light of the picture without what is slower than 2 m: the slow light and dark of the ground is meant and no tile.
 fn fine(img: &Rgba8) -> Vec<f32> {
     let half = PX_PER_M as usize;

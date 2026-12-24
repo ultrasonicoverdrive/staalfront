@@ -476,9 +476,14 @@ fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
     return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.45, 0.05, t));
 }
 const PUDDLE_RIM: f32 = 1.86;
+// The share of a pixel that is rock from which bare earth comes up under it, and from which there is nothing else: before the
+// seams are there (they come from 0.4 to 0.9, `lay_ground`).
+const ROCK_ON_EARTH_FROM: f32 = 0.25;
+const ROCK_ON_EARTH: f32 = 0.5;
 
 // The grass family at `world_xz`. `wear` is how trodden the ground is, `slow` the slow noise of the fields and `keep` how
-// much of the fields shows (0 under ore, road and rock).
+// much of the fields shows (0 under ore, road and rock). `rock` is how much of the pixel is rock: under it lies bare earth, as
+// in the heart of the rock, so that a seam does not turn from earth to grass on its way out.
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
@@ -487,6 +492,7 @@ fn eval_splat(
     wear: f32,
     slow: f32,
     keep: f32,
+    rock: f32,
 ) -> SplatEval {
     let mask_size = vec2<f32>(params.splat_mask_w, params.splat_mask_h);
     let mask_uv = world_xz / mask_size;
@@ -516,6 +522,12 @@ fn eval_splat(
         let mud_t = smoothstep(start, params.splat_cool.w, soaked);
         green = green * (1.0 - mud_t);
         w = w * (1.0 - mud_t) + vec4<f32>(0.0, 0.0, mud_t, 0.0);
+    }
+
+    if (rock > 0.0) {
+        let bare = smoothstep(ROCK_ON_EARTH_FROM, ROCK_ON_EARTH, rock);
+        green = green * (1.0 - bare);
+        w = w * (1.0 - bare) + vec4<f32>(0.0, bare, 0.0, 0.0);
     }
 
     let detail_fade = splat_detail_fade(world);
@@ -715,6 +727,11 @@ struct GroundEval {
     rough: f32,
 };
 
+// Whether a stone of this rank and height lies where `fill` of them do, 0..1.
+fn stones_lie(fill: f32, rank: f32, height: f32, soft: f32, pull: f32) -> f32 {
+    return smoothstep(-soft, soft, fill - rank + pull * (height - 0.45));
+}
+
 // The ground `g` where `fill` of its stones lie: a stone shows while its rank is under the fill. `slow` is its slow noise.
 fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> GroundEval {
     let uv = p * params.splat_inv_tile;
@@ -738,6 +755,9 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
     let odd = fract(k * 0.5) > 0.25;
     // The heart of a patch takes one offset, the wide rim where two patches meet both.
     let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
+    // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
+    // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
+    let soft = mix(soft_num.x, soft_num.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
     var c = vec4<f32>(0.0);
     var nr = vec4<f32>(0.0);
     if (t < 1.0) {
@@ -747,16 +767,19 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
     if (t > 0.0) {
         let cb = ground_albedo(layer, uv, gx, gy, k + 1.0, !odd);
         let nb = ground_relief(layer, uv, gx, gy, k + 1.0, !odd);
-        let lean = (t * 2.0 - 1.0) + (cb.a - c.a) * 1.5 * 4.0 * t * (1.0 - t);
+        var higher = (cb.a - c.a) * 1.5;
+        if (g == GROUND_ROCK) {
+            // In a seam a slab that lies in one patch and not in the other stays whole: without this it ends on the line where
+            // the patches meet.
+            higher = higher + 2.0 * (stones_lie(fill, nb.a, cb.a, soft, soft_num.z) - stones_lie(fill, nr.a, c.a, soft, soft_num.z));
+        }
+        let lean = (t * 2.0 - 1.0) + higher * 4.0 * t * (1.0 - t);
         let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
         c = mix(c, cb, w);
         nr = mix(nr, nb, w);
     }
-    // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
-    // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
-    let soft = mix(soft_num.x, soft_num.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
     var out: GroundEval;
-    let test_rank = smoothstep(-soft, soft, fill - nr.a + soft_num.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    let test_rank = stones_lie(fill, nr.a, c.a, soft, soft_num.z) * smoothstep(0.0, 0.06, fill);
     // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
     out.cover = max(test_rank, smoothstep(1.0, GROUND_COVERS_ALL, fill));
     out.albedo = c.rgb * (1.0 + laid.z * (slow * 2.0 - 1.0));
@@ -970,6 +993,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
     // The fields fade out under ore, road and rock: their ends are too near the colours that must read there.
     let keep = 1.0 - smoothstep(0.0, params.splat_field_end, over);
+    let rock = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(2.0 * f32(GROUND_ROCK))));
     let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
     let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
     let liquid4 = vec4<f32>(
@@ -1025,7 +1049,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             family.albedo = mix(earth, family.albedo, family.detail_fade);
         }
     } else if (any_fam) {
-        family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep);
+        family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
     }
     // Group matching materials (all grass-family corners together, and duplicate
     // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border

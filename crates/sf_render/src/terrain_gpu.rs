@@ -1433,6 +1433,38 @@ mod photo_tests {
         crate::terrain_photo::PhotoSet::load(&root).unwrap()
     }
 
+    /// WP11.18c6: what made the ground dear (docs/rules/terrain.md, "What makes this shader dear"). A local array that is
+    /// indexed at run time is kept in memory, and a function is copied to every place that calls it: both cost in every
+    /// pixel of the ground, also where the code does not run. Measure `gpu::ground_cost` and the fight bench before
+    /// a number here goes up.
+    #[test]
+    fn the_ground_shader_has_no_local_array_and_calls_its_large_parts_once() {
+        let code: String = EMBEDDED_TERRAIN_SHADER
+            .lines()
+            .map(|l| l.split("//").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // The arrays of the uniform are members (`name: array<`), not variables.
+        for line in code.lines().map(str::trim) {
+            let local = line.starts_with("var ") || line.starts_with("let ");
+            assert!(!(local && line.contains("array<")), "{line}");
+        }
+        let calls = |name: &str| code.matches(&format!("{name}(")).count() - 1;
+        for (name, most) in [
+            ("eval_splat", 1),
+            ("puddle", 1),
+            // One for each of ore, road and rock, each with only its own code.
+            ("lay_ground", 3),
+            ("eval_ground", 1),
+            ("wear_lanes", 1),
+            // One for each of the four cells.
+            ("sample_layer", 4),
+            ("ground_visibility", 1),
+        ] {
+            assert_eq!(calls(name), most, "{name}");
+        }
+    }
+
     /// The committed guard of "switch off draws what it drew before": no set, or a map without a terrain
     /// layer, gives `photo_on = 0` and no layer mapped, so the shader's first test fails and it samples
     /// the generated array exactly as before. (That the picture is then bit-identical was measured once
