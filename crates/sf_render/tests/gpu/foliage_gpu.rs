@@ -988,6 +988,49 @@ fn fewer_shadow_taps_keep_the_grove_and_reach_the_shader() {
     assert!((a - b).abs() < 0.5, "mean brightness {a} against {b}");
 }
 
+/// A leaf in the open takes no part of the sun away at any number of taps: the four taps weigh a quarter each and
+/// the nine a ninth, so a card with nothing over it is as bright with 1, 4 and 9.
+#[test]
+fn a_leaf_in_the_open_is_as_bright_at_every_number_of_shadow_taps() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let flat = card(|s, t| [s, 1.0, t - 1.0], [0.0, 1.0, 0.0], true);
+    let model = load(&model_scene(flat, disc_image(), Some(None))).unwrap();
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    r.set_scene(&[]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.0, -1.0, 0.0),
+        ..Lighting::default()
+    });
+    r.set_sun_shadow(Some(day_shadow()));
+    // A perspective camera: the leaf is turned to the viewer by the point the picture is taken from.
+    let view =
+        glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 12.0, 0.0), Vec3::ZERO, Vec3::NEG_Z);
+    let proj =
+        glam::camera::rh::proj::directx::perspective(2.0 * (2.0f32 / 12.0).atan(), 1.0, 0.1, 30.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    let mut centre = Vec::new();
+    for taps in [9u8, 4, 1] {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        let img = r.render_to_image().unwrap();
+        centre.push(rgb(&img, SIZE / 2, SIZE / 2));
+    }
+    println!("leaf at 9, 4, 1 taps: {centre:?}");
+    assert!(is_leaf_green(centre[0]), "{centre:?}");
+    for c in &centre[1..] {
+        for i in 0..3 {
+            assert!(c[i].abs_diff(centre[0][i]) <= 2, "{centre:?}");
+        }
+    }
+}
+
 /// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).
 #[test]
 fn the_pictures() {
