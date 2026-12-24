@@ -1402,8 +1402,8 @@ mod tests {
             hud.ui.atlas().height()
         );
         // The credits and the headings are glyphs now (before: lamp figures and sentence case), so this
-        // sweep over every window size and scale up to 4K at 2.0 needs more than the 1024 rows (measured on
-        // CI: 1630 of 2048). It grows once, and only by what it uses; no glyph or sign is dropped.
+        // sweep over many windows and scales needs more than the 1024 rows at its peak (measured on CI: 1630
+        // of 2048). The atlas may grow once, to 2048 rows; no glyph or sign is dropped.
         let height = hud.ui.atlas().height();
         assert!(
             height == ATLAS_ROWS || (most > ATLAS_ROWS && height <= 2 * ATLAS_ROWS),

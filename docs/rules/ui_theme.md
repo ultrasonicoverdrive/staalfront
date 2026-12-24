@@ -2,7 +2,8 @@
 
 Work packages **WP11.17a** (`wp/11.17a-ui-skin`) and **WP11.17n** (the dark steel; it replaced the painted steel and the
 canvas of the first). Presentation only: **no `sf_sim` code changed**, no checksum, no layout and no hit rectangle moved
-but the shares of the columns in the list of maps. Rules in our own words
+but for two things: the shares of the columns in the list of maps, and the padding of a row (`row.pad_px`), which moves the text in
+the campaign, the list of maps and the result of a mission, and moves and narrows the buttons of the first two. Rules in our own words
 (clean-room, B5): no art, layout, icon or text from any game; the plates are painted by our own shader; the display
 face is an OFL font (below).
 
@@ -33,7 +34,7 @@ the contrast check can read it; a theme that breaks this does not load. While th
 sets it) the grain is off.
 
 The atlas is **1024 texels wide**; a fresh UI is 1024 x 128 = 512 KiB of VRAM. The game reserves 1024 x 1024 (4 MiB) and the
-minimap image lives in it (section "One atlas, one draw"). The texels are RGBA8 (4 bytes), so the 4K sweep at UI scale 2.0, which needs 1630 rows, makes the atlas grow once to 2048 rows: 1024 x 2048 x 4 = **8 MiB** instead of 4 MiB, 4 MiB more, and only on such a window.
+minimap image lives in it (section "One atlas, one draw"). The texels are RGBA8 (4 bytes), so after many changes of the window or the scale the atlas may grow once, to 2048 rows: 1024 x 2048 x 4 = **8 MiB** instead of 4 MiB (a sweep over many windows and scales up to 4K uses 1630 rows at its peak).
 
 ## Text
 
@@ -135,13 +136,13 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
 
 * **One atlas.** Everything the UI shows lives in the one RGBA8 atlas, 1024 texels wide: glyphs of both faces, the white
   texel, the signs, the grain of the HUD's steel, the cursors and the minimap image. (The build pictures are layers of a texture array beside it since WP11.17m-1.) The game gives it
-  1024 rows up front (`Hud::new`, `ATLAS_ROWS`; 4 MiB of VRAM) and takes the minimap's slot first, so the atlas never
-  grows during a match and its texture is made once (`hud::tests::the_game_ui_reserves_1024_square`;
+  1024 rows up front (`Hud::new`, `ATLAS_ROWS`; 4 MiB of VRAM) and takes the minimap's slot first, so the atlas does not
+  grow while the window and the scale stay as they are, and its texture is made once (`hud::tests::the_game_ui_reserves_1024_square`;
   `gpu::hud_draw_calls` runs 200 more frames with fog updates and checks 1024 x 1024 and no dropped glyph). A fresh `Ui`
   (cutscenes, unit tests) still starts at 1024 x 128 and grows by doubling up to 2048. A change of the UI scale packs
   every glyph again at the new size and the packer never frees single pictures. So since WP11.17m-3 the letters and signs **start over** when the window or the scale changes and more than three quarters of the rows are
-  taken; what was packed at the start (white, cursors, rings, grain, the slots of the map and of its marks) stays in its place (`Ui::keep_atlas`). Eleven windows at four scales, twice, and a window dragged from 720 to 2160 pixels high never
-  pass 1024 rows and leave no letter or sign undrawn (`hud::tests::the_atlas_has_room_after_many_windows_and_scales`); before, the atlas grew, and a sign that found no room at its largest was silently not drawn.
+  taken; what was packed at the start (white, cursors, rings, grain, the slots of the map and of its marks) stays in its place (`Ui::keep_atlas`). Eleven windows at four scales, twice, and a window dragged from 720 to 2160 pixels high
+  leave no letter or sign undrawn and make the atlas grow once at most, to 2048 rows, with 1630 in use at the peak (`hud::tests::the_atlas_has_room_after_many_windows_and_scales`); before, the atlas grew, and a sign that found no room at its largest was silently not drawn.
 * **The mode per vertex.** A vertex carries `mode` (`Texture::mode`: 0 coverage for glyphs and solid fills, 1 colour for the
   cursors, 2 a box the shader paints from its record in a storage buffer (`sf_ui::plate`), 3 a layer of the picture array (`sf_ui::picture`), 4 the radar map: its picture with the beam over it, from one record in the same buffer (`draw::Beam`); pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
   The atlas is bound once with two views: binding 0 plain, binding 2 the sRGB view on an sRGB target (the plain view on

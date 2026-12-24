@@ -20,8 +20,8 @@ number is refused with its name (`a_broken_file_is_refused`).
 * **The player's side** is one thin line along the top of the three blocks, inside the bevel (`side_px`; `sides`: Meridian (218, 70, 56), Veyran (72, 138, 206), without a side grey). While the colour-blind set of player
   colours is on it is the other pair (`sides_safe`: (232, 118, 26) and (46, 146, 214)). Each has 3 : 1 at least on the panel (`the_line_of_a_side_stands_out_from_the_panel`, `the_blocks_wear_the_line_of_the_players_side`).
   The mounts and the plate at the top have the bevel of the blocks and no line, so that they are one piece with them (`the_bevel_and_the_lines_of_the_sides_are_pinned`).
-* **Gold** is for what is active or chosen: the shown tab, a mode that is on, the control group in use, the edge of the selected cards, the chosen tile, the button that waits for a click. Nothing else has it.
-* **Inks.** Bone for text, dim for second text, gold with the gold above, a warm off-white for a price and the credits, rust for what cannot be paid or waits, amber for what goes slowly.
+* **Gold** is for what is active or chosen: the shown tab, a mode that is on, the control group in use, the edge of the selected cards, the chosen tile, the button that waits for a click. Nothing else has it, but for the credits: their figures are a pale gold of their own.
+* **Inks.** Bone for text, dim for second text, gold with the gold above, a warm off-white for a price, a pale gold (252, 212, 130) for the credits, rust for what cannot be paid or waits, amber for what goes slowly.
   Every ink has 4.5 : 1 on every plate it is used on, at that plate's lightest: the lightest stop of its paint, under its full light and the brightest grain, over **white** where it lets the
   field through (`the_inks_read_on_the_lightest_paint`; so each row of a text plate reads, not only the first). On a tile the name, the price, the count and the percent have it over the lightest patch of
   any picture in their quarter of it (`the_figures_read_on_the_lightest_picture`).
@@ -299,5 +299,5 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 * **Coverage:** the plates cover 170.6 permille of 1920 x 1080 (budget 175) and 145.7 permille of 1536 x 864 (`a_drawn_frame_covers_no_more_than_the_budget`).
 * **Signs:** the least ink of a sign is 0.130 (Add at 24 px; the floor is 0.12, `every_sign_is_a_shape_of_its_own`).
 * **Text contrast on the menu plates:** 7.57 : 1 at the least (a hovered label), idle 7.97, title 11.64, body 10.29 (`rendered_text_meets_its_contrast_on_a_button_and_a_panel`).
-* **Credits** stand whole in their display at every size and scale, also with 10 figures (`the_credits_stand_in_their_display_at_every_offered_scale`).
+* **Credits** stand whole in their display at every size and scale, also with 20 figures (`the_credits_stand_in_their_display_at_every_offered_scale`).
 

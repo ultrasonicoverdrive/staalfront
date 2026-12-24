@@ -1,7 +1,7 @@
 // How money is shown (WP7.4, docs/rules/economy.md, "Money"). Read by sf_data::money_look,
 // compiled into the game, checked when it is parsed. Presentation only: no checksum depends on it.
 //
-// The credits stand on the build deck in lamp figures, without a word: their place and sizes are `hud.ron`, their
+// The credits stand on the build deck in plain figures, without a word: their place and sizes are `hud.ron`, their
 // inks `hud_material.ron`. Colours sRGB, alpha last. Sizes in logical pixels (the UI scale is applied on top).
 (
     // The number is in the warning ink when the player holds fewer credits than this, or when a structure
