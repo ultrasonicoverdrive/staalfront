@@ -13,7 +13,8 @@ never the real one):
 * scenario 1, "playthrough": Esc opens the pause menu and the sim stops; keys, clicks and the sidebar
   under the menu do nothing (with controls that show the same keys and clicks do reach the game while
   no menu is open); Resume and Esc go on; Restart builds the match again with a young clock; Main
-  menu holds the sim; the start menu's Computer level is saved at once (WP9.4c); Quit ends the program.
+  menu holds the sim; the start menu's Computer level is saved at once (WP9.4c); on the setup screen of
+  "Match against the computer" Back returns, Choose saves the map and Start plays it (WP15.1b-2); Quit ends the program.
 * scenario 2, "settings": a key is rebound in the settings screen (the new key works, the old one
   does not, the settings file has it), graphics and accessibility choices are written, and a second
   start with that file reads it back without a warning and the rebound key still works.
@@ -34,11 +35,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = []
 
-# The start menu (WP9.4c six buttons, WP13.3b-1 seven) and the pause menu (WP13.3a seven), as `menu_view::layout` places them at UI
+# The start menu (WP13.2c eight buttons) and the pause menu (WP13.3a seven), as `menu_view::layout` places them at UI
 # scale 1.0 in a 1280 x 720 window: a panel of pad 18 + title 36 + gap 8 + n buttons of 38 with gaps of 8 +
-# pad 18, centred in the window.
-START_MENU = ["Match", "Match against the computer", "Computer level", "Sandbox", "Load game", "Settings", "Quit"]
+# pad 18, centred in the window. These places and SKIRMISH are checked against the layout by the unit test
+# `the_clicks_of_the_end_to_end_script_meet_their_buttons` of `menu_view`.
+START_MENU = ["Match", "Match against the computer", "Computer level", "Sandbox", "Load game", "Watch last game", "Settings", "Quit"]
 PAUSE_MENU = ["Resume", "Quick save", "Load game", "Restart", "Settings", "Main menu", "Quit"]
+
+# The setup screen of "Match against the computer" with the five shipped maps (WP15.1b-2), same window and scale.
+SKIRMISH = {"Choose m2": (758, 320), "Start": (268, 510), "Back": (1012, 510)}
 
 
 def button_y(menu, name):
@@ -295,7 +300,6 @@ def playthrough(display, binary, settings):
         game.key("Escape")
         check("Esc in the pause menu resumes", game.wait_ticks_above(held))
 
-        # Restart is the second button.
         matches = game.count(r"match m1: ")
         before = game.total_ticks()
         game.key("Escape")
@@ -310,7 +314,6 @@ def playthrough(display, binary, settings):
         check("Restart builds the match again", game.count(r"match m1: ") == matches + 1)
         check("and the new game's clock is young", 0 <= after < before, f"{before} -> {after}")
 
-        # Main menu is the sixth button of the pause menu; the start menu's Quit its seventh.
         game.key("Escape")
         game.wait_settled()
         game.click(640, button_y(PAUSE_MENU, "Main menu"), 1)
@@ -322,6 +325,31 @@ def playthrough(display, binary, settings):
         time.sleep(1.0)
         saved = settings.read_text() if settings.exists() else ""
         check("the computer level is saved at once", '"hard"' in saved, saved[-200:])
+        # WP15.1b-2: the setup screen. Back returns to the start menu; Choose saves the map at once; Start plays it at
+        # the level of the menu.
+        game.click(640, button_y(START_MENU, "Match against the computer"), 1)
+        time.sleep(2.0)  # the listed maps are read
+        game.click(*SKIRMISH["Back"], 1)
+        game.click(640, button_y(START_MENU, "Match against the computer"), 1)
+        time.sleep(2.0)
+        check("the setup screen starts nothing by itself", game.total_ticks() == held)
+        game.click(*SKIRMISH["Choose m2"], 1)
+        time.sleep(1.0)
+        saved = settings.read_text()
+        check("the chosen map is saved at once", re.search(r'skirmish_map: Some\("m2"\)', saved) is not None, saved[-200:])
+        m = game.mark()
+        game.click(*SKIRMISH["Start"], 1)
+        check("Start plays the chosen map", game.wait_for(r"match m2_ai: \d+ players, \d+ starting objects, map m2", 60))
+        check("at the level of the menu", game.count(r"match m2_ai: 1 computer player\(s\) at the level hard", m) == 1)
+        # The first report of the new game counts from its own start.
+        end = time.time() + 30
+        while time.time() < end and not re.search(r"\(total [1-9]\d*\)", game.text()[m:]):
+            time.sleep(0.25)
+        check("and it runs", re.search(r"\(total [1-9]\d*\)", game.text()[m:]) is not None)
+        game.key("Escape")
+        game.wait_settled()
+        game.click(640, button_y(PAUSE_MENU, "Main menu"), 1)
+        time.sleep(1.0)
         game.click(640, button_y(START_MENU, "Quit"), 1)
         ended = False
         for _ in range(20):

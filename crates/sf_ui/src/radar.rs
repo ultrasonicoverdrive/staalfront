@@ -494,6 +494,11 @@ impl Painter {
         self.size
     }
 
+    /// What every cell is, row by row.
+    pub fn grounds(&self) -> &[Ground] {
+        &self.grounds
+    }
+
     pub fn whole(&self) -> Part {
         Part {
             x0: 0,

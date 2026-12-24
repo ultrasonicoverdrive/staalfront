@@ -70,6 +70,10 @@ pub struct Settings {
     /// chosen, so the default level stands. A name that is no longer shipped is read as the default
     /// ([`crate::ai_level::AiLevels::or_default`]).
     pub ai_level: Option<String>,
+    /// The map last chosen on the setup screen of the match against the computer (WP15.1b-2): the listing's file
+    /// name without `.ron` (`assets/skirmish/`), `None` = never chosen. A name that is no longer listed, or whose map
+    /// cannot be played, is read as the first map that can be played ([`crate::menu::Menu::chosen_map`]).
+    pub skirmish_map: Option<String>,
     /// Minutes of game time between autosaves (WP13.3a); 0 = no autosave. Only the settings file sets it (no
     /// menu row yet); one above `saves.autosave_minutes_max` of `menu_look.ron` is brought down to it.
     pub autosave_minutes: u32,
@@ -89,6 +93,7 @@ impl Default for Settings {
             keys: BTreeMap::new(),
             sound: SoundSettings::default(),
             ai_level: None,
+            skirmish_map: None,
             autosave_minutes: d.autosave_minutes,
         }
     }

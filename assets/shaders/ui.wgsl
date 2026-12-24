@@ -76,14 +76,16 @@ const GRAIN_SIDE: i32 = 256;
 @group(1) @binding(3) var pictures: texture_2d_array<f32>;
 @group(1) @binding(4) var samp_mip: sampler;
 @group(1) @binding(5) var<storage, read> boxes: array<BoxParams>;
+// The picture of a map that is not played (mode 6), read through `samp_mip`; its alpha is not used.
+@group(1) @binding(6) var map_picture: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) pos: vec2<f32>,
-    // In texels of the bound texture (of a picture's layer for mode 3).
+    // In texels of the bound texture (of a picture's layer for mode 3, of `map_picture` for mode 6).
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
     // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map,
-    // 5 = the veil of a tile that is being built
+    // 5 = the veil of a tile that is being built, 6 = the picture of a map that is not played
     // (`Texture::mode`); y, z, w: the number of the box or the layer, lowest byte first.
     @location(3) mode: vec4<u32>,
 };
@@ -113,6 +115,9 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var size = vec2<f32>(textureDimensions(tex));
     if (in.mode.x == 3u) {
         size = vec2<f32>(textureDimensions(pictures));
+    }
+    if (in.mode.x == 6u) {
+        size = vec2<f32>(textureDimensions(map_picture));
     }
     out.uv = in.uv / size;
     var rgb = in.color.rgb;
@@ -386,6 +391,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
     // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
     let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
+    let map = textureSample(map_picture, samp_mip, in.uv);
+    if (in.mode == 6u) {
+        return vec4<f32>(map.rgb, in.color.a);
+    }
     if (in.mode == 4u) {
         // The radar map with its beam. Of the box: `shape` = the reach in pixels, where the beam stands (a
         // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
