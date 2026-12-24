@@ -330,11 +330,9 @@ impl Moves {
             *at = plus(*at, far);
         }
         if self.stands {
-            // The blow opens his hands: they go back with him, twice as far as his hips.
-            let back = 2.0 * blow * (1.0 - t.dropped);
-            (t.free_l, t.free_r) = (1.0, 1.0);
-            t.hand_l[0] += back;
-            t.hand_r[0] += back;
+            // The blow takes his hands off the bar: from there they go back with him, twice as far as his hips.
+            t.swing_l[0] = 2.0 * blow;
+            t.free_r = t.free_l;
             (t.rifle, t.rifle_aim, t.rifle_roll, t.dropped) = ([0.0; 3], [0.0; 3], 0.0, 0.0);
         }
         t
@@ -948,7 +946,7 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
             t.free_r,
             t.elbow_r,
             false,
-            [0.0; 3],
+            if m.stands { t.swing_l } else { [0.0; 3] },
         ),
     ] {
         let [top, mid, end] = limbs[i];

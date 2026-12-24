@@ -52,7 +52,7 @@
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
         "meridian": {
-            "cloth": (168, 157, 138), "trousers": (134, 117, 94), "web": (226, 210, 168), "pack": (141, 108, 88),
+            "cloth": (168, 157, 138), "trousers": (128, 118, 102), "web": (226, 210, 168), "pack": (141, 108, 88),
             "roll": (198, 190, 156), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
             "skin": (214, 162, 127), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
             "tube": (138, 132, 92), "bore": (30, 28, 26), "warhead": (92, 98, 66), "steel": (150, 150, 146),
@@ -193,7 +193,7 @@
         ("cloth", "sandbag"), ("trousers", "sandbag"), ("web", "sandbag"), ("pack", "sandbag"), ("roll", "sandbag"),
         ("helmet", "metal"), ("boots", "plain"), ("leather", "plain"), ("skin", "plain"), ("gun", "metal"),
         ("wood", "wood"), ("team", "team"), ("tube", "metal"), ("bore", "plain"), ("warhead", "metal"), ("steel", "metal"),
-        ("cable", "sandbag"), ("tin", "metal"), ("hat", "sandbag"), ("scarf", "sandbag"),
+        ("cable", "sandbag"), ("tin", "plain"), ("hat", "sandbag"), ("scarf", "sandbag"),
         ("emblem", "plain"),
     ],
     // The stance: knees bent, the left foot forward, leaning in, the rifle in the right shoulder and a little down.
@@ -631,13 +631,13 @@
         // ---- The civilian: a coat whose skirts go with the thighs, a flat cap, a scarf, a suitcase ----
         (name: "coat_l", node: "leg_l", group: "coat", bones: ["hip_l"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_l", d: (-6, 70, 20), r: (146, 150), lod: 1, mat: "cloth"),
-            (j: "hip_l", d: (60, -190, -6), r: (158, 146), lod: 0, mat: "cloth"),
-            (j: "knee_l", d: (-24, -90, 0), r: (228, 200), lod: 1, mat: "cloth"),
+            (j: "hip_l", d: (40, -190, -6), r: (146, 146), lod: 0, mat: "cloth"),
+            (j: "knee_l", d: (-64, -90, 0), r: (176, 198), lod: 1, mat: "cloth"),
         ]),
         (name: "coat_r", node: "leg_r", group: "coat", bones: ["hip_r"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_r", d: (-6, 70, -20), r: (146, 150), lod: 1, mat: "cloth"),
-            (j: "hip_r", d: (12, -190, 26), r: (158, 146), lod: 0, mat: "cloth"),
-            (j: "knee_r", d: (-24, -90, 0), r: (228, 200), lod: 1, mat: "cloth"),
+            (j: "hip_r", d: (-8, -190, 26), r: (146, 146), lod: 0, mat: "cloth"),
+            (j: "knee_r", d: (-64, -90, 0), r: (176, 198), lod: 1, mat: "cloth"),
         ]),
         (name: "muffler", node: "torso", group: "coat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "neck", d: (-14, -44, 0), r: (128, 152), lod: 1, mat: "scarf"),
@@ -913,11 +913,14 @@
             // The boots: the welt over the sole.
             (mat: "boots", j: "ankle_l", d: (60, -112, 0), r: (260, 22, 120), gain: 480, soft: 700),
             (mat: "boots", j: "ankle_r", d: (60, -112, 0), r: (260, 22, 120), gain: 480, soft: 700),
-            // The cape of the sniper: patches of other cloth, darker and paler, no two alike.
-            (mat: "hat", j: "back", d: (0, -190, 150), r: (150, 90, 100), gain: 720, soft: 800),
-            (mat: "hat", j: "back", d: (0, 10, -130), r: (150, 80, 85), gain: 1180, soft: 800),
-            (mat: "hat", j: "back", d: (0, -330, -120), r: (150, 110, 95), gain: 760, soft: 800),
-            (mat: "hat", j: "back", d: (0, -470, 60), r: (150, 80, 110), gain: 1150, soft: 750),
+            // The cape of the sniper: the valleys of its pleats, down its whole length, and two patches of other cloth.
+            (mat: "hat", j: "back", d: (0, -400, -250), r: (170, 430, 30), gain: 640, soft: 250),
+            (mat: "hat", j: "back", d: (0, -330, -118), r: (170, 470, 26), gain: 680, soft: 250),
+            (mat: "hat", j: "back", d: (0, -430, 28), r: (170, 420, 28), gain: 640, soft: 250),
+            (mat: "hat", j: "back", d: (0, -350, 160), r: (170, 440, 26), gain: 680, soft: 250),
+            (mat: "hat", j: "back", d: (0, -440, 292), r: (170, 420, 30), gain: 640, soft: 250),
+            (mat: "hat", j: "back", d: (0, -80, -120), r: (150, 100, 90), gain: 1140, soft: 700),
+            (mat: "hat", j: "back", d: (0, -470, 90), r: (150, 120, 100), gain: 860, soft: 700),
             (mat: "hat", j: "neck", d: (-60, -40, 170), r: (110, 90, 90), gain: 740, soft: 750),
             (mat: "hat", j: "neck", d: (60, -60, -170), r: (110, 90, 80), gain: 780, soft: 750),
             // The case: the line of the lid and two locks.

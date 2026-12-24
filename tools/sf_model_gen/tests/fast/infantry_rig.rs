@@ -137,13 +137,16 @@ fn room(stem: &str) -> Room {
             (r.fire_turn, r.lies) = (18.0, (0.86, 71));
         }
         // The case and the box stand beside him; the long coat goes under his knees while he falls.
-        "neutral_civilian" => (r.lowest, r.held, r.right) = (-0.102, 0.39, 0.92),
+        "neutral_civilian" => {
+            (r.lowest, r.held, r.right) = (-0.102, 0.39, 0.92);
+            r.lies = (0.64, 75);
+        }
         "neutral_technician" => (r.held, r.right) = (0.26, 0.9),
         // Two men, 1.0 m apart; the charge lies on its side.
         "veyran_demolition_team" => {
             (r.held, r.lies) = (0.23, (0.75, 75));
-            (r.left, r.right, r.stance) = (1.07, 1.73, 3.01);
-            (r.ahead, r.behind) = (1.27, 1.37);
+            (r.left, r.right, r.stance) = (1.15, 1.83, 3.01);
+            (r.ahead, r.behind) = (1.33, 1.40);
         }
         // Two men and the gun they stand behind.
         "veyran_heavy_gun_team" => {

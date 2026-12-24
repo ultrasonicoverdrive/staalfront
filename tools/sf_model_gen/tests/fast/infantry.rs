@@ -664,8 +664,10 @@ fn what_he_holds_is_kept_at_level_two() {
         let far = part_of(&c, held(&f), 2);
         assert!(!far.is_empty(), "{}: empty hands at the far level", f.stem);
         let (near, far) = (bounds(&part_of(&c, held(&f), 0)), bounds(&far));
+        // Along the barrel, or across the back for the pack of the medic: with its three corners it is 41 mm less deep.
+        let i = if f.role == "medic" { 2 } else { 0 };
         assert!(
-            (near.1[0] - far.1[0]).abs() < 20 && (near.0[0] - far.0[0]).abs() < 20,
+            (near.1[i] - far.1[i]).abs() < 20 && (near.0[i] - far.0[i]).abs() < 20,
             "{}: {near:?} {far:?}",
             f.stem
         );
@@ -1396,6 +1398,7 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
         } else {
             (Status::Pass, vec![])
         };
+        println!("{name}: {:?} {rules:?}", r.status());
         assert_eq!((r.status(), rules), want, "{name}: {:#?}", r.findings);
         // The engine's loader on the written file: three levels, each with one anchor, `muzzle`, at the joint the data
         // names (millimetres there, metres and the same axes here), and none on a man without a weapon.

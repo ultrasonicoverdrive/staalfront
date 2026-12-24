@@ -48,7 +48,7 @@ enum Clip {
 enum From {
     Side,
     /// As on a build card, but whole and large: turned this many degrees from his front, 32 degrees down.
-    Card(f32),
+    Card(f32, f32),
     /// The game's camera on 1280 x 720 at this zoom, and how many times a pixel is enlarged.
     Game(f64, u32),
 }
@@ -240,16 +240,16 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     let near = match from {
         // From his right side, a little from above, 80 pixels a metre.
         From::Side => Some((80.0, Vec3::new(0.0, 12.0, 60.0))),
-        From::Card(yaw) => {
+        From::Card(yaw, px) => {
             let (y, p) = (yaw.to_radians(), 32.0_f32.to_radians());
             Some((
-                225.0,
+                px,
                 Vec3::new(p.cos() * y.cos(), p.sin(), p.cos() * y.sin()) * 60.0,
             ))
         }
         From::Game(..) => None,
     };
-    let cell = if matches!(from, From::Card(_)) {
+    let cell = if matches!(from, From::Card(..)) {
         CARD
     } else {
         CELL
@@ -284,7 +284,7 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     s.renderer.set_view_proj(vp);
     s.renderer.upload_units(&s.inst);
     let mut img = s.renderer.render_to_image().expect("renders");
-    if !matches!(from, From::Card(_)) {
+    if !matches!(from, From::Card(..)) {
         mark(&mut img, vp, x);
     }
     // The middle of the picture, enlarged; from the game's camera the man stands on the middle, so a little higher.
@@ -431,8 +431,10 @@ fn the_roles_large_and_moving() {
             s.kind = Kind(kind);
             s.step = cells_to_metres(sim.speed_per_tick);
             s.shape = s.roster.shape_for(s.kind, faction).unwrap();
+            // Two men take more room than one.
+            let px = if role.ends_with("_team") { 165.0 } else { 225.0 };
             for (row, yaw) in large.iter_mut().zip([-40.0, 140.0]) {
-                row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw)).0);
+                row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw, px)).0);
             }
             if !moves {
                 continue;
