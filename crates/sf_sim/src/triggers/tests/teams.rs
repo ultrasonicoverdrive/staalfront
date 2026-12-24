@@ -291,7 +291,8 @@ fn every_field_of_the_team_state_is_in_the_checksum() {
         w.checksum()
     };
     let mut seen = vec![fresh(&|_| {})];
-    let cases: [(&str, &dyn Fn(&mut TeamState)); 9] = [
+    type Change<'a> = (&'a str, &'a dyn Fn(&mut TeamState));
+    let cases: [Change; 9] = [
         ("spawned", &|s| s.spawned = false),
         ("waiting", &|s| s.waiting = Some(0)),
         ("members", &|s| {
