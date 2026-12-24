@@ -11,10 +11,10 @@ fn the_shipped_water_is_pinned() {
         enabled: true,
         terrain: "water".into(),
         joins: vec!["bridge".into()],
-        deep: [66, 62, 46],
-        shallow: [112, 98, 64],
+        deep: [60, 67, 38],
+        shallow: [104, 98, 60],
         deep_m: 9.0,
-        edge_cover: 0.6,
+        edge_cover: 1.0,
         cover_m: 1.6,
         murk: 0.20,
         murk_m: 53.0,
@@ -64,7 +64,7 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
     let (before, block) = text.split_at(at);
     for (from, to, key) in [
         ("deep_m: 9.0", "deep_m: 13.0", "deep_m"),
-        ("edge_cover: 0.6", "edge_cover: 1.1", "edge_cover"),
+        ("edge_cover: 1.0", "edge_cover: 1.1", "edge_cover"),
         ("cover_m: 1.6", "cover_m: 0.0", "cover_m"),
         ("murk: 0.20", "murk: 0.9", "murk"),
         ("murk_m: 53.0", "murk_m: 1.0", "murk_m"),

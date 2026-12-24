@@ -26,7 +26,7 @@ use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
 /// The colours to choose from: name, deep, shallow. A is the shipped one.
 const WATERS: [(&str, [u8; 3], [u8; 3]); 2] = [
-    ("a_brown", [66, 62, 46], [112, 98, 64]),
+    ("a_brown", [60, 67, 38], [104, 98, 60]),
     ("b_brown", [50, 62, 40], [94, 88, 54]),
 ];
 /// Name, map, the place looked at (metres).

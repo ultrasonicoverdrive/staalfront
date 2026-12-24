@@ -3990,10 +3990,51 @@ fn moving_water_is_no_ground() {
     assert!(low.is_empty(), "{low:#?}");
 }
 
+/// The models of the units whose movement class has a speed on "water" in `unit_classes.ron` (not Impassable): vessels, hovering
+/// and amphibious ones. Read from the data, not from a list of names; what stands on a bridge deck is judged on the deck.
+fn water_going_models() -> Vec<String> {
+    let classes = std::fs::read_to_string(assets().join("config/unit_classes.ron")).unwrap();
+    let mut going: Vec<String> = Vec::new();
+    for rec in classes.split("(kind:").skip(1) {
+        let (Some(name), Some(cost)) = (
+            rec.split("name: \"").nth(1),
+            rec.split("(\"water\",").nth(1),
+        ) else {
+            continue;
+        };
+        if cost.trim_start().starts_with("Speed(") {
+            going.push(name.split('"').next().unwrap().to_owned());
+        }
+    }
+    let text = std::fs::read_to_string(assets().join("config/unit_defs.ron")).unwrap();
+    let mut out: Vec<String> = Vec::new();
+    for rec in text.split("kind:").skip(1) {
+        let Some(class) = rec
+            .split("movement: \"")
+            .nth(1)
+            .map(|m| m.split('"').next().unwrap())
+        else {
+            continue;
+        };
+        if !going.iter().any(|g| g == class) {
+            continue;
+        }
+        for g in rec.split("Glb(\"").skip(1) {
+            out.push(g.split('"').next().unwrap().to_owned());
+        }
+    }
+    out
+}
+
 /// WP11.19a: every unit keeps the body limit against moving water, and the gunboat its half a unit over it, in every shipped light, plain
 /// and under the mean occlusion. The limits are those of the flat water; the stripes keep theirs too.
 #[test]
 fn every_unit_reads_against_moving_water() {
+    let on_water = water_going_models();
+    assert!(
+        on_water.iter().any(|f| f.contains("gunboat")),
+        "{on_water:?}"
+    );
     let mut low = Vec::new();
     let mut worst: BTreeMap<String, f64> = BTreeMap::new();
     for (name, light, look) in lights_with_ao() {
@@ -4004,6 +4045,10 @@ fn every_unit_reads_against_moving_water() {
             .collect();
         let bodies = graded_bodies(&light, &look, Veil::CLEAR);
         for ((file, level, pitch), body) in body_cases().iter().zip(bodies.iter()) {
+            // Only what can be on water: a model whose movement class may enter it (`unit_classes.ron`).
+            if !on_water.contains(file) {
+                continue;
+            }
             let mean = lab(body.mean);
             let least = if file.contains("gunboat") {
                 12.5

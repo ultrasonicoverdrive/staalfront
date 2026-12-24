@@ -48,9 +48,9 @@ Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused
 | Key | Shipped | Range | Meaning |
 |---|---|---|---|
 | `terrain`, `joins` | `water`, `bridge` | terrain types | the type that is water, and those it runs on under |
-| `deep`, `shallow` | (66, 62, 46), (112, 98, 64) | sRGB | colour far out and by the shore |
+| `deep`, `shallow` | (60, 67, 38), (104, 98, 60) | sRGB | colour far out and by the shore |
 | `deep_m` | 9.0 | 0.5..=12 | metres from the shore where it is deep |
-| `edge_cover`, `cover_m` | 0.6, 1.6 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
+| `edge_cover`, `cover_m` | 1.0, 1.6 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
 | `murk`, `murk_m` | 0.20, 53 | 0..=0.8, 8..=400 | slow light and dark, and its size |
 | `ripple`, `swell` | (9, 0.15), (23, 0.09) | 2..=100, 0..=0.5 | metres of one repeat of the wave tile; slope of the waves (root mean square) |
 | `flow` | 0.8, 5.0 | 0..=5, 1..=30 | speed of the current (m/s); seconds of a stretch of ripples |

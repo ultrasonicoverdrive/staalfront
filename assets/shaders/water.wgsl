@@ -409,7 +409,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
 }
 
 // How much of its colour the sky in the water loses (0 = the ambient colour, 1 = grey). An engine constant of the look.
-const SKY_GREY: f32 = 0.8;
+const SKY_GREY: f32 = 0.6;
 
 // The slope of a layer of waves from its texel.
 fn slope_of(texel: vec4<f32>, full: f32) -> vec2<f32> {
@@ -488,7 +488,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let skew = vec2<f32>(dot(p, vec2<f32>(0.64, -0.77)), dot(p, vec2<f32>(0.77, 0.64)));
     let warp = value_noise(skew * 0.23 + vec2<f32>(11.0, 47.0));
     let wander = 0.65 * (value_noise(skew * 0.29 + 3.0 * warp) - 0.5) + 0.35 * (value_noise(skew * 1.3 + 5.0 * warp) - 0.5);
-    out_m = out_m + 1.1 * wander * (1.0 - smoothstep(1.0, 3.0, out_m));
+    // It only reaches out over the bank, never back off the bed: where the bed is still water-coloured nothing of it may show.
+    out_m = out_m + (0.6 + 1.1 * wander) * (1.0 - smoothstep(1.0, 3.0, out_m));
     let covers = smoothstep(-0.25 - px, 0.25 + px, out_m);
     if (covers <= 0.0) {
         discard;

@@ -300,9 +300,9 @@
         // Types the water runs on under: their edge is no shore.
         joins: ["bridge"],
         // Colours (sRGB) far from the shore and where the bed shines through, and from how far out it is deep.
-        deep: (66, 62, 46), shallow: (112, 98, 64), deep_m: 9.0,
+        deep: (60, 67, 38), shallow: (104, 98, 60), deep_m: 9.0,
         // How much of the bed the water hides at its edge, and from where it hides all of it.
-        edge_cover: 0.6, cover_m: 1.6,
+        edge_cover: 1.0, cover_m: 1.6,
         // Slow patches, lighter and darker by this share, over so many metres.
         murk: 0.20, murk_m: 53.0,
         // Two layers of waves: one repeat of the wave tile in metres, and the slope (root mean square). The ripples go with
