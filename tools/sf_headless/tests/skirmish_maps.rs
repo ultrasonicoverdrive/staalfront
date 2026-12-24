@@ -34,14 +34,32 @@ struct Pins {
     crossings: &'static [&'static str],
 }
 
-const PINS: &[Pins] = &[Pins {
-    name: "m5",
-    size: (112, 112),
-    symmetry: Symmetry::Rot,
-    counts: [9394, 156, 2436, 64, 314, 180],
-    centres: [(20, 88), (88, 20)],
-    crossings: &["west", "east", "island"],
-}];
+const PINS: &[Pins] = &[
+    Pins {
+        name: "m3",
+        size: (96, 96),
+        symmetry: Symmetry::Rot,
+        counts: [8480, 370, 0, 96, 270, 0],
+        centres: [(18, 80), (74, 12)],
+        crossings: &[],
+    },
+    Pins {
+        name: "m4",
+        size: (96, 96),
+        symmetry: Symmetry::MirrorY,
+        counts: [8142, 128, 0, 656, 290, 0],
+        centres: [(44, 81), (44, 11)],
+        crossings: &["west", "centre", "east"],
+    },
+    Pins {
+        name: "m5",
+        size: (112, 112),
+        symmetry: Symmetry::Rot,
+        counts: [9394, 156, 2436, 64, 314, 180],
+        centres: [(20, 88), (88, 20)],
+        crossings: &["west", "east", "island"],
+    },
+];
 
 fn pins(name: &str) -> &'static Pins {
     PINS.iter()
