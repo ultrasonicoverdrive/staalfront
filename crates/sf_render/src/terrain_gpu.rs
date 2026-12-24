@@ -436,7 +436,7 @@ fn ground_fills(
         let full = looks.levels.last().map(|l| (layers.plain_layer, l.fill));
         let levels = (layers.first_layer..).zip(looks.levels.iter().map(|l| l.fill));
         for (layer, f) in levels.chain(full) {
-            put(layer as u8, 0, f);
+            put(layer, 0, f);
         }
     }
     for (ground, id) in [(1, road), (2, rock)] {
