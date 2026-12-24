@@ -674,7 +674,8 @@ fn hull_pt(c: &Config, o: &[i32], y: i32, off: i32) -> P {
             z += (dz / len * f64::from(off)).round() as i32;
         }
     }
-    [x, y, z]
+    // An iron band round the root must not reach over the deck.
+    [x, y, z.max(0)]
 }
 
 #[allow(clippy::too_many_arguments)]
