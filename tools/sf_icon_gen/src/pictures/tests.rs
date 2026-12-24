@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (8, "891fe7f7f0c1eae6");
+const SOURCE_PIN: (u32, &str) = (9, "9dde50bbe3e3bd9d");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -471,7 +471,8 @@ fn painted(recipe: &Recipe, body: &[bool], team: &[bool]) -> Drawn {
     }
 }
 
-/// Every model of the definitions whose category is `wanted`, one of each side that has the role.
+/// Every model of the definitions whose category is `wanted`, one of each side that has the role, turned as for its
+/// portrait.
 struct Shipped {
     role: String,
     file: String,
@@ -491,10 +492,13 @@ fn models_of(wanted: &dyn Fn(sf_data::units::Category) -> bool) -> Vec<Shipped> 
         let axes = sf_render::glb::AxisConvention::ENGINE;
         let path = assets.join(&w.model);
         out.push(Shipped {
+            model: turned(
+                sf_render::glb::load_glb_file(&path, &axes).unwrap(),
+                Recipe::embedded().portrait.turn_of(&w.file),
+            ),
             role: w.role,
             file: w.file,
             category: w.category,
-            model: sf_render::glb::load_glb_file(&path, &axes).unwrap(),
             heads: head_joints(&std::fs::read(&path).unwrap()),
         });
     }
@@ -553,7 +557,7 @@ fn the_heads_are_found_by_name() {
 #[test]
 fn a_portrait_has_the_whole_head_of_every_soldier_role() {
     use sf_data::units::Category;
-    /// Percent of the picture's height. Measured: 24 to 28 and 18 to 19.
+    /// Percent of the picture's height. Measured: 25 to 27 and 19 to 20.
     const HEAD: std::ops::RangeInclusive<u32> = 22..=30;
     const HEAD_OF_A_CREW: std::ops::RangeInclusive<u32> = 16..=22;
     let (recipe, r) = (Recipe::embedded(), upright());
@@ -657,9 +661,9 @@ fn a_soldiers_face_has_a_light_side_and_a_dark_one() {
 #[test]
 fn a_portrait_of_a_vehicle_or_a_structure_fills_its_frame() {
     use sf_data::units::Category;
-    /// Percent of the picture: the longer side of a structure (measured 92 to 106), the height of what is as high as the
+    /// Percent of the picture: the longer side of a structure (measured 83 to 95), the height of what is as high as the
     /// picture lets it, and the box of a vehicle or a vessel in the picture's area (measured: 47 the lowest).
-    const LONG_SIDE: f32 = 90.0;
+    const LONG_SIDE: f32 = 80.0;
     const HIGH: u32 = 85;
     const VEHICLE: u32 = 40;
     let (recipe, r) = (Recipe::embedded(), upright());

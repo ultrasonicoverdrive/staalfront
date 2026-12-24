@@ -126,12 +126,16 @@ fn the_shipped_recipe_is_pinned() {
         size: (225, 303),
         yaw_deg: -28,
         pitch_deg: 8,
+        turned: vec![
+            ("radar_meridian".into(), 100),
+            ("refinery_meridian".into(), 145),
+        ],
         fill_pct: 94,
-        infantry_top_pct: 66,
+        infantry_top_pct: 73,
         crew_top_pct: 84,
         foot_pct: 88,
         wider_pct: 30,
-        structure_wider_pct: 50,
+        structure_wider_pct: 35,
         crown_pct: 15,
         horizons_pct: [52, 57, 61],
         draft_pct: 120,
@@ -148,6 +152,13 @@ fn the_shipped_recipe_is_pinned() {
         grain: 2,
     };
     assert_eq!(r.portrait, portrait);
+    // What is turned is a picture that is made.
+    let made = wanted(&UnitDefs::embedded());
+    for (file, _) in &r.portrait.turned {
+        assert!(made.iter().any(|w| w.file == *file), "{file}");
+    }
+    assert_eq!(r.portrait.turn_of("radar_meridian"), 100);
+    assert_eq!(r.portrait.turn_of("radar_veyran"), 0);
 }
 
 /// The portraits have the recipe of the cards but for the size, the camera, the framing, the light and the horizon; and what
@@ -159,7 +170,7 @@ fn the_portraits_have_a_recipe_of_their_own() {
     assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (225, 303)]);
     assert_eq!(p.largest(), (225, 303));
     assert!(p.pitch_deg < r.pitch_deg && p.yaw_deg.abs() < r.yaw_deg.abs());
-    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 66));
+    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 73));
     assert_eq!(p.crop_pct("heavy_gun_team", Category::Infantry), 84);
     assert_eq!(r.crop_pct("heavy_gun_team", Category::Infantry), 100);
     assert_eq!(p.crop_pct("barracks", Category::Structure), 100);
@@ -191,7 +202,7 @@ fn the_portraits_have_a_recipe_of_their_own() {
                 wider_pct: 30,
                 crown_pct: 15,
             },
-            Category::Structure => Cut::Rear { wider_pct: 50 },
+            Category::Structure => Cut::Rear { wider_pct: 35 },
             _ => Cut::Rear { wider_pct: 30 },
         };
         assert_eq!(r.portrait_cut(&d.id, d.category), want, "{}", d.id);
@@ -259,6 +270,11 @@ fn a_broken_recipe_is_refused() {
         ("size: (225, 303)", "size: (303, 225)", "portrait.size"),
         ("size: (225, 303)", "size: (225, 803)", "portrait.size"),
         ("pitch_deg: 8", "pitch_deg: 0", "portrait"),
+        (
+            "(\"radar_meridian\", 100)",
+            "(\"radar_meridian\", 190)",
+            "portrait.turned",
+        ),
         ("fill_pct: 94", "fill_pct: 40", "portrait"),
         ("wider_pct: 30", "wider_pct: 101", "wider_pct"),
         ("crown_pct: 15", "crown_pct: 4", "crown_pct"),
@@ -267,7 +283,7 @@ fn a_broken_recipe_is_refused() {
         ("crew_top_pct: 84", "crew_top_pct: 60", "crew_top_pct"),
         ("foot_pct: 88", "foot_pct: 40", "foot_pct"),
         (
-            "structure_wider_pct: 50",
+            "structure_wider_pct: 35",
             "structure_wider_pct: 20",
             "structure_wider_pct",
         ),

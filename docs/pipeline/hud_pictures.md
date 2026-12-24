@@ -69,12 +69,13 @@ The commit is the one made with the software adapter, like the goldens.
 ## The portraits (WP11.17m-6)
 
 The same steps with the numbers of `portrait` in the recipe: a camera lower and more from the front (`yaw_deg` -28, `pitch_deg` 8), a size of 225 x 303, its own three horizons, its own light. What is shown is decided **by rule from what
-is drawn**, not by a number for each role (`Recipe::portrait_cut`):
+is drawn**, not by a number for each role (`Recipe::portrait_cut`). Two models are turned under the same light (`turned`), because this camera saw the back of what they are known by:
+the Meridian radar (100 degrees, the inside of its dish) and the Meridian refinery (145 degrees, its silos and the colour of its side):
 
-* **a soldier** is cropped to the top `infantry_top_pct` (66 %) of the figure, so that his head is about a quarter of the picture high; a crew of two (`whole`) to `crew_top_pct` (84 %). If it is wider than the picture it may be at most `wider_pct` larger, and what is cut is beside the crown: the columns of the top `crown_pct` of
-  the figure stay inside, so the head does (`a_portrait_has_the_whole_head_of_every_soldier_role`: every head of all nine roles with a picture, both of a pair, clear of the edges and 22 to 30 % of the height, 16 to 22 % for a crew; the head is what hangs on the joint `head` of the model, its helmet with it);
-* **a vehicle, a vessel or a structure** that is wider than the picture is at most `wider_pct` (30 %), a structure `structure_wider_pct` (50 %) larger than it would be whole, and what is cut is its rear: the front stands at the left edge's margin
-  (`a_portrait_of_a_vehicle_or_a_structure_fills_its_frame`). The longer side of a structure is then about as wide as the picture. Its lowest row stands at `foot_pct` (88 %) of the height or lower, so that a low one has sky over it and no empty
+* **a soldier** is cropped to the top `infantry_top_pct` (73 %) of the figure, so that his head is about a quarter of the picture high; a crew of two (`whole`) to `crew_top_pct` (84 %). If it is wider than the picture it may be at most `wider_pct` larger, and what is cut is beside the crown: the columns of the top `crown_pct` of
+  the figure stay inside, so the head does (`a_portrait_has_the_whole_head_of_every_soldier_role`, measured 25 to 27 %: every head of all nine roles with a picture, both of a pair, clear of the edges and 22 to 30 % of the height, 16 to 22 % for a crew; the head is what hangs on the joint `head` of the model, its helmet with it);
+* **a vehicle, a vessel or a structure** that is wider than the picture is at most `wider_pct` (30 %), a structure `structure_wider_pct` (35 %) larger than it would be whole, and what is cut is its rear: the front stands at the left edge's margin
+  (`a_portrait_of_a_vehicle_or_a_structure_fills_its_frame`). The longer side of a structure is then 83 to 95 % as wide as the picture, so the whole stays recognisable. Its lowest row stands at `foot_pct` (88 %) of the height or lower, so that a low one has sky over it and no empty
   ground before it.
 
 **The light** is not that of the cards: a warm key from the left (`sun_direction_pct`, `exposure_pct`), little from the sky (`ambient_pct`) and a cool line of light from behind (`back_light`). A model throws a shadow on itself
@@ -85,7 +86,7 @@ down. One side of a face is at least three times as light as the other, in the c
 
 **Where to look** (`focus_pct` in `pictures.ron`): where across the portrait the head stands, between the heads of a crew, or the front of anything else (`front_focus_pct`). A frame narrower than the picture shows it round there.
 
-A new role or a changed model needs no number: run the generator and look at the sheet.
+A new role or a changed model needs no number: run the generator and look at the sheet. Only one that shows its back gets a line in `turned`.
 
 The game draws the picture with the mask's light times the player's colour over the team area, muted as the world's light mutes it
 (`sidebar_pictures::tint`, `Lighting::mute_team`, the 11.11b rule). So the tile shows what the model will
@@ -143,7 +144,7 @@ stands is measured where it is drawn, on the box before the scene is laid (`gpu_
 
 ## Size and VRAM
 
-**Portraits** (estimates from the bytes per pixel of the cards; to be measured when they are generated): 47 files of 225 x 303 over their mask, 4.5 MB before the light and the grain, about 5.5 MB with them (the grain of two levels is a fifth more on the files that were there: noise does not pack); at 300 x 404 they would be about 9.6 MB, three times the cards, for a place of 150 x 202 on the screen at 1920 x 1080.
+**Portraits.** 47 files of 225 x 303 over their mask, 5,370,191 bytes (the grain of two levels is a fifth of that: noise does not pack); at 300 x 404 they would be about 9.6 MB (an estimate from the bytes per pixel), three times the cards, for a place of 150 x 202 on the screen at 1920 x 1080.
 In the game: 47 x 225 x 303 x 4 = 12.8 MB of memory, one texture of 225 x 303 with mips = 0.35 MiB of VRAM, nothing in the UI atlas.
 
 **Cards.** 47 PNG files, 3,358,591 bytes (3.20 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the

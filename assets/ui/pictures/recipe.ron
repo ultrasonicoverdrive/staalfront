@@ -53,14 +53,16 @@
 //                   picture then), a crew of `whole` at `crew_top_pct`; a model may be `wider_pct` of the
 //                   frame wider than it, a structure `structure_wider_pct`, and loses that at its rear, a figure
 //                   beside its head (the top `crown_pct` of its height is never cut), a crew nothing. No badge: the
-//                   name stands beside it. `horizons_pct` as in `scene`, lower with the camera; `draft_pct`: how deep
+//                   name stands beside it. `turned`: a picture whose model would show the camera the back of what it
+//                   is known by, or hide it, and how many degrees it is turned under the same light (the dish of a
+//                   radar, the silos of a refinery with the colour of its side). `horizons_pct` as in `scene`, lower with the camera; `draft_pct`: how deep
 //                   a vessel lies against a card; `front_focus_pct`: where the front of a vehicle or a structure is,
 //                   from the left, for a frame narrower than the picture (a figure's is its head).
 //                   Its own light: a warm key from the left and little from the sky, so that one side of a face lies
 //                   in shadow, a shadow under every brim, and a cool line of light from behind; the other fields
 //                   are those of the cards by the same names
 (
-    version: 8,
+    version: 9,
     light: "day",
     sun_direction_pct: (-80, -66, -14),
     exposure_pct: 190, ambient_pct: 62,
@@ -112,9 +114,10 @@
     thrown: (blur_px: 2, flat_pct: 34, lean_pct: 60, alpha_pct: 62, contact_px: 12, contact_pct: 80),
     grade: (key_pct: 112, key_far_pct: 82, sharpen_pct: 60, grain: 0),
     portrait: (
-        size: (225, 303), yaw_deg: -28, pitch_deg: 8,
-        fill_pct: 94, infantry_top_pct: 66, crew_top_pct: 84, foot_pct: 88,
-        wider_pct: 30, structure_wider_pct: 50, crown_pct: 15,
+        size: (225, 303), yaw_deg: -28, pitch_deg: 8, 
+        turned: [("radar_meridian", 100), ("refinery_meridian", 145)],
+        fill_pct: 94, infantry_top_pct: 73, crew_top_pct: 84, foot_pct: 88,
+        wider_pct: 30, structure_wider_pct: 35, crown_pct: 15,
         horizons_pct: (52, 57, 61), draft_pct: 120, front_focus_pct: 34,
         sun_direction_pct: (-45, -55, -72), exposure_pct: 300, ambient_pct: 32,
         back_light: (direction_pct: (85, -35, 20), color_pct: (110, 140, 190)),

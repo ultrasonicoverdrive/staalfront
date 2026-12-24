@@ -3550,7 +3550,9 @@ mod tests {
     }
 
     /// The portrait of a group fills its well: as high as the plate has room at every width it may have, never
-    /// stretched, cut at its sides alone, and what must be seen of it is in what is left.
+    /// stretched, cut at its sides alone, and what must be seen of it is in what is left. At 2560 x 1440 and scale 1.5,
+    /// where the plate is that of 1280 x 720, there is no room for one beside even one card and the buttons: the
+    /// portrait goes, the cards and the buttons stay.
     #[test]
     fn the_portrait_of_a_group_covers_its_well() {
         let kinds = [("rocket_trooper", 5), ("heavy_tank", 3), ("harvester", 1)];
@@ -3559,6 +3561,7 @@ mod tests {
             ((1366, 768), 1.0),
             ((1920, 1080), 1.0),
             ((2560, 1440), 1.0),
+            ((2560, 1440), 1.25),
             ((2560, 1440), 1.5),
         ] {
             let mut here = 0;
@@ -3573,11 +3576,25 @@ mod tests {
                     UiInput::default(),
                     group_of(&kinds[..n]),
                 );
+                let l = hud.layout().unwrap();
                 let Some((_, at, _)) = upright(&hud) else {
+                    // The least that a portrait, the cards and the buttons take beside each other.
+                    let (p, slot) = (&l.metrics.panel, l.selection_slot.unwrap());
+                    let (b, kinds) = (&p.commands, n as u16);
+                    let cards = kinds * (p.card_min_px + p.card_gap_px) - p.card_gap_px;
+                    let buttons = 3 * b.group_px.0 + 2 * b.gap_px + b.beside_px;
+                    let face = p.portrait_min_px + p.portrait_gap_px;
+                    let least = 2 * (p.pad_px + p.side_px) + face + cards + buttons;
+                    let room = slot.w / l.scale;
+                    assert!(room < f32::from(least), "{what}: {room} of {least}");
+                    let of = |look| hud.ui.boxes_of(look).into_iter();
+                    let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                    assert_eq!(of(&material().button).filter(inside).count(), 6, "{what}");
+                    let cards = of(&material().tile).filter(inside).count();
+                    assert!(cards >= n.min(2), "{what}: {cards} cards");
                     continue;
                 };
                 here += 1;
-                let l = hud.layout().unwrap();
                 let high = (f32::from(l.metrics.panel.portrait_px.1) * l.scale).round();
                 assert!((at.h - high).abs() <= 1.0, "{what}: {at:?} of {high}");
                 let wells = hud.ui.boxes_of(&material().well);
@@ -3599,7 +3616,7 @@ mod tests {
                 assert!(near || side, "{what}: {focus} in {u0}..{u1}");
                 assert!((u0..u1).contains(&focus), "{what}: {focus} in {u0}..{u1}");
             }
-            assert!(here > 0, "no portrait at {size:?} x{scale}");
+            assert_eq!(here > 0, scale < 1.5, "portraits at {size:?} x{scale}");
             seen += here;
         }
         assert!(seen >= 6 && narrow >= 1, "{seen} seen, {narrow} narrow");

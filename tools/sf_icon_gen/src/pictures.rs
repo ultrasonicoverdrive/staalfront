@@ -140,6 +140,19 @@ pub fn self_shadow(recipe: &Recipe) -> Option<SunShadow> {
     })
 }
 
+/// `model` turned `deg` degrees round its upright axis, from the camera of a portrait ([`Portrait::turn_of`]) as if that
+/// went round it towards +Z with its light.
+///
+/// [`Portrait::turn_of`]: sf_data::pictures::Portrait::turn_of
+pub fn turned(mut model: LoadedModel, deg: i16) -> LoadedModel {
+    let turn = Mat4::from_rotation_y(f32::from(deg).to_radians());
+    let parts = model.levels.iter_mut().flat_map(|l| &mut l.parts);
+    for part in parts.filter(|p| p.parent.is_none()) {
+        part.rest = turn * part.rest;
+    }
+    model
+}
+
 /// `model` shaded round: in level 0 every normal is the mean of the faces that meet in its place at no more than
 /// `limit_deg` from it, each by its angle there. Where the faces meet at more, an edge stays an edge. For the
 /// pictures alone: the game draws the model as it is.
@@ -1362,11 +1375,17 @@ pub fn generate(
         let cut = recipe.portrait_cut(&w.role, w.category);
         for (r, cut) in [(&recipe, Cut::Nothing), (&upright, cut)] {
             let lighting = picture_lighting(r, &preset.light);
-            let round = (figure && r.smooth_deg > 0).then(|| smoothed(&model, r.smooth_deg));
+            let mut shown = std::borrow::Cow::Borrowed(&model);
+            let turn = recipe.portrait.turn_of(&w.file);
+            if turn != 0 && r.sizes.contains(&recipe.portrait.size) {
+                shown = std::borrow::Cow::Owned(turned(shown.into_owned(), turn));
+            }
+            if figure && r.smooth_deg > 0 {
+                shown = std::borrow::Cow::Owned(smoothed(&shown, r.smooth_deg));
+            }
             let drawn = {
                 let mut renderer = screen(r)?;
-                draw(&mut renderer, round.as_ref().unwrap_or(&model), r, lighting)
-                    .map_err(|e| e.to_string())?
+                draw(&mut renderer, &shown, r, lighting).map_err(|e| e.to_string())?
             };
             let top = r.crop_pct(&w.role, w.category);
             for &(sw, sh) in &r.sizes {
@@ -1374,7 +1393,7 @@ pub fn generate(
                 let (mut pic, placed) = finish_placed(&drawn, r, size, top, cut)
                     .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
                 if (sw, sh) == recipe.portrait.size {
-                    focus_pct = focus_of(&model, r, &heads, &placed).unwrap_or(focus_pct);
+                    focus_pct = focus_of(&shown, r, &heads, &placed).unwrap_or(focus_pct);
                 }
                 let cut_out = alpha_box(pic.width, pic.height, &pic.color);
                 stage(&mut pic, r, w.faction, (&w.role, &w.file));

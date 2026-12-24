@@ -223,8 +223,9 @@ pub struct Grade {
 
 /// The upright picture of what is selected (WP11.17m-6), made from the same models: what is different from the
 /// cards. The camera stands low and nearly before the model, so that a soldier shows a face and a vehicle its
-/// front. How a model is framed is a rule over its own outline ([`Cut`]); no role has numbers of its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// front. How a model is framed is a rule over its own outline ([`Cut`]); no role has numbers of its own but one that
+/// has to be `turned`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Portrait {
     /// The size written: one and a half times the largest place it has in the panel at scale 1.
@@ -232,6 +233,9 @@ pub struct Portrait {
     /// As those of [`Recipe`].
     pub yaw_deg: i16,
     pub pitch_deg: i16,
+    /// The pictures (by their file) whose model shows this camera the back of what it is known by, or hides it: how
+    /// far it is turned, degrees, under the same light.
+    pub turned: Vec<(String, i16)>,
     pub fill_pct: u8,
     pub infantry_top_pct: u8,
     pub crew_top_pct: u8,
@@ -261,6 +265,12 @@ pub struct Portrait {
 }
 
 impl Portrait {
+    /// How far the model of the picture `file` is turned for its portrait, degrees.
+    pub fn turn_of(&self, file: &str) -> i16 {
+        let mut all = self.turned.iter();
+        all.find(|t| t.0 == file).map_or(0, |t| t.1)
+    }
+
     fn check(&self, sizes: &[(u16, u16)]) -> Result<(), String> {
         let (w, h) = self.size;
         if !(8..=MAX_SIDE).contains(&w) || !(8..=MAX_SIDE).contains(&h) || w >= h {
@@ -273,6 +283,9 @@ impl Portrait {
         }
         if !(-180..=180).contains(&self.yaw_deg) || !(1..=89).contains(&self.pitch_deg) {
             return Err("portrait: yaw_deg -180..=180, pitch_deg 1..=89".into());
+        }
+        if self.turned.iter().any(|t| !(-180..=180).contains(&t.1)) {
+            return Err("portrait.turned: -180..=180 degrees".into());
         }
         if !(50..=100).contains(&self.fill_pct) || !(30..=100).contains(&self.infantry_top_pct) {
             return Err("portrait: fill_pct 50..=100, infantry_top_pct 30..=100".into());
@@ -561,7 +574,7 @@ impl Recipe {
     /// The recipe of the portraits: this one with the size, the camera, the framing and the light of
     /// [`Recipe::portrait`], and without the badge (the name stands beside a portrait).
     pub fn for_portrait(&self) -> Recipe {
-        let p = self.portrait;
+        let p = &self.portrait;
         let mut r = self.clone();
         r.sizes = vec![p.size];
         (r.yaw_deg, r.pitch_deg) = (p.yaw_deg, p.pitch_deg);
