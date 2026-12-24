@@ -134,7 +134,7 @@ The **tooltip** has the name, cost, time and the waiting reason, centred over it
 as every block and only as wide as its content.
 
 * **One thing.** Its portrait in a well at the left: an upright picture made with a lower camera, so a soldier shows a face and a vehicle its front (`docs/pipeline/hud_pictures.md`). The well keeps the shape of the
-  portrait: a narrower one is lower too, so no head and no gun is cut off (`a_portrait_is_whole_in_every_slot_and_is_written_once`). A role whose portrait cannot be read shows its card there (`a_role_without_a_portrait_shows_its_card`). Then its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
+  portrait here: a narrower one is lower too, so no head and no gun is cut off (`a_portrait_is_whole_in_every_slot_and_is_written_once`). A role whose portrait cannot be read shows its card there (`a_role_without_a_portrait_shows_its_card`). Then its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
   doing. The bar is green from 60 %, amber from 25 %, red under that; the figures say the same. "enemy" in rust, "neutral" plain; no orders are shown for either.
 * **Whose picture.** The model of the **owner's** faction in the owner's team colour (`an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour`). A thing without a picture has a plate
   without an empty place for one (`a_thing_without_a_picture_has_a_clean_plate`).
@@ -145,7 +145,7 @@ as every block and only as wide as its content.
 * **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
-  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. It goes before a card or a button does
+  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. Its well is as high as the plate has room at every width: the picture covers it and loses its sides, not its head (`the_portrait_of_a_group_covers_its_well`, `focus_pct` of `pictures.ron`). It goes before a card or a button does
   (`a_group_has_the_portrait_of_its_largest_kind`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
   have one bar for all of them (`a_card_has_a_pip_for_each_unit`).
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
