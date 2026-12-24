@@ -1227,6 +1227,9 @@ impl Runner {
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
                 self.menu.open_start();
+                // The reason names files of the player's computer: it is for the log.
+                let words = &MenuLook::embedded().skirmish;
+                self.menu.say(words.broken.as_str(), true);
                 self.sim.set_paused(true);
             }
         }

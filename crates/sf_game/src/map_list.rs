@@ -8,9 +8,9 @@
 //!
 //! [`read_list`] reads the folder once, when the screen opens (never per frame), and checks every listed match the
 //! way the game would start it: the file reads, its map loads, the local player takes part and a computer plays
-//! the other seat. What it finds out (size, number of players, the start places and a small picture painted by the
-//! radar's own painter) goes into a [`MapRow`]; a listing that cannot be used becomes a row that cannot be
-//! started, with the reason, and a line on stderr. Nothing here reaches the simulation.
+//! the other seat, and the props file it names reads. What it finds out (size, number of players, the start places
+//! and the ground for the picture, which the radar's painter paints) goes into a [`MapRow`]; a listing that cannot be
+//! used becomes a row that cannot be started, with the reason, and a line on stderr. Nothing here reaches the simulation.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,7 +21,6 @@ use sf_data::mission::{Controller, MissionDef};
 use sf_data::units::UnitDefs;
 
 use crate::matchplay;
-use crate::menu_look::MapPreviewLook;
 
 /// The folder of the listing files under `assets`. An engine constant: the place a listing is looked for, like
 /// `matches` and `maps`.
@@ -60,15 +59,30 @@ impl MapListing {
     }
 }
 
-/// The small picture of a map: `w` by `h` squares of ground colour, and the start places in the same squares.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What the picture of a map is painted from: its ground, as the radar has it (no fog, no ore amounts; not painted
+/// here, `sf_ui::Ui::map_picture` does that at the size it is shown at), and the start places.
+#[derive(Clone, Debug)]
 pub struct MapPreview {
-    pub w: u32,
-    pub h: u32,
-    /// Row-major, top row first (north).
-    pub rgb: Vec<[u8; 3]>,
-    /// `(player, square x, square y)` of the first object of each player of the match.
+    pub ground: sf_ui::Minimap,
+    /// `(player, cell x, cell y)` of the first object of each player of the match.
     pub starts: Vec<(u8, u32, u32)>,
+}
+
+impl PartialEq for MapPreview {
+    fn eq(&self, other: &Self) -> bool {
+        self.starts == other.starts && self.ground.same_ground(&other.ground)
+    }
+}
+
+impl Eq for MapPreview {}
+
+impl MapPreview {
+    pub fn new(map: &Map, starts: Vec<(u8, u32, u32)>) -> MapPreview {
+        MapPreview {
+            ground: sf_ui::Minimap::new(map, crate::radar_look::shipped()),
+            starts,
+        }
+    }
 }
 
 /// What a usable map says of itself.
@@ -114,7 +128,7 @@ impl MapRow {
 }
 
 /// Reads the listing folder under `assets` and every match it lists. A missing folder is an empty list.
-pub fn read_list(assets: &Path, look: &MapPreviewLook) -> Vec<MapRow> {
+pub fn read_list(assets: &Path) -> Vec<MapRow> {
     let Ok(entries) = std::fs::read_dir(assets.join(DIR)) else {
         return Vec::new();
     };
@@ -136,7 +150,7 @@ pub fn read_list(assets: &Path, look: &MapPreviewLook) -> Vec<MapRow> {
             .and_then(|t| MapListing::from_ron(&t))
         {
             Ok(listing) => {
-                let state = match inspect(&listing, assets, &defs, look) {
+                let state = match inspect(&listing, assets, &defs) {
                     Ok(info) => MapState::Ready(info),
                     Err(why) => {
                         eprintln!("sf_game: map {id} is listed but cannot be played: {why}");
@@ -174,12 +188,7 @@ pub fn read_list(assets: &Path, look: &MapPreviewLook) -> Vec<MapRow> {
 }
 
 /// Checks the match of `listing` the way the game starts it and gathers what the row shows.
-fn inspect(
-    listing: &MapListing,
-    assets: &Path,
-    defs: &UnitDefs,
-    look: &MapPreviewLook,
-) -> Result<MapInfo, String> {
+fn inspect(listing: &MapListing, assets: &Path, defs: &UnitDefs) -> Result<MapInfo, String> {
     let path = matchplay::file_path(Some(Path::new(&listing.match_file)), assets);
     let def = matchplay::load(&path).map_err(|e| format!("match file: {e}"))?;
     let dir = matchplay::map_dir(&def, assets);
@@ -193,11 +202,11 @@ fn inspect(
     {
         return Err("no seat is played by the computer".into());
     }
-    let starts = start_cells(&def);
+    matchplay::prop_rules(&def, defs, assets, cells)?;
     Ok(MapInfo {
         cells,
         players: def.players.len(),
-        preview: Arc::new(paint(&map, &starts, look.grid)),
+        preview: Arc::new(MapPreview::new(&map, start_cells(&def))),
     })
 }
 
@@ -209,90 +218,9 @@ pub fn start_cells(def: &MissionDef) -> Vec<(u8, u32, u32)> {
         .collect()
 }
 
-/// How many pixels of the radar's picture go into one square of the preview, each way. An engine constant: the
-/// box average over them smooths the radar's ground texture, which is drawn for a full-size map.
-const OVERSAMPLE: u32 = 4;
-
-/// The preview of `map`: the radar's own picture (`sf_ui::Minimap`, the same terrain kinds and colours as the HUD's
-/// map, no fog and no ore amounts) cut down to at most `grid` squares on the longer side.
-pub fn paint(map: &Map, starts: &[(u8, u32, u32)], grid: u16) -> MapPreview {
-    let (cw, ch) = map.size_in_cells();
-    let (cw, ch) = (cw.max(1), ch.max(1));
-    let longer = cw.max(ch);
-    let look = crate::radar_look::shipped();
-    let mut minimap = sf_ui::Minimap::new(map, look);
-    let side = f32::from(grid) * OVERSAMPLE as f32;
-    let shown = (
-        side * cw as f32 / longer as f32,
-        side * ch as f32 / longer as f32,
-    );
-    minimap.fit(look, shown, 1.0);
-    let image = minimap.image();
-    let (gw, gh) = squares(cw, ch, u32::from(grid));
-    let rgb = cut_down(&image.rgba, image.width, image.height, gw, gh);
-    let starts = starts
-        .iter()
-        .map(|&(p, x, y)| (p, (x * gw / cw).min(gw - 1), (y * gh / ch).min(gh - 1)))
-        .collect();
-    MapPreview {
-        w: gw,
-        h: gh,
-        rgb,
-        starts,
-    }
-}
-
-/// The squares of a preview of a `cw` by `ch` map with `grid` on the longer side: at least 1 each way.
-pub fn squares(cw: u32, ch: u32, grid: u32) -> (u32, u32) {
-    let longer = cw.max(ch).max(1);
-    let one = |c: u32| {
-        (c * grid + longer / 2)
-            .checked_div(longer)
-            .unwrap_or(1)
-            .max(1)
-    };
-    (one(cw), one(ch))
-}
-
-/// Cuts an RGBA picture of `iw` by `ih` pixels down to `gw` by `gh` squares by the average of the pixels under each
-/// square (integer arithmetic, alpha ignored). A picture with no pixels gives black squares.
-pub fn cut_down(rgba: &[u8], iw: u32, ih: u32, gw: u32, gh: u32) -> Vec<[u8; 3]> {
-    let mut out = Vec::with_capacity((gw * gh) as usize);
-    for gy in 0..gh {
-        let (y0, y1) = span(gy, gh, ih);
-        for gx in 0..gw {
-            let (x0, x1) = span(gx, gw, iw);
-            let (mut sum, mut n) = ([0u64; 3], 0u64);
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let i = (y * iw + x) as usize * 4;
-                    if let Some(px) = rgba.get(i..i + 3) {
-                        for (s, v) in sum.iter_mut().zip(px) {
-                            *s += u64::from(*v);
-                        }
-                        n += 1;
-                    }
-                }
-            }
-            out.push(if n == 0 {
-                [0, 0, 0]
-            } else {
-                [0, 1, 2].map(|c| ((sum[c] + n / 2) / n) as u8)
-            });
-        }
-    }
-    out
-}
-
-/// The pixels `[from, to)` of an axis of `len` pixels that square `i` of `n` covers: at least one.
-fn span(i: u32, n: u32, len: u32) -> (u32, u32) {
-    let from = (i * len / n.max(1)).min(len.saturating_sub(1));
-    let to = ((i + 1) * len / n.max(1)).max(from + 1).min(len.max(1));
-    (from, to)
-}
-
-/// A row for the tests of the menu and its layout: a map `w` by `h` cells with `players` seats and a small picture
-/// of two colours, no file read.
+/// A row for the tests of the menu and its layout: a map of `cells` with `players` seats, no file read. The picture
+/// is a generated map of 24 x 16 cells, another one for each `id`, with player 0 in the south-west and player 1 in
+/// the north-east.
 #[cfg(test)]
 pub(crate) fn fake_row(id: &str, name: &str, cells: (u32, u32), players: usize) -> MapRow {
     MapRow {
@@ -302,12 +230,10 @@ pub(crate) fn fake_row(id: &str, name: &str, cells: (u32, u32), players: usize) 
         state: MapState::Ready(MapInfo {
             cells,
             players,
-            preview: Arc::new(MapPreview {
-                w: 4,
-                h: 4,
-                rgb: (0..16).map(|i| [i * 10, 120, 40]).collect(),
-                starts: vec![(0, 0, 3), (1, 3, 0)],
-            }),
+            preview: Arc::new(MapPreview::new(
+                &sf_data::map::generate::generate_cells(24, 16, id.bytes().map(u32::from).sum()),
+                vec![(0, 2, 13), (1, 21, 2)],
+            )),
         }),
     }
 }

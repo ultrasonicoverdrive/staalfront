@@ -480,8 +480,6 @@ impl Words {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct MapPreviewLook {
-    /// Squares on the longer side of the picture; the shorter side follows the map's shape.
-    pub grid: u16,
     /// The picture's own largest side at UI scale 1, in pixels.
     pub side_px: u16,
     /// The setup screen shows the picture only with this many rows of room (`menu_view::fit`) and room for two columns.
@@ -489,10 +487,13 @@ pub struct MapPreviewLook {
     /// The frame round the picture and the colour behind a map that is not square.
     pub frame: Rgba,
     pub backdrop: Rgba,
-    /// A start place, in squares of the picture, and the colour of each player's mark (by player number, wrapping).
-    pub start_squares: u16,
-    pub start_outline: Rgba,
-    pub start_colours: Vec<Rgba>,
+    /// The square on a start place, in pixels at UI scale 1, and the line round it. Its colour is the one of the
+    /// player's dots on the radar ([`crate::hud::dot_color`]), so it is not here.
+    pub mark_px: u16,
+    pub mark_outline: Rgba,
+    /// The word beside the player's own start, and the room round it on its plate.
+    pub you: String,
+    pub you_pad_px: u16,
 }
 
 /// The setup screen of "Match against the computer" (WP15.1b-2): its words and sizes.
@@ -761,20 +762,15 @@ impl MenuLook {
         if k.label_px == 0 || k.info_weight == 0 || k.choose_weight == 0 {
             return Err("skirmish.label_px and the weights must be above 0".into());
         }
-        if !(8..=96).contains(&v.grid) || v.side_px == 0 || v.min_rows == 0 || v.start_squares == 0
-        {
+        if v.side_px == 0 || v.min_rows == 0 || !(5..=40).contains(&v.mark_px) {
             return Err(
-                "skirmish.preview: grid must be 8 to 96, side_px, min_rows and start_squares above 0"
-                    .into(),
+                "skirmish.preview: side_px and min_rows must be above 0, mark_px 5 to 40".into(),
             );
         }
         // The picture must fit the rows the screen insists on for showing it, or the panel would outgrow the window.
         let pitch = u32::from(self.row.height_px) + u32::from(self.row.gap_px);
         if u32::from(v.min_rows) * pitch < u32::from(v.side_px) {
             return Err("skirmish.preview: min_rows rows must be at least side_px high".into());
-        }
-        if v.start_colours.is_empty() || v.start_colours.len() > 16 {
-            return Err("skirmish.preview.start_colours needs 1 to 16 colours".into());
         }
         let texts = [
             &k.title,
@@ -787,6 +783,7 @@ impl MenuLook {
             &k.none_playable,
             &k.chosen,
             &k.broken,
+            &v.you,
         ];
         if texts.iter().any(|t| t.is_empty()) {
             return Err("skirmish: a word is empty".into());
@@ -1141,15 +1138,16 @@ mod tests {
         assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 5, 3));
         let v = &k.preview;
         assert_eq!(
-            (v.grid, v.side_px, v.min_rows, v.start_squares),
-            (48, 220, 9, 3)
+            (v.side_px, v.min_rows, v.mark_px, v.you_pad_px),
+            (220, 9, 9, 3)
         );
-        assert_eq!(v.start_colours.len(), 4);
+        assert_eq!(v.you, "You");
         // The start menu's own button still says what it did.
         assert_eq!(MenuLook::embedded().words.start_ai_match, k.title);
         for (from, to) in [
-            ("grid: 48", "grid: 4"),
-            ("grid: 48", "grid: 200"),
+            ("mark_px: 9", "mark_px: 4"),
+            ("mark_px: 9", "mark_px: 41"),
+            ("you: \"You\"", "you: \"\""),
             ("side_px: 220", "side_px: 0"),
             ("side_px: 220", "side_px: 900"),
             ("min_rows: 9", "min_rows: 0"),
@@ -1162,9 +1160,6 @@ mod tests {
         ] {
             assert!(broken(from, to).is_err(), "{from} -> {to}");
         }
-        assert!(
-            broken("start_colours: [(90, 170, 255, 255), (255, 90, 80, 255), (250, 210, 80, 255), (120, 220, 120, 255)]", "start_colours: []").is_err()
-        );
     }
 
     /// The times of the load list are UTC and the list must say so; the busy-delete text needs the name.

@@ -145,24 +145,37 @@ pub fn with_props(
     defs: &UnitDefs,
     assets: &Path,
 ) -> Result<World, String> {
-    let Some(name) = &def.props else {
+    let Some((path, rules)) = prop_rules(def, defs, assets, world.map_size())? else {
         return Ok(world);
+    };
+    world
+        .with_props(rules)
+        .map_err(|e| format!("{}: props refused: {e}", path.display()))
+}
+
+/// The props file `def` names and its rules for a map of `cells`; `None` for a mission without one. Everything of
+/// [`with_props`] that needs no world, for the map list too (WP15.1b-2).
+///
+/// # Errors
+///
+/// As [`with_props`], but for the simulation's own refusal.
+pub fn prop_rules(
+    def: &MissionDef,
+    defs: &UnitDefs,
+    assets: &Path,
+    cells: (u32, u32),
+) -> Result<Option<(PathBuf, sf_sim::props::PropRules)>, String> {
+    let Some(name) = &def.props else {
+        return Ok(None);
     };
     let path = map_dir(def, assets).join(name);
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read props file {}: {e}", path.display()))?;
     let file = sf_data::props::PropsFile::from_ron(&text)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let rules = sf_bridge::prop_rules(
-        &sf_data::props::PropDefs::embedded(),
-        &file,
-        defs,
-        world.map_size(),
-    )
-    .map_err(|e| format!("{}: {e}", path.display()))?;
-    world
-        .with_props(rules)
-        .map_err(|e| format!("{}: props refused: {e}", path.display()))
+    let rules = sf_bridge::prop_rules(&sf_data::props::PropDefs::embedded(), &file, defs, cells)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some((path, rules)))
 }
 
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player

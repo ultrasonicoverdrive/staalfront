@@ -406,13 +406,14 @@ fn control(
 ) {
     let scale = ui.scale();
     if c.plain {
-        // Text in the row: no plate, no hatching.
-        let (_, th) = ui.measure(&c.text);
+        // Text in the row: no plate, no hatching; cut short where the row is too narrow for it.
         let text_px = ui.text_px();
+        let text = ui.shorten(&c.text, text_px, rect.w);
+        let (_, th) = ui.measure(&text);
         ui.text_px_at(
             rect.x,
             rect.y + ((rect.h - th) * 0.5).round(),
-            &c.text,
+            &text,
             text_px,
             ui.theme().text.body,
         );
@@ -475,76 +476,54 @@ fn control(
     }
 }
 
-/// Where the squares of a `w` by `h` picture go inside `frame`: the biggest whole-pixel-free fit that keeps the squares
-/// square, centred. Returns `(left, top, square size)`.
-pub fn preview_fit(frame: Rect, w: u32, h: u32) -> (f32, f32, f32) {
-    let size = (frame.w / w.max(1) as f32).min(frame.h / h.max(1) as f32);
-    (
-        frame.x + (frame.w - size * w as f32) * 0.5,
-        frame.y + (frame.h - size * h as f32) * 0.5,
-        size,
-    )
-}
-
-/// The rectangle of square `(gx, gy)` of a picture placed by [`preview_fit`]. Edges are rounded as a pair, so
-/// neighbours share an edge: no gap and no overlap whatever the scale.
-pub fn preview_square(fit: (f32, f32, f32), gx: u32, gy: u32) -> Rect {
-    let edge = |i: u32, origin: f32| (origin + fit.2 * i as f32).round();
-    let (x0, x1) = (edge(gx, fit.0), edge(gx + 1, fit.0));
-    let (y0, y1) = (edge(gy, fit.1), edge(gy + 1, fit.1));
-    Rect::new(x0, y0, x1 - x0, y1 - y0)
-}
-
-/// Draws the map picture of the setup screen (WP15.1b-2): the frame, the backdrop, the squares of ground colour and
-/// the start place of each player on top.
-fn draw_preview(ui: &mut Ui, look: &MenuLook, rect: Rect, picture: &MapPreview) {
+/// Draws the map picture of the setup screen (WP15.1b-2): the frame, the backdrop, the ground as the radar paints it
+/// and a square on the start place of each player, in the colour of that player's dots on the radar. The local
+/// player's own has the word `you` beside it, so the colour is not the only sign.
+fn draw_preview(
+    ui: &mut Ui,
+    look: &MenuLook,
+    rect: Rect,
+    picture: &MapPreview,
+    dots: Option<&[Color]>,
+) {
     let v = &look.skirmish.preview;
-    let border = ui.scale().round().max(1.0);
+    let line = ui.scale().round().max(1.0);
     ui.fill(rect, color(v.frame));
-    let inner = Rect::new(
-        rect.x + border,
-        rect.y + border,
-        (rect.w - 2.0 * border).max(1.0),
-        (rect.h - 2.0 * border).max(1.0),
-    );
+    let inner = rect.inset(line);
     ui.fill(inner, color(v.backdrop));
-    let fit = preview_fit(inner, picture.w, picture.h);
-    for gy in 0..picture.h {
-        for gx in 0..picture.w {
-            let Some(rgb) = picture.rgb.get((gy * picture.w + gx) as usize) else {
-                continue;
-            };
-            ui.fill(
-                preview_square(fit, gx, gy),
-                Color::rgb(rgb[0], rgb[1], rgb[2]),
-            );
-        }
+    let geom = ui.map_picture(&picture.ground, crate::radar_look::shipped(), inner);
+    let mark = px(v.mark_px, ui.scale());
+    let own = crate::commands::LOCAL_PLAYER.0;
+    let place = |(x, y): (u32, u32)| {
+        let metres = |c: u32| (c as f32 + 0.5) * sf_math::CELL_METRES as f32;
+        let (cx, cy) = geom.world_to_screen(metres(x), metres(y));
+        let corner = |c: f32| (c - mark * 0.5).round();
+        Rect::new(corner(cx), corner(cy), mark, mark)
+    };
+    for &(player, x, y) in &picture.starts {
+        let at = place((x, y));
+        ui.fill(at.inset(-line), color(v.mark_outline));
+        ui.fill(at, crate::hud::dot_color(dots, player));
     }
-    // A start place is never smaller than three pixels, however small the squares: an engine minimum.
-    let mark = (fit.2 * f32::from(v.start_squares)).round().max(3.0);
-    let outline = ui.scale().round().max(1.0);
-    for &(player, gx, gy) in &picture.starts {
-        let at = preview_square(fit, gx, gy);
-        let (cx, cy) = (at.x + at.w * 0.5, at.y + at.h * 0.5);
-        let box_ = Rect::new(
-            (cx - mark * 0.5).round(),
-            (cy - mark * 0.5).round(),
-            mark,
-            mark,
-        );
-        ui.fill(
-            Rect::new(
-                box_.x - outline,
-                box_.y - outline,
-                mark + 2.0 * outline,
-                mark + 2.0 * outline,
-            ),
-            color(v.start_outline),
-        );
-        ui.fill(
-            box_,
-            color(v.start_colours[usize::from(player) % v.start_colours.len()]),
-        );
+    // The word last, over every mark: right of the player's square, left of it where the picture ends.
+    if let Some(&(_, x, y)) = picture.starts.iter().find(|s| s.0 == own) {
+        let at = place((x, y));
+        let pad = px(v.you_pad_px, ui.scale());
+        let (tw, th) = ui.measure(&v.you);
+        let (w, h) = (tw.ceil() + 2.0 * pad, th.ceil());
+        let right = at.right() + 2.0 * line;
+        let left = if right + w <= inner.right() {
+            right
+        } else {
+            at.x - 2.0 * line - w
+        };
+        let top = (at.y + ((at.h - h) * 0.5).round())
+            .min(inner.bottom() - h)
+            .max(inner.y);
+        let plate = Rect::new(left, top, w, h);
+        ui.fill(plate, color(v.backdrop));
+        let (px, ink) = (ui.text_px(), ui.theme().text.heading);
+        ui.text_px_at(plate.x + pad, plate.y, &v.you, px, ink);
     }
 }
 
@@ -667,7 +646,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         }
     }
     if let (Some(rect), Some(picture)) = (lay.preview, &model.preview) {
-        draw_preview(ui, look, rect, picture);
+        draw_preview(ui, look, rect, picture, model.dots.as_deref());
     }
     if let (Some(rect), Some(name)) = (lay.preview_caption, &model.preview_name) {
         let (tw, th) = ui.measure(name);

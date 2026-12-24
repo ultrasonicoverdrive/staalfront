@@ -6,14 +6,13 @@ use std::path::PathBuf;
 
 use super::{Runner, Scene};
 use crate::map_list;
-use crate::menu_look::MenuLook;
 
 impl Runner {
     /// The setup screen opened: reads the listing folder once and hands the rows to the menu, which only shows
     /// them. Never called per frame.
     pub(super) fn refresh_maps(&mut self) {
         let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
-        let rows = map_list::read_list(&assets, &MenuLook::embedded().skirmish.preview);
+        let rows = map_list::read_list(&assets);
         self.menu.set_map_rows(rows);
     }
 

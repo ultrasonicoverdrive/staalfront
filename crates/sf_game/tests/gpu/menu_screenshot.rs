@@ -522,19 +522,20 @@ fn the_start_menu_shows_the_unfair_level() {
 
 /// WP15.1b-2: the setup screen of "Match against the computer" with the shipped list, at several windows and UI
 /// scales, drawn through the HUD's own frame path. With `SF_SAVE_SHOTS` the pictures are written
-/// (`skirmish_<w>x<h>_s<scale>.png`). Checked: the panel stays inside the window sideways, and a picture is
-/// drawn only where the layout offers one.
+/// (`skirmish_<w>x<h>_s<scale>.png`, and `skirmish_map_<id>.png` with each map chosen in turn). Checked: the panel
+/// stays inside the window sideways; the map's picture is there at every one of the windows but 800 x 480; and
+/// where it is, the screen shows the radar's texels of the chosen map at their places.
 #[test]
 fn the_setup_screen_draws_the_shipped_maps_at_several_windows_and_scales() {
     use sf_game::menu::{Event, Outcome};
     let look = MenuLook::embedded();
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
-    for (w, h, scale) in [
-        (1920u32, 1080u32, 1.0f32),
-        (1366, 768, 1.0),
-        (800, 480, 1.0),
-        (3440, 1440, 1.0),
-        (1920, 1080, 2.0),
+    for (w, h, scale, with_picture) in [
+        (1920u32, 1080u32, 1.0f32, true),
+        (1366, 768, 1.0, true),
+        (800, 480, 1.0, false),
+        (3440, 1440, 1.0, true),
+        (1920, 1080, 2.0, true),
     ] {
         let mut r = Renderer::headless(w, h, &GpuOptions::software())
             .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
@@ -547,10 +548,7 @@ fn the_setup_screen_draws_the_shipped_maps_at_several_windows_and_scales() {
             m.handle(Event::Click(Item::StartAiMatch)),
             [Outcome::ListMaps]
         );
-        m.set_map_rows(sf_game::map_list::read_list(
-            &assets,
-            &look.skirmish.preview,
-        ));
+        m.set_map_rows(sf_game::map_list::read_list(&assets));
         let mut ui = Ui::new(UiConfig {
             scale,
             ..UiConfig::default()
@@ -570,10 +568,44 @@ fn the_setup_screen_draws_the_shipped_maps_at_several_windows_and_scales() {
             "{w}x{h} s{scale}: {:?}",
             lay.panel
         );
-        println!(
-            "{w}x{h} s{scale}: panel {:?}, picture {}",
-            lay.panel,
-            lay.preview.is_some()
-        );
+        assert_eq!(lay.preview.is_some(), with_picture, "{w}x{h} s{scale}");
+        assert_eq!(ui.map_texels().len(), usize::from(with_picture));
+        let Some(frame) = lay.preview else { continue };
+        the_picture_is_on_the_screen(&ui, &shot, frame, &format!("{w}x{h} s{scale}"));
+        if (w, scale) == (1920, 1.0) {
+            for i in 0..m.map_rows().len() {
+                m.handle(Event::Click(Item::PickMap(i)));
+                menu_view::begin_frame(&mut ui, real, (w, h), 1.0, true);
+                menu_view::finish_frame(&mut ui, real, Some(&m));
+                let shot = draw(&mut r, &mut ui);
+                let id = &m.map_rows()[i].id;
+                save(&format!("skirmish_map_{id}.png"), &shot);
+                the_picture_is_on_the_screen(&ui, &shot, frame, id);
+            }
+        }
     }
+}
+
+/// The screen inside `frame` (the frame line taken off) shows the texels of the map's picture, but for the marks and
+/// the word on it: nine places in ten of a grid of 40 x 40 have the colour of their texel.
+fn the_picture_is_on_the_screen(ui: &Ui, shot: &Rgba8, frame: Rect, what: &str) {
+    let inner = frame.inset(ui.scale().round().max(1.0));
+    let texels = ui.map_texels();
+    let (tw, th) = texels.size();
+    let layer = texels.layer(0).expect("a picture");
+    let mut same = 0;
+    for i in 0..1600u32 {
+        let (u, v) = (
+            ((i % 40) as f32 + 0.5) / 40.0,
+            ((i / 40) as f32 + 0.5) / 40.0,
+        );
+        let (tx, ty) = ((u * tw as f32) as u32, (v * th as f32) as u32);
+        let at = ((ty * tw + tx) * 4) as usize;
+        // The middle of the pixel that shows this texel.
+        let x = inner.x + (tx as f32 + 0.5) * inner.w / tw as f32;
+        let y = inner.y + (ty as f32 + 0.5) * inner.h / th as f32;
+        let got = shot.pixel(x as u32, y as u32);
+        same += u32::from(off(got, [layer[at], layer[at + 1], layer[at + 2]]) <= 24);
+    }
+    assert!(same >= 1440, "{what}: {same} of 1600 places");
 }

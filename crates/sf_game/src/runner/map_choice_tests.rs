@@ -8,7 +8,6 @@ use sf_sim::Tick;
 use super::save_tests::runner;
 use super::*;
 use crate::menu::{Change, Event, Item, Outcome, Screen};
-use crate::menu_look::MenuLook;
 
 const WAIT: Duration = Duration::from_secs(120);
 
@@ -18,7 +17,7 @@ const LEVELS: [&str; 2] = ["easy", "unfair"];
 
 fn listed() -> Vec<crate::map_list::MapRow> {
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
-    crate::map_list::read_list(&assets, &MenuLook::embedded().skirmish.preview)
+    crate::map_list::read_list(&assets)
 }
 
 /// The checksum after 40 more ticks, and the tick it was taken at.
@@ -154,4 +153,60 @@ fn a_start_for_a_row_that_does_not_exist_starts_nothing() {
     }]);
     assert_eq!(r.options.match_file, before.match_file);
     assert!(r.pristine);
+}
+
+/// A match that cannot be built after all (its file is gone since the list was read) brings the start menu back and
+/// says so there, without a path.
+#[test]
+fn a_start_that_fails_says_so_on_the_start_menu() {
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    let outs = r.menu.handle(Event::Click(Item::StartAiMatch));
+    r.apply_to_game(outs);
+    let mut rows = r.menu.map_rows().to_vec();
+    rows[0].match_file = "no_such_match".into();
+    r.menu.set_map_rows(rows);
+    let outs = r.menu.handle(Event::Click(Item::StartSkirmish));
+    assert_eq!(outs.len(), 1);
+    r.apply_to_game(outs);
+    assert_eq!(r.menu.screen(), Some(Screen::Start));
+    let fit = crate::menu::Fit {
+        rows: 12,
+        columns: 2,
+    };
+    let notice = r.menu.model(fit).unwrap().notice.expect("a line");
+    assert_eq!(
+        (notice.text.as_str(), notice.warn),
+        ("This map cannot be played", true)
+    );
+}
+
+/// Saving, loading and watching keep the map for a listed map other than `m1`: the save of `m2_ai` loaded from the
+/// list plays on as the match that was never saved, and watched from the start it proves itself.
+#[test]
+fn a_save_of_another_listed_map_loads_and_watches_as_that_map() {
+    use super::quick_save_tests::{click, dir, game, open_list, saves_at};
+    use super::save_tests::step_to;
+    let d = dir("map_choice_m2");
+    let mut r = game("--match m2_ai --ai easy", &d, 0);
+    saves_at(&mut r, &[100]);
+    step_to(&mut r, 140);
+    let played = r.sim.latest().checksum().expect("a checksum");
+    open_list(&mut r);
+    let rows = r.menu.save_rows();
+    assert_eq!(rows[0].info.as_ref().unwrap().match_stem(), "m2_ai");
+    click(&mut r, Item::LoadRow(0));
+    assert!(!r.menu.is_open());
+    step_to(&mut r, 140);
+    assert_eq!(r.sim.latest().checksum(), Some(played), "loaded");
+    open_list(&mut r);
+    click(&mut r, Item::WatchRow(0));
+    assert!(r.replay.is_some());
+    r.sim.start();
+    step_to(&mut r, 100);
+    assert_eq!(
+        r.poll_replay(),
+        Some(crate::sim_thread::ReplayVerdict::Proven),
+        "watched"
+    );
 }

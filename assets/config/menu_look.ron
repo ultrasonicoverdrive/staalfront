@@ -113,8 +113,8 @@
     ),
     // The setup screen of "Match against the computer" (WP15.1b-2, docs/rules/menus.md "The map choice"): its
     // words, how a row shares its width (the map's name in pixels, then the line about its size and players and the
-    // button, as weights) and the picture of the chosen map. The picture is painted by the radar's own painter and
-    // cut down to `grid` squares; it shows only on a window with `min_rows` rows of room and two columns of keys.
+    // button, as weights) and the picture of the chosen map. The picture is the radar's own, a texel a
+    // pixel; it shows only on a window with `min_rows` rows of room and two columns of keys.
     skirmish: (
         title: "Match against the computer",
         level_label: "Computer level",
@@ -132,15 +132,18 @@
         label_px: 170,
         info_weight: 5,
         choose_weight: 3,
+        // side_px is the picture's largest side; mark_px the square on a start place, in the player's colour of the
+        // radar's dots, with an outline of a pixel. The player's own start has the word `you` beside it, on a plate
+        // of the backdrop's colour with you_pad_px round it.
         preview: (
-            grid: 48,
             side_px: 220,
             min_rows: 9,
             frame: (150, 160, 150, 255),
             backdrop: (14, 18, 18, 255),
-            start_squares: 3,
-            start_outline: (0, 0, 0, 255),
-            start_colours: [(90, 170, 255, 255), (255, 90, 80, 255), (250, 210, 80, 255), (120, 220, 120, 255)],
+            mark_px: 9,
+            mark_outline: (0, 0, 0, 255),
+            you: "You",
+            you_pad_px: 3,
         ),
     ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time

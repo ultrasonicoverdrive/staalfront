@@ -417,6 +417,9 @@ pub struct Model {
     pub preview: Option<Arc<MapPreview>>,
     /// The name of the map the picture shows, said below it when there is room.
     pub preview_name: Option<String>,
+    /// The colours of the radar's dots the player has (`palette::minimap_dots`); `None` = the standard ones. The start
+    /// places on the picture take them.
+    pub dots: Option<Vec<sf_ui::Color>>,
 }
 
 /// The menu state.
@@ -636,7 +639,6 @@ impl Menu {
         self.delete_ask
     }
 
-    /// Opens the list of saved games on the screen that is open (the start or the pause menu).
     /// The setup screen of the match against the computer opens: the game reads the listing folder
     /// ([`Outcome::ListMaps`]) and hands the rows over.
     fn open_skirmish(&mut self) -> Vec<Outcome> {
@@ -670,6 +672,7 @@ impl Menu {
             .or_else(|| self.maps.iter().position(MapRow::is_ready))
     }
 
+    /// Opens the list of saved games on the screen that is open (the start or the pause menu).
     fn open_saves(&mut self) -> Vec<Outcome> {
         self.stack.push(Screen::Saves);
         self.reset_transients();
@@ -1033,6 +1036,7 @@ impl Menu {
             footer: vec![Control::new(&w.back, Item::Back)],
             preview: None,
             preview_name: None,
+            dots: None,
         };
         if self.saves.is_empty() {
             model.rows.push(Row::Note(if self.no_saves_folder {
@@ -1146,6 +1150,7 @@ impl Menu {
             ],
             preview,
             preview_name,
+            dots: crate::palette::minimap_dots(self.settings.palette),
         }
     }
 
@@ -1320,6 +1325,7 @@ impl Menu {
             footer: vec![back],
             preview: None,
             preview_name: None,
+            dots: None,
         };
         match page {
             Page::Keys => self.keys_page_model(&mut model, fit),
@@ -1656,6 +1662,7 @@ impl Model {
             footer: Vec::new(),
             preview: None,
             preview_name: None,
+            dots: None,
         }
     }
 }

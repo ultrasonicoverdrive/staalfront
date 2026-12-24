@@ -1,12 +1,7 @@
 use super::*;
-use crate::menu_look::MenuLook;
 
 fn real_assets() -> PathBuf {
     sf_engine::AssetRoot::resolve().root().to_path_buf()
-}
-
-fn look() -> &'static MapPreviewLook {
-    &MenuLook::embedded().skirmish.preview
 }
 
 /// A scratch directory of its own, removed when the test ends.
@@ -62,7 +57,7 @@ fn entry(match_file: &str, name: &str, order: i32) -> String {
 /// listing file and one row more here.
 #[test]
 fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
-    let rows = read_list(&real_assets(), look());
+    let rows = read_list(&real_assets());
     let seen: Vec<_> = rows
         .iter()
         .map(|r| {
@@ -94,7 +89,7 @@ fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
 #[test]
 fn every_listed_map_is_playable_by_the_local_player() {
     let assets = real_assets();
-    for row in read_list(&assets, look()) {
+    for row in read_list(&assets) {
         assert!(row.is_ready(), "{row:?}");
         let path = matchplay::file_path(Some(Path::new(&row.match_file)), &assets);
         let def = matchplay::load(&path).unwrap();
@@ -123,7 +118,7 @@ fn every_listed_map_is_playable_by_the_local_player() {
 #[test]
 fn no_unlisted_match_shows() {
     let assets = real_assets();
-    let listed: Vec<String> = read_list(&assets, look())
+    let listed: Vec<String> = read_list(&assets)
         .into_iter()
         .map(|r| r.match_file)
         .collect();
@@ -173,15 +168,15 @@ fn no_unlisted_match_shows() {
 fn a_match_appears_by_adding_its_listing_and_not_before() {
     let root = scratch("appear");
     list(&root, "a.ron", &entry("m1_ai", "Alpha", 1));
-    assert_eq!(read_list(&root.0, look()).len(), 1);
+    assert_eq!(read_list(&root.0).len(), 1);
     // The duel and the plain match are in the matches folder and not listed.
-    let ids: Vec<_> = read_list(&root.0, look())
+    let ids: Vec<_> = read_list(&root.0)
         .into_iter()
         .map(|r| r.match_file)
         .collect();
     assert_eq!(ids, ["m1_ai"]);
     list(&root, "b.ron", &entry("m2_ai", "Beta", 2));
-    let ids: Vec<_> = read_list(&root.0, look())
+    let ids: Vec<_> = read_list(&root.0)
         .into_iter()
         .map(|r| r.match_file)
         .collect();
@@ -195,10 +190,7 @@ fn the_list_is_sorted_by_order_then_file_name() {
     list(&root, "z.ron", &entry("m1_ai", "Zulu", 5));
     list(&root, "b.ron", &entry("m2_ai", "Bravo", 5));
     list(&root, "c.ron", &entry("m1_ai", "Charlie", 1));
-    let names: Vec<_> = read_list(&root.0, look())
-        .into_iter()
-        .map(|r| r.name)
-        .collect();
+    let names: Vec<_> = read_list(&root.0).into_iter().map(|r| r.name).collect();
     assert_eq!(names, ["Charlie", "Bravo", "Zulu"]);
 }
 
@@ -228,7 +220,7 @@ fn a_broken_listing_or_match_is_a_row_that_cannot_start() {
     // The map of a match that is gone.
     std::fs::remove_dir_all(root.0.join("maps/m2")).unwrap();
     list(&root, "09_no_map.ron", &entry("m2_ai", "No ground", 9));
-    let rows = read_list(&root.0, look());
+    let rows = read_list(&root.0);
     let by_id = |id: &str| {
         rows.iter()
             .find(|r| r.id == id)
@@ -261,9 +253,9 @@ fn a_broken_listing_or_match_is_a_row_that_cannot_start() {
 #[test]
 fn no_folder_and_an_empty_folder_are_an_empty_list() {
     let root = scratch("empty");
-    assert!(read_list(&root.0, look()).is_empty());
+    assert!(read_list(&root.0).is_empty());
     std::fs::create_dir_all(root.0.join(DIR)).unwrap();
-    assert!(read_list(&root.0, look()).is_empty());
+    assert!(read_list(&root.0).is_empty());
 }
 
 #[test]
@@ -280,65 +272,76 @@ fn a_listing_must_name_a_bare_match_and_say_a_name() {
     }
 }
 
-/// The cut-down is the average of the pixels under each square, with whole-number arithmetic.
+/// The picture of each shipped map is made of its own ground, as the radar has it, with a start place for each seat
+/// where that player's first object stands: the human of `m1` south-west, of `m2` north-west. No two maps look alike.
 #[test]
-fn cut_down_averages_the_pixels_under_a_square() {
-    // 4 x 2 pixels: left half black and white, right half all (100, 50, 0).
-    let px = |c: [u8; 3]| [c[0], c[1], c[2], 255];
-    let mut rgba = Vec::new();
-    for _ in 0..2 {
-        rgba.extend(px([0, 0, 0]));
-        rgba.extend(px([255, 255, 255]));
-        rgba.extend(px([100, 50, 0]));
-        rgba.extend(px([100, 50, 0]));
-    }
-    assert_eq!(cut_down(&rgba, 4, 2, 2, 1), [[128, 128, 128], [100, 50, 0]]);
-    // As many squares as pixels: the picture itself.
-    let same = cut_down(&rgba, 4, 2, 4, 2);
-    assert_eq!(same.len(), 8);
-    assert_eq!(same[1], [255, 255, 255]);
-    // More squares than pixels: every square still has a pixel.
-    assert_eq!(cut_down(&rgba, 4, 2, 8, 4).len(), 32);
-    // An empty picture: black, not a panic.
-    assert_eq!(cut_down(&[], 0, 0, 2, 2), [[0, 0, 0]; 4]);
-}
-
-#[test]
-fn the_squares_follow_the_shape_of_the_map() {
-    assert_eq!(squares(96, 96, 48), (48, 48));
-    assert_eq!(squares(200, 100, 48), (48, 24));
-    assert_eq!(squares(100, 200, 48), (24, 48));
-    assert_eq!(squares(1000, 3, 48), (48, 1));
-    assert_eq!(squares(0, 0, 48), (1, 1));
-}
-
-/// The picture of each shipped map: the squares the grid says, the start places inside them, and a picture that
-/// shows ground (more than one colour), painted by the radar's painter.
-#[test]
-fn the_picture_of_a_shipped_map_has_its_squares_starts_and_ground() {
+fn the_picture_of_a_shipped_map_is_its_ground_with_its_start_places() {
     let assets = real_assets();
-    for row in read_list(&assets, look()) {
+    let rows = read_list(&assets);
+    for (i, row) in rows.iter().enumerate() {
         let info = row.info().unwrap();
         let p = &info.preview;
-        assert_eq!((p.w, p.h), (48, 48), "{}", row.id);
-        assert_eq!(p.rgb.len(), 48 * 48);
-        assert_eq!(p.starts.len(), 2, "{}", row.id);
-        assert!(p.starts.iter().all(|&(_, x, y)| x < p.w && y < p.h));
-        let mut colours = p.rgb.clone();
-        colours.sort();
-        colours.dedup();
-        assert!(colours.len() >= 3, "{}: {} colours", row.id, colours.len());
-        // Player 0 starts on the left of the map's middle in m1 (south-west) and m2 (north-west).
-        let human = p.starts.iter().find(|s| s.0 == 0).unwrap();
-        assert!(human.1 < p.w / 2, "{}", row.id);
+        assert_eq!(p.ground.cells(), info.cells, "{}", row.id);
+        let map = Map::load(&assets.join("maps").join(&row.id)).unwrap();
+        let radar = sf_ui::Minimap::new(&map, crate::radar_look::shipped());
+        assert!(p.ground.same_ground(&radar), "{}", row.id);
+        let file = matchplay::file_path(Some(Path::new(&row.match_file)), &assets);
+        let def = matchplay::load(&file).unwrap();
+        assert_eq!(p.starts, start_cells(&def), "{}", row.id);
+        assert_eq!(p.starts.len(), info.players, "{}", row.id);
+        for other in &rows[..i] {
+            assert_ne!(info.preview, other.info().unwrap().preview, "{}", row.id);
+        }
     }
+    let human = |i: usize| rows[i].info().unwrap().preview.starts[0];
+    let half = |i: usize| rows[i].info().unwrap().cells.0 / 2;
+    assert!(human(0).0 == 0 && human(0).1 < half(0) && human(0).2 > half(0));
+    assert!(human(1).0 == 0 && human(1).1 < half(1) && human(1).2 < half(1));
 }
 
-/// The picture is a function of the map: painting twice gives the same squares.
+/// The list is a function of the files: read twice it is the same.
 #[test]
-fn the_picture_is_painted_the_same_every_time() {
+fn the_list_is_read_the_same_every_time() {
     let assets = real_assets();
-    let a = read_list(&assets, look());
-    let b = read_list(&assets, look());
-    assert_eq!(a, b);
+    assert_eq!(read_list(&assets), read_list(&assets));
+}
+
+/// A match that names a props file is offered only when that file reads and fits the map, as the game wants it at the
+/// start: a missing file, one that is no RON and one with a prop off the map each make the row one that cannot start.
+#[test]
+fn a_match_with_a_broken_props_file_cannot_start() {
+    let root = scratch("props");
+    let props = root.0.join("maps/m1/props_test.ron");
+    let file = root.0.join("matches/m1_ai.ron");
+    let text = std::fs::read_to_string(&file).unwrap();
+    // The shipped match may name props of its own: they give way to those of the test.
+    let own = |line: &&str| !line.trim_start().starts_with("props:");
+    let text = text.lines().filter(own).collect::<Vec<_>>().join(
+        "
+",
+    );
+    let named = text.replacen(
+        "name: \"m1_ai\",",
+        "name: \"m1_ai\",\n    props: Some(\"props_test.ron\"),",
+        1,
+    );
+    assert_ne!(named, text);
+    std::fs::write(&file, named).unwrap();
+    list(&root, "a.ron", &entry("m1_ai", "Alpha", 1));
+    let state = || read_list(&root.0).remove(0).state;
+    let refused = |what: &str| match state() {
+        MapState::Broken(why) => assert!(why.contains("props_test.ron"), "{what}: {why}"),
+        MapState::Ready(_) => panic!("{what}: offered as playable"),
+    };
+    let good = std::fs::read_to_string(root.0.join("maps/m1/props_example.ron")).unwrap();
+    std::fs::write(&props, &good).unwrap();
+    assert!(matches!(state(), MapState::Ready(_)), "{:?}", state());
+    std::fs::write(&props, "not ron (").unwrap();
+    refused("no RON");
+    let at = good.find("cell: (").expect("a prop with a cell") + "cell: (".len();
+    let off = format!("{}9{}", &good[..at], &good[at..]);
+    std::fs::write(&props, off).unwrap();
+    refused("a prop off the map");
+    std::fs::remove_file(&props).unwrap();
+    refused("no file");
 }

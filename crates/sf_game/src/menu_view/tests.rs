@@ -782,63 +782,231 @@ fn the_picture_stands_beside_the_rows_on_a_big_window_and_is_left_out_on_a_small
     );
 }
 
-/// The squares of the picture tile its area: edges shared, no gap, no overlap, whatever the size.
+/// The corners of quad `i` of what was drawn, and its colour.
+fn quad(ui: &Ui, i: usize) -> (Rect, [u8; 4]) {
+    let v = ui.draw_list().quad_vertices(i);
+    let (a, b) = (v[0].pos, v[2].pos);
+    (Rect::new(a[0], a[1], b[0] - a[0], b[1] - a[1]), v[0].color)
+}
+
+/// One frame of the menu alone, as the HUD makes it; the item that was clicked.
+fn shown(ui: &mut Ui, m: &Menu, input: UiInput) -> Option<Item> {
+    begin_frame(ui, input, (2560, 1440), 1.0, true);
+    finish_frame(ui, input, Some(m))
+}
+
+/// The setup screen as it reaches the draw list. The ground of the chosen map is one quad, where the layout has the
+/// picture, with the texels the radar paints for that map. On it stands one square for each player: at that player's
+/// start cell and in the colour of that player's dots on the radar, in the standard colours and in the colour-blind
+/// set. The word "You" stands beside the square of player 0 and nowhere else. A press and a release of the left
+/// button on a row's Choose button give that row; the next frame shows its map, and a closed menu holds no picture.
 #[test]
-fn the_squares_of_the_picture_tile_without_gaps() {
-    for (fw, fh, w, h) in [
-        (220.0, 220.0, 48u32, 48u32),
-        (219.0, 219.0, 48, 48),
-        (301.0, 177.0, 48, 24),
-        (50.0, 50.0, 48, 48),
-    ] {
-        let frame = Rect::new(10.0, 20.0, fw, fh);
-        let fit = preview_fit(frame, w, h);
-        assert!(fit.2 > 0.0);
-        let first = preview_square(fit, 0, 0);
-        let last = preview_square(fit, w - 1, h - 1);
-        for gy in 0..h {
-            for gx in 0..w {
-                let r = preview_square(fit, gx, gy);
-                if gx + 1 < w {
-                    assert_eq!(r.right(), preview_square(fit, gx + 1, gy).x, "{fw}x{fh}");
-                }
-                if gy + 1 < h {
-                    assert_eq!(r.bottom(), preview_square(fit, gx, gy + 1).y, "{fw}x{fh}");
-                }
-            }
+fn the_setup_screen_draws_the_map_with_the_players_marks_and_a_click_chooses() {
+    use crate::settings::PaletteChoice;
+    let v = &look().skirmish.preview;
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    let mut hud = crate::hud::Hud::new(&assets);
+    let mut colours = Vec::new();
+    for choice in [PaletteChoice::Standard, PaletteChoice::ColourBlind] {
+        let mut m = ten_maps();
+        m.set_settings(Settings {
+            palette: choice,
+            ..Settings::default()
+        });
+        hud.set_owner_dots(crate::palette::minimap_dots(choice));
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        assert_eq!(shown(&mut ui, &m, UiInput::default()), None);
+        let model = m.model(fit(ui.screen(), ui.scale(), look())).unwrap();
+        let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| {
+            ui.measure(t).0
+        });
+        // The map of `fake_row` is 24 x 16 cells: the whole width inside the frame, centred in height.
+        let inner = lay.preview.expect("a picture").inset(1.0);
+        let cell = inner.w / 24.0;
+        let top = inner.y + (inner.h - 16.0 * cell) * 0.5;
+        let texels = |ui: &Ui, chosen: usize| {
+            let row = &m.map_rows()[chosen];
+            let mut radar = row.info().unwrap().preview.ground.clone();
+            radar.fit(
+                crate::radar_look::shipped(),
+                (inner.w, 16.0 * cell),
+                ui.scale(),
+            );
+            ui.map_texels().layer(0) == Some(&radar.image().rgba[..])
+        };
+        let quads = ui.draw_list().quad_count();
+        let maps: Vec<usize> = ui
+            .draw_list()
+            .quad_textures()
+            .enumerate()
+            .filter(|(_, t)| *t == sf_ui::Texture::Map)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(maps.len(), 1, "the ground is one quad");
+        let (ground, _) = quad(&ui, maps[0]);
+        for (got, want) in [
+            (ground.x, inner.x),
+            (ground.y, top),
+            (ground.w, inner.w),
+            (ground.h, 16.0 * cell),
+        ] {
+            assert!((got - want).abs() <= 0.51, "{ground:?} in {inner:?}");
         }
-        // Inside the frame, centred on the shorter side.
-        assert!(
-            first.x >= frame.x - 0.5 && first.y >= frame.y - 0.5,
-            "{fw}x{fh}"
+        assert!(texels(&ui, 0) && !texels(&ui, 1), "the chosen map's ground");
+        // The marks, over the ground: player 0 on cell (2, 13), player 1 on (21, 2).
+        let mark = f32::from(v.mark_px);
+        let marks: Vec<(Rect, [u8; 4])> = (maps[0] + 1..quads)
+            .filter(|&i| {
+                // Plain squares only, no letters: their corners read one texel.
+                let v = ui.draw_list().quad_vertices(i);
+                v[0].uv == v[2].uv
+            })
+            .map(|i| quad(&ui, i))
+            .filter(|(r, _)| (r.w, r.h) == (mark, mark) && inside(inner, *r))
+            .collect();
+        let want = [(0u8, 2.0f32, 13.0f32), (1, 21.0, 2.0)].map(|(player, x, y)| {
+            let at = |c: f32| (c - mark * 0.5).round();
+            let (cx, cy) = (inner.x + (x + 0.5) * cell, top + (y + 0.5) * cell);
+            (
+                Rect::new(at(cx), at(cy), mark, mark),
+                hud.owner_dot(player).to_array(),
+            )
+        });
+        assert_eq!(marks, want, "{choice:?}");
+        colours.extend(marks.iter().map(|m| m.1));
+        // The own start is named: right beside its square.
+        let you: Vec<Rect> = ui
+            .texts()
+            .filter(|(t, _)| *t == v.you)
+            .map(|(_, r)| r)
+            .collect();
+        assert_eq!(you.len(), 1);
+        let gap = you[0].x - want[0].0.right();
+        assert!((0.0..12.0).contains(&gap), "{:?} {:?}", you[0], want[0].0);
+        let middle = you[0].center().1 - want[0].0.center().1;
+        assert!(middle.abs() < mark, "{:?} {:?}", you[0], want[0].0);
+        assert!(inside(inner, you[0]));
+
+        // A press on Choose of the second map is no click yet; the release is.
+        let (rect, _) = controls(&model, &lay)
+            .into_iter()
+            .find(|(_, i)| *i == Item::PickMap(1))
+            .unwrap();
+        let over = UiInput {
+            cursor: Some(rect.center()),
+            ..UiInput::default()
+        };
+        let press = UiInput {
+            down: [true, false, false],
+            pressed: [true, false, false],
+            ..over
+        };
+        let release = UiInput {
+            released: [true, false, false],
+            ..over
+        };
+        assert_eq!(shown(&mut ui, &m, press), None);
+        assert_eq!(shown(&mut ui, &m, release), Some(Item::PickMap(1)));
+        assert_eq!(shown(&mut ui, &m, over), None);
+        m.handle(Event::Click(Item::PickMap(1)));
+        shown(&mut ui, &m, over);
+        assert!(m.chosen_map() == Some(1) && ui.map_texels().len() == 1);
+        let mut second = m.map_rows()[1].info().unwrap().preview.ground.clone();
+        second.fit(
+            crate::radar_look::shipped(),
+            (inner.w, 16.0 * cell),
+            ui.scale(),
         );
-        assert!(last.right() <= frame.right() + 0.5 && last.bottom() <= frame.bottom() + 0.5);
+        assert_eq!(ui.map_texels().layer(0), Some(&second.image().rgba[..]));
+        m.handle(Event::Click(Item::Back));
+        shown(&mut ui, &m, over);
+        assert!(ui.map_texels().is_empty(), "freed with the screen");
+    }
+    // The human is red and the computer blue on the radar, and the second set is another one.
+    assert_eq!(colours[0], [230, 70, 60, 255]);
+    assert_eq!(colours[1], [70, 130, 240, 255]);
+    assert_ne!(colours[..2], colours[2..]);
+}
+
+/// The word goes to the left of the square of a player who starts at the east edge, and stays on the picture.
+#[test]
+fn the_word_at_the_own_start_stays_on_the_picture() {
+    let v = &look().skirmish.preview;
+    let map = sf_data::map::generate::generate_cells(24, 24, 1);
+    for (x, y) in [(0, 0), (23, 0), (0, 23), (23, 23), (12, 12)] {
+        let picture = MapPreview::new(&map, vec![(0, x, y)]);
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        ui.begin_frame(UiInput::default(), (400, 400), 1.0);
+        let frame = Rect::new(50.0, 60.0, 220.0, 220.0);
+        draw_preview(&mut ui, look(), frame, &picture, None);
+        ui.end_frame();
+        let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
+        assert!(inside(frame, at), "({x}, {y}): {at:?}");
+        let start = frame.x + 1.0 + (x as f32 + 0.5) * 218.0 / 24.0;
+        assert_eq!(at.x < start, x == 23, "({x}, {y}): {at:?}");
     }
 }
 
-/// The setup screen is drawn with the menu's own widgets: a frame draws, the picture's squares and a start place
-/// for each player reach the draw list, and a click on a row's Choose button gives its item.
+/// The positions `scripts/menus_e2e.py` clicks at, at UI scale 1 in 1280 x 720 (the script runs on Linux by hand, so a
+/// changed menu shows here first): the buttons of the start menu and the pause menu, and the setup screen with the
+/// five shipped maps.
 #[test]
-fn the_setup_screen_draws_and_a_click_on_choose_gives_its_item() {
-    let mut m = ten_maps();
-    let mut ui = Ui::new(UiConfig::default());
-    let real = UiInput::default();
-    begin_frame(&mut ui, real, (2560, 1440), 1.0, true);
-    finish_frame(&mut ui, real, Some(&m));
-    let model = m.model(fit(ui.screen(), ui.scale(), look())).unwrap();
-    assert!(model.preview.is_some());
-    assert!(!ui.text_boxes().is_empty());
-    // A press and release on the first Choose button.
-    let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| {
-        ui.measure(t).0
-    });
-    let (rect, _) = controls(&model, &lay)
-        .into_iter()
-        .find(|(_, i)| *i == Item::PickMap(0))
-        .unwrap();
-    let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-    assert_eq!(hit(&model, &lay, x, y), Some(Item::PickMap(0)));
-    let _ = &mut m;
+fn the_clicks_of_the_end_to_end_script_meet_their_buttons() {
+    let l = look();
+    let win = screen(1280, 720);
+    let at = |m: &Menu, x: f32, y: f32| {
+        let model = m.model(fit(win, 1.0, l)).unwrap();
+        hit(&model, &layout(&model, l, win, 1.0, &measure(1.0)), x, y)
+    };
+    let mut m = menu();
+    m.open_start();
+    let start = [
+        Item::StartMatch,
+        Item::StartAiMatch,
+        Item::CycleAiLevel,
+        Item::StartSandbox,
+        Item::OpenSaves,
+        Item::WatchLast,
+        Item::OpenSettings,
+        Item::Quit,
+    ];
+    let mut p = menu();
+    p.open_pause();
+    let pause = [
+        Item::Resume,
+        Item::QuickSave,
+        Item::OpenSaves,
+        Item::Restart,
+        Item::OpenSettings,
+        Item::MainMenu,
+        Item::Quit,
+    ];
+    // `button_y` of the script.
+    let y = |n: usize, i: usize| ((720 - (18 + 36 + 8 + n * 46 - 8 + 18)) / 2 + 81 + i * 46) as f32;
+    for (menu, items) in [(&m, &start[..]), (&p, &pause[..])] {
+        for (i, item) in items.iter().enumerate() {
+            assert_eq!(at(menu, 640.0, y(items.len(), i)), Some(*item));
+        }
+    }
+    m.handle(Event::Click(Item::StartAiMatch));
+    m.set_map_rows(
+        (1..6)
+            .map(|i| fake_row(&format!("m{i}"), &format!("Map {i}"), (96, 96), 2))
+            .collect(),
+    );
+    // SKIRMISH of the script.
+    for (x, y, item) in [
+        (600.0, 252.0, Item::CycleAiLevel),
+        (758.0, 286.0, Item::PickMap(0)),
+        (758.0, 320.0, Item::PickMap(1)),
+        (758.0, 422.0, Item::PickMap(4)),
+        (268.0, 510.0, Item::StartSkirmish),
+        (1012.0, 510.0, Item::Back),
+    ] {
+        assert_eq!(at(&m, x, y), Some(item), "({x}, {y})");
+    }
 }
 
 /// The name of the chosen map stands under the picture when the rows are tall enough to hold both; it never
