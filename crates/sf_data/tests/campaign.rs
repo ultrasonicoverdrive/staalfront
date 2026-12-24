@@ -63,9 +63,11 @@ fn to_ron(c: &Campaign) -> String {
     );
     for m in &c.missions {
         o += &format!(
-            "(id: {:?}, title: {:?}, mission: {}, briefing: {:?}, unlocks: {}, planned_unlocks: {}, full_roster: {}),",
+            "(id: {:?}, title: {:?}, place: {:?}, about: {:?}, mission: {}, briefing: {:?}, unlocks: {}, planned_unlocks: {}, full_roster: {}),",
             m.id,
             m.title,
+            m.place,
+            m.about,
             opt(&m.mission),
             m.briefing,
             list(&m.unlocks),
@@ -97,8 +99,121 @@ fn the_shipped_campaign_loads_and_checks() {
     for (i, m) in c.missions.iter().enumerate() {
         assert_eq!(m.id, format!("F1-M{:02}", i + 1));
         assert!(root().join(&m.briefing).is_file(), "{}", m.briefing);
-        assert_eq!(m.mission, None, "no F1 mission file exists yet");
     }
+}
+
+/// WP12.8-6: the campaign names exactly the mission files that are there. The file of mission `nn` is
+/// `assets/missions/f1_mnn.ron`; the day it lands, its row in `f1.ron` must name it (and [`Campaign::check`] loads it).
+#[test]
+fn every_mission_that_has_a_file_is_named_and_no_other() {
+    let c = shipped();
+    for (i, m) in c.missions.iter().enumerate() {
+        let file = format!("assets/missions/f1_m{:02}.ron", i + 1);
+        let want = root().join(&file).is_file().then(|| file.clone());
+        assert_eq!(
+            m.mission, want,
+            "{}: change its `mission:` line in assets/campaigns/f1.ron",
+            m.id
+        );
+    }
+}
+
+/// WP12.8-6: what the campaign screen says of each mission, pinned.
+#[test]
+fn the_places_and_the_lines_about_the_missions_are_pinned() {
+    let c = shipped();
+    let lines: Vec<(&str, &str)> = c
+        .missions
+        .iter()
+        .map(|m| (m.place.as_str(), m.about.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                "Road junction in the border farmland",
+                "A garrison is cut off. Build a small base, clear the junction and keep the relay road open."
+            ),
+            (
+                "Relay compound by the drainage channel",
+                "A relay sends false orders. Bring a small team in unseen and silence it."
+            ),
+            (
+                "The long valley road",
+                "Bring a convoy with fuel and field radios through the valley to the forward garrison."
+            ),
+            (
+                "Rail switchyard under the ridge",
+                "Hold the yard until the demolition teams have cut the enemy's rail line."
+            ),
+            (
+                "Dry farmland south of the fort",
+                "Half of the fort is timber and canvas. Find out what is real and strike there."
+            ),
+            (
+                "The valley below the dam",
+                "The dam is giving way. Bring the engineers and the garrison out before the road is gone."
+            ),
+            (
+                "Sensor station on the coast",
+                "Blind the station that watches the coast while a second force draws its guards away."
+            ),
+            (
+                "Plateau at North Ridge",
+                "Hold the plateau through the night, with little ore, until the relief column comes."
+            ),
+            (
+                "Foundry at the edge of Black Basin",
+                "Burn the fuel depot first, then stop the yard that builds the enemy's armour."
+            ),
+            (
+                "Command centre in Black Basin",
+                "Take the regional command centre and save its archive before it is erased."
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_mission_needs_a_place_and_one_line_about_it() {
+    use sf_data::campaign::{MAX_ABOUT, MAX_PLACE};
+    assert_eq!((MAX_PLACE, MAX_ABOUT), (40, 100));
+    let place = |text: String| {
+        let mut c = shipped();
+        c.missions[1].place = text;
+        Campaign::from_ron(&to_ron(&c)).map(|_| ())
+    };
+    let about = |text: String| {
+        let mut c = shipped();
+        c.missions[1].about = text;
+        Campaign::from_ron(&to_ron(&c)).map(|_| ())
+    };
+    assert_eq!(message(place(" ".into())), "mission F1-M02 place is empty");
+    assert_eq!(message(about("".into())), "mission F1-M02 about is empty");
+    assert_eq!(
+        message(about("one\ntwo".into())),
+        "mission F1-M02 about must be one line"
+    );
+    assert!(place("x".repeat(40)).is_ok() && about("x".repeat(100)).is_ok());
+    assert_eq!(
+        message(place("x".repeat(41))),
+        "mission F1-M02 place is longer than 40 characters"
+    );
+    assert_eq!(
+        message(about("x".repeat(101))),
+        "mission F1-M02 about is longer than 100 characters"
+    );
+    // A file without them is refused, not shown with a hole in it.
+    let text = to_ron(&shipped()).replacen("place: ", "plaats: ", 1);
+    assert!(Campaign::from_ron(&text).is_err());
+}
+
+#[test]
+fn a_mission_is_found_by_its_id() {
+    let c = shipped();
+    assert_eq!(c.index_of("F1-M01"), Some(0));
+    assert_eq!(c.index_of("F1-M10"), Some(9));
+    assert_eq!(c.index_of("F1-M11"), None);
 }
 
 #[test]
