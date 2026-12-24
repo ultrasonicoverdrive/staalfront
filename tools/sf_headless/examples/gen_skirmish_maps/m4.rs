@@ -66,7 +66,7 @@ pub fn layout() -> Layout {
         w: W,
         h: H,
         symmetry: SYMMETRY,
-        base_a: Rect::new(30, 65, 67, 95),
+        base_a: Rect::new(30, 66, 67, 95),
         centre_a: CENTRE_A,
         centre_b: Layout::centre_image(SYMMETRY, W, H, CENTRE_A),
         own_ore: OWN_ORE.to_vec(),
