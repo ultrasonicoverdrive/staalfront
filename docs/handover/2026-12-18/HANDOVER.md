@@ -137,9 +137,9 @@ In order; reorder only with the owner.
    700 (old saves and replays are then refused; it also switches on the
    ignored earn test of WP0.14).
 3. **Infantry 11.13.** First package: `notes/buildplan-11.13a-infantry-first-cut.md`,
-   which also gives the new order of the packages. 11.13a was started on
-   23-12-2026, ahead of the rules packages, because the owner puts the
-   picture first; 11.13c and 11.13b follow in the order of section 2. The
+   which also gives the new order of the packages. They go ahead of the rules
+   packages, because the owner puts the picture first. 11.13a (#308) and
+   11.13c (#315) are done; 11.13b follows in the order of section 2. The
    packages after those keep their place in this queue. Behind it: plan
    `notes/infantry-11.13-plan.md`, amended by
    `notes/ideas-fyrox.md` §1: 11.13d is a stateless cross-fade that can be
@@ -201,10 +201,9 @@ In order; reorder only with the owner.
   game-tests)`, up to 35 min; on PRs the lint and test jobs run on Linux only
   (10 to 15 min). A PR starts 16 jobs, `main` 30, and about 20 run at once:
   weigh that before adding a group.
-- Left from the review of #300 for part 2: `check_ci_groups.py` accepts
-  `shell: bash {0}` (no pipefail) and does not pin the `os` line of `test`;
-  say where a builder adds a `[[test]]` that a new sf_game program must be
-  named in `ci.yml`.
+- Left from the review of #300: say where a builder adds a `[[test]]` that a
+  new sf_game program must be named in `ci.yml` (check first whether #312
+  did it).
 - AI waves leave in a straggle since the wide bodies (1 to 9 cells);
   accepted, but no tuning package is planned yet (B3).
 - A shipyard whose exit is not on water is accepted; no test checks that a
@@ -295,9 +294,10 @@ measurements without it.
   other's PR text.
 - A new CI scenario also needs a line in
   `tools/sf_headless/tests/save_game.rs`.
-- `docs/progress.md` conflicts on nearly every merge: keep both sides.
-- Commit trailers name the model that ran. PR bodies end with the Claude
-  Code line.
+- `docs/progress.md`: builders do not edit it (section 1). If an older branch
+  still conflicts there, keep both sides.
+- Commit trailers name Claude Code, never a model. PR bodies end with the
+  Claude Code line.
 
 PR by PR into `main`, each with the review gate; no join branch.
 
@@ -354,7 +354,6 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 - `CLAUDE.md` and `.claude/agents/*` are not edited until the owner has
   read the proposed diff (seven proposals at the end of closed PR #271;
   WP0.107).
-- Do not touch `wp/11.7f-1-rifleman-role` until 11.13a is in `main`.
 - This project never runs on the home server.
 - Talk to the owner in Dutch; the repo is in English.
 - Downloads need the owner's yes. Do not change security settings. Do not
@@ -374,8 +373,8 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `buildplan-11.18c-ground.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
-| Build plans that are done | `buildplan-11.13c-infantry-rig.md`, `buildplan-0.117-split-sf-game.md` (measured, not carried out), `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md` (order of the packages), `buildplan-11.13b-infantry-roles.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md` (G6 to G8), `buildplan-11.18-look-2026.md`, `buildplan-11.18c-ground.md` (c2, c4, c5), `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md` (j4b) |
+| Build plans that are done | `buildplan-11.13c-infantry-rig.md`, `buildplan-11.18ab-light-haze.md` (open points in section 2, item 3), `buildplan-11.11j4a-round2-and-harvester-load.md`, `buildplan-11.17g-i.md`, `buildplan-0.114f-ci-job-times.md`, `buildplan-0.117-split-sf-game.md` (measured, not carried out), `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |

@@ -549,7 +549,7 @@ WP11.7f-0; the 7-joint trial rig before).
   player does not see is not in the book, so its shot starts nothing, whatever `shown` holds); a shot **wins over walking** (one clip drives the whole body, there are no layers
   yet, and the shot is what the player reads at a distance); a unit that **stands still** then holds the last frame
   of the clip, its aim, until `fire_hold_seconds` (1.2) after the shot, so it does not look around between two shots of
-  a fight; one that walks does not, its legs go at once; *die* beats everything.
+  a fight; one that walks does not: its legs go as soon as the clip ends; *die* beats everything.
 - **Death**: a unit destroyed **without a wreck** (the sim's `Death` has `wreck: None`, not a structure;
   today only infantry, whose size is under `wreck_min_size`) stays in the picture, plays `die` once and
   holds its last frame for `die_hold_seconds` (4 s), then goes. Before this WP such a unit vanished at
