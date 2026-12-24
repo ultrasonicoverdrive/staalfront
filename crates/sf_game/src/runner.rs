@@ -2987,7 +2987,8 @@ impl Runner {
                         }
                         println!("look reloaded: {}", path.display());
                     }
-                    Ok(Change::Decal(mut look)) => {
+                    Ok(Change::Decal(look)) => {
+                        let mut look = *look;
                         let assets = ctx.assets().root();
                         look.enabled = look.enabled && self.options.decals;
                         if self.options.decals_full {
