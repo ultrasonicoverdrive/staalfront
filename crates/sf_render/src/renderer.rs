@@ -2910,7 +2910,7 @@ impl Renderer {
     }
 
     /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
-    /// Returns 13 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
+    /// Returns 14 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
     pub fn terrain_splat_bytes(&self) -> u64 {
         self.terrain.as_ref().map_or(0, |t| t.splat_bytes())
     }

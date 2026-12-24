@@ -72,7 +72,7 @@
             // Ore dust on the cracked earth under the stones and where they lay.
             dust_tint: (1.24, 0.90, 0.73), dust_amount: 0.45,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
-            specular: (0.06, 0.042, 0.026),
+            specular: (0.06, 0.042, 0.026), min_roughness: 0.45,
         ),
     ),
     looks: [
@@ -139,13 +139,20 @@
             soft_near: 0.12, soft_far: 0.45, height_pull: 0.25,
             far_blur: 0.2, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             dust_tint: (1.12, 1.08, 1.0), dust_amount: 0.6,
-            specular: (0.04, 0.036, 0.03),
+            specular: (0.04, 0.036, 0.03), min_roughness: 0.45,
         ),
         lanes: (
             lane_m: 6.0, gauge_m: 2.1, band_m: 0.5, rim_m: 0.45, depth: 0.42,
             wobble_m: 1.0, broken: 0.85, streak: 0.24,
             worn_tint: (1.16, 1.16, 1.15), worn_rough: 0.85,
             damp_tint: (0.70, 0.68, 0.68), damp_m: 1.9,
+            // Wet places (WP11.18c2): where the slow noise of the road is low it is soaked, its ruts dark and shining,
+            // with water in the low places of the strip. Mud is dragged in over mud_m from both sides. `lift` makes the
+            // dry road lighter by what these take, so that its mean stays 15 dE from trodden earth.
+            lift: 1.06,
+            soaked_until: 0.25, dry_from: 0.40, water_from: 0.50, water_full: 0.62,
+            wet_tint: (0.58, 0.57, 0.58), wet_rough: 0.16,
+            mud_m: 1.6, mud_tint: (0.66, 0.61, 0.56), mud_amount: 0.75,
         ),
     ),
     // Rock (WP11.18c3): tumbled slabs and rubble (rock_*.png) with some earth in the gaps; at the foot the slabs go first
@@ -158,7 +165,12 @@
             soft_near: 0.04, soft_far: 0.35, height_pull: 0.10,
             far_blur: 0.2, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             dust_tint: (0.55, 0.52, 0.50), dust_amount: 0.8,
-            specular: (0.018, 0.016, 0.013),
+            specular: (0.018, 0.016, 0.013), min_roughness: 0.45,
+        ),
+        // Seams of dark damp earth, 5 to 10 m apart, with moss beside them (WP11.18c2); `lift` keeps the mean.
+        seams: (
+            half: 0.05, soft: 0.10, gone: 0.70, lift: 1.05, roughness: 0.45,
+            moss_tint: (0.66, 0.78, 0.45), moss_amount: 0.75, moss_reach: 0.34,
         ),
     ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
@@ -187,11 +199,20 @@
             vary_fine_share: 0.4,
             vary_cool: (0.84, 0.92, 0.98),
             vary_warm: (1.36, 1.19, 0.96),
+            // The fields fade out where this share of the ground is ore, road or rock.
+            field_end: 0.35,
         ),
         // The border between two layers is torn by two noises, most where a layer weighs half.
         fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0),
         // What mud leaves of the light it reflects: with all of it the wet mud mirrors the blue sky and reads as slate.
         mud_sheen: (0.55, 0.36, 0.22),
+        // Puddles on trodden ground (WP11.18c2): one or none in every cell of a turned grid, from this wear on; never on
+        // more than 4 % of 16 x 16 m. No rain falls: they are what is left of it.
+        puddles: (
+            cell_m: 8.0, share: 0.5, wear_from: 0.27, wear_full: 0.38,
+            half_min_m: 0.6, half_max_m: 1.25, width: 0.6, low_pull: 0.5,
+            tint: (0.60, 0.58, 0.57), roughness: 0.12, sheen: (0.90, 0.84, 0.76), rim: 0.55,
+        ),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
     // map from the weight mask, drawn only while the splat above is active. Lengths are metres.

@@ -90,9 +90,9 @@ struct TerrainParams {
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
     // The grounds that lie over the grass family (ore WP11.11j4a, road and rock WP11.18c3): 0 = each is drawn as any
-    // other type. How far the wheel bands of a road wander, metres.
+    // other type. How much lighter the dry road is drawn, so that its wet and muddy places leave its mean as it was.
     ground_on: u32,
-    lane_wobble: f32,
+    lane_lift: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -113,10 +113,11 @@ struct TerrainParams {
     splat_detail_until_m: f32,
     splat_far_scale: f32,
     splat_far_amount: f32,
-    splat_vary_freq: f32,
+    // The share of a pixel's ground that is ore, road or rock from which nothing of the fields is left.
+    splat_field_end: f32,
     splat_vary_amount: f32,
-    // How much of the wheel bands is worn away here and there, and how strong the streaks along them are.
-    lane_broken: f32,
+    // How much mud lies along the sides of a road, and how strong the streaks along its lanes are.
+    lane_mud_amount: f32,
     lane_streak: f32,
     splat_far_mean: array<vec4<f32>, 5>,
     // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
@@ -129,11 +130,10 @@ struct TerrainParams {
     //   f0    specular colour of its stones, and the number of texels a metre
     //   far   calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
     //         pixel) where that starts and 1 / the footprints it takes
-    //   laid  lattice points per metre of the noise that picks the offset of the tile, the slow light and dark (lattice
-    //         points per metre, amount), and its layer of the texture arrays
+    //   laid  lattice points per metre of the noise that picks the offset of the tile, the least roughness, the amount of
+    //         the slow light and dark, and its layer of the texture arrays
     grounds: array<vec4<f32>, 18>,
-    // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
-    // of the warm end (w: its share).
+    // The fields of the splat: colour factor of the cool end and of the warm end.
     splat_cool: vec4<f32>,
     splat_warm: vec4<f32>,
     // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
@@ -145,6 +145,23 @@ struct TerrainParams {
     lane_band: vec4<f32>,
     lane_worn: vec4<f32>,
     lane_damp: vec4<f32>,
+    // Puddles on trodden ground: a grid of places (1 / its cell in metres, the share that holds one), and the wear from
+    // which they come and are whole; half their length (least, most), their width over it, the pull of low ground; the
+    // colour factor and roughness of the water; what it leaves of the light it reflects, and how dark its damp rim is.
+    wet_where: vec4<f32>,
+    wet_shape: vec4<f32>,
+    wet_look: vec4<f32>,
+    wet_sheen: vec4<f32>,
+    // A soaked stretch of road: colour factor and roughness; the slow noise under which it is soaked (all, none) and how
+    // low the ground lies where water stands (first, all). Mud dragged in from its sides: colour factor and 1 / metres.
+    lane_wet: vec4<f32>,
+    lane_soak: vec4<f32>,
+    lane_mud: vec4<f32>,
+    // The seams of rock: half their width and its softness (in slow noise), how many stones are gone there, how much
+    // lighter the rest is; the moss along them (colour factor, amount); the roughness of a seam and how far moss reaches.
+    seam: vec4<f32>,
+    seam_moss: vec4<f32>,
+    seam_wet: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -219,7 +236,8 @@ fn ground_visibility(world: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
 @group(1) @binding(10) var wear_map: texture_2d<f32>;
 @group(1) @binding(11) var splat_mask_sampler: sampler;
 // Where the road runs (WP11.18c3, sf_render::road_map), one texel a metre: how far inside its edge (R, -2 to 2 m), how
-// far from the middle of its lane (G, 0 to 4 m) and which way that grows (BA).
+// far from the middle of its lane (G, 0 to 4 m) and which way that grows (BA). The length of that way says how much of
+// the wheel bands is left: 0 where the road has no one direction (a crossing, a yard), LANE_WORN where they are worn away.
 @group(1) @binding(12) var road_map: texture_2d<f32>;
 
 struct VertexIn {
@@ -409,8 +427,9 @@ struct SplatEval {
     rough: f32,
     height: f32,
     detail_fade: f32,
-    // The share of mud in what is seen.
+    // The share of mud in what is seen, and of standing water.
     mud: f32,
+    wet: f32,
 };
 
 // How far the detail of the ground has faded to its mean colour with the distance: 0 near, 1 far.
@@ -426,11 +445,40 @@ fn torn(share: f32, push: f32) -> f32 {
     return clamp(share + push * share * (1.0 - share), 0.0, 1.0);
 }
 
+// A puddle on ground worn by `wear` at `p`, where the tile lies at `height`: x the water, y the damp rim round it. Every
+// cell of a turned grid holds one or none, whole inside the cell, so no stretch of ground has many
+// (`the_wet_places_stay_few`).
+fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
+    let q = vec2<f32>(dot(p, vec2<f32>(0.891, 0.454)), dot(p, vec2<f32>(-0.454, 0.891))) * params.wet_where.x;
+    let cell = vec2<i32>(floor(q));
+    let size = smoothstep(params.wet_where.z, params.wet_where.w, wear);
+    if (size <= 0.01 || hash_cell(cell + vec2<i32>(101, 7)) >= params.wet_where.y) {
+        return vec2<f32>(0.0);
+    }
+    let a = hash_cell(cell + vec2<i32>(13, 211));
+    let b = hash_cell(cell + vec2<i32>(57, -90));
+    let half_long = mix(params.wet_shape.x, params.wet_shape.y, hash_cell(cell + vec2<i32>(-31, 44))) * size;
+    // The rim ends at PUDDLE_RIM times the half length: that much room is kept to the sides of the cell.
+    let room = max(0.5 - PUDDLE_RIM * params.wet_shape.y * params.wet_where.x, 0.0);
+    let at = (fract(q) - vec2<f32>(0.5) - (vec2<f32>(a, b) * 2.0 - vec2<f32>(1.0)) * room) / params.wet_where.x;
+    let turn = 6.2831853 * fract(a * 7.0 + b * 3.0);
+    let along = vec2<f32>(cos(turn), sin(turn));
+    let off = vec2<f32>(dot(at, along), dot(at, vec2<f32>(-along.y, along.x)) / params.wet_shape.z);
+    let t = 1.0 - length(off) / half_long + params.wet_shape.w * (0.45 - height);
+    return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.35, 0.1, t));
+}
+const PUDDLE_RIM: f32 = 1.6;
+
+// The grass family at `world_xz`. `wear` is how trodden the ground is, `slow` the slow noise of the fields and `keep` how
+// much of the fields shows (0 under ore, road and rock).
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
     dpx: vec2<f32>,
     dpy: vec2<f32>,
+    wear: f32,
+    slow: f32,
+    keep: f32,
 ) -> SplatEval {
     let mask_size = vec2<f32>(params.splat_mask_w, params.splat_mask_h);
     let mask_uv = world_xz / mask_size;
@@ -438,14 +486,18 @@ fn eval_splat(
     let green = max(1.0 - (mask.r + mask.g + mask.b + mask.a), 0.0);
     var w5 = array<f32, 5>(green, mask.r, mask.g, mask.b, mask.a);
 
-    let wear = textureSampleLevel(wear_map, splat_mask_sampler, mask_uv, 0.0).r;
     if (wear > 0.0) {
-        let mud_t = smoothstep(params.splat_wear_mud_start, 1.0, wear);
-        let earth_t = clamp(wear / max(params.splat_wear_mud_start, 0.01), 0.0, 1.0);
+        // Trodden grass dries first, then the earth comes through; only wear over the mud start makes mud.
+        let start = max(params.splat_wear_mud_start, 0.01);
+        let tired = w5[0] * clamp(wear / (0.4 * start), 0.0, 1.0);
+        w5[0] = w5[0] - tired;
+        w5[1] = w5[1] + tired;
+        let earth_t = smoothstep(0.15 * start, 0.9 * start, wear);
         let strip = (w5[0] + w5[1]) * earth_t;
         w5[0] = w5[0] * (1.0 - earth_t);
         w5[1] = w5[1] * (1.0 - earth_t);
         w5[2] = w5[2] + strip;
+        let mud_t = smoothstep(start, 1.0, wear);
         w5[0] = w5[0] * (1.0 - mud_t);
         w5[1] = w5[1] * (1.0 - mud_t);
         w5[2] = w5[2] * (1.0 - mud_t);
@@ -498,6 +550,7 @@ fn eval_splat(
         out.rough = 1.0;
         out.height = fh;
         out.mud = 0.0;
+        out.wet = 0.0;
         return out;
     }
 
@@ -592,19 +645,24 @@ fn eval_splat(
         det_h = 0.5;
     }
 
-    if (params.splat_vary_amount > 0.0) {
-        let v = mix(
-            value_noise(world_xz * params.splat_vary_freq),
-            value_noise(world_xz * params.splat_cool.w + vec2<f32>(41.0, 3.0)),
-            params.splat_warm.w,
-        );
+    if (params.splat_vary_amount * keep > 0.0) {
+        let v = slow;
         // Nothing in the middle of the noise. Only green grass goes to the cool, dark end: dark earth or dry grass
         // would come too near the uniforms (tests/terrain_readability.rs). Bare ground takes no warm end
         // either: earth would come near the colour of a road.
         let one = vec3<f32>(1.0);
         let cool = mix(one, params.splat_cool.rgb, clamp(1.0 - 2.0 * v, 0.0, 1.0) * det_green);
         let warm = mix(one, params.splat_warm.rgb, clamp(2.0 * v - 1.0, 0.0, 1.0) * det_grass);
-        det_alb = det_alb * mix(one, cool * warm, params.splat_vary_amount);
+        det_alb = det_alb * mix(one, cool * warm, params.splat_vary_amount * keep);
+    }
+
+    out.wet = 0.0;
+    if (wear > params.wet_where.z) {
+        let w = puddle(world_xz, wear, det_h);
+        det_alb = det_alb * mix(vec3<f32>(1.0), params.wet_look.rgb, max(w.x, w.y * params.wet_sheen.w));
+        det_rough = mix(det_rough, params.wet_look.w, w.x);
+        det_nxz = det_nxz * (1.0 - w.x);
+        out.wet = w.x * (1.0 - detail_fade);
     }
 
     out.albedo = mix(det_alb, far_alb, detail_fade);
@@ -616,6 +674,7 @@ fn eval_splat(
 
 // The numbers of the grounds that lie over the grass family: see `grounds` in TerrainParams.
 const GROUND_ROAD: u32 = 1u;
+const GROUND_ROCK: u32 = 2u;
 const G_EDGE: u32 = 0u;
 const G_SOFT: u32 = 1u;
 const G_DUST: u32 = 2u;
@@ -654,14 +713,18 @@ const GROUND_COVERS_ALL: f32 = 1.1;
 
 struct GroundEval {
     albedo: vec3<f32>,
+    // How high the tile lies here, 0..1.
+    height: f32,
+    // Standing water, 0..1.
+    wet: f32,
     // How much of the pixel is this ground, 0..1; the rest is the earth under it.
     cover: f32,
     nxz: vec2<f32>,
     rough: f32,
 };
 
-// The ground `g` where `fill` of its stones lie: a stone shows while its rank is under the fill.
-fn eval_ground(g: u32, p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> GroundEval {
+// The ground `g` where `fill` of its stones lie: a stone shows while its rank is under the fill. `slow` is its slow noise.
+fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> GroundEval {
     let uv = p * params.splat_inv_tile;
     let far_num = ground_num(g, G_FAR);
     let laid = ground_num(g, G_LAID);
@@ -704,33 +767,55 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) 
     let test_rank = smoothstep(-soft, soft, fill - nr.a + soft_num.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
     // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
     out.cover = max(test_rank, smoothstep(1.0, GROUND_COVERS_ALL, fill));
-    let v = value_noise(p * laid.y) * 2.0 - 1.0;
-    out.albedo = c.rgb * (1.0 + laid.z * v);
+    out.albedo = c.rgb * (1.0 + laid.z * (slow * 2.0 - 1.0));
+    out.height = c.a;
+    out.wet = 0.0;
     out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, far_num.y, far);
     out.rough = nr.b;
     return out;
 }
 
-// What wheels made of a road (WP11.18c3), at `lane` metres from the middle of its lane, `away` pointing from that
-// middle: two worn, slightly sunken bands with streaks along them, and a darker damp strip between them.
-fn wear_lanes(road: GroundEval, p: vec2<f32>, lane: f32, away: vec2<f32>) -> GroundEval {
+// What the channels of the road map hold; the same names in sf_render::road_map (a test compares).
+const EDGE_M: f32 = 2.0;
+const LANE_M: f32 = 4.0;
+const LANE_WORN: f32 = 0.3;
+
+// What wheels and rain made of a road (WP11.18c3, WP11.18c2), `way` its texel of the road map: two worn, slightly sunken
+// bands with streaks along them and a darker damp strip between them. Where `slow` is low the road is soaked: the bands are
+// dark wet ruts and water stands in the low places of the strip. Mud lies along the sides, pushed about by `ragged`.
+fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged: f32) -> GroundEval {
     var out = road;
-    // The bands wander a little and are worn away here and there.
-    let slow = value_noise(p * 0.31 + vec2<f32>(3.0, 47.0));
-    let at = lane + params.lane_wobble * (slow - 0.5);
-    let kept = 1.0 - params.lane_broken * smoothstep(0.45, 0.85, value_noise(p * 0.23 + vec2<f32>(71.0, 9.0)));
-    let off = at - params.lane_band.x;
+    let one = vec3<f32>(1.0);
+    // The bands wander and are worn away here and there: that is in the map.
+    let lane = way.g * LANE_M;
+    let away = way.ba * 2.0 - 1.0;
+    let left = min(length(away), 1.0);
+    let runs = smoothstep(0.05, LANE_WORN, left);
+    let kept = max(left - LANE_WORN, 0.0) / (1.0 - LANE_WORN);
+    let off = lane - params.lane_band.x;
     let rim = clamp((abs(off) - params.lane_band.y) / params.lane_band.z, 0.0, 1.0);
     let band = (1.0 - rim * rim * (3.0 - 2.0 * rim)) * kept;
     // Long along the lane and narrow across it: the noise is read across by the distance to the middle.
-    let streak = value_noise(vec2<f32>(at * 9.0, (p.x + 0.37 * p.y) * 0.45)) - 0.5;
+    let streak = (value_noise(vec2<f32>(lane * 9.0, (p.x + 0.37 * p.y) * 0.45)) - 0.5) * runs;
     let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow);
-    out.albedo = out.albedo * mix(vec3<f32>(1.0), params.lane_worn.rgb, band) * (1.0 + params.lane_streak * streak)
-        * mix(vec3<f32>(1.0), params.lane_damp.rgb, damp);
+    // Soaked in short stretches, and the lower of the two ruts more than the other: water lies in few places
+    // (`the_wet_places_stay_few`).
+    let soaked = (1.0 - smoothstep(params.lane_soak.x, params.lane_soak.y, slow))
+        * smoothstep(0.5, 0.65, value_noise(p * 0.4 + vec2<f32>(19.0, 83.0)));
+    let lower = smoothstep(-0.2, 0.2, dot(away, vec2<f32>(0.6, 0.8)));
+    // Where the road has no one direction there is no strip, and water stands wherever the ground is low.
+    let low = max(damp, 0.7 * (1.0 - runs)) * (1.25 - road.height);
+    let wet = soaked * max(band * band * lower, smoothstep(params.lane_soak.z, params.lane_soak.w, low));
+    let inside = (way.r - 0.5) * 2.0 * EDGE_M;
+    let mud = params.lane_mud_amount * (1.0 - smoothstep(0.0, 1.0, inside * params.lane_mud.w + 1.6 * ragged));
+    out.albedo = out.albedo * params.lane_lift * mix(one, params.lane_worn.rgb, band * (1.0 - soaked))
+        * (1.0 + params.lane_streak * streak) * mix(one, params.lane_damp.rgb, damp)
+        * mix(one, params.lane_wet.rgb, wet) * mix(one, params.lane_mud.rgb, mud);
     // The rims slope down into the band from both sides; in the band the stones are pressed flat.
     let slope = params.lane_band.w * 4.0 * rim * (1.0 - rim) * sign(off) * kept;
-    out.nxz = out.nxz * (1.0 - 0.5 * band) - away * slope;
-    out.rough = clamp(out.rough * mix(1.0, params.lane_worn.w, band), 0.0, 1.0);
+    out.nxz = (out.nxz * (1.0 - 0.5 * band) - away / max(left, 0.01) * slope) * (1.0 - 0.8 * wet);
+    out.rough = clamp(mix(out.rough * mix(1.0, params.lane_worn.w, band), params.lane_wet.w, wet), 0.0, 1.0);
+    out.wet = wet;
     return out;
 }
 
@@ -740,6 +825,82 @@ fn ground_of(layer: u32) -> f32 {
         return -1.0;
     }
     return params.ground_fill[layer >> 2u][layer & 3u];
+}
+
+// The ground of a pixel before any light.
+struct Surface {
+    albedo: vec3<f32>,
+    nxz: vec2<f32>,
+    rough: f32,
+    // The least roughness it is lit with.
+    least_rough: f32,
+    f0: vec3<f32>,
+    mud: f32,
+    wet: f32,
+};
+
+// Lays the ground `g` over the grass family `under`: `inside` of the four nearest cells are of it, `full` of its stones lie
+// in them. `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
+fn lay_ground(
+    under: Surface, g: u32, p: vec2<f32>, inside: f32, full: f32, slow: f32, weight: f32, fade: f32,
+    dpx: vec2<f32>, dpy: vec2<f32>,
+) -> Surface {
+    var out = under;
+    let edge = ground_num(g, G_EDGE);
+    // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
+    var ragged = 0.0;
+    if (inside < 1.0) {
+        ragged = 0.55 * value_noise(p * edge.x + vec2<f32>(13.0, 7.0))
+            + 0.45 * value_noise(p * edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
+    }
+    var way = vec4<f32>(0.0);
+    var share = inside;
+    if (g == GROUND_ROAD) {
+        // A road keeps to its own line, not to its cells: a staircase of cells is a slanting road.
+        way = textureSampleLevel(road_map, splat_mask_sampler,
+            p / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
+        if (inside < 1.0) {
+            share = way.r * smoothstep(0.0, 0.12, inside);
+        }
+    }
+    let moved = share + edge.z * share * (1.0 - share) * ragged - edge.w;
+    let e = clamp(moved * ground_num(g, G_SOFT).w, 0.0, 1.0);
+    var fill = full * e;
+    let dust_num = ground_num(g, G_DUST);
+    let dust = dust_num.w * smoothstep(0.0, 0.8, e);
+    out.albedo = out.albedo * mix(vec3<f32>(1.0), dust_num.rgb, dust * weight);
+    if (fill <= 0.0) {
+        return out;
+    }
+    // Rock (WP11.18c2): along the middle of the slow noise run seams of dark earth where the slabs are gone.
+    let from_seam = abs(slow * 2.0 - 1.0);
+    var seam = 0.0;
+    if (g == GROUND_ROCK) {
+        seam = 1.0 - smoothstep(params.seam.x, params.seam.x + params.seam.y, from_seam);
+        fill = fill * (1.0 - params.seam.z * seam);
+    }
+    var laid = eval_ground(g, p, fill, slow, dpx, dpy);
+    if (g == GROUND_ROAD) {
+        laid = wear_lanes(laid, p, way, slow, ragged);
+    }
+    if (g == GROUND_ROCK) {
+        // Moss grows on one side of a seam, and rather in the hollows than on the tops.
+        let moss = params.seam_moss.w * (1.0 - smoothstep(params.seam.x, params.seam.x + params.seam_wet.y, from_seam))
+            * (1.0 - smoothstep(0.44, 0.52, slow)) * clamp(1.2 - laid.height, 0.0, 1.0);
+        laid.albedo = laid.albedo * params.seam.w * mix(vec3<f32>(1.0), params.seam_moss.rgb, moss);
+        laid.rough = mix(laid.rough, params.seam_wet.x, 0.5 * seam);
+        out.rough = mix(out.rough, params.seam_wet.x, seam);
+        out.wet = max(out.wet, 0.6 * seam);
+    }
+    let k = laid.cover * weight;
+    out.albedo = mix(out.albedo, laid.albedo, k);
+    out.nxz = mix(out.nxz, laid.nxz * (1.0 - fade), k);
+    out.rough = mix(out.rough, laid.rough, k);
+    out.least_rough = mix(out.least_rough, ground_num(g, G_LAID).y, k);
+    out.f0 = mix(out.f0, ground_num(g, G_F0).rgb, k);
+    out.mud = out.mud * (1.0 - k);
+    out.wet = mix(out.wet, laid.wet, k);
+    return out;
 }
 
 @fragment
@@ -768,23 +929,47 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var splat_nxz = vec2<f32>(0.0, 0.0);
     var splat_rough = 1.0;
     var splat_fade = 1.0;
-    var splat_f0 = vec3<f32>(0.04);
     var splat_mud = 0.0;
-    if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
+    var splat_wet = 0.0;
+    // How trodden the ground is and the slow noise of its colour: the fields of the grass family, in the cells of ore, road
+    // and rock their own (sf_render::wear).
+    var wear = 0.0;
+    var slow = 0.5;
+    if (params.splat_on != 0u) {
+        let worn = textureSampleLevel(wear_map, splat_mask_sampler,
+            in.world_xz / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
+        wear = worn.r;
+        slow = worn.g;
+    }
+    // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
+    var of4 = vec4<f32>(-1.0);
+    var b4 = vec4<f32>(0.0);
+    if (params.ground_on != 0u) {
+        of4 = vec4<f32>(ground_of(c00.x), ground_of(c10.x), ground_of(c01.x), ground_of(c11.x));
+        let b = fract(q);
+        b4 = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+    }
+    let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
+    // The fields fade out under ore, road and rock: their ends are too near the colours that must read there.
+    let keep = 1.0 - smoothstep(0.0, params.splat_field_end, over);
+    let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
+    if (one_kind) {
         // Inside a uniform stretch: one sample, no weights.
-        let ground = ground_of(c00.x);
-        if (params.ground_on != 0u && ground >= 0.0 && ground - 2.0 * floor(ground * 0.5) >= GROUND_COVERS_ALL) {
-            // The middle of a full field of ore, of a road or of rock: the earth would be hidden, so it is not worked out.
-            albedo = vec3<f32>(0.0);
+        let ground = of4.x;
+        if (ground >= 0.0 && ground - 2.0 * floor(ground * 0.5) >= GROUND_COVERS_ALL) {
+            // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
+            // the seams of rock something of it shows, and there its mean will do.
+            albedo = params.splat_far_mean[2].rgb;
             splat_weight = 1.0;
             splat_fade = splat_detail_fade(world);
         } else if (params.splat_on != 0u && is_splat_family(c00.x)) {
-            let s = eval_splat(in.world_xz, world, dpx, dpy);
+            let s = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep);
             albedo = s.albedo;
             splat_weight = 1.0;
             splat_nxz = s.nxz;
             splat_rough = s.rough;
             splat_mud = s.mud;
+            splat_wet = s.wet;
             splat_fade = s.detail_fade;
         } else {
             albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
@@ -824,7 +1009,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let fam01 = params.splat_on != 0u && is_splat_family(c01.x);
         let fam11 = params.splat_on != 0u && is_splat_family(c11.x);
         if (fam00 || fam10 || fam01 || fam11) {
-            let s_eval = eval_splat(in.world_xz, world, dpx, dpy);
+            let s_eval = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep);
             // Group matching materials (all grass-family corners together, and duplicate
             // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
             // uses summed weights rather than letting the lone corner outscore three splits.
@@ -889,6 +1074,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             splat_nxz = s_eval.nxz * splat_weight;
             splat_rough = mix(1.0, s_eval.rough, splat_weight);
             splat_mud = s_eval.mud;
+            splat_wet = s_eval.wet;
             splat_fade = s_eval.detail_fade;
         } else {
             let t00 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
@@ -902,60 +1088,33 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     // Ore, road and rock lie on the grass family's earth (they are members of the family while they are on). Their stones
     // thin out over the edge, blended between the four cell centres and frayed by two noises.
-    if (params.ground_on != 0u && splat_weight > 0.0) {
-        let of4 = vec4<f32>(ground_of(c00.x), ground_of(c10.x), ground_of(c01.x), ground_of(c11.x));
-        if (any(of4 >= vec4<f32>(0.0))) {
-            let kind4 = floor(of4 * 0.5);
-            let fill4 = of4 - 2.0 * kind4;
-            let b = fract(q);
-            let b4 = vec4<f32>(
-                (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+    var s: Surface;
+    s.albedo = albedo;
+    s.nxz = splat_nxz;
+    s.rough = splat_rough;
+    s.least_rough = params.splat_min_roughness;
+    s.f0 = vec3<f32>(0.04);
+    s.mud = splat_mud;
+    s.wet = splat_wet;
+    if (splat_weight > 0.0 && over > 0.0) {
+        let kind4 = floor(of4 * 0.5);
+        let fill4 = of4 - 2.0 * kind4;
+        if (one_kind) {
+            s = lay_ground(s, u32(kind4.x), in.world_xz, 1.0, fill4.x, slow, splat_weight, splat_fade, dpx, dpy);
+        } else {
             // The count is fixed on purpose: a loop from the lowest to the highest ground here was dearer on every ground.
             for (var g = 0u; g < 3u; g = g + 1u) {
                 // No ground has the number -1, so its cells weigh nothing here.
                 let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(f32(g)));
                 let inside = k4.x + k4.y + k4.z + k4.w;
-                if (inside <= 0.0) {
-                    continue;
-                }
-                let edge = ground_num(g, G_EDGE);
-                // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
-                var ragged = 0.0;
-                if (inside < 1.0) {
-                    ragged = 0.55 * value_noise(in.world_xz * edge.x + vec2<f32>(13.0, 7.0))
-                        + 0.45 * value_noise(in.world_xz * edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
-                }
-                var way = vec4<f32>(0.0);
-                var share = inside;
-                if (g == GROUND_ROAD) {
-                    // A road keeps to its own line, not to its cells: a staircase of cells is a slanting road.
-                    way = textureSampleLevel(road_map, splat_mask_sampler,
-                        in.world_xz / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
-                    if (inside < 1.0) {
-                        share = way.r * smoothstep(0.0, 0.12, inside);
-                    }
-                }
-                let moved = share + edge.z * share * (1.0 - share) * ragged - edge.w;
-                let e = clamp(moved * ground_num(g, G_SOFT).w, 0.0, 1.0);
-                let fill = dot(k4, fill4) / inside * e;
-                let dust_num = ground_num(g, G_DUST);
-                let dust = dust_num.w * smoothstep(0.0, 0.8, e);
-                albedo = albedo * mix(vec3<f32>(1.0), dust_num.rgb, dust * splat_weight);
-                if (fill > 0.0) {
-                    var laid = eval_ground(g, in.world_xz, fill, dpx, dpy);
-                    if (g == GROUND_ROAD) {
-                        laid = wear_lanes(laid, in.world_xz, way.g * 4.0, way.ba * 2.0 - 1.0);
-                    }
-                    let k = laid.cover * splat_weight;
-                    albedo = mix(albedo, laid.albedo, k);
-                    splat_nxz = mix(splat_nxz, laid.nxz * (1.0 - splat_fade), k);
-                    splat_rough = mix(splat_rough, laid.rough, k);
-                    splat_f0 = mix(splat_f0, ground_num(g, G_F0).rgb, k);
-                    splat_mud = splat_mud * (1.0 - k);
+                if (inside > 0.0) {
+                    s = lay_ground(s, g, in.world_xz, inside, dot(k4, fill4) / inside, slow, splat_weight, splat_fade,
+                        dpx, dpy);
                 }
             }
         }
     }
+    albedo = s.albedo;
     // A light line where a liquid meets something else: strongest where the
     // liquid and the rest weigh the same.
     let shore = 4.0 * liquid_weight * (1.0 - liquid_weight);
@@ -978,8 +1137,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let gn = normalize(mix(normalize(in.normal), vec3<f32>(0.0, 1.0, 0.0), flat_weight));
     var n = gn;
     if (params.splat_on != 0u && splat_weight > 0.0) {
-        let s_nx = splat_nxz.x * params.splat_normal_strength;
-        let s_nz = splat_nxz.y * params.splat_normal_strength;
+        let s_nx = s.nxz.x * params.splat_normal_strength;
+        let s_nz = s.nxz.y * params.splat_normal_strength;
         let s_len2 = s_nx * s_nx + s_nz * s_nz;
         let s_scale = select(1.0, inverseSqrt(s_len2), s_len2 > 0.99);
         let nx = s_nx * s_scale;
@@ -1001,15 +1160,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let dny = dpdy(n);
     if (params.splat_on != 0u && splat_weight > 0.0 && splat_fade < 1.0 && dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
         let v = normalize(globals.eye.xyz - world);
-        let rough = max(splat_rough, params.splat_min_roughness);
-        let f0 = splat_f0;
+        // Standing water is as smooth as it is; everything else keeps a floor.
+        let rough = max(s.rough, mix(s.least_rough, 0.04, s.wet));
+        let f0 = s.f0;
         let var_n = clamp(params.splat_specular_aa * (dot(dnx, dnx) + dot(dny, dny)), 0.0, 0.25);
         let alpha = rough * rough;
         let a2 = clamp(alpha * alpha + var_n, 0.0001, 1.0);
         let spec_sun = sun_specular(n, v, globals.light_dir.xyz, a2, f0)
             * globals.light_color.rgb * sun_vis * params.splat_specular;
         let spec_env = env_specular(n, v, rough, f0, params.splat_ambient_specular);
-        let sheen = mix(vec3<f32>(1.0), params.splat_mud_sheen.rgb, splat_mud);
+        let sheen = mix(mix(vec3<f32>(1.0), params.splat_mud_sheen.rgb, s.mud), params.wet_sheen.rgb, s.wet);
         color = color + (spec_sun + spec_env) * sheen * ((1.0 - splat_fade) * splat_weight);
     }
     if (params.fog_on != 0u) {

@@ -106,6 +106,10 @@ fn the_copies_in_the_decal_shader_are_the_ones_of_the_terrain_and_the_scene() {
         fn_text(decal, "sun_visibility"),
         fn_text(terrain, "sun_visibility")
     );
+    // The same noise as the ground, for the frayed edge of an apron.
+    for name in ["hash_cell", "value_noise"] {
+        assert_eq!(fn_text(decal, name), fn_text(terrain, name));
+    }
     // The fog bindings are the terrain's (group 1, bindings 3 to 5).
     for line in [
         "@group(1) @binding(3) var<uniform> params: TerrainParams;",

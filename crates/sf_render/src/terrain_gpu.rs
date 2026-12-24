@@ -62,9 +62,9 @@ struct TerrainParams {
     /// Step 3: lattice points per metre of the patch noise; 0 = off.
     patch_freq: f32,
     /// The grounds over the grass family (ore, road, rock): 0 = off (each is then drawn as any other type), 1 = on;
-    /// how far the wheel bands of a road wander, metres.
+    /// how much lighter the dry road is drawn.
     ground_on: u32,
-    lane_wobble: f32,
+    lane_lift: f32,
     /// Per terrain layer (four to a vector): the layer of the photo array, or -1 for the generated look.
     photo_layer: [[i32; 4]; 4],
     /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
@@ -90,10 +90,11 @@ struct TerrainParams {
     splat_detail_until_m: f32,
     splat_far_scale: f32,
     splat_far_amount: f32,
-    splat_vary_freq: f32,
+    /// The share of ore, road or rock in a pixel from which nothing of the fields is left.
+    splat_field_end: f32,
     splat_vary_amount: f32,
-    /// How much of the wheel bands is worn away in places, and the strength of the streaks along them.
-    lane_broken: f32,
+    /// How much mud lies along the sides of a road, and the strength of the streaks along its lanes.
+    lane_mud_amount: f32,
     lane_streak: f32,
     /// Per splat sublayer: linear `far_mean` in `.xyz` and `height_mean / 255.0` in `.w`. Offset 336.
     splat_far_mean: [[f32; 4]; 5],
@@ -102,8 +103,7 @@ struct TerrainParams {
     ground_fill: [[f32; 4]; 4],
     /// The numbers of the grounds, offset 480: see [`lay_numbers`].
     grounds: [[[f32; 4]; 6]; GROUNDS],
-    /// The fields of the splat, offset 768: colour factor of the cool end (w: lattice points per metre of the finer
-    /// noise) and of the warm end (w: its share) ...
+    /// The fields of the splat, offset 768: colour factor of the cool end and of the warm end ...
     splat_cool: [f32; 4],
     splat_warm: [f32; 4],
     /// ... and the ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
@@ -115,6 +115,12 @@ struct TerrainParams {
     lane_band: [f32; 4],
     lane_worn: [f32; 4],
     lane_damp: [f32; 4],
+    /// Puddles on trodden ground, offset 880 (see [`puddle_numbers`]).
+    wet: [[f32; 4]; 4],
+    /// The soaked and muddy places of a road, offset 944 (see [`lane_wet_numbers`]).
+    lane_wet: [[f32; 4]; 3],
+    /// The seams of rock, offset 992 (see [`seam_numbers`]).
+    seams: [[f32; 4]; 3],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -167,7 +173,7 @@ pub struct TerrainGpu {
     /// The weight mask the splat was built from; `None` while splatting is off. The tufts are scattered
     /// from it (WP11.11j2).
     pub weights: Option<sf_data::terrain_weights::WeightMask>,
-    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (13 B dummies when off).
+    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (14 B dummies when off).
     splat_bytes: u64,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
@@ -473,7 +479,40 @@ fn lay_numbers(o: &GroundLay, texels_per_m: f32, layer: usize) -> [[f32; 4]; 6] 
             o.far_from_lod,
             1.0 / (o.far_until_lod - o.far_from_lod),
         ],
-        [patches, 1.0 / o.vary_cell_m, o.vary_amount, layer as f32],
+        [patches, o.min_roughness, o.vary_amount, layer as f32],
+    ]
+}
+
+/// `wet_where`, `wet_shape`, `wet_look` and `wet_sheen` of `terrain.wgsl`.
+fn puddle_numbers(w: &crate::terrain_look::Puddles) -> [[f32; 4]; 4] {
+    let [r, g, b] = w.tint;
+    let [sr, sg, sb] = w.sheen;
+    [
+        [1.0 / w.cell_m, w.share, w.wear_from, w.wear_full],
+        [w.half_min_m, w.half_max_m, w.width, w.low_pull],
+        [r, g, b, w.roughness],
+        [sr, sg, sb, w.rim],
+    ]
+}
+
+/// `lane_wet`, `lane_soak` and `lane_mud` of `terrain.wgsl`.
+fn lane_wet_numbers(l: &crate::terrain_look::Lanes) -> [[f32; 4]; 3] {
+    let [r, g, b] = l.wet_tint;
+    let [mr, mg, mb] = l.mud_tint;
+    [
+        [r, g, b, l.wet_rough],
+        [l.soaked_until, l.dry_from, l.water_from, l.water_full],
+        [mr, mg, mb, 1.0 / l.mud_m],
+    ]
+}
+
+/// `seam`, `seam_moss` and `seam_wet` of `terrain.wgsl`.
+fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
+    let [r, g, b] = s.moss_tint;
+    [
+        [s.half, s.soft, s.gone, s.lift],
+        [r, g, b, s.moss_amount],
+        [s.roughness, s.moss_reach, 0.0, 0.0],
     ]
 }
 
@@ -819,7 +858,7 @@ pub fn build(
     let lanes = road_ground.map(|(r, _)| r.lanes);
     let road_map = road_ground.zip(map.terrain()).and_then(|((r, id), layer)| {
         let joins: Vec<u8> = r.joins.iter().filter_map(|n| types.id_of(n)).collect();
-        crate::road_map::build(layer, id, &joins, r.lanes.lane_m)
+        crate::road_map::build(layer, id, &joins, &r.lanes)
     });
     // Without a road one texel far outside any edge stands in.
     let road_map = road_map.unwrap_or(crate::road_map::RoadMap {
@@ -852,7 +891,7 @@ pub fn build(
 
     let mut weights = None;
     let (splat_albedo_tex, splat_nr_tex, splat_weights_tex, wear_map, splat_bytes, splat_mask_size) =
-        if let Some((set, _)) = splat_active {
+        if let Some((set, sl)) = splat_active {
             let side = set.side;
             let mips = set.mip_count();
             let array_desc = |label, format| wgpu::TextureDescriptor {
@@ -980,7 +1019,25 @@ pub fn build(
                 );
             }
 
-            let wear = crate::wear::WearMap::new(device, mask.width(), mask.height());
+            // The slow light and dark of every ground, worked out once here instead of in every pixel.
+            let own: Vec<(u8, f32)> = [
+                ore_ground.map(|(r, l)| {
+                    let lay = ground_override.unwrap_or(r.ground);
+                    (l.type_id, lay.vary_cell_m)
+                }),
+                road_ground.map(|(r, id)| (id, r.ground.vary_cell_m)),
+                rock_ground.map(|(r, id)| (id, r.ground.vary_cell_m)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            let v = sl.repeat;
+            let slow = crate::wear::slow_field(
+                map.terrain().expect("a splat needs a terrain layer"),
+                [v.vary_cell_m, v.vary_fine_m, v.vary_fine_share],
+                &own,
+            );
+            let wear = crate::wear::WearMap::new(device, queue, mask.width(), mask.height(), &slow);
             let total = set.gpu_bytes() + weights_bytes + wear.gpu_bytes();
             let mask_size = (mask.width() as f32, mask.height() as f32);
             weights = Some(mask);
@@ -1021,9 +1078,9 @@ pub fn build(
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            let wear = crate::wear::WearMap::dummy(device);
-            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 1 B (wear 1x1) = 13 B.
-            (albedo_tex, nr_tex, weights_tex, wear, 13, (1.0, 1.0))
+            let wear = crate::wear::WearMap::dummy(device, queue);
+            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 2 B (wear 1x1) = 14 B.
+            (albedo_tex, nr_tex, weights_tex, wear, 14, (1.0, 1.0))
         };
 
     let splat_albedo_view = splat_albedo_tex.create_view(&wgpu::TextureViewDescriptor {
@@ -1075,7 +1132,7 @@ pub fn build(
             }
         }),
         ground_on: u32::from(ground_mask != 0),
-        lane_wobble: lanes.map_or(0.0, |l| l.wobble_m),
+        lane_lift: lanes.map_or(1.0, |l| l.lift),
         photo_layer,
         photo_inv_tile,
         splat_on: u32::from(splat_active.is_some()),
@@ -1098,20 +1155,20 @@ pub fn build(
         splat_detail_until_m: splat_active.map_or(320.0, |(_, sl)| sl.detail_until_m),
         splat_far_scale: splat_active.map_or(1.0, |(_, sl)| sl.repeat.far_scale),
         splat_far_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.far_amount),
-        splat_vary_freq: splat_active.map_or(0.0, |(_, sl)| 1.0 / sl.repeat.vary_cell_m),
+        splat_field_end: splat_active.map_or(1.0, |(_, sl)| sl.repeat.field_end),
         splat_vary_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.vary_amount),
-        lane_broken: lanes.map_or(0.0, |l| l.broken),
+        lane_mud_amount: lanes.map_or(0.0, |l| l.mud_amount),
         lane_streak: lanes.map_or(0.0, |l| l.streak),
         splat_far_mean: splat_active.map_or([[0.0; 4]; 5], |(set, _)| set.far_mean_linear),
         ground_fill,
         grounds,
         splat_cool: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
             let [r, g, b] = sl.repeat.vary_cool;
-            [r, g, b, 1.0 / sl.repeat.vary_fine_m]
+            [r, g, b, 0.0]
         }),
         splat_warm: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
             let [r, g, b] = sl.repeat.vary_warm;
-            [r, g, b, sl.repeat.vary_fine_share]
+            [r, g, b, 0.0]
         }),
         splat_fray: splat_active.map_or([0.0; 4], |(_, sl)| {
             let f = sl.fray;
@@ -1132,6 +1189,10 @@ pub fn build(
             let [r, g, b] = l.damp_tint;
             [r, g, b, l.damp_m / 2.0]
         }),
+        // Without a splat no ground is ever this worn.
+        wet: splat_active.map_or([[2.0; 4]; 4], |(_, sl)| puddle_numbers(&sl.puddles)),
+        lane_wet: lanes.map_or([[1.0; 4]; 3], |l| lane_wet_numbers(&l)),
+        seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1397,7 +1458,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 880);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1040);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1405,13 +1466,16 @@ mod photo_tests {
         // The grounds over the grass family (WP11.11j4a, WP11.18c3): four numbers sit where padding was, the vectors
         // behind everything else.
         assert_eq!(offset_of!(TerrainParams, ground_on), 120);
-        assert_eq!(offset_of!(TerrainParams, lane_wobble), 124);
-        assert_eq!(offset_of!(TerrainParams, lane_broken), 328);
+        assert_eq!(offset_of!(TerrainParams, lane_lift), 124);
+        assert_eq!(offset_of!(TerrainParams, lane_mud_amount), 328);
         assert_eq!(offset_of!(TerrainParams, lane_streak), 332);
         assert_eq!(offset_of!(TerrainParams, ground_fill), 416);
         assert_eq!(offset_of!(TerrainParams, grounds), 480);
         assert_eq!(offset_of!(TerrainParams, splat_cool), 768);
         assert_eq!(offset_of!(TerrainParams, lane_band), 832);
+        assert_eq!(offset_of!(TerrainParams, wet), 880);
+        assert_eq!(offset_of!(TerrainParams, lane_wet), 944);
+        assert_eq!(offset_of!(TerrainParams, seams), 992);
         // The three shaders that bind the block say the same members in the same order.
         let members = |wgsl: &str| -> Vec<String> {
             let start = wgsl.find("struct TerrainParams").unwrap();
@@ -1426,12 +1490,12 @@ mod photo_tests {
         let at = |name: &str| terrain.iter().position(|m| m.starts_with(name)).unwrap();
         assert_eq!(
             terrain[at("photo_layer") - 2..at("photo_layer")],
-            ["ground_on: u32,", "lane_wobble: f32,"]
+            ["ground_on: u32,", "lane_lift: f32,"]
         );
         assert_eq!(
             terrain[at("splat_far_mean") - 2..],
             [
-                "lane_broken: f32,",
+                "lane_mud_amount: f32,",
                 "lane_streak: f32,",
                 "splat_far_mean: array<vec4<f32>, 5>,",
                 "ground_fill: array<vec4<f32>, 4>,",
@@ -1443,6 +1507,16 @@ mod photo_tests {
                 "lane_band: vec4<f32>,",
                 "lane_worn: vec4<f32>,",
                 "lane_damp: vec4<f32>,",
+                "wet_where: vec4<f32>,",
+                "wet_shape: vec4<f32>,",
+                "wet_look: vec4<f32>,",
+                "wet_sheen: vec4<f32>,",
+                "lane_wet: vec4<f32>,",
+                "lane_soak: vec4<f32>,",
+                "lane_mud: vec4<f32>,",
+                "seam: vec4<f32>,",
+                "seam_moss: vec4<f32>,",
+                "seam_wet: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

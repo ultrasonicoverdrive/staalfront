@@ -1,20 +1,82 @@
-//! Per-metre runtime wear map (`R8Unorm`, 1 mip) for terrain splatting (WP11.11j1, WP11.11j3).
+//! Per-metre runtime wear map (`Rg8Unorm`, 1 mip) for terrain splatting (WP11.11j1, WP11.18c2).
 //!
-//! Zero-filled at load in j1 so the terrain picture starts unchanged from j0's weight mask;
-//! WP11.11j3 will stamp vehicle track wear via [`WearMap::write_rect`].
+//! Red is how trodden the ground is: zero at load, written by the game (`sf_game::wear_feed`) through
+//! [`WearMap::write_rect`]. Green is the slow noise of the ground's colour, made once per map ([`slow_field`]) and never
+//! written again: the shader reads it with the wear in one sample in place of working out two noises a pixel.
 
-/// GPU-backed `R8Unorm` wear map with a CPU mirror for dirty-rect uploads.
+use sf_data::terrain::TerrainLayer;
+
+/// Metres of one gameplay cell.
+const CELL: u32 = sf_math::render_bridge::METRES_PER_CELL as u32;
+
+/// `hash_cell` of `terrain.wgsl`.
+fn hash_cell(x: i32, y: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x85eb_ca6b) ^ (y as u32).wrapping_mul(0xc2b2_ae35);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_216.0
+}
+
+/// `value_noise` of `terrain.wgsl`, so that what is baked is what the shader would work out: 0..1, one lattice point per
+/// unit.
+pub fn value_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let smooth = |f: f32| f * f * (3.0 - 2.0 * f);
+    let (sx, sy) = (smooth(x - ix), smooth(y - iy));
+    let (ix, iy) = (ix as i32, iy as i32);
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    mix(
+        mix(hash_cell(ix, iy), hash_cell(ix + 1, iy), sx),
+        mix(hash_cell(ix, iy + 1), hash_cell(ix + 1, iy + 1), sx),
+        sy,
+    )
+}
+
+/// The slow noise of the ground, one byte a metre: `fields` (the two lattice spacings in metres and the share of the finer
+/// one) for the grass family, and in the cells of each type of `grounds` one noise of that type's own spacing.
+pub fn slow_field(layer: &TerrainLayer, fields: [f32; 3], grounds: &[(u8, f32)]) -> Vec<u8> {
+    let (width, height) = (layer.width() * CELL, layer.height() * CELL);
+    let mut out = Vec::with_capacity((width * height) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let p = [x as f32 + 0.5, y as f32 + 0.5];
+            let id = layer.get(x / CELL, y / CELL);
+            let own = grounds.iter().find(|(g, _)| Some(*g) == id);
+            let v = if let Some((_, cell_m)) = own {
+                value_noise(p[0] / cell_m, p[1] / cell_m)
+            } else {
+                let [slow, fine, share] = fields;
+                let a = value_noise(p[0] / slow, p[1] / slow);
+                a + (value_noise(p[0] / fine + 41.0, p[1] / fine + 3.0) - a) * share
+            };
+            out.push((v * 255.0).round() as u8);
+        }
+    }
+    out
+}
+
+/// GPU-backed `Rg8Unorm` wear map with a CPU mirror for dirty-rect uploads.
 pub struct WearMap {
     width: u32,
     height: u32,
+    /// Wear and slow noise, two bytes a texel.
     data: Vec<u8>,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
 }
 
 impl WearMap {
-    /// Allocate a zero-filled `width x height` wear map (`R8Unorm`, 1 mip).
-    pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
+    /// Allocate a `width x height` wear map without wear and with the slow noise `slow`, a byte a texel.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        slow: &[u8],
+    ) -> Self {
         let w = width.max(1);
         let h = height.max(1);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -27,26 +89,33 @@ impl WearMap {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format: wgpu::TextureFormat::Rg8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self {
+        assert_eq!(
+            slow.len(),
+            (w as usize) * (h as usize),
+            "one byte of slow noise a texel"
+        );
+        let mut map = Self {
             width: w,
             height: h,
-            data: vec![0u8; (w as usize) * (h as usize)],
+            data: slow.iter().flat_map(|&s| [0, s]).collect(),
             texture,
             view,
-        }
+        };
+        map.fill(queue, 0);
+        map
     }
 
     /// 1x1 zero-filled dummy texture used when splatting is disabled.
-    pub fn dummy(device: &wgpu::Device) -> Self {
-        Self::new(device, 1, 1)
+    pub fn dummy(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self::new(device, queue, 1, 1, &[0])
     }
 
-    /// Upload a rectangular patch (`w * h` bytes, row-major) into the CPU mirror and GPU texture.
+    /// Upload a rectangular patch of wear (`w * h` bytes, row-major) into the CPU mirror and GPU texture.
     pub fn write_rect(
         &mut self,
         queue: &wgpu::Queue,
@@ -59,7 +128,7 @@ impl WearMap {
         if w == 0 || h == 0 {
             return;
         }
-        write_rect_into(
+        let texels = write_rect_into(
             &mut self.data,
             (self.width, self.height),
             (x, y),
@@ -73,10 +142,10 @@ impl WearMap {
                 origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
-            patch,
+            &texels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w),
+                bytes_per_row: Some(w * 2),
                 rows_per_image: Some(h),
             },
             wgpu::Extent3d {
@@ -87,15 +156,15 @@ impl WearMap {
         );
     }
 
-    /// Fill the entire wear map with `value`.
+    /// Wear the whole map by `value`.
     pub fn fill(&mut self, queue: &wgpu::Queue, value: u8) {
-        self.data.fill(value);
+        self.data.iter_mut().step_by(2).for_each(|w| *w = value);
         queue.write_texture(
             self.texture.as_image_copy(),
             &self.data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(self.width),
+                bytes_per_row: Some(self.width * 2),
                 rows_per_image: Some(self.height),
             },
             wgpu::Extent3d {
@@ -114,28 +183,22 @@ impl WearMap {
         (self.width, self.height)
     }
 
-    pub fn data(&self) -> &[u8] {
-        &self.data
-    }
-
     pub fn gpu_bytes(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height)
+        u64::from(self.width) * u64::from(self.height) * 2
     }
 }
 
+/// Puts a patch of wear, a byte a texel, into the two-byte texels of `dst` and returns the texels of the rectangle.
 fn write_rect_into(
     dst: &mut [u8],
     size: (u32, u32),
     origin: (u32, u32),
     rect: (u32, u32),
     patch: &[u8],
-) {
+) -> Vec<u8> {
     let (width, height) = size;
     let (x, y) = origin;
     let (w, h) = rect;
-    if w == 0 || h == 0 {
-        return;
-    }
     assert!(
         x.saturating_add(w) <= width && y.saturating_add(h) <= height,
         "wear write_rect out of bounds: ({x}, {y}) + ({w}, {h}) > ({width}, {height})"
@@ -145,32 +208,72 @@ fn write_rect_into(
         (w as usize) * (h as usize),
         "wear write_rect byte length mismatch"
     );
-    for row in 0..h {
-        let dst_start = ((y + row) as usize) * (width as usize) + (x as usize);
-        let src_start = (row as usize) * (w as usize);
-        dst[dst_start..dst_start + w as usize]
-            .copy_from_slice(&patch[src_start..src_start + w as usize]);
+    let mut texels = Vec::with_capacity(patch.len() * 2);
+    for (row, wear) in patch.chunks_exact(w as usize).enumerate() {
+        let at = ((y as usize + row) * width as usize + x as usize) * 2;
+        let line = &mut dst[at..at + 2 * w as usize];
+        for (texel, &v) in line.chunks_exact_mut(2).zip(wear) {
+            texel[0] = v;
+        }
+        texels.extend_from_slice(line);
     }
+    texels
 }
 
 #[cfg(test)]
 mod tests {
-    use super::write_rect_into;
+    use super::*;
 
+    /// The wear goes to its own texels and the slow noise beside it stays; what is uploaded has both.
     #[test]
     fn write_rect_updates_exact_cells_at_row_stride() {
         let (width, height) = (6u32, 4u32);
-        let mut buf = vec![0u8; (width * height) as usize];
+        let slow = |i: usize| 100 + i as u8;
+        let mut buf: Vec<u8> = (0..24).flat_map(|i| [0, slow(i)]).collect();
         // Non-square 3x2 patch at (2, 1) with distinct row-major values.
         let patch = [11u8, 12, 13, 21, 22, 23];
-        write_rect_into(&mut buf, (width, height), (2, 1), (3, 2), &patch);
+        let sent = write_rect_into(&mut buf, (width, height), (2, 1), (3, 2), &patch);
         let expected = [
             0, 0, 0, 0, 0, 0, // row 0
             0, 0, 11, 12, 13, 0, // row 1
             0, 0, 21, 22, 23, 0, // row 2
             0, 0, 0, 0, 0, 0, // row 3
         ];
-        assert_eq!(buf, expected);
+        for (i, want) in expected.into_iter().enumerate() {
+            assert_eq!(buf[i * 2..][..2], [want, slow(i)], "texel {i}");
+        }
+        assert_eq!(sent, [11, 108, 12, 109, 13, 110, 21, 114, 22, 115, 23, 116]);
+    }
+
+    /// Numbers worked out apart from this code by the formula in `terrain.wgsl`.
+    const NOISE: [(f32, f32, f32); 5] = [
+        (0.5, 0.5, 0.287183),
+        (3.25, 7.75, 0.442271),
+        (-2.5, 4.125, 0.242827),
+        (100.25, 57.375, 0.474176),
+        (12.0, 34.0, 0.595779),
+    ];
+
+    #[test]
+    fn the_noise_is_the_one_of_the_shader() {
+        for (x, y, want) in NOISE {
+            let got = value_noise(x, y);
+            assert!((got - want).abs() < 1e-4, "({x}, {y}): {got}, not {want}");
+        }
+    }
+
+    /// Every ground has the noise of its own spacing in its own cells, the rest the fields.
+    #[test]
+    fn each_ground_has_its_own_slow_noise() {
+        let ids = (0..64).map(|i| u8::from(i % 8 >= 4)).collect();
+        let layer = TerrainLayer::new(8, 8, ids).unwrap();
+        let v = slow_field(&layer, [61.0, 13.0, 0.4], &[(1, 5.0)]);
+        assert_eq!(v.len(), 32 * 32);
+        let near = |got: u8, want: f32| (f32::from(got) - want * 255.0).abs() <= 0.51;
+        assert!(near(v[9 * 32 + 20], value_noise(20.5 / 5.0, 9.5 / 5.0)));
+        let slow = value_noise(3.5 / 61.0, 9.5 / 61.0);
+        let fine = value_noise(3.5 / 13.0 + 41.0, 9.5 / 13.0 + 3.0);
+        assert!(near(v[9 * 32 + 3], slow * 0.6 + fine * 0.4));
     }
 
     #[test]

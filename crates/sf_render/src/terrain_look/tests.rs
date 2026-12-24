@@ -520,6 +520,7 @@ fn the_shipped_splat_look_is_pinned() {
             vary_fine_share: 0.4,
             vary_cool: [0.84, 0.92, 0.98],
             vary_warm: [1.36, 1.19, 0.96],
+            field_end: 0.35,
         }
     );
     assert_eq!(
@@ -531,6 +532,23 @@ fn the_shipped_splat_look_is_pinned() {
         }
     );
     assert_eq!(s.mud_sheen, [0.55, 0.36, 0.22]);
+    assert_eq!(
+        s.puddles,
+        Puddles {
+            cell_m: 8.0,
+            share: 0.5,
+            wear_from: 0.27,
+            wear_full: 0.38,
+            half_min_m: 0.6,
+            half_max_m: 1.25,
+            width: 0.6,
+            low_pull: 0.5,
+            tint: [0.60, 0.58, 0.57],
+            roughness: 0.12,
+            sheen: [0.90, 0.84, 0.76],
+            rim: 0.55,
+        }
+    );
     // Bit 0 is `grass` in terrain_types.ron.
     assert_eq!(looks.splat_family_mask(&types), 1);
     assert!(looks.check_names(&types).is_ok());
@@ -558,6 +576,7 @@ fn splat_look_validation_rejects_bad_values_and_names() {
     assert!(bad("(coarse_m: 1.9", "(coarse_m: 0.0").is_err());
     assert!(bad("fine_m: 0.45, amount", "fine_m: 0.0, amount").is_err());
     assert!(bad("amount: 4.0)", "amount: 4.1)").is_err());
+    assert!(bad("field_end: 0.35", "field_end: 0.0").is_err());
     assert!(bad("mud_sheen: (0.55", "mud_sheen: (1.1").is_err());
     assert!(bad("terrain/splat/splat_manifest.ron", "../bad.ron").is_err());
     assert!(bad(r#"family: ["grass"]"#, "family: []").is_err());

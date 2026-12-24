@@ -125,6 +125,7 @@ fn the_shipped_levels_are_pinned() {
             dust_tint: [1.24, 0.90, 0.73],
             dust_amount: 0.45,
             specular: [0.06, 0.042, 0.026],
+            min_roughness: 0.45,
         }
     );
 }
@@ -382,7 +383,7 @@ fn a_bad_resource_block_is_refused() {
     const GROUND: &str = "patch_cell_m: 3.6, vary_cell_m: 6.0, vary_amount: 0.1, edge_coarse_m: 1.8, \
         edge_fine_m: 0.6, edge_noise: 3.0, edge_from: 0.2, edge_width: 0.6, soft_near: 0.05, soft_far: 0.5, \
         height_pull: 0.1, far_blur: 0.4, far_relief: 0.9, far_from_lod: 1.4, far_until_lod: 2.0, \
-        dust_tint: (1.2, 0.9, 0.7), dust_amount: 0.4, specular: (0.06, 0.04, 0.03)";
+        dust_tint: (1.2, 0.9, 0.7), dust_amount: 0.4, specular: (0.06, 0.04, 0.03), min_roughness: 0.45";
     let laid = |levels: &[String], ground: &str| {
         format!(
             "(terrain: \"ore\", levels: [{}], stone_color: (1, 2, 3), ground: ({ground}))",
@@ -432,6 +433,7 @@ fn a_bad_resource_block_is_refused() {
         ("dust_tint: (1.2", "dust_tint: (2.2"),
         ("dust_amount: 0.4", "dust_amount: 1.4"),
         ("specular: (0.06", "specular: (0.6"),
+        ("min_roughness: 0.45", "min_roughness: 0.01"),
     ] {
         assert!(GROUND.contains(from), "{from}");
         let bad = laid(&two, &GROUND.replace(from, to));

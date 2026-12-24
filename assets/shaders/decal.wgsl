@@ -16,7 +16,8 @@
 //   uv          the entry's rectangle in the atlas, u0 v0 u1 v1, normalised, without its padding,
 //   ground[0..9]  the terrain height at the 3 x 3 lattice points relative to centre.y, row-major with
 //               `along` fastest (index = across * 3 + along): ground0 = 0..3, ground1 = 4..7, ground2.x = 8,
-//   ground2.y   the phase of the repeat, in repeats (a segment continues the line of the one before it).
+//   ground2.y   the phase of the repeat, in repeats (a segment continues the line of the one before it),
+//   ground2.z   over how many metres the edge of the quad is frayed (an apron); 0 = the picture's own edge.
 
 // A copy of the scene's `Globals` (scene.wgsl, terrain.wgsl); keep the three in step (a test checks it).
 struct Globals {
@@ -95,9 +96,9 @@ struct TerrainParams {
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
     // The grounds that lie over the grass family (ore WP11.11j4a, road and rock WP11.18c3): 0 = each is drawn as any
-    // other type. How far the wheel bands of a road wander, metres.
+    // other type. How much lighter the dry road is drawn, so that its wet and muddy places leave its mean as it was.
     ground_on: u32,
-    lane_wobble: f32,
+    lane_lift: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -118,10 +119,11 @@ struct TerrainParams {
     splat_detail_until_m: f32,
     splat_far_scale: f32,
     splat_far_amount: f32,
-    splat_vary_freq: f32,
+    // The share of a pixel's ground that is ore, road or rock from which nothing of the fields is left.
+    splat_field_end: f32,
     splat_vary_amount: f32,
-    // How much of the wheel bands is worn away here and there, and how strong the streaks along them are.
-    lane_broken: f32,
+    // How much mud lies along the sides of a road, and how strong the streaks along its lanes are.
+    lane_mud_amount: f32,
     lane_streak: f32,
     splat_far_mean: array<vec4<f32>, 5>,
     // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
@@ -134,11 +136,10 @@ struct TerrainParams {
     //   f0    specular colour of its stones, and the number of texels a metre
     //   far   calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
     //         pixel) where that starts and 1 / the footprints it takes
-    //   laid  lattice points per metre of the noise that picks the offset of the tile, the slow light and dark (lattice
-    //         points per metre, amount), and its layer of the texture arrays
+    //   laid  lattice points per metre of the noise that picks the offset of the tile, the least roughness, the amount of
+    //         the slow light and dark, and its layer of the texture arrays
     grounds: array<vec4<f32>, 18>,
-    // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
-    // of the warm end (w: its share).
+    // The fields of the splat: colour factor of the cool end and of the warm end.
     splat_cool: vec4<f32>,
     splat_warm: vec4<f32>,
     // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
@@ -150,6 +151,23 @@ struct TerrainParams {
     lane_band: vec4<f32>,
     lane_worn: vec4<f32>,
     lane_damp: vec4<f32>,
+    // Puddles on trodden ground: a grid of places (1 / its cell in metres, the share that holds one), and the wear from
+    // which they come and are whole; half their length (least, most), their width over it, the pull of low ground; the
+    // colour factor and roughness of the water; what it leaves of the light it reflects, and how dark its damp rim is.
+    wet_where: vec4<f32>,
+    wet_shape: vec4<f32>,
+    wet_look: vec4<f32>,
+    wet_sheen: vec4<f32>,
+    // A soaked stretch of road: colour factor and roughness; the slow noise under which it is soaked (all, none) and how
+    // low the ground lies where water stands (first, all). Mud dragged in from its sides: colour factor and 1 / metres.
+    lane_wet: vec4<f32>,
+    lane_soak: vec4<f32>,
+    lane_mud: vec4<f32>,
+    // The seams of rock: half their width and its softness (in slow noise), how many stones are gone there, how much
+    // lighter the rest is; the moss along them (colour factor, amount); the roughness of a seam and how far moss reaches.
+    seam: vec4<f32>,
+    seam_moss: vec4<f32>,
+    seam_wet: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -234,6 +252,8 @@ struct VertexOut {
     @location(4) @interpolate(flat) uv_rect: vec4<f32>,
     @location(5) @interpolate(flat) repeat: f32,
     @location(6) @interpolate(flat) phase: f32,
+    // Half length, half width and the frayed edge, metres.
+    @location(7) @interpolate(flat) edge: vec3<f32>,
 };
 
 @vertex
@@ -269,7 +289,41 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.uv_rect = in.uv_rect;
     out.repeat = in.shape.w;
     out.phase = in.ground2.y;
+    out.edge = vec3<f32>(in.shape.x, in.shape.y, in.ground2.z);
     return out;
+}
+
+// Same functions as terrain.wgsl: keep in step (a test compares the texts).
+fn hash_cell(p: vec2<i32>) -> f32 {
+    var h = u32(p.x) * 0x85ebca6bu ^ u32(p.y) * 0xc2b2ae35u;
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) / 16777216.0;
+}
+
+// Smooth value noise in 0..1, one lattice point per `1 / freq` metres.
+fn value_noise(p: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let s = f * f * (vec2<f32>(3.0, 3.0) - 2.0 * f);
+    let a = hash_cell(i);
+    let b = hash_cell(i + vec2<i32>(1, 0));
+    let c = hash_cell(i + vec2<i32>(0, 1));
+    let d = hash_cell(i + vec2<i32>(1, 1));
+    return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+
+// What is left of a decal at `local` (-1 to 1) of a quad of `edge.xy` half metres whose edge is frayed over `edge.z` metres:
+// the corners are round and two noises on the metres of the world eat into it, so no side is a line.
+fn frayed(local: vec2<f32>, world: vec2<f32>, edge: vec3<f32>) -> f32 {
+    let corner = min(2.0 * edge.z, min(edge.x, edge.y));
+    let c = abs(local) * edge.xy - (edge.xy - vec2<f32>(corner));
+    let inside = corner - length(max(c, vec2<f32>(0.0))) - min(max(c.x, c.y), 0.0);
+    let ragged = 0.6 * value_noise(world / 1.7 + vec2<f32>(7.0, 29.0)) + 0.4 * value_noise(world / 0.45 + vec2<f32>(53.0, 3.0));
+    return smoothstep(0.0, 0.35, inside / edge.z - ragged * 0.95);
 }
 
 @fragment
@@ -298,6 +352,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let lit = ambient + globals.light_color.rgb * (diffuse * ground_visibility(in.world, n, in.clip.xy));
     var color = texel.rgb * lit;
     var alpha = texel.a * in.opacity;
+    if (in.edge.z > 0.0) {
+        alpha = alpha * frayed(in.local, in.world.xz, in.edge);
+    }
     if (params.fog_on != 0u) {
         // As the terrain: dimmed where explored but not visible, and nothing where never explored (the
         // shroud is the terrain's own colour there).
