@@ -171,7 +171,10 @@ fn no_hole_shows_at_the_torn_ends() {
             .filter(|(_, t, a)| (10.6..12.0).contains(&t.abs()) && a.abs() < 3.0)
             .filter(|(i, ..)| luma(px(&img, *i)) < 8.0)
             .count();
-        assert!(dark == 0, "along x {along_x}, ends {ends}: {dark} black pixels");
+        assert!(
+            dark == 0,
+            "along x {along_x}, ends {ends}: {dark} black pixels"
+        );
     }
 }
 

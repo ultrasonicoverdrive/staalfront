@@ -367,9 +367,9 @@ mod tests {
                 cap: 0.42,
                 skirt: Skirt {
                     wear: 0.42,
-                    reach_m: 3.4,
+                    reach_m: 3.2,
                     noise_m: 1.8,
-                    exit_m: 4.0,
+                    exit_m: 3.0,
                     road_m: 24.0,
                     back: 0.22,
                     corner: 0.55,
@@ -391,7 +391,7 @@ mod tests {
                     max_gap_m: 6.0
                 },
                 mud: WornMud {
-                    cap: 0.52,
+                    cap: 0.54,
                     patch_m: 1.9,
                     from: 0.40,
                     soft: 0.15,
@@ -482,7 +482,7 @@ mod tests {
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
         for (from, to, key) in [
             ("cap: 0.42", "cap: 1.1", "wear.cap"),
-            ("mud: (cap: 0.52", "mud: (cap: 0.41", "wear.mud.cap"),
+            ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
             ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
             ("from: 0.40", "from: 1.1", "wear.mud.from"),
             ("soft: 0.15", "soft: 0.0", "wear.mud.soft"),
@@ -511,9 +511,9 @@ mod tests {
             ("same_m: 0.7", "same_m: 0.0", "wear.rut.same_m"),
             ("fade: 0.5", "fade: 1.1", "wear.rut.fade"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
-            ("reach_m: 3.4", "reach_m: 0.0", "wear.skirt.reach_m"),
+            ("reach_m: 3.2", "reach_m: 0.0", "wear.skirt.reach_m"),
             ("noise_m: 1.8", "noise_m: -1.0", "wear.skirt.noise_m"),
-            ("exit_m: 4.0", "exit_m: 17.0", "wear.skirt.exit_m"),
+            ("exit_m: 3.0", "exit_m: 17.0", "wear.skirt.exit_m"),
             ("road_m: 24.0", "road_m: -1.0", "wear.skirt.road_m"),
             ("back: 0.22", "back: 0.9", "wear.skirt.back"),
             ("corner: 0.55", "corner: 1.1", "wear.skirt.corner"),

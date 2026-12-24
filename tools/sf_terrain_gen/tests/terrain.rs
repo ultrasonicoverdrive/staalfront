@@ -1430,11 +1430,17 @@ fn a_tile_of_planks_may_be_moved_by_a_joist() {
         .and_then(|(_, rest)| rest.split_once(')'))
         .unwrap()
         .0;
-    let starts: Vec<f32> = starts.split(',').map(|v| v.trim().parse().unwrap()).collect();
+    let starts: Vec<f32> = starts
+        .split(',')
+        .map(|v| v.trim().parse().unwrap())
+        .collect();
     assert_eq!(starts.len(), 4);
     for s in starts {
         let y = (s * img.h as f32).round() as usize;
-        assert!(low[y] && low[(y + low.len() - 1) % low.len()], "no gap at {s}");
+        assert!(
+            low[y] && low[(y + low.len() - 1) % low.len()],
+            "no gap at {s}"
+        );
     }
     // The dark, smooth heads of the nails stand at the joists, 500 mm and every 1000 mm on, and nowhere else.
     let nr = &deck().nr;

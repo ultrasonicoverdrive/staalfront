@@ -275,8 +275,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **Ground in use (WP11.18c2).** `sf_game::wear_feed` writes the wear map from the snapshot, by the `wear` block of `decal_look.ron`. Presentation
   only: nothing goes back to the simulation.
   * **Skirt**: round every structure the player sees the ground is trodden, from 0.42 at the wall to nothing. How far out is uneven (WP11.18c4): the side of the way out has the whole
-    reach (3.4 m and up to 1.8 more), the back about a fifth of it, the other two something between by a hash of the place; round a corner it is narrower, and it swells and shrinks slowly along the wall
-    (`a_skirt_is_wide_in_front_and_thin_at_the_back`). A tongue of up to 4 m goes on along the way out: through the door or dock, else towards a road within 24 m, else towards the owner's nearest structure
+    reach (3.2 m and up to 1.8 more), the back about a fifth of it, the other two something between by a hash of the place; round a corner it is narrower, and it swells and shrinks slowly along the wall
+    (`a_skirt_is_wide_in_front_and_thin_at_the_back`). A tongue of up to 3 m goes on along the way out: through the door or dock, else towards a road within 24 m, else towards the owner's nearest structure
     (`a_skirt_is_ragged_and_reaches_for_the_road`). The mud at the walls follows the same sides.
   * **Ruts** (WP11.18c4; `wear.rut` says how they come, `splat.ruts` how they look): two bands, as far apart as those of the road, where tracks and wheels really drove. Each pass adds a share of the depth still missing. A pass within 0.7 m of the
     track that lies there deepens it, any other wears it away, so much-used ground keeps the ruts of its commonest way and no tangle (`ruts_lie_where_vehicles_drove`). They are unequally deep, and a little water stands in the
@@ -286,7 +286,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.055 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
     (`ten_passes_of_a_tank_wear_the_ground_to_the_cap`).
   * **Mud only where use is heaviest**: everything stops at `cap` 0.42, under `wear_mud_start` 0.45, but for the block `wear.mud`: within 1.7 m of the walls,
-    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.52 (0.54 before the ruts of WP11.18c4 took it further from grass) (`only_the_heaviest_use_makes_mud`). It does so in torn patches
+    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.54 (`only_the_heaviest_use_makes_mud`). It does so in torn patches
     of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
     from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.

@@ -316,14 +316,26 @@ fn water_and_a_bridge_are_level_where_the_ground_slopes() {
 #[test]
 fn a_shore_has_a_dark_bank_and_broken_foam() {
     // Grass to x = 12 m, water past it.
-    let ids: Vec<u8> = (0..8)
+    let ids: Vec<u8> = (0..24)
         .flat_map(|_| [GRASS, GRASS, GRASS, WATER, WATER, WATER])
         .collect();
-    let m = map(&ids, 6, 8, 0.0, 1);
-    let c = camera(&m, 0.05, (12.0, 16.0));
-    let img = shot(&m, &c);
-    let at = |x: f32, z: f32| lum(patch(&img, project(&c, Vec3::new(x, 0.0, z)), 0));
-    let rows: Vec<f32> = (0..60).map(|i| 13.0 + 0.1 * i as f32).collect();
+    let m = map(&ids, 6, 24, 0.0, 1);
+    // Four stretches of 6 m: the foam lies in pieces of metres, so one stretch may have next to none.
+    let shots = [16.0f32, 32.0, 48.0, 64.0].map(|z| {
+        let c = camera(&m, 0.05, (12.0, f64::from(z)));
+        (z, shot(&m, &c), c)
+    });
+    let at = |x: f32, z: f32| {
+        let near = shots
+            .iter()
+            .min_by(|a, b| (a.0 - z).abs().total_cmp(&(b.0 - z).abs()));
+        let (_, img, c) = near.unwrap();
+        lum(patch(img, project(c, Vec3::new(x, 0.0, z)), 0))
+    };
+    let rows: Vec<f32> = shots
+        .iter()
+        .flat_map(|s| (0..60).map(|i| s.0 - 3.0 + 0.1 * i as f32))
+        .collect();
     let mean = |x: f32| rows.iter().map(|&z| at(x, z)).sum::<f32>() / rows.len() as f32;
     let (grass, open) = (mean(9.0), mean(15.0));
     let across: Vec<f32> = (0..=20).map(|i| mean(11.0 + 0.1 * i as f32)).collect();
@@ -343,5 +355,6 @@ fn a_shore_has_a_dark_bank_and_broken_foam() {
         best > open + 12.0
     });
     let share = foam.count() as f32 / rows.len() as f32;
+    println!("foam over {share:.2}");
     assert!((0.15..=0.80).contains(&share), "foam over {share:.2}");
 }

@@ -57,7 +57,7 @@
         // more on the way out: through its door or dock, else towards a road within `road_m`, else towards the owner's
         // nearest structure. That side has the whole reach, the back about `back` of it, the others something between by a
         // hash of the place; round a corner `corner` of it is gone, and it swells and shrinks by `slow` every `slow_m`.
-        skirt: (wear: 0.42, reach_m: 3.4, noise_m: 1.8, exit_m: 4.0, road_m: 24.0, back: 0.22, corner: 0.55, slow: 0.45, slow_m: 9.0),
+        skirt: (wear: 0.42, reach_m: 3.2, noise_m: 1.8, exit_m: 3.0, road_m: 24.0, back: 0.22, corner: 0.55, slow: 0.45, slow_m: 9.0),
         // Between the structures of one owner, by the shortest net, and from a refinery to the nearest ore.
         path: (wear: 0.30, width_m: 2.5, bend_m: 1.5, max_m: 48.0),
         // Under units on the move: a soft disc of `radius_m` every `step_m`. What hovers, floats or flies leaves none.
@@ -66,7 +66,7 @@
         // refinery (`dock_m` round it) and on the way of its harvesters (`route_m` wide, and under a harvester, whose
         // load wears by `harvester`). It is broken up: only where a noise of `patch_m` is over `from` (whole `soft` over
         // it), with a dry spot of `dry_m` every `dry_every_m`, so that no vehicle stands wholly on it.
-        mud: (cap: 0.52, patch_m: 1.9, from: 0.40, soft: 0.15, dry_every_m: 3.4, dry_m: 1.3, wall_m: 1.7, dock_m: 3.4, route_m: 2.2, harvester: 0.08),
+        mud: (cap: 0.54, patch_m: 1.9, from: 0.40, soft: 0.15, dry_every_m: 3.4, dry_m: 1.3, wall_m: 1.7, dock_m: 3.4, route_m: 2.2, harvester: 0.08),
         // The ruts vehicles press in where they really drove (terrain_look.ron `splat.ruts` says how they look): each pass adds this
         // share of what is missing. A pass within `same_m` of the track that lies there deepens it, any other wears it away by
         // `fade` of its share, so that much-used ground keeps the ruts of its commonest way and not a tangle.
