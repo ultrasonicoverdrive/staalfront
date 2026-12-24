@@ -566,6 +566,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (deck.outside < params.deck_post.w) {
         color = color * (1.0 - params.deck_post.z * (1.0 - smoothstep(0.0, params.deck_post.w, deck.outside)));
     }
+    // A darker wet band of mud at the edge that fades out into the water.
+    color = color * mix(0.6, 1.0, smoothstep(0.0, 1.2, max(out_m, 0.0)));
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;
         // the smoothstep rounds the ends of the ramp. Shroud is where nothing was explored, fog where
@@ -578,8 +580,6 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let shown = mix(fogged, color, visible);
         color = mix(vec3<f32>(params.shroud_r, params.shroud_g, params.shroud_b), shown, explored);
     }
-    // A darker wet band of mud at the edge that fades out into the water.
-    color = color * mix(0.6, 1.0, smoothstep(0.0, 1.2, max(out_m, 0.0)));
     // The bed shines through at the edge.
     let hides = mix(water.shallow.w, 1.0, smoothstep(0.0, 1.0, max(out_m, 0.0) * water.body.x));
     return vec4<f32>(color, covers * max(hides, foam) * (1.0 - deck.cover));
