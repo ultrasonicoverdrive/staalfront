@@ -976,8 +976,10 @@ fn the_radar_map_over_a_fight() {
                 let mut stats = scene.stats(&snap, State::FullQueue);
                 stats.sweep_ms = Some(700);
                 // In the picture without fog the pointer is on the toggle, for its tooltip.
+                let toggle = win.hud.layout().and_then(|l| l.minimap);
+                let toggle = toggle.map(|m| m.toggle.center());
                 let pointer = UiInput {
-                    cursor: (!fog).then_some((34.0, size.1 as f32 - 210.0 + size.1 as f32 / 40.0)),
+                    cursor: toggle.filter(|_| !fog),
                     ..UiInput::default()
                 };
                 win.hud.frame_from(
