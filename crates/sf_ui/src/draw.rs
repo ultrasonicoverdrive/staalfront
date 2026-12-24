@@ -16,7 +16,6 @@ use bytemuck::{Pod, Zeroable};
 use crate::color::Color;
 use crate::layout::Rect;
 use crate::plate::BoxParams;
-use crate::skin::NineSlice;
 
 /// How a quad reads the atlas: its vertices carry it as [`Vertex::mode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +37,11 @@ pub enum Texture {
     Radar,
     /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
     Sweep,
+    /// The picture of a map that is not played, in a texture of its own (WP15.1b-2, [`crate::Ui::map_picture`]).
+    Map,
+    /// The one upright picture of what is selected (WP11.17m-6, [`crate::Ui::set_portrait`]), drawn as
+    /// [`Texture::Picture`] from a texture of its own.
+    Portrait,
 }
 
 /// The beam of the radar map; a light without alpha is no beam.
@@ -64,6 +68,8 @@ impl Texture {
             Texture::Picture => 3,
             Texture::Radar => 4,
             Texture::Sweep => 5,
+            Texture::Map => 6,
+            Texture::Portrait => 7,
         }
     }
 }
@@ -89,6 +95,8 @@ impl Vertex {
             3 => Texture::Picture,
             4 => Texture::Radar,
             5 => Texture::Sweep,
+            6 => Texture::Map,
+            7 => Texture::Portrait,
             _ => Texture::Atlas,
         }
     }
@@ -188,6 +196,52 @@ impl DrawList {
             return;
         }
         self.push(Texture::Picture, u32::from(layer), corners(rect), uv, tint);
+    }
+
+    /// The portrait over `rect`: the texels `uv` of it, `tint` over its team area.
+    pub fn portrait(&mut self, rect: Rect, uv: Uv, tint: Color) {
+        if rect.w <= 0.0 || rect.h <= 0.0 || tint.3 == 0 {
+            return;
+        }
+        self.push(Texture::Portrait, 0, corners(rect), uv, tint);
+    }
+
+    /// The quads from number `first` on moved by `(dx, dy)` pixels and faded to `alpha` (0 to 1) of what they
+    /// are, their boxes with them: a part of the HUD that is on its way (WP11.17m-6). Hit tests are the caller's
+    /// and stay where the part comes to rest.
+    pub fn carry(&mut self, first: usize, (dx, dy): (f32, f32), alpha: f32) {
+        let mut moved = usize::MAX;
+        for v in &mut self.vertices[4 * first..] {
+            v.pos = [v.pos[0] + dx, v.pos[1] + dy];
+            v.color[3] = (f32::from(v.color[3]) * alpha.clamp(0.0, 1.0)).round() as u8;
+            let boxed = matches!(v.texture(), Texture::Box | Texture::Radar | Texture::Sweep);
+            // The four corners of a quad name the same box.
+            if boxed && v.index() != moved {
+                moved = v.index();
+                let rect = &mut self.boxes[moved].rect;
+                (rect[0], rect[1]) = (rect[0] + dx, rect[1] + dy);
+            }
+        }
+    }
+
+    /// The quads of `other` from number `first` on after these, with their boxes.
+    pub fn append(&mut self, other: &DrawList, first: usize) {
+        for q in other.vertices[4 * first..].chunks_exact(4) {
+            let mut mode = q[0].mode;
+            if matches!(
+                q[0].texture(),
+                Texture::Box | Texture::Radar | Texture::Sweep
+            ) {
+                let [low, middle, high, _] = (self.boxes.len() as u32).to_le_bytes();
+                self.boxes.push(other.boxes[q[0].index()]);
+                mode = [mode[0], low, middle, high];
+            }
+            let base = self.vertices.len() as u32;
+            self.vertices
+                .extend(q.iter().map(|v| Vertex { mode, ..*v }));
+            self.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
     }
 
     /// The quads from number `first` on once more, `dy` pixels lower, in `color`.
@@ -319,135 +373,6 @@ impl DrawList {
             color,
         );
     }
-
-    /// A nine-slice image over `dst`. `border` is the size of the corners on
-    /// screen in pixels; it shrinks when `dst` is smaller than two borders.
-    /// Without `ns.tile` the edges and the middle stretch: nine quads. With it
-    /// they repeat whole cells of the middle texels at the corners' own
-    /// texel-to-pixel ratio, the last cell cut short in UV. No gaps either way.
-    /// A plate whose corners shrank under one pixel stretches instead (WP11.17g:
-    /// the cell size follows the corners, so a very thin plate would make
-    /// hundreds of quads), and no axis has more than [`MAX_TILE_CELLS`] cells.
-    pub fn nine_slice(&mut self, ns: &NineSlice, dst: Rect, border: f32, color: Color) {
-        let b = border.min(dst.w * 0.5).min(dst.h * 0.5).max(0.0);
-        let r = ns.rect;
-        let tb = ns.border;
-        // Pixels per texel of the corners; tiling needs a corner of at least a pixel to measure it by.
-        let ratio = if ns.tile && b >= 1.0 && tb > 0.0 {
-            Some(b / tb)
-        } else {
-            None
-        };
-        let rows = Spans::new(dst.y, dst.bottom(), b, r.y as f32, r.h as f32, tb, ratio);
-        for (y0, y1, v0, v1) in rows {
-            let cols = Spans::new(dst.x, dst.right(), b, r.x as f32, r.w as f32, tb, ratio);
-            for (x0, x1, u0, u1) in cols {
-                self.quad(
-                    Texture::Atlas,
-                    Rect::new(x0, y0, x1 - x0, y1 - y0),
-                    [u0, v0, u1, v1],
-                    color,
-                );
-            }
-        }
-    }
-}
-
-/// Most cells a tiled nine-slice repeats along one axis. An engine guard, not a look: it bounds the
-/// quads of one plate (a 3440 px wide plate at UI scale 0.75 has about 141 cells of the shipped
-/// steel; beyond the cap the cells grow a little instead of multiplying). Pinned by
-/// `a_thin_or_huge_tiled_plate_keeps_its_quads_bounded`.
-pub const MAX_TILE_CELLS: u32 = 160;
-
-/// The pieces of one axis of a nine-slice: `(from, to, texel from, texel to)`. The first and last
-/// are the corners; between them one stretched piece, or with `ratio` (pixels per texel) as many
-/// cells of the middle texels as fit, the last one cut short. A tiled cell samples half a texel
-/// inside the middle so bilinear filtering never pulls in the border texels at a cell's edge.
-/// An iterator, so a plate costs no allocation (WP11.17g).
-#[derive(Clone, Copy, Debug)]
-struct Spans {
-    /// 0 = first corner, 1 = the middle, 2 = the last corner, 3 = done.
-    part: u8,
-    start: f32,
-    end: f32,
-    b: f32,
-    t0: f32,
-    size: f32,
-    tb: f32,
-    /// Tiled middle: the first and last middle texel centres, the cell size in pixels and the
-    /// pixels per texel; `None` stretches.
-    tile: Option<(f32, f32, f32)>,
-    /// Where the next middle cell starts.
-    x: f32,
-}
-
-impl Spans {
-    fn new(start: f32, end: f32, b: f32, t0: f32, size: f32, tb: f32, ratio: Option<f32>) -> Self {
-        let (m0, m1) = (t0 + tb, t0 + size - tb);
-        let (a, z) = (start + b, end - b);
-        let tile = match ratio {
-            Some(ratio) if m1 - m0 > 1.0 => {
-                let (c0, c1) = (m0 + 0.5, m1 - 0.5);
-                let cell = (c1 - c0) * ratio;
-                // Bounded count: past the cap the cells grow (the ratio gives way), they never
-                // multiply.
-                let least = (z - a) / MAX_TILE_CELLS as f32;
-                if cell >= least {
-                    Some((c0, cell, ratio))
-                } else {
-                    Some((c0, least, least / (c1 - c0)))
-                }
-            }
-            _ => None,
-        };
-        Self {
-            part: 0,
-            start,
-            end,
-            b,
-            t0,
-            size,
-            tb,
-            tile,
-            x: a,
-        }
-    }
-}
-
-impl Iterator for Spans {
-    type Item = (f32, f32, f32, f32);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (m0, m1) = (self.t0 + self.tb, self.t0 + self.size - self.tb);
-        let (a, z) = (self.start + self.b, self.end - self.b);
-        match self.part {
-            0 => {
-                self.part = 1;
-                Some((self.start, a, self.t0, m0))
-            }
-            1 => match self.tile {
-                Some((c0, cell, ratio)) if self.x < z - 1e-3 => {
-                    let x = self.x;
-                    let x1 = (x + cell).min(z);
-                    self.x = x1;
-                    Some((x, x1, c0, c0 + (x1 - x) / ratio))
-                }
-                Some(_) => {
-                    self.part = 3;
-                    Some((z, self.end, m1, self.t0 + self.size))
-                }
-                None => {
-                    self.part = 2;
-                    Some((a, z, m0, m1))
-                }
-            },
-            2 => {
-                self.part = 3;
-                Some((z, self.end, m1, self.t0 + self.size))
-            }
-            _ => None,
-        }
-    }
 }
 
 /// A drawing handle on a [`DrawList`] for the game's own overlays: solid
@@ -550,7 +475,6 @@ impl<'a> Layer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atlas::AtlasRect;
 
     const WHITE: (f32, f32) = (1.0, 1.0);
 
@@ -620,159 +544,6 @@ mod tests {
     }
 
     #[test]
-    fn nine_slice_tiles_the_destination_exactly() {
-        let ns = NineSlice {
-            rect: AtlasRect {
-                x: 100,
-                y: 50,
-                w: 16,
-                h: 16,
-            },
-            border: 6.0,
-            tile: false,
-        };
-        let mut d = DrawList::default();
-        let dst = Rect::new(10.0, 20.0, 80.0, 40.0);
-        d.nine_slice(&ns, dst, 6.0, Color::WHITE);
-        assert_eq!(d.quad_count(), 9);
-        let area: f32 = d
-            .vertices
-            .chunks(4)
-            .map(|q| (q[1].pos[0] - q[0].pos[0]) * (q[2].pos[1] - q[1].pos[1]))
-            .sum();
-        assert!((area - dst.w * dst.h).abs() < 1e-3);
-        // Top-left corner piece: 6x6 px showing the 6x6 texel corner.
-        let q = &d.vertices[0..4];
-        assert_eq!(q[0].pos, [10.0, 20.0]);
-        assert_eq!(q[2].pos, [16.0, 26.0]);
-        assert_eq!(q[0].uv, [100.0, 50.0]);
-        assert_eq!(q[2].uv, [106.0, 56.0]);
-        // The centre piece shows the middle texels only.
-        let c = &d.vertices[16..20];
-        assert_eq!(c[0].uv, [106.0, 56.0]);
-        assert_eq!(c[2].uv, [110.0, 60.0]);
-    }
-
-    #[test]
-    fn nine_slice_shrinks_its_corners_for_a_tiny_destination() {
-        let ns = NineSlice {
-            rect: AtlasRect {
-                x: 0,
-                y: 0,
-                w: 16,
-                h: 16,
-            },
-            border: 6.0,
-            tile: false,
-        };
-        let mut d = DrawList::default();
-        d.nine_slice(&ns, Rect::new(0.0, 0.0, 8.0, 8.0), 6.0, Color::WHITE);
-        let max_x = d.vertices.iter().map(|v| v.pos[0]).fold(0.0, f32::max);
-        assert!(max_x <= 8.0);
-    }
-
-    /// Fix round of WP11.17a: a tiled nine-slice still covers the destination exactly, without
-    /// overlap, and no quad shows more than the middle texels or a different texel-to-pixel
-    /// ratio than the corners (a stretched mottle became streaks on long plates).
-    #[test]
-    fn a_tiled_nine_slice_repeats_the_middle_at_the_corner_ratio() {
-        let ns = NineSlice {
-            rect: AtlasRect {
-                x: 100,
-                y: 50,
-                w: 64,
-                h: 64,
-            },
-            border: 12.0,
-            tile: true,
-        };
-        let mut d = DrawList::default();
-        let dst = Rect::new(10.0, 20.0, 300.0, 40.0);
-        d.nine_slice(&ns, dst, 10.0, Color::WHITE);
-        let ratio = 10.0 / 12.0;
-        let middle = 64.0 - 2.0 * 12.0;
-        let mut area = 0.0;
-        for q in d.vertices.chunks(4) {
-            let (w, h) = (q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1]);
-            let (tw, th) = (q[2].uv[0] - q[0].uv[0], q[2].uv[1] - q[0].uv[1]);
-            area += w * h;
-            assert!(tw <= middle + 1e-3 && th <= middle + 1e-3, "{tw} x {th}");
-            assert!(
-                (w - tw * ratio).abs() < 1e-3,
-                "x ratio: {w} px for {tw} texels"
-            );
-            assert!(
-                (h - th * ratio).abs() < 1e-3,
-                "y ratio: {h} px for {th} texels"
-            );
-            assert!(q[0].pos[0] >= dst.x && q[2].pos[0] <= dst.right() + 1e-3);
-        }
-        assert!((area - dst.w * dst.h).abs() < 1e-2, "{area}");
-        // 280 px of middle at 39 texels x 10/12 = 32.5 px a cell: 9 cells, the last one cut.
-        assert_eq!(d.quad_count(), (2 + 9) * 3);
-    }
-
-    /// WP11.17g (re-sweep of #267, 5a): the cell size follows the corners, which shrink with the
-    /// shorter side, so a thin tiled plate made hundreds to thousands of quads. Corners under a
-    /// pixel stretch; any other plate has at most `MAX_TILE_CELLS` cells per axis. Both cover the
-    /// destination exactly.
-    #[test]
-    fn a_thin_or_huge_tiled_plate_keeps_its_quads_bounded() {
-        assert_eq!(
-            MAX_TILE_CELLS, 160,
-            "the cap on tiled cells per axis is pinned"
-        );
-        let ns = NineSlice {
-            rect: AtlasRect {
-                x: 100,
-                y: 50,
-                w: 64,
-                h: 64,
-            },
-            border: 12.0,
-            tile: true,
-        };
-        let cap = MAX_TILE_CELLS as usize;
-        for (dst, most) in [
-            // Under a pixel high: stretched, nine quads (was about 555, and 18,000 x 3 at 0.01).
-            (Rect::new(0.0, 0.0, 300.0, 1.0), 9),
-            (Rect::new(0.0, 0.0, 300.0, 0.01), 9),
-            // Two pixels high: corners of one pixel, cells of 3.25 px: 92 cells x 3 rows.
-            (Rect::new(0.0, 0.0, 300.0, 2.0), 94 * 3),
-            // A huge plate with thin corners: capped per axis.
-            (Rect::new(0.0, 0.0, 20_000.0, 2.0), (cap + 2) * 3),
-            (
-                Rect::new(0.0, 0.0, 20_000.0, 20_000.0),
-                (cap + 2) * (cap + 2),
-            ),
-        ] {
-            let mut d = DrawList::default();
-            d.nine_slice(&ns, dst, 10.0, Color::WHITE);
-            assert!(
-                d.quad_count() <= most,
-                "{dst:?}: {} quads, at most {most}",
-                d.quad_count()
-            );
-            let area: f64 = d
-                .vertices
-                .chunks(4)
-                .map(|q| {
-                    f64::from(q[2].pos[0] - q[0].pos[0]) * f64::from(q[2].pos[1] - q[0].pos[1])
-                })
-                .sum();
-            let want = f64::from(dst.w) * f64::from(dst.h);
-            assert!(
-                (area - want).abs() <= want * 1e-4,
-                "{dst:?}: {area} of {want}"
-            );
-        }
-        // The plate of the tiled test above is untouched by the guards (33 quads).
-        let mut d = DrawList::default();
-        d.nine_slice(&ns, Rect::new(10.0, 20.0, 300.0, 40.0), 10.0, Color::WHITE);
-        assert_eq!(d.quad_count(), 33);
-    }
-
-    #[test]
     fn line_is_a_quad_of_the_right_thickness() {
         let mut d = DrawList::default();
         d.line(WHITE, (0.0, 0.0), (10.0, 0.0), 2.0, Color::WHITE);
@@ -800,6 +571,7 @@ mod tests {
     fn a_box_and_a_picture_name_themselves_in_the_vertex() {
         use crate::plate::{BoxLook, Cut};
         assert_eq!((Texture::Box.mode(), Texture::Picture.mode()), (2, 3));
+        assert_eq!((Texture::Map.mode(), Texture::Portrait.mode()), (6, 7));
         let mut d = DrawList::default();
         let r = Rect::new(10.0, 10.0, 40.0, 20.0);
         let look = BoxLook::flat(Color(1, 2, 3, 255));
@@ -821,6 +593,45 @@ mod tests {
         d.painted(on(Rect::new(0.0, 0.0, 0.0, 5.0)), 255);
         d.painted(on(r), 0);
         d.picture(r, 0, [0.0; 4], Color::TRANSPARENT);
+        d.portrait(r, [0.0; 4], Color::TRANSPARENT);
         assert!(d.is_empty() && d.boxes.is_empty());
+        d.portrait(r, [0.0, 0.0, 9.0, 12.0], Color(1, 2, 3, 255));
+        assert_eq!(d.quad_vertices(0)[0].texture(), Texture::Portrait);
+        assert_eq!(d.quad_vertices(0)[2].uv, [9.0, 12.0]);
+    }
+
+    /// What is carried moves with its boxes and fades; what was drawn before it stays.
+    #[test]
+    fn a_part_that_is_carried_moves_with_its_boxes_and_fades() {
+        use crate::plate::{BoxLook, Cut};
+        let look = BoxLook::flat(Color(1, 2, 3, 255));
+        let r = Rect::new(10.0, 10.0, 40.0, 20.0);
+        let on = |r: Rect| BoxParams::new(&look, r, Cut::None, 0.0, 1.0, None);
+        let mut d = DrawList::default();
+        d.painted(on(r), 255);
+        let first = d.quad_count();
+        d.painted(on(r), 200);
+        d.painted(on(r), 255);
+        d.rect(WHITE, r, Color(9, 9, 9, 100));
+        let still = d.clone();
+        d.carry(first, (3.0, -4.0), 0.5);
+        assert_eq!(d.boxes[0], still.boxes[0]);
+        assert_eq!(d.vertices[..4], still.vertices[..4]);
+        for i in [1, 2] {
+            assert_eq!(d.boxes[i].rect, [13.0, 6.0, 40.0, 20.0], "moved once");
+        }
+        let alpha = |q: usize| d.quad_vertices(q)[2].color[3];
+        assert_eq!([alpha(1), alpha(2), alpha(3)], [100, 128, 50]);
+        assert_eq!(d.quad_vertices(3)[0].pos, [13.0, 6.0]);
+        assert_eq!(d.indices, still.indices);
+        // Taken over into another list each keeps its own box.
+        let mut e = DrawList::default();
+        e.painted(on(Rect::new(0.0, 0.0, 5.0, 5.0)), 255);
+        e.append(&d, first);
+        assert_eq!((e.quad_count(), e.boxes.len()), (4, 3));
+        assert_eq!(e.quad_vertices(2)[3].index(), 2);
+        assert_eq!(e.boxes[1..], d.boxes[1..]);
+        assert_eq!(e.quad_vertices(3)[0].pos, [13.0, 6.0]);
+        assert_eq!(e.indices[18..], [12, 13, 14, 12, 14, 15]);
     }
 }

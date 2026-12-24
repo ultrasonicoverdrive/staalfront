@@ -1,0 +1,128 @@
+// The mission of the scenario `trigger_teams` (WP12.8-4, docs/rules/triggers.md, *Teams*), on the map of F1-M01
+// without its props: everything happens on the open grass in the south-east. Three teams of player 1:
+//   0  patrol: comes in on the road, walks to the corner, says so in a variable, waits two seconds and attacks the
+//      post of player 0;
+//   1  reserve: the follow-up, the same way with more units;
+//   2  sentry: a scout that walks between two places for as long as the mission leads it.
+// Triggers in file order:
+//   0  Once, Time(40): patrol and sentry come, a message;
+//   1  Once, TeamDestroyed(patrol), when the patrol reached the corner and the sentry lives: the reserve comes;
+//   2  Once, TeamDestroyed(reserve): `last_down` is 1, the sentry is let go;
+//   3  Once, Always, `last_down` is 1: player 0 wins, in the same tick as 2 (it comes after 2 in the file).
+// The win asks for the variable the last group sets, not for `AllDestroyed` (docs/rules/triggers.md, *Teams*).
+// Slots: 0 player 0's construction centre, 1 .. 5 its light tanks (the post), 6 player 1's construction centre,
+// then what the teams bring: 7 .. 10 the patrol, 11 the sentry.
+(
+    name: "trigger_teams",
+    map: "f1_m01",
+    seed: 1284,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (24, 56)),
+                (role: "light_tank", cell: (40, 43)),
+                (role: "light_tank", cell: (40, 45)),
+                (role: "light_tank", cell: (40, 47)),
+                (role: "light_tank", cell: (42, 44)),
+                (role: "light_tank", cell: (42, 46)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (2, 0)),
+            ],
+        ),
+    ],
+    zones: [
+        (name: "road_in", min: (58, 40), max: (60, 42)),
+        (name: "corner", min: (52, 44), max: (54, 46)),
+        (name: "post", min: (40, 44), max: (42, 46)),
+        (name: "fields", min: (60, 50), max: (62, 52)),
+    ],
+    variables: [
+        (name: "at_corner"),
+        (name: "last_down"),
+    ],
+    teams: [
+        (
+            name: "patrol",
+            owner: 1,
+            members: [("rifleman", 3), ("light_tank", 1)],
+            orders: [
+                MoveTo(zone: "corner"),
+                SetVariable(variable: "at_corner", value: 1),
+                Wait(ticks: 40),
+                AttackMove(zone: "post"),
+            ],
+        ),
+        (
+            name: "reserve",
+            owner: 1,
+            members: [("rifleman", 3), ("light_tank", 2)],
+            orders: [
+                MoveTo(zone: "corner"),
+                Guard(ticks: 20),
+                AttackMove(zone: "post"),
+            ],
+        ),
+        (
+            name: "sentry",
+            owner: 1,
+            members: [("scout", 1)],
+            orders: [
+                MoveTo(zone: "road_in"),
+                Wait(ticks: 20),
+                MoveTo(zone: "fields"),
+                Loop(to: 0),
+            ],
+        ),
+    ],
+    triggers: [
+        (
+            name: "patrol_comes",
+            lifetime: Once,
+            events: [Time(ticks: 40)],
+            actions: [
+                SpawnTeam(team: "patrol", zone: "road_in"),
+                SpawnTeam(team: "sentry", zone: "fields"),
+                Message(text: "Movement on the east road."),
+            ],
+        ),
+        (
+            name: "reserve_comes",
+            lifetime: Once,
+            events: [TeamDestroyed(team: "patrol")],
+            conditions: [
+                VariableIs(variable: "at_corner", value: 1),
+                TeamAlive(team: "sentry"),
+            ],
+            actions: [
+                SpawnTeam(team: "reserve", zone: "road_in"),
+                Message(text: "They send a second group."),
+            ],
+        ),
+        (
+            name: "reserve_down",
+            lifetime: Once,
+            events: [TeamDestroyed(team: "reserve")],
+            actions: [
+                SetVariable(variable: "last_down", value: 1),
+                DisbandTeam(team: "sentry"),
+                Message(text: "The road is quiet."),
+            ],
+        ),
+        (
+            name: "win",
+            lifetime: Once,
+            events: [Always],
+            conditions: [VariableIs(variable: "last_down", value: 1)],
+            actions: [Win(player: 0)],
+        ),
+    ],
+)

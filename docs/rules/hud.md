@@ -1,32 +1,32 @@
-# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-4)
+# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-6, WP11.17n)
 
 What the player sees over the field: the map, the power, the control groups, the selection, the build deck, the credits, the time and the units, an alert, the mission text
 and the notices, and the marks round what is selected.
 Presentation only: `sf_sim` is untouched and no checksum depends on it. Rules in our own words (clean-room, B5).
 Code: `crates/sf_game/src/hud_layout.rs` (every rectangle), `sidebar_layout.rs` (the deck's inner parts and its hit test), `hud_material.rs` (what
-everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud.rs` (the frame). Numbers:
-`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while a debug build runs, `hot_reload.md`)
-and `assets/config/selection_look.ron` (the marks).
+everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud_motion.rs` (what moves), `hud.rs` (the frame). Numbers:
+`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, edges, light, inks; read again while a debug build runs, `hot_reload.md`),
+`assets/config/hud_motion.ron` (times and curves) and `assets/config/selection_look.ron` (the marks).
 
 ## Material
 
-Graphite panels sunk in a worn, riveted steel rim in the colour of the player's side, under a calm light from the upper left. No picture is used for it: each plate, tile, button and bar is **one box** that the UI shader paints
-from a distance field (`sf_ui::BoxLook`, `assets/shaders/ui.wgsl`, mode 2): a gradient of four stops, a glow from the upper left, an outer
-line, a worn edge that is lighter at the top, a line of light under it, a dark foot, an inner shadow, the grain of rolled steel, and a soft shadow on
-the field. One or two corners are cut. It is sharp at every scale. A look is a record of `hud_material.ron`; a part it does not name is off; a wrong
+Panels of dark blue-grey steel with a thin double edge: a dark line, and inside it a bevel that is lit from above; slightly rounded or cut corners and a very soft vertical shade. Calm on purpose: no rivets,
+no wear, and a brushed grain so faint that it does not shimmer. No picture is used for it: each plate, tile, button and bar is **one box** that the UI shader paints
+from a distance field (`sf_ui::BoxLook`, `assets/shaders/ui.wgsl`, mode 2): a gradient of four stops, an outer
+line, a bevel, a line of light under it, a dark foot, an inner shadow, the grain of brushed steel, and a soft shadow on
+the field. It is sharp at every scale, and the edge costs no quad of its own. A look is a record of `hud_material.ron`; a part it does not name is off; a wrong
 number is refused with its name (`a_broken_file_is_refused`).
 
-* **The frame** (`sf_ui::Frame`, in the same shader and the same quad): a chamfered rim, gussets over its corners, straps over its sides, a seam, rivets, a shade the rim throws on the
-  panel, and wear (primer, bare metal at the edges, rust, grime) from one tile of the atlas made in code. The blocks and the plate at the top wear the side's paint
-  (`sides`: Meridian (112, 40, 32), Veyran (38, 69, 96), without a side plain steel); the mounts are plain steel (`the_frame_and_the_rims_of_the_sides_are_pinned`,
-  `the_hud_wears_the_colour_of_each_side`). The compact set draws it at 75 % (`frame_compact_pct`). A look without `frame` is painted as before, pixel for pixel
-  (`a_box_without_a_rim_is_unchanged_pixel_for_pixel`).
-* **Inks.** Bone for text, dim for second text, brass for the accent (a price, a mode that is on, the shown tab), rust for what cannot be paid or waits, amber for what goes slowly, two inks for lamp
-  figures. Every ink has 4.5 : 1 on every plate it is used on, at that plate's lightest: the lightest stop of its paint, under its full light and the brightest grain, over **white** where it lets the
+* **The player's side** is one thin line along the top of the three blocks, inside the bevel (`side_px`; `sides`: Meridian (218, 70, 56), Veyran (72, 138, 206), without a side grey). While the colour-blind set of player
+  colours is on it is the other pair (`sides_safe`: (232, 118, 26) and (46, 146, 214)). Each has 3 : 1 at least on the panel (`the_line_of_a_side_stands_out_from_the_panel`, `the_blocks_wear_the_line_of_the_players_side`).
+  The mounts and the plate at the top have the bevel of the blocks and no line, so that they are one piece with them (`the_bevel_and_the_lines_of_the_sides_are_pinned`).
+* **Gold** is for what is active or chosen: the shown tab, a mode that is on, the control group in use, the edge of the selected cards, the chosen tile, the button that waits for a click. Nothing else has it, but for the credits: their figures are a pale gold of their own.
+* **Inks.** Bone for text, dim for second text, gold with the gold above, a warm off-white for a price, a pale gold (252, 212, 130) for the credits, rust for what cannot be paid or waits, amber for what goes slowly.
+  Every ink has 4.5 : 1 on every plate it is used on, at that plate's lightest: the lightest stop of its paint, under its full light and the brightest grain, over **white** where it lets the
   field through (`the_inks_read_on_the_lightest_paint`; so each row of a text plate reads, not only the first). On a tile the name, the price, the count and the percent have it over the lightest patch of
   any picture in their quarter of it (`the_figures_read_on_the_lightest_picture`).
-* **Text** is the display face, sentence case, never under 12 physical pixels, its figures of one width so a number that counts does not jump.
-* The menus keep their own plates (`ui_theme.md`).
+* **Text** is the display face, sentence case with headings in capitals, never under 12 physical pixels, its figures of one width so a number that counts does not jump.
+* The menus have plates of the same steel (`ui_theme.md`).
 
 ## One layout
 
@@ -58,12 +58,13 @@ its centre (868.5, 611), which `scripts/menus_e2e.py` clicks (`the_blocks_stand_
 
 ## The mounts and the plates at the top
 
-* **Control groups.** Nine cells, one for each number key, with the number, the sign of what most of the group is (soldier, vehicle, vessel, structure; a brass mark in the compact set), dark when the group is empty.
+* **Control groups.** Nine cells, one for each number key, with the number, the sign of what most of the group is (soldier, vehicle, vessel, structure; a mark in the compact set), dark when the group is empty, **gold while what is
+  selected is that group** (`a_group_is_in_use_while_the_selection_is_that_group`).
   A left click does what the key does, assign with the modifier and centre with a double tap included: the runner gives it to the same loop (`a_click_on_a_group_cell_does_what_its_key_does`).
-* **Credits.** Lamp figures in a dark display, right-aligned, six places with the unlit bars showing; a longer number comes closer to the sign and then gets smaller. Few, or a build that waits: another
+* **Credits.** Plain figures in a dark display, right-aligned, six places with the leading zeros dim; a longer number comes closer to the sign and then gets smaller. Few, or a build that waits: another
   colour **and** struck coins (`the_credits_stand_in_their_display_at_every_offered_scale`).
-* **Power gauge**, beside the map: a column of segments (20, compact 14) as full as the power is used, "used" over "made" at its foot, thousands as "12k". More used than made: amber, and the wedge of a slow
-  tile in the place of the bolt. Without power rules dark, with a dash (`the_gauge_is_as_full_as_the_power_is_used`).
+* **Power gauge**, beside the map: a column of segments (20, compact 14) as full as the power is used, "used" over "made" at its foot, thousands as "12k". Green while there is enough, amber from 90 % (`power_tight_permille`),
+  red when more is used than made, and then the wedge of a slow tile in the place of the bolt, so the colour is not the only sign. The green is the lightest and the red the darkest. Without power rules dark, with a dash (`the_gauge_is_as_full_as_the_power_is_used`).
 * **The plate in the middle** hangs from the window's edge: the time of the match (the tick of the snapshot, so it stands still in a pause) and the number of the player's own mobile units. It takes the pointer
   except in the edge-scroll band (`the_plates_at_the_top_take_only_their_own_clicks`).
 * **Mission text**, top left: each message on a plate as wide as its text, at most three rows, the third ending in "..." (`a_plate_has_at_most_three_rows`); it takes no pointer. The plate lets 5 % of the field through.
@@ -110,7 +111,7 @@ Left three rail buttons (Repair, Sell, Loop), each a sign over its word, right f
 than ten items has a scroll mark in the right margin (`a_long_tab_draws_its_scroll_mark`).
 
 A tile is its picture, edge to edge. A dark strip along its foot has the name, which has the whole width: every name of both factions stands there whole, in full or in the short form of `sidebar.ron`, at
-1920 x 1080, 1366 x 768 and UI scale 2 (`every_name_stands_whole_in_its_strip`). Upper right the price on a dark ground in brass; when it is more than the credits in rust **with struck coins before it**
+1920 x 1080, 1366 x 768 and UI scale 2 (`every_name_stands_whole_in_its_strip`). Upper right the price on a dark ground; when it is more than the credits in rust **with struck coins before it**
 (`what_cannot_be_paid_always_has_the_struck_coins`: beside a wide count on a small tile they stand closer to the figures; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
 
 * **is built**: a veil lies over what is still to be done and opens clockwise from the top as the hand of a clock does, with a soft glow behind its edge and no line (`hud_material.ron`, `tile_sweep`). It takes 48 % of
@@ -119,7 +120,7 @@ A tile is its picture, edge to edge. A dark strip along its foot has the name, w
 * **low power**: a wedge pointing down before the percent, an amber bar;
 * **waits**: a sign and the words where they fit, a bar broken into dashes, a rusty glow. The sign says why (`every_state_has_its_own_sign`): struck coins for want of credits, a padlock when a structure it needs is gone, two upright strokes for
   a blocked exit or a stopped factory;
-* **chosen**: a brass line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`). While one of that kind is going up the tile says how far it is instead, and only the line
+* **chosen**: a gold line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`). While one of that kind is going up the tile says how far it is instead, and only the line
   shows that it is chosen.
 
 The price, the count, the state and "Place" each stand on a dark ground of their own and have no shadow; the inks have 4.5 : 1 on them over the lightest picture (`the_figures_read_on_the_lightest_picture`).
@@ -133,7 +134,8 @@ The **tooltip** has the name, cost, time and the waiting reason, centred over it
 `selection_panel::build` (pure, from the snapshot, the selection and the words of `hud.ron`) gives the model; `selection_panel_view::draw` draws it as a plate as high
 as every block and only as wide as its content.
 
-* **One thing.** Its picture in a well at the left, its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
+* **One thing.** Its portrait in a well at the left: an upright picture made with a lower camera, so a soldier shows a face and a vehicle its front (`docs/pipeline/hud_pictures.md`). The well keeps the shape of the
+  portrait here: a narrower one is lower too, so no head and no gun is cut off (`a_portrait_is_whole_in_every_slot_and_is_written_once`). A role whose portrait cannot be read shows its card there (`a_role_without_a_portrait_shows_its_card`). Then its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
   doing. The bar is green from 60 %, amber from 25 %, red under that; the figures say the same. "enemy" in rust, "neutral" plain; no orders are shown for either.
 * **Whose picture.** The model of the **owner's** faction in the owner's team colour (`an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour`). A thing without a picture has a plate
   without an empty place for one (`a_thing_without_a_picture_has_a_clean_plate`).
@@ -144,8 +146,11 @@ as every block and only as wide as its content.
 * **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
+  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. Its well is as high as the plate has room at every width: the picture covers it and loses its sides, not its head (`the_portrait_of_a_group_covers_its_well`, `focus_pct` of `pictures.ron`). In the small set of sizes a portrait, one card and the buttons need 303 px (the buttons are not made narrower for it), and 52 more for each further card. The plate of 1280 x 720 (also 2560 x 1440 at scale 1.5) is 264 px wide: a group has none there. At 1366 x 768 a group of one kind has it, one of two or more kinds has none. It goes before a card or a button does
+  (`a_group_has_the_portrait_of_its_largest_kind`). Of kinds that are as many it stays with the one it showed (`the_portrait_of_a_group_stays_while_the_counts_are_equal`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
+  have one bar for all of them (`a_card_has_a_pip_for_each_unit`).
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
-* **What gives way**, in this order: the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
+* **What gives way**, in this order: the name shrinks (the heading is in capitals, which are wide) from `name_px` down to `name_min_px` (19 and 15 px, checked on load: at least 12 and at most `name_px`), the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
   whole panel and the text readout below stands. No text is shortened beside a picture (`no_text_of_the_panel_leaves_the_plate`). The price of the next unit stands with the picture beside it at
   1366 x 768 and 1920 x 1080, with the longest names too; at 1280 x 720 the slot is 264 px and the picture may go first (`the_picture_does_not_grow_at_the_cost_of_the_price`).
 * **Mission text over the slot.** While something is selected and the selection stands over the map, the mission text is cut so that the slot keeps two rows: the oldest messages go first, a last one that is still too tall
@@ -161,7 +166,7 @@ there is room, and its present key in the corner, in the ink of the name for the
 | Selection | Buttons | Off when |
 |---|---|---|
 | units (one or a group), a factory among them or not | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack and Fire at: nothing selected has a weapon |
-| a factory without units | Rally, Add, Next kind, Cancel | the factory is going up or being sold; nothing to add; one kind only; an empty queue |
+| a factory without units | Rally, Add, Next kind, Cancel | no selected factory stands (each is going up or being sold; one that stands is enough, `rally_is_live_while_any_selected_factory_can_take_a_point`); nothing to add; one kind only; an empty queue |
 | another structure, something not ours, a replay | none | |
 
 * **No order is made here that the keys do not make.** A button that acts at once goes to the handler of its key (`a_button_that_acts_at_once_sends_what_its_key_sends`, `the_buttons_of_a_factory_send_what_their_keys_send`), the queue key
@@ -188,7 +193,8 @@ there is room, and its present key in the corner, in the ink of the name for the
 
 ## The signs
 
-Signs are shapes in `sf_ui::signs`, on a grid of 24 units, drawn at the exact size into the atlas; there is no picture file. All of the HUD's are full shapes with cuts, as from a stamp, over a dark line one pixel lower
+Signs are shapes in `sf_ui::signs`, on a grid of 24 units, drawn at the exact size into the atlas; there is no picture file. They are **line signs of one stroke width**, optically of one size, over a dark line one pixel lower; the
+coins, the star, the bolt, the warning and the helmet are full, because their lines run together at 12 to 14 pixels
 (`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair by its cover, without colour, at 11, 14 and 24 pixels: a fifth of the ink of the two is not shared, or more (an eighth for the struck coins beside the coins). The tabs have the signs that the control groups use for the same things.
 
 ## The text readout
@@ -220,9 +226,39 @@ atlas for each size. The graphics card scales now, between two mips, half a leve
 of the four structures of the first row that can be compared, against an exact area filter of the same master to the same size (local contrast between neighbouring pixels over the overall contrast): 0.83 to 0.89 of the exact filter; without the half level 0.70 to 0.78.
 A tile is 110 x 81 pixels; it was 60 x 44 before WP11.17m-1.
 
+**The portraits** (WP11.17m-6) are 225 x 303, read at the start too and kept in memory. One is on the screen at a time, so the graphics card has a texture for one, outside the atlas; it is written when another kind is
+selected and not in between (`Ui::set_portrait`). The frame is 150 x 202 at 1920 x 1080: they are sharp up to 2560 x 1440 and a little soft above it.
+
 ## One draw call
 
 Text, boxes, pictures, cursors and the map go out in one `draw_indexed`; the mode is per vertex (`ui_theme.md`; `gpu::hud_draw_calls`).
+
+## Motion
+
+What changes goes to its new state in a moment instead of jumping (`hud_motion.ron`, `hud_motion.rs`; `sf_ui::motion` keeps what is on its way). It is drawing only: it runs on the clock of the frame (`HudStats::motion_ms`), never in
+`sf_sim`; the figures and words say what is at once, and what takes the pointer stands at its place from the first frame.
+
+| What | How |
+|---|---|
+| the pointer on a button, tab, tile or group cell | its light comes in 90 ms and goes in 140 |
+| a button, tile or cell that is held | 1 px down in 40 ms, back in 120 |
+| a tooltip | rises 4 px in 120 ms, fades in 80; from one tile to the next it stands (`the_tooltip_and_the_light_follow_the_pointer`) |
+| the plate of the selection | rises 12 px in 160 ms, fades in 100 (`the_plate_of_the_selection_comes_and_goes`) |
+| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`); a group whose kinds change places is the same thing (`a_group_whose_kinds_change_places_does_not_blink`) |
+| the bright foot of the tabs | goes to the new tab in 160 ms (`the_foot_goes_to_the_tab_that_is_shown`) |
+| what is being built | the hand and the bar follow over one tick (50 ms) and never run back |
+| an item that is done | a light on its tile, 220 ms; not for one that is cancelled before 95 % (`a_tile_follows_its_progress_and_lights_up_when_it_is_done`) |
+| the chosen structure that waits for its place | its light goes between 70 % and all of it in 1.6 s (`the_chosen_structure_breathes_slowly`) |
+| the health of one thing | the bar in 80 ms; what the hit took stands pale for 250 ms and is gone after 400 more (`a_hit_leaves_a_trail_on_the_health_bar`) |
+| the credits | count to the new number in 300 ms, by however much (`the_credits_count_in_300_ms_at_most`) |
+| a click on an item that costs more than there is | the credits in their short colour, shaking 3 px, 180 ms (`the_credits_shake_when_they_do_not_suffice`) |
+| an alert | comes in from the left in 160 ms (`an_alert_slides_in_within_160_ms`) |
+
+* **"Reduce motion"** (Accessibility page) takes all of it away with the beam of the map: everything stands at its end in the same frame (`at_rest_the_hud_is_the_one_without_motion`).
+* **The first frame stands still**: nothing flies in when a match begins, and after a restart or a load nothing of the old one moves on
+  (`nothing_of_the_old_match_moves_on_into_the_next`, `the_first_frame_after_a_restart_or_a_load_stands_still`). The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
+* Times that would keep the player waiting, or a light that flickers faster than once a second, are refused when the file is read (`a_motion_that_is_too_slow_or_flickers_is_refused`).
+* It is at most a few quads more: the second box of a light that comes or goes. A part that fades is drawn in place of itself (`motion_stays_under_the_quads_of_the_dearest_hud`).
 
 ## Selection marks
 
@@ -248,11 +284,20 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 
 ## Not done (later packages of the plan)
 
-Keys on the tiles; an alert's place on the map (a short pulse); upright pictures for one thing and for group
-cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion; frosted
+Keys on the tiles; an alert's place on the map (a short pulse of three rings: an alert has no place yet); upright pictures for the group
+cards (they show the middle of the wide master); motion of the pips and of the power gauge; frosted
 glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden stay open.
 
 ## Tests
 
-`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
+`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `hud_motion::tests`, `hud::tests::motion`, `sf_ui` `motion::tests`, `sf_data`
 `hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-5/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD with the deck at rest under 1000 (882 with a factory, at most 987 with the command buttons and a tooltip: a factory selected with units, `the_whole_hud_stays_under_its_quads`), that selection beside the dearest deck under 1160 (1136, `the_dearest_hud_stays_under_its_quads`). They watch the cost only: the buffers grow and nothing is left out above them.
+
+## Measured in WP11.17n (software adapter, 1920 x 1080 at scale 1.0, unless said)
+
+* **Quads:** the full HUD at rest 872 (guard 1000), the dearest frame 1134 (guard 1160); at 1366 x 768 844 at rest. `the_whole_hud_stays_under_its_quads`, `the_dearest_hud_stays_under_its_quads`.
+* **Coverage:** the plates cover 170.6 permille of 1920 x 1080 (budget 175) and 145.7 permille of 1536 x 864 (`a_drawn_frame_covers_no_more_than_the_budget`).
+* **Signs:** the least ink of a sign is 0.130 (Add at 24 px; the floor is 0.12, `every_sign_is_a_shape_of_its_own`).
+* **Text contrast on the menu plates:** 7.57 : 1 at the least (a hovered label), idle 7.97, title 11.64, body 10.29 (`rendered_text_meets_its_contrast_on_a_button_and_a_panel`).
+* **Credits** stand whole in their display at every size and scale, also with 20 figures (`the_credits_stand_in_their_display_at_every_offered_scale`).
+

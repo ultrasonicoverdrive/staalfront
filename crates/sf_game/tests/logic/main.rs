@@ -16,6 +16,7 @@ mod bench_scene;
 mod construction_snapshot;
 mod force_fire;
 mod formation_base;
+mod map_props_view;
 mod money_snapshot;
 mod palette_cvd;
 mod placement_ghost;

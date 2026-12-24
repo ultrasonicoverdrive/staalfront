@@ -1,5 +1,5 @@
 //! The ground in use (WP11.18c2) on the first map: a base with a refinery whose harvesters have driven for 150 seconds, through the
-//! production path (`SimSnapshot::capture`, `WearFeed::frame`, `Renderer::write_terrain_wear_rect`).
+//! production path (`SimSnapshot::capture`, `WearFeed::frame`, `Renderer::write_terrain_use_rect`).
 //!
 //! What use does to the picture stays among what open ground looks like anyway, no vehicle stands wholly on mud, and ground nobody
 //! used is the same picture bit for bit.
@@ -109,7 +109,7 @@ fn use_keeps_the_ground_what_it_is() {
 
     let look = DecalLook::embedded().wear;
     let mut feed = WearFeed::new(&look, &defs);
-    feed.start(&map);
+    feed.start(&map, &[]);
     let (w, h) = (map.width(), map.height());
     let mut worn = vec![0u8; (w * h) as usize];
     let mut snap = SimSnapshot::capture(&world);
@@ -118,8 +118,9 @@ fn use_keeps_the_ground_what_it_is() {
             world.step();
         }
         snap = SimSnapshot::capture(&world);
-        feed.frame(&snap, &mut |x, z, tw, th, wear| {
-            r.write_terrain_wear_rect(x, z, tw, th, wear);
+        feed.frame(&snap, &mut |rect, wear, ruts| {
+            r.write_terrain_use_rect(rect, wear, ruts);
+            let [x, z, tw, _] = rect;
             for (row, line) in wear.chunks_exact(tw as usize).enumerate() {
                 let at = ((z + row as u32) * w + x) as usize;
                 worn[at..at + tw as usize].copy_from_slice(line);
@@ -128,12 +129,13 @@ fn use_keeps_the_ground_what_it_is() {
     }
     let used = from_above(&mut r);
 
-    // Ground nobody used, two metres clear of what was: the same bits.
+    // Ground nobody used, two metres clear of what was: the same bits. (Ruts end 2.4 m from a track, its wear at 1.2 m, so a
+    // metre and a half more.)
     let wear = |x: u32, z: u32| worn[((AT[1] + z) * w + AT[0] + x) as usize];
     let mut clear = 0;
-    for z in 2..SIDE - 2 {
-        for x in 2..SIDE - 2 {
-            if (0..25).all(|i| wear(x + i % 5 - 2, z + i / 5 - 2) == 0) {
+    for z in 4..SIDE - 4 {
+        for x in 4..SIDE - 4 {
+            if (0..81).all(|i| wear(x + i % 9 - 4, z + i / 9 - 4) == 0) {
                 clear += 1;
                 for i in 0..PX * PX {
                     let p = (x * PX + i % PX, z * PX + i / PX);
@@ -200,5 +202,10 @@ fn use_keeps_the_ground_what_it_is() {
     // type moves by itself, and at most what the patches of open ground do (18, `the_terrain_types_tell_each_other_apart`).
     assert!(de(mean, mean_used) <= 6.0);
     assert!(moved[moved.len() - 1] <= 18.0);
+    assert!(
+        far(&after) <= 18.0,
+        "a window lies {:.1} from open ground",
+        far(&after)
+    );
     assert!(mud > 0 && most <= 32);
 }

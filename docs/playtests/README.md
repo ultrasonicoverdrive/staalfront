@@ -34,9 +34,10 @@ The same shots every round of a gate, so two rounds can be compared:
 
 ## 2. Match playtest
 
-For a tester who has not seen the game. Today no campaign mission is playable (every entry of
-`assets/campaigns/f1.ron` has `mission: None`), so the object is the m1 skirmish against the easy computer opponent:
-`sf_game --match assets/matches/m1_ai.ron --ai easy`. When F1-M01 is playable it takes the same table.
+For a tester who has not seen the game. The object is the first campaign mission, F1-M01, started from **Campaign** in the
+start menu, or the m1 skirmish against the easy computer opponent: `sf_game --match assets/matches/m1_ai.ron --ai easy`.
+The same table serves both; the other campaign missions are not built yet (`mission: None` in
+`assets/campaigns/f1.ron`).
 
 | # | Watched | Result that triggers | Decision |
 |---|---|---|---|

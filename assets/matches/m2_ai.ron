@@ -7,7 +7,7 @@
 // the goal list of its profile, as in `m1_ai.ron`; no number of any unit, building or profile differs from m1.
 //
 // Start it with `sf_game --match m2_ai` (a bare name is looked up under assets/matches). A player is defeated
-// when it owns no standing construction centre (WP7.7), as in m1. The start menu has no map choice yet (WP15.1b).
+// when it owns no standing construction centre (WP7.7), as in m1. It is on the map list of "Match against the computer" too.
 // Objects enter the world on tick 0 in the order written here.
 (
     name: "m2_ai",
@@ -32,4 +32,7 @@
             controller: Ai(profile: "normal"),
         ),
     ],
+    // The trees, hedges, fences, rocks and houses of the map (WP11.14g): the file in the map's directory, written by
+    // `cargo run -p sf_headless --example gen_map_props`. The duels on this map have none: their results are pinned.
+    props: Some("props.ron"),
 )

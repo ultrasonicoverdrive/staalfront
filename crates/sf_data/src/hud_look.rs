@@ -138,6 +138,8 @@ pub struct Panel {
     pub name_at_px: u16,
     /// Size of the name (and of a group's header).
     pub name_px: u16,
+    /// The name shrinks to this size before the picture gives way.
+    pub name_min_px: u16,
     pub bar_at_px: u16,
     /// Height of the health bar.
     pub bar_px: u16,
@@ -162,6 +164,10 @@ pub struct Panel {
     pub card_min_px: u16,
     pub card_at_px: u16,
     pub card_gap_px: u16,
+    /// Height of the row of pips on a card, one for each unit.
+    pub pip_px: u16,
+    /// The most pips a card has; over it stands one bar for all of the kind.
+    pub pips_max: u16,
     pub commands: Commands,
 }
 
@@ -492,6 +498,8 @@ pub struct HudLook {
     pub slot_min_px: u16,
     /// The coverage budget at 1920 x 1080 and at 1536 x 864, in permille.
     pub coverage_permille: (u16, u16),
+    /// From how much of the power that is made on the gauge is amber, permille; over 1000 it is red.
+    pub power_tight_permille: u16,
     /// How long an alert stands, milliseconds.
     pub alert_ms: u16,
     /// The words of the blocks.
@@ -569,6 +577,8 @@ impl Metrics {
             ("panel.card_px.0", p.card_px.0),
             ("panel.card_px.1", p.card_px.1),
             ("panel.card_min_px", p.card_min_px),
+            ("panel.pip_px", p.pip_px),
+            ("panel.pips_max", p.pips_max),
             ("panel.commands.min_width_px", p.commands.min_width_px),
             ("panel.commands.sign_px", p.commands.sign_px),
             ("deck.tab_sign_px", d.tab_sign_px),
@@ -600,6 +610,7 @@ impl Metrics {
         for (name, v) in [
             ("minimap.toggle_sign_px", m.toggle_sign_px),
             ("panel.name_px", p.name_px),
+            ("panel.name_min_px", p.name_min_px),
             ("panel.text_px", p.text_px),
             ("panel.commands.label_px", p.commands.label_px),
             ("panel.commands.key_px", p.commands.key_px),
@@ -629,6 +640,9 @@ impl Metrics {
         }
         if m.toggle_px.0.max(m.toggle_px.1) + 2 * m.toggle_at_px > m.map_px {
             return Err(format!("{which}.minimap.toggle_px does not fit the map"));
+        }
+        if p.name_min_px > p.name_px {
+            return Err(format!("{which}.panel.name_min_px is above name_px"));
         }
         // One baseline and one height: the deck's parts fill the block exactly.
         if d.height_px() != height {
@@ -698,6 +712,12 @@ impl Metrics {
                 "{which}.panel: a narrowest is wider than the widest"
             ));
         }
+        // A pip and the line after it are at least 5 px on the narrowest card.
+        if p.pips_max * 5 > p.card_min_px {
+            return Err(format!(
+                "{which}.panel.pips_max: more pips than the narrowest card shows"
+            ));
+        }
         if c.sign_px + 2 * c.inset_px > c.min_width_px {
             return Err(format!(
                 "{which}.panel.commands.sign_px is wider than a button"
@@ -727,6 +747,9 @@ impl HudLook {
         }
         if look.coverage_permille.0 > 1000 || look.coverage_permille.1 > 1000 {
             return Err("coverage_permille is at most 1000".into());
+        }
+        if !(1..=1000).contains(&look.power_tight_permille) {
+            return Err("power_tight_permille must be 1 to 1000".into());
         }
         if look.alert_ms == 0 {
             return Err("alert_ms must be above 0".into());

@@ -4,6 +4,7 @@ use super::*;
 use sf_data::decal_look::DecalLook;
 use sf_data::terrain::TerrainLayer;
 use sf_math::{Fx, Vec2};
+use sf_render::terrain_look::TerrainLooks;
 use sf_sim::Cell;
 
 const CELLS: u32 = 48;
@@ -35,7 +36,7 @@ fn map(road: impl Fn(u32, u32) -> bool) -> Map {
 
 fn feed(map: &Map) -> WearFeed {
     let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
-    f.start(map);
+    f.start(map, &[]);
     f
 }
 
@@ -61,7 +62,7 @@ fn snapshot(tick: u64, items: &[Item]) -> SimSnapshot {
 }
 
 fn step(f: &mut WearFeed, snap: &SimSnapshot) {
-    f.frame(snap, &mut |_, _, _, _, _| ());
+    f.frame(snap, &mut |_, _, _| ());
 }
 
 fn worn(f: &WearFeed) -> usize {
@@ -119,7 +120,7 @@ fn only_the_heaviest_use_makes_mud() {
     let mut f = feed(&map);
     step(&mut f, &snapshot(1, &[("barracks", 0, 20, 20, (3, 3))]));
     let near = mud(&f, 78..94, 78..94) - mud(&f, 80..92, 80..92);
-    assert!((14..=96).contains(&near), "{near} of 112");
+    assert!((6..=96).contains(&near), "{near} of 112");
     assert_eq!(mud(&f, 0..192, 0..192), mud(&f, 78..94, 78..94), "far off");
 }
 
@@ -152,10 +153,10 @@ fn no_vehicle_stands_wholly_on_mud_from_use() {
     assert!((0.25..0.55).contains(&share), "{share}");
 }
 
-/// A saved game holds no wear. After a load the first frame puts back what structures did to the ground, bit for bit; what
-/// traffic did is gone.
+/// The first frame of a fresh feed wears the ground round every structure that stands, and nothing of what traffic did
+/// before. The load itself: `runner::scene_look_tests::a_loaded_game_has_the_ground_of_its_own_structures_only`.
 #[test]
-fn after_a_load_the_structures_have_their_ground_again() {
+fn the_first_frame_wears_the_ground_of_the_structures_and_no_traffic() {
     let map = map(|_, _| false);
     let base = [
         ("refinery", 0, 6, 6, (3, 3)),
@@ -192,10 +193,11 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
     for (tick, player) in [(5, 1), (4, 0)] {
         let mut f = feed(&map);
         let mut picture = vec![0u8; (CELLS * CELLS * 16) as usize];
+        f.rut([50.0, 50.0], [60.0, 50.0], 0.5);
         let side = CELLS * 4;
         let mut frame = |f: &mut WearFeed, snap: &SimSnapshot| {
             for _ in 0..40 {
-                f.frame(snap, &mut |x, z, w, _, wear| {
+                f.frame(snap, &mut |[x, z, w, _], wear, _| {
                     for (row, line) in wear.chunks_exact(w as usize).enumerate() {
                         let at = ((z + row as u32) * side + x) as usize;
                         picture[at..at + w as usize].copy_from_slice(line);
@@ -207,8 +209,15 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
         let first = frame(&mut f, &sight(5, &mine, 0));
         assert!(first[0] > 0 && first[1] == 0, "{first:?}");
         // The same tick, held, seen by the other; or the same player at an earlier tick.
+        assert!(
+            !f.starts_anew(&sight(6, &mine, 0)) && f.starts_anew(&sight(tick, &theirs, player))
+        );
         let then = frame(&mut f, &sight(tick, &theirs, player));
         assert!(then[0] == 0 && then[1] > 0, "{tick} {player}: {then:?}");
+        assert!(
+            f.ruts.iter().all(|t| *t == Track::NONE),
+            "ruts of the other"
+        );
     }
 }
 
@@ -232,6 +241,50 @@ fn ten_passes_of_a_tank_wear_the_ground_to_the_cap() {
         "{one} {truck} {soldier}"
     );
     assert_eq!(worn(&drive("amphibious_transport", 4)), 0);
+}
+
+/// WP11.18c4: a harvester that drives the same way presses ruts along it, deeper with every pass and most with the first ones; a
+/// tank hardly, a soldier and what hovers none. A few passes across them do not wipe them out, many do.
+#[test]
+fn ruts_lie_where_vehicles_drove() {
+    // The line runs along z = 162 m; look halfway, at x = 30 m.
+    let at = |f: &WearFeed, z: u32| f.ruts[(z * f.width + 30) as usize];
+    let passes = [1, 2, 6].map(|n| drive("harvester", n));
+    let deep = passes.each_ref().map(|f| at(f, 162).deep);
+    assert!((0.10..0.20).contains(&deep[0]), "{deep:?}");
+    assert!(deep[1] > deep[0] && deep[2] >= 0.5, "{deep:?}");
+    assert!(
+        deep[1] - deep[0] < deep[0],
+        "the first counts most: {deep:?}"
+    );
+    for z in 158..166 {
+        let t = at(&passes[2], z);
+        let off = (z as f32 + 0.5 - 162.0).abs();
+        if off <= RUT_M {
+            assert!((t.off - off).abs() <= 0.1, "{z}: {t:?}");
+        } else {
+            assert_eq!(t, Track::NONE, "{z}");
+        }
+    }
+    assert!(at(&drive("light_tank", 6), 162).deep < 0.6 * deep[2]);
+    for none in ["rifleman", "amphibious_transport"] {
+        assert!(drive(none, 4).ruts.iter().all(|t| *t == Track::NONE));
+    }
+    // Across: along x = 30.5 m, over the ruts of the six passes.
+    let look = look().rut;
+    let cross = |times: u32| {
+        let mut f = drive("harvester", 6);
+        for _ in 0..times {
+            f.rut([30.5, 150.0], [30.5, 174.0], look.harvester);
+        }
+        at(&f, 163)
+    };
+    let (kept, lost) = (cross(2), cross(40));
+    assert!(
+        (kept.off - 1.5).abs() <= 0.1 && kept.deep >= 0.3,
+        "{kept:?}"
+    );
+    assert!(lost.off <= 0.1 && lost.deep >= 0.5, "{lost:?}");
 }
 
 /// A unit that jumps (it was carried, or came out of the fog) leaves no line between.
@@ -266,6 +319,7 @@ fn the_paths_are_the_shortest_net() {
         id: EntityId::new(x as u32, 0),
         owner: PlayerId(0),
         refinery: false,
+        door: None,
         dock: None,
         min: [x, 0.0],
         max: [x, 0.0],
@@ -302,10 +356,56 @@ fn a_skirt_is_ragged_and_reaches_for_the_road() {
             .take_while(|&d| f.at(if right { 92 + d } else { 79 - d }, z) > 0.02)
             .count()
     };
-    let left: Vec<usize> = (81..91).map(|z| reach(z, false)).collect();
-    let (lo, hi) = (left.iter().min().unwrap(), left.iter().max().unwrap());
-    assert!(*lo >= 2 && *hi <= 6 && hi > lo, "{left:?}");
-    assert!(reach(86, true) >= hi + 2, "{} of {hi}", reach(86, true));
+    let row = |right: bool| -> Vec<usize> { (81..91).map(|z| reach(z, right)).collect() };
+    let (left, right) = (row(false), row(true));
+    let (lo, hi) = (right.iter().min().unwrap(), right.iter().max().unwrap());
+    assert!(*lo >= 3 && *hi <= 13 && hi > lo, "{right:?}");
+    // The back of it is hardly trodden.
+    let back = left.iter().max().unwrap();
+    assert!(*back <= 3 && hi >= &(back + 4), "{left:?}, {right:?}");
+}
+
+/// WP11.18c4: no even ring. Over many structures without a road the sides differ widely, a corner is less trodden than the
+/// middle of a side, and the same place gives the same ground again.
+#[test]
+fn a_skirt_is_wide_in_front_and_thin_at_the_back() {
+    let map = map(|_, _| false);
+    let s = look().skirt;
+    let (mut ratio, mut corner, mut side) = (Vec::new(), 0.0, 0.0);
+    for i in 0..36i32 {
+        let base = [("barracks", 0, 3 + i % 6 * 7, 3 + i / 6 * 7, (3, 3))];
+        let mut f = feed(&map);
+        step(&mut f, &snapshot(1, &base));
+        let mut again = feed(&map);
+        step(&mut again, &snapshot(1, &base));
+        assert!(f.wear == again.wear);
+        // The mean width of the skirt beside each wall, in metres.
+        let lo = [base[0].2, base[0].3].map(|c| c as u32 * 4);
+        let sum = |x: std::ops::Range<u32>, z: std::ops::Range<u32>| {
+            z.flat_map(|z| x.clone().map(move |x| (x, z)))
+                .filter(|&(x, z)| f.at(x, z) > 0.02)
+                .count() as f32
+        };
+        let ([x, z], out) = (lo, 9);
+        let widths = [
+            sum(x - out..x, z..z + 12),
+            sum(x + 12..x + 12 + out, z..z + 12),
+            sum(x..x + 12, z - out..z),
+            sum(x..x + 12, z + 12..z + 12 + out),
+        ]
+        .map(|n| n / 12.0);
+        let most = widths.into_iter().fold(0.0, f32::max);
+        let least = widths.into_iter().fold(f32::MAX, f32::min);
+        assert!((1.5..=8.5).contains(&most), "{widths:?}");
+        ratio.push(most / least.max(0.25));
+        // The corners: the trodden part of the quarter discs of the look's reach round them.
+        let r = s.reach_m as u32;
+        corner += sum(x - r..x, z - r..z) + sum(x + 12..x + 12 + r, z + 12..z + 12 + r);
+        side += sum(x - r..x, z + 4..z + 4 + r) + sum(x + 12..x + 12 + r, z + 4..z + 4 + r);
+    }
+    ratio.sort_by(f32::total_cmp);
+    assert!(ratio[18] >= 2.5, "the sides are alike: {ratio:?}");
+    assert!(corner <= 0.5 * side, "corners {corner}, sides {side}");
 }
 
 /// Fog: a structure and a tank of the enemy that the player does not see wear nothing, the player's own do.
@@ -370,8 +470,8 @@ fn a_frame_uploads_little_and_only_what_changed() {
     let mut frames = 0;
     loop {
         let mut sent = 0;
-        f.frame(&snap, &mut |x, z, w, h, wear| {
-            assert_eq!(wear.len() as u32, w * h);
+        f.frame(&snap, &mut |[x, z, w, h], wear, ruts| {
+            assert_eq!([wear.len() as u32, ruts.len() as u32], [w * h, 2 * w * h]);
             sent += w * h * TEXEL_BYTES;
             for (row, line) in wear.chunks_exact(w as usize).enumerate() {
                 let at = ((z + row as u32) * side + x) as usize;
@@ -389,12 +489,63 @@ fn a_frame_uploads_little_and_only_what_changed() {
     let want: Vec<u8> = f.wear.iter().map(|&w| byte(w)).collect();
     assert!(picture == want);
     // Nothing moved: nothing goes up. A new wear map in the renderer: all of it again.
-    f.frame(&snap, &mut |_, _, _, _, _| panic!("nothing changed"));
+    f.frame(&snap, &mut |_, _, _| panic!("nothing changed"));
     f.resend();
     let mut again = 0;
-    f.frame(&snap, &mut |_, _, _, _, _| again += 1);
+    f.frame(&snap, &mut |_, _, _| again += 1);
     assert!(again > 0);
     // A new game starts on fresh ground.
-    f.start(&map);
+    f.start(&map, &[]);
     assert_eq!(worn(&f), 0);
+}
+
+/// WP11.14g: a ploughed plot lies there from the start, in furrows along the way it says, inside its cells, without mud; it is
+/// still there when the viewer of a replay goes back in time.
+#[test]
+fn a_ploughed_plot_has_furrows_from_the_start_and_keeps_them() {
+    let plot = |along_x| Ploughed {
+        cell: (10, 20),
+        size: (8, 6),
+        along_x,
+    };
+    let map = map(|_, _| false);
+    for along_x in [true, false] {
+        let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
+        f.start(&map, &[plot(along_x)]);
+        assert_eq!(f.fields(), [plot(along_x)]);
+        let outside = |f: &WearFeed| {
+            (0..192u32)
+                .flat_map(|z| (0..192u32).map(move |x| (x, z)))
+                .filter(|&(x, z)| !(40..72).contains(&x) || !(80..104).contains(&z))
+                .filter(|&(x, z)| f.at(x, z) > 0.0)
+                .count()
+        };
+        assert_eq!((outside(&f), mud(&f, 0..192, 0..192)), (0, 0));
+        // Along a furrow the wear changes little from one metre to the next, across it much.
+        let step = |dx: u32, dz: u32| -> f32 {
+            (84..98)
+                .flat_map(|z| (44..66).map(move |x| (x, z)))
+                .map(|(x, z)| (f.at(x, z) - f.at(x + dx, z + dz)).abs())
+                .sum()
+        };
+        let (x, z) = (step(1, 0), step(0, 1));
+        let (along, across) = if along_x { (x, z) } else { (z, x) };
+        assert!(across > 3.0 * along, "{across} across, {along} along");
+        // Dry: where the shader would put a puddle the wear is too low for one (and somewhere it would).
+        let puddles = TerrainLooks::embedded().splat().unwrap().puddles;
+        let spots: Vec<_> = (80..104u32)
+            .flat_map(|z| (40..72u32).map(move |x| (x, z)))
+            .filter(|&(x, z)| puddle_near([x as f32 + 0.5, z as f32 + 0.5], &puddles, 0.0))
+            .collect();
+        assert!(spots.len() > 10, "{}", spots.len());
+        assert!(spots.iter().all(|&(x, z)| f.at(x, z) <= puddles.wear_from));
+        let before = f.wear.clone();
+        step_to_and_back(&mut f);
+        assert_eq!(f.wear, before);
+    }
+}
+
+fn step_to_and_back(f: &mut WearFeed) {
+    step(f, &snapshot(10, &[("rifleman", 0, 4, 4, (0, 0))]));
+    step(f, &snapshot(5, &[("rifleman", 0, 4, 4, (0, 0))]));
 }

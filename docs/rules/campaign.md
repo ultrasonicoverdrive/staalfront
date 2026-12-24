@@ -6,7 +6,8 @@ interludes. Code: `crates/sf_data/src/campaign.rs` (`Campaign`, `roster_for`). S
 
 **Where the line falls.** WP10.5a is the data side only, in `sf_data`: the format, the loader, the checks and
 `roster_for`. The campaign menu, the progress save, the briefing playback and playing the missions in order are
-**WP10.5b**. Choices between branches are not in v1 (an unknown field such as `choices` is refused); a campaign
+**WP10.5b**; the screen, the progress and the result are built in WP12.8-6 (`docs/rules/menus.md` "The campaign"), the
+briefing is a later package. Choices between branches are not in v1 (an unknown field such as `choices` is refused); a campaign
 is a list in the order it is played, and a `choices` field may come later.
 
 ## The format
@@ -14,12 +15,15 @@ is a list in the order it is played, and a `choices` field may come later.
 `Campaign { id, faction, title, start_roster, missions, interludes }` (RON, `deny_unknown_fields`, no floats).
 
 * `faction`: `Meridian` or `Veyran`; its number (1, 2) is the digit in the mission ids.
-* `missions`: in play order. Per mission: `id`, `title`, `mission`, `briefing`, `unlocks`, `planned_unlocks`,
+* `missions`: in play order. Per mission: `id`, `title`, `place`, `about`, `mission`, `briefing`, `unlocks`, `planned_unlocks`,
   `full_roster`.
   * `id` is `F<faction>-M<nn>`, unique, and runs `M01, M02, ...` in file order (ten for `f1`).
+  * `place` and `about` (WP12.8-6): where the mission is (at most 40 characters) and one line of what it is about (at
+    most 100), for the campaign screen. Required, one line each, in our own words from `content/missions/`.
   * `mission: None` means "not yet playable". `Some(path)` is relative to the root, must start with `assets/`,
-    must exist and must load with `MissionDef::from_ron` (`mission.rs` is untouched). Today no F1 mission has a
-    mission file, so every entry of `f1.ron` is `None`.
+    must exist and must load with `MissionDef::from_ron` (`mission.rs` is untouched). The file
+    of mission `nn` is `assets/missions/f1_mnn.ron`; a test holds the two together (a file that is there must be named, a
+    file that is not there cannot be).
   * `briefing`: the Fountain script, relative to the root (`content/briefings/F1-M01.fountain`).
   * `unlocks`: kinds that become buildable **during** the mission (and stay so). Each must exist in `unit_defs.ron`
     and be open to the campaign's faction.
@@ -71,5 +75,5 @@ tested with one). That a kind has a definition does not mean the game can build 
 
 ## Not done
 
-The game side (WP10.5b), choices between branches, the Veyran campaign file (`f2.ron`), the interlude scripts,
+The briefing before a mission (the rest of WP10.5b), choices between branches, the Veyran campaign file (`f2.ron`), the interlude scripts,
 and the mission files themselves (WP10.1 format, authored per mission).

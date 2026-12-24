@@ -58,6 +58,8 @@ pub struct Wear {
     pub path: Path,
     pub traffic: Traffic,
     pub mud: WornMud,
+    pub rut: Rut,
+    pub field: Field,
     /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
     pub upload_kib: u32,
 }
@@ -73,6 +75,13 @@ pub struct Skirt {
     pub noise_m: f32,
     pub exit_m: f32,
     pub road_m: f32,
+    /// The share of that reach at the back, about; the front, where the way out goes, has all of it.
+    pub back: f32,
+    /// How much of it is gone round a corner.
+    pub corner: f32,
+    /// How much it swells and shrinks from place to place, and over how many metres.
+    pub slow: f32,
+    pub slow_m: f32,
 }
 
 /// Paths between the structures of one owner and from a refinery to its ore.
@@ -119,6 +128,34 @@ pub struct WornMud {
     pub route_m: f32,
     /// The wear of one disc under a harvester, in place of that of its class.
     pub harvester: f32,
+}
+
+/// The ruts vehicles press into the ground where they drove (WP11.18c4).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rut {
+    /// The share of the depth still missing that one pass adds, by movement class and under a harvester: the first passes
+    /// count most.
+    pub tracked: f32,
+    pub wheeled: f32,
+    pub harvester: f32,
+    /// A pass within this of the track that lies there, metres, deepens it; any other wears it away, by this share of what it
+    /// would add, and takes its place when nothing is left.
+    pub same_m: f32,
+    pub fade: f32,
+}
+
+/// The furrows of a ploughed plot (`sf_data::props::Ploughed`), there from the start of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    /// The wear on the ridge of a furrow, at most `wear.cap`, and between two.
+    pub ridge: f32,
+    pub hollow: f32,
+    /// From one furrow to the next.
+    pub every_m: f32,
+    /// How far the rim is ragged.
+    pub rim_m: f32,
 }
 
 /// A scorch mark where something is destroyed.
@@ -227,12 +264,16 @@ impl DecalLook {
         range("apron.opacity", look.apron.opacity, 0.0, 1.0)?;
         let w = look.wear;
         range("wear.cap", w.cap, 0.0, 1.0)?;
-        count("wear.upload_kib", w.upload_kib, 2, 256)?;
+        count("wear.upload_kib", w.upload_kib, 4, 256)?;
         range("wear.skirt.wear", w.skirt.wear, 0.0, 1.0)?;
         range("wear.skirt.reach_m", w.skirt.reach_m, 0.5, 16.0)?;
         range("wear.skirt.noise_m", w.skirt.noise_m, 0.0, 16.0)?;
         range("wear.skirt.exit_m", w.skirt.exit_m, 0.0, 16.0)?;
         range("wear.skirt.road_m", w.skirt.road_m, 0.0, 128.0)?;
+        range("wear.skirt.back", w.skirt.back, 0.0, 0.85)?;
+        range("wear.skirt.corner", w.skirt.corner, 0.0, 1.0)?;
+        range("wear.skirt.slow", w.skirt.slow, 0.0, 1.0)?;
+        range("wear.skirt.slow_m", w.skirt.slow_m, 2.0, 64.0)?;
         range("wear.path.wear", w.path.wear, 0.0, 1.0)?;
         range("wear.path.width_m", w.path.width_m, 0.5, 16.0)?;
         range("wear.path.bend_m", w.path.bend_m, 0.0, 8.0)?;
@@ -248,6 +289,10 @@ impl DecalLook {
             w.traffic.step_m,
             64.0,
         )?;
+        range("wear.field.ridge", w.field.ridge, 0.0, w.cap)?;
+        range("wear.field.hollow", w.field.hollow, 0.0, w.field.ridge)?;
+        range("wear.field.every_m", w.field.every_m, 2.0, 16.0)?;
+        range("wear.field.rim_m", w.field.rim_m, 0.0, 8.0)?;
         range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
         range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
         range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
@@ -258,6 +303,11 @@ impl DecalLook {
         range("wear.mud.dock_m", w.mud.dock_m, 0.0, 8.0)?;
         range("wear.mud.route_m", w.mud.route_m, 0.0, 8.0)?;
         range("wear.mud.harvester", w.mud.harvester, 0.0, 1.0)?;
+        range("wear.rut.tracked", w.rut.tracked, 0.0, 1.0)?;
+        range("wear.rut.wheeled", w.rut.wheeled, 0.0, 1.0)?;
+        range("wear.rut.harvester", w.rut.harvester, 0.0, 1.0)?;
+        range("wear.rut.same_m", w.rut.same_m, 0.1, 2.0)?;
+        range("wear.rut.fade", w.rut.fade, 0.0, 1.0)?;
         let s = look.scorch;
         range("scorch.min_body_m", s.min_body_m, 0.0, 20.0)?;
         range("scorch.size_factor", s.size_factor, 0.25, 4.0)?;
@@ -335,10 +385,14 @@ mod tests {
                 cap: 0.42,
                 skirt: Skirt {
                     wear: 0.42,
-                    reach_m: 3.0,
-                    noise_m: 2.0,
-                    exit_m: 6.0,
-                    road_m: 24.0
+                    reach_m: 3.2,
+                    noise_m: 1.8,
+                    exit_m: 3.0,
+                    road_m: 24.0,
+                    back: 0.22,
+                    corner: 0.55,
+                    slow: 0.45,
+                    slow_m: 9.0
                 },
                 path: Path {
                     wear: 0.30,
@@ -364,7 +418,20 @@ mod tests {
                     wall_m: 1.7,
                     dock_m: 3.4,
                     route_m: 2.2,
-                    harvester: 0.09
+                    harvester: 0.08
+                },
+                rut: Rut {
+                    tracked: 0.05,
+                    wheeled: 0.03,
+                    harvester: 0.11,
+                    same_m: 0.7,
+                    fade: 0.5
+                },
+                field: Field {
+                    ridge: 0.42,
+                    hollow: 0.20,
+                    every_m: 4.0,
+                    rim_m: 1.5
                 },
                 upload_kib: 16
             }
@@ -452,13 +519,34 @@ mod tests {
             ("wall_m: 1.7", "wall_m: 9.0", "wear.mud.wall_m"),
             ("dock_m: 3.4", "dock_m: 9.0", "wear.mud.dock_m"),
             ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
-            ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
+            ("harvester: 0.08", "harvester: 1.1", "wear.mud.harvester"),
+            ("ridge: 0.42", "ridge: 0.43", "wear.field.ridge"),
+            ("hollow: 0.20", "hollow: 0.43", "wear.field.hollow"),
+            ("every_m: 4.0", "every_m: 1.0", "wear.field.every_m"),
+            ("rim_m: 1.5", "rim_m: 9.0", "wear.field.rim_m"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
+            (
+                "rut: (tracked: 0.05",
+                "rut: (tracked: 1.1",
+                "wear.rut.tracked",
+            ),
+            (
+                "0.05, wheeled: 0.03",
+                "0.05, wheeled: 1.1",
+                "wear.rut.wheeled",
+            ),
+            ("harvester: 0.11", "harvester: 1.1", "wear.rut.harvester"),
+            ("same_m: 0.7", "same_m: 0.0", "wear.rut.same_m"),
+            ("fade: 0.5", "fade: 1.1", "wear.rut.fade"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
-            ("reach_m: 3.0", "reach_m: 0.0", "wear.skirt.reach_m"),
-            ("noise_m: 2.0", "noise_m: -1.0", "wear.skirt.noise_m"),
-            ("exit_m: 6.0", "exit_m: 17.0", "wear.skirt.exit_m"),
+            ("reach_m: 3.2", "reach_m: 0.0", "wear.skirt.reach_m"),
+            ("noise_m: 1.8", "noise_m: -1.0", "wear.skirt.noise_m"),
+            ("exit_m: 3.0", "exit_m: 17.0", "wear.skirt.exit_m"),
             ("road_m: 24.0", "road_m: -1.0", "wear.skirt.road_m"),
+            ("back: 0.22", "back: 0.9", "wear.skirt.back"),
+            ("corner: 0.55", "corner: 1.1", "wear.skirt.corner"),
+            ("slow: 0.45", "slow: 1.1", "wear.skirt.slow"),
+            ("slow_m: 9.0", "slow_m: 1.0", "wear.skirt.slow_m"),
             ("path: (wear: 0.30", "path: (wear: 1.1", "wear.path.wear"),
             ("width_m: 2.5", "width_m: 0.0", "wear.path.width_m"),
             ("bend_m: 1.5", "bend_m: 9.0", "wear.path.bend_m"),

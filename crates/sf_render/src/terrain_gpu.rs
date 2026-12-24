@@ -123,6 +123,12 @@ struct TerrainParams {
     lane_wet: [[f32; 4]; 4],
     /// The seams of rock, offset 1008 (see [`seam_numbers`]).
     seams: [[f32; 4]; 3],
+    /// The deck of a bridge, offset 1056 (see [`deck_numbers`]).
+    deck: [[f32; 4]; 6],
+    /// The two sides of a shore, offset 1152 (see [`shore_numbers`]).
+    shore: [[f32; 4]; 4],
+    /// The ruts of vehicles in the open ground, offset 1216 (see [`rut_numbers`]).
+    ruts: [[f32; 4]; 2],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -142,7 +148,10 @@ const FLAG_LOD_TINT: u32 = 1;
 
 /// Everything `Renderer::set_terrain` creates.
 pub struct TerrainGpu {
+    /// Draws the chunks without a shore or a bridge.
     pub pipeline: wgpu::RenderPipeline,
+    /// Draws the others ([`waterside`]); `None` on a map that has none.
+    pub waterside_pipeline: Option<wgpu::RenderPipeline>,
     /// Kept so the pipeline can be made again for another sample count.
     pipeline_layout: wgpu::PipelineLayout,
     /// The layout of `bind_group` (group 1 of the terrain pipeline), which the decal pipeline (WP11.11e)
@@ -175,7 +184,7 @@ pub struct TerrainGpu {
     /// The weight mask the splat was built from; `None` while splatting is off. The tufts are scattered
     /// from it (WP11.11j2).
     pub weights: Option<sf_data::terrain_weights::WeightMask>,
-    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (14 B dummies when off).
+    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (16 B dummies when off).
     splat_bytes: u64,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
@@ -190,8 +199,33 @@ impl TerrainGpu {
         depth_format: wgpu::TextureFormat,
         samples: u32,
     ) {
-        self.pipeline =
-            build_pipeline(device, &self.pipeline_layout, format, depth_format, samples);
+        let pipeline = |code: ShaderCode| {
+            build_pipeline(
+                device,
+                &self.pipeline_layout,
+                format,
+                depth_format,
+                samples,
+                code,
+            )
+        };
+        let photo = self.base_params.photo_on != 0;
+        (self.pipeline, self.waterside_pipeline) =
+            build_both(photo, self.waterside_pipeline.is_some(), pipeline);
+    }
+
+    /// Draws every chunk with the code for shores and bridges (`all`), or only those that have one. The picture is the same.
+    /// Needs a map with one of them.
+    pub fn draw_all_as_waterside(&mut self, all: bool) {
+        let own = waterside(
+            &self.index,
+            self.index_width,
+            self.base_params.index_meters,
+            self.base_params.deck[0][0],
+        );
+        assert!(own.contains(&true), "no shore or bridge on this map");
+        self.planner
+            .set_waterside(own.into_iter().map(|w| w || all).collect());
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -346,6 +380,17 @@ impl TerrainGpu {
         data: &[u8],
     ) {
         self.wear_map.write_rect(queue, x, y, w, h, data);
+    }
+
+    /// The same with the ruts of vehicles (see [`crate::wear::WearMap::write_use`]).
+    pub fn write_use_rect(
+        &mut self,
+        queue: &wgpu::Queue,
+        rect: [u32; 4],
+        wear: &[u8],
+        ruts: &[u8],
+    ) {
+        self.wear_map.write_use(queue, rect, wear, ruts);
     }
 
     /// Fill the terrain wear map with a uniform byte value (`0..=255`).
@@ -519,6 +564,110 @@ fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
     ]
 }
 
+/// `deck_tile`, `deck_beam`, `deck_post`, `deck_worn`, `deck_damp` and `deck_wear` of `terrain.wgsl`: `id` is the terrain layer
+/// of the bridge, `layer` that of its tile in the texture arrays.
+fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f32; 4]; 6] {
+    let [br, bg, bb] = d.beam_tint;
+    let [wr, wg, wb] = d.worn_tint;
+    [
+        [f32::from(id), layer as f32, d.spill_m, d.min_roughness],
+        [br, bg, bb, d.beam_m],
+        [d.post_m, d.post_side_m / 2.0, d.shade, d.shade_m],
+        [wr, wg, wb, d.worn_rough],
+        [d.damp, d.damp_m, d.lift, d.relief],
+        [d.plank_tone, d.foot, d.foot_m, d.dirt],
+    ]
+}
+
+/// `shore_bank`, `shore_bed`, `shore_foam` and `shore_ramp` of `terrain.wgsl`; all 0 = no shore is drawn. `ramp_m` is half the
+/// width of the blend between two cells.
+fn shore_numbers(bank: Option<crate::terrain_look::Bank>, ramp_m: f32) -> [[f32; 4]; 4] {
+    let Some(b) = bank else {
+        return [[0.0; 4]; 4];
+    };
+    let ([r, g, bl], [sr, sg, sb]) = (b.color, b.shallow);
+    [
+        [r, g, bl, b.amount],
+        [sr, sg, sb, b.shallow_amount],
+        [b.foam_share, b.foam_m / 2.0, b.foam_off_m, b.ragged_m],
+        [b.roughness, ramp_m, 0.0, 0.0],
+    ]
+}
+
+/// `rut_band` and `rut_look` of `terrain.wgsl`.
+fn rut_numbers(r: &crate::terrain_look::Ruts) -> [[f32; 4]; 2] {
+    [
+        [r.gauge_m / 2.0, r.band_m / 2.0, r.rim_m, r.slope],
+        [r.dark, r.roughness, r.broken, r.water],
+    ]
+}
+
+/// No terrain layer is a deck.
+const NO_DECK: [[f32; 4]; 6] = [
+    [-1.0, 0.0, 0.0, 1.0],
+    [0.0; 4],
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0; 4],
+    [0.0; 4],
+    [0.0; 4],
+];
+
+/// The style bit of a deck cell whose bridge runs along x (`DECK_ALONG_X` in `terrain.wgsl`).
+const DECK_ALONG_X: u8 = 4;
+
+/// Which chunks (row by row) need the code for shores and bridges (WP11.18c4): those with a bridge cell, or with both water and
+/// land, among their cells and the ring of one cell round them, because a pixel blends the four nearest cells. `index` is the
+/// layer and the style of every cell, `width` cells wide, `deck` the layer of the deck.
+fn waterside(index: &[u8], width: u32, cell_m: f32, deck: f32) -> Vec<bool> {
+    let side = (terrain::CHUNK_CELLS as f32 / cell_m) as i32;
+    let width = width as i32;
+    let height = index.len() as i32 / 2 / width;
+    let chunks = |cells: i32| (cells + side - 1) / side;
+    let needs = |cx: i32, cz: i32| {
+        let ring = |c: i32, end: i32| (c * side - 1).max(0)..((c + 1) * side + 1).min(end);
+        let (mut water, mut land) = (false, false);
+        for z in ring(cz, height) {
+            for x in ring(cx, width) {
+                let at = 2 * (z * width + x) as usize;
+                if f32::from(index[at]) == deck {
+                    return true;
+                }
+                let liquid = index[at + 1] & crate::terrain_look::STYLE_LIQUID != 0;
+                water |= liquid;
+                land |= !liquid;
+            }
+        }
+        water && land
+    };
+    (0..chunks(height))
+        .flat_map(|cz| (0..chunks(width)).map(move |cx| (cx, cz)))
+        .map(|(cx, cz)| needs(cx, cz))
+        .collect()
+}
+
+/// Which parts of the shader a pipeline has: each costs in every pixel, also where it does not run.
+#[derive(Clone, Copy)]
+struct ShaderCode {
+    /// The photo tiles of the dev switch.
+    photo: bool,
+    /// Shores and bridges.
+    waterside: bool,
+}
+
+/// The pipeline of the plain chunks and, on a map `with_water` or a bridge, the one of the others. A driver takes seconds over
+/// this shader, so the two are made at the same time.
+fn build_both(
+    photo: bool,
+    with_water: bool,
+    build: impl Fn(ShaderCode) -> wgpu::RenderPipeline + Sync,
+) -> (wgpu::RenderPipeline, Option<wgpu::RenderPipeline>) {
+    let of = |waterside: bool| build(ShaderCode { photo, waterside });
+    std::thread::scope(|s| {
+        let other = with_water.then(|| s.spawn(|| of(true)));
+        (of(false), other.map(|t| t.join().expect("the pipeline")))
+    })
+}
+
 /// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
 fn build_pipeline(
     device: &wgpu::Device,
@@ -526,6 +675,7 @@ fn build_pipeline(
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     samples: u32,
+    code: ShaderCode,
 ) -> wgpu::RenderPipeline {
     let _lap = crate::gpu::Lap::new("terrain build_pipeline");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -569,7 +719,13 @@ fn build_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[
+                    ("PHOTO", f64::from(u8::from(code.photo))),
+                    ("WATERSIDE", f64::from(u8::from(code.waterside))),
+                ],
+                ..Default::default()
+            },
             targets: &[
                 Some(wgpu::ColorTargetState {
                     format,
@@ -624,11 +780,11 @@ pub fn build(
         contents: bytemuck::cast_slice(&packed.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
-    let planner = LodPlanner::new(&mesh, packed.ranges);
+    let mut planner = LodPlanner::new(&mesh, packed.ranges);
 
     // Material texture array with a full mip chain: one layer per terrain
     // type (WP2.2), or per map material without a terrain layer.
-    let surface = terrain_surface(map, types, looks);
+    let mut surface = terrain_surface(map, types, looks);
     let layers = surface.layers.len() as u32;
     let mip_levels = TEXTURE_SIZE.ilog2() + 1;
     let array = device.create_texture(&wgpu::TextureDescriptor {
@@ -750,6 +906,17 @@ pub fn build(
     });
     let repeat = photo.map(|p| p.repeat);
 
+    // Which way each bridge runs is a style bit of its cells.
+    if let Some((deck, layer)) = looks.deck().zip(map.terrain())
+        && let Some(id) = types.id_of(&deck.terrain)
+    {
+        let road = looks.road().and_then(|r| types.id_of(&r.terrain));
+        let ways = crate::road_map::decks(layer, id, road.as_slice());
+        for (texel, way) in surface.index.chunks_exact_mut(2).zip(ways) {
+            texel[1] |= if way == Some(true) { DECK_ALONG_X } else { 0 };
+        }
+    }
+
     // Layer and style per cell: one texel per gameplay cell (per 1 m sample
     // without a terrain layer).
     let cell_extent = wgpu::Extent3d {
@@ -834,6 +1001,12 @@ pub fn build(
     let rock_ground = splat_active
         .filter(|(set, _)| set.rock.is_some())
         .and_then(|_| Some((looks.rock()?, types.id_of(&looks.rock()?.terrain)?)));
+    let deck = splat_active
+        .and_then(|(set, _)| set.deck_layer())
+        .and_then(|layer| {
+            let look = looks.deck()?;
+            Some(deck_numbers(look, types.id_of(&look.terrain)?, layer))
+        });
     let ground_fill = ground_fills(
         ore_ground,
         road_ground.map(|(_, id)| id),
@@ -863,11 +1036,11 @@ pub fn build(
         let joins: Vec<u8> = r.joins.iter().filter_map(|n| types.id_of(n)).collect();
         crate::road_map::build(layer, id, &joins, &r.lanes)
     });
-    // Without a road one texel far outside any edge stands in.
+    // Without a road one texel far outside any edge and without a way stands in.
     let road_map = road_map.unwrap_or(crate::road_map::RoadMap {
         width: 1,
         height: 1,
-        rgba: vec![0; 4],
+        rgba: vec![0, 255, 128, 128],
     });
     let road_view = device
         .create_texture_with_data(
@@ -1082,8 +1255,8 @@ pub fn build(
                 view_formats: &[],
             });
             let wear = crate::wear::WearMap::dummy(device, queue);
-            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 2 B (wear 1x1) = 14 B.
-            (albedo_tex, nr_tex, weights_tex, wear, 14, (1.0, 1.0))
+            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 4 B (wear 1x1) = 16 B.
+            (albedo_tex, nr_tex, weights_tex, wear, 16, (1.0, 1.0))
         };
 
     let splat_albedo_view = splat_albedo_tex.create_view(&wgpu::TextureViewDescriptor {
@@ -1201,6 +1374,9 @@ pub fn build(
         wet: splat_active.map_or([[2.0; 4]; 4], |(_, sl)| puddle_numbers(&sl.puddles)),
         lane_wet: lanes.map_or([[1.0; 4]; 4], |l| lane_wet_numbers(&l)),
         seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
+        deck: deck.unwrap_or(NO_DECK),
+        shore: shore_numbers(surface.bank, surface.ramp * surface.index_meters),
+        ruts: splat_active.map_or([[0.0; 4]; 2], |(_, sl)| rut_numbers(&sl.ruts)),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1379,9 +1555,27 @@ pub fn build(
         bind_group_layouts: &[Some(globals_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = build_pipeline(device, &pipeline_layout, format, depth_format, samples);
+    let by_water = waterside(
+        &surface.index,
+        surface.size.0,
+        surface.index_meters,
+        base_params.deck[0][0],
+    );
+    let (pipeline, waterside_pipeline) =
+        build_both(photo_on, by_water.contains(&true), |code: ShaderCode| {
+            build_pipeline(
+                device,
+                &pipeline_layout,
+                format,
+                depth_format,
+                samples,
+                code,
+            )
+        });
+    planner.set_waterside(by_water);
     TerrainGpu {
         pipeline,
+        waterside_pipeline,
         pipeline_layout,
         layout,
         bind_group,
@@ -1415,6 +1609,43 @@ mod photo_tests {
         crate::terrain_photo::PhotoSet::load(&root).unwrap()
     }
 
+    /// WP11.18c6: what made the ground dear (docs/rules/terrain.md, "What makes this shader dear"). A local array that is
+    /// indexed at run time is kept in memory, and a function is copied to every place that calls it: both cost in every
+    /// pixel of the ground, also where the code does not run. Measure `gpu::ground_cost` and the fight bench before
+    /// a number here goes up.
+    #[test]
+    fn the_ground_shader_has_no_local_array_and_calls_its_large_parts_once() {
+        let code: String = EMBEDDED_TERRAIN_SHADER
+            .lines()
+            .map(|l| l.split("//").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // The arrays of the uniform are members (`name: array<`), not variables.
+        for line in code.lines().map(str::trim) {
+            let local = line.starts_with("var") || line.starts_with("let ");
+            let array = line.contains("array<") || line.contains("array(");
+            assert!(!(local && array), "{line}");
+        }
+        let calls = |name: &str| code.matches(&format!("{name}(")).count() - 1;
+        for (name, most) in [
+            ("eval_splat", 1),
+            ("puddle", 1),
+            // One for each of ore, road and rock, each with only its own code.
+            ("lay_ground", 3),
+            ("eval_ground", 1),
+            ("wear_lanes", 1),
+            // One for each of the four cells, and one inside a uniform stretch.
+            ("sample_layer", 5),
+            ("ground_visibility", 1),
+            ("deck_at", 1),
+            ("press_ruts", 1),
+            ("wash_shore", 1),
+            ("lay_deck", 1),
+        ] {
+            assert_eq!(calls(name), most, "{name}");
+        }
+    }
+
     /// The committed guard of "switch off draws what it drew before": no set, or a map without a terrain
     /// layer, gives `photo_on = 0` and no layer mapped, so the shader's first test fails and it samples
     /// the generated array exactly as before. (That the picture is then bit-identical was measured once
@@ -1428,6 +1659,56 @@ mod photo_tests {
         assert_eq!(photo_mapping(None, true, &types, None), none);
         let set = shipped_set();
         assert_eq!(photo_mapping(Some(&set), false, &types, None), none);
+    }
+
+    /// Wherever the four cells a pixel blends have a bridge, or water and land, its chunk is drawn with the code for them; and a
+    /// chunk where no pixel does, is not.
+    #[test]
+    fn no_pixel_of_a_shore_or_bridge_is_drawn_without_its_code() {
+        const DECK: u8 = 5;
+        let (w, h) = (44u32, 25u32);
+        // Ponds, bridges and dry land by a fixed rule, some of them ending on the border of a chunk (8 cells).
+        for seed in 0..40u32 {
+            let index: Vec<u8> = (0..w * h)
+                .flat_map(|i| {
+                    let (x, z) = (i % w, i / w);
+                    let lot = (x / 4 + 31 * (z / 4) + 97 * seed).wrapping_mul(2_654_435_761) >> 24;
+                    match lot {
+                        0..20 => [2, crate::terrain_look::STYLE_LIQUID],
+                        20..26 => [DECK, 1],
+                        _ => [(lot % 2) as u8, 0],
+                    }
+                })
+                .collect();
+            let chunks = waterside(&index, w, 4.0, f32::from(DECK));
+            assert_eq!(chunks.len(), 6 * 4);
+            let mut needed = vec![false; chunks.len()];
+            // Every half metre, from a quarter.
+            for i in 0..w * h * 64 {
+                let (x, z) = (
+                    (i % (w * 8)) as f32 / 2.0 + 0.25,
+                    (i / (w * 8)) as f32 / 2.0 + 0.25,
+                );
+                let four = [0.0, 1.0].map(|dz| {
+                    [0.0, 1.0].map(|dx| {
+                        let at = |v: f32, d: f32, end: u32| {
+                            ((v / 4.0 - 0.5).floor() + d).clamp(0.0, end as f32 - 1.0) as usize
+                        };
+                        let k = 2 * (at(z, dz, h) * w as usize + at(x, dx, w));
+                        [index[k], index[k + 1]]
+                    })
+                });
+                let four = four.concat();
+                let wet = four
+                    .iter()
+                    .filter(|c| c[1] == crate::terrain_look::STYLE_LIQUID)
+                    .count();
+                if four.iter().any(|c| c[0] == DECK) || (wet > 0 && wet < 4) {
+                    needed[(z / 32.0) as usize * 6 + (x / 32.0) as usize] = true;
+                }
+            }
+            assert_eq!(chunks, needed, "seed {seed}");
+        }
     }
 
     fn shipped_resource() -> crate::terrain_look::ResourceLayers {
@@ -1466,7 +1747,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1056);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1248);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1484,6 +1765,17 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, wet), 880);
         assert_eq!(offset_of!(TerrainParams, lane_wet), 944);
         assert_eq!(offset_of!(TerrainParams, seams), 1008);
+        assert_eq!(offset_of!(TerrainParams, deck), 1056);
+        assert_eq!(offset_of!(TerrainParams, shore), 1152);
+        assert_eq!(offset_of!(TerrainParams, ruts), 1216);
+        // The style bits of a cell.
+        for (name, bit) in [
+            ("STYLE_LIQUID", crate::terrain_look::STYLE_LIQUID),
+            ("DECK_ALONG_X", DECK_ALONG_X),
+        ] {
+            let line = format!("const {name}: u32 = {bit}u;");
+            assert!(EMBEDDED_TERRAIN_SHADER.contains(&line), "{line}");
+        }
         // The three shaders that bind the block say the same members in the same order.
         let members = |wgsl: &str| -> Vec<String> {
             let start = wgsl.find("struct TerrainParams").unwrap();
@@ -1526,6 +1818,18 @@ mod photo_tests {
                 "seam: vec4<f32>,",
                 "seam_moss: vec4<f32>,",
                 "seam_wet: vec4<f32>,",
+                "deck_tile: vec4<f32>,",
+                "deck_beam: vec4<f32>,",
+                "deck_post: vec4<f32>,",
+                "deck_worn: vec4<f32>,",
+                "deck_damp: vec4<f32>,",
+                "deck_wear: vec4<f32>,",
+                "shore_bank: vec4<f32>,",
+                "shore_bed: vec4<f32>,",
+                "shore_foam: vec4<f32>,",
+                "shore_ramp: vec4<f32>,",
+                "rut_band: vec4<f32>,",
+                "rut_look: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

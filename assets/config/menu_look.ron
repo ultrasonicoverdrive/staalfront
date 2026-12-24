@@ -15,16 +15,14 @@
         margin_px: 12,
         pad_px: 18,
         gap_px: 8,
-        border_px: 2,
-        // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a): a dark seam
-        // round the canvas panel, off-white title, amber notice.
-        border: (22, 24, 20, 255),
+        // The colours are those of the shared theme (`ui_theme.ron`), which also paints the panel and the
+        // buttons: off-white title, amber notice.
         title_px: 28,
-        title: (232, 228, 214, 255),
+        title: (228, 233, 236, 255),
         // The line under the key list (a refused key, or what to press) and under the sound page.
         notice_height_px: 22,
-        notice: (220, 170, 70, 255),
-        hint: (196, 192, 176, 255),
+        notice: (236, 180, 84, 255),
+        hint: (176, 184, 190, 255),
     ),
     // The buttons of the start menu and the pause menu.
     button: (
@@ -40,7 +38,9 @@
         height_px: 28,
         label_px: 170,
         gap_px: 6,
-        heading: (222, 206, 160, 255),
+        heading: (178, 190, 200, 255),
+        // In a list, the text of a row stands this far from the edge of its band, left and right.
+        pad_px: 12,
     ),
     // The line of buttons under the settings.
     footer: (
@@ -60,12 +60,12 @@
     // The button that is the current choice has a ring in this colour.
     selected: (
         ring_px: 2,
-        ring: (198, 150, 62, 255),
+        ring: (222, 172, 92, 255),
     ),
     // A small square of a player colour in the palette choice.
     swatch: (
         size_px: 14,
-        outline: (22, 24, 20, 255),
+        outline: (9, 11, 13, 255),
     ),
     // After the match is decided: Restart and Main menu under the banner.
     result_buttons: (
@@ -110,6 +110,92 @@
         ],
         // How a row shares its width: the label in pixels, then the match, the date, Load (or a status), Watch from start (empty for a row that cannot be watched) and Delete as weights. width_px is the list's own panel width: five columns need more than the settings' 760.
         list: (width_px: 900, label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
+    ),
+    // The setup screen of "Match against the computer" (WP15.1b-2, docs/rules/menus.md "The map choice"): its
+    // words, how a row shares its width (the map's name in pixels, then the line about its size and players and the
+    // button, as weights) and the picture of the chosen map. The picture is the radar's own, a texel a
+    // pixel; it shows only on a window with `min_rows` rows of room and two columns of keys.
+    skirmish: (
+        title: "Match against the computer",
+        level_label: "Computer level",
+        start: "Start",
+        choose: "Choose",
+        chosen: "Chosen",
+        empty: "No maps are listed",
+        prev: "Previous",
+        next: "Next",
+        page: "Page {page} of {pages}",
+        info: "{size}, {players} players",
+        size: "{w} x {h}",
+        broken: "This map cannot be played",
+        none_playable: "No map that can be played is listed",
+        label_px: 170,
+        // 3 to 5: what a map says of itself fills most of its share, so no wide gap opens before its button.
+        info_weight: 3,
+        choose_weight: 5,
+        // side_px is the picture's largest side; mark_px the square on a start place, in the player's colour of the
+        // radar's dots, with an outline of a pixel. The player's own start has the word `you` beside it, on a plate
+        // of the backdrop's colour with you_pad_px round it.
+        preview: (
+            side_px: 220,
+            min_rows: 9,
+            frame: (131, 138, 144, 255),
+            backdrop: (14, 18, 18, 255),
+            mark_px: 9,
+            mark_outline: (0, 0, 0, 255),
+            you: "You",
+            you_pad_px: 3,
+        ),
+    ),
+    // The campaign (WP12.8-6, docs/rules/menus.md "The campaign"): the button of the start menu, the screen with the
+    // missions and the screen after a mission. `file` is the progress file beside the settings file. A row shares its
+    // width between the mission's name in pixels, then its place, how it stands and its button, as weights.
+    campaign: (
+        file: "campaign.ron",
+        open: "Campaign",
+        title: "Campaign: {campaign}",
+        mission: "{n}. {title}",
+        done: "Done",
+        available: "Open",
+        locked: "Locked",
+        not_built: "Not built yet",
+        broken: "Cannot be played",
+        choose: "Choose",
+        chosen: "Chosen",
+        start: "Start",
+        prev: "Previous",
+        next: "Next",
+        page: "Page {page} of {pages}",
+        none_playable: "No mission can be played yet",
+        cannot_start: "This mission cannot be played",
+        progress_broken: "Progress file is broken; a win starts a new one and keeps a copy",
+        progress_newer: "Progress is from a newer game; a win starts a new file, copy kept",
+        progress_unreadable: "Progress file cannot be read now; it stays as it is",
+        progress_unsaved: "Progress could not be saved; it counts until you quit",
+        label_px: 200,
+        place_weight: 7,
+        state_weight: 3,
+        choose_weight: 3,
+        // After a mission. The screen comes `delay_ticks` ticks of 20 a second after the end, so the last shot is seen. The
+        // mission's last message is its closing line when it came at most `closing_ticks` ticks before the end; else the
+        // line of `won_line` or `lost_line`.
+        result: (
+            won: "Mission accomplished",
+            lost: "Mission failed",
+            won_line: "The objectives of this mission are met.",
+            lost_line: "The mission is lost. The front will need another way.",
+            time: "Time",
+            own_losses: "Own losses",
+            enemy_losses: "Enemy losses",
+            short: "Time {time} · Own losses {own} · Enemy losses {enemy}",
+            forward: "Continue",
+            again: "Try again",
+            missions: "Missions",
+            width_px: 640,
+            label_px: 170,
+            delay_ticks: 40,
+            closing_ticks: 40,
+        ),
     ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line in the notice strip says

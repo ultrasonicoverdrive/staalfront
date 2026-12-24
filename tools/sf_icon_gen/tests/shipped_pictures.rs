@@ -25,6 +25,10 @@ const MAX_SATURATION: u32 = 380;
 /// (power_plant_meridian); the soft edge of the mask takes about a pixel round a small area (300 before).
 const MIN_TEAM_PX: u32 = 250;
 
+/// The FNV-1a hash of the hashes of the 47 cards (the first of `pngs`, in the order of `pictures.ron`). It moves when a
+/// card does: a change to the portraits alone leaves it.
+const CARDS_PIN: &str = "588d8fa2e7716356";
+
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
@@ -95,7 +99,7 @@ fn count(rgba: &[u8]) -> u32 {
 #[test]
 fn every_picture_reads_as_its_role() {
     let mut fails = Vec::new();
-    for &size in &Recipe::embedded().sizes {
+    for size in Recipe::embedded().all_sizes() {
         for (name, _, p) in pictures(size) {
             let (c, s) = (contrast(&p), mean_saturation(&p.color));
             let team = count(&p.mask);
@@ -118,11 +122,22 @@ fn every_picture_reads_as_its_role() {
     assert!(fails.is_empty(), "{fails:#?}");
 }
 
+/// The cards of the build menu are the ones that were accepted, to the pixel. That each file has the hash of its entry
+/// is the asset check's.
+#[test]
+fn the_cards_are_the_accepted_ones() {
+    use sf_data::pictures::{file_hash, hash_text};
+    let made = Manifest::embedded();
+    let all: String = made.pictures.iter().map(|e| e.pngs[0].as_str()).collect();
+    assert_eq!(made.pictures.len(), 47);
+    assert_eq!(hash_text(file_hash(all.as_bytes())), CARDS_PIN);
+}
+
 /// Every size of the recipe is there for every picture, and no two pictures are the same (each
 /// role's own model, never a copy of another's).
 #[test]
 fn every_size_is_there_and_no_two_pictures_are_the_same() {
-    for &size in &Recipe::embedded().sizes {
+    for size in Recipe::embedded().all_sizes() {
         let all = pictures(size);
         assert_eq!(all.len(), Manifest::embedded().pictures.len());
         for (i, (a, _, pa)) in all.iter().enumerate() {

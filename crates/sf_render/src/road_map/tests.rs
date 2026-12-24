@@ -36,11 +36,62 @@ fn read(m: &RoadMap, x: u32, z: u32) -> (f32, f32, [f32; 2]) {
 #[test]
 fn a_map_without_a_road_has_no_map_of_it() {
     assert_eq!(build(&layer(8, |_, _| 0), ROAD, &[BRIDGE], &plain()), None);
-    // A bridge alone is no road.
-    assert_eq!(
-        build(&layer(8, |_, _| BRIDGE), ROAD, &[BRIDGE], &plain()),
-        None
-    );
+    // A bridge the line does not run on over is no road.
+    assert_eq!(build(&layer(8, |_, _| BRIDGE), ROAD, &[], &plain()), None);
+}
+
+/// A bridge has lanes of its own, exactly along it and over its whole width, also without a road (WP11.18c4): two on one three
+/// cells wide, their middles 3 m from its sides.
+#[test]
+fn a_bridge_has_lanes_without_a_road() {
+    for along_x in [true, false] {
+        let l = layer(16, |x, z| {
+            let (t, a) = if along_x { (x, z) } else { (z, x) };
+            if (5..11).contains(&t) && (6..9).contains(&a) {
+                BRIDGE
+            } else {
+                0
+            }
+        });
+        let m = build(&l, ROAD, &[BRIDGE], &plain()).unwrap();
+        // It lies from 24 to 36 m across and 20 to 44 m along.
+        for t in [20, 31, 43] {
+            for a in 24..36u32 {
+                let (x, z) = if along_x { (t, a) } else { (a, t) };
+                let (_, lane, way) = read(&m, x, z);
+                let off = (a as f32 + 0.5 - 24.0) % 6.0 - 3.0;
+                assert!((lane - off.abs()).abs() <= 0.02, "{t} {a}: {lane:.2}");
+                let across = if along_x { way[1] } else { way[0] };
+                assert!(across * off.signum() >= 0.98, "{t} {a}: {way:?}");
+            }
+        }
+        // Nothing is written beside it.
+        let beside = if along_x { (30, 23) } else { (23, 30) };
+        assert_eq!(read(&m, beside.0, beside.1).0, -EDGE_M);
+    }
+}
+
+/// Which way a bridge runs: from road to road, also when it is wider than long, and a lone one along its length. Two bridges
+/// answer for themselves.
+#[test]
+fn a_bridge_runs_from_road_to_road() {
+    let l = layer(16, |x, z| match (x, z) {
+        // Two cells long and four wide, a road at both ends in x.
+        (4..6, 2..6) => BRIDGE,
+        (2..4 | 6..8, 2..6) => ROAD,
+        // Along z, no road.
+        (10..12, 8..14) => BRIDGE,
+        _ => 0,
+    });
+    let d = decks(&l, BRIDGE, &[ROAD]);
+    let at = |x: usize, z: usize| d[z * 16 + x];
+    assert_eq!(at(4, 2), Some(true));
+    assert_eq!(at(5, 5), Some(true));
+    assert_eq!(at(10, 8), Some(false));
+    assert_eq!(at(11, 13), Some(false));
+    assert_eq!(at(3, 3), None);
+    // Without the road it would run the other way.
+    assert_eq!(decks(&l, BRIDGE, &[])[2 * 16 + 4], Some(false));
 }
 
 /// On a straight road two cells wide the middle is the middle of its cells, the distance grows straight away from it, along

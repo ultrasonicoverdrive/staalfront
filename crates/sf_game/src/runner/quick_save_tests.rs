@@ -230,18 +230,8 @@ fn a_refused_quick_load_leaves_the_running_match_alone_and_says_why() {
 #[test]
 fn the_sandbox_the_crowd_and_a_replay_refuse_saving_and_loading() {
     let d = dir("refusals");
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     let cases = [
         ("--sandbox", words().save_not_match.clone()),
         ("--crowd", words().save_not_match.clone()),
@@ -781,6 +771,23 @@ pub(super) fn open_list(r: &mut Runner) {
 
 /// The match the list is read for: with a computer opponent at "normal".
 pub(super) const LINE: &str = "--match m1_ai --ai normal";
+
+/// [`LINE`] with the same match without props: a save of the world formats before props existed can only be of a match
+/// without them ([`as_world_format`]).
+pub(super) const BARE_LINE: &str = "--match test_m1_ai_bare --ai normal";
+
+/// The match of [`BARE_LINE`] is the shipped one but for its name and its props.
+#[test]
+fn the_bare_match_of_the_tests_is_the_shipped_one_without_props() {
+    let mut shipped = sf_data::mission::MissionDef::embedded_ai();
+    let path = crate::matchplay::file_path(
+        Some(std::path::Path::new("test_m1_ai_bare")),
+        sf_engine::AssetRoot::resolve().root(),
+    );
+    assert_eq!(shipped.props.take().as_deref(), Some("props.ron"));
+    shipped.name = "test_m1_ai_bare".to_owned();
+    assert_eq!(crate::matchplay::load(&path).unwrap(), shipped);
+}
 
 /// Saves the running match to the quick file at each of `ticks` (the match is stepped there) and returns the
 /// bytes of each save; the file ends up holding the last one.
@@ -1352,18 +1359,8 @@ fn list_open_cost() {
 
 /// Writes a match record that a `--replay` can start from.
 fn replay_record(d: &Dir) -> PathBuf {
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     record
 }
 
@@ -1660,7 +1657,7 @@ fn file_sections(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-/// `bytes` (a format-8 save file of a match without trigger rules and props) as the build before WP10.2c wrote it:
+/// `bytes` (a format-9 save file of a match without trigger rules and props) as the build before WP10.2c wrote it:
 /// world format 6 in the world header and in its copy in `I`, 15 world sections, no sections `T` and `p`. Made here,
 /// never committed (WP13.3b-2, WP11.14d). `format` is the number put in both places, whatever the layout.
 pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
@@ -1689,12 +1686,12 @@ pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
 }
 
 /// WP13.3b-2: a save of world format 6 shows as loadable on the list (no "older version"), loads to a running
-/// match at its tick, and saved again it is the format-8 file of the same game; F9 finds it too. A world format
-/// older than 6 shows "older version", one newer than 8 "newer version".
+/// match at its tick, and saved again it is the format-9 file of the same game; F9 finds it too. A world format
+/// older than 6 shows "older version", one newer than 9 "newer version".
 #[test]
 fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let d = dir("list_v6");
-    let mut r = game(LINE, &d, 0);
+    let mut r = game(BARE_LINE, &d, 0);
     let v7 = saves_at(&mut r, &[100]).remove(0);
     let v6 = as_world_format(&v7, 6);
     assert_eq!(savefile::read_header(&v6).unwrap().world_format, 6);
@@ -1702,7 +1699,7 @@ fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let cases = [
         (f.quick_path(), v6.clone()),
         (f.auto_path(0), as_world_format(&v7, 5)),
-        (f.auto_path(1), as_world_format(&v7, 9)),
+        (f.auto_path(1), as_world_format(&v7, 10)),
     ];
     for (i, (path, bytes)) in cases.iter().enumerate() {
         std::fs::write(path, bytes).unwrap();
@@ -1728,7 +1725,7 @@ fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
         r.notice_line(Instant::now()).as_deref(),
         Some("Game loaded")
     );
-    // The old file is not rewritten by the load; the next save writes format 8, the same file as before.
+    // The old file is not rewritten by the load; the next save writes format 9, the same file as before.
     assert_eq!(std::fs::read(f.quick_path()).unwrap(), v6);
     r.quick_save().unwrap();
     settle(&mut r);

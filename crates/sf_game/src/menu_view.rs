@@ -6,6 +6,7 @@
 
 use sf_ui::{Anchor, Color, Rect, Ui, UiInput};
 
+use crate::map_list::MapPreview;
 use crate::menu::{Fit, Item, Kind, Menu, Model, Row};
 use crate::menu_look::MenuLook;
 
@@ -42,6 +43,10 @@ pub struct Layout {
     pub rows: Vec<RowLayout>,
     pub notice: Option<Rect>,
     pub footer: Vec<Rect>,
+    /// The frame of the map picture of the setup screen (WP15.1b-2), square, at the right of the rows.
+    pub preview: Option<Rect>,
+    /// The line under the picture that says which map it is; only where the rows leave room for it.
+    pub preview_caption: Option<Rect>,
 }
 
 /// How many columns and rows of the key list the window holds at `scale`: the columns the panel is
@@ -49,7 +54,7 @@ pub struct Layout {
 pub fn fit(screen: Rect, scale: f32, look: &MenuLook) -> Fit {
     let p = &look.panel;
     // The key list is on the settings screen: the wide panel.
-    let panel_w = panel_width(screen, scale, look, None);
+    let panel_w = panel_width(screen, scale, look, None, None);
     let inner_w = panel_w - 2.0 * px(p.pad_px, scale);
     let gap = px(p.gap_px, scale);
     let min_col = px(look.keys.column_min_px, scale);
@@ -77,15 +82,21 @@ pub fn fit(screen: Rect, scale: f32, look: &MenuLook) -> Fit {
 }
 
 /// The width of the panel: the settings' own, the narrow one of a list of buttons or the wider one of the list of saved games, and never more
-/// than the window less its margins.
-fn panel_width(screen: Rect, scale: f32, look: &MenuLook, kind: Option<Kind>) -> f32 {
+/// than the window less its margins. `own` is the width a screen asks for itself.
+fn panel_width(
+    screen: Rect,
+    scale: f32,
+    look: &MenuLook,
+    kind: Option<Kind>,
+    own: Option<u16>,
+) -> f32 {
     let p = &look.panel;
-    let want = match kind {
+    let want = own.unwrap_or(match kind {
         Some(Kind::Buttons) => p.compact_width_px,
         // The list of saved games has five columns: its own, wider panel (WP13.2c).
         Some(Kind::List) => look.saves.list.width_px,
         _ => p.width_px,
-    };
+    });
     px(want, scale).min((screen.w - 2.0 * px(p.margin_px, scale)).max(0.0))
 }
 
@@ -134,7 +145,7 @@ pub fn layout(
 ) -> Layout {
     let p = &look.panel;
     let (pad, gap) = (px(p.pad_px, scale), px(p.gap_px, scale));
-    let panel_w = panel_width(screen, scale, look, Some(model.kind));
+    let panel_w = panel_width(screen, scale, look, Some(model.kind), model.width_px);
     let inner_w = (panel_w - 2.0 * pad).max(0.0);
     let title_h = title_height(look, scale);
     let row_h = px(look.row.height_px, scale);
@@ -152,6 +163,8 @@ pub fn layout(
     let mut rows = Vec::new();
     let mut notice = None;
     let mut footer = Vec::new();
+    let mut preview = None;
+    let mut caption = None;
     // The height this screen has less than the tallest settings page.
     let mut slack = 0.0f32;
 
@@ -200,7 +213,27 @@ pub fn layout(
             }
 
             let columns = model.columns.max(1);
-            let col_w = ((inner_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            // The map picture of the setup screen takes the right of the rows: a square, at most 40 % of the width.
+            let preview_w = if model.preview.is_some() {
+                px(look.skirmish.preview.side_px, scale).min((inner_w * 0.4).floor())
+            } else {
+                0.0
+            };
+            let list_w = if preview_w > 0.0 {
+                inner_w - preview_w - gap
+            } else {
+                inner_w
+            };
+            let col_w = ((list_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            let rows_top = y;
+            // A list has a band behind each row: its text keeps off the band's edge.
+            let inset = match model.kind {
+                Kind::List if model.row_pad => {
+                    px(look.row.pad_px, scale).min((col_w / 20.0).floor())
+                }
+                _ => 0.0,
+            };
+            let inner = |r: Rect| Rect::new(r.x + inset, r.y, (r.w - 2.0 * inset).max(0.0), r.h);
             let per_column = if model.rows_per_column > 0 {
                 model.rows_per_column
             } else {
@@ -217,19 +250,19 @@ pub fn layout(
                         used[col] += pitch;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines: Vec::new(),
                         }
                     }
                     Row::Note(text) => {
-                        let lines = wrap(text, col_w, measure);
+                        let lines = wrap(text, col_w - 2.0 * inset, measure);
                         let h = (row_h * 0.8).round() * lines.len() as f32;
                         let rect = Rect::new(left, top, col_w, h);
                         used[col] += h + row_gap;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines,
                         }
@@ -239,15 +272,19 @@ pub fn layout(
                         used[col] += pitch;
                         let label_w = px(model.label_px.unwrap_or(look.row.label_px), scale)
                             .min((col_w * 0.5).floor());
-                        let label = Rect::new(left, top, label_w, row_h);
+                        let label = Rect::new(left + inset, top, label_w, row_h);
                         let weights: Vec<u8> = controls.iter().map(|c| c.weight).collect();
-                        let space = (col_w - label_w - row_gap).max(1.0);
+                        let space = (col_w - inset - label_w - row_gap - inset).max(1.0);
                         let widths = split(space, &weights, row_gap);
-                        let mut x = left + label_w + row_gap;
+                        let mut x = left + inset + label_w + row_gap;
                         let mut rects = Vec::new();
                         for w in widths {
                             rects.push(Rect::new(x, top, w, row_h));
                             x += w + row_gap;
+                        }
+                        // In a list the last button ends exactly `inset` from the band's edge (the split rounds down).
+                        if let (true, Some(last)) = (inset > 0.0, rects.last_mut()) {
+                            last.w = (left + col_w - inset - last.x).max(last.w);
                         }
                         RowLayout {
                             rect,
@@ -260,12 +297,32 @@ pub fn layout(
                 rows.push(placed);
             }
             let drawn = used.iter().copied().fold(0.0, f32::max);
-            let content = if model.rows_per_column > 0 {
+            let rows_h = if model.rows_per_column > 0 {
                 model.rows_per_column as f32 * pitch
             } else {
                 drawn
             }
             .max(drawn);
+            let mut content = rows_h.max(preview_w);
+            preview = (preview_w > 0.0)
+                .then(|| Rect::new(x0 + inner_w - preview_w, rows_top, preview_w, preview_w));
+            // The name under the picture: the panel grows by its line when the window is tall enough for the
+            // whole panel with it (the notice line, the footer and the padding below the rows included);
+            // otherwise the line is left out.
+            if let (Some(pic), true) = (preview, model.preview_name.is_some()) {
+                let cap_h = (row_h * 0.7).round();
+                let with = rows_h.max(preview_w + gap + cap_h);
+                let below = if model.notice.is_some() {
+                    px(look.panel.notice_height_px, scale) + gap
+                } else {
+                    0.0
+                } + px(look.footer.height_px, scale)
+                    + pad;
+                if rows_top + with + gap + below <= screen.h - 2.0 * px(p.margin_px, scale) {
+                    caption = Some(Rect::new(pic.x, pic.y + pic.h + gap, pic.w, cap_h));
+                    content = with;
+                }
+            }
             y += content + gap;
             // What this page has less than the tallest one (rows, the notice line): the panel stands
             // where the tallest would, so the tabs stay in place from page to page.
@@ -318,6 +375,8 @@ pub fn layout(
             .collect(),
         notice: notice.map(at),
         footer: footer.into_iter().map(at).collect(),
+        preview: preview.map(at),
+        preview_caption: caption.map(at),
     }
 }
 
@@ -354,7 +413,8 @@ pub fn hit(model: &Model, layout: &Layout, x: f32, y: f32) -> Option<Item> {
 /// Draws one control: a button (a current choice carries the theme's accent underline in every state
 /// but disabled) and, for a colour choice, its swatches before the text. The square ring round a
 /// current choice went in the fix round of WP11.17a: it showed an accent triangle at the plate's
-/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c).
+/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c). A lit
+/// control that is no choice is the button that goes on (Start): the theme's primary plate.
 fn control(
     ui: &mut Ui,
     look: &MenuLook,
@@ -364,11 +424,42 @@ fn control(
     clicked: &mut Option<Item>,
 ) {
     let scale = ui.scale();
+    if c.plain {
+        // Text in the row: no plate, no hatching; cut short where the row is too narrow for it.
+        let text_px = ui.text_px();
+        let text = ui.shorten(&c.text, text_px, rect.w);
+        let (_, th) = ui.measure(&text);
+        ui.text_px_at(
+            rect.x,
+            rect.y + ((rect.h - th) * 0.5).round(),
+            &text,
+            text_px,
+            ui.theme().text.body,
+        );
+        return;
+    }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
-    let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
+    let how = sf_ui::PlateLabel {
+        selected: c.selected,
+        primary: c.lit && !c.selected,
+        ..sf_ui::PlateLabel::default()
+    };
+    let response = ui.button_how(id, rect, label, c.enabled, how);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
+    }
+    if c.lit && c.selected && c.enabled {
+        // The chosen map keeps the plate of a choice under the pointer too.
+        ui.button_look_ex(
+            rect,
+            &c.text,
+            sf_ui::ButtonState::Lit,
+            sf_ui::PlateLabel {
+                selected: true,
+                ..sf_ui::PlateLabel::default()
+            },
+        );
     }
     if !plain {
         let size = px(look.swatch.size_px, scale);
@@ -409,6 +500,61 @@ fn control(
     }
 }
 
+/// Draws the map picture of the setup screen (WP15.1b-2): the frame, the backdrop, the ground as the radar paints it
+/// and a square on the start place of each player, in the colour of that player's dots on the radar. The local
+/// player's own has the word `you` beside it, so the colour is not the only sign.
+fn draw_preview(
+    ui: &mut Ui,
+    look: &MenuLook,
+    rect: Rect,
+    picture: &MapPreview,
+    dots: Option<&[Color]>,
+) {
+    let v = &look.skirmish.preview;
+    let line = ui.scale().round().max(1.0);
+    ui.fill(rect, color(v.frame));
+    let inner = rect.inset(line);
+    ui.fill(inner, color(v.backdrop));
+    let geom = ui.map_picture(&picture.ground, crate::radar_look::shipped(), inner);
+    let mark = px(v.mark_px, ui.scale());
+    let own = crate::commands::LOCAL_PLAYER.0;
+    let place = |(x, y): (u32, u32)| {
+        let metres = |c: u32| (c as f32 + 0.5) * sf_math::CELL_METRES as f32;
+        let (cx, cy) = geom.world_to_screen(metres(x), metres(y));
+        let corner = |c: f32| (c - mark * 0.5).round();
+        Rect::new(corner(cx), corner(cy), mark, mark)
+    };
+    for &(player, x, y) in &picture.starts {
+        let at = place((x, y));
+        ui.fill(at.inset(-line), color(v.mark_outline));
+        ui.fill(at, crate::hud::dot_color(dots, player));
+    }
+    // The word last, over every mark: centred just below the player's square (the nearest ore field is usually at
+    // the side), above it where the picture ends, and kept inside the picture.
+    if let Some(&(_, x, y)) = picture.starts.iter().find(|s| s.0 == own) {
+        let at = place((x, y));
+        let pad = px(v.you_pad_px, ui.scale());
+        let (tw, th) = ui.measure(&v.you);
+        let (w, h) = (tw.ceil() + 2.0 * pad, th.ceil());
+        let below = at.bottom() + 2.0 * line;
+        let top = if below + h <= inner.bottom() {
+            below
+        } else {
+            at.y - 2.0 * line - h
+        }
+        .min(inner.bottom() - h)
+        .max(inner.y);
+        let left = (at.x + (at.w - w) * 0.5)
+            .round()
+            .min(inner.right() - w)
+            .max(inner.x);
+        let plate = Rect::new(left, top, w, h);
+        ui.fill(plate, color(v.backdrop));
+        let (px, ink) = (ui.text_px(), ui.theme().text.heading);
+        ui.text_px_at(plate.x + pad, plate.y, &v.you, px, ink);
+    }
+}
+
 /// Draws `model` on `ui` and returns the button that was clicked this frame, if one was. The caller
 /// has already given the UI the real pointer input (the game's panels were built blind).
 pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
@@ -421,19 +567,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     // The window behind: dimmed, and nothing in it is the game's.
     ui.fill(screen, color(look.dim));
     ui.block_rect(screen);
-    // The panel with a frame round it.
-    let border = px(look.panel.border_px, scale).max(1.0);
-    let p = lay.panel;
-    ui.fill(
-        Rect::new(
-            p.x - border,
-            p.y - border,
-            p.w + 2.0 * border,
-            p.h + 2.0 * border,
-        ),
-        color(look.panel.border),
-    );
-    ui.panel_rect(p);
+    ui.panel_rect(lay.panel);
 
     // The title in upper case with the theme's heading spacing (WP11.17a), in the theme's title
     // face (the condensed display face since the fix round); as written when that does not fit the
@@ -474,11 +608,16 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         control(ui, look, &next_id(), *rect, c, &mut clicked);
     }
     let text_px = ui.text_px();
+    let heading_px = ui.text_size(text_px * f32::from(ui.theme().type_.heading_text_pct) / 100.0);
     for (placed, row) in lay.rows.iter().zip(&model.rows) {
         match row {
             Row::Spacer => {}
             Row::Heading(text) => {
-                let (_, th) = ui.measure_face(heading_face, text, text_px, 0.0);
+                // Capitals where they fit, as written where they do not.
+                let upper = text.to_uppercase();
+                let (w, _) = ui.measure_face(heading_face, &upper, heading_px, 0.0);
+                let text = if w <= placed.label.w { &upper } else { text };
+                let (_, th) = ui.measure_face(heading_face, text, heading_px, 0.0);
                 ui.text_face_at(
                     heading_face,
                     (
@@ -486,7 +625,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                         placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     ),
                     text,
-                    text_px,
+                    heading_px,
                     color(look.row.heading),
                     0.0,
                 );
@@ -495,7 +634,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 let line_h = (px(look.row.height_px, scale) * 0.8).round();
                 for (i, line) in placed.lines.iter().enumerate() {
                     ui.text_px_at(
-                        placed.rect.x,
+                        placed.label.x,
                         placed.rect.y + i as f32 * line_h,
                         line,
                         text_px,
@@ -504,13 +643,21 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
             Row::Setting { label, controls } => {
+                // The rows of a list have a band, which ties the name to the button at the other end.
+                if model.kind == Kind::List {
+                    ui.row_band(placed.rect);
+                }
                 let (_, th) = ui.measure(label);
                 ui.text_px_at(
                     placed.label.x,
                     placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     label,
                     text_px,
-                    ui.theme().text.body,
+                    if controls.iter().any(|c| c.lit) {
+                        ui.theme().text.chosen
+                    } else {
+                        ui.theme().text.body
+                    },
                 );
                 for (rect, c) in placed
                     .controls
@@ -522,6 +669,19 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
         }
+    }
+    if let (Some(rect), Some(picture)) = (lay.preview, &model.preview) {
+        draw_preview(ui, look, rect, picture, model.dots.as_deref());
+    }
+    if let (Some(rect), Some(name)) = (lay.preview_caption, &model.preview_name) {
+        let (tw, th) = ui.measure(name);
+        ui.text_px_at(
+            (rect.x + (rect.w - tw) * 0.5).max(rect.x).round(),
+            rect.y + ((rect.h - th) * 0.5).round(),
+            name,
+            text_px,
+            ui.theme().text.heading,
+        );
     }
     if let (Some(rect), Some(notice)) = (lay.notice, &model.notice) {
         let (_, th) = ui.measure(&notice.text);

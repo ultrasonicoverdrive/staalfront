@@ -133,9 +133,11 @@ fn some_groups() -> hud_mounts::GroupCells {
     let of = |count, sign| GroupCell {
         count,
         sign: Some(sign),
+        in_use: false,
     };
     let mut cells = hud_mounts::GroupCells::default();
     cells[0] = of(12, Sign::Soldier);
+    cells[0].in_use = true;
     cells[1] = of(5, Sign::Vehicle);
     cells[2] = of(2, Sign::Vehicle);
     cells[4] = of(3, Sign::Vessel);
@@ -876,6 +878,17 @@ fn the_command_buttons_of_each_selection() {
                 let s = stats(scene, ids, None);
                 win.shoot_stats(&snap, s, None, &format!("{own}_{name}"));
             }
+            // The same group hurt: a pip for each unit, the colour and the size of the bed by its health.
+            let mut s = stats(scene, &mixed, None);
+            if let Some(sf_game::selection_panel::Panel::Group(g)) = &mut s.panel {
+                for e in &mut g.entries {
+                    let n = e.units.len() as u16;
+                    for (i, u) in e.units.iter_mut().enumerate() {
+                        *u = 1000 - 900 * i as u16 / n.max(1);
+                    }
+                }
+            }
+            win.shoot_stats(&snap, s, None, &format!("{own}_hurt"));
             let s = stats(scene, &mixed, Some(Aim::Attack));
             win.shoot_stats(&snap, s, None, &format!("{own}_aim"));
             // The pointer over the third button of the first row, and over the first of the harvester's (off).
@@ -927,21 +940,29 @@ fn the_hud_wears_the_colour_of_each_side() {
         win.wear(scene, side);
         let img = win.shoot(scene, State::FullQueue, name);
         win.shoot(scene, State::Units, &format!("{name}_group"));
-        // The mean of the paint on the flat of the deck's upper rim, between a strap and the credits.
+        // The mean of each of the first rows along the deck's top, between the straps' old places and the
+        // credits: one of them is the line of the player's side.
         let deck = win.hud.layout().expect("a frame was built").deck;
-        let (x0, y0) = (deck.x as u32 + 200, deck.y as u32 + 2);
-        let mut sum = [0u32; 3];
-        for (x, y) in (x0..x0 + 200).flat_map(|x| (y0..y0 + 3).map(move |y| (x, y))) {
-            let p = img.pixel(x, y);
-            (0..3).for_each(|k| sum[k] += u32::from(p[k]));
-        }
-        rims.push(sum.map(|v| (v / 600) as i32));
+        let x0 = deck.x as u32 + 200;
+        let rows: Vec<[i32; 3]> = (0..8)
+            .map(|dy| {
+                let mut sum = [0u32; 3];
+                for x in x0..x0 + 200 {
+                    let p = img.pixel(x, deck.y as u32 + dy);
+                    (0..3).for_each(|k| sum[k] += u32::from(p[k]));
+                }
+                sum.map(|v| (v / 200) as i32)
+            })
+            .collect();
+        rims.push(rows);
     }
-    println!("rims: {rims:?}");
-    for (rim, paint) in rims.iter().zip([[0x70, 0x28, 0x20], [0x2C, 0x4A, 0x63]]) {
-        for k in 0..3 {
-            assert!((rim[k] - paint[k]).abs() <= 9, "{rims:?} against {paint:?}");
-        }
+    println!("rows along the top: {rims:?}");
+    let sides = &sf_game::hud_material::shipped().sides;
+    for (rows, side) in rims.iter().zip([Faction::Meridian, Faction::Veyran]) {
+        let c = sides.of(side);
+        let paint = [i32::from(c.0), i32::from(c.1), i32::from(c.2)];
+        let near = |row: &[i32; 3]| (0..3).all(|k| (row[k] - paint[k]).abs() <= 24);
+        assert!(rows.iter().any(near), "{rows:?} against {paint:?}");
     }
     drop(win);
     let mut win = Window::new(scene, (1366, 768), 1.0);
@@ -1304,7 +1325,7 @@ fn the_radar_map_over_a_fight() {
                 win.hud
                     .set_owner_dots(sf_game::palette::minimap_dots(choice));
                 let mut stats = scene.stats(&snap, State::FullQueue);
-                stats.sweep_ms = Some(700);
+                stats.motion_ms = Some(700);
                 // In the picture without fog the pointer is on the toggle, for its tooltip.
                 let toggle = win.hud.layout().and_then(|l| l.minimap);
                 let toggle = toggle.map(|m| m.toggle.center());

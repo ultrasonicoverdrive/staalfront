@@ -35,8 +35,8 @@ use sf_render::{
 };
 use sf_sim::{World, WorldConfig};
 
-const W: u32 = 960;
-const H: u32 = 540;
+pub(super) const W: u32 = 960;
+pub(super) const H: u32 = 540;
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -48,7 +48,7 @@ fn icon_set() -> sf_render::IconAtlas {
     atlas
 }
 
-fn renderer(map: &Map) -> Renderer {
+pub(super) fn renderer(map: &Map) -> Renderer {
     let mut r = Renderer::headless(W, H, &GpuOptions::software())
         .or_else(|software_err| {
             if std::env::var_os("CI").is_some() {
@@ -64,7 +64,7 @@ fn renderer(map: &Map) -> Renderer {
     r
 }
 
-fn save(name: &str, img: &Rgba8) {
+pub(super) fn save(name: &str, img: &Rgba8) {
     if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).expect("shot directory");
@@ -73,15 +73,15 @@ fn save(name: &str, img: &Rgba8) {
 }
 
 /// The pixels of `a` and `b` inside `[x0, y0, x1, y1)` that differ.
-fn changed_in(a: &Rgba8, b: &Rgba8, [x0, y0, x1, y1]: [u32; 4]) -> usize {
+pub(super) fn changed_in(a: &Rgba8, b: &Rgba8, [x0, y0, x1, y1]: [u32; 4]) -> usize {
     (y0..y1)
         .flat_map(|y| (x0..x1).map(move |x| (x, y)))
         .filter(|&(x, y)| a.pixel(x, y) != b.pixel(x, y))
         .count()
 }
 
-struct Scene {
-    map: Map,
+pub(super) struct Scene {
+    pub(super) map: Map,
     ground: Arc<TerrainGround>,
     world: World,
     queue: PropQueue,
@@ -127,14 +127,29 @@ impl Scene {
         }
     }
 
-    /// The demo match as the game starts it: every rule, the props the mission names, the starting objects.
+    /// The demo match as the game starts it.
     fn demo_match() -> Scene {
+        Scene::of_match("props_demo")
+    }
+
+    /// The map of a shipped match with its props and nothing else: without vision rules everything is in sight, so a
+    /// place far from the start positions can be looked at.
+    pub(super) fn of_map(name: &str) -> Scene {
+        let def = matchplay::load(&matchplay::file_path(Some(Path::new(name)), &assets())).unwrap();
+        let map = Map::load(&matchplay::map_dir(&def, &assets())).unwrap();
+        let cells = map.size_in_cells();
+        let config = WorldConfig::new(def.seed).with_map_size(cells.0, cells.1);
+        let world = sf_game::playfield::make_world(config, &map).unwrap();
+        let mut world =
+            matchplay::with_props(world, &def, &UnitDefs::embedded(), &assets()).unwrap();
+        world.step();
+        Scene::new(world, map)
+    }
+
+    /// A shipped match as the game starts it: every rule, the props the mission names, the starting objects.
+    pub(super) fn of_match(name: &str) -> Scene {
         let defs = UnitDefs::embedded();
-        let def = matchplay::load(&matchplay::file_path(
-            Some(Path::new("props_demo")),
-            &assets(),
-        ))
-        .unwrap();
+        let def = matchplay::load(&matchplay::file_path(Some(Path::new(name)), &assets())).unwrap();
         let map = Map::load(&matchplay::map_dir(&def, &assets())).unwrap();
         let cells = map.size_in_cells();
         let world = sf_game::playfield::make_world(
@@ -167,7 +182,7 @@ impl Scene {
         }
     }
 
-    fn camera(&self, zoom: f64, focus: (f64, f64)) -> Camera {
+    pub(super) fn camera(&self, zoom: f64, focus: (f64, f64)) -> Camera {
         let cfg = CameraConfig {
             map_size: DVec2::new(f64::from(self.map.width()), f64::from(self.map.height())),
             ..CameraConfig::default()
@@ -181,7 +196,12 @@ impl Scene {
 
     /// One frame the way the runner makes it. `props` false leaves the props out of the motions (the same
     /// frame without them, for the comparison).
-    fn shoot(&mut self, r: &mut Renderer, cam: &Camera, props: bool) -> (Rgba8, SimSnapshot) {
+    pub(super) fn shoot(
+        &mut self,
+        r: &mut Renderer,
+        cam: &Camera,
+        props: bool,
+    ) -> (Rgba8, SimSnapshot) {
         self.shoot_fx(r, cam, props, None)
     }
 

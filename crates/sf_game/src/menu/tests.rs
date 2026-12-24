@@ -1,6 +1,7 @@
 use sf_engine::input::Trigger;
 
 use super::*;
+use crate::map_list::{broken_row, fake_row};
 use crate::settings::PaletteChoice;
 
 fn menu() -> Menu {
@@ -43,7 +44,8 @@ fn click(m: &mut Menu, item: Item) -> Vec<Outcome> {
 }
 
 #[test]
-fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_that_order() {
+fn the_start_menu_offers_the_campaign_the_matches_the_ai_level_sandbox_settings_and_quit_in_that_order()
+ {
     let mut m = menu();
     assert!(!m.is_open() && m.model(fit()).is_none());
     m.open_start();
@@ -53,6 +55,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
     assert_eq!(
         texts(&model.buttons),
         [
+            "Campaign",
             "Match",
             "Match against the computer",
             "Computer level: Normal",
@@ -66,6 +69,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
     assert_eq!(
         items(&model.buttons),
         [
+            Item::OpenCampaign,
             Item::StartMatch,
             Item::StartAiMatch,
             Item::CycleAiLevel,
@@ -186,12 +190,22 @@ fn every_button_of_the_pause_and_start_menus_does_what_it_says() {
         (vec![Outcome::Quit], vec![Screen::Pause])
     );
     assert_eq!(
+        outcome(true, Item::OpenCampaign),
+        (
+            vec![Outcome::ListCampaign],
+            vec![Screen::Start, Screen::Campaign]
+        )
+    );
+    assert_eq!(
         outcome(true, Item::StartMatch),
         (vec![Outcome::StartMatch], vec![])
     );
     assert_eq!(
         outcome(true, Item::StartAiMatch),
-        (vec![Outcome::StartAiMatch { level: "normal" }], vec![])
+        (
+            vec![Outcome::ListMaps],
+            vec![Screen::Start, Screen::Skirmish]
+        )
     );
     assert_eq!(
         outcome(true, Item::StartSandbox),
@@ -215,6 +229,9 @@ fn with_no_menu_open_only_restart_and_main_menu_answer() {
     for item in [
         Item::Resume,
         Item::Quit,
+        Item::OpenCampaign,
+        Item::StartMission,
+        Item::NextMission,
         Item::StartMatch,
         Item::StartAiMatch,
         Item::CycleAiLevel,
@@ -967,6 +984,8 @@ fn open_preset_opens_what_the_screenshots_ask_for() {
         ("graphics", Preset::Graphics),
         ("accessibility", Preset::Accessibility),
         ("sound", Preset::Sound),
+        ("skirmish", Preset::Skirmish),
+        ("campaign", Preset::Campaign),
     ] {
         assert_eq!(Preset::parse(name), Some(preset));
     }
@@ -1031,9 +1050,15 @@ fn the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_star
         assert_eq!(m.settings().ai_level.as_deref(), Some(saved));
         assert_eq!(m.screen(), Some(Screen::Start), "the menu stays open");
     }
+    // "Match against the computer" opens the setup screen; its Start carries the level that was showing.
+    assert_eq!(click(&mut m, Item::StartAiMatch), [Outcome::ListMaps]);
+    m.set_map_rows(vec![fake_row("m1", "One", (96, 96), 2)]);
     assert_eq!(
-        click(&mut m, Item::StartAiMatch),
-        [Outcome::StartAiMatch { level: "hard" }]
+        click(&mut m, Item::StartSkirmish),
+        [Outcome::StartSkirmish {
+            map: 0,
+            level: "hard"
+        }]
     );
     // The plain match carries no level.
     m.open_start();
@@ -1048,9 +1073,14 @@ fn the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_star
     );
     odd.open_start();
     assert_eq!(shown(&odd), "Computer level: Normal");
+    click(&mut odd, Item::StartAiMatch);
+    odd.set_map_rows(vec![fake_row("m1", "One", (96, 96), 2)]);
     assert_eq!(
-        click(&mut odd, Item::StartAiMatch),
-        [Outcome::StartAiMatch { level: "normal" }]
+        click(&mut odd, Item::StartSkirmish),
+        [Outcome::StartSkirmish {
+            map: 0,
+            level: "normal"
+        }]
     );
 }
 
@@ -1444,4 +1474,673 @@ fn every_row_of_the_list_has_the_same_five_columns() {
             "{label}"
         );
     }
+}
+
+// --- WP15.1b-2: the setup screen of the match against the computer --------------------------------------------
+
+/// The start menu with the setup screen open over it and `rows` handed over, as the runner does.
+fn setup(rows: Vec<MapRow>) -> Menu {
+    let mut m = menu();
+    m.open_start();
+    assert_eq!(click(&mut m, Item::StartAiMatch), [Outcome::ListMaps]);
+    m.set_map_rows(rows);
+    m
+}
+
+fn two_maps() -> Vec<MapRow> {
+    vec![
+        fake_row("m1", "Lakeside Ridges", (96, 96), 2),
+        fake_row("m2", "Two Bridges", (112, 112), 2),
+    ]
+}
+
+fn picks(model: &Model) -> Vec<usize> {
+    model
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Setting { controls, .. } => Some(controls),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|c| match c.item {
+            Item::PickMap(i) => Some(i),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_setup_screen_shows_the_level_the_maps_with_size_and_players_and_start_and_back() {
+    let m = setup(two_maps());
+    assert_eq!(m.screen(), Some(Screen::Skirmish));
+    assert_eq!(m.stack(), [Screen::Start, Screen::Skirmish]);
+    let model = model(&m);
+    assert_eq!(model.kind, Kind::List);
+    assert_eq!(model.title, "Match against the computer");
+    // The level, then a row for each map.
+    assert_eq!(model.rows.len(), 3);
+    assert_eq!(texts(row(&model, "Computer level")), ["Normal"]);
+    assert_eq!(items(row(&model, "Computer level")), [Item::CycleAiLevel]);
+    let one = row(&model, "Lakeside Ridges");
+    assert_eq!(texts(one), ["96 x 96, 2 players", "Chosen"]);
+    assert_eq!(items(one), [Item::Noop, Item::PickMap(0)]);
+    assert_eq!(
+        texts(row(&model, "Two Bridges")),
+        ["112 x 112, 2 players", "Choose"]
+    );
+    assert_eq!(texts(&model.footer), ["Start", "Back"]);
+    assert_eq!(items(&model.footer), [Item::StartSkirmish, Item::Back]);
+    assert!(model.footer.iter().all(|c| c.enabled));
+    assert_eq!(model.notice, None);
+}
+
+/// No choice made: the first map that can be played is the chosen one; choosing another moves the ring, is a setting
+/// to save, and Start carries that row.
+#[test]
+fn the_first_playable_map_is_chosen_until_the_player_chooses() {
+    let mut m = setup(vec![
+        broken_row("a", "Broken", "no map"),
+        fake_row("m1", "One", (96, 96), 2),
+        fake_row("m2", "Two", (112, 112), 2),
+    ]);
+    assert_eq!(m.chosen_map(), Some(1));
+    let ring = |m: &Menu| -> Vec<bool> {
+        let md = model(m);
+        ["One", "Two"]
+            .iter()
+            .map(|l| row(&md, l)[1].selected)
+            .collect()
+    };
+    assert_eq!(ring(&m), [true, false]);
+    assert_eq!(m.settings().skirmish_map, None);
+    assert_eq!(
+        click(&mut m, Item::PickMap(2)),
+        [Outcome::Changed(Change::SkirmishMap)]
+    );
+    assert_eq!(m.settings().skirmish_map.as_deref(), Some("m2"));
+    assert_eq!(ring(&m), [false, true]);
+    assert_eq!(
+        click(&mut m, Item::StartSkirmish),
+        [Outcome::StartSkirmish {
+            map: 2,
+            level: "normal"
+        }]
+    );
+    assert!(!m.is_open());
+}
+
+/// A remembered map that is gone from the list, or cannot be played, is read as the first playable one.
+#[test]
+fn a_remembered_map_that_is_gone_or_broken_falls_back() {
+    for remembered in ["gone", "a"] {
+        let mut m = Menu::new(
+            Settings {
+                skirmish_map: Some(remembered.into()),
+                ..Settings::default()
+            },
+            Bindings::builtin(),
+        );
+        m.open_start();
+        click(&mut m, Item::StartAiMatch);
+        m.set_map_rows(vec![
+            broken_row("a", "Broken", "no map"),
+            fake_row("m1", "One", (96, 96), 2),
+        ]);
+        assert_eq!(m.chosen_map(), Some(1), "{remembered}");
+    }
+    // A remembered map that is listed and fine wins over an earlier one.
+    let mut m = Menu::new(
+        Settings {
+            skirmish_map: Some("m2".into()),
+            ..Settings::default()
+        },
+        Bindings::builtin(),
+    );
+    m.open_start();
+    click(&mut m, Item::StartAiMatch);
+    m.set_map_rows(two_maps());
+    assert_eq!(m.chosen_map(), Some(1));
+}
+
+/// A map that cannot be played shows its reason and has no button; clicking its index anyway does nothing; Start
+/// is greyed out and says so when nothing can be played.
+#[test]
+fn a_map_that_cannot_be_played_has_no_button_and_start_is_off_when_none_can() {
+    let mut m = setup(vec![broken_row(
+        "a",
+        "Broken one",
+        "cannot read C:\\Users\\someone\\assets/matches/x.ron: os error 2",
+    )]);
+    let md = model(&m);
+    let broken = row(&md, "Broken one");
+    // The player reads a short line; the reason (with the path of the computer) is for the log.
+    assert_eq!(texts(broken), ["This map cannot be played"]);
+    for t in texts(broken) {
+        assert!(
+            !t.contains('/') && !t.contains('\\') && !t.contains(':'),
+            "{t}"
+        );
+    }
+    assert_eq!(items(broken), [Item::Noop]);
+    assert!(picks(&md).is_empty());
+    assert!(!md.footer[0].enabled);
+    assert_eq!(
+        md.notice.as_ref().map(|n| (n.text.as_str(), n.warn)),
+        Some(("No map that can be played is listed", true))
+    );
+    assert!(click(&mut m, Item::PickMap(0)).is_empty());
+    assert_eq!(m.settings().skirmish_map, None);
+    assert!(click(&mut m, Item::StartSkirmish).is_empty());
+    assert_eq!(m.screen(), Some(Screen::Skirmish), "nothing started");
+}
+
+/// An empty list says so, and Back still works.
+#[test]
+fn an_empty_list_says_so_and_cannot_start() {
+    let mut m = setup(Vec::new());
+    let md = model(&m);
+    assert!(
+        md.rows
+            .iter()
+            .any(|r| matches!(r, Row::Note(t) if t == "No maps are listed"))
+    );
+    assert!(!md.footer[0].enabled);
+    assert!(click(&mut m, Item::StartSkirmish).is_empty());
+    assert!(click(&mut m, Item::Back).is_empty());
+    assert_eq!(m.stack(), [Screen::Start]);
+}
+
+/// Start works only on the setup screen: a click on it from any other menu is nothing.
+#[test]
+fn start_does_nothing_outside_the_setup_screen() {
+    let mut m = setup(two_maps());
+    click(&mut m, Item::Back);
+    assert!(click(&mut m, Item::StartSkirmish).is_empty());
+    assert!(m.is_open());
+    let mut p = menu();
+    p.open_pause();
+    p.set_map_rows(two_maps());
+    assert!(click(&mut p, Item::StartSkirmish).is_empty());
+}
+
+/// Back and Esc each leave the setup screen for the start menu, with nothing for the game to do; Esc on the start
+/// menu stays; the settings opened from here come back to the start menu, not to the setup.
+#[test]
+fn back_and_escape_return_one_level() {
+    let mut m = setup(two_maps());
+    assert!(click(&mut m, Item::Back).is_empty());
+    assert_eq!(m.stack(), [Screen::Start]);
+    click(&mut m, Item::StartAiMatch);
+    assert!(m.handle(Event::Escape).is_empty());
+    assert_eq!(m.stack(), [Screen::Start]);
+    assert!(m.handle(Event::Escape).is_empty());
+    assert_eq!(m.stack(), [Screen::Start]);
+    // The preset for the screenshots.
+    let mut m = menu();
+    assert_eq!(m.open_preset(Preset::Skirmish), [Outcome::ListMaps]);
+    assert_eq!(m.stack(), [Screen::Start, Screen::Skirmish]);
+}
+
+/// The level button of the screen is the start menu's: the same setting, the same outcome.
+#[test]
+fn the_level_on_the_setup_screen_is_the_same_setting() {
+    let mut m = setup(two_maps());
+    assert_eq!(
+        click(&mut m, Item::CycleAiLevel),
+        [Outcome::Changed(Change::AiLevel)]
+    );
+    assert_eq!(m.settings().ai_level.as_deref(), Some("hard"));
+    assert_eq!(texts(row(&model(&m), "Computer level")), ["Hard"]);
+    assert_eq!(
+        click(&mut m, Item::StartSkirmish),
+        [Outcome::StartSkirmish {
+            map: 0,
+            level: "hard"
+        }]
+    );
+}
+
+/// Ten maps at any number of rows the window holds: every one is on some page, no page is longer than the room,
+/// the page row turns pages and greys out at both ends, and the page of the chosen map is the first one shown.
+#[test]
+fn ten_maps_are_all_reachable_by_pages_at_any_height() {
+    let maps: Vec<MapRow> = (0..10)
+        .map(|i| fake_row(&format!("m{i}"), &format!("Map {i}"), (96, 96), 2))
+        .collect();
+    for rows in [3usize, 4, 5, 8, 11, 12, 30] {
+        let fit = Fit { rows, columns: 2 };
+        let mut m = setup(maps.clone());
+        let mut seen = Vec::new();
+        let mut pages = 0;
+        loop {
+            let md = m.model(fit).unwrap();
+            assert!(
+                md.rows.len() <= rows.max(3),
+                "{rows}: {} rows",
+                md.rows.len()
+            );
+            seen.extend(picks(&md));
+            pages += 1;
+            let next = md.rows.iter().find_map(|r| match r {
+                Row::Setting { controls, .. } => controls
+                    .iter()
+                    .find(|c| matches!(c.item, Item::MapsPage(_)) && c.text == "Next"),
+                _ => None,
+            });
+            match next {
+                Some(c) if c.enabled => {
+                    click(&mut m, c.item);
+                }
+                _ => break,
+            }
+            assert!(pages <= 10, "{rows}: pages never end");
+        }
+        assert_eq!(seen, (0..10).collect::<Vec<_>>(), "{rows} rows");
+        if rows >= 11 {
+            assert_eq!(pages, 1, "{rows} rows hold ten maps and the level");
+        }
+    }
+    // The first page the screen shows has the chosen map on it.
+    let mut m = Menu::new(
+        Settings {
+            skirmish_map: Some("m9".into()),
+            ..Settings::default()
+        },
+        Bindings::builtin(),
+    );
+    m.open_start();
+    click(&mut m, Item::StartAiMatch);
+    m.set_map_rows(maps);
+    let md = m
+        .model(Fit {
+            rows: 5,
+            columns: 2,
+        })
+        .unwrap();
+    assert!(picks(&md).contains(&9));
+    // The page row says where it is and greys out the ends.
+    let page_row = md
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Setting { label, controls } if label.starts_with("Page") => {
+                Some((label.clone(), controls.clone()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(page_row.0, "Page 4 of 4");
+    assert_eq!(texts(&page_row.1), ["Previous", "Next"]);
+    assert!(page_row.1[0].enabled && !page_row.1[1].enabled);
+}
+
+/// The picture of the chosen map is in the model only on a window with the rows and the columns for it, and it is
+/// the chosen map's own.
+#[test]
+fn the_picture_shows_the_chosen_map_on_a_big_enough_window_only() {
+    let mut m = setup(two_maps());
+    let wide = Fit {
+        rows: 12,
+        columns: 2,
+    };
+    let first = m.model(wide).unwrap().preview.expect("a picture");
+    click(&mut m, Item::PickMap(1));
+    let second = m.model(wide).unwrap().preview.expect("a picture");
+    assert_eq!(*first, *two_maps()[0].info().unwrap().preview);
+    assert_eq!(*second, *two_maps()[1].info().unwrap().preview);
+    for fit in [
+        Fit {
+            rows: 12,
+            columns: 1,
+        },
+        Fit {
+            rows: 8,
+            columns: 2,
+        },
+        Fit {
+            rows: 3,
+            columns: 1,
+        },
+    ] {
+        assert!(m.model(fit).unwrap().preview.is_none(), "{fit:?}");
+    }
+    // Nothing chosen (nothing playable): no picture.
+    let none = setup(vec![broken_row("a", "B", "x")]);
+    assert!(none.model(wide).unwrap().preview.is_none());
+}
+
+/// The chosen map is a lit plate that says "Chosen", its name is drawn gold; the others say "Choose"; the size line
+/// is plain text (no plate, no hatching) and answers no click.
+#[test]
+fn the_chosen_map_is_lit_and_says_chosen_and_the_size_line_is_plain_text() {
+    let mut m = setup(two_maps());
+    let md = model(&m);
+    let (one, two) = (row(&md, "Lakeside Ridges"), row(&md, "Two Bridges"));
+    assert_eq!(texts(one), ["96 x 96, 2 players", "Chosen"]);
+    assert_eq!(texts(two), ["112 x 112, 2 players", "Choose"]);
+    let flags = |r: &[Control]| r.iter().map(|c| (c.lit, c.plain)).collect::<Vec<_>>();
+    assert_eq!(flags(one), [(false, true), (true, false)]);
+    assert_eq!(flags(two), [(false, true), (false, false)]);
+    assert!(one.iter().all(|c| !c.plain || !c.enabled));
+    click(&mut m, Item::PickMap(1));
+    let md = model(&m);
+    assert_eq!(texts(row(&md, "Two Bridges"))[1], "Chosen");
+    assert_eq!(texts(row(&md, "Lakeside Ridges"))[1], "Choose");
+    assert_eq!(md.preview_name.as_deref(), Some("Two Bridges"));
+}
+
+// --- WP12.8-6: the campaign and the result of a mission ----------------------------------------------------------
+
+use crate::campaign_list::{MissionEnd, MissionRow, MissionState, fake_row as mission};
+use crate::campaign_progress::Trouble;
+
+/// The start menu with the campaign screen open over it and `states` handed over, as the runner does.
+fn campaign(states: &[MissionState]) -> Menu {
+    let mut m = menu();
+    m.open_start();
+    assert_eq!(click(&mut m, Item::OpenCampaign), [Outcome::ListCampaign]);
+    m.set_campaign("The Test", missions(states), None);
+    m
+}
+
+fn missions(states: &[MissionState]) -> Vec<MissionRow> {
+    states
+        .iter()
+        .enumerate()
+        .map(|(i, s)| mission(i + 1, *s))
+        .collect()
+}
+
+fn mission_picks(model: &Model) -> Vec<usize> {
+    model
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Setting { controls, .. } => Some(controls),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|c| match c.item {
+            Item::PickMission(i) => Some(i),
+            _ => None,
+        })
+        .collect()
+}
+
+fn start_of(m: &Menu) -> Control {
+    let model = model(m);
+    assert_eq!(model.footer[0].item, Item::StartMission);
+    model.footer[0].clone()
+}
+
+#[test]
+fn the_campaign_screen_shows_each_mission_with_place_and_state_and_what_the_chosen_one_is_about() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    let mut m = campaign(&[Done, Open, Locked, NotBuilt, Broken]);
+    let shown = model(&m);
+    assert_eq!(
+        (shown.kind, shown.title.as_str()),
+        (Kind::List, "Campaign: The Test")
+    );
+    let place = "A place of at most forty characters here";
+    for (label, state, button) in [
+        ("1. Mission title 1", "Done", "Choose"),
+        ("2. Mission title 2", "Open", "Chosen"),
+        ("3. Mission title 3", "Locked", "Choose"),
+        ("4. Mission title 4", "Not built yet", "Choose"),
+        ("5. Mission title 5", "Cannot be played", "Choose"),
+    ] {
+        assert_eq!(texts(row(&shown, label)), [place, state, button]);
+    }
+    assert_eq!(mission_picks(&shown), [0, 1, 2, 3, 4]);
+    // Under the rows: the chosen one, which is the open one, and what it is about.
+    let about = |i: usize| m.mission_rows()[i].about.clone();
+    assert_eq!(
+        shown.rows[5..],
+        [
+            Row::Heading("2. Mission title 2".into()),
+            Row::Note(about(1))
+        ]
+    );
+    assert_eq!(texts(&shown.footer), ["Start", "Back"]);
+    assert_eq!(items(&shown.footer), [Item::StartMission, Item::Back]);
+    // Start stands out from Back.
+    assert!(shown.footer[0].lit && !shown.footer[1].lit);
+    assert_eq!(shown.notice, None);
+    let third = about(2);
+    // Another one can be chosen to read about it: its line shows; Start is off on a mission that is not open.
+    assert!(click(&mut m, Item::PickMission(2)).is_empty());
+    assert_eq!(model(&m).rows.last(), Some(&Row::Note(third)));
+    assert_eq!(model(&m).rows.len(), shown.rows.len());
+}
+
+/// Start is on for an open and a won mission only, and does nothing for the others, whatever is clicked.
+#[test]
+fn only_an_open_or_a_won_mission_starts() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    for (state, starts) in [
+        (Done, true),
+        (Open, true),
+        (Locked, false),
+        (NotBuilt, false),
+        (Broken, false),
+    ] {
+        let mut m = campaign(&[state, state]);
+        click(&mut m, Item::PickMission(1));
+        let start = start_of(&m);
+        assert_eq!((start.enabled, start.lit), (starts, starts), "{state:?}");
+        let out = click(&mut m, Item::StartMission);
+        if starts {
+            assert_eq!(out, [Outcome::StartMission { mission: 1 }]);
+            assert!(!m.is_open());
+        } else {
+            assert!(out.is_empty(), "{state:?}");
+            assert_eq!(m.screen(), Some(Screen::Campaign));
+        }
+    }
+    // Only on its own screen.
+    let mut m = campaign(&[Open]);
+    click(&mut m, Item::Back);
+    assert_eq!(m.stack(), [Screen::Start]);
+    assert!(click(&mut m, Item::StartMission).is_empty());
+    assert!(m.is_open());
+}
+
+#[test]
+fn the_campaign_opens_on_the_first_open_mission_and_back_and_esc_return() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    for (states, chosen) in [
+        (&[Done, Open, Locked][..], Some(1)),
+        (&[Open, Open][..], Some(0)),
+        (&[Done, Done, NotBuilt][..], Some(1)),
+        (&[Broken, Locked][..], Some(0)),
+        (&[NotBuilt, NotBuilt][..], Some(0)),
+        (&[][..], None),
+    ] {
+        let m = campaign(states);
+        assert_eq!(m.chosen_mission(), chosen, "{states:?}");
+        // A list with nothing to start says so.
+        let nothing = !states.iter().any(|s| matches!(s, Open | Done));
+        let notice = model(&m).notice.map(|n| n.text);
+        assert_eq!(
+            notice.as_deref(),
+            nothing.then_some("No mission can be played yet")
+        );
+    }
+    for event in [Event::Escape, Event::Click(Item::Back)] {
+        let mut m = campaign(&[Open]);
+        assert!(m.handle(event).is_empty());
+        assert_eq!(m.stack(), [Screen::Start], "one level");
+    }
+}
+
+/// The line on the campaign screen says what is wrong with the progress file, before anything else.
+#[test]
+fn the_campaign_screen_says_what_is_wrong_with_the_progress() {
+    for (trouble, says) in [
+        (Trouble::Broken, "is broken"),
+        (Trouble::Newer, "newer game"),
+        (Trouble::Unreadable, "cannot be read now"),
+        (Trouble::Unsaved, "could not be saved"),
+    ] {
+        let mut m = campaign(&[]);
+        m.set_campaign("T", missions(&[MissionState::NotBuilt]), Some(trouble));
+        let notice = model(&m).notice.expect("a line");
+        assert!(notice.warn && notice.text.contains(says), "{notice:?}");
+    }
+}
+
+/// Ten missions at every height a window can give: each has a button on some page, the pages hold their height, and
+/// the first page shown is the one of the chosen mission.
+#[test]
+fn ten_missions_are_all_reachable_by_pages_at_any_height() {
+    let mut states = [MissionState::Locked; 10];
+    states[..7].fill(MissionState::Done);
+    states[7] = MissionState::Open;
+    for rows in 3..=20 {
+        let fit = Fit { rows, columns: 2 };
+        let mut m = campaign(&states);
+        let first = m.model(fit).unwrap();
+        assert!(mission_picks(&first).contains(&7), "{rows} rows");
+        assert!(first.rows.len() <= first.rows_per_column, "{rows} rows");
+        assert!(first.rows_per_column <= rows, "{rows} rows");
+        // The line about the chosen mission wraps: a second row is kept free for it, but in a very low window.
+        let free = usize::from(rows >= 5);
+        assert_eq!(
+            first.rows_per_column,
+            first.rows.len() + free,
+            "{rows} rows"
+        );
+        let mut seen = Vec::new();
+        for page in 0..10 {
+            click(&mut m, Item::MissionsPage(page));
+            let model = m.model(fit).unwrap();
+            assert_eq!(model.rows_per_column, first.rows_per_column);
+            assert_eq!(model.rows.len(), first.rows.len(), "{rows} rows");
+            seen.extend(mission_picks(&model));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..10).collect::<Vec<_>>(), "{rows} rows");
+    }
+}
+
+fn end(won: bool, next: Option<usize>) -> MissionEnd {
+    MissionEnd {
+        title: "The North Road".into(),
+        won,
+        closing: None,
+        time: "12:34".into(),
+        own_losses: 4,
+        enemy_losses: 17,
+        next,
+        unsaved: false,
+    }
+}
+
+fn ended(e: MissionEnd) -> Menu {
+    let mut m = menu();
+    assert_eq!(m.open_mission_result(e), [Outcome::Paused]);
+    assert_eq!(m.stack(), [Screen::MissionResult]);
+    m
+}
+
+#[test]
+fn the_result_of_a_mission_says_how_it_went_and_offers_the_way_on() {
+    let won = model(&ended(MissionEnd {
+        closing: Some("MIRA: Junction clear.".into()),
+        ..end(true, Some(3))
+    }));
+    assert_eq!(won.title, "Mission accomplished");
+    assert_eq!(
+        won.rows[..2],
+        [
+            Row::Heading("The North Road".into()),
+            Row::Note("MIRA: Junction clear.".into())
+        ]
+    );
+    assert_eq!(texts(row(&won, "Time")), ["12:34"]);
+    assert_eq!(texts(row(&won, "Own losses")), ["4"]);
+    assert_eq!(texts(row(&won, "Enemy losses")), ["17"]);
+    assert_eq!(texts(&won.footer), ["Continue", "Try again", "Main menu"]);
+    assert_eq!(
+        items(&won.footer),
+        [Item::NextMission, Item::Restart, Item::MainMenu]
+    );
+    assert_eq!(won.notice, None);
+    let lost = model(&ended(end(false, Some(3))));
+    assert_eq!(lost.title, "Mission failed");
+    assert!(
+        matches!(&lost.rows[1], Row::Note(t) if t.starts_with("The mission is lost")),
+        "a sentence of its own without a closing message"
+    );
+    assert_eq!(texts(&lost.footer), ["Try again", "Missions", "Main menu"]);
+    assert_eq!(
+        items(&lost.footer),
+        [Item::Restart, Item::OpenCampaign, Item::MainMenu]
+    );
+    for m in [&won, &lost] {
+        let lit: Vec<bool> = m.footer.iter().map(|c| c.lit).collect();
+        assert_eq!(lit, [true, false, false], "the way on stands out");
+    }
+    // A low window: the same facts on fewer lines.
+    let low = ended(end(true, None))
+        .model(Fit {
+            rows: 3,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(
+        low.rows,
+        [
+            Row::Note("The objectives of this mission are met.".into()),
+            Row::Note("Time 12:34 · Own losses 4 · Enemy losses 17".into())
+        ]
+    );
+    // A win that was not written is said.
+    let unsaved = model(&ended(MissionEnd {
+        unsaved: true,
+        ..end(true, None)
+    }));
+    assert!(unsaved.notice.expect("a line").warn);
+}
+
+#[test]
+fn the_buttons_of_the_result_go_where_they_say() {
+    let mut m = ended(end(true, Some(3)));
+    assert_eq!(
+        click(&mut m, Item::NextMission),
+        [Outcome::StartMission { mission: 3 }]
+    );
+    assert!(!m.is_open());
+    // No next mission: the list, with the start menu under it and the game held.
+    let mut m = ended(end(true, None));
+    assert_eq!(
+        click(&mut m, Item::NextMission),
+        [Outcome::MainMenu, Outcome::ListCampaign]
+    );
+    assert_eq!(m.stack(), [Screen::Start, Screen::Campaign]);
+    let mut m = ended(end(false, None));
+    assert_eq!(
+        click(&mut m, Item::OpenCampaign),
+        [Outcome::MainMenu, Outcome::ListCampaign]
+    );
+    assert_eq!(m.stack(), [Screen::Start, Screen::Campaign]);
+    let mut m = ended(end(false, None));
+    assert_eq!(click(&mut m, Item::Restart), [Outcome::Restart]);
+    assert!(!m.is_open());
+    let mut m = ended(end(false, None));
+    assert_eq!(click(&mut m, Item::MainMenu), [Outcome::MainMenu]);
+    assert_eq!(m.stack(), [Screen::Start]);
+    // Esc and Back do nothing: the mission is over.
+    let mut m = ended(end(true, Some(3)));
+    assert!(m.handle(Event::Escape).is_empty());
+    assert!(click(&mut m, Item::Back).is_empty());
+    assert_eq!(m.stack(), [Screen::MissionResult]);
+    // It does not open over another menu.
+    let mut m = menu();
+    m.open_pause();
+    assert!(m.open_mission_result(end(true, None)).is_empty());
+    assert_eq!(m.stack(), [Screen::Pause]);
 }

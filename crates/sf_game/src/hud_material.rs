@@ -7,7 +7,7 @@
 
 use serde::Deserialize;
 use sf_data::units::Faction;
-use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Sign, Ui};
+use sf_ui::{BoxLook, Color, Cut, Face, GrainLook, Rect, Sign, Ui};
 
 /// The shipped file, compiled in, like the other tables.
 pub const EMBEDDED_HUD_MATERIAL: &str = include_str!("../../../assets/config/hud_material.ron");
@@ -22,17 +22,17 @@ pub struct Ink {
     pub dim: Color,
     /// A thing that cannot be used.
     pub off: Color,
-    /// The one accent: a price, a button that is on.
-    pub brass: Color,
-    /// The lit figures of the credits, the same when they are short, the ones that are out, and the
-    /// strength of the light round the lit ones (alpha).
+    /// What is active or chosen, and nothing else.
+    pub gold: Color,
+    pub price: Color,
+    /// The figures of the credits, the same when they are short, and the zeros before them.
     pub credits: Color,
     pub credits_short: Color,
-    pub lamp_off: Color,
-    pub lamp_glow: u8,
-    /// The figures and the bolt of the power gauge; a thing that goes slowly.
-    pub gauge: Color,
+    pub credits_zero: Color,
+    /// The figures and the sign of the power gauge: enough, tight (also a thing that goes slowly), short.
+    pub power: Color,
     pub amber: Color,
+    pub power_short: Color,
     /// The text of an alert.
     pub alert: Color,
     /// What cannot be paid or waits.
@@ -63,18 +63,18 @@ impl Framing {
     }
 }
 
-/// The paint of the frames by the side the player has.
+/// The line along the top of the blocks by the side the player has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sides {
     pub meridian: Color,
     pub veyran: Color,
-    /// Nobody's side: plain steel.
+    /// Nobody's side: grey.
     pub neutral: Color,
 }
 
 impl Sides {
-    /// The paint of `faction`.
+    /// The line of `faction`.
     pub fn of(&self, faction: Faction) -> Color {
         match faction {
             Faction::Meridian => self.meridian,
@@ -82,16 +82,6 @@ impl Sides {
             Faction::Neutral => self.neutral,
         }
     }
-}
-
-/// Where the straps and the seam of each block lie.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Fittings {
-    pub map: Fitting,
-    pub selection: Fitting,
-    pub deck: Fitting,
-    pub centre: Fitting,
 }
 
 /// The veil over what is still to be built, and the glow at its edge (WP11.17m-4).
@@ -121,22 +111,25 @@ impl Sweep {
 pub struct HudMaterial {
     pub grain: GrainLook,
     pub sides: Sides,
+    /// The same while the colour-blind set of player colours is on.
+    pub sides_safe: Sides,
     pub block: BoxLook,
     /// A plate mounted on a block, and the plate at the top.
     pub mount: BoxLook,
     pub centre: BoxLook,
-    /// The cell of a control group.
+    /// The band behind the heading of a group.
+    pub head: BoxLook,
+    /// The cell of a control group: with units, under the pointer, selected now, empty.
     pub group_cell: BoxLook,
     pub group_hover: BoxLook,
+    pub group_on: BoxLook,
     pub group_empty: BoxLook,
     /// The dark screen under the credits and the power, and the segments of the power.
     pub display: BoxLook,
     pub gauge_off: BoxLook,
     pub gauge_on: BoxLook,
+    pub gauge_tight: BoxLook,
     pub gauge_low: BoxLook,
-    /// The frame of a compact HUD against that of a full one.
-    pub frame_compact_pct: u16,
-    pub fittings: Fittings,
     pub well: BoxLook,
     pub well_edge: BoxLook,
     pub map_edge: BoxLook,
@@ -145,6 +138,8 @@ pub struct HudMaterial {
     pub tile_strip: BoxLook,
     pub tile_price: BoxLook,
     pub tile_edge: BoxLook,
+    /// The edge of a card of what is selected.
+    pub card_edge: BoxLook,
     pub tile_hover: BoxLook,
     pub tile_unpaid: BoxLook,
     pub tile_chosen: BoxLook,
@@ -162,7 +157,7 @@ pub struct HudMaterial {
     pub tab_on: BoxLook,
     pub tab_off: BoxLook,
     pub foot: BoxLook,
-    /// Height of the brass foot of the shown tab and of a button that is on.
+    /// Height of the gold foot of the shown tab and of a button that is on.
     pub foot_px: u16,
     pub bar_bed: BoxLook,
     pub bar_good: BoxLook,
@@ -181,17 +176,20 @@ pub struct HudMaterial {
 
 impl HudMaterial {
     /// Every box look with its name in the file.
-    pub fn boxes(&self) -> [(&'static str, &BoxLook); 42] {
+    pub fn boxes(&self) -> [(&'static str, &BoxLook); 46] {
         [
             ("block", &self.block),
             ("mount", &self.mount),
             ("centre", &self.centre),
+            ("head", &self.head),
             ("group_cell", &self.group_cell),
             ("group_hover", &self.group_hover),
+            ("group_on", &self.group_on),
             ("group_empty", &self.group_empty),
             ("display", &self.display),
             ("gauge_off", &self.gauge_off),
             ("gauge_on", &self.gauge_on),
+            ("gauge_tight", &self.gauge_tight),
             ("gauge_low", &self.gauge_low),
             ("well", &self.well),
             ("well_edge", &self.well_edge),
@@ -201,6 +199,7 @@ impl HudMaterial {
             ("tile_strip", &self.tile_strip),
             ("tile_price", &self.tile_price),
             ("tile_edge", &self.tile_edge),
+            ("card_edge", &self.card_edge),
             ("tile_hover", &self.tile_hover),
             ("tile_unpaid", &self.tile_unpaid),
             ("tile_chosen", &self.tile_chosen),
@@ -238,18 +237,6 @@ impl HudMaterial {
         if m.tile_sweep.hand_px > 32 || m.tile_sweep.veil.3 == 255 {
             return Err("tile_sweep: hand_px at most 32, a veil that shows the picture".into());
         }
-        if !(50..=100).contains(&m.frame_compact_pct) {
-            return Err("frame_compact_pct must be 50 to 100".into());
-        }
-        let f = &m.fittings;
-        for (name, fitting) in [
-            ("map", f.map),
-            ("selection", f.selection),
-            ("deck", f.deck),
-            ("centre", f.centre),
-        ] {
-            fitting.check(&format!("fittings.{name}"))?;
-        }
         if m.foot_px == 0 || m.foot_px > 6 {
             return Err("foot_px must be 1 to 6".into());
         }
@@ -268,11 +255,14 @@ impl HudMaterial {
             ("bone", i.bone),
             ("dim", i.dim),
             ("off", i.off),
-            ("brass", i.brass),
+            ("gold", i.gold),
+            ("price", i.price),
             ("credits", i.credits),
             ("credits_short", i.credits_short),
-            ("gauge", i.gauge),
+            ("credits_zero", i.credits_zero),
+            ("power", i.power),
             ("amber", i.amber),
+            ("power_short", i.power_short),
             ("alert", i.alert),
             ("rust", i.rust),
             ("figure", i.figure),
@@ -322,23 +312,6 @@ pub fn reload(text: &str) -> Result<(), String> {
     let read: &'static HudMaterial = Box::leak(Box::new(HudMaterial::parse(text)?));
     *MATERIAL.write().unwrap_or_else(|e| e.into_inner()) = Some(read);
     Ok(())
-}
-
-/// A plate of the HUD (`look`: a block, a mount, the plate at the top) in its steel frame, `compact` for
-/// the small set of sizes.
-pub fn framed_block(
-    ui: &mut Ui,
-    rect: Rect,
-    look: &BoxLook,
-    cut: Cut,
-    fitting: &Fitting,
-    compact: bool,
-) {
-    let size = match compact {
-        true => f32::from(shipped().frame_compact_pct) / 100.0,
-        false => 1.0,
-    };
-    ui.framed(rect, look, cut, fitting, size);
 }
 
 /// The face of every text of the HUD.
@@ -433,20 +406,20 @@ mod tests {
     #[test]
     fn the_shipped_materials_read_and_their_marks_are_pinned() {
         let m = HudMaterial::embedded();
-        assert_eq!((m.block.cut_px, m.centre.cut_px, m.foot_px), (14, 20, 3));
+        assert_eq!((m.block.radius_px, m.centre.cut_px, m.foot_px), (6, 16, 2));
         assert_eq!((m.block.shadow_blur_px, m.block.shadow_down_px), (13, 5));
-        assert_eq!(m.block.shadow, Color(0, 0, 0, 178));
-        assert_eq!(m.block.line, Color(10, 9, 8, 255));
-        assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 3));
-        assert_eq!(m.ink.bone, Color(236, 231, 216, 255));
-        assert_eq!(m.ink.brass, Color(255, 223, 150, 255));
-        assert_eq!(m.ink.rust, Color(248, 171, 134, 255));
+        assert_eq!(m.block.shadow, Color(0, 0, 0, 165));
+        assert_eq!(m.block.line, Color(9, 11, 13, 255));
+        assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 4));
+        assert_eq!(m.ink.bone, Color(228, 233, 236, 255));
+        assert_eq!(m.ink.gold, Color(246, 206, 132, 255));
+        assert_eq!(m.ink.rust, Color(250, 164, 136, 255));
         let s = m.tile_sweep;
         assert_eq!(
             (s.veil, s.hand, s.held, s.hand_px),
             (
-                Color(10, 11, 8, 122),
-                Color(255, 226, 170, 92),
+                Color(10, 12, 14, 122),
+                Color(206, 228, 244, 80),
                 Color(248, 171, 134, 70),
                 14
             )
@@ -454,61 +427,57 @@ mod tests {
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "345b49ca8655e412");
+        assert_eq!(sf_data::pictures::hash_text(all), "bff577b276faaf45");
     }
 
-    /// The steel of a block's frame, by literal, and the paint of each side's rim.
+    /// The bevel of a block and the line of each side under it, by literal. A mount has the same bevel, so it
+    /// and its block read as one piece, and only the blocks have the line.
     #[test]
-    fn the_frame_and_the_rims_of_the_sides_are_pinned() {
+    fn the_bevel_and_the_lines_of_the_sides_are_pinned() {
         let m = HudMaterial::embedded();
-        let sides = Sides {
-            meridian: Color(112, 40, 32, 255),
-            veyran: Color(38, 69, 96, 255),
-            neutral: Color(96, 95, 86, 255),
+        let sides = |meridian, veyran| Sides {
+            meridian,
+            veyran,
+            neutral: Color(153, 159, 165, 255),
         };
-        assert_eq!(m.sides, sides);
-        assert_eq!(m.sides.of(Faction::Meridian), sides.meridian);
-        assert_eq!(m.sides.of(Faction::Veyran), sides.veyran);
-        assert_eq!(m.sides.of(Faction::Neutral), sides.neutral);
-        let frame = sf_ui::Frame {
-            width_px: 8,
-            gusset_px: 23,
-            strap_px: 13,
-            rivet_tenths: 27,
-            rivet_light_pct: 160,
-            side: true,
-            paint: Color(112, 40, 32, 255),
-            steel: Color(96, 95, 86, 255),
-            bare: Color(134, 127, 111, 255),
-            primer: Color(42, 28, 23, 255),
-            rust: Color(104, 62, 38, 255),
-            primer_from: 1100,
-            bare_from: (1350, 1600),
-            grime_pct: 34,
-            rust_pct: 85,
-            rust_from: -300,
-            shade_tenths: 34,
-            shade_pct: 60,
+        assert_eq!(
+            m.sides,
+            sides(Color(218, 70, 56, 255), Color(72, 138, 206, 255))
+        );
+        assert_eq!(
+            m.sides_safe,
+            sides(Color(232, 118, 26, 255), Color(46, 146, 214, 255))
+        );
+        for s in [m.sides, m.sides_safe] {
+            assert_eq!(s.of(Faction::Meridian), s.meridian);
+            assert_eq!(s.of(Faction::Veyran), s.veyran);
+            assert_eq!(s.of(Faction::Neutral), s.neutral);
+        }
+        let bevel = sf_ui::Rim {
+            width_px: 3,
+            top: Color(131, 138, 144, 255),
+            mid: Color(89, 95, 100, 255),
+            mid_px: 40,
+            foot: Color(60, 65, 69, 255),
         };
-        assert_eq!(m.block.frame, frame);
-        assert_eq!((m.mount.frame.width_px, m.mount.frame.side), (5, false));
-        assert_eq!((m.centre.frame.width_px, m.centre.frame.side), (6, true));
-        assert_eq!(m.frame_compact_pct, 75);
-        let f = &m.fittings;
-        assert_eq!(
-            (f.map.straps, f.map.side_strap, f.map.seam),
-            ((348, 0), 500, 800)
-        );
-        assert_eq!((f.selection.straps, f.selection.seam), ((327, 673), 504));
-        assert_eq!(
-            (f.deck.straps, f.deck.side_strap, f.deck.seam),
-            ((229, 771), 500, 500)
-        );
-        assert_eq!(f.centre, Fitting::default());
-        // Nothing but the blocks, the mounts and the plate at the top has a frame.
-        let framed = |b: &&(&str, &BoxLook)| b.1.frame.width_px > 0;
-        let names: Vec<&str> = m.boxes().iter().filter(framed).map(|b| b.0).collect();
-        assert_eq!(names, ["block", "mount", "centre"]);
+        assert_eq!((m.block.rim, m.mount.rim), (bevel, bevel));
+        assert_eq!((m.block.line_px, m.mount.line_px), (1, 1));
+        let lined = |b: &&(&str, &BoxLook)| b.1.side_px > 0;
+        let names: Vec<_> = m.boxes().iter().filter(lined).map(|b| b.0).collect();
+        assert_eq!((names, m.block.side_px), (vec!["block"], 2));
+    }
+
+    /// The line of a side is seen on the panel under it: 3 : 1, as a mark that is no text, in both sets.
+    #[test]
+    fn the_line_of_a_side_stands_out_from_the_panel() {
+        let m = HudMaterial::embedded();
+        let panel = luminance_srgb(m.block.paint[0].1);
+        for s in [m.sides, m.sides_safe] {
+            for c in [s.meridian, s.veyran, s.neutral] {
+                let got = contrast_x100(luminance_srgb(c), panel);
+                assert!(got >= 300, "{c:?}: {got}");
+            }
+        }
     }
 
     #[test]
@@ -518,17 +487,14 @@ mod tests {
             assert!(good.contains(from), "{from}");
             HudMaterial::parse(&good.replacen(from, to, 1)).unwrap_err()
         };
-        assert!(broken("foot_px: 3,\n", "foot_px: 0,\n").contains("foot_px"));
-        assert!(broken("cut_px: 14,", "cut_px: 14, glitter: 1,").contains("glitter"));
+        assert!(broken("foot_px: 2,\n", "foot_px: 0,\n").contains("foot_px"));
+        assert!(broken("cut_px: 11,", "cut_px: 11, glitter: 1,").contains("glitter"));
         assert!(broken("brush_cell: 64", "brush_cell: 60").contains("brush_cell"));
         assert!(broken("zoom_pct: 100", "zoom_pct: 90").contains("tile_framing"));
-        assert!(broken("bone: (236, 231, 216, 255)", "bone: (236, 231, 216, 80)").contains("bone"));
+        assert!(broken("bone: (228, 233, 236, 255)", "bone: (228, 233, 236, 80)").contains("bone"));
         assert!(broken("shadow_blur_px: 13", "shadow_blur_px: 90").contains("block"));
-        assert!(broken("width_px: 8,", "width_px: 3,").contains("block.frame"));
-        assert!(broken("primer_from: 1100", "primer_from: 1400").contains("block.frame"));
+        assert!(broken("side_px: 2", "side_px: 5").contains("block.side_px"));
         assert!(broken("hand_px: 14", "hand_px: 40").contains("tile_sweep"));
-        assert!(broken("seam: 800", "seam: 1000").contains("fittings.map"));
-        assert!(broken("frame_compact_pct: 75", "frame_compact_pct: 40").contains("compact"));
     }
 
     /// Every look of the file is one of its own, so a test that looks for a box finds that part and no
@@ -584,7 +550,9 @@ mod tests {
         for (what, text, on) in [
             ("bone on a block", ink.bone, &m.block),
             ("dim on a block", ink.dim, &m.block),
-            ("brass on a block", ink.brass, &m.block),
+            ("gold on a block", ink.gold, &m.block),
+            ("bone on the band of a heading", ink.bone, &m.head),
+            ("dim on the plate at the top", ink.dim, &m.centre),
             ("rust on a block", ink.rust, &m.block),
             ("bone on the plate at the top", ink.bone, &m.centre),
             ("bone on a button", ink.bone, &m.button),
@@ -594,10 +562,18 @@ mod tests {
                 &m.button_hover,
             ),
             ("bone on a button that is on", ink.bone, &m.button_on),
-            ("brass on a button that is on", ink.brass, &m.button_on),
+            ("gold on a button that is on", ink.gold, &m.button_on),
             ("bone on the shown tab", ink.bone, &m.tab_on),
             ("dim on a tab", ink.dim, &m.tab),
+            ("bone on a tab under the pointer", ink.bone, &m.tab_hover),
             ("bone on a group", ink.bone, &m.group_cell),
+            (
+                "bone on a group under the pointer",
+                ink.bone,
+                &m.group_hover,
+            ),
+            ("gold on the group in use", ink.gold, &m.group_on),
+            ("gold on the word on a tile", ink.gold, &m.tile_place),
             ("bone on the tooltip", ink.bone, &m.tooltip),
             ("dim on the tooltip", ink.dim, &m.tooltip),
             ("rust on the tooltip", ink.rust, &m.tooltip),
@@ -605,12 +581,13 @@ mod tests {
             ("the text of an alert", ink.alert, &m.alert_plate),
             ("bone on a notice", ink.bone, &m.notice),
             ("bone on a tile's strip", ink.bone, &m.tile_strip),
-            ("brass on the ground of a price", ink.brass, &m.tile_price),
+            ("the ink of a price", ink.price, &m.tile_price),
             ("rust on the ground of a price", ink.rust, &m.tile_price),
             ("the credits", ink.credits, &m.display),
             ("the credits while short", ink.credits_short, &m.display),
-            ("the gauge", ink.gauge, &m.display),
-            ("the gauge in low power", ink.amber, &m.display),
+            ("the gauge", ink.power, &m.display),
+            ("the gauge while tight", ink.amber, &m.display),
+            ("the gauge in low power", ink.power_short, &m.display),
         ] {
             let got = contrast_x100(luminance_srgb(text), luminance_srgb(lightest(on)));
             assert!(got >= 450, "{what}: {}.{:02}:1", got / 100, got % 100);

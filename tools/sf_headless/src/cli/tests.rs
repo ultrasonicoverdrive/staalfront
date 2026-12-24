@@ -141,6 +141,7 @@ fn the_record_header_command_is_the_real_cli_form() {
         match_path: "matches/m1.ron".into(),
         speed_raw: 1,
         ai_level: None,
+        props: None,
     };
     let text = crate::scenario::render_recording("r", 1, (8, 8), &game, 10, &[]).unwrap();
     let line = text

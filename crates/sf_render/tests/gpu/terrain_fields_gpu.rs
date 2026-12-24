@@ -478,17 +478,20 @@ fn the_terrain_types_tell_each_other_apart() {
     assert!(all_wrong.is_empty(), "{all_wrong:?}");
 }
 
-/// A worn path is no road: ground that use has worn as far as it can, to earth or to mud, stays at least 10 dE from the road, window
+/// A worn path is no road: ground that use has worn as far as it can, to earth or to mud, stays at least 10 dE from road, rock and ore, window
 /// of 16 m by window, in every shipped light.
 #[test]
 fn worn_ground_is_no_road() {
-    let road = TerrainTypes::embedded().id_of("road").unwrap();
-    let map = flat_map(48, 48, |x, _| if x < 32 { 0 } else { road });
     let wear = sf_data::decal_look::DecalLook::embedded().wear;
-    let mut r = renderer((192, 192), &map, shipped(), None);
     let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
     let mut wrong = Vec::new();
-    for (name, worn) in [("earth", wear.cap), ("mud", wear.mud.cap)] {
+    let cases = ["road", "rock", "ore"]
+        .into_iter()
+        .flat_map(|of| [(of, "earth", wear.cap), (of, "mud", wear.mud.cap)]);
+    for (of, name, worn) in cases {
+        let id = TerrainTypes::embedded().id_of(of).unwrap();
+        let map = flat_map(48, 48, |x, _| if x < 32 { 0 } else { id });
+        let mut r = renderer((192, 192), &map, shipped(), None);
         r.fill_terrain_wear((worn * 255.0).round() as u8);
         for p in &lights.presets {
             r.set_lighting(Lighting::from_params(&p.light));
@@ -499,14 +502,14 @@ fn worn_ground_is_no_road() {
                     .map(|i| mean(&img, x0 + i % n * 16, i / n * 16, 16, 16))
                     .collect()
             };
-            let (worn, road) = (windows(0, 7), windows(144, 2));
+            let (worn, other) = (windows(0, 7), windows(144, 2));
             let least = worn
                 .iter()
-                .flat_map(|a| road.iter().map(move |b| de(*a, *b)))
+                .flat_map(|a| other.iter().map(move |b| de(*a, *b)))
                 .fold(f32::MAX, f32::min);
-            println!("{}: {name} {least:.1} from the road", p.name);
+            println!("{}: {name} {least:.1} from {of}", p.name);
             if least < 10.0 {
-                wrong.push(format!("{}: {name} {least:.1}", p.name));
+                wrong.push(format!("{}: {name} {least:.1} from {of}", p.name));
             }
         }
     }

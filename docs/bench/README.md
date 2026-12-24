@@ -176,7 +176,8 @@ tick (`bench_scene.rs` asserts that every hundred ticks has shots, hits and deat
 
 Not a benchmark: `hitch-2026-11-11-a.json` and `play-2026-11-11-a.ron` are the hitch log and the command record of Tijmen's
 M1 play on the laptop with vsync on (`sf_game --match --ra-audio --hitch-log --record`, main `a0acd79`, WP1.16a). How to read
-them is in `docs/rules/hitch_log.md`; the result is in `docs/progress.md`, follow-up 35.
+them is in `docs/rules/hitch_log.md`; the result is in `docs/progress.md`, follow-up 35. The record is of `m1` from before the map had props (WP11.14g): a build of today
+refuses it, replaying it takes the build of then.
 
 ## Without the laptop
 

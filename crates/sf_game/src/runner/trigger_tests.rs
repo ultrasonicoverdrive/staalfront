@@ -60,6 +60,118 @@ fn a_trigger_mission_saves_loads_and_is_watched_through_the_runner() {
     assert_eq!(watch.snap.match_result(), Some(won));
 }
 
+/// WP12.8-4, a mission with teams through the real runner: the mission of the scenario `trigger_teams` on the
+/// shipped definitions. The patrol comes at tick 40 (slots 7 to 10, the sentry in 11). A save at tick 100, with
+/// the patrol on its way, loads and plays on with the same checksums to the same end: the patrol falls, the
+/// reserve comes and falls, player 0 wins. A save after the win replays to `Proven`.
+#[test]
+fn a_mission_with_teams_plays_saves_loads_and_replays_through_the_runner() {
+    use sf_sim::{EntityId, PlayerId, Verdict};
+    const END: u64 = 2600;
+    let dir = scratch("trigger_teams_runner");
+    let (early, late) = (dir.join("early.sfsave"), dir.join("late.sfsave"));
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_teams_defs/mission.ron")
+        .canonicalize()
+        .unwrap();
+    let patrol = |r: &super::Runner| {
+        (7..=10)
+            .filter(|&i| r.snap.get(EntityId::new(i, 0)).is_some())
+            .count()
+    };
+
+    let mut first = runner(&format!("--match {}", mission.display()));
+    step_to(&mut first, 40);
+    assert_eq!(patrol(&first), 0, "nobody before the step of tick 40");
+    step_to(&mut first, 41);
+    assert_eq!(patrol(&first), 4);
+    step_to(&mut first, 100);
+    assert_eq!(patrol(&first), 4);
+    save_now(&mut first, &early).expect("a world with teams saves");
+    step_to(&mut first, END);
+    assert_eq!(patrol(&first), 0, "the patrol fell");
+    let won = first.snap.match_result().expect("the reserve fell");
+    assert_eq!(won.verdict, Verdict::Won(PlayerId(0)));
+    save_now(&mut first, &late).expect("the late save is written");
+    let straight = first.sim.stop().clone();
+
+    let mut loaded = runner(&format!("--load {}", early.display()));
+    assert_eq!(loaded.sim.latest().tick(), Tick(100));
+    assert_eq!(patrol(&loaded), 4);
+    step_to(&mut loaded, END);
+    assert_eq!(loaded.snap.match_result(), Some(won));
+    let back = loaded.sim.stop().clone();
+    let wrong = differing(&back, &straight, 100, END);
+    assert!(
+        wrong.is_empty(),
+        "{} ticks differ: {:?}",
+        wrong.len(),
+        wrong.first()
+    );
+
+    let mut watch = runner(&format!("--match --replay {}", late.display()));
+    assert_eq!(watch.poll_replay(), None);
+    step_to(&mut watch, END);
+    assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+    assert_eq!(watch.snap.match_result(), Some(won));
+}
+
+/// WP12.8-5, the shipped campaign mission F1-M01 through the real runner, nobody at the controls: a save in the middle of
+/// the patrol's march (tick 6300) loads and plays on with the same checksums while the patrol holds the junction and
+/// leaves for the base (after about 8600); a save at the end replays to `Proven`.
+#[test]
+fn the_patrol_of_the_first_mission_saves_loads_and_replays_through_the_runner() {
+    use sf_sim::PlayerId;
+    const EARLY: u64 = 6_300;
+    const END: u64 = 9_200;
+    let dir = scratch("f1_m01_runner");
+    let (early, late) = (dir.join("early.sfsave"), dir.join("late.sfsave"));
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/missions/f1_m01.ron")
+        .canonicalize()
+        .unwrap();
+    let enemies = |r: &super::Runner| {
+        let of = |v: &&sf_sim::EntityView| v.owner == PlayerId(1);
+        r.snap.views().iter().filter(of).count()
+    };
+
+    let mut first = runner(&format!("--match {}", mission.display()));
+    step_to(&mut first, 6_000);
+    let camp = enemies(&first);
+    step_to(&mut first, 6_001);
+    let patrol = enemies(&first) - camp;
+    assert!(patrol >= 5, "{patrol} came in the step of tick 6000");
+    step_to(&mut first, EARLY);
+    save_now(&mut first, &early).expect("the patrol on its way saves");
+    step_to(&mut first, END);
+    let _ = first.mission.frame(&first.sim, PlayerId(0), 0, 0);
+    let last = first.mission.last_message(Tick(END), 2_000);
+    assert!(
+        last.is_some_and(|l| l.starts_with("MIRA: The patrol is leaving the junction.")),
+        "{last:?}"
+    );
+    save_now(&mut first, &late).expect("the late save is written");
+    let straight = first.sim.stop().clone();
+
+    let mut loaded = runner(&format!("--load {}", early.display()));
+    assert_eq!(loaded.sim.latest().tick(), Tick(EARLY));
+    assert_eq!(enemies(&loaded), camp + patrol);
+    step_to(&mut loaded, END);
+    let back = loaded.sim.stop().clone();
+    let wrong = differing(&back, &straight, EARLY, END);
+    assert!(
+        wrong.is_empty(),
+        "{} ticks differ: {:?}",
+        wrong.len(),
+        wrong.first()
+    );
+
+    let mut watch = runner(&format!("--match --replay {}", late.display()));
+    assert_eq!(watch.poll_replay(), None);
+    step_to(&mut watch, END);
+    assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+}
+
 /// WP10.3a through the real runner: the game fixture of `trigger_actions` (`mission_game.ron`: the rifleman
 /// starts in the ford, no win). `demolish` destroys the plant (slot 3) at tick 1 and forces `report`
 /// ("Charges set."), `confirmed` says "The plant is down." at tick 2, the opening at tick 10 says its line,

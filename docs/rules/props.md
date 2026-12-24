@@ -176,3 +176,88 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
   choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game
   draws the muzzle fire; the spot of an instant shot at a prop is drawn by the prop's own fall/damage later).
+
+## Props on the maps (WP11.14g)
+
+The matches a player starts (`m1`, `m1_ai`, `m2_ai`) name `props.ron` in the directory of their map. Nobody writes those files by hand: the
+example `gen_map_props` scatters them from one rules file. The duels (`m1_duel`, `m2_duel`) and every `ai_*` scenario stay without props,
+because their results are pinned.
+
+Code: `tools/sf_headless/examples/gen_map_props.rs`. Data: `assets/design/map_props.ron` (the rules, the seeds, the list of maps; every number has
+its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`. Tests: `tools/sf_headless/tests/map_props.rs`,
+`crates/sf_game/tests/logic/map_props_view.rs`, `crates/sf_game/tests/gpu/map_props_screenshot.rs` (pictures).
+
+`cargo run -p sf_headless --example gen_map_props` writes the files, `-- --check` compares them.
+
+**A new map** is an entry in `maps`: the map, the file, a seed, `symmetry`, the match files whose starting objects stay clear, `seeded` (per
+mille of the usual number of groups; 0 = none) and `by_hand`, a list of groups with a chosen place (`Wood`, `Copse`, `Field`, `Farm`), put
+down before the seeded ones. Symmetry is a property of the map in that entry, not of the tool: `None`, `HalfTurn`, `MirrorNorthSouth` (the
+north half is the south half in a mirror) or `MirrorWestEast`. A campaign map says `None` and names its places.
+
+**Groups.** Woods with a dense heart broken by clearings and a loose, lumpy rim of mostly saplings (one kind of tree leads per wood); farms (two houses, a wall, a fence with openings, a few
+trees); fields near the farms with a hedge or fence and a gate on two opposite sides; hedges along roads and the line a road would follow
+on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 places per group and takes the one with the most free ground.
+
+**What stays clear** (cells, a square round the cell; for groups placed by hand too: a prop that would break a rule is left out):
+
+| Where | Free |
+|---|---|
+| construction centre | 4 cells: nothing. Up to 14 cells (the build radius of 8, the longest structure, a lane): only the yard copses. |
+| other starting objects | 2 |
+| ore / road / bridge / water / border of the map | 3 / 1 / 4 / 2 / 1 |
+| before a base: 12 to 26 cells from the centre on the straight line to every other centre | 5 on both sides (`clear.front`, below) |
+| the middle line of a route | 2 on both sides: five cells, two harvesters of 2.2 cells side by side |
+| south of a route, ore or a road | no tall prop (tree, house) for 2 cells: the camera looks north and it would hide the units behind it |
+
+**Routes.** The tool finds them on the bare map: two between every two start positions, the second at least 9 cells from the middle third of the first
+(so both ways round the lake of m1 and both bridges of m2), and one from a start position to every ore field that is not more than one and a half
+times as far as from the nearest start position. The test drives a vehicle that needs three cells of ground and two cells free of props on every side
+and reaches every start position and every ore cell, also with either way shut.
+
+**Before a base.** The computer player halts its attack 14 cells short of its target on the straight line from its own army (`ai.md` G2). A wood stood
+there on the first m1 (pine wood at (34, 51)): of 100 games between two computer players the site behind it won 64, the other 18, and 18 had no winner.
+Without that one wood it was 55, 42 and 3, as on the bare map (55, 43, 2). So that ground stays open on every map. It is not the only place that counts: with another seed one
+broadleaf wood 17 cells south of the other base made it 92 against 8. **A new layout is therefore played** (`sf_headless tournament`, 100 games, a duel file with the
+`props` line) before it is kept: 40 to 60 of 100 for each site, at most 10 without a winner.
+**m2 does not meet that rule**: 71 against 24 and 5 without a winner. The bare map is one-sided too (64, 26, 10) although it is point symmetric, so the props are not what
+makes it so. It is an exception until its own investigation, which is open, has said what does.
+
+**Ploughed ground.** Seven in ten fields (`field.ploughed`) are ploughed: the props file lists the plot under `ploughed` (cell, size, way of the furrows). Picture only: the terrain
+type stays grass, the simulation is not told, no checksum counts it. The game writes the furrows into the wear map of the ground (`terrain.md` "Ground in use").
+
+**No pocket.** A prop is refused where the free cells beside it would no longer be connected round it, crushable props counted as walls. So the props cannot
+wall anything in, on any map, and a wood can still have a closed heart: a unit goes round it.
+
+**Yard copses.** At zoom 0.30 the first view reaches about 7 cells north of the construction centre and 10 to either side, all of it inside the build
+radius. An empty build area would mean an empty first picture. So up to four copses of at most five small props stand in the corners of the yard:
+13 to 18 cells of about 380 within the build radius. Nothing can be built on them until they are shot or crushed.
+
+**Symmetry.** On a map with `HalfTurn` or a mirror a prop is placed together with its image (cells and facing) or not at all; the tool refuses
+the word for a map whose terrain does not have that symmetry. m1 has none: both sides get the same rules, not the same picture.
+
+* **Cells.** A footprint is not turned with the facing, so its image is the mirrored rectangle: the anchor (lowest x and y) of a `w x h`
+  footprint at (x, y) on a `W x H` map is (W-w-x, H-h-y) under `HalfTurn`, (x, H-h-y) under `MirrorNorthSouth` and (W-w-x, y) under
+  `MirrorWestEast`.
+* **Facing.** Facing 0 looks along +x and 64 along +y, which is south (`sf_math::Facing`). So the image of facing f is f + 128 under
+  `HalfTurn`, -f under `MirrorNorthSouth` and 128 - f under `MirrorWestEast` (all modulo 256). Only the direction is mirrored; a model that
+  is not mirror-shaped itself is turned, not mirrored.
+* **On the axis.** A prop whose image would lie on it is left out. On a mirrored map a field, or a seeded farm, whose image would lie
+  across it without being the same plot is left out too (a half turn keeps its old behaviour, so that m2 does not change). A ploughed
+  plot that is its own image is listed once.
+
+No map with props is mirrored yet: `tests/map_props.rs` runs both mirrors on small made-up maps and `MirrorNorthSouth` on the terrain of `m4`
+in memory (nothing is written).
+
+| Map | Props | Trees | Hedge, fence, wall | Houses | Rock | Cells taken |
+|---|---|---|---|---|---|---|
+| m1 (96 x 96) | 705 | 480 | 148 | 6 | 71 | 741 of 9,216 |
+| m2 (112 x 112) | 1,012 | 640 | 172 | 4 | 196 | 1,076 of 12,544 |
+
+**The other loader.** `sf_headless` builds the world of a recorded game or a tournament itself (`scenario/game.rs`); it reads the props file of the match in
+the same place of the order as the game (last). The rules of the world of these three
+matches changed with their props, so what was made before does not fit any more, and the game says so. A save, and the replay of a save, is refused by its
+rules digest ("the save is of another game: other rules or assets"). A record (`--record`) has no digest of the rules; it has a number for its props since this
+package (`game.props`, `hitch_log.md` "The command record") and is refused when that is missing or another one. A change of any other rule is still not noticed in a record.
+
+**The AI does not know props yet (WP11.14h).** It reads terrain only. A building cell on a prop is refused by the simulation's own check and the search goes on, so
+it costs tries (32 per search). A gathering place or a scouting goal can fall on a tree; the units then stop at the nearest cell they can reach.

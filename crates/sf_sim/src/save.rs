@@ -25,7 +25,8 @@
 //!
 //! Then (WP10.2c, format 7) `T` the triggers: the variables, the bound named objects, per trigger
 //! `done`, `pending`, `levels`, `since` and `fired`, and whether the stage has evaluated. Empty in a
-//! world without trigger rules.
+//! world without trigger rules. Since format 9 (WP12.8-4) the state of the teams follows at its end, only
+//! when the trigger rules have teams.
 //!
 //! Then (WP11.14d, format 8) `p` the props: per prop its hit points, the direction it fell in and the tick it
 //! fell. Empty in a world without props. It is the last section, so a v7 save is migrated by appending it
@@ -33,7 +34,7 @@
 //!
 //! # Gates
 //!
-//! None is left (WP13.1c-3b saved vision, the last): every world saves. [`SaveError::Unsupported`]
+//! None: every world saves (the last gate, `teams`, went with format 9). [`SaveError::Unsupported`]
 //! stays for the targeting and crowd guards of `check_unsaved_sections` (which never refuse: their
 //! state is the entity columns) and for a section a later rule set adds before it is saved.
 //!
@@ -68,7 +69,7 @@ pub const MAGIC: [u8; 4] = *b"SFSV";
 /// The layout of the bytes after the magic. Raised whenever that layout changes; an older save is
 /// brought to this one by [`migrate`] (from [`OLDEST_FORMAT`]) and refused by [`World::restore`]
 /// with [`SaveError::Version`].
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 
 const SECTION_WORLD: u8 = b'W';
 const SECTION_ENTITIES: u8 = b'E';
@@ -1814,7 +1815,7 @@ fn check_unsaved_sections(w: &World) -> SaveResult<()> {
     if w.crowd.has_state() {
         return Err(SaveError::Unsupported("crowd"));
     }
-    // The trigger state is saved (WP10.2c, section `T`); its fields are named in `triggers::save`.
+    // The trigger state is saved (WP10.2c, section `T`; the teams WP12.8-4); its fields are named in `triggers::save`.
     // The ore, the harvest state, the money, production and power are saved (WP13.1c-2); their
     // fields are named in `Ore::save`, `Harvest::save`, `economy::save_money`,
     // `economy::save_production` and `economy::save_power`.
@@ -2051,9 +2052,8 @@ impl World {
     /// The dynamic state of the world as bytes (`docs/rules/save.md`). Restore them with
     /// [`World::restore`] onto a fresh world built from the same match and assets.
     ///
-    /// No section is gated since WP13.1c-3b: every world saves. [`SaveError::Unsupported`] is kept
-    /// for the targeting and crowd guards, which never refuse (their state is the entity columns),
-    /// and for a section a later rule set adds before it is saved.
+    /// Nothing is gated. [`SaveError::Unsupported`] is kept for the targeting and crowd guards, which never
+    /// refuse (their state is the entity columns), and for a section a later rule set adds before it is saved.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
         // Guard: every field is named. A new field fails to compile until it is saved, rebuilt or
         // gated here.

@@ -339,7 +339,7 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
     let mut r = renderer(&scene.map);
     let cam = scene.camera(0.34, (89.0, 86.0));
     let ink = &sf_game::hud_material::shipped().ink;
-    let [brass, rust] = [ink.brass, ink.rust].map(|c| (c.0, c.1, c.2, c.3));
+    let [gold, rust] = [ink.gold, ink.rust].map(|c| (c.0, c.1, c.2, c.3));
     let barracks = scene.factory("barracks");
     let workshop = scene.factory("vehicle_factory");
     let (rifle, tank) = (scene.kind("rifleman"), scene.kind("light_tank"));
@@ -379,7 +379,7 @@ fn the_bars_the_flags_and_the_readout_follow_the_queues() {
         world_count(&building, look.rally.flag_selected, 20) > 0,
         "the selected factory's flag"
     );
-    assert!(panel_count(&building, brass, 40) > 50, "front line");
+    assert!(panel_count(&building, gold, 40) > 50, "front line");
     assert_eq!(panel_count(&building, rust, 40), 0);
 
     // 1000 credits: two riflemen (200) and a tank (700) leave 100 for the second tank, which

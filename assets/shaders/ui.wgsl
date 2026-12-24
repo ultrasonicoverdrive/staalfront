@@ -21,8 +21,7 @@ struct Screen {
 struct BoxParams {
     // x, y, w, h. (The radar map uses this and `shape` in its own way, see `fs_main`.)
     rect: vec4<f32>,
-    // Corner radius, how much stronger the light on a rivet is, unused, one
-    // logical pixel.
+    // Corner radius, the height of the side line (0 = none), unused, one logical pixel.
     shape: vec4<f32>,
     // The size of the cut at each corner: top left, top right, bottom right, bottom left (0 = none).
     cuts: vec4<f32>,
@@ -38,17 +37,6 @@ struct BoxParams {
     shadow: vec4<f32>,
     // Segments: pitch and gap (0 = none); the grain tile's first texel in the atlas.
     segment: vec4<f32>,
-    // The steel frame, in frame units (`wear.x` pixels each): the width of the rim (0 = no frame), the
-    // side of a corner's gusset, half the width of a strap, the radius of a rivet.
-    frame: vec4<f32>,
-    // Where the two straps over the top and the foot, the straps over the sides and the seam lie, frame
-    // units from the box's corner (0 = none).
-    straps: vec4<f32>,
-    // Pixels in a frame unit; how much wear shows the primer; bare metal from here to there.
-    wear: vec4<f32>,
-    // The shade the rim throws on the panel: reach (frame units) and strength; the strength of the
-    // grime on the paint and of the rust on the steel.
-    weather: vec4<f32>,
     // The colours at the four stops.
     paint: vec4<u32>,
     // Glow, outer line, inner edge at the top, inner edge at its middle.
@@ -57,10 +45,8 @@ struct BoxParams {
     c_light: vec4<u32>,
     // Inner shadow, soft shadow, tight shadow, segment gap.
     c_dark: vec4<u32>,
-    // The line of light under the box, where the rust on the steel begins (the bits of an f32), the rust, then unused.
+    // The line of light under the box, the side line, then unused.
     c_under: vec4<u32>,
-    // The frame's paint, its steel, bare metal, primer.
-    c_frame: vec4<u32>,
 };
 
 // Side of the grain tile (`plate::GRAIN_SIDE`).
@@ -76,14 +62,18 @@ const GRAIN_SIDE: i32 = 256;
 @group(1) @binding(3) var pictures: texture_2d_array<f32>;
 @group(1) @binding(4) var samp_mip: sampler;
 @group(1) @binding(5) var<storage, read> boxes: array<BoxParams>;
+// The picture of a map that is not played (mode 6), read through `samp_mip`; its alpha is not used.
+@group(1) @binding(6) var map_picture: texture_2d<f32>;
+// The one upright picture of what is selected, as `pictures`.
+@group(1) @binding(7) var portrait: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) pos: vec2<f32>,
-    // In texels of the bound texture (of a picture's layer for mode 3).
+    // In texels of the bound texture (of a picture's layer for mode 3, of `map_picture` for mode 6).
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
     // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map,
-    // 5 = the veil of a tile that is being built
+    // 5 = the veil of a tile that is being built, 6 = the picture of a map that is not played, 7 = the portrait
     // (`Texture::mode`); y, z, w: the number of the box or the layer, lowest byte first.
     @location(3) mode: vec4<u32>,
 };
@@ -113,6 +103,10 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var size = vec2<f32>(textureDimensions(tex));
     if (in.mode.x == 3u) {
         size = vec2<f32>(textureDimensions(pictures));
+    } else if (in.mode.x == 7u) {
+        size = vec2<f32>(textureDimensions(portrait));
+    } else if (in.mode.x == 6u) {
+        size = vec2<f32>(textureDimensions(map_picture));
     }
     out.uv = in.uv / size;
     var rgb = in.color.rgb;
@@ -172,115 +166,11 @@ fn soft(d: f32, blur: f32) -> f32 {
     return 1.0 - smoothstep(-blur, blur, d);
 }
 
-// The steel of a frame at `at` (frame units from the box's corner): how high it stands, whether it is
-// a strap or a gusset bolted over the rim, how far the nearest rivet is, how far the box's edge.
-fn frame_shape(b: BoxParams, at: vec2<f32>) -> vec4<f32> {
-    let size = b.rect.zw / b.wear.x;
-    let t = -box_distance(b.rect.xy + at * b.wear.x, b.rect, b.shape, b.cuts) / b.wear.x;
-    let width = b.frame.x;
-    let middle = width * 0.5;
-    let fold = min(at, size - at);
-    let right = at.x * 2.0 > size.x;
-    let foot = at.y * 2.0 > size.y;
-    let upper = select(b.cuts.x, b.cuts.y, right);
-    let lower = select(b.cuts.w, b.cuts.z, right);
-    let cut = select(upper, lower, foot) / b.wear.x;
-    var rivet = 99.0;
-    if (b.frame.w > 0.0) {
-        rivet = length(fold - vec2<f32>(middle + cut * 0.5));
-    }
-    var strap = clamp(b.frame.y - max(fold.x, fold.y) + 0.5, 0.0, 1.0)
-        * clamp(width + 1.3 - t, 0.0, 1.0);
-    let on = clamp(width + 2.0 - t, 0.0, 1.0);
-    for (var i = 0; i < 2; i++) {
-        let x = b.straps[i];
-        if (x > 0.0) {
-            strap = max(strap, clamp(b.frame.z - abs(at.x - x) + 0.5, 0.0, 1.0) * on);
-            rivet = min(rivet, length(vec2<f32>(at.x - x, fold.y - middle)));
-        }
-    }
-    if (b.straps.z > 0.0) {
-        strap = max(strap, clamp(b.frame.z - abs(at.y - b.straps.z) + 0.5, 0.0, 1.0) * on);
-        rivet = min(rivet, length(vec2<f32>(fold.x - middle, at.y - b.straps.z)));
-    }
-    let up = smoothstep(0.6, 2.4, t) * 2.0;
-    let down = smoothstep(width - 2.6, width - 0.8, t) * 2.6;
-    let dome = sqrt(max(b.frame.w * b.frame.w - rivet * rivet, 0.0));
-    return vec4<f32>(up - down + strap * 1.3 + dome, strap, rivet, t);
-}
-
-// Where the light of a frame comes from: the upper left, as the light on the build pictures does; half
-// way between it and the eye; how flat the steel lies. Engine constants: they are the shape of the
-// light, what it falls on is `hud_material.ron`.
-const FRAME_LIGHT: vec3<f32> = vec3<f32>(-0.4043, -0.6931, 0.5968);
-const FRAME_GLINT: vec3<f32> = vec3<f32>(-0.2262, -0.3878, 0.8935);
-const FRAME_FLAT: f32 = 1.25;
-
-// The frame at pixel `p`, `d` from the box's edge: side paint and bolted steel with chamfers, rivets,
-// chips, primer, grime, rust and scratches. Alpha is where it covers the panel.
-fn frame_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
-    let unit = b.wear.x;
-    let at = (p - b.rect.xy) / unit;
-    let here = frame_shape(b, at);
-    let t = here.w;
-    let width = b.frame.x;
-    let radius = b.frame.w;
-    let rivet = here.z;
-    let cover = max(
-        max(clamp((width - t) * unit + 0.5, 0.0, 1.0), here.y),
-        clamp((radius + 0.9 - rivet) * unit + 0.5, 0.0, 1.0) * step(0.1, radius),
-    );
-    if (cover <= 0.0) {
-        return vec4<f32>(0.0);
-    }
-    // The wear tile lies still on the screen and grows with the frame.
-    let side = f32(GRAIN_SIDE);
-    let where_ = b.segment.zw + 0.5 + fract(p / unit / side) * (side - 1.0);
-    let tile = textureSampleLevel(tex, samp, where_ / vec2<f32>(textureDimensions(tex)), 0.0);
-    let noise = (tile.g * 255.0 - 128.0) / 40.0;
-    let cloud = (tile.a * 255.0 - 128.0) / 40.0;
-    let fine = (tile.r * 255.0 - 128.0) / 5.0;
-
-    let step_ = 0.5;
-    let near = frame_shape(b, at - vec2<f32>(step_ * 0.5)).x;
-    let hx = frame_shape(b, at + vec2<f32>(step_ * 0.5, -step_ * 0.5)).x;
-    let hy = frame_shape(b, at + vec2<f32>(-step_ * 0.5, step_ * 0.5)).x;
-    let rough = (noise * 0.05 + fine * 0.03) * 0.5;
-    let n = normalize(vec3<f32>((near - hx) / step_ + rough, (near - hy) / step_ + rough, FRAME_FLAT));
-    let lit = clamp(dot(n, FRAME_LIGHT), 0.0, 1.0);
-    let glint = pow(clamp(dot(n, FRAME_GLINT), 0.0, 1.0), 26.0);
-
-    // Paint goes first where hands and boots come: the outer edge, the inner edge, round a rivet.
-    let edge = exp(-max(t - 0.6, 0.0) / 1.7) * 1.25
-        + exp(-abs(t - (width - 2.4))) * 0.55
-        + exp(-max(rivet - radius, 0.0) / 1.2) * 0.7;
-    let worn = noise * 0.62 + edge;
-    let bolted = max(step(0.5, here.y), step(rivet, radius + 0.2));
-    let primer = smoothstep(b.wear.y, b.wear.z, worn) * (1.0 - bolted) * 0.62;
-    let chip = smoothstep(b.wear.z, b.wear.w, worn) * 0.8;
-
-    let steel = unpack4x8unorm(b.c_frame.y).rgb * (1.0 + cloud * 0.08 + fine * 0.05);
-    var c = unpack4x8unorm(b.c_frame.x).rgb * (1.0 + cloud * 0.10 + fine * 0.04);
-    c *= 1.0 - smoothstep(0.6, 2.2, cloud * 0.5 - noise) * b.weather.z;
-    c = mix(c, steel, bolted);
-    c = mix(c, steel * 1.12, step(rivet, radius + 0.2));
-    c = mix(c, unpack4x8unorm(b.c_frame.w).rgb, primer);
-    c = mix(c, unpack4x8unorm(b.c_frame.z).rgb, chip);
-    let rusty = bitcast<f32>(b.c_under.y);
-    let rust = smoothstep(rusty, rusty + 1.15, noise + cloud * 0.4) * here.y * b.weather.w;
-    c = mix(c, unpack4x8unorm(b.c_under.z).rgb, rust);
-    c += tile.b * 0.16;
-    let shine = mix(1.0, b.shape.y, step(rivet, radius + 0.2));
-    c = c * (0.38 + 0.94 * lit * shine) + glint * (0.18 + 0.27 * chip) * shine;
-    let ring = (rivet - radius - 0.7) / 0.75;
-    c *= 1.0 - 0.6 * exp(-ring * ring);
-    if (b.straps.w > 0.0) {
-        let q = at.x - b.straps.w;
-        c *= 1.0 - 0.72 * exp(-q * q / 0.36);
-        c += exp(-(q - 1.1) * (q - 1.1) / 0.25) * 0.10;
-    }
-    c *= 1.10 - 0.34 * clamp(at.y * unit / b.rect.w, 0.0, 1.0);
-    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), cover);
+// How much of pixel `p` a line `high` pixels high covers that runs along the top of a box, inside its rim;
+// `inner` is the distance from the rim's inner edge, negative inside.
+fn along_top(b: BoxParams, p: vec2<f32>, inner: f32, high: f32) -> f32 {
+    let up = box_distance(p - vec2<f32>(0.0, high), b.rect, b.shape, b.cuts) + b.edge.x + b.edge.y;
+    return clamp(up + 0.5, 0.0, 1.0) * clamp(0.5 - inner, 0.0, 1.0);
 }
 
 // A box at pixel `p`: its paint, edges and light, over its shadow. sRGB, straight alpha.
@@ -320,16 +210,15 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
         let k = 1.0 + 2.0 * n * b.inner.w;
         c = vec4<f32>(clamp(c.rgb * k, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
     }
-    let band = b.frame.x * b.wear.x;
-    let frame = b.edge.x + b.edge.y + band;
+    let frame = b.edge.x + b.edge.y;
     if (b.inner.x > 0.0) {
         c = lay(c, faded(b.c_light.z, 1.0 - (from_top - frame) / b.inner.x));
     }
     if (b.inner.y > 0.0) {
-        c = lay(c, faded(b.c_light.w, 1.0 - (from_foot - band) / b.inner.y));
+        c = lay(c, faded(b.c_light.w, 1.0 - from_foot / b.inner.y));
     }
     if (b.inner.z > 0.0) {
-        let k = clamp(1.0 + (d + b.edge.x + band) / b.inner.z, 0.0, 1.0);
+        let k = clamp(1.0 + (d + b.edge.x) / b.inner.z, 0.0, 1.0);
         c = lay(c, faded(b.c_dark.x, k * k));
     }
     if (b.segment.x != 0.0) {
@@ -338,11 +227,12 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
         let x = select(from_foot, p.x - b.rect.x, b.segment.x > 0.0) % pitch;
         c = lay(c, faded(b.c_dark.w, x - (pitch - b.segment.y) + 0.5));
     }
+    // The lip and the side line follow the top of the box, a cut corner included.
     if (b.edge.w > 0.0) {
-        // The lip follows the top of the box, the cut corner included.
-        let up = box_distance(p - vec2<f32>(0.0, b.edge.w), b.rect, b.shape, b.cuts);
-        let k = clamp(up + frame + 0.5, 0.0, 1.0) * clamp(0.5 - d - frame, 0.0, 1.0);
-        c = lay(c, faded(b.c_light.y, k));
+        c = lay(c, faded(b.c_light.y, along_top(b, p, d + frame, b.edge.w)));
+    }
+    if (b.shape.y > 0.0) {
+        c = lay(c, faded(b.c_under.y, along_top(b, p, d + frame, b.shape.y)));
     }
     if (b.edge.y > 0.0) {
         let upper = mix(
@@ -357,19 +247,6 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
         );
         c = lay(c, vec4<f32>(rim.rgb, rim.a * clamp(d + frame + 0.5, 0.0, 1.0)));
     }
-    if (band > 0.0) {
-        // Under the rim: its shade on the panel, deepest at the top, and a line of light at the foot.
-        let inside = (-d - band) / b.wear.x;
-        let low = step(b.rect.w * 0.5, from_top);
-        if (inside < 5.0 * b.weather.x) {
-            let k = exp(-max(inside, 0.0) / b.weather.x) * (1.0 - 0.45 * low) * b.weather.y;
-            let foot = (inside - 0.9) / 0.55;
-            c = vec4<f32>(c.rgb * (1.0 - k) + 0.10 * low * exp(-foot * foot), c.a);
-        }
-        if (inside < 4.0) {
-            c = lay(c, frame_colour(b, p));
-        }
-    }
     if (b.edge.x > 0.0) {
         c = lay(c, faded(b.c_edge.y, d + b.edge.x + 0.5));
     }
@@ -377,15 +254,28 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
     return lay(out, c);
 }
 
+// The mip level at which a texel of a picture of `size` is as large as a pixel, from how far `uv` goes over one
+// pixel to the right and one down: what the hardware takes by itself where every pixel samples.
+fn mip_of(size: vec2<u32>, right: vec2<f32>, down: vec2<f32>) -> f32 {
+    let a = right * vec2<f32>(size);
+    let b = down * vec2<f32>(size);
+    return 0.5 * log2(max(max(dot(a, a), dot(b, b)), 1.0e-12));
+}
+
+// Half a mip level finer than the size asks for: a tile shows a picture at a little under half its size, and the
+// even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
+const FINER: f32 = -0.5;
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    // Every view is sampled (uniform control flow), one is kept.
-    let coverage = textureSample(tex, samp, in.uv);
-    let colour = textureSample(tex_colour, samp, in.uv);
-    let layer = select(0u, in.index, in.mode == 3u);
-    // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
-    // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
-    let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
+    // Each mode samples its own texture inside its branch, so a letter or a plate does not pay for the pictures. There
+    // the level must be given: derivatives are taken here, where every pixel comes. The atlas has one level.
+    let right = dpdx(in.uv);
+    let down = dpdy(in.uv);
+    if (in.mode == 6u) {
+        let level = mip_of(textureDimensions(map_picture), right, down);
+        return vec4<f32>(textureSampleLevel(map_picture, samp_mip, in.uv, level).rgb, in.color.a);
+    }
     if (in.mode == 4u) {
         // The radar map with its beam. Of the box: `shape` = the reach in pixels, where the beam stands (a
         // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
@@ -399,6 +289,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // The beam itself, a pixel wide on both sides of the angle.
         let off = min(behind, 1.0 - behind) * 6.2831853 * r;
         let light = max(k * k, 1.6 * clamp(1.1 - off, 0.0, 1.0)) * clamp(b.shape.x - r, 0.0, 1.0);
+        let colour = textureSampleLevel(tex_colour, samp, in.uv, 0.0);
         let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
         // Light on glass: it never darkens.
         return vec4<f32>(colour.rgb + in.color.rgb * a * (1.0 - colour.rgb), 1.0);
@@ -435,9 +326,20 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
         return vec4<f32>(c.rgb, c.a * in.color.a);
     }
-    if (in.mode == 3u) {
+    if (in.mode == 3u || in.mode == 7u) {
         // The team area holds the light on white paint: the player's colour goes over it.
-        return vec4<f32>(picture.rgb * mix(vec3<f32>(1.0), in.color.rgb, picture.a), in.color.a);
+        var p: vec4<f32>;
+        if (in.mode == 7u) {
+            let level = mip_of(textureDimensions(portrait), right, down) + FINER;
+            p = textureSampleLevel(portrait, samp_mip, in.uv, level);
+        } else {
+            let level = mip_of(textureDimensions(pictures), right, down) + FINER;
+            p = textureSampleLevel(pictures, samp_mip, in.uv, in.index, level);
+        }
+        return vec4<f32>(p.rgb * mix(vec3<f32>(1.0), in.color.rgb, p.a), in.color.a);
     }
-    return in.color * select(coverage, colour, in.mode == 1u);
+    if (in.mode == 1u) {
+        return in.color * textureSampleLevel(tex_colour, samp, in.uv, 0.0);
+    }
+    return in.color * textureSampleLevel(tex, samp, in.uv, 0.0);
 }

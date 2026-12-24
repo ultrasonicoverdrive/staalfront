@@ -354,10 +354,11 @@ mod tests {
         let list = ui.draw_list();
         let kinds: Vec<Texture> = list.quad_textures().collect();
         assert_eq!(kinds.last(), Some(&Texture::Sprites));
+        // (The panel under it is a box the shader paints, and its text is atlas: neither is a sprite.)
         assert!(
             kinds[..kinds.len() - 1]
                 .iter()
-                .all(|t| *t == Texture::Atlas)
+                .all(|t| *t != Texture::Sprites)
         );
         assert!(
             list.vertices[list.vertices.len() - 4..]

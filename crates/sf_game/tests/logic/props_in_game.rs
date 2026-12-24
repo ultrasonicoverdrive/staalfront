@@ -39,7 +39,7 @@ fn started(name: &str) -> World {
 }
 
 #[test]
-fn the_props_match_loads_its_props_and_the_others_have_none() {
+fn the_matches_a_player_starts_load_their_props_and_the_duels_have_none() {
     let w = started("m1_props");
     // props_m1.ron holds 26 props: one of every kind round the construction centre.
     assert_eq!(w.prop_count(), 26);
@@ -55,10 +55,15 @@ fn the_props_match_loads_its_props_and_the_others_have_none() {
     );
     // The blocking marks are in: a pine keeps every ground class out.
     assert!(w.prop_blocks(0, Cell::new(7, 64)));
-    for name in ["m1", "m1_ai"] {
+    // WP11.14g: the maps have props in every match a player starts, and none in the duels, whose results are pinned.
+    for (name, count) in [("m1", 705), ("m1_ai", 705), ("m2_ai", 1012)] {
         let (w, def, _) = fresh(name);
-        assert_eq!(w.prop_count(), 0, "{name}");
-        assert_eq!(def.props, None);
+        assert_eq!(w.prop_count(), count, "{name}");
+        assert_eq!(def.props.as_deref(), Some("props.ron"), "{name}");
+    }
+    for name in ["m1_duel", "m2_duel"] {
+        let (w, def, _) = fresh(name);
+        assert_eq!((w.prop_count(), def.props), (0, None), "{name}");
     }
 }
 
@@ -68,7 +73,7 @@ fn a_save_of_a_props_match_restores_onto_the_fresh_match() {
     for _ in 0..20 {
         w.step();
     }
-    let bytes = w.save().expect("a world with props saves (format 8)");
+    let bytes = w.save().expect("a world with props saves (format 8 on)");
     let (fresh, _, _) = fresh("m1_props");
     let back = World::restore(fresh, &bytes).expect("restores onto the fresh match");
     assert_eq!(back.prop_count(), 26);

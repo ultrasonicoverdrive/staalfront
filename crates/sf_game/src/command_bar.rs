@@ -265,10 +265,12 @@ struct Offer {
     set: bool,
 }
 
-/// The buttons for the selection and whether they are a factory's: the units' when one of them can take an order, a factory selected with them or
-/// not (its queue stays in the panel and its keys work); else the factory's; `None` for anything else (a
-/// structure, something of someone else's, nothing). `kinds`: how many kinds of units the factory offers now. A
-/// button that the selection cannot use stands in its place, off: the places never change.
+/// The buttons for the selection and whether they are a factory's: the units' when one of them can take an
+/// order, a factory selected with them or not (its queue stays in the panel and its keys work); else the
+/// factory's; `None` for anything else (a structure, something of someone else's, nothing). `kinds`: how many
+/// kinds of units the factory offers now. A button that the selection cannot use stands in its place, off: the
+/// places never change. The queue's buttons are for the first selected factory, whose queue the panel shows;
+/// the rally button is for every selected one that stands ([`crate::rally::set_all`]).
 fn offers(world: &SimSnapshot, selection: &Selection, kinds: usize) -> Option<(bool, Vec<Offer>)> {
     let item = |what: CommandButton, live: bool, set: bool| Offer { what, live, set };
     let (mut any, mut armed) = (false, false);
@@ -283,13 +285,15 @@ fn offers(world: &SimSnapshot, selection: &Selection, kinds: usize) -> Option<(b
         return Some((false, all.into()));
     }
     let (id, _) = selected_factory(world, selection)?;
-    let works = crate::rally::selected_factories(world, selection).any(|(f, _)| f == id);
+    let standing = || crate::rally::selected_factories(world, selection);
+    let works = standing().any(|(f, _)| f == id);
+    let rallies = standing().next().is_some();
     let view = world.factory_of(id);
     let queued = view.map_or(0, |v| v.queue.len());
     let rally = view.is_some_and(|v| v.rally.is_some());
     let items = CommandButton::FACTORY.map(|what| {
         let live = match what {
-            CommandButton::Rally => works,
+            CommandButton::Rally => rallies,
             CommandButton::Add => works && kinds > 0,
             CommandButton::Next => kinds > 1,
             _ => queued > 0,

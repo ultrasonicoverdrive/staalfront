@@ -14,25 +14,20 @@ command-line name, and `assets/matches/*.ron` stay where they are: a match file 
 `Controller`, the limits `MAX_PLAYERS` and `MAX_CREDITS` and the two compiled-in files (`MissionDef::embedded()`,
 `MissionDef::embedded_ai()`) moved into `mission.rs`. The simulation runs events, conditions and
 variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3a adds `Message`, `RevealZone`,
-`CameraTo`, `Destroy` and `ForceTrigger`, WP10.3b the teams. Since WP10.2e the
+`CameraTo`, `Destroy` and `ForceTrigger`, WP12.8-2 the teams. Since WP10.2e the
 bridge gives a mission's zones, variables, named objects and triggers to the world (`sf_bridge::mission_triggers`) and the
 headless tool applies them; since WP10.1c the game does too (`playfield::with_match` after the match rules, so a mission
-with triggers is played by the game, saved, loaded and replayed; see *The game reads a mission* below). The example mission has teams (WP10.3b), so it is still only parsed and checked.
+with triggers is played by the game, saved, loaded and replayed; see *The game reads a mission* below), teams included since WP12.8-4. The example mission has every part of the format once
+and compiles (`the_example_mission_compiles_with_its_team`).
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
-the events, conditions and actions that run so far) is in `triggers.md`. The bridge refuses the parts that nothing
-runs yet (WP10.3b: teams, `TeamAlive`, `SpawnTeam`, `DisbandTeam`) at world build, naming the trigger and the
-part. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
+the events, conditions and actions, the teams) is in `triggers.md`. Every part of the format has a runtime. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
 check as the goals of its tick, in both paths (`decide` and `decide_goals`), and a `Win(p)` wins even when the
 victory goals of `p` do not hold (`triggers.md`, *Verdicts*).
 
-**What is provisional.** The parts WP10.2 runs (`Always`, `Time`, `EnterZone`, `Destroyed`, `AllDestroyed`,
-`MoneyAtLeast`, `Built`, `PowerShortage`; `VariableIs`, `VariableAtLeast`, `VariableAtMost`, `MoneyAtLeast`,
-`ObjectStanding`; `Win`, `Lose`, `SetVariable`, `AddVariable`) are the vocabulary of the simulation since WP10.2e and
-no longer provisional, and so are `Message`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` since WP10.3a.
-The vocabularies of `TeamOrder` and of the team parts are the lists PLAN names, fixed so that the editor (WP10.4)
-has a target; WP10.3b may change them. Everything
-else (goals, zones, variables, names, the match-file part) is meant to stay.
+**Nothing is provisional any more.** The vocabulary of events, conditions, actions and team orders is that of the
+simulation: the parts of WP10.2 since WP10.2e, `Message`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` since
+WP10.3a, and the teams (`TeamDestroyed`, `TeamAlive`, `SpawnTeam`, `DisbandTeam`, the team orders) since WP12.8-4.
 
 ## A superset of the match file
 
@@ -86,22 +81,37 @@ with two shapes, so the roles form is `NoStandingRoles`.
 * `variables: [(name, start)]`: integers from -1,000,000 to 1,000,000 (`start` defaults to 0).
 * `teams: [(name, owner, members: [(role, count)], orders: [..])]`: a **scripted group**, not an alliance
   (nothing changes who is hostile to whom; alliances would be their own sim work package). 1 to 32 member
-  lines of 1 to 64 each, at most 32 orders: `MoveTo(zone)`, `AttackMove(zone)`, `Guard(ticks)`,
-  `Loop(to)` (to a step at or before itself), `SetVariable(variable, value)`. `check`: each role is infantry
-  or a vehicle and open to the owner's faction.
+  lines of 1 to 64 each, at most 256 units together, at most 32 orders: `MoveTo(zone)`, `AttackMove(zone)`, `Guard(ticks)`,
+  `Wait(ticks)`, `Loop(to)` (to a step at or before itself), `SetVariable(variable, value)`. `check`: each role is infantry
+  or a vehicle and open to the owner's faction. What each order does, where a team comes and when it has arrived is in
+  `triggers.md`, *Teams*. A patrol and its follow-up, a shortened form of `assets/scenarios/trigger_teams_defs/mission.ron`:
+
+  ```ron
+  teams: [
+      (name: "patrol", owner: 1, members: [("rifleman", 3), ("light_tank", 1)],
+       orders: [MoveTo(zone: "corner"), Wait(ticks: 40), AttackMove(zone: "post")]),
+      (name: "reserve", owner: 1, members: [("rifleman", 3), ("light_tank", 2)],
+       orders: [AttackMove(zone: "post")]),
+  ],
+  triggers: [
+      (name: "patrol_comes", lifetime: Once, events: [Time(ticks: 3600)],
+       actions: [SpawnTeam(team: "patrol", zone: "road_in")]),
+      (name: "reserve_comes", lifetime: Once, events: [TeamDestroyed(team: "patrol")],
+       actions: [SpawnTeam(team: "reserve", zone: "road_in")]),
+  ],
+  ```
 * `triggers: [(name, lifetime: Once | Persistent, events, conditions, actions)]` (no owner since WP10.2e: every
   event names its player): it fires when **any** event happens and **all** conditions hold. 1 to 16 events,
   0 to 16 conditions, 1 to 16 actions. Events: `Always`, `Time(ticks)` (from the start, or from the last firing),
-  `EnterZone(zone, player)`, `Destroyed(object)`, `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
+  `EnterZone(zone, player)`, `Destroyed(object)`, `TeamDestroyed(team)` (WP12.8-4), `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
   `Built(player, role)`, `PowerShortage(player)`. Conditions: `VariableIs`, `VariableAtLeast`, `VariableAtMost`,
   `ObjectStanding(object)`, `TeamAlive(team)`, `MoneyAtLeast(player, credits)`. Actions: `Win`, `Lose`,
   `Message(text)`, `SpawnTeam(team, zone)`, `DisbandTeam`, `SetVariable`, `AddVariable(variable, amount)`
   (clamps), `RevealZone(zone, player)`, `CameraTo(zone, player)`, `Destroy(object)`, `ForceTrigger(trigger)`. What
-  runs and what is refused at world build is in `triggers.md`. WP10.3a made `Message`, `RevealZone`, `CameraTo`,
+  is refused at world build is in `triggers.md`. WP10.3a made `Message`, `RevealZone`, `CameraTo`,
   `Destroy` and `ForceTrigger` run and gave `RevealZone` and `CameraTo` a `player` (required, a listed player; the
   file had no player there before, and no shipped file used them: the one fixture that did,
-  `sf_data/tests/fixtures/mission_example.ron`, now names player 0). The team parts (`TeamAlive`, `SpawnTeam`,
-  `DisbandTeam`, team orders) are still provisional (WP10.3b).
+  `sf_data/tests/fixtures/mission_example.ron`, now names player 0). The team parts run since WP12.8-4.
 * Counts: at most 64 zones, 64 variables, 64 teams, 256 triggers, 256 named objects (the limit of the simulation); ticks 1 to 1,000,000; messages 1 to 200
   characters. No floats anywhere: cells, ticks and counts are integers.
 
@@ -186,12 +196,10 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   restore check of section `G` asks only what holds for every goal, since a goal can decide without the others
   being defeated: while undecided, fewer defeats than players; a winner takes part and is not defeated; the
   result tick lies below the world's tick and not before the last defeat (`save.md`, *Restore checks*).
-* **What nothing runs is refused at world build** (WP10.2e narrowed the refusal of WP10.1b, which refused every
-  trigger). `sf_bridge::mission_triggers` refuses teams and the WP10.3b parts (`TeamAlive`, `SpawnTeam`,
-  `DisbandTeam`), naming the trigger and the part, because a
-  trigger must never be silently dead (`what_no_wp_runs_is_refused_naming_the_trigger_and_the_part`,
-  `a_mission_with_teams_is_refused_when_the_world_is_built`). Such a file still parses and passes `check`. A
-  mission with only the parts WP10.2 runs builds (`a_mission_with_a_trigger_that_runs_builds_and_its_trigger_decides`).
+* **A trigger is never silently dead.** WP10.1b refused every trigger at world build, WP10.2e and WP10.3a only what nothing
+  ran yet; since WP12.8-4 everything runs and only wrong names are refused (`triggers.md`, *From the mission file*;
+  `a_mission_with_a_trigger_that_runs_builds_and_its_trigger_decides`,
+  `a_mission_with_teams_builds_and_a_team_without_an_action_never_comes`).
 * **A victory goal that already holds at the start is refused** by `MissionDef::check`: a victory
   `NoStanding(F)` for a player that starts without a structure of `F`, or `NoStandingRoles` for one that
   starts without any of the roles, would let it win at the first check
@@ -208,14 +216,14 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   `NoStandingRoles(["power_plant", "barracks"])`; six light tanks of player 0 shoot down its two power plants
   and its barracks; it is defeated at tick 742, the tick the last one falls, and player 0 wins. Under the
   default goals the same world never begins (`with_the_default_goals_the_same_world_has_no_result`). Pinned in
-  `goal_roles.expected` and run by CI (49 scenarios before WP10.2e, 51 with `trigger_hold` and `trigger_ford`).
+  `goal_roles.expected` and run by CI (49 scenarios before WP10.2e, 51 with `trigger_hold` and `trigger_ford`; the list is in `ci.yml`).
 
 Mutations, each failing a named test: the default goals hashed (`a_default_world_hashes_as_before_goals_existed`);
 `any` turned into `all` for the defeat list (`defeat_is_any_goal_and_victory_is_all_goals` and two more);
 `NoStandingKinds` counting a structure under construction or being sold (both `no_standing_roles_*` tests);
 the draw of two winners in one tick turned into a win (`two_goals_reached_in_one_tick_are_a_draw`); goal lists
-not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with teams accepted
-(`what_no_wp_runs_is_refused_naming_the_trigger_and_the_part`; WP10.1b's test of the blanket refusal was replaced by it in WP10.2e). These are 6 of the 17 mutations; the full list,
+not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with teams accepted (they were refused until
+WP12.8-4). These are 6 of the 17 mutations; the full list,
 each with its failing test, is in the body of PR #187.
 
 **Not done (later).** No goal of the form "destroy the enemy's X", no time-based goal.
@@ -231,8 +239,9 @@ each with its failing test, is in the body of PR #187.
   one of them rebuilds the same rules; `tools/sf_headless/src/scenario/game.rs` (the world of a recorded game
   and of the tournament) does the same, so a record of a trigger match replays headless.
 * **Refused with the bridge's message**, as any other load error of the game (a `String` out of `match_scene`,
-  no panic): a mission with teams or with a team part (WP10.3b). The message names the trigger and the part. Test:
-  `a_mission_with_teams_is_refused_by_the_game_naming_the_team` (`runner.rs`).
+  no panic): a mission that names something it does not have. The message names the trigger or the team, the part and the
+  name. Test: `a_mission_with_a_wrong_team_is_refused_by_the_game_naming_it` (`runner.rs`: an owner who does not take part,
+  a unit class and a place that do not exist).
 * **Unbound named objects are refused on every path** that builds a world with trigger rules and steps it:
   after the first step `sf_bridge::refuse_unbound_objects(world, names)` turns a non-empty
   `World::unbound_objects()` into an error that names the objects. It is the one helper behind the game

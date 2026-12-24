@@ -1,6 +1,7 @@
 use sf_ui::UiConfig;
 
 use super::*;
+use crate::map_list::{broken_row, fake_row};
 use crate::menu::{Event, Menu, Page, Screen};
 use crate::settings::Settings;
 use sf_engine::Bindings;
@@ -41,7 +42,50 @@ fn screens() -> Vec<(&'static str, Menu)> {
         m.open_settings(page);
         out.push((name, m));
     }
+    out.push(("campaign", ten_missions()));
+    out.push(("mission won", mission_over(true)));
+    out.push(("mission lost", mission_over(false)));
     out
+}
+
+/// The campaign screen with ten missions, all their texts as long as the campaign file lets them be.
+fn ten_missions() -> Menu {
+    use crate::campaign_list::{MissionState as S, fake_row};
+    let mut m = menu();
+    m.open_start();
+    m.handle(Event::Click(Item::OpenCampaign));
+    let rows = (1..=10)
+        .map(|n| {
+            fake_row(
+                n,
+                match n {
+                    1..=3 => S::Done,
+                    4 => S::Open,
+                    5 => S::Broken,
+                    6 | 7 => S::Locked,
+                    _ => S::NotBuilt,
+                },
+            )
+        })
+        .collect();
+    m.set_campaign("The Meridian Compact", rows, None);
+    m
+}
+
+/// The result of a mission with a closing message of 145 characters and the line about a win that was not saved.
+fn mission_over(won: bool) -> Menu {
+    let mut m = menu();
+    m.open_mission_result(crate::campaign_list::MissionEnd {
+        title: "Ashes at First Light".into(),
+        won,
+        closing: Some("words of ".repeat(16) + "!"),
+        time: "112:34".into(),
+        own_losses: 1234,
+        enemy_losses: 1234,
+        next: None,
+        unsaved: won,
+    });
+    m
 }
 
 fn inside(outer: Rect, r: Rect) -> bool {
@@ -189,7 +233,7 @@ fn every_screen_fits_the_window_at_every_scale_the_settings_offer() {
     }
 }
 
-/// WP9.4c: the start menu has eight buttons since WP13.2c (seven since WP13.3b-1, six before; about 800 px at UI scale 2). In a window lower than that the
+/// WP9.4c: the start menu has nine buttons since WP12.8-6 (eight since WP13.2c, seven since WP13.3b-1, six before; about 800 px at UI scale 2). In a window lower than that the
 /// buttons shrink so every one, Quit last, stays inside the window; where it fits nothing changes.
 #[test]
 fn the_start_menu_fits_a_low_window_at_every_scale() {
@@ -201,7 +245,7 @@ fn the_start_menu_fits_a_low_window_at_every_scale() {
             let win = screen(w, h);
             let model = m.model(fit(win, scale, l)).unwrap();
             let lay = layout(&model, l, win, scale, &measure(scale));
-            assert_eq!(lay.buttons.len(), 8);
+            assert_eq!(lay.buttons.len(), 9);
             for b in &lay.buttons {
                 assert!(inside(win, *b), "{w}x{h} scale {scale}: {b:?}");
                 assert!(inside(lay.panel, *b), "{w}x{h} scale {scale}: {b:?}");
@@ -645,5 +689,747 @@ fn the_display_face_covers_every_menu_title_and_heading() {
             .iter()
             .any(|b| (b.w - display_w).abs() < 0.01),
         "the title box is the display face's"
+    );
+}
+
+// --- WP15.1b-2: the setup screen --------------------------------------------------------------------------------
+
+/// The windows of the brief: the smallest and the largest, and the common ones between.
+const WINDOWS: [(u32, u32); 6] = [
+    (800, 480),
+    (1280, 720),
+    (1920, 1080),
+    (2560, 1440),
+    (3440, 1440),
+    (1024, 600),
+];
+
+fn ten_maps() -> Menu {
+    let mut m = menu();
+    m.open_start();
+    m.handle(Event::Click(Item::StartAiMatch));
+    let mut rows: Vec<_> = (0..9)
+        .map(|i| {
+            fake_row(
+                &format!("m{i}"),
+                &format!("Map number {i}"),
+                (96 + i, 96),
+                2,
+            )
+        })
+        .collect();
+    rows.push(broken_row("m9", "A broken one", "match file: cannot read"));
+    m.set_map_rows(rows);
+    m
+}
+
+/// Ten maps, one of them broken, at every window and UI scale: every page's controls lie inside the panel, none on
+/// another, the panel inside the window wherever the other menus fit, every playable map has a button on some
+/// page, and Start and Back are on every page.
+#[test]
+fn ten_maps_fit_every_window_and_scale_with_a_button_for_each() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            let win = screen(w, h);
+            let fit = fit(win, scale, l);
+            let mut m = ten_maps();
+            let tall_enough = !(scale >= 2.0 && h < 1080);
+            let mut picked = Vec::new();
+            for _ in 0..12 {
+                let model = m.model(fit).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                let what = format!("{w}x{h} scale {scale}");
+                assert!(
+                    lay.panel.x >= 0.0 && lay.panel.right() <= win.right(),
+                    "{what}: width"
+                );
+                if tall_enough {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                let all = controls(&model, &lay);
+                for (r, item) in &all {
+                    assert!(inside(lay.panel, *r), "{what}: {item:?} at {r:?}");
+                    assert!(r.w >= 1.0 && r.h >= 1.0, "{what}: {item:?}");
+                }
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                }
+                let items: Vec<Item> = all.iter().map(|c| c.1).collect();
+                assert!(items.contains(&Item::StartSkirmish), "{what}");
+                assert!(items.contains(&Item::Back), "{what}");
+                if let Some(p) = lay.preview {
+                    assert!(inside(lay.panel, p), "{what}: picture {p:?}");
+                    for (r, item) in &all {
+                        assert!(!overlap(p, *r), "{what}: picture over {item:?}");
+                    }
+                    for r in &lay.rows {
+                        assert!(
+                            !overlap(p, r.rect) || r.rect.w <= 0.0,
+                            "{what}: picture over a row"
+                        );
+                    }
+                }
+                picked.extend(items.iter().filter_map(|i| match i {
+                    Item::PickMap(n) => Some(*n),
+                    _ => None,
+                }));
+                let next = all.iter().rev().find_map(|(_, i)| match i {
+                    Item::MapsPage(n) => Some(*n),
+                    _ => None,
+                });
+                // The page row has Previous then Next: the last page item is Next; it only turns when enabled.
+                let Some(n) = next else { break };
+                let before = m.model(fit).unwrap();
+                m.handle(Event::Click(Item::MapsPage(n)));
+                if m.model(fit).unwrap() == before {
+                    break;
+                }
+            }
+            picked.sort_unstable();
+            picked.dedup();
+            assert_eq!(
+                picked,
+                (0..9).collect::<Vec<_>>(),
+                "{w}x{h} scale {scale}: every playable map has a button on some page"
+            );
+        }
+    }
+}
+
+/// The picture: where the window is wide and high enough it stands at the right of the rows, a square inside the
+/// panel; on the smallest windows it is left out and the rows keep the whole width.
+#[test]
+fn the_picture_stands_beside_the_rows_on_a_big_window_and_is_left_out_on_a_small_one() {
+    let l = look();
+    let m = ten_maps();
+    let win = screen(2560, 1440);
+    let model = m.model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let p = lay.preview.expect("a picture on a big window");
+    assert_eq!(p.w, p.h);
+    assert_eq!(p.w, px(l.skirmish.preview.side_px, 1.0));
+    assert!(inside(lay.panel, p));
+    let widest = lay.rows.iter().map(|r| r.rect.right()).fold(0.0, f32::max);
+    assert!(widest <= p.x, "the rows end before the picture");
+    // The same screen with no picture is wider in its rows.
+    let small = screen(800, 480);
+    let model = m.model(fit(small, 1.0, l)).unwrap();
+    assert!(model.preview.is_none());
+    assert!(
+        layout(&model, l, small, 1.0, &measure(1.0))
+            .preview
+            .is_none()
+    );
+}
+
+/// The corners of quad `i` of what was drawn, and its colour.
+fn quad(ui: &Ui, i: usize) -> (Rect, [u8; 4]) {
+    let v = ui.draw_list().quad_vertices(i);
+    let (a, b) = (v[0].pos, v[2].pos);
+    (Rect::new(a[0], a[1], b[0] - a[0], b[1] - a[1]), v[0].color)
+}
+
+/// One frame of the menu alone, as the HUD makes it; the item that was clicked.
+fn shown(ui: &mut Ui, m: &Menu, input: UiInput) -> Option<Item> {
+    begin_frame(ui, input, (2560, 1440), 1.0, true);
+    finish_frame(ui, input, Some(m))
+}
+
+/// The setup screen as it reaches the draw list. The ground of the chosen map is one quad, where the layout has the
+/// picture, with the texels the radar paints for that map. On it stands one square for each player: at that player's
+/// start cell and in the colour of that player's dots on the radar, in the standard colours and in the colour-blind
+/// set. The word "You" stands beside the square of player 0 and nowhere else. A press and a release of the left
+/// button on a row's Choose button give that row; the next frame shows its map, and a closed menu holds no picture.
+#[test]
+fn the_setup_screen_draws_the_map_with_the_players_marks_and_a_click_chooses() {
+    use crate::settings::PaletteChoice;
+    let v = &look().skirmish.preview;
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    let mut hud = crate::hud::Hud::new(&assets);
+    let mut colours = Vec::new();
+    for choice in [PaletteChoice::Standard, PaletteChoice::ColourBlind] {
+        let mut m = ten_maps();
+        m.set_settings(Settings {
+            palette: choice,
+            ..Settings::default()
+        });
+        hud.set_owner_dots(crate::palette::minimap_dots(choice));
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        assert_eq!(shown(&mut ui, &m, UiInput::default()), None);
+        let model = m.model(fit(ui.screen(), ui.scale(), look())).unwrap();
+        let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| {
+            ui.measure(t).0
+        });
+        // The map of `fake_row` is 24 x 16 cells: the whole width inside the frame, centred in height.
+        let inner = lay.preview.expect("a picture").inset(1.0);
+        let cell = inner.w / 24.0;
+        let top = inner.y + (inner.h - 16.0 * cell) * 0.5;
+        let texels = |ui: &Ui, chosen: usize| {
+            let row = &m.map_rows()[chosen];
+            let mut radar = row.info().unwrap().preview.ground.clone();
+            radar.fit(
+                crate::radar_look::shipped(),
+                (inner.w, 16.0 * cell),
+                ui.scale(),
+            );
+            ui.map_texels().layer(0) == Some(&radar.image().rgba[..])
+        };
+        let quads = ui.draw_list().quad_count();
+        let maps: Vec<usize> = ui
+            .draw_list()
+            .quad_textures()
+            .enumerate()
+            .filter(|(_, t)| *t == sf_ui::Texture::Map)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(maps.len(), 1, "the ground is one quad");
+        let (ground, _) = quad(&ui, maps[0]);
+        for (got, want) in [
+            (ground.x, inner.x),
+            (ground.y, top),
+            (ground.w, inner.w),
+            (ground.h, 16.0 * cell),
+        ] {
+            assert!((got - want).abs() <= 0.51, "{ground:?} in {inner:?}");
+        }
+        assert!(texels(&ui, 0) && !texels(&ui, 1), "the chosen map's ground");
+        // The marks, over the ground: player 0 on cell (2, 13), player 1 on (21, 2).
+        let mark = f32::from(v.mark_px);
+        let marks: Vec<(Rect, [u8; 4])> = (maps[0] + 1..quads)
+            .filter(|&i| {
+                // Plain squares only, no letters: their corners read one texel.
+                let v = ui.draw_list().quad_vertices(i);
+                v[0].uv == v[2].uv
+            })
+            .map(|i| quad(&ui, i))
+            .filter(|(r, _)| (r.w, r.h) == (mark, mark) && inside(inner, *r))
+            .collect();
+        let want = [(0u8, 2.0f32, 13.0f32), (1, 21.0, 2.0)].map(|(player, x, y)| {
+            let at = |c: f32| (c - mark * 0.5).round();
+            let (cx, cy) = (inner.x + (x + 0.5) * cell, top + (y + 0.5) * cell);
+            (
+                Rect::new(at(cx), at(cy), mark, mark),
+                hud.owner_dot(player).to_array(),
+            )
+        });
+        assert_eq!(marks, want, "{choice:?}");
+        colours.extend(marks.iter().map(|m| m.1));
+        // The own start is named: centred just below its square (the map's own start is at the bottom left).
+        let you: Vec<Rect> = ui
+            .texts()
+            .filter(|(t, _)| *t == v.you)
+            .map(|(_, r)| r)
+            .collect();
+        assert_eq!(you.len(), 1);
+        let gap = you[0].y - want[0].0.bottom();
+        assert!((0.0..12.0).contains(&gap), "{:?} {:?}", you[0], want[0].0);
+        let middle = you[0].center().0 - want[0].0.center().0;
+        assert!(middle.abs() < 2.0, "{:?} {:?}", you[0], want[0].0);
+        assert!(inside(inner, you[0]));
+
+        // A press on Choose of the second map is no click yet; the release is.
+        let (rect, _) = controls(&model, &lay)
+            .into_iter()
+            .find(|(_, i)| *i == Item::PickMap(1))
+            .unwrap();
+        let over = UiInput {
+            cursor: Some(rect.center()),
+            ..UiInput::default()
+        };
+        let press = UiInput {
+            down: [true, false, false],
+            pressed: [true, false, false],
+            ..over
+        };
+        let release = UiInput {
+            released: [true, false, false],
+            ..over
+        };
+        assert_eq!(shown(&mut ui, &m, press), None);
+        assert_eq!(shown(&mut ui, &m, release), Some(Item::PickMap(1)));
+        assert_eq!(shown(&mut ui, &m, over), None);
+        m.handle(Event::Click(Item::PickMap(1)));
+        shown(&mut ui, &m, over);
+        assert!(m.chosen_map() == Some(1) && ui.map_texels().len() == 1);
+        let mut second = m.map_rows()[1].info().unwrap().preview.ground.clone();
+        second.fit(
+            crate::radar_look::shipped(),
+            (inner.w, 16.0 * cell),
+            ui.scale(),
+        );
+        assert_eq!(ui.map_texels().layer(0), Some(&second.image().rgba[..]));
+        m.handle(Event::Click(Item::Back));
+        shown(&mut ui, &m, over);
+        assert!(ui.map_texels().is_empty(), "freed with the screen");
+    }
+    // The human is red and the computer blue on the radar, and the second set is another one.
+    assert_eq!(colours[0], [230, 70, 60, 255]);
+    assert_eq!(colours[1], [70, 130, 240, 255]);
+    assert_ne!(colours[..2], colours[2..]);
+}
+
+/// The word is centred just below the square of the player's own start, above it where there is no room below, and
+/// stays on the picture in the four corners.
+#[test]
+fn the_word_at_the_own_start_stays_on_the_picture() {
+    let v = &look().skirmish.preview;
+    let map = sf_data::map::generate::generate_cells(24, 24, 1);
+    for (x, y) in [(0, 0), (23, 0), (0, 23), (23, 23), (12, 12)] {
+        let picture = MapPreview::new(&map, vec![(0, x, y)]);
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        ui.begin_frame(UiInput::default(), (400, 400), 1.0);
+        let frame = Rect::new(50.0, 60.0, 220.0, 220.0);
+        draw_preview(&mut ui, look(), frame, &picture, None);
+        ui.end_frame();
+        let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
+        assert!(inside(frame, at), "({x}, {y}): {at:?}");
+        let cell = 218.0 / 24.0;
+        let (mx, my) = (
+            frame.x + 1.0 + (x as f32 + 0.5) * cell,
+            frame.y + 1.0 + (y as f32 + 0.5) * cell,
+        );
+        let mid = at.x + at.w * 0.5;
+        if x == 0 || x == 23 {
+            // Pushed back inside the picture at the sides.
+            assert!(mid > frame.x && mid < frame.right(), "({x}, {y})");
+        } else {
+            assert!((mid - mx).abs() <= 1.0, "({x}, {y}): centred, {at:?}");
+        }
+        assert_eq!(
+            at.y < my,
+            y == 23,
+            "({x}, {y}): below, above at the bottom edge"
+        );
+    }
+}
+
+/// On the five shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
+/// nearest ore field is what the player looks for there.
+#[test]
+fn the_word_covers_no_ore_on_the_shipped_maps() {
+    let v = &look().skirmish.preview;
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    let rows = crate::map_list::read_list(&assets);
+    assert_eq!(rows.len(), 5);
+    for row in &rows {
+        let info = row.info().unwrap();
+        let map = sf_data::map::Map::load(&assets.join("maps").join(&row.id)).unwrap();
+        let layer = map.terrain().expect("a terrain layer");
+        let (cw, ch) = info.cells;
+        assert_eq!((cw, ch), (layer.width(), layer.height()), "{}", row.id);
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        ui.begin_frame(UiInput::default(), (800, 800), 1.0);
+        // As large as the screen shows it at UI scale 1.
+        let side = f32::from(v.side_px);
+        let frame = Rect::new(50.0, 50.0, side, side);
+        draw_preview(&mut ui, look(), frame, &info.preview, None);
+        ui.end_frame();
+        let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
+        let pad = f32::from(v.you_pad_px);
+        let plate = Rect::new(at.x - pad, at.y, at.w + 2.0 * pad, at.h);
+        let inner = frame.inset(1.0);
+        assert!(inside(inner, plate), "{}: {plate:?} in {inner:?}", row.id);
+        let (sx, sy) = (inner.w / cw as f32, inner.h / ch as f32);
+        for cy in 0..ch {
+            for cx in 0..cw {
+                if layer.get(cx, cy) != Some(4) {
+                    continue;
+                }
+                // The radar draws an ore field as a mark of about four cells; keep two cells clear all round.
+                let cell = Rect::new(
+                    inner.x + (cx as f32 - 2.0) * sx,
+                    inner.y + (cy as f32 - 2.0) * sy,
+                    5.0 * sx,
+                    5.0 * sy,
+                );
+                let apart = cell.right() <= plate.x
+                    || cell.x >= plate.right()
+                    || cell.bottom() <= plate.y
+                    || cell.y >= plate.bottom();
+                assert!(apart, "{}: the word covers the ore at ({cx}, {cy})", row.id);
+            }
+        }
+    }
+}
+
+/// The positions `scripts/menus_e2e.py` clicks at, at UI scale 1 in 1280 x 720 (the script runs on Linux by hand, so a
+/// changed menu shows here first): the buttons of the start menu and the pause menu, and the setup screen with the
+/// five shipped maps.
+#[test]
+fn the_clicks_of_the_end_to_end_script_meet_their_buttons() {
+    let l = look();
+    let win = screen(1280, 720);
+    let at = |m: &Menu, x: f32, y: f32| {
+        let model = m.model(fit(win, 1.0, l)).unwrap();
+        hit(&model, &layout(&model, l, win, 1.0, &measure(1.0)), x, y)
+    };
+    let mut m = menu();
+    m.open_start();
+    let start = [
+        Item::OpenCampaign,
+        Item::StartMatch,
+        Item::StartAiMatch,
+        Item::CycleAiLevel,
+        Item::StartSandbox,
+        Item::OpenSaves,
+        Item::WatchLast,
+        Item::OpenSettings,
+        Item::Quit,
+    ];
+    let mut p = menu();
+    p.open_pause();
+    let pause = [
+        Item::Resume,
+        Item::QuickSave,
+        Item::OpenSaves,
+        Item::Restart,
+        Item::OpenSettings,
+        Item::MainMenu,
+        Item::Quit,
+    ];
+    // `button_y` of the script.
+    let y = |n: usize, i: usize| ((720 - (18 + 36 + 8 + n * 46 - 8 + 18)) / 2 + 81 + i * 46) as f32;
+    for (menu, items) in [(&m, &start[..]), (&p, &pause[..])] {
+        for (i, item) in items.iter().enumerate() {
+            assert_eq!(at(menu, 640.0, y(items.len(), i)), Some(*item));
+        }
+    }
+    m.handle(Event::Click(Item::StartAiMatch));
+    m.set_map_rows(
+        (1..6)
+            .map(|i| fake_row(&format!("m{i}"), &format!("Map {i}"), (96, 96), 2))
+            .collect(),
+    );
+    // SKIRMISH of the script.
+    for (x, y, item) in [
+        (600.0, 252.0, Item::CycleAiLevel),
+        (758.0, 286.0, Item::PickMap(0)),
+        (758.0, 320.0, Item::PickMap(1)),
+        (758.0, 422.0, Item::PickMap(4)),
+        (268.0, 510.0, Item::StartSkirmish),
+        (1012.0, 510.0, Item::Back),
+    ] {
+        assert_eq!(at(&m, x, y), Some(item), "({x}, {y})");
+    }
+}
+
+/// The name of the chosen map stands under the picture when the rows are tall enough to hold both; it never
+/// leaves the panel or reaches the footer, and a window with no picture has no caption.
+#[test]
+fn the_map_name_stands_under_the_picture_only_where_there_is_room() {
+    let l = look();
+    let build = |n: u32| {
+        let mut m = menu();
+        m.open_start();
+        m.handle(Event::Click(Item::StartAiMatch));
+        m.set_map_rows(
+            (0..n)
+                .map(|i| fake_row(&format!("m{i}"), &format!("Map {i}"), (96, 96), 2))
+                .collect(),
+        );
+        m
+    };
+    let win = screen(1920, 1080);
+    // Five maps: the rows are taller than the picture and its line.
+    let model = build(5).model(fit(win, 1.0, l)).unwrap();
+    assert_eq!(model.preview_name.as_deref(), Some("Map 0"));
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let (p, c) = (lay.preview.unwrap(), lay.preview_caption.expect("room"));
+    assert!(c.y >= p.bottom() && inside(lay.panel, c));
+    assert!(c.bottom() <= lay.footer[0].y, "{c:?} {:?}", lay.footer);
+    // One map: the picture is taller than the rows, and the panel grows by the line.
+    let model = build(1).model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let (p, c) = (lay.preview.unwrap(), lay.preview_caption.expect("room"));
+    assert!(c.y >= p.bottom() && inside(lay.panel, c));
+    // A window too low for the panel with the line: the picture stays, the line goes.
+    let low = screen(1920, lay.panel.h as u32 + 10);
+    let lay2 = layout(&model, l, low, 1.0, &measure(1.0));
+    assert!(lay2.preview.is_some() && lay2.preview_caption.is_none());
+    assert!(lay2.panel.h < lay.panel.h);
+    // A small window: no picture, no caption.
+    let small = screen(800, 480);
+    let model = build(5).model(fit(small, 1.0, l)).unwrap();
+    assert!(model.preview_name.is_none());
+    assert!(
+        layout(&model, l, small, 1.0, &measure(1.0))
+            .preview_caption
+            .is_none()
+    );
+}
+
+/// The setup screen's plates: Start is the primary button and Back a plain one, Start is an ordinary disabled button
+/// while no map can be played, the chosen map has the plate of a choice, and every row has its band, inside the panel
+/// and clear of the next one.
+#[test]
+fn start_stands_out_from_back_and_every_row_has_its_band() {
+    let win = screen(1920, 1080);
+    for playable in [true, false] {
+        let mut m = ten_maps();
+        if !playable {
+            m.set_map_rows(vec![broken_row("a", "A", "x")]);
+        }
+        let mut ui = Ui::new(UiConfig::default());
+        begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+        finish_frame(&mut ui, UiInput::default(), Some(&m));
+        let model = m.model(fit(win, 1.0, look())).unwrap();
+        let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+        let plates = ui.theme().plates.clone();
+        let (start, back) = (lay.footer[0], lay.footer[1]);
+        let want = if playable { vec![start] } else { Vec::new() };
+        assert_eq!(ui.boxes_of(&plates.primary), want);
+        assert_eq!(ui.boxes_of(&plates.off).contains(&start), !playable);
+        assert!(ui.boxes_of(&plates.button).contains(&back));
+        let chosen = ui.boxes_of(&plates.chosen);
+        assert_eq!(!chosen.is_empty(), playable);
+        assert!(chosen.iter().all(|c| *c == chosen[0]), "one chosen map");
+        let bands = ui.boxes_of(&plates.row);
+        assert_eq!(bands.len(), lay.rows.len());
+        for (band, row) in bands.iter().zip(&lay.rows) {
+            assert!(inside(lay.panel, *band) && inside(*band, row.rect));
+        }
+        assert!(bands.windows(2).all(|b| b[0].bottom() <= b[1].y));
+        if let Some(picture) = lay.preview {
+            assert!(bands.iter().all(|b| b.right() <= picture.x));
+        }
+    }
+}
+
+// --- WP12.8-6: the campaign and the result of a mission ----------------------------------------------------------
+
+/// Ten missions at every window from 800 x 480 to 3440 x 1440 and every UI scale: on each page the controls lie inside
+/// the panel and apart, the panel inside the window wherever the other menus fit, it keeps its place from page to page,
+/// Start and Back are there, and every mission has a button on some page.
+#[test]
+fn ten_missions_fit_every_window_and_scale_with_a_button_for_each() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            let win = screen(w, h);
+            let fit = fit(win, scale, l);
+            let mut m = ten_missions();
+            let tall_enough = !(scale >= 2.0 && h < 1080);
+            let what = format!("{w}x{h} scale {scale}");
+            let mut picked = Vec::new();
+            let mut panel = None;
+            for page in 0..10 {
+                m.handle(Event::Click(Item::MissionsPage(page)));
+                let model = m.model(fit).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                assert!(
+                    lay.panel.x >= 0.0 && lay.panel.right() <= win.right(),
+                    "{what}: width"
+                );
+                if tall_enough {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                assert_eq!(*panel.get_or_insert(lay.panel), lay.panel, "{what}");
+                let all = controls(&model, &lay);
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    assert!(inside(lay.panel, *a), "{what}: {ia:?} at {a:?}");
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                    // The line about the chosen mission stands clear of every control.
+                    let about = lay.rows.last().unwrap().rect;
+                    assert!(!overlap(about, *a), "{what}: {ia:?} over the line");
+                }
+                let items: Vec<Item> = all.iter().map(|c| c.1).collect();
+                assert!(items.contains(&Item::StartMission) && items.contains(&Item::Back));
+                picked.extend(items.iter().filter_map(|i| match i {
+                    Item::PickMission(n) => Some(*n),
+                    _ => None,
+                }));
+            }
+            picked.sort_unstable();
+            picked.dedup();
+            assert_eq!(picked, (0..10).collect::<Vec<_>>(), "{what}");
+        }
+    }
+}
+
+/// No empty middle: what a map says of itself reaches to near its button, on a window with the picture.
+#[test]
+fn the_columns_of_the_map_list_leave_no_empty_middle() {
+    let win = screen(1920, 1080);
+    let m = ten_maps();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let mut ui = Ui::new(UiConfig::default());
+    ui.begin_frame(UiInput::default(), (1920, 1080), 1.0);
+    let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+    let mut rows = 0;
+    for (placed, row) in lay.rows.iter().zip(&model.rows) {
+        let Row::Setting { controls, .. } = row else {
+            continue;
+        };
+        if let ([info, _], [at, button]) = (&controls[..], &placed.controls[..])
+            && info.plain
+        {
+            let w = ui.measure(&info.text).0;
+            assert!(w <= at.w, "{}: cut short", info.text);
+            assert!(
+                button.x - (at.x + w) <= 60.0,
+                "{}: a gap of {} (text {w}, its half {})",
+                info.text,
+                button.x - (at.x + w),
+                at.w
+            );
+            rows += 1;
+        }
+    }
+    assert!(rows > 0);
+}
+
+/// The result of a mission fits the same windows, and is narrower than the lists.
+#[test]
+fn the_result_of_a_mission_fits_every_window_and_scale() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            for won in [true, false] {
+                let win = screen(w, h);
+                let model = mission_over(won).model(fit(win, scale, l)).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                let what = format!("{w}x{h} scale {scale} won {won}");
+                if !(scale >= 2.0 && h < 1080) {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                let all = controls(&model, &lay);
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    assert!(inside(lay.panel, *a), "{what}: {ia:?}");
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                }
+            }
+        }
+    }
+    let win = screen(1920, 1080);
+    let wide = |m: &Menu| {
+        let model = m.model(fit(win, 1.0, l)).unwrap();
+        layout(&model, l, win, 1.0, &measure(1.0)).panel.w
+    };
+    assert_eq!(wide(&mission_over(true)), 640.0);
+    assert_eq!(wide(&ten_missions()), 900.0);
+}
+
+/// The way from a pointer to the item: Choose of the first mission and Start, pressed and released.
+#[test]
+fn a_press_and_release_choose_and_start_a_mission() {
+    let l = look();
+    let win = screen(1280, 720);
+    let mut frame = Frame::new(ten_missions());
+    let model = ten_missions().model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    for want in [Item::PickMission(0), Item::StartMission] {
+        let (rect, _) = controls(&model, &lay)
+            .into_iter()
+            .find(|c| c.1 == want)
+            .expect("its button");
+        let (x, y) = rect.center();
+        let game_button = Rect::new(0.0, 0.0, 1.0, 1.0);
+        frame.run(at(x, y), game_button);
+        frame.run(pressed(at(x, y)), game_button);
+        let (up, _, _) = frame.run(released(at(x, y)), game_button);
+        assert_eq!(up, Some(want));
+    }
+}
+
+/// WP11.17n: in a list (the campaign, the map choice, the result of a mission) the text of a row stands 12 px
+/// (at scale 1.0) from the edge of its band, left and right: the label, the buttons, a heading and the lines of a
+/// note under it. On a narrow column the space shrinks to a twentieth of it and is never negative.
+#[test]
+fn the_text_of_a_list_row_keeps_off_the_edge_of_its_band() {
+    let l = look();
+    let win = screen(1920, 1080);
+    for (name, menu) in [
+        ("campaign", ten_missions()),
+        ("maps", ten_maps()),
+        ("result", mission_over(true)),
+    ] {
+        let model = menu.model(fit(win, 1.0, l)).unwrap();
+        let lay = layout(&model, l, win, 1.0, &measure(1.0));
+        let mut seen = 0;
+        for (placed, row) in lay.rows.iter().zip(&model.rows) {
+            let band = placed.rect;
+            match row {
+                Row::Setting { .. } => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: label");
+                    if let Some(last) = placed.controls.last() {
+                        assert_eq!(band.right() - last.right(), 12.0, "{name}: buttons");
+                    }
+                    seen += 1;
+                }
+                Row::Heading(_) | Row::Note(_) => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: heading or note");
+                    assert_eq!(band.right() - placed.label.right(), 12.0, "{name}");
+                    seen += 1;
+                }
+                Row::Spacer => {}
+            }
+        }
+        assert!(seen > 0, "{name}");
+    }
+    // A column too narrow for 12 px: a twentieth of it, and every row still inside its band.
+    let small = screen(800, 480);
+    let model = ten_missions().model(fit(small, 0.75, l)).unwrap();
+    let lay = layout(&model, l, small, 0.75, &measure(0.75));
+    for placed in &lay.rows {
+        assert!(
+            placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01
+        );
+    }
+}
+
+/// WP11.17n: the heading row under the missions is drawn larger than the body text of the same screen, by the theme's
+/// `heading_text_pct` (the condensed face looks small at the body's size).
+#[test]
+fn the_heading_rows_are_drawn_larger_than_the_body() {
+    let win = screen(1920, 1080);
+    let m = ten_missions();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let heading = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Heading(t) => Some(t.to_uppercase()),
+            _ => None,
+        })
+        .expect("a heading under the missions");
+    let mut ui = Ui::new(UiConfig::default());
+    ui.record_texts();
+    begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+    finish_frame(&mut ui, UiInput::default(), Some(&m));
+    let texts: Vec<(String, Rect)> = ui.texts().map(|(t, b)| (t.to_owned(), b)).collect();
+    let head = texts
+        .iter()
+        .find(|(t, _)| *t == heading)
+        .expect("drawn in capitals");
+    let label = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Setting { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let body = texts
+        .iter()
+        .find(|(t, _)| *t == label)
+        .expect("a body text");
+    let pct = f32::from(ui.theme().type_.heading_text_pct);
+    let want = (ui.text_px() * pct / 100.0).round();
+    assert!(head.1.h > body.1.h, "{:?} against {:?}", head.1, body.1);
+    assert!(
+        (head.1.h / body.1.h - want / ui.text_px()).abs() < 0.12,
+        "{:?} {:?} {want}",
+        head.1,
+        body.1
     );
 }
