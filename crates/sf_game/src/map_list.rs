@@ -283,5 +283,37 @@ fn span(i: u32, n: u32, len: u32) -> (u32, u32) {
     (from, to)
 }
 
+/// A row for the tests of the menu and its layout: a map `w` by `h` cells with `players` seats and a small picture
+/// of two colours, no file read.
+#[cfg(test)]
+pub(crate) fn fake_row(id: &str, name: &str, cells: (u32, u32), players: usize) -> MapRow {
+    MapRow {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        match_file: format!("{id}_ai"),
+        state: MapState::Ready(MapInfo {
+            cells,
+            players,
+            preview: Arc::new(MapPreview {
+                w: 4,
+                h: 4,
+                rgb: (0..16).map(|i| [i * 10, 120, 40]).collect(),
+                starts: vec![(0, 0, 3), (1, 3, 0)],
+            }),
+        }),
+    }
+}
+
+/// A row that cannot be played, for the same tests.
+#[cfg(test)]
+pub(crate) fn broken_row(id: &str, name: &str, why: &str) -> MapRow {
+    MapRow {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        match_file: format!("{id}_ai"),
+        state: MapState::Broken(why.to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests;

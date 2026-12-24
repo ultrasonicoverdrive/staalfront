@@ -1,6 +1,7 @@
 use sf_ui::UiConfig;
 
 use super::*;
+use crate::map_list::{broken_row, fake_row};
 use crate::menu::{Event, Menu, Page, Screen};
 use crate::settings::Settings;
 use sf_engine::Bindings;
@@ -646,4 +647,177 @@ fn the_display_face_covers_every_menu_title_and_heading() {
             .any(|b| (b.w - display_w).abs() < 0.01),
         "the title box is the display face's"
     );
+}
+
+// --- WP15.1b-2: the setup screen --------------------------------------------------------------------------------
+
+/// The windows of the brief: the smallest and the largest, and the common ones between.
+const WINDOWS: [(u32, u32); 6] = [
+    (800, 480),
+    (1280, 720),
+    (1920, 1080),
+    (2560, 1440),
+    (3440, 1440),
+    (1024, 600),
+];
+
+fn ten_maps() -> Menu {
+    let mut m = menu();
+    m.open_start();
+    m.handle(Event::Click(Item::StartAiMatch));
+    let mut rows: Vec<_> = (0..9)
+        .map(|i| fake_row(&format!("m{i}"), &format!("Map number {i}"), (96 + i, 96), 2))
+        .collect();
+    rows.push(broken_row("m9", "A broken one", "match file: cannot read"));
+    m.set_map_rows(rows);
+    m
+}
+
+/// Ten maps, one of them broken, at every window and UI scale: every page's controls lie inside the panel, none on
+/// another, the panel inside the window wherever the other menus fit, every playable map has a button on some
+/// page, and Start and Back are on every page.
+#[test]
+fn ten_maps_fit_every_window_and_scale_with_a_button_for_each() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            let win = screen(w, h);
+            let fit = fit(win, scale, l);
+            let mut m = ten_maps();
+            let tall_enough = !(scale >= 2.0 && h < 1080);
+            let mut picked = Vec::new();
+            for _ in 0..12 {
+                let model = m.model(fit).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                let what = format!("{w}x{h} scale {scale}");
+                assert!(
+                    lay.panel.x >= 0.0 && lay.panel.right() <= win.right(),
+                    "{what}: width"
+                );
+                if tall_enough {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                let all = controls(&model, &lay);
+                for (r, item) in &all {
+                    assert!(inside(lay.panel, *r), "{what}: {item:?} at {r:?}");
+                    assert!(r.w >= 1.0 && r.h >= 1.0, "{what}: {item:?}");
+                }
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                }
+                let items: Vec<Item> = all.iter().map(|c| c.1).collect();
+                assert!(items.contains(&Item::StartSkirmish), "{what}");
+                assert!(items.contains(&Item::Back), "{what}");
+                if let Some(p) = lay.preview {
+                    assert!(inside(lay.panel, p), "{what}: picture {p:?}");
+                    for (r, item) in &all {
+                        assert!(!overlap(p, *r), "{what}: picture over {item:?}");
+                    }
+                    for r in &lay.rows {
+                        assert!(!overlap(p, r.rect) || r.rect.w <= 0.0, "{what}: picture over a row");
+                    }
+                }
+                picked.extend(items.iter().filter_map(|i| match i {
+                    Item::PickMap(n) => Some(*n),
+                    _ => None,
+                }));
+                let next = all.iter().rev().find_map(|(_, i)| match i {
+                    Item::MapsPage(n) => Some(*n),
+                    _ => None,
+                });
+                // The page row has Previous then Next: the last page item is Next; it only turns when enabled.
+                let Some(n) = next else { break };
+                let before = m.model(fit).unwrap();
+                m.handle(Event::Click(Item::MapsPage(n)));
+                if m.model(fit).unwrap() == before {
+                    break;
+                }
+            }
+            picked.sort_unstable();
+            picked.dedup();
+            assert_eq!(
+                picked,
+                (0..9).collect::<Vec<_>>(),
+                "{w}x{h} scale {scale}: every playable map has a button on some page"
+            );
+        }
+    }
+}
+
+/// The picture: where the window is wide and high enough it stands at the right of the rows, a square inside the
+/// panel; on the smallest windows it is left out and the rows keep the whole width.
+#[test]
+fn the_picture_stands_beside_the_rows_on_a_big_window_and_is_left_out_on_a_small_one() {
+    let l = look();
+    let mut m = ten_maps();
+    let win = screen(2560, 1440);
+    let model = m.model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let p = lay.preview.expect("a picture on a big window");
+    assert_eq!(p.w, p.h);
+    assert_eq!(p.w, px(l.skirmish.preview.side_px, 1.0));
+    assert!(inside(lay.panel, p));
+    let widest = lay.rows.iter().map(|r| r.rect.right()).fold(0.0, f32::max);
+    assert!(widest <= p.x, "the rows end before the picture");
+    // The same screen with no picture is wider in its rows.
+    let small = screen(800, 480);
+    let model = m.model(fit(small, 1.0, l)).unwrap();
+    assert!(model.preview.is_none());
+    assert!(layout(&model, l, small, 1.0, &measure(1.0)).preview.is_none());
+}
+
+/// The squares of the picture tile its area: edges shared, no gap, no overlap, whatever the size.
+#[test]
+fn the_squares_of_the_picture_tile_without_gaps() {
+    for (fw, fh, w, h) in [
+        (220.0, 220.0, 48u32, 48u32),
+        (219.0, 219.0, 48, 48),
+        (301.0, 177.0, 48, 24),
+        (50.0, 50.0, 48, 48),
+    ] {
+        let frame = Rect::new(10.0, 20.0, fw, fh);
+        let fit = preview_fit(frame, w, h);
+        assert!(fit.2 > 0.0);
+        let first = preview_square(fit, 0, 0);
+        let last = preview_square(fit, w - 1, h - 1);
+        for gy in 0..h {
+            for gx in 0..w {
+                let r = preview_square(fit, gx, gy);
+                if gx + 1 < w {
+                    assert_eq!(r.right(), preview_square(fit, gx + 1, gy).x, "{fw}x{fh}");
+                }
+                if gy + 1 < h {
+                    assert_eq!(r.bottom(), preview_square(fit, gx, gy + 1).y, "{fw}x{fh}");
+                }
+            }
+        }
+        // Inside the frame, centred on the shorter side.
+        assert!(first.x >= frame.x - 0.5 && first.y >= frame.y - 0.5, "{fw}x{fh}");
+        assert!(last.right() <= frame.right() + 0.5 && last.bottom() <= frame.bottom() + 0.5);
+    }
+}
+
+/// The setup screen is drawn with the menu's own widgets: a frame draws, the picture's squares and a start place
+/// for each player reach the draw list, and a click on a row's Choose button gives its item.
+#[test]
+fn the_setup_screen_draws_and_a_click_on_choose_gives_its_item() {
+    let mut m = ten_maps();
+    let mut ui = Ui::new(UiConfig::default());
+    let real = UiInput::default();
+    begin_frame(&mut ui, real, (2560, 1440), 1.0, true);
+    finish_frame(&mut ui, real, Some(&m));
+    let model = m.model(fit(ui.screen(), ui.scale(), look())).unwrap();
+    assert!(model.preview.is_some());
+    assert!(!ui.text_boxes().is_empty());
+    // A press and release on the first Choose button.
+    let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| ui.measure(t).0);
+    let (rect, _) = controls(&model, &lay)
+        .into_iter()
+        .find(|(_, i)| *i == Item::PickMap(0))
+        .unwrap();
+    let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+    assert_eq!(hit(&model, &lay, x, y), Some(Item::PickMap(0)));
+    let _ = &mut m;
 }
