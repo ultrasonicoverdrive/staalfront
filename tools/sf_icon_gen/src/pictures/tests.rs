@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (7, "f20fb37cf671ba16");
+const SOURCE_PIN: (u32, &str) = (8, "f20fb37cf671ba16");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -377,72 +377,91 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
     assert_eq!(p.mask[at(1, 28) + 3], 255, "above the glyph");
 }
 
-/// The outline of `model` as the generator's camera of `recipe` sees it, without a GPU: every triangle of
-/// level 0 filled. The pixels of the part `head` are team area, also where something stands before them.
-fn silhouette(
-    model: &LoadedModel,
-    recipe: &Recipe,
-    head: Option<usize>,
-    crown_pct: Option<u32>,
-) -> Drawn {
+/// A pixel of `model` as the generator's camera of `recipe` sees it, without a GPU: what is nearest there.
+#[derive(Clone, Copy)]
+struct Seen {
+    depth: f32,
+    normal: Vec3,
+    /// The first joint of the triangle's first vertex; `None` for a rigid model.
+    joint: Option<u8>,
+}
+
+/// Every pixel of the drawing of `model`, and which of them a vertex group `of` (by its joint) covers, also where
+/// something stands before it.
+fn look(model: &LoadedModel, recipe: &Recipe, of: &[u8]) -> (Vec<Option<Seen>>, Vec<bool>) {
     let (w, h) = recipe.largest();
     let (w, h) = (u32::from(w), u32::from(h));
     let view = camera(model, recipe, w as f32 / h as f32).expect("a model with vertices");
-    let n = (w * h) as usize;
-    let (mut body, mut team) = (vec![false; n], vec![false; n]);
+    let mut seen: Vec<Option<Seen>> = vec![None; (w * h) as usize];
+    let mut group = vec![false; seen.len()];
     for (i, m) in rest_parts(model) {
         let mesh = &model.levels[0].parts[i].mesh;
-        let at: Vec<[f32; 2]> = mesh
+        let at: Vec<Vec3> = mesh
             .vertices
             .iter()
             .map(|v| (view * m).project_point3(Vec3::from_array(v.position)))
-            .map(|p| [(p.x + 1.0) * 0.5 * w as f32, (1.0 - p.y) * 0.5 * h as f32])
+            .map(|p| {
+                Vec3::new(
+                    (p.x + 1.0) * 0.5 * w as f32,
+                    (1.0 - p.y) * 0.5 * h as f32,
+                    p.z,
+                )
+            })
             .collect();
         for t in mesh.indices.chunks_exact(3) {
-            let [a, b, c] = [t[0], t[1], t[2]].map(|k| at[k as usize]);
-            let side = |p: [f32; 2], q: [f32; 2], x: f32, y: f32| {
-                (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
+            let k = [t[0], t[1], t[2]].map(|k| k as usize);
+            let [a, b, c] = k.map(|k| at[k]);
+            let side = |p: Vec3, q: Vec3, x: f32, y: f32| {
+                (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)
             };
-            let span = |k: usize, most: u32| {
-                let (lo, hi) = (a[k].min(b[k]).min(c[k]), a[k].max(b[k]).max(c[k]));
+            let all = side(a, b, c.x, c.y);
+            if all == 0.0 {
+                continue;
+            }
+            let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+            let span = |lo: f32, hi: f32, most: u32| {
                 (lo.max(0.0) as u32)..(hi.max(0.0).ceil() as u32).min(most)
             };
-            for y in span(1, h) {
-                for x in span(0, w) {
+            let joint = mesh.skin.get(k[0]).map(|s| s.joints[0]);
+            for y in span(lo.y, hi.y, h) {
+                for x in span(lo.x, hi.x, w) {
                     let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let s = [side(a, b, px, py), side(b, c, px, py), side(c, a, px, py)];
-                    if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) {
-                        let k = (y * w + x) as usize;
-                        body[k] = true;
-                        team[k] |= head == Some(i);
+                    let share = [side(b, c, px, py), side(c, a, px, py), side(a, b, px, py)]
+                        .map(|s| s / all);
+                    if share.iter().any(|s| *s < 0.0) {
+                        continue;
+                    }
+                    let here = (y * w + x) as usize;
+                    group[here] |= joint.is_some_and(|j| of.contains(&j));
+                    let depth = a.z * share[0] + b.z * share[1] + c.z * share[2];
+                    if seen[here].is_none_or(|s| depth < s.depth) {
+                        let n = k.map(|k| Vec3::from_array(mesh.vertices[k].normal));
+                        let n = n[0] * share[0] + n[1] * share[1] + n[2] * share[2];
+                        seen[here] = Some(Seen {
+                            depth,
+                            normal: m.transform_vector3(n).normalize_or_zero(),
+                            joint,
+                        });
                     }
                 }
             }
         }
     }
-    // A skinned figure has no part of a head: its top `crown_pct` of the rows stand for it.
-    if let Some(pct) = crown_pct {
-        let rows: Vec<u32> = (0..h)
-            .filter(|&y| (0..w).any(|x| body[(y * w + x) as usize]))
-            .collect();
-        if let (Some(&top), Some(&foot)) = (rows.first(), rows.last()) {
-            let crown = top + (foot - top + 1) * pct / 100;
-            for y in top..crown {
-                for x in 0..w {
-                    let k = (y * w + x) as usize;
-                    team[k] = body[k];
-                }
-            }
-        }
-    }
+    (seen, group)
+}
+
+/// A drawing of the pixels `body`, those of `team` team area.
+fn painted(recipe: &Recipe, body: &[bool], team: &[bool]) -> Drawn {
+    let (w, h) = recipe.largest();
+    let n = body.len();
     let shot = |paint: &dyn Fn(usize) -> [u8; 4]| (0..n).flat_map(paint).collect::<Vec<u8>>();
     let model_or = |k: usize, model: u8, back: u8| match body[k] {
         true => [model, model, model, 255],
         false => [back, back, back, 255],
     };
     Drawn {
-        width: w,
-        height: h,
+        width: u32::from(w),
+        height: u32::from(h),
         on_black: shot(&|k| model_or(k, 120, 0)),
         on_white: shot(&|k| model_or(k, 120, 255)),
         team_white: shot(&|k| model_or(k, if team[k] { 220 } else { 120 }, 0)),
@@ -452,22 +471,32 @@ fn silhouette(
     }
 }
 
-/// Every model of `category` in the definitions, with its role.
-fn models_of(
-    wanted: &dyn Fn(sf_data::units::Category) -> bool,
-) -> Vec<(String, String, LoadedModel)> {
-    use sf_data::units::{Model, UnitDefs};
+/// Every model of the definitions whose category is `wanted`, one of each side that has the role.
+struct Shipped {
+    role: String,
+    file: String,
+    category: sf_data::units::Category,
+    model: LoadedModel,
+    heads: Vec<u8>,
+}
+
+fn models_of(wanted: &dyn Fn(sf_data::units::Category) -> bool) -> Vec<Shipped> {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut out = Vec::new();
-    for d in UnitDefs::embedded().units() {
-        for &f in d.factions.iter().filter(|_| wanted(d.category)) {
-            let Model::Glb(file) = d.model_for(Some(f)) else {
-                continue;
-            };
-            let axes = sf_render::glb::AxisConvention::ENGINE;
-            let model = sf_render::glb::load_glb_file(&assets.join(file), &axes).unwrap();
-            out.push((d.id.clone(), file.clone(), model));
+    // The ones that have a picture.
+    for w in sf_data::pictures::wanted(&sf_data::units::UnitDefs::embedded()) {
+        if !wanted(w.category) {
+            continue;
         }
+        let axes = sf_render::glb::AxisConvention::ENGINE;
+        let path = assets.join(&w.model);
+        out.push(Shipped {
+            role: w.role,
+            file: w.file,
+            category: w.category,
+            model: sf_render::glb::load_glb_file(&path, &axes).unwrap(),
+            heads: head_joints(&std::fs::read(&path).unwrap()),
+        });
     }
     out
 }
@@ -480,93 +509,316 @@ fn upright() -> Recipe {
     }
 }
 
-/// WP11.17m-6: every head of every soldier role of the definitions, a crew's and a pair's too, stands whole in the
-/// portrait, clear of its edges, and is large enough to be a face.
+/// The portrait of `s` with the pixels `marked` of the drawing as team area.
+fn portrait_of(s: &Shipped, seen: &[Option<Seen>], marked: &[bool]) -> (Picture, Placed) {
+    let (recipe, r) = (Recipe::embedded(), upright());
+    let body: Vec<bool> = seen.iter().map(Option::is_some).collect();
+    let (w, h) = r.largest();
+    let top = r.crop_pct(&s.role, s.category);
+    let cut = recipe.portrait_cut(&s.role, s.category);
+    let drawn = painted(&r, &body, marked);
+    finish_placed(&drawn, &r, (w.into(), h.into()), top, cut).unwrap()
+}
+
+/// The pixels of a portrait that show what was marked, at half cover or more.
+fn shown(p: &Picture) -> Vec<u8> {
+    let of = |m: &[u8]| [m[0], m[1], m[2], if m[3] >= 128 { 255 } else { 0 }];
+    p.mask.chunks_exact(4).flat_map(of).collect()
+}
+
+/// The joints of the heads are found by their names in the shipped files: one of a soldier, two of a crew, none of a
+/// vehicle; and something of the figure hangs on each.
+#[test]
+fn the_heads_are_found_by_name() {
+    use sf_data::units::Category;
+    let crews = Recipe::embedded().whole;
+    for s in models_of(&|_| true) {
+        let want = match s.category {
+            Category::Infantry => 1 + usize::from(crews.contains(&s.role)),
+            _ => 0,
+        };
+        assert_eq!(s.heads.len(), want, "{}: {:?}", s.file, s.heads);
+        let skin = |j: u8| {
+            let mut parts = s.model.levels[0].parts.iter();
+            parts.any(|p| p.mesh.skin.iter().any(|v| v.joints[0] == j))
+        };
+        assert!(s.heads.iter().all(|&j| skin(j)), "{}", s.file);
+    }
+    assert!(head_joints(b"glTF").is_empty());
+}
+
+/// WP11.17m-6: every head of every soldier role with a picture, both of a crew too, stands whole in the portrait,
+/// clear of its edges, and is about a quarter of the picture high; a crew's a little less. The head is what hangs
+/// on the joint of that name, its helmet with it. The narrowest frame of a group shows it whole too.
 #[test]
 fn a_portrait_has_the_whole_head_of_every_soldier_role() {
     use sf_data::units::Category;
+    /// Percent of the picture's height. Measured: 24 to 28 and 18 to 19.
+    const HEAD: std::ops::RangeInclusive<u32> = 22..=30;
+    const HEAD_OF_A_CREW: std::ops::RangeInclusive<u32> = 16..=22;
     let (recipe, r) = (Recipe::embedded(), upright());
-    let size = r.largest();
-    let (w, h) = (u32::from(size.0), u32::from(size.1));
+    let (w, h) = r.largest();
+    let (w, h) = (u32::from(w), u32::from(h));
+    let look_of_hud = sf_data::hud_look::HudLook::embedded();
     let mut roles = std::collections::BTreeSet::new();
-    for (role, file, model) in models_of(&|c| c == Category::Infantry) {
-        let parts = &model.levels[0].parts;
-        // A skinned figure is one part (`skin`) with no head of its own: the top rows of the figure (the rule's
-        // crown) stand for it.
-        let named: Vec<usize> = (0..parts.len())
-            .filter(|&i| parts[i].name.starts_with("head"))
-            .collect();
-        let crown = named
-            .is_empty()
-            .then_some(u32::from(recipe.portrait.crown_pct));
-        let heads: Vec<Option<usize>> = if named.is_empty() {
-            vec![None]
-        } else {
-            named.into_iter().map(Some).collect()
-        };
-        for head in heads {
-            let what = format!(
-                "{file}, {}",
-                head.map_or("crown", |i| parts[i].name.as_str())
-            );
-            let drawn = silhouette(&model, &r, head, crown);
-            let top = r.crop_pct(&role, Category::Infantry);
-            let cut = recipe.portrait_cut(&role, Category::Infantry);
-            let p = finish_cut(&drawn, &r, (w, h), top, cut).unwrap();
-            // The head is what the mask paints: its own rgb, where the picture is.
-            let team: Vec<u8> = p
-                .mask
-                .chunks_exact(4)
-                .flat_map(|m| {
-                    [
-                        m[0],
-                        m[1],
-                        m[2],
-                        if m[0].max(m[1]).max(m[2]) > 100 {
-                            255
-                        } else {
-                            0
-                        },
-                    ]
-                })
-                .collect();
-            let (x0, y0, x1, y1) = alpha_box(w, h, &team).unwrap_or_else(|| panic!("{what}"));
+    for s in models_of(&|c| c == Category::Infantry) {
+        for &head in &s.heads {
+            let what = format!("{}, joint {head}", s.file);
+            let (seen, covered) = look(&s.model, &r, &[head]);
+            let (p, placed) = portrait_of(&s, &seen, &covered);
+            let (x0, y0, x1, y1) = alpha_box(w, h, &shown(&p)).unwrap_or_else(|| panic!("{what}"));
             println!("{what}: {x0}..{x1} x {y0}..{y1}");
             assert!(x0 >= 2 && x1 + 2 <= w, "{what}: {x0}..{x1} of {w}");
             assert!(y0 >= 2 && y1 + 2 <= h, "{what}: {y0}..{y1} of {h}");
-            assert!((y1 - y0) * 100 >= h * 12, "{what}: {} high", y1 - y0);
+            let high = ((y1 - y0) * 100 + h / 2) / h;
+            let band = match recipe.whole.contains(&s.role) {
+                true => HEAD_OF_A_CREW,
+                false => HEAD,
+            };
+            assert!(band.contains(&high), "{what}: {high} % high, not {band:?}");
+            // The frame of a group, as narrow as it may be, round the focus.
+            let focus = focus_of(&s.model, &r, &s.heads, &placed).unwrap();
+            for sizes in [&look_of_hud.full.panel, &look_of_hud.compact.panel] {
+                let (narrow, high) = (sizes.portrait_min_px, sizes.portrait_px.1);
+                let part = h as f32 * f32::from(narrow) / f32::from(high);
+                let from =
+                    (f32::from(focus) / 100.0 * w as f32 - part * 0.5).clamp(0.0, w as f32 - part);
+                assert!(
+                    x0 as f32 >= from && x1 as f32 <= from + part,
+                    "{what}: {x0}..{x1} not in {from}..{} of a group",
+                    from + part
+                );
+            }
         }
-        roles.insert(role);
+        roles.insert(s.role);
     }
     assert_eq!(roles.len(), 11, "{roles:?}");
 }
 
-/// Anything but a soldier has its front whole at the left and loses at most its rear: the first column of the model
-/// stands inside the picture, the model never leaves it at the top or the foot, and it is larger than it would be
-/// with nothing cut.
+/// The mean light (linear luminance) of the pixels of `p` that `marked` shows, and how many they are.
+fn mean_light(p: &Picture, marked: &[u8]) -> (f32, usize) {
+    let lit = p.color.chunks_exact(4).zip(marked.chunks_exact(4));
+    let lit = lit
+        .filter(|(_, m)| m[3] > 0)
+        .map(|(c, _)| 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]));
+    let all: Vec<f32> = lit.collect();
+    (all.iter().sum::<f32>() / all.len().max(1) as f32, all.len())
+}
+
+/// A face has a light side and a dark one, in the committed portraits: in the lower half of every soldier's head, what
+/// is turned to the key light is at least `FACE_LIGHT_TO_DARK` times as light as what is turned away from it.
 #[test]
-fn a_portrait_of_a_vehicle_or_a_structure_shows_its_front() {
+fn a_soldiers_face_has_a_light_side_and_a_dark_one() {
     use sf_data::units::Category;
+    /// In linear light. A reckoning of the same light on the processor gave 5.1 to 10.6.
+    const FACE_LIGHT_TO_DARK: f32 = 3.0;
+    let (recipe, r) = (Recipe::embedded(), upright());
+    let (x, y, z) = r.sun_direction_pct;
+    let sun = -Vec3::new(f32::from(x), f32::from(y), f32::from(z)).normalize();
+    let w = u32::from(r.largest().0);
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut fails = Vec::new();
+    for s in models_of(&|c| c == Category::Infantry) {
+        let round = smoothed(&s.model, r.smooth_deg);
+        let file = sf_data::pictures::picture_file(&s.file, recipe.portrait.size);
+        let png = sf_render::image::read_png(&assets.join("ui/pictures").join(file)).unwrap();
+        let made = Picture::from_stacked(png.width, png.height, &png.pixels).unwrap();
+        for &head in &s.heads {
+            let (seen, _) = look(&round, &r, &[head]);
+            let of_head = |k: usize| seen[k].is_some_and(|s| s.joint == Some(head));
+            let rows: Vec<u32> = (0..seen.len())
+                .filter(|&k| of_head(k))
+                .map(|k| k as u32 / w)
+                .collect();
+            let half = (rows.first().unwrap() + rows.last().unwrap()) / 2;
+            let side = |turned: &dyn Fn(f32) -> bool| {
+                let face = |k: usize| of_head(k) && k as u32 / w >= half;
+                let on = |k: usize| face(k) && seen[k].is_some_and(|s| turned(s.normal.dot(sun)));
+                let marked: Vec<bool> = (0..seen.len()).map(on).collect();
+                mean_light(&made, &shown(&portrait_of(&s, &seen, &marked).0))
+            };
+            let (light, dark) = (side(&|d| d > 0.35), side(&|d| d < 0.05));
+            let what = format!("{}, joint {head}: light {light:?}, dark {dark:?}", s.file);
+            println!("{what}");
+            assert!(light.1 >= 60 && dark.1 >= 60, "{what}: a side is not seen");
+            if light.0 < dark.0 * FACE_LIGHT_TO_DARK {
+                fails.push(what);
+            }
+        }
+    }
+    assert!(fails.is_empty(), "{fails:#?}");
+}
+
+/// Anything but a soldier fills its frame. Its front stands whole at the left and it loses at most its rear; the first
+/// column stands inside the picture and it never leaves it at the top or the foot. The longer of the two sides of a
+/// structure that the camera sees is as wide as nine tenths of the picture or more, or the structure is as high as
+/// the picture lets it; a low one stands low, with the sky over it.
+#[test]
+fn a_portrait_of_a_vehicle_or_a_structure_fills_its_frame() {
+    use sf_data::units::Category;
+    /// Percent of the picture: the longer side of a structure (measured 92 to 106), the height of what is as high as the
+    /// picture lets it, and the box of a vehicle or a vessel in the picture's area (measured: 47 the lowest).
+    const LONG_SIDE: f32 = 90.0;
+    const HIGH: u32 = 85;
+    const VEHICLE: u32 = 40;
     let (recipe, r) = (Recipe::embedded(), upright());
     let (w, h) = r.largest();
     let (w, h) = (u32::from(w), u32::from(h));
-    let (mut seen, mut cut_off) = (0, 0);
-    for (role, file, model) in models_of(&|c| !matches!(c, Category::Infantry | Category::Object)) {
-        let drawn = silhouette(&model, &r, None, None);
-        let at = |cut| {
-            let p = finish_cut(&drawn, &r, (w, h), 100, cut).unwrap();
-            alpha_box(w, h, &p.color).unwrap()
-        };
-        let whole = at(Cut::Nothing);
-        let (x0, y0, x1, y1) = at(recipe.portrait_cut(&role, Category::Vehicle));
+    let yaw = f32::from(r.yaw_deg).to_radians();
+    let mut seen = [0; 3];
+    for s in models_of(&|c| c != Category::Infantry) {
+        let (pixels, none) = look(&s.model, &r, &[]);
+        let (p, placed) = portrait_of(&s, &pixels, &none);
+        let (x0, y0, x1, y1) = alpha_box(w, h, &p.color).unwrap();
+        let file = &s.file;
+        println!("{file}: {x0}..{x1} x {y0}..{y1}");
         assert!(x0 >= 2, "{file}: the front at {x0}");
         assert!(y0 >= 1 && y1 <= h, "{file}: {y0}..{y1}");
-        assert!(y1 - y0 >= whole.3 - whole.1, "{file}: smaller");
-        assert!(x1 + 2 >= whole.2, "{file}: ends at {x1}");
-        cut_off += usize::from(x1 == w);
-        seen += 1;
+        let high = (y1 - y0) * 100 / h;
+        assert!(x1 + 2 >= w * 9 / 10, "{file}: ends at {x1}");
+        // Low, or as high as it may be: never in the middle with empty ground before it.
+        let foot = y1 * 100 / h;
+        assert!(
+            foot + 3 >= recipe.portrait.foot_pct.into() || high >= HIGH,
+            "{file}: foot at {foot}"
+        );
+        if s.category == Category::Structure {
+            let (lo, hi) = bounds(&s.model).unwrap();
+            let long = ((hi.x - lo.x) * yaw.sin().abs()).max((hi.z - lo.z) * yaw.cos());
+            // From metres to pixels of the picture: over the drawing.
+            let view = camera(&s.model, &r, w as f32 / h as f32).unwrap();
+            let metre = view
+                .transform_vector3(Vec3::new(-yaw.sin(), 0.0, yaw.cos()))
+                .x
+                .abs();
+            let drawn = long * metre * 0.5 * w as f32;
+            let wide = drawn * placed.to.2 as f32 / (placed.from.2 - placed.from.0) as f32;
+            let wide = wide * 100.0 / w as f32;
+            println!("  longer side {wide:.0} %, {high} % high");
+            assert!(
+                wide >= LONG_SIDE || high >= HIGH,
+                "{file}: {wide} % wide, {high} % high"
+            );
+            seen[0] += 1;
+        } else {
+            let area = (x1 - x0) * (y1 - y0) * 100 / (w * h);
+            println!("  {area} % of the frame");
+            assert!(area >= VEHICLE, "{file}: {area} % of the frame");
+            seen[1] += 1;
+        }
+        seen[2] += usize::from(x1 == w);
     }
-    assert!(seen > 30 && cut_off > seen / 2, "{cut_off} of {seen}");
+    let [structures, others, cut] = seen;
+    assert!(structures >= 20 && others >= 12, "{seen:?}");
+    assert!(cut * 2 > structures + others, "{seen:?}");
+}
+
+/// The engine's shadow map lies over the whole of every model as [`draw`] shows it, so that no part of one is without
+/// its shadow; the cards have none.
+#[test]
+fn every_model_lies_in_its_shadow_map() {
+    let r = upright();
+    assert_eq!(self_shadow(&Recipe::embedded()), None);
+    let map = self_shadow(&r).expect("the portraits have one").map;
+    let (w, h) = r.largest();
+    for s in models_of(&|_| true) {
+        let (lo, hi) = bounds(&s.model).unwrap();
+        let long = (hi - lo).length();
+        let view = camera(&s.model, &r, f32::from(w) / f32::from(h)).unwrap()
+            * Mat4::from_scale(Vec3::splat(long));
+        for (x, y, z) in [r.sun_direction_pct, r.back_light.direction_pct] {
+            let way = Vec3::new(f32::from(x), f32::from(y), f32::from(z));
+            let frame = sf_render::sun_shadow::fit(view, way, (0.0, 0.0), &map);
+            for (i, m) in rest_parts(&s.model) {
+                for v in &s.model.levels[0].parts[i].mesh.vertices {
+                    let p = m.transform_point3(Vec3::from_array(v.position)) / long;
+                    let (tx, ty, depth) = frame.texel_of(p, map.size);
+                    let side = 0.0..=map.size as f32;
+                    assert!(
+                        side.contains(&tx) && side.contains(&ty) && (0.0..=1.0).contains(&depth),
+                        "{}: {tx}, {ty}, {depth}",
+                        s.file
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Normals are the mean of faces that meet flat and stay where they meet at an edge: a ridge of 40 degrees is round at
+/// 60 and an edge at 20; a corner of 90 stays an edge at both. A place without a face keeps its normal.
+#[test]
+fn a_flat_ridge_is_round_and_a_corner_stays() {
+    use sf_render::mesh::Vertex;
+    let ridge = |degrees: f32, limit: f32| {
+        let turn = degrees.to_radians();
+        // Two strips that meet in the z axis: one lies flat, one falls off to +x.
+        let (flat, slope) = (Vec3::Y, Vec3::new(turn.sin(), turn.cos(), 0.0));
+        let far = Vec3::new(turn.cos(), -turn.sin(), 0.0);
+        let faces = [
+            ([Vec3::ZERO, Vec3::NEG_X, Vec3::NEG_X + Vec3::Z], flat),
+            ([Vec3::ZERO, Vec3::NEG_X + Vec3::Z, Vec3::Z], flat),
+            ([Vec3::ZERO, Vec3::Z, far + Vec3::Z], slope),
+            ([Vec3::ZERO, far + Vec3::Z, far], slope),
+        ];
+        let corners = faces.iter().flat_map(|(at, n)| at.map(|p| (p, *n)));
+        let vertices: Vec<Vertex> = corners
+            .map(|(p, n)| Vertex::team(p.to_array(), n.to_array()))
+            .collect();
+        let mesh = MeshData {
+            indices: (0..vertices.len() as u32).collect(),
+            vertices,
+            ..MeshData::default()
+        };
+        let normals = round_normals(&mesh, limit.to_radians().cos());
+        // At the ridge, seen from both strips, and at the far side of the flat one.
+        (
+            Vec3::from_array(normals[0]),
+            Vec3::from_array(normals[6]),
+            Vec3::from_array(normals[1]),
+        )
+    };
+    let near = |a: Vec3, b: Vec3| a.distance(b) < 1e-3;
+    let slope = |d: f32| Vec3::new(d.to_radians().sin(), d.to_radians().cos(), 0.0);
+    let (a, b, far) = ridge(40.0, 60.0);
+    assert!(near(a, slope(20.0)) && near(b, slope(20.0)), "{a} {b}");
+    assert!(near(far, Vec3::Y), "{far}");
+    for (degrees, limit) in [(40.0, 20.0), (90.0, 60.0), (90.0, 20.0)] {
+        let (a, b, _) = ridge(degrees, limit);
+        assert!(
+            near(a, Vec3::Y) && near(b, slope(degrees)),
+            "{degrees}: {a} {b}"
+        );
+    }
+}
+
+/// The grain moves a pixel by at most its levels, all three channels alike, and the cards have none.
+#[test]
+fn the_grain_has_no_colour_and_the_cards_have_none() {
+    use sf_data::units::Faction::Meridian;
+    let mut r = Recipe::embedded();
+    assert_eq!(r.grade.grain, 0);
+    let mut lay = |grain: u8| {
+        r.grade.grain = grain;
+        let mut p = finish(&drawn(), &r, 240, 176, 100).unwrap();
+        stage(&mut p, &r, Meridian, ("power_plant", "a"));
+        p.color
+    };
+    let (none, some) = (lay(0), lay(2));
+    let mut moved = 0;
+    for (a, b) in none.chunks_exact(4).zip(some.chunks_exact(4)) {
+        let d: Vec<i32> = (0..3).map(|c| i32::from(b[c]) - i32::from(a[c])).collect();
+        assert!(d.iter().all(|v| v.abs() <= 3), "{d:?}");
+        // Alike but for the rounding of each channel, where none is at its end.
+        if a[..3].iter().all(|v| (8..=247).contains(v)) {
+            assert!(
+                (d[0] - d[1]).abs() <= 1 && (d[1] - d[2]).abs() <= 1,
+                "{d:?}"
+            );
+        }
+        moved += usize::from(d.iter().any(|v| *v != 0));
+    }
+    assert!(moved * 2 > none.len() / 4, "{moved}");
 }
 
 /// The cut on a drawing made by hand, a box of 40 x 30 with a head of 6 at its left: with nothing cut it is as wide

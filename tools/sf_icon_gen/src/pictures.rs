@@ -17,12 +17,17 @@
 //! is the light on the team area as drawn with a white team colour, its alpha the team coverage. The
 //! game draws the picture, then the mask tinted with the player's muted colour over it.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use sf_data::pictures::filter::resample;
 use sf_data::pictures::{Cut, Recipe};
 use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::LoadedModel;
+use sf_render::mesh::MeshData;
 use sf_render::model::{BUILTIN_MESHES, MeshId};
 use sf_render::scene::{Instance, Lighting};
+use sf_render::sun_shadow::SunShadow;
 use sf_render::{RenderError, Renderer};
 
 /// A drawing of one model at the render size: four RGBA8 images of the same view.
@@ -100,6 +105,162 @@ fn rest_parts(model: &LoadedModel) -> Vec<(usize, Mat4)> {
     world.into_iter().enumerate().collect()
 }
 
+/// The corners of the box round level 0 of `model` at rest; `None` without a vertex.
+pub fn bounds(model: &LoadedModel) -> Option<(Vec3, Vec3)> {
+    let level = model.levels.first()?;
+    let mut lo = Vec3::splat(f32::MAX);
+    let mut hi = Vec3::splat(f32::MIN);
+    for (i, m) in rest_parts(model) {
+        for v in &level.parts[i].mesh.vertices {
+            let p = m.transform_point3(Vec3::from_array(v.position));
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    (lo.x <= hi.x).then_some((lo, hi))
+}
+
+/// The shadow a model throws on itself in a picture of `recipe`: the engine's sun shadow, with a map of two metres
+/// a side for a model that [`draw`] makes one metre long. `None` = the recipe has none.
+pub fn self_shadow(recipe: &Recipe) -> Option<SunShadow> {
+    let map = sf_data::light_look::ShadowMapParams {
+        size: 2048,
+        depth_bias: 2,
+        slope_bias: 2.0,
+        normal_offset: 1.5,
+        caster_height: 2.0,
+        extent_step: 2.0,
+        blob_factor: 1.0,
+    };
+    (recipe.self_shadow_pct > 0).then(|| SunShadow {
+        strength: f32::from(recipe.self_shadow_pct) / 100.0,
+        softness: 1.0,
+        ground: None,
+        map,
+    })
+}
+
+/// `model` shaded round: in level 0 every normal is the mean of the faces that meet in its place at no more than
+/// `limit_deg` from it, each by its angle there. Where the faces meet at more, an edge stays an edge. For the
+/// pictures alone: the game draws the model as it is.
+pub fn smoothed(model: &LoadedModel, limit_deg: u8) -> LoadedModel {
+    let mut out = model.clone();
+    let Some(level) = out.levels.first_mut() else {
+        return out;
+    };
+    let least = f32::from(limit_deg).to_radians().cos();
+    for part in &mut level.parts {
+        let normals = round_normals(&part.mesh, least);
+        let mesh = Arc::make_mut(&mut part.mesh);
+        for (v, n) in mesh.vertices.iter_mut().zip(normals) {
+            v.normal = n;
+        }
+    }
+    out
+}
+
+/// The normals of [`smoothed`] for one mesh; `least` = the cosine of the largest angle.
+fn round_normals(mesh: &MeshData, least: f32) -> Vec<[f32; 3]> {
+    // A place is a cell of half a millimetre: the vertices of two faces stand in the same one.
+    let place = |p: [f32; 3]| p.map(|c| (c * 2000.0).round() as i32);
+    let mut faces: BTreeMap<[i32; 3], Vec<(Vec3, f32)>> = BTreeMap::new();
+    for t in mesh.indices.chunks_exact(3) {
+        let at = [t[0], t[1], t[2]].map(|k| mesh.vertices[k as usize].position);
+        let p = at.map(Vec3::from_array);
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        if normal == Vec3::ZERO {
+            continue;
+        }
+        for (k, corner) in at.into_iter().enumerate() {
+            let (a, b) = (p[(k + 1) % 3] - p[k], p[(k + 2) % 3] - p[k]);
+            let angle = a.angle_between(b);
+            faces
+                .entry(place(corner))
+                .or_default()
+                .push((normal, angle));
+        }
+    }
+    let round = |v: &sf_render::mesh::Vertex| {
+        let own = Vec3::from_array(v.normal);
+        let near = faces.get(&place(v.position)).into_iter().flatten();
+        let sum: Vec3 = near
+            .filter(|(n, _)| n.dot(own) >= least)
+            .map(|(n, angle)| *n * *angle)
+            .sum();
+        sum.normalize_or(own).to_array()
+    };
+    mesh.vertices.iter().map(round).collect()
+}
+
+/// The joints of the heads in the skin of the `.glb` file `glb`, in the order of its joints: each named "head" or
+/// ending in "_head" (one of a soldier, two of a crew). None for a model without a skeleton. Read from the JSON
+/// chunk, where a loaded model has no names of joints.
+pub fn head_joints(glb: &[u8]) -> Vec<u8> {
+    let Some(Ok(len)) = glb.get(12..16).map(<[u8; 4]>::try_from) else {
+        return Vec::new();
+    };
+    let end = 20 + u32::from_le_bytes(len) as usize;
+    let json = String::from_utf8_lossy(glb.get(20..end).unwrap_or_default());
+    let json: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    let after =
+        |text: &str, word: &str| text.find(word).map(|at| text[at + word.len()..].to_owned());
+    let skin = after(&json, "\"skins\":[").and_then(|s| after(&s, "\"joints\":["));
+    // The nodes of a scene are numbers, those of the file objects.
+    let (Some(skin), Some(nodes)) = (skin, after(&json, "\"nodes\":[{")) else {
+        return Vec::new();
+    };
+    // The name of every node, which may stand anywhere between its own braces but not in one inside.
+    let mut names = vec![String::new()];
+    let (mut depth, mut rest) = (1, nodes.as_str());
+    while let Some(c) = rest.chars().next() {
+        if let Some(named) = rest.strip_prefix("\"name\":\"").filter(|_| depth == 1) {
+            let name = named.split('"').next().unwrap_or_default();
+            if let Some(last) = names.last_mut() {
+                name.clone_into(last);
+            }
+            rest = &named[name.len()..];
+            continue;
+        }
+        match c {
+            '{' => {
+                depth += 1;
+                if depth == 1 {
+                    names.push(String::new());
+                }
+            }
+            '}' => depth -= 1,
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    let joints = skin.split(']').next().unwrap_or_default().split(',');
+    let name_of = |j: &str| names.get(j.parse::<usize>().ok()?);
+    (0u8..=255)
+        .zip(joints)
+        .filter(|(_, j)| name_of(j).is_some_and(|n| n == "head" || n.ends_with("_head")))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// From where to where across the drawing `width` wide with the camera `view` the heads of `model` stand: the
+/// vertices that hang on one of the joints `heads`.
+fn heads_across(model: &LoadedModel, heads: &[u8], view: Mat4, width: u32) -> Option<(f32, f32)> {
+    let mut span: Option<(f32, f32)> = None;
+    for (i, m) in rest_parts(model) {
+        let mesh = &model.levels[0].parts[i].mesh;
+        for (v, skin) in mesh.vertices.iter().zip(&mesh.skin) {
+            if heads.contains(&skin.joints[0]) {
+                let p = (view * m).project_point3(Vec3::from_array(v.position));
+                let x = (p.x + 1.0) * 0.5 * width as f32;
+                let (lo, hi) = span.unwrap_or((x, x));
+                span = Some((lo.min(x), hi.max(x)));
+            }
+        }
+    }
+    span
+}
+
 /// The view-projection that frames `model` from the recipe's three-quarter view into a target of
 /// `aspect` (width / height): orthographic, fitted to the model's vertices with a small margin.
 pub fn camera(model: &LoadedModel, recipe: &Recipe, aspect: f32) -> Option<Mat4> {
@@ -114,18 +275,7 @@ pub fn camera(model: &LoadedModel, recipe: &Recipe, aspect: f32) -> Option<Mat4>
         pitch.sin(),
         yaw.sin() * pitch.cos(),
     );
-    let mut lo = Vec3::splat(f32::MAX);
-    let mut hi = Vec3::splat(f32::MIN);
-    for &(i, m) in &parts {
-        for v in &level.parts[i].mesh.vertices {
-            let p = m.transform_point3(Vec3::from_array(v.position));
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-    }
-    if lo.x > hi.x {
-        return None;
-    }
+    let (lo, hi) = bounds(model)?;
     let centre = (lo + hi) * 0.5;
     let reach = (hi - lo).length().max(0.01);
     let view = sf_render::glam::camera::rh::view::look_at_mat4(
@@ -192,7 +342,17 @@ pub fn draw(
         .collect();
     renderer.set_scene(&[]);
     renderer.set_model_meshes(&meshes);
-    renderer.set_view_proj(view_proj);
+    // The map of the shadow is fitted to a view of metres: a model that throws one is drawn one metre long.
+    let shadow = self_shadow(recipe);
+    let long = match (&shadow, bounds(model)) {
+        (Some(_), Some((lo, hi))) => (hi - lo).length().max(0.01),
+        _ => 1.0,
+    };
+    if shadow.is_some() {
+        renderer.set_sun_shadow(shadow);
+    }
+    renderer.set_view_proj(view_proj * Mat4::from_scale(Vec3::splat(long)));
+    let small = Mat4::from_scale(Vec3::splat(1.0 / long));
     let neutral = {
         let (r, g, b) = recipe.team_neutral;
         [linear(r), linear(g), linear(b), 1.0]
@@ -205,7 +365,7 @@ pub fn draw(
                 renderer.set_mesh_instances(
                     MeshId((BUILTIN_MESHES + i) as u16),
                     &[Instance {
-                        model: m.to_cols_array_2d(),
+                        model: (small * m).to_cols_array_2d(),
                         color: team,
                     }],
                 );
@@ -409,17 +569,44 @@ pub fn finish(
     finish_cut(drawn, recipe, (width, height), top_pct, Cut::Nothing)
 }
 
+/// Where the post step laid a drawing: the part `from` of it, `(x0, y0, x1, y1)`, on the part `to` of the picture,
+/// `(x, y, width, height)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub from: (u32, u32, u32, u32),
+    pub to: (u32, u32, u32, u32),
+}
+
+impl Placed {
+    /// The column of the picture that shows the column `x` of the drawing.
+    pub fn across(&self, x: f32) -> f32 {
+        let wide = (self.from.2 - self.from.0).max(1) as f32;
+        self.to.0 as f32 + (x - self.from.0 as f32) * self.to.2 as f32 / wide
+    }
+}
+
+/// [`finish_placed`] without the place.
+pub fn finish_cut(
+    drawn: &Drawn,
+    recipe: &Recipe,
+    size: (u32, u32),
+    top_pct: u8,
+    cut: Cut,
+) -> Option<Picture> {
+    finish_placed(drawn, recipe, size, top_pct, cut).map(|(picture, _)| picture)
+}
+
 /// The post step: the model of `drawn` as a `width x height` picture with its mask. `top_pct` below
 /// 100 keeps only that top part of the model (infantry, [`Recipe::infantry_top_pct`]), standing on
 /// the picture's lower edge, without the ground shadow. A model that is wider than the picture may lose what
 /// `cut` says at its sides; it runs on to the picture's edge there. `None` when the drawing shows no model.
-pub fn finish_cut(
+pub fn finish_placed(
     drawn: &Drawn,
     recipe: &Recipe,
     (width, height): (u32, u32),
     top_pct: u8,
     cut: Cut,
-) -> Option<Picture> {
+) -> Option<(Picture, Placed)> {
     let l = layers(drawn, recipe.mask_threshold);
     let flat: Vec<u8> = l.color.iter().flatten().copied().collect();
     let (x0, y0, x1, mut y1) = alpha_box(l.width, l.height, &flat)?;
@@ -495,10 +682,13 @@ pub fn finish_cut(
     let oy = if cropped {
         u64::from(height) - out_h
     } else {
-        // Over the middle, with a row above it for its rim.
+        // Over the middle, with a row above it for its rim; a low one further down where the recipe has a place for
+        // its foot.
+        let foot = u64::from(height) * u64::from(recipe.foot_pct) / 100;
         ((u64::from(height) - out_h - shadow_room) / 2)
             .saturating_sub(raise)
             .max(2)
+            .max(foot.saturating_sub(out_h))
     };
     let mut area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
     let mut color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
@@ -513,12 +703,17 @@ pub fn finish_cut(
     let mask = soft_mask(&mask, &color, width as usize);
     desaturate(&mut color, recipe.saturation_pct);
     rim_and_shadow(width, height, &mut color, recipe, !cropped);
-    Some(Picture {
+    let picture = Picture {
         width,
         height,
         color,
         mask,
-    })
+    };
+    let placed = Placed {
+        from: (x0, y0, x1, y1),
+        to: area,
+    };
+    Some((picture, placed))
 }
 
 /// How far to the right a soldier has to move so that the sign of his role covers nothing of him: he holds his weapon out to
@@ -956,9 +1151,11 @@ pub fn stage(
             }
         }
     }
-    // Sharper: what a pixel has over the mean of its 3 x 3 (1 2 1 each way), `sharpen_pct` of it more.
+    // Sharper: what a pixel has over the mean of its 3 x 3 (1 2 1 each way), `sharpen_pct` of it more. Then the
+    // grain, which has no colour.
     for y in 0..h {
         for x in 0..w {
+            let speck = (hash(x as i64, y as i64, seed ^ 0x67) - 2048) * i64::from(g.grain) / 128;
             for (c, &v) in flat[y * w + x].iter().enumerate() {
                 let mut mean = 0;
                 for (dy, wy) in [(0usize, 1i64), (1, 2), (2, 1)] {
@@ -968,7 +1165,7 @@ pub fn stage(
                         mean += flat[sy * w + sx][c] * wx * wy;
                     }
                 }
-                let v = v + (v - mean / 16) * i64::from(g.sharpen_pct) / 100;
+                let v = v + (v - mean / 16) * i64::from(g.sharpen_pct) / 100 + speck;
                 pic.color[(y * w + x) * 4 + c] = ((v + 8) / 16).clamp(0, 255) as u8;
             }
             pic.color[(y * w + x) * 4 + 3] = 255;
@@ -1123,7 +1320,6 @@ pub fn generate(
     let lights = sf_data::light_look::LightLook::parse(&lights_text)?;
     let light = p::light_text(&recipe, &lights)?;
     let preset = lights.preset(&recipe.light).expect("light_text found it");
-    let lighting = picture_lighting(&recipe, &preset.light);
     let defs = sf_data::units::UnitDefs::load(&assets.join("config"), assets)
         .map_err(|e| e.to_string())?;
     // The cards and the portraits: the same steps with another camera, size and cut.
@@ -1139,11 +1335,15 @@ pub fn generate(
         if only.is_some_and(|o| !o.split(',').any(|o| o == w.file)) {
             continue;
         }
-        let model = sf_render::glb::load_glb_file(
-            &assets.join(&w.model),
-            &sf_render::glb::AxisConvention::ENGINE,
-        )
-        .map_err(|e| format!("{}: {e:?}", w.model))?;
+        let path = assets.join(&w.model);
+        let model = sf_render::glb::load_glb_file(&path, &sf_render::glb::AxisConvention::ENGINE)
+            .map_err(|e| format!("{}: {e:?}", w.model))?;
+        let figure = w.category == sf_data::units::Category::Infantry;
+        let heads = match figure {
+            true => head_joints(&std::fs::read(&path).map_err(|e| format!("{}: {e}", w.model))?),
+            false => Vec::new(),
+        };
+        let mut focus_pct = recipe.portrait.front_focus_pct;
         let mut files = Vec::new();
         let mut boxes = Vec::new();
         let top = recipe.crop_pct(&w.role, w.category);
@@ -1161,15 +1361,21 @@ pub fn generate(
         };
         let cut = recipe.portrait_cut(&w.role, w.category);
         for (r, cut) in [(&recipe, Cut::Nothing), (&upright, cut)] {
+            let lighting = picture_lighting(r, &preset.light);
+            let round = (figure && r.smooth_deg > 0).then(|| smoothed(&model, r.smooth_deg));
             let drawn = {
                 let mut renderer = screen(r)?;
-                draw(&mut renderer, &model, r, lighting).map_err(|e| e.to_string())?
+                draw(&mut renderer, round.as_ref().unwrap_or(&model), r, lighting)
+                    .map_err(|e| e.to_string())?
             };
             let top = r.crop_pct(&w.role, w.category);
             for &(sw, sh) in &r.sizes {
                 let size = (u32::from(sw), u32::from(sh));
-                let mut pic = finish_cut(&drawn, r, size, top, cut)
+                let (mut pic, placed) = finish_placed(&drawn, r, size, top, cut)
                     .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
+                if (sw, sh) == recipe.portrait.size {
+                    focus_pct = focus_of(&model, r, &heads, &placed).unwrap_or(focus_pct);
+                }
                 let cut_out = alpha_box(pic.width, pic.height, &pic.color);
                 stage(&mut pic, r, w.faction, (&w.role, &w.file));
                 if let Some(img) = icon.as_ref().filter(|_| r.glyph_pct > 0) {
@@ -1200,12 +1406,23 @@ pub fn generate(
                 file: w.file,
                 inputs: p::hash_text(hash),
                 pngs,
+                focus_pct,
             },
             files,
             boxes,
         });
     }
     Ok(out)
+}
+
+/// The middle of the heads of `model` in the portrait of `recipe` that the post step laid as `placed`, percent from
+/// the left; `None` without a head.
+fn focus_of(model: &LoadedModel, recipe: &Recipe, heads: &[u8], placed: &Placed) -> Option<u8> {
+    let (w, h) = render_size(recipe);
+    let view = camera(model, recipe, w as f32 / h as f32)?;
+    let (lo, hi) = heads_across(model, heads, view, w)?;
+    let middle = placed.across((lo + hi) * 0.5) * 100.0 / f32::from(recipe.largest().0);
+    Some(middle.round().clamp(0.0, 100.0) as u8)
 }
 
 /// The text of `pictures.ron` for `entries`.
@@ -1215,18 +1432,20 @@ pub fn manifest_text(entries: &[sf_data::pictures::Entry]) -> String {
          // `cargo run -p sf_icon_gen -- --pictures`; do not edit by hand. `inputs` is the hash of what the\n\
          // picture was made from (the model, the images it names, recipe.ron, the light preset and the\n\
          // crop); `pngs` the hash of each file as written, the cards' sizes and then the portrait's:\n\
-         // sf_asset_check fails when either no longer matches the files.\n(\n    pictures: [\n",
+         // sf_asset_check fails when either no longer matches the files. `focus_pct`: where across the\n\
+         // portrait the head or the front is, for a frame narrower than the picture.\n(\n    pictures: [\n",
     );
     for e in entries {
         let pngs: Vec<String> = e.pngs.iter().map(|h| format!("\"{h}\"")).collect();
         s.push_str(&format!(
-            "        (role: \"{}\", faction: {:?}, model: \"{}\", file: \"{}\", inputs: \"{}\", pngs: [{}]),\n",
+            "        (role: \"{}\", faction: {:?}, model: \"{}\", file: \"{}\", inputs: \"{}\", pngs: [{}], focus_pct: {}),\n",
             e.role,
             e.faction,
             e.model,
             e.file,
             e.inputs,
-            pngs.join(", ")
+            pngs.join(", "),
+            e.focus_pct
         ));
     }
     s.push_str("    ],\n)\n");

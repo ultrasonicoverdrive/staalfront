@@ -25,6 +25,10 @@ const MAX_SATURATION: u32 = 380;
 /// (power_plant_meridian); the soft edge of the mask takes about a pixel round a small area (300 before).
 const MIN_TEAM_PX: u32 = 250;
 
+/// The FNV-1a hash of the hashes of the 47 cards (the first of `pngs`, in the order of `pictures.ron`). It moves when a
+/// card does: a change to the portraits alone leaves it.
+const CARDS_PIN: &str = "588d8fa2e7716356";
+
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
@@ -116,6 +120,17 @@ fn every_picture_reads_as_its_role() {
         }
     }
     assert!(fails.is_empty(), "{fails:#?}");
+}
+
+/// The cards of the build menu are the ones that were accepted, to the pixel. That each file has the hash of its entry
+/// is the asset check's.
+#[test]
+fn the_cards_are_the_accepted_ones() {
+    use sf_data::pictures::{file_hash, hash_text};
+    let made = Manifest::embedded();
+    let all: String = made.pictures.iter().map(|e| e.pngs[0].as_str()).collect();
+    assert_eq!(made.pictures.len(), 47);
+    assert_eq!(hash_text(file_hash(all.as_bytes())), CARDS_PIN);
 }
 
 /// Every size of the recipe is there for every picture, and no two pictures are the same (each
