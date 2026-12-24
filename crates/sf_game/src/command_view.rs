@@ -6,7 +6,7 @@ use sf_data::hud_look::Commands as Sizes;
 use sf_ui::{Cut, Rect, Ui};
 
 use crate::command_bar::{CommandBar, CommandButton, CommandItem, short_key, tooltip_lines};
-use crate::hud_material::{measure, middle, shipped as material, stamp, write, write_in};
+use crate::hud_material::{measure, middle, shipped as material, stamp, write, write_flat};
 use crate::sidebar_view::{button_look, draw_foot, shipped_look as sidebar_look};
 
 /// Where the buttons of a plate stand: rows of equal cells.
@@ -124,20 +124,26 @@ fn draw_button(
     let mut x = rect.x + (rect.w - sign) * 0.5;
     let mut key_fits = key_x >= rect.x + inset;
     if top + 1.0 < key_h {
-        let aside = x.min(key_x - sign);
+        let aside = x.min(key_x - sign - (inset * 0.5).round());
         key_fits &= aside >= rect.x + 1.0;
         x = if key_fits { aside } else { x };
     }
     let at = Rect::new(x.round(), (rect.y + top).round(), sign, sign);
-    stamp(ui, item.what.sign(), at, ink);
-    if let Some((name, (_, h))) = label {
-        let row = Rect::new(rect.x, at.bottom() + gap, rect.w, h);
-        write_in(ui, row, name, label_px, ink);
+    // One that is off lies flat: no dark line under its sign and its texts.
+    match item.live {
+        true => stamp(ui, item.what.sign(), at, ink),
+        false => ui.sign(item.what.sign(), at, ink),
+    }
+    let put = if item.live { write } else { write_flat };
+    if let Some((name, size)) = label {
+        let row = Rect::new(rect.x, at.bottom() + gap, rect.w, size.1);
+        let x = rect.x + (rect.w - size.0) * 0.5;
+        put(ui, middle(row, x, size), name, label_px, ink);
     }
     if let Some(key) = key.filter(|_| key_fits) {
         let ink = if item.live { m.ink.dim } else { m.ink.off };
         let row = Rect::new(key_x, rect.y + (inset * 0.5).round(), key_w, key_h);
-        write(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
+        put(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
     }
     if item.aiming || item.set {
         draw_foot(ui, rect.inset(scale.round().max(1.0)), scale);
@@ -173,7 +179,7 @@ pub fn tooltip(ui: &mut Ui, item: &CommandItem, button: Rect, plate: Rect, scale
     ui.painted(Rect::new(x, y, w, h), &m.tooltip, Cut::None);
     let mut line = y + pad;
     for (text, size, ink, _, h) in rows {
-        write(ui, (x + pad, line), &text, size, ink);
+        write_flat(ui, (x + pad, line), &text, size, ink);
         line += h;
     }
 }

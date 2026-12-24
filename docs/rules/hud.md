@@ -175,7 +175,7 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 * **Ways out** (`an_aim_is_left_in_every_way_without_an_order`†): a right click, which orders nothing, Esc, the same button, another selection, a mode of the rail, a structure to build. A loss among the selected does not end it, the last one does
   (`an_aim_ends_with_another_selection_and_not_with_a_loss`†).
 * **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`†).
-* **Off** is a flat plate with a dark sign in the same place, and the tooltip says why. That a rally point is set is a bright foot under its button.
+* **Off** is a flat plate with a dark sign in the same place, without the dark line under it, and the tooltip says why. That a rally point is set is a bright foot under its button.
 * **The tooltip** has the name, how the same is done without the button (with the player's own key) and the reason when it is off. It stands over the plate and covers no button.
 * **Where they stand.** Beside a group's cards and under one unit's words three by two, under a factory's queue four in a row; the unit on offer stands beside the factory's status then. Beside a group the cards get narrower, so
   that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the row with the unit on offer, then the buttons; the keys work as ever.

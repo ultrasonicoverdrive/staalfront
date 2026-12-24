@@ -180,6 +180,8 @@ struct OnePlan {
     rows: [Vec<Row>; 2],
     /// The width of the words, and of the whole plate.
     words_w: f32,
+    /// The width of the name and the bar, which stand over buttons right of the words.
+    name_w: f32,
     plate_w: f32,
     /// The command buttons: at the foot of the words, or with [`units_at_factory`] right of them.
     buttons: Option<Grid>,
@@ -258,7 +260,7 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
     };
     let room = whole - aside.map_or(0.0, |g| g.width() + d.px(c.beside_px));
     let name_w = measure(ui, &sentence(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
-    if room <= 0.0 || (picture.is_some() && name_w > room) {
+    if room <= 0.0 || (picture.is_some() && name_w > whole) {
         return None;
     }
     let rows = [
@@ -321,6 +323,7 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         picture,
         rows,
         words_w,
+        name_w: plate_w - beside - side,
         plate_w,
         buttons: aside.or_else(|| widest.and_then(|_| grid(words_w))),
     })
@@ -394,10 +397,11 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
 
     // The name left, the health figures right, on one line; the bar under them.
     let (name_px, text_px) = (d.text(s.name_px), d.text(s.text_px));
-    let room = (w - health_room(ui, one, d)).max(0.0);
+    let head_w = plan.name_w;
+    let room = (head_w - health_room(ui, one, d)).max(0.0);
     let name = ui.shorten_in(FACE, &sentence(&one.name), name_px, room);
     let (_, name_h) = measure(ui, &name, name_px);
-    let line = Rect::new(x, at.y + d.px(s.name_at_px), w, name_h);
+    let line = Rect::new(x, at.y + d.px(s.name_at_px), head_w, name_h);
     let colour = match &one.other {
         Some(other) if other.hostile => m.ink.rust,
         _ => m.ink.bone,
@@ -409,7 +413,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
         let to = middle(line, line.right() - max_w - hp_w, (hp_w, h));
         write(ui, to, &hp, text_px, m.ink.bone);
         write(ui, (to.0 + hp_w, to.1), &max, text_px, m.ink.dim);
-        let rect = Rect::new(x, at.y + d.px(s.bar_at_px), w, d.px(s.bar_px).max(1.0));
+        let rect = Rect::new(x, at.y + d.px(s.bar_at_px), head_w, d.px(s.bar_px).max(1.0));
         let permille = selection_panel::permille(u64::from(v.0), u64::from(v.1));
         let parts = segments(v.1, s.segment_hp, s.segments_max);
         bar(ui, rect, permille, d.health(permille), parts);
@@ -580,7 +584,9 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     let header = ui.shorten_in(FACE, &header, header_px, area.w - 2.0 * pad);
     let cards = places as f32 * (card.0 + gap) - gap;
     let w = (cards + taken).max(measure(ui, &header, header_px).0) + 2.0 * pad;
-    let at = plate(ui, area, w.max(d.px(s.unit_px.0)), d);
+    // Beside the buttons the plate is no wider than its content, so no gap opens before them.
+    let least = grid.map_or(d.px(s.unit_px.0), |_| 0.0);
+    let at = plate(ui, area, w.max(least), d);
     let line = (at.x + pad, at.y + d.px(s.name_at_px));
     write(ui, line, &header, header_px, m.ink.bone);
     let place = |i: usize| {

@@ -2043,6 +2043,35 @@ mod tests {
             println!("{size:?}: {quads} quads");
             assert!(quads < 1000, "{size:?}: {quads}");
             assert!(quads > 500, "{size:?}: {quads}");
+            // With the command buttons, live and off, the pointer on one (its tooltip).
+            for (name, panel) in [
+                (
+                    "unit",
+                    Panel::One(one("light tank", Some((900, 1000)), Some("moving"))),
+                ),
+                ("group", kinds(6)),
+                ("factory", factory(5)),
+            ] {
+                for live in [true, false] {
+                    let stats = || with_buttons(panel.clone(), live);
+                    run(&mut hud, size, 1.0, UiInput::default(), stats());
+                    let slot = hud.layout().unwrap().selection_slot.unwrap();
+                    let look = match live {
+                        true => &material().button,
+                        false => &material().button_dead,
+                    };
+                    let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                    let at = hud.ui.boxes_of(look).into_iter().find(inside).unwrap();
+                    let input = UiInput {
+                        cursor: Some(at.center()),
+                        ..UiInput::default()
+                    };
+                    run(&mut hud, size, 1.0, input, stats());
+                    let quads = hud.ui.draw_list().quad_count();
+                    println!("{size:?}: {quads} quads, {name}, live {live}");
+                    assert!(quads < 1000, "{size:?} {name}: {quads}");
+                }
+            }
         }
     }
 
