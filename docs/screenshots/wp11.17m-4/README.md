@@ -7,3 +7,5 @@ team colour is red in both.
 * `cards_<side>_before`, `cards_<side>_after`: the masters of `assets/ui/pictures` with a red team colour laid over them, on `main` and here.
 * `hud_<side>_1920x1080`, `hud_<side>_1366x768`: the whole HUD. `hud_<side>_scale2`: the same at 1920 x 1080 with a UI scale of 2.
 * `decks`: the four decks cut out, at 1920 x 1080 (above, enlarged) and 1366 x 768.
+* `queue_percent_80`: the selection panel at 1366 x 768 with the front of the queue at 80 %, being built (above) and waiting for credits (below), three times enlarged.
+* `swimming_trucks`: the masters of the two that swim, three times enlarged, without a team colour.

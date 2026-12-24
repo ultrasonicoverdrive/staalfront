@@ -141,8 +141,8 @@ impl Run {
     }
 }
 
-/// The guard on the dearest deck: MEASURED_TODO. The guard of 600 is that of a deck at rest.
-const MOST: usize = 700;
+/// The guard on the dearest deck: 660 measured, the tooltip included. The guard of 600 is that of a deck at rest.
+const MOST: usize = 680;
 
 #[test]
 fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
@@ -158,7 +158,7 @@ fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
     );
     assert_eq!(qa, qb);
     // The deck with its frame, the credits as lamp figures, four tabs and three buttons with their text and
-    // ten items with a picture, a name in full, a price and a bar: 516 quads (WP11.17m-2; 500 was the limit
+    // ten items with a picture, a name in full and a price: 483 quads (516 while each price had a shadow; 500 was the limit
     // while the names were short).
     let most = dearest(&small);
     println!("{qa} quads, at most {most}");

@@ -519,7 +519,12 @@ mod tests {
     fn no_mark_jumps_when_two_change_their_order() {
         let crowd = |step: u32| {
             let mut all: Vec<(usize, (f32, f32))> = (0..40)
-                .map(|i| (i, (20.0 + (i * 7 % 10) as f32 * 0.9, 20.0 + i as f32 * 0.07)))
+                .map(|i| {
+                    (
+                        i,
+                        (20.0 + (i * 7 % 10) as f32 * 0.9, 20.0 + i as f32 * 0.07),
+                    )
+                })
                 .collect();
             all[4].1.0 += 0.45;
             all[4].1.1 += step as f32 * 0.05;

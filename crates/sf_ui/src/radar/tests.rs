@@ -233,7 +233,9 @@ fn measure_the_painter() {
         let states = vec![FOG; 128 * 128];
         let fog = best(Box::new(|| drop(Fog::new((128, 128), &states))));
         let f = Fog::new((128, 128), &states);
-        let whole = best(Box::new(|| p.paint(&look, Some(&f), &[p.whole()], &mut out)));
+        let whole = best(Box::new(|| {
+            p.paint(&look, Some(&f), &[p.whole()], &mut out)
+        }));
         let cell = best(Box::new(|| {
             p.paint(&look, Some(&f), &[p.part_of(50, 50)], &mut out)
         }));

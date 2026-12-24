@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (5, "4e7f057bc64b0e6a");
+const SOURCE_PIN: (u32, &str) = (5, "531b42291c38ca5c");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -330,16 +330,22 @@ fn a_vessel_lies_in_the_water() {
     let (w, g) = (mean(&sea, foot), mean(&land, foot));
     let blue = |c: [i64; 3]| c[2] - c[0];
     assert!(blue(w) > blue(g) + 10, "sea {w:?}, ground {g:?}");
-    // The rows at the waterline are lighter than the same without foam.
+    // A row at the waterline is much lighter than the same without foam, and the rows under it less and less: the
+    // foam fades into the water.
     let draft = Recipe::embedded().scene.draft_of("gunboat").unwrap() as u32;
     let mid = (x0 + x1) / 2;
-    let line = (mid - 30, y1 - draft - 1, mid + 30, y1 - draft + 2);
     let mut calm = Recipe::embedded();
     calm.scene.hull.foam_pct = 0;
     let mut bare = before.clone();
     stage(&mut bare, &calm, Veyran, ("gunboat", "a"));
-    let (foam, none) = (mean(&sea, line)[1], mean(&bare, line)[1]);
-    assert!(foam > none + 12, "foam {foam}, without {none}");
+    let gain: Vec<i64> = (y1 - draft - 8..y1 + 2)
+        .map(|y| (mid - 30, y, mid + 30, y + 1))
+        .map(|row| mean(&sea, row)[1] - mean(&bare, row)[1])
+        .collect();
+    println!("the foam row by row: {gain:?}");
+    let top = (0..gain.len()).max_by_key(|&i| gain[i]).unwrap();
+    assert!(gain[top] > 30, "{gain:?}");
+    assert!(gain[top..].windows(2).all(|p| p[1] <= p[0] + 2), "{gain:?}");
     let beside = mean(&sea, (x1 + 2, y1 - 14, x1 + 10, y1 - 4))[1];
     let left = mean(&sea, (x0 - 10, y1 - 14, x0 - 2, y1 - 4))[1];
     assert!(

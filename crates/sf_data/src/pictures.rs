@@ -365,10 +365,14 @@ impl Recipe {
         let g = &r.scene;
         let horizons = g.horizons_pct.iter().all(|h| (10..=80).contains(h));
         if !horizons || g.mist_pct > 100 || g.vignette_pct > 100 {
-            return Err("scene: horizons_pct 10..=80, mist_pct and vignette_pct at most 100".into());
+            return Err(
+                "scene: horizons_pct 10..=80, mist_pct and vignette_pct at most 100".into(),
+            );
         }
         if g.suns_pct.iter().any(|s| s.0 > 50 || s.1 > 10) {
-            return Err("scene: suns_pct at most 50 from the left (the shadows lean right), 10 up".into());
+            return Err(
+                "scene: suns_pct at most 50 from the left (the shadows lean right), 10 up".into(),
+            );
         }
         let k = &g.hull;
         if k.tuft_px.0 == 0 || k.tuft_px.1 == 0 {
