@@ -113,7 +113,7 @@ fn what_a_screen_of_grass_costs() {
             r.set_grade(*grades.preset(&p.grade).unwrap());
             r.set_sun_shadow(Some(SunShadow::from_params(&p.shadow, &lights.shadow_map)));
             r.set_haze_light(p.haze);
-            let mut cam = Camera::new(cfg.clone(), 1920, 1080);
+            let mut cam = Camera::new(cfg, 1920, 1080);
             cam.set_zoom(*zoom);
             cam.set_focus(focus);
             r.set_view_proj(cam.view_proj());
