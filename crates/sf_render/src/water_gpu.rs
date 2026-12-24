@@ -29,6 +29,8 @@ struct WaterParams {
     foam: [f32; 4],
     fronts: [f32; 4],
     frame: WaterFrame,
+    edge: [f32; 4],
+    wet: [f32; 4],
 }
 
 impl WaterParams {
@@ -41,7 +43,7 @@ impl WaterParams {
         Self {
             deep: linear(look.deep, 1.0 / look.deep_m),
             shallow: linear(look.shallow, look.edge_cover),
-            body: [1.0 / look.cover_m, look.murk, 1.0 / look.murk_m, 0.0],
+            body: [1.0 / look.cover_m, look.murk, 1.0 / look.murk_m, 1.0 / look.full_sun],
             waves: [
                 1.0 / look.ripple.tile_m,
                 look.ripple.slope * SLOPE_SPAN,
@@ -68,6 +70,13 @@ impl WaterParams {
                 look.fronts.share,
             ],
             frame,
+            edge: [
+                look.edge.soft_m,
+                look.edge.light,
+                1.0 / look.edge.light_m,
+                look.sky.grey,
+            ],
+            wet: [look.edge.wet_m, look.edge.wet, 0.0, 0.0],
         }
     }
 }

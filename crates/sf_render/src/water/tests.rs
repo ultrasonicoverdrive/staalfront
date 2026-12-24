@@ -16,6 +16,14 @@ fn the_shipped_water_is_pinned() {
         deep_m: 9.0,
         edge_cover: 1.0,
         cover_m: 1.6,
+        edge: Edge {
+            soft_m: 0.125,
+            light: 0.6,
+            light_m: 1.2,
+            wet_m: 0.35,
+            wet: 0.45,
+        },
+        full_sun: 0.6,
         murk: 0.20,
         murk_m: 53.0,
         ripple: Waves {
@@ -37,6 +45,7 @@ fn the_shipped_water_is_pinned() {
         sky: Sky {
             base: 0.03,
             gain: 0.45,
+            grey: 0.6,
         },
         glint: Glint {
             roughness: 0.32,
@@ -66,6 +75,13 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("deep_m: 9.0", "deep_m: 13.0", "deep_m"),
         ("edge_cover: 1.0", "edge_cover: 1.1", "edge_cover"),
         ("cover_m: 1.6", "cover_m: 0.0", "cover_m"),
+        ("(soft_m: 0.125", "(soft_m: 1.5", "edge.soft_m"),
+        ("light: 0.6", "light: 1.6", "edge.light"),
+        ("light_m: 1.2", "light_m: 0.0", "edge.light_m"),
+        ("wet_m: 0.35", "wet_m: 0.6", "edge.wet_m"),
+        ("wet: 0.45", "wet: 1.1", "edge.wet"),
+        ("full_sun: 0.6", "full_sun: 0.0", "full_sun"),
+        ("grey: 0.6", "grey: 1.1", "sky.grey"),
         ("murk: 0.20", "murk: 0.9", "murk"),
         ("murk_m: 53.0", "murk_m: 1.0", "murk_m"),
         ("(tile_m: 9.0", "(tile_m: 0.5", "ripple.tile_m"),

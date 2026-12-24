@@ -41,12 +41,25 @@ pub struct Drift {
 }
 
 /// The sky in the water, as a share of the sky light: `base` everywhere, `gain` times how low the mirrored ray points,
-/// squared.
+/// squared; `grey` is how much of its colour it loses (0 = the ambient colour, 1 = grey).
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sky {
     pub base: f32,
     pub gain: f32,
+    pub grey: f32,
+}
+
+/// The edge of the water: half its softness, the share of its light that the water keeps there and the metres over which it gets
+/// the rest back, and the wet line on the bank beside it: its width and how dark it is.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    pub soft_m: f32,
+    pub light: f32,
+    pub light_m: f32,
+    pub wet_m: f32,
+    pub wet: f32,
 }
 
 /// The sun on the ripples: how rough one facet is, its strength, the most light it may add, and the metres under a pixel
@@ -91,6 +104,9 @@ pub struct WaterLook {
     /// How much of the bed the water hides at its edge, and the distance from which it hides all of it.
     pub edge_cover: f32,
     pub cover_m: f32,
+    pub edge: Edge,
+    /// The height of the sun (the sine of its angle) from which the waves take its light with all of their slope.
+    pub full_sun: f32,
     /// Slow patches of lighter and darker water: how much and how large.
     pub murk: f32,
     pub murk_m: f32,
@@ -116,6 +132,12 @@ impl WaterLook {
         within("deep_m", self.deep_m, 0.5, crate::water_map::FAR_M)?;
         within("edge_cover", self.edge_cover, 0.0, 1.0)?;
         within("cover_m", self.cover_m, 0.1, crate::water_map::FAR_M)?;
+        within("edge.soft_m", self.edge.soft_m, 0.0, 1.0)?;
+        within("edge.light", self.edge.light, 0.0, 1.0)?;
+        within("edge.light_m", self.edge.light_m, 0.1, 12.0)?;
+        within("edge.wet_m", self.edge.wet_m, 0.0, 0.5)?;
+        within("edge.wet", self.edge.wet, 0.0, 1.0)?;
+        within("full_sun", self.full_sun, 0.05, 1.0)?;
         within("murk", self.murk, 0.0, 0.8)?;
         within("murk_m", self.murk_m, 8.0, 400.0)?;
         for (name, w) in [("ripple", self.ripple), ("swell", self.swell)] {
@@ -128,6 +150,7 @@ impl WaterLook {
         within("drift.direction_deg", self.drift.direction_deg, 0.0, 360.0)?;
         within("sky.base", self.sky.base, 0.0, 1.0)?;
         within("sky.gain", self.sky.gain, 0.0, 2.0)?;
+        within("sky.grey", self.sky.grey, 0.0, 1.0)?;
         within("glint.roughness", self.glint.roughness, 0.1, 1.0)?;
         within("glint.strength", self.glint.strength, 0.0, 10.0)?;
         within("glint.max", self.glint.max, 0.0, GLINT_LIMIT)?;
@@ -328,6 +351,9 @@ pub fn open_water(
     let depth = depth * depth * (3.0 - 2.0 * depth);
     let sun = (-light.direction).normalize_or_zero();
     let a2 = look.glint.roughness.powi(4);
+    let of_slope = (sun.y / look.full_sun).clamp(0.0, 1.0).powi(2);
+    let grey = Vec3::splat(light.ambient.dot(Vec3::new(0.3, 0.59, 0.11)));
+    let haze = light.ambient.lerp(grey, look.sky.grey);
     let mut out = Vec::new();
     for y in (0..TILE_SIDE).step_by(step) {
         for x in (0..TILE_SIDE).step_by(step) {
@@ -337,10 +363,12 @@ pub fn open_water(
             let s = tilt(small) * look.ripple.slope + tilt(large) * look.swell.slope;
             let n = Vec3::new(-s.x, 1.0, -s.y).normalize();
             let murk = 1.0 + look.murk * (2.0 * slow - 1.0);
-            let body = shallow.lerp(deep, depth) * murk * light.lit(n);
+            let facing = sun.y.max(0.0) * (1.0 - of_slope) + n.dot(sun).max(0.0) * of_slope;
+            let lit = light.ambient_for(n.y) + light.color * facing;
+            let body = shallow.lerp(deep, depth) * murk * lit;
             let mirrored = 2.0 * n.dot(to_eye) * n - to_eye;
             let low = 1.0 - mirrored.y.clamp(0.0, 1.0);
-            let sky = light.ambient * (look.sky.base + look.sky.gain * low * low);
+            let sky = haze * (look.sky.base + look.sky.gain * low * low);
             let glint = (sun_specular(n, to_eye, sun, a2, WATER_F0) * look.glint.strength)
                 .min(look.glint.max);
             out.push(body + sky + light.color * (glint / light.color.max_element().max(1.0)));

@@ -185,7 +185,8 @@ struct WaterParams {
     // edge hides.
     deep: vec4<f32>,
     shallow: vec4<f32>,
-    // 1 / the metres over which it comes to hide all of the bed, the slow light and dark, 1 / its size (m).
+    // 1 / the metres over which it comes to hide all of the bed, the slow light and dark, 1 / its size (m), 1 / the height of the
+    // sun from which the waves take its light with all of their slope.
     body: vec4<f32>,
     // The ripples and the swell: 1 / the metres of a repeat of the tile, and the slope a full channel stands for.
     waves: vec4<f32>,
@@ -200,6 +201,10 @@ struct WaterParams {
     flow: vec4<f32>,
     jump: vec4<f32>,
     drift: vec4<f32>,
+    // The edge: half its softness (m), what is left of the light at it, 1 / the metres over which that is made up, how grey the
+    // sky in the water is. The wet line on the bank: its width (m) and how dark.
+    edge: vec4<f32>,
+    wet: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -410,9 +415,6 @@ fn vs_main(in: VertexIn) -> VertexOut {
     return out;
 }
 
-// How much of its colour the sky in the water loses (0 = the ambient colour, 1 = grey). An engine constant of the look.
-const SKY_GREY: f32 = 0.6;
-
 // The slope of a layer of waves from its texel.
 fn slope_of(texel: vec4<f32>, full: f32) -> vec2<f32> {
     return (texel.rg * 255.0 - vec2<f32>(128.0)) / 127.0 * full;
@@ -492,8 +494,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let wander = 0.65 * (value_noise(skew * 0.29 + 3.0 * warp) - 0.5) + 0.35 * (value_noise(skew * 1.3 + 5.0 * warp) - 0.5);
     // It only reaches out over the bank, never back off the bed: where the bed is still water-coloured nothing of it may show.
     out_m = out_m + (0.6 + 1.1 * wander) * (1.0 - smoothstep(1.0, 3.0, out_m));
-    let covers = smoothstep(-0.25 - px, 0.25 + px, out_m);
-    if (covers <= 0.0) {
+    let soft = water.edge.x + 0.5 * px;
+    let covers = smoothstep(-soft, soft, out_m);
+    // The bank is wet and dark along the water, on a narrow line that ends as sharply as the water does.
+    let wet = water.wet.y * (1.0 - covers) * smoothstep(-water.wet.x - soft, -water.wet.x + soft, out_m);
+    if (covers + wet <= 0.0) {
         discard;
     }
 
@@ -530,7 +535,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
     let sun_vis = ground_visibility(world, vec3<f32>(0.0, 1.0, 0.0), in.clip.xy);
-    let lit = ambient + globals.light_color.rgb * (max(dot(n, sun), 0.0) * sun_vis);
+    // Under a low sun the waves would stand out like dents in metal, their far sides lit by the blue sky alone: there the light
+    // takes less of their slope.
+    let share_of_slope = clamp(sun.y * water.body.w, 0.0, 1.0);
+    let facing = mix(max(sun.y, 0.0), max(dot(n, sun), 0.0), share_of_slope * share_of_slope);
+    let lit = ambient + globals.light_color.rgb * (facing * sun_vis);
     var color = albedo * lit;
 
     // The lines of foam run in towards the shore, one behind the other, torn as the shore is.
@@ -557,7 +566,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let low = 1.0 - clamp(reflect(-v, n).y, 0.0, 1.0);
     // The sky it mirrors is a hazy grey: the ambient light with most of its colour taken out.
-    let haze = mix(globals.ambient.rgb, vec3<f32>(dot(globals.ambient.rgb, vec3<f32>(0.3, 0.59, 0.11))), SKY_GREY);
+    let haze = mix(globals.ambient.rgb, vec3<f32>(dot(globals.ambient.rgb, vec3<f32>(0.3, 0.59, 0.11))), water.edge.w);
     color = color + haze * ((water.sky.x + water.sky.y * low * low) * (1.0 - foam));
     let fine = 1.0 - smoothstep(0.3, 1.0, px * water.glint.w);
     if (seen_from && fine > 0.0) {
@@ -569,8 +578,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (deck.outside < params.deck_post.w) {
         color = color * (1.0 - params.deck_post.z * (1.0 - smoothstep(0.0, params.deck_post.w, deck.outside)));
     }
-    // A darker wet band of mud at the edge that fades out into the water.
-    color = color * mix(0.6, 1.0, smoothstep(0.0, 1.2, max(out_m, 0.0)));
+    // Darker at the edge, fading out into the water.
+    color = color * mix(water.edge.y, 1.0, smoothstep(0.0, 1.0, max(out_m, 0.0) * water.edge.z));
+    // What lies over the bed: the water, and beside it the black of the wet line. Mixed before the fog, so the shroud hides both.
+    let hides = mix(water.shallow.w, 1.0, smoothstep(0.0, 1.0, max(out_m, 0.0) * water.body.x));
+    let body = covers * max(hides, foam);
+    let over = body + wet;
+    color = color * (body / max(over, 1e-5));
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;
         // the smoothstep rounds the ends of the ramp. Shroud is where nothing was explored, fog where
@@ -583,7 +597,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let shown = mix(fogged, color, visible);
         color = mix(vec3<f32>(params.shroud_r, params.shroud_g, params.shroud_b), shown, explored);
     }
-    // The bed shines through at the edge.
-    let hides = mix(water.shallow.w, 1.0, smoothstep(0.0, 1.0, max(out_m, 0.0) * water.body.x));
-    return vec4<f32>(color, covers * max(hides, foam) * (1.0 - deck.cover));
+    return vec4<f32>(color, over * (1.0 - deck.cover));
 }

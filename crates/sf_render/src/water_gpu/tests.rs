@@ -78,7 +78,7 @@ fn the_water_ends_on_the_line_of_the_terrain() {
     }
     // The edge of the water is softer than the one of the bed (look round 2), on purpose.
     assert!(terrain.contains("smoothstep(-0.08 - px, 0.08 + px, "));
-    assert!(water.contains("smoothstep(-0.25 - px, 0.25 + px, out_m)"));
+    assert!(water.contains("let covers = smoothstep(-soft, soft, out_m);"));
 }
 
 #[test]
@@ -105,6 +105,8 @@ fn the_params_have_the_layout_of_the_shader() {
         ("flow", frame + offset_of!(WaterFrame, flow)),
         ("jump", frame + offset_of!(WaterFrame, jump)),
         ("drift", frame + offset_of!(WaterFrame, drift)),
+        ("edge", offset_of!(WaterParams, edge)),
+        ("wet", offset_of!(WaterParams, wet)),
     ];
     assert_eq!(names, want.map(|w| w.0));
     for (i, (name, offset)) in want.into_iter().enumerate() {
