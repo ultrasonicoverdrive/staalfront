@@ -443,7 +443,9 @@ mod tests {
             for part in &model.levels[0].parts {
                 assert!(part.parent.is_none(), "{id}: one part expected");
                 for v in &part.mesh.vertices {
-                    let p = part.rest.transform_point3(sf_render::glam::Vec3::from(v.position));
+                    let p = part
+                        .rest
+                        .transform_point3(sf_render::glam::Vec3::from(v.position));
                     half = half.max(p.x.hypot(p.z));
                 }
             }
