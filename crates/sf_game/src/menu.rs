@@ -1072,14 +1072,23 @@ impl Menu {
         if n == 0 {
             rows.push(Row::Note(k.empty.clone()));
         }
-        for (i, row) in self.maps.iter().enumerate().skip(page * per_page).take(per_page) {
+        for (i, row) in self
+            .maps
+            .iter()
+            .enumerate()
+            .skip(page * per_page)
+            .take(per_page)
+        {
             rows.push(self.map_row_model(i, row, chosen == Some(i)));
         }
         if pages > 1 {
             rows.push(Row::Setting {
                 label: fill(
                     &k.page,
-                    &[("page", &(page + 1).to_string()), ("pages", &pages.to_string())],
+                    &[
+                        ("page", &(page + 1).to_string()),
+                        ("pages", &pages.to_string()),
+                    ],
                 ),
                 controls: vec![
                     Control::new(&k.prev, Item::MapsPage(page.saturating_sub(1)))

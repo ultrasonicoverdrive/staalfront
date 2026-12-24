@@ -6,6 +6,7 @@
 
 use sf_ui::{Anchor, Color, Rect, Ui, UiInput};
 
+use crate::map_list::MapPreview;
 use crate::menu::{Fit, Item, Kind, Menu, Model, Row};
 use crate::menu_look::MenuLook;
 
@@ -42,6 +43,8 @@ pub struct Layout {
     pub rows: Vec<RowLayout>,
     pub notice: Option<Rect>,
     pub footer: Vec<Rect>,
+    /// The frame of the map picture of the setup screen (WP15.1b-2), square, at the right of the rows.
+    pub preview: Option<Rect>,
 }
 
 /// How many columns and rows of the key list the window holds at `scale`: the columns the panel is
@@ -152,6 +155,7 @@ pub fn layout(
     let mut rows = Vec::new();
     let mut notice = None;
     let mut footer = Vec::new();
+    let mut preview = None;
     // The height this screen has less than the tallest settings page.
     let mut slack = 0.0f32;
 
@@ -200,7 +204,19 @@ pub fn layout(
             }
 
             let columns = model.columns.max(1);
-            let col_w = ((inner_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            // The map picture of the setup screen takes the right of the rows: a square, at most 40 % of the width.
+            let preview_w = if model.preview.is_some() {
+                px(look.skirmish.preview.side_px, scale).min((inner_w * 0.4).floor())
+            } else {
+                0.0
+            };
+            let list_w = if preview_w > 0.0 {
+                inner_w - preview_w - gap
+            } else {
+                inner_w
+            };
+            let col_w = ((list_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            let rows_top = y;
             let per_column = if model.rows_per_column > 0 {
                 model.rows_per_column
             } else {
@@ -265,7 +281,10 @@ pub fn layout(
             } else {
                 drawn
             }
-            .max(drawn);
+            .max(drawn)
+            .max(preview_w);
+            preview = (preview_w > 0.0)
+                .then(|| Rect::new(x0 + inner_w - preview_w, rows_top, preview_w, preview_w));
             y += content + gap;
             // What this page has less than the tallest one (rows, the notice line): the panel stands
             // where the tallest would, so the tabs stay in place from page to page.
@@ -318,6 +337,7 @@ pub fn layout(
             .collect(),
         notice: notice.map(at),
         footer: footer.into_iter().map(at).collect(),
+        preview: preview.map(at),
     }
 }
 
@@ -405,6 +425,79 @@ fn control(
             &c.text,
             text_px,
             text_color,
+        );
+    }
+}
+
+/// Where the squares of a `w` by `h` picture go inside `frame`: the biggest whole-pixel-free fit that keeps the squares
+/// square, centred. Returns `(left, top, square size)`.
+pub fn preview_fit(frame: Rect, w: u32, h: u32) -> (f32, f32, f32) {
+    let size = (frame.w / w.max(1) as f32).min(frame.h / h.max(1) as f32);
+    (
+        frame.x + (frame.w - size * w as f32) * 0.5,
+        frame.y + (frame.h - size * h as f32) * 0.5,
+        size,
+    )
+}
+
+/// The rectangle of square `(gx, gy)` of a picture placed by [`preview_fit`]. Edges are rounded as a pair, so
+/// neighbours share an edge: no gap and no overlap whatever the scale.
+pub fn preview_square(fit: (f32, f32, f32), gx: u32, gy: u32) -> Rect {
+    let edge = |i: u32, origin: f32| (origin + fit.2 * i as f32).round();
+    let (x0, x1) = (edge(gx, fit.0), edge(gx + 1, fit.0));
+    let (y0, y1) = (edge(gy, fit.1), edge(gy + 1, fit.1));
+    Rect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
+/// Draws the map picture of the setup screen (WP15.1b-2): the frame, the backdrop, the squares of ground colour and
+/// the start place of each player on top.
+fn draw_preview(ui: &mut Ui, look: &MenuLook, rect: Rect, picture: &MapPreview) {
+    let v = &look.skirmish.preview;
+    let border = ui.scale().round().max(1.0);
+    ui.fill(rect, color(v.frame));
+    let inner = Rect::new(
+        rect.x + border,
+        rect.y + border,
+        (rect.w - 2.0 * border).max(1.0),
+        (rect.h - 2.0 * border).max(1.0),
+    );
+    ui.fill(inner, color(v.backdrop));
+    let fit = preview_fit(inner, picture.w, picture.h);
+    for gy in 0..picture.h {
+        for gx in 0..picture.w {
+            let Some(rgb) = picture.rgb.get((gy * picture.w + gx) as usize) else {
+                continue;
+            };
+            ui.fill(
+                preview_square(fit, gx, gy),
+                Color::rgb(rgb[0], rgb[1], rgb[2]),
+            );
+        }
+    }
+    // A start place is never smaller than three pixels, however small the squares: an engine minimum.
+    let mark = (fit.2 * f32::from(v.start_squares)).round().max(3.0);
+    let outline = ui.scale().round().max(1.0);
+    for &(player, gx, gy) in &picture.starts {
+        let at = preview_square(fit, gx, gy);
+        let (cx, cy) = (at.x + at.w * 0.5, at.y + at.h * 0.5);
+        let box_ = Rect::new(
+            (cx - mark * 0.5).round(),
+            (cy - mark * 0.5).round(),
+            mark,
+            mark,
+        );
+        ui.fill(
+            Rect::new(
+                box_.x - outline,
+                box_.y - outline,
+                mark + 2.0 * outline,
+                mark + 2.0 * outline,
+            ),
+            color(v.start_outline),
+        );
+        ui.fill(
+            box_,
+            color(v.start_colours[usize::from(player) % v.start_colours.len()]),
         );
     }
 }
@@ -522,6 +615,9 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
         }
+    }
+    if let (Some(rect), Some(picture)) = (lay.preview, &model.preview) {
+        draw_preview(ui, look, rect, picture);
     }
     if let (Some(rect), Some(notice)) = (lay.notice, &model.notice) {
         let (_, th) = ui.measure(&notice.text);

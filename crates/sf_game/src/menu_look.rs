@@ -766,6 +766,11 @@ impl MenuLook {
                     .into(),
             );
         }
+        // The picture must fit the rows the screen insists on for showing it, or the panel would outgrow the window.
+        let pitch = u32::from(self.row.height_px) + u32::from(self.row.gap_px);
+        if u32::from(v.min_rows) * pitch < u32::from(v.side_px) {
+            return Err("skirmish.preview: min_rows rows must be at least side_px high".into());
+        }
         if v.start_colours.is_empty() || v.start_colours.len() > 16 {
             return Err("skirmish.preview.start_colours needs 1 to 16 colours".into());
         }
