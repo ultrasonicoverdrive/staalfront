@@ -68,6 +68,11 @@ it is a static opponent (`match.md`): it holds its ground and fires back.
 trigger). There is no other way to lose. The outpost has the victory goal `LastInMatch`: without it the fall of the
 player would defeat him and decide nothing (found by `without_centre_and_barracks_the_mission_is_lost_with_its_message`).
 
+**Known gap: a player can get stuck.** Without money, without a refinery and with all soldiers dead, while the
+construction centre or a barracks still stands, the mission is neither won nor lost: nothing attacks the base in
+version 0. Only selling the base or starting again ends it. The patrol that marches on to the base (package 5) closes
+this.
+
 Where version 0 differs from the document:
 
 * No patrol, so no `timer_patrol`, TR_05, MSG_05 and MSG_06; the win does not wait for it. The zones `east_road` and
@@ -79,6 +84,9 @@ Where version 0 differs from the document:
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
   loses the centre after having lost a barracks loses without MSG_08.
 * The camp radio is a hut without a rule.
+* No limit on what can be built. The document allows a power plant, a barracks, a refinery, riflemen and a harvester
+  and locks the rest, the vehicle factory and the advanced defences among them; version 0 offers all that the faction
+  has (package 8).
 * MSG_04 says "no entrenchments"; there are no sandbags; the tank traps are a road block on the east road.
 
 **The pinned game.** `f1_m01_win` plays the shipped mission on frozen definitions

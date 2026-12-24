@@ -9,7 +9,7 @@ them, because the shipped start explores only the start and the ore ridge.
 
 | file | what it shows |
 |---|---|
-| `base_t00004.jpg` | the start: construction centre, the yard, riflemen, the road bending east, trees and the water to the west |
+| `base_t00004.jpg` | the start: construction centre, the yard, riflemen, the road bending east, trees; the plain blue to the west is the haze colour outside the map, there is no water |
 | `farm_t00004.jpg` | the two barns with their broken stone walls, hedge and fence, the ore field at the left edge, the road |
 | `camp_t00160.jpg` | the junction: the stone ring with the fence gate in the north, the radio hut, the two gaps, wheel ruts (the camp is in fog, so its units are not drawn; the scratch riflemen at the west gap have died) |
 | `whole_map_t00003.jpg` | the whole map at the widest zoom; the flat light blue outside the map is the haze colour of the light, not the clear colour |

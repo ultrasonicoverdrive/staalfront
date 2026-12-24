@@ -754,7 +754,7 @@ fn a_standing_barracks_keeps_the_mission_going() {
 
 // --- The pinned game ----------------------------------------------------------------------------------------
 
-/// The tick `f1_m01_win` is won in. PHASE 2 fills this in.
+/// The tick `f1_m01_win` is won in.
 const WON: u64 = 2929;
 /// The player's units lost in the scripted win.
 const LOST: usize = 4;
@@ -829,7 +829,7 @@ fn a_save_in_the_middle_ends_in_the_same_checksum() {
     assert_eq!(last, expected("f1_m01_win"));
 }
 
-/// Twelve minutes of doing nothing: no verdict, one reminder to build, and nothing else is said.
+/// Twelve minutes of doing nothing: no verdict, and the message of the loss is not said.
 #[test]
 fn doing_nothing_for_twelve_minutes_leaves_the_mission_open() {
     let mut p = Play::shipped();
