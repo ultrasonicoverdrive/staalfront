@@ -65,7 +65,8 @@ it is a static opponent (`match.md`): it holds its ground and fires back.
 | `overrun` | the construction centre falls and no barracks was built | MSG_08 | TR_07, TR_08 |
 
 **Lost** when neither a construction centre nor a barracks of the player stands (a goal of the mission, not a
-trigger). There is no other way to lose.
+trigger). There is no other way to lose. The outpost has the victory goal `LastInMatch`: without it the fall of the
+player would defeat him and decide nothing (found by `without_centre_and_barracks_the_mission_is_lost_with_its_message`).
 
 Where version 0 differs from the document:
 

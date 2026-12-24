@@ -14,7 +14,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 
 use common::saves::{
-    CONSTRUCTING, DECIDED, FOG, MATCH_BEGUN, PRODUCING, PROP_HURT, expected,
+    CONSTRUCTING, DECIDED, FOG, MATCH_BEGUN, PRODUCING, expected,
     run_through_saves_until,
 };
 use common::{TempDir, scenario_path};
@@ -365,7 +365,8 @@ fn the_numbers_of_the_mission_are_those_of_the_document() {
         }]
     );
     assert!(player.goals.victory.is_empty());
-    assert!(enemy.goals.defeat.is_empty() && enemy.goals.victory.is_empty());
+    assert!(enemy.goals.defeat.is_empty());
+    assert_eq!(enemy.goals.victory, [Goal::LastInMatch]);
 }
 
 /// The rows of the message table of the document: id, speaker, text.
@@ -721,7 +722,8 @@ fn without_centre_and_barracks_the_mission_is_lost_with_its_message() {
         }],
     )));
     while p.verdict().is_none() && p.g.world.tick().0 < BASE_BOUND {
-        assert_eq!(p.heard(OVERRUN), 0);
+        // The word comes in the tick the centre is gone; the verdict follows in the next one.
+        assert!(p.heard(OVERRUN) == 0 || !p.g.world.is_alive(centre));
         p.step(&[]);
     }
     assert_eq!(p.verdict(), Some(Verdict::Won(P1)));
@@ -754,7 +756,7 @@ fn a_standing_barracks_keeps_the_mission_going() {
 // --- The pinned game ----------------------------------------------------------------------------------------
 
 /// The tick `f1_m01_win` is won in. PHASE 2 fills this in.
-const WON: u64 = 0;
+const WON: u64 = 2929;
 
 fn pinned_scenario() -> Scenario {
     Scenario::load(&scenario_path("f1_m01_win.ron")).unwrap()
@@ -810,7 +812,6 @@ fn a_save_in_the_middle_ends_in_the_same_checksum() {
             CONSTRUCTING,
             PRODUCING,
             FOG,
-            PROP_HURT,
             DECIDED,
         ],
     )

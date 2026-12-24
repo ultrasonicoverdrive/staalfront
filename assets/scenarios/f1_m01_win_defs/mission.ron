@@ -31,7 +31,8 @@
         ),
         (
             // The outpost: a static opponent (docs/rules/match.md). It stays where it is, fires back and follows
-            // at most 6 cells. No goals: it is out only when the player wins.
+            // at most 6 cells. It is never defeated; it wins when the player is defeated (a defeat without a winner
+            // would leave the match undecided) and is out only when the player wins.
             id: 1,
             faction: Veyran,
             credits: 800,
@@ -44,7 +45,7 @@
                 (role: "rifleman", cell: (36, 32), name: Some("camp_6")),
                 (role: "light_tank", cell: (32, 33), name: Some("camp_7")),
             ],
-            goals: (defeat: [], victory: []),
+            goals: (defeat: [], victory: [LastInMatch]),
         ),
     ],
     zones: [
