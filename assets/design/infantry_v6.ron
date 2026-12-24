@@ -702,8 +702,8 @@
             (j: "grip", d: (0, 110, 0), r: (96, 164), lod: 2, mat: "roll"),
         ]),
         (name: "haversack", node: "torso", group: "haversack", bones: ["chest"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
-            (j: "back", d: (0, -170, 0), r: (86, 146), lod: 2, mat: "pack"),
-            (j: "back", d: (0, 50, 0), r: (84, 152), lod: 2, mat: "team"),
+            (j: "back", d: (0, -170, 0), r: (90, 156), lod: 2, mat: "pack"),
+            (j: "back", d: (0, 50, 0), r: (90, 162), lod: 2, mat: "team"),
         ]),
         // The bag at the belt of a man without a pack.
         (name: "rations", node: "torso", group: "rations", bones: ["pelvis"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), rings: [
@@ -725,11 +725,16 @@
             (j: "grip", d: (-900, 338, 0), r: (96, 84), lod: 2, mat: "roll"),
         ]),
         // ---- The heavy gun: shield, cradle, trail and bar stand, the barrel slides, the wheels roll ----
-        (name: "shield", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+        (name: "shield", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "axle", d: (-16, 150, 0), r: (15, 310), lod: 2, mat: "tube"),
             (j: "axle", d: (-32, 500, 0), r: (15, 340), lod: 1, mat: "tube"),
             (j: "axle", d: (-52, 605, 0), r: (15, 328), lod: 1, mat: "team"),
             (j: "axle", d: (-70, 716, 0), r: (15, 300), lod: 2, mat: "team"),
+        ]),
+        // Far away its top is a hand thick, so the team colour on it still shows from above.
+        (name: "shield_far", node: "arm_r", group: "gun", bones: ["rifle"], sides: (0, 0, 4), up: (1, 0, 0), boxy: 1000, far_caps: (false, true), rings: [
+            (j: "axle", d: (-16, 150, 0), r: (30, 310), lod: 2, mat: "tube"),
+            (j: "axle", d: (-70, 716, 0), r: (66, 300), lod: 2, mat: "team"),
         ]),
         (name: "cradle", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
             (j: "grip", d: (-48, -66, 0), r: (42, 66), lod: 1, mat: "tube"),
