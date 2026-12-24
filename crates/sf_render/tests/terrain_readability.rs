@@ -3906,3 +3906,142 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// The mean colour of moving water (WP11.19a) as the game camera sees it `from_shore` metres out, graded: the sun is out, so its
+/// glitter is in the mean.
+fn graded_water(light: &Lighting, look: &GradeParams, pitch: f64, from_shore: f32) -> [f64; 3] {
+    let looks = TerrainLooks::embedded();
+    let to_eye = Vec3::new(0.0, pitch.sin() as f32, pitch.cos() as f32);
+    let water = looks.water().unwrap();
+    let mut cache = ColourMap::default();
+    let px: Vec<[f64; 3]> = sf_render::water::open_water(water, light, to_eye, from_shore, 4)
+        .into_iter()
+        .map(|c| {
+            graded(
+                look,
+                &mut cache,
+                c.to_array().map(|v| lin_to_srgb(f64::from(v))),
+            )
+        })
+        .collect();
+    mean_px(&px)
+}
+
+/// Every shipped light, plain and under the mean occlusion, with its grade.
+fn lights_with_ao() -> Vec<(String, Lighting, GradeParams)> {
+    shipped_pairs()
+        .into_iter()
+        .flat_map(|(name, light, look)| {
+            [
+                (format!("{name} plain"), light, look),
+                (format!("{name} ao"), dimmed(&light, AO_MEAN_FLOOR), look),
+            ]
+        })
+        .collect()
+}
+
+/// WP11.19a: open water and the shallows by the shore are at least 15 dE from every type of ground the game draws, and 12 from the
+/// mud and the wet bank, in every shipped light.
+#[test]
+fn moving_water_is_no_ground() {
+    let looks = TerrainLooks::embedded();
+    let bank = looks.edge.bank.unwrap().color.map(f64::from);
+    let set = sf_render::terrain_splat::SplatSet::load(
+        &assets(),
+        sf_render::terrain_splat::SPLAT_MANIFEST_PATH,
+    )
+    .expect("splat set");
+    let mud = set
+        .layers
+        .iter()
+        .find(|l| l.name == "mud")
+        .unwrap()
+        .far_mean_srgb
+        .map(|v| srgb_to_lin(f64::from(v) / 255.0));
+    let mut low = Vec::new();
+    for (name, light, look) in lights_with_ao() {
+        let mut grounds: Vec<(String, [f64; 3], f64)> =
+            graded_grounds(&light, &look, Veil::CLEAR, |n| {
+                n == "grass" || n.ends_with("_tile")
+            })
+            .into_iter()
+            .map(|(n, mean)| (n, mean, 15.0))
+            .collect();
+        assert!(grounds.len() >= 8, "{}", grounds.len());
+        for (n, c) in [("mud", mud), ("wet bank", bank)] {
+            let shown = shown(&light, c, [0.0, 1.0, 0.0]);
+            grounds.push((
+                n.into(),
+                graded(&look, &mut ColourMap::default(), shown),
+                12.0,
+            ));
+        }
+        for (pitch, out) in pitches().into_iter().flat_map(|p| [(p, 1.5), (p, 12.0)]) {
+            let water = graded_water(&light, &look, pitch, out);
+            for (ground, mean, least) in &grounds {
+                let d = de(water, *mean);
+                println!("{name:16} {out:4} m out, {ground:12} {d:5.1}");
+                if d < *least {
+                    low.push(format!("{name}, {out} m out, {ground}: {d:.1}"));
+                }
+            }
+        }
+    }
+    assert!(low.is_empty(), "{low:#?}");
+}
+
+/// WP11.19a: every unit keeps the body limit against moving water, and the gunboat its half a unit over it, in every shipped light, plain
+/// and under the mean occlusion. The limits are those of the flat water; the stripes keep theirs too.
+#[test]
+fn every_unit_reads_against_moving_water() {
+    let mut low = Vec::new();
+    let mut worst: BTreeMap<String, f64> = BTreeMap::new();
+    for (name, light, look) in lights_with_ao() {
+        let waters: Vec<(f32, f64, [f64; 3])> = pitches()
+            .into_iter()
+            .flat_map(|p| [(1.5, p), (12.0, p)])
+            .map(|(out, p)| (out, p, lab(graded_water(&light, &look, p, out))))
+            .collect();
+        let bodies = graded_bodies(&light, &look, Veil::CLEAR);
+        for ((file, level, pitch), body) in body_cases().iter().zip(bodies.iter()) {
+            let mean = lab(body.mean);
+            let least = if file.contains("gunboat") {
+                12.5
+            } else {
+                MIN_MEAN_DE
+            };
+            for (out, _, water) in waters.iter().filter(|w| w.1 == *pitch) {
+                let d = lab_distance(mean, *water);
+                let close = body.close_share(*water);
+                let w = worst.entry(file.clone()).or_insert(f64::MAX);
+                *w = w.min(d);
+                if d < least || close > MAX_CLOSE_SHARE {
+                    low.push(format!(
+                        "{name}, {out} m out, {file} L{level}: dE {d:.2}, close {close:.2}"
+                    ));
+                }
+            }
+        }
+        // The four player colours of `units.ron` and those of the colour-blind palette.
+        for c in [
+            [214u8, 40, 40],
+            [40, 100, 235],
+            [245, 205, 40],
+            [200, 60, 210],
+            [213, 94, 0],
+            [0, 114, 178],
+            [240, 228, 66],
+            [204, 121, 167],
+        ] {
+            let stripe = lab(graded_step(&look, in_steps(team_shown(&light, c), 255.0)));
+            for (out, _, water) in &waters {
+                let d = lab_distance(stripe, *water);
+                if d < MIN_STRIPE_DE {
+                    low.push(format!("{name}, {out} m out, stripe {c:?}: {d:.1}"));
+                }
+            }
+        }
+    }
+    println!("smallest dE to moving water: {worst:#?}");
+    assert!(low.is_empty(), "{} cases: {low:#?}", low.len());
+}

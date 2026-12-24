@@ -191,7 +191,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **Water.** A `flat` style is lit as level ground: the slope of the river bed does
   not shade the water (the mesh is not changed, there is no level offset). A `liquid`
   gets a shore. The bridge is flat as well, and so lies like
-  a deck over water. Water is not animated (later polish).
+  a deck over water. This is the bed; the moving water over it is a pass of its own
+  ([`water_look.md`](water_look.md), WP11.19a), and then the foam that lies still is left out.
 * **The shore (WP11.18c4)**, numbers in `edge.bank`, `edge.shore` and `edge.shore_amount`. It was a light rim all along. Now the land beside the water is wet dark
   earth, the bed shows through the water at its edge, and the foam is a thin line in pieces, over about `foam_share` of the length; nothing there is lighter than the foam.
   A noise moves all three together by up to `ragged_m`, and nothing where the blend of the two cells ends, so the open water and the land beyond stay what they
