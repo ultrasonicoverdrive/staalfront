@@ -1759,9 +1759,22 @@ fn prim_colors_have_alpha(prim: &gltf::Primitive<'_>) -> bool {
 /// (part, level) its own mesh id, so one draw call each. `switch_px` are the
 /// switch sizes (at least `levels - 1` of them).
 pub fn model_set(models: &[LoadedModel], switch_px: &[f32]) -> Result<ModelSet, ModelError> {
+    model_set_with(models, |_| switch_px)
+}
+
+/// [`model_set`] with the switch sizes of model `i` given by `switch_px(i)` (WP11.20w-1: a tree leaves its finest
+/// level at another size than a tank).
+///
+/// # Errors
+/// As [`model_set`].
+pub fn model_set_with<'a>(
+    models: &[LoadedModel],
+    switch_px: impl Fn(usize) -> &'a [f32],
+) -> Result<ModelSet, ModelError> {
     let mut extra = Vec::new();
     let mut chains = Vec::new();
-    for model in models {
+    for (i, model) in models.iter().enumerate() {
+        let switch_px = switch_px(i);
         let mut levels = Vec::new();
         let mut anchors = Vec::new();
         for level in &model.levels {
@@ -2481,6 +2494,30 @@ pub struct PackSpec {
 pub struct PackModel {
     pub file: String,
     pub icon: crate::icons::IconShape,
+    /// The switch sizes of this model alone, in place of the pack's (WP11.20w-1). Empty: the pack's. They are
+    /// pixels of the *diameter of the model's box*, as the pack's are, not of its height.
+    #[serde(default)]
+    pub lod_px: Vec<f32>,
+}
+
+impl PackSpec {
+    /// The switch sizes of the model in `file` (a name inside the pack's directory): its own, or the pack's.
+    pub fn lod_px_of(&self, file: &str) -> &[f32] {
+        self.models
+            .iter()
+            .find(|m| m.file == file && !m.lod_px.is_empty())
+            .map_or(&self.lod_px, |m| &m.lod_px)
+    }
+}
+
+impl PackFile {
+    /// Forgets the switch sizes of the models alone, so every model switches at its pack's: what the game drew
+    /// before WP11.20w-1, for a measurement against it (`--woods`).
+    pub fn drop_model_lod_px(&mut self) {
+        for m in self.packs.values_mut().flat_map(|p| &mut p.models) {
+            m.lod_px.clear();
+        }
+    }
 }
 
 /// A pack loaded: the models in kind order with their icons.
@@ -2568,7 +2605,7 @@ pub fn load_pack(config: &str, name: &str, assets: &Path) -> Result<LoadedPack, 
         })?;
         models.push((*model).clone());
     }
-    let set = model_set(&models, &spec.lod_px)
+    let set = model_set_with(&models, |i| spec.lod_px_of(&spec.models[i].file))
         .map_err(|e| GlbError::Invalid(format!("pack {name}: {e}")))?;
     Ok(LoadedPack {
         icons: spec.models.iter().map(|m| m.icon.into()).collect(),
@@ -2615,12 +2652,12 @@ pub fn load_pack_model_in(
     assets: &Path,
     fit: Option<(f32, f32)>,
 ) -> Result<LoadedPack, GlbError> {
-    let (name, spec) = file
+    let (name, spec, inside) = file
         .packs
         .iter()
-        .find(|(_, spec)| {
-            path.strip_prefix(spec.dir.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
+        .find_map(|(name, spec)| {
+            let inside = path.strip_prefix(spec.dir.as_str())?.strip_prefix('/')?;
+            Some((name, spec, inside))
         })
         .ok_or_else(|| {
             GlbError::Invalid(format!(
@@ -2644,7 +2681,7 @@ pub fn load_pack_model_in(
         }
         None => (*model).clone(),
     };
-    let set = model_set(std::slice::from_ref(&model), &spec.lod_px)
+    let set = model_set(std::slice::from_ref(&model), spec.lod_px_of(inside))
         .map_err(|e| GlbError::Invalid(format!("pack {name}: {e}")))?;
     Ok(LoadedPack {
         models: vec![model],

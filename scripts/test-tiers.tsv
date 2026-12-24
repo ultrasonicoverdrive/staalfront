@@ -110,6 +110,7 @@ sf_render	gpu::foliage_cost	gpu	-	-
 sf_render	gpu::foliage_gpu	gpu	-	-
 sf_render	gpu::gear_gpu	gpu	-	-
 sf_render	gpu::gizmo_gpu	gpu	-	-
+sf_render	cpu::foliage_levels	fast	-	-
 sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
