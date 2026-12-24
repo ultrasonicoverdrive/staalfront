@@ -158,6 +158,7 @@ fn no_unlisted_match_shows() {
         "m5_duel",
         "m1_props",
         "props_demo",
+        "test_m1_ai_bare",
     ] {
         assert!(!listed.iter().any(|l| l == never), "{never}");
     }
