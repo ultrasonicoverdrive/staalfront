@@ -290,6 +290,7 @@ fn build_caster_of(
     (label, entry): (&str, &str),
     map: &ShadowMapParams,
 ) -> wgpu::RenderPipeline {
+    let _lap = crate::gpu::Lap::new(label);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -332,6 +333,7 @@ pub fn build_cutout_caster(
     buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
     map: &ShadowMapParams,
 ) -> wgpu::RenderPipeline {
+    let _lap = crate::gpu::Lap::new("sun shadow cutout casters");
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sun shadow cutout casters"),
         layout: Some(layout),

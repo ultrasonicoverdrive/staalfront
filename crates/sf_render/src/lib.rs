@@ -95,6 +95,7 @@ pub mod surface;
 pub mod terrain;
 mod terrain_gpu;
 pub mod terrain_photo;
+mod terrain_pipelines;
 pub mod terrain_splat;
 pub mod texture;
 pub mod tufts;
@@ -102,6 +103,7 @@ mod tufts_gpu;
 pub mod wear;
 pub mod zoom;
 pub use terrain_gpu::FogShading;
+pub use terrain_pipelines::{Gates, GroundState};
 pub mod terrain_look;
 
 pub use anim::{AnimPose, AnimSource, AnimState, ClipTable, SkinClips};
@@ -110,7 +112,7 @@ pub use effects::{EffectInstance, EmitView, ParticlePool, ZoomBand, effects_weig
 pub use frustum::{Aabb, Frustum, Visibility};
 /// Re-exported so the game can name the `Mat4` and `Vec3` of the camera and the picking without a second dependency.
 pub use glam;
-pub use gpu::{Gpu, GpuOptions, Present, RenderError};
+pub use gpu::{Gpu, GpuOptions, Present, RenderError, mark_start, trace_start};
 pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;

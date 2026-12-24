@@ -221,6 +221,7 @@ impl PostPass {
             label: Some("post.wgsl"),
             source: wgpu::ShaderSource::Wgsl(POST_SHADER.into()),
         });
+        let lap = crate::gpu::Lap::new("post pipeline");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("post pipeline"),
             layout: Some(&pipeline_layout),
@@ -246,6 +247,7 @@ impl PostPass {
             multiview_mask: None,
             cache: None,
         });
+        drop(lap);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("post uniform"),
             contents: bytemuck::bytes_of(&PostUniform::new(&GradeParams::NEUTRAL, size, 0)),

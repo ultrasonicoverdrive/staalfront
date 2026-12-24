@@ -316,6 +316,8 @@ pub struct Renderer {
     bind_group: wgpu::BindGroup,
     globals_layout: wgpu::BindGroupLayout,
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
+    /// What draws the ground, made on threads of their own and kept from map to map (WP11.11t).
+    terrain_pipelines: crate::terrain_pipelines::TerrainPipelines,
     /// Photo tiles for the next `set_terrain` (WP11.10-0, a dev switch); `None` = the generated look.
     terrain_photo: Option<crate::terrain_photo::PhotoSet>,
     /// Grass-family splat tiles for the next `set_terrain` (WP11.11j1); `None` = off (test default).
@@ -644,6 +646,10 @@ impl Renderer {
         crate::gpu::trace("configure surface");
         surface.configure(&gpu.device, &config);
         crate::gpu::trace("surface ready");
+        if let Some(srgb) = options.first_fill {
+            show_fill(&gpu, &surface, config.format, srgb);
+            crate::gpu::trace_start("first frame presented");
+        }
         let format = config.format;
         Ok(Self::build(
             gpu,
@@ -966,6 +972,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::INDEX,
         });
 
+        let terrain_pipelines = crate::terrain_pipelines::TerrainPipelines::new(
+            device,
+            &bind_group_layout,
+            (HDR_FORMAT, DEPTH_FORMAT),
+            matches!(target, Target::Offscreen { .. }),
+        );
         let meshes = MeshKind::ALL
             .iter()
             .map(|kind| {
@@ -1015,6 +1027,7 @@ impl Renderer {
             bind_group,
             globals_layout: bind_group_layout,
             terrain: None,
+            terrain_pipelines,
             terrain_photo: None,
             terrain_splat: None,
             terrain_splat_look: None,
@@ -1518,12 +1531,10 @@ impl Renderer {
             }
             Err(e) => panic!("the scene pipelines at {samples} samples are invalid: {e}"),
         }
-        if let Some(t) = &mut self.terrain {
-            t.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
-        }
         if let Some(o) = &mut self.cell_overlay {
             o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
         }
+        self.make_ground_pipelines();
         self.rebuild_decal_pipeline();
         self.rebuild_tuft_pipeline();
         self.rebuild_smoke_depth();
@@ -1843,12 +1854,49 @@ impl Renderer {
         &mut self,
         overlay: impl FnOnce(&mut FrameTarget),
     ) -> Result<(), RenderError> {
+        self.render_frame(None, overlay)
+    }
+
+    /// Like [`Renderer::render_with`] with one colour (sRGB) in place of the whole scene: the frames of a game that cannot
+    /// draw its ground yet (WP11.11t).
+    pub fn render_fill_with(
+        &mut self,
+        fill: [u8; 3],
+        overlay: impl FnOnce(&mut FrameTarget),
+    ) -> Result<(), RenderError> {
+        self.render_frame(Some(fill), overlay)
+    }
+
+    /// The scene, or `fill` in its place.
+    fn draw_or_fill(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        fill: Option<[u8; 3]>,
+        timed: bool,
+    ) {
+        match fill {
+            Some(srgb) => {
+                self.last_stats.set(DrawStats::default());
+                record_fill(encoder, view, self.format, srgb);
+            }
+            None => self.draw(encoder, view, timed),
+        }
+    }
+
+    fn render_frame(
+        &mut self,
+        fill: Option<[u8; 3]>,
+        overlay: impl FnOnce(&mut FrameTarget),
+    ) -> Result<(), RenderError> {
         self.acquire_wait = std::time::Duration::ZERO;
         self.acquire_outcome = AcquireOutcome::Success;
         self.submit_time = std::time::Duration::ZERO;
         self.present_time = std::time::Duration::ZERO;
-        let _ = self.poll_shader_reload();
-        self.prepare_frame();
+        if fill.is_none() {
+            let _ = self.poll_shader_reload();
+            self.prepare_frame();
+        }
         let mut encoder = self
             .gpu
             .device
@@ -1891,7 +1939,7 @@ impl Renderer {
             .as_mut()
             .and_then(|timer| timer.begin(&mut encoder));
         let extra = self.prepare_overlay(&mut encoder);
-        self.draw(&mut encoder, &view, slot.is_some());
+        self.draw_or_fill(&mut encoder, &view, fill, slot.is_some());
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -1950,12 +1998,31 @@ impl Renderer {
         &mut self,
         overlay: impl FnOnce(&mut FrameTarget),
     ) -> Result<Rgba8, RenderError> {
+        self.frame_to_image(None, overlay)
+    }
+
+    /// [`Renderer::render_fill_with`] read back, for tests.
+    pub fn render_fill_to_image_with(
+        &mut self,
+        fill: [u8; 3],
+        overlay: impl FnOnce(&mut FrameTarget),
+    ) -> Result<Rgba8, RenderError> {
+        self.frame_to_image(Some(fill), overlay)
+    }
+
+    fn frame_to_image(
+        &mut self,
+        fill: Option<[u8; 3]>,
+        overlay: impl FnOnce(&mut FrameTarget),
+    ) -> Result<Rgba8, RenderError> {
         let Target::Offscreen { .. } = self.target else {
             return Err(RenderError::Readback(
                 "render_to_image needs a headless renderer".into(),
             ));
         };
-        self.prepare_frame();
+        if fill.is_none() {
+            self.prepare_frame();
+        }
         let mut encoder = self
             .gpu
             .device
@@ -1967,7 +2034,7 @@ impl Renderer {
             unreachable!("checked above");
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.draw(&mut encoder, &view, false);
+        self.draw_or_fill(&mut encoder, &view, fill, false);
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -2965,10 +3032,7 @@ impl Renderer {
         self.terrain = Some(crate::terrain_gpu::build(
             &self.gpu.device,
             &self.gpu.queue,
-            &self.globals_layout,
-            HDR_FORMAT,
-            DEPTH_FORMAT,
-            self.samples,
+            &self.terrain_pipelines.layout,
             &crate::terrain_gpu::TerrainSource {
                 map,
                 types: &types,
@@ -2984,6 +3048,7 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
+        self.make_ground_pipelines();
         self.ground_range = ground_range(map);
         self.lowest_ground = lowest_ground(map);
         self.rebuild_decal_pipeline();
@@ -2993,6 +3058,68 @@ impl Renderer {
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
+    }
+
+    /// Starts making the pipelines of the ground for `samples` samples a pixel on threads of their own and returns at once
+    /// (WP11.11t): call it before [`Renderer::set_msaa`] and [`Renderer::set_terrain`], which then do not wait either. No
+    /// ground is drawn, and nothing that lies on it, until [`Renderer::poll_ground`] says it is ready.
+    pub fn start_ground_pipelines(&mut self, samples: u32) {
+        self.start_gated_ground_pipelines(samples, [None, None]);
+    }
+
+    /// [`Renderer::start_ground_pipelines`] with gates, for tests that hold a pipeline back or let its thread fail. Drop the
+    /// senders before the renderer, which waits for its threads.
+    #[doc(hidden)]
+    pub fn start_gated_ground_pipelines(&mut self, samples: u32, gates: crate::Gates) {
+        let samples = if self.msaa_supported(samples) {
+            samples
+        } else {
+            1
+        };
+        let key = crate::terrain_pipelines::Key {
+            samples,
+            photo: self.terrain_photo.is_some(),
+        };
+        self.terrain_pipelines
+            .start(&self.gpu.device, key, true, gates);
+    }
+
+    /// Whether the ground can be drawn; takes the pipelines that became ready. Never waits: call it every frame.
+    pub fn poll_ground(&mut self) -> crate::GroundState {
+        let needs_full = self.terrain.as_ref().is_none_or(|t| t.has_waterside);
+        self.terrain_pipelines.poll(needs_full)
+    }
+
+    /// Waits for every pipeline that was started, so that measurements and pictures are those of a game that has them all.
+    pub fn finish_ground_pipelines(&mut self) -> Result<(), String> {
+        self.terrain_pipelines.finish()
+    }
+
+    /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work it only makes sure
+    /// they work on the right thing; otherwise it waits for what is missing.
+    ///
+    /// # Panics
+    /// Without a window, if a pipeline cannot be made. In a window the game is told ([`Renderer::poll_ground`]).
+    fn make_ground_pipelines(&mut self) {
+        let Some(t) = &self.terrain else {
+            return;
+        };
+        let key = crate::terrain_pipelines::Key {
+            samples: self.samples,
+            photo: t.photo_on(),
+        };
+        let pipelines = &mut self.terrain_pipelines;
+        let busy = pipelines.busy();
+        pipelines.start(&self.gpu.device, key, busy || t.has_waterside, [None, None]);
+        if busy {
+            return;
+        }
+        let made = pipelines.finish();
+        if pipelines.pair(t.has_waterside).is_none() {
+            let e = made.err().unwrap_or_default();
+            assert!(self.headless_slot.is_none(), "{e}");
+            eprintln!("sf_render: {e}");
+        }
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -3273,8 +3400,12 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         }));
-        if let Some(t) = &self.terrain {
-            pass.set_pipeline(&t.pipeline);
+        // The ground and all that lies on it, once its pipelines are there (WP11.11t): the whole map or nothing.
+        if let Some(t) = &self.terrain
+            && let Some((dry_pipeline, waterside_pipeline)) =
+                self.terrain_pipelines.pair(t.has_waterside)
+        {
+            pass.set_pipeline(dry_pipeline);
             pass.set_bind_group(0, &self.bind_group);
             pass.set_bind_group(1, &t.bind_group);
             pass.set_vertex_buffer(0, t.vertices.slice(..));
@@ -3286,8 +3417,8 @@ impl Renderer {
                 pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
             }
             // The chunks with a shore or a bridge: the same shader with the code for them.
-            if let (Some(pipeline), false) = (&t.waterside_pipeline, waterside.is_empty()) {
-                pass.set_pipeline(pipeline);
+            if !waterside.is_empty() {
+                pass.set_pipeline(waterside_pipeline);
                 for range in waterside {
                     pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
                 }
@@ -4480,6 +4611,7 @@ fn build_cutout_pipeline(
 ) -> Result<wgpu::RenderPipeline, String> {
     let buffers = cutout_vertex_buffers();
     let coverage = alpha_to_coverage && samples > 1;
+    let _lap = crate::gpu::Lap::new("cutout pipeline");
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene.wgsl (cutout)"),
@@ -4559,6 +4691,57 @@ enum PipelineKind {
     Gear,
 }
 
+/// Clears `view` (of `format`) to `srgb`.
+fn record_fill(
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    format: wgpu::TextureFormat,
+    srgb: [u8; 3],
+) {
+    let [r, g, b] = srgb.map(|c| {
+        if format.is_srgb() {
+            f64::from(crate::style::srgb_to_linear(c))
+        } else {
+            f64::from(c) / 255.0
+        }
+    });
+    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("fill pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+}
+
+/// One frame of `srgb` in the window. A surface that gives no texture is left as it is: the first real frame follows.
+fn show_fill(gpu: &Gpu, surface: &wgpu::Surface<'_>, format: wgpu::TextureFormat, srgb: [u8; 3]) {
+    use wgpu::CurrentSurfaceTexture as C;
+    let (C::Success(frame) | C::Suboptimal(frame)) = surface.get_current_texture() else {
+        return;
+    };
+    let view = frame
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("first fill"),
+        });
+    record_fill(&mut encoder, &view, format, srgb);
+    gpu.queue.submit([encoder.finish()]);
+    gpu.queue.present(frame);
+}
+
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL
 /// syntax, types, binding mismatches) come back as `Err` instead of
 /// aborting, so a hot-reload typo cannot crash the game.
@@ -4604,17 +4787,19 @@ fn build_pipeline_of(
         Some(crate::skin_gpu::SKIN_LAYOUT),
         Some(crate::skin_gpu::ANIM_LAYOUT),
     ];
+    let label = match kind {
+        PipelineKind::Skinned => "skinned pipeline",
+        PipelineKind::Gear => "gear pipeline",
+        PipelineKind::Rigid => "scene pipeline",
+    };
+    let _lap = crate::gpu::Lap::new(label);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene.wgsl"),
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(match kind {
-            PipelineKind::Skinned => "skinned pipeline",
-            PipelineKind::Gear => "gear pipeline",
-            PipelineKind::Rigid => "scene pipeline",
-        }),
+        label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -4757,6 +4942,7 @@ fn build_icon_pipeline(
     wgsl: &str,
     format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let _lap = crate::gpu::Lap::new("icon pipeline");
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("icon.wgsl"),
@@ -4839,6 +5025,7 @@ fn build_effect_pipeline_from(
     samples: u32,
     vertex_entry: &str,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let _lap = crate::gpu::Lap::new(&format!("effect pipeline ({vertex_entry})"));
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("effect.wgsl"),

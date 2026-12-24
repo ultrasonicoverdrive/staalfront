@@ -168,6 +168,7 @@ pub(crate) fn build_pipeline(
     depth_format: wgpu::TextureFormat,
     samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let _lap = crate::gpu::Lap::new("contact shadow pipeline");
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("shadow.wgsl"),
