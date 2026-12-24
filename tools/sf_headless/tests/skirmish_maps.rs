@@ -83,6 +83,7 @@ const GRASS: u8 = 0;
 const WATER: u8 = 2;
 const ROCK: u8 = 3;
 const ORE: u8 = 4;
+const BRIDGE: u8 = 5;
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -296,6 +297,68 @@ fn the_layouts_are_pinned() {
         assert_eq!([g.l.centre_a, g.l.centre_b], p.centres, "{name}: centres");
         let names: Vec<&str> = g.l.crossings.iter().map(|c| c.name).collect();
         assert_eq!(names, p.crossings, "{name}: crossings");
+    }
+}
+
+/// What a change of the outlines must not touch: per map these rectangles and their images, with the digest
+/// (FNV-1a over the terrain ids of their cells in row order) of the cells as they were before the outlines
+/// were drawn (WP15.1b-1). The rectangles are the construction centres with 3 cells round them, the passes of
+/// `m4`, and for `m5` each bridge road with 3 cells round it and a quay by each base where a shipyard can
+/// stand, with the water in its exit radius (the image of the quay of one base is the quay of the other).
+const PROTECTED: &[(&str, &[Rect], u64)] = &[
+    ("m3", &[Rect::new(15, 77, 24, 86)], 0x3702_7190_f725_c8c5),
+    (
+        "m4",
+        &[
+            Rect::new(43, 77, 52, 86),
+            Rect::new(16, 44, 22, 51),
+            Rect::new(44, 44, 51, 51),
+            Rect::new(73, 44, 79, 51),
+        ],
+        0xbbc2_0981_087b_39a5,
+    ),
+    (
+        "m5",
+        &[
+            Rect::new(17, 85, 26, 94),
+            Rect::new(27, 46, 38, 65),
+            Rect::new(50, 35, 61, 76),
+            Rect::new(9, 97, 27, 108),
+        ],
+        0x3905_d0bf_ff62_807d,
+    ),
+];
+
+#[test]
+fn the_protected_cells_are_as_before_the_outlines() {
+    assert_eq!(PROTECTED.iter().map(|p| p.0).collect::<Vec<_>>(), MAPS);
+    for &(name, rects, want) in PROTECTED {
+        let g = Ground::load(name);
+        let all: Vec<Rect> = rects
+            .iter()
+            .flat_map(|r| [*r, r.image(g.l.symmetry, g.l.w, g.l.h)])
+            .collect();
+        let held = |x, y| all.iter().any(|r| r.contains(x, y));
+        // The starts and every crossing are among them, and so is every bridge.
+        for centre in [g.l.centre_a, g.l.centre_b] {
+            for (x, y) in g.cells().filter(|&(x, y)| {
+                x + 3 >= centre.0 && x <= centre.0 + 6 && y + 3 >= centre.1 && y <= centre.1 + 6
+            }) {
+                assert!(held(x, y), "{name}: ({x}, {y}) by a start");
+            }
+        }
+        for (x, y) in g.cells() {
+            if g.at(x, y) == BRIDGE || g.l.crossings.iter().any(|c| c.rect.contains(x, y)) {
+                assert!(held(x, y), "{name}: ({x}, {y}) of a crossing");
+            }
+        }
+        let digest = g
+            .cells()
+            .filter(|&(x, y)| held(x, y))
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, (x, y)| {
+                (h ^ u64::from(g.at(x, y))).wrapping_mul(0x0100_0000_01b3)
+            });
+        assert_eq!(digest, want, "{name}: digest 0x{digest:016x}");
     }
 }
 
@@ -532,7 +595,7 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
             "water at ({x}, {y}) is cut off"
         );
     }
-    let bridges = g.ids.iter().filter(|&&i| i == 5).count();
+    let bridges = g.ids.iter().filter(|&&i| i == BRIDGE).count();
     assert!(bridges > 0, "vessels have bridges to pass under");
 
     // The kinds of `unit_defs.ron`: power plant 1, refinery 2, vehicle factory 4, shipyard 8.
