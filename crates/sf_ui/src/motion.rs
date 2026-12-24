@@ -280,7 +280,7 @@ impl Ui {
             if part.seen {
                 return true;
             }
-            let t = self.motion.glide((name, 0), 0.0, 0.0, part.glide) as f32;
+            let t = self.motion.glide((*name, 0), 0.0, 0.0, part.glide) as f32;
             if t > 0.0 {
                 let mark = self.mark();
                 self.list.append(&part.drawn, 0);

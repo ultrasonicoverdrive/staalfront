@@ -121,7 +121,7 @@ fn portrait(ui: &mut Ui, at: Rect, w: f32, (layer, tint): (u8, Color), d: &Draw)
 fn portrait_widths(d: &Draw) -> impl Iterator<Item = f32> {
     let s = d.sizes;
     let widths = (s.portrait_min_px..=s.portrait_px.0).rev().step_by(4);
-    widths.map(|w| d.px(w))
+    widths.map(move |w| d.px(w))
 }
 
 /// The plate `width` wide in `area`.

@@ -27,7 +27,7 @@ rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
 * **HUD position** (WP11.17i part two): a row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
   On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
 * **Reduce motion** (WP11.17m-3): the last row of the Accessibility page, "Off" or "On", saved as `reduce_motion` (default off; a file without it loads off, `reduce_motion_is_saved_and_an_old_file_loads_with_it_off`).
-  For now it does one thing: the beam of the radar map does not turn.
+  The beam of the radar map does not turn, and everything in the HUD that moves is at its end at once (`docs/rules/hud.md`, "Motion").
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
   Red Alert audio switch, WP11.5b). It opens from either menu and **Back** (or Esc) returns to the one it came from.
   Every change is applied at once and written to the user's settings file.

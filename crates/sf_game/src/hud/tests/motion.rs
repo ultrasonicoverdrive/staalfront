@@ -450,7 +450,8 @@ fn a_held_button_goes_down() {
     };
     let slot = slot(&hud);
     let buttons = hud.ui.boxes_of(&material().button).into_iter();
-    let last = buttons.filter(|r| slot.contains(r.x, r.y)).last().unwrap();
+    let mut buttons = buttons.filter(|r| slot.contains(r.x, r.y));
+    let last = buttons.next_back().unwrap();
     let mut held = pointer(last.center());
     held.down[0] = true;
     let press = UiInput {
