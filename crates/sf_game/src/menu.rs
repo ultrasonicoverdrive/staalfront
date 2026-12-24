@@ -991,7 +991,7 @@ impl Menu {
             Screen::Skirmish => self.skirmish_model(fit),
         };
         if matches!(model.kind, Kind::Buttons | Kind::List) {
-            model.notice = self.message.clone();
+            model.notice = self.message.clone().or(model.notice.take());
         }
         Some(model)
     }

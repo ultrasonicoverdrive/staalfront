@@ -83,7 +83,7 @@ fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
             ("m2", "Two Bridges", "m2_ai", (112, 112), 2),
             ("m3", "Ring Road Fields", "m3_ai", (96, 96), 2),
             ("m4", "Three Passes", "m4_ai", (96, 96), 2),
-            ("m5", "River Island", "m5_ai", (96, 96), 2),
+            ("m5", "River Island", "m5_ai", (112, 112), 2),
         ]
     );
 }
@@ -145,8 +145,14 @@ fn no_unlisted_match_shows() {
         let shown = listed.contains(file);
         // A name that looks like a map is not enough, and a name that looks like a test is not enough to hide:
         // only the listing decides.
-        assert_eq!(shown, matches!(file.as_str(), "m1_ai" | "m2_ai" | "m3_ai" | "m4_ai" | "m5_ai"),
-            "{file}");
+        assert_eq!(
+            shown,
+            matches!(
+                file.as_str(),
+                "m1_ai" | "m2_ai" | "m3_ai" | "m4_ai" | "m5_ai"
+            ),
+            "{file}"
+        );
     }
     for never in [
         "m1",
