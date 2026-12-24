@@ -20,9 +20,135 @@ pub const NODES: [&str; 6] = ["leg_l", "leg_r", "torso", "head", "arm_l", "arm_r
 #[serde(deny_unknown_fields)]
 pub struct Figure {
     pub stem: String,
-    /// The value of [`Part::only`] this figure answers to.
+    /// The value of [`Part::only`] this figure answers to, and its palette in [`Config::palettes`].
     pub kit: String,
+    /// What he does, a key of [`Config::roles`].
+    pub role: String,
+    /// The palette of the kit with what this figure has otherwise; filled up when the file is read.
+    #[serde(default)]
     pub palette: BTreeMap<String, [u8; 3]>,
+    /// The joint his shot leaves from, when his weapon ends elsewhere than that of his role ([`Role::muzzle`]).
+    #[serde(default)]
+    pub muzzle: Option<String>,
+}
+
+/// Where a role holds a hand: the place of the hand, mm, and the push that turns the elbow (as `elbow_l` of a clip).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hand {
+    pub at: P,
+    #[serde(default)]
+    pub elbow: P,
+}
+
+/// What makes a rocket trooper of the man every figure shares: what he wears and carries, and how he holds it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Role {
+    /// The groups of parts he wears ([`Part::group`]), beside the parts of no group.
+    pub wears: Vec<String>,
+    /// Joints that stand elsewhere than in [`Config::joints`], or only for this role.
+    #[serde(default)]
+    pub joints: BTreeMap<String, P>,
+    /// A hand that is not where the rifleman has it. The arm bends to it, with the lengths it has.
+    #[serde(default)]
+    pub hand_l: Option<Hand>,
+    #[serde(default)]
+    pub hand_r: Option<Hand>,
+    /// The joint a shot leaves from; none for a man without a weapon.
+    #[serde(default)]
+    pub muzzle: Option<String>,
+    /// How he moves what he carries: a hold of `infantry_clips_v6.ron`.
+    pub hold: String,
+}
+
+/// A painted mark: an ellipsoid of half sizes `r` round the joint `j` plus `d` in which the paint of the material `mat`
+/// is multiplied by `gain` per mille, wholly up to `soft` per mille of the radius and less and less to the edge. This is
+/// how a face, a pocket or a buckle is there without a triangle.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    pub mat: String,
+    pub j: String,
+    pub d: P,
+    pub r: P,
+    pub gain: i32,
+    #[serde(default)]
+    pub soft: i32,
+    /// The same mark on his other side.
+    #[serde(default)]
+    pub both: bool,
+}
+
+/// Folds in the cloth, painted along its pull: few and soft, and only where cloth gathers.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Folds {
+    pub mats: Vec<String>,
+    /// How strong the light and the dark are, per mille of the slope, and at most.
+    pub depth: i32,
+    pub most: i32,
+    /// The step the slope is measured over, mm.
+    pub step_mm: i32,
+    pub gathers: Vec<Gather>,
+    pub belt: Belt,
+}
+
+/// The folds at a bend, on the parts of the node `node`: they run across the limb `from` - `at` - `to`, close together
+/// on the inside of the bend and fanned out on the outside.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gather {
+    pub node: String,
+    pub from: String,
+    pub at: String,
+    pub to: String,
+    /// How far along the limb they reach, mm, and how wide and how long one is.
+    pub reach_mm: i32,
+    pub wide_mm: i32,
+    pub long_mm: i32,
+    /// How far from the inside of the bend they are as wide as `wide_mm`, mm: small is a sharp fan.
+    pub fan_mm: i32,
+}
+
+/// The folds that hang from the belt and are pulled up to it, on the parts of the node `node`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Belt {
+    pub node: String,
+    pub at: String,
+    pub reach_mm: i32,
+    pub wide_mm: i32,
+    pub long_mm: i32,
+}
+
+/// The lines between the fingers of a closed hand: across what he holds, from the knuckles on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fingers {
+    pub mat: String,
+    /// Hand and elbow.
+    pub hands: Vec<(String, String)>,
+    /// How far round the joint of the hand they are drawn, mm.
+    pub reach_mm: i32,
+    /// From one line to the next, and the width of a line.
+    pub pitch_mm: i32,
+    pub line_mm: i32,
+    /// Where the knuckles are along the hand, from its joint, and how long they are.
+    pub from_mm: i32,
+    pub knuckle_mm: i32,
+    /// The gains of a line and of a knuckle, per mille.
+    pub line: i32,
+    pub knuckle: i32,
+}
+
+/// The size of a texel: every material has a chart of its own, so a border between two is as sharp as the screen.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Texel {
+    /// In the common unit the packer finds.
+    pub body: i64,
+    pub of: Vec<(String, i64)>,
 }
 
 /// One cross-section of a part.
@@ -41,6 +167,9 @@ pub struct Ring {
     /// also give their material to the cap of that end, at every level: a level that drops the end ring closes the
     /// part on the first ring it keeps, with the material of the end.
     pub mat: String,
+    /// The `up` of this ring where a role has turned the limb ([`Config::resolved`]).
+    #[serde(skip)]
+    pub up: Option<[f64; 3]>,
 }
 
 /// A part: a closed skin lofted over its rings.
@@ -49,6 +178,9 @@ pub struct Ring {
 pub struct Part {
     pub name: String,
     pub node: String,
+    /// The piece of kit it belongs to, worn by the roles that name it; empty: every man has it.
+    #[serde(default)]
+    pub group: String,
     /// Only the figure with this kit wears it.
     #[serde(default)]
     pub only: Option<String>,
@@ -101,12 +233,21 @@ pub struct Paint {
     pub plain: Plain,
     pub metal: Metal,
     pub wood: Wood,
+    pub folds: Folds,
+    pub marks: Vec<Mark>,
+    pub fingers: Fingers,
+    pub texel: Texel,
+    /// The materials the tone of a man works on (`tones` of `anim_look.ron`): his cloth and pack, not his face or gun.
+    pub toned: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub figures: Vec<Figure>,
+    /// Per kit the sRGB colour of every material.
+    pub palettes: BTreeMap<String, BTreeMap<String, [u8; 3]>>,
+    pub roles: BTreeMap<String, Role>,
     /// Material name and its surface (a name of `PaintCfg::kinds`).
     pub materials: Vec<(String, String)>,
     pub joints: BTreeMap<String, P>,
@@ -114,8 +255,12 @@ pub struct Config {
     pub bones: Vec<super::rig::Bone>,
     /// How far on either side of a joint the skin is shared by the two bones that meet there.
     pub blend_mm: i32,
-    /// The joint the shot leaves the barrel at ([`Config::muzzle_at`]).
-    pub muzzle: String,
+    /// The joint the shot leaves the weapon at, from the figure or its role ([`Config::resolved`]).
+    #[serde(skip)]
+    pub muzzle: Option<String>,
+    /// [`super::rig::Skeleton::base`] of the file this was resolved from.
+    #[serde(skip)]
+    pub base: Option<[P; 3]>,
     /// Half sizes of the round parts per level, per mille: a ring of few corners is drawn wider to keep its outline.
     pub grow: (i32, i32, i32),
     pub parts: Vec<Part>,
@@ -128,7 +273,16 @@ impl Config {
     /// # Errors
     /// What is wrong with it, naming the field.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
+        let mut c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
+        for f in &mut c.figures {
+            let base = c
+                .palettes
+                .get(&f.kit)
+                .ok_or_else(|| format!("figures.{}.kit: no palette `{}`", f.stem, f.kit))?;
+            for (m, rgb) in base {
+                f.palette.entry(m.clone()).or_insert(*rgb);
+            }
+        }
         c.check_materials()?;
         c.check_figures()?;
         for (k, p) in &c.joints {
@@ -139,9 +293,6 @@ impl Config {
             }
         }
         super::rig::check(&c)?;
-        if !c.joints.contains_key(&c.muzzle) {
-            return Err(format!("muzzle: no joint `{}`", c.muzzle));
-        }
         for g in [c.grow.0, c.grow.1, c.grow.2] {
             if !(1000..=1400).contains(&g) {
                 return Err(format!("grow: {g} must be 1000 to 1400"));
@@ -151,10 +302,101 @@ impl Config {
             if c.parts[..i].iter().any(|o| o.name == p.name) {
                 return Err(format!("parts: `{}` twice", p.name));
             }
-            c.check_part(p)
-                .map_err(|e| format!("parts.{}.{e}", p.name))?;
+            // A part nobody wears would never be checked.
+            if let Some(k) = &p.only
+                && !c.figures.iter().any(|f| f.kit == *k)
+            {
+                return Err(format!(
+                    "parts.{}.only: no figure has the kit `{k}`",
+                    p.name
+                ));
+            }
+            if !p.group.is_empty() && !c.roles.values().any(|r| r.wears.contains(&p.group)) {
+                return Err(format!(
+                    "parts.{}.group: no role wears `{}`",
+                    p.name, p.group
+                ));
+            }
         }
         c.check_paint()?;
+        c.check_roles()?;
+        // A part is checked on every man that wears it, where his role has it.
+        for f in &c.figures {
+            let own = c.resolved(f)?;
+            for p in &own.parts {
+                own.check_part(p)
+                    .map_err(|e| format!("parts.{}.{e} (on {})", p.name, f.stem))?;
+            }
+        }
+        Ok(c)
+    }
+
+    fn check_roles(&self) -> Result<(), String> {
+        for (name, r) in &self.roles {
+            if !self.figures.iter().any(|f| f.role == *name) {
+                return Err(format!("roles.{name}: no figure has it"));
+            }
+            for g in &r.wears {
+                if !self.parts.iter().any(|p| p.group == *g) {
+                    return Err(format!("roles.{name}.wears: no part is of `{g}`"));
+                }
+            }
+            let far = |p: &P| {
+                p.iter()
+                    .any(|v| !(-super::REACH_MM..=super::REACH_MM).contains(v))
+            };
+            if let Some((k, _)) = r.joints.iter().find(|(_, p)| far(p)) {
+                return Err(format!("roles.{name}.joints.{k}: over 2 m from the origin"));
+            }
+            for (k, h) in [("hand_l", &r.hand_l), ("hand_r", &r.hand_r)] {
+                if h.as_ref().is_some_and(|h| far(&h.at) || far(&h.elbow)) {
+                    return Err(format!("roles.{name}.{k}: over 2 m from the origin"));
+                }
+            }
+            if let Some(m) = &r.muzzle
+                && !r.joints.contains_key(m)
+                && !self.joints.contains_key(m)
+            {
+                return Err(format!("roles.{name}.muzzle: no joint `{m}`"));
+            }
+        }
+        for f in &self.figures {
+            let (Some(m), Some(r)) = (&f.muzzle, self.roles.get(&f.role)) else {
+                continue;
+            };
+            if r.muzzle.is_none() {
+                return Err(format!(
+                    "figures.{}.muzzle: the role `{}` has no weapon",
+                    f.stem, f.role
+                ));
+            }
+            if !r.joints.contains_key(m) && !self.joints.contains_key(m) {
+                return Err(format!("figures.{}.muzzle: no joint `{m}`", f.stem));
+            }
+        }
+        Ok(())
+    }
+
+    /// The file as one figure needs it: the parts he wears, the joints of his role, and his arms bent to what he holds.
+    /// Everything that lofts, paints or moves a man takes this, so a role is data and nothing else.
+    ///
+    /// # Errors
+    /// A role that is none.
+    pub fn resolved(&self, f: &Figure) -> Result<Config, String> {
+        let role = self
+            .roles
+            .get(&f.role)
+            .ok_or_else(|| format!("figures.{}.role: no role `{}`", f.stem, f.role))?;
+        let mut c = self.clone();
+        c.figures = vec![f.clone()];
+        c.parts.retain(|p| {
+            p.only.as_ref().is_none_or(|k| *k == f.kit)
+                && (p.group.is_empty() || role.wears.contains(&p.group))
+        });
+        c.joints
+            .extend(role.joints.iter().map(|(k, v)| (k.clone(), *v)));
+        c.muzzle = f.muzzle.clone().or_else(|| role.muzzle.clone());
+        super::rig::hold(&mut c, self, role);
         Ok(c)
     }
 
@@ -192,8 +434,8 @@ impl Config {
             if before.iter().any(|o| o.stem == f.stem) {
                 return Err(format!("figures: the stem `{}` twice", f.stem));
             }
-            if before.iter().any(|o| o.kit == f.kit) {
-                return Err(format!("figures: the kit `{}` twice", f.kit));
+            if before.iter().any(|o| o.kit == f.kit && o.role == f.role) {
+                return Err(format!("figures: the {} of `{}` twice", f.role, f.kit));
             }
             for (m, _) in &self.materials {
                 if !f.palette.contains_key(m) {
@@ -237,17 +479,101 @@ impl Config {
         range("ao_strength", pt.ao_strength, 0, 1000)?;
         range("low.ground", pt.low.ground, 0, 1000)?;
         range("low.to_mm", pt.low.to_mm, 1, 4000)?;
+        let f = &pt.folds;
+        range("folds.step_mm", f.step_mm, 1, 200)?;
+        range("folds.depth", f.depth, 0, 5000)?;
+        range("folds.most", f.most, 0, 900)?;
+        let mat = |n: &String| self.materials.iter().any(|(m, _)| m == n);
+        let known = |field: &str, n: &String| {
+            if mat(n) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: no material `{n}`"))
+            }
+        };
+        let joint = |field: &str, n: &String| {
+            if self.joints.contains_key(n) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: no joint `{n}`"))
+            }
+        };
+        let node = |field: &str, n: &String| {
+            if NODES.contains(&n.as_str()) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: `{n}` is no node of a figure"))
+            }
+        };
+        for m in &f.mats {
+            known("folds.mats", m)?;
+        }
+        for (i, g) in f.gathers.iter().enumerate() {
+            let at = |field: &str| format!("folds.gathers[{i}].{field}");
+            node(&at("node"), &g.node)?;
+            for j in [&g.from, &g.at, &g.to] {
+                joint(&at("at"), j)?;
+            }
+            if self.joints[&g.from] == self.joints[&g.to] {
+                return Err(format!("paint.{}: `{}` twice", at("to"), g.to));
+            }
+            for (n, v) in [
+                ("reach_mm", g.reach_mm),
+                ("wide_mm", g.wide_mm),
+                ("long_mm", g.long_mm),
+                ("fan_mm", g.fan_mm),
+            ] {
+                range(&at(n), v, 5, 2000)?;
+            }
+        }
+        node("folds.belt.node", &f.belt.node)?;
+        joint("folds.belt.at", &f.belt.at)?;
+        range("folds.belt.reach_mm", f.belt.reach_mm, 5, 2000)?;
+        range("folds.belt.wide_mm", f.belt.wide_mm, 5, 2000)?;
+        range("folds.belt.long_mm", f.belt.long_mm, 5, 2000)?;
+        let h = &pt.fingers;
+        known("fingers.mat", &h.mat)?;
+        for (hand, elbow) in &h.hands {
+            joint("fingers.hands", hand)?;
+            joint("fingers.hands", elbow)?;
+        }
+        range("fingers.reach_mm", h.reach_mm, 1, 400)?;
+        range("fingers.pitch_mm", h.pitch_mm, 4, 200)?;
+        range("fingers.line_mm", h.line_mm, 1, h.pitch_mm)?;
+        range("fingers.from_mm", h.from_mm, -200, 200)?;
+        range("fingers.knuckle_mm", h.knuckle_mm, 1, 200)?;
+        range("fingers.line", h.line, 0, 2000)?;
+        range("fingers.knuckle", h.knuckle, 0, 2000)?;
+        for (field, n) in std::iter::once(("texel.body", pt.texel.body))
+            .chain(pt.texel.of.iter().map(|(_, n)| ("texel.of", *n)))
+        {
+            range(field, i32::try_from(n).unwrap_or(0), 1, 8)?;
+        }
+        for (m, _) in &pt.texel.of {
+            known("texel.of", m)?;
+        }
+        for m in &pt.toned {
+            known("toned", m)?;
+            if m == TEAM {
+                return Err("paint.toned: the team colour has no tone".into());
+            }
+        }
+        for (i, m) in pt.marks.iter().enumerate() {
+            let at = |field: &str| format!("marks[{i}].{field}");
+            known(&at("mat"), &m.mat)?;
+            joint(&at("j"), &m.j)?;
+            for r in m.r {
+                range(&at("r"), r, 1, 2000)?;
+            }
+            range(&at("gain"), m.gain, 0, 2000)?;
+            range(&at("soft"), m.soft, 0, 999)?;
+        }
         pt.team.check()
     }
 
     fn check_part(&self, p: &Part) -> Result<(), String> {
         if !NODES.contains(&p.node.as_str()) {
             return Err(format!("node: `{}` is no node of a figure", p.node));
-        }
-        if let Some(k) = &p.only
-            && !self.figures.iter().any(|f| f.kit == *k)
-        {
-            return Err(format!("only: no figure has the kit `{k}`"));
         }
         for (lod, s) in [p.sides.0, p.sides.1, p.sides.2].into_iter().enumerate() {
             if s != 0 && !(3..=24).contains(&s) {
@@ -288,9 +614,14 @@ impl Config {
         Ok(())
     }
 
-    /// Where the shot leaves the barrel: the joint [`Config::muzzle`] names.
-    pub fn muzzle_at(&self) -> P {
-        self.joints[&self.muzzle]
+    /// Where the shot leaves the weapon: the joint [`Config::muzzle`] names, on a man that has one.
+    pub fn muzzle_at(&self) -> Option<P> {
+        self.muzzle.as_ref().map(|m| self.joints[m])
+    }
+
+    /// Where what he carries points: the joint `tip`, which with the bone `rifle` gives its direction.
+    pub fn tip(&self) -> P {
+        self.joints["tip"]
     }
 
     /// The shipped file.

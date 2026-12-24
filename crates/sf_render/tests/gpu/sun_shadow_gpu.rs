@@ -231,7 +231,7 @@ fn a_skinned_caster_throws_the_shadow_of_its_pose() {
         start: jump.start,
         frames: jump.frames,
         pos: 1.0,
-        _pad: 0,
+        tone: 0.0,
     };
     // The bar 2 m high, made 0.4 m wide; `jump` frame 1 moves it 1 m (here 2 m) along +X.
     let foot = Vec3::new(-3.5, 0.0, 2.5);

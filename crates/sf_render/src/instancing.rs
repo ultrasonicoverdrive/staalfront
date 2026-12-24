@@ -384,7 +384,9 @@ fn push_anim(
         Some(p) => p.resolve(clock, c.table.seconds(AnimState::Fire)),
         None => (AnimState::Idle, 0.0),
     };
-    lists[mesh].push(c.table.pose(&c.baked, state, seconds));
+    let mut drawn = c.table.pose(&c.baked, state, seconds);
+    drawn.tone = pose.map_or(0.0, |p| p.tone);
+    lists[mesh].push(drawn);
     true
 }
 

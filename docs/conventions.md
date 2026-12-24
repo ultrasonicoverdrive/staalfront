@@ -475,6 +475,7 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
 - **Inverse bind matrices are required** (a skin without them is refused). Weights are scaled to
   a sum of 1 and stored as unorm8 summing to exactly 255; a vertex with no positive weight is
   refused, so is a joint index past the skin.
+- **Fourth joint**: the fourth joint of a vertex may carry a mark instead of a bone: joint 1 with weight 0 (`skin::TONED`) means that the tone of a man lights this vertex, so a file from another exporter must write joint 0 wherever the weight is 0.
 - **Clips**: translation, rotation and scale channels, `LINEAR` (rotation: slerp) or `STEP`.
   `CUBICSPLINE` is refused (bake it to LINEAR in the exporter); morph targets and morph-weight
   channels are refused. Clips without a skin are refused.

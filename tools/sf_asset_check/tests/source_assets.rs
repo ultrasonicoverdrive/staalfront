@@ -116,6 +116,13 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         // The rifleman of both factions (WP11.13a).
         "meridian_rifleman",
         "veyran_rifleman",
+        // The rocket trooper, engineer and scout of both factions (WP11.13b-1).
+        "meridian_rocket_trooper",
+        "meridian_engineer",
+        "meridian_scout",
+        "veyran_rocket_trooper",
+        "veyran_engineer",
+        "veyran_scout",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }

@@ -89,8 +89,12 @@ pub fn glb_bytes_crease(
     )
 }
 
-/// What a corner hangs on: joints of the skin and their weights, which sum to one (a weight of 0 names joint 0).
+/// What a corner hangs on: joints of the skin and their weights, which sum to one (a weight of 0 names joint 0, but for [`TONED`]).
 pub type Influence = ([u8; 4], [f32; 4]);
+
+/// The fourth joint, with weight 0, of a corner the tone of a man works on (`sf_render::skin::TONED`, WP11.13b-1). A
+/// joint of weight 0 moves nothing, so the mark costs no stream and no byte.
+pub const TONED: u8 = 1;
 
 /// A joint of a [`Skin`], unturned in the rest pose.
 #[derive(Clone, Debug)]
