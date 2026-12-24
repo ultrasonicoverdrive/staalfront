@@ -142,5 +142,10 @@
                 (at: 700, pose: ()),
             ])),
         ),
+        // Nothing in his hands: both arms go, the right one with the left foot.
+        "empty": (
+            loose_l: true,
+            carry: (rifle: (-40, 60, -40), rifle_aim: (0, 0, 0), rifle_swing: (190, 80, -40), hand_l: (-40, 60, 40), swing_l: (190, 80, 40)),
+        ),
     },
 )

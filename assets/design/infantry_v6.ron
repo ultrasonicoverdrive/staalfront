@@ -31,6 +31,10 @@
         (stem: "meridian_sniper", kit: "meridian", role: "sniper", palette: {
             "hat": (160, 156, 108), "scarf": (132, 126, 84),
         }),
+        // What tells him from above is the pale mint of his pack and bag. No red, and never a cross.
+        (stem: "veyran_medic", kit: "veyran", role: "medic", palette: {
+            "pack": (196, 214, 204), "roll": (176, 170, 150),
+        }),
     ],
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
@@ -101,6 +105,14 @@
             wears: ["hood", "webbing", "long_rifle"],
             joints: { "butt": (45, 1270, 185), "front": (820, 1196, 88), "tip": (1290, 1150, 24) },
             muzzle: Some("tip"), hold: "long_rifle",
+        ),
+        // No gun: his hands are free. A pale pack and bag with two level bars, a rolled stretcher across his back.
+        "medic": (
+            wears: ["helmet", "aid", "straps"],
+            joints: { "grip": (330, 960, 330), "tip": (530, 960, 330) },
+            hand_l: Some((at: (330, 960, -330), elbow: (-600, 0, -150))),
+            hand_r: Some((at: (300, 960, 335), elbow: (-600, 0, 150))),
+            hold: "empty",
         ),
     },
     // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
@@ -457,6 +469,34 @@
         (name: "bipod_r", node: "arm_r", group: "long_rifle", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "front", d: (-184, -34, 34), r: (13, 13), lod: 0, mat: "steel"),
             (j: "front", d: (96, -50, 20), r: (13, 13), lod: 0, mat: "steel"),
+        ]),
+        // ---- The medic: the pale pack, its lid with the two bars, the bag, the stretcher ----
+        // The two bars lie across the lid, one behind the other, and round the bag, one over the other: both level, so
+        // they are two bars from every side and never a cross.
+        (name: "aid_pack", node: "torso", group: "aid", bones: ["chest"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+            (j: "back", d: (-40, -190, 0), r: (112, 176), lod: 2, mat: "pack"),
+            (j: "back", d: (-40, 140, 0), r: (112, 176), lod: 2, mat: "pack"),
+        ]),
+        (name: "aid_lid", node: "torso", group: "aid", bones: ["chest"], sides: (4, 4, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "back", d: (-162, 150, 0), r: (22, 184), lod: 1, mat: "pack"),
+            (j: "back", d: (-122, 150, 0), r: (22, 184), lod: 1, mat: "emblem"),
+            (j: "back", d: (-68, 150, 0), r: (22, 184), lod: 1, mat: "pack"),
+            (j: "back", d: (-12, 150, 0), r: (22, 184), lod: 1, mat: "emblem"),
+            (j: "back", d: (42, 150, 0), r: (22, 184), lod: 1, mat: "pack"),
+            (j: "back", d: (80, 150, 0), r: (22, 184), lod: 1, mat: "pack"),
+        ]),
+        (name: "aid_bag", node: "torso", group: "aid", bones: ["pelvis"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "waist", d: (-206, -110, -250), r: (100, 58), lod: 1, mat: "pack"),
+            (j: "waist", d: (-206, -84, -250), r: (102, 60), lod: 0, mat: "emblem"),
+            (j: "waist", d: (-206, -52, -250), r: (102, 60), lod: 0, mat: "pack"),
+            (j: "waist", d: (-206, -20, -250), r: (102, 60), lod: 0, mat: "emblem"),
+            (j: "waist", d: (-206, 12, -250), r: (102, 60), lod: 0, mat: "pack"),
+            (j: "waist", d: (-206, 60, -248), r: (98, 58), lod: 1, mat: "pack"),
+        ]),
+        (name: "stretcher", node: "torso", group: "aid", bones: ["chest"], sides: (8, 3, 3), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "back", d: (-212, -280, -180), r: (52, 52), lod: 2, mat: "team"),
+            (j: "back", d: (-212, -200, -137), r: (60, 60), lod: 1, mat: "roll"),
+            (j: "back", d: (-212, 380, 175), r: (58, 58), lod: 2, mat: "roll"),
         ]),
     ],
     paint: (
