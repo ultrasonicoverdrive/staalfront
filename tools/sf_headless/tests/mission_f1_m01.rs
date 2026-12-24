@@ -288,7 +288,8 @@ fn the_round_through_the_base_reaches_every_place_for_a_barracks() {
     let sweeps: Vec<At> = (1..=7)
         .map(|i| zone_middle(&def, &format!("sweep_{i}")))
         .collect();
-    let open = g.open("foot", &[]);
+    // No structure stands on a prop, a hedge that infantry walks through among them.
+    let open = g.open("tracked", &[]);
     for &at in &sweeps {
         assert!(open.contains(&at), "{at:?} can be walked on");
     }
@@ -393,7 +394,7 @@ const CAMP_RIFLES: usize = 14;
 const CAMP_TANKS: usize = 2;
 const CAMP: usize = CAMP_RIFLES + CAMP_TANKS;
 const PATROL: (u32, u32) = (4, 1);
-const RAID: (u32, u32) = (4, 1);
+const RAID: (u32, u32) = (4, 2);
 
 /// The rows of the document's teams and starting objects have the numbers above.
 #[test]
@@ -524,7 +525,7 @@ fn document_messages() -> Vec<(String, String, String)> {
 #[test]
 fn the_messages_are_the_documents_word_for_word() {
     let document = document_messages();
-    assert_eq!(document.len(), 10);
+    assert_eq!(document.len(), 11);
     let wanted: Vec<String> = document
         .iter()
         .map(|(_, speaker, text)| format!("{speaker}: {text}"))
@@ -538,7 +539,7 @@ fn the_messages_are_the_documents_word_for_word() {
         objectives,
         [
             "Objective: Establish a base: build a power plant and a barracks.",
-            "Objective: Secure the road junction and hold it against the eastern patrol.",
+            "Objective: Secure the road junction and hold it against the eastern patrols.",
         ]
     );
 }
@@ -652,14 +653,16 @@ const PATROL_SEEN: &str = "MIRA: Captain, a second patrol";
 const HOLD_THEM: &str = "CAPTAIN ELIAN: Hold them at the junction.";
 const MARCHES_ON: &str = "MIRA: The patrol is leaving the junction.";
 const ANOTHER: &str = "MIRA: Another group on the eastern road.";
+const ONE_MORE: &str = "MIRA: The junction is ours for now,";
 
 /// A bound far above what the base takes (about 500 ticks) and one above what the whole mission takes (25 minutes).
 const BASE_BOUND: u64 = 3_000;
 const BOUND: u64 = 30_000;
 /// The patrol comes: 5:00.
 const PATROL_COMES: u64 = 6_000;
-/// The first later group: 12:00.
-const RAID_COMES: u64 = 14_400;
+/// The first later group: 10:00, and then one every five minutes.
+const RAID_COMES: u64 = 12_000;
+const RAID_AGAIN: u64 = 6_000;
 
 /// Triggers that remove the camp a tick or two after the start (at most 16 actions fit in one).
 fn camp_falls() -> String {
@@ -741,9 +744,10 @@ const CARELESS: Plan = Plan {
 struct Course {
     commands: Vec<(u64, Command)>,
     attacks: usize,
-    /// When the last of the camp and of the patrol fell.
+    /// When the last of the camp, of the patrol and of the first later group fell.
     camp_down: Option<u64>,
     patrol_down: Option<u64>,
+    raid_down: Option<u64>,
     /// Every minute: credits, riflemen, enemies, camp units that fell.
     minutes: String,
     /// Structures for which there was no place.
@@ -853,6 +857,9 @@ fn play(p: &mut Play, plan: Plan, bound: u64) -> Course {
         if course.patrol_down.is_none() && p.variable("patrol_down") == 1 {
             course.patrol_down = Some(now);
         }
+        if course.raid_down.is_none() && p.variable("raid_down") == 1 {
+            course.raid_down = Some(now);
+        }
         if now.is_multiple_of(1200) {
             let enemies =
                 p.g.world
@@ -883,7 +890,7 @@ fn earned(p: &Play) -> u64 {
 fn report(name: &str, p: &Play, c: &Course) -> String {
     let tick = p.g.world.tick().0;
     format!(
-        "{name}: {:?} at {tick} ({}:{:02}), lost {} killed {}, {} attacks, camp down {:?}, patrol down {:?}, earned {}\n   {}",
+        "{name}: {:?} at {tick} ({}:{:02}), lost {} killed {}, {} attacks, camp down {:?}, patrol down {:?}, raid down {:?}, earned {}\n   {}",
         p.verdict(),
         tick / 1200,
         tick % 1200 / 20,
@@ -892,6 +899,7 @@ fn report(name: &str, p: &Play, c: &Course) -> String {
         c.attacks,
         c.camp_down,
         c.patrol_down,
+        c.raid_down,
         earned(p),
         c.minutes
     )
@@ -900,7 +908,7 @@ fn report(name: &str, p: &Play, c: &Course) -> String {
 /// The ordinary player wins, by the triggers of the mission in the order of the document, with a refinery that was
 /// placed and brought in ore on this map.
 #[test]
-fn an_ordinary_player_wins_after_the_patrol_and_the_camp() {
+fn an_ordinary_player_wins_after_the_camp_and_both_groups() {
     let mut p = Play::shipped();
     let c = play(&mut p, ORDINARY, BOUND);
     println!("{}\n{:?}", report("ordinary", &p, &c), p.said);
@@ -916,7 +924,8 @@ fn an_ordinary_player_wins_after_the_patrol_and_the_camp() {
         assert_eq!(p.heard(text), times, "{text}");
     }
     assert_eq!(p.variable("camp_dead"), CAMP as i32);
-    assert_eq!(p.variable("patrol_down"), 1);
+    assert_eq!((p.variable("patrol_down"), p.variable("raid_down")), (1, 1));
+    assert!(p.g.world.tick().0 > RAID_COMES);
     assert_eq!(p.variable("evidence_m01_schedule"), 1);
     assert_eq!(c.stuck, 0, "everything found its place");
     // Three loads of the harvester at least, 200 each.
@@ -924,9 +933,10 @@ fn an_ordinary_player_wins_after_the_patrol_and_the_camp() {
 }
 
 /// Point 5 of the document's test scenario, and the other order of the win: the camp falls at the start and the base
-/// stands, but nobody wins before the patrol came and fell; then the win is there in the same tick.
+/// stands, but nobody wins before the patrol and the group of 10:00 came and fell; then the win is there at once. In
+/// between the player hears that one more group is to come.
 #[test]
-fn the_camp_and_the_base_do_not_win_before_the_patrol_has_fallen() {
+fn the_camp_and_the_base_do_not_win_before_both_groups_have_fallen() {
     let mut p = Play::with_triggers(&camp_falls());
     p.run(400);
     assert_eq!(p.variable("camp_dead"), CAMP as i32);
@@ -941,14 +951,28 @@ fn the_camp_and_the_base_do_not_win_before_the_patrol_has_fallen() {
     assert_eq!(p.variable("base_built"), 1);
     assert_eq!(patrol(&p).len(), (PATROL.0 + PATROL.1) as usize);
     assert_eq!((p.verdict(), p.heard(CLEAR)), (None, 0));
-    let fall: Vec<Command> = patrol(&p)
-        .into_iter()
-        .map(|id| Command::Despawn { id })
-        .collect();
-    p.step(&fall);
+    assert_eq!(p.heard(ONE_MORE), 0);
+    falls(&mut p, 0);
+    p.run(RAID_COMES - p.g.world.tick().0);
+    assert_eq!((p.variable("patrol_down"), p.verdict()), (1, None));
+    assert_eq!((p.heard(ONE_MORE), p.heard(ANOTHER)), (1, 0));
+    p.run(20);
+    assert_eq!((p.verdict(), p.heard(ANOTHER)), (None, 1));
+    falls(&mut p, 1);
     p.step(&[]);
     assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
     assert_eq!((p.heard(BASE_UP), p.heard(CLEAR)), (1, 1));
+}
+
+/// Takes the whole living group away.
+fn falls(p: &mut Play, team: usize) {
+    let all: Vec<Command> = group(p, team)
+        .into_iter()
+        .map(|id| Command::Despawn { id })
+        .collect();
+    let (rifles, tanks) = [PATROL, RAID][team];
+    assert_eq!(all.len() as u32, rifles + tanks);
+    p.step(&all);
 }
 
 /// The living members of a team of the mission file (0 the patrol, 1 the later groups).
@@ -1007,7 +1031,8 @@ fn the_patrol_comes_at_five_minutes_holds_the_junction_and_marches_on() {
     assert_eq!((p.heard(PATROL_SEEN), p.heard(HOLD_THEM)), (1, 1));
 }
 
-/// A player who does nothing loses, on the shipped definitions, before the first of the later groups comes.
+/// A player who does nothing loses, on the shipped definitions, and to the patrol alone: before the group of 10:00
+/// can have reached the base.
 #[test]
 fn doing_nothing_loses_to_the_patrol() {
     let mut p = Play::shipped();
@@ -1027,12 +1052,12 @@ fn doing_nothing_loses_to_the_patrol() {
         p.said
     );
     assert_eq!(p.verdict(), Some(Verdict::Won(P1)));
-    assert!(tick < RAID_COMES, "{tick}");
-    assert_eq!((p.heard(OVERRUN), p.heard(ANOTHER)), (1, 0));
+    assert!(tick < RAID_COMES + 600, "{tick}");
+    assert_eq!(p.heard(OVERRUN), 1);
 }
 
 /// A player who built a base and beat the patrol, and has nothing left but his structures (no money, no soldiers, no
-/// refinery), is not stuck: the later groups come from 12:00 on and end it. The first one is taken away to see the second.
+/// refinery), is not stuck: the later groups come from 10:00 on and end it. The first one is taken away to see the second.
 #[test]
 fn a_player_with_nothing_left_after_the_patrol_is_not_stuck() {
     let text = std::fs::read_to_string(mission_path()).unwrap();
@@ -1052,25 +1077,18 @@ fn a_player_with_nothing_left_after_the_patrol_is_not_stuck() {
     assert_eq!(all.len(), 5);
     p.step(&all);
     p.run(PATROL_COMES + 10 - p.g.world.tick().0);
-    let fall = |p: &mut Play, team: usize| {
-        let all: Vec<Command> = group(p, team)
-            .into_iter()
-            .map(|id| Command::Despawn { id })
-            .collect();
-        assert_eq!(all.len(), 5);
-        p.step(&all);
-    };
-    fall(&mut p, 0);
+    falls(&mut p, 0);
     p.run(RAID_COMES - p.g.world.tick().0);
     assert_eq!((p.variable("patrol_down"), p.verdict()), (1, None));
     assert!(group(&p, 1).is_empty());
     p.step(&[]);
-    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (5, 1));
-    fall(&mut p, 1);
-    p.run(RAID_COMES + 4_800 - p.g.world.tick().0);
+    let whole = (RAID.0 + RAID.1) as usize;
+    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 1));
+    falls(&mut p, 1);
+    p.run(RAID_COMES + RAID_AGAIN - p.g.world.tick().0);
     assert!(group(&p, 1).is_empty());
     p.step(&[]);
-    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (5, 2));
+    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 2));
     while p.verdict().is_none() && p.g.world.tick().0 < BOUND {
         p.step(&[]);
     }
@@ -1087,22 +1105,17 @@ fn a_careless_player_gets_a_decision() {
     assert!(p.verdict().is_some());
 }
 
-/// For choosing the numbers: many missions by many plans. Fails, so that CI shows its lines.
+/// For choosing the numbers: some missions by many plans. Fails, so that CI shows its lines.
 #[test]
 fn tuning() {
     let text = std::fs::read_to_string(mission_path()).unwrap();
-    // More of the camp, each with its trigger; fewer by a trigger that takes them away.
-    let more: [(&str, At); 8] = [
+    let more: [(&str, At); 4] = [
         ("rifleman", (28, 32)),
         ("rifleman", (31, 36)),
         ("rifleman", (33, 34)),
-        ("rifleman", (33, 28)),
-        ("rifleman", (29, 36)),
-        ("rifleman", (35, 30)),
         ("light_tank", (30, 33)),
-        ("light_tank", (28, 36)),
     ];
-    let camp = |less: &[usize], add: &[usize], group: (u32, u32)| -> String {
+    let camp = |add: &[usize], group: (u32, u32)| -> String {
         let last = "cell: (34, 31), name: Some(\"camp_16\")),\n";
         assert_eq!(text.matches(last).count(), 1);
         let mut units = String::new();
@@ -1115,18 +1128,8 @@ fn tuning() {
                  actions: [AddVariable(variable: \"camp_dead\", amount: 1)]),\n"
             );
         }
-        if !less.is_empty() {
-            let gone: Vec<String> = less
-                .iter()
-                .map(|i| format!("Destroy(object: \"camp_{i}\")"))
-                .collect();
-            triggers += &format!(
-                "(name: \"less\", lifetime: Once, events: [Time(ticks: 20)], actions: [{}]),\n",
-                gone.join(", ")
-            );
-        }
-        let members = "members: [(\"rifleman\", 4), (\"light_tank\", 1)]";
-        assert_eq!(text.matches(members).count(), 2);
+        let members = "members: [(\"rifleman\", 4), (\"light_tank\", 2)]";
+        assert_eq!(text.matches(members).count(), 1);
         text.replace(last, &format!("{last}{units}"))
             .replace("    triggers: [\n", &format!("    triggers: [\n{triggers}"))
             .replace("value: 16),", &format!("value: {}),", 16 + add.len()))
@@ -1138,14 +1141,13 @@ fn tuning() {
                 ),
             )
     };
-    let camps: [(&str, String); 7] = [
-        ("10r1t", camp(&[8, 10, 13, 14, 16], &[], (4, 1))),
-        ("12r2t", camp(&[10, 14], &[], (4, 1))),
-        ("14r2t", camp(&[], &[], (4, 1))),
-        ("14r2t p5", camp(&[], &[], (5, 1))),
-        ("14r3t", camp(&[], &[6], (4, 1))),
-        ("17r2t", camp(&[], &[0, 1, 2], (4, 1))),
-        ("20r3t", camp(&[], &[0, 1, 2, 3, 4, 5, 6], (4, 1))),
+    let camps: [(&str, String); 6] = [
+        ("14r2t raid 4+2", camp(&[], (4, 2))),
+        ("14r2t raid 3+3", camp(&[], (3, 3))),
+        ("14r2t raid 5+1", camp(&[], (5, 1))),
+        ("14r3t raid 4+2", camp(&[3], (4, 2))),
+        ("17r2t raid 4+2", camp(&[0, 1, 2], (4, 2))),
+        ("17r2t raid 3+3", camp(&[0, 1, 2], (3, 3))),
     ];
     let rush = |n: usize| Plan {
         refinery: false,
@@ -1207,12 +1209,12 @@ fn tuning() {
                     let mut out = String::new();
                     for (i, (plan_name, plan)) in plans.iter().enumerate() {
                         // Holding has nothing to do with the camp.
-                        if i >= 8 && k != 2 && k != 3 {
+                        if i >= 8 && k > 1 {
                             continue;
                         }
                         let mut p = Play::from_text(text);
-                        // Who holds only has to beat the patrol.
-                        let bound = if i >= 8 { RAID_COMES } else { 26_000 };
+                        // Who holds only has to beat both groups.
+                        let bound = if i >= 8 { 17_000 } else { 26_000 };
                         let c = play(&mut p, *plan, bound);
                         out += &report(&format!("TUNE {name} / {plan_name}"), &p, &c);
                         out.push('\n');

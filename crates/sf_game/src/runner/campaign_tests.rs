@@ -217,9 +217,8 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_eq!(r.mission_end, EndStage::Playing);
 }
 
-/// The first mission won: its file with triggers in front that give the base, take the patrol for beaten and remove the
-/// camp (sixteen, as many actions as one trigger takes), so the real
-/// mission's own triggers end it. The result says the mission's own last words, and Continue opens the list.
+/// The first mission won: its file with triggers in front that give the base, take the patrol and the later group for
+/// beaten and remove the camp (sixteen, as many actions as one trigger takes), so the real mission's own triggers end it. The result says the mission's own last words, and Continue opens the list.
 #[test]
 fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
     let dir = scratch("campaign_m01_won");
@@ -236,7 +235,9 @@ fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
         "{head}(name: \"test_short\", lifetime: Once, events: [Time(ticks: 20)], actions: [\
          SetVariable(variable: \"has_power\", value: 1), \
          SetVariable(variable: \"has_barracks\", value: 1), \
-         SetVariable(variable: \"patrol_down\", value: 1)]),\n\
+         SetVariable(variable: \"patrol_down\", value: 1), \
+         SetVariable(variable: \"raids_begun\", value: 1), \
+         SetVariable(variable: \"raid_down\", value: 1)]),\n\
          (name: \"test_camp\", lifetime: Once, events: [Time(ticks: 20)], actions: [{camp}]),\n"
     );
     let path = dir.join("m01.ron");

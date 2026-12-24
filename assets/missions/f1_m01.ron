@@ -1,8 +1,9 @@
 // Campaign mission F1-M01, "Ashes at First Light" (WP12.8-1 and WP12.8-5, docs/rules/mission_f1_m01.md), after
 // content/missions/F1-M01.md. Start it with `sf_game --match assets/missions/f1_m01.ron`.
 //
-// Version 1: the camp at the junction, and the patrol that comes at 5:00, holds the junction for a minute and a half
-// and marches on to the player's base. The texts are those of the document, with the speaker in front.
+// Version 1: the camp at the junction, the patrol that comes at 5:00, holds the junction for a minute and a half and
+// marches on to the player's base, and the group that comes at 10:00. The texts are those of the document, with the
+// speaker in front.
 (
     name: "f1_m01",
     map: "f1_m01",
@@ -83,6 +84,7 @@
         (name: "camp_dead"),
         (name: "patrol_marches"),
         (name: "patrol_down"),
+        (name: "raid_down"),
         (name: "raids_begun"),
         (name: "junction_clear"),
         (name: "evidence_m01_schedule"),
@@ -111,7 +113,7 @@
         (
             name: "raid",
             owner: 1,
-            members: [("rifleman", 4), ("light_tank", 1)],
+            members: [("rifleman", 4), ("light_tank", 2)],
             orders: [
                 AttackMove(zone: "junction"),
                 AttackMove(zone: "sweep_1"),
@@ -180,7 +182,7 @@
                 SetVariable(variable: "base_built", value: 1),
                 Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, two light tanks, no entrenchments."),
                 RevealZone(zone: "junction", player: 0),
-                Message(text: "Objective: Secure the road junction and hold it against the eastern patrol."),
+                Message(text: "Objective: Secure the road junction and hold it against the eastern patrols."),
             ],
         ),
         // TR_04.
@@ -344,7 +346,8 @@
                 AddVariable(variable: "camp_dead", amount: 1),
             ],
         ),
-        // TR_06. It asks for the variable of the patrol, not for `AllDestroyed`, and does not wait for later groups.
+        // TR_06. The patrol and the first of the later groups must have fallen; it does not wait for those after that,
+        // so it asks for variables and not for `AllDestroyed`.
         (
             name: "junction_clear",
             lifetime: Once,
@@ -353,6 +356,7 @@
                 VariableIs(variable: "base_built", value: 1),
                 VariableAtLeast(variable: "camp_dead", value: 16),
                 VariableIs(variable: "patrol_down", value: 1),
+                VariableIs(variable: "raid_down", value: 1),
             ],
             actions: [
                 SetVariable(variable: "junction_clear", value: 1),
@@ -385,12 +389,12 @@
                 Message(text: "MIRA: The patrol is leaving the junction. It is coming down the road to your base."),
             ],
         ),
-        // TR_10: from 12:00 on, every four minutes (4800 ticks) a group for the base, unless the last one still lives.
-        // So a player who has nothing left to win with loses, and is not stuck.
+        // TR_10: from 10:00 on, every five minutes (6000 ticks) a group for the base, unless the last one still lives.
+        // The win waits for the first. A player who has nothing left to win with loses, and is not stuck.
         (
             name: "raids_begin",
             lifetime: Once,
-            events: [Time(ticks: 14400)],
+            events: [Time(ticks: 12000)],
             actions: [
                 SetVariable(variable: "raids_begun", value: 1),
             ],
@@ -398,13 +402,35 @@
         (
             name: "raid_comes",
             lifetime: Persistent,
-            events: [Time(ticks: 4800)],
+            events: [Time(ticks: 6000)],
             conditions: [
                 VariableIs(variable: "raids_begun", value: 1),
             ],
             actions: [
                 SpawnTeam(team: "raid", zone: "east_entry"),
                 Message(text: "MIRA: Another group on the eastern road. It is heading for your base."),
+            ],
+        ),
+        (
+            name: "raid_falls",
+            lifetime: Once,
+            events: [TeamDestroyed(team: "raid")],
+            actions: [
+                SetVariable(variable: "raid_down", value: 1),
+            ],
+        ),
+        // TR_11: camp and patrol are gone before 10:00.
+        (
+            name: "one_more",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableAtLeast(variable: "camp_dead", value: 16),
+                VariableIs(variable: "patrol_down", value: 1),
+                VariableIs(variable: "raids_begun", value: 0),
+            ],
+            actions: [
+                Message(text: "MIRA: The junction is ours for now, but there is one more group on their schedule. Hold until it has come and gone."),
             ],
         ),
     ],
