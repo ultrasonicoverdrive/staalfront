@@ -2103,7 +2103,7 @@ mod tests {
         }
     }
 
-    /// The dearest HUD there is: a factory with a full queue selected with units, and the deck of
+    /// The dearest HUD we know of: a factory with a full queue selected with units, and the deck of
     /// `sidebar_cost::dearest` (the credits have run out while every structure goes up), with the pointer on each tile
     /// and each command button in turn. Only a guard: the buffers grow, nothing is left out above it.
     #[test]

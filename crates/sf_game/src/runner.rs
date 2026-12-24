@@ -2704,7 +2704,7 @@ impl Runner {
 
     /// Production by key (WP6.5, [`crate::production_view`]): with a factory selected, U adds
     /// the unit on offer to its queue, I picks the next unit on offer, O takes the last one out
-    /// and G sets the rally point to the cell under the cursor. The simulation checks every one
+    /// and G sets the rally point of every selected factory that stands to the cell under the cursor. The simulation checks every one
     /// again and says a refusal on the console.
     fn handle_production(&mut self, keys: &Keys) {
         let Some((factory, function)) =
@@ -2744,19 +2744,21 @@ impl Runner {
         }
     }
 
-    /// Sets the rally point of the selected factory to the cell under the cursor (the key and the button);
-    /// whether there was one.
+    /// Sets the rally point of the selected factories that stand to the cell under the cursor (the key and the
+    /// button, [`crate::rally::set_all`]); whether there was one.
     fn set_rally(&self, keys: &Keys) -> bool {
-        let selected = crate::production_view::selected_factory(&self.snap, &self.selection);
         let cursor = self
             .hover_at
             .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)));
-        let (Some((factory, _)), Some(cell)) = (selected, self.cell_under(cursor)) else {
+        let Some(cell) = self.cell_under(cursor) else {
             return false;
         };
-        let cell = Some(cell);
-        commands::issue(&self.sim, sf_sim::Command::SetRally { factory, cell });
-        true
+        let all = crate::rally::set_all(&self.snap, &self.selection, cell);
+        let any = !all.is_empty();
+        for command in all {
+            commands::issue(&self.sim, command);
+        }
+        any
     }
 
     /// The selection panel of this frame (WP11.17i part two): the picture, name and health of what is

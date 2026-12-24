@@ -161,7 +161,7 @@ there is room, and its present key in the corner, in the ink of the name for the
 | Selection | Buttons | Off when |
 |---|---|---|
 | units (one or a group), a factory among them or not | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack and Fire at: nothing selected has a weapon |
-| a factory without units | Rally, Add, Next kind, Cancel | the factory is going up or being sold; nothing to add; one kind only; an empty queue |
+| a factory without units | Rally, Add, Next kind, Cancel | no selected factory stands (each is going up or being sold; one that stands is enough, `rally_is_live_while_any_selected_factory_can_take_a_point`); nothing to add; one kind only; an empty queue |
 | another structure, something not ours, a replay | none | |
 
 * **No order is made here that the keys do not make.** A button that acts at once goes to the handler of its key (`a_button_that_acts_at_once_sends_what_its_key_sends`, `the_buttons_of_a_factory_send_what_their_keys_send`), the queue key
