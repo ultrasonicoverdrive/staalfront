@@ -230,18 +230,8 @@ fn a_refused_quick_load_leaves_the_running_match_alone_and_says_why() {
 #[test]
 fn the_sandbox_the_crowd_and_a_replay_refuse_saving_and_loading() {
     let d = dir("refusals");
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     let cases = [
         ("--sandbox", words().save_not_match.clone()),
         ("--crowd", words().save_not_match.clone()),
@@ -781,6 +771,23 @@ pub(super) fn open_list(r: &mut Runner) {
 
 /// The match the list is read for: with a computer opponent at "normal".
 pub(super) const LINE: &str = "--match m1_ai --ai normal";
+
+/// [`LINE`] with the same match without props: a save of the world formats before props existed can only be of a match
+/// without them ([`as_world_format`]).
+pub(super) const BARE_LINE: &str = "--match test_m1_ai_bare --ai normal";
+
+/// The match of [`BARE_LINE`] is the shipped one but for its name and its props.
+#[test]
+fn the_bare_match_of_the_tests_is_the_shipped_one_without_props() {
+    let mut shipped = sf_data::mission::MissionDef::embedded_ai();
+    let path = crate::matchplay::file_path(
+        Some(std::path::Path::new("test_m1_ai_bare")),
+        sf_engine::AssetRoot::resolve().root(),
+    );
+    assert_eq!(shipped.props.take().as_deref(), Some("props.ron"));
+    shipped.name = "test_m1_ai_bare".to_owned();
+    assert_eq!(crate::matchplay::load(&path).unwrap(), shipped);
+}
 
 /// Saves the running match to the quick file at each of `ticks` (the match is stepped there) and returns the
 /// bytes of each save; the file ends up holding the last one.
@@ -1352,18 +1359,8 @@ fn list_open_cost() {
 
 /// Writes a match record that a `--replay` can start from.
 fn replay_record(d: &Dir) -> PathBuf {
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     record
 }
 
@@ -1694,7 +1691,7 @@ pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
 #[test]
 fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let d = dir("list_v6");
-    let mut r = game(LINE, &d, 0);
+    let mut r = game(BARE_LINE, &d, 0);
     let v7 = saves_at(&mut r, &[100]).remove(0);
     let v6 = as_world_format(&v7, 6);
     assert_eq!(savefile::read_header(&v6).unwrap().world_format, 6);

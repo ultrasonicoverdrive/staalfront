@@ -55,4 +55,7 @@
             ],
         ),
     ],
+    // The trees, hedges, fences, rocks and houses of the map (WP11.14g): the file in the map's directory, written by
+    // `cargo run -p sf_headless --example gen_map_props`. The duels on this map have none: their results are pinned.
+    props: Some("props.ron"),
 )

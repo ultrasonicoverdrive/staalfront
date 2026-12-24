@@ -257,6 +257,31 @@ fn ruts_are_two_dark_bands_along_the_track() {
     assert!(worst <= 0.04, "{worst}");
 }
 
+/// WP11.14g: `wear::puddle_near` knows where the shader puts its puddles: ground worn to the cap everywhere but there shows hardly
+/// any water. A ploughed field is kept dry that way.
+#[test]
+fn ground_kept_dry_where_puddles_would_lie_has_none() {
+    let splat = TerrainLooks::embedded().splat().unwrap().puddles;
+    let cap = DecalLook::embedded().wear.cap;
+    let picture = |share: f32, dry: bool| {
+        let mut r = renderer(look(|l| l.puddles.share = share));
+        let worn: Vec<u8> = (0..128 * 128u32)
+            .map(|i| {
+                let p = [i % 128, i / 128].map(|v| v as f32 + 0.5);
+                let kept = dry && sf_render::wear::puddle_near(p, &splat, 0.2);
+                ((if kept { splat.wear_from } else { cap }) * 255.0).round() as u8
+            })
+            .collect();
+        r.write_terrain_use_rect([0, 0, 128, 128], &worn, &[0u8; 2 * 128 * 128]);
+        from_above(&mut r, 64.0)
+    };
+    let wet = |dry: bool| shares(&darker(&picture(splat.share, dry), &picture(0.0, dry))).0;
+    let (kept, not) = (wet(true), wet(false));
+    println!("water and rims: {not:.4} of the ground, {kept:.5} where it is kept dry");
+    assert!(not >= 0.008, "{not}");
+    assert!(20.0 * kept <= not, "{kept} of {not}");
+}
+
 /// Not a test: the pictures the junctions are judged by, a cross, a tee, a bend in a road of 12 m and an oblong yard, into the
 /// folder `SF_PICTURES`.
 #[test]

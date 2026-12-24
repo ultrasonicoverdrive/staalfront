@@ -28,6 +28,7 @@ mod hud_pictures;
 mod infantry_clips;
 mod look_reload;
 mod map_m2_screenshot;
+mod map_props_screenshot;
 mod match_screenshot;
 mod menu_screenshot;
 mod money_screenshot;

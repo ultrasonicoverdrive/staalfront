@@ -16,6 +16,11 @@
 // prop_defs.ron). A fallen tree lies along the direction it fell in, its root plate or stump at the middle of the footprint;
 // the others lie as placed.
 //
+// `loose` (WP11.14g): each prop of the kind stands up to `offset` per mille of a cell off the middle of its cell, along x and
+// along y, and is `size` (smallest, largest) per mille of its model, both fixed by its cell, standing and fallen alike. So a
+// wood shows no rows. A rock fills nearly its whole cell, so it has little room: both stay inside their own ground, and so does the
+// trunk of a tree; only the roots and the crown of a tree reach over the line. Left out for what joins its neighbours (hedge, fence, walls) and for what was placed exactly.
+//
 // `lod_distance` is not here: a model's levels of detail are the pack's (models.ron lod_px), the same chain every other
 // model has. At the icon zoom a prop is not drawn (it is no strategic symbol).
 (
@@ -31,11 +36,11 @@
     ],
     looks: [
         (id: "sapling", standing: (model: Some("set_v6/neutral_prop_sapling.glb"), height_tenths: 30, colour: "foliage", natural_size: true),
-            fallen: Some((model: Some("set_v6/neutral_prop_sapling_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true))),
+            fallen: Some((model: Some("set_v6/neutral_prop_sapling_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true)), loose: Some((offset: 350, size: (750, 1150)))),
         (id: "pine", standing: (model: Some("set_v6/neutral_prop_pine.glb"), height_tenths: 80, colour: "foliage", natural_size: true),
-            fallen: Some((model: Some("set_v6/neutral_prop_pine_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true))),
+            fallen: Some((model: Some("set_v6/neutral_prop_pine_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true)), loose: Some((offset: 350, size: (850, 1150)))),
         (id: "broadleaf", standing: (model: Some("set_v6/neutral_prop_broadleaf.glb"), height_tenths: 70, colour: "foliage", natural_size: true),
-            fallen: Some((model: Some("set_v6/neutral_prop_broadleaf_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true))),
+            fallen: Some((model: Some("set_v6/neutral_prop_broadleaf_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true)), loose: Some((offset: 350, size: (850, 1150)))),
         (id: "hedge", standing: (model: Some("set_v6/neutral_prop_hedge.glb"), height_tenths: 12, colour: "hedge", natural_size: true),
             fallen: Some((model: Some("set_v6/neutral_prop_hedge_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true))),
         (id: "fence", standing: (model: Some("set_v6/neutral_prop_fence.glb"), height_tenths: 10, colour: "wood", natural_size: true),
@@ -48,8 +53,8 @@
             fallen: Some((model: Some("set_v6/neutral_prop_house_small_fallen.glb"), height_tenths: 8, colour: "rubble", natural_size: true))),
         (id: "house_large", standing: (model: Some("set_v6/neutral_prop_house_large.glb"), height_tenths: 45, colour: "house", natural_size: true),
             fallen: Some((model: Some("set_v6/neutral_prop_house_large_fallen.glb"), height_tenths: 8, colour: "rubble", natural_size: true))),
-        (id: "rock_small", standing: (model: Some("set_v6/neutral_prop_rock_small.glb"), height_tenths: 10, colour: "stone", natural_size: true), fallen: None),
-        (id: "rock_large", standing: (model: Some("set_v6/neutral_prop_rock_large.glb"), height_tenths: 20, colour: "stone", natural_size: true), fallen: None),
+        (id: "rock_small", standing: (model: Some("set_v6/neutral_prop_rock_small.glb"), height_tenths: 10, colour: "stone", natural_size: true), fallen: None, loose: Some((offset: 100, size: (700, 1000)))),
+        (id: "rock_large", standing: (model: Some("set_v6/neutral_prop_rock_large.glb"), height_tenths: 20, colour: "stone", natural_size: true), fallen: None, loose: Some((offset: 0, size: (900, 1020)))),
         (id: "cliff", standing: (model: Some("set_v6/neutral_prop_cliff.glb"), height_tenths: 25, colour: "stone", natural_size: true), fallen: None),
         (id: "tank_trap", standing: (model: Some("set_v6/neutral_prop_tank_trap.glb"), height_tenths: 12, colour: "steel", natural_size: true), fallen: None),
     ],

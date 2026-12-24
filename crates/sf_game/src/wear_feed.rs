@@ -7,6 +7,7 @@
 //! | Path | the structures of one owner | the shortest net that joins them, no stretch over `path.max_m`; from a refinery also to the nearest ore the player has explored |
 //! | Traffic | a unit that drives or walks | a soft disc for every `traffic.step_m`, by its movement class |
 //! | Ruts | a vehicle that drives | two bands along its track, deeper with every pass (`rut`): the way most often driven wins |
+//! | Field | the ploughed plots of the map's props file | furrows from the start of the game, seen or not: they are the map's |
 //! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
 //!
 //! What the local player does not see writes nothing, so worn ground gives nothing away; what was written stays, as ground
@@ -17,10 +18,11 @@ use std::collections::BTreeSet;
 
 use sf_data::decal_look::{Rut, Skirt, Wear};
 use sf_data::map::Map;
+use sf_data::props::Ploughed;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
-use sf_render::wear::{RUT_REACH_M, hash_cell, value_noise};
+use sf_render::wear::{RUT_REACH_M, hash_cell, puddle_near, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
 use crate::sim_snapshot::SimSnapshot;
@@ -31,6 +33,8 @@ const TILE: u32 = 32;
 const TEXEL_BYTES: u32 = sf_render::wear::TEXEL_BYTES;
 /// How far to the sides of a track its ruts are kept, metres.
 const RUT_M: f32 = 2.4;
+/// What the filter carries of the wear of one texel into the next, metres.
+const PUDDLE_MARGIN_M: f32 = 0.2;
 
 /// A structure the player has seen, in metres.
 #[derive(Clone, Copy, Debug)]
@@ -192,6 +196,8 @@ pub struct WearFeed {
     ruts: Vec<Track>,
     /// The middles of the road cells, metres.
     roads: Vec<[f32; 2]>,
+    /// The ploughed plots of the map.
+    fields: Vec<Ploughed>,
     /// The structures that have their skirt and paths, in the order they were seen, and their keys.
     sites: Vec<Site>,
     known: BTreeSet<u64>,
@@ -252,6 +258,7 @@ impl WearFeed {
             wear: Vec::new(),
             ruts: Vec::new(),
             roads: Vec::new(),
+            fields: Vec::new(),
             sites: Vec::new(),
             known: BTreeSet::new(),
             last: Vec::new(),
@@ -261,8 +268,9 @@ impl WearFeed {
         }
     }
 
-    /// A new game on `map`: fresh ground.
-    pub fn start(&mut self, map: &Map) {
+    /// A new game on `map` with these ploughed plots: fresh ground.
+    pub fn start(&mut self, map: &Map, fields: &[Ploughed]) {
+        self.fields = fields.to_vec();
         (self.width, self.height) = (map.width(), map.height());
         self.wear = vec![0.0; (self.width * self.height) as usize];
         self.ruts = vec![Track::NONE; self.wear.len()];
@@ -277,6 +285,49 @@ impl WearFeed {
                     .filter(|&(x, y)| layer.get(x, y) == Some(road))
                     .map(|(x, y)| [x, y].map(|v| (v as f32 + 0.5) * METRES_PER_CELL)),
             );
+        }
+        self.plough();
+    }
+
+    /// The ploughed plots of the map.
+    pub fn fields(&self) -> &[Ploughed] {
+        &self.fields
+    }
+
+    /// The furrows of every ploughed plot.
+    fn plough(&mut self) {
+        let f = self.look.field;
+        // Water on ploughed ground reads as a hole: a tuft of grass stands in the furrow where a puddle would lie.
+        let looks = sf_render::terrain_look::TerrainLooks::embedded();
+        let puddles = looks.splat().map(|s| s.puddles);
+        for plot in self.fields.clone() {
+            let lo = [plot.cell.0, plot.cell.1].map(|c| c as f32 * METRES_PER_CELL);
+            let hi = [
+                lo[0] + plot.size.0 as f32 * METRES_PER_CELL,
+                lo[1] + plot.size.1 as f32 * METRES_PER_CELL,
+            ];
+            self.each(lo, hi, |p| {
+                let rim = [0, 1]
+                    .map(|k| (p[k] - lo[k]).min(hi[k] - p[k]))
+                    .into_iter()
+                    .fold(f32::MAX, f32::min);
+                let ragged = value_noise(p[0] / 2.6 + 7.0, p[1] / 2.6 + 29.0) * f.rim_m;
+                let (across, along) = if plot.along_x {
+                    (p[1], p[0])
+                } else {
+                    (p[0], p[1])
+                };
+                // No furrow is quite straight, and some stretches are worked less than others.
+                let bend = value_noise(along / 14.0, across / 14.0 + 3.0) * 0.5;
+                let turn = std::f32::consts::TAU * (across / f.every_m + bend);
+                let worked = 0.75 + 0.25 * value_noise(p[0] / 9.0 + 51.0, p[1] / 9.0 + 19.0);
+                let wear = f.hollow + (f.ridge - f.hollow) * (0.5 + 0.5 * turn.cos());
+                let wear = wear * worked * (rim - ragged + 0.5).clamp(0.0, 1.0);
+                match puddles {
+                    Some(w) if puddle_near(p, &w, PUDDLE_MARGIN_M) => wear.min(w.wear_from),
+                    _ => wear,
+                }
+            });
         }
     }
 
@@ -326,6 +377,7 @@ impl WearFeed {
                 self.wear.fill(0.0);
                 self.ruts.fill(Track::NONE);
                 self.forget();
+                self.plough();
             }
             self.seen = Some(now);
             self.structures(snap);

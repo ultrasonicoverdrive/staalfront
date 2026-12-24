@@ -59,6 +59,7 @@ pub struct Wear {
     pub traffic: Traffic,
     pub mud: WornMud,
     pub rut: Rut,
+    pub field: Field,
     /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
     pub upload_kib: u32,
 }
@@ -142,6 +143,19 @@ pub struct Rut {
     /// would add, and takes its place when nothing is left.
     pub same_m: f32,
     pub fade: f32,
+}
+
+/// The furrows of a ploughed plot (`sf_data::props::Ploughed`), there from the start of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    /// The wear on the ridge of a furrow, at most `wear.cap`, and between two.
+    pub ridge: f32,
+    pub hollow: f32,
+    /// From one furrow to the next.
+    pub every_m: f32,
+    /// How far the rim is ragged.
+    pub rim_m: f32,
 }
 
 /// A scorch mark where something is destroyed.
@@ -275,6 +289,10 @@ impl DecalLook {
             w.traffic.step_m,
             64.0,
         )?;
+        range("wear.field.ridge", w.field.ridge, 0.0, w.cap)?;
+        range("wear.field.hollow", w.field.hollow, 0.0, w.field.ridge)?;
+        range("wear.field.every_m", w.field.every_m, 2.0, 16.0)?;
+        range("wear.field.rim_m", w.field.rim_m, 0.0, 8.0)?;
         range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
         range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
         range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
@@ -409,6 +427,12 @@ mod tests {
                     same_m: 0.7,
                     fade: 0.5
                 },
+                field: Field {
+                    ridge: 0.42,
+                    hollow: 0.20,
+                    every_m: 4.0,
+                    rim_m: 1.5
+                },
                 upload_kib: 16
             }
         );
@@ -496,6 +520,10 @@ mod tests {
             ("dock_m: 3.4", "dock_m: 9.0", "wear.mud.dock_m"),
             ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
             ("harvester: 0.08", "harvester: 1.1", "wear.mud.harvester"),
+            ("ridge: 0.42", "ridge: 0.43", "wear.field.ridge"),
+            ("hollow: 0.20", "hollow: 0.43", "wear.field.hollow"),
+            ("every_m: 4.0", "every_m: 1.0", "wear.field.every_m"),
+            ("rim_m: 1.5", "rim_m: 9.0", "wear.field.rim_m"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
             (
                 "rut: (tracked: 0.05",

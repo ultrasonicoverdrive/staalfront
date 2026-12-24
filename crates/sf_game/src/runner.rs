@@ -547,6 +547,8 @@ pub struct Runner {
     grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
     gpu_passes: Option<sf_render::PassTimes>,
+    /// The GPU time of every frame that came back, for the exit summary (`--gpu-times`).
+    gpu_ms: Samples,
 }
 
 /// The light and the grade the game starts with (WP11.11b): the light is the preset `--light` names, or the
@@ -724,6 +726,7 @@ impl Runner {
             restored,
             replay: replay_loaded,
             mission,
+            ploughed,
         } = start;
         if let Some(role) = &options.build
             && !build.choose(role)
@@ -850,7 +853,7 @@ impl Runner {
         let reload_looks = crate::look_reload::Looks::embedded();
         let gizmos = sf_render::gizmo::Gizmos::new(reload_looks.gizmos.gizmos.max_lines as usize);
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
-        let wear = Self::make_wear(&reload_looks.decal.wear, &map);
+        let wear = Self::make_wear(&reload_looks.decal.wear, &map, &ploughed);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         hud.set_hidden(options.no_hud);
@@ -927,6 +930,7 @@ impl Runner {
             smoke_note,
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
+            gpu_ms: Samples::default(),
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -1347,13 +1351,14 @@ impl Runner {
             sun_shadows: _,
             msaa: _,
             decals: _,
-            wear: _,
+            wear: fresh_wear,
             decal_note: _,
             decals_filled: _,
             smoke: _,
             smoke_note: _,
             grade_pinned: _,
             gpu_passes: _,
+            gpu_ms: _,
             reload_looks: _,
             pending_looks: _,
             gizmos: _,
@@ -1402,7 +1407,7 @@ impl Runner {
         self.decals.clear();
         self.decals_filled = false;
         // Nor with its trodden ground (WP11.18c2): `self.map` is the new one here.
-        self.wear.start(&self.map);
+        self.wear.start(&self.map, fresh_wear.fields());
         self.mission = mission;
         self.pack = pack;
         self.looks = looks;
@@ -3144,7 +3149,7 @@ impl Runner {
                         self.decals = crate::decal_feed::DecalFeed::new(&look, &atlas);
                         self.decal_note = why;
                         // The ground is trodden anew by the new numbers.
-                        self.wear = Self::make_wear(&look.wear, &self.map);
+                        self.wear = Self::make_wear(&look.wear, &self.map, self.wear.fields());
                         if let Some(renderer) = &mut self.renderer {
                             renderer.fill_terrain_wear(0);
                         }
@@ -3467,9 +3472,13 @@ impl Runner {
     }
 
     /// The ground worn by use of a new game (WP11.18c2): the `wear` block of `decal_look.ron`.
-    fn make_wear(look: &sf_data::decal_look::Wear, map: &Map) -> crate::wear_feed::WearFeed {
+    fn make_wear(
+        look: &sf_data::decal_look::Wear,
+        map: &Map,
+        ploughed: &[sf_data::props::Ploughed],
+    ) -> crate::wear_feed::WearFeed {
         let mut wear = crate::wear_feed::WearFeed::new(look, &UnitDefs::embedded());
-        wear.start(map);
+        wear.start(map, ploughed);
         wear
     }
 
@@ -4648,9 +4657,13 @@ impl App for Runner {
             renderer.set_water_time(water_time);
             // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
             // itself, so it is left to it.
-            if self.debug.visible() && self.bench.is_none() {
+            // `--gpu-times` (WP11.14g) keeps them all for the exit summary, without the panel in the picture.
+            if (self.debug.visible() || self.options.gpu_times) && self.bench.is_none() {
                 renderer.enable_gpu_timing();
-                if let Some((_, times)) = renderer.take_gpu_pass_times().pop() {
+                for (_, times) in renderer.take_gpu_pass_times() {
+                    if self.options.gpu_times {
+                        self.gpu_ms.0.push(times.frame_ms);
+                    }
                     self.gpu_passes = Some(times);
                 }
             }
@@ -4922,6 +4935,12 @@ impl App for Runner {
             "summary: frame ms {} (first {WARMUP_FRAMES} skipped)",
             self.frame_ms.describe(WARMUP_FRAMES)
         );
+        if self.options.gpu_times {
+            println!(
+                "summary: GPU frame ms {} (first {WARMUP_FRAMES} skipped)",
+                self.gpu_ms.describe(WARMUP_FRAMES)
+            );
+        }
         println!(
             "summary: build+cull+LOD+icons ms {}",
             self.build_ms.describe(WARMUP_FRAMES)
@@ -5065,6 +5084,8 @@ struct SceneStart {
     replay: Option<replay::Loaded>,
     /// The texts and zones of the mission (WP10.3a); empty outside a match.
     mission: crate::mission_notes::MissionHost,
+    /// The ploughed plots of the map, for the ground's wear.
+    ploughed: Vec<sf_data::props::Ploughed>,
 }
 
 /// What a load gives the scene besides the world and the AIs.
@@ -5102,6 +5123,7 @@ fn crowd_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
+        ploughed: Vec::new(),
     }
 }
 
@@ -5235,6 +5257,7 @@ fn fight_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
+        ploughed: Vec::new(),
     }
 }
 
@@ -5329,6 +5352,7 @@ fn sandbox_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
+        ploughed: Vec::new(),
     }
 }
 
@@ -5554,6 +5578,7 @@ fn match_scene_start(
         restored,
         replay: None,
         mission: crate::mission_notes::MissionHost::of(def),
+        ploughed: crate::matchplay::ploughed(def, sf_engine::AssetRoot::resolve().root()),
     }
 }
 
@@ -6501,17 +6526,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sf_runner_replay_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let record = dir.join("empty.ron");
-        let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
-        std::fs::write(
-            &record,
-            format!(
-                "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-                 game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-                 ticks: 100, recorded: [])",
-                assets.replace('\\', "/")
-            ),
-        )
-        .unwrap();
+        std::fs::write(&record, crate::record::without_commands(100)).unwrap();
         let replaying = runner(&format!("--match m1_ai --replay {}", record.display()));
         run_ticks(&replaying, 40);
         assert_eq!(replaying.sim.counters().thinks, 0, "no AI under --replay");

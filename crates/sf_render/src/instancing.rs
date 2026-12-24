@@ -119,6 +119,8 @@ pub struct Motion {
     /// How far the model has tipped and sunk, previous and current tick (WP11.14j): a falling tree or a
     /// house going down. Zero for everything that stands.
     fall: (FallPose, FallPose),
+    /// The model's own size, times that of its kind (WP11.14g: no two trees of a wood are as big); 1 for the rest.
+    size: f32,
 }
 
 /// How far a model that falls has gone (WP11.14j, map props): tipped over about its foot and sunk into the
@@ -166,6 +168,7 @@ impl Motion {
             inert: false,
             no_icon: false,
             fall: (FallPose::default(), FallPose::default()),
+            size: 1.0,
         }
     }
 
@@ -174,6 +177,18 @@ impl Motion {
     pub fn with_fall(mut self, prev: FallPose, now: FallPose) -> Self {
         self.fall = (prev, now);
         self
+    }
+
+    /// The same motion with a size of its own, times that of its kind (WP11.14g): the drawn model, the box that is
+    /// picked and the choice of the level of detail go along. A number that is no size counts as 1.
+    pub fn with_size(mut self, size: f32) -> Self {
+        self.size = clean_scale(size);
+        self
+    }
+
+    /// The model's own size ([`Motion::with_size`]).
+    pub fn size(&self) -> f32 {
+        self.size
     }
 
     /// The fall pose at fraction `alpha` of the way from the previous to the current tick.
@@ -580,6 +595,8 @@ struct Drawn {
     inert: bool,
     /// Never an icon ([`Motion::with_no_icon`]).
     no_icon: bool,
+    /// The model's own size ([`Motion::with_size`]).
+    size: f32,
     /// The mesh list and the index in it of the unit's model instance (its
     /// first part).
     model_mesh: u16,
@@ -677,6 +694,8 @@ pub struct Instancer {
     tile_boxes: Vec<Aabb>,
     footprint: f32,
     tallest: f32,
+    /// The largest [`Motion::with_size`] of the tick, at least 1: the tiles and the click volumes allow for it.
+    largest_size: f32,
     ground: (f32, f32),
     /// One list per mesh of the model set (a mesh kind at a level of detail).
     lists: Vec<Vec<Instance>>,
@@ -840,6 +859,7 @@ impl Instancer {
             tile_boxes: vec![Aabb::new(Vec3::ZERO, Vec3::ZERO); tiles_x * tiles_z],
             footprint,
             tallest,
+            largest_size: 1.0,
             ground: (0.0, 0.0),
             icons: Vec::new(),
             lod_state: Vec::new(),
@@ -1119,7 +1139,7 @@ impl Instancer {
             ground(x, z),
             z,
             steps,
-            scaled(self.geom(m.shape).scale, k),
+            scaled(self.geom(m.shape).scale, k * m.size),
         );
         let angles = self.joint_angles(m, [x, z], steps, alpha);
         crate::model::anchor_position(
@@ -1136,7 +1156,7 @@ impl Instancer {
     /// The model's box as drawn in the last frame: [`Instancer::geom`]'s size and
     /// footprint offset times the frame's model scale (1 before any frame). The model
     /// is scaled about the unit's origin, so the offset grows with it.
-    fn drawn_box(&self, shape: u8, structure: bool) -> ([f32; 3], [f32; 2]) {
+    fn drawn_box(&self, shape: u8, structure: bool, own_size: f32) -> ([f32; 3], [f32; 2]) {
         let geom = self.geom(shape);
         let k = self.frame.map_or(1.0, |f| {
             if structure {
@@ -1144,7 +1164,7 @@ impl Instancer {
             } else {
                 f.model_scale
             }
-        });
+        }) * own_size;
         (
             scaled(geom.size, k),
             [geom.offset[0] * k, geom.offset[1] * k],
@@ -1299,6 +1319,7 @@ impl Instancer {
     pub fn update_tick(&mut self, motions: impl IntoIterator<Item = Motion>) {
         self.motions.clear();
         self.motions.extend(motions);
+        self.largest_size = self.motions.iter().map(|m| m.size).fold(1.0, f32::max);
         let mut highest = 0;
         for (i, m) in self.motions.iter_mut().enumerate() {
             if m.id == UnitId::NONE {
@@ -1416,7 +1437,7 @@ impl Instancer {
         };
         // A unit drawn larger than its true size can reach out of its tile: grow the tile box by
         // the most a model can grow, as the picking's tile pre-test does.
-        let grown = (view.model_scale.max(view.structure_scale) - 1.0).max(0.0)
+        let grown = (view.model_scale.max(view.structure_scale) * self.largest_size - 1.0).max(0.0)
             * self.footprint.max(self.tallest);
         let grow = Vec3::splat(grown);
         for t in 0..self.tiles_x * self.tiles_z {
@@ -1450,6 +1471,7 @@ impl Instancer {
                     structure: m.structure,
                     inert: m.inert,
                     no_icon: m.no_icon,
+                    size: m.size,
                     model_mesh: 0,
                     model_index: NO_INSTANCE,
                     extra: [(0, NO_INSTANCE); MAX_PARTS - 1],
@@ -1465,7 +1487,8 @@ impl Instancer {
                                 steps,
                                 geom.offset,
                             );
-                            let px = eye.projected_px(geom.diameter, (middle - eye.eye).length());
+                            let px = eye
+                                .projected_px(geom.diameter * m.size, (middle - eye.eye).length());
                             let slot = m.id.index() as usize;
                             let previous =
                                 self.lod_state.get(slot).copied().filter(|&l| l != NO_LEVEL);
@@ -1483,7 +1506,7 @@ impl Instancer {
                     // Hazed like the ground (WP11.11t): a structure, or an object without a contact shadow
                     // and so without a clear island of the haze (an ore field).
                     let hazed = m.structure || m.shadow_class == ShadowClass::None;
-                    let drawn_size = scaled(geom.scale, view.scale_for(m.structure));
+                    let drawn_size = scaled(geom.scale, view.scale_for(m.structure) * m.size);
                     let unit = posed_matrix(x, y, z, steps, drawn_size, m.fall_at(view.alpha));
                     let slot = m.id.index();
                     let parts = chain.parts(level);
@@ -1566,7 +1589,7 @@ impl Instancer {
                     // structure. The ellipse is the model's drawn box (bounds times the model scale),
                     // centred on the box's middle, on the ground there, its corners on the terrain under them.
                     if !m.structure && self.shadow_look.enabled && m.shadow_class.casts() {
-                        let k = view.scale_for(false);
+                        let k = view.scale_for(false) * m.size;
                         let footprint = [geom.size[0] * k, geom.size[2] * k];
                         let mid = offset_point(
                             Vec3::new(x, y, z),
@@ -1788,6 +1811,7 @@ impl Instancer {
         let grown = (self
             .frame
             .map_or(1.0, |f| f.model_scale.max(f.structure_scale))
+            * self.largest_size
             - 1.0)
             .max(0.0)
             * self.footprint.max(self.tallest);
@@ -1809,7 +1833,7 @@ impl Instancer {
                 }
                 // The box as drawn (scaled with the model); its footprint centre
                 // (a model's real bounds need not be centred on the unit's origin).
-                let (size, offset) = self.drawn_box(rec.shape, rec.structure);
+                let (size, offset) = self.drawn_box(rec.shape, rec.structure, rec.size);
                 let pos = offset_point(Vec3::from(rec.pos), rec.steps, offset);
                 let middle = pos + Vec3::new(0.0, 0.5 * size[1], 0.0);
                 let distance = (middle - eye.eye).length();
@@ -1844,7 +1868,7 @@ impl Instancer {
         let mut best = best?;
         // For the readout: how far the box centre is from the cursor on the screen.
         let rec = &self.records[best.record as usize];
-        let (size, offset) = self.drawn_box(rec.shape, rec.structure);
+        let (size, offset) = self.drawn_box(rec.shape, rec.structure, rec.size);
         let middle = offset_point(Vec3::from(rec.pos), rec.steps, offset)
             + Vec3::new(0.0, 0.5 * size[1], 0.0);
         best.cursor_distance = project_px(&query.view_proj, middle, query.viewport)
@@ -1926,7 +1950,7 @@ impl Instancer {
         let models = frame.blend.dominant() == Dominant::Model;
         for rec in self.records.iter().filter(|r| !r.inert) {
             let hit = if models {
-                let (size, offset) = self.drawn_box(rec.shape, rec.structure);
+                let (size, offset) = self.drawn_box(rec.shape, rec.structure, rec.size);
                 let pos = offset_point(Vec3::from(rec.pos), rec.steps, offset);
                 rect_hits_model(
                     &query.rect,
@@ -1982,7 +2006,7 @@ impl Instancer {
     /// ([`Instancer::drawn_box`]). The one place [`Instancer::mark_selected`] and
     /// [`Instancer::visit_drawn`] take it from.
     fn drawn_unit(&self, rec: &Drawn, lift: f32) -> DrawnUnit {
-        let (size, offset) = self.drawn_box(rec.shape, rec.structure);
+        let (size, offset) = self.drawn_box(rec.shape, rec.structure, rec.size);
         DrawnUnit {
             id: rec.id,
             centre: offset_point(Vec3::from(rec.pos), rec.steps, offset).to_array(),
