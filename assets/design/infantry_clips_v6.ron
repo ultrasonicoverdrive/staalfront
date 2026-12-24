@@ -202,7 +202,7 @@
                 hip_lean: 90, lean: 230, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 60, chest_roll: 40,
             )),
         ),
-        // The round of the loader: up to the breech, in, down for the next one.
+        // The round of the loader: up to the breech, in, down for the next one. It goes over his thigh, not through it.
         "shell": (
             loose_l: true,
             carry: (rifle: (-40, 40, 20), rifle_aim: (0, 60, 0), bob_mm: 10, hand_l: (-60, 150, 0)),
@@ -217,9 +217,11 @@
                 (at: 0, pose: ()),
                 (at: 133, pose: (head_turn: (0, -200, 0))),
                 (at: 240, ease: Out, pose: (pelvis: (-40, -50, 0), chest_turn: (0, -120, 60), head_turn: (0, -420, 0))),
-                (at: 700, pose: (pelvis: (0, -40, -30), chest_turn: (0, 200, -120), rifle: (-100, 70, -330), swing_l: (-40, 60, 0))),
-                (at: 900, pose: (pelvis: (30, -40, -40), chest_turn: (0, 260, -160), rifle: (-60, 20, -500), swing_l: (-40, 60, 0))),
-                (at: 1050, ease: In, pose: (pelvis: (50, -40, -40), chest_turn: (0, 260, -200), rifle: (0, 10, -500), swing_l: (-40, 60, 0))),
+                (at: 450, pose: (pelvis: (-20, -46, -10), chest_turn: (0, 40, -20), head_turn: (0, -200, 0), rifle: (40, 190, -40), swing_l: (-40, 60, 0))),
+                (at: 700, pose: (pelvis: (0, -40, -30), chest_turn: (0, 200, -120), rifle: (-20, 150, -330), swing_l: (-40, 60, 0))),
+                (at: 900, pose: (pelvis: (10, -40, -40), chest_turn: (0, 260, -160), rifle: (0, 90, -470), swing_l: (-40, 60, 0))),
+                (at: 1050, ease: In, pose: (pelvis: (20, -40, -40), chest_turn: (0, 260, -200), rifle: (40, 50, -470), swing_l: (-40, 60, 0))),
+                (at: 1250, pose: (pelvis: (20, -70, -20), chest_turn: (0, 60, -280), head_turn: (0, 0, -150), rifle: (60, 240, 0), swing_l: (-40, 100, 0))),
                 (at: 1400, pose: (pelvis: (0, -100, 0), chest_turn: (0, -60, -340), head_turn: (0, 0, -300), rifle: (60, 130, 60), swing_l: (-60, 130, 0))),
                 (at: 1800, pose: ()),
             ])),
