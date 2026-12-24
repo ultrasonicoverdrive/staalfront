@@ -88,6 +88,52 @@ fn the_shipped_look_is_pinned() {
             "low power"
         ]
     );
+    let c = w.commands.all().map(|(_, word, _)| {
+        let CommandWord {
+            name,
+            key,
+            hint,
+            off,
+        } = word;
+        [name, key, hint, off].map(String::as_str)
+    });
+    let weapon = "Nothing selected has a weapon";
+    assert_eq!(
+        c,
+        [
+            [
+                "Attack",
+                "Hold {key} and right click",
+                "Attack: click an enemy, or the ground to advance and fight (right click or Esc to leave)",
+                weapon
+            ],
+            ["Stop", "Key: {key}", "", ""],
+            ["Hold", "Key: {key}", "", ""],
+            [
+                "Guard",
+                "Right click on one of yours",
+                "Guard: click one of your units or structures (right click or Esc to leave)",
+                ""
+            ],
+            ["Scatter", "Key: {key}", "", ""],
+            [
+                "Fire at",
+                "Hold {key} and right click",
+                "Fire at: click a spot, a prop or an enemy (right click or Esc to leave)",
+                weapon
+            ],
+            [
+                "Rally",
+                "Key: {key}, with the pointer on the ground",
+                "Rally: click where new units must go (right click or Esc to leave)",
+                "The factory is not working"
+            ],
+            ["Add", "Key: {key}", "", "Nothing to add now"],
+            ["Next kind", "Key: {key}", "", "There is no other kind"],
+            ["Cancel", "Key: {key}", "", "The queue is empty"],
+        ]
+    );
+    assert_eq!(w.commands.no_key, "none set");
 
     let f = l.full;
     assert_eq!((f.margin_px, f.height_px), (12, 220));
@@ -171,8 +217,22 @@ fn the_shipped_look_is_pinned() {
             next_px: (56, 49),
             next_gap_px: 4,
             card_px: (96, 150),
+            card_min_px: 62,
             card_at_px: 56,
             card_gap_px: 5,
+            commands: Commands {
+                unit_px: (64, 48),
+                group_px: (48, 72),
+                factory_px: (80, 48),
+                min_width_px: 44,
+                gap_px: 5,
+                beside_px: 9,
+                sign_px: 22,
+                sign_gap_px: 2,
+                label_px: 13,
+                key_px: 12,
+                inset_px: 4,
+            },
         }
     );
     assert_eq!(
@@ -193,6 +253,9 @@ fn the_shipped_look_is_pinned() {
             text_inset_px: 6,
             tab_px: 15,
             rail_px: 14,
+            tab_sign_px: 17,
+            rail_sign_px: 24,
+            sign_gap_px: 4,
             name_px: 13,
             price_px: 15,
             count_px: 14,
@@ -300,12 +363,26 @@ fn the_shipped_look_is_pinned() {
             row_px: 17,
             text_px: 14,
             queue_gap_px: 3,
-            front_px: (68, 54),
-            next_px: (42, 38),
+            front_px: (62, 48),
+            next_px: (38, 34),
             next_gap_px: 4,
             card_px: (72, 110),
+            card_min_px: 48,
             card_at_px: 44,
             card_gap_px: 4,
+            commands: Commands {
+                unit_px: (54, 38),
+                group_px: (46, 53),
+                factory_px: (54, 38),
+                min_width_px: 40,
+                gap_px: 4,
+                beside_px: 6,
+                sign_px: 18,
+                sign_gap_px: 1,
+                label_px: 12,
+                key_px: 12,
+                inset_px: 3,
+            },
         }
     );
     assert_eq!(
@@ -326,6 +403,9 @@ fn the_shipped_look_is_pinned() {
             text_inset_px: 5,
             tab_px: 13,
             rail_px: 12,
+            tab_sign_px: 14,
+            rail_sign_px: 19,
+            sign_gap_px: 3,
             name_px: 12,
             price_px: 13,
             count_px: 13,
@@ -411,6 +491,31 @@ fn a_look_that_cannot_hold_its_parts_is_refused() {
     assert!(broken("unit_px: (340, 400)", "unit_px: (340, 521)").contains("unit_px"));
     assert!(broken("card_at_px: 56", "card_at_px: 71").contains("card_px"));
     assert!(broken("front_px: (96, 72)", "front_px: (96, 101)").contains("a queue and its rows"));
+}
+
+/// The command buttons fit under a queue, under two rows of words and beside the cards; their words say the
+/// key, what a click must be and why one is off, each where it applies.
+#[test]
+fn command_buttons_that_do_not_fit_or_say_too_little_are_refused() {
+    for (from, to) in [
+        ("factory_px: (80, 48)", "factory_px: (80, 49)"),
+        ("unit_px: (64, 48)", "unit_px: (64, 57)"),
+        ("group_px: (48, 72)", "group_px: (48, 73)"),
+    ] {
+        assert!(broken(from, to).contains("buttons do not fit"), "{to}");
+    }
+    assert!(broken("min_width_px: 44", "min_width_px: 49").contains("narrowest"));
+    assert!(broken("card_min_px: 62", "card_min_px: 97").contains("narrowest"));
+    assert!(broken("sign_px: 22", "sign_px: 37").contains("wider than a button"));
+    assert!(broken("rail_sign_px: 24", "rail_sign_px: 45").contains("does not fit its button"));
+    assert!(broken("label_px: 13, key", "label_px: 11, key").contains("12 px"));
+    let stop = "stop: (name: \"Stop\", key: \"Key: {key}\")";
+    assert!(broken(stop, "stop: (name: \"Stop\", key: \"Key\")").contains("stop.key"));
+    let off = "off: \"The queue is empty\"";
+    assert!(broken(off, "off: \"\"").contains("commands.cancel"));
+    let add = "off: \"Nothing to add now\"";
+    assert!(broken(add, &format!("{add}, hint: \"x\"")).contains("commands.add"));
+    assert!(broken("no_key: \"none set\"", "no_key: \"\"").contains("no_key"));
 }
 
 /// No text of the HUD is under 12 px at scale 1.

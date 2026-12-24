@@ -158,8 +158,45 @@ pub struct Panel {
     pub next_gap_px: u16,
     /// The card of one kind of a group.
     pub card_px: (u16, u16),
+    /// The narrowest card: where the buttons beside them leave less, the last card counts the rest.
+    pub card_min_px: u16,
     pub card_at_px: u16,
     pub card_gap_px: u16,
+    pub commands: Commands,
+}
+
+/// The command buttons of the selection plate (WP11.17m-5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Commands {
+    /// A button at its largest: beside one unit's picture, beside a group's cards, under a factory's queue.
+    pub unit_px: (u16, u16),
+    pub group_px: (u16, u16),
+    pub factory_px: (u16, u16),
+    /// The narrowest a button gets; where there is less room the buttons go.
+    pub min_width_px: u16,
+    /// Space between two buttons, and between the buttons and what stands beside or over them.
+    pub gap_px: u16,
+    pub beside_px: u16,
+    /// The sign, the space under it, the name and the key.
+    pub sign_px: u16,
+    pub sign_gap_px: u16,
+    pub label_px: u16,
+    pub key_px: u16,
+    /// Distance of the sign, the name and the key from the button's edges.
+    pub inset_px: u16,
+}
+
+impl Commands {
+    /// The buttons of units stand in this many columns and rows.
+    pub const COLUMNS: u16 = 3;
+    pub const ROWS: u16 = 2;
+
+    /// How high two rows of buttons `height` high are.
+    fn rows_px(&self, height: u16) -> u32 {
+        u32::from(Self::ROWS) * u32::from(height)
+            + (u32::from(Self::ROWS) - 1) * u32::from(self.gap_px)
+    }
 }
 
 /// The parts of the build deck. Its width is the sum of them, and so must the block's height be.
@@ -195,6 +232,10 @@ pub struct Deck {
     /// Text sizes.
     pub tab_px: u16,
     pub rail_px: u16,
+    /// The signs on a tab and on a button of the rail, and the space between a sign and its word.
+    pub tab_sign_px: u16,
+    pub rail_sign_px: u16,
+    pub sign_gap_px: u16,
     pub name_px: u16,
     pub price_px: u16,
     pub count_px: u16,
@@ -264,6 +305,79 @@ pub struct Words {
     pub factory: FactoryWords,
     /// What a structure of any kind is going through.
     pub structure: StructureWords,
+    /// The command buttons.
+    pub commands: CommandWords,
+}
+
+/// The words of one command button.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandWord {
+    pub name: String,
+    /// How the same is done without the button; `{key}` is the key the player has for it now.
+    pub key: String,
+    /// What the next click must be, for a command that waits for one; else empty.
+    #[serde(default)]
+    pub hint: String,
+    /// Why the button is off; empty for one that never is.
+    #[serde(default)]
+    pub off: String,
+}
+
+/// The words of the command buttons.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandWords {
+    pub attack: CommandWord,
+    pub stop: CommandWord,
+    pub hold: CommandWord,
+    pub guard: CommandWord,
+    pub scatter: CommandWord,
+    pub fire: CommandWord,
+    pub rally: CommandWord,
+    pub add: CommandWord,
+    pub next: CommandWord,
+    pub cancel: CommandWord,
+    /// In place of `{key}` for a command the player took the key from.
+    pub no_key: String,
+}
+
+impl CommandWords {
+    /// Each with its name in the file, whether it has a key of its own, waits for a click and can be off.
+    fn all(&self) -> [(&'static str, &CommandWord, [bool; 3]); 10] {
+        [
+            ("attack", &self.attack, [true, true, true]),
+            ("stop", &self.stop, [true, false, false]),
+            ("hold", &self.hold, [true, false, false]),
+            ("guard", &self.guard, [false, true, false]),
+            ("scatter", &self.scatter, [true, false, false]),
+            ("fire", &self.fire, [true, true, true]),
+            ("rally", &self.rally, [true, true, true]),
+            ("add", &self.add, [true, false, true]),
+            ("next", &self.next, [true, false, true]),
+            ("cancel", &self.cancel, [true, false, true]),
+        ]
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.no_key.is_empty() {
+            return Err("words.commands.no_key must not be empty".into());
+        }
+        for (field, word, [keyed, aimed, can_be_off]) in self.all() {
+            if word.name.is_empty() || word.key.is_empty() {
+                return Err(format!("words.commands.{field} must have a name and a key"));
+            }
+            if word.key.contains("{key}") != keyed {
+                return Err(format!("words.commands.{field}.key: {{key}} where there is one"));
+            }
+            if word.hint.is_empty() == aimed || word.off.is_empty() == can_be_off {
+                return Err(format!(
+                    "words.commands.{field}: a hint for one that waits for a click, a reason for one that can be off"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The alerts of the top left, in words.
@@ -452,6 +566,11 @@ impl Metrics {
             ("panel.next_px.1", p.next_px.1),
             ("panel.card_px.0", p.card_px.0),
             ("panel.card_px.1", p.card_px.1),
+            ("panel.card_min_px", p.card_min_px),
+            ("panel.commands.min_width_px", p.commands.min_width_px),
+            ("panel.commands.sign_px", p.commands.sign_px),
+            ("deck.tab_sign_px", d.tab_sign_px),
+            ("deck.rail_sign_px", d.rail_sign_px),
             ("deck.rail_plate_px.0", d.rail_plate_px.0),
             ("deck.rail_plate_px.1", d.rail_plate_px.1),
             ("deck.tab_height_px", d.tab_height_px),
@@ -480,6 +599,8 @@ impl Metrics {
             ("minimap.toggle_sign_px", m.toggle_sign_px),
             ("panel.name_px", p.name_px),
             ("panel.text_px", p.text_px),
+            ("panel.commands.label_px", p.commands.label_px),
+            ("panel.commands.key_px", p.commands.key_px),
             ("deck.tab_px", d.tab_px),
             ("deck.rail_px", d.rail_px),
             ("deck.name_px", d.name_px),
@@ -556,6 +677,29 @@ impl Metrics {
         if factory + rest.into_iter().map(u32::from).sum::<u32>() > height {
             return Err(format!("{which}.panel: a queue and its rows do not fit"));
         }
+        // The buttons: under a factory's queue in the place of the row there, under one unit's two rows of
+        // words, and as high as the cards of a group at most.
+        let c = &p.commands;
+        let under_queue = factory + u32::from(p.queue_gap_px + c.factory_px.1 + p.pad_px);
+        let words = u32::from(p.row_at_px) + 2 * u32::from(p.row_px) + u32::from(p.pad_px);
+        if under_queue > height
+            || words + c.rows_px(c.unit_px.1) > height
+            || c.rows_px(c.group_px.1) > u32::from(p.card_px.1)
+        {
+            return Err(format!("{which}.panel.commands: the buttons do not fit the block"));
+        }
+        let narrow = c.unit_px.0.min(c.group_px.0).min(c.factory_px.0);
+        if c.min_width_px > narrow || p.card_min_px > p.card_px.0 {
+            return Err(format!("{which}.panel: a narrowest is wider than the widest"));
+        }
+        if c.sign_px + 2 * c.inset_px > c.min_width_px {
+            return Err(format!("{which}.panel.commands.sign_px is wider than a button"));
+        }
+        if d.rail_sign_px + d.sign_gap_px + d.rail_px > d.rail_plate_px.1
+            || d.tab_sign_px > d.tab_height_px
+        {
+            return Err(format!("{which}.deck: a sign does not fit its button"));
+        }
         Ok(())
     }
 }
@@ -620,6 +764,7 @@ impl HudLook {
                 return Err(format!("words.{field} must hold {place}"));
             }
         }
+        w.commands.check()?;
         look.full.check("full")?;
         look.compact.check("compact")?;
         Ok(look)
