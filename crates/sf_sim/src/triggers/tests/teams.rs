@@ -1237,7 +1237,8 @@ fn a_member_in_the_slot_of_a_dead_one_does_not_fire_back_for_it() {
             owner: P0,
         },
     );
-    w.step();
+    // The match begins at the end of tick 0, so the team comes in tick 1.
+    run_to(&mut w, 2);
     let mut old = members(&w)[0];
     let mut again = 0;
     while again < 3 {
