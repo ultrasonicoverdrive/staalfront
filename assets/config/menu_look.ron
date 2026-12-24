@@ -39,6 +39,8 @@
         label_px: 170,
         gap_px: 6,
         heading: (178, 190, 200, 255),
+        // In a list, the text of a row stands this far from the edge of its band, left and right.
+        pad_px: 12,
     ),
     // The line of buttons under the settings.
     footer: (

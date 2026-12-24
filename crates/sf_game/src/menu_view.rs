@@ -226,6 +226,12 @@ pub fn layout(
             };
             let col_w = ((list_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
             let rows_top = y;
+            // A list has a band behind each row: its text keeps off the band's edge.
+            let inset = match model.kind {
+                Kind::List => px(look.row.pad_px, scale).min((col_w / 20.0).floor()),
+                _ => 0.0,
+            };
+            let inner = |r: Rect| Rect::new(r.x + inset, r.y, (r.w - 2.0 * inset).max(0.0), r.h);
             let per_column = if model.rows_per_column > 0 {
                 model.rows_per_column
             } else {
@@ -242,19 +248,19 @@ pub fn layout(
                         used[col] += pitch;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines: Vec::new(),
                         }
                     }
                     Row::Note(text) => {
-                        let lines = wrap(text, col_w, measure);
+                        let lines = wrap(text, col_w - 2.0 * inset, measure);
                         let h = (row_h * 0.8).round() * lines.len() as f32;
                         let rect = Rect::new(left, top, col_w, h);
                         used[col] += h + row_gap;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines,
                         }
@@ -264,15 +270,19 @@ pub fn layout(
                         used[col] += pitch;
                         let label_w = px(model.label_px.unwrap_or(look.row.label_px), scale)
                             .min((col_w * 0.5).floor());
-                        let label = Rect::new(left, top, label_w, row_h);
+                        let label = Rect::new(left + inset, top, label_w, row_h);
                         let weights: Vec<u8> = controls.iter().map(|c| c.weight).collect();
-                        let space = (col_w - label_w - row_gap).max(1.0);
+                        let space = (col_w - inset - label_w - row_gap - inset).max(1.0);
                         let widths = split(space, &weights, row_gap);
-                        let mut x = left + label_w + row_gap;
+                        let mut x = left + inset + label_w + row_gap;
                         let mut rects = Vec::new();
                         for w in widths {
                             rects.push(Rect::new(x, top, w, row_h));
                             x += w + row_gap;
+                        }
+                        // In a list the last button ends exactly `inset` from the band's edge (the split rounds down).
+                        if let (true, Some(last)) = (inset > 0.0, rects.last_mut()) {
+                            last.w = (left + col_w - inset - last.x).max(last.w);
                         }
                         RowLayout {
                             rect,
@@ -622,7 +632,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 let line_h = (px(look.row.height_px, scale) * 0.8).round();
                 for (i, line) in placed.lines.iter().enumerate() {
                     ui.text_px_at(
-                        placed.rect.x,
+                        placed.label.x,
                         placed.rect.y + i as f32 * line_h,
                         line,
                         text_px,

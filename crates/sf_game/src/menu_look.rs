@@ -57,6 +57,9 @@ pub struct RowLook {
     pub label_px: u16,
     pub gap_px: u16,
     pub heading: Rgba,
+    /// The space between the edge of a row's band and its text, left and right, in a list (it shrinks where a
+    /// column is narrow: at most a twentieth of its width).
+    pub pad_px: u16,
 }
 
 /// The line of buttons under the settings.
@@ -1087,6 +1090,7 @@ mod tests {
             (l.row.height_px, l.row.label_px, l.row.gap_px),
             (28, 170, 6)
         );
+        assert_eq!(l.row.pad_px, 12);
         assert_eq!((l.footer.height_px, l.footer.button_width_px), (32, 120));
         let k = &l.keys;
         assert_eq!(

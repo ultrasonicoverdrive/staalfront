@@ -1340,3 +1340,47 @@ fn a_press_and_release_choose_and_start_a_mission() {
         assert_eq!(up, Some(want));
     }
 }
+
+/// WP11.17n: in a list (the campaign, the map choice, the result of a mission) the text of a row stands 12 px
+/// (at scale 1.0) from the edge of its band, left and right: the label, the buttons, a heading and the lines of a
+/// note under it. On a narrow column the space shrinks to a twentieth of it and is never negative.
+#[test]
+fn the_text_of_a_list_row_keeps_off_the_edge_of_its_band() {
+    let l = look();
+    let win = screen(1920, 1080);
+    for (name, menu) in [
+        ("campaign", ten_missions()),
+        ("maps", ten_maps()),
+        ("result", mission_over(true)),
+    ] {
+        let model = menu.model(fit(win, 1.0, l)).unwrap();
+        let lay = layout(&model, l, win, 1.0, &measure(1.0));
+        let mut seen = 0;
+        for (placed, row) in lay.rows.iter().zip(&model.rows) {
+            let band = placed.rect;
+            match row {
+                Row::Setting { .. } => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: label");
+                    if let Some(last) = placed.controls.last() {
+                        assert_eq!(band.right() - last.right(), 12.0, "{name}: buttons");
+                    }
+                    seen += 1;
+                }
+                Row::Heading(_) | Row::Note(_) => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: heading or note");
+                    assert_eq!(band.right() - placed.label.right(), 12.0, "{name}");
+                    seen += 1;
+                }
+                Row::Spacer => {}
+            }
+        }
+        assert!(seen > 0, "{name}");
+    }
+    // A column too narrow for 12 px: a twentieth of it, and every row still inside its band.
+    let small = screen(800, 480);
+    let model = ten_missions().model(fit(small, 0.75, l)).unwrap();
+    let lay = layout(&model, l, small, 0.75, &measure(0.75));
+    for placed in &lay.rows {
+        assert!(placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01);
+    }
+}
