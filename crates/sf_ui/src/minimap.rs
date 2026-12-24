@@ -35,7 +35,8 @@ use crate::ui::Ui;
 /// The longest side of the picture in texels. An engine constant: the atlas has room for one of this size.
 pub const MOST_SIDE: u32 = 416;
 
-/// The picture: sRGB RGBA8, row-major, top row = north.
+/// The picture: sRGB RGBA8, row-major, top row = north. Alpha is how much the player knows of the place (0 =
+/// never seen); the beam is weaker there, the picture is drawn opaque.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MinimapImage {
     pub width: u32,
@@ -487,10 +488,8 @@ impl Ui {
             let uv = [uv[0] + ox, uv[1] + oy, uv[2] + ox, uv[3] + oy];
             // On whole pixels, so that a texel is a pixel.
             let at = Rect::new(content.x.round(), content.y.round(), content.w, content.h);
-            self.image(Texture::Sprites, at, uv, Color::WHITE);
-        }
-        if let Some(turn) = show.sweep {
-            self.sweep(content, &look.sweep, turn);
+            let beam = look.sweep.beam(show.sweep);
+            self.list.radar(at, uv, &beam);
         }
         let place = |(x, z): (f32, f32)| geom.world_to_screen(x, z);
         let points: Vec<(f32, f32)> = show.fov.iter().map(|&p| place(p)).collect();

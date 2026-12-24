@@ -273,6 +273,29 @@ impl Cells {
         Cells { w, h, v: d }
     }
 
+    /// Makes the corners of an area of whole cells (0 and 1) round: half of each cell is the mean round it. A
+    /// channel or a dam of one cell stays; a single cell that sticks out of a wide side becomes a swell.
+    fn round_shore(&mut self) {
+        let (w, h) = (self.w as isize, self.h as isize);
+        let old = self.clone();
+        let at = |x: isize, y: isize| old.v[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
+        let sides = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        let round = self.smoothed();
+        for (i, v) in self.v.iter_mut().enumerate() {
+            let (x, y) = (i as isize % w, i as isize / w);
+            // The row of three on one side, along it.
+            let row = |(dx, dy): (isize, isize)| {
+                [-1, 0, 1].map(|k| at(x + dx - k * dy, y + dy + k * dx) == *v)
+            };
+            let same = sides.iter().filter(|s| row(**s)[1]).count();
+            let wide = sides.iter().any(|s| row(*s) == [true; 3]);
+            *v = match same == 1 && wide {
+                true => 0.5,
+                false => (*v + round.v[i]) * 0.5,
+            };
+        }
+    }
+
     /// Each cell the mean of itself and its neighbours.
     fn smoothed(&self) -> Cells {
         let (w, h) = (self.w as isize, self.h as isize);
@@ -374,16 +397,18 @@ impl Fog {
         }
     }
 
-    /// `c`, `ore` of it ore, as it shows at `(u, v)`: nothing of a cell that was never seen shows.
-    fn over(&self, look: &Unseen, c: Rgb, ore: f32, u: f32, v: f32) -> Rgb {
+    /// `c`, `ore` of it ore, as it shows at `(u, v)`, and how much of the place is known: nothing of a cell
+    /// that was never seen shows.
+    fn over(&self, look: &Unseen, c: Rgb, ore: f32, u: f32, v: f32) -> (Rgb, f32) {
         // The corners lie half a cell from where `read` has the middles.
         let known = self.corners.read(u + 0.5, v + 0.5);
         if known <= 0.0 {
-            return rgb(look.shroud);
+            return (rgb(look.shroud), 0.0);
         }
         let [fog, fog_ore] = [look.fog, look.fog_ore].map(|v| f32::from(v) / 1000.0);
         let light = 1.0 - (fog + (fog_ore - fog) * ore) * (1.0 - soft(self.seen.read(u, v)));
-        mix(rgb(look.shroud), c, light * soft(known * 1.6))
+        let known = soft(known * 1.6);
+        (mix(rgb(look.shroud), c, light * known), known)
     }
 }
 
@@ -495,21 +520,12 @@ impl Painter {
         };
         let (mut water, road) = (join(&water), join(&road));
         let to_water = water.distance();
-        // A round shore: half of each cell is the mean round it. A channel and a dam of one cell stay.
-        let round = water.smoothed();
-        water
-            .v
-            .iter_mut()
-            .zip(&round.v)
-            .for_each(|(w, r)| *w = (*w + r) * 0.5);
-        let areas = [&water, &rock, &road, &bridge].map(|c| (c.clone(), c.distance()));
-        let areas = [
-            (areas[0].0.clone(), to_water.clone()),
-            areas[1].clone(),
-            areas[2].clone(),
-            areas[3].clone(),
-        ];
-        let field = self.field(look, &to_water, &areas[1].1);
+        let areas = [&rock, &road, &bridge].map(|c| (c.clone(), c.distance()));
+        water.round_shore();
+        let [rock, road, bridge] = areas;
+        let areas = [(water, to_water), rock, road, bridge];
+        let (water, to_water) = &areas[0];
+        let field = self.field(look, to_water, &areas[1].1);
         let (du, dv) = (cw as f32 / w as f32, ch as f32 / h as f32);
         let heights: Vec<f32> = (0..w * h)
             .map(|i| field.read(((i % w) as f32 + 0.5) * du, ((i / w) as f32 + 0.5) * dv))
@@ -546,7 +562,7 @@ impl Painter {
                 let (fill, edge) = inside(0);
                 if fill > 0.0 {
                     // Lighter at the shore, the second colour where it is wide.
-                    let deep = soft(depth(&water, u, v, du, dv) / (6.0 * line));
+                    let deep = soft(depth(water, u, v, du, dv) / (6.0 * line));
                     c = over(c, look.water.fill, fill);
                     c = over(c, look.water.second, fill * deep);
                     c = over(c, look.water.edge, edge);
@@ -613,7 +629,7 @@ impl Painter {
     }
 
     /// Paints `part` of `out` (RGBA, the whole picture): the ground, the ore on it, the fog over both and
-    /// the lines over everything.
+    /// the lines over everything. The alpha is how much of the place is known.
     pub fn paint(&self, look: &RadarLook, fog: Option<&Fog>, part: Part, out: &mut [u8]) {
         let (cw, ch) = self.cells;
         let (w, h) = self.size;
@@ -643,8 +659,9 @@ impl Painter {
                         c = over(c, o.edge, edge * left);
                     }
                 }
+                let mut known = 1.0;
                 if let Some(fog) = fog {
-                    c = fog.over(&look.unseen, c, ore, u, v);
+                    (c, known) = fog.over(&look.unseen, c, ore, u, v);
                 }
                 let [grid, ring] = self.lines[i].map(|v| f32::from(v) / 255.0);
                 c = over(over(c, look.grid.line, grid), look.grid.ring, ring);
@@ -652,7 +669,7 @@ impl Painter {
                 for (t, v) in texel.iter_mut().zip(c) {
                     *t = v.round().clamp(0.0, 255.0) as u8;
                 }
-                texel[3] = 255;
+                texel[3] = (known * 255.0).round() as u8;
             }
         }
     }

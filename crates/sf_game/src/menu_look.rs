@@ -383,6 +383,7 @@ words! {
         pub hud_position: String,
         pub hud_centred: String,
         pub hud_edges: String,
+        pub reduce_motion: String,
         pub sound_volumes: String,
         pub sound_master: String,
         pub sound_music: String,

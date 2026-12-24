@@ -60,6 +60,8 @@ pub struct Settings {
     /// window wider than that, `true` = at the edges of the whole window. A host setting; it changes
     /// nothing in the simulation. Only has an effect on a window wider than 16:9.
     pub hud_edges: bool,
+    /// "Reduce motion" (WP11.17m-3): `true` = the beam of the radar map stands off. Presentation only.
+    pub reduce_motion: bool,
     /// The keys the player changed: the whole binding list of each such action, over `input.ron`.
     pub keys: BTreeMap<Action, Vec<Binding>>,
     /// The volumes and the original Red Alert audio switch (WP11.5b).
@@ -83,6 +85,7 @@ impl Default for Settings {
             ui_scale: d.ui_scale,
             palette: d.palette,
             hud_edges: false,
+            reduce_motion: false,
             keys: BTreeMap::new(),
             sound: SoundSettings::default(),
             ai_level: None,

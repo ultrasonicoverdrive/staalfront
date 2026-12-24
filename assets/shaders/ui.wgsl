@@ -19,7 +19,7 @@ struct Screen {
 // One box (`sf_ui::plate::BoxParams`): sizes in pixels, colours packed sRGB
 // RGBA8 (red lowest).
 struct BoxParams {
-    // x, y, w, h.
+    // x, y, w, h. (The radar map uses this and `shape` in its own way, see `fs_main`.)
     rect: vec4<f32>,
     // Corner radius, how much stronger the light on a rivet is, unused, one
     // logical pixel.
@@ -82,7 +82,7 @@ struct VertexIn {
     // In texels of the bound texture (of a picture's layer for mode 3).
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
-    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = the sweep
+    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map
     // (`Texture::mode`); y, z, w: the number of the box or the layer, lowest byte first.
     @location(3) mode: vec4<u32>,
 };
@@ -112,10 +112,6 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var size = vec2<f32>(textureDimensions(tex));
     if (in.mode.x == 3u) {
         size = vec2<f32>(textureDimensions(pictures));
-    }
-    if (in.mode.x == 4u) {
-        // The place against the reach of the sweep, its middle at 0.
-        size = vec2<f32>(1.0);
     }
     out.uv = in.uv / size;
     var rgb = in.color.rgb;
@@ -389,20 +385,20 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
     // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
     let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
-    let pixel = max(fwidth(in.uv.x), 1.0e-6);
     if (in.mode == 4u) {
-        // The radar's beam: `index` is where it stands (12 bits of a turn from north, clockwise) and how
-        // far the light trails behind it (12 bits).
-        let r = length(in.uv);
-        let at = atan2(in.uv.x, -in.uv.y) / 6.2831853;
-        let behind = fract(f32(in.index & 4095u) / 4096.0 - at);
-        let trail = max(f32(in.index >> 12u) / 4096.0, 1.0e-4);
-        let k = max(1.0 - behind / trail, 0.0);
+        // The radar map with its beam. Of the box: `shape` = the reach in pixels, where the beam stands (a
+        // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
+        // map was never seen (there the picture's alpha is 0).
+        let b = boxes[in.index];
+        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5;
+        let r = length(p);
+        let behind = fract(b.shape.y - atan2(p.x, -p.y) / 6.2831853);
+        let k = max(1.0 - behind / max(b.shape.z, 1.0e-4), 0.0);
         // The beam itself, a pixel wide on both sides of the angle.
-        let off = min(behind, 1.0 - behind) * 6.2831853 * r / pixel;
-        let light = max(k * k, 2.0 * clamp(1.1 - off, 0.0, 1.0));
-        let inside = clamp((1.0 - r) / pixel, 0.0, 1.0);
-        return vec4<f32>(in.color.rgb, min(in.color.a * light * inside, 1.0));
+        let off = min(behind, 1.0 - behind) * 6.2831853 * r;
+        let light = max(k * k, 1.6 * clamp(1.1 - off, 0.0, 1.0)) * clamp(b.shape.x - r, 0.0, 1.0);
+        let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
+        return vec4<f32>(mix(colour.rgb, in.color.rgb, a), 1.0);
     }
     if (in.mode == 2u) {
         var c = box_colour(boxes[in.index], in.clip.xy);

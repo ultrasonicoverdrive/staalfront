@@ -1,5 +1,5 @@
 //! What moves on the radar map (WP11.17m-3, `docs/rules/hud.md`, "The map"): the marks of units and
-//! structures, the camera's frame and the sweep. Each mark is one quad: its shape stands in the atlas at the
+//! structures, the camera's frame and the look of the beam. Each mark is one quad: its shape stands in the atlas at the
 //! size it is drawn at, white with a dark edge, and takes the owner's colour.
 //!
 //! The shape says what a thing is and whose: the player's own stand square (a square, an upright triangle, a
@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::atlas::AtlasRect;
 use crate::color::Color;
-use crate::draw::Texture;
+use crate::draw::{Beam, Texture};
 use crate::layout::Rect;
 use crate::ui::Ui;
 
@@ -144,19 +144,35 @@ pub struct SweepLook {
     /// How far it reaches, permille of the map's shorter side.
     pub reach: u16,
     pub light: Color,
+    /// How much of the light is left where the map was never seen, permille.
+    pub unseen: u16,
 }
 
 impl SweepLook {
     pub(crate) fn check(&self) -> Result<(), String> {
-        match self.turn_ms >= 1000 && (1..=900).contains(&self.trail) && self.reach <= 1000 {
+        match self.turn_ms >= 1000
+            && (1..=900).contains(&self.trail)
+            && self.reach.max(self.unseen) <= 1000
+        {
             true => Ok(()),
-            false => Err("sweep: turn_ms from 1000, trail 1 to 900, reach at most 1000".into()),
+            false => Err("sweep: turn_ms from 1000, trail 1 to 900, reach and unseen to 1000".into()),
         }
     }
 
     /// The part of a turn the beam has made at `ms`.
     pub fn turn(&self, ms: u64) -> f32 {
         (ms % u64::from(self.turn_ms)) as f32 / self.turn_ms as f32
+    }
+
+    /// The beam at `turn`; `None` = no light at all.
+    pub(crate) fn beam(&self, turn: Option<f32>) -> Beam {
+        Beam {
+            reach: f32::from(self.reach) / 1000.0,
+            turn: turn.unwrap_or(0.0),
+            trail: f32::from(self.trail) / 1000.0,
+            unseen: f32::from(self.unseen) / 1000.0,
+            light: turn.map_or(Color(0, 0, 0, 0), |_| self.light),
+        }
     }
 }
 
@@ -182,7 +198,7 @@ fn outside(kind: MarkKind, side: MarkSide, x: f32, y: f32, r: f32) -> f32 {
         }
         MarkKind::Soldier if foe => {
             let (a, b) = ((x + y) * SLANT, (x - y) * SLANT);
-            let bar = |along: f32, off: f32| (along.abs() - r * 1.55).max(off.abs() - r * 0.5);
+            let bar = |along: f32, off: f32| (along.abs() - r * 1.45).max(off.abs() - r * 0.5);
             bar(a, b).min(bar(b, a))
         }
         MarkKind::Soldier => x.hypot(y) - r,
@@ -291,17 +307,6 @@ impl Ui {
         ((wide * FINE as f32).ceil() as u32).clamp(4, MarkSheet::ROOM.0)
     }
 
-    /// The light of the sweep over `content`, `turn` of a turn from north.
-    pub(crate) fn sweep(&mut self, content: Rect, look: &SweepLook, turn: f32) {
-        self.list.sweep(
-            content,
-            f32::from(look.reach) / 1000.0,
-            turn,
-            f32::from(look.trail) / 1000.0,
-            look.light,
-        );
-    }
-
     /// The marks, at the places `place` gives them; those outside `content` are left out.
     pub(crate) fn marks(
         &mut self,
@@ -315,8 +320,12 @@ impl Ui {
         let mut order = std::mem::take(&mut self.mark_order);
         order.clear();
         order.extend(all);
-        // Soldiers over vehicles over structures; of one kind the enemy's on top.
-        order.sort_by_key(|m| (m.kind, m.side));
+        // Soldiers over vehicles over structures; of one kind the enemy's on top, and the southern over the
+        // northern, so that in a crowd the dark edge of each stays in sight and nothing jumps.
+        order.sort_by(|a, b| {
+            let south = a.at.1.total_cmp(&b.at.1);
+            (a.kind, a.side).cmp(&(b.kind, b.side)).then(south)
+        });
         let side = self.marks.side as f32;
         for m in &order {
             let (x, y) = place(m.at);

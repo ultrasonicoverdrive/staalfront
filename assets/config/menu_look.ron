@@ -279,6 +279,7 @@
         hud_position: "HUD position",
         hud_centred: "Centred",
         hud_edges: "Screen edges",
+        reduce_motion: "Reduce motion",
         sound_volumes: "Volume",
         sound_master: "Master",
         sound_music: "Music",

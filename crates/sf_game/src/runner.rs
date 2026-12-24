@@ -1631,6 +1631,8 @@ impl Runner {
             Change::UiScale => self.hud.set_user_scale(settings.ui_scale),
             Change::Palette => self.apply_palette(settings.palette, true),
             Change::HudEdges => self.hud.set_hud_edges(settings.hud_edges),
+            // The next frame reads it.
+            Change::ReduceMotion => {}
             Change::Keys => ctx.set_bindings(settings.effective_bindings(self.menu.shipped())),
             Change::Volume(which) => {
                 let now = self.menu.sound_now();
@@ -2285,7 +2287,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
-            sweep_ms: Some(now_ms),
+            sweep_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
             groups: self
                 .replay
                 .is_none()

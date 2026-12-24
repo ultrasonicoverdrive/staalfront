@@ -38,9 +38,9 @@
     unseen: (shroud: (4, 13, 15, 255), fog: 500, fog_ore: 260),
     // The marks, tenths of a logical pixel wide in the full and in the compact HUD.
     marks: (
-        large_structure: (90, 76), structure: (66, 58), vessel: (76, 66), vehicle: (68, 60), soldier: (44, 40),
+        large_structure: (90, 76), structure: (66, 58), vessel: (76, 66), vehicle: (64, 56), soldier: (42, 39),
         large_cells: 9,
-        edge: 11, edge_alpha: 225,
+        edge: 13, edge_alpha: 245,
         lift: 340,
         ghost: (150, 160, 168, 255),
     ),
@@ -49,6 +49,7 @@
         line: 15, shade: 10,
         line_colour: (243, 247, 238, 255), shade_colour: (3, 16, 15, 170), fill: (240, 255, 250, 8),
     ),
-    // The beam: one turn in 6 s, light over the map and under the marks.
-    sweep: (turn_ms: 6000, trail: 160, reach: 960, light: (120, 240, 215, 26)),
+    // The beam: one turn in 6 s, light over the map and under the marks, half as strong where nothing was
+    // ever seen. None with the setting "Reduce motion".
+    sweep: (turn_ms: 6000, trail: 150, reach: 960, light: (120, 240, 215, 21), unseen: 500),
 )

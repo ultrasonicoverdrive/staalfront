@@ -898,6 +898,8 @@ fn the_radar_map_over_a_fight() {
         ("rifleman", 44, 66, PlayerId(1)),
         ("rifleman", 45, 68, PlayerId(1)),
         ("rifleman", 43, 69, PlayerId(1)),
+        ("gunboat", 50, 48, P0),
+        ("gunboat", 46, 49, PlayerId(1)),
     ];
     while scene.world.tick().0 < FIGHT_TICK {
         if scene.world.tick().0 == FIGHT_TICK - 4 {
@@ -912,7 +914,7 @@ fn the_radar_map_over_a_fight() {
             }
             let command = Command::PlaceStructure {
                 kind: Kind(scene.defs.kind_of("defence_tower").unwrap()),
-                cell: Cell::new(44, 57),
+                cell: Cell::new(42, 60),
                 owner: PlayerId(1),
             };
             let tick = scene.world.tick();
@@ -949,6 +951,13 @@ fn the_radar_map_over_a_fight() {
         snap.views().len(),
         ghosts.drawn(&snap).count()
     );
+    for i in 0..snap.views().len() {
+        if let Some((cell, ..)) = snap.footprint_at(i)
+            && snap.views()[i].owner == PlayerId(1)
+        {
+            println!("enemy structure at {cell}, shown {}", snap.view_shown(i));
+        }
+    }
     let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
     scene.instancer.update_tick(motions);
     let looks = sf_render::terrain_look::TerrainLooks::embedded();

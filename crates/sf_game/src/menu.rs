@@ -91,6 +91,7 @@ pub enum Item {
     SetPalette(PaletteChoice),
     /// "HUD position": at the edges of a wide window (`true`) or in the centred 16:9 frame.
     SetHudEdges(bool),
+    SetReduceMotion(bool),
     /// Choose this volume, in percent.
     SetVolume(Volume, u8),
     /// Play the test sound at this volume.
@@ -119,6 +120,7 @@ pub enum Change {
     Palette,
     /// The HUD's place on a window wider than 16:9 (WP11.17i part two).
     HudEdges,
+    ReduceMotion,
     Keys,
     /// A volume: the audio takes the new mix and the test sound of that slider plays.
     Volume(Volume),
@@ -814,6 +816,10 @@ impl Menu {
                 self.settings.palette = choice;
                 vec![Outcome::Changed(Change::Palette)]
             }
+            Item::SetReduceMotion(on) => {
+                self.settings.reduce_motion = on;
+                vec![Outcome::Changed(Change::ReduceMotion)]
+            }
             Item::SetHudEdges(edges) => {
                 self.settings.hud_edges = edges;
                 vec![Outcome::Changed(Change::HudEdges)]
@@ -1149,13 +1155,21 @@ impl Menu {
                         label: w.player_colours.clone(),
                         controls: vec![standard_button, blind_button],
                     },
-                    // Last, so no row above it moves (WP11.17i part two).
                     Row::Setting {
                         label: w.hud_position.clone(),
                         controls: vec![
                             Control::new(&w.hud_centred, Item::SetHudEdges(false))
                                 .chosen(!s.hud_edges),
                             Control::new(&w.hud_edges, Item::SetHudEdges(true)).chosen(s.hud_edges),
+                        ],
+                    },
+                    // Last, so no row above it moves (WP11.17m-3).
+                    Row::Setting {
+                        label: w.reduce_motion.clone(),
+                        controls: vec![
+                            Control::new(&w.off, Item::SetReduceMotion(false))
+                                .chosen(!s.reduce_motion),
+                            Control::new(&w.on, Item::SetReduceMotion(true)).chosen(s.reduce_motion),
                         ],
                     },
                 ];
