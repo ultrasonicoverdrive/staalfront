@@ -19,6 +19,8 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use sf_data::foliage_look::{Cost, FoliageLook};
 use sf_data::light_look::LightLook;
+use sf_math::render_bridge::metres_to_cells;
+use sf_math::{Facing, Vec2};
 use sf_render::foliage::{WindFrame, sway_offset};
 use sf_render::glb::writer::{self, Colors, Image, Node, Prim, Scene};
 use sf_render::glb::{self, AxisConvention, GlbError, LoadedModel, load_glb};
@@ -26,7 +28,9 @@ use sf_render::image::{self, Rgba8, Tolerance, compare};
 use sf_render::model::{BUILTIN_MESHES, MeshId};
 use sf_render::scene::{Instance, Lighting, MeshKind, SceneObject};
 use sf_render::sun_shadow::SunShadow;
-use sf_render::{GpuOptions, Renderer, texture};
+use sf_render::{
+    FrameView, Frustum, GpuOptions, Instancer, ModelSet, Motion, Renderer, Style, texture,
+};
 
 const SIZE: u32 = 64;
 const BIG: u32 = 256;
@@ -849,6 +853,102 @@ fn a_fragment_without_coverage_is_skipped_and_the_picture_stays_bit_for_bit() {
         lit_four.pixels == four.pixels,
         "four samples: alpha to coverage"
     );
+}
+
+/// The right half leaf (alpha 255), the left half transparent magenta: [`halves_image`] the other way round.
+fn other_halves_image() -> Image {
+    png(64, 64, |x, _| {
+        if x < 32 {
+            [MAGENTA[0], MAGENTA[1], MAGENTA[2], 0]
+        } else {
+            [LEAF[0], LEAF[1], LEAF[2], 255]
+        }
+    })
+}
+
+/// A card in the plane `x = 0` whose finest level has its leaf half at `z < 0` and whose coarser level has it at
+/// `z > 0`, so that a picture says which of the two drew it and which cast its shadow.
+fn two_level_card() -> ModelSet {
+    let leaf_plane = || card(|s, t| [0.0, t, s], [1.0, 0.0, 0.0], true);
+    let level = |image| {
+        load(&model_scene(leaf_plane(), image, Some(None)))
+            .unwrap()
+            .levels
+            .remove(0)
+    };
+    let model = LoadedModel {
+        name: "two".into(),
+        levels: vec![level(halves_image()), level(other_halves_image())],
+    };
+    glb::model_set(&[model], &glb::DEFAULT_SWITCH_PX).unwrap()
+}
+
+/// The two-level card on the ground of [`shadow_picture`], drawn by an instancer at its finest level with the look
+/// `look`: from above (its shadow) and from the west (the card itself).
+fn two_level_pictures(r: &mut Renderer, look: FoliageLook) -> (Rgba8, Rgba8) {
+    let middle = Vec3::new(32.0, 0.0, 32.0);
+    r.set_foliage_look(look);
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Plane,
+        transform: Mat4::from_translation(middle) * Mat4::from_scale(Vec3::new(30.0, 1.0, 30.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.6, -0.8, 0.0),
+        ..Lighting::default()
+    });
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_wind(WindFrame::CALM);
+    let mut units = Instancer::new(Style::embedded(), (64.0, 64.0));
+    units.set_models(two_level_card());
+    let at = Vec2::new(metres_to_cells(middle.x), metres_to_cells(middle.z));
+    // A structure, like a map prop: no contact shadow under it.
+    let still =
+        Motion::from_fixed(0, 0, at, at, Facing::new(0), Facing::new(0)).with_structure(true);
+    units.update_tick([still]);
+    let mut shot = |r: &mut Renderer, view_proj: Mat4| {
+        let frustum = Frustum::from_view_proj(view_proj);
+        // No eye: the finest level.
+        units.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.5);
+        assert_eq!(units.stats().per_lod[0], 1);
+        r.upload_units(&units);
+        r.set_view_proj(view_proj);
+        render_checked(r)
+    };
+    let proj = |h: f32| glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.1, 30.0);
+    let above = glam::camera::rh::view::look_at_mat4(middle + Vec3::Y * 12.0, middle, Vec3::NEG_Z);
+    let card = middle + Vec3::Y * 1.5;
+    let west = glam::camera::rh::view::look_at_mat4(card - Vec3::X * 12.0, card, Vec3::Y);
+    (shot(r, proj(4.0) * above), shot(r, proj(1.3) * west))
+}
+
+#[test]
+fn a_coarser_level_casts_the_shadow_and_the_finest_is_still_the_one_you_see() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let own = two_level_pictures(&mut r, with_cost(|_| {}));
+    let coarse = two_level_pictures(&mut r, with_cost(|c| c.shadow_level = 1));
+    // On the ground at x = 1.1: the leaf half of the finest level is at z = -0.5, that of the coarser at +0.5. The
+    // half that is a hole casts nothing in both.
+    for (picture, leaf, hole) in [(&own.0, -0.5, 0.5), (&coarse.0, 0.5, -0.5)] {
+        let open = ground_level(picture, -2.0, -0.5);
+        let (dark, lit) = (
+            ground_level(picture, 1.1, leaf),
+            ground_level(picture, 1.1, hole),
+        );
+        println!("leaf at z {leaf}: {dark:.1}, hole {lit:.1}, open {open:.1}");
+        assert!(dark < open * 0.85, "z {leaf}: {dark} against {open}");
+        assert!((lit - open).abs() < open * 0.05, "z {hole}: {lit}");
+    }
+    // The card itself, seen from the west (screen right is +z): the finest level's leaf half in both.
+    for picture in [&own.1, &coarse.1] {
+        let left = rgb(picture, SIZE / 4, SIZE / 2);
+        let right = rgb(picture, 3 * SIZE / 4, SIZE / 2);
+        assert!(is_leaf_green(left), "z < 0: {left:?}");
+        assert!(!is_leaf_green(right), "z > 0: {right:?}");
+    }
+    // And back: the look is followed without a new model set.
+    let again = two_level_pictures(&mut r, with_cost(|_| {}));
+    assert!(again.0.pixels == own.0.pixels);
 }
 
 /// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).

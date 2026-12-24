@@ -346,6 +346,10 @@ pub struct Renderer {
     dynamic: Vec<DynamicInstances>,
     /// `ModelSet::revision` of the extra meshes uploaded (0 = none yet).
     model_revision: u64,
+    /// Which leaf mesh casts the sun shadow of which (WP11.20w-1, [`Renderer::set_cutout_casters`]), and the
+    /// `shadow_level` of the foliage look it was made for.
+    cutout_casters: Vec<MeshId>,
+    cutout_casters_level: u8,
     /// The strategic icons (WP1.9): their own pipeline, one instance buffer
     /// and one draw call. No depth test, drawn after the units.
     icon_pipeline: wgpu::RenderPipeline,
@@ -1034,6 +1038,8 @@ impl Renderer {
                 .map(|_| DynamicInstances::default())
                 .collect(),
             model_revision: 0,
+            cutout_casters: Vec::new(),
+            cutout_casters_level: 0,
             icon_pipeline,
             icon_params,
             icon_layout,
@@ -1718,8 +1724,8 @@ impl Renderer {
     }
 
     /// Use this foliage look (WP11.11g): the cutout's alpha to coverage and the cures of a wood's cost
-    /// (WP11.20w-1); the pipeline is made again when they changed. The wind numbers are read by [`crate::foliage::WindFrame::new`] from the same
-    /// look, by the caller.
+    /// (WP11.20w-1); the pipeline is made again when they changed. The wind numbers are read by
+    /// [`crate::foliage::WindFrame::new`] from the same look, by the caller.
     pub fn set_foliage_look(&mut self, look: sf_data::foliage_look::FoliageLook) {
         let changed = look.cutout.alpha_to_coverage != self.foliage_look.cutout.alpha_to_coverage
             || look.cost != self.foliage_look.cost;
@@ -2085,6 +2091,7 @@ impl Renderer {
     /// needed.
     pub fn set_model_meshes<M: std::borrow::Borrow<MeshData>>(&mut self, meshes: &[M]) {
         self.meshes.truncate(BUILTIN_MESHES);
+        self.cutout_casters.clear();
         // The built-in meshes use only the white texel; the old set's textures go.
         self.materials.reset();
         self.animations.reset();
@@ -2596,10 +2603,23 @@ impl Renderer {
     /// Upload the model set's extra meshes if the set changed.
     fn sync_models(&mut self, units: &Instancer) {
         let models = units.models();
+        let shadow_level = self.foliage_look.cost.shadow_level;
         if self.model_revision != models.revision() {
             self.set_model_meshes(models.extra_meshes());
             self.model_revision = models.revision();
+            self.set_cutout_casters(models.shadow_casters(shadow_level));
+        } else if self.cutout_casters_level != shadow_level {
+            self.set_cutout_casters(models.shadow_casters(shadow_level));
         }
+        self.cutout_casters_level = shadow_level;
+    }
+
+    /// The leaf mesh that casts the sun shadow of each leaf mesh, by mesh index (WP11.20w-1,
+    /// [`crate::model::ModelSet::shadow_casters`]); a mesh beyond the list casts for itself, and so does one
+    /// whose caster is no leaf mesh. The scene pass does not read it. [`Renderer::upload_units`] sets it from the
+    /// foliage look; [`Renderer::set_model_meshes`] forgets it.
+    pub fn set_cutout_casters(&mut self, casters: Vec<MeshId>) {
+        self.cutout_casters = casters;
     }
 
     /// Allocate every unit instance buffer at the largest size the
@@ -3792,13 +3812,23 @@ impl Renderer {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
         }
-        // Cutout foliage casts the shadow of its leaves: the same alpha test, the same sway.
+        // Cutout foliage casts the shadow of its leaves: the same alpha test, the same sway, from a coarser level
+        // of the same model where the look says so.
         let mut cutout_bound = false;
         for (index, slot) in self.dynamic.iter().enumerate() {
             let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
                 continue;
             };
-            let mesh = &self.meshes[index];
+            if self.meshes[index].foliage.is_none() {
+                continue;
+            }
+            // The instances of the drawn level, the leaves of a coarser one (WP11.20w-1).
+            let caster = self
+                .cutout_casters
+                .get(index)
+                .and_then(|m| self.meshes.get(m.index()))
+                .filter(|m| m.foliage.is_some());
+            let mesh = caster.unwrap_or(&self.meshes[index]);
             let Some(foliage) = &mesh.foliage else {
                 continue;
             };

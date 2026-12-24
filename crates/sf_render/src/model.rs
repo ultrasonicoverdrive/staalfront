@@ -714,6 +714,54 @@ impl ModelSet {
         self.gear.get(mesh.index()).copied().unwrap_or(false)
     }
 
+    /// The mesh that casts the sun shadow of each mesh (WP11.20w-1), built-in kinds first: a leaf mesh of a level
+    /// finer than `finest` is stood in for by level `finest` of the same model (or its last level), every other
+    /// mesh casts for itself. Only a model that is one unmoving cutout part in every level, resting in the same
+    /// place, is taken: the instances of the drawn level then fit the caster as they are. A mesh two models give
+    /// different casters keeps itself.
+    pub fn shadow_casters(&self, finest: u8) -> Vec<MeshId> {
+        let own: Vec<MeshId> = (0..self.mesh_count()).map(|i| MeshId(i as u16)).collect();
+        let mut casters = own.clone();
+        let mut taken = vec![false; casters.len()];
+        for chain in &self.models {
+            let Some(leaves) = self.lone_cutout_parts(chain) else {
+                continue;
+            };
+            let from = usize::from(finest).min(leaves.len() - 1);
+            for (level, mesh) in leaves.iter().enumerate() {
+                let (i, caster) = (mesh.index(), leaves[level.max(from)]);
+                if taken[i] && casters[i] != caster {
+                    casters[i] = own[i];
+                } else if !taken[i] {
+                    casters[i] = caster;
+                    taken[i] = true;
+                }
+            }
+        }
+        casters
+    }
+
+    /// The mesh of every level of a chain whose levels are each one fixed cutout part with the same rest pose.
+    fn lone_cutout_parts(&self, chain: &ModelLods) -> Option<Vec<MeshId>> {
+        let first = chain.parts(0).first()?;
+        (0..chain.len())
+            .map(|level| match chain.parts(level as u8) {
+                [only]
+                    if only.joint == Joint::Fixed
+                        && only.parent.is_none()
+                        && only.rest == first.rest
+                        && self
+                            .extra
+                            .get(only.mesh.index().checked_sub(BUILTIN_MESHES)?)?
+                            .is_cutout() =>
+                {
+                    Some(only.mesh)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The chain of a shape (index wraps around as in `Style::shape`).
     pub fn model(&self, shape: u8) -> &ModelLods {
         &self.models[usize::from(shape) % self.models.len()]

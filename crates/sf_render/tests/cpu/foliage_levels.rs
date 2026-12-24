@@ -136,3 +136,36 @@ fn switch_sizes_of_a_model_that_do_not_fall_are_refused() {
     };
     assert!(error.to_string().contains("strictly falling"), "{error}");
 }
+
+#[test]
+fn a_plant_casts_its_shadow_from_the_level_of_the_look_or_a_coarser_one() {
+    let file = pack_file();
+    for (kind, _) in FIRST_SWITCH {
+        for state in STATES {
+            let name = format!("{kind}{state}");
+            let set = plant(&file, &name);
+            let level = |l: u8| set.models()[0].level(l).mesh;
+            let casts = |finest: u8| {
+                let casters = set.shadow_casters(finest);
+                [0, 1, 2].map(|l| casters[level(l).index()])
+            };
+            let (fine, middle, coarse) = (level(0), level(1), level(2));
+            assert_eq!(casts(0), [fine, middle, coarse], "{name}");
+            assert_eq!(casts(1), [middle, middle, coarse], "{name}");
+            assert_eq!(casts(2), [coarse; 3], "{name}");
+            assert_eq!(casts(3), [coarse; 3], "{name}: there is no level 3");
+        }
+    }
+    // A rock is no leaf model: every mesh casts for itself.
+    let rock = plant(&file, "rock_large");
+    let own: Vec<_> = (0..rock.mesh_count())
+        .map(|i| sf_render::MeshId(i as u16))
+        .collect();
+    assert_eq!(rock.shadow_casters(2), own);
+    // In a set of many models the ids move along.
+    let both = rock.concat(&plant(&file, "pine")).unwrap();
+    let pine = &both.models()[1];
+    let casters = both.shadow_casters(1);
+    assert_eq!(casters[pine.level(0).mesh.index()], pine.level(1).mesh);
+    assert_eq!(&casters[..own.len()], &own[..]);
+}

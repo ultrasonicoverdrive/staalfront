@@ -76,12 +76,15 @@ impl ZoomFade {
 pub struct Cost {
     /// A fragment that alpha to coverage gives no sample is not lit. Never changes the picture.
     pub skip_uncovered: bool,
+    /// The finest level of detail a leaf model casts its sun shadow from, `0..=3`; 0 = the level it is drawn at.
+    pub shadow_level: u8,
 }
 
 impl Cost {
     /// Every cure off: leaves as they were drawn before WP11.20w-1.
     pub const NONE: Cost = Cost {
         skip_uncovered: false,
+        shadow_level: 0,
     };
 }
 
@@ -126,6 +129,12 @@ impl FoliageLook {
         range("zoom.far_share", z.far_share, 0.0, 1.0)?;
         if z.full_until >= z.far_at {
             return Err("zoom.full_until must be below zoom.far_at".into());
+        }
+        if look.cost.shadow_level > 3 {
+            return Err(format!(
+                "cost.shadow_level must be 0 to 3, not {}",
+                look.cost.shadow_level
+            ));
         }
         Ok(look)
     }
@@ -177,7 +186,8 @@ mod tests {
         assert_eq!(
             look.cost,
             Cost {
-                skip_uncovered: true
+                skip_uncovered: true,
+                shadow_level: 1
             }
         );
     }
@@ -207,6 +217,7 @@ mod tests {
         assert!(err(bad("full_until: 0.35", "full_until: 0.95")).contains("full_until"));
         assert!(bad("strength_m: 0.14", "strength_m: nan").is_err());
         assert!(bad("skip_uncovered: true", "skip_uncovered: 1").is_err());
+        assert!(err(bad("shadow_level: 1", "shadow_level: 4")).contains("shadow_level"));
         assert!(
             bad(
                 "enabled: true,\n        // Where",
