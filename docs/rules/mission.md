@@ -84,7 +84,7 @@ with two shapes, so the roles form is `NoStandingRoles`.
   lines of 1 to 64 each, at most 256 units together, at most 32 orders: `MoveTo(zone)`, `AttackMove(zone)`, `Guard(ticks)`,
   `Wait(ticks)`, `Loop(to)` (to a step at or before itself), `SetVariable(variable, value)`. `check`: each role is infantry
   or a vehicle and open to the owner's faction. What each order does, where a team comes and when it has arrived is in
-  `triggers.md`, *Teams*. A patrol and its follow-up, as `assets/scenarios/trigger_teams_defs/mission.ron` has them:
+  `triggers.md`, *Teams*. A patrol and its follow-up, a shortened form of `assets/scenarios/trigger_teams_defs/mission.ron`:
 
   ```ron
   teams: [

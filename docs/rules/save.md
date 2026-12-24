@@ -1004,7 +1004,7 @@ still loads and cannot reach the new pin, so that PR replaces the resume-to-the-
 
 | Step | What | Proof |
 |---|---|---|
-| 8 -> 9 (WP12.8-4) | version word 8 -> 9, nothing else. Total: a world with teams could not be saved before format 9, a world without teams writes the same section `T` as before, and its rules digest did not change | `a_v8_save_becomes_the_v9_save_of_the_same_world` (sf_sim, worlds with trigger rules), `the_v8_save_of_a_world_with_triggers_loads`, `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick`, `the_v8_file_loads_resumes_to_its_pin_and_resaves_as_v9`, `the_v8_pin_comes_back_when_the_version_is_put_back` |
+| 8 -> 9 (WP12.8-4) | version word 8 -> 9, nothing else. Total: a world with teams could not be saved before format 9, a world without teams writes the same section `T` as before, and its rules digest did not change | `a_v8_save_becomes_the_v9_save_of_the_same_world` (sf_sim, a world without trigger rules), `the_v8_save_of_a_world_with_triggers_loads` (one with them), `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick`, `the_v8_file_loads_resumes_to_its_pin_and_resaves_as_v9`, `the_v8_pin_comes_back_when_the_version_is_put_back` |
 | 7 -> 8 (WP11.14d) | version word 7 -> 8, section count 16 -> 17, the empty section `p` appended after `T` (where `World::save` writes it). Total: a world with props could not be saved before format 8, and the digest of a world without props did not change | `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick` (the committed v6 file's world, migrated through every step, and a v7 and a v8 world made by hand from the v9 one, == the v9 `World::save` of `ai_raid` at tick 970, byte for byte; the digest sits in the header the step leaves alone), `the_v7_file_loads_resumes_to_its_pin_and_resaves_as_v9`, `a_v7_save_goes_through_two_steps_to_the_v9_save_of_the_same_world` and `the_v7_step_keeps_the_rules_digest_and_the_tick_of_the_header` (sf_sim, built worlds) |
 | 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick` (the committed v6 file's world goes through all three steps), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v9` (resumed to the `.expected` pin, resave == the v9 file), `a_v6_save_goes_through_three_steps_to_the_v9_save_of_the_same_world` (sf_sim, built worlds) |
 
@@ -2042,7 +2042,8 @@ Every index the stage uses later (zone, step, slot) is among them, so a damaged 
 
 **Tests** (`crates/sf_sim/src/triggers/tests/teams/saving.rs`): `a_world_with_teams_round_trips_and_goes_on` (saved, restored, equal, resaved
 byte-equal and run on from the restored world, after every tick up to 80 and every fifth after that) with `the_saved_worlds_go_through_a_life_of_a_team` (those worlds hold a team that waits, marches,
-waits a time, has died, came again and was let go), `a_restored_world_with_teams_continues_like_the_original` (tick for tick),
+waits a time, has died and was let go, and one whose second life waits for room and comes, WP12.8-5),
+`a_waiting_team_has_its_turn_in_the_last_tick` (WP12.8-5: a world restored in the last tick that can run), `a_restored_world_with_teams_continues_like_the_original` (tick for tick),
 `the_bytes_of_section_t_with_teams_are_pinned`, `the_v8_save_of_a_world_with_triggers_loads`,
 `the_bytes_of_the_team_state_in_the_checksum_are_pinned` and `the_checksum_of_a_world_with_teams_is_pinned`. Through save files:
 `trigger_teams_through_save_files` (every 97 ticks, to the pin) and, in the game,
