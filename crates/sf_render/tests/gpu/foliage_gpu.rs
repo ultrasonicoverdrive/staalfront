@@ -1048,8 +1048,13 @@ fn the_steps_in_the_edge_of_a_shadow_on_a_leaf_are_those_of_the_number_of_taps()
     let near = |edge: &[f32], share: f32| -> usize {
         edge.iter().filter(|&&e| (e - share).abs() < 0.07).count()
     };
-    let steps = |edge: Vec<f32>| [1.0 / 3.0, 0.5, 2.0 / 3.0].map(|share| near(&edge, share));
-    let (nine, four, one) = (steps(edge(9)), steps(edge(4)), steps(edge(1)));
+    let steps = |edge: &[f32]| [1.0 / 3.0, 0.5, 2.0 / 3.0].map(|share| near(edge, share));
+    // How many pixels are neither dark nor lit.
+    let width = |edge: &[f32]| edge.iter().filter(|e| (0.07..0.93).contains(*e)).count();
+    let edges = [edge(9), edge(4), edge(1)];
+    let [nine, four, one] = [&edges[0], &edges[1], &edges[2]].map(|e| steps(e));
+    let widths = [&edges[0], &edges[1], &edges[2]].map(|e| width(e));
+    println!("pixels of the edge at 9, 4 and 1 taps: {widths:?}");
     println!("pixels at a third, half and two thirds: 9 {nine:?}, 4 {four:?}, 1 {one:?}");
     assert!(
         nine[0] >= 6 && nine[2] >= 6 && nine[1] <= 4,
@@ -1060,6 +1065,8 @@ fn the_steps_in_the_edge_of_a_shadow_on_a_leaf_are_those_of_the_number_of_taps()
         "four {four:?}"
     );
     assert!(one.iter().all(|&n| n <= 3), "one {one:?}");
+    // The four blur nearly as wide as the nine (2 x 2.45 + 1 texels against 2 x 3 + 1).
+    assert!(widths[1] * 10 >= widths[0] * 7, "{widths:?}");
 }
 
 /// A leaf in the open takes no part of the sun away at any number of taps: the four taps weigh a quarter each and
@@ -1284,7 +1291,9 @@ fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
 
 /// Six steps of zoom round the zoom at which a tree changes level: how much the crown's mean colour (per channel, of
 /// 255) and its cover (share of the square of the tree's diameter) differ between two steps, in the light of `day`
-/// with its sun shadow, on black. Pictures with `SF_SAVE_SHOTS`, as a strip.
+/// with its sun shadow, on black. Pictures with `SF_SAVE_SHOTS`, as a strip. Measured (software adapter): across the change
+/// the oak's mean colour moves 1.6 and its cover 0.008, the pine's 1.3 and 0.002; between steps on one level at most
+/// 0.7 and 0.002.
 #[test]
 fn a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover() {
     let mut r = renderer_of(1920, 1080);
@@ -1293,7 +1302,7 @@ fn a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cov
     r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
     r.set_sun_shadow(Some(day_shadow()));
     r.set_wind(WindFrame::CALM);
-    for (name, colour_jump, cover_jump) in [("broadleaf", 5.0, 0.01), ("pine", 5.0, 0.01)] {
+    for (name, colour_jump, cover_jump) in [("broadleaf", 3.0, 0.01), ("pine", 3.0, 0.01)] {
         // Where the level changes: the first of the fine steps of 0.005 on level 1. Nothing is drawn for it.
         let mut tree = ZoomedTree::new(name);
         let scan: Vec<f64> = (0..=60).map(|i| 0.30 + f64::from(i) * 0.005).collect();

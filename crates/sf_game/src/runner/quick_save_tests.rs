@@ -301,20 +301,22 @@ fn a_scene_started_from_the_menu_has_no_waves() {
     let d = dir("waves_menu");
     let mut plain = game("--match", &d, 0);
     step_to(&mut plain, 40);
-    let want = plain.sim.latest().checksum();
-    assert!(want.is_some());
     plain.quick_save().unwrap();
     settle(&mut plain);
     let saved = files(&plain).quick_path();
+    let written = std::fs::read(&saved).unwrap();
+    step_to(&mut plain, 60);
+    let want = plain.sim.latest().checksum();
+    assert!(want.is_some());
     let same_match = |r: &mut Runner, what: &str| {
         assert_eq!(r.options.waves, None, "{what}");
         assert_eq!(r.save_identity, plain.save_identity, "{what}");
-        step_to(r, 40);
+        step_to(r, 60);
         assert_eq!(r.sim.latest().checksum(), want, "{what}");
     };
     // Control: with the waves it is another world.
     let mut r = game(&waves_line(), &d, 0);
-    step_to(&mut r, 40);
+    step_to(&mut r, 60);
     assert_ne!(r.sim.latest().checksum(), want);
     r.begin(Some(Scene::Match), None);
     same_match(&mut r, "over the running match");
@@ -325,12 +327,19 @@ fn a_scene_started_from_the_menu_has_no_waves() {
     assert!(r.pristine);
     r.begin(Some(Scene::Match), None);
     same_match(&mut r, "from the start menu");
+    // The file of tick 40 again: the match above wrote its own over it, and a replay ends where its file does.
+    std::fs::write(&saved, &written).unwrap();
     let mut r = game(&waves_line(), &d, 0);
     r.load(&saved).unwrap();
     same_match(&mut r, "loaded");
     let mut r = game(&waves_line(), &d, 0);
     r.watch(&saved).unwrap();
-    same_match(&mut r, "watched");
+    assert_eq!(r.options.waves, None, "watched");
+    step_to(&mut r, 40);
+    assert_eq!(
+        r.poll_replay(),
+        Some(crate::sim_thread::ReplayVerdict::Proven)
+    );
 }
 
 /// No folder for saves (the benchmark and the demo have no settings file): both refuse with that reason.
