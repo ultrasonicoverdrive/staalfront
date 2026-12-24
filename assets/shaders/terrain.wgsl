@@ -768,7 +768,7 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
         let cb = ground_albedo(layer, uv, gx, gy, k + 1.0, !odd);
         let nb = ground_relief(layer, uv, gx, gy, k + 1.0, !odd);
         var higher = (cb.a - c.a) * 1.5;
-        if (g == GROUND_ROCK) {
+        if (g == GROUND_ROCK && fill < 1.0) {
             // In a seam a slab that lies in one patch and not in the other stays whole: without this it ends on the line where
             // the patches meet.
             higher = higher + 2.0 * (stones_lie(fill, nb.a, cb.a, soft, soft_num.z) - stones_lie(fill, nr.a, c.a, soft, soft_num.z));
@@ -1040,7 +1040,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
     // the seams of rock something of it shows: there one sample of the earth does.
     let covered = one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL;
-    // Everything below stands in the shader once: what is written out twice costs in every pixel, also where it does not run.
+    // The large parts stand in the shader once: what is written out twice costs in every pixel, also where it does not run.
     var family: SplatEval;
     if (covered) {
         family.albedo = params.splat_far_mean[2].rgb;
@@ -1054,55 +1054,62 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if (any_fam) {
         family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
     }
-    // Group matching materials (all grass-family corners together, and duplicate
-    // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
-    // uses summed weights rather than letting the lone corner outscore three splits.
-    // Unrolled pairwise merge avoids dynamic-indexed local arrays (FXC register spills).
-    let m01 = (fam00 && fam10) || (!fam00 && !fam10 && c00.x == c10.x);
-    let m02 = (fam00 && fam01) || (!fam00 && !fam01 && c00.x == c01.x);
-    let m03 = (fam00 && fam11) || (!fam00 && !fam11 && c00.x == c11.x);
-    let m12 = !m01 && ((fam10 && fam01) || (!fam10 && !fam01 && c10.x == c01.x));
-    let m13 = !m01 && ((fam10 && fam11) || (!fam10 && !fam11 && c10.x == c11.x));
-    let m23 = !m02 && !m12 && ((fam01 && fam11) || (!fam01 && !fam11 && c01.x == c11.x));
-    let gw = vec4<f32>(
-        w4.x + select(0.0, w4.y, m01) + select(0.0, w4.z, m02) + select(0.0, w4.w, m03),
-        select(w4.y + select(0.0, w4.z, m12) + select(0.0, w4.w, m13), 0.0, m01),
-        select(w4.z + select(0.0, w4.w, m23), 0.0, m02 || m12),
-        select(w4.w, 0.0, m03 || m13 || m23),
-    );
-    let fam4 = vec4<bool>(fam00, fam10, fam01, fam11);
-    let need = select(w4, select(gw, vec4<f32>(0.0), fam4), any_fam) > vec4<f32>(0.0);
-    var t0 = family.albedo;
-    var t1 = family.albedo;
-    var t2 = family.albedo;
-    var t3 = family.albedo;
-    if (need.x) { t0 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy); }
-    if (need.y) { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
-    if (need.z) { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
-    if (need.w) { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
     if (one_kind) {
-        albedo = t0;
-        splat_weight = select(0.0, 1.0, any_fam);
-    } else if (any_fam) {
-        let hs = select(vec4<f32>(0.5), vec4<f32>(family.height), fam4);
-        let hr = clamp((gw - vec4<f32>(SPLAT_WEIGHT_EPS)) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), vec4<f32>(0.0), vec4<f32>(1.0));
-        let g_on = gw >= vec4<f32>(SPLAT_WEIGHT_EPS);
-        let sc = select(vec4<f32>(-1e9), hs * hr + gw, g_on);
-        let ms = max(max(sc.x, sc.y), max(sc.z, sc.w));
-        let ma = ms - params.splat_height_sharpness;
-        var bw4 = select(vec4<f32>(0.0), max(sc - vec4<f32>(ma), vec4<f32>(0.0)), g_on);
-        let bsum = bw4.x + bw4.y + bw4.z + bw4.w;
-        if (bsum > 0.0) {
-            bw4 = bw4 / bsum;
+        // Inside a uniform stretch: one sample, no weights. This way out is worth a branch of its own: most pixels take it.
+        if (any_fam) {
+            albedo = family.albedo;
+            splat_weight = 1.0;
         } else {
-            bw4 = gw;
+            albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
         }
-        // Relax height-blended borders back to the smooth ramp as detail fades at far zoom.
-        let bw4_eff = mix(bw4, gw, family.detail_fade);
-        albedo = t0 * bw4_eff.x + t1 * bw4_eff.y + t2 * bw4_eff.z + t3 * bw4_eff.w;
-        splat_weight = dot(bw4_eff, select(vec4<f32>(0.0), vec4<f32>(1.0), fam4));
     } else {
-        albedo = mix(mix(t0, t1, w.x), mix(t2, t3, w.x), w.y);
+        // Group matching materials (all grass-family corners together, and duplicate
+        // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
+        // uses summed weights rather than letting the lone corner outscore three splits.
+        // Unrolled pairwise merge avoids dynamic-indexed local arrays (FXC register spills).
+        let m01 = (fam00 && fam10) || (!fam00 && !fam10 && c00.x == c10.x);
+        let m02 = (fam00 && fam01) || (!fam00 && !fam01 && c00.x == c01.x);
+        let m03 = (fam00 && fam11) || (!fam00 && !fam11 && c00.x == c11.x);
+        let m12 = !m01 && ((fam10 && fam01) || (!fam10 && !fam01 && c10.x == c01.x));
+        let m13 = !m01 && ((fam10 && fam11) || (!fam10 && !fam11 && c10.x == c11.x));
+        let m23 = !m02 && !m12 && ((fam01 && fam11) || (!fam01 && !fam11 && c01.x == c11.x));
+        let gw = vec4<f32>(
+            w4.x + select(0.0, w4.y, m01) + select(0.0, w4.z, m02) + select(0.0, w4.w, m03),
+            select(w4.y + select(0.0, w4.z, m12) + select(0.0, w4.w, m13), 0.0, m01),
+            select(w4.z + select(0.0, w4.w, m23), 0.0, m02 || m12),
+            select(w4.w, 0.0, m03 || m13 || m23),
+        );
+        let fam4 = vec4<bool>(fam00, fam10, fam01, fam11);
+        let need = select(w4, select(gw, vec4<f32>(0.0), fam4), any_fam) > vec4<f32>(0.0);
+        var t0 = family.albedo;
+        var t1 = family.albedo;
+        var t2 = family.albedo;
+        var t3 = family.albedo;
+        if (need.x) { t0 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy); }
+        if (need.y) { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
+        if (need.z) { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
+        if (need.w) { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
+        if (any_fam) {
+            let hs = select(vec4<f32>(0.5), vec4<f32>(family.height), fam4);
+            let hr = clamp((gw - vec4<f32>(SPLAT_WEIGHT_EPS)) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), vec4<f32>(0.0), vec4<f32>(1.0));
+            let g_on = gw >= vec4<f32>(SPLAT_WEIGHT_EPS);
+            let sc = select(vec4<f32>(-1e9), hs * hr + gw, g_on);
+            let ms = max(max(sc.x, sc.y), max(sc.z, sc.w));
+            let ma = ms - params.splat_height_sharpness;
+            var bw4 = select(vec4<f32>(0.0), max(sc - vec4<f32>(ma), vec4<f32>(0.0)), g_on);
+            let bsum = bw4.x + bw4.y + bw4.z + bw4.w;
+            if (bsum > 0.0) {
+                bw4 = bw4 / bsum;
+            } else {
+                bw4 = gw;
+            }
+            // Relax height-blended borders back to the smooth ramp as detail fades at far zoom.
+            let bw4_eff = mix(bw4, gw, family.detail_fade);
+            albedo = t0 * bw4_eff.x + t1 * bw4_eff.y + t2 * bw4_eff.z + t3 * bw4_eff.w;
+            splat_weight = dot(bw4_eff, select(vec4<f32>(0.0), vec4<f32>(1.0), fam4));
+        } else {
+            albedo = mix(mix(t0, t1, w.x), mix(t2, t3, w.x), w.y);
+        }
     }
     // Ore, road and rock lie on the grass family's earth (they are members of the family while they are on). Their stones
     // thin out over the edge, blended between the four cell centres and frayed by two noises.

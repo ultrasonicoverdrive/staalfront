@@ -1457,8 +1457,8 @@ mod photo_tests {
             ("lay_ground", 3),
             ("eval_ground", 1),
             ("wear_lanes", 1),
-            // One for each of the four cells.
-            ("sample_layer", 4),
+            // One for each of the four cells, and one inside a uniform stretch.
+            ("sample_layer", 5),
             ("ground_visibility", 1),
         ] {
             assert_eq!(calls(name), most, "{name}");
