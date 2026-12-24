@@ -106,7 +106,7 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
 
 ## The deck
 
-Left three rail buttons (Repair, Sell, Loop), right four tabs over a grid of **5 columns x 2 rows**; the wheel over the deck scrolls a row, and a tab with more
+Left three rail buttons (Repair, Sell, Loop), each a sign over its word, right four tabs (a sign and a word) over a grid of **5 columns x 2 rows**; the wheel over the deck scrolls a row, and a tab with more
 than ten items has a scroll mark in the right margin (`a_long_tab_draws_its_scroll_mark`).
 
 A tile is its picture, edge to edge. A dark strip along its foot has the name, which has the whole width: every name of both factions stands there whole, in full or in the short form of `sidebar.ron`, at
@@ -152,6 +152,36 @@ as every block and only as wide as its content.
   ends in "...", one row always stays (`six_rows_of_mission_text_leave_the_readout_two_rows`).
   When the panel stands there, the message is cut to one row, so the panel keeps its height during an attack too (`a_message_gives_way_to_the_panel_during_an_attack`).
   The time of a message that is cut or left out for the panel stands still, so it can be read whole once the panel goes (`a_line_that_is_cut_waits_until_it_was_seen`, `a_message_under_the_panel_keeps_its_time`). There is no log of old messages.
+
+## The commands
+
+`command_bar::build` (pure, from the snapshot, the selection and the player's keys) says which buttons stand in the selection plate and which can be used; `command_view` draws them. A button is a sign, its name where
+there is room, and its present key in the corner; sizes and words are in `hud.ron` (`panel.commands`, `words.commands`).
+
+| Selection | Buttons | Off when |
+|---|---|---|
+| units (one or a group) | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack and Fire at: nothing selected has a weapon |
+| a factory, alone or as the first of several things | Rally, Add, Next kind, Cancel | the factory is going up or being sold; nothing to add; one kind only; an empty queue |
+| another structure, something not ours, a replay | none | |
+
+* **No order is made here that the keys do not make.** A button that acts at once goes to the handler of its key (`a_button_that_acts_at_once_sends_what_its_key_sends`, `the_buttons_of_a_factory_send_what_their_keys_send`), the queue key
+  (Shift) included. Nothing of it is in the simulation, a save or a replay but the order itself.
+* **The aim.** Attack, Guard, Fire at and Rally need a target: the button is lit, the notice strip says what the next click must be, and the next left click on the field gives the order that a right click with the key
+  held gives (`an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send`). The cursor shows that order, or the forbidden sign where the click would be another one; such a click does nothing and the aim stays
+  (`an_aimed_click_is_the_order_of_its_key_or_nothing`). One order ends it.
+* **Ways out** (`an_aim_is_left_in_every_way_without_an_order`): a right click, which orders nothing, Esc, the same button, another selection, a mode of the rail, a structure to build. A loss among the selected does not end it, the last one does
+  (`an_aim_ends_with_another_selection_and_not_with_a_loss`).
+* **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`).
+* **Off** is a flat plate with a dark sign in the same place, and the tooltip says why. That a rally point is set is a bright foot under its button.
+* **The tooltip** has the name, how the same is done without the button (with the player's own key) and the reason when it is off. It stands over the plate and covers no button.
+* **Where they stand.** Beside a group's cards and under one unit's words three by two, under a factory's queue four in a row; the unit on offer stands beside the factory's status then. Beside a group the cards get narrower, so
+  that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the buttons go; the keys work as ever.
+* **Repair, Sell and Loop stay on the rail** alone.
+
+## The signs
+
+Signs are shapes in `sf_ui::signs`, on a grid of 24 units, drawn at the exact size into the atlas; there is no picture file. All of the HUD's are full shapes with cuts, as from a stamp, over a dark line one pixel lower
+(`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair without colour at 11, 14 and 24 pixels. The tabs have the signs that the control groups use for the same things.
 
 ## The text readout
 
@@ -210,11 +240,11 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 
 ## Not done (later packages of the plan)
 
-Icons for the tabs and the rail; commands and tooltips on the selection; keys on the tiles; an alert's place on the map (a short pulse); upright pictures for one thing and for group
+Keys on the tiles; an alert's place on the map (a short pulse); upright pictures for one thing and for group
 cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion; frosted
 glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden stay open.
 
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-4/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD under 1000 (868, `the_whole_hud_stays_under_its_quads`).
+`hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-4/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD under 1000 (868, `the_whole_hud_stays_under_its_quads`).
