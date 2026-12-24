@@ -565,10 +565,21 @@ fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
         let res = looks.resource().unwrap();
         for (i, level) in res.levels.iter().enumerate() {
             let px = set
-                .ore_texels(&res.ground, level.fill)
+                .ground_texels(0, &res.ground, level.fill)
                 .expect("the ore tile");
             let px = px.iter().map(|c| c.map(f64::from)).collect();
             out.push((format!("ore{i}_tile"), px));
+        }
+        // WP11.18c3: the packed earth of the road and the slabs of rock the game draws; "road" and "rock" above are
+        // the painted looks.
+        let road = set.road_texels(looks.road().unwrap());
+        let rock = set.ground_texels(2, &looks.rock().unwrap().ground, 1.15);
+        for (name, px) in [("road_tile", road), ("rock_tile", rock)] {
+            let px = px.expect("the tile of the ground");
+            out.push((
+                name.to_owned(),
+                px.iter().map(|c| c.map(f64::from)).collect(),
+            ));
         }
         out
     })
@@ -663,7 +674,9 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
             "ore0_tile",
             "ore1_tile",
             "ore2_tile",
-            "ore3_tile"
+            "ore3_tile",
+            "road_tile",
+            "rock_tile"
         ]
     );
     let units = units();
@@ -716,8 +729,9 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     for (name, (d, close)) in &worst {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
-    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels, painted and as the tile (WP11.11j4a): 22 grounds.
-    assert_eq!(checked, units.len() * 3 * 2 * 22);
+    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels, painted and as the tile (WP11.11j4a),
+    // and the tiles of road and rock (WP11.18c3): 24 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 24);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the
@@ -1379,7 +1393,7 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
         let m = graded_margins(light, look);
         print_margins(name, &m);
         // 27 unit models x 3 levels x 2 pitches x 22 grounds, plus 8 stripe colours x 22 grounds.
-        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
         assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
         assert!(
             m.body_de >= MIN_MEAN_DE && m.close_share <= MAX_CLOSE_SHARE,
@@ -1473,6 +1487,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
+        // WP11.18c3: the tile the game draws now, of the same mean as the painted rock above.
+        ("day", "stripe [204, 121, 167] on rock_tile", 1),
         ("day", "stripe [213, 94, 0] on ore", 1),
         // WP11.11j4a: vermilion on a third orange stone; in the shade the sun no longer lifts the stripe over it.
         ("day", "stripe [213, 94, 0] on ore1_tile", 1),
@@ -1488,7 +1504,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
-        ("overcast", "body mean on ore0_tile", 4),
+        ("overcast", "body mean on ore0_tile", 3),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
@@ -1513,6 +1529,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on rock", 1),
         ("clear_day", "stripe [204, 121, 167] on rock_photo", 1),
+        // WP11.18c3: as in `day`.
+        ("clear_day", "stripe [204, 121, 167] on rock_tile", 1),
         ("clear_day", "stripe [213, 94, 0] on ore", 1),
         ("clear_day", "stripe [213, 94, 0] on ore2_tile", 1),
         ("clear_day", "stripe [213, 94, 0] on ore3", 1),
@@ -1544,7 +1562,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         );
         let m = graded_margins_of(&shade, &ground, &grade, None);
         print_margins(&format!("{name}/shade"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
         for ((file, case), (n, worst)) in &m.failing_files {
             println!("    shade {name}: {file}: {case}: {n}, worst {worst:.2}");
         }
@@ -1812,7 +1830,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
     for (name, light, look) in shipped_pairs() {
         let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
         print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
         for ((unit, ground), d) in &m.unit_body {
             if *d < MIN_MEAN_DE {
                 failing.push(format!("{name}: {unit} on {ground} body dE {d:.2}"));
@@ -1954,7 +1972,7 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
             for (case, haze) in island_cases(&name, worst) {
                 let m = graded_margins_hazed(&l, &look, Some(haze));
                 print_margins(&format!("{size:?} {case}/{tag}/island"), &m);
-                assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{case}");
+                assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{case}");
                 for ((unit, ground), d) in &m.unit_body {
                     if *d < MIN_MEAN_DE {
                         failing.push(format!("{case}/{tag}: {unit} on {ground} body dE {d:.2}"));

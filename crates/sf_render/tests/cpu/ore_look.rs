@@ -23,7 +23,7 @@ fn level_means() -> Vec<[f32; 3]> {
     r.levels
         .iter()
         .map(|l| {
-            let px = SPLAT.ore_texels(&r.ground, l.fill).expect("the ore tile");
+            let px = SPLAT.ground_texels(0, &r.ground, l.fill).expect("the ore tile");
             let n = px.len() as f32;
             std::array::from_fn(|k| {
                 let v = px.iter().map(|p| p[k]).sum::<f32>() / n;
@@ -38,7 +38,7 @@ fn covers() -> Vec<Vec<f32>> {
     // Read off the colours: how far a texel has gone from the bare earth to the whole ore ground.
     let looks = looks();
     let r = looks.resource().unwrap();
-    let at = |fill: f32| SPLAT.ore_texels(&r.ground, fill).unwrap();
+    let at = |fill: f32| SPLAT.ground_texels(0, &r.ground, fill).unwrap();
     let (earth, ore) = (at(0.0), at(2.0));
     r.levels
         .iter()

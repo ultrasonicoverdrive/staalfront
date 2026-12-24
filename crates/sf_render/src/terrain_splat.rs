@@ -345,15 +345,39 @@ impl SplatSet {
         Some(SPLAT_LAYERS + grounds[..g].iter().flatten().count())
     }
 
-    /// What the middle of a cell of ore shows close by, texel for texel in linear light and before any light: the
-    /// stones of the ore tile under `fill` on the dusty cracked earth (the CPU copy of the ore part of
-    /// `terrain.wgsl` without its repeat break). `None` without an ore tile.
-    pub fn ore_texels(
+    /// What the middle of a road shows close by: [`SplatSet::ground_texels`] with one lane laid over the width of the
+    /// tile, its wheel bands and damp middle at their full strength (`wear_lanes` of `terrain.wgsl` without noises).
+    pub fn road_texels(&self, road: &crate::terrain_look::RoadGround) -> Option<Vec<[f32; 3]>> {
+        let mut px = self.ground_texels(1, &road.ground, 1.15)?;
+        let l = &road.lanes;
+        let smooth = |x: f32| {
+            let t = x.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let side = self.side as usize;
+        for (i, c) in px.iter_mut().enumerate() {
+            let lane = (((i % side) as f32 + 0.5) / side as f32 - 0.5).abs() * l.lane_m;
+            let off = (lane - l.gauge_m / 2.0).abs() - l.band_m / 2.0;
+            let band = 1.0 - smooth(off / l.rim_m);
+            let half = l.damp_m / 2.0;
+            let damp = 1.0 - smooth((lane - 0.3 * half) / (0.7 * half));
+            for (k, v) in c.iter_mut().enumerate() {
+                *v *= (1.0 + (l.worn_tint[k] - 1.0) * band) * (1.0 + (l.damp_tint[k] - 1.0) * damp);
+            }
+        }
+        Some(px)
+    }
+
+    /// What the middle of a cell of the ground `g` ([`GROUND_NAMES`]) shows close by, texel for texel in linear light
+    /// and before any light: the stones of its tile under `fill` on the dusty earth (the CPU copy of that part of
+    /// `terrain.wgsl` without its repeat break). `None` without that tile.
+    pub fn ground_texels(
         &self,
+        g: usize,
         ground: &crate::terrain_look::GroundLay,
         fill: f32,
     ) -> Option<Vec<[f32; 3]>> {
-        let ore = self.ore.as_ref()?;
+        let tile = self.grounds()[g]?;
         let earth = &self.layers[EARTH_LAYER];
         let smooth = |a: f32, b: f32, x: f32| {
             let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -361,10 +385,10 @@ impl SplatSet {
         };
         let g = ground;
         let lies = smooth(0.0, 0.06, fill);
-        let texels = ore.albedo.rgba().chunks_exact(4);
+        let texels = tile.albedo.rgba().chunks_exact(4);
         Some(
             texels
-                .zip(ore.nr.rgba().chunks_exact(4))
+                .zip(tile.nr.rgba().chunks_exact(4))
                 .zip(earth.albedo.rgba().chunks_exact(4))
                 .map(|((o, nr), e)| {
                     let [rank, height] = [nr[3], o[3]].map(|v| f32::from(v) / 255.0);
@@ -373,7 +397,8 @@ impl SplatSet {
                             -g.soft_near,
                             g.soft_near,
                             fill - rank + g.height_pull * (height - 0.45),
-                        );
+                        )
+                        .max(smooth(1.0, 1.1, fill));
                     std::array::from_fn(|k| {
                         let dusty = 1.0 + (g.dust_tint[k] - 1.0) * g.dust_amount;
                         let e = srgb_to_linear(e[k]) * dusty;
