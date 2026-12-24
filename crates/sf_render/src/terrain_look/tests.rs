@@ -487,7 +487,7 @@ fn the_shipped_terrain_colours_are_pinned() {
     let e = looks.edge;
     assert_eq!((e.ramp_m, e.wobble_m), (2.0, 0.7));
     // The foam and the two sides of a shore (WP11.18c4); it was a light rim of 0.30 all along.
-    assert_eq!((e.shore, e.shore_amount), ([0.34, 0.42, 0.40], 0.45));
+    assert_eq!((e.shore, e.shore_amount), ([0.34, 0.42, 0.40], 0.58));
     assert_eq!(
         e.bank,
         Some(Bank {
@@ -496,8 +496,8 @@ fn the_shipped_terrain_colours_are_pinned() {
             roughness: 0.38,
             shallow: [0.060, 0.088, 0.066],
             shallow_amount: 0.55,
-            foam_share: 0.45,
-            foam_m: 0.16,
+            foam_share: 0.58,
+            foam_m: 0.21,
             foam_off_m: 0.22,
             ragged_m: 0.45,
         })
@@ -519,8 +519,8 @@ fn a_wrong_number_of_the_bank_is_refused() {
         ("roughness: 0.38", "roughness: 0.03"),
         ("shallow: (0.060", "shallow: (-0.1"),
         ("shallow_amount: 0.55", "shallow_amount: 1.1"),
-        ("foam_share: 0.45", "foam_share: 1.1"),
-        ("foam_m: 0.16", "foam_m: 0.0"),
+        ("foam_share: 0.58", "foam_share: 1.1"),
+        ("foam_m: 0.21", "foam_m: 0.0"),
         ("foam_off_m: 0.22", "foam_off_m: 0.9"),
         ("ragged_m: 0.45", "ragged_m: 1.1"),
     ] {
@@ -579,10 +579,10 @@ fn the_shipped_splat_look_is_pinned() {
             band_m: 0.48,
             rim_m: 0.42,
             slope: 0.50,
-            dark: 0.45,
+            dark: 0.40,
             roughness: 0.60,
             broken: 0.6,
-            water: 0.7,
+            water: 0.55,
         }
     );
     // A track runs on from a road: the same gauge.
@@ -591,7 +591,7 @@ fn the_shipped_splat_look_is_pinned() {
         s.puddles,
         Puddles {
             cell_m: 6.0,
-            share: 0.6,
+            share: 0.54,
             wear_from: 0.18,
             wear_full: 0.32,
             half_min_m: 0.5,

@@ -170,6 +170,7 @@ struct TerrainParams {
     deck_post: vec4<f32>,
     deck_worn: vec4<f32>,
     deck_damp: vec4<f32>,
+    deck_wear: vec4<f32>,
     // The shore (WP11.18c4): the colour of the wet bank and how much of it; the bed seen through the shallows and how much of it;
     // the foam (its share of the length, half its width, how far out it lies) and how far noise moves it all (m); the
     // roughness of the bank and half the width of the blend between two cells (m).

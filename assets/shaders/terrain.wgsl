@@ -168,12 +168,14 @@ struct TerrainParams {
     // The deck of a bridge (WP11.18c4): its terrain layer (-1 = drawn as any other type), its layer of the texture arrays, how far
     // earth lies over its ends, the least roughness. The beam along its sides: colour factor and width. The posts on it: how far
     // apart, half their side; how dark the water beside the deck is and how far. The wheel bands: colour and roughness
-    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief.
+    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief. How unequal in tone
+    // the planks are; the shadow of the beam on them: how dark and how wide; how much dirt lies in the wheel bands and at the ends.
     deck_tile: vec4<f32>,
     deck_beam: vec4<f32>,
     deck_post: vec4<f32>,
     deck_worn: vec4<f32>,
     deck_damp: vec4<f32>,
+    deck_wear: vec4<f32>,
     // The shore (WP11.18c4): the colour of the wet bank and how much of it; the bed seen through the shallows and how much of it;
     // the foam (its share of the length, half its width, how far out it lies) and how far noise moves it all (m); the
     // roughness of the bank and half the width of the blend between two cells (m).
@@ -847,12 +849,13 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let pool = value_noise(askew * 0.4 + vec2<f32>(19.0, 83.0));
     let grain = value_noise(askew * 1.7 + vec2<f32>(7.0, 29.0));
     let soaked = (1.0 - smoothstep(params.lane_soak.x, params.lane_soak.y, slow))
-        * smoothstep(0.5, 0.62, pool + 0.6 * (grain - 0.5));
+        * smoothstep(0.5, 0.64, pool + 0.35 * (grain - 0.5));
     let lower = smoothstep(-0.2, 0.2, dot(away, vec2<f32>(0.6, 0.8)));
-    let moist = 1.0 - smoothstep(params.lane_rut.y, params.lane_rut.z, slow + 0.2 * (grain - 0.5));
-    // Stones and clods of the tile stand out of mud and water, and the ruts are not equally deep all along.
+    let moist = 1.0 - smoothstep(params.lane_rut.y, params.lane_rut.z, slow);
+    // Stones and clods of the tile stand out of mud and water. The ruts are deeper and shallower over long stretches only: a
+    // short noise in them reads as blocks.
     let stones = smoothstep(0.42, 0.60, road.height + 0.25 * (grain - 0.5));
-    let rut = moist * band * (0.6 + 0.4 * lower) * (1.0 - 0.6 * stones) * (0.7 + 0.5 * grain);
+    let rut = moist * band * (0.6 + 0.4 * lower) * (1.0 - 0.25 * stones) * (0.8 + 0.4 * pool);
     // Where the road has no one direction there is no strip, and water stands wherever the ground is low.
     let low = max(damp, 0.52 * (1.0 - runs)) * (1.25 - road.height);
     let under = 1.0 - params.splat_fray.w * stones;
@@ -978,7 +981,7 @@ fn press_ruts(ground: Surface, p: vec2<f32>, track: f32, deep: f32, away: vec2<f
     let depth = clamp(deep * (1.0 - params.rut_look.z * uneven), 0.0, 1.0) * weight;
     let band = 1.0 - rim * rim * (3.0 - 2.0 * rim);
     let k = band * depth;
-    let water = params.rut_look.w * smoothstep(0.55, 0.75, deep * (1.0 - uneven)) * smoothstep(0.55, 0.95, band) * weight;
+    let water = params.rut_look.w * smoothstep(0.74, 0.88, deep * (1.0 - uneven)) * smoothstep(0.55, 0.95, band) * weight;
     out.albedo = out.albedo * (1.0 - params.rut_look.x * k) * mix(vec3<f32>(1.0), params.wet_look.rgb, 0.7 * water);
     let slope = params.rut_band.w * 4.0 * rim * (1.0 - rim) * sign(off) * depth;
     out.nxz = (out.nxz * (1.0 - 0.5 * k) - away * slope) * (1.0 - water);
@@ -996,6 +999,8 @@ struct Deck {
     // Inside: metres to the nearest side with water. Outside: metres to the deck. FAR_OFF when there is none in the four cells.
     side: f32,
     outside: f32,
+    // Metres to the nearest end on land, FAR_OFF when it is further.
+    land: f32,
     // Whether that side lies across x, and which way (1 or -1) it is to the middle of the deck.
     side_x: bool,
     inward: f32,
@@ -1003,12 +1008,13 @@ struct Deck {
     along_x: bool,
 };
 const FAR_OFF: f32 = 2.0;
+const EARTH_RIM_M: f32 = 0.25;
 // The style bits of a cell: the same as in sf_render::terrain_look and sf_render::terrain_gpu (a test compares).
 const STYLE_LIQUID: u32 = 2u;
 const DECK_ALONG_X: u32 = 4u;
 
 fn no_deck() -> Deck {
-    return Deck(0.0, FAR_OFF, FAR_OFF, false, 1.0, false);
+    return Deck(0.0, FAR_OFF, FAR_OFF, FAR_OFF, false, 1.0, false);
 }
 
 fn is_deck(cell: vec2<u32>) -> bool {
@@ -1049,11 +1055,14 @@ fn deck_at(
     out.side_x = wet_x < wet_y;
     out.inward = select(-1.0, 1.0, select(low, right, out.side_x));
     let dry = min(select(FAR_OFF, d.x, !is_deck(by_x) && !water_x), select(FAR_OFF, d.y, !is_deck(by_y) && !water_y));
-    var inside = min(min(out.side, dry), select(FAR_OFF, length(d), !is_deck(corner)));
-    if (dry < params.deck_tile.z) {
-        inside = min(inside, dry - params.deck_tile.z * value_noise(p * 1.9 + vec2<f32>(41.0, 5.0)));
-    }
+    out.land = dry;
+    let inside = min(out.side, select(FAR_OFF, length(d), !is_deck(corner)));
     out.cover = clamp(0.5 + inside / px, 0.0, 1.0);
+    // Earth lies over the ends on land, torn, and thin at its rim.
+    if (dry < params.deck_tile.z + EARTH_RIM_M) {
+        let torn = 0.6 * value_noise(p * 1.1 + vec2<f32>(41.0, 5.0)) + 0.4 * value_noise(p * 3.7 + vec2<f32>(3.0, 17.0));
+        out.cover = out.cover * smoothstep(0.0, EARTH_RIM_M + px, dry - params.deck_tile.z * torn);
+    }
     return out;
 }
 
@@ -1067,12 +1076,14 @@ fn without_deck(w: vec4<f32>, deck4: vec4<bool>) -> vec4<f32> {
 fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> Surface {
     let one = vec3<f32>(1.0);
     let layer = i32(params.deck_tile.y);
-    // The rows of the tile, its planks, lie across the bridge. Along it every next tile is moved over by whole joists, so
-    // that four metres of planks do not repeat in a line.
-    let block = floor(p * params.splat_inv_tile);
-    let row = select(block.y, block.x, deck.along_x);
-    let moved = floor(DECK_JOISTS * hash_cell(vec2<i32>(i32(row), 77))) / DECK_JOISTS;
-    var uv = turned_uv(p, deck.along_x) * params.splat_inv_tile + vec2<f32>(moved, 0.0);
+    // The rows of the tile, its planks, lie across the bridge: x is across it, y along it. Every next tile is moved over by
+    // whole joists and, by the same hash, the order of its planks is turned about, so that four metres do not repeat.
+    let place = turned_uv(p, deck.along_x);
+    let block = floor(place.y * params.splat_inv_tile);
+    let lot = DECK_JOISTS * hash_cell(vec2<i32>(i32(block), 77));
+    let about = fract(lot) >= 0.5;
+    let order = select(1.0, -1.0, about);
+    var uv = vec2<f32>(place.x * params.splat_inv_tile + floor(lot) / DECK_JOISTS, order * place.y * params.splat_inv_tile);
     var turned = deck.along_x;
     // The beam is the first plank of the tile, laid along the side.
     let beam = deck.side < params.deck_beam.w;
@@ -1088,6 +1099,7 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
     var slope = (nr.rg * 255.0 - 128.0) / 127.0 * params.deck_damp.w;
     var rough = nr.b;
     var damp = 0.0;
+    var dirty = 0.0;
     if (beam) {
         slope.y = slope.y * deck.inward;
         c = c * params.deck_beam.rgb;
@@ -1099,6 +1111,11 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
         let rim = 1.0 - smoothstep(0.0, 0.03 + px, abs(to_post - params.deck_post.y));
         c = c * (1.0 + 0.25 * head * near) * (1.0 - 0.6 * rim * near);
     } else {
+        slope.y = slope.y * order;
+        // Every plank has a tone of its own by its place in the world, not in the tile: the alpha holds its middle.
+        let middle = (block + select(nr.a, 1.0 - nr.a, about)) / params.splat_inv_tile;
+        let tone = value_noise(vec2<f32>(middle * 2.3 + 11.0, place.x * 0.11 + 5.0)) - 0.5;
+        c = c * (1.0 + params.deck_wear.x * tone);
         // The lanes run on from the road (sf_render::road_map).
         let way = textureSampleLevel(road_map, splat_mask_sampler,
             p / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
@@ -1106,12 +1123,19 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
         let off = abs(way.g * LANE_M - params.lane_band.x);
         let band = (1.0 - smoothstep(0.0, params.lane_band.z, off - params.lane_band.y)) * kept;
         c = c * mix(one, params.deck_worn.rgb, band);
+        // Wheels drag mud from the road over it: long streaks in the bands, and more of it near the ends on land.
+        let drag = value_noise(vec2<f32>(place.x * 1.6 + 5.0, place.y * 0.35 + 70.0));
+        let near_land = 1.0 - smoothstep(params.deck_tile.z, FAR_OFF, deck.land);
+        dirty = params.deck_wear.w * smoothstep(0.3, 0.7, drag) * min(band + near_land, 1.0);
+        // Without a road there is no colour of its mud.
+        c = c * mix(one, max(params.lane_mud.rgb, vec3<f32>(0.4)), dirty);
         rough = rough * mix(1.0, params.deck_worn.w, band);
         slope = slope * (1.0 - 0.4 * band);
-        // Damp along the sides, and the beam stands a little over the planks: they are dark at its foot.
+        // Damp along the sides, and the beam stands over the planks: they are dark at its foot.
         let in_side = deck.side - params.deck_beam.w;
         damp = 1.0 - smoothstep(0.0, params.deck_damp.y, in_side);
-        c = c * (1.0 - params.deck_damp.x * damp) * (1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.12 + px, in_side)));
+        c = c * (1.0 - params.deck_damp.x * damp)
+            * (1.0 - params.deck_wear.y * (1.0 - smoothstep(0.0, params.deck_wear.z + px, in_side)));
         rough = rough * (1.0 - 0.25 * damp);
     }
     let k = deck.cover;
@@ -1121,7 +1145,7 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
     out.rough = mix(under.rough, clamp(rough, 0.0, 1.0), k);
     out.least_rough = mix(under.least_rough, params.deck_tile.w, k);
     out.f0 = mix(under.f0, vec3<f32>(0.04, 0.032, 0.026), k);
-    out.mud = mix(under.mud, 0.6 + 0.4 * damp, k);
+    out.mud = mix(under.mud, max(0.6 + 0.4 * damp, dirty), k);
     out.wet = mix(under.wet, 0.0, k);
     return out;
 }

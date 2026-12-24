@@ -394,10 +394,17 @@ pub struct DeckLook {
     /// How much darker the planks are along a side over water, and how far in.
     pub damp: f32,
     pub damp_m: f32,
+    /// How unequal in tone the planks are, by their place in the world: a plank is at most half of this lighter or darker.
+    pub plank_tone: f32,
+    /// The beam stands over the planks: how dark its shadow on them is, and how wide.
+    pub foot: f32,
+    pub foot_m: f32,
+    /// How much mud from the road (`lanes.mud_tint`) lies in the wheel bands and near the ends on land.
+    pub dirt: f32,
     /// How much darker the water is right beside the deck, and how far out.
     pub shade: f32,
     pub shade_m: f32,
-    /// How far earth lies over the ends of the deck.
+    /// How far earth lies over the ends of the deck, at most: its rim is torn.
     pub spill_m: f32,
     /// The part of the tile's slopes that is drawn, and the least roughness it is lit with.
     pub relief: f32,
@@ -414,6 +421,10 @@ impl DeckLook {
             ("lift", self.lift, 0.8, 1.3),
             ("damp", self.damp, 0.0, 0.8),
             ("damp_m", self.damp_m, 0.1, 2.0),
+            ("plank_tone", self.plank_tone, 0.0, 1.0),
+            ("foot", self.foot, 0.0, 0.9),
+            ("foot_m", self.foot_m, 0.02, 1.0),
+            ("dirt", self.dirt, 0.0, 1.0),
             ("shade", self.shade, 0.0, 0.9),
             ("shade_m", self.shade_m, 0.1, 1.9),
             ("spill_m", self.spill_m, 0.0, 1.0),

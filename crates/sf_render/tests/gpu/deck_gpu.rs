@@ -146,7 +146,7 @@ fn the_planks_lie_across_the_bridge() {
     }
 }
 
-/// Over water the deck ends on the line of its cells: 15 cm inside it is timber, 15 cm outside water.
+/// Over water the deck ends on the line of its cells: 15 cm inside it is timber, 15 cm outside water, which has little red.
 #[test]
 fn the_deck_ends_on_the_line_of_its_cells() {
     let img = shipped(&bridge(true, WATER, ROAD));
@@ -156,13 +156,14 @@ fn the_deck_ends_on_the_line_of_its_cells() {
         if t.abs() < 9.0 && (0.15..0.6).contains(&from_edge.abs()) {
             let [r, _, b] = px(&img, i);
             n += 1;
-            wrong += u32::from((r > b) != (from_edge < 0.0));
+            wrong += u32::from((r > 0.8 * b) != (from_edge < 0.0));
         }
     }
     assert!(n > 10_000 && wrong * 200 <= n, "{wrong} of {n}");
 }
 
-/// The beam lies along water only: on a bridge over dry ground its width changes nothing.
+/// The beam lies along water only: on a bridge over dry ground its width changes nothing. Over water it is pale, with a dark line
+/// of shadow behind it.
 #[test]
 fn the_beam_lies_along_water() {
     let without = || Some(looks("beam_m: 0.33", "beam_m: 0.0"));
@@ -185,6 +186,34 @@ fn the_beam_lies_along_water() {
         beam >= planks * 1.15,
         "the beam {beam:.1}, planks there {planks:.1}"
     );
+    let (foot, deck) = (mean(&with, 0.36, 0.5), mean(&with, 0.05, 2.0));
+    assert!(foot <= 0.7 * beam, "beam {beam:.1}, its foot {foot:.1}");
+    assert!(beam >= 1.05 * deck, "beam {beam:.1}, deck {deck:.1}");
+}
+
+/// Four metres of planks do not come back: along the bridge no shift by a tile or two gives the same planks again.
+#[test]
+fn the_planks_do_not_repeat() {
+    let img = shipped(&bridge(true, WATER, ROAD));
+    // The mean light of each line across the middle of the deck, 0.05 m apart, over 18 m.
+    let mut line = vec![(0.0f32, 0u32); 360];
+    for (i, t, a) in places(true) {
+        if t.abs() < 9.0 && a.abs() < 3.0 {
+            let l = &mut line[((t + 9.0) * PX_PER_M) as usize];
+            (l.0, l.1) = (l.0 + luma(px(&img, i)), l.1 + 1);
+        }
+    }
+    let line: Vec<f32> = line.iter().map(|(s, n)| s / *n as f32).collect();
+    let mean = line.iter().sum::<f32>() / line.len() as f32;
+    let alike = |shift: usize| {
+        let of = |f: &dyn Fn(usize) -> f32| (0..line.len() - shift).map(f).sum::<f32>();
+        let d = |i: usize| line[i] - mean;
+        of(&|i| d(i) * d(i + shift))
+            / (of(&|i| d(i).powi(2)) * of(&|i| d(i + shift).powi(2))).sqrt()
+    };
+    let (one, two) = (alike(80), alike(160));
+    println!("a tile on {one:.2}, two tiles on {two:.2}");
+    assert!(one.max(two) <= 0.6, "{one:.2} {two:.2}");
 }
 
 /// The wheel bands lie on the deck where the road map says, one lane on this narrow bridge, and change nothing else.
@@ -196,7 +225,7 @@ fn the_lanes_run_over_the_deck() {
         &map,
         SPLAT.clone(),
         Some(looks(
-            "worn_tint: (1.20, 1.26, 1.30)",
+            "worn_tint: (1.24, 1.21, 1.15)",
             "worn_tint: (1.0, 1.0, 1.0)",
         )),
     );

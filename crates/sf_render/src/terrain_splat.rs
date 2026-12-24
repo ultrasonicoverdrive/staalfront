@@ -388,8 +388,9 @@ impl SplatSet {
     }
 
     /// What the deck of a bridge shows close by between its side beams, in linear light and before any light: the tile with
-    /// one lane laid over its width, the wheel bands at their full strength (`lay_deck` of `terrain.wgsl`, away from the
-    /// damp of its sides). The planks lie across the bridge, so a lane runs down the rows.
+    /// one lane laid over its width, the wheel bands at their full strength with half of the most dirt in them, the mean of its
+    /// noise (`lay_deck` of `terrain.wgsl`, away from the damp of its sides and from its ends; the tone of the planks has the
+    /// mean 1). The planks lie across the bridge, so a lane runs down the rows.
     pub fn deck_texels(
         &self,
         deck: &crate::terrain_look::DeckLook,
@@ -406,7 +407,9 @@ impl SplatSet {
                     let rim = (off / lanes.rim_m).clamp(0.0, 1.0);
                     let band = 1.0 - rim * rim * (3.0 - 2.0 * rim);
                     std::array::from_fn(|k| {
-                        srgb_to_linear(t[k]) * deck.lift * (1.0 + (deck.worn_tint[k] - 1.0) * band)
+                        let dirt = 1.0 + (lanes.mud_tint[k] - 1.0) * 0.5 * deck.dirt * band;
+                        let worn = 1.0 + (deck.worn_tint[k] - 1.0) * band;
+                        srgb_to_linear(t[k]) * deck.lift * worn * dirt
                     })
                 })
                 .collect(),

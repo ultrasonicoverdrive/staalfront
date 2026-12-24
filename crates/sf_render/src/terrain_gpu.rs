@@ -124,10 +124,10 @@ struct TerrainParams {
     /// The seams of rock, offset 1008 (see [`seam_numbers`]).
     seams: [[f32; 4]; 3],
     /// The deck of a bridge, offset 1056 (see [`deck_numbers`]).
-    deck: [[f32; 4]; 5],
-    /// The two sides of a shore, offset 1136 (see [`shore_numbers`]).
+    deck: [[f32; 4]; 6],
+    /// The two sides of a shore, offset 1152 (see [`shore_numbers`]).
     shore: [[f32; 4]; 4],
-    /// The ruts of vehicles in the open ground, offset 1200 (see [`rut_numbers`]).
+    /// The ruts of vehicles in the open ground, offset 1216 (see [`rut_numbers`]).
     ruts: [[f32; 4]; 2],
 }
 
@@ -536,9 +536,9 @@ fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
     ]
 }
 
-/// `deck_tile`, `deck_beam`, `deck_post`, `deck_worn` and `deck_damp` of `terrain.wgsl`: `id` is the terrain layer of the
-/// bridge, `layer` that of its tile in the texture arrays.
-fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f32; 4]; 5] {
+/// `deck_tile`, `deck_beam`, `deck_post`, `deck_worn`, `deck_damp` and `deck_wear` of `terrain.wgsl`: `id` is the terrain layer
+/// of the bridge, `layer` that of its tile in the texture arrays.
+fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f32; 4]; 6] {
     let [br, bg, bb] = d.beam_tint;
     let [wr, wg, wb] = d.worn_tint;
     [
@@ -547,6 +547,7 @@ fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f3
         [d.post_m, d.post_side_m / 2.0, d.shade, d.shade_m],
         [wr, wg, wb, d.worn_rough],
         [d.damp, d.damp_m, d.lift, d.relief],
+        [d.plank_tone, d.foot, d.foot_m, d.dirt],
     ]
 }
 
@@ -574,10 +575,11 @@ fn rut_numbers(r: &crate::terrain_look::Ruts) -> [[f32; 4]; 2] {
 }
 
 /// No terrain layer is a deck.
-const NO_DECK: [[f32; 4]; 5] = [
+const NO_DECK: [[f32; 4]; 6] = [
     [-1.0, 0.0, 0.0, 1.0],
     [0.0; 4],
     [1.0, 0.0, 0.0, 0.0],
+    [0.0; 4],
     [0.0; 4],
     [0.0; 4],
 ];
@@ -1552,7 +1554,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1232);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1248);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1571,8 +1573,8 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, lane_wet), 944);
         assert_eq!(offset_of!(TerrainParams, seams), 1008);
         assert_eq!(offset_of!(TerrainParams, deck), 1056);
-        assert_eq!(offset_of!(TerrainParams, shore), 1136);
-        assert_eq!(offset_of!(TerrainParams, ruts), 1200);
+        assert_eq!(offset_of!(TerrainParams, shore), 1152);
+        assert_eq!(offset_of!(TerrainParams, ruts), 1216);
         // The style bits of a cell.
         for (name, bit) in [
             ("STYLE_LIQUID", crate::terrain_look::STYLE_LIQUID),
@@ -1628,6 +1630,7 @@ mod photo_tests {
                 "deck_post: vec4<f32>,",
                 "deck_worn: vec4<f32>,",
                 "deck_damp: vec4<f32>,",
+                "deck_wear: vec4<f32>,",
                 "shore_bank: vec4<f32>,",
                 "shore_bed: vec4<f32>,",
                 "shore_foam: vec4<f32>,",

@@ -759,8 +759,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
     // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels, painted and as the tile (WP11.11j4a),
-    // and the tiles of road and rock (WP11.18c3): 24 grounds.
-    assert_eq!(checked, units.len() * 3 * 2 * 24);
+    // the tiles of road and rock (WP11.18c3) and that of the bridge (WP11.18c4): 25 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 25);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the
@@ -838,6 +838,37 @@ fn the_team_stripes_read_against_every_terrain() {
             );
         }
     }
+}
+
+/// WP11.18c4: the deck of a bridge as drawn is weathered timber. It is at least 15 dE from every other ground the game draws, as
+/// each ground is from the others, and as far as a stripe from the red of the standard palette and the vermilion of the
+/// colour-blind one: the red-brown deck of before had their hue. That is a chroma of 12 at most here.
+#[test]
+fn the_deck_keeps_away_from_the_team_reds_and_the_other_grounds() {
+    let light = Lighting::default();
+    let grounds = terrains(&light);
+    let of = |name: &str| mean_px(&grounds.iter().find(|g| g.0 == name).unwrap().1);
+    let deck = of("bridge_tile");
+    for name in [
+        "grass",
+        "road_tile",
+        "rock_tile",
+        "water",
+        "ore0_tile",
+        "ore1_tile",
+        "ore2_tile",
+        "ore3_tile",
+    ] {
+        let d = de(deck, of(name));
+        println!("deck to {name}: {d:.1}");
+        assert!(d >= 15.0, "{name}: {d:.1}");
+    }
+    for red in [[214u8, 40, 40], [213, 94, 0]] {
+        let d = de(deck, render_srgb8(&light, red));
+        assert!(d >= MIN_STRIPE_DE, "{red:?}: {d:.1}");
+    }
+    let [_, a, b] = lab(deck);
+    assert!(a.hypot(b) <= 12.0, "a deck with a hue: a {a:.1}, b {b:.1}");
 }
 
 /// What the palette file says: the stored slot colours of the factions.
@@ -1421,8 +1452,8 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     for (name, light, look) in &pairs {
         let m = graded_margins(light, look);
         print_margins(name, &m);
-        // 27 unit models x 3 levels x 2 pitches x 24 grounds, plus 8 stripe colours x 24 grounds.
-        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
+        // 27 unit models x 3 levels x 2 pitches x 25 grounds, plus 8 stripe colours x 25 grounds.
+        assert_eq!(m.checked, 27 * 3 * 2 * 25 + 8 * 25, "{name}");
         assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
         assert!(
             m.body_de >= MIN_MEAN_DE && m.close_share <= MAX_CLOSE_SHARE,
@@ -1727,7 +1758,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         );
         let m = graded_margins_of(&shade, &ground, &grade, None);
         print_margins(&format!("{name}/shade"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 25 + 8 * 25, "{name}");
         for ((file, case), (n, worst)) in &m.failing_files {
             println!("    shade {name}: {file}: {case}: {n}, worst {worst:.2}");
         }
@@ -1995,7 +2026,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
     for (name, light, look) in shipped_pairs() {
         let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
         print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
-        assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
+        assert_eq!(m.checked, 27 * 3 * 2 * 25 + 8 * 25, "{name}");
         for ((unit, ground), d) in &m.unit_body {
             if *d < MIN_MEAN_DE {
                 failing.push(format!("{name}: {unit} on {ground} body dE {d:.2}"));
@@ -2137,7 +2168,7 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
             for (case, haze) in island_cases(&name, worst) {
                 let m = graded_margins_hazed(&l, &look, Some(haze));
                 print_margins(&format!("{size:?} {case}/{tag}/island"), &m);
-                assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{case}");
+                assert_eq!(m.checked, 27 * 3 * 2 * 25 + 8 * 25, "{case}");
                 for ((unit, ground), d) in &m.unit_body {
                     if *d < MIN_MEAN_DE {
                         failing.push(format!("{case}/{tag}: {unit} on {ground} body dE {d:.2}"));
