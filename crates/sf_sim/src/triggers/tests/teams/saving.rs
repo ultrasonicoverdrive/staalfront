@@ -11,10 +11,10 @@ fn team_of(w: &World, k: usize) -> TeamView<'_> {
     w.trigger_team(k).unwrap()
 }
 
-/// Zones: where team 0 and its follow-up come, where team 0 goes, and a corner for team 2.
+/// Zones: where team 0 and its follow-up come, where team 0 goes, and a corner (team 2).
 /// Team 0 (two soldiers and a tank) comes at tick 10, attack-moves past a hut, guards, waits, writes variable 0,
 /// walks back and begins again. Team 1 comes when team 0 is destroyed. Team 2 (one soldier of player 0) comes
-/// at tick 20 and is disbanded at 60.
+/// at tick 20 and is disbanded at 60 (its soldier stays).
 fn action() -> World {
     front(with(
         vec![spot(20, 10), spot(24, 10), spot(10, 40), spot(14, 40)],
@@ -68,7 +68,7 @@ fn action_commands(w: &mut World, t: u64) {
 }
 
 /// One grass cell in the water with a hut on it: the team of one soldier waits from tick 0, the hut goes in
-/// tick 24 and the soldier comes at the team's next turn, tick 40.
+/// tick 24 and the soldier comes at the team's next turn (tick 40).
 fn queue_for_room() -> World {
     let r = with(
         vec![spot(10, 10)],
@@ -145,7 +145,7 @@ fn a_world_with_teams_round_trips_and_goes_on() {
 }
 
 /// The runs above go through what they claim: the fight, the whole list and its loop, the follow-up, the
-/// disbanded team; and the wait for room with its turn at tick 40.
+/// disbanded team; and the wait for room with its turn (tick 40).
 #[test]
 fn the_saved_worlds_go_through_a_life_of_a_team() {
     let (fresh, commands, ticks) = ACTION;
@@ -199,7 +199,7 @@ fn a_restored_world_with_teams_continues_like_the_original() {
 }
 
 /// Section `T` of a small world with a team, byte for byte, and of the same rules without one: nothing is
-/// written for no teams, so those worlds keep the bytes of format 8.
+/// written for no teams, so those worlds keep the bytes format 8 had.
 #[test]
 fn the_bytes_of_section_t_with_teams_are_pinned() {
     let zones = || vec![spot(10, 10), spot(20, 10)];
@@ -386,7 +386,7 @@ fn team_cases() -> Vec<Case> {
             }
         }),
         (UNITS, "kind", |t, at, _| {
-            // Team 1 is of soldiers: it gets a soldier or the tank of team 0.
+            // Team 1 is of soldiers: it gets a soldier or the tank, both from team 0
             let id = t.teams[0].members.remove(if at { 0 } else { 2 });
             t.teams[1].spawned = true;
             t.teams[1].came = Some(Tick(10));

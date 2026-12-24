@@ -77,7 +77,7 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
     }
     w.bool(*evaluated);
     // Nothing at all without teams, not even a count: the reader knows it from the rules, and the bytes
-    // of every world without teams are those of format 8.
+    // of every world without teams are the ones format 8 had.
     for t in teams {
         save_team(w, t)?;
     }

@@ -115,7 +115,7 @@ fn v7_to_v8(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
     Ok(w.finish())
 }
 
-/// The sections of format 8, the same as those of format 9.
+/// The sections of format 8 (format 9 has the same).
 const V8_SECTIONS: usize = 17;
 
 /// v8 -> v9: the 17 sections of format 8 in their order, untouched.
