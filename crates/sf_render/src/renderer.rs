@@ -783,7 +783,7 @@ impl Renderer {
             EMBEDDED_SHADER,
             HDR_FORMAT,
             1,
-            foliage_look.cutout.alpha_to_coverage,
+            &foliage_look,
         )
         .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (cutout) is invalid: {e}"));
 
@@ -1382,7 +1382,7 @@ impl Renderer {
             wgsl,
             HDR_FORMAT,
             self.samples,
-            self.foliage_look.cutout.alpha_to_coverage,
+            &self.foliage_look,
         )?;
         let gear = build_gear_pipeline(
             &self.gpu.device,
@@ -1485,7 +1485,7 @@ impl Renderer {
                     &self.scene_wgsl,
                     HDR_FORMAT,
                     samples,
-                    self.foliage_look.cutout.alpha_to_coverage,
+                    &self.foliage_look,
                 )?,
                 build_gear_pipeline(
                     device,
@@ -1717,11 +1717,12 @@ impl Renderer {
         }
     }
 
-    /// Use this foliage look (WP11.11g): the cutout's alpha to coverage (the pipeline is made again when
-    /// that changed). The wind numbers are read by [`crate::foliage::WindFrame::new`] from the same
+    /// Use this foliage look (WP11.11g): the cutout's alpha to coverage and the cures of a wood's cost
+    /// (WP11.20w-1); the pipeline is made again when they changed. The wind numbers are read by [`crate::foliage::WindFrame::new`] from the same
     /// look, by the caller.
     pub fn set_foliage_look(&mut self, look: sf_data::foliage_look::FoliageLook) {
-        let changed = look.cutout.alpha_to_coverage != self.foliage_look.cutout.alpha_to_coverage;
+        let changed = look.cutout.alpha_to_coverage != self.foliage_look.cutout.alpha_to_coverage
+            || look.cost != self.foliage_look.cost;
         self.foliage_look = look;
         if changed {
             self.cutout_pipeline = build_cutout_pipeline(
@@ -1730,7 +1731,7 @@ impl Renderer {
                 &self.scene_wgsl,
                 HDR_FORMAT,
                 self.samples,
-                look.cutout.alpha_to_coverage,
+                &look,
             )
             .unwrap_or_else(|e| panic!("the cutout pipeline is invalid: {e}"));
             self.rebuild_tuft_pipeline();
@@ -4445,18 +4446,20 @@ fn cutout_vertex_buffers() -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
 
 /// The cutout foliage pipeline (WP11.11g): `vs_cutout` and `fs_cutout` of the scene shader, both faces
 /// drawn. With more than one sample and `alpha_to_coverage` the fragment is `fs_cutout_a2c` and the
-/// hardware turns its alpha into sample coverage; otherwise the fragment discards. Errors come back
-/// like [`build_pipeline`]'s.
+/// hardware turns its alpha into sample coverage; otherwise the fragment discards. The cures of
+/// `look.cost` that live in the shader are its override constants. Errors come back like
+/// [`build_pipeline`]'s.
 fn build_cutout_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     wgsl: &str,
     format: wgpu::TextureFormat,
     samples: u32,
-    alpha_to_coverage: bool,
+    look: &sf_data::foliage_look::FoliageLook,
 ) -> Result<wgpu::RenderPipeline, String> {
     let buffers = cutout_vertex_buffers();
-    let coverage = alpha_to_coverage && samples > 1;
+    let coverage = look.cutout.alpha_to_coverage && samples > 1;
+    let constants = [("SKIP_UNCOVERED", f64::from(look.cost.skip_uncovered))];
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene.wgsl (cutout)"),
@@ -4497,7 +4500,10 @@ fn build_cutout_pipeline(
             } else {
                 "fs_cutout"
             }),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &constants,
+                ..Default::default()
+            },
             targets: &[
                 Some(wgpu::ColorTargetState {
                     format,

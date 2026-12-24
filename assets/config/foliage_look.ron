@@ -40,4 +40,11 @@
     // runs 0 (close) to 1 (the farthest): full wind up to `full_until`, then a smooth ramp down to
     // `far_share` of the strength at `far_at` and beyond.
     zoom: (full_until: 0.35, far_at: 0.9, far_share: 0.1),
+    // What a wood may cost (WP11.20w-1, docs/rules/foliage_look.md "What a wood costs"). Each line is one cure,
+    // apart from the others; `sf_game --woods LIST` switches them for a measurement.
+    cost: (
+        // With alpha to coverage: a fragment the leaf does not cover at all is neither lit nor looked up in the
+        // shadow map. The picture is the same bit for bit; off is only for measuring.
+        skip_uncovered: true,
+    ),
 )

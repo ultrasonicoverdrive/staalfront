@@ -569,6 +569,10 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     return out;
 }
 
+// The cures of WP11.20w-1 (docs/rules/foliage_look.md "What a wood costs"), set by the cutout pipeline from
+// foliage_look.ron. The values here are "no cure".
+override SKIP_UNCOVERED: bool = false;
+
 // The shared body of the two scene fragment entries: the alpha test is the callers' (`keep` = the
 // texel's coverage reached the cutoff), the colour is the rigid path's with the team mask off (the
 // alpha channel is coverage here) and the normal turned to the viewer's side for a back face.
@@ -605,12 +609,17 @@ fn fs_cutout(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
 @fragment
 fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
     let sample = textureSample(base_color, base_sampler, in.uv);
-    var c = cutout_colour(in, sample, front);
     let width = max(fwidth(sample.a), 1.0 / 256.0);
     var coverage = clamp((sample.a - in.cutoff) / width + 0.5, 0.0, 1.0);
     if (in.cutoff <= 0.0) {
         coverage = 1.0;
     }
+    // Alpha 0 covers no sample: nothing of this fragment is written, so it need not be lit. A return and not a
+    // discard: the pass keeps its depth state as it was.
+    if (SKIP_UNCOVERED && coverage <= 0.0) {
+        return SceneOut(vec4<f32>(0.0), 0.0);
+    }
+    var c = cutout_colour(in, sample, front);
     c.a = coverage;
     return SceneOut(c, 0.0);
 }

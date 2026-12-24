@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
-use sf_data::foliage_look::FoliageLook;
+use sf_data::foliage_look::{Cost, FoliageLook};
 use sf_data::light_look::LightLook;
 use sf_render::foliage::{WindFrame, sway_offset};
 use sf_render::glb::writer::{self, Colors, Image, Node, Prim, Scene};
@@ -824,6 +824,31 @@ fn the_wind_changes_the_grove_and_calm_is_the_still_picture() {
     let windy = grove(&mut r, 1, 0.8, true);
     let later = grove(&mut r, 1, 1.9, true);
     assert!(calm.pixels != windy.pixels && windy.pixels != later.pixels);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a wood costs (WP11.20w-1): the cures of `foliage_look.ron`, `cost`
+
+/// The shipped look with every cure off, then changed by `f`.
+fn with_cost(f: impl Fn(&mut Cost)) -> FoliageLook {
+    let mut look = FoliageLook::embedded();
+    look.cost = Cost::NONE;
+    f(&mut look.cost);
+    look
+}
+
+#[test]
+fn a_fragment_without_coverage_is_skipped_and_the_picture_stays_bit_for_bit() {
+    let mut r = renderer_of(BIG, BIG);
+    r.set_foliage_look(with_cost(|_| {}));
+    let (lit_one, lit_four) = (grove(&mut r, 1, 0.8, true), grove(&mut r, 4, 0.8, true));
+    r.set_foliage_look(with_cost(|c| c.skip_uncovered = true));
+    let (one, four) = (grove(&mut r, 1, 0.8, true), grove(&mut r, 4, 0.8, true));
+    assert!(lit_one.pixels == one.pixels, "one sample: the discard");
+    assert!(
+        lit_four.pixels == four.pixels,
+        "four samples: alpha to coverage"
+    );
 }
 
 /// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).

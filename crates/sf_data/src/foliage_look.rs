@@ -70,13 +70,29 @@ impl ZoomFade {
     }
 }
 
-/// The foliage look: the cutout rules, the wind and its zoom fade.
+/// What a wood may cost (WP11.20w-1): one field per cure.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cost {
+    /// A fragment that alpha to coverage gives no sample is not lit. Never changes the picture.
+    pub skip_uncovered: bool,
+}
+
+impl Cost {
+    /// Every cure off: leaves as they were drawn before WP11.20w-1.
+    pub const NONE: Cost = Cost {
+        skip_uncovered: false,
+    };
+}
+
+/// The foliage look: the cutout rules, the wind, its zoom fade and what a wood may cost.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoliageLook {
     pub cutout: Cutout,
     pub wind: Wind,
     pub zoom: ZoomFade,
+    pub cost: Cost,
 }
 
 impl FoliageLook {
@@ -158,6 +174,12 @@ mod tests {
                 far_share: 0.1
             }
         );
+        assert_eq!(
+            look.cost,
+            Cost {
+                skip_uncovered: true
+            }
+        );
     }
 
     #[test]
@@ -184,6 +206,7 @@ mod tests {
         assert!(err(bad("far_share: 0.1", "far_share: 1.5")).contains("far_share"));
         assert!(err(bad("full_until: 0.35", "full_until: 0.95")).contains("full_until"));
         assert!(bad("strength_m: 0.14", "strength_m: nan").is_err());
+        assert!(bad("skip_uncovered: true", "skip_uncovered: 1").is_err());
         assert!(
             bad(
                 "enabled: true,\n        // Where",
