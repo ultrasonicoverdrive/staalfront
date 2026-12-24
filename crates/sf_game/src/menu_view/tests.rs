@@ -1025,7 +1025,9 @@ fn the_word_covers_no_ore_on_the_shipped_maps() {
         let mut ui = Ui::new(UiConfig::default());
         ui.record_texts();
         ui.begin_frame(UiInput::default(), (800, 800), 1.0);
-        let frame = Rect::new(50.0, 50.0, 402.0, 402.0);
+        // As large as the screen shows it at UI scale 1.
+        let side = f32::from(v.side_px);
+        let frame = Rect::new(50.0, 50.0, side, side);
         draw_preview(&mut ui, look(), frame, &info.preview, None);
         ui.end_frame();
         let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
@@ -1162,6 +1164,43 @@ fn the_map_name_stands_under_the_picture_only_where_there_is_room() {
     );
 }
 
+/// The setup screen's plates: Start is the primary button and Back a plain one, Start is an ordinary disabled button
+/// while no map can be played, the chosen map has the plate of a choice, and every row has its band, inside the panel
+/// and clear of the next one.
+#[test]
+fn start_stands_out_from_back_and_every_row_has_its_band() {
+    let win = screen(1920, 1080);
+    for playable in [true, false] {
+        let mut m = ten_maps();
+        if !playable {
+            m.set_map_rows(vec![broken_row("a", "A", "x")]);
+        }
+        let mut ui = Ui::new(UiConfig::default());
+        begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+        finish_frame(&mut ui, UiInput::default(), Some(&m));
+        let model = m.model(fit(win, 1.0, look())).unwrap();
+        let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+        let plates = ui.theme().plates.clone();
+        let (start, back) = (lay.footer[0], lay.footer[1]);
+        let want = if playable { vec![start] } else { Vec::new() };
+        assert_eq!(ui.boxes_of(&plates.primary), want);
+        assert_eq!(ui.boxes_of(&plates.off).contains(&start), !playable);
+        assert!(ui.boxes_of(&plates.button).contains(&back));
+        let chosen = ui.boxes_of(&plates.chosen);
+        assert_eq!(!chosen.is_empty(), playable);
+        assert!(chosen.iter().all(|c| *c == chosen[0]), "one chosen map");
+        let bands = ui.boxes_of(&plates.row);
+        assert_eq!(bands.len(), lay.rows.len());
+        for (band, row) in bands.iter().zip(&lay.rows) {
+            assert!(inside(lay.panel, *band) && inside(*band, row.rect));
+        }
+        assert!(bands.windows(2).all(|b| b[0].bottom() <= b[1].y));
+        if let Some(picture) = lay.preview {
+            assert!(bands.iter().all(|b| b.right() <= picture.x));
+        }
+    }
+}
+
 // --- WP12.8-6: the campaign and the result of a mission ----------------------------------------------------------
 
 /// Ten missions at every window from 800 x 480 to 3440 x 1440 and every UI scale: on each page the controls lie inside
@@ -1213,6 +1252,38 @@ fn ten_missions_fit_every_window_and_scale_with_a_button_for_each() {
             assert_eq!(picked, (0..10).collect::<Vec<_>>(), "{what}");
         }
     }
+}
+
+/// No empty middle: what a map says of itself reaches to near its button, on a window with the picture.
+#[test]
+fn the_columns_of_the_map_list_leave_no_empty_middle() {
+    let win = screen(1920, 1080);
+    let m = ten_maps();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let mut ui = Ui::new(UiConfig::default());
+    ui.begin_frame(UiInput::default(), (1920, 1080), 1.0);
+    let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+    let mut rows = 0;
+    for (placed, row) in lay.rows.iter().zip(&model.rows) {
+        let Row::Setting { controls, .. } = row else {
+            continue;
+        };
+        if let ([info, _], [at, button]) = (&controls[..], &placed.controls[..])
+            && info.plain
+        {
+            let w = ui.measure(&info.text).0;
+            assert!(w <= at.w, "{}: cut short", info.text);
+            assert!(
+                button.x - (at.x + w) <= 60.0,
+                "{}: a gap of {} (text {w}, its half {})",
+                info.text,
+                button.x - (at.x + w),
+                at.w
+            );
+            rows += 1;
+        }
+    }
+    assert!(rows > 0);
 }
 
 /// The result of a mission fits the same windows, and is narrower than the lists.
@@ -1268,4 +1339,97 @@ fn a_press_and_release_choose_and_start_a_mission() {
         let (up, _, _) = frame.run(released(at(x, y)), game_button);
         assert_eq!(up, Some(want));
     }
+}
+
+/// WP11.17n: in a list (the campaign, the map choice, the result of a mission) the text of a row stands 12 px
+/// (at scale 1.0) from the edge of its band, left and right: the label, the buttons, a heading and the lines of a
+/// note under it. On a narrow column the space shrinks to a twentieth of it and is never negative.
+#[test]
+fn the_text_of_a_list_row_keeps_off_the_edge_of_its_band() {
+    let l = look();
+    let win = screen(1920, 1080);
+    for (name, menu) in [
+        ("campaign", ten_missions()),
+        ("maps", ten_maps()),
+        ("result", mission_over(true)),
+    ] {
+        let model = menu.model(fit(win, 1.0, l)).unwrap();
+        let lay = layout(&model, l, win, 1.0, &measure(1.0));
+        let mut seen = 0;
+        for (placed, row) in lay.rows.iter().zip(&model.rows) {
+            let band = placed.rect;
+            match row {
+                Row::Setting { .. } => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: label");
+                    if let Some(last) = placed.controls.last() {
+                        assert_eq!(band.right() - last.right(), 12.0, "{name}: buttons");
+                    }
+                    seen += 1;
+                }
+                Row::Heading(_) | Row::Note(_) => {
+                    assert_eq!(placed.label.x - band.x, 12.0, "{name}: heading or note");
+                    assert_eq!(band.right() - placed.label.right(), 12.0, "{name}");
+                    seen += 1;
+                }
+                Row::Spacer => {}
+            }
+        }
+        assert!(seen > 0, "{name}");
+    }
+    // A column too narrow for 12 px: a twentieth of it, and every row still inside its band.
+    let small = screen(800, 480);
+    let model = ten_missions().model(fit(small, 0.75, l)).unwrap();
+    let lay = layout(&model, l, small, 0.75, &measure(0.75));
+    for placed in &lay.rows {
+        assert!(
+            placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01
+        );
+    }
+}
+
+/// WP11.17n: the heading row under the missions is drawn larger than the body text of the same screen, by the theme's
+/// `heading_text_pct` (the condensed face looks small at the body's size).
+#[test]
+fn the_heading_rows_are_drawn_larger_than_the_body() {
+    let win = screen(1920, 1080);
+    let m = ten_missions();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let heading = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Heading(t) => Some(t.to_uppercase()),
+            _ => None,
+        })
+        .expect("a heading under the missions");
+    let mut ui = Ui::new(UiConfig::default());
+    ui.record_texts();
+    begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+    finish_frame(&mut ui, UiInput::default(), Some(&m));
+    let texts: Vec<(String, Rect)> = ui.texts().map(|(t, b)| (t.to_owned(), b)).collect();
+    let head = texts
+        .iter()
+        .find(|(t, _)| *t == heading)
+        .expect("drawn in capitals");
+    let label = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Setting { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let body = texts
+        .iter()
+        .find(|(t, _)| *t == label)
+        .expect("a body text");
+    let pct = f32::from(ui.theme().type_.heading_text_pct);
+    let want = (ui.text_px() * pct / 100.0).round();
+    assert!(head.1.h > body.1.h, "{:?} against {:?}", head.1, body.1);
+    assert!(
+        (head.1.h / body.1.h - want / ui.text_px()).abs() < 0.12,
+        "{:?} {:?} {want}",
+        head.1,
+        body.1
+    );
 }

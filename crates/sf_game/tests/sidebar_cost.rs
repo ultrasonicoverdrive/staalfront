@@ -157,7 +157,7 @@ fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
         big.frame(&mut Ui::new(UiConfig::default()), &b),
     );
     assert_eq!(qa, qb);
-    // The deck with its frame, the credits as lamp figures, four tabs and three buttons with their text and
+    // The deck with its frame, the credits as plain figures, four tabs and three buttons with their text and
     // ten items with a picture, a name in full and a price: 483 quads (516 while each price had a shadow; 500 was the limit
     // while the names were short).
     let most = dearest(&small);
