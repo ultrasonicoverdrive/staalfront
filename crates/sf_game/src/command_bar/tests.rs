@@ -13,9 +13,9 @@ fn bar(world: &SimSnapshot, sel: &Selection, kinds: usize) -> Option<CommandBar>
 
 /// The scene with the rules under which a barracks is a factory.
 fn with_factories() -> Scene {
-    use crate::playfield::{with_buildings, with_production};
+    use crate::playfield::{with_buildings, with_production, with_repair};
     let Scene { world, defs } = Scene::new();
-    let world = with_production(with_buildings(world, &defs), &defs);
+    let world = with_repair(with_production(with_buildings(world, &defs), &defs));
     Scene { world, defs }
 }
 
@@ -169,6 +169,46 @@ fn the_buttons_of_a_factory_follow_its_queue_and_its_menu() {
     let b = bar(&s.snap(), &sel, 1).unwrap();
     let set: Vec<_> = b.items.iter().filter(|i| i.set).map(|i| i.what).collect();
     assert_eq!(set, [B::Rally]);
+}
+
+/// Two factories, the first of them being sold: nothing can be added to its queue, but the rally button is live
+/// for the other, and the key and the button give the point to that one alone. With both standing each gets it;
+/// with none the button is off and nothing is sent.
+#[test]
+fn rally_is_live_while_any_selected_factory_can_take_a_point() {
+    use CommandButton as B;
+    let mut s = with_factories();
+    s.structure("power_plant", MERIDIAN, 5, 30);
+    let first = s.structure("barracks", MERIDIAN, 5, 20);
+    let second = s.structure("barracks", MERIDIAN, 15, 20);
+    let mut sel = s.click(first);
+    sel.click(&s.snap(), Some(second), true);
+    assert_eq!(sel.ids(), [first, second]);
+    let cell = Cell::new(12, 30);
+    let sent = |s: &Scene| -> Vec<EntityId> {
+        let all = crate::rally::set_all(&s.snap(), &sel, cell);
+        let factory = |c: &Command| match *c {
+            Command::SetRally { factory, cell: to } if to == Some(cell) => factory,
+            _ => panic!("{c:?}"),
+        };
+        all.iter().map(factory).collect()
+    };
+    let sell = |s: &mut Scene, id| {
+        let (tick, command) = (s.world.tick(), Command::Sell { structure: id });
+        s.world.schedule(tick, LOCAL_PLAYER, command).unwrap();
+        s.world.step();
+        assert!(s.snap().is_alive(id), "it is still there");
+    };
+    assert_eq!(sent(&s), [first, second]);
+    assert_eq!(live(&bar(&s.snap(), &sel, 1).unwrap()), [B::Rally, B::Add]);
+    sell(&mut s, first);
+    assert_eq!(sent(&s), [second]);
+    assert_eq!(live(&bar(&s.snap(), &sel, 1).unwrap()), [B::Rally]);
+    assert!(Aiming::new(Aim::Rally, &sel).holds(&s.snap(), &sel));
+    sell(&mut s, second);
+    assert_eq!(sent(&s), []);
+    assert_eq!(live(&bar(&s.snap(), &sel, 1).unwrap()), []);
+    assert!(!Aiming::new(Aim::Rally, &sel).holds(&s.snap(), &sel));
 }
 
 /// Over the ground, an enemy, one of ours, a selected one and off the map, with every key held or not: an aimed

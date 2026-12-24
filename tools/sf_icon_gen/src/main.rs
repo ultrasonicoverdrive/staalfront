@@ -140,12 +140,16 @@ fn write_pictures(dir: Option<PathBuf>, hardware: bool, only: Option<&str>) -> E
 }
 
 /// `--sheet <dir>`: the contact sheets of the committed build pictures (WP11.17h), one per faction,
-/// `pictures_<faction>.png`: each picture at 1:1 and at 4 times, the team area in a red
-/// player colour. Read from `assets/ui/pictures`; nothing is rendered.
+/// `pictures_<faction>.png`: each picture at 1:1 and at 4 times, and one of the portraits at 1:1,
+/// `portraits_<faction>.png`; the team area in a red player colour. Read from `assets/ui/pictures`; nothing is rendered.
 fn write_sheets(out: &std::path::Path) -> ExitCode {
     use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe, faction_word};
     let manifest = Manifest::embedded();
-    let size = Recipe::embedded().largest();
+    let recipe = Recipe::embedded();
+    let kinds = [
+        ("pictures", recipe.largest(), (4, 4)),
+        ("portraits", recipe.portrait.size, (0, 9)),
+    ];
     // A finished picture has no see-through pixel: what lies under it does not show.
     let well = [0, 0, 0];
     let tint = [190, 60, 50];
@@ -153,7 +157,10 @@ fn write_sheets(out: &std::path::Path) -> ExitCode {
     let mut factions: Vec<_> = manifest.pictures.iter().map(|e| e.faction).collect();
     factions.sort();
     factions.dedup();
-    for faction in factions {
+    let sheets = factions
+        .into_iter()
+        .flat_map(|f| kinds.iter().map(move |k| (f, *k)));
+    for (faction, (name, size, layout)) in sheets {
         let mut pics = Vec::new();
         for e in manifest.pictures.iter().filter(|e| e.faction == faction) {
             let path = dir.join(e.file_of(size));
@@ -173,8 +180,8 @@ fn write_sheets(out: &std::path::Path) -> ExitCode {
             println!("{}: {}", faction_word(faction), e.role);
             pics.push((e.role.clone(), p));
         }
-        let (w, h, rgba) = sf_icon_gen::pictures::contact_sheet(&pics, well, tint);
-        let path = out.join(format!("pictures_{}.png", faction_word(faction)));
+        let (w, h, rgba) = sf_icon_gen::pictures::contact_sheet(&pics, well, tint, layout);
+        let path = out.join(format!("{name}_{}.png", faction_word(faction)));
         let img = sf_render::image::Rgba8::new(w, h, rgba);
         if let Err(e) = std::fs::create_dir_all(out)
             .map_err(|e| e.to_string())

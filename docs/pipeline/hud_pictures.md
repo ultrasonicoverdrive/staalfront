@@ -1,4 +1,4 @@
-# The build pictures (WP11.17h, staged in WP11.17m-1, scenes since WP11.17m-4)
+# The build pictures (WP11.17h, staged in WP11.17m-1, scenes since WP11.17m-4, portraits since WP11.17m-6)
 
 The sidebar's build tiles show a small picture of each role: the role's own model, the `.glb` the game draws
 for that faction, rendered by the project's own engine and code. No outside art, no photo, no concept image
@@ -10,7 +10,7 @@ the HUD plan).
 ```
 cargo run -p sf_icon_gen -- --pictures          # software adapter (WARP on Windows, lavapipe on Linux)
 cargo run -p sf_icon_gen -- --pictures --hardware   # the machine's own GPU (for measuring only)
-cargo run -p sf_icon_gen -- --sheet <dir>       # contact sheets of the committed pictures, one per faction
+cargo run -p sf_icon_gen -- --sheet <dir>       # contact sheets of the committed pictures: cards and portraits, two per faction
 ```
 
 It writes, under `assets/ui/pictures/`, for every priced role and each of its factions whose model for that
@@ -20,6 +20,7 @@ faction is a glTF file (`sf_data::pictures::wanted`; 47 today, 22 Meridian and 2
   60 x 44 and 120 x 88 files are gone; `sizes` in `recipe.ron` may name more). The file is `w x 2h`: the picture on top, its
   **team mask** under it (rgb = the light on the team area as drawn with a white team colour, alpha = team
   coverage);
+* `<role>_<faction>_225x303.png`: the upright portrait of the same model for the plate of the selection, built up in the same way (below, "The portraits");
 * `pictures.ron`: one entry per picture (role, faction, model, file stem, `inputs`, the hash of what it was
   made from, and `pngs`, the hash of each file's bytes as written).
 
@@ -64,6 +65,28 @@ The commit is the one made with the software adapter, like the goldens.
    picture's height, in the two colours of `badge` (light sign on a dark disc), at the left, `glyph_up_pct` over the lower edge so that it stands over the
    tile's name; the team mask is cleared under it. Rifleman, scout and engineer models look alike at tile size; every
    infantry role has its own sign (`an_infantry_picture_carries_its_role_glyph`).
+
+## The portraits (WP11.17m-6)
+
+The same steps with the numbers of `portrait` in the recipe: a camera lower and more from the front (`yaw_deg` -28, `pitch_deg` 8), a size of 225 x 303, its own three horizons, its own light. What is shown is decided **by rule from what
+is drawn**, not by a number for each role (`Recipe::portrait_cut`). Two models are turned under the same light (`turned`), because this camera saw the back of what they are known by:
+the Meridian radar (100 degrees, the inside of its dish) and the Meridian refinery (145 degrees, its silos and the colour of its side):
+
+* **a soldier** is cropped to the top `infantry_top_pct` (73 %) of the figure, so that his head is about a quarter of the picture high; a crew of two (`whole`) to `crew_top_pct` (84 %). If it is wider than the picture it may be at most `wider_pct` larger, and what is cut is beside the crown: the columns of the top `crown_pct` of
+  the figure stay inside, so the head does (`a_portrait_has_the_whole_head_of_every_soldier_role`, measured 25 to 27 %: every head of all nine roles with a picture, both of a pair, clear of the edges and 22 to 30 % of the height, 16 to 22 % for a crew; the head is what hangs on the joint `head` of the model, its helmet with it);
+* **a vehicle, a vessel or a structure** that is wider than the picture is at most `wider_pct` (30 %), a structure `structure_wider_pct` (35 %) larger than it would be whole, and what is cut is its rear: the front stands at the left edge's margin
+  (`a_portrait_of_a_vehicle_or_a_structure_fills_its_frame`). The longer side of a structure is then 83 to 95 % as wide as the picture, so the whole stays recognisable. Its lowest row stands at `foot_pct` (88 %) of the height or lower, so that a low one has sky over it and no empty
+  ground before it.
+
+**The light** is not that of the cards: a warm key from the left (`sun_direction_pct`, `exposure_pct`), little from the sky (`ambient_pct`) and a cool line of light from behind (`back_light`). A model throws a shadow on itself
+(`self_shadow_pct`: the engine's own shadow map; a model is drawn one metre long for it, because the map is fitted to a view of metres, `every_model_lies_in_its_shadow_map`), so there is one under every brim. A soldier is shaded
+round where his faces meet at no more than `smooth_deg` (60 degrees; `smoothed`, `a_flat_ridge_is_round_and_a_corner_stays`): the pictures alone, the model in the game keeps its normals and its triangles. `grain` is two grey levels up or
+down. One side of a face is at least three times as light as the other, in the committed files (`a_soldiers_face_has_a_light_side_and_a_dark_one`). The cards have none of this: their fields are 0 and their files are pinned
+(`the_cards_are_the_accepted_ones`).
+
+**Where to look** (`focus_pct` in `pictures.ron`): where across the portrait the head stands, between the heads of a crew, or the front of anything else (`front_focus_pct`). A frame narrower than the picture shows it round there.
+
+A new role or a changed model needs no number: run the generator and look at the sheet. Only one that shows its back gets a line in `turned`.
 
 The game draws the picture with the mask's light times the player's colour over the team area, muted as the world's light mutes it
 (`sidebar_pictures::tint`, `Lighting::mute_team`, the 11.11b rule). So the tile shows what the model will
@@ -121,6 +144,9 @@ stands is measured where it is drawn, on the box before the scene is laid (`gpu_
 
 ## Size and VRAM
 
-47 PNG files, 3,358,591 bytes (3.20 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the
+**Portraits.** 47 files of 225 x 303 over their mask, 5,370,191 bytes (the grain of two levels is a fifth of that: noise does not pack); at 300 x 404 they would be about 9.6 MB (an estimate from the bytes per pixel), three times the cards, for a place of 150 x 202 on the screen at 1920 x 1080.
+In the game: 47 x 225 x 303 x 4 = 12.8 MB of memory, one texture of 225 x 303 with mips = 0.35 MiB of VRAM, nothing in the UI atlas.
+
+**Cards.** 47 PNG files, 3,358,591 bytes (3.20 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the
 HUD: a texture array of 47 layers of 240 x 176 RGBA with 8 mips, 47 x 240 x 176 x 4 x 4/3 = 10.1 MiB of VRAM. The pictures take no room in the UI atlas any more
 (`sidebar_pictures::tests::the_pictures_take_no_room_in_the_atlas`), and nothing is filtered or uploaded after the start.

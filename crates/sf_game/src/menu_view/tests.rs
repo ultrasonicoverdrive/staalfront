@@ -42,7 +42,50 @@ fn screens() -> Vec<(&'static str, Menu)> {
         m.open_settings(page);
         out.push((name, m));
     }
+    out.push(("campaign", ten_missions()));
+    out.push(("mission won", mission_over(true)));
+    out.push(("mission lost", mission_over(false)));
     out
+}
+
+/// The campaign screen with ten missions, all their texts as long as the campaign file lets them be.
+fn ten_missions() -> Menu {
+    use crate::campaign_list::{MissionState as S, fake_row};
+    let mut m = menu();
+    m.open_start();
+    m.handle(Event::Click(Item::OpenCampaign));
+    let rows = (1..=10)
+        .map(|n| {
+            fake_row(
+                n,
+                match n {
+                    1..=3 => S::Done,
+                    4 => S::Open,
+                    5 => S::Broken,
+                    6 | 7 => S::Locked,
+                    _ => S::NotBuilt,
+                },
+            )
+        })
+        .collect();
+    m.set_campaign("The Meridian Compact", rows, None);
+    m
+}
+
+/// The result of a mission with a closing message of 145 characters and the line about a win that was not saved.
+fn mission_over(won: bool) -> Menu {
+    let mut m = menu();
+    m.open_mission_result(crate::campaign_list::MissionEnd {
+        title: "Ashes at First Light".into(),
+        won,
+        closing: Some("words of ".repeat(16) + "!"),
+        time: "112:34".into(),
+        own_losses: 1234,
+        enemy_losses: 1234,
+        next: None,
+        unsaved: won,
+    });
+    m
 }
 
 fn inside(outer: Rect, r: Rect) -> bool {
@@ -190,7 +233,7 @@ fn every_screen_fits_the_window_at_every_scale_the_settings_offer() {
     }
 }
 
-/// WP9.4c: the start menu has eight buttons since WP13.2c (seven since WP13.3b-1, six before; about 800 px at UI scale 2). In a window lower than that the
+/// WP9.4c: the start menu has nine buttons since WP12.8-6 (eight since WP13.2c, seven since WP13.3b-1, six before; about 800 px at UI scale 2). In a window lower than that the
 /// buttons shrink so every one, Quit last, stays inside the window; where it fits nothing changes.
 #[test]
 fn the_start_menu_fits_a_low_window_at_every_scale() {
@@ -202,7 +245,7 @@ fn the_start_menu_fits_a_low_window_at_every_scale() {
             let win = screen(w, h);
             let model = m.model(fit(win, scale, l)).unwrap();
             let lay = layout(&model, l, win, scale, &measure(scale));
-            assert_eq!(lay.buttons.len(), 8);
+            assert_eq!(lay.buttons.len(), 9);
             for b in &lay.buttons {
                 assert!(inside(win, *b), "{w}x{h} scale {scale}: {b:?}");
                 assert!(inside(lay.panel, *b), "{w}x{h} scale {scale}: {b:?}");
@@ -1027,6 +1070,7 @@ fn the_clicks_of_the_end_to_end_script_meet_their_buttons() {
     let mut m = menu();
     m.open_start();
     let start = [
+        Item::OpenCampaign,
         Item::StartMatch,
         Item::StartAiMatch,
         Item::CycleAiLevel,
@@ -1116,4 +1160,112 @@ fn the_map_name_stands_under_the_picture_only_where_there_is_room() {
             .preview_caption
             .is_none()
     );
+}
+
+// --- WP12.8-6: the campaign and the result of a mission ----------------------------------------------------------
+
+/// Ten missions at every window from 800 x 480 to 3440 x 1440 and every UI scale: on each page the controls lie inside
+/// the panel and apart, the panel inside the window wherever the other menus fit, it keeps its place from page to page,
+/// Start and Back are there, and every mission has a button on some page.
+#[test]
+fn ten_missions_fit_every_window_and_scale_with_a_button_for_each() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            let win = screen(w, h);
+            let fit = fit(win, scale, l);
+            let mut m = ten_missions();
+            let tall_enough = !(scale >= 2.0 && h < 1080);
+            let what = format!("{w}x{h} scale {scale}");
+            let mut picked = Vec::new();
+            let mut panel = None;
+            for page in 0..10 {
+                m.handle(Event::Click(Item::MissionsPage(page)));
+                let model = m.model(fit).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                assert!(
+                    lay.panel.x >= 0.0 && lay.panel.right() <= win.right(),
+                    "{what}: width"
+                );
+                if tall_enough {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                assert_eq!(*panel.get_or_insert(lay.panel), lay.panel, "{what}");
+                let all = controls(&model, &lay);
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    assert!(inside(lay.panel, *a), "{what}: {ia:?} at {a:?}");
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                    // The line about the chosen mission stands clear of every control.
+                    let about = lay.rows.last().unwrap().rect;
+                    assert!(!overlap(about, *a), "{what}: {ia:?} over the line");
+                }
+                let items: Vec<Item> = all.iter().map(|c| c.1).collect();
+                assert!(items.contains(&Item::StartMission) && items.contains(&Item::Back));
+                picked.extend(items.iter().filter_map(|i| match i {
+                    Item::PickMission(n) => Some(*n),
+                    _ => None,
+                }));
+            }
+            picked.sort_unstable();
+            picked.dedup();
+            assert_eq!(picked, (0..10).collect::<Vec<_>>(), "{what}");
+        }
+    }
+}
+
+/// The result of a mission fits the same windows, and is narrower than the lists.
+#[test]
+fn the_result_of_a_mission_fits_every_window_and_scale() {
+    let l = look();
+    for (w, h) in WINDOWS {
+        for &scale in &l.ui_scales {
+            for won in [true, false] {
+                let win = screen(w, h);
+                let model = mission_over(won).model(fit(win, scale, l)).unwrap();
+                let lay = layout(&model, l, win, scale, &measure(scale));
+                let what = format!("{w}x{h} scale {scale} won {won}");
+                if !(scale >= 2.0 && h < 1080) {
+                    assert!(inside(win, lay.panel), "{what}: {:?}", lay.panel);
+                }
+                let all = controls(&model, &lay);
+                for (i, (a, ia)) in all.iter().enumerate() {
+                    assert!(inside(lay.panel, *a), "{what}: {ia:?}");
+                    for (b, ib) in &all[i + 1..] {
+                        assert!(!overlap(*a, *b), "{what}: {ia:?} and {ib:?}");
+                    }
+                }
+            }
+        }
+    }
+    let win = screen(1920, 1080);
+    let wide = |m: &Menu| {
+        let model = m.model(fit(win, 1.0, l)).unwrap();
+        layout(&model, l, win, 1.0, &measure(1.0)).panel.w
+    };
+    assert_eq!(wide(&mission_over(true)), 640.0);
+    assert_eq!(wide(&ten_missions()), 900.0);
+}
+
+/// The way from a pointer to the item: Choose of the first mission and Start, pressed and released.
+#[test]
+fn a_press_and_release_choose_and_start_a_mission() {
+    let l = look();
+    let win = screen(1280, 720);
+    let mut frame = Frame::new(ten_missions());
+    let model = ten_missions().model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    for want in [Item::PickMission(0), Item::StartMission] {
+        let (rect, _) = controls(&model, &lay)
+            .into_iter()
+            .find(|c| c.1 == want)
+            .expect("its button");
+        let (x, y) = rect.center();
+        let game_button = Rect::new(0.0, 0.0, 1.0, 1.0);
+        frame.run(at(x, y), game_button);
+        frame.run(pressed(at(x, y)), game_button);
+        let (up, _, _) = frame.run(released(at(x, y)), game_button);
+        assert_eq!(up, Some(want));
+    }
 }

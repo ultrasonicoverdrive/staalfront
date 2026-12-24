@@ -217,6 +217,142 @@ pub struct Grade {
     pub key_far_pct: u8,
     /// How much of the local contrast is added.
     pub sharpen_pct: u8,
+    /// Grain, the same in all three channels: at most this many grey levels up or down; 0 = none.
+    pub grain: u8,
+}
+
+/// The upright picture of what is selected (WP11.17m-6), made from the same models: what is different from the
+/// cards. The camera stands low and nearly before the model, so that a soldier shows a face and a vehicle its
+/// front. How a model is framed is a rule over its own outline ([`Cut`]); no role has numbers of its own but one that
+/// has to be `turned`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Portrait {
+    /// The size written: one and a half times the largest place it has in the panel at scale 1.
+    pub size: (u16, u16),
+    /// As those of [`Recipe`].
+    pub yaw_deg: i16,
+    pub pitch_deg: i16,
+    /// The pictures (by their file) whose model shows this camera the back of what it is known by, or hides it: how
+    /// far it is turned, degrees, under the same light.
+    pub turned: Vec<(String, i16)>,
+    pub fill_pct: u8,
+    pub infantry_top_pct: u8,
+    pub crew_top_pct: u8,
+    pub foot_pct: u8,
+    /// How much wider than its frame a model may be, percent of the frame: that much is cut off.
+    pub wider_pct: u8,
+    /// The same of a structure: with the camera at its corner the longer of its two sides fills the frame then.
+    pub structure_wider_pct: u8,
+    /// The top of a figure that is never cut at the sides, percent of its height: its head.
+    pub crown_pct: u8,
+    /// Where sky and ground meet: lower than on a card, for the camera is lower.
+    pub horizons_pct: [u8; 3],
+    /// How deep a vessel lies, percent of its depth on a card: it is drawn larger.
+    pub draft_pct: u8,
+    /// Where across the picture the front of anything but a figure stands, percent: the middle of what a frame
+    /// narrower than the picture shows ([`Entry::focus_pct`]). A figure has its head there.
+    pub front_focus_pct: u8,
+    /// The light, as the fields of [`Recipe`] with these names: a key from one side, little from the sky.
+    pub sun_direction_pct: (i16, i16, i16),
+    pub exposure_pct: u16,
+    pub ambient_pct: u8,
+    pub back_light: BackLight,
+    pub self_shadow_pct: u8,
+    pub smooth_deg: u8,
+    /// As [`Grade::grain`].
+    pub grain: u8,
+}
+
+impl Portrait {
+    /// How far the model of the picture `file` is turned for its portrait, degrees.
+    pub fn turn_of(&self, file: &str) -> i16 {
+        let mut all = self.turned.iter();
+        all.find(|t| t.0 == file).map_or(0, |t| t.1)
+    }
+
+    fn check(&self, sizes: &[(u16, u16)]) -> Result<(), String> {
+        let (w, h) = self.size;
+        if !(8..=MAX_SIDE).contains(&w) || !(8..=MAX_SIDE).contains(&h) || w >= h {
+            return Err(format!(
+                "portrait.size {w}x{h}: upright, each side 8..={MAX_SIDE}"
+            ));
+        }
+        if sizes.contains(&self.size) {
+            return Err("portrait.size: a card has that size".into());
+        }
+        if !(-180..=180).contains(&self.yaw_deg) || !(1..=89).contains(&self.pitch_deg) {
+            return Err("portrait: yaw_deg -180..=180, pitch_deg 1..=89".into());
+        }
+        if self.turned.iter().any(|t| !(-180..=180).contains(&t.1)) {
+            return Err("portrait.turned: -180..=180 degrees".into());
+        }
+        if !(50..=100).contains(&self.fill_pct) || !(30..=100).contains(&self.infantry_top_pct) {
+            return Err("portrait: fill_pct 50..=100, infantry_top_pct 30..=100".into());
+        }
+        if self.wider_pct > 100 || !(5..=30).contains(&self.crown_pct) {
+            return Err("portrait: wider_pct at most 100, crown_pct 5..=30".into());
+        }
+        if !self.horizons_pct.iter().all(|h| (10..=80).contains(h)) {
+            return Err("portrait.horizons_pct: 10..=80".into());
+        }
+        if !(50..=250).contains(&self.draft_pct) {
+            return Err("portrait.draft_pct: 50..=250".into());
+        }
+        if !(self.infantry_top_pct..=100).contains(&self.crew_top_pct) {
+            return Err("portrait.crew_top_pct: infantry_top_pct..=100".into());
+        }
+        if !(60..=95).contains(&self.foot_pct) || self.front_focus_pct > 100 {
+            return Err("portrait: foot_pct 60..=95, front_focus_pct at most 100".into());
+        }
+        if !(self.wider_pct..=100).contains(&self.structure_wider_pct) {
+            return Err("portrait.structure_wider_pct: wider_pct..=100".into());
+        }
+        check_light(self.sun_direction_pct, self.exposure_pct, &self.back_light)
+            .and_then(|()| check_figure(self.self_shadow_pct, self.smooth_deg, self.grain))
+            .map_err(|e| format!("portrait: {e}"))
+    }
+}
+
+/// The light of a picture: its sun, how bright it is, and the light from behind.
+fn check_light(
+    (x, y, z): (i16, i16, i16),
+    exposure_pct: u16,
+    back: &BackLight,
+) -> Result<(), String> {
+    if [x, y, z].iter().any(|v| !(-100..=100).contains(v)) || y > -10 {
+        return Err(format!(
+            "sun_direction_pct {:?}: each part -100..=100, the vertical one below -10",
+            (x, y, z)
+        ));
+    }
+    if !(50..=400).contains(&exposure_pct) {
+        return Err(format!("exposure_pct {exposure_pct} is not in 50..=400"));
+    }
+    let (bx, by, bz) = back.direction_pct;
+    if [bx, by, bz].iter().any(|v| !(-100..=100).contains(v)) || (bx, by, bz) == (0, 0, 0) {
+        return Err("back_light.direction_pct: each part -100..=100, not all 0".into());
+    }
+    Ok(())
+}
+
+/// The shadow a model throws on itself, the smoothing of a figure and the grain.
+fn check_figure(self_shadow_pct: u8, smooth_deg: u8, grain: u8) -> Result<(), String> {
+    if self_shadow_pct > 100 || smooth_deg > 89 || grain > 16 {
+        return Err("self_shadow_pct at most 100, smooth_deg 89, grain 16".into());
+    }
+    Ok(())
+}
+
+/// What may be cut off at the sides of a model that is wider than its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Nothing: the whole width stands in the picture.
+    Nothing,
+    /// The rear, at the right: the front, which looks left, is whole.
+    Rear { wider_pct: u8 },
+    /// Either side of a figure, but nothing of the top `crown_pct` of its height: the head is whole.
+    BesideTheCrown { wider_pct: u8, crown_pct: u8 },
 }
 
 /// How a picture is made (`assets/ui/pictures/recipe.ron`).
@@ -237,6 +373,11 @@ pub struct Recipe {
     pub exposure_pct: u16,
     /// The light of sky and ground times this on top of it: less makes the shaded sides darker.
     pub ambient_pct: u8,
+    /// How much of the sun a part loses that another part of the model stands before, percent; 0 = the model
+    /// throws no shadow on itself.
+    pub self_shadow_pct: u8,
+    /// A figure is shaded round where its faces meet at no more than this angle, degrees; 0 = as its normals are.
+    pub smooth_deg: u8,
     /// The camera's turn round the model, degrees from the model's front (+X) towards +Z.
     pub yaw_deg: i16,
     /// How far the camera looks down, degrees above the horizon (1..=89).
@@ -250,6 +391,9 @@ pub struct Recipe {
     /// How far a whole model stands over the middle, percent of the picture's height: the dark foot of a
     /// tile lies over the lower part.
     pub raise_pct: u8,
+    /// Where the lowest row of a whole model stands at least, percent of the picture's height from the top: a low
+    /// one has the sky over it and not the ground before it. 0 = by `raise_pct` alone.
+    pub foot_pct: u8,
     /// An infantry role shows only the top of its figure, this many percent of its height (head to
     /// thigh, standing on the picture's lower edge, no ground shadow): a whole figure is a thin
     /// sliver in a wide well and the kinds cannot be told apart. 100 = the whole figure.
@@ -257,6 +401,8 @@ pub struct Recipe {
     /// Infantry roles shown whole all the same (with their ground shadow): a crew whose weapon
     /// stands beside it on the ground (the heavy gun team), which the cut would take away.
     pub whole: Vec<String>,
+    /// How much of the height of such a crew is shown, percent.
+    pub crew_top_pct: u8,
     /// The side of the role's strategic icon (`icon` in `unit_defs.ron`, `assets/icons/<icon>.png`)
     /// baked into the bottom-left corner of every infantry picture, percent of the picture's height;
     /// 0 = none. Rifleman, scout and engineer models look alike at tile size; their signs do not.
@@ -284,6 +430,8 @@ pub struct Recipe {
     pub scene: Scene,
     pub thrown: Thrown,
     pub grade: Grade,
+    /// The upright picture of what is selected.
+    pub portrait: Portrait,
 }
 
 impl Recipe {
@@ -299,19 +447,8 @@ impl Recipe {
         if !(1..=89).contains(&r.pitch_deg) {
             return Err(format!("pitch_deg {} is not in 1..=89", r.pitch_deg));
         }
-        let (sx, sy, sz) = r.sun_direction_pct;
-        if [sx, sy, sz].iter().any(|v| !(-100..=100).contains(v)) || sy > -10 {
-            return Err(format!(
-                "sun_direction_pct {:?}: each part -100..=100, the vertical one below -10",
-                r.sun_direction_pct
-            ));
-        }
-        if !(50..=400).contains(&r.exposure_pct) {
-            return Err(format!(
-                "exposure_pct {} is not in 50..=400",
-                r.exposure_pct
-            ));
-        }
+        check_light(r.sun_direction_pct, r.exposure_pct, &r.back_light)?;
+        check_figure(r.self_shadow_pct, r.smooth_deg, r.grade.grain)?;
         if !(1..=8).contains(&r.supersample) {
             return Err(format!("supersample {} is not in 1..=8", r.supersample));
         }
@@ -337,6 +474,9 @@ impl Recipe {
                 "infantry_top_pct {} is not in 30..=100",
                 r.infantry_top_pct
             ));
+        }
+        if !(30..=100).contains(&r.crew_top_pct) || r.foot_pct > 95 {
+            return Err("crew_top_pct 30..=100, foot_pct at most 95".into());
         }
         let mut whole = r.whole.clone();
         whole.sort_unstable();
@@ -401,13 +541,10 @@ impl Recipe {
         {
             return Err("thrown: blur_px 1..=32, flat_pct 1..=100, alpha_pct at most 100".into());
         }
-        let (bx, by, bz) = r.back_light.direction_pct;
-        if [bx, by, bz].iter().any(|v| !(-100..=100).contains(v)) || (bx, by, bz) == (0, 0, 0) {
-            return Err("back_light.direction_pct: each part -100..=100, not all 0".into());
-        }
         if r.grade.key_far_pct > r.grade.key_pct || r.grade.sharpen_pct > 200 {
             return Err("grade: key_far_pct at most key_pct, sharpen_pct at most 200".into());
         }
+        r.portrait.check(&r.sizes)?;
         Ok(r)
     }
 
@@ -425,14 +562,65 @@ impl Recipe {
             .unwrap_or((8, 8))
     }
 
+    /// Every size written for a picture: the cards', then the portrait's. In this order are the files of an
+    /// entry and their hashes.
+    pub fn all_sizes(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
+        self.sizes
+            .iter()
+            .copied()
+            .chain(std::iter::once(self.portrait.size))
+    }
+
+    /// The recipe of the portraits: this one with the size, the camera, the framing and the light of
+    /// [`Recipe::portrait`], and without the badge (the name stands beside a portrait).
+    pub fn for_portrait(&self) -> Recipe {
+        let p = &self.portrait;
+        let mut r = self.clone();
+        r.sizes = vec![p.size];
+        (r.yaw_deg, r.pitch_deg) = (p.yaw_deg, p.pitch_deg);
+        (r.fill_pct, r.raise_pct) = (p.fill_pct, 0);
+        (r.infantry_top_pct, r.crew_top_pct) = (p.infantry_top_pct, p.crew_top_pct);
+        r.foot_pct = p.foot_pct;
+        r.sun_direction_pct = p.sun_direction_pct;
+        (r.exposure_pct, r.ambient_pct) = (p.exposure_pct, p.ambient_pct);
+        r.back_light = p.back_light;
+        (r.self_shadow_pct, r.smooth_deg) = (p.self_shadow_pct, p.smooth_deg);
+        r.grade.grain = p.grain;
+        (r.glyph_pct, r.glyph_up_pct) = (0, 0);
+        r.scene.horizons_pct = p.horizons_pct;
+        for (_, draft) in &mut r.scene.afloat {
+            let deep = u32::from(*draft) * u32::from(p.draft_pct) / 100;
+            *draft = u8::try_from(deep).unwrap_or(u8::MAX);
+        }
+        r
+    }
+
+    /// What a portrait of `role` (of `category`) may lose at its sides: a figure its elbows, never its head;
+    /// a crew of [`Recipe::whole`] nothing; a vehicle and a vessel their rear, a structure more of it.
+    pub fn portrait_cut(&self, role: &str, category: Category) -> Cut {
+        let (wider_pct, crown_pct) = (self.portrait.wider_pct, self.portrait.crown_pct);
+        match category {
+            Category::Infantry if self.whole.iter().any(|w| w == role) => Cut::Nothing,
+            Category::Infantry => Cut::BesideTheCrown {
+                wider_pct,
+                crown_pct,
+            },
+            Category::Structure => Cut::Rear {
+                wider_pct: self.portrait.structure_wider_pct,
+            },
+            _ => Cut::Rear { wider_pct },
+        }
+    }
+
     /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry
-    /// role not listed in [`Recipe::whole`] keeps [`Recipe::infantry_top_pct`], everything else 100.
+    /// role keeps [`Recipe::infantry_top_pct`], one listed in [`Recipe::whole`] [`Recipe::crew_top_pct`],
+    /// everything else 100.
     /// Part of the input hash, so a role that changes category or joins `whole` goes stale.
     pub fn crop_pct(&self, role: &str, category: Category) -> u8 {
-        if category == Category::Infantry && !self.whole.iter().any(|w| w == role) {
-            self.infantry_top_pct
-        } else {
-            100
+        match category {
+            Category::Infantry if self.whole.iter().any(|w| w == role) => self.crew_top_pct,
+            Category::Infantry => self.infantry_top_pct,
+            _ => 100,
         }
     }
 
@@ -456,13 +644,16 @@ pub struct Entry {
     pub faction: Faction,
     /// The model file, relative to `assets/` (what `UnitDef::model_for` gives for the faction).
     pub model: String,
-    /// The file stem under `assets/ui/pictures/`; size `w x h` is `<file>_<w>x<h>.png`.
+    /// The file stem under `assets/ui/pictures/`; size `w x h` is `<file>_<w>x<h>.png`, the portrait's too.
     pub file: String,
     /// [`input_hash`] of the inputs it was made from, 16 lower-case hex digits.
     pub inputs: String,
-    /// [`file_hash`] of each file as the generator wrote it, in the recipe's order of sizes: a file
+    /// [`file_hash`] of each file as the generator wrote it, in the order of [`Recipe::all_sizes`]: a file
     /// changed after it was made (an edit by hand, a copy over it) is found.
     pub pngs: Vec<String>,
+    /// Where across the portrait what must be seen stands, percent from the left: the head of a figure, between
+    /// the heads of a crew, the front of anything else. A narrower frame shows the portrait round it.
+    pub focus_pct: u8,
 }
 
 impl Entry {
@@ -520,6 +711,9 @@ impl Manifest {
             };
             if !e.pngs.iter().all(|h| hex(h)) {
                 return Err(format!("{}: a png hash is not 16 hex digits", e.role));
+            }
+            if e.focus_pct > 100 {
+                return Err(format!("{}: focus_pct is above 100", e.role));
             }
             keys.push((e.role.clone(), e.faction));
             stems.push(e.file.clone());
@@ -726,7 +920,7 @@ pub fn file_hash(bytes: &[u8]) -> u64 {
 pub fn orphans(dir: &Path, manifest: &Manifest, recipe: &Recipe) -> Vec<String> {
     let mut known = vec!["recipe.ron".to_owned(), "pictures.ron".to_owned()];
     for e in &manifest.pictures {
-        known.extend(recipe.sizes.iter().map(|&s| e.file_of(s)));
+        known.extend(recipe.all_sizes().map(|s| e.file_of(s)));
     }
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -754,7 +948,7 @@ pub fn hash_text(hash: u64) -> String {
 /// What is wrong with the committed pictures under `assets`, one line each; empty when they are all
 /// there and fresh. Checked: every [`wanted`] picture has an entry with the same model and file stem;
 /// no entry is for a picture that is not wanted; every entry's inputs hash is that of the files now;
-/// every size of the recipe exists as a file whose bytes are those the generator wrote
+/// every size of the recipe, the portrait's too, exists as a file whose bytes are those the generator wrote
 /// ([`Entry::pngs`]); no other file lies in the folder ([`orphans`]). The pixels are not decoded here
 /// (the asset check and the tests of `sf_icon_gen` measure them).
 pub fn stale_pictures(
@@ -818,16 +1012,16 @@ pub fn stale_pictures(
             )),
             Err(err) => problems.push(format!("{} {:?}: {err}", e.role, e.faction)),
         }
-        if e.pngs.len() != recipe.sizes.len() {
+        let sizes = recipe.all_sizes().count();
+        if e.pngs.len() != sizes {
             problems.push(format!(
-                "{} {:?}: {} png hashes for {} sizes",
+                "{} {:?}: {} png hashes for {sizes} sizes",
                 e.role,
                 e.faction,
                 e.pngs.len(),
-                recipe.sizes.len()
             ));
         }
-        for (i, &size) in recipe.sizes.iter().enumerate() {
+        for (i, size) in recipe.all_sizes().enumerate() {
             let p = assets.join(PICTURE_DIR).join(e.file_of(size));
             match std::fs::read(&p) {
                 Err(_) => problems.push(format!("{}: missing", p.display())),

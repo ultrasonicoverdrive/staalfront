@@ -10,6 +10,11 @@
 //! part by the player's muted colour ([`tint`]). A role without a picture keeps the coloured tile with
 //! its short name.
 //!
+//! What is selected has an upright **portrait** (WP11.17m-6), made from the same model with a lower camera.
+//! One is on the screen at a time, so the graphics card holds one: the layers of all of them stay in memory
+//! and the one asked for goes into the UI's portrait texture ([`draw_portrait`]). A role whose portrait
+//! cannot be read shows its card in the same place, so nothing goes without a picture for it.
+//!
 //! The manifest and the recipe are compiled in (`sf_data::pictures`); the pixels are read from disk.
 
 use std::path::Path;
@@ -30,6 +35,13 @@ pub struct PictureSet {
     /// By faction and kind, ascending.
     layers: Vec<((u8, Kind), u8)>,
     size: (u16, u16),
+    /// By layer: the portrait of the same picture, as [`layer_of`] makes one; `None` = it could not be read.
+    portraits: Vec<Option<Vec<u8>>>,
+    portrait_size: (u16, u16),
+    /// By layer: where across its portrait the head or the front stands (`Entry::focus_pct`).
+    focus_pct: Vec<u8>,
+    /// Why the first portrait that is missing is.
+    missing: Option<String>,
 }
 
 /// A faction's place in the order of the layers; `Neutral` has no pictures.
@@ -41,7 +53,7 @@ fn rank(f: Faction) -> Option<u8> {
     }
 }
 
-/// Reads the master picture `file` (the recipe's largest size): RGBA8, the picture over its mask.
+/// Reads the picture `file` of size `master`: RGBA8, the picture over its mask.
 fn read_master(assets: &Path, file: &str, master: (u16, u16)) -> Result<Vec<u8>, String> {
     let (mw, mh) = (u32::from(master.0), u32::from(master.1));
     let path = assets.join(PICTURE_DIR).join(file);
@@ -94,7 +106,8 @@ impl PictureSet {
         defs: &UnitDefs,
         ui: &mut Ui,
     ) -> Result<PictureSet, String> {
-        let size = Recipe::embedded().largest();
+        let recipe = Recipe::embedded();
+        let (size, upright) = (recipe.largest(), recipe.portrait.size);
         let ground = material().tile.paint[0].1;
         let mut found = Vec::new();
         for e in &manifest.pictures {
@@ -103,7 +116,12 @@ impl PictureSet {
             let Some(faction) = rank(e.faction) else {
                 return Err(format!("picture of {}: of no faction", e.role));
             };
-            found.push(((faction, Kind(def.kind)), e.file_of(size)));
+            found.push((
+                (faction, Kind(def.kind)),
+                e.file_of(size),
+                e.file_of(upright),
+                e.focus_pct,
+            ));
         }
         found.sort();
         if found.len() > sf_ui::picture::MAX_LAYERS {
@@ -111,11 +129,64 @@ impl PictureSet {
         }
         let pixels = found
             .iter()
-            .map(|(_, file)| Ok(layer_of(&read_master(assets, file, size)?, ground)))
+            .map(|(_, file, ..)| Ok(layer_of(&read_master(assets, file, size)?, ground)))
             .collect::<Result<Vec<_>, String>>()?;
         ui.set_pictures((u32::from(size.0), u32::from(size.1)), pixels)?;
-        let layers = (0u8..=255).zip(found).map(|(i, (of, _))| (of, i)).collect();
-        Ok(PictureSet { layers, size })
+        let mut missing = None;
+        let portraits = found
+            .iter()
+            .map(|(_, _, file, _)| match read_master(assets, file, upright) {
+                Ok(master) => Some(layer_of(&master, ground)),
+                Err(why) => {
+                    missing.get_or_insert(why);
+                    None
+                }
+            })
+            .collect();
+        let focus_pct = found.iter().map(|f| f.3).collect();
+        let layers = (0u8..=255)
+            .zip(found)
+            .map(|(i, (of, ..))| (of, i))
+            .collect();
+        Ok(PictureSet {
+            layers,
+            size,
+            portraits,
+            portrait_size: upright,
+            focus_pct,
+            missing,
+        })
+    }
+
+    /// The portrait of the picture in `layer`, RGBA of [`Recipe::portrait`]'s size; `None` when there is none.
+    pub fn portrait(&self, layer: u8) -> Option<&[u8]> {
+        self.portraits.get(usize::from(layer))?.as_deref()
+    }
+
+    /// Where across the portrait of `layer` what must be seen stands, as a part of its width: a frame narrower than the
+    /// picture shows it round there.
+    pub fn portrait_focus(&self, layer: u8) -> f32 {
+        let pct = self.focus_pct.get(usize::from(layer)).copied();
+        f32::from(pct.unwrap_or(50)) / 100.0
+    }
+
+    /// The height of the frame of `layer`'s portrait when it is `width` wide: all of the upright picture is in it, no
+    /// head and no gun cut off. `None` for a layer that shows its card, which fills any frame.
+    pub fn portrait_height(&self, layer: u8, width: f32) -> Option<f32> {
+        self.portrait(layer)?;
+        let (w, h) = self.portrait_size;
+        Some((width * f32::from(h) / f32::from(w)).round())
+    }
+
+    /// The set as it is when no portrait could be read.
+    #[cfg(test)]
+    pub(crate) fn drop_portraits(&mut self) {
+        self.portraits.iter_mut().for_each(|p| *p = None);
+    }
+
+    /// Why a portrait could not be read, the first of them; `None` when every picture has one.
+    pub fn missing_portrait(&self) -> Option<&str> {
+        self.missing.as_deref()
     }
 
     /// The size of every layer, pixels.
@@ -179,6 +250,20 @@ pub fn tint(player: [u8; 3], light: &LightParams) -> Color {
 /// Draws `layer` over the whole of `rect`, cut to its shape and never stretched, its team area in `tint`.
 pub fn draw(ui: &mut Ui, rect: Rect, layer: u8, tint: Color, framing: &Framing) {
     ui.picture(rect, layer, tint, framing.zoom(), framing.point());
+}
+
+/// Draws what `layer` shows as a portrait over the whole of `rect`: its upright picture, round the head or the front
+/// where `rect` is narrower than it, or its card where there is none. Never stretched, its team area in `tint`.
+pub fn draw_portrait(ui: &mut Ui, rect: Rect, set: &PictureSet, layer: u8, tint: Color) {
+    let (w, h) = set.portrait_size;
+    let upright = set.portrait(layer).is_some_and(|texels| {
+        ui.set_portrait(usize::from(layer), (w.into(), h.into()), texels)
+            .is_ok()
+    });
+    match upright {
+        true => ui.portrait(rect, tint, 1.0, (set.portrait_focus(layer), 0.5)),
+        false => draw(ui, rect, layer, tint, &material().portrait_framing),
+    }
 }
 
 #[cfg(test)]

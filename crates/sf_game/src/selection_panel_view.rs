@@ -46,12 +46,16 @@ pub struct Draw<'a> {
     /// The command buttons, and the pointer over them.
     pub commands: Option<&'a CommandBar>,
     pub cursor: Option<(f32, f32)>,
+    /// The kind whose portrait stands for a group ([`Group::leader`]).
+    pub leader: Option<Kind>,
 }
 
 /// What [`draw`] drew: the plate and the places of the command buttons, in the order of their bar; none
 /// when they had no room.
 pub struct Drawn {
     pub plate: Rect,
+    /// Where the quads of its content begin ([`Ui::mark`]).
+    pub content: usize,
     pub commands: Vec<Rect>,
 }
 
@@ -81,6 +85,13 @@ impl Draw<'_> {
         p.set.layer(faction, kind).map(|layer| (layer, tint))
     }
 
+    /// 3, 2 or 1 for good, worn and low, by the thresholds of the bar's colours: how many thirds of its bed the pip
+    /// of a unit fills, so the colour is not the only sign.
+    fn grade(&self, permille: u16) -> u8 {
+        let s = &self.look.selection;
+        1 + u8::from(permille >= s.low_permille) + u8::from(permille >= s.mid_permille)
+    }
+
     fn health(&self, permille: u16) -> &'static BoxLook {
         let s = &self.look.selection;
         material().health(permille, (s.mid_permille, s.low_permille))
@@ -94,6 +105,38 @@ pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw) -> Option<Drawn> {
         Panel::One(one) => draw_one(ui, one, area, d),
         Panel::Group(group) => draw_group(ui, group, area, d),
     }
+}
+
+/// How high the well of a portrait is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Well {
+    /// As the picture at its width, so that nothing of it is cut off.
+    Whole,
+    /// As the plate has room, whatever its width: the picture covers it, cut at its sides.
+    Filled,
+}
+
+/// The portrait of `(layer, tint)` in its frame at the left of the plate `at`, `w` wide.
+fn portrait(ui: &mut Ui, at: Rect, (w, well): (f32, Well), (layer, tint): (u8, Color), d: &Draw) {
+    let Some(p) = d.pictures else { return };
+    let (m, pad) = (material(), d.px(d.sizes.pad_px));
+    let most = d.px(d.sizes.portrait_px.1).min(at.h - 2.0 * pad);
+    let own = p.set.portrait_height(layer, w);
+    let h = own
+        .filter(|_| well == Well::Whole)
+        .unwrap_or(most)
+        .min(most);
+    let well = Rect::new(at.x + pad, at.y + pad, w, h);
+    ui.painted(well, &m.well, Cut::None);
+    sidebar_pictures::draw_portrait(ui, well, p.set, layer, tint);
+    ui.painted(well, &m.well_edge, Cut::None);
+}
+
+/// The widths a portrait may have, the widest first.
+fn portrait_widths(d: &Draw) -> impl Iterator<Item = f32> {
+    let s = d.sizes;
+    let widths = (s.portrait_min_px..=s.portrait_px.0).rev().step_by(4);
+    widths.map(move |w| d.px(w))
 }
 
 /// The plate `width` wide in `area`.
@@ -345,13 +388,8 @@ fn queue_shown(one: &One) -> bool {
 /// the short lines; then without the words of the rally point; then without a picture; then without the unit on
 /// offer; then all of that again without the command buttons, whose keys work as ever.
 fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<OnePlan> {
-    let s = d.sizes;
     let widths: Vec<f32> = match pictured {
-        true => (s.portrait_min_px..=s.portrait_px.0)
-            .rev()
-            .step_by(4)
-            .map(|w| d.px(w))
-            .collect(),
+        true => portrait_widths(d).collect(),
         false => Vec::new(),
     };
     let widths = &widths;
@@ -386,17 +424,14 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<
 
 fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let (m, s) = (material(), d.sizes);
-    let portrait = one.livery.and_then(|l| d.picture(one.kind, Some(l)));
-    let plan = plan_one(ui, one, area, d, portrait.is_some())?;
+    let picture = one.livery.and_then(|l| d.picture(one.kind, Some(l)));
+    let plan = plan_one(ui, one, area, d, picture.is_some())?;
     let at = plate(ui, area, plan.plate_w, d);
+    let content = ui.mark();
     let pad = d.px(s.pad_px);
     let mut x = at.x + pad;
-    if let (Some(w), Some((layer, tint))) = (plan.picture, portrait) {
-        let h = d.px(s.portrait_px.1).min(at.h - 2.0 * pad);
-        let well = Rect::new(x, at.y + pad, w, h);
-        ui.painted(well, &m.well, Cut::None);
-        sidebar_pictures::draw(ui, well, layer, tint, &m.portrait_framing);
-        ui.painted(well, &m.well_edge, Cut::None);
+    if let (Some(w), Some(shown)) = (plan.picture, picture) {
+        portrait(ui, at, (w, Well::Whole), shown, d);
         x += w + d.px(s.portrait_gap_px);
     }
     let w = plan.words_w;
@@ -422,7 +457,12 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
         let rect = Rect::new(x, at.y + d.px(s.bar_at_px), head_w, d.px(s.bar_px).max(1.0));
         let permille = selection_panel::permille(u64::from(v.0), u64::from(v.1));
         let parts = segments(v.1, s.segment_hp, s.segments_max);
-        bar(ui, rect, permille, d.health(permille), parts);
+        ui.painted(rect, &m.bar_bed, Cut::None);
+        let shown = match one.id {
+            Some(id) => health_now(ui, rect, id, permille),
+            None => permille,
+        };
+        fill_bar(ui, rect, shown, d.health(permille), parts);
     }
 
     let mut y = at.y + d.px(s.row_at_px);
@@ -448,8 +488,24 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     };
     Some(Drawn {
         plate: at,
+        content,
         commands,
     })
+}
+
+/// The health of `id` as its bar shows it, on its way to `permille`; what the last hit took stands beside it for a
+/// moment, in its own colour.
+fn health_now(ui: &mut Ui, rect: Rect, id: sf_sim::EntityId, permille: u16) -> u16 {
+    let motion = crate::hud_motion::shipped();
+    let which = (u64::from(id.index()) << 32) | u64::from(id.generation());
+    let to = f64::from(permille);
+    let shown = ui.glide(("health", which), to, to, motion.health);
+    let t = motion.trail;
+    let trail = ui.trail(("health trail", which), to, t.hold_ms, t.ms);
+    let x = |v: f64| (rect.x + rect.w * v as f32 / 1000.0).round();
+    let (from, end) = (x(shown), x(trail));
+    ui.fill(Rect::new(from, rect.y, end - from, rect.h), t.color);
+    shown.round() as u16
 }
 
 /// The rows of [`flow`] from `at` down; the place under them.
@@ -512,8 +568,9 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
         let rect = Rect::new(at.0, at.1, front.0, front.1);
         picture(ui, rect, tile.kind, &tile.name, d);
         if let Some(permille) = tile.permille {
-            m.tile_sweep
-                .draw(ui, rect.inset(line), permille, tile.waits);
+            let key = ("queue", u64::from(tile.kind.0));
+            let shown = crate::hud_motion::progress(ui, key, permille);
+            m.tile_sweep.draw(ui, rect.inset(line), shown, tile.waits);
             let px = d.text(d.deck.percent_px);
             let ink = if tile.waits { m.ink.rust } else { m.ink.figure };
             // On a chip, as on a tile of the deck: what is done of the picture has no veil over it.
@@ -534,7 +591,7 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
             let b = Rect::new(foot.x, foot.bottom() - h, foot.w, h);
             ui.painted(b, &m.tile_bar_bed, Cut::None);
             let fill = if tile.waits { &m.bar_low } else { &m.bar_good };
-            fill_bar(ui, b, permille, fill, 1);
+            fill_bar(ui, b, shown, fill, 1);
         }
         ui.painted(rect, &m.tile_edge, Cut::None);
     }
@@ -565,7 +622,8 @@ fn cards_in(room: f32, kinds: usize, narrow: bool, d: &Draw) -> (f32, usize) {
 }
 
 /// A group: a card for each kind and, right of them, the command buttons. The buttons get narrower and then go
-/// before a group of several kinds shows fewer than two cards.
+/// before a group of several kinds shows fewer than two cards. Left of the cards stands the portrait of the most
+/// numerous kind, in the room they leave ([`group_portrait`]), as high as the plate has room.
 fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn> {
     let (m, s) = (material(), d.sizes);
     let gap = d.px(s.card_gap_px);
@@ -585,18 +643,31 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
         return None;
     }
     let places = n.min(fit);
+    let of = d.leader.and_then(|kind| d.picture(kind, None));
+    let beside_portrait = of
+        .filter(|_| places == n)
+        .and_then(|_| group_portrait(room - taken, n, card.0, d));
+    let (face, card) = match beside_portrait {
+        Some((face, narrow)) => (Some(face), (narrow, card.1)),
+        None => (None, card),
+    };
+    let left = face.map_or(0.0, |w| w + d.px(s.portrait_gap_px));
     let header_px = d.text(s.name_px);
     let header = sentence(&format!("{} {}", group.total, d.selected_word));
-    let header = ui.shorten_in(FACE, &header, header_px, area.w - 2.0 * pad);
+    let header = ui.shorten_in(FACE, &header, header_px, room - left);
     let cards = places as f32 * (card.0 + gap) - gap;
-    let w = (cards + taken).max(measure(ui, &header, header_px).0) + 2.0 * pad;
+    let w = (cards + taken).max(measure(ui, &header, header_px).0) + left + 2.0 * pad;
     // Beside the buttons the plate is no wider than its content, so no gap opens before them.
     let least = grid.map_or(d.px(s.unit_px.0), |_| 0.0);
     let at = plate(ui, area, w.max(least), d);
-    let line = (at.x + pad, at.y + d.px(s.name_at_px));
+    let content = ui.mark();
+    if let (Some(w), Some(shown)) = (face, of) {
+        portrait(ui, at, (w, Well::Filled), shown, d);
+    }
+    let line = (at.x + pad + left, at.y + d.px(s.name_at_px));
     write(ui, line, &header, header_px, m.ink.bone);
     let place = |i: usize| {
-        let x = at.x + pad + i as f32 * (card.0 + gap);
+        let x = at.x + pad + left + i as f32 * (card.0 + gap);
         Rect::new(x, at.y + d.px(s.card_at_px), card.0, card.1)
     };
     // When the kinds do not all have a place the last one stands for the rest.
@@ -618,12 +689,41 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     };
     Some(Drawn {
         plate: at,
+        content,
         commands,
     })
 }
 
-/// One kind of a group: its picture, how many, the name where it fits whole, and the health of all of
-/// them together.
+/// The width of the portrait beside the `n` cards of a group in `room`, and of the cards then: as wide as it may be
+/// where the cards stay `card` wide; else at its narrowest, with the cards narrower but all of them there. `None`
+/// where that has no room: the portrait goes before a card does.
+fn group_portrait(room: f32, n: usize, card: f32, d: &Draw) -> Option<(f32, f32)> {
+    let s = d.sizes;
+    let (gap, beside) = (d.px(s.card_gap_px), d.px(s.portrait_gap_px));
+    let cards = |w: f32| ((room - w - beside + gap) / n as f32 - gap).floor();
+    if let Some(w) = portrait_widths(d).find(|&w| cards(w) >= card) {
+        return Some((w, card));
+    }
+    let least = d.px(s.portrait_min_px);
+    (cards(least) >= d.px(s.card_min_px)).then(|| (least, cards(least)))
+}
+
+/// A pip for each of `units` (permille, the best first) in `rect`: equal ones side by side are one box.
+fn draw_pips(ui: &mut Ui, rect: Rect, units: &[u16], d: &Draw) {
+    let pitch = rect.w / units.len() as f32;
+    ui.painted(rect, &material().bar_bed, Cut::None);
+    let mut from = 0;
+    for run in units.chunk_by(|a, b| d.grade(*a) == d.grade(*b)) {
+        let h = (rect.h * f32::from(d.grade(run[0])) / 3.0).round();
+        let x = rect.x + from as f32 * pitch;
+        let at = Rect::new(x, rect.bottom() - h, run.len() as f32 * pitch, h);
+        ui.painted_ex(at, d.health(run[0]), Cut::None, pitch, 255);
+        from += run.len();
+    }
+}
+
+/// One kind of a group: its picture, how many, the name where it fits whole, and a pip for each unit; of
+/// more than `pips_max` the health of all of them together.
 fn draw_card(ui: &mut Ui, rect: Rect, e: &Entry, d: &Draw) {
     let (m, s) = (material(), d.sizes);
     let line = d.scale.round().max(1.0);
@@ -650,15 +750,23 @@ fn draw_card(ui: &mut Ui, rect: Rect, e: &Entry, d: &Draw) {
     );
     ui.painted(chip, &m.chip, Cut::None);
     write_flat(ui, (chip.x + pad, chip.y), &count, px, m.ink.figure);
-    let bar_h = (f32::from(s.bar_px) * d.scale * 0.6).round().max(1.0);
+    let pips = (1..=usize::from(s.pips_max)).contains(&e.units.len());
+    let bar_h = match pips {
+        true => d.px(s.pip_px).max(3.0),
+        false => (f32::from(s.bar_px) * d.scale * 0.6).round().max(1.0),
+    };
     let at = Rect::new(
         rect.x + inset,
         rect.bottom() - inset - bar_h,
         rect.w - 2.0 * inset,
         bar_h,
     );
-    let permille = selection_panel::permille(e.hp, e.max_hp);
-    bar(ui, at, permille, d.health(permille), 1);
+    if pips {
+        draw_pips(ui, at, &e.units, d);
+    } else {
+        let permille = selection_panel::permille(e.hp, e.max_hp);
+        bar(ui, at, permille, d.health(permille), 1);
+    }
     let look = crate::sidebar_view::shipped_look();
     let name = crate::sidebar_view::tile_name(&e.name, look);
     let px = d.text(d.deck.name_px);
@@ -721,6 +829,7 @@ mod tests {
                 selected_word: "selected",
                 commands: None,
                 cursor: None,
+                leader: None,
             };
             assert_eq!(set.len(), 47);
             for (waits, ink) in [(false, m.ink.figure), (true, m.ink.rust)] {

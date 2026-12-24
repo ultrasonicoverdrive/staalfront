@@ -20,6 +20,7 @@ use crate::hud_material::{
     fill_bar, framed_block, measure, middle, shipped as material, stamp, write, write_flat,
     write_in,
 };
+use crate::hud_motion;
 use crate::money_view;
 use crate::production_view::sentence;
 use crate::repair_mode::ToolMode;
@@ -213,7 +214,9 @@ pub fn frame_in(
         let words = model.waiting_words[i].as_deref();
         // The tooltip stands over the deck, so of the tile only its column matters.
         let tile = lay.slot(i % lay.columns);
+        let mark = ui.mark();
         draw_tooltip(ui, &lay, tile, &model.items[i], words, look);
+        hud_motion::tooltip(ui, mark, lay.scale);
     }
 
     // The clicks. A press on a tab shows it; a press on an item is its action.
@@ -228,7 +231,12 @@ pub fn frame_in(
                     state.tab = tab;
                     state.scroll = 0;
                 }
-                Some(Hit::Item(i)) => actions.extend(model.items[i].click(button)),
+                Some(Hit::Item(i)) => {
+                    if button == Button::Left && !model.items[i].affordable {
+                        ui.kick(crate::hud_mounts::REFUSED);
+                    }
+                    actions.extend(model.items[i].click(button));
+                }
                 // The Repair and Sell plates (WP6.6): left switches the mode, right leaves it.
                 // Dim and silent while the world has no repair and sale rules.
                 Some(Hit::Tool(mode)) if model.tools.is_some() => actions.push(match button {
@@ -262,6 +270,24 @@ pub(crate) fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxL
     }
 }
 
+/// A button of [`button_look`] on `rect`, the light of the pointer on its way ([`hud_motion::lit`]). Returns its ink.
+pub(crate) fn button_plate(
+    ui: &mut Ui,
+    key: sf_ui::motion::Key,
+    rect: Rect,
+    (live, on): (bool, bool),
+    over: bool,
+) -> Color {
+    let (look, ink) = button_look(live, on, over);
+    if live && !on {
+        let m = material();
+        hud_motion::lit(ui, key, rect, (&m.button, &m.button_hover), over);
+    } else {
+        ui.painted(rect, look, Cut::None);
+    }
+    ink
+}
+
 /// The brass foot along the lower edge of `rect`: this one is on.
 pub(crate) fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
     let m = material();
@@ -293,9 +319,9 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     let deck = &pen.metrics.deck;
     let (px, side) = (pen.px(deck.rail_px), pen.px(deck.rail_sign_px).round());
     let gap = pen.px(deck.sign_gap_px).round();
-    for (rect, sign, label, live, on) in [repair, sell, repeat] {
-        let (look, ink) = button_look(live, on, pen.over(rect));
-        ui.painted(rect, look, Cut::None);
+    for (i, (rect, sign, label, live, on)) in (0..).zip([repair, sell, repeat]) {
+        let mark = ui.mark();
+        let ink = button_plate(ui, ("tool", i), rect, (live, on), pen.over(rect));
         // The sign over the word, the two together in the middle of the button.
         let h = measure(ui, label, px).1;
         let top = (rect.y + (rect.h - side - gap - h) * 0.5).round();
@@ -306,6 +332,9 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
         if on {
             let line = lay.scale.round().max(1.0);
             draw_foot(ui, rect.inset(line), lay.scale);
+        }
+        if live {
+            hud_motion::press(ui, ("tool press", i), rect, mark, lay.scale);
         }
     }
 }
@@ -326,17 +355,15 @@ fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
         let rect = lay.tabs[i];
         let ink = if tab == shown {
             ui.painted(rect, &m.tab_on, Cut::None);
-            draw_foot(ui, rect.inset(line), lay.scale);
             m.ink.bone
-        } else if pen.over(rect) {
-            ui.painted(rect, &m.tab_hover, Cut::None);
-            m.ink.bone
-        } else if model.counts[i] == 0 {
-            ui.painted(rect, &m.tab_off, Cut::None);
-            m.ink.off
         } else {
-            ui.painted(rect, &m.tab, Cut::None);
-            m.ink.dim
+            let (rest, ink) = match model.counts[i] {
+                0 => (&m.tab_off, m.ink.off),
+                _ => (&m.tab, m.ink.dim),
+            };
+            let looks = (rest, &m.tab_hover);
+            let t = hud_motion::lit(ui, ("tab", i as u64), rect, looks, pen.over(rect));
+            hud_motion::blend(ink, m.ink.bone, t)
         };
         // The sign of what the tab builds and its word, the two together in the middle.
         let label = tab.pick(&pen.look.tab_labels);
@@ -346,6 +373,17 @@ fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
         stamp(ui, *tab.pick(&TAB_SIGNS), Rect::new(x, y, side, side), ink);
         write(ui, middle(rect, x + side + gap, size), label, px, ink);
     }
+    // The foot of the one that is shown, on its way there from the last one.
+    let to = shown.index() as f64;
+    let now = ui.glide(("tab foot", 0), to, to, hud_motion::shipped().tab) as f32;
+    let (from, on) = (
+        lay.tabs[now.floor() as usize],
+        lay.tabs[now.ceil() as usize],
+    );
+    let part = now - now.floor();
+    let at = |a: f32, b: f32| (a + (b - a) * part).round();
+    let rect = Rect::new(at(from.x, on.x), on.y, at(from.w, on.w), on.h);
+    draw_foot(ui, rect.inset(line), lay.scale);
 }
 
 /// The items, one tile whole after the other: the picture is one quad of the same draw call.
@@ -611,6 +649,12 @@ fn draw_tile(
     pictures: Option<Pictures<'_>>,
 ) {
     let (m, lay, deck) = (material(), pen.lay, &pen.metrics.deck);
+    let (motion, key) = (hud_motion::shipped(), u64::from(item.kind.0));
+    let mark = ui.mark();
+    // The figures say what is; the hand and the bar are on their way there.
+    let progress = item
+        .progress
+        .map(|v| hud_motion::progress(ui, ("progress", key), v));
     let line = lay.scale.round().max(1.0);
     let inner = tile.inset(line);
     ui.painted(tile, &m.tile, Cut::None);
@@ -635,17 +679,42 @@ fn draw_tile(
     if item.progress.is_some() || item.waiting.is_some() || item.count > 0 {
         // One that waits its turn is veiled whole.
         let held = item.waiting.is_some();
-        m.tile_sweep
-            .draw(ui, inner, item.progress.unwrap_or(0), held);
+        m.tile_sweep.draw(ui, inner, progress.unwrap_or(0), held);
     } else if !item.affordable {
         ui.painted(inner, &m.tile_unpaid, Cut::None);
     }
     ui.painted(tile, &m.tile_edge, Cut::None);
-    // Under the texts: the light of the pointer never greys them.
+    // Under the texts: the light of the pointer never greys them, nor does the one of an item that is done.
+    let to = f64::from(u8::from(item.progress >= Some(motion.done.from)));
+    let glide = sf_ui::Glide {
+        up_ms: 0,
+        down_ms: motion.done.ms,
+        curve: sf_ui::Curve::Out,
+    };
+    let done = ui.glide(("done", key), to, to, glide) as f32;
+    if to == 0.0 && done > 0.0 {
+        let light = motion.done.light;
+        ui.fill(inner, light.with_alpha((f32::from(light.3) * done) as u8));
+    }
+    let place = chosen && item.progress.is_none() && item.waiting.is_none();
+    let over = hud_motion::hover(ui, ("tile", key), pen.over(tile) && !chosen);
     if chosen {
-        ui.painted(tile, &m.tile_chosen, Cut::None);
-    } else if pen.over(tile) {
-        ui.painted(tile, &m.tile_hover, Cut::None);
+        // One that waits for its place on the field says so with a slow wave.
+        let low = f32::from(motion.pulse.low_pct) / 100.0;
+        let light = match place {
+            true => low + (1.0 - low) * ui.wave(motion.pulse.ms),
+            false => 1.0,
+        };
+        let alpha = (light * 255.0).round() as u8;
+        ui.painted_ex(tile, &m.tile_chosen, Cut::None, 0.0, alpha);
+    } else {
+        ui.painted_ex(
+            tile,
+            &m.tile_hover,
+            Cut::None,
+            0.0,
+            (over * 255.0).round() as u8,
+        );
     }
     // Over the light of the chosen one, inside its line, so that the name keeps its contrast.
     let marked = if chosen { line } else { 0.0 };
@@ -680,10 +749,10 @@ fn draw_tile(
     let taken = chip.map_or(0.0, |c| c.right() - inner.x + pen.px(3));
     draw_price(ui, pen, inner, item, inner.w - taken);
     draw_state(ui, pen, tile, item, words);
-    if chosen && item.progress.is_none() && item.waiting.is_none() {
+    if place {
         draw_place(ui, pen, tile);
     }
-    if let Some(permille) = item.progress {
+    if let Some(permille) = progress {
         ui.painted(bar, &m.tile_bar_bed, Cut::None);
         // A bar that stands still is broken into dashes, whatever its colour.
         let dash = pen.px(pen.look.bar_dash_px);
@@ -694,6 +763,7 @@ fn draw_tile(
         };
         fill_bar(ui, bar, permille, fill, parts);
     }
+    hud_motion::press(ui, ("tile press", key), tile, mark, lay.scale);
 }
 
 /// The lines of the tooltip of `item`: its name, what it costs, how long it takes and, in the

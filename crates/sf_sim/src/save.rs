@@ -33,7 +33,8 @@
 //!
 //! # Gates
 //!
-//! None is left (WP13.1c-3b saved vision, the last): every world saves. [`SaveError::Unsupported`]
+//! One: a world whose trigger rules have teams (WP12.8-2) is refused with
+//! [`SaveError::Unsupported`]`("teams")` until their state has a place in section `T`. The error also
 //! stays for the targeting and crowd guards of `check_unsaved_sections` (which never refuse: their
 //! state is the entity columns) and for a section a later rule set adds before it is saved.
 //!
@@ -1808,6 +1809,10 @@ fn check_unsaved_sections(w: &World) -> SaveResult<()> {
     // The props are saved (WP11.14d, section `p`); their fields are named in `Props::save`.
     // The arsenal, the destruction and the targeting are saved (WP13.1c-1); their fields are named
     // in `Arsenal::save_parts`, `Destruction::save` and `Targeting::has_state`.
+    // The teams of the trigger rules are not saved yet (WP12.8-2).
+    if w.triggers.as_deref().is_some_and(|t| !t.teams.is_empty()) {
+        return Err(SaveError::Unsupported("teams"));
+    }
     if w.targeting.has_state() {
         return Err(SaveError::Unsupported("targeting"));
     }
@@ -2051,8 +2056,8 @@ impl World {
     /// The dynamic state of the world as bytes (`docs/rules/save.md`). Restore them with
     /// [`World::restore`] onto a fresh world built from the same match and assets.
     ///
-    /// No section is gated since WP13.1c-3b: every world saves. [`SaveError::Unsupported`] is kept
-    /// for the targeting and crowd guards, which never refuse (their state is the entity columns),
+    /// One thing is gated: a world whose trigger rules have teams (WP12.8-2) is refused with
+    /// [`SaveError::Unsupported`]`("teams")`. The error is also kept for the targeting and crowd guards, which never refuse (their state is the entity columns),
     /// and for a section a later rule set adds before it is saved.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
         // Guard: every field is named. A new field fails to compile until it is saved, rebuilt or

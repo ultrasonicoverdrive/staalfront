@@ -274,7 +274,7 @@ UI only: the sim command is the `SetRally` of WP6.5 (tag 15), nothing in `sf_sim
   under the flags (`draw_rally_lines`; colour and width are `rally.line` and `rally.line_width_px` of
   `production_look.ron`, pinned in `the_shipped_look_is_pinned`). It is not bent along the terrain. The flag stays drawn
   for every factory; **own flags are always shown** (`SimSnapshot::seen` is true for the player's own objects, fog or not).
-* **The debug key G** still sets the rally point of the first selected factory to the cell under the mouse.
+* **The key G** and the Rally button set the rally point of every selected factory that stands to the cell under the mouse, as the right click on the ground does (`rally::set_all`, WP11.17m-6; before, of the first selected one only).
 
 ## Pinned scenario `production`
 

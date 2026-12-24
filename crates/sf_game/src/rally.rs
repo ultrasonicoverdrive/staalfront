@@ -151,6 +151,15 @@ pub fn commands(plan: &RallyPlan) -> Vec<Command> {
     }
 }
 
+/// What the rally key and its button ask for with the mouse over `cell`: the point of every selected factory
+/// that stands, as the right click on the ground does. Empty when none stands; the button is off then.
+pub fn set_all(snap: &SimSnapshot, selection: &Selection, cell: Cell) -> Vec<Command> {
+    let factories = selected_factories(snap, selection)
+        .map(|(id, _)| id)
+        .collect();
+    commands(&RallyPlan::Set { factories, cell })
+}
+
 /// The cell centre `(x, y)` in cells where the units of the factory `id` appear: the cell next to the
 /// middle of the exit side of its footprint (`sf_sim::exit_cell`, `buildings.md`), which may lie off
 /// the map for a structure on the edge. `None` for anything that is not a factory of this snapshot.

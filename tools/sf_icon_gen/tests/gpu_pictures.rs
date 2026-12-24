@@ -69,6 +69,13 @@ fn a_model_is_drawn_on_its_ground_where_the_committed_picture_has_it() {
         let made = generate(&assets(), &adapter, Some(stem))
             .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE or a broken model: {e}"));
         assert_eq!(made.len(), 1, "{stem}");
+        // The portrait of the same model, after the cards: opaque, with its team area, its own size, no badge.
+        let (name, _, portrait) = made[0].files.last().unwrap();
+        let (pw, ph) = recipe.portrait.size;
+        assert_eq!(*name, made[0].entry.file_of(recipe.portrait.size));
+        assert_eq!((portrait.width, portrait.height), (pw.into(), ph.into()));
+        assert!(portrait.color.chunks_exact(4).all(|px| px[3] == 255));
+        assert!(alpha_box(portrait.width, portrait.height, &portrait.mask).is_some());
         for (i, &size) in recipe.sizes.iter().enumerate() {
             let p = &made[0].files[i].2;
             let (w, h) = (u32::from(size.0), u32::from(size.1));

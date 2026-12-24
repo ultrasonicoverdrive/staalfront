@@ -35,11 +35,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = []
 
-# The start menu (WP13.2c eight buttons) and the pause menu (WP13.3a seven), as `menu_view::layout` places them at UI
+# The start menu (WP12.8-6 nine buttons) and the pause menu (WP13.3a seven), as `menu_view::layout` places them at UI
 # scale 1.0 in a 1280 x 720 window: a panel of pad 18 + title 36 + gap 8 + n buttons of 38 with gaps of 8 +
 # pad 18, centred in the window. These places and SKIRMISH are checked against the layout by the unit test
 # `the_clicks_of_the_end_to_end_script_meet_their_buttons` of `menu_view`.
-START_MENU = ["Match", "Match against the computer", "Computer level", "Sandbox", "Load game", "Watch last game", "Settings", "Quit"]
+START_MENU = ["Campaign", "Match", "Match against the computer", "Computer level", "Sandbox", "Load game", "Watch last game", "Settings", "Quit"]
 PAUSE_MENU = ["Resume", "Quick save", "Load game", "Restart", "Settings", "Main menu", "Quit"]
 
 # The setup screen of "Match against the computer" with the five shipped maps (WP15.1b-2), same window and scale.
