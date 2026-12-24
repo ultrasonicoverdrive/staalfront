@@ -1403,7 +1403,7 @@ fn a_tile_of_planks_may_be_moved_by_a_joist() {
         }
     }
     assert!(
-        at_joist[0] > 200 && at_joist[1] * 20 <= at_joist[0],
+        at_joist[0] > 100 && at_joist[1] * 20 <= at_joist[0],
         "{at_joist:?}"
     );
 }

@@ -64,7 +64,7 @@ struct TerrainParams {
     ramp: f32,
     // How far borders wander, in texels; 0 = straight.
     wobble: f32,
-    // Strength of the shore line, 0 = off.
+    // Strength of the foam along a shore, 0 = none.
     shore_amount: f32,
     shore_r: f32,
     shore_g: f32,
@@ -175,6 +175,10 @@ struct TerrainParams {
     deck_post: vec4<f32>,
     deck_worn: vec4<f32>,
     deck_damp: vec4<f32>,
+    shore_bank: vec4<f32>,
+    shore_bed: vec4<f32>,
+    shore_foam: vec4<f32>,
+    shore_ramp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

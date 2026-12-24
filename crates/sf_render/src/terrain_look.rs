@@ -64,7 +64,7 @@ pub struct TerrainLook {
     /// No hill shading: the ground is drawn level.
     #[serde(default)]
     pub flat: bool,
-    /// A liquid: gets the shore line.
+    /// A liquid: gets a shore.
     #[serde(default)]
     pub liquid: bool,
     /// The flat colour of the type on the minimap (WP2.3), sRGB, when it
@@ -82,8 +82,53 @@ pub struct TerrainLook {
 pub struct Edge {
     pub ramp_m: f32,
     pub wobble_m: f32,
+    /// The line of foam along a shore (linear) and its strength; without `bank` it is not drawn.
     pub shore: [f32; 3],
     pub shore_amount: f32,
+    #[serde(default)]
+    pub bank: Option<Bank>,
+}
+
+/// The two sides of a shore (WP11.18c4, `terrain.wgsl` `wash_shore`): a wet dark bank on the land, shallows and a thin
+/// broken line of foam on the water. Colours are linear.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bank {
+    /// Wet earth: its colour, how much of it lies over the ground there, and its roughness.
+    pub color: [f32; 3],
+    pub amount: f32,
+    pub roughness: f32,
+    /// The bed seen through the water at its edge, and how much of it.
+    pub shallow: [f32; 3],
+    pub shallow_amount: f32,
+    /// The foam: how much of the length of a shore has it, how wide it is and how far from the middle of the border, metres.
+    pub foam_share: f32,
+    pub foam_m: f32,
+    pub foam_off_m: f32,
+    /// How far noise moves the bank and the line, metres.
+    pub ragged_m: f32,
+}
+
+impl Bank {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("amount", self.amount, 0.0, 1.0),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("shallow_amount", self.shallow_amount, 0.0, 1.0),
+            ("foam_share", self.foam_share, 0.0, 1.0),
+            ("foam_m", self.foam_m, 0.02, 1.0),
+            ("foam_off_m", self.foam_off_m, 0.0, 0.8),
+            ("ragged_m", self.ragged_m, 0.0, 1.0),
+        ];
+        let colours = self.color.map(|c| ("color", c, 0.0, 1.0));
+        let shallow = self.shallow.map(|c| ("shallow", c, 0.0, 1.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(colours).chain(shallow) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("edge.bank.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How a resource cell looks at one fill level (WP7.1): the ore cell is drawn from the first
@@ -710,6 +755,9 @@ impl TerrainLooks {
         if !e.shore.iter().all(|c| (0.0..=1.0).contains(c)) {
             return Err(LookError("shore must be a linear colour, 0..=1".into()));
         }
+        if let Some(b) = &e.bank {
+            b.validate().map_err(LookError)?;
+        }
         for (i, l) in file.looks.iter().enumerate() {
             if !(0.0..=1.0).contains(&l.contrast) {
                 return Err(LookError(format!("{}: contrast must be 0..=1", l.terrain)));
@@ -1032,9 +1080,10 @@ pub struct TerrainSurface {
     pub ramp: f32,
     /// Wobble of the borders, in texels.
     pub wobble: f32,
-    /// Shore line colour (linear) and strength.
+    /// Colour (linear) and strength of the foam along a shore, and its two sides.
     pub shore: [f32; 3],
     pub shore_amount: f32,
+    pub bank: Option<Bank>,
     /// The resource type's fill levels (WP7.1): the texture-array layer of the first level (the
     /// others follow it), the terrain type id whose cells they replace and the style bits of
     /// that type. `None` without a terrain layer or without `resource` in the looks.
@@ -1087,6 +1136,7 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
             wobble: 0.0,
             shore: edge.shore,
             shore_amount: 0.0,
+            bank: None,
             resource: None,
         };
     };
@@ -1137,6 +1187,7 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
         wobble: edge.wobble_m / cell,
         shore: edge.shore,
         shore_amount: edge.shore_amount,
+        bank: edge.bank,
         resource,
     }
 }

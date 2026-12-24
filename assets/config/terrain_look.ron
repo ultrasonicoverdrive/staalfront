@@ -33,10 +33,17 @@
         // How far the border wanders, in metres, so a staircase of cells does
         // not look like a chessboard. 0 = straight borders.
         wobble_m: 0.7,
-        // Colour (linear 0..1) and strength of the light band along a shore,
-        // where a `liquid` type meets another type.
+        // Colour (linear 0..1) and strength of the foam along a shore, where a
+        // `liquid` type meets another type.
         shore: (0.34, 0.42, 0.40),
-        shore_amount: 0.30,
+        shore_amount: 0.45,
+        // The two sides of a shore (WP11.18c4): wet dark earth on the land, the bed showing through the water at its edge, and
+        // the foam as a thin line over part of the length. No light rim: nothing there is lighter than the foam.
+        bank: (
+            color: (0.036, 0.027, 0.017), amount: 0.80, roughness: 0.38,
+            shallow: (0.060, 0.088, 0.066), shallow_amount: 0.55,
+            foam_share: 0.45, foam_m: 0.16, foam_off_m: 0.22, ragged_m: 0.45,
+        ),
     ),
     // How much ore a cell holds (WP7.1, docs/rules/economy.md): a cell of the `terrain` type
     // below is drawn from the first level whose `up_to_percent` is at least its fill (percent

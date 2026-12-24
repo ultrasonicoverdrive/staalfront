@@ -14,7 +14,7 @@
 // `far_mean` and smooth ramps at distance. Lighting as in scene.wgsl: one
 // directional light + hemisphere ambient, Lambert (plus GGX/env specular on
 // close-up splat ground); a flat style (water, a bridge deck) is lit as level
-// ground, and a liquid gets a light line along its shore.
+// ground, and a liquid gets a wet bank and a thin broken line of foam along its shore.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -59,7 +59,7 @@ struct TerrainParams {
     ramp: f32,
     // How far borders wander, in texels; 0 = straight.
     wobble: f32,
-    // Strength of the shore line, 0 = off.
+    // Strength of the foam along a shore, 0 = none.
     shore_amount: f32,
     shore_r: f32,
     shore_g: f32,
@@ -174,6 +174,13 @@ struct TerrainParams {
     deck_post: vec4<f32>,
     deck_worn: vec4<f32>,
     deck_damp: vec4<f32>,
+    // The shore (WP11.18c4): the colour of the wet bank and how much of it; the bed seen through the shallows and how much of it;
+    // the foam (its share of the length, half its width, how far out it lies) and how far noise moves it all (m); the
+    // roughness of the bank and half the width of the blend between two cells (m).
+    shore_bank: vec4<f32>,
+    shore_bed: vec4<f32>,
+    shore_foam: vec4<f32>,
+    shore_ramp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -1081,6 +1088,41 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
 // The joists under one tile (tools/sf_terrain_gen/src/deck.rs).
 const DECK_JOISTS: f32 = 4.0;
 
+// The two sides of a shore (WP11.18c4). `liquid` is the share of water in the blend of the cells: 0.5 on the border, `px` the
+// metres under a pixel. Called only where water and land meet.
+fn wash_shore(ground: Surface, p: vec2<f32>, liquid: f32, px: f32) -> Surface {
+    var out = ground;
+    // Metres out from the border: the blend is a smoothstep, turned back by its own inverse.
+    let along = 0.5 - sin(asin(clamp(1.0 - 2.0 * liquid, -1.0, 1.0)) / 3.0);
+    let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
+    // Seen from far the noises are smaller than a pixel: the line keeps its place and grows faint.
+    let near = 1.0 - smoothstep(0.4, 1.4, px);
+    let tear = (0.65 * value_noise(askew * 0.9 + vec2<f32>(3.0, 61.0)) + 0.35 * value_noise(askew * 3.1) - 0.5) * near;
+    let reach = params.shore_ramp.y;
+    let out_m = (along * 2.0 - 1.0) * reach;
+    // Nothing is moved where the blend ends, so the water and the land beyond it stay as they are.
+    let room = 1.0 - (out_m / reach) * (out_m / reach);
+    let at = out_m + 2.0 * params.shore_foam.w * tear * room;
+    let land = 1.0 - smoothstep(-0.08 - px, 0.08 + px, at);
+    let wet = land * smoothstep(-0.95 * reach, -0.35 * reach, at);
+    let bed = (1.0 - land) * (1.0 - smoothstep(0.0, 0.9 * reach, at));
+    out.albedo = mix(out.albedo, params.shore_bank.rgb, params.shore_bank.w * wet);
+    out.albedo = mix(out.albedo, params.shore_bed.rgb, params.shore_bed.w * bed);
+    out.rough = mix(out.rough, params.shore_ramp.x, params.shore_bank.w * wet);
+    out.mud = max(out.mud, params.shore_bank.w * wet);
+    // The foam lies in pieces of a few metres. A pixel wider than the line shows as much of it as lies in it.
+    let thin = params.shore_foam.y;
+    let wide = max(thin, 0.5 * px);
+    let drawn = (1.0 - smoothstep(0.4 * wide, 1.4 * wide, abs(at - params.shore_foam.z))) * thin / wide;
+    let there = value_noise(askew * 0.45 + vec2<f32>(87.0, 12.0)) + 0.25 * (value_noise(askew * 2.3 + vec2<f32>(9.0, 33.0)) - 0.5);
+    // The middle of the noise is commoner than its ends: the share is laid over 0.2 to 0.8.
+    let from_share = 0.8 - 0.6 * params.shore_foam.x;
+    let pieces = mix(params.shore_foam.x, smoothstep(from_share - 0.06, from_share + 0.06, there), near);
+    let foam = drawn * pieces * params.shore_amount * room;
+    out.albedo = mix(out.albedo, vec3<f32>(params.shore_r, params.shore_g, params.shore_b), foam);
+    return out;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = in.world_xz / params.tile_meters;
@@ -1319,6 +1361,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             }
         }
     }
+    if (liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
+        s = wash_shore(s, in.world_xz, liquid_weight, px);
+    }
     if (deck.outside < params.deck_post.w) {
         // The water is dark right beside the deck.
         let dark = 1.0 - smoothstep(0.0, params.deck_post.w, deck.outside);
@@ -1328,15 +1373,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let fade = splat_detail_fade(world);
         s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);
         flat_weight = mix(flat_weight, 1.0, deck.cover);
-        liquid_weight = liquid_weight * (1.0 - deck.cover);
         splat_weight = mix(splat_weight, 1.0, deck.cover);
         splat_fade = mix(splat_fade, fade, deck.cover);
     }
     albedo = s.albedo;
-    // A light line where a liquid meets something else: strongest where the
-    // liquid and the rest weigh the same.
-    let shore = 4.0 * liquid_weight * (1.0 - liquid_weight);
-    albedo = mix(albedo, vec3<f32>(params.shore_r, params.shore_g, params.shore_b), params.shore_amount * shore);
     if ((params.flags & 1u) != 0u) {
         albedo = mix(albedo, lod_tint(in.lod), 0.6);
     }

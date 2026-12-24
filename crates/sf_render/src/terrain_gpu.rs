@@ -125,6 +125,8 @@ struct TerrainParams {
     seams: [[f32; 4]; 3],
     /// The deck of a bridge, offset 1056 (see [`deck_numbers`]).
     deck: [[f32; 4]; 5],
+    /// The two sides of a shore, offset 1136 (see [`shore_numbers`]).
+    shore: [[f32; 4]; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -532,6 +534,21 @@ fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f3
         [d.post_m, d.post_side_m / 2.0, d.shade, d.shade_m],
         [wr, wg, wb, d.worn_rough],
         [d.damp, d.damp_m, d.lift, d.relief],
+    ]
+}
+
+/// `shore_bank`, `shore_bed`, `shore_foam` and `shore_ramp` of `terrain.wgsl`; all 0 = no shore is drawn. `ramp_m` is half the
+/// width of the blend between two cells.
+fn shore_numbers(bank: Option<crate::terrain_look::Bank>, ramp_m: f32) -> [[f32; 4]; 4] {
+    let Some(b) = bank else {
+        return [[0.0; 4]; 4];
+    };
+    let ([r, g, bl], [sr, sg, sb]) = (b.color, b.shallow);
+    [
+        [r, g, bl, b.amount],
+        [sr, sg, sb, b.shallow_amount],
+        [b.foam_share, b.foam_m / 2.0, b.foam_off_m, b.ragged_m],
+        [b.roughness, ramp_m, 0.0, 0.0],
     ]
 }
 
@@ -1247,6 +1264,7 @@ pub fn build(
         lane_wet: lanes.map_or([[1.0; 4]; 4], |l| lane_wet_numbers(&l)),
         seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
         deck: deck.unwrap_or(NO_DECK),
+        shore: shore_numbers(surface.bank, surface.ramp * surface.index_meters),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1512,7 +1530,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1136);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1200);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1531,6 +1549,7 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, lane_wet), 944);
         assert_eq!(offset_of!(TerrainParams, seams), 1008);
         assert_eq!(offset_of!(TerrainParams, deck), 1056);
+        assert_eq!(offset_of!(TerrainParams, shore), 1136);
         // The style bits of a cell.
         for (name, bit) in [
             ("STYLE_LIQUID", crate::terrain_look::STYLE_LIQUID),
@@ -1586,6 +1605,10 @@ mod photo_tests {
                 "deck_post: vec4<f32>,",
                 "deck_worn: vec4<f32>,",
                 "deck_damp: vec4<f32>,",
+                "shore_bank: vec4<f32>,",
+                "shore_bed: vec4<f32>,",
+                "shore_foam: vec4<f32>,",
+                "shore_ramp: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {
