@@ -112,13 +112,13 @@ Both are placeholders for the balance rounds of phase 15 and the playtest of M1.
 
 ## The picture
 
-The sidebar's power bar (`sidebar.md`) fills from the snapshot: `sidebar::power_reading` returns
-`PowerReading { made, used }` for the local player, the bar shows used against the larger of the two and turns to the low
-colour when more is used than made. An item that is being built and advances more slowly says **"low power"** in the
-warning colour in the place where "no credits" would stand, and its progress bar is the amber `bar_low` (a bar that waits for
-credits stays the red `bar_waiting`): `an_item_that_is_being_built_in_a_shortage_says_low_power`,
+The power gauge beside the map (`hud.md`) fills from the snapshot: `sidebar::power_reading` returns
+`PowerReading { made, used }` for the local player, the gauge shows used against the larger of the two and turns to the low
+colour, with a wedge for the bolt, when more is used than made. An item that is being built and advances more slowly says **"low power"** in the
+warning colour in the place where "no credits" would stand, and its progress bar is amber (a bar that waits for
+credits is red and broken): `an_item_that_is_being_built_in_a_shortage_says_low_power`,
 `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not`,
-`an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so`. All colours and words are in `sidebar.ron`.
+`the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`. The colours are in `hud_material.ron`, the words in `sidebar.ron`.
 Screenshots from the real renderer: `docs/screenshots/wp6.4/` (`power_screenshot.rs`).
 
 ## Where power is on
@@ -170,7 +170,7 @@ scenario (every unit stands still at the end, however fast it was made), which i
 | 10 | the defence hook `>` instead of `>=` | `the_defence_cutoff_is_a_number_of_the_rules`, `the_speed_and_the_defence_hook_follow_the_totals` |
 | 11 | the sidebar's low-power sign ignores the shortage | `an_item_that_is_being_built_in_a_shortage_says_low_power`, `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not` |
 | 12 | the bar reading with made and used swapped | `the_power_bar_reads_what_the_simulation_counted` |
-| 13 | the low-power bar colour never used | `an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so` |
+| 13 | the low-power bar colour never used | `the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state` |
 
 ## Not done, on purpose
 

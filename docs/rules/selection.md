@@ -104,22 +104,21 @@ is unchanged.
 
 | Zoom | Own selected | Inspected |
 |---|---|---|
-| models (close, middle) | green ring on the ground around the unit, sized from its model's box (longer side times `RING_GROW`; for an animated man the box of his stance, not of all his poses, and so for the bar and the click box: `infantry_v6.md`, "Two boxes"); a box outline around a structure; health bar above the model | the same in red (enemy) or amber (neutral) |
+| models (close, middle) | pale ring on the ground around the unit, sized from its model's box (longer side times `grow_pct` of `selection_look.ron`: 90 % for a man, 120 % for a vehicle; for an animated man the box of his stance, not of all his poses, and so for the bar and the click box: `infantry_v6.md`, "Two boxes"); four corners on the ground around a structure; health bar above the model, of a man only while he is hurt or pointed at | the same in red (enemy) or amber (neutral) |
 | icons (strategic) | the icon gets `ICON_SELECTED` (a white outline drawn **outside** the icon, clearly thicker than the thin white hover outline; hovering a selected icon turns it yellow; all set by the icon shader, which grows the quad for it, so the owner's colour keeps the same area in every state and the plain icon is unchanged) and a health bar above it | same, ring colours do not apply |
 | icon fade band (far zoom) | the ring is drawn while the model is the larger picture (ramp at most one half), around the drawn (scaled) model; the bar follows the same switch, above the drawn model or the icon | |
 
-The ring is the projection of a circle (28 segments) or a rectangle on the ground at the
+The ring is the projection of a circle (four quarters of one picture in the atlas) or of the corners of a rectangle on the ground at the
 unit's footprint centre, so it has the perspective of the terrain it lies on. It is not
 depth tested (it shows through hills), like the icons. The health bar is green above 60 %
 of full hit points, amber above 30 %, red below; an entity with no hit points to lose
-(`hp` 0, such as an ore field) has no bar. The bar's width follows the ring's width (close)
-or the icon (far), between 26 and 120 logical pixels. The drag rectangle is a translucent
-green fill with a bright outline.
+(`hp` 0, such as an ore field) has no bar. The bar's width is a share of the mark's width (close)
+or of the icon's (far), within limits for each sort of thing. The drag rectangle is a translucent pale fill with a bright outline. How the marks look: `hud.md`, "Selection marks".
 
 Line widths and bars scale with the UI scale, and so (WP3.6, the review follow-up of this WP) do the
 outline widths of hovered and selected icons and the room the icon's quad leaves for them: at UI scale 2 the
-fixed 4 px margin used to cut off the outline of a selected triangle (`docs/rules/icons.md`). The colours are constants in
-`selection_view.rs`; they are placeholders until the art pass (phase 11).
+fixed 4 px margin used to cut off the outline of a selected triangle (`docs/rules/icons.md`). Colours and sizes are
+`assets/config/selection_look.ron` since WP11.17m-2; the pictures below are from before it.
 
 Frames of this (software renderer, from `selection_screenshot.rs`): `docs/screenshots/wp3.3/`:
 rings and bars close up, highlighted icons zoomed out, an inspected enemy, the drag rectangle.
@@ -128,7 +127,7 @@ rings and bars close up, highlighted icons zoomed out, an inspected enemy, the d
 ## Tuning constants
 
 `DRAG_MIN_PX` 6 and `DOUBLE_CLICK_PX` 8 (logical pixels: `Pointer` multiplies them by the UI scale), `DOUBLE_CLICK_MS` 400, `DOUBLE_TAP_MS` 500
-(`selection.rs`); `RING_GROW` 1.25, `RING_PX` 2.5, `BAR_*` (`selection_view.rs`);
+(`selection.rs`); the marks (`selection_look.ron`);
 `icons.hover_out_px` and `icons.selected_out_px` (`assets/config/units.ron`, logical pixels; since WP3.6 they
 scale with the UI scale and are no longer constants of `icon.wgsl`). Placeholders for the feel rounds.
 
