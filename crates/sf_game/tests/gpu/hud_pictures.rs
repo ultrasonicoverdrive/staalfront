@@ -876,6 +876,17 @@ fn the_command_buttons_of_each_selection() {
                 let s = stats(scene, ids, None);
                 win.shoot_stats(&snap, s, None, &format!("{own}_{name}"));
             }
+            // The same group hurt: a pip for each unit, the colour and the size of the bed by its health.
+            let mut s = stats(scene, &mixed, None);
+            if let Some(sf_game::selection_panel::Panel::Group(g)) = &mut s.panel {
+                for e in &mut g.entries {
+                    let n = e.units.len() as u16;
+                    for (i, u) in e.units.iter_mut().enumerate() {
+                        *u = 1000 - 900 * i as u16 / n.max(1);
+                    }
+                }
+            }
+            win.shoot_stats(&snap, s, None, &format!("{own}_hurt"));
             let s = stats(scene, &mixed, Some(Aim::Attack));
             win.shoot_stats(&snap, s, None, &format!("{own}_aim"));
             // The pointer over the third button of the first row, and over the first of the harvester's (off).
