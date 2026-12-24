@@ -52,6 +52,9 @@ pub struct UiRenderer {
     /// The picture array ([`crate::picture`]); one empty layer until the UI has pictures.
     pictures: wgpu::Texture,
     pictures_revision: u64,
+    /// The one upright picture of what is selected ([`crate::Ui::set_portrait`]), a texture of its own.
+    portrait: wgpu::Texture,
+    portrait_revision: u64,
     /// The picture of a map that is not played ([`Ui::map_picture`]); one empty texel while there is none.
     map: wgpu::Texture,
     map_revision: u64,
@@ -243,6 +246,17 @@ impl UiRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    // The same of the portrait.
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -323,6 +337,8 @@ impl UiRenderer {
             mip_sampler,
             pictures: picture_texture(device, srgb, (1, 1), 1),
             pictures_revision: 0,
+            portrait: picture_texture(device, srgb, (1, 1), 1),
+            portrait_revision: 0,
             map: picture_texture(device, srgb, (1, 1), 1),
             map_revision: 0,
             boxes: buffer(device, wgpu::BufferUsages::STORAGE, BOX_START),
@@ -392,6 +408,9 @@ impl UiRenderer {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let portrait = self
+            .portrait
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let map = self
             .map
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -426,6 +445,10 @@ impl UiRenderer {
                 wgpu::BindGroupEntry {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(&map),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&portrait),
                 },
             ],
         });
@@ -472,6 +495,11 @@ impl UiRenderer {
                 &mut self.pictures,
                 &mut self.pictures_revision,
             ),
+            (
+                ui.portrait_texture(),
+                &mut self.portrait,
+                &mut self.portrait_revision,
+            ),
             (ui.map_texels(), &mut self.map, &mut self.map_revision),
         ] {
             if *revision == pictures.revision() {
@@ -483,9 +511,13 @@ impl UiRenderer {
             } else {
                 (pictures.size(), pictures.len() as u32)
             };
-            *texture = picture_texture(device, self.srgb, size, layers);
+            // Another portrait goes into the texture of the last one.
+            let now = texture.size();
+            if (now.width, now.height, now.depth_or_array_layers) != (size.0, size.1, layers) {
+                *texture = picture_texture(device, self.srgb, size, layers);
+                rebind = true;
+            }
             upload_pictures(queue, texture, pictures);
-            rebind = true;
         }
         if self.atlas.is_none() || self.atlas_height != atlas_height {
             let texture = Self::atlas_texture(device, atlas_height);
@@ -603,5 +635,24 @@ impl UiRenderer {
         pass.draw_indexed(0..self.merged.len() as u32, 0, 0..1);
         drop(pass);
         self.draw_calls = 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EMBEDDED_SHADER;
+
+    /// WP11.17m-6: a pixel samples the texture of its own mode alone. No sample takes its level by itself (those may
+    /// not stand in a branch), and none stands before the first branch of the fragment shader.
+    #[test]
+    fn a_pixel_samples_only_the_texture_of_its_mode() {
+        for own_level in ["textureSample(", "textureSampleBias("] {
+            assert!(!EMBEDDED_SHADER.contains(own_level), "{own_level}");
+        }
+        let (_, main) = EMBEDDED_SHADER.split_once("fn fs_main(").unwrap();
+        let (before, branches) = main.split_once("if (in.mode ==").unwrap();
+        assert!(!before.contains("textureSample"), "{before}");
+        // The map, the radar, the portrait, the build pictures, a colour picture, a letter.
+        assert_eq!(branches.matches("textureSampleLevel(").count(), 6);
     }
 }

@@ -12,9 +12,10 @@
 //!   the call that declares it. Immediate mode needs no widget tree that has
 //!   to be kept in sync with the game state (resource counters, build
 //!   queues), costs a few microseconds for a HUD, and is simple to test: a
-//!   test feeds [`UiInput`] frames and reads responses. Retained mode would
-//!   pay off for animated or very large menus; nothing here prevents adding
-//!   it on top of the same draw list later.
+//!   test feeds [`UiInput`] frames and reads responses. What moves is kept by
+//!   name between frames ([`motion`]); the calls stay immediate. Retained mode
+//!   would pay off for very large menus; nothing here prevents adding it on
+//!   top of the same draw list later.
 //! * **One pipeline, one draw call** (WP11.17g). Every primitive is a tinted
 //!   textured quad ([`DrawList`]). Solid rectangles sample a white texel, text
 //!   samples glyph coverage, panels and buttons are plates of generated
@@ -55,6 +56,7 @@ pub mod draw;
 pub mod gpu;
 pub mod layout;
 pub mod minimap;
+pub mod motion;
 pub mod picture;
 pub mod plate;
 pub mod radar;
@@ -75,6 +77,7 @@ pub use minimap::{
     FOG, MOST_SIDE, MapShow, Minimap, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
     fog_states, fov_polygon, fov_quad,
 };
+pub use motion::{Curve, Glide};
 pub use picture::PictureArray;
 pub use plate::{BoxLook, BoxParams, Cut, Fitting, Frame, GrainLook};
 pub use radar::{Ground, RadarLook};

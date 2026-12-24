@@ -248,7 +248,15 @@ pub fn draw_in(
     let mut all: Option<Rect> = None;
     let mut y = rect.y;
     for (rows, look) in &plates {
+        let mark = ui.mark();
         let at = text_plate(ui, (rect.x, y), rows, *look, sizes);
+        if alert.is_some() && all.is_none() {
+            // The alert is the first plate. It comes in; another one comes in in its place.
+            let slide = crate::hud_motion::shipped().alert;
+            let left = -f32::from(slide.px) * ui.scale();
+            let version = crate::hud_motion::version(&rows[0]);
+            ui.part("alert", version, mark, slide.glide, (left, 0.0));
+        }
         y = at.bottom() + sizes.gap;
         let wide = all.map_or(0.0, |a| a.w).max(at.w);
         all = Some(Rect::new(rect.x, rect.y, wide, at.bottom() - rect.y));

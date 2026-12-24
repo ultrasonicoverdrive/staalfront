@@ -1013,6 +1013,53 @@ fn a_picture_takes_the_players_colour_on_its_team_area_only() {
     assert!(off(team, [134, 52, 44]) <= 3, "the player's: {team:?}");
 }
 
+/// WP11.17m-6: the portrait is drawn from its own texture, beside a picture of the array in the same draw call, with
+/// the player's colour on its team area; another one takes its place in the same texture, and the one asked for
+/// again is not written again. Carried half faded it is a mix with what is under it.
+#[test]
+fn a_portrait_has_a_texture_of_its_own() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let flat = |c: [u8; 4], n: usize| -> Vec<u8> { (0..n).flat_map(|_| c).collect() };
+    ui.set_pictures((8, 4), vec![flat([40, 160, 40, 0], 32)])
+        .unwrap();
+    assert!(ui.set_portrait(0, (12, 16), &[0; 5]).is_err());
+    let off = |p: [u8; 4], c: [u8; 3]| (0..3).map(|i| p[i].abs_diff(c[i])).max().unwrap();
+    let tint = Color(134, 52, 44, 255);
+    let kinds = [
+        (3, [200, 180, 60, 0], [200, 180, 60]),
+        (5, [255, 255, 255, 255], [134, 52, 44]),
+    ];
+    for (n, (which, texel, want)) in (1u64..).zip(kinds) {
+        ui.begin_frame(UiInput::default(), (W, H), 1.0);
+        for _ in 0..2 {
+            ui.set_portrait(which, (12, 16), &flat(texel, 192)).unwrap();
+        }
+        assert_eq!(ui.portrait_texture().revision(), n);
+        ui.fill(Rect::new(80.0, 80.0, 400.0, 200.0), Color(0, 0, 0, 255));
+        ui.picture(
+            Rect::new(100.0, 100.0, 64.0, 32.0),
+            0,
+            tint,
+            1.0,
+            (0.5, 0.5),
+        );
+        ui.portrait(Rect::new(200.0, 100.0, 60.0, 80.0), tint, 1.0, (0.5, 0.5));
+        let mark = ui.mark();
+        ui.portrait(Rect::new(300.0, 100.0, 60.0, 80.0), tint, 1.0, (0.5, 0.5));
+        ui.carry(mark, (0.0, 40.0), 0.5);
+        ui.end_frame();
+        let img = shoot(&mut r, &mut ui);
+        save(&format!("portrait_{which}.png"), &img);
+        let (picture, portrait) = (px(&img, 130.0, 116.0), px(&img, 230.0, 140.0));
+        assert!(off(picture, [40, 160, 40]) <= 3, "{picture:?}");
+        assert!(off(portrait, want) <= 3, "{portrait:?} for {want:?}");
+        assert_eq!(px(&img, 330.0, 120.0)[..3], [0, 0, 0], "it moved away");
+        let half = px(&img, 330.0, 200.0);
+        assert!(half[0] > want[0] / 3 && half[0] < want[0], "{half:?}");
+    }
+}
+
 /// WP11.17m-1: a picture drawn at three quarters of its size keeps its finest lines: the sampler reads half
 /// a mip level sharper. Without that the second level, in which these lines are gone, greys them.
 #[test]

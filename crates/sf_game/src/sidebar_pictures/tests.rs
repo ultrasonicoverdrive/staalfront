@@ -122,6 +122,49 @@ fn the_pictures_take_no_room_in_the_atlas() {
     assert_eq!((ui.atlas().height(), ui.atlas().revision()), before);
 }
 
+/// WP11.17m-6: each picture has its own upright portrait, the file of its role with the mask folded in; a set whose
+/// portraits cannot be read is a set all the same, and says so.
+#[test]
+fn every_picture_has_its_own_portrait() {
+    let defs = UnitDefs::embedded();
+    let mut ui = Ui::new(UiConfig::default());
+    let set = load(&mut ui);
+    assert_eq!(set.missing_portrait(), None);
+    let ground = material().tile.paint[0].1;
+    let mut seen = std::collections::BTreeSet::new();
+    for e in &Manifest::embedded().pictures {
+        let kind = Kind(defs.kind_of(&e.role).unwrap());
+        let layer = set.layer(e.faction, kind).unwrap();
+        let file = assets().join("ui/pictures").join(e.file_of((225, 303)));
+        let png = sf_render::image::read_png(&file).unwrap();
+        assert_eq!((png.width, png.height), (225, 606));
+        let own = set.portrait(layer).unwrap();
+        assert!(own == layer_of(&png.pixels, ground), "{file:?}");
+        assert!(seen.insert(own), "{file:?} is another one's too");
+        assert_eq!(set.portrait_height(layer, 150.0), Some(202.0));
+        assert_eq!(set.portrait_height(layer, 72.0), Some(97.0));
+        let focus = f32::from(e.focus_pct) / 100.0;
+        assert_eq!(set.portrait_focus(layer), focus, "{file:?}");
+    }
+    assert_eq!(seen.len(), 47);
+    assert_eq!(set.portrait(47), None);
+
+    // The cards alone in a root of their own.
+    let root = std::env::temp_dir().join(format!("sf-portraits-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("ui/pictures")).unwrap();
+    for e in &Manifest::embedded().pictures {
+        let card = Path::new("ui/pictures").join(e.file_of((240, 176)));
+        std::fs::copy(assets().join(&card), root.join(&card)).unwrap();
+    }
+    let set = PictureSet::load(&root, &mut ui);
+    std::fs::remove_dir_all(&root).unwrap();
+    let set = set.unwrap();
+    assert_eq!((set.len(), set.portrait(0)), (47, None));
+    assert_eq!(set.portrait_height(0, 150.0), None);
+    let why = set.missing_portrait().unwrap();
+    assert!(why.contains("225x303"), "{why}");
+}
+
 /// A root without the files: the error names the file, and the array stays as it was.
 #[test]
 fn a_set_that_cannot_be_read_leaves_the_array_alone() {
