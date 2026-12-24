@@ -224,3 +224,51 @@ fn what_a_screen_of_water_costs() {
         );
     }
 }
+
+/// The mean colour of the box x 42..58 %, y 3..30 % of the picture (deep water north of the bridge at zoom 0.30).
+fn deep_box_mean(img: &Rgba8) -> [f64; 3] {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let (x0, x1, y0, y1) = (w * 42 / 100, w * 58 / 100, h * 3 / 100, h * 30 / 100);
+    let mut sum = [0.0; 3];
+    for y in y0..y1 {
+        for x in x0..x1 {
+            for (c, s) in sum.iter_mut().enumerate() {
+                *s += f64::from(img.pixels[(y * w + x) * 4 + c]);
+            }
+        }
+    }
+    let n = ((x1 - x0) * (y1 - y0)) as f64;
+    sum.map(|s| s / n)
+}
+
+/// The shipped water in every place, light and zoom, and the mean colour of the deep water at zoom 0.30 on a clear day.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn shipped_water() {
+    let dir = PathBuf::from(
+        std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    let size = [1280, 720];
+    let mut r = Renderer::headless(size[0], size[1], &GpuOptions::software())
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    ground(&mut r);
+    r.set_terrain_water(Some(shipped()));
+    for (place, map, at) in PLACES {
+        let map = Map::load(&assets().join("maps").join(map)).unwrap();
+        r.set_terrain(&map);
+        for lit in ["clear_day", "low_dusk"] {
+            light(&mut r, lit);
+            for zoom in ZOOMS {
+                look_at(&mut r, &map, zoom, at, size);
+                r.set_water_time(10.0);
+                let img = r.render_to_image().expect("render");
+                let case = format!("{place}_{lit}_{:03.0}", zoom * 100.0);
+                save(&dir, &case, &img);
+                if place == "bridge" && lit == "clear_day" && zoom == 0.30 {
+                    println!("DEEP_BOX_MEAN {:?}", deep_box_mean(&img));
+                }
+            }
+        }
+    }
+}

@@ -64,6 +64,8 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 ## What is held
 
 * Water is no ground: 15 dE from every type the game draws, 12 from the mud and the wet bank, in the open and by the shore, in every shipped light (`moving_water_is_no_ground`).
+* `every_unit_reads_against_moving_water` judges only what can move on water, by the movement class in the unit data (a land unit is never
+  asked to read against water).
 * Every unit keeps the limits it has on flat water, the gunboat its 12.5 (`every_unit_reads_against_moving_water`). Both tests use `water::open_water`, the copy of the
   shader's colour on the CPU: keep the two in step.
 
