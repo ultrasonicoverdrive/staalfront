@@ -5912,3 +5912,23 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
   (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
   8 minutes on a strip test that made a renderer for every moment (now one: 44 s).
+
+### WP0.114g note: `terrain_readability` in seconds (24-12-2026, `wp/0.114g-readability-speed`)
+
+* **Where the time went** (463 s, 1507 s of processor time, 12 threads, another build running). Nearly all of it was the dE of every body
+  face against every ground: 22 times per face, both colours converted to L*a*b* each time. The same margins were measured again and
+  again: every island case at haze 0 is the plain light, and the 5 opacities of each dust measured all bodies and all 22 grounds for
+  two grounds. The texel test (90 s) converted the same texels for each of 162 bodies. Loading files is under a second.
+* **Done, test file only.** (1) A colour is converted once and compared many times; the close share counts each distinct graded colour
+  of a body once, with its area. (2) `Memo`: margins and bodies are kept per light, keyed on every field of the unit light, the ground light,
+  the grade and the haze on each side, never on a preset name. A haze of amount 0 drops its colour. (3) The triangles with their
+  texture colour are read once; the island behind a silhouette too. (4) The dust test measures only the grounds under that dust. (5) `par_map`:
+  bodies and grounds on all cores, so that a filtered run gains too. The 5th percentile no longer sorts.
+* **After.** 13 s, 87 s of processor time; held to four logical processors with four test threads 17 to 34 s, by how busy the machine was.
+  Peak memory 563 -> 395 MiB (453 on four). One test alone: structure shadow 26 -> 1.6 s, tiers 191 -> 57 s of processor time, texel noise
+  86 -> 2 to 3 s. `the_rifleman_has_room_on_cracked_earth` was 0.1 s and still is: in a filtered run its time is the compile.
+* **Proof.** All 939 printed lines are byte-identical to those of before (sorted, without libtest's own times and its "over 60 seconds" lines),
+  26 passed and 8 ignored both times. Mutations: margins keyed without the lights (the grade only, one per preset): 6 tests fail, the dimmed ones
+  among them; without the ground light, or with the grounds lit by the unit light: the structure shadow test fails; bodies without the light: 6 fail.
+  The key of the ground light is held by a new assertion in the structure shadow test (the same unit light over two ground lights).
+* **Not done.** The time in CI is not known yet; `scripts/test-costs.tsv` still has the old one. A CI group of its own is not needed.
