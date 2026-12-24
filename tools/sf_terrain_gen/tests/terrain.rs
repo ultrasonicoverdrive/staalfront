@@ -210,19 +210,19 @@ fn config_checks_reject_bad_values() {
         ("edge_mm: 22", "edge_mm: 61"),
         ("gap_mm: 30", "gap_mm: 7"),
         ("joint_mm: 14", "joint_mm: 3"),
-        ("two_boards_pct: 55", "two_boards_pct: 101"),
+        ("jointed_pct: 45", "jointed_pct: 101"),
         ("step_pct: 26", "step_pct: 31"),
         ("relief_mm: 34", "relief_mm: 0"),
-        ("tone_pct: 80", "tone_pct: 201"),
-        ("grain_pct: 130", "grain_pct: 201"),
+        ("tone_pct: 70", "tone_pct: 201"),
+        ("grain_pct: 120", "grain_pct: 201"),
         ("grey_pct: 70", "grey_pct: 101"),
-        ("damp_pct: 40", "damp_pct: 101"),
-        ("stain_pct: 55", "stain_pct: 101"),
+        ("damp_pct: 35", "damp_pct: 101"),
+        ("stain_pct: 45", "stain_pct: 101"),
         ("nail_mm: 11", "nail_mm: 3"),
         ("gap_floor_pct: 8", "gap_floor_pct: 101"),
         (
-            "ramp: [(52, 24, 18), (84, 38, 26), (112, 56, 38), (140, 82, 58)]",
-            "ramp: [(52, 24, 18)]",
+            "ramp: [(70, 58, 50), (118, 106, 94), (160, 148, 134), (196, 188, 176)]",
+            "ramp: [(70, 58, 50)]",
         ),
     ] {
         let e = bad(from, to);
@@ -1343,33 +1343,57 @@ fn the_shipped_deck_is_pinned() {
         (d.width_var_pct, d.edge_mm, d.gap_mm, d.joint_mm),
         (70, 22, 30, 14)
     );
-    assert_eq!((d.two_boards_pct, d.step_pct, d.relief_mm), (55, 26, 34));
+    assert_eq!((d.jointed_pct, d.step_pct, d.relief_mm), (45, 26, 34));
     assert_eq!(
         d.ramp,
-        [[52, 24, 18], [84, 38, 26], [112, 56, 38], [140, 82, 58]]
+        [
+            [70, 58, 50],
+            [118, 106, 94],
+            [160, 148, 134],
+            [196, 188, 176]
+        ]
     );
-    assert_eq!((d.tone_pct, d.grain_pct), (80, 130));
-    assert_eq!((d.grey, d.grey_pct), ([112, 100, 84], 70));
-    assert_eq!((d.damp_pct, d.stain_pct, d.gap_floor_pct), (40, 55, 8));
-    assert_eq!((d.nail_mm, d.nail_color), (11, [36, 30, 30]));
-    assert_eq!((d.grade.mean, d.grade.contrast), ([88, 40, 30], 13));
+    assert_eq!((d.tone_pct, d.grain_pct), (70, 120));
+    assert_eq!((d.grey, d.grey_pct), ([142, 146, 148], 70));
+    assert_eq!((d.damp_pct, d.stain_pct, d.gap_floor_pct), (35, 45, 8));
+    assert_eq!((d.nail_mm, d.nail_color), (11, [44, 36, 32]));
+    assert_eq!((d.grade.mean, d.grade.contrast), ([192, 182, 167], 20));
 }
 
-/// The deck has the colour the bridge has had since join J3b, repeats without a seam, and its normals are no needles.
+/// The deck is weathered timber, grey with a little brown in it: no plank of it has the hue of the red or the vermilion
+/// player. (How far it stays from them and from the other grounds as drawn: `terrain_readability.rs`.) It repeats without a
+/// seam, its normals are no needles, and the alpha of `nr` holds the middle of each plank.
 #[test]
-fn the_deck_is_the_red_brown_timber_it_was() {
+fn the_deck_is_weathered_timber() {
     let t = deck();
     let (mean, _) = means(&t.albedo);
-    for (got, want) in mean.into_iter().zip([88u8, 40, 30]) {
+    for (got, want) in mean.into_iter().zip([192u8, 182, 167]) {
         assert!(got.abs_diff(want) <= 1, "{mean:?}");
     }
+    let (n, mut middles) = (t.nr.w, Vec::new());
+    for y in 0..n {
+        let sum = (0..n).fold([0u32; 3], |s, x| {
+            let p = t.albedo.get(x, y);
+            std::array::from_fn(|k| s[k] + u32::from(p[k]))
+        });
+        // Red over blue by a fifth of the light at most; the player's red is 214 to 40.
+        assert!(sum[0] * 4 <= sum[2] * 5, "row {y}: {sum:?}");
+        let a = t.nr.get(0, y)[3];
+        assert!((0..n).all(|x| t.nr.get(x, y)[3] == a), "row {y}");
+        if middles.last() != Some(&a) {
+            middles.push(a);
+        }
+        // No plank is wider than an eighth of the tile.
+        let at = (y * 255 / n) as u8;
+        assert!(a.abs_diff(at) <= 16, "row {y}: middle {a}");
+    }
+    assert!(middles.is_sorted() && middles.len() == 14, "{middles:?}");
     for (what, img, chans) in [("albedo", &t.albedo, 4), ("nr", &t.nr, 3)] {
         println!("deck {what}: {:?}", seam_steps(img));
         if let Err(e) = tiles_cleanly(img, chans) {
             panic!("deck {what}: {e}");
         }
     }
-    assert!(t.nr.rgba.chunks_exact(4).all(|p| p[3] == 0));
     // No needles: mean tilt as in `normals_are_not_needles`; the plank edges may be steeper than the other tiles' texels.
     let n = (t.nr.rgba.len() / 4) as i64;
     let tilts = t.nr.rgba.chunks_exact(4).map(tilt_of);
@@ -1384,8 +1408,8 @@ fn row_height(img: &Image, y: u32) -> u32 {
     (0..img.w).map(|x| u32::from(img.get(x, y)[3])).sum::<u32>() / img.w
 }
 
-/// The engine moves every other tile along the planks by whole joists. That cuts no board, because the tile begins and ends in a
-/// gap, and the nails of all rows stay in line: moved by a joist, the places of the nails are nail places again.
+/// The engine moves every next tile along the planks by whole joists and turns its rows about. That cuts no board, because the tile
+/// begins and ends in a gap, and the nails of all rows stay in line: moved by a joist, the places of the nails are nail places again.
 #[test]
 fn a_tile_of_planks_may_be_moved_by_a_joist() {
     let img = &deck().albedo;

@@ -288,8 +288,8 @@ pub struct DeckCfg {
     pub edge_mm: u32,
     pub gap_mm: u32,
     pub joint_mm: u32,
-    /// Share of the rows with two boards a tile, percent; the others have one.
-    pub two_boards_pct: u32,
+    /// Share of the planks with a joint in the tile, percent; the others run on.
+    pub jointed_pct: u32,
     /// How unequally high the boards lie, percent of the relief, and the relief, mm.
     pub step_pct: u32,
     pub relief_mm: u32,
@@ -319,7 +319,7 @@ impl DeckCfg {
             ("edge_mm", self.edge_mm, 0, 60),
             ("gap_mm", self.gap_mm, 8, 80),
             ("joint_mm", self.joint_mm, 4, 80),
-            ("two_boards_pct", self.two_boards_pct, 0, 100),
+            ("jointed_pct", self.jointed_pct, 0, 100),
             // With the rounding, the grain and a nail a board stays under the full height.
             ("step_pct", self.step_pct, 0, 30),
             ("relief_mm", self.relief_mm, 1, 100),

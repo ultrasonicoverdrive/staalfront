@@ -137,18 +137,20 @@
         prints: (count: 22, depth_mm: 20),
         roots: (count: 16, length_mm: 620, width_mm: 12, color: (74, 54, 36)),
     ),
-    // The deck of a bridge (WP11.18c4, tools/sf_terrain_gen/src/deck.rs): red-brown planks of 18 to 40 cm with open gaps, two
-    // nails on every joist (one a metre) and boards that meet on a joist. The mean is the colour the deck has had since join
-    // J3b: the painted vehicles are measured against it. The worn lanes and the side beam are the shader's (terrain_look.ron
-    // `deck`), because they follow the bridge and not the tile.
+    // The deck of a bridge (WP11.18c4, tools/sf_terrain_gen/src/deck.rs): long planks of 18 to 40 cm with open gaps and two nails
+    // on every joist (one a metre); `jointed_pct` of them have a joint in the tile, on a joist. Weathered timber, grey-brown and
+    // bleached: as dark as earth it lies on the hulls of Meridian (under 3 dE from them at sRGB 60 to 120), and a red-brown one has
+    // the hue of a team. This light it is 26 dE from every unit, 31 from every stripe and 17 from the rock, its nearest ground.
+    // The worn lanes, the side beam and the tone of each plank are the shader's (terrain_look.ron `deck`), because they follow
+    // the bridge and not the tile.
     deck: (
         name: "deck", seed: 1904,
-        planks: 14, width_var_pct: 70, edge_mm: 22, gap_mm: 30, joint_mm: 14, two_boards_pct: 55,
+        planks: 14, width_var_pct: 70, edge_mm: 22, gap_mm: 30, joint_mm: 14, jointed_pct: 45,
         step_pct: 26, relief_mm: 34,
-        ramp: [(52, 24, 18), (84, 38, 26), (112, 56, 38), (140, 82, 58)], tone_pct: 80, grain_pct: 130,
-        grey: (112, 100, 84), grey_pct: 70, damp_pct: 40, stain_pct: 55,
-        nail_mm: 11, nail_color: (36, 30, 30), gap_floor_pct: 8,
-        grade: (mean: (88, 40, 30), contrast: 13),
+        ramp: [(70, 58, 50), (118, 106, 94), (160, 148, 134), (196, 188, 176)], tone_pct: 70, grain_pct: 120,
+        grey: (142, 146, 148), grey_pct: 70, damp_pct: 35, stain_pct: 45,
+        nail_mm: 11, nail_color: (44, 36, 32), gap_floor_pct: 8,
+        grade: (mean: (192, 182, 167), contrast: 20),
     ),
     // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
     // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's

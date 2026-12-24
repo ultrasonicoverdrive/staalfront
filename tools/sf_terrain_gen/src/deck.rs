@@ -1,8 +1,10 @@
-//! The deck of a bridge (WP11.18c4): planks of unequal width side by side along the texel rows, each one or two boards a
-//! tile long that meet on a joist, with open gaps, worn grain, damp blotches and two nails a joist.
+//! The deck of a bridge (WP11.18c4): planks of unequal width side by side along the texel rows, long ones; some have a joint
+//! in the tile, always on a joist. Open gaps, worn grain, damp blotches and two nails a joist.
 //!
 //! The rows of planks begin at the edge of the tile and the joists stand at the same places in every row, so the engine may
-//! move every other tile along the planks by whole joists: no board is cut and the tile does not show as a grid.
+//! move every next tile along the planks by whole joists and turn its rows about: no board is cut and the tile does not show
+//! as a grid. The alpha of `nr` says where the middle of the plank lies across the tile (0 to 1), so that the engine can give
+//! each plank a tone by its place in the world.
 //!
 //! Integer only, drawn at twice its side and averaged down in linear light, like the other grounds (`ore.rs`). Lengths are
 //! micrometres unless a name says otherwise, shares are Q12.
@@ -44,8 +46,8 @@ fn draw(seed: u32, i: i64, k: i32) -> i64 {
 struct Planks {
     /// Where they begin, and the end of the last.
     edges: Vec<i64>,
-    /// The joist of the first joint of each, and of the second if it has one.
-    joints: Vec<(i64, Option<i64>)>,
+    /// The joist on which two boards meet, in the planks that have a joint in the tile.
+    joints: Vec<Option<i64>>,
 }
 
 impl Planks {
@@ -61,9 +63,8 @@ impl Planks {
             edges: ends.iter().map(|e| e * side / all).collect(),
             joints: (0..n)
                 .map(|i| {
-                    let first = draw(cfg.seed, i, 1) * JOISTS / ONE;
-                    let two = draw(cfg.seed, i, 2) < pct(i64::from(cfg.two_boards_pct));
-                    (first, two.then_some((first + JOISTS / 2) % JOISTS))
+                    let has = draw(cfg.seed, i, 2) < pct(i64::from(cfg.jointed_pct));
+                    has.then_some(draw(cfg.seed, i, 1) * JOISTS / ONE)
                 })
                 .collect(),
         }
@@ -78,11 +79,11 @@ fn nails(cfg: &DeckCfg, planks: &Planks, m: i64, side: i64) -> (Vec<i64>, Vec<i6
     let joist = side / JOISTS;
     let streak = 160_000 * m / side;
     let texel = side / m;
-    for (p, &(first, second)) in planks.joints.iter().enumerate() {
+    for (p, &joint) in planks.joints.iter().enumerate() {
         let (lo, hi) = (planks.edges[p], planks.edges[p + 1]);
         for q in 0..JOISTS {
             // Where two boards meet each has its own nails.
-            let ends: &[i64] = if q == first || Some(q) == second {
+            let ends: &[i64] = if joint == Some(q) {
                 &[-42_000, 42_000]
             } else {
                 &[0]
@@ -153,19 +154,16 @@ pub fn build(config: &Config) -> Tile {
         let (along, across) = ((2 * x + 1) * side / (2 * m), (2 * y + 1) * side / (2 * m));
         let p = planks.edges.partition_point(|&e| e <= across) - 1;
         let (lo, hi) = (planks.edges[p], planks.edges[p + 1]);
-        let (first, second) = planks.joints[p];
         // The edge of a plank is not planed.
         let wander =
             (noise(3, x, y, 8, 2 * cfg.planks as i32, 2) - HALF) * i64::from(cfg.edge_mm) * 1000
                 / ONE;
         let to_edge = (across - lo).min(hi - across) + wander;
-        let to_joint = |q: i64| {
+        let to_joint = planks.joints[p].map_or(side, |q| {
             let d = (along - q * joist - joist / 2).abs();
             d.min(side - d)
-        };
-        let to_joint = to_joint(first).min(second.map_or(i64::MAX, to_joint));
-        let past = (along - first * joist - joist / 2).rem_euclid(side);
-        let board = 2 * p as i64 + i64::from(second.is_some() && past >= side / 2);
+        });
+        let board = p as i64;
         let own = |k| draw(cfg.seed, 100 + board, k);
         let (tone, level, hue) = (own(0), own(1), own(2));
 
@@ -179,7 +177,7 @@ pub fn build(config: &Config) -> Tile {
             step(0, 30_000, to_edge - gap),
             step(-5_000, 20_000, to_joint),
         );
-        // The grain runs along the plank, and every board was cut from another place.
+        // The grain runs along the plank, and every plank was cut from another tree.
         let grain = i64::from(fbm3(
             cfg.seed ^ 0x505,
             lattice(x, 5) + ((board * 313) << 3) as i32,
@@ -208,7 +206,7 @@ pub fn build(config: &Config) -> Tile {
             * (ramp.len() as i64 - 1);
         let k = ((t >> 12) as usize).min(ramp.len() - 2);
         let mut c = mix(ramp[k], ramp[k + 1], t - ((k as i64) << 12));
-        // Some boards have gone grey.
+        // Some planks have gone grey.
         c = mix(
             c,
             grey,
@@ -257,7 +255,10 @@ pub fn build(config: &Config) -> Tile {
             let byte = |v: i64| (v / four * 255 / ONE).clamp(0, 255) as u8;
             let slope = |v: i64| (128 + v / four * 127 / ONE).clamp(1, 255) as u8;
             albedo.set(x, y, [0, 0, 0, byte(h)]);
-            nr.set(x, y, [slope(nx), slope(nz), byte(ro), 0]);
+            let across = (2 * i64::from(y * SS) + 1) * side / (2 * m);
+            let p = planks.edges.partition_point(|&e| e <= across) - 1;
+            let middle = (planks.edges[p] + planks.edges[p + 1]) * 255 / (2 * side);
+            nr.set(x, y, [slope(nx), slope(nz), byte(ro), middle as u8]);
         }
     }
     grade(&mut cols, cfg.grade.mean, cfg.grade.contrast);
