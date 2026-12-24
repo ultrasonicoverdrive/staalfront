@@ -486,10 +486,50 @@ fn the_shipped_terrain_colours_are_pinned() {
     );
     let e = looks.edge;
     assert_eq!((e.ramp_m, e.wobble_m), (2.0, 0.7));
-    assert_eq!((e.shore, e.shore_amount), ([0.34, 0.42, 0.40], 0.30));
+    // The foam and the two sides of a shore (WP11.18c4); it was a light rim of 0.30 all along.
+    assert_eq!((e.shore, e.shore_amount), ([0.34, 0.42, 0.40], 0.58));
+    assert_eq!(
+        e.bank,
+        Some(Bank {
+            color: [0.036, 0.027, 0.017],
+            amount: 0.80,
+            roughness: 0.38,
+            shallow: [0.060, 0.088, 0.066],
+            shallow_amount: 0.55,
+            foam_share: 0.58,
+            foam_m: 0.21,
+            foam_off_m: 0.22,
+            ragged_m: 0.45,
+        })
+    );
     assert_eq!(looks.get("grass").unwrap().pattern, Pattern::Noise);
     assert_eq!(looks.get("water").unwrap().pattern, Pattern::Ripples);
     assert_eq!(looks.get("rock").unwrap().pattern, Pattern::Cracks);
+}
+
+/// WP11.18c4: a number of the bank out of its range is refused by name.
+#[test]
+fn a_wrong_number_of_the_bank_is_refused() {
+    let text = EMBEDDED_TERRAIN_LOOK.replace("\r\n", "\n");
+    let at = text.find("        bank: (").unwrap();
+    let (before, bank) = text.split_at(at);
+    for (from, to) in [
+        ("color: (0.036", "color: (1.1"),
+        ("amount: 0.80", "amount: 1.1"),
+        ("roughness: 0.38", "roughness: 0.03"),
+        ("shallow: (0.060", "shallow: (-0.1"),
+        ("shallow_amount: 0.55", "shallow_amount: 1.1"),
+        ("foam_share: 0.58", "foam_share: 1.1"),
+        ("foam_m: 0.21", "foam_m: 0.0"),
+        ("foam_off_m: 0.22", "foam_off_m: 0.9"),
+        ("ragged_m: 0.45", "ragged_m: 1.1"),
+    ] {
+        assert!(bank.contains(from), "{from}");
+        let bad = format!("{before}{}", bank.replacen(from, to, 1));
+        let e = TerrainLooks::from_ron(&bad).expect_err(to);
+        let key = to.split(':').next().unwrap();
+        assert!(e.0.contains(&format!("edge.bank.{key} ")), "{to}: {e}");
+    }
 }
 
 /// WP11.11j1: the shipped `splat` block in `terrain_look.ron` is pinned.
@@ -533,19 +573,34 @@ fn the_shipped_splat_look_is_pinned() {
     );
     assert_eq!(s.mud_sheen, [0.55, 0.36, 0.22]);
     assert_eq!(
+        s.ruts,
+        Ruts {
+            gauge_m: 2.1,
+            band_m: 0.48,
+            rim_m: 0.42,
+            slope: 0.50,
+            dark: 0.40,
+            roughness: 0.60,
+            broken: 0.6,
+            water: 0.55,
+        }
+    );
+    // A track runs on from a road: the same gauge.
+    assert_eq!(s.ruts.gauge_m, looks.road().unwrap().lanes.gauge_m);
+    assert_eq!(
         s.puddles,
         Puddles {
             cell_m: 6.0,
-            share: 0.6,
+            share: 0.54,
             wear_from: 0.18,
             wear_full: 0.32,
             half_min_m: 0.5,
             half_max_m: 0.95,
             width: 0.6,
             low_pull: 0.35,
-            tint: [0.32, 0.30, 0.30],
+            tint: [0.35, 0.31, 0.30],
             roughness: 0.10,
-            sheen: [4.60, 4.60, 4.70],
+            sheen: [4.90, 4.60, 4.10],
             rim: 0.80,
         }
     );

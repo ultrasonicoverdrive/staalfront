@@ -124,11 +124,127 @@ impl Cells<'_> {
     }
 }
 
+/// Which way the bridges of type `id` run: for every cell of the layer whether its bridge runs along x, `None` where there is
+/// none. Cells that touch are one bridge and get one answer: it runs from where its line goes on (`joined`), so across it lie
+/// more sides that border on something else.
+pub fn decks(layer: &TerrainLayer, id: u8, joined: &[u8]) -> Vec<Option<bool>> {
+    let (w, h) = (layer.width() as i32, layer.height() as i32);
+    let mut along = vec![None; (w * h) as usize];
+    let at = |x: i32, y: i32| {
+        (x >= 0 && y >= 0)
+            .then(|| layer.get(x as u32, y as u32))
+            .flatten()
+    };
+    for first in 0..w * h {
+        if along[first as usize].is_some() || at(first % w, first / w) != Some(id) {
+            continue;
+        }
+        along[first as usize] = Some(true);
+        let mut cells = vec![first];
+        // Sides towards x and towards y that border on something else.
+        let mut off = [0u32; 2];
+        let mut next = 0;
+        while let Some(&c) = cells.get(next) {
+            next += 1;
+            let (x, y) = (c % w, c / w);
+            for (axis, dx, dy) in [(0, -1, 0), (0, 1, 0), (1, 0, -1), (1, 0, 1)] {
+                let there = at(x + dx, y + dy);
+                if there == Some(id) {
+                    let n = (y + dy) * w + x + dx;
+                    if along[n as usize].is_none() {
+                        along[n as usize] = Some(true);
+                        cells.push(n);
+                    }
+                } else if !there.is_some_and(|t| joined.contains(&t)) {
+                    off[axis] += 1;
+                }
+            }
+        }
+        let along_x = off[1] >= off[0];
+        for c in cells {
+            along[c as usize] = Some(along_x);
+        }
+    }
+    along
+}
+
+/// The lanes over the bridges of type `id`: they lie exactly along it and fill its width, whatever the road before it does.
+fn deck_lanes(layer: &TerrainLayer, id: u8, road: u8, lanes: &Lanes, rgba: &mut [u8]) {
+    let along = decks(layer, id, &[road]);
+    let (w, h) = (layer.width() as i32, layer.height() as i32);
+    let is = |x: i32, y: i32| {
+        (0..w).contains(&x) && (0..h).contains(&y) && along[(y * w + x) as usize].is_some()
+    };
+    let cell = CELL as i32;
+    for (i, along_x) in along.iter().enumerate() {
+        let Some(along_x) = *along_x else { continue };
+        let (cx, cy) = (i as i32 % w, i as i32 / w);
+        let (sx, sy) = if along_x { (0, 1) } else { (1, 0) };
+        // The cells of the bridge beside this one, on one side.
+        let beside = |way: i32| {
+            (0..w.max(h))
+                .take_while(|k| is(cx + sx * (k + 1) * way, cy + sy * (k + 1) * way))
+                .count() as f32
+        };
+        let (before, after) = (beside(-1), beside(1));
+        let wide = (before + 1.0 + after) * CELL;
+        for t in 0..cell * cell {
+            let (tx, ty) = (t % cell, t / cell);
+            let in_cell = (if along_x { ty } else { tx }) as f32 + 0.5;
+            let off = before * CELL + in_cell - wide / 2.0;
+            let (x, y) = (cx * cell + tx, cy * cell + ty);
+            let to = ((y * w * cell + x) * 4) as usize;
+            rgba[to..to + 4].copy_from_slice(&texel(
+                [x as f32 + 0.5, y as f32 + 0.5],
+                [sx as f32, sy as f32],
+                off,
+                wide,
+                1.0,
+                wide / 2.0 - off.abs(),
+                lanes,
+            ));
+        }
+    }
+}
+
+/// One texel: at `p`, `off` metres along `n` from the middle of a road `wide` metres across. `there` is how much of its lanes
+/// there is at all, `edge` how far the place lies inside its edge.
+fn texel(
+    p: [f32; 2],
+    n: [f32; 2],
+    off: f32,
+    wide: f32,
+    there: f32,
+    edge: f32,
+    lanes: &Lanes,
+) -> [u8; 4] {
+    // Lanes side by side fill the width.
+    let count = (wide / lanes.lane_m).round().max(1.0);
+    let pitch = wide / count;
+    let from_mid = (off + wide / 2.0).rem_euclid(pitch) - pitch / 2.0;
+    let way = if from_mid < 0.0 { -1.0 } else { 1.0 };
+    // The bands wander a little and are worn away here and there.
+    let wander = value_noise(p[0] * 0.31 + 3.0, p[1] * 0.31 + 47.0) - 0.5;
+    let gone = (value_noise(p[0] * 0.23 + 71.0, p[1] * 0.23 + 9.0) - 0.45) / 0.4;
+    let gone = gone.clamp(0.0, 1.0);
+    let left = 1.0 - lanes.broken * gone * gone * (3.0 - 2.0 * gone);
+    let lane = (from_mid.abs() + lanes.wobble_m * wander).max(0.0);
+    let lane = LANE_M + (lane.min(LANE_M) - LANE_M) * there;
+    let length = way * there * (LANE_WORN + (1.0 - LANE_WORN) * left);
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [
+        byte(edge / (2.0 * EDGE_M) + 0.5),
+        byte(lane / LANE_M),
+        byte(n[0] * length * 0.5 + 0.5),
+        byte(n[1] * length * 0.5 + 0.5),
+    ]
+}
+
 /// Draw the map of the roads: `road` is the type drawn as a road, `joins` the types its line runs on over (a bridge),
-/// `lanes` about how wide one lane is, how far its bands wander and how much of them is gone in places. `None` when the
-/// map has no road.
+/// `lanes` about how wide one lane is, how far its bands wander and how much of them is gone in places. A bridge has its own
+/// lanes ([`deck_lanes`]). `None` when the map has neither.
 pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Option<RoadMap> {
-    if !layer.ids().contains(&road) {
+    if !layer.ids().iter().any(|i| *i == road || joins.contains(i)) {
         return None;
     }
     let mut line = vec![road];
@@ -226,16 +342,6 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Opt
         ];
         let half = wide[i] / 2.0;
         let cell = cells.inside(p);
-        // Lanes side by side fill the width.
-        let count = (wide[i] / lanes.lane_m).round().max(1.0);
-        let pitch = wide[i] / count;
-        let from_mid = (off + half).rem_euclid(pitch) - pitch / 2.0;
-        let way = if from_mid < 0.0 { -1.0 } else { 1.0 };
-        // The bands wander a little and are worn away here and there.
-        let wander = value_noise(p[0] * 0.31 + 3.0, p[1] * 0.31 + 47.0) - 0.5;
-        let gone = (value_noise(p[0] * 0.23 + 71.0, p[1] * 0.23 + 9.0) - 0.45) / 0.4;
-        let gone = gone.clamp(0.0, 1.0);
-        let left = 1.0 - lanes.broken * gone * gone * (3.0 - 2.0 * gone);
         // How much of them there is at all, by the distance to the nearest place without a direction.
         let (x, y) = (i as i32 % width as i32, i as i32 / width as i32);
         let near_open = (-CROSSING_M..=CROSSING_M)
@@ -252,16 +358,10 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Opt
         // Without a direction there is no line to keep to: the edge is that of the cells.
         let line = (half - off.abs()).clamp(cell - IN_M, cell + OUT_M);
         let edge = cell + (line - cell) * there;
-        let lane = (from_mid.abs() + lanes.wobble_m * wander).max(0.0);
-        let lane = LANE_M + (lane.min(LANE_M) - LANE_M) * there;
-        let length = way * there * (LANE_WORN + (1.0 - LANE_WORN) * left);
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        rgba[i * 4..i * 4 + 4].copy_from_slice(&[
-            byte(edge / (2.0 * EDGE_M) + 0.5),
-            byte(lane / LANE_M),
-            byte(n[0] * length * 0.5 + 0.5),
-            byte(n[1] * length * 0.5 + 0.5),
-        ]);
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&texel(p, n, off, wide[i], there, edge, lanes));
+    }
+    for &id in joins {
+        deck_lanes(layer, id, road, lanes, &mut rgba);
     }
     Some(RoadMap {
         width,

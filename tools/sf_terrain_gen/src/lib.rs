@@ -9,12 +9,14 @@
 //!   height), B = roughness, A = metal (0).
 //! * `ore_albedo.png`, `ore_nr.png` (WP11.11j4a, `ore.rs`): the ore ground, packed the same way with a
 //!   rank per stone in the alpha of `ore_nr.png`.
+//! * `deck_albedo.png`, `deck_nr.png` (WP11.18c4, `deck.rs`): the planks of a bridge.
 //! * `splat_manifest.ron`: the layers by name, their files and measured mean colours.
 //! * `assets/terrain/tufts/tufts.png` and `tufts_manifest.ron` (r2): the tuft card atlas.
 //!
 //! Every number lives in `assets/config/terrain_gen.ron`. Nothing is downloaded or photographed.
 
 pub mod config;
+pub mod deck;
 pub mod field;
 pub mod layers;
 pub mod light;
@@ -38,15 +40,21 @@ pub fn render(config: &Config) -> Vec<Tile> {
 }
 
 /// The files of `assets/terrain/splat`: (file name, bytes), in a fixed order.
-pub fn files_of(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> Vec<(String, Vec<u8>)> {
+pub fn files_of(
+    config: &Config,
+    tiles: &[Tile],
+    grounds: &[OreTile; 3],
+    deck: &Tile,
+) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
-    for t in tiles.iter().chain(grounds.iter().map(|g| &g.tile)) {
+    let grounds_and_deck = grounds.iter().map(|g| &g.tile).chain([deck]);
+    for t in tiles.iter().chain(grounds_and_deck) {
         out.push((manifest::albedo_file(&t.name), t.albedo.to_png()));
         out.push((manifest::nr_file(&t.name), t.nr.to_png_linear()));
     }
     out.push((
         "splat_manifest.ron".to_owned(),
-        manifest::to_ron(config, tiles, grounds).into_bytes(),
+        manifest::to_ron(config, tiles, grounds, deck).into_bytes(),
     ));
     out
 }
@@ -54,7 +62,12 @@ pub fn files_of(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> Vec<
 /// The files of the shipped config.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let config = Config::shipped();
-    files_of(&config, &render(&config), &ore::build_all(&config))
+    files_of(
+        &config,
+        &render(&config),
+        &ore::build_all(&config),
+        &deck::build(&config),
+    )
 }
 
 /// The tuft atlas of a config, tinted from its rendered tiles.
@@ -67,9 +80,10 @@ pub fn all_files(
     config: &Config,
     tiles: &[Tile],
     grounds: &[OreTile; 3],
+    deck: &Tile,
     atlas: &tufts::Atlas,
 ) -> Vec<(String, Vec<u8>)> {
-    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles, grounds)
+    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles, grounds, deck)
         .into_iter()
         .map(|(n, b)| (format!("splat/{n}"), b))
         .collect();

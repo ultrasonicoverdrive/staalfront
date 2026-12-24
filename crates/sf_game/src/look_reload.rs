@@ -210,7 +210,7 @@ impl Looks {
             Target::Decal => {
                 let look = DecalLook::parse(text)?;
                 self.decal = look.clone();
-                Ok(Change::Decal(look))
+                Ok(Change::Decal(Box::new(look)))
             }
             Target::Surface => {
                 let look = SurfaceLook::parse(text)?;
@@ -254,7 +254,7 @@ pub enum Change {
     Bloom(BloomLook),
     Ao(AoLook),
     Smoke(SmokeLook),
-    Decal(DecalLook),
+    Decal(Box<DecalLook>),
     Surface(SurfaceLook),
     Foliage(FoliageLook),
     Shadow(ShadowLook),
