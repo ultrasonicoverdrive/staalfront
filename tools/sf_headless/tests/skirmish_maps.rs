@@ -29,6 +29,8 @@ struct Pins {
     symmetry: Symmetry,
     /// Cells of grass, road, water, rock, ore and bridge.
     counts: [usize; 6],
+    /// FNV-1a (64 bit) over the terrain ids row by row: the counts alone stay the same when a field moves.
+    digest: u64,
     /// The construction centres of player 0 and player 1.
     centres: [(u32, u32); 2],
     crossings: &'static [&'static str],
@@ -40,6 +42,7 @@ const PINS: &[Pins] = &[
         size: (96, 96),
         symmetry: Symmetry::Rot,
         counts: [8480, 370, 0, 96, 270, 0],
+        digest: 0x7ce4_4bb0_8503_549b,
         centres: [(18, 80), (74, 12)],
         crossings: &[],
     },
@@ -48,7 +51,8 @@ const PINS: &[Pins] = &[
         size: (96, 96),
         symmetry: Symmetry::MirrorY,
         counts: [8142, 128, 0, 656, 290, 0],
-        centres: [(44, 81), (44, 11)],
+        digest: 0x18cd_5b3b_a6f9_b98d,
+        centres: [(46, 80), (46, 12)],
         crossings: &["west", "centre", "east"],
     },
     Pins {
@@ -56,6 +60,7 @@ const PINS: &[Pins] = &[
         size: (112, 112),
         symmetry: Symmetry::Rot,
         counts: [9402, 164, 2436, 64, 298, 180],
+        digest: 0xb364_d9da_eb21_7c05,
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
     },
@@ -277,6 +282,10 @@ fn the_layouts_are_pinned() {
             std::array::from_fn(|t| g.ids.iter().filter(|&&i| usize::from(i) == t).count());
         assert_eq!(counts, p.counts, "{name}: grass road water rock ore bridge");
         assert_eq!(counts.iter().sum::<usize>(), g.ids.len(), "{name}");
+        let digest = g.ids.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &i| {
+            (h ^ u64::from(i)).wrapping_mul(0x0100_0000_01b3)
+        });
+        assert_eq!(digest, p.digest, "{name}: digest 0x{digest:016x}");
         assert_eq!([g.l.centre_a, g.l.centre_b], p.centres, "{name}: centres");
         let names: Vec<&str> = g.l.crossings.iter().map(|c| c.name).collect();
         assert_eq!(names, p.crossings, "{name}: crossings");
