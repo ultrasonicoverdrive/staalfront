@@ -115,7 +115,9 @@ are not involved.
 
 Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of the look, `terrain_look.ron` `resource`; `economy.md`): the table above is the full cell.
 
-* **The minimap** (WP2.3) draws every cell in one flat colour of its type, taken from the
+* **The minimap colours.** Until WP11.17m-3 the map of the HUD drew every cell in one flat colour of its type; since then it is a radar map with
+  its own colours (`radar_look.ron`, `hud.md`, "The map") and **does not read the colours below**. They stay as the one flat colour that stands for a
+  type, which the tests of the ground's look and of its readability measure against. They are taken from the
   same look: `minimap: (r, g, b)` if the entry names one, otherwise its base `color`. The
   look is the one source of a type's colour; the gameplay table `terrain_types.ron` has
   none. Only ore names a minimap colour, (141, 82, 36) since WP11.11j4a: the mean of the orange ground the game
@@ -138,7 +140,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   least 50) and as texture mean (more than 25). The closest are every level against the grass, 51.9
   to 53.4. For that the empty and the low levels moved off the bridge's dark red-brown. Empty is
   (102, 60, 68), a dusty rose-brown, then (116, 56, 56), (124, 66, 50) and the full ore
-  (130, 76, 44). The minimap shades the relief lightly over the colour (at most 18 % either way).
+  (130, 76, 44). 
   **Join J3b (17-12-2026):** the bridge deck in 3D is (88, 40, 30), the same red-brown timber a
   little lighter; its minimap colour stays (70, 34, 26) through the `minimap` override (within 40 of
   the deck's texture mean, `the_minimap_colour_stays_near_the_look`), because (88, 40, 30) lies under

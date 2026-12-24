@@ -5965,3 +5965,19 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   (plan 15). Mud patches are 2.26 times a disc (plan 2.5). Each is pinned at what is true. The green share of a shipped map is held to 550 permille, 600 before.
 * **Gaps.** More brown is not possible while the far mean must stay 40 RGB from the minimap colour of empty ore. The heavy tank on pure mud is still
   only 1.4 to 3.6 dE from it. The mask of a 1024 m map takes 0.7 s at load. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c1/`.
+
+### WP11.17m-3 note: the radar map (24-12-2026, `wp/11.17m-3-radar-map`)
+
+* **Done.** Package G5 of the HUD plan. The olive minimap is a radar map: dark teal glass with contour lines, water, hatched rock, orange ore, marks that differ by kind and by owner in shape as well as colour, a crisp camera
+  frame, and a beam of 6 seconds a turn that is only light and stops with the new setting "Reduce motion". The word "Dots" is a sign with a tooltip. Rules: `docs/rules/hud.md`, "The map"; look: `radar_look.ron`, which
+  reloads; pictures: `docs/screenshots/wp11.17m-3/`.
+* **Measured** (`origin/main` b21ec7ea against this branch, test profile with optimisation, GTX 1650, laptop also used by another builder). One changed cell of fog with its write into the atlas: 0.82 -> 0.18 ms; texels
+  uploaded for it: 66,564 -> at most 2,912. Painting the whole picture (128 x 128 cells): 1.1 -> 11.7 ms at 202 pixels, 13.4 at 269, 18.0 at 404; that happens at the start, and when the map's size, scale or look
+  changes, not in play. It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
+  to 0.67 -> 0.49 to 0.51 ms, no difference that can be told from the noise. Draw calls 1 -> 1. Quads of a full HUD without units on the map: 903 at 1920 x 1080.
+* **Points of the review of #319.** A mission message gives way to the selection panel during an attack in a small window. Values nobody reads any more are gone from `menu_look.ron` and `money_look.ron`. The contrast of the
+  selection ring is measured on its own line: over half of its round 3.8 to 6.3 times as light as the ground, where the old test said 7 to 12 because it took the lightest pixel of a square.
+* **The atlas could fill up.** Letters and signs of every size stayed for good, so after many windows and scales it grew. They now start over when little room is left and the window or scale changes; it stays at 1024 rows.
+* **Known.** The contour lines are made from the whole map, so near the edge of the known area they can bend round rock or water not seen yet. An alert's place on the map is a later package. A window taller than 1080 pixels
+  that is dragged to another height paints the picture anew at each step.
+* **Tests.** 13 mutations, each caught; the list is in the pull request.

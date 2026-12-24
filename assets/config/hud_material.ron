@@ -1,4 +1,4 @@
-// What the HUD is made of (WP11.17m-1, WP11.17m-2, docs/rules/hud.md, "Material"): graphite panels sunk
+// What the HUD is made of (WP11.17m-1, m-2 and m-3, docs/rules/hud.md, "Material"): graphite panels sunk
 // in a worn, riveted steel rim in the colour of the player's side. Read by sf_game::hud_material, compiled into the game, checked when it is parsed.
 // Presentation only: no checksum depends on it. Where the blocks stand and how large they are is
 // `hud.ron`; the menus have their own plates (`ui_theme.ron`).

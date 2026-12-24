@@ -24,8 +24,10 @@ rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
   WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
   **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner.
-* **HUD position** (WP11.17i part two): the last row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
+* **HUD position** (WP11.17i part two): a row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
   On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
+* **Reduce motion** (WP11.17m-3): the last row of the Accessibility page, "Off" or "On", saved as `reduce_motion` (default off; a file without it loads off, `reduce_motion_is_saved_and_an_old_file_loads_with_it_off`).
+  For now it does one thing: the beam of the radar map does not turn.
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
   Red Alert audio switch, WP11.5b). It opens from either menu and **Back** (or Esc) returns to the one it came from.
   Every change is applied at once and written to the user's settings file.
@@ -390,9 +392,9 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
 * **Restart and new games.** Home plays the replay again and it stays a replay (`ReplayRestart`, the pause menu's Restart): `options.replay` is kept.
   A match or a sandbox started from the start or pause menu of a replay session clears it, so it is a game that is played, with its input, its saves and
   no viewer's line (`a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one`).
-* **The verdict strip** is as wide as its sentence needs (the sentence at its size plus `verdict_pad` on each side, at least the width of the bar),
+* **The verdict strip** is as wide as its sentence needs (the sentence at its size plus the padding of the notice plates),
   and the sentence is made smaller only when the whole window is too narrow for it (`the_verdict_strip_fits_its_text`;
-  `docs/screenshots/wp13.2b/replay_verdict_diverged_t01200.png`). The strip height and gap and the pad are in the `replay` block of `menu_look.ron`.
+  `docs/screenshots/wp13.2b/replay_verdict_diverged_t01200.png`). The height, gap and padding of the plates are `hud.ron` (`notice`).
 * **The viewer's keys are for a replay only**: in a game that is played they do nothing, and the sim thread ignores the messages
   (`a_normal_match_ignores_speed_messages`). The pause menu opens over a replay as over a match.
 

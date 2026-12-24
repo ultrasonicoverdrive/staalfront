@@ -608,10 +608,10 @@ fn the_accessibility_page_sets_the_ui_scale_and_the_player_colours() {
     assert!(!colours[0].selected && colours[1].selected);
 }
 
-/// WP11.17i part two: "HUD position" is the last row of the accessibility page, so no row above it moves,
-/// and its two choices set `hud_edges`.
+/// The rows of the accessibility page in their order: a new one goes last, so no row above it moves. "HUD
+/// position" sets `hud_edges` (WP11.17i part two), "Reduce motion" sets `reduce_motion` (WP11.17m-3).
 #[test]
-fn the_hud_position_row_is_last_on_the_accessibility_page_and_sets_the_setting() {
+fn the_accessibility_page_has_its_rows_in_order_and_they_set_the_settings() {
     let mut m = menu();
     m.open_pause();
     click(&mut m, Item::OpenSettings);
@@ -625,7 +625,15 @@ fn the_hud_position_row_is_last_on_the_accessibility_page_and_sets_the_setting()
             _ => None,
         })
         .collect();
-    assert_eq!(labels, ["UI scale", "Player colours", "HUD position"]);
+    assert_eq!(
+        labels,
+        [
+            "UI scale",
+            "Player colours",
+            "HUD position",
+            "Reduce motion"
+        ]
+    );
     let hud = row(&a, "HUD position");
     assert_eq!(texts(hud), ["Centred", "Screen edges"]);
     assert!(hud[0].selected && !hud[1].selected);
@@ -639,6 +647,19 @@ fn the_hud_position_row_is_last_on_the_accessibility_page_and_sets_the_setting()
     assert!(!hud[0].selected && hud[1].selected);
     click(&mut m, Item::SetHudEdges(false));
     assert!(!m.settings().hud_edges);
+    let motion = row(&a, "Reduce motion");
+    assert_eq!(texts(motion), ["Off", "On"]);
+    assert!(motion[0].selected && !motion[1].selected);
+    assert_eq!(
+        click(&mut m, Item::SetReduceMotion(true)),
+        [Outcome::Changed(Change::ReduceMotion)]
+    );
+    assert!(m.settings().reduce_motion);
+    let a = model(&m);
+    let motion = row(&a, "Reduce motion");
+    assert!(!motion[0].selected && motion[1].selected);
+    click(&mut m, Item::SetReduceMotion(false));
+    assert!(!m.settings().reduce_motion);
 }
 
 /// All the rows of the key list, from every page.

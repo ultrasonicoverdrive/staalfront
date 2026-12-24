@@ -19,7 +19,7 @@ struct Screen {
 // One box (`sf_ui::plate::BoxParams`): sizes in pixels, colours packed sRGB
 // RGBA8 (red lowest).
 struct BoxParams {
-    // x, y, w, h.
+    // x, y, w, h. (The radar map uses this and `shape` in its own way, see `fs_main`.)
     rect: vec4<f32>,
     // Corner radius, how much stronger the light on a rivet is, unused, one
     // logical pixel.
@@ -82,7 +82,7 @@ struct VertexIn {
     // In texels of the bound texture (of a picture's layer for mode 3).
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
-    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture
+    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map
     // (`Texture::mode`); y, z, w: the number of the box or the layer, lowest byte first.
     @location(3) mode: vec4<u32>,
 };
@@ -385,6 +385,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
     // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
     let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
+    if (in.mode == 4u) {
+        // The radar map with its beam. Of the box: `shape` = the reach in pixels, where the beam stands (a
+        // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
+        // map was never seen (there the picture's alpha is 0).
+        let b = boxes[in.index];
+        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5;
+        let r = length(p);
+        let behind = fract(b.shape.y - atan2(p.x, -p.y) / 6.2831853);
+        let k = max(1.0 - behind / max(b.shape.z, 1.0e-4), 0.0);
+        // The beam itself, a pixel wide on both sides of the angle.
+        let off = min(behind, 1.0 - behind) * 6.2831853 * r;
+        let light = max(k * k, 1.6 * clamp(1.1 - off, 0.0, 1.0)) * clamp(b.shape.x - r, 0.0, 1.0);
+        let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
+        // Light on glass: it never darkens.
+        return vec4<f32>(colour.rgb + in.color.rgb * a * (1.0 - colour.rgb), 1.0);
+    }
     if (in.mode == 2u) {
         var c = box_colour(boxes[in.index], in.clip.xy);
         if (screen.srgb_target > 0.5) {

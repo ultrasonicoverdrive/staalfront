@@ -41,8 +41,9 @@
 
     // The words of the blocks themselves (the build deck's words are `sidebar.ron`).
     words: (
-        // The label of the toggle over the map; its foot is lit while the dots show.
-        dots: "Dots",
+        // The tooltip of the toggle over the map, while the marks show and while they do not.
+        marks_hide: "Hide units and structures",
+        marks_show: "Show units and structures",
         // The header of the selection slot: "3 selected", or "inspecting" for an enemy unit.
         selected: "selected",
         inspecting: "inspecting",
@@ -103,7 +104,7 @@
         // The map and, beside it, the power gauge, both `pad_px` inside the block; the dots toggle over
         // the map's corner. The gauge: the bolt on top, the segments, and what is used over what is made.
         minimap: (
-            pad_px: 9, map_px: 202, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12,
+            pad_px: 9, map_px: 202, toggle_px: (26, 26), toggle_at_px: 4, toggle_sign_px: 18,
             gauge_gap_px: 7, gauge_px: 37, bolt_px: 18, segments: 20, side_px: 7, text_px: 14,
         ),
         // The control groups, on top of the map block: how much of the mount shows, its distance from the
@@ -197,7 +198,7 @@
         // The map and, beside it, the power gauge, both `pad_px` inside the block; the dots toggle over
         // the map's corner. The gauge: the bolt on top, the segments, and what is used over what is made.
         minimap: (
-            pad_px: 7, map_px: 150, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12,
+            pad_px: 7, map_px: 150, toggle_px: (24, 24), toggle_at_px: 3, toggle_sign_px: 16,
             gauge_gap_px: 4, gauge_px: 26, bolt_px: 14, segments: 14, side_px: 5, text_px: 12,
         ),
         // The control groups, on top of the map block: how much of the mount shows, its distance from the

@@ -1,8 +1,7 @@
 //! What harvesting costs the picture of the ore (WP7.2), the gap WP7.1 left open: the ore the
 //! harvesters take changes the fill level of cells, and every change the picture shows is an upload
-//! of the minimap (since WP11.17g: `Ui::set_minimap_image` writes the image into its atlas slot and
-//! the next render uploads that slot, 258 x 258 texels; before WP1.16a each upload also made a
-//! texture and a bind group).
+//! of the minimap (since WP11.17m-3 of the texels round the changed cells: `Ui::write_minimap`; the whole
+//! picture after a new window size).
 //!
 //! `harvesting_makes_few_uploads` counts, for a world with `N` harvesters over a few minutes of
 //! game time, in how many ticks some cell crossed a level (each such tick is one upload in the
@@ -152,15 +151,26 @@ fn measure_minimap_upload() {
     let mut r = Renderer::headless(960, 540, &GpuOptions::software())
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     println!("adapter: {}", r.adapter_summary());
-    let minimap = Minimap::bake(&map, 256);
+    let look = sf_game::radar_look::shipped();
+    let mut minimap = Minimap::new(&map, look);
+    minimap.fit(look, (200.0, 200.0), 1.0);
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
     let mut ui = sf_ui::Ui::new(sf_ui::UiConfig::default());
     ui.reserve_atlas_height(1024);
-    // One frame of an empty UI, with or without writing the minimap image first; returns the texels
-    // the frame uploaded.
+    let field: Vec<(u32, u32)> = {
+        let mut view = OreView::new(&TerrainLooks::embedded());
+        let changes = view.changes(&SimSnapshot::capture(&world_with_harvesters(&map, 0)));
+        changes.iter().map(|&(x, y, _)| (x, y)).collect()
+    };
+    // One frame of an empty UI, with or without a change of one ore cell first; returns the texels the
+    // frame uploaded.
+    let mut full = false;
     let mut frame = |r: &mut Renderer, write: bool| {
         if write {
-            assert!(ui.set_minimap_image(minimap.image()));
+            full = !full;
+            let (x, y) = field[0];
+            minimap.set_ore(&[(x, y, f32::from(u8::from(full)))]);
+            assert!(ui.write_minimap(&mut minimap));
         }
         ui.begin_frame(sf_ui::UiInput::default(), (960, 540), 1.0);
         ui.end_frame();
@@ -190,11 +200,11 @@ fn measure_minimap_upload() {
         times[i] = started.elapsed().as_secs_f64() * 1e6 / f64::from(n);
     }
     println!(
-        "one minimap upload (256 x 256 image, {texels} texels into the atlas slot): a frame with it \
+        "one ore cell on the map (200 x 200 picture, {texels} texels uploaded): a frame with it \
          {:.1} microseconds, without it {:.1}, so about {:.1} for the upload",
         times[0],
         times[1],
         times[0] - times[1]
     );
-    assert_eq!(texels, 258 * 258);
+    assert!(texels > 0 && texels < 32 * 32, "{texels}");
 }

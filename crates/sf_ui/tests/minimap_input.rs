@@ -6,7 +6,8 @@ use sf_data::map::generate::generate;
 use sf_render::camera::DVec2;
 use sf_render::{Camera, CameraConfig};
 use sf_ui::{
-    Anchor, Minimap, MinimapGeometry, MouseButton, Rect, Ui, UiConfig, UiInput, fov_polygon,
+    Anchor, MapShow, Minimap, MinimapGeometry, MouseButton, RadarLook, Rect, Ui, UiConfig, UiInput,
+    fov_polygon,
 };
 
 const SCREEN: (u32, u32) = (1280, 720);
@@ -16,6 +17,7 @@ struct Fixture {
     minimap: Minimap,
     camera: Camera,
     frame: Rect,
+    look: &'static RadarLook,
 }
 
 impl Fixture {
@@ -36,9 +38,11 @@ impl Fixture {
             (10.0, 10.0),
             (200.0, 200.0),
         );
+        let look: &'static RadarLook = Box::leak(Box::new(RadarLook::embedded()));
         Self {
             ui,
-            minimap: Minimap::bake(&map, 128),
+            look,
+            minimap: Minimap::new(&map, look),
             camera,
             frame,
         }
@@ -57,9 +61,21 @@ impl Fixture {
             (SCREEN.0 as f32, SCREEN.1 as f32),
             (128.0, 128.0),
         );
-        let target = self
-            .ui
-            .minimap(&self.minimap, "minimap", self.frame, Some(&fov), []);
+        let show = MapShow {
+            fov: &fov,
+            marks: [],
+            sweep: Some(0.3),
+            compact: false,
+        };
+        let inner = self.frame.inset(2.0);
+        let target = self.ui.minimap_in(
+            &mut self.minimap,
+            self.look,
+            "minimap",
+            self.frame,
+            inner,
+            show,
+        );
         self.ui.end_frame();
         if let Some((x, z)) = target {
             self.camera
