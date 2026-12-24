@@ -39,8 +39,16 @@
 //   thrown          the shadow the model throws: its own outline, soft (`blur_px`), moved right and down
 //   grade           the light of the picture: `key_pct` in the upper left corner to `key_far_pct` in the lower
 //                   right one, times `gain_pct` per channel; `sharpen_pct` of the local contrast added
+//   portrait        the upright picture of what is selected (WP11.17m-6), from the same models, twice as large as
+//                   its place in the panel. The camera stands low and more before the model than for a card, so a
+//                   soldier shows a face and a vehicle its front. By rule from the model's outline, for every role
+//                   alike: a figure is cut at `infantry_top_pct` of its height; a model may be `wider_pct` of the
+//                   frame wider than it, and loses that at its rear, a figure beside its head (the top `crown_pct`
+//                   of its height is never cut); a role of `whole` loses nothing. No badge: the name stands beside
+//                   it. `horizons_pct` as in `scene`, lower with the camera; `draft_pct`: how deep a vessel lies
+//                   against a card
 (
-    version: 5,
+    version: 6,
     light: "day",
     sun_direction_pct: (-80, -66, -14),
     exposure_pct: 190, ambient_pct: 62,
@@ -90,4 +98,9 @@
     ),
     thrown: (blur_px: 2, flat_pct: 34, lean_pct: 60, alpha_pct: 62, contact_px: 12, contact_pct: 80),
     grade: (key_pct: 112, key_far_pct: 82, sharpen_pct: 60),
+    portrait: (
+        size: (300, 404), yaw_deg: -28, pitch_deg: 8,
+        fill_pct: 94, infantry_top_pct: 46, wider_pct: 30, crown_pct: 15,
+        horizons_pct: (52, 57, 61), draft_pct: 150,
+    ),
 )

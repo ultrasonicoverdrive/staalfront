@@ -219,6 +219,70 @@ pub struct Grade {
     pub sharpen_pct: u8,
 }
 
+/// The upright picture of what is selected (WP11.17m-6), made from the same models: what is different from the
+/// cards. The camera stands low and nearly before the model, so that a soldier shows a face and a vehicle its
+/// front. How a model is framed is a rule over its own outline ([`Cut`]); no role has numbers of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Portrait {
+    /// The size written, twice the largest place it has in the panel.
+    pub size: (u16, u16),
+    /// As those of [`Recipe`].
+    pub yaw_deg: i16,
+    pub pitch_deg: i16,
+    pub fill_pct: u8,
+    pub infantry_top_pct: u8,
+    /// How much wider than its frame a model may be, percent of the frame: that much is cut off.
+    pub wider_pct: u8,
+    /// The top of a figure that is never cut at the sides, percent of its height: its head.
+    pub crown_pct: u8,
+    /// Where sky and ground meet: lower than on a card, for the camera is lower.
+    pub horizons_pct: [u8; 3],
+    /// How deep a vessel lies, percent of its depth on a card: it is drawn larger.
+    pub draft_pct: u8,
+}
+
+impl Portrait {
+    fn check(&self, sizes: &[(u16, u16)]) -> Result<(), String> {
+        let (w, h) = self.size;
+        if !(8..=MAX_SIDE).contains(&w) || !(8..=MAX_SIDE).contains(&h) || w >= h {
+            return Err(format!(
+                "portrait.size {w}x{h}: upright, each side 8..={MAX_SIDE}"
+            ));
+        }
+        if sizes.contains(&self.size) {
+            return Err("portrait.size: a card has that size".into());
+        }
+        if !(-180..=180).contains(&self.yaw_deg) || !(1..=89).contains(&self.pitch_deg) {
+            return Err("portrait: yaw_deg -180..=180, pitch_deg 1..=89".into());
+        }
+        if !(50..=100).contains(&self.fill_pct) || !(30..=100).contains(&self.infantry_top_pct) {
+            return Err("portrait: fill_pct 50..=100, infantry_top_pct 30..=100".into());
+        }
+        if self.wider_pct > 100 || !(5..=30).contains(&self.crown_pct) {
+            return Err("portrait: wider_pct at most 100, crown_pct 5..=30".into());
+        }
+        if !self.horizons_pct.iter().all(|h| (10..=80).contains(h)) {
+            return Err("portrait.horizons_pct: 10..=80".into());
+        }
+        if !(50..=250).contains(&self.draft_pct) {
+            return Err("portrait.draft_pct: 50..=250".into());
+        }
+        Ok(())
+    }
+}
+
+/// What may be cut off at the sides of a model that is wider than its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Nothing: the whole width stands in the picture.
+    Nothing,
+    /// The rear, at the right: the front, which looks left, is whole.
+    Rear { wider_pct: u8 },
+    /// Either side of a figure, but nothing of the top `crown_pct` of its height: the head is whole.
+    BesideTheCrown { wider_pct: u8, crown_pct: u8 },
+}
+
 /// How a picture is made (`assets/ui/pictures/recipe.ron`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,6 +348,8 @@ pub struct Recipe {
     pub scene: Scene,
     pub thrown: Thrown,
     pub grade: Grade,
+    /// The upright picture of what is selected.
+    pub portrait: Portrait,
 }
 
 impl Recipe {
@@ -408,6 +474,7 @@ impl Recipe {
         if r.grade.key_far_pct > r.grade.key_pct || r.grade.sharpen_pct > 200 {
             return Err("grade: key_far_pct at most key_pct, sharpen_pct at most 200".into());
         }
+        r.portrait.check(&r.sizes)?;
         Ok(r)
     }
 
@@ -423,6 +490,47 @@ impl Recipe {
             .copied()
             .max_by_key(|&(w, h)| u32::from(w) * u32::from(h))
             .unwrap_or((8, 8))
+    }
+
+    /// Every size written for a picture: the cards', then the portrait's. In this order are the files of an
+    /// entry and their hashes.
+    pub fn all_sizes(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
+        self.sizes
+            .iter()
+            .copied()
+            .chain(std::iter::once(self.portrait.size))
+    }
+
+    /// The recipe of the portraits: this one with the size, the camera and the framing of
+    /// [`Recipe::portrait`], and without the badge (the name stands beside a portrait).
+    pub fn for_portrait(&self) -> Recipe {
+        let p = self.portrait;
+        let mut r = self.clone();
+        r.sizes = vec![p.size];
+        (r.yaw_deg, r.pitch_deg) = (p.yaw_deg, p.pitch_deg);
+        (r.fill_pct, r.raise_pct) = (p.fill_pct, 0);
+        r.infantry_top_pct = p.infantry_top_pct;
+        (r.glyph_pct, r.glyph_up_pct) = (0, 0);
+        r.scene.horizons_pct = p.horizons_pct;
+        for (_, draft) in &mut r.scene.afloat {
+            let deep = u32::from(*draft) * u32::from(p.draft_pct) / 100;
+            *draft = u8::try_from(deep).unwrap_or(u8::MAX);
+        }
+        r
+    }
+
+    /// What a portrait of `role` (of `category`) may lose at its sides: a figure its elbows, never its head;
+    /// a crew that is shown whole nothing; anything else its rear.
+    pub fn portrait_cut(&self, role: &str, category: Category) -> Cut {
+        let (wider_pct, crown_pct) = (self.portrait.wider_pct, self.portrait.crown_pct);
+        match category {
+            Category::Infantry if self.whole.iter().any(|w| w == role) => Cut::Nothing,
+            Category::Infantry => Cut::BesideTheCrown {
+                wider_pct,
+                crown_pct,
+            },
+            _ => Cut::Rear { wider_pct },
+        }
     }
 
     /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry
@@ -456,11 +564,11 @@ pub struct Entry {
     pub faction: Faction,
     /// The model file, relative to `assets/` (what `UnitDef::model_for` gives for the faction).
     pub model: String,
-    /// The file stem under `assets/ui/pictures/`; size `w x h` is `<file>_<w>x<h>.png`.
+    /// The file stem under `assets/ui/pictures/`; size `w x h` is `<file>_<w>x<h>.png`, the portrait's too.
     pub file: String,
     /// [`input_hash`] of the inputs it was made from, 16 lower-case hex digits.
     pub inputs: String,
-    /// [`file_hash`] of each file as the generator wrote it, in the recipe's order of sizes: a file
+    /// [`file_hash`] of each file as the generator wrote it, in the order of [`Recipe::all_sizes`]: a file
     /// changed after it was made (an edit by hand, a copy over it) is found.
     pub pngs: Vec<String>,
 }
@@ -726,7 +834,7 @@ pub fn file_hash(bytes: &[u8]) -> u64 {
 pub fn orphans(dir: &Path, manifest: &Manifest, recipe: &Recipe) -> Vec<String> {
     let mut known = vec!["recipe.ron".to_owned(), "pictures.ron".to_owned()];
     for e in &manifest.pictures {
-        known.extend(recipe.sizes.iter().map(|&s| e.file_of(s)));
+        known.extend(recipe.all_sizes().map(|s| e.file_of(s)));
     }
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -754,7 +862,7 @@ pub fn hash_text(hash: u64) -> String {
 /// What is wrong with the committed pictures under `assets`, one line each; empty when they are all
 /// there and fresh. Checked: every [`wanted`] picture has an entry with the same model and file stem;
 /// no entry is for a picture that is not wanted; every entry's inputs hash is that of the files now;
-/// every size of the recipe exists as a file whose bytes are those the generator wrote
+/// every size of the recipe, the portrait's too, exists as a file whose bytes are those the generator wrote
 /// ([`Entry::pngs`]); no other file lies in the folder ([`orphans`]). The pixels are not decoded here
 /// (the asset check and the tests of `sf_icon_gen` measure them).
 pub fn stale_pictures(
@@ -818,16 +926,16 @@ pub fn stale_pictures(
             )),
             Err(err) => problems.push(format!("{} {:?}: {err}", e.role, e.faction)),
         }
-        if e.pngs.len() != recipe.sizes.len() {
+        let sizes = recipe.all_sizes().count();
+        if e.pngs.len() != sizes {
             problems.push(format!(
-                "{} {:?}: {} png hashes for {} sizes",
+                "{} {:?}: {} png hashes for {sizes} sizes",
                 e.role,
                 e.faction,
                 e.pngs.len(),
-                recipe.sizes.len()
             ));
         }
-        for (i, &size) in recipe.sizes.iter().enumerate() {
+        for (i, size) in recipe.all_sizes().enumerate() {
             let p = assets.join(PICTURE_DIR).join(e.file_of(size));
             match std::fs::read(&p) {
                 Err(_) => problems.push(format!("{}: missing", p.display())),

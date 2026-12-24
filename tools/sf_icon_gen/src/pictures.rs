@@ -17,7 +17,7 @@
 //! is the light on the team area as drawn with a white team colour, its alpha the team coverage. The
 //! game draws the picture, then the mask tinted with the player's muted colour over it.
 
-use sf_data::pictures::Recipe;
+use sf_data::pictures::{Cut, Recipe};
 use sf_data::pictures::filter::resample;
 use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::LoadedModel;
@@ -384,9 +384,26 @@ pub fn rim_and_shadow(width: u32, height: u32, rgba: &mut [u8], recipe: &Recipe,
     }
 }
 
-/// The post step: the model of `drawn` as a `width x height` picture with its mask. `top_pct` below
-/// 100 keeps only that top part of the model (infantry, [`Recipe::infantry_top_pct`]), standing on
-/// the picture's lower edge, without the ground shadow. `None` when the drawing shows no model.
+/// The columns `(from, to)` of a model in the columns `x0..x1` that stand between the margins of a picture when
+/// at least `need` of them must and `fit` can.
+fn columns(
+    cut: Cut,
+    (x0, x1): (u32, u32),
+    crown: (u32, u32),
+    fit: u64,
+) -> (u32, u32) {
+    let shown = fit.min(u64::from(x1 - x0)) as u32;
+    let from = match cut {
+        Cut::Nothing | Cut::Rear { .. } => x0,
+        Cut::BesideTheCrown { .. } => {
+            let middle = (crown.0 + crown.1) / 2;
+            middle.saturating_sub(shown / 2).clamp(x0, x1 - shown)
+        }
+    };
+    (from, from + shown)
+}
+
+/// The post step of a card: [`finish_cut`] with nothing cut off at the sides.
 pub fn finish(
     drawn: &Drawn,
     recipe: &Recipe,
@@ -394,10 +411,34 @@ pub fn finish(
     height: u32,
     top_pct: u8,
 ) -> Option<Picture> {
+    finish_cut(drawn, recipe, (width, height), top_pct, Cut::Nothing)
+}
+
+/// The post step: the model of `drawn` as a `width x height` picture with its mask. `top_pct` below
+/// 100 keeps only that top part of the model (infantry, [`Recipe::infantry_top_pct`]), standing on
+/// the picture's lower edge, without the ground shadow. A model that is wider than the picture may lose what
+/// `cut` says at its sides; it runs on to the picture's edge there. `None` when the drawing shows no model.
+pub fn finish_cut(
+    drawn: &Drawn,
+    recipe: &Recipe,
+    (width, height): (u32, u32),
+    top_pct: u8,
+    cut: Cut,
+) -> Option<Picture> {
     let l = layers(drawn, recipe.mask_threshold);
     let flat: Vec<u8> = l.color.iter().flatten().copied().collect();
     let (x0, y0, x1, mut y1) = alpha_box(l.width, l.height, &flat)?;
     let cropped = top_pct < 100;
+    // The columns of the top of the model, where a figure has its head.
+    let crown = match cut {
+        Cut::BesideTheCrown { crown_pct, .. } => {
+            let rows = ((y1 - y0) * u32::from(crown_pct) / 100).max(1);
+            let at = (y0 * l.width * 4) as usize..((y0 + rows) * l.width * 4) as usize;
+            let (a, _, b, _) = alpha_box(l.width, rows, &flat[at])?;
+            (a, b)
+        }
+        Cut::Nothing | Cut::Rear { .. } => (x0, x0 + 1),
+    };
     let (x0, x1) = if cropped {
         y1 = y0 + ((y1 - y0) * u32::from(top_pct) / 100).max(1);
         // The box of what is left: arms or a weapon may reach wider than the cut part.
@@ -420,13 +461,42 @@ pub fn finish(
     let avail_h = (u64::from(height) * fill / 100)
         .saturating_sub(shadow_room)
         .max(1);
-    // Scale = min(avail_w / bw, avail_h / bh), kept as the side that limits.
-    let (out_w, out_h) = if avail_w * bh <= avail_h * bw {
-        (avail_w, (bh * avail_w / bw).max(1))
-    } else {
-        ((bw * avail_h / bh).max(1), avail_h)
+    // The columns that must stand between the margins.
+    let need = match cut {
+        Cut::Nothing => bw,
+        Cut::Rear { wider_pct } | Cut::BesideTheCrown { wider_pct, .. } => (bw * 100)
+            .div_ceil(100 + u64::from(wider_pct))
+            .max(u64::from(crown.1 - crown.0)),
     };
-    let ox = (u64::from(width) - out_w) / 2;
+    // Scale = min(avail_w / need, avail_h / bh), kept as the side that limits.
+    let ((from, to), out_h) = if avail_w * bh <= avail_h * need {
+        let shown = columns(cut, (x0, x1), crown, need);
+        (shown, (bh * avail_w / need).max(1))
+    } else {
+        let fit = (avail_w * bh / avail_h).max(need);
+        (columns(cut, (x0, x1), crown, fit), avail_h)
+    };
+    let shown = u64::from(to - from);
+    let mut out_w = match avail_w * bh <= avail_h * need {
+        true => avail_w,
+        false => (shown * avail_h / bh).clamp(1, avail_w),
+    };
+    let mut ox = (u64::from(width) - out_w) / 2;
+    // Where something is cut off the model runs on through the margin to the picture's edge.
+    let (mut sx0, mut sx1) = (from, to);
+    let (left, right) = (ox, u64::from(width) - ox - out_w);
+    let margin = |px: u64| (px * shown).div_ceil(out_w) as u32;
+    if from > x0 {
+        sx0 = from.saturating_sub(margin(left)).max(x0);
+    }
+    if to < x1 {
+        sx1 = (to + margin(right)).min(x1);
+    }
+    let run = |columns: u32, px: u64| (u64::from(columns) * out_w).div_ceil(shown).min(px);
+    let (more_left, more_right) = (run(from - sx0, left), run(sx1 - to, right));
+    ox -= more_left;
+    out_w += more_left + more_right;
+    let (x0, x1) = (sx0, sx1);
     let oy = if cropped {
         u64::from(height) - out_h
     } else {

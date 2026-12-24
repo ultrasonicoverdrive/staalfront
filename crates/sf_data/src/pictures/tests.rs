@@ -7,7 +7,7 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 5);
+    assert_eq!(r.version, 6);
     assert_eq!(r.light, "day");
     assert_eq!(r.sun_direction_pct, (-80, -66, -14));
     assert_eq!((r.exposure_pct, r.ambient_pct), (190, 62));
@@ -115,6 +115,52 @@ fn the_shipped_recipe_is_pinned() {
     assert_eq!((t.contact_px, t.contact_pct), (12, 80));
     let g = r.grade;
     assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
+    let portrait = Portrait {
+        size: (300, 404),
+        yaw_deg: -28,
+        pitch_deg: 8,
+        fill_pct: 94,
+        infantry_top_pct: 46,
+        wider_pct: 30,
+        crown_pct: 15,
+        horizons_pct: [52, 57, 61],
+        draft_pct: 150,
+    };
+    assert_eq!(r.portrait, portrait);
+}
+
+/// The portraits have the recipe of the cards but for the size, the camera, the framing and the horizon; and what
+/// may be cut off is a rule over the category: no role is named but the crew that is shown whole.
+#[test]
+fn the_portraits_have_a_recipe_of_their_own() {
+    let r = Recipe::embedded();
+    let p = r.for_portrait();
+    assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (300, 404)]);
+    assert_eq!(p.largest(), (300, 404));
+    assert!(p.pitch_deg < r.pitch_deg && p.yaw_deg.abs() < r.yaw_deg.abs());
+    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 46));
+    assert_eq!(p.scene.horizons_pct, [52, 57, 61]);
+    assert_eq!(p.scene.draft_of("light_transport"), Some(27));
+    let mut same = p.clone();
+    same.sizes.clone_from(&r.sizes);
+    (same.yaw_deg, same.pitch_deg) = (r.yaw_deg, r.pitch_deg);
+    (same.fill_pct, same.raise_pct) = (r.fill_pct, r.raise_pct);
+    (same.glyph_pct, same.glyph_up_pct) = (r.glyph_pct, r.glyph_up_pct);
+    same.infantry_top_pct = r.infantry_top_pct;
+    same.scene.horizons_pct = r.scene.horizons_pct;
+    same.scene.afloat.clone_from(&r.scene.afloat);
+    assert_eq!(same, r, "nothing else is different");
+    for d in UnitDefs::embedded().units() {
+        let want = match d.category {
+            Category::Infantry if d.id == "heavy_gun_team" => Cut::Nothing,
+            Category::Infantry => Cut::BesideTheCrown {
+                wider_pct: 30,
+                crown_pct: 15,
+            },
+            _ => Cut::Rear { wider_pct: 30 },
+        };
+        assert_eq!(r.portrait_cut(&d.id, d.category), want, "{}", d.id);
+    }
 }
 
 /// Every role that lies on the sea has a picture, and every vessel with a picture lies on it.
@@ -175,6 +221,14 @@ fn a_broken_recipe_is_refused() {
         ("pool_low_pct: 84", "pool_low_pct: 146", "pool_low_pct"),
         ("blur_px: 2", "blur_px: 0", "thrown"),
         ("key_far_pct: 82", "key_far_pct: 113", "grade"),
+        ("size: (300, 404)", "size: (404, 300)", "portrait.size"),
+        ("size: (300, 404)", "size: (300, 804)", "portrait.size"),
+        ("pitch_deg: 8", "pitch_deg: 0", "portrait"),
+        ("fill_pct: 94", "fill_pct: 40", "portrait"),
+        ("wider_pct: 30", "wider_pct: 101", "wider_pct"),
+        ("crown_pct: 15", "crown_pct: 4", "crown_pct"),
+        ("horizons_pct: (52,", "horizons_pct: (81,", "horizons_pct"),
+        ("draft_pct: 150", "draft_pct: 40", "draft_pct"),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");
@@ -342,7 +396,7 @@ fn a_stale_or_missing_picture_is_found() {
     let lost = gone.pictures.remove(0);
     let p = stale_pictures(&assets(), &defs, &gone, EMBEDDED_RECIPE, &lights());
     // Its entry is missing, and its files lie in the folder without one (one per size).
-    let sizes = Recipe::embedded().sizes.len();
+    let sizes = Recipe::embedded().all_sizes().count();
     assert_eq!(p.len(), 1 + sizes, "{p:#?}");
     assert!(p[0].contains("no picture") && p[0].contains(&lost.role));
     assert!(
@@ -422,7 +476,7 @@ fn an_orphan_file_is_found() {
     for name in ["recipe.ron", "pictures.ron"] {
         std::fs::write(dir.join(name), b"x").unwrap();
     }
-    for &size in &recipe.sizes {
+    for size in recipe.all_sizes() {
         std::fs::write(dir.join(m.pictures[0].file_of(size)), b"x").unwrap();
     }
     assert!(orphans(&dir, &m, &recipe).is_empty());
