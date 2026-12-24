@@ -244,9 +244,9 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     road; a road of more than `lane_m` (6 m) gets more lanes; the line runs on over a bridge (`joins`).
     Where a road has no one direction (a crossing, a junction, a square yard) it has no bands and no strip, and they fade out over 3 m
     towards it (`crossings_junctions_and_yards_have_no_bands`); a bend keeps them (`a_bend_keeps_its_bands`).
-  * **Wheel bands** (`lanes`): two lighter, slightly sunken bands 2.1 m apart along every lane, a darker damp strip between them. They
-    wander by up to `wobble_m` and are worn away in places (`broken`); both are worked out into the map of the roads. On a straight road a line along it differs from the next 1.7
-    times as much as one across it (`the_wheel_bands_follow_the_road`).
+  * **Wheel bands** (`lanes`): two darker, slightly sunken ruts (lighter bands where the ground is dry, until WP11.18c2 everywhere) 2.1 m apart along every lane, a darker damp strip between them. They
+    wander by up to `wobble_m` and are worn away in places (`broken`); both are worked out into the map of the roads. On a straight road the lines of the ruts are
+    darker than the strip between them and the road beside them, whichever way it runs (`the_wheel_bands_follow_the_road`).
   * **The colour of the road** is held from three sides: 15 dE from bare earth (lighter), 30 from the vermilion stripe in a structure's shadow
     (30.3 in `day`: not more orange), 15 from rock.
   * **The colour of the rock** is held from two sides: body limit 12 in a structure's shadow (12.3, the Meridian rifleman in `neutral`: no darker) and
@@ -260,14 +260,19 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     ore the player has explored (`the_paths_are_the_shortest_net`).
   * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.055 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
     (`ten_passes_of_a_tank_wear_the_ground_to_the_cap`).
-  * **Never mud**: all of it stops at `cap` 0.42, under `wear_mud_start` 0.45 (`use_never_makes_mud`).
+  * **Mud only where use is heaviest**: everything stops at `cap` 0.42, under `wear_mud_start` 0.45, but for the block `wear.mud`: within 1.7 m of the walls,
+    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.54 (`only_the_heaviest_use_makes_mud`). It does so in torn patches
+    of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
+    from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.
-  * **Not saved**: after a load the skirts and paths come back, the traffic does not.
+  * **Not saved**: after a load the skirts and paths come back, the traffic does not (`after_a_load_the_structures_have_their_ground_again`).
+  * **Another player's sight** or an earlier tick, both in the viewer of a replay, starts with fresh ground, so it shows nothing that player does not know
+    (`another_sight_or_an_earlier_tick_starts_anew`).
   * **Upload**: squares of 32 m that changed, at most 16 KiB a frame (`a_frame_uploads_little_and_only_what_changed`).
-  * **Puddles** (`splat.puddles`) lie on ground worn over 0.27, one or none in every 8 m of a turned grid, on at most 4 % of any 16 m
+  * **Puddles** (`splat.puddles`) lie on ground worn over 0.18, one or none in every 6 m of a turned grid, on at most 4 % of any 16 m
     (`the_wet_places_stay_few`). No rain falls.
-  * **The road** has soaked stretches where its slow noise is low: one of its ruts dark and shining, water in the low places of the strip; mud is dragged in
-    from its sides. `lanes.lift` makes the dry road lighter by what these take.
+  * **The road** has soaked stretches where its slow noise is low: both ruts dark, the lower one with brown water in pieces, water in the low places of the strip, stones standing out of it. It takes
+    at most 4 % of any 16 m, also on crossings and yards (`standing_water_on_roads_stays_few`). Mud is dragged in from its sides. `lanes.lift` makes the dry road lighter by what these take.
   * **Rock** has seams of dark damp earth where its slow noise is in the middle, with moss on one side; `seams.lift` keeps the mean.
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
@@ -437,7 +442,7 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   * **Fields** (`vary_*`): two noises (`vary_cell_m` 61, `vary_fine_m` 13 with share 0.4) take the ground towards `vary_warm`
     (1.36, 1.19, 0.96) at the high end and `vary_cool` (0.84, 0.92, 0.98) at the low end, by `vary_amount` 1.0; nothing in the
     middle. The cool end is for **green grass only** (`only_green_grass_takes_the_cool_end`): earth or dry grass that much darker comes under the
-    body limit of 12 (earth 7.9 to 12.5 in all lights but the two dusks). The warm end is for grass, green and dry (WP11.18c3): warm bare earth comes within 11 dE of the road. `the_ends_of_the_fields_keep_the_body_limit` holds the rest over 12 in every light (in the sun; the ends have not been measured in a structure's shadow).
+    body limit of 12 (earth 7.9 to 12.5 in all lights but the two dusks). The warm end is for grass, green and dry (WP11.18c3): warm bare earth comes within 11 dE of the road. `the_ends_of_the_fields_keep_the_body_limit` holds the rest over 12 in every light (in the sun; the ends have not been measured in a structure's shadow), and the team stripes over 30.
   * **Fray** (`fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0)`): two noises push the shares of the layers about, most where a layer
     weighs half, one split at a time (bare against grass, mud against the other bare ground, dry against green), so a tear shows
     the neighbour and never a third layer. Both noises stand askew to the metres of the mask and to each other: on one grid
@@ -489,6 +494,11 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   share of earth goes under it.
 * **A margin that hangs by a thread:** the vermilion stripe (213, 94, 0) on `ore1_tile` in a structure's shadow under `clear_day` is at 30.05 against the limit of 30. Any change of
   the ore tile, its dust, the earth under it or that light can take it under. Measure it first.
+* **The slow light and dark** of ore, road and rock (`vary_amount`, 12, 10 and 18 % at its ends) is not in the margins of `ore*_tile`, `road_tile` and `rock_tile`: those are of the mean.
+  At the ends, in the sun, `the_ends_of_the_fields_keep_the_body_limit` holds bodies and stripes to the limits, with one miss that was there before it was measured: the vermilion stripe on the light end of the ore under
+  `dusk` is at 28.4 against 30 (held to 28.3). The noise comes near its end in few places.
+* **What the test of `--splat off` proves:** that the tiles set and taken away again give the picture of a renderer that never had them, on the same build. It does not prove that this is the picture of an older build; that
+  was compared by hand.
 * **Fields end only in the sun:** the two ends of the fields were measured in the sun and not in a structure's shadow.
 * **`min_roughness` 0.45** is there because the sky mirrored in smooth ground reads as a cold sheen. It dulls the smoothest quarter of the tiles too: about 27 % of the ore
   tile and 29 % of the mud lie under it. Ore, road and rock have a value of their own since WP11.18c2 (`ground.min_roughness`, still 0.45); standing water goes under all of them.

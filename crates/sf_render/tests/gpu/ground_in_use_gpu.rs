@@ -1,5 +1,4 @@
-//! The ground in use (WP11.18c2) in the picture: puddles lie only on trodden ground and in few places, and the apron of a
-//! structure has no straight edge.
+//! The ground in use (WP11.18c2) in the picture: water stands only on trodden ground and roads, and in few places.
 //!
 //! Same adapter rules as `terrain_types_screenshot.rs`.
 
@@ -11,13 +10,12 @@ use sf_data::decal_look::DecalLook;
 use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_data::terrain_weights::WeightMask;
-use sf_render::decal::{DecalAtlas, DecalBook};
 use sf_render::image::Rgba8;
 use sf_render::terrain_look::{SplatLook, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
-use sf_render::{FlatGround, GpuOptions, Renderer};
+use sf_render::{GpuOptions, Renderer};
 
-/// Pixels a side; the pictures of the puddles show 128 m, those of the apron 32 m.
+/// Pixels a side; the pictures of the puddles show 128 m.
 const SIDE: u32 = 512;
 
 fn assets() -> PathBuf {
@@ -148,7 +146,7 @@ fn standing_water_on_roads_stays_few() {
     for (name, on) in ROADS {
         let picture = |dry: bool| {
             let ron = include_str!("../../../../assets/config/terrain_look.ron");
-            let wet = "wet_tint: (0.58, 0.57, 0.58)";
+            let wet = "wet_tint: (0.42, 0.37, 0.32)";
             assert!(ron.contains(wet));
             let to = if dry {
                 "wet_tint: (1.0, 1.0, 1.0)"
@@ -175,7 +173,6 @@ fn standing_water_on_roads_stays_few() {
 /// is damp, not water, so it is left out here. On ground that is not worn there are none.
 #[test]
 fn the_wet_places_stay_few() {
-    let cap = DecalLook::embedded().wear.cap;
     let picture = |share: f32, wear: f32| {
         let mut r = renderer(look(|l| {
             l.puddles.share = share;
@@ -185,65 +182,22 @@ fn the_wet_places_stay_few() {
         from_above(&mut r, 64.0)
     };
     let share = TerrainLooks::embedded().splat().unwrap().puddles.share;
-    let wet = darker(&picture(share, cap), &picture(0.0, cap));
-    let (all, worst) = shares(&wet);
-    println!(
-        "puddles: {:.2} % of all, at most {:.2} % of 16 m",
-        all * 100.0,
-        worst * 100.0
-    );
-    assert!(all >= 0.004, "no puddles: {all}");
-    assert!(worst <= 0.04, "{worst}");
+    let wear = DecalLook::embedded().wear;
+    for (name, worn) in [("trodden", wear.cap), ("mud", wear.mud.cap)] {
+        let wet = darker(&picture(share, worn), &picture(0.0, worn));
+        let (all, worst) = shares(&wet);
+        println!(
+            "puddles on {name}: {:.2} % of all, at most {:.2} % of 16 m",
+            all * 100.0,
+            worst * 100.0
+        );
+        assert!(all >= 0.004, "no puddles: {all}");
+        assert!(worst <= 0.04, "{name}: {worst}");
+    }
     assert!(
         picture(share, 0.0) == picture(0.0, 0.0),
         "water on ground nobody trod"
     );
-}
-
-/// The edge of an apron is no line: over every stretch of 2 m of its sides it moves, and its corners are gone.
-#[test]
-fn an_apron_has_no_straight_edge() {
-    let shipped = DecalLook::embedded();
-    let mut r = renderer(look(|_| ()));
-    let (atlas, why) = DecalAtlas::load(&shipped, &assets());
-    assert!(why.is_none(), "{why:?}");
-    r.set_decal_atlas(&atlas).unwrap();
-    let bare = from_above(&mut r, 16.0);
-    let mut spread_of = |fray_m: f32| {
-        let mut l = shipped.clone();
-        l.apron.fray_m = fray_m;
-        let mut book = DecalBook::new(&l, &atlas);
-        book.begin_aprons();
-        book.apron(1, [64.0, 64.0], [8.0, 8.0], &FlatGround::default());
-        book.end_aprons();
-        r.set_decals(book.build(0.0, None));
-        let img = from_above(&mut r, 16.0);
-        if let Ok(dir) = std::env::var("SF_PICTURES") {
-            let to = PathBuf::from(dir).join(format!("apron_{fray_m}.png"));
-            sf_render::image::write_png(&to, &img).unwrap();
-        }
-        let touched = |x: u32, y: u32| (luma(img.pixel(x, y)) - luma(bare.pixel(x, y))).abs() > 4.0;
-        // 16 pixels a metre; the left side, clear of the corners, row by row.
-        let edge: Vec<f32> = (SIDE / 2 - 80..SIDE / 2 + 80)
-            .map(|y| (0..SIDE / 2).find(|&x| touched(x, y)).unwrap_or(SIDE / 2) as f32 / 16.0)
-            .collect();
-        let least = edge
-            .chunks_exact(32)
-            .map(|v| {
-                let m = v.iter().sum::<f32>() / 32.0;
-                (v.iter().map(|e| (e - m).powi(2)).sum::<f32>() / 32.0).sqrt()
-            })
-            .fold(f32::MAX, f32::min);
-        (least, touched(SIDE / 2 - 124, SIDE / 2 - 124))
-    };
-    let (straight, _) = spread_of(0.0);
-    let (frayed, corner) = spread_of(shipped.apron.fray_m);
-    println!("least spread of the edge over 2 m: {frayed:.3} m, not frayed {straight:.3} m");
-    assert!(
-        frayed >= 0.05 && frayed >= 2.0 * straight,
-        "{frayed} {straight}"
-    );
-    assert!(!corner, "the corner is still there");
 }
 
 /// Not a test: the pictures the junctions are judged by, a cross, a tee, a bend in a road of 12 m and an oblong yard, into the

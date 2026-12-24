@@ -106,10 +106,6 @@ fn the_copies_in_the_decal_shader_are_the_ones_of_the_terrain_and_the_scene() {
         fn_text(decal, "sun_visibility"),
         fn_text(terrain, "sun_visibility")
     );
-    // The same noise as the ground, for the frayed edge of an apron.
-    for name in ["hash_cell", "value_noise"] {
-        assert_eq!(fn_text(decal, name), fn_text(terrain, name));
-    }
     // The fog bindings are the terrain's (group 1, bindings 3 to 5).
     for line in [
         "@group(1) @binding(3) var<uniform> params: TerrainParams;",
@@ -402,7 +398,6 @@ fn an_apron_is_opaque_and_never_fades() {
         let i = b.build(now, None)[0];
         assert_eq!(i.centre[3], l.apron.opacity);
         assert_eq!(i.shape[3], 0.0, "stretched, not repeated");
-        assert_eq!(i.ground[2][2], l.apron.fray_m, "its edge is frayed");
         // Flat ground at 0: the lift, and the extra for a pad of 12 m across.
         let want = l.lift + l.lift_per_m * 12.0;
         assert!((i.centre[1] - want).abs() < 1e-6, "{}", i.centre[1]);

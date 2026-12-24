@@ -45,8 +45,6 @@ pub struct Apron {
     /// How far the pad reaches past the footprint on every side, metres, `0.0..=6.0`.
     pub margin_m: f32,
     pub opacity: f32,
-    /// Over how many metres its edge is frayed (WP11.18c2), `0.0..=6.0`; 0 = the edge of the picture.
-    pub fray_m: f32,
 }
 
 /// What use does to the ground (WP11.18c2): how worn it gets, 0 to 1, round structures, between them and under traffic.
@@ -54,11 +52,12 @@ pub struct Apron {
 #[serde(deny_unknown_fields)]
 pub struct Wear {
     pub enabled: bool,
-    /// No use wears the ground further than this.
+    /// No use wears the ground further than this, but for the places of `mud`.
     pub cap: f32,
     pub skirt: Skirt,
     pub path: Path,
     pub traffic: Traffic,
+    pub mud: WornMud,
     /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
     pub upload_kib: u32,
 }
@@ -99,6 +98,27 @@ pub struct Traffic {
     pub foot: f32,
     /// A unit that goes further between two looks has jumped, and starts anew.
     pub max_gap_m: f32,
+}
+
+/// Where use is heaviest and the ground turns to mud, in patches.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WornMud {
+    /// The most wear there, at least `wear.cap`.
+    pub cap: f32,
+    /// Mud lies only where a noise with this spacing is over `from`, and is whole `soft` over it.
+    pub patch_m: f32,
+    pub from: f32,
+    pub soft: f32,
+    /// Every so many metres there is a dry spot with this radius.
+    pub dry_every_m: f32,
+    pub dry_m: f32,
+    /// How far from a wall, how far round the dock of a refinery, and how wide on the way of its harvesters to the ore.
+    pub wall_m: f32,
+    pub dock_m: f32,
+    pub route_m: f32,
+    /// The wear of one disc under a harvester, in place of that of its class.
+    pub harvester: f32,
 }
 
 /// A scorch mark where something is destroyed.
@@ -205,7 +225,6 @@ impl DecalLook {
         count("apron.min_cells", look.apron.min_cells, 1, 64)?;
         range("apron.margin_m", look.apron.margin_m, 0.0, 6.0)?;
         range("apron.opacity", look.apron.opacity, 0.0, 1.0)?;
-        range("apron.fray_m", look.apron.fray_m, 0.0, 6.0)?;
         let w = look.wear;
         range("wear.cap", w.cap, 0.0, 1.0)?;
         count("wear.upload_kib", w.upload_kib, 2, 256)?;
@@ -229,6 +248,16 @@ impl DecalLook {
             w.traffic.step_m,
             64.0,
         )?;
+        range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
+        range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
+        range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
+        range("wear.mud.soft", w.mud.soft, 0.01, 1.0)?;
+        range("wear.mud.dry_every_m", w.mud.dry_every_m, 1.0, 16.0)?;
+        range("wear.mud.dry_m", w.mud.dry_m, 0.0, 8.0)?;
+        range("wear.mud.wall_m", w.mud.wall_m, 0.0, 8.0)?;
+        range("wear.mud.dock_m", w.mud.dock_m, 0.0, 8.0)?;
+        range("wear.mud.route_m", w.mud.route_m, 0.0, 8.0)?;
+        range("wear.mud.harvester", w.mud.harvester, 0.0, 1.0)?;
         let s = look.scorch;
         range("scorch.min_body_m", s.min_body_m, 0.0, 20.0)?;
         range("scorch.size_factor", s.size_factor, 0.25, 4.0)?;
@@ -296,8 +325,7 @@ mod tests {
             Apron {
                 min_cells: 6,
                 margin_m: 1.2,
-                opacity: 0.50,
-                fray_m: 1.6
+                opacity: 0.50
             }
         );
         assert_eq!(
@@ -325,6 +353,18 @@ mod tests {
                     wheeled: 0.03,
                     foot: 0.005,
                     max_gap_m: 6.0
+                },
+                mud: WornMud {
+                    cap: 0.54,
+                    patch_m: 1.9,
+                    from: 0.40,
+                    soft: 0.15,
+                    dry_every_m: 3.4,
+                    dry_m: 1.3,
+                    wall_m: 1.7,
+                    dock_m: 3.4,
+                    route_m: 2.2,
+                    harvester: 0.09
                 },
                 upload_kib: 16
             }
@@ -397,9 +437,22 @@ mod tests {
         assert!(err(bad("max_m: 7.0", "max_m: 1.0")).contains("scorch.max_m"));
         assert!(err(bad("fade_s: 40.0", "fade_s: 400.0")).contains("crater.fade_s"));
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
-        assert!(err(bad("fray_m: 1.6", "fray_m: 7.0")).contains("apron.fray_m"));
         for (from, to, key) in [
             ("cap: 0.42", "cap: 1.1", "wear.cap"),
+            ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
+            ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
+            ("from: 0.40", "from: 1.1", "wear.mud.from"),
+            ("soft: 0.15", "soft: 0.0", "wear.mud.soft"),
+            (
+                "dry_every_m: 3.4",
+                "dry_every_m: 0.5",
+                "wear.mud.dry_every_m",
+            ),
+            (" dry_m: 1.3", " dry_m: 9.0", "wear.mud.dry_m"),
+            ("wall_m: 1.7", "wall_m: 9.0", "wear.mud.wall_m"),
+            ("dock_m: 3.4", "dock_m: 9.0", "wear.mud.dock_m"),
+            ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
+            ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
             ("reach_m: 3.0", "reach_m: 0.0", "wear.skirt.reach_m"),

@@ -84,14 +84,129 @@ fn drive(role: &str, times: u32) -> WearFeed {
     f
 }
 
-/// All use stays trodden soil: the cap lies under the wear at which the ground turns to mud.
-#[test]
-fn use_never_makes_mud() {
+/// The wear at which the ground turns to mud.
+fn mud_start() -> f32 {
     let looks = sf_render::terrain_look::TerrainLooks::embedded();
-    let start = looks.splat().unwrap().wear_mud_start;
+    looks.splat().unwrap().wear_mud_start
+}
+
+fn mud(f: &WearFeed, x: std::ops::Range<u32>, z: std::ops::Range<u32>) -> usize {
+    z.flat_map(|z| x.clone().map(move |x| (x, z)))
+        .filter(|&(x, z)| f.at(x, z) > mud_start())
+        .count()
+}
+
+/// Use is trodden soil: the cap lies under the wear at which the ground turns to mud. Only where use is heaviest it goes on to
+/// mud, in patches: against the walls, on the way of the harvesters and at the dock.
+#[test]
+fn only_the_heaviest_use_makes_mud() {
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
     let w = look();
-    assert!(w.cap < start, "{} of {start}", w.cap);
+    assert!(w.cap < mud_start() && mud_start() < w.mud.cap);
+    assert_eq!(w.mud.cap, looks.splat().unwrap().wear_mud_full);
     assert!(w.skirt.wear <= w.cap && w.path.wear <= w.cap);
+    // A hundred tanks make none, twenty loads of ore some and not a band.
+    assert_eq!(mud(&drive("light_tank", 40), 0..192, 0..192), 0);
+    let lane = drive("harvester", 20);
+    let (some, all) = (mud(&lane, 20..44, 161..163), 48);
+    assert!((all / 8..all * 7 / 8).contains(&some), "{some} of {all}");
+    assert!(lane.wear.iter().all(|&v| v <= w.mud.cap));
+    // Round a structure: some against the walls, none past them.
+    let map = map(|_, _| false);
+    let mut f = feed(&map);
+    step(&mut f, &snapshot(1, &[("barracks", 0, 20, 20, (3, 3))]));
+    let near = mud(&f, 78..94, 78..94) - mud(&f, 80..92, 80..92);
+    assert!((14..=96).contains(&near), "{near} of 112");
+    assert_eq!(mud(&f, 0..192, 0..192), mud(&f, 78..94, 78..94), "far off");
+}
+
+/// Wherever and however much use there is, on no 6 x 6 m does a vehicle stand wholly on the mud it makes, also not at the dock.
+/// Every place of the largest map there can be is tried as if it were trodden to the end.
+#[test]
+fn no_vehicle_stands_wholly_on_mud_from_use() {
+    const SIDE: usize = 1024;
+    let w = look();
+    let start = mud_start();
+    // Sums over all texels above and to the left.
+    let mut sums = vec![0u32; (SIDE + 1) * (SIDE + 1)];
+    for z in 0..SIDE {
+        let mut row = 0;
+        for x in 0..SIDE {
+            row += u32::from(WearFeed::heaviest(&w, [x as f32 + 0.5, z as f32 + 0.5]) > start);
+            sums[(z + 1) * (SIDE + 1) + x + 1] = sums[z * (SIDE + 1) + x + 1] + row;
+        }
+    }
+    let at = |x: usize, z: usize| sums[z * (SIDE + 1) + x];
+    let mut most = 0;
+    for z in 0..=SIDE - 6 {
+        for x in 0..=SIDE - 6 {
+            most = most.max(at(x + 6, z + 6) + at(x, z) - at(x + 6, z) - at(x, z + 6));
+        }
+    }
+    let share = f64::from(at(SIDE, SIDE)) / (SIDE * SIDE) as f64;
+    println!("mud on {share:.3} of the heaviest use, on at most {most} of 36 m2 under a vehicle");
+    assert!(most <= 32, "{most} of 36 m2");
+    assert!((0.25..0.55).contains(&share), "{share}");
+}
+
+/// A saved game holds no wear. After a load the first frame puts back what structures did to the ground, bit for bit; what
+/// traffic did is gone.
+#[test]
+fn after_a_load_the_structures_have_their_ground_again() {
+    let map = map(|_, _| false);
+    let base = [
+        ("refinery", 0, 6, 6, (3, 3)),
+        ("barracks", 0, 16, 6, (3, 3)),
+        ("harvester", 0, 30, 30, (0, 0)),
+    ];
+    let mut before = feed(&map);
+    step(&mut before, &snapshot(1, &base));
+    let still = before.wear.clone();
+    for k in 0..60 {
+        let mut snap = snapshot(2 + k, &base);
+        let x = Fx::from_int(30) + Fx::from_ratio(k as i64, 5);
+        snap.views_mut_for_test()[2].pos = Vec2::new(x, Fx::from_int(30));
+        step(&mut before, &snap);
+    }
+    assert!(before.wear != still, "the harvester left no way");
+    let mut after = feed(&map);
+    step(&mut after, &snapshot(62, &base));
+    assert!(worn(&after) > 0 && after.wear == still);
+}
+
+/// Another player's sight, or an earlier tick (both in the viewer of a replay), starts with fresh ground, so the ground tells
+/// nothing the player looked through does not know. The cleaned ground goes up to the renderer too.
+#[test]
+fn another_sight_or_an_earlier_tick_starts_anew() {
+    let map = map(|_, _| false);
+    let mine = [("barracks", 0, 4, 4, (3, 3))];
+    let theirs = [("barracks", 1, 34, 34, (3, 3))];
+    let sight = |tick, items: &[_], player| {
+        let mut snap = snapshot(tick, items);
+        snap.set_watching_for_test(Some(PlayerId(player)));
+        snap
+    };
+    for (tick, player) in [(5, 1), (4, 0)] {
+        let mut f = feed(&map);
+        let mut picture = vec![0u8; (CELLS * CELLS * 16) as usize];
+        let side = CELLS * 4;
+        let mut frame = |f: &mut WearFeed, snap: &SimSnapshot| {
+            for _ in 0..40 {
+                f.frame(snap, &mut |x, z, w, _, wear| {
+                    for (row, line) in wear.chunks_exact(w as usize).enumerate() {
+                        let at = ((z + row as u32) * side + x) as usize;
+                        picture[at..at + w as usize].copy_from_slice(line);
+                    }
+                });
+            }
+            [22, 142].map(|m| picture[(m * side + m) as usize])
+        };
+        let first = frame(&mut f, &sight(5, &mine, 0));
+        assert!(first[0] > 0 && first[1] == 0, "{first:?}");
+        // The same tick, held, seen by the other; or the same player at an earlier tick.
+        let then = frame(&mut f, &sight(tick, &theirs, player));
+        assert!(then[0] == 0 && then[1] > 0, "{tick} {player}: {then:?}");
+    }
 }
 
 /// Ten passes of a tank tread the ground bare and a hundred no further; one is only a trace. A wheeled truck wears less, a
@@ -148,6 +263,7 @@ fn the_paths_are_the_shortest_net() {
         id: EntityId::new(x as u32, 0),
         owner: PlayerId(0),
         refinery: false,
+        dock: None,
         min: [x, 0.0],
         max: [x, 0.0],
     };

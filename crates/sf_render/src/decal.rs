@@ -55,8 +55,8 @@ pub struct DecalInstance {
     pub shape: [f32; 4],
     /// The atlas rectangle `u0 v0 u1 v1`.
     pub uv: [f32; 4],
-    /// The ground at the 3 x 3 lattice points relative to `centre.y` ([`LATTICE`] order), the phase of
-    /// the repeat in `ground[2][1]`, and in `ground[2][2]` over how many metres the edge of the quad is frayed (an apron).
+    /// The ground at the 3 x 3 lattice points relative to `centre.y` ([`LATTICE`] order), and the phase of
+    /// the repeat in `ground[2][1]`.
     pub ground: [[f32; 4]; 3],
 }
 
@@ -526,7 +526,6 @@ impl DecalBook {
                         repeat: f32,
                         phase: f32,
                         opacity: f32,
-                        fray: f32,
                         uv: [f32; 4]| {
             if opacity <= 0.0 {
                 return;
@@ -554,7 +553,7 @@ impl DecalBook {
                 ground: [
                     [rel[0], rel[1], rel[2], rel[3]],
                     [rel[4], rel[5], rel[6], rel[7]],
-                    [rel[8], phase, fray, 0.0],
+                    [rel[8], phase, 0.0, 0.0],
                 ],
             });
         };
@@ -568,7 +567,6 @@ impl DecalBook {
                 0.0,
                 0.0,
                 look.apron.opacity,
-                look.apron.fray_m,
                 self.uv[a.entry as usize],
             );
         }
@@ -593,7 +591,6 @@ impl DecalBook {
                 t.segment_m / tile,
                 s.phase,
                 t.opacity * k,
-                0.0,
                 track_uv,
             );
         }
@@ -621,7 +618,6 @@ impl DecalBook {
                 0.0,
                 0.0,
                 opacity * k,
-                0.0,
                 self.uv[m.entry as usize],
             );
         }

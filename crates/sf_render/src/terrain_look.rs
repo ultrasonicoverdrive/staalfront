@@ -255,6 +255,9 @@ pub struct Lanes {
     pub water_full: f32,
     pub wet_tint: [f32; 3],
     pub wet_rough: f32,
+    /// How much of the shine of a puddle the water of a road has, and how much of it the high places of the tile keep off.
+    pub wet_sheen: f32,
+    pub wet_stones: f32,
     /// Damp ruts: how much darker the wheel bands are there, the slow noise under which they are damp all through and over
     /// which they are dry, and their roughness.
     pub rut_dark: f32,
@@ -286,6 +289,8 @@ impl Lanes {
             ("water_from", self.water_from, 0.0, 1.25),
             ("water_full", self.water_full, 0.0, 1.5),
             ("wet_rough", self.wet_rough, 0.04, 1.0),
+            ("wet_sheen", self.wet_sheen, 0.0, 1.0),
+            ("wet_stones", self.wet_stones, 0.0, 1.0),
             ("rut_dark", self.rut_dark, 0.0, 0.8),
             ("rut_until", self.rut_until, 0.0, 1.0),
             ("rut_gone", self.rut_gone, 0.0, 1.0),
@@ -449,9 +454,9 @@ impl Puddles {
         if self.wear_full <= self.wear_from {
             return Err("puddles.wear_full must be over wear_from".into());
         }
-        // The rim ends at 1.6 times half the length, and a puddle keeps inside its cell.
-        if self.half_max_m < self.half_min_m || 3.2 * self.half_max_m > self.cell_m {
-            return Err("puddles.half_max_m must be half_min_m up to cell_m / 3.2".into());
+        // The rim ends at 1.86 times half the length (`PUDDLE_RIM`), and a puddle keeps inside its cell.
+        if self.half_max_m < self.half_min_m || 3.72 * self.half_max_m > self.cell_m {
+            return Err("puddles.half_max_m must be half_min_m up to cell_m / 3.72".into());
         }
         Ok(())
     }
@@ -497,6 +502,8 @@ pub struct SplatLook {
     pub detail_until_m: f32,
     /// Wear level where grass starts transitioning strongly into mud (`(0, 1)`).
     pub wear_mud_start: f32,
+    /// Wear level where the ground is mud (over `wear_mud_start`, up to 1).
+    pub wear_mud_full: f32,
     /// Repeat break-up parameters for the dominant layer.
     pub repeat: SplatRepeat,
     /// The ragged border between two layers.
@@ -1113,6 +1120,11 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
     }
     if !(s.wear_mud_start.is_finite() && s.wear_mud_start > 0.0 && s.wear_mud_start < 1.0) {
         return Err(LookError("splat.wear_mud_start must be in (0, 1)".into()));
+    }
+    if !(s.wear_mud_full > s.wear_mud_start && s.wear_mud_full <= 1.0) {
+        return Err(LookError(
+            "splat.wear_mud_full must be over wear_mud_start, up to 1".into(),
+        ));
     }
     let r = s.repeat;
     if !(r.far_scale.is_finite() && r.far_scale > 0.0 && r.far_scale <= 1.0) {

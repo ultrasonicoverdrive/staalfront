@@ -133,10 +133,12 @@ struct TerrainParams {
     //   laid  lattice points per metre of the noise that picks the offset of the tile, the least roughness, the amount of
     //         the slow light and dark, and its layer of the texture arrays
     grounds: array<vec4<f32>, 18>,
-    // The fields of the splat: colour factor of the cool end and of the warm end.
+    // The fields of the splat: colour factor of the cool end (w: the wear at which ground is mud) and of the warm end (w:
+    // the share of a puddle's shine that the water of a road has).
     splat_cool: vec4<f32>,
     splat_warm: vec4<f32>,
-    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves. w: how
+    // much of the water on a road its stones keep off.
     splat_fray: vec4<f32>,
     // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
     splat_mud_sheen: vec4<f32>,
@@ -465,10 +467,11 @@ fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
     let turn = 6.2831853 * fract(a * 7.0 + b * 3.0);
     let along = vec2<f32>(cos(turn), sin(turn));
     let off = vec2<f32>(dot(at, along), dot(at, vec2<f32>(-along.y, along.x)) / params.wet_shape.z);
-    let t = 1.0 - length(off) / half_long + params.wet_shape.w * (0.45 - height);
-    return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.35, 0.1, t));
+    let t = 1.0 - length(off) / half_long + params.wet_shape.w * (0.45 - height)
+        + 0.5 * (value_noise(q * 2.1 / params.wet_where.x + vec2<f32>(3.0, 37.0)) - 0.5);
+    return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.45, 0.05, t));
 }
-const PUDDLE_RIM: f32 = 1.6;
+const PUDDLE_RIM: f32 = 1.86;
 
 // The grass family at `world_xz`. `wear` is how trodden the ground is, `slow` the slow noise of the fields and `keep` how
 // much of the fields shows (0 under ore, road and rock).
@@ -498,7 +501,13 @@ fn eval_splat(
         w5[0] = w5[0] * (1.0 - earth_t);
         w5[1] = w5[1] * (1.0 - earth_t);
         w5[2] = w5[2] + strip;
-        let mud_t = smoothstep(start, 1.0, wear);
+        // Its border is torn finely, on the scale of clods; ground worn no further than earth stays earth.
+        var soaked = wear;
+        if (wear > start * 0.95) {
+            soaked = wear + 0.035 * params.splat_fray.z * smoothstep(0.95 * start, 1.05 * start, wear)
+                * (0.6 * value_noise(world_xz * 2.7 + vec2<f32>(9.0, 71.0)) + 0.4 * value_noise(world_xz * 6.3) - 0.5);
+        }
+        let mud_t = smoothstep(start, params.splat_cool.w, soaked);
         w5[0] = w5[0] * (1.0 - mud_t);
         w5[1] = w5[1] * (1.0 - mud_t);
         w5[2] = w5[2] * (1.0 - mud_t);
@@ -716,8 +725,9 @@ struct GroundEval {
     albedo: vec3<f32>,
     // How high the tile lies here, 0..1.
     height: f32,
-    // Standing water, 0..1.
+    // Standing water and mud, 0..1.
     wet: f32,
+    mud: f32,
     // How much of the pixel is this ground, 0..1; the rest is the earth under it.
     cover: f32,
     nxz: vec2<f32>,
@@ -771,6 +781,7 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
     out.albedo = c.rgb * (1.0 + laid.z * (slow * 2.0 - 1.0));
     out.height = c.a;
     out.wet = 0.0;
+    out.mud = 0.0;
     out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, far_num.y, far);
     out.rough = nr.b;
     return out;
@@ -801,16 +812,20 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow);
     // Over long stretches the ruts are dark and damp. Water stands in short pieces of them, in the lower of the two, and in
     // the strip: it lies in few places (`the_wet_places_stay_few`), its rim ragged by a small noise.
-    let pool = value_noise(p * 0.4 + vec2<f32>(19.0, 83.0));
-    let grain = value_noise(p * 1.7 + vec2<f32>(7.0, 29.0));
+    let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
+    let pool = value_noise(askew * 0.4 + vec2<f32>(19.0, 83.0));
+    let grain = value_noise(askew * 1.7 + vec2<f32>(7.0, 29.0));
     let soaked = (1.0 - smoothstep(params.lane_soak.x, params.lane_soak.y, slow))
-        * smoothstep(0.5, 0.62, pool + 0.3 * (grain - 0.5));
+        * smoothstep(0.5, 0.62, pool + 0.6 * (grain - 0.5));
     let lower = smoothstep(-0.2, 0.2, dot(away, vec2<f32>(0.6, 0.8)));
     let moist = 1.0 - smoothstep(params.lane_rut.y, params.lane_rut.z, slow + 0.2 * (grain - 0.5));
-    let rut = moist * band * (0.6 + 0.4 * lower);
+    // Stones and clods of the tile stand out of mud and water, and the ruts are not equally deep all along.
+    let stones = smoothstep(0.42, 0.60, road.height + 0.25 * (grain - 0.5));
+    let rut = moist * band * (0.6 + 0.4 * lower) * (1.0 - 0.6 * stones) * (0.7 + 0.5 * grain);
     // Where the road has no one direction there is no strip, and water stands wherever the ground is low.
     let low = max(damp, 0.52 * (1.0 - runs)) * (1.25 - road.height);
-    let wet = soaked * max(band * band * lower, smoothstep(params.lane_soak.z, params.lane_soak.w, low));
+    let under = 1.0 - params.splat_fray.w * stones;
+    let wet = under * soaked * max(band * band * lower, smoothstep(params.lane_soak.z, params.lane_soak.w, low));
     let inside = (way.r - 0.5) * 2.0 * EDGE_M;
     let mud = params.lane_mud_amount * (1.0 - smoothstep(0.0, 1.0, inside * params.lane_mud.w + 1.6 * ragged));
     out.albedo = out.albedo * params.lane_lift * mix(one, params.lane_worn.rgb, band * (1.0 - moist))
@@ -819,10 +834,12 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
         * mix(one, params.lane_wet.rgb, wet) * mix(one, params.lane_mud.rgb, mud);
     // The rims slope down into the band from both sides; in the band the stones are pressed flat.
     let slope = params.lane_band.w * 4.0 * rim * (1.0 - rim) * sign(off) * kept;
-    out.nxz = (out.nxz * (1.0 - 0.5 * band) - away / max(left, 0.01) * slope) * (1.0 - 0.8 * wet);
+    out.nxz = (out.nxz * (1.0 - 0.5 * band) - away / max(left, 0.01) * slope) * (1.0 - 0.5 * wet);
     let packed = mix(out.rough * mix(1.0, params.lane_worn.w, band), params.lane_rut.w, rut);
     out.rough = clamp(mix(packed, params.lane_wet.w, wet), 0.0, 1.0);
-    out.wet = wet;
+    // Damp earth shines brown as mud does, not grey as the sky.
+    out.mud = clamp(max(rut, mud) + 0.5 * damp, 0.0, 1.0);
+    out.wet = wet * params.splat_warm.w;
     return out;
 }
 
@@ -910,7 +927,7 @@ fn lay_ground(
     out.rough = mix(out.rough, laid.rough, k);
     out.least_rough = mix(out.least_rough, ground_num(g, G_LAID).y, k);
     out.f0 = mix(out.f0, ground_num(g, G_F0).rgb, k);
-    out.mud = out.mud * (1.0 - k);
+    out.mud = mix(out.mud, laid.mud, k);
     out.wet = mix(out.wet, laid.wet, k);
     return out;
 }

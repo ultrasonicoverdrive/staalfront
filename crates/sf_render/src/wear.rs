@@ -9,8 +9,8 @@ use sf_data::terrain::TerrainLayer;
 /// Metres of one gameplay cell.
 const CELL: u32 = sf_math::render_bridge::METRES_PER_CELL as u32;
 
-/// `hash_cell` of `terrain.wgsl`.
-fn hash_cell(x: i32, y: i32) -> f32 {
+/// `hash_cell` of `terrain.wgsl`: 0 to 1.
+pub fn hash_cell(x: i32, y: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x85eb_ca6b) ^ (y as u32).wrapping_mul(0xc2b2_ae35);
     h ^= h >> 16;
     h = h.wrapping_mul(0x7feb_352d);

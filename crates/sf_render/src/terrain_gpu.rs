@@ -103,10 +103,12 @@ struct TerrainParams {
     ground_fill: [[f32; 4]; 4],
     /// The numbers of the grounds, offset 480: see [`lay_numbers`].
     grounds: [[[f32; 4]; 6]; GROUNDS],
-    /// The fields of the splat, offset 768: colour factor of the cool end and of the warm end ...
+    /// The fields of the splat, offset 768: colour factor of the cool end (w: the wear at which ground is mud) and
+    /// of the warm end (w: the share of a puddle's shine that water on a road has) ...
     splat_cool: [f32; 4],
     splat_warm: [f32; 4],
-    /// ... and the ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    /// ... and the ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves; w: how
+    /// much of the water on a road its stones keep off.
     splat_fray: [f32; 4],
     /// What mud leaves of the light it reflects.
     splat_mud_sheen: [f32; 4],
@@ -1163,17 +1165,22 @@ pub fn build(
         splat_far_mean: splat_active.map_or([[0.0; 4]; 5], |(set, _)| set.far_mean_linear),
         ground_fill,
         grounds,
-        splat_cool: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
+        splat_cool: splat_active.map_or([1.0; 4], |(_, sl)| {
             let [r, g, b] = sl.repeat.vary_cool;
-            [r, g, b, 0.0]
+            [r, g, b, sl.wear_mud_full]
         }),
         splat_warm: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
             let [r, g, b] = sl.repeat.vary_warm;
-            [r, g, b, 0.0]
+            [r, g, b, lanes.map_or(0.0, |l| l.wet_sheen)]
         }),
         splat_fray: splat_active.map_or([0.0; 4], |(_, sl)| {
             let f = sl.fray;
-            [1.0 / f.coarse_m, 1.0 / f.fine_m, f.amount, 0.0]
+            [
+                1.0 / f.coarse_m,
+                1.0 / f.fine_m,
+                f.amount,
+                lanes.map_or(0.0, |l| l.wet_stones),
+            ]
         }),
         splat_mud_sheen: splat_active.map_or([1.0; 4], |(_, sl)| {
             let [r, g, b] = sl.mud_sheen;

@@ -508,7 +508,7 @@ fn the_shipped_splat_look_is_pinned() {
     assert_eq!(s.specular_aa, 0.5);
     assert_eq!(s.detail_from_m, 120.0);
     assert_eq!(s.detail_until_m, 320.0);
-    assert_eq!(s.wear_mud_start, 0.45);
+    assert_eq!((s.wear_mud_start, s.wear_mud_full), (0.45, 0.54));
     assert_eq!(
         s.repeat,
         SplatRepeat {
@@ -542,11 +542,11 @@ fn the_shipped_splat_look_is_pinned() {
             half_min_m: 0.5,
             half_max_m: 0.95,
             width: 0.6,
-            low_pull: 0.5,
-            tint: [0.60, 0.58, 0.57],
-            roughness: 0.12,
-            sheen: [6.00, 5.80, 5.40],
-            rim: 0.55,
+            low_pull: 0.35,
+            tint: [0.32, 0.30, 0.30],
+            roughness: 0.10,
+            sheen: [4.60, 4.60, 4.70],
+            rim: 0.80,
         }
     );
     // Bit 0 is `grass` in terrain_types.ron.
@@ -566,6 +566,7 @@ fn splat_look_validation_rejects_bad_values_and_names() {
     assert!(bad("height_sharpness: 0.10", "height_sharpness: 1.5").is_err());
     assert!(bad("detail_until_m: 320.0", "detail_until_m: 100.0").is_err());
     assert!(bad("wear_mud_start: 0.45", "wear_mud_start: 1.0").is_err());
+    assert!(bad("wear_mud_full: 0.54", "wear_mud_full: 0.45").is_err());
     assert!(bad("min_roughness: 0.45", "min_roughness: 0.01").is_err());
     assert!(bad("far_scale: 0.137", "far_scale: 0.0").is_err());
     assert!(bad("vary_cell_m: 61.0", "vary_cell_m: 0.0").is_err());

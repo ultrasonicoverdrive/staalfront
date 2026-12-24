@@ -6,10 +6,11 @@
 //! | Skirt | a structure's footprint (`SimSnapshot::plinths`) | trodden ground round it with a ragged rim, longest towards the nearest road or, without one, the nearest structure of the same owner |
 //! | Path | the structures of one owner | the shortest net that joins them, no stretch over `path.max_m`; from a refinery also to the nearest ore the player has explored |
 //! | Traffic | a unit that drives or walks | a soft disc for every `traffic.step_m`, by its movement class |
+//! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
 //!
 //! What the local player does not see writes nothing, so worn ground gives nothing away; what was written stays, as ground
-//! remembers. Nothing wears further than `cap`, which lies under the wear that makes mud. It is not saved: after a load
-//! the skirts and paths come back, the traffic does not.
+//! remembers. Nothing but the places of mud wears further than `cap`, which lies under the wear that makes mud. It is not saved: after a load, and when the
+//! viewer of a replay takes another player's sight or goes back in time, the skirts and paths come back, the traffic does not.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +19,7 @@ use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
-use sf_render::wear::value_noise;
+use sf_render::wear::{hash_cell, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
 use crate::sim_snapshot::SimSnapshot;
@@ -34,6 +35,8 @@ struct Site {
     id: EntityId,
     owner: PlayerId,
     refinery: bool,
+    /// Where the harvesters unload.
+    dock: Option<[f32; 2]>,
     min: [f32; 2],
     max: [f32; 2],
 }
@@ -61,6 +64,8 @@ pub struct WearFeed {
     /// Wear of one disc by kind number, 0 for what leaves none.
     by_kind: Vec<f32>,
     refineries: Vec<u16>,
+    /// The kind of a harvester: its load makes mud.
+    harvester: Option<u16>,
     /// Texels, one a metre.
     width: u32,
     height: u32,
@@ -72,7 +77,8 @@ pub struct WearFeed {
     known: BTreeSet<u64>,
     /// Where every unit left its last disc, by slot.
     last: Vec<Option<(EntityId, [f32; 2])>>,
-    tick: Option<u64>,
+    /// The tick of the last snapshot and whose sight it carried.
+    seen: Option<(u64, Option<PlayerId>)>,
     /// The squares that changed since they were uploaded, and where the next frame starts looking.
     dirty: Vec<bool>,
     next: usize,
@@ -100,6 +106,12 @@ impl WearFeed {
             }
             by_kind[at] = wear;
         }
+        if let Some(w) = defs
+            .kind_of("harvester")
+            .and_then(|k| by_kind.get_mut(usize::from(k)))
+        {
+            *w = look.mud.harvester;
+        }
         let refineries = defs
             .sim_buildings()
             .iter()
@@ -110,6 +122,7 @@ impl WearFeed {
             look: *look,
             by_kind,
             refineries,
+            harvester: defs.kind_of("harvester"),
             width: 0,
             height: 0,
             wear: Vec::new(),
@@ -117,7 +130,7 @@ impl WearFeed {
             sites: Vec::new(),
             known: BTreeSet::new(),
             last: Vec::new(),
-            tick: None,
+            seen: None,
             dirty: Vec::new(),
             next: 0,
         }
@@ -129,10 +142,7 @@ impl WearFeed {
         self.wear = vec![0.0; (self.width * self.height) as usize];
         self.dirty = vec![false; (self.tiles_across() * self.height.div_ceil(TILE)) as usize];
         self.next = 0;
-        self.sites.clear();
-        self.known.clear();
-        self.last.clear();
-        self.tick = None;
+        self.forget();
         self.roads.clear();
         if let Some((layer, road)) = map.terrain().zip(TerrainTypes::embedded().id_of("road")) {
             let cells = (0..layer.height()).flat_map(|y| (0..layer.width()).map(move |x| (x, y)));
@@ -142,6 +152,14 @@ impl WearFeed {
                     .map(|(x, y)| [x, y].map(|v| (v as f32 + 0.5) * METRES_PER_CELL)),
             );
         }
+    }
+
+    /// Forgets who wore the ground, so that the next frame starts anew.
+    fn forget(&mut self) {
+        self.sites.clear();
+        self.known.clear();
+        self.last.clear();
+        self.seen = None;
     }
 
     /// The renderer made its wear map anew: all that is worn goes up again.
@@ -169,9 +187,15 @@ impl WearFeed {
         if !self.look.enabled || self.wear.is_empty() {
             return;
         }
-        let tick = snap.tick().0;
-        if self.tick != Some(tick) {
-            self.tick = Some(tick);
+        let now = (snap.tick().0, snap.watching());
+        if self.seen != Some(now) {
+            // Another player's sight, or an earlier tick (the viewer of a replay): what was worn is not known there.
+            if self.seen.is_some_and(|s| s.1 != now.1 || s.0 > now.0) {
+                self.resend();
+                self.wear.fill(0.0);
+                self.forget();
+            }
+            self.seen = Some(now);
             self.structures(snap);
             self.traffic(snap);
         }
@@ -191,10 +215,15 @@ impl WearFeed {
             shown.insert(key(v.id));
             if self.known.insert(key(v.id)) {
                 let min = [at.x as f32, at.y as f32].map(|c| c * METRES_PER_CELL);
+                let refinery = v.has_stats && self.refineries.contains(&v.kind.0);
+                let dock = refinery.then(|| crate::rally::exit_cell_centre(snap, v.id));
                 fresh.push(Site {
                     id: v.id,
                     owner: v.owner,
-                    refinery: v.has_stats && self.refineries.contains(&v.kind.0),
+                    refinery,
+                    dock: dock
+                        .flatten()
+                        .map(|(x, y)| [x, y].map(|c| c * METRES_PER_CELL)),
                     min,
                     max: [
                         min[0] + f32::from(w) * METRES_PER_CELL,
@@ -218,6 +247,7 @@ impl WearFeed {
         for i in first..self.sites.len() {
             let site = self.sites[i];
             self.skirt(&site, &standing);
+            self.mud_round(&site);
             if site.refinery {
                 self.path_to_ore(&site, snap);
             }
@@ -231,14 +261,14 @@ impl WearFeed {
                 .copied()
                 .partition(|s| new_keys.contains(&key(s.id)));
             for (a, b) in join(new, &mut joined, self.look.path.max_m) {
-                self.path(a, b);
+                self.path(a, b, false);
             }
         }
     }
 
     /// Trodden ground round a structure.
     fn skirt(&mut self, site: &Site, standing: &[Site]) {
-        let s = self.look.skirt;
+        let (s, cap) = (self.look.skirt, self.look.cap);
         let mid = site.middle();
         // The way out: to the nearest road, else to the nearest structure of the same owner.
         let road = self
@@ -271,13 +301,57 @@ impl WearFeed {
                     along.max(0.0).powi(6) * s.exit_m
                 });
                 let ragged = value_noise(p[0] / 2.6 + 11.0, p[1] / 2.6 + 5.0) * s.noise_m;
-                s.wear * (1.0 - away / (s.reach_m + ragged + tongue))
+                (s.wear * (1.0 - away / (s.reach_m + ragged + tongue))).min(cap)
             },
         );
     }
 
+    /// The most wear at `p` where use is heaviest: over the start of mud in patches, `cap` between them. A turned grid of dry
+    /// spots breaks the patches up: on no 6 x 6 m does a vehicle stand wholly on mud, whatever use there is.
+    fn heaviest(look: &Wear, p: [f32; 2]) -> f32 {
+        let m = look.mud;
+        let q = [0.891 * p[0] + 0.454 * p[1], 0.891 * p[1] - 0.454 * p[0]];
+        let cell = q.map(|v| (v / m.dry_every_m).floor());
+        let [i, k] = cell.map(|v| v as i32);
+        // The spots stand a little off the middles of the grid.
+        let aside = [hash_cell(i + 13, k + 211), hash_cell(i + 57, k - 90)];
+        let spot: [f32; 2] =
+            std::array::from_fn(|n| (cell[n] + 0.4 + 0.2 * aside[n]) * m.dry_every_m);
+        let dry = (1.0 - apart(q, spot) / m.dry_m.max(0.01)).max(0.0);
+        let wet = value_noise(q[0] / m.patch_m + 61.0, q[1] / m.patch_m + 17.0) - 1.1 * dry;
+        look.cap + (m.cap - look.cap) * ((wet - m.from) / m.soft).clamp(0.0, 1.0)
+    }
+
+    /// Mud against the walls of a structure and at its dock.
+    fn mud_round(&mut self, site: &Site) {
+        let look = self.look;
+        let m = look.mud;
+        let r = m.wall_m;
+        self.each(
+            [site.min[0] - r, site.min[1] - r],
+            [site.max[0] + r, site.max[1] + r],
+            |p| {
+                let d = [0, 1].map(|k| (site.min[k] - p[k]).max(p[k] - site.max[k]).max(0.0));
+                let ragged = 0.4 + value_noise(p[0] / 2.6 + 11.0, p[1] / 2.6 + 5.0);
+                if d[0].hypot(d[1]) <= r * ragged.min(1.0) {
+                    Self::heaviest(&look, p)
+                } else {
+                    0.0
+                }
+            },
+        );
+        if let Some(at) = site.dock {
+            let r = m.dock_m;
+            // Trodden to the cap all round, mud in the patches.
+            self.each([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], |p| {
+                let left = 1.0 - apart(p, at) / r;
+                Self::heaviest(&look, p) * (left * 3.0).clamp(0.0, 1.0)
+            });
+        }
+    }
+
     fn path_to_ore(&mut self, site: &Site, snap: &SimSnapshot) {
-        let mid = site.middle();
+        let mid = site.dock.unwrap_or_else(|| site.middle());
         let ore = snap
             .ore_cells()
             .iter()
@@ -286,16 +360,18 @@ impl WearFeed {
             .map(|c| [c.x, c.y].map(|v| (v as f32 + 0.5) * METRES_PER_CELL))
             .min_by(|a, b| apart(*a, mid).total_cmp(&apart(*b, mid)));
         if let Some(to) = ore.filter(|&o| apart(o, mid) <= self.look.path.max_m) {
-            self.path(mid, to);
+            self.path(mid, to, true);
         }
     }
 
-    /// A trodden path from `a` to `b`: it bends a little and its rim is ragged.
-    fn path(&mut self, a: [f32; 2], b: [f32; 2]) {
-        let l = self.look.path;
+    /// A trodden path from `a` to `b`: it bends a little and its rim is ragged. That of the harvesters (`laden`) has mud in it.
+    fn path(&mut self, a: [f32; 2], b: [f32; 2], laden: bool) {
+        let look = self.look;
+        let l = look.path;
+        let mud = if laden { look.mud.route_m * 0.5 } else { 0.0 };
         let long = apart(a, b).max(0.01);
         let way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
-        let half = l.width_m * 0.5;
+        let half = (l.width_m * 0.5).max(mud);
         let grow = half + l.bend_m + 1.0;
         let (lo, hi) = (
             [a[0].min(b[0]) - grow, a[1].min(b[1]) - grow],
@@ -312,7 +388,11 @@ impl WearFeed {
             let bend = bend * l.bend_m * (std::f32::consts::PI * t / long).sin();
             let off = (to[1] * way[0] - to[0] * way[1] - bend).abs();
             let ragged = value_noise(p[0] / 1.8 + 23.0, p[1] / 1.8 + 37.0);
-            l.wear * (half + ragged - off).clamp(0.0, 1.0) * (0.8 + 0.2 * ragged)
+            if off < mud * (0.5 + 0.5 * ragged) {
+                return Self::heaviest(&look, p);
+            }
+            let worn = l.wear * (half + ragged - off).clamp(0.0, 1.0) * (0.8 + 0.2 * ragged);
+            worn.min(look.cap)
         });
     }
 
@@ -323,6 +403,7 @@ impl WearFeed {
             let wear = self.by_kind.get(usize::from(v.kind.0)).copied();
             let wear = wear.filter(|&w| w > 0.0 && v.has_stats && !snap.is_structure_at(i));
             let Some(wear) = wear else { continue };
+            let laden = self.harvester == Some(v.kind.0);
             let slot = v.id.index() as usize;
             if self.last.len() <= slot {
                 self.last.resize(slot + 1, None);
@@ -350,6 +431,7 @@ impl WearFeed {
                         from[1] + (pos[1] - from[1]) * part,
                     ],
                     wear,
+                    laden,
                 );
             }
             if discs >= 1.0 {
@@ -360,11 +442,18 @@ impl WearFeed {
         }
     }
 
-    fn disc(&mut self, at: [f32; 2], wear: f32) {
-        let r = self.look.traffic.radius_m;
+    /// One disc of traffic. A harvester (`laden`) makes mud in the patches where mud may be.
+    fn disc(&mut self, at: [f32; 2], wear: f32, laden: bool) {
+        let look = self.look;
+        let r = look.traffic.radius_m;
         self.over([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], |p, old| {
             let d = apart(p, at) / r;
-            old + wear * (1.0 - d * d).max(0.0)
+            let most = if laden {
+                Self::heaviest(&look, p)
+            } else {
+                look.cap
+            };
+            (old + wear * (1.0 - d * d).max(0.0)).min(most)
         });
     }
 
@@ -373,7 +462,7 @@ impl WearFeed {
         self.over(lo, hi, |p, old| old.max(f(p)));
     }
 
-    /// Sets every texel from `lo` to `hi` to `f(its middle, its wear)`, never less than it was nor over the cap.
+    /// Sets every texel from `lo` to `hi` to `f(its middle, its wear)`, never less than it was.
     fn over(&mut self, lo: [f32; 2], hi: [f32; 2], f: impl Fn([f32; 2], f32) -> f32) {
         let clip = |v: f32, end: u32| (v.max(0.0) as u32).min(end);
         let (x0, x1) = (clip(lo[0], self.width), clip(hi[0] + 1.0, self.width));
@@ -382,7 +471,7 @@ impl WearFeed {
             for x in x0..x1 {
                 let i = (z * self.width + x) as usize;
                 let old = self.wear[i];
-                let new = f([x as f32 + 0.5, z as f32 + 0.5], old).min(self.look.cap);
+                let new = f([x as f32 + 0.5, z as f32 + 0.5], old);
                 if new > old {
                     self.wear[i] = new;
                     if byte(new) != byte(old) {

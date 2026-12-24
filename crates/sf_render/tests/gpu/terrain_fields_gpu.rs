@@ -477,3 +477,38 @@ fn the_terrain_types_tell_each_other_apart() {
     }
     assert!(all_wrong.is_empty(), "{all_wrong:?}");
 }
+
+/// A worn path is no road: ground that use has worn as far as it can, to earth or to mud, stays at least 10 dE from the road, window
+/// of 16 m by window, in every shipped light.
+#[test]
+fn worn_ground_is_no_road() {
+    let road = TerrainTypes::embedded().id_of("road").unwrap();
+    let map = flat_map(48, 48, |x, _| if x < 32 { 0 } else { road });
+    let wear = sf_data::decal_look::DecalLook::embedded().wear;
+    let mut r = renderer((192, 192), &map, shipped(), None);
+    let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
+    let mut wrong = Vec::new();
+    for (name, worn) in [("earth", wear.cap), ("mud", wear.mud.cap)] {
+        r.fill_terrain_wear((worn * 255.0).round() as u8);
+        for p in &lights.presets {
+            r.set_lighting(Lighting::from_params(&p.light));
+            r.set_grade(*grades.preset(&p.grade).unwrap());
+            let img = from_above(&mut r, (96.0, 96.0), (96.0, 96.0));
+            let windows = |x0: u32, n: u32| -> Vec<[f32; 3]> {
+                (0..n * 12)
+                    .map(|i| mean(&img, x0 + i % n * 16, i / n * 16, 16, 16))
+                    .collect()
+            };
+            let (worn, road) = (windows(0, 7), windows(144, 2));
+            let least = worn
+                .iter()
+                .flat_map(|a| road.iter().map(move |b| de(*a, *b)))
+                .fold(f32::MAX, f32::min);
+            println!("{}: {name} {least:.1} from the road", p.name);
+            if least < 10.0 {
+                wrong.push(format!("{}: {name} {least:.1}", p.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

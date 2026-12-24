@@ -147,13 +147,14 @@
             worn_tint: (1.16, 1.16, 1.15), worn_rough: 0.85,
             damp_tint: (0.70, 0.68, 0.68), damp_m: 1.9,
             // Wet places (WP11.18c2): where the slow noise of the road is low it is soaked, its ruts dark and shining,
-            // with water in the low places of the strip. Mud is dragged in over mud_m from both sides. `lift` makes the
+            // with water in the low places of the strip: brown, `wet_sheen` of the shine of a puddle, and the stones and
+            // clods of the tile stand out of it (`wet_stones`). Mud is dragged in over mud_m from both sides. `lift` makes the
             // dry road lighter by what these take, so that its mean stays 15 dE from trodden earth.
             lift: 1.03,
             soaked_until: 0.25, dry_from: 0.40, water_from: 0.50, water_full: 0.62,
-            wet_tint: (0.58, 0.57, 0.58), wet_rough: 0.16,
-            rut_dark: 0.60, rut_until: 0.60, rut_gone: 0.95, rut_rough: 0.40,
-            mud_m: 1.6, mud_tint: (0.66, 0.61, 0.56), mud_amount: 0.75,
+            wet_tint: (0.42, 0.37, 0.32), wet_rough: 0.24, wet_sheen: 0.30, wet_stones: 0.9,
+            rut_dark: 0.70, rut_until: 0.60, rut_gone: 0.95, rut_rough: 0.55,
+            mud_m: 2.2, mud_tint: (0.58, 0.52, 0.46), mud_amount: 0.90,
         ),
     ),
     // Rock (WP11.18c3): tumbled slabs and rubble (rock_*.png) with some earth in the gaps; at the foot the slabs go first
@@ -187,7 +188,9 @@
         specular_aa: 0.5,
         detail_from_m: 120.0,
         detail_until_m: 320.0,
+        // Wear of the ground at which it begins to be mud, and is.
         wear_mud_start: 0.45,
+        wear_mud_full: 0.54,
         repeat: (
             far_scale: 0.137,
             far_amount: 0.45,
@@ -211,8 +214,8 @@
         // more than 4 % of 16 x 16 m. No rain falls: they are what is left of it.
         puddles: (
             cell_m: 6.0, share: 0.6, wear_from: 0.18, wear_full: 0.32,
-            half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.5,
-            tint: (0.60, 0.58, 0.57), roughness: 0.12, sheen: (6.00, 5.80, 5.40), rim: 0.55,
+            half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.35,
+            tint: (0.32, 0.30, 0.30), roughness: 0.10, sheen: (4.60, 4.60, 4.70), rim: 0.80,
         ),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per

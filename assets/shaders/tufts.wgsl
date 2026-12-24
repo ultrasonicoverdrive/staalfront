@@ -129,10 +129,12 @@ struct TerrainParams {
     //   laid  lattice points per metre of the noise that picks the offset of the tile, the least roughness, the amount of
     //         the slow light and dark, and its layer of the texture arrays
     grounds: array<vec4<f32>, 18>,
-    // The fields of the splat: colour factor of the cool end and of the warm end.
+    // The fields of the splat: colour factor of the cool end (w: the wear at which ground is mud) and of the warm end (w:
+    // the share of a puddle's shine that the water of a road has).
     splat_cool: vec4<f32>,
     splat_warm: vec4<f32>,
-    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves. w: how
+    // much of the water on a road its stones keep off.
     splat_fray: vec4<f32>,
     // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
     splat_mud_sheen: vec4<f32>,
