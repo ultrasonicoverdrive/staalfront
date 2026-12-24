@@ -17,6 +17,8 @@ use crate::triggers::teams::{
 };
 use crate::weapons::{Loadout, Mount, ProjectileKind, WeaponStats, WeaponTable};
 
+mod saving;
+
 const RIFLEMAN: Kind = ot::RIFLEMAN;
 
 fn zone(x0: u32, y0: u32, x1: u32, y1: u32) -> Zone {
@@ -345,19 +347,6 @@ fn every_field_of_the_team_state_is_in_the_checksum() {
         assert!(!seen.contains(&c), "{name} is not in the checksum");
         seen.push(c);
     }
-}
-
-/// Mutation: the gate in `check_unsaved_sections` left out.
-#[test]
-fn a_world_with_teams_refuses_to_save() {
-    let mut w = squad(vec![spot(10, 10)], 1, &[]);
-    assert!(matches!(w.save(), Err(SaveError::Unsupported("teams"))));
-    w.step();
-    let e = w.save().unwrap_err();
-    assert_eq!(e.to_string(), "the teams state cannot be saved yet");
-    let mut without = field(rules(&[0], vec![]));
-    without.step();
-    assert!(without.save().is_ok());
 }
 
 // ---- where they come ----------------------------------------------------------------------------

@@ -370,7 +370,8 @@ impl World {
             // Not again in the tick of its `SpawnTeam`.
             if s.waiting.is_some()
                 && tick > s.since
-                && (tick.0 + len64(k)).is_multiple_of(SPAWN_RETRY_TICKS)
+                // The remainder first: a restored world may be at any tick, the last ones too.
+                && (tick.0 % SPAWN_RETRY_TICKS + len64(k)).is_multiple_of(SPAWN_RETRY_TICKS)
             {
                 self.bring_in(tick, team, &rules.zones, s);
             }

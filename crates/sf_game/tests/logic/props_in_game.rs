@@ -73,7 +73,7 @@ fn a_save_of_a_props_match_restores_onto_the_fresh_match() {
     for _ in 0..20 {
         w.step();
     }
-    let bytes = w.save().expect("a world with props saves (format 8)");
+    let bytes = w.save().expect("a world with props saves (format 8 on)");
     let (fresh, _, _) = fresh("m1_props");
     let back = World::restore(fresh, &bytes).expect("restores onto the fresh match");
     assert_eq!(back.prop_count(), 26);
