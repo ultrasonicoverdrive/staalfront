@@ -1,0 +1,31 @@
+// The computer against the computer on the map m4 (WP15.1b-1, docs/rules/maps.md): the map and the start of
+// `m4_ai.ron`, but BOTH players are under `controller: Ai(profile: "normal")`, as in `m1_duel.ron`.
+//
+// Headless only. It is played by `sf_headless tournament assets/matches/m4_duel.ron`, which varies the factions
+// and the seeds and swaps the two start sites in games 4 to 7 of every eight. The first game of a run is this
+// file as it stands.
+(
+    name: "m4_duel",
+    map: "m4",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (46, 80)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (46, 12)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)
