@@ -39,13 +39,13 @@ more than seven cells from the mouth of the gap. **It is cover for the eye only*
 or a wall and there is no line of sight in the rules (`projectiles.md`), so what protects is the distance. The hedge does stop
 vehicles on wheels.
 
-**Props** (333): 127 trees, among them saplings, in copses; hedgerows and fences along the roads and over the
-fields; seven sandbag walls at the gaps; four tank traps on the shoulders of the east road; loose rock at the foot
+**Props** (326): 127 trees, among them saplings, in copses; hedgerows and fences along the roads and over the
+fields; four tank traps on the shoulders of the east road; loose rock at the foot
 of the outcrops; the radio hut in the camp is a prop. None stands in the yard (3..15, 46..60), on a starting unit,
 or so that it shuts in a free cell.
 
 The props come from this generator and not from `assets/design/map_props.ron` (`props.md`): that tool scatters over
-symmetrical maps and has no stone wall, sandbags or tank traps. `gen_skirmish_maps/draw.rs` is not used either: its
+symmetrical maps and has no stone wall or tank traps. `gen_skirmish_maps/draw.rs` is not used either: its
 canvas always mirrors and is flat.
 
 ## The mission
@@ -78,7 +78,7 @@ Where version 0 differs from the document:
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
   loses the centre after having lost a barracks loses without MSG_08.
 * The camp radio is a hut without a rule.
-* MSG_04 says "no entrenchments"; the sandbags and tank traps are dressing at the gaps and the road.
+* MSG_04 says "no entrenchments"; there are no sandbags; the tank traps are a road block on the east road.
 
 **The pinned game.** `f1_m01_win` plays the shipped mission on frozen definitions
 (`assets/scenarios/f1_m01_win_defs`): plant, barracks, fifteen riflemen, one attack through the south-west gap. When

@@ -97,10 +97,10 @@ fn the_layout_is_pinned() {
 
     let props = props().props;
     let count = |def: &str| props.iter().filter(|p| p.def == def).count();
-    assert_eq!(props.len(), 333);
+    assert_eq!(props.len(), 326);
     assert_eq!(count("house_large"), 2, "the two barns");
     assert_eq!(count("house_small"), 1, "the radio hut");
-    assert_eq!(count("sandbag_wall"), 7);
+    assert_eq!(count("sandbag_wall"), 0, "MSG_04: no entrenchments");
     assert_eq!(count("tank_trap"), 4);
     let trees = count("sapling") + count("pine") + count("broadleaf");
     assert_eq!(trees, 127);

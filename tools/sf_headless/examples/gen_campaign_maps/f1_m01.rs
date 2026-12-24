@@ -84,7 +84,7 @@ const UNITS: [Cell; 12] = [
 ];
 
 /// The props with a chosen place: kind, cell, facing.
-const BY_HAND: [(&str, Cell, u8); 26] = [
+const BY_HAND: [(&str, Cell, u8); 19] = [
     // The radio hut (a prop: MSG_07 needs no object).
     ("house_small", (30, 28), 0),
     // The two barns with what is left of their walls.
@@ -102,14 +102,6 @@ const BY_HAND: [(&str, Cell, u8); 26] = [
     ("fence", (20, 44), 0),
     ("broadleaf", (15, 37), 40),
     ("broadleaf", (20, 40), 90),
-    // Beside the two gaps of the camp.
-    ("sandbag_wall", (26, 35), 0),
-    ("sandbag_wall", (31, 36), 0),
-    ("sandbag_wall", (32, 36), 0),
-    ("sandbag_wall", (38, 29), 0),
-    ("sandbag_wall", (39, 29), 0),
-    ("sandbag_wall", (38, 35), 0),
-    ("sandbag_wall", (39, 35), 0),
     // On the shoulders of the east road.
     ("tank_trap", (50, 28), 20),
     ("tank_trap", (52, 29), 90),
