@@ -133,15 +133,18 @@ fn a_staircase_becomes_a_slanting_road() {
     assert!(hi - lo <= 0.8, "the middle steps: {lo:.2} to {hi:.2}");
 }
 
-/// The line of the road runs on over a bridge: beside the bridge the road still lies along it.
+/// The line of the road runs on over a bridge: a last cell of road before it, wider than long, still lies along it.
 #[test]
 fn the_line_runs_on_over_a_bridge() {
     let l = layer(16, |x, z| match (x, z) {
-        (0..4, 7..9) => ROAD,
+        (3, 7..9) => ROAD,
         (4..12, 7..9) => BRIDGE,
         _ => 0,
     });
     let across = |joins: &[u8]| read(&build(&l, ROAD, joins, LANE).unwrap(), 14, 34).2[1].abs();
     let (with, without) = (across(&[BRIDGE]), across(&[]));
-    assert!(with >= 0.98, "{with:.2}, without the bridge {without:.2}");
+    assert!(
+        with >= 0.98 && without <= 0.5,
+        "{with:.2}, without the bridge {without:.2}"
+    );
 }

@@ -13,5 +13,6 @@ right; the light is `clear_day` unless the name says `low_dusk`.
 | `rock_steps.jpg` | the rock in three steps: `origin/main`, the first grey tile, the shipped warm one |
 
 Commands: `sf_game --light clear_day --windowed --resolution 1600x900 --no-hud --shots DIR --shots-zooms 0.30,0.12` with `--match docs/screenshots/wp11.18c3/road.ron
---focus 188,118 --shots-tick 20`; `--match docs/screenshots/wp11.18c3/rock.ron --focus 146,110 --shots-tick 20`; `--match docs/screenshots/wp11.11k3a/scene.ron --focus
+--focus 188,118 --shots-tick 20`; `--match docs/screenshots/wp11.18c3/rock.ron --focus 146,110 --shots-tick 20`; `--match docs/screenshots/wp11.18c3/ore.ron --focus 114,264
+--shots-tick 20`; `--match docs/screenshots/wp11.11k3a/scene.ron --focus
 312,176 --shots-tick 20`; `--sandbox --focus 560,500 --shots-tick 40`.

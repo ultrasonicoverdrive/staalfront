@@ -358,7 +358,7 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 | `assets/maps/m1` | `0xe1f682ed4f2bfb27` | `[603, 240, 110, 44, 0]` | `[624, 228, 104, 41, 0]` | `[781, 126, 54, 37, 0]` |
 | `assets/maps/m2` | `0x89e69cf528ff4685` | `[574, 223, 113, 89, 0]` | `[590, 219, 102, 86, 0]` | `[738, 123, 55, 82, 0]` |
 
-Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **@TIME@** once per map load with the turned noises on up to 8 threads (WP11.18c3); on one thread 687 ms once per map load with the broken ground of WP11.18c1 (FNV
+Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **173 ms** once per map load with the turned noises on up to 8 threads (WP11.18c3); on one thread 687 ms once per map load with the broken ground of WP11.18c1 (FNV
 `0x96da891057d792ef`, shares `[671, 195, 87, 26, 19]`), 1038 ms before two layers on one noise shared its lookup; WP11.11j1 measured
 180 ms with the three even patches, in another session. `m1` is a seventh of that area.
 
@@ -471,6 +471,10 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
 * **Fields end only in the sun:** the two ends of the fields were measured in the sun and not in a structure's shadow.
 * **`min_roughness` 0.45** is there because the sky mirrored in smooth ground reads as a cold sheen. It dulls the smoothest quarter of the tiles too: about 27 % of the ore
   tile and 29 % of the mud lie under it. A value of its own for the ore is open.
+* **Cost of road, rock and soil (WP11.18c3)**, same test and card, a screen full of one ground at zoom 0.30 in `day`, scene pass, lowest of seven rounds, `main` -> here: grass 1.65 -> 1.55 ms, soil 1.75 -> 1.66, road
+  0.69 -> 1.75, rock 0.70 -> 1.61; under `clear_day` road 1.10 -> 1.91 and rock 1.10 -> 1.79. So no ground is dearer than grass with its patches on `m1` (1.77). Road and rock were one painted tile a cell; now the grass family is worked out under
+  them, with 2 samples of their own tile in the heart of a patch and 4 at its rim, and 1 of the map of the roads. A screen full of ore went from 1.29 to 1.56 ms (four samples, zoom 0.30), because the three
+  grounds share one path of the shader; it is still under grass there (1.75 -> 1.63).
 * **Trodden soil (WP11.18c3)** took the place of the plates of cracked earth: clods, crumbs, a few stones and boot marks, no lines. Same mean, so
   no body margin moved. Its light is evened out per metre in the generator, because the layers of the family are laid without another offset and a dark
   metre would come back every 4 m (`no_tile_sized_blotch`).
@@ -582,7 +586,7 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   13.0 `overcast`, 26.7 `dusk`). The rifleman's body is greener than the earth, so redder earth widens
   the gap. No test measures a body on `mud`: the report gives the heavy tank only dE 1.5 to 3.4 on pure mud, which
   shows in a band at the water and in patches (4.4 % of `m1`, 8.9 % of `m2` by weight; the largest patch away from the water is 265 m²).
-* **Counts and memory** (as measured in WP11.11j2b; the broken ground with the turned noises of WP11.18c3 leaves `m1` @M1@, `m2` @M2@ and the generated 64-cell map
+* **Counts and memory** (as measured in WP11.11j2b; the broken ground with the turned noises of WP11.18c3 leaves `m1` 262,910, `m2` 330,542 and the generated 64-cell map
   88,391 (268,578 and 87,898 on `m1` and that map in WP11.18c1), `broken_ground_keeps_most_of_the_tufts_of_m1` holds 60 percent). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B
