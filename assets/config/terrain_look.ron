@@ -70,7 +70,7 @@
             // about 2.2 of these footprints, zoom 0.1 about 1.2).
             far_blur: 0.36, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             // Ore dust on the cracked earth under the stones and where they lay.
-            dust_tint: (1.19, 0.92, 0.84), dust_amount: 0.45,
+            dust_tint: (1.24, 0.90, 0.73), dust_amount: 0.45,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
             specular: (0.06, 0.042, 0.026),
         ),
@@ -132,11 +132,11 @@
         enabled: true,
         manifest: "terrain/splat/splat_manifest.ron",
         family: ["grass"],
-        height_sharpness: 0.15,
+        height_sharpness: 0.10,
         normal_strength: 1.0,
         specular: 1.0,
         ambient_specular: 0.5,
-        min_roughness: 0.25,
+        min_roughness: 0.45,
         specular_aa: 0.5,
         detail_from_m: 120.0,
         detail_until_m: 320.0,
@@ -144,9 +144,20 @@
         repeat: (
             far_scale: 0.137,
             far_amount: 0.45,
-            vary_cell_m: 24.0,
-            vary_amount: 0.08,
+            // Fields: a slow noise takes the ground to two colour factors, `vary_warm` at its high end and
+            // `vary_cool` at its low end, by `vary_amount`. The cool end is for green grass only: darker earth or
+            // dry grass comes under the body limit of 12.
+            vary_cell_m: 61.0,
+            vary_amount: 1.0,
+            vary_fine_m: 13.0,
+            vary_fine_share: 0.4,
+            vary_cool: (0.84, 0.92, 0.98),
+            vary_warm: (1.36, 1.19, 0.96),
         ),
+        // The border between two layers is torn by two noises, most where a layer weighs half.
+        fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0),
+        // What mud leaves of the light it reflects: with all of it the wet mud mirrors the blue sky and reads as slate.
+        mud_sheen: (0.55, 0.36, 0.22),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
     // map from the weight mask, drawn only while the splat above is active. Lengths are metres.
