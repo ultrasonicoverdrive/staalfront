@@ -48,7 +48,7 @@ class WoodsCost(unittest.TestCase):
             names = re.search(r"pub const NAMES: \[&str; \d+\] = \[(.*?)\];", f.read())[1]
         self.assertEqual(re.findall(r'"(\w+)"', names), wc.CURES)
         self.assertEqual(wc.lists("single"), ["none", *wc.CURES, "all"])
-        self.assertEqual(wc.lists("without")[1], "skip,shadow,taps,order")
+        self.assertEqual(wc.lists("without")[1], "shadow,taps")
         self.assertEqual(wc.lists("none/levels,taps"), ["none", "levels,taps"])
 
     def test_only_the_fight_has_waves(self):

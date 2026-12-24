@@ -74,23 +74,17 @@ impl ZoomFade {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cost {
-    /// A fragment that alpha to coverage gives no sample is not lit. Never changes the picture.
-    pub skip_uncovered: bool,
     /// The finest level of detail a leaf model casts its sun shadow from, `0..=3`; 0 = the level it is drawn at.
     pub shadow_level: u8,
     /// Lookups in the sun shadow map per lit leaf fragment: 1, 4 or 9.
     pub shadow_taps: u8,
-    /// Leaf models are drawn nearest first.
-    pub near_to_far: bool,
 }
 
 impl Cost {
     /// Every cure off: leaves as they were drawn before WP11.20w-1.
     pub const NONE: Cost = Cost {
-        skip_uncovered: false,
         shadow_level: 0,
         shadow_taps: 9,
-        near_to_far: false,
     };
 }
 
@@ -198,10 +192,8 @@ mod tests {
         assert_eq!(
             look.cost,
             Cost {
-                skip_uncovered: true,
                 shadow_level: 1,
-                shadow_taps: 4,
-                near_to_far: true
+                shadow_taps: 4
             }
         );
     }
@@ -230,8 +222,6 @@ mod tests {
         assert!(err(bad("far_share: 0.1", "far_share: 1.5")).contains("far_share"));
         assert!(err(bad("full_until: 0.35", "full_until: 0.95")).contains("full_until"));
         assert!(bad("strength_m: 0.14", "strength_m: nan").is_err());
-        assert!(bad("skip_uncovered: true", "skip_uncovered: 1").is_err());
-        assert!(bad("near_to_far: true", "near_to_far: yes").is_err());
         assert!(err(bad("shadow_level: 1", "shadow_level: 4")).contains("shadow_level"));
         for taps in ["0", "2", "5", "16"] {
             let text = format!("shadow_taps: {taps}");

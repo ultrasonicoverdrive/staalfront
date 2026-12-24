@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(parse(Preset::Game, "").woods, WoodCures::ALL);
         assert_eq!(parse(Preset::Game, "--woods none").woods, WoodCures::NONE);
         let two = parse(Preset::Game, "--woods levels,taps").woods;
-        assert!(two.levels && two.taps && !two.skip && !two.shadow && !two.order);
+        assert!(two.levels && two.taps && !two.shadow);
         let o = parse(Preset::Game, "--woods oak");
         assert_eq!(o.woods, WoodCures::ALL);
         assert!(o.warnings.iter().any(|w| w.contains("--woods oak")));

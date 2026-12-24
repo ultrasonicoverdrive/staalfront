@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MATCH = "assets/bench/m2_wood.ron"
 WAVES = "assets/bench/m2_wood_fight.ron"
-CURES = ["levels", "skip", "shadow", "taps", "order"]
+CURES = ["levels", "shadow", "taps"]
 # Where the camera looks, metres.
 FOCUS = {"wood": "300,72", "fight": "300,72", "bare": "72,132"}
 PARTS = ["shadow", "scene", "frame"]

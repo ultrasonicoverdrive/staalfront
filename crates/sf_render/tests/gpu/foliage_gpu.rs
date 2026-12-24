@@ -841,20 +841,6 @@ fn with_cost(f: impl Fn(&mut Cost)) -> FoliageLook {
     look
 }
 
-#[test]
-fn a_fragment_without_coverage_is_skipped_and_the_picture_stays_bit_for_bit() {
-    let mut r = renderer_of(BIG, BIG);
-    r.set_foliage_look(with_cost(|_| {}));
-    let (lit_one, lit_four) = (grove(&mut r, 1, 0.8, true), grove(&mut r, 4, 0.8, true));
-    r.set_foliage_look(with_cost(|c| c.skip_uncovered = true));
-    let (one, four) = (grove(&mut r, 1, 0.8, true), grove(&mut r, 4, 0.8, true));
-    assert!(lit_one.pixels == one.pixels, "one sample: the discard");
-    assert!(
-        lit_four.pixels == four.pixels,
-        "four samples: alpha to coverage"
-    );
-}
-
 /// The right half leaf (alpha 255), the left half transparent magenta: [`halves_image`] the other way round.
 fn other_halves_image() -> Image {
     png(64, 64, |x, _| {

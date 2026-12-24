@@ -569,9 +569,8 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     return out;
 }
 
-// The cures of WP11.20w-1 (docs/rules/foliage_look.md "What a wood costs"), set by the cutout pipeline from
+// The cure of WP11.20w-1 (docs/rules/foliage_look.md "What a wood costs"), set by the cutout pipeline from
 // foliage_look.ron. The values here are "no cure".
-override SKIP_UNCOVERED: bool = false;
 override LEAF_SHADOW_TAPS: u32 = 9u;
 
 // `sun_visibility` for a leaf, with the number of taps of the look. Nine is that function itself. Four stand at
@@ -647,11 +646,6 @@ fn fs_cutout_a2c(in: CutoutOut) -> SceneOut {
     var coverage = clamp((sample.a - in.cutoff) / width + 0.5, 0.0, 1.0);
     if (in.cutoff <= 0.0) {
         coverage = 1.0;
-    }
-    // Alpha 0 covers no sample: nothing of this fragment is written, so it need not be lit. A return and not a
-    // discard: the pass keeps its depth state as it was.
-    if (SKIP_UNCOVERED && coverage <= 0.0) {
-        return SceneOut(vec4<f32>(0.0), 0.0);
     }
     var c = cutout_colour(in, sample);
     c.a = coverage;

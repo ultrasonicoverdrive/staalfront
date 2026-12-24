@@ -4490,7 +4490,6 @@ fn build_cutout_pipeline(
     let buffers = cutout_vertex_buffers();
     let coverage = look.cutout.alpha_to_coverage && samples > 1;
     let constants = [
-        ("SKIP_UNCOVERED", f64::from(look.cost.skip_uncovered)),
         ("LEAF_SHADOW_TAPS", f64::from(look.cost.shadow_taps)),
     ];
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);

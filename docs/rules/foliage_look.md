@@ -31,15 +31,13 @@ range-checked when parsed, compiled in).
 
 ## What a wood costs (WP11.20w-1)
 
-Two pine woods in view at the zoom a match starts at (0.30) cost 2.3 ms GPU before this package. Five cures, each a commit and a switch of its own; `sf_game --woods all|none|LIST` leaves only the named ones on, for a measurement.
+Two pine woods in view at the zoom a match starts at (0.30) cost 2.3 ms GPU before this package. Three cures, each a commit and a switch of its own (two more, skipping a fragment that alpha to coverage leaves uncovered and drawing the leaf lists near to far, were measured at under 0.05 ms and went out again); `sf_game --woods all|none|LIST` leaves only the named ones on, for a measurement.
 
 | Cure (`--woods` name) | Rule | Pinned by |
 |---|---|---|
 | `levels` | A model of a pack may have its own `lod_px` in `models.ron`; without it the pack's holds. The twelve tree files leave level 0 at 19 px per metre of the **diameter** of their box (that, not the height, is what is compared), the four hedge files at 48. The trees then keep level 0 at zoom 0.30 at 1080 lines, where single leaves and needle edges are still seen, and are on level 1 at 0.60; the hedges are on level 1 at 0.30. The change to level 2 stays at 30 px. | `foliage_levels::a_plant_is_on_its_second_level_at_the_start_zoom_and_on_its_finest_close_up`, `the_switch_sizes_are_pinned_and_only_the_plants_have_their_own`, `switch_sizes_of_a_model_that_do_not_fall_are_refused` |
-| `skip` | `cost.skip_uncovered`: with alpha to coverage a fragment with coverage 0 returns before it is lit. Bit for bit the same picture. At 1 sample the discard already came first. | `a_fragment_without_coverage_is_skipped_and_the_picture_stays_bit_for_bit` |
 | `shadow` | `cost.shadow_level`: a leaf model casts from this level, or from the drawn one when that is coarser. The scene pass never draws the stand-in. Only for a model that is one fixed cutout part in every level (`ModelSet::shadow_casters`). | `a_coarser_level_casts_the_shadow_and_the_finest_is_still_the_one_you_see`, `foliage_levels::a_plant_casts_its_shadow_from_the_level_of_the_look_or_a_coarser_one`, `the_shadow_of_a_leaf_card_has_its_holes` |
 | `taps` | `cost.shadow_taps`: 1, 4 or 9 lookups per lit leaf fragment. Four stand at the corners of a square that blurs as wide as the nine. Other surfaces keep nine. | `fewer_shadow_taps_keep_the_grove_and_reach_the_shader` |
-| `order` | `cost.near_to_far`: the lists of leaf meshes go from near to far, the hazed instances still first; the records of the pick and the highlight move along. | `leaf_models_are_drawn_near_to_far_and_the_records_follow_them` |
 
 The numbers are range-checked and pinned with the rest of `foliage_look.ron`. A cure that gives under 0.05 ms goes out again.
 

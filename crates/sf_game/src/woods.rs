@@ -9,33 +9,25 @@ use sf_data::foliage_look::{Cost, FoliageLook};
 pub struct WoodCures {
     /// `levels`: the plants' own switch sizes in `models.ron`.
     pub levels: bool,
-    /// `skip`: `cost.skip_uncovered`.
-    pub skip: bool,
     /// `shadow`: `cost.shadow_level`.
     pub shadow: bool,
     /// `taps`: `cost.shadow_taps`.
     pub taps: bool,
-    /// `order`: `cost.near_to_far`.
-    pub order: bool,
 }
 
 /// The names of the cures on the command line, in the order of the work package.
-pub const NAMES: [&str; 5] = ["levels", "skip", "shadow", "taps", "order"];
+pub const NAMES: [&str; 3] = ["levels", "shadow", "taps"];
 
 impl WoodCures {
     pub const ALL: WoodCures = WoodCures {
         levels: true,
-        skip: true,
         shadow: true,
         taps: true,
-        order: true,
     };
     pub const NONE: WoodCures = WoodCures {
         levels: false,
-        skip: false,
         shadow: false,
         taps: false,
-        order: false,
     };
 
     /// `all`, `none`, or the names of the cures that are on, with commas between them.
@@ -52,10 +44,8 @@ impl WoodCures {
         for name in list.split(',') {
             match name {
                 "levels" => on.levels = true,
-                "skip" => on.skip = true,
                 "shadow" => on.shadow = true,
                 "taps" => on.taps = true,
-                "order" => on.order = true,
                 other => {
                     return Err(format!(
                         "{other:?} is no cure: expected all, none or some of {}",
@@ -72,10 +62,8 @@ impl WoodCures {
         let shipped = look.cost;
         let pick = |on: bool, a: u8, b: u8| if on { a } else { b };
         look.cost = Cost {
-            skip_uncovered: self.skip && shipped.skip_uncovered,
             shadow_level: pick(self.shadow, shipped.shadow_level, Cost::NONE.shadow_level),
             shadow_taps: pick(self.taps, shipped.shadow_taps, Cost::NONE.shadow_taps),
-            near_to_far: self.order && shipped.near_to_far,
         };
         look
     }
@@ -110,10 +98,10 @@ mod tests {
         assert_eq!(WoodCures::parse(&NAMES.join(",")), Ok(WoodCures::ALL));
         for name in NAMES {
             let one = WoodCures::parse(name).unwrap();
-            let on = [one.levels, one.skip, one.shadow, one.taps, one.order];
+            let on = [one.levels, one.shadow, one.taps];
             assert_eq!(on, NAMES.map(|n| n == name), "{name}");
         }
-        for bad in ["", "leaves", "taps,", "taps, skip"] {
+        for bad in ["", "leaves", "taps,", "taps, shadow", "skip", "order"] {
             assert!(
                 WoodCures::parse(bad).unwrap_err().contains("no cure"),
                 "{bad:?}"

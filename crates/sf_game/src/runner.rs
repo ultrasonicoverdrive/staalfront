@@ -791,13 +791,6 @@ impl Runner {
         instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
         let camera_settings = sf_render::CameraSettings::embedded();
         let ground = Arc::new(TerrainGround::new(&map));
-        instancer.set_near_to_far(
-            options
-                .woods
-                .look(sf_data::foliage_look::FoliageLook::embedded())
-                .cost
-                .near_to_far,
-        );
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
         let camera_config = camera_settings
             .camera_config(DVec2::new(f64::from(map.width()), f64::from(map.height())));
@@ -3180,10 +3173,6 @@ impl Runner {
                         println!("look reloaded: {}", path.display());
                     }
                     Ok(change) => {
-                        if let Change::Foliage(look) = &change {
-                            let cost = self.options.woods.look(*look).cost;
-                            self.instancer.set_near_to_far(cost.near_to_far);
-                        }
                         if let Some(renderer) = &mut self.renderer
                             && let Err(e) = crate::look_reload::apply_to_renderer(
                                 &change,
