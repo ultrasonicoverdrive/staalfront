@@ -336,6 +336,17 @@ impl TerrainGpu {
             .flatten()
     }
 
+    /// Whether the splat ground is drawn, with its shore and its bridge decks.
+    pub fn splat_on(&self) -> bool {
+        self.base_params.splat_on != 0
+    }
+
+    /// Draw no foam that lies still along the shores (WP11.19a: the moving water brings its own).
+    pub fn drop_still_foam(&mut self, queue: &wgpu::Queue) {
+        self.base_params.shore_amount = 0.0;
+        self.write_params(queue, self.current_flags);
+    }
+
     /// Update the debug visualisation flags in the terrain uniform.
     pub fn write_debug_view(&mut self, queue: &wgpu::Queue, view: crate::renderer::DebugView) {
         self.current_flags = view;

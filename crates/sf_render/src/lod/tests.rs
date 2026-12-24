@@ -765,3 +765,32 @@ fn triangle_counts_close_and_far() {
     }
     println!("{}", report.join("\n"));
 }
+
+/// WP11.19a: the draw list for some of the chunks is the terrain's own list without the others, at the same levels.
+#[test]
+fn the_draw_list_of_some_chunks_covers_those_and_no_other() {
+    let map = generate(256, 256, 1);
+    let mesh = build_mesh(&map);
+    let packed = pack(&mesh);
+    let ranges = packed.ranges.clone();
+    let mut p = LodPlanner::new(&mesh, packed.ranges);
+    let (view, fr) = view_of(&camera(&map, 0.7, (128.0, 128.0)));
+    let sel = p.select(&view, &fr, &config(2.0, 0.25), None).clone();
+    let these: Vec<bool> = (0..p.chunk_count()).map(|i| i % 5 < 3).collect();
+    let mut want: Vec<u32> = (0..p.chunk_count())
+        .filter(|&i| these[i] && sel.level[i] != NOT_DRAWN)
+        .flat_map(|i| ranges[usize::from(sel.level[i])][i].clone())
+        .collect();
+    want.sort_unstable();
+    // What stood in the list before is gone.
+    let mut out = vec![0..7, 9..12];
+    p.draws_of(&these, &mut out);
+    let mut got: Vec<u32> = out.iter().cloned().flatten().collect();
+    got.sort_unstable();
+    assert!(!want.is_empty() && got == want);
+    // All chunks together are the terrain's own list.
+    p.draws_of(&vec![true; p.chunk_count()], &mut out);
+    assert_eq!(out, sel.draws);
+    p.draws_of(&vec![false; p.chunk_count()], &mut out);
+    assert!(out.is_empty());
+}

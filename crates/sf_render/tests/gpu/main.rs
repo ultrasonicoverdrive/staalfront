@@ -51,3 +51,5 @@ mod terrain_splat_gpu;
 mod terrain_types_screenshot;
 mod tufts_cost;
 mod tufts_gpu;
+mod water_gpu;
+mod water_pictures;
