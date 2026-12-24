@@ -39,8 +39,11 @@ fn feed(map: &Map) -> WearFeed {
     f
 }
 
-/// A snapshot at `tick` of units and structures `(role, owner, cell x, cell y, footprint)`; 0 x 0 is a unit.
-fn snapshot(tick: u64, items: &[(&str, u8, i32, i32, (u8, u8))]) -> SimSnapshot {
+/// `(role, owner, cell x, cell y, footprint)`; 0 x 0 is a unit.
+type Item<'a> = (&'a str, u8, i32, i32, (u8, u8));
+
+/// A snapshot at `tick` of these units and structures.
+fn snapshot(tick: u64, items: &[Item]) -> SimSnapshot {
     let views: Vec<_> = items
         .iter()
         .map(|&(r, o, x, y, _)| (r, o, x, y, 100))

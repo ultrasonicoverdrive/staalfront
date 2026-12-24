@@ -58,6 +58,9 @@ fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// Takes a square of the wear map to the renderer: its corner, width and height in texels, and its wear row by row.
+pub type Upload<'a> = dyn FnMut(u32, u32, u32, u32, &[u8]) + 'a;
+
 /// The worn ground of one game.
 pub struct WearFeed {
     look: Wear,
@@ -183,7 +186,7 @@ impl WearFeed {
 
     /// One frame: what `snap` shows wears the ground, once a tick, and the squares that changed go to `upload`
     /// (`x, z, width, height, wear`), at most `upload_kib` a frame.
-    pub fn frame(&mut self, snap: &SimSnapshot, upload: &mut dyn FnMut(u32, u32, u32, u32, &[u8])) {
+    pub fn frame(&mut self, snap: &SimSnapshot, upload: &mut Upload) {
         if !self.look.enabled || self.wear.is_empty() {
             return;
         }
@@ -492,7 +495,7 @@ impl WearFeed {
     }
 
     /// Hands over the squares that changed, round and round, as many as a frame may carry.
-    fn flush(&mut self, upload: &mut dyn FnMut(u32, u32, u32, u32, &[u8])) {
+    fn flush(&mut self, upload: &mut Upload) {
         let mut room = self.look.upload_kib * 1024 / (TILE * TILE * TEXEL_BYTES);
         let tiles = self.dirty.len();
         let mut patch = Vec::new();
