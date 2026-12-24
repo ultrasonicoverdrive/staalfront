@@ -432,7 +432,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   20.8 dE apart (held to 15), and a window of road, rock, water or ore is at most 2.7 dE from the mean of its type (held to 6). **Open ground
   is not within 6**: its patches move a window by 12 to 16.7 dE, held to 18 (`the_terrain_types_tell_each_other_apart`).
 * **Cost** (`gpu::ground_cost`, GTX 1650, 1920 x 1080, 4 samples, a screen of grass on `m1` without tufts, light `day`, lowest of three alternating
-  runs of seven rounds with another build on the processor): scene pass 1.51 to 1.91 ms at zoom 0.12 and 1.47 to 1.87 at 0.30, so
+  runs of seven rounds with another build on the processor): scene pass 1.50 to 1.90 ms at zoom 0.12 and 1.46 to 1.86 at 0.30, so
   **+0.4 ms**, where the plan guessed 0.10. Switched off one at a time at 0.30: the fields 0.13, the fray 0.12, the rest is pixels with more layers.
 * **The far mean stops more brown.** The mean of the generated map is just over 40 RGB from the minimap colour of empty ore; a larger
   share of earth goes under it.
