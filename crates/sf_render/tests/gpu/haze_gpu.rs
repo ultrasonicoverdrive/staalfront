@@ -1350,7 +1350,7 @@ fn draw_instanced(
 }
 
 /// WP0.109 (final review A2): the split draw. A unit and a structure of the same model in one frame share one mesh
-/// list; `put_hazed_first` puts the structure at its head and `draw_hazed_first` draws the head with the hazed
+/// list; `order_lists` puts the structure at its head and `draw_hazed_first` draws the head with the hazed
 /// blend constant and the tail with the unit's. The unit comes first in the instancer's input, so the list is
 /// reordered. Through the game's path the structure's pixels are hazed and the unit's are bit for bit those of
 /// the frame without the haze. Mutation: the head drawn with the unit's constant (or the tail with the hazed one)

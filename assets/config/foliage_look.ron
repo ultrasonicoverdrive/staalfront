@@ -53,5 +53,8 @@
         // How often a leaf asks the sun shadow map: 9 (as every other surface), 4 (a square that blurs as wide), or
         // 1 (a hard edge).
         shadow_taps: 4,
+        // Each list of leaf models is drawn from near to far, so the crowns in front hide the ones behind before
+        // those are lit. The picture is the same up to the edges where leaves blend.
+        near_to_far: true,
     ),
 )

@@ -703,6 +703,8 @@ pub struct Instancer {
     /// without a contact shadow), and how many hazed instances head the list once the build has put them first.
     hazed: Vec<Vec<bool>>,
     hazed_counts: Vec<u32>,
+    /// Whether the lists of the leaf meshes are drawn nearest first (WP11.20w-1).
+    near_to_far: bool,
     icons: Vec<IconInstance>,
     /// Last level of each entity slot, for the hysteresis.
     lod_state: Vec<u8>,
@@ -845,6 +847,9 @@ impl Instancer {
             lists: vec![Vec::new(); models.mesh_count()],
             hazed: vec![Vec::new(); models.mesh_count()],
             hazed_counts: vec![0; models.mesh_count()],
+            near_to_far: sf_data::foliage_look::FoliageLook::embedded()
+                .cost
+                .near_to_far,
             any_skinned: skin_clips.iter().any(Option::is_some),
             skin_clips,
             anim_lists: vec![Vec::new(); models.mesh_count()],
@@ -885,6 +890,12 @@ impl Instancer {
     /// one's own; the next build uses it. The shipped one is `assets/config/shadow_look.ron`.
     pub fn set_shadow_look(&mut self, look: sf_data::shadow_look::ShadowLook) {
         self.shadow_look = look;
+    }
+
+    /// Whether the next build puts the leaf models of each mesh list in order from near to far (WP11.20w-1,
+    /// `cost.near_to_far` of `foliage_look.ron`, whose shipped value holds until this is called).
+    pub fn set_near_to_far(&mut self, on: bool) {
+        self.near_to_far = on;
     }
 
     /// The look of the contact shadows in use.
@@ -1646,7 +1657,7 @@ impl Instancer {
                 end: self.records.len() as u32,
             });
         }
-        self.put_hazed_first();
+        self.order_lists(view.eye.map(|e| e.eye));
         for (mesh, list) in self.lists.iter().enumerate() {
             if !list.is_empty() {
                 stats.model_draw_calls += 1;
@@ -1665,52 +1676,66 @@ impl Instancer {
         stats
     }
 
-    /// Puts the hazed instances of every mesh list first (WP11.11t), keeping the order within each group, and
-    /// moves their clips and the drawn records' indices with them; counts them in `hazed_counts`. A list
-    /// of one kind only is left as it is.
-    fn put_hazed_first(&mut self) {
+    /// Puts the hazed instances of every mesh list first (WP11.11t), and within each group the leaf models nearest
+    /// to `eye` first (WP11.20w-1, [`Instancer::set_near_to_far`]; without an eye they stay); every other list
+    /// keeps the order within its groups. The clips and the drawn records' indices move along; `hazed_counts`
+    /// counts the hazed. A list that is in order already is left as it is.
+    fn order_lists(&mut self, eye: Option<Vec3>) {
+        let eye = eye.filter(|_| self.near_to_far);
+        // The new place of every instance, per mesh; empty = the list stays.
+        let mut new_of: Vec<Vec<u32>> = vec![Vec::new(); self.lists.len()];
+        let mut any = false;
         for mesh in 0..self.lists.len() {
             let flags = &self.hazed[mesh];
             let n = flags.iter().filter(|&&h| h).count();
             self.hazed_counts[mesh] = n as u32;
-            if n == 0 || n == flags.len() {
+            let eye = eye.filter(|_| self.models.mesh_is_cutout(MeshId(mesh as u16)));
+            if (n == 0 || n == flags.len()) && (eye.is_none() || flags.len() < 2) {
                 continue;
             }
-            let mut new_of = Vec::with_capacity(flags.len());
-            let (mut head, mut tail) = (0u32, n as u32);
-            for &h in flags {
-                let at = if h { &mut head } else { &mut tail };
-                new_of.push(*at);
-                *at += 1;
-            }
             let list = &self.lists[mesh];
-            let mut sorted = vec![list[0]; list.len()];
-            for (i, inst) in list.iter().enumerate() {
-                sorted[new_of[i] as usize] = *inst;
+            let mut order: Vec<usize> = (0..list.len()).collect();
+            if let Some(eye) = eye {
+                let far = |i: usize| {
+                    let [x, y, z, _] = list[i].model[3];
+                    (Vec3::new(x, y, z) - eye).length_squared()
+                };
+                // Stable, as the partition below: equally far instances keep their order.
+                order.sort_by(|&a, &b| far(a).total_cmp(&far(b)));
             }
-            self.lists[mesh] = sorted;
+            order.sort_by_key(|&i| !flags[i]);
+            let mut to = vec![0u32; order.len()];
+            for (at, &i) in order.iter().enumerate() {
+                to[i] = at as u32;
+            }
+            self.lists[mesh] = order.iter().map(|&i| list[i]).collect();
             let anims = &self.anim_lists[mesh];
-            if anims.len() == new_of.len() {
-                let mut sorted = anims.clone();
-                for (i, a) in anims.iter().enumerate() {
-                    sorted[new_of[i] as usize] = *a;
-                }
-                self.anim_lists[mesh] = sorted;
-            }
-            let mesh_id = mesh as u16;
-            for r in &mut self.records {
-                if r.model_mesh == mesh_id && r.model_index != NO_INSTANCE {
-                    r.model_index = new_of[r.model_index as usize];
-                }
-                for (m, i) in r.extra.iter_mut().take(usize::from(r.extra_parts)) {
-                    if *m == mesh_id && *i != NO_INSTANCE {
-                        *i = new_of[*i as usize];
-                    }
-                }
+            if anims.len() == order.len() {
+                self.anim_lists[mesh] = order.iter().map(|&i| anims[i]).collect();
             }
             let flags = &mut self.hazed[mesh];
             flags.clear();
-            flags.extend((0..new_of.len()).map(|i| i < n));
+            flags.extend((0..order.len()).map(|i| i < n));
+            new_of[mesh] = to;
+            any = true;
+        }
+        if !any {
+            return;
+        }
+        let moved = |mesh: u16, index: &mut u32| {
+            if *index != NO_INSTANCE
+                && let Some(&to) = new_of
+                    .get(usize::from(mesh))
+                    .and_then(|m| m.get(*index as usize))
+            {
+                *index = to;
+            }
+        };
+        for r in &mut self.records {
+            moved(r.model_mesh, &mut r.model_index);
+            for (m, i) in r.extra.iter_mut().take(usize::from(r.extra_parts)) {
+                moved(*m, i);
+            }
         }
     }
 
@@ -2471,6 +2496,96 @@ mod tests {
             assert_eq!([at[0], at[2]], [rec.pos[0], rec.pos[2]]);
         }
         assert_eq!(inst.records.len(), 24);
+    }
+
+    /// WP11.20w-1: the leaf models of a list stand nearest first within the hazed and within the other group, and a
+    /// drawn record still points at its own instance, so the highlight and the pick find what the cursor is on.
+    #[test]
+    fn leaf_models_are_drawn_near_to_far_and_the_records_follow_them() {
+        use crate::mesh::MeshData;
+        use crate::model::{BUILTIN_MESHES, ModelLods};
+        let mut leaves = MeshData::cube();
+        leaves.foliage = vec![[0.0, 0.5]; leaves.vertices.len()];
+        assert!(leaves.is_cutout());
+        // Shape 0 is a leaf model, shape 1 the same cube without leaves.
+        let set = ModelSet::new(
+            vec![leaves, MeshData::cube()],
+            (0..2)
+                .map(|i| ModelLods::single(MeshId((BUILTIN_MESHES + i) as u16)))
+                .collect(),
+        )
+        .unwrap();
+        let motions: Vec<Motion> = (0..60u32)
+            .map(|i| {
+                // Scattered over the map: 7 and 11 have no factor in common with 60.
+                let at = v2(4 + (i as i32 * 7) % 56, 4 + (i as i32 * 11) % 56);
+                Motion::from_fixed((i % 2) as u8, 0, at, at, Facing::new(0), Facing::new(0))
+                    .with_id(UnitId::from_parts(i, 0))
+                    .with_structure(i % 3 != 0)
+            })
+            .collect();
+        let cam = camera(1.0, (32.0, 32.0), 64.0);
+        let vp = cam.view_proj();
+        let eye = EyeView::from_view_proj(vp, 1080.0);
+        let far = |i: &Instance| {
+            let [x, y, z, _] = i.model[3];
+            (Vec3::new(x, y, z) - eye.eye).length()
+        };
+        let build = |near_to_far: Option<bool>| {
+            let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+            inst.set_models(set.clone());
+            if let Some(on) = near_to_far {
+                inst.set_near_to_far(on);
+            }
+            inst.update_tick(motions.clone());
+            let frustum = Frustum::from_view_proj(vp);
+            let view = FrameView::new(&frustum, 0.0, eye, Blend::MODELS, 1.0);
+            inst.build_frame(&view, |_, _| 0.0);
+            assert_eq!(inst.records.len(), 60);
+            inst
+        };
+        let falls = |list: &[Instance]| list.windows(2).filter(|w| far(&w[0]) > far(&w[1])).count();
+        let (leaf, plain) = (
+            MeshId(BUILTIN_MESHES as u16),
+            MeshId(BUILTIN_MESHES as u16 + 1),
+        );
+        // The shipped look sorts.
+        for inst in [build(None), build(Some(true))] {
+            let n = inst.mesh_hazed(leaf) as usize;
+            let (hazed, units) = inst.mesh_instances(leaf).split_at(n);
+            assert_eq!((hazed.len(), units.len()), (20, 10));
+            assert_eq!((falls(hazed), falls(units)), (0, 0));
+            // Only leaves: another model keeps the order of the tiles.
+            let rest = inst.mesh_instances(plain);
+            assert!(falls(&rest[..inst.mesh_hazed(plain) as usize]) > 0);
+            for rec in &inst.records {
+                let at = inst.lists[usize::from(rec.model_mesh)][rec.model_index as usize].model[3];
+                assert_eq!([at[0], at[2]], [rec.pos[0], rec.pos[2]], "{:?}", rec.id);
+            }
+        }
+        // Off: the leaves are in tile order as well.
+        let off = build(Some(false));
+        let n = off.mesh_hazed(leaf) as usize;
+        assert!(falls(&off.mesh_instances(leaf)[..n]) > 0);
+        // Highlighting the unit under the cursor tints that unit's leaves and no other.
+        let mut inst = build(None);
+        let rec = inst.records[17];
+        let before = inst.lists.clone();
+        inst.highlight(&Pick {
+            id: rec.id,
+            via: crate::pick::PickVia::Model,
+            distance: 0.0,
+            cursor_distance: 0.0,
+            record: 17,
+        });
+        let changed: Vec<[f32; 2]> = before
+            .iter()
+            .flatten()
+            .zip(inst.lists.iter().flatten())
+            .filter(|(a, b)| a.color != b.color)
+            .map(|(a, _)| [a.model[3][0], a.model[3][2]])
+            .collect();
+        assert_eq!(changed, [[rec.pos[0], rec.pos[2]]]);
     }
 
     #[test]

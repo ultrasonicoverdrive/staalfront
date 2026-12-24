@@ -750,16 +750,21 @@ impl ModelSet {
                     if only.joint == Joint::Fixed
                         && only.parent.is_none()
                         && only.rest == first.rest
-                        && self
-                            .extra
-                            .get(only.mesh.index().checked_sub(BUILTIN_MESHES)?)?
-                            .is_cutout() =>
+                        && self.mesh_is_cutout(only.mesh) =>
                 {
                     Some(only.mesh)
                 }
                 _ => None,
             })
             .collect()
+    }
+
+    /// Whether `mesh` is cutout foliage ([`MeshData::is_cutout`]).
+    pub fn mesh_is_cutout(&self, mesh: MeshId) -> bool {
+        mesh.index()
+            .checked_sub(BUILTIN_MESHES)
+            .and_then(|i| self.extra.get(i))
+            .is_some_and(|m| m.is_cutout())
     }
 
     /// The chain of a shape (index wraps around as in `Style::shape`).
