@@ -192,7 +192,7 @@ fn shot(ui: &mut Ui, pictures: Option<Pictures<'_>>) -> Shot {
     let tiles = (0..items)
         .map(|n| {
             let item = &model.items[n];
-            let name = crate::sidebar_view::tile_name(&item.name, &look);
+            let name = crate::production_view::sentence(&item.name);
             (item.kind, name, item.cost, lay.slot(n))
         })
         .collect();
@@ -215,10 +215,10 @@ fn shot(ui: &mut Ui, pictures: Option<Pictures<'_>>) -> Shot {
 
 const TINT: Color = Color(191, 47, 47, 255);
 
-/// A picture fills its tile, one quad each, in the player's tint; the name and the price stand on the
-/// foot of every tile, inside it, the name left of the price.
+/// A picture fills its tile, one quad each, in the player's tint; the price stands in the upper right corner
+/// of every tile and the name along its foot, both inside it.
 #[test]
-fn a_picture_fills_its_tile_and_the_foot_has_the_name_and_the_price() {
+fn a_picture_fills_its_tile_and_the_price_and_the_name_stand_on_it() {
     let mut ui = Ui::new(UiConfig::default());
     let set = load(&mut ui);
     let with = shot(
@@ -241,8 +241,9 @@ fn a_picture_fills_its_tile_and_the_foot_has_the_name_and_the_price() {
             hit.unwrap_or_else(|| panic!("{kind:?}: no {what}")).1
         };
         let (name, cost) = (text(name), text(&cost.to_string()));
-        assert!(name.right() < cost.x && cost.right() <= tile.right());
-        assert!(name.y > tile.center().1 && cost.bottom() <= tile.bottom());
+        assert!(name.right() <= tile.right() && cost.right() <= tile.right());
+        assert!(name.y > tile.center().1 && name.y < tile.bottom());
+        assert!(cost.x > tile.center().0 && cost.bottom() < tile.center().1);
     }
     // Without the pictures none is drawn.
     let without = shot(&mut ui, None);

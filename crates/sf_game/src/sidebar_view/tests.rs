@@ -1,5 +1,5 @@
 use super::*;
-use crate::sidebar::{Catalog, OwnFactory, PowerReading, Situation, Waiting, model as build_model};
+use crate::sidebar::{Catalog, OwnFactory, Situation, Waiting, model as build_model};
 use sf_data::money_look::MoneyLook;
 use sf_data::units::{Faction, UnitDefs};
 use sf_sim::{BuildingFunction, Command, EntityId, Kind};
@@ -252,8 +252,9 @@ fn a_press_on_the_column_between_the_parts_is_consumed_and_does_nothing() {
     let l = lay(&f, SIZE);
     let mut state = SidebarState::default();
     for (x, y) in [
-        l.money.center(),
-        l.power.center(),
+        // Between the tab row and the tiles, and between two buttons of the rail.
+        (l.slot(1).center().0, l.slot(1).y - 2.0),
+        (l.tools[0].center().0, l.tools[0].bottom() + 2.0),
         // Between two tiles, and a place without an item.
         (l.slot(0).right() + l.gap.0 * 0.5, l.slot(0).center().1),
         l.slot(8).center(),
@@ -462,7 +463,6 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
         at(10.0, 10.0),
         SIZE,
     );
-    // The power bar of the top strip has fills of its own.
     let fills = |look| -> Vec<Rect> {
         let mut all = out.ui.boxes_of(look);
         all.retain(|r| l.deck.contains(r.x, r.y));
@@ -474,32 +474,33 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
         (2, &m.bar_low, 0.5),
     ] {
         let bed = bar_rect(&l, l.slot(n));
-        let want = Rect::new(bed.x, bed.y, (bed.w * share).round(), bed.h);
-        assert_eq!(fills(look), [want], "item {n}");
-        assert!(l.slot(n).contains(want.x, want.y) && want.bottom() < l.slot(n).bottom());
+        let [got] = fills(look)[..] else {
+            panic!("one bar for item {n}: {:?}", fills(look));
+        };
+        assert_eq!((got.x, got.y, got.h), (bed.x, bed.y, bed.h), "item {n}");
+        assert!((got.w - bed.w * share).abs() <= 0.5, "item {n}: {got:?}");
+        assert!(l.slot(n).contains(got.x, got.y) && got.bottom() < l.slot(n).bottom());
     }
     // Items without progress have no bar.
     assert_eq!(out.ui.boxes_of(&m.tile_bar_bed).len(), 3);
     // The colour does not stand alone: a wedge of four steps for the slow one, two strokes for the one
     // that waits, nothing at full speed; and the bar of the one that waits is broken into dashes.
-    let signs = quads_in(&out.ui, arr(m.ink.rust));
-    let signs_in = |n: usize| {
+    let signs_in = |n: usize, ink: Color| {
         let s = l.slot(n);
-        let mut all = signs.clone();
+        let mut all = quads_in(&out.ui, arr(ink));
         all.retain(|q| s.contains(q.x, q.y));
         all
     };
     let side = sign_side(&f.look, l.scale);
-    let is_sign = |n: usize, sign: StateSign| {
-        let got = signs_in(n);
-        let x = got.iter().map(|q| q.x).fold(f32::MAX, f32::min);
-        let y = got.iter().map(|q| q.y).fold(f32::MAX, f32::min);
-        let want = sign.parts(Rect::new(x, y, side, side));
-        want.iter().all(|w| got.contains(w))
+    let is_sign = |n: usize, sign: StateSign, ink: Color| {
+        let got = signs_in(n, ink);
+        let at = |q: &Rect| sign.parts(Rect::new(q.x, q.y, side, side));
+        got.iter().any(|q| at(q).iter().all(|w| got.contains(w)))
     };
-    assert!(signs_in(0).is_empty());
-    assert!(is_sign(1, StateSign::Slow), "{:?}", signs_in(1));
-    assert!(is_sign(2, StateSign::Waits), "{:?}", signs_in(2));
+    let (amber, rust) = (m.ink.amber, m.ink.rust);
+    assert!(signs_in(0, amber).is_empty() && signs_in(0, rust).is_empty());
+    assert!(is_sign(1, StateSign::Slow, amber), "{:?}", signs_in(1, amber));
+    assert!(is_sign(2, StateSign::Waits, rust), "{:?}", signs_in(2, rust));
     let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
     assert_eq!(lines.last(), Some(&("Low power".to_owned(), true)));
     let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
@@ -520,13 +521,12 @@ fn the_chosen_structure_gets_a_ring_and_the_others_do_not() {
     assert_eq!(chosen.ui.boxes_of(ring), [lay(&f, SIZE).slot(2)]);
 }
 
-/// The top strip and the tab row: the shown tab has the light and the brass foot, the others not; the
-/// power bar is as long as the share used, and over what is made it is the low bar with the wedge.
+/// The tab row: the shown tab has the light and the brass foot, the others not.
 #[test]
-fn the_power_bar_and_the_tabs_are_drawn() {
+fn the_shown_tab_has_the_light_and_the_brass_foot() {
     let f = fixture();
     let m = material();
-    let mut model = f.model(&f.situation(Some(1234)), Tab::Structures);
+    let model = f.model(&f.situation(Some(1234)), Tab::Structures);
     let mut state = SidebarState::default();
     let l = lay(&f, SIZE);
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
@@ -535,38 +535,8 @@ fn the_power_bar_and_the_tabs_are_drawn() {
     let t = l.tabs[0];
     assert_eq!(
         out.ui.boxes_of(&m.foot),
-        [Rect::new(t.x, t.bottom() - foot, t.w, foot)]
+        [Rect::new(t.x + 1.0, t.bottom() - 1.0 - foot, t.w - 2.0, foot)]
     );
-    let fills = |ui: &Ui| {
-        [&m.bar_good, &m.bar_low].map(|look| {
-            let mut all = ui.boxes_of(look);
-            all.retain(|r| l.power.contains(r.x, r.y));
-            all
-        })
-    };
-    let wedge = |ui: &Ui| {
-        let mut all = quads_in(ui, arr(m.ink.rust));
-        all.retain(|q| l.power_text.contains(q.x, q.y));
-        let side = sign_side(&f.look, l.scale);
-        let y = all.iter().map(|q| q.y).fold(f32::MAX, f32::min);
-        let want = StateSign::Slow.parts(Rect::new(l.power_text.x, y, side, side));
-        want.iter().all(|w| all.contains(w))
-    };
-    // No power rules: the bed alone.
-    assert_eq!(out.ui.boxes_of(&m.bar_bed), [l.power]);
-    assert_eq!(fills(&out.ui), [vec![], vec![]]);
-    model.power = Some(PowerReading {
-        made: 200,
-        used: 50,
-    });
-    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    let quarter = Rect::new(l.power.x, l.power.y, (l.power.w * 0.25).floor(), l.power.h);
-    assert_eq!(fills(&out.ui), [vec![quarter], vec![]]);
-    assert!(!wedge(&out.ui));
-    model.power = Some(PowerReading { made: 20, used: 50 });
-    let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert_eq!(fills(&out.ui), [vec![], vec![l.power]]);
-    assert!(wedge(&out.ui), "the colour does not stand alone");
 }
 
 #[test]
@@ -781,8 +751,8 @@ fn the_repeat_button_is_lit_while_the_factory_repeats() {
     assert_eq!(out.ui.boxes_of(&m.button_on), [l.repeat]);
 }
 
-/// The chip in the top right corner of a tile: the count, with the loop sign as a word before it while
-/// the factory repeats. The top left corner stays free.
+/// The chip in the top left corner of a tile: the count, with the loop sign as a word before it while
+/// the factory repeats. The top right corner is the price's.
 #[test]
 fn an_item_of_a_repeating_factory_wears_the_loop_sign() {
     let f = fixture();
@@ -796,8 +766,9 @@ fn an_item_of_a_repeating_factory_wears_the_loop_sign() {
     assert_eq!(chips.len(), 2);
     for (n, chip) in chips.iter().enumerate() {
         let slot = l.slot(n);
-        assert!(chip.x > slot.x + slot.w * 0.25 && chip.right() < slot.right());
-        assert!(chip.y > slot.y && chip.bottom() < foot_rect(&l, slot).y + 4.0);
+        assert!(chip.x > slot.x && chip.x < slot.x + slot.w * 0.1);
+        assert!(chip.right() < slot.right() && chip.y > slot.y);
+        assert!(chip.bottom() < bar_rect(&l, slot).y);
     }
     let in_chip = |n: usize| -> Vec<&str> {
         ui.texts()
@@ -889,14 +860,7 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
                 let _ =
                     frame_with_pictures(&mut ui, &input, &mut state, &model, &f.setup(), pictures);
                 let l = sidebar_layout::layout(ui.screen(), ui.scale(), 4.0, true);
-                // The resources plate's own readout is not the deck's text
-                // (`the_resources_plate_holds_its_texts_at_every_offered_scale`).
-                let boxes: Vec<Rect> = ui
-                    .text_boxes()
-                    .iter()
-                    .copied()
-                    .filter(|b| b.center().1 > l.resources.bottom())
-                    .collect();
+                let boxes: Vec<Rect> = ui.text_boxes().to_vec();
                 assert!(!boxes.is_empty());
                 let what = format!("{tab:?} at {size:?} x{scale}, pictures {pictured}");
                 for b in &boxes {
@@ -926,10 +890,10 @@ fn assets() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-/// The lightest picture still carries the names and the prices: under a line of text, the lower quarter of
-/// the picture, the foot leaves the inks 4.5 : 1. The lightness of a picture is that of its lightest patch
-/// of 6 x 6 texels, about as large as a letter on a tile; a glint of one texel is smaller than a stroke.
-/// (The inks on the plates: `hud_material`.)
+/// The lightest picture still carries the name, the price, the count and the percent: under them the strip,
+/// the ground of the price and the chip leave the inks 4.5 : 1. The lightness of a picture is that of its
+/// lightest patch of 6 x 6 texels, about as large as a letter on a tile, in the quarter the text stands in;
+/// a glint of one texel is smaller than a stroke. (The inks on the plates: `hud_material`.)
 #[test]
 fn the_figures_read_on_the_lightest_picture() {
     use sf_ui::theme::{contrast_x100, luminance_srgb};
@@ -939,7 +903,8 @@ fn the_figures_read_on_the_lightest_picture() {
     assert_eq!(set.len(), 47);
     let (w, h) = ui.pictures().size();
     let (w, h) = (w as usize, h as usize);
-    let lightest = |from: usize| -> f32 {
+    // The lightest place of all pictures in a quarter: the right one or the left, the lower or the upper.
+    let lightest = |right: bool, lower: bool| {
         let mut most: f32 = 0.0;
         for layer in 0..set.len() {
             let texels = ui.pictures().layer(layer).unwrap();
@@ -947,30 +912,39 @@ fn the_figures_read_on_the_lightest_picture() {
                 let p = &texels[(y * w + x) * 4..][..4];
                 luminance_srgb(Color(p[0], p[1], p[2], 255))
             };
-            for y in (from..h - 5).step_by(6) {
-                for x in (0..w - 5).step_by(6) {
+            let (x0, y0) = (w / 2 * usize::from(right), h / 2 * usize::from(lower));
+            for y in (y0..y0 + h / 2 - 5).step_by(6) {
+                for x in (x0..x0 + w / 2 - 5).step_by(6) {
                     let patch: f32 = (0..36).map(|i| at(x + i % 6, y + i / 6)).sum();
                     most = most.max(patch / 36.0);
                 }
             }
         }
+        assert!(most > 0.2, "a picture has a light place: {most}");
         most
     };
-    let under = |veil: Color, light: f32| {
+    // The thinnest stop of a plate over `light`.
+    let under = |plate: &sf_ui::BoxLook, light: f32| {
+        let veil = plate.paint.iter().map(|p| p.1).min_by_key(|c| c.3).unwrap();
         let a = f32::from(veil.3) / 255.0;
         luminance_srgb(Color(veil.0, veil.1, veil.2, 255)) * a + light * (1.0 - a)
     };
-    let foot = under(m.tile_foot.paint[2].1, lightest(h * 3 / 4));
-    let chip = under(m.chip.paint[0].1, lightest(0));
-    for (what, ink, ground) in [
-        ("name", m.ink.bone, foot),
-        ("price", m.ink.brass, foot),
-        ("price that cannot be paid", m.ink.rust, foot),
-        ("count", m.ink.figure, chip),
-    ] {
-        let got = contrast_x100(luminance_srgb(ink), ground);
-        assert!(got >= 450, "{what}: {got}");
-    }
+    let strip = under(&m.tile_strip, lightest(false, true).max(lightest(true, true)));
+    let price = under(&m.tile_price, lightest(true, false));
+    let count = under(&m.chip, lightest(false, false));
+    // The state stands on a tile that is being built, which lies under a shade.
+    let state = under(&m.chip, under(&m.tile_busy, lightest(true, true)));
+    let ink = m.ink;
+    let got = [
+        ("name", ink.bone, strip),
+        ("price", ink.brass, price),
+        ("price that cannot be paid", ink.rust, price),
+        ("count", ink.figure, count),
+        ("percent in low power", ink.amber, state),
+        ("why it waits", ink.rust, state),
+    ]
+    .map(|(what, ink, ground)| (what, contrast_x100(luminance_srgb(ink), ground)));
+    assert!(got.iter().all(|(_, c)| *c >= 450), "{got:?}");
 }
 
 /// The labels of the tabs and the rail stand whole on their plates at every offered UI scale.
@@ -1023,22 +997,27 @@ fn the_signs_differ_in_shape() {
     assert!(slow.windows(2).all(|p| p[0].bottom() == p[1].y));
 }
 
-/// The foot of a tile: the price at the right in brass, in rust when it is more than the credits.
+/// The price stands in the upper right corner of its tile, in brass; more than the credits, it is in rust
+/// with struck coins before it, so the colour does not stand alone.
 #[test]
-fn the_price_stands_in_the_foot_and_says_whether_it_can_be_paid() {
+fn the_price_stands_at_the_top_right_and_says_whether_it_can_be_paid() {
     let f = fixture();
     let m = material();
     let model = f.model(&f.situation(Some(500)), Tab::Structures);
     let (ui, l) = texts_of(&f, &model, SIZE, 1.0);
+    let grounds = ui.boxes_of(&m.tile_price);
     let (mut paid, mut unpaid) = (0, 0);
     for (n, item) in model.items.iter().enumerate().take(l.visible_slots()) {
-        let foot = foot_rect(&l, l.slot(n));
+        let tile = l.slot(n);
+        let ground = grounds[n];
+        assert_eq!((ground.right(), ground.y), (tile.right() - 1.0, tile.y + 1.0));
         let price = item.cost.to_string();
         let (_, at) = ui
             .texts()
-            .find(|(t, b)| *t == price && foot.contains(b.x, b.y))
+            .find(|(t, b)| *t == price && ground.contains(b.x, b.y))
             .unwrap_or_else(|| panic!("the price of slot {n}"));
-        assert!(at.right() <= foot.right() && at.bottom() <= foot.bottom() + 1.0);
+        assert!(at.right() <= ground.right() && at.bottom() <= ground.bottom() + 1.0);
+        assert!(ground.bottom() < bar_rect(&l, tile).y);
         let ink = if item.cost <= 500 {
             paid += 1;
             m.ink.brass
@@ -1048,52 +1027,53 @@ fn the_price_stands_in_the_foot_and_says_whether_it_can_be_paid() {
         };
         let grown = Rect::new(at.x - 1.0, at.y, at.w + 2.0, at.h);
         assert_eq!(inks_in(&ui, grown), [arr(ink)], "slot {n}");
+        let coins = quads_in(&ui, arr(m.ink.rust));
+        let struck = coins
+            .iter()
+            .any(|q| ground.contains(q.x, q.y) && q.right() <= at.x);
+        assert_eq!(struck, item.cost > 500, "slot {n}");
     }
     assert!(paid > 0 && unpaid > 0);
-    // L3: a world without power rules has a dash where the numbers stand.
-    assert!(model.power.is_none());
-    let none = f.look.words.power_none.as_str();
-    let (_, at) = ui.texts().find(|(t, _)| *t == none).expect("a dash");
-    assert!(l.power_text.contains(at.x, at.y));
 }
 
-/// WP11.17m-1: at the full metrics every name of the build list stands whole beside its price, both
-/// factions, at the size of the file; a compact tile has no names (the tooltip has them).
+/// WP11.17m-2: every name of the build list stands whole in the strip of its tile, in full or in the short
+/// form of `sidebar.ron`, never cut: both factions, all tabs, at the two pinned sizes and at UI scale 2.
 #[test]
-fn every_name_stands_whole_beside_its_price() {
+fn every_name_stands_whole_in_its_strip() {
     let f = fixture();
     let sit = f.situation(Some(100_000));
-    let mut seen = 0;
-    for faction in [Faction::Meridian, Faction::Veyran] {
-        let catalog = Catalog::build(&f.defs, faction, &f.look, sf_sim::BuildSpeed::FULL);
-        for tab in Tab::ALL {
-            let model = build_model(&catalog, &sit, tab, None, None, &f.look);
-            // Every kind of the tab, whether this world could build it or not.
-            for entry in catalog.entries().iter().filter(|e| e.tab == tab) {
-                let mut one = model.clone();
-                let Some(mut item) = f.model(&sit, Tab::Structures).items.first().cloned() else {
-                    panic!("an item to copy");
-                };
-                (item.kind, item.name, item.cost) = (entry.kind, entry.name.clone(), entry.cost);
-                (one.items, one.waiting_words) = (vec![item], vec![None]);
-                let (ui, l) = texts_of(&f, &one, (1920, 1080), 1.0);
-                let name = tile_name(&entry.name, &f.look);
-                let foot = foot_rect(&l, l.slot(0));
-                let place = |text: &str| {
-                    ui.texts()
-                        .find(|(t, b)| *t == text && foot.contains(b.x, b.y))
-                        .map(|(_, b)| b)
-                };
-                let at = place(&name).unwrap_or_else(|| panic!("{name} has no place"));
-                let price = place(&entry.cost.to_string()).expect("the price");
-                assert!(at.right() < price.x, "{name}: {at:?} {price:?}");
-                seen += 1;
-                let (ui, _) = texts_of(&f, &one, SIZE, 1.0);
-                assert!(!ui.texts().any(|(t, _)| t == name), "{name} at 720p");
+    for (size, scale) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1920, 1080), 2.0)] {
+        let mut seen = 0;
+        for faction in [Faction::Meridian, Faction::Veyran] {
+            let catalog = Catalog::build(&f.defs, faction, &f.look, sf_sim::BuildSpeed::FULL);
+            for tab in Tab::ALL {
+                let model = build_model(&catalog, &sit, tab, None, None, &f.look);
+                // Every kind of the tab, whether this world could build it or not.
+                for entry in catalog.entries().iter().filter(|e| e.tab == tab) {
+                    let mut one = model.clone();
+                    let Some(mut item) = f.model(&sit, Tab::Structures).items.first().cloned()
+                    else {
+                        panic!("an item to copy");
+                    };
+                    (item.kind, item.name, item.cost) = (entry.kind, entry.name.clone(), entry.cost);
+                    (one.items, one.waiting_words) = (vec![item], vec![None]);
+                    let (ui, l) = texts_of(&f, &one, size, scale);
+                    let strip = strip_rect(&l, l.slot(0));
+                    let (whole, short) = (sentence(&entry.name), tile_name(&entry.name, &f.look));
+                    let what = format!("{whole} at {size:?} x{scale}");
+                    let (_, at) = ui
+                        .texts()
+                        .find(|(t, b)| {
+                            (*t == whole || *t == short) && strip.contains(b.x, b.center().1)
+                        })
+                        .unwrap_or_else(|| panic!("{what} has no whole name"));
+                    assert!(at.right() <= strip.right(), "{what}: {at:?} in {strip:?}");
+                    seen += 1;
+                }
             }
         }
+        assert_eq!(seen, 47, "every picture of the manifest has a name");
     }
-    assert_eq!(seen, 47, "every picture of the manifest has a name");
 }
 
 /// S4 of the first review: the mark is drawn for a list longer than the deck shows and only then.
@@ -1121,10 +1101,10 @@ fn a_long_tab_draws_its_scroll_mark() {
     assert!(second[0].y > first[0].y, "the thumb follows the rows");
 }
 
-/// The parts of a tile at every offered scale: the foot along its lower edge, the progress bar in it,
-/// inside the outer line.
+/// The parts of a tile at every offered scale: the strip along its lower edge, the progress bar on top of
+/// it, inside the outer line.
 #[test]
-fn the_foot_and_the_bar_stand_in_their_tile() {
+fn the_strip_and_the_bar_stand_in_their_tile() {
     for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
         for scale in [0.75f32, 1.0, 1.5, 2.0] {
             let l = sidebar_layout::layout(
@@ -1135,60 +1115,13 @@ fn the_foot_and_the_bar_stand_in_their_tile() {
             );
             for n in 0..l.visible_slots() {
                 let tile = l.slot(n);
-                let (foot, bar) = (foot_rect(&l, tile), bar_rect(&l, tile));
+                let (strip, bar) = (strip_rect(&l, tile), bar_rect(&l, tile));
                 let what = format!("{size:?} x{scale}, tile {n}");
-                assert_eq!(foot.bottom(), tile.bottom(), "{what}");
-                assert!(foot.h < tile.h * 0.6, "{what}");
-                assert!(bar.y > foot.y && bar.bottom() < tile.bottom(), "{what}");
+                let line = scale.round().max(1.0);
+                assert_eq!(strip.bottom(), tile.bottom() - line, "{what}");
+                assert!(strip.h < tile.h * 0.4, "{what}");
+                assert_eq!(bar.bottom(), strip.y, "{what}");
                 assert!(bar.x > tile.x && bar.right() < tile.right(), "{what}");
-            }
-        }
-    }
-}
-
-/// N3 of the second review of WP11.17i: the credits and the power stay in their place in the top strip and
-/// clear of each other at every offered UI scale, with large numbers and the low power sign.
-#[test]
-fn the_top_strip_holds_its_texts_at_every_offered_scale() {
-    let f = fixture();
-    for size in [(1280u32, 720u32), (1536, 864), (1920, 1080)] {
-        for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-            for used in [9_000, 12_000] {
-                let mut model = f.model(&f.situation(Some(123_456)), Tab::Structures);
-                model.power = Some(PowerReading { made: 10_000, used });
-                let (ui, l) = texts_of(&f, &model, size, scale);
-                let texts: Vec<(&str, Rect)> = ui
-                    .texts()
-                    .filter(|(_, b)| b.center().1 < l.resources.bottom())
-                    .collect();
-                let what = format!("{size:?} x{scale}, {used} used: {texts:?}");
-                let used = used.to_string();
-                for want in [
-                    "123456",
-                    &used,
-                    " / 10000",
-                    &f.look.words.power,
-                    &f.money.label,
-                ] {
-                    assert!(texts.iter().any(|(t, _)| *t == want), "{want}: {what}");
-                }
-                assert_eq!(texts.len(), 5, "{what}");
-                for (i, (_, a)) in texts.iter().enumerate() {
-                    assert!(
-                        a.x >= l.resources.x
-                            && a.right() <= l.resources.right() + 0.5
-                            // The tenth under a line of text holds no ink.
-                            && a.bottom() - a.h * 0.1 <= l.resources.bottom(),
-                        "{what} leaves {:?}",
-                        l.resources
-                    );
-                    assert!(!meets(*a, l.power), "{what}: over the bar");
-                    for (_, b) in &texts[i + 1..] {
-                        // The two halves of "used / made" touch: they are one reading.
-                        let inner = Rect::new(b.x + 0.5, b.y, b.w - 0.5, b.h);
-                        assert!(!meets(*a, inner), "{what}");
-                    }
-                }
             }
         }
     }

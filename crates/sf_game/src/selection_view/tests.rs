@@ -8,7 +8,7 @@ use sf_data::units::UnitDefs;
 use sf_math::Vec2;
 use sf_render::camera::{Camera, CameraConfig, DVec2};
 use sf_render::{FrameView, Frustum, Motion, Style};
-use sf_sim::{Cell, Command, Kind, PlayerId, World, WorldConfig};
+use sf_sim::{Cell, Command, Kind, PlayerId, UnitClass, World, WorldConfig};
 use sf_ui::{Ui, UiConfig, UiInput};
 
 const W: f32 = 960.0;
@@ -50,7 +50,7 @@ fn a_circle_on_the_ground_projects_to_a_loop_round_its_centre() {
         GroundShape::Circle(2.0),
         &mut out
     ));
-    assert_eq!(out.len(), RING_SEGMENTS);
+    assert_eq!(out.len(), RING_POINTS);
     let (lo, hi) = bounds(&out);
     let (c, _) = project_px(&vp, centre, [W, H]).unwrap();
     assert!(lo[0] < c[0] && c[0] < hi[0] && lo[1] < c[1] && c[1] < hi[1]);
@@ -68,7 +68,7 @@ fn a_circle_on_the_ground_projects_to_a_loop_round_its_centre() {
     ));
     let (lo2, hi2) = bounds(&out);
     assert!(hi2[0] - lo2[0] > 1.8 * (hi[0] - lo[0]));
-    assert_eq!(out.len(), RING_SEGMENTS, "cleared before each loop");
+    assert_eq!(out.len(), RING_POINTS, "cleared before each loop");
     assert_eq!(out.capacity(), capacity);
 }
 
@@ -109,25 +109,31 @@ fn a_ring_behind_the_camera_is_not_drawn() {
     ));
 }
 
+/// Quads of one ring: a quarter each.
+const RING: usize = 4;
+/// Quads of a bar: its edge, its bed and its fill.
+const BAR: usize = 3;
+
 #[test]
-fn rings_are_sized_from_the_model_and_a_structure_gets_a_box() {
+fn marks_are_sized_from_the_model_and_a_structure_gets_a_box() {
     let size = [3.0, 2.0, 5.0];
-    let GroundShape::Circle(r) = ring_shape(Some(UnitClass::Mobile), size) else {
-        panic!("a unit gets a circle");
+    let radius = |category| match mark_shape(category, size) {
+        GroundShape::Circle(r) => r,
+        shape => panic!("a circle, not {shape:?}"),
     };
-    assert!(
-        (r - 0.5 * 5.0 * RING_GROW).abs() < 1e-6,
-        "from the longer side"
-    );
-    assert!(matches!(ring_shape(None, size), GroundShape::Circle(_)));
-    assert!(matches!(
-        ring_shape(Some(UnitClass::Object), size),
-        GroundShape::Circle(_)
-    ));
-    let GroundShape::Rect { along, across } = ring_shape(Some(UnitClass::Structure), size) else {
-        panic!("a structure gets a box");
-    };
-    assert!(along > size[0] && across > size[2]);
+    // From the longer side: a vehicle's ring is a fifth wider than it, a man's a tenth narrower.
+    for (category, want) in [
+        (Some(Category::Vehicle), 3.0),
+        (Some(Category::Vessel), 3.0),
+        (None, 3.0),
+        (Some(Category::Infantry), 2.25),
+    ] {
+        let got = radius(category);
+        assert!((got - want).abs() < 1e-5, "{category:?}: {got}");
+    }
+    let structure = mark_shape(Some(Category::Structure), size);
+    let (along, across) = (4.2, 6.2);
+    assert_eq!(structure, GroundShape::Rect { along, across });
 }
 
 #[test]
@@ -249,16 +255,28 @@ fn frame_scaled(zoom: f64, blend: Blend, scale: f32) -> Frame {
 }
 
 fn quads_for(frame: &mut Frame, selection: &Selection) -> usize {
+    let snap = frame.snap();
+    quads_of(frame, selection, &snap, None)
+}
+
+/// The quads drawn for `selection` in `snap` with the pointer on `pointed_at`.
+fn quads_of(
+    frame: &mut Frame,
+    selection: &Selection,
+    snap: &SimSnapshot,
+    pointed_at: Option<EntityId>,
+) -> usize {
     let mut ui = Ui::new(UiConfig::default());
+    assert!(ui.set_rings(&ring_look()));
     ui.begin_frame(UiInput::default(), (W as u32, H as u32), 1.0);
     ui.end_frame();
     let mut layer = ui.world_layer();
     let mut view = SelectionView::default();
-    let snap = frame.snap();
+    view.point_at(pointed_at);
     view.mark(
         &mut frame.instancer,
         selection,
-        &snap,
+        snap,
         &frame.geometry,
         &mut layer,
     );
@@ -283,8 +301,7 @@ fn a_selected_unit_gets_a_ring_a_bar_and_a_selected_icon() {
     selection.drag(&f.snap(), &f.ids, false);
     assert_eq!(selection.len(), 1, "the tank; the barracks is not dragged");
     let quads = quads_for(&mut f, &selection);
-    // 28 segments of a ring, and a bar of three quads.
-    assert_eq!(quads, RING_SEGMENTS + 3);
+    assert_eq!(quads, RING + BAR);
     assert_eq!(
         f.instancer
             .icon_instances()
@@ -296,7 +313,7 @@ fn a_selected_unit_gets_a_ring_a_bar_and_a_selected_icon() {
 }
 
 #[test]
-fn a_structure_gets_a_box_of_four_lines_and_a_bar() {
+fn a_structure_gets_four_corners_and_a_bar() {
     let mut f = frame(0.2, Blend::MODELS);
     let barracks = f
         .ids
@@ -306,7 +323,8 @@ fn a_structure_gets_a_box_of_four_lines_and_a_bar() {
         .unwrap();
     let mut selection = local();
     selection.click(&f.snap(), Some(barracks), false);
-    assert_eq!(quads_for(&mut f, &selection), 4 + 3);
+    // Four corners of two lines, each a light line over a dark one.
+    assert_eq!(quads_for(&mut f, &selection), 4 * 2 * 2 + BAR);
 }
 
 #[test]
@@ -321,7 +339,7 @@ fn an_inspected_enemy_is_drawn_and_never_joins_the_selection() {
     let mut selection = local();
     selection.click(&f.snap(), Some(enemy), false);
     assert!(selection.is_empty());
-    assert_eq!(quads_for(&mut f, &selection), RING_SEGMENTS + 3);
+    assert_eq!(quads_for(&mut f, &selection), RING + BAR);
 }
 
 #[test]
@@ -337,7 +355,7 @@ fn an_ore_field_that_cannot_be_damaged_has_a_ring_but_no_bar() {
     let mut selection = local();
     selection.click(&f.snap(), Some(crate_id), false);
     assert_eq!(selection.inspected(), Some(crate_id));
-    assert_eq!(quads_for(&mut f, &selection), RING_SEGMENTS);
+    assert_eq!(quads_for(&mut f, &selection), RING);
 }
 
 #[test]
@@ -427,7 +445,7 @@ fn in_the_icon_overlay_the_ring_goes_past_the_middle_of_the_icon_band() {
         let quads = quads_for(&mut f, &selection);
         assert_eq!(
             quads,
-            if ring { RING_SEGMENTS + 3 } else { 3 },
+            if ring { RING + BAR } else { 3 },
             "icon alpha {alpha}"
         );
     }
@@ -515,10 +533,11 @@ fn the_selection_tones_and_the_health_bar_read_against_every_terrain() {
         l.ambient.z + l.color.z * facing,
     ];
     let looks = TerrainLooks::embedded();
+    let look = shipped_look();
     let tones = [
-        ("own ring", OWN),
-        ("enemy ring", ENEMY),
-        ("neutral ring", NEUTRAL_TONE),
+        ("own ring", color(look.own)),
+        ("enemy ring", color(look.enemy)),
+        ("neutral ring", color(look.neutral)),
         ("health high", health_color(1.0)),
         ("health mid", health_color(0.5)),
         ("health low", health_color(0.1)),

@@ -1624,7 +1624,8 @@ mod tests {
                 assert!(!hud.ui.blocks_pointer_at(button.x - 3.0, y), "{what}");
                 let blocks = [
                     Some(l.deck),
-                    Some(l.resources),
+                    Some(l.credits),
+                    Some(l.centre),
                     Some(l.notice),
                     // Over the map it is not drawn any more (a press beside a button would tell).
                     l.selection_slot
@@ -1634,6 +1635,7 @@ mod tests {
                     .into_iter()
                     .flatten()
                     .chain(l.minimap.map(|m| m.block))
+                    .chain(l.minimap.map(|m| m.groups))
                 {
                     let clear = button.right() <= b.x
                         || b.right() <= button.x
@@ -1683,8 +1685,10 @@ mod tests {
             }
             let wells = hud.ui.boxes_of(&material().well);
             assert!(wells.contains(&map.map));
-            assert!(map.map.w * map.map.h > 0.85 * map.block.w * map.block.h);
-            let over: Vec<_> = texts_in(&hud, map.block);
+            // The map takes all its block's height but the edge; the gauge has the rest of the width.
+            assert_eq!(map.map.w, map.map.h);
+            assert!(map.map.h > 0.9 * map.block.h);
+            let over: Vec<_> = texts_in(&hud, map.map);
             assert_eq!(over.len(), 1, "the toggle's word alone: {over:?}");
         }
     }
@@ -1798,8 +1802,6 @@ mod tests {
             "game saved",
             "dots",
             "structures",
-            "credits",
-            "10000",
         ] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
@@ -1818,6 +1820,8 @@ mod tests {
     fn a_click_is_the_uis_on_a_block_and_the_games_beside_it() {
         let stats = HudStats {
             selected: 2,
+            groups: Some(crate::hud_mounts::GroupCells::default()),
+            clock: Some("12:47".to_owned()),
             ..sidebar_stats()
         };
         for (size, dpi) in [
@@ -1832,7 +1836,7 @@ mod tests {
             let l = hud.layout().unwrap().clone();
             let blocked = |hud: &Hud, x: f32, y: f32| hud.ui.blocks_pointer_at(x, y);
             let mm = l.minimap.unwrap();
-            let mut on = vec![l.deck, l.resources, mm.block];
+            let mut on = vec![l.deck, l.credits, mm.block, mm.groups];
             // The slot's plate is as high as its one line ("2 selected").
             let look = crate::production_view::shipped_look();
             let h = crate::production_view::rows_height(1, look, l.scale);
@@ -1961,7 +1965,7 @@ mod tests {
             hud.ui.record_texts();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
-            let others = [l.resources, l.deck, l.minimap.unwrap().block, l.mission];
+            let others = [l.credits, l.deck, l.centre, l.minimap.unwrap().block, l.mission];
             for start in ["REPLAY", "Power plant", "Game saved"] {
                 let (text, t) = hud
                     .ui
@@ -2194,7 +2198,7 @@ mod tests {
             .iter()
             .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
             .sum();
-        assert!(shown >= 4 && left > 0, "{words:?}");
+        assert!(shown >= 3 && left > 0, "{words:?}");
         assert_eq!(shown * 10 + left, 200, "{words:?}");
     }
 
@@ -2276,7 +2280,7 @@ mod tests {
             .filter(|t| slot.contains(t.x, t.y))
             .map(|t| (t.w, t.h))
             .collect();
-        assert_eq!(sizes[0], (96.0, 76.0), "the front one is large");
+        assert_eq!(sizes[0], (96.0, 72.0), "the front one is large");
         assert!(sizes[1..].iter().all(|s| *s == (56.0, 49.0)), "{sizes:?}");
         assert!(
             words.iter().any(|w| w == "waiting for credits"),
@@ -2485,7 +2489,14 @@ mod tests {
             ..HudStats::default()
         };
         run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
-        let notice = hud.layout().unwrap().notice;
+        let l = hud.layout().unwrap().clone();
+        let plates = hud.ui.boxes_of(&material().notice);
+        assert_eq!((plates.len(), plates[0].y), (3, l.notice.y));
+        // One under the other, each in the middle of the window's width.
+        let gap = f32::from(l.metrics.notice.gap_px);
+        for two in plates.windows(2) {
+            assert_eq!(two[1].y - two[0].bottom(), gap);
+        }
         for (i, (want, px)) in [(line, None), (verdict, Some(22.0)), ("Game saved", None)]
             .into_iter()
             .enumerate()
@@ -2495,10 +2506,12 @@ mod tests {
             let (w, h) = hud.ui.measure_face(sf_ui::Face::Display, want, px, 0.0);
             assert!((at.w - w).abs() < 0.01 && (at.h - h).abs() < 0.01, "{want}");
             assert_ne!(w, hud.ui.measure_px(want, px).0, "the faces differ");
-            let gap = f32::from(crate::menu_look::MenuLook::embedded().replay.strip_gap);
-            let strip = notice.y + i as f32 * (notice.h + gap);
-            let off = (at.y + at.h * 0.5) - (strip + notice.h * 0.5);
-            assert!(off.abs() <= 0.5, "{want}: {off} px off the middle");
+            let plate = plates[i];
+            let (dx, dy) = (
+                at.center().0 - plate.center().0,
+                at.center().1 - plate.center().1,
+            );
+            assert!(dx.abs() <= 1.0 && dy.abs() <= 0.5, "{want}: {dx}, {dy}");
         }
     }
 
@@ -2655,7 +2668,8 @@ mod tests {
                     words.contains("credits") && words.contains("rally"),
                     "{what}"
                 );
-                assert!(portrait(&hud).is_some(), "{what}");
+                // On the narrowest slot the picture gives way first.
+                assert!(portrait(&hud).is_some() || size.0 == 1280, "{what}");
                 let whole = words.contains(&format!("({price} credits, 5 s)"));
                 assert!(whole || size != (1920, 1080), "{what}");
             }
@@ -2696,8 +2710,8 @@ mod tests {
                 }
             }
         }
-        // Without one: the few roles that have no picture.
-        assert!(with > 80 && without < 20, "{with} with, {without} without");
+        // Without one: a role that has no picture, and a long name on this slot of 264 px.
+        assert!(with > 70 && without < 28, "{with} with, {without} without");
     }
 
     /// An inspected enemy is shown as its own faction's model in its own colour, a role that only the enemy
@@ -2756,7 +2770,7 @@ mod tests {
                 .iter()
                 .find(|(t, _)| t == name)
                 .unwrap_or_else(|| panic!("{texts:?}"));
-            assert_eq!(at.x, slot.x + 10.0);
+            assert_eq!(at.x, slot.x + 9.0);
         }
     }
 

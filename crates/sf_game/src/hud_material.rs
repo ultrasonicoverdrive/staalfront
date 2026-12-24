@@ -391,21 +391,66 @@ mod tests {
     #[test]
     fn the_shipped_materials_read_and_their_marks_are_pinned() {
         let m = HudMaterial::embedded();
-        assert_eq!((m.block.cut_px, m.well.cut_px, m.foot_px), (12, 9, 3));
-        assert_eq!((m.block.shadow_blur_px, m.block.shadow_down_px), (13, 4));
-        assert_eq!(m.block.shadow, Color(0, 0, 0, 158));
-        assert_eq!(m.block.line, Color(10, 11, 8, 255));
-        assert_eq!(m.block.rim.top, Color(141, 137, 115, 255));
+        assert_eq!((m.block.cut_px, m.centre.cut_px, m.foot_px), (14, 20, 3));
+        assert_eq!((m.block.shadow_blur_px, m.block.shadow_down_px), (13, 5));
+        assert_eq!(m.block.shadow, Color(0, 0, 0, 178));
+        assert_eq!(m.block.line, Color(10, 9, 8, 255));
         assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 3));
-        assert_eq!(m.ink.bone, Color(233, 228, 212, 255));
-        assert_eq!(m.ink.brass, Color(240, 207, 134, 255));
-        assert_eq!(m.ink.rust, Color(248, 172, 135, 255));
-        assert_eq!(m.top_fade.paint[0], (0, Color(10, 11, 8, 204)));
-        assert_eq!(m.top_fade.paint[3], (1000, Color(10, 11, 8, 0)));
+        assert_eq!(m.ink.bone, Color(236, 231, 216, 255));
+        assert_eq!(m.ink.brass, Color(255, 223, 150, 255));
+        assert_eq!(m.ink.rust, Color(248, 171, 134, 255));
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "165bfd35e45b0fb2");
+        assert_eq!(sf_data::pictures::hash_text(all), "fe9070d782f8abe3");
+    }
+
+    /// The steel of a block's frame, by literal, and the paint of each side's rim.
+    #[test]
+    fn the_frame_and_the_rims_of_the_sides_are_pinned() {
+        let m = HudMaterial::embedded();
+        let sides = Sides {
+            meridian: Color(112, 40, 32, 255),
+            veyran: Color(38, 69, 96, 255),
+            neutral: Color(96, 95, 86, 255),
+        };
+        assert_eq!(m.sides, sides);
+        assert_eq!(m.sides.of(Faction::Meridian), sides.meridian);
+        assert_eq!(m.sides.of(Faction::Veyran), sides.veyran);
+        assert_eq!(m.sides.of(Faction::Neutral), sides.neutral);
+        let frame = sf_ui::Frame {
+            width_px: 8,
+            gusset_px: 23,
+            strap_px: 13,
+            rivet_tenths: 27,
+            rivet_light_pct: 160,
+            side: true,
+            paint: Color(112, 40, 32, 255),
+            steel: Color(96, 95, 86, 255),
+            bare: Color(134, 127, 111, 255),
+            primer: Color(42, 28, 23, 255),
+            rust: Color(104, 62, 38, 255),
+            primer_from: 1100,
+            bare_from: (1350, 1600),
+            grime_pct: 34,
+            rust_pct: 85,
+            rust_from: -300,
+            shade_tenths: 34,
+            shade_pct: 60,
+        };
+        assert_eq!(m.block.frame, frame);
+        assert_eq!((m.mount.frame.width_px, m.mount.frame.side), (5, false));
+        assert_eq!((m.centre.frame.width_px, m.centre.frame.side), (6, true));
+        assert_eq!(m.frame_compact_pct, 75);
+        let f = &m.fittings;
+        assert_eq!((f.map.straps, f.map.side_strap, f.map.seam), ((348, 0), 500, 800));
+        assert_eq!((f.selection.straps, f.selection.seam), ((327, 673), 504));
+        assert_eq!((f.deck.straps, f.deck.side_strap, f.deck.seam), ((229, 771), 500, 500));
+        assert_eq!(f.centre, Fitting::default());
+        // Nothing but the blocks, the mounts and the plate at the top has a frame.
+        let framed = |b: &&(&str, &BoxLook)| b.1.frame.width_px > 0;
+        let names: Vec<&str> = m.boxes().iter().filter(framed).map(|b| b.0).collect();
+        assert_eq!(names, ["block", "mount", "centre"]);
     }
 
     #[test]
@@ -416,11 +461,15 @@ mod tests {
             HudMaterial::parse(&good.replacen(from, to, 1)).unwrap_err()
         };
         assert!(broken("foot_px: 3,\n", "foot_px: 0,\n").contains("foot_px"));
-        assert!(broken("cut_px: 12,", "cut_px: 12, glitter: 1,").contains("glitter"));
+        assert!(broken("cut_px: 14,", "cut_px: 14, glitter: 1,").contains("glitter"));
         assert!(broken("brush_cell: 64", "brush_cell: 60").contains("brush_cell"));
         assert!(broken("zoom_pct: 100", "zoom_pct: 90").contains("tile_framing"));
-        assert!(broken("bone: (233, 228, 212, 255)", "bone: (233, 228, 212, 80)").contains("bone"));
+        assert!(broken("bone: (236, 231, 216, 255)", "bone: (236, 231, 216, 80)").contains("bone"));
         assert!(broken("shadow_blur_px: 13", "shadow_blur_px: 90").contains("block"));
+        assert!(broken("width_px: 8,", "width_px: 3,").contains("block.frame"));
+        assert!(broken("primer_from: 1100", "primer_from: 1400").contains("block.frame"));
+        assert!(broken("seam: 800", "seam: 1000").contains("fittings.map"));
+        assert!(broken("frame_compact_pct: 75", "frame_compact_pct: 40").contains("compact"));
     }
 
     /// Every look of the file is one of its own, so a test that looks for a box finds that part and no
@@ -439,8 +488,9 @@ mod tests {
     }
 
     /// Every text of the HUD reads on the lightest place it stands on: 4.5 : 1. The lightest place of a
-    /// block is its paint under the full glow and the light from above. `off` is the ink of a thing that
-    /// cannot be used and is not held to it.
+    /// plate is the lightest stop of its paint under its full glow and light, with the brightest grain, over
+    /// white where it lets the field through: so each row of a text plate reads, not only the first. `off` is
+    /// the ink of a thing that cannot be used and is not held to it.
     #[test]
     fn the_inks_read_on_the_lightest_paint() {
         let m = HudMaterial::embedded();
@@ -454,40 +504,48 @@ mod tests {
                 255,
             )
         };
-        // The brightest ground of the field a block can stand on: sunlit concrete.
-        let field = Color(190, 186, 172, 255);
-        let mut block = over(m.block.glow, over(m.block.paint[0].1, field));
-        // The light from above fades out over `light_px`. The highest text in the second ink, the health
-        // figures, has its capitals in the middle of the name's line: this much of the light is left there.
-        let look = crate::hud_layout::shipped_look();
-        let left = [&look.full.panel, &look.compact.panel].map(|p| {
-            let line = f32::from(p.name_px) * 1.2;
-            let top = f32::from(p.name_at_px) + (line - f32::from(p.text_px) * 0.7) * 0.5;
-            assert!(p.row_at_px > m.block.light_px);
-            (1.0 - top / f32::from(m.block.light_px)).max(0.0)
-        });
-        let (row, light) = (block, m.block.light);
-        let left = (f32::from(light.3) * left[0].max(left[1])) as u8;
-        let dim_block = over(Color(light.0, light.1, light.2, left), block);
-        block = over(light, block);
-        let button = m.button_hover.paint[0].1;
-        let tooltip = over(m.tooltip.paint[0].1, field);
-        let foot = over(m.tile_foot.paint[2].1, field);
+        // White under the plates that let the field through: no ground of the field is lighter.
+        let field = Color::WHITE;
+        // A look at its lightest: the lightest stop of its paint under its full glow, its light from above
+        // and the brightest grain (two parts in five over the paint; the shader's own sum).
+        let lightest = |b: &BoxLook| -> Color {
+            let light = |c: &Color| luminance_srgb(over(*c, field));
+            let stops = b.paint.map(|(_, c)| c);
+            let top = stops.into_iter().max_by(|a, b| light(a).total_cmp(&light(b)));
+            let lit = over(b.light, over(b.glow, over(top.unwrap(), field)));
+            let grain = &m.grain;
+            let most = f32::from(grain.fine + grain.brush + grain.cloud) / 255.0;
+            let k = 1.0 + 2.0 * most * f32::from(b.grain_pct) / 100.0;
+            let up = |v: u8| (f32::from(v) * k).round().min(255.0) as u8;
+            Color(up(lit.0), up(lit.1), up(lit.2), 255)
+        };
         let ink = m.ink;
-        for (what, text, ground) in [
-            ("bone on a block", ink.bone, block),
-            ("dim on a block", ink.dim, dim_block),
-            ("brass on a block", ink.brass, dim_block),
-            // The rows of words begin under the light.
-            ("rust on a block", ink.rust, row),
-            ("bone on a button", ink.bone, button),
-            ("bone on the tooltip", ink.bone, tooltip),
-            ("dim on the tooltip", ink.dim, tooltip),
-            ("bone on a tile's foot", ink.bone, foot),
-            ("brass on a tile's foot", ink.brass, foot),
-            ("rust on a tile's foot", ink.rust, foot),
+        for (what, text, on) in [
+            ("bone on a block", ink.bone, &m.block),
+            ("dim on a block", ink.dim, &m.block),
+            ("brass on a block", ink.brass, &m.block),
+            ("rust on a block", ink.rust, &m.block),
+            ("bone on the plate at the top", ink.bone, &m.centre),
+            ("bone on a button", ink.bone, &m.button),
+            ("brass on a button that is on", ink.brass, &m.button_on),
+            ("bone on the shown tab", ink.bone, &m.tab_on),
+            ("dim on a tab", ink.dim, &m.tab),
+            ("bone on a group", ink.bone, &m.group_cell),
+            ("bone on the tooltip", ink.bone, &m.tooltip),
+            ("dim on the tooltip", ink.dim, &m.tooltip),
+            ("rust on the tooltip", ink.rust, &m.tooltip),
+            ("bone on a mission text", ink.bone, &m.text_plate),
+            ("the text of an alert", ink.alert, &m.alert_plate),
+            ("bone on a notice", ink.bone, &m.notice),
+            ("bone on a tile's strip", ink.bone, &m.tile_strip),
+            ("brass on the ground of a price", ink.brass, &m.tile_price),
+            ("rust on the ground of a price", ink.rust, &m.tile_price),
+            ("the credits", ink.credits, &m.display),
+            ("the credits while short", ink.credits_short, &m.display),
+            ("the gauge", ink.gauge, &m.display),
+            ("the gauge in low power", ink.amber, &m.display),
         ] {
-            let got = contrast_x100(luminance_srgb(text), luminance_srgb(ground));
+            let got = contrast_x100(luminance_srgb(text), luminance_srgb(lightest(on)));
             assert!(got >= 450, "{what}: {}.{:02}:1", got / 100, got % 100);
         }
     }

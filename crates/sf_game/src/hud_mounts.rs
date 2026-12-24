@@ -416,3 +416,263 @@ pub fn notice_plate(sign: Option<Sign>) -> PlateLook {
         ink: m.ink.bone,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hud_layout::{FrameMode, layout, shipped_look};
+    use sf_ui::UiConfig;
+
+    const SIZES: [(u32, u32); 4] = [(1280, 720), (1366, 768), (1536, 864), (1920, 1080)];
+
+    /// One frame of `draw` at `size` and UI scale `scale`.
+    fn frame(
+        size: (u32, u32),
+        scale: f32,
+        input: UiInput,
+        draw: impl FnOnce(&mut Ui, &HudLayout),
+    ) -> (Ui, HudLayout) {
+        let mut ui = Ui::new(UiConfig {
+            scale,
+            ..UiConfig::default()
+        });
+        ui.record_texts();
+        ui.begin_frame(input, size, 1.0);
+        let window = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+        let mode = FrameMode::default();
+        let hud = layout(window, scale, shipped_look(), 4.0, mode, true);
+        draw(&mut ui, &hud);
+        ui.end_frame();
+        (ui, hud)
+    }
+
+    fn gauge_of(power: Option<PowerReading>) -> (Ui, HudLayout) {
+        frame((1920, 1080), 1.0, UiInput::default(), |ui, hud| {
+            gauge(ui, hud, hud.minimap.unwrap().gauge, power);
+        })
+    }
+
+    fn quads_in(ui: &Ui, c: Color) -> Vec<Rect> {
+        let c = [c.0, c.1, c.2, c.3];
+        let all = ui.draw_list().vertices.chunks_exact(4);
+        all.filter(|q| q.iter().all(|v| v.color == c))
+            .map(|q| {
+                let (a, b) = (q[0].pos, q[2].pos);
+                Rect::new(a[0], a[1], b[0] - a[0], b[1] - a[1])
+            })
+            .collect()
+    }
+
+    fn inside(r: Rect, at: Rect) -> bool {
+        r.x >= at.x && r.right() <= at.right() && r.y >= at.y && r.bottom() <= at.bottom()
+    }
+
+    /// The gauge: as many whole segments lit from the foot as the share of the power that is used; over what
+    /// is made the low column with the wedge, so the colour does not stand alone; dark with a dash without
+    /// power rules.
+    #[test]
+    fn the_gauge_is_as_full_as_the_power_is_used() {
+        let m = material();
+        let lit = |ui: &Ui| [&m.gauge_on, &m.gauge_low].map(|look| ui.boxes_of(look));
+        let wedge = |ui: &Ui, hud: &HudLayout| {
+            let head = hud.minimap.unwrap().gauge;
+            let parts = quads_in(ui, m.ink.amber);
+            // The steps of the wedge get narrower downwards; a bolt is one quad.
+            let steps: Vec<_> = parts.iter().filter(|q| q.bottom() < head.y + 30.0).collect();
+            steps.len() == 4 && steps.windows(2).all(|p| p[1].w < p[0].w)
+        };
+        let (ui, hud) = gauge_of(None);
+        let (column, pitch) = gauge_column(&ui, &hud, hud.minimap.unwrap().gauge);
+        assert_eq!(column.h, pitch * 20.0);
+        assert_eq!(ui.boxes_of(&m.gauge_off), [column]);
+        assert!(lit(&ui).iter().flatten().all(|r| r.h == 0.0), "dark");
+        let dash = crate::sidebar_view::shipped_look();
+        assert!(ui.texts().any(|(t, _)| t == dash.words.power_none));
+        for (used, segments) in [(50, 5.0), (1, 1.0), (100, 10.0), (200, 20.0)] {
+            let (ui, _) = gauge_of(Some(PowerReading { made: 200, used }));
+            let [on, low] = lit(&ui);
+            let h = segments * pitch;
+            let want = Rect::new(column.x, column.bottom() - h, column.w, h);
+            assert_eq!((on, low), (vec![want], vec![]), "{used} of 200");
+            assert!(!wedge(&ui, &hud), "{used} of 200");
+            let texts: Vec<_> = ui.texts().map(|(t, _)| t.to_owned()).collect();
+            assert_eq!(texts, [used.to_string(), "200".to_owned()]);
+        }
+        let (ui, hud) = gauge_of(Some(PowerReading { made: 20, used: 50 }));
+        assert_eq!(lit(&ui), [vec![], vec![column]]);
+        assert!(wedge(&ui, &hud), "the colour does not stand alone");
+    }
+
+    /// The figures of the gauge stand in it, under its column, at every size and offered UI scale; five
+    /// figures become thousands.
+    #[test]
+    fn the_figures_of_the_gauge_stand_in_it_at_every_offered_scale() {
+        for size in SIZES {
+            for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+                for used in [90, 9_000, 12_000] {
+                    let power = Some(PowerReading { made: 10_000, used });
+                    let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
+                        gauge(ui, hud, hud.minimap.unwrap().gauge, power);
+                    });
+                    let at = hud.minimap.unwrap().gauge;
+                    let (column, _) = gauge_column(&ui, &hud, at);
+                    let texts: Vec<_> = ui.texts().collect();
+                    let what = format!("{size:?} x{scale}, {used}: {texts:?} in {at:?}");
+                    assert_eq!(texts.len(), 2, "{what}");
+                    for (t, b) in &texts {
+                        // The tenth under a line of text holds no ink.
+                        let ink = Rect::new(b.x, b.y, b.w, b.h * 0.9);
+                        assert!(inside(ink, at) && b.y >= column.bottom(), "{what}");
+                        let v = t.strip_suffix('k').map(|t| t.parse::<u32>().unwrap() * 1000);
+                        let v = v.unwrap_or_else(|| t.parse().unwrap());
+                        assert!(v == used || v == 10_000, "{what}");
+                    }
+                    assert!(texts[0].1.bottom() <= texts[1].1.y + 2.0, "{what}");
+                }
+            }
+        }
+    }
+
+    /// The credits are lamp figures in the display on the deck: the places before the number are dark, a
+    /// number longer than the places still stands in the display, and short of money the colour and the
+    /// sign change together.
+    #[test]
+    fn the_credits_stand_in_their_display_at_every_offered_scale() {
+        let m = material();
+        for size in SIZES {
+            for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false)] {
+                    let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
+                        credits(ui, hud, n, short);
+                    });
+                    let what = format!("{n} at {size:?} x{scale}");
+                    let [display] = ui.boxes_of(&m.display)[..] else {
+                        panic!("{what}: one display");
+                    };
+                    assert!(inside(display, hud.credits), "{what}");
+                    let on = if short { m.ink.credits_short } else { m.ink.credits };
+                    let lit = quads_in(&ui, on);
+                    assert!(lit.len() >= 2, "{what}: the coins and a figure");
+                    assert!(lit.iter().all(|q| inside(*q, display)), "{what}: {lit:?}");
+                    let dark = quads_in(&ui, m.ink.lamp_off);
+                    assert!(dark.iter().all(|q| inside(*q, display)), "{what}");
+                    let other = if short { m.ink.credits } else { m.ink.credits_short };
+                    assert!(quads_in(&ui, other).is_empty(), "{what}");
+                }
+            }
+        }
+        // The coins of a short purse are the struck ones: another picture, not only another colour.
+        let (ui, _) = frame((1920, 1080), 1.0, UiInput::default(), |ui, hud| {
+            credits(ui, hud, 50, false);
+            credits(ui, hud, 50, true);
+        });
+        let coins = [m.ink.credits, m.ink.credits_short].map(|c| {
+            let c = [c.0, c.1, c.2, c.3];
+            let mut all = ui.draw_list().vertices.chunks_exact(4);
+            all.find(|q| q[0].color == c).unwrap()[0].uv
+        });
+        assert_ne!(coins[0], coins[1]);
+    }
+
+    /// The clock and the count of units stand in the plate at the top at every offered scale; without a
+    /// player the count is not there.
+    #[test]
+    fn the_plate_at_the_top_holds_the_time_and_the_units() {
+        for size in SIZES {
+            for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+                for units in [Some(0), Some(1234), None] {
+                    let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
+                        centre(ui, hud, "123:45", units, 4.0);
+                    });
+                    let texts: Vec<_> = ui.texts().collect();
+                    let what = format!("{size:?} x{scale}: {texts:?} in {:?}", hud.centre);
+                    assert_eq!(texts[0].0, "123:45", "{what}");
+                    let count = units.map(|n: u32| n.to_string());
+                    assert_eq!(texts.get(1).map(|t| t.0.to_owned()), count, "{what}");
+                    for (_, b) in &texts {
+                        let ink = Rect::new(b.x, b.y, b.w, b.h * 0.9);
+                        assert!(inside(ink, hud.centre), "{what}");
+                    }
+                    if let [a, b] = texts[..] {
+                        assert!(a.1.right() < b.1.x, "{what}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A cell shows its number at every size; one with units has their sign too, one without is dark. The
+    /// cell that is pressed is the group that is asked for, an empty one too; beside the cells none.
+    #[test]
+    fn a_press_on_a_cell_asks_for_its_group() {
+        let mut cells = GroupCells::default();
+        cells[2] = GroupCell {
+            count: 4,
+            sign: Some(Sign::Vehicle),
+        };
+        for size in SIZES {
+            let mut asked = None;
+            let (ui, hud) = frame(size, 1.0, UiInput::default(), |ui, hud| {
+                let at = hud.minimap.unwrap();
+                asked = groups(ui, &UiInput::default(), hud, &at, &cells);
+            });
+            assert_eq!(asked, None);
+            let at = hud.minimap.unwrap();
+            let m = material();
+            assert_eq!(ui.boxes_of(&m.group_cell), [at.cells[2]]);
+            assert_eq!(ui.boxes_of(&m.group_empty).len(), 8);
+            let numbers: Vec<_> = ui.texts().map(|(t, _)| t.to_owned()).collect();
+            assert_eq!(numbers.concat(), "123456789");
+            for (n, (_, b)) in ui.texts().enumerate() {
+                assert!(b.x >= at.cells[n].x && b.right() <= at.cells[n].right());
+            }
+            let press = |x: f32, y: f32, button: usize| {
+                let mut input = UiInput {
+                    cursor: Some((x, y)),
+                    ..UiInput::default()
+                };
+                input.pressed[button] = true;
+                let mut asked = None;
+                frame(size, 1.0, input, |ui, hud| {
+                    asked = groups(ui, &input, hud, &at, &cells);
+                });
+                asked
+            };
+            for (n, c) in at.cells.iter().enumerate() {
+                assert_eq!(press(c.center().0, c.center().1, 0), Some(n));
+                assert_eq!(press(c.center().0, c.center().1, 1), None, "the right button");
+            }
+            assert_eq!(press(at.groups.x + 1.0, at.cells[0].center().1, 0), None);
+            assert_eq!(press(at.cells[0].right() + 0.5, at.cells[0].center().1, 0), None);
+        }
+    }
+
+    /// The rows of a text plate stand in it, its sign beside the first row and clear of the text.
+    #[test]
+    fn a_text_plate_holds_its_rows_and_its_sign() {
+        for size in SIZES {
+            for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+                for look in [quiet_plate(), alert_plate(), notice_plate(None)] {
+                    let rows = ["Hold the bridge".to_owned(), "and wait".to_owned()];
+                    let mut plate = Rect::default();
+                    let (ui, _) = frame(size, scale, UiInput::default(), |ui, hud| {
+                        let s = PlateSizes::of(&hud.metrics.mission, hud.scale);
+                        plate = text_plate(ui, (50.0, 50.0), &rows, look, &s);
+                    });
+                    let what = format!("{size:?} x{scale}");
+                    assert!(!ui.blocks_pointer_at(plate.center().0, plate.center().1));
+                    let texts: Vec<_> = ui.texts().map(|(_, b)| b).collect();
+                    for b in &texts {
+                        assert!(inside(*b, plate), "{what}: {b:?} in {plate:?}");
+                    }
+                    assert!(texts[0].bottom() <= texts[1].y + 0.25 * texts[1].h, "{what}");
+                    if let Some((_, ink)) = look.sign {
+                        let signs = quads_in(&ui, ink);
+                        let sign = signs[0];
+                        assert!(inside(sign, plate) && sign.right() < texts[0].x, "{what}");
+                    }
+                }
+            }
+        }
+    }
+}

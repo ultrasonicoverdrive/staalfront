@@ -266,15 +266,22 @@ mod tests {
         assert_eq!(host().zone_focus_metres(2), None);
     }
 
-    /// Rows of ten pixels, a pixel per letter, a gap of two.
-    fn fitted(lines: &[&str], allowed: f32, measured: &std::cell::Cell<u32>) -> (Vec<String>, f32) {
+    /// Plates of ten pixels a row, two apart, a pixel per letter, nine wide.
+    fn fitted(lines: &[&str], allowed: f32, measured: &std::cell::Cell<u32>) -> Vec<Vec<String>> {
         let lines: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
         let measure = |t: &str| {
             measured.set(measured.get() + 1);
-            (t.len() as f32, 10.0)
+            t.len() as f32
         };
-        let (rows, inner) = fit_rows(&lines, 9.0, 2.0, allowed, &measure, &|t| t.to_owned());
-        (rows.into_iter().map(|(t, _)| t).collect(), inner)
+        let sizes = PlateSizes {
+            text_px: 8.0,
+            row: 10.0,
+            step: 10.0,
+            pad: 0.0,
+            gap: 2.0,
+            sign: 0.0,
+        };
+        fit_plates(&lines, 9.0, allowed, &sizes, &measure, &|t| t.to_owned())
     }
 
     /// The oldest messages go as whole messages, a newest one still too tall loses its last rows, and no
@@ -282,18 +289,28 @@ mod tests {
     #[test]
     fn the_rows_keep_to_the_allowed_height_and_one_row_always_stays() {
         let n = &std::cell::Cell::new(0);
-        // "old" is one row, "aaaa bbbb cccc" two ("aaaa bbbb" is nine wide).
+        // "old" is one row, "aaaa bbbb cccc" two ("aaaa bbbb" is nine wide): 10 + 2 + 20.
         let lines = ["old", "aaaa bbbb cccc"];
-        let all = (vec!["old".into(), "aaaa bbbb".into(), "cccc".into()], 34.0);
+        let newest = vec!["aaaa bbbb".to_owned(), "cccc".to_owned()];
+        let all = vec![vec!["old".to_owned()], newest.clone()];
         assert_eq!(fitted(&lines, f32::INFINITY, n), all);
-        assert_eq!(fitted(&lines, 34.0, n), all);
-        let newest = (vec!["aaaa bbbb".to_owned(), "cccc".to_owned()], 22.0);
-        assert_eq!(fitted(&lines, 33.0, n), newest);
-        assert_eq!(fitted(&lines, 22.0, n), newest);
-        for allowed in [21.0, 10.0, 3.0, 0.0, -1.0, -500.0] {
-            let one = (vec!["aaaa bbbb...".to_owned()], 10.0);
+        assert_eq!(fitted(&lines, 32.0, n), all);
+        assert_eq!(fitted(&lines, 31.0, n), [newest.clone()]);
+        assert_eq!(fitted(&lines, 20.0, n), [newest]);
+        for allowed in [19.0, 10.0, 3.0, 0.0, -1.0, -500.0] {
+            let one = [vec!["aaaa bbbb...".to_owned()]];
             assert_eq!(fitted(&lines, allowed, n), one, "{allowed}");
         }
+    }
+
+    /// A plate has at most three rows, however much room there is; the third says that there was more.
+    #[test]
+    fn a_plate_has_at_most_three_rows() {
+        let n = &std::cell::Cell::new(0);
+        let three = fitted(&["aaaa bbbb cccc dddd eeee"], f32::INFINITY, n);
+        assert_eq!(three, [["aaaa bbbb", "cccc dddd", "eeee"]]);
+        let more = fitted(&["aaaa bbbb cccc dddd eeee ffff gggg"], f32::INFINITY, n);
+        assert_eq!(more, [["aaaa bbbb", "cccc dddd", "eeee ffff..."]]);
     }
 
     /// A long text costs a number of measurements that grows with its words, not with their square, and

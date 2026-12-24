@@ -267,7 +267,7 @@ impl SelectionView {
             match (shape, self.points.as_slice()) {
                 (GroundShape::Circle(_), &[a, b, c, d]) => {
                     if let Some((at, _)) = project_px(&frame.view_proj, centre, frame.viewport) {
-                        layer.ring(at, [a, b, c, d], tone);
+                        layer.ring(at, [a, b, c, d], scale, tone);
                     }
                 }
                 _ => corners(layer, &self.points, look, scale, tone),

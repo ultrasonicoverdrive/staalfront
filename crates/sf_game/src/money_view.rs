@@ -70,33 +70,12 @@ mod tests {
         gap_px: 4,
     };
 
-    /// The credits in the top strip: the figure ends at the right edge of its place whatever it is, the
-    /// label stands before it.
     #[test]
-    fn the_readout_says_the_label_and_the_credits() {
+    fn few_credits_or_a_waiting_build_are_short() {
         let look = MoneyLook::embedded();
-        let top = &crate::hud_layout::shipped_look().full.top;
-        for credits in [0, 1000, 123_456] {
-            let mut ui = Ui::new(sf_ui::UiConfig::default());
-            ui.record_texts();
-            ui.begin_frame(sf_ui::UiInput::default(), (1920, 1080), 1.0);
-            let rect = Rect::new(100.0, 0.0, 300.0, 44.0);
-            readout(&mut ui, rect, top, 1.0, &look, credits, false);
-            let texts: Vec<_> = ui.texts().collect();
-            let place = |want: &str| texts.iter().find(|(t, _)| *t == want).expect("drawn").1;
-            let (figure, label) = (place(&credits.to_string()), place("Credits"));
-            assert!((figure.right() - rect.right()).abs() <= 1.0, "{figure:?}");
-            assert!(label.right() < figure.x && label.x >= rect.x);
-        }
-    }
-
-    #[test]
-    fn few_credits_or_a_waiting_build_use_the_warning_ink() {
-        let look = MoneyLook::embedded();
-        let ink = &crate::hud_material::shipped().ink;
-        assert_eq!(readout_color(&look, 100, false), ink.credits);
-        assert_eq!(readout_color(&look, 99, false), ink.rust);
-        assert_eq!(readout_color(&look, 5000, true), ink.rust);
+        assert!(!is_short(&look, 100, false));
+        assert!(is_short(&look, 99, false));
+        assert!(is_short(&look, 5000, true));
     }
 
     #[test]

@@ -417,14 +417,15 @@ impl<'a> Layer<'a> {
 
     /// The ring of a selected unit as it lies on the ground: `centre` and the points `across` (at its
     /// right) and `down` (at its front) of a circle in perspective, `opposite` the two beyond the centre.
-    /// Four quads, one for each quarter; none before [`crate::Ui::set_rings`].
-    pub fn ring(&mut self, centre: [f32; 2], axes: [[f32; 2]; 4], color: Color) {
+    /// Four quads, one for each quarter; none before [`crate::Ui::set_rings`]. The line is as wide as the
+    /// ring's look says times `scale` (the UI scale): a larger scale takes a smaller quarter and enlarges it.
+    pub fn ring(&mut self, centre: [f32; 2], axes: [[f32; 2]; 4], scale: f32, color: Color) {
         let Some(rings) = self.rings else {
             return;
         };
         let long = |p: [f32; 2]| (p[0] - centre[0]).hypot(p[1] - centre[1]);
         let radius = axes.into_iter().map(long).fold(0.0, f32::max);
-        let near = |(r, _): &&(f32, crate::atlas::AtlasRect)| *r >= radius * 0.75;
+        let near = |(r, _): &&(f32, crate::atlas::AtlasRect)| *r * scale >= radius * 0.75;
         let (r, at) = *rings.0.iter().find(near).unwrap_or(&rings.0[3]);
         // The quarter reaches a little beyond the ring's own radius.
         let k = (at.w as f32 - 0.5) / r;
