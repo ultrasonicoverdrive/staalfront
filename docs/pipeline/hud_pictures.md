@@ -42,7 +42,8 @@ The commit is the one made with the software adapter, like the goldens.
    by more than `mask_threshold` is the team area.
 5. **Post step**, integer arithmetic only: crop to the model (an infantry figure to the top
    `infantry_top_pct` of it, standing on the lower edge, because a whole figure is a sliver in a wide well;
-   the roles of `whole`, the heavy gun team whose gun stands beside it, keep the whole model), filter down
+   the roles of `whole` keep the whole model: the heavy gun team, whose gun stands beside it, and the demolition team, whose
+   front man holds the charge before his belly), filter down
    into the picture so the model fills `fill_pct` of the limiting side, keep `saturation_pct` of the
    saturation, add the soft ground shadow and the one-pixel dark rim. The filter is an **area average**
    (`resample`): each output pixel weighs every source pixel it covers by the overlap, exact fractional

@@ -56,11 +56,13 @@ both (`at`) and how `late` the second is in each clip. The bones of the second c
 ## The gun team
 
 The gun is part of the skin: it is what the gunner "holds". `stands` in his hold says that it is on the ground, so it does not sway with him and
-stays when he falls; his hands stay on the bar behind the shield, and the fall starts with them there. A role may have more bones on the bone `rifle` (`gear`): the barrel `Slides`
+stays when he falls; his hands stay on the bar behind the shield, and the fall starts with them there: the blow takes them off the bar, and they go back with him
+without a stretched arm (0.1 mm in every frame, as for everybody: `fast::infantry_rig::no_leg_or_arm_is_stretched_in_any_frame`). A role may have more bones on the bone `rifle` (`gear`): the barrel `Slides`
 (`slide` of a pose: 21 cm back once the flash is over, home in the second that follows), the wheels `Rolls` with the walk (`roll` of the hold,
 whole eighths of a turn, for the wheel has eight-fold symmetry, and as much as the ground goes by). `fire` is 1.8 s: the shot, then
 the loader brings the next round from his belly to the breech. No engine code knows any of this. Not there: the team has no wreck (its size is
 under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of the unit has no look of its own; the gunner turns with the whole unit.
+
 ## The rules
 
 - **Data.** `assets/design/infantry_v6.ron` holds the figure: the named joints of the stance, the skeleton, the parts, the palettes and
@@ -161,16 +163,18 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
 - **Readability.** The palette was solved, not guessed: how far every ground is from the mean of every man, in every light, by the colours of cloth, trousers,
   pack and kit. The Meridian cloth lies between three grounds: greener or yellower comes too close to dusty grass, lighter to the tufts on pebbles, redder to
   the cracked earth. So the kit is a drab brown-grey and not the ochre of before: on cracked earth the rifleman keeps 14.97 (12.85 before, limit 12.7), and
-  the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the four Meridian men are still under 12 on the empty ore
-  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. 
+  the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the five Meridian men are still under 12 on the empty ore
+  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.97 at the worst of the three tones (the dark, the plain and the light man: 10, 20 and 26 of 78 cases in `day`, 14, 25 and 26 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more.
   WP11.13b-2, five men more in the tests. In the sun and under the occlusion's floor every man with every tone keeps 12; the closest is the medic on water
   in `overcast`, 12.13. In a structure's shadow the worst is 9.97 (the light Meridian engineer, `day`, `ore0_tile`; the floor is 8.90). The sniper is the fifth
   Meridian man on empty ore ground (`day` 18 -> 20 cases, `clear_day` 20 -> 25), the combat engineer has 2 of 11.95 on `ore0_photo`, and the medic is under 12
   on water, 10.05 at the worst, where no soldier goes. Trousers one step warmer, (134, 117, 94), were tried and put back: every Meridian man lost up to 0.4.
-  **The neutral two are not in those tests**; measured once by hand, three tones, all levels, both pitches, 24 grounds. The dark coat of the civilian is under 12 in the
-  sun on one ground he can walk on, the photo bridge of the dev switch (`bridge_photo`) in `overcast`: 11.79, and 11.11 there under the occlusion's floor (11.39 in `day`). On every
-  ground the game draws by default he keeps 12 in the sun and under that floor; in a structure's shadow he has 11.0 on `bridge` in `day` and 9.01 on `bridge_photo`. The teal overall of the
-  technician is under 12 in the sun only on water in `low_dusk` (11.79), where he cannot go; in a structure's shadow he has 9.7 on `rock` (`clear_day`; 9.9 in `neutral`).
+  **The neutral two** have a test of their own, `terrain_readability::the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases` (three tones, all levels, both
+  pitches, every ground, every light), with each case under 12 pinned. The dark coat of the civilian is under 12 in the sun on one ground he can walk on, the photo
+  bridge of the dev switch (`bridge_photo`) in `overcast`: 11.79; under the occlusion's floor he has 11.11 there, and 11.39 in `day`. On every ground the game draws by
+  default he keeps 12 in both. The teal overall of the technician is under 12 only on water, where he cannot go: in the sun in `low_dusk` (11.79), under the floor in five
+  lights (11.42 at the worst). In a structure's shadow the floor is 8.90 for them too: the civilian has 11.0 on `bridge` and 9.01 on `bridge_photo` (`day`), the technician
+  9.70 on `rock` and 9.16 on water (`clear_day`).
   No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
@@ -220,7 +224,8 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   in a squad of twelve), so there the rings overlap, with the static figure too (`anim_trial_look::the_drawn_box_of_a_rifleman_is_that_of_his_stance`). The dead man
   keeps the shadow of the standing one; he is never picked or marked. As for the level: with the box of all poses the lower part of the screen drew every soldier at
   level 0 because he would lie down one day. At the start zoom he is at level 1 from the middle to the bottom edge of a 1280 x 720
-  window; on 1920 x 1080 he is at level 0 from the middle down, as he was without clips
+  window; on 1920 x 1080 he is at level 0 from the middle down, as he was without clips. A file of two men is larger across (2.99 m the pair, 2.87 m the gun team), so
+  near the bottom edge of the small window it is at level 0 as well (2562 and 2946 triangles); accepted, there are few of them
   (`anim_trial_look::the_level_of_detail_goes_by_the_stance_to_the_bottom_edge`). The dead man still lies over his own origin with
   his legs drawn up, so the box stays near him
   (`fast::infantry_rig::the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance`).

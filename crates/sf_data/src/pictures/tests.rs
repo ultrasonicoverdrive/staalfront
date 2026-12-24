@@ -15,7 +15,7 @@ fn the_shipped_recipe_is_pinned() {
     assert_eq!((r.yaw_deg, r.pitch_deg, r.supersample), (-40, 22, 4));
     assert_eq!(r.sizes, vec![(240, 176)]);
     assert_eq!(r.largest(), (240, 176));
-    assert_eq!(r.whole, vec!["heavy_gun_team".to_owned()]);
+    assert_eq!(r.whole, vec!["heavy_gun_team", "demolition_team"]);
     assert_eq!((r.glyph_pct, r.glyph_up_pct), (26, 30));
     assert_eq!((r.fill_pct, r.raise_pct), (92, 5));
     assert_eq!(r.team_neutral, (128, 128, 120));
@@ -158,8 +158,8 @@ fn a_broken_recipe_is_refused() {
         ),
         ("glyph_pct: 26", "glyph_pct: 51", "glyph_pct"),
         (
-            "whole: [\"heavy_gun_team\"]",
-            "whole: [\"heavy_gun_team\", \"heavy_gun_team\"]",
+            "whole: [\"heavy_gun_team\", ",
+            "whole: [\"demolition_team\", ",
             "whole",
         ),
         ("glyph_up_pct: 30", "glyph_up_pct: 70", "glyph_up_pct"),
@@ -379,8 +379,8 @@ fn a_role_listed_whole_is_not_cropped() {
     }
     // The crop is part of each picture's hash: listing a role whole makes its pictures stale.
     let more = EMBEDDED_RECIPE.replacen(
-        "whole: [\"heavy_gun_team\"]",
-        "whole: [\"heavy_gun_team\", \"rifleman\"]",
+        "whole: [\"heavy_gun_team\", ",
+        "whole: [\"rifleman\", ",
         1,
     );
     let r2 = Recipe::parse(&more).unwrap();

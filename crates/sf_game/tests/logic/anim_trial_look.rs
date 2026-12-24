@@ -171,7 +171,11 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
 
 /// The kind and the shape of the rifleman of a faction in the shipped look.
 fn rifleman(defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
-    let kind = Kind(defs.kind_of("rifleman").expect("the role exists"));
+    shape_of("rifleman", defs, roster, faction)
+}
+
+fn shape_of(role: &str, defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
+    let kind = Kind(defs.kind_of(role).expect("the role exists"));
     roster.shape_for(kind, faction).expect("a shape")
 }
 
@@ -467,6 +471,7 @@ fn a_rifleman_keeps_his_aim_from_shot_to_shot() {
 /// level. From the game's start zoom a rifleman who comes into view is at level 1 from the middle to the bottom edge of
 /// a 1280 x 720 window (54 px there; one that was close before keeps level 0 above 51 px, as a figure without clips does).
 /// On 1920 x 1080 he has half as many pixels again and is at level 0 from the middle down, with or without clips.
+/// A file of two men is a third larger across (WP11.13b-2), so it is at level 0 near the bottom edge of the small window too.
 #[test]
 fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
     use sf_render::camera::DVec2;
@@ -474,11 +479,18 @@ fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
     use sf_render::{Camera, CameraConfig, EyeView};
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
-    for faction in FACTIONS {
-        let shape = rifleman(&defs, &roster, Some(faction));
+    let [meridian, veyran] = FACTIONS;
+    let (man, two) = ([[2, 1, 1], [1, 0, 0]], [[1, 1, 0], [1, 0, 0]]);
+    for (role, faction, levels) in [
+        ("rifleman", meridian, man),
+        ("rifleman", veyran, man),
+        ("demolition_team", veyran, two),
+        ("heavy_gun_team", veyran, two),
+    ] {
+        let shape = shape_of(role, &defs, &roster, Some(faction));
         let chain = instancer.models().model(shape);
         let bounds = chain.bounds().expect("a model with bounds");
-        for ((w, h), want) in [((1280, 720), [2, 1, 1]), ((1920, 1080), [1, 0, 0])] {
+        for ((w, h), want) in [(1280, 720), (1920, 1080)].into_iter().zip(levels) {
             let mut cam = Camera::new(CameraConfig::default(), w, h);
             cam.set_focus(DVec2::new(128.0, 128.0));
             let vp = cam.view_proj();
@@ -494,10 +506,10 @@ fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
                 };
                 let (stance, all) = (px(bounds.rest_diameter()), px(bounds.diameter()));
                 let level = chain.ideal(stance);
-                println!("{faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
+                println!("{role} {faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
                 level
             });
-            assert_eq!(got, want, "{faction:?} {w}x{h}");
+            assert_eq!(got, want, "{role} {faction:?} {w}x{h}");
         }
     }
 }

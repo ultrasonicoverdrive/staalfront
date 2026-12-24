@@ -81,12 +81,17 @@ fn a_model_is_drawn_on_its_ground_where_the_committed_picture_has_it() {
                 .units()
                 .iter()
                 .any(|d| stem.starts_with(&d.id) && d.category == Category::Infantry);
-            // A soldier stands in the middle, or to the right of it by just what the sign of his role takes.
+            // A soldier stands in the middle, clear of the sign of his role, or just beside that sign.
             let side = h * u32::from(recipe.glyph_pct) / 100;
             let sign = glyph_at(h, side, recipe.glyph_up_pct).0 + side;
+            let middle = (x0 + x1).abs_diff(w) <= 2 + w / 60;
+            let placed = if infantry {
+                x0.abs_diff(sign + 1) <= 1 || middle && x0 > sign
+            } else {
+                middle
+            };
             assert!(
-                (x0 + x1).abs_diff(w) <= 2 + w / 60
-                    || infantry && x0 + x1 > w && x0.abs_diff(sign + 1) <= 1,
+                placed,
                 "{stem} {size:?}: {x0}..{x1} is not in the middle, the sign ends at {sign}"
             );
             if infantry {

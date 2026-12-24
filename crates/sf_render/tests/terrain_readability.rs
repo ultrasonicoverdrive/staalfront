@@ -1508,7 +1508,7 @@ const MEN_IN_SHADE_DE: f64 = 8.90;
 /// WP11.13b-1: a squad in a structure's shadow, on ground in the same shadow: the measurement of
 /// `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases` for the thirteen painted men of a side with
 /// each of the three tones. That test sees them as painted, and two men in three are not. The cases under the body limit
-/// and over the close share are pinned per light and ground: how many for the dark, the plain and the light man (of 48
+/// and over the close share are pinned per light and ground: how many for the dark, the plain and the light man (of 78
 /// each) and the worst value.
 #[test]
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
@@ -1603,6 +1603,100 @@ fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     assert!(same, "the men under a limit in shadow changed: {found:#?}");
 }
 
+/// WP11.13b-2: the two men of no side, who are in none of the lists of [`units`]: every tone, level and pitch on every
+/// ground in every shipped light with its grade: in the sun, under the occlusion's floor and in a structure's shadow (as
+/// the tests above measure the men of a side). Every case under the body limit is pinned: how many of the 18 of a man, and
+/// the worst. In the sun and under the floor that is the dark coat of the civilian on the photo bridge (`bridge_photo`, on
+/// the dev switch only) and the teal overall of the technician on water, where he cannot go. In a structure's shadow no
+/// man may fall under [`MEN_IN_SHADE_DE`].
+#[test]
+fn the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases() {
+    // The light, how it falls, the man, the ground, how many, the worst.
+    type Case<'a> = (&'a str, &'a str, &'a str, &'a str, usize, f64);
+    let pinned: &[Case<'_>] = &[
+        ("neutral", "floor", "technician", "water", 2, 11.93),
+        ("neutral", "shade", "civilian", "bridge_photo", 5, 11.68),
+        ("neutral", "shade", "technician", "rock", 5, 9.86),
+        ("neutral", "shade", "technician", "rock_photo", 3, 10.60),
+        ("neutral", "shade", "technician", "rock_tile", 2, 11.10),
+        ("neutral", "shade", "technician", "water", 14, 10.00),
+        ("day", "floor", "civilian", "bridge_photo", 13, 11.39),
+        ("day", "floor", "technician", "water", 2, 11.95),
+        ("day", "shade", "civilian", "bridge", 18, 11.00),
+        ("day", "shade", "civilian", "bridge_photo", 18, 9.01),
+        ("day", "shade", "technician", "water", 14, 9.70),
+        ("overcast", "sun", "civilian", "bridge_photo", 10, 11.79),
+        ("overcast", "floor", "civilian", "bridge_photo", 18, 11.11),
+        ("overcast", "floor", "technician", "water", 5, 11.50),
+        ("overcast", "shade", "civilian", "bridge_photo", 18, 10.47),
+        ("overcast", "shade", "technician", "water", 11, 10.67),
+        ("dusk", "shade", "civilian", "bridge_photo", 18, 10.41),
+        ("dusk", "shade", "technician", "water", 9, 10.61),
+        ("clear_day", "floor", "technician", "water", 2, 11.89),
+        ("clear_day", "shade", "civilian", "bridge_photo", 18, 9.91),
+        ("clear_day", "shade", "technician", "rock", 5, 9.70),
+        ("clear_day", "shade", "technician", "rock_photo", 3, 10.40),
+        ("clear_day", "shade", "technician", "rock_tile", 2, 10.40),
+        ("clear_day", "shade", "technician", "water", 16, 9.16),
+        ("low_dusk", "sun", "technician", "water", 3, 11.79),
+        ("low_dusk", "floor", "technician", "water", 3, 11.42),
+        ("low_dusk", "shade", "civilian", "bridge_photo", 18, 10.72),
+        ("low_dusk", "shade", "technician", "water", 15, 9.82),
+        ("grey_day", "shade", "civilian", "bridge_photo", 9, 11.27),
+        ("grey_day", "shade", "technician", "water", 3, 11.60),
+    ];
+    let men = ["civilian", "technician"].map(|r| format!("set_v6/neutral_{r}.glb"));
+    let defs = std::fs::read_to_string(assets().join("config/unit_defs.ron")).unwrap();
+    for file in &men {
+        assert!(defs.contains(file.as_str()), "{file} is not in the game");
+        let marked = |p: &sf_render::glb::LoadedPart| p.mesh.skin.iter().any(|s| s.joints[3] == TONED);
+        assert!(load(file).levels[0].parts.iter().any(marked), "{file}");
+    }
+    let cases = toned_cases(&men);
+    assert_eq!(cases.len(), 36);
+    let tones = sf_data::anim_look::AnimLook::embedded().tones;
+    let look = LightLook::embedded();
+    let mut found = Vec::new();
+    let mut least = [f64::MAX; 3];
+    for (name, light, grade) in shipped_pairs() {
+        let preset = look.preset(&name).unwrap();
+        let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
+        let floor = dimmed(&light, AO_MEAN_FLOOR);
+        let shade = (sun.in_full_shadow(&light), sun.ground_in_full_shadow(&light));
+        let ways = [("sun", light, light), ("floor", floor, floor), ("shade", shade.0, shade.1)];
+        for (i, (how, on_man, on_ground)) in ways.into_iter().enumerate() {
+            let bodies = par_map(&cases, |(file, level, pitch, tone)| {
+                let tone = f64::from(tones[*tone]);
+                let faces = body_toned(&on_man, load(file), *level, *pitch, false, tone);
+                lab(GradedBody::of(&faces, &grade, Veil::CLEAR).mean)
+            });
+            for (ground, mean) in graded_grounds(&on_ground, &grade, Veil::CLEAR, |_| true) {
+                let ground_lab = lab(mean);
+                for (man, bodies) in ["civilian", "technician"].iter().zip(bodies.chunks(18)) {
+                    let all = bodies.iter().map(|b| lab_distance(*b, ground_lab));
+                    let worst = all.clone().fold(f64::MAX, f64::min);
+                    let n = all.filter(|d| *d < MIN_MEAN_DE).count();
+                    least[i] = least[i].min(worst);
+                    if n > 0 {
+                        println!("(\"{name}\", \"{how}\", \"{man}\", \"{ground}\", {n}, {worst:.2}),");
+                        found.push((name.clone(), how, *man, ground.clone(), n, worst));
+                    }
+                }
+            }
+        }
+    }
+    println!("the neutral men: worst in the sun, under the floor and in the shade {least:.2?}");
+    assert!(least[2] >= MEN_IN_SHADE_DE, "{least:?}");
+    let same = found.len() == pinned.len()
+        && found.iter().all(|f| {
+            pinned.iter().any(|p| {
+                (f.0.as_str(), f.1, f.2, f.3.as_str(), f.4) == (p.0, p.1, p.2, p.3, p.4)
+                    && (f.5 - p.5).abs() < 0.01
+            })
+        });
+    assert!(same, "the neutral men under the limit changed: {found:#?}");
+}
+
 /// The measurement above includes the mute of the team colour: every shipped preset except `neutral`
 /// has one (so the stripes are measured muted, not at full strength).
 #[test]
@@ -1657,7 +1751,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
         // WP11.13b-2: the medic on water, where no man goes: this line is new, and the water lines of `day` (8 -> 13),
-        // `overcast` (2 -> 5), `dusk` (none -> 3), `clear_day` (10 -> 14) and `low_dusk` (1 -> 5) are longer by him alone. The
+        // `overcast` (2 -> 5), `dusk` (none -> 3), `clear_day` (10 -> 14) and `low_dusk` (1 -> 5) are longer by him alone: he has
+        // 25 cases on water, two of others are gone, so the water lines went from 21 to 44. The
         // grass lines of `day` and `clear_day` (2 each on `grass` and `grass_photo`), set v3 men, are gone.
         ("neutral", "body mean on water", 4),
         ("day", "body mean on bridge_photo", 39),

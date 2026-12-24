@@ -124,7 +124,6 @@ fn room(stem: &str) -> Room {
         // The cable drum on the back of an engineer stands up when he lies.
         "meridian_engineer" | "veyran_engineer" => r.lies = (0.78, 65),
         "meridian_scout" | "veyran_scout" => r.fire_turn = 24.0,
-        // WP11.13b-2, from a copy of the solver in another language.
         // His rifle lies 1.30 m ahead of him; the hem of the cape goes under his knees while he falls; a heavy kick.
         "meridian_sniper" => {
             (r.ahead, r.right) = (1.33, 0.85);
@@ -649,14 +648,9 @@ fn no_leg_or_arm_is_stretched_in_any_frame() {
         for i in 0..=moves.frames(clip) {
             let p = moves.solve(s, c.tip(), clip, i);
             for (limb, miss) in LIMBS.iter().zip(p.miss) {
-                // A gunner who falls is torn off the bar of his gun: his arms trail behind his hands' way for a moment.
-                let most = if moves.stands && clip == DIE && limb[2].starts_with("hand") {
-                    145.0
-                } else {
-                    0.1
-                };
+                // The gunner too, in every frame of his fall: his hands leave the bar with him.
                 assert!(
-                    miss < most,
+                    miss < 0.1,
                     "{} {name} frame {i}: {} misses by {miss:.1} mm",
                     f.stem,
                     limb[2]
