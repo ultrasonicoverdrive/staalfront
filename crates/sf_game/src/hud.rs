@@ -67,6 +67,13 @@ const OWNER_DOTS: [Color; 4] = [
     Color(80, 210, 110, 255),
 ];
 
+/// The colour of a player's dot on the minimap: of `dots`, the player's own set
+/// ([`crate::palette::minimap_dots`]), else the standard one. The menu marks the start places with it too.
+pub fn dot_color(dots: Option<&[Color]>, owner: u8) -> Color {
+    let dots = dots.filter(|d| !d.is_empty()).unwrap_or(&OWNER_DOTS);
+    dots[usize::from(owner) % dots.len()]
+}
+
 /// What a replay shows in the notice strip (WP13.2b): its line, and once it has ended the verdict.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayHud {
@@ -363,17 +370,9 @@ impl Hud {
         self.dots = dots.filter(|d| !d.is_empty());
     }
 
-    /// The colour of a player's dot on the minimap: the player's own set, else the standard one.
-    fn dot_color(dots: &Option<Vec<Color>>, owner: u8) -> Color {
-        match dots {
-            Some(dots) => dots[usize::from(owner) % dots.len()],
-            None => OWNER_DOTS[usize::from(owner) % OWNER_DOTS.len()],
-        }
-    }
-
     /// The colour of a player's dot now (tests read it).
     pub fn owner_dot(&self, owner: u8) -> Color {
-        Self::dot_color(&self.dots, owner)
+        dot_color(self.dots.as_deref(), owner)
     }
 
     /// The minimap of another map (a new scene, WP11.5a). The next frame paints it.
@@ -561,7 +560,7 @@ impl Hud {
             }
             let map = minimap.map_size();
             let fov = fov_polygon(camera, (width as f32, height as f32), map);
-            let palette = &self.dots;
+            let palette = self.dots.as_deref();
             let radar = crate::radar_look::shipped();
             // Only what the local player sees, and the ghosts of structures it saw (WP8.4).
             let marks = self.show_dots.then(|| {
@@ -573,7 +572,7 @@ impl Hud {
                         kind: m.kind,
                         side: m.side,
                         color: match m.owner {
-                            Some(owner) => Self::dot_color(palette, owner),
+                            Some(owner) => dot_color(palette, owner),
                             None => radar.marks.ghost,
                         },
                     }

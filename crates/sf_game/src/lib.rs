@@ -141,6 +141,7 @@ pub mod hud_mounts;
 pub mod light_state;
 pub mod look_reload;
 pub mod looks;
+pub mod map_list;
 pub mod match_view;
 pub mod matchplay;
 pub mod menu;

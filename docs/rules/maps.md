@@ -5,8 +5,8 @@ Three original maps for two players, each with its own character, next to `m1` a
 `cargo run -p sf_headless --example gen_skirmish_maps -- <name> assets/maps/<name>`
 (`tools/sf_headless/examples/gen_skirmish_maps/`, the layout of each map in its own module). Each map has two
 match files: `<name>_ai` (the human, Meridian, against the `normal` computer player, Veyran) and `<name>_duel`
-(both `normal`, for measuring), 4000 credits each. Play one with `sf_game --match m5_ai`; the start menu has
-no map choice yet. No unit, weapon, building, config or profile number differs from `m1`.
+(both `normal`, for measuring), 4000 credits each. Play one with `sf_game --match m5_ai`; the player chooses
+one in the menu ("Match against the computer", `docs/rules/menus.md` "The map choice"). No unit, weapon, building, config or profile number differs from `m1`.
 
 Every feature is written together with its image under the map's symmetry, so the maps are symmetric by
 construction. Start 0 is the site of player 0 in the match file.
@@ -147,7 +147,6 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
-- No map choice in the start menu.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
 - What WP11.14g needs to know: `m4` is mirrored north to south, so a scatter tool that knows only the half turn

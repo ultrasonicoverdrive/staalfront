@@ -219,6 +219,18 @@ impl Minimap {
     pub fn map_size(&self) -> (f32, f32) {
         self.map_size
     }
+
+    /// The map's size in cells.
+    pub fn cells(&self) -> (u32, u32) {
+        self.cells
+    }
+
+    /// Whether this is the minimap of the same ground as `other`, whatever was painted, seen or mined.
+    pub fn same_ground(&self, other: &Minimap) -> bool {
+        self.map_size == other.map_size
+            && self.cells == other.cells
+            && self.painter.grounds() == other.painter.grounds()
+    }
 }
 
 /// What the map shows besides its ground.
@@ -403,6 +415,41 @@ pub fn clip_to_rect(polygon: &[(f32, f32)], size: (f32, f32)) -> Vec<(f32, f32)>
 }
 
 impl Ui {
+    /// The ground of `minimap`, centred in `frame` with its shape kept: the picture of a map that is not the one
+    /// played (WP15.1b-2, the map choice). It is the radar's own picture, a texel a pixel, in a texture of its own,
+    /// so the radar's slot in the atlas stays as it is. Painted and uploaded when the map, its size, the scale or
+    /// the look is another one than in the last frame; the first frame that does not draw it frees it. One map a
+    /// frame. No beam, no marks, no pointer. Returns where the map lies.
+    pub fn map_picture(
+        &mut self,
+        minimap: &Minimap,
+        look: &'static RadarLook,
+        frame: Rect,
+    ) -> MinimapGeometry {
+        let geom = MinimapGeometry::new(frame, minimap.map_size);
+        let content = geom.content();
+        let same = self.map_held.take().filter(|h| h.same_ground(minimap));
+        let another = same.is_none();
+        let mut held = same.unwrap_or_else(|| minimap.clone());
+        if held.fit(look, (content.w, content.h), self.scale()) || another {
+            let image = held.image();
+            let size = (image.width, image.height);
+            let set = self.map_texels.set(size, vec![image.rgba.clone()]);
+            debug_assert!(set.is_ok(), "a painted picture has its own size: {set:?}");
+        }
+        // On whole pixels, so that a texel is a pixel.
+        let at = Rect::new(content.x.round(), content.y.round(), content.w, content.h);
+        self.image(
+            crate::draw::Texture::Map,
+            at,
+            held.uv(),
+            crate::Color::WHITE,
+        );
+        self.map_held = Some(held);
+        self.map_drawn = true;
+        geom
+    }
+
     /// Room in the atlas for a minimap image of at most `side` x `side` texels (WP11.17g), taken
     /// once: every later image that fits reuses it (the packer cannot free). The slot has a
     /// one-texel edge on every side, which [`Ui::write_minimap`] fills with the image's own
@@ -530,7 +577,7 @@ impl Ui {
 mod tests {
     use super::*;
     use glam::{DVec3, DVec4};
-    use sf_data::map::generate::generate;
+    use sf_data::map::generate::{generate, generate_cells};
     use sf_render::CameraConfig;
 
     use crate::color::{Color, UiConfig};
@@ -1355,6 +1402,48 @@ mod tests {
         assert!(ui.write_minimap(&mut minimap));
         same(&ui, &minimap);
         assert_eq!(ui.minimap_slot, Some(slot));
+    }
+
+    /// WP15.1b-2: the picture of a map that is not played is one quad with the radar's own texels. It is painted
+    /// again only for another map, size or scale, leaves the atlas alone, and the first frame without it frees it.
+    #[test]
+    fn a_map_picture_is_painted_once_and_freed_when_it_is_not_drawn() {
+        let look = look();
+        let one = Minimap::new(&generate_cells(64, 48, 1), look);
+        let two = Minimap::new(&generate_cells(64, 48, 2), look);
+        assert!(one.same_ground(&one.clone()) && !one.same_ground(&two));
+        let mut ui = Ui::new(UiConfig::default());
+        let atlas = ui.atlas().revision();
+        let frame = |ui: &mut Ui, map: Option<&Minimap>, side: f32| {
+            ui.begin_frame(UiInput::default(), (400, 400), 1.0);
+            if let Some(map) = map {
+                let geom = ui.map_picture(map, look, Rect::new(10.0, 20.0, side, side));
+                // 64 x 48 cells in a square: the whole width, centred in height.
+                let high = side * 0.75;
+                let at = Rect::new(10.0, 20.0 + (side - high) * 0.5, side, high);
+                assert_eq!(geom.content(), at);
+            }
+            ui.end_frame();
+            let quads = ui.draw_list().quads_with(Tex::Map);
+            assert_eq!(quads, usize::from(map.is_some()));
+            (ui.map_texels().revision(), ui.map_texels().len())
+        };
+        assert_eq!(frame(&mut ui, None, 160.0), (0, 0));
+        assert_eq!(frame(&mut ui, Some(&one), 160.0), (1, 1));
+        let mut own = one.clone();
+        own.fit(look, (160.0, 120.0), 1.0);
+        assert_eq!(ui.map_texels().size(), (160, 120));
+        assert_eq!(ui.map_texels().layer(0), Some(&own.image().rgba[..]));
+        assert_eq!(frame(&mut ui, Some(&one), 160.0), (1, 1), "the same again");
+        assert_eq!(frame(&mut ui, Some(&one.clone()), 160.0), (1, 1));
+        assert_eq!(frame(&mut ui, Some(&two), 160.0), (2, 1), "another map");
+        // A map that was painted at this size before it came here is taken over as well.
+        assert_eq!(frame(&mut ui, Some(&own), 160.0), (3, 1));
+        assert_eq!(frame(&mut ui, Some(&own), 200.0), (4, 1), "another size");
+        assert_eq!(ui.map_texels().size(), (200, 150));
+        assert_eq!(frame(&mut ui, None, 200.0), (5, 0), "freed");
+        assert_eq!(frame(&mut ui, None, 200.0), (5, 0));
+        assert_eq!(ui.atlas().revision(), atlas, "the atlas is not touched");
     }
 
     /// The beam changes the light of one quad and nothing else of the frame: not the picture, not the marks.

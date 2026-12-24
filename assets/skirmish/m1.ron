@@ -1,0 +1,10 @@
+// The map list of the setup screen of "Match against the computer" (WP15.1b-2, docs/rules/menus.md "The map choice"):
+// one file like this one for each map the player can choose. `match_file` is the match played, as `--match` names it
+// (a bare name under assets/matches); `name` is what the player reads; the list is sorted by `order`, then by this
+// file's name. A match with no file in this folder is not listed: test, duel, demo and bench matches have none.
+// The size, the number of players, the start places and the picture come from the match and its map, not from here.
+(
+    match_file: "m1_ai",
+    name: "Lakeside Ridges",
+    order: 10,
+)

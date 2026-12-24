@@ -24,6 +24,9 @@ mod anim_tests;
 mod command_tests;
 #[cfg(test)]
 mod last_match_tests;
+mod map_choice;
+#[cfg(test)]
+mod map_choice_tests;
 mod quick_save;
 #[cfg(test)]
 mod quick_save_tests;
@@ -1119,6 +1122,8 @@ impl Runner {
                     let _ = self.quick_save();
                 }
                 Outcome::ListSaves => self.refresh_saves(),
+                Outcome::ListMaps => self.refresh_maps(),
+                Outcome::StartSkirmish { map, level } => self.start_skirmish(map, level),
                 Outcome::LoadSave(index) => self.load_from_list(index),
                 Outcome::DeleteSave(index) => self.delete_from_list(index),
                 Outcome::WatchSave(index) => self.watch_from_list(index),
@@ -1139,6 +1144,18 @@ impl Runner {
     /// is the level of the computer opponent: the match is then `m1_ai` played at that level; with
     /// `None` and a scene, the match is the default one with no computer; a restart keeps both.
     fn begin(&mut self, scene: Option<Scene>, ai: Option<&'static str>) {
+        self.begin_with(scene, ai, None);
+    }
+
+    /// [`Runner::begin`] with the match file the match against the computer plays: `file` (a name as `--match` takes
+    /// it, the setup screen's map, WP15.1b-2), or `m1_ai` of `ai_levels.ron` when `None`.
+    fn begin_with(
+        &mut self,
+        scene: Option<Scene>,
+        ai: Option<&'static str>,
+        file: Option<PathBuf>,
+    ) {
+        let ai_file = file.unwrap_or_else(|| crate::ai_level::AiLevels::embedded().ai_match_path());
         // The scene under the start menu has not run a tick: playing it needs no new world. That is so
         // only for the scene as it is: a match against the computer is the one the options hold already,
         // at the level asked for, or it is built.
@@ -1148,8 +1165,7 @@ impl Runner {
                 self.options.ai_level.is_none() && !matches!(self.options.match_file, Some(Some(_)))
             }
             Some(level) => {
-                self.options.match_file
-                    == Some(Some(crate::ai_level::AiLevels::embedded().ai_match_path()))
+                self.options.match_file == Some(Some(ai_file.clone()))
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
@@ -1169,9 +1185,7 @@ impl Runner {
             options.match_file = match (scene == Scene::Match, ai) {
                 (false, _) => None,
                 (true, None) => Some(None),
-                (true, Some(_)) => {
-                    Some(Some(crate::ai_level::AiLevels::embedded().ai_match_path()))
-                }
+                (true, Some(_)) => Some(Some(ai_file)),
             };
             options.ai_level = ai.map(str::to_owned);
             // A match or sandbox started from a menu is a game that is played, not the replay the session began with
@@ -1217,6 +1231,9 @@ impl Runner {
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
                 self.menu.open_start();
+                // The reason names files of the player's computer: it is for the log.
+                let words = &MenuLook::embedded().skirmish;
+                self.menu.say(words.broken.as_str(), true);
                 self.sim.set_paused(true);
             }
         }
@@ -1618,7 +1635,7 @@ impl Runner {
     /// A change that needs no window or engine: written to the settings file at once, `true` when
     /// `change` was one (the AI level, WP9.4c: it is only read when a match starts).
     fn apply_change_without_window(&mut self, change: Change) -> bool {
-        if change != Change::AiLevel {
+        if !matches!(change, Change::AiLevel | Change::SkirmishMap) {
             return false;
         }
         let settings = self.menu.settings().clone();
@@ -1669,7 +1686,7 @@ impl Runner {
                 }
             }
             // Saved above, in `apply_change_without_window`.
-            Change::AiLevel => {}
+            Change::AiLevel | Change::SkirmishMap => {}
             Change::RaAudio => {
                 let now = self.menu.sound_now();
                 if let Some(audio) = &mut self.audio {

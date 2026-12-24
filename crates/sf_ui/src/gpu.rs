@@ -55,6 +55,9 @@ pub struct UiRenderer {
     /// The one upright picture of what is selected ([`crate::Ui::set_portrait`]), a texture of its own.
     portrait: wgpu::Texture,
     portrait_revision: u64,
+    /// The picture of a map that is not played ([`Ui::map_picture`]); one empty texel while there is none.
+    map: wgpu::Texture,
+    map_revision: u64,
     /// The boxes of the frame ([`crate::plate`]).
     boxes: wgpu::Buffer,
     box_capacity: u64,
@@ -234,6 +237,18 @@ impl UiRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
+                    // The vertex stage reads its size for the UVs.
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    // The same of the portrait.
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -324,6 +339,8 @@ impl UiRenderer {
             pictures_revision: 0,
             portrait: picture_texture(device, srgb, (1, 1), 1),
             portrait_revision: 0,
+            map: picture_texture(device, srgb, (1, 1), 1),
+            map_revision: 0,
             boxes: buffer(device, wgpu::BufferUsages::STORAGE, BOX_START),
             box_capacity: BOX_START,
             pipeline,
@@ -394,6 +411,9 @@ impl UiRenderer {
         let portrait = self
             .portrait
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let map = self
+            .map
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui atlas"),
             layout: &self.texture_layout,
@@ -424,6 +444,10 @@ impl UiRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&map),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
                     resource: wgpu::BindingResource::TextureView(&portrait),
                 },
             ],
@@ -476,6 +500,7 @@ impl UiRenderer {
                 &mut self.portrait,
                 &mut self.portrait_revision,
             ),
+            (ui.map_texels(), &mut self.map, &mut self.map_revision),
         ] {
             if *revision == pictures.revision() {
                 continue;

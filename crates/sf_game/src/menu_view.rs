@@ -6,6 +6,7 @@
 
 use sf_ui::{Anchor, Color, Rect, Ui, UiInput};
 
+use crate::map_list::MapPreview;
 use crate::menu::{Fit, Item, Kind, Menu, Model, Row};
 use crate::menu_look::MenuLook;
 
@@ -42,6 +43,10 @@ pub struct Layout {
     pub rows: Vec<RowLayout>,
     pub notice: Option<Rect>,
     pub footer: Vec<Rect>,
+    /// The frame of the map picture of the setup screen (WP15.1b-2), square, at the right of the rows.
+    pub preview: Option<Rect>,
+    /// The line under the picture that says which map it is; only where the rows leave room for it.
+    pub preview_caption: Option<Rect>,
 }
 
 /// How many columns and rows of the key list the window holds at `scale`: the columns the panel is
@@ -152,6 +157,8 @@ pub fn layout(
     let mut rows = Vec::new();
     let mut notice = None;
     let mut footer = Vec::new();
+    let mut preview = None;
+    let mut caption = None;
     // The height this screen has less than the tallest settings page.
     let mut slack = 0.0f32;
 
@@ -200,7 +207,19 @@ pub fn layout(
             }
 
             let columns = model.columns.max(1);
-            let col_w = ((inner_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            // The map picture of the setup screen takes the right of the rows: a square, at most 40 % of the width.
+            let preview_w = if model.preview.is_some() {
+                px(look.skirmish.preview.side_px, scale).min((inner_w * 0.4).floor())
+            } else {
+                0.0
+            };
+            let list_w = if preview_w > 0.0 {
+                inner_w - preview_w - gap
+            } else {
+                inner_w
+            };
+            let col_w = ((list_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+            let rows_top = y;
             let per_column = if model.rows_per_column > 0 {
                 model.rows_per_column
             } else {
@@ -260,12 +279,32 @@ pub fn layout(
                 rows.push(placed);
             }
             let drawn = used.iter().copied().fold(0.0, f32::max);
-            let content = if model.rows_per_column > 0 {
+            let rows_h = if model.rows_per_column > 0 {
                 model.rows_per_column as f32 * pitch
             } else {
                 drawn
             }
             .max(drawn);
+            let mut content = rows_h.max(preview_w);
+            preview = (preview_w > 0.0)
+                .then(|| Rect::new(x0 + inner_w - preview_w, rows_top, preview_w, preview_w));
+            // The name under the picture: the panel grows by its line when the window is tall enough for the
+            // whole panel with it (the notice line, the footer and the padding below the rows included);
+            // otherwise the line is left out.
+            if let (Some(pic), true) = (preview, model.preview_name.is_some()) {
+                let cap_h = (row_h * 0.7).round();
+                let with = rows_h.max(preview_w + gap + cap_h);
+                let below = if model.notice.is_some() {
+                    px(look.panel.notice_height_px, scale) + gap
+                } else {
+                    0.0
+                } + px(look.footer.height_px, scale)
+                    + pad;
+                if rows_top + with + gap + below <= screen.h - 2.0 * px(p.margin_px, scale) {
+                    caption = Some(Rect::new(pic.x, pic.y + pic.h + gap, pic.w, cap_h));
+                    content = with;
+                }
+            }
             y += content + gap;
             // What this page has less than the tallest one (rows, the notice line): the panel stands
             // where the tallest would, so the tabs stay in place from page to page.
@@ -318,6 +357,8 @@ pub fn layout(
             .collect(),
         notice: notice.map(at),
         footer: footer.into_iter().map(at).collect(),
+        preview: preview.map(at),
+        preview_caption: caption.map(at),
     }
 }
 
@@ -364,11 +405,37 @@ fn control(
     clicked: &mut Option<Item>,
 ) {
     let scale = ui.scale();
+    if c.plain {
+        // Text in the row: no plate, no hatching; cut short where the row is too narrow for it.
+        let text_px = ui.text_px();
+        let text = ui.shorten(&c.text, text_px, rect.w);
+        let (_, th) = ui.measure(&text);
+        ui.text_px_at(
+            rect.x,
+            rect.y + ((rect.h - th) * 0.5).round(),
+            &text,
+            text_px,
+            ui.theme().text.body,
+        );
+        return;
+    }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
     let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
+    }
+    if c.lit && c.enabled {
+        // The chosen map: the lit plate of the HUD's active tab, over the button.
+        ui.button_look_ex(
+            rect,
+            &c.text,
+            sf_ui::ButtonState::Lit,
+            sf_ui::PlateLabel {
+                selected: true,
+                ..sf_ui::PlateLabel::default()
+            },
+        );
     }
     if !plain {
         let size = px(look.swatch.size_px, scale);
@@ -406,6 +473,61 @@ fn control(
             text_px,
             text_color,
         );
+    }
+}
+
+/// Draws the map picture of the setup screen (WP15.1b-2): the frame, the backdrop, the ground as the radar paints it
+/// and a square on the start place of each player, in the colour of that player's dots on the radar. The local
+/// player's own has the word `you` beside it, so the colour is not the only sign.
+fn draw_preview(
+    ui: &mut Ui,
+    look: &MenuLook,
+    rect: Rect,
+    picture: &MapPreview,
+    dots: Option<&[Color]>,
+) {
+    let v = &look.skirmish.preview;
+    let line = ui.scale().round().max(1.0);
+    ui.fill(rect, color(v.frame));
+    let inner = rect.inset(line);
+    ui.fill(inner, color(v.backdrop));
+    let geom = ui.map_picture(&picture.ground, crate::radar_look::shipped(), inner);
+    let mark = px(v.mark_px, ui.scale());
+    let own = crate::commands::LOCAL_PLAYER.0;
+    let place = |(x, y): (u32, u32)| {
+        let metres = |c: u32| (c as f32 + 0.5) * sf_math::CELL_METRES as f32;
+        let (cx, cy) = geom.world_to_screen(metres(x), metres(y));
+        let corner = |c: f32| (c - mark * 0.5).round();
+        Rect::new(corner(cx), corner(cy), mark, mark)
+    };
+    for &(player, x, y) in &picture.starts {
+        let at = place((x, y));
+        ui.fill(at.inset(-line), color(v.mark_outline));
+        ui.fill(at, crate::hud::dot_color(dots, player));
+    }
+    // The word last, over every mark: centred just below the player's square (the nearest ore field is usually at
+    // the side), above it where the picture ends, and kept inside the picture.
+    if let Some(&(_, x, y)) = picture.starts.iter().find(|s| s.0 == own) {
+        let at = place((x, y));
+        let pad = px(v.you_pad_px, ui.scale());
+        let (tw, th) = ui.measure(&v.you);
+        let (w, h) = (tw.ceil() + 2.0 * pad, th.ceil());
+        let below = at.bottom() + 2.0 * line;
+        let top = if below + h <= inner.bottom() {
+            below
+        } else {
+            at.y - 2.0 * line - h
+        }
+        .min(inner.bottom() - h)
+        .max(inner.y);
+        let left = (at.x + (at.w - w) * 0.5)
+            .round()
+            .min(inner.right() - w)
+            .max(inner.x);
+        let plate = Rect::new(left, top, w, h);
+        ui.fill(plate, color(v.backdrop));
+        let (px, ink) = (ui.text_px(), ui.theme().text.heading);
+        ui.text_px_at(plate.x + pad, plate.y, &v.you, px, ink);
     }
 }
 
@@ -510,7 +632,11 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                     placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     label,
                     text_px,
-                    ui.theme().text.body,
+                    if controls.iter().any(|c| c.lit) {
+                        ui.theme().text.heading
+                    } else {
+                        ui.theme().text.body
+                    },
                 );
                 for (rect, c) in placed
                     .controls
@@ -522,6 +648,19 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
         }
+    }
+    if let (Some(rect), Some(picture)) = (lay.preview, &model.preview) {
+        draw_preview(ui, look, rect, picture, model.dots.as_deref());
+    }
+    if let (Some(rect), Some(name)) = (lay.preview_caption, &model.preview_name) {
+        let (tw, th) = ui.measure(name);
+        ui.text_px_at(
+            (rect.x + (rect.w - tw) * 0.5).max(rect.x).round(),
+            rect.y + ((rect.h - th) * 0.5).round(),
+            name,
+            text_px,
+            ui.theme().text.heading,
+        );
     }
     if let (Some(rect), Some(notice)) = (lay.notice, &model.notice) {
         let (_, th) = ui.measure(&notice.text);

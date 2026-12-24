@@ -5,7 +5,7 @@
 // in the north-east on (74, 12); the footprint x 74..77, y 12..15 is the half turn of x 18..21, y 80..83.
 // No number of any unit, building or profile differs from m1.
 //
-// Start it with `sf_game --match m3_ai`. The start menu has no map choice yet (WP15.1b). A player is defeated
+// Start it with `sf_game --match m3_ai`. It is on the map list of the start menu too. A player is defeated
 // when it owns no standing construction centre. Objects enter the world on tick 0 in the order written here.
 (
     name: "m3_ai",

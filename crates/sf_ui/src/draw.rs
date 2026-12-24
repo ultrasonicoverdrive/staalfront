@@ -38,6 +38,8 @@ pub enum Texture {
     Radar,
     /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
     Sweep,
+    /// The picture of a map that is not played, in a texture of its own (WP15.1b-2, [`crate::Ui::map_picture`]).
+    Map,
     /// The one upright picture of what is selected (WP11.17m-6, [`crate::Ui::set_portrait`]), drawn as
     /// [`Texture::Picture`] from a texture of its own.
     Portrait,
@@ -67,7 +69,8 @@ impl Texture {
             Texture::Picture => 3,
             Texture::Radar => 4,
             Texture::Sweep => 5,
-            Texture::Portrait => 6,
+            Texture::Map => 6,
+            Texture::Portrait => 7,
         }
     }
 }
@@ -93,7 +96,8 @@ impl Vertex {
             3 => Texture::Picture,
             4 => Texture::Radar,
             5 => Texture::Sweep,
-            6 => Texture::Portrait,
+            6 => Texture::Map,
+            7 => Texture::Portrait,
             _ => Texture::Atlas,
         }
     }
@@ -851,7 +855,7 @@ mod tests {
     fn a_box_and_a_picture_name_themselves_in_the_vertex() {
         use crate::plate::{BoxLook, Cut};
         assert_eq!((Texture::Box.mode(), Texture::Picture.mode()), (2, 3));
-        assert_eq!(Texture::Portrait.mode(), 6);
+        assert_eq!((Texture::Map.mode(), Texture::Portrait.mode()), (6, 7));
         let mut d = DrawList::default();
         let r = Rect::new(10.0, 10.0, 40.0, 20.0);
         let look = BoxLook::flat(Color(1, 2, 3, 255));
