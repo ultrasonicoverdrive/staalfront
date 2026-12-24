@@ -139,7 +139,7 @@
     ),
     // The deck of a bridge (WP11.18c4, tools/sf_terrain_gen/src/deck.rs): long planks of 18 to 40 cm with open gaps and two nails
     // on every joist (one a metre); `jointed_pct` of them have a joint in the tile, on a joist. Old warm grey-brown timber, a little
-    // darker than the road and no redder than it. Darker still it lies on the hulls of Meridian in the shade of a structure, and
+    // darker than the road and hardly redder than it. Darker still it lies on the hulls of Meridian in the shade of a structure, and
     // lighter it is the brightest thing on the map. Its nearest ground is rock, which lies under no bridge
     // (docs/rules/terrain.md, "The deck of a bridge").
     // The worn lanes, the side beam and the tone of each plank are the shader's (terrain_look.ron `deck`), because they follow

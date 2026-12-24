@@ -842,11 +842,12 @@ fn the_team_stripes_read_against_every_terrain() {
 
 /// How far the deck of a bridge must stay from rock. The other grounds are 15 dE apart. This is the one exception, for this pair
 /// only: rock lies under no bridge and nobody crosses it, and a bridge is told by its planks, its beams and its place over water,
-/// not by its colour. With 15 from rock as well as from the road a deck is nearly white, dark as the hulls, or red.
+/// not by its colour. With 15 from rock as well as from the road, a search over the colours up to the lightness of the road found
+/// none that keeps the men in a structure's shadow apart.
 const DECK_FROM_ROCK_DE: f64 = 8.0;
 
 /// WP11.18c4: the deck of a bridge as drawn is old timber: no lighter than the road that runs over it, so that a bridge is not the
-/// brightest thing on the map, and no redder than it. It is at least 15 dE from the other grounds the game draws
+/// brightest thing on the map, and hardly redder than it. It is at least 15 dE from the other grounds the game draws
 /// (rock: [`DECK_FROM_ROCK_DE`]), and as far as a stripe from the red of the standard palette and the vermilion of the
 /// colour-blind one: the red-brown deck of before had their hue.
 #[test]
