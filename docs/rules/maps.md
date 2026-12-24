@@ -58,7 +58,8 @@ that cannot be crossed.
 ## What the tests check
 
 `tools/sf_headless/tests/skirmish_maps.rs`, over all maps of the generator: the committed files equal what the
-generator draws; every cell equals its image; size, terrain counts, a digest of all cells, start cells and crossing names are pinned;
+generator draws (terrain, heights, materials and `map.ron`); every cell equals its image; size, terrain counts, a
+digest of all cells, start cells and crossing names are pinned; each own ore field is near its own start;
 the starts reach each other on foot, on wheels and on tracks, also over each crossing alone, and closing every
 crossing cuts the map (`m4`, `m5`; `m3` has none); a body 5 x 5 cells wide (wider than any unit) gets
 everywhere such a body fits, over each crossing alone, and every ground cell lies in an open 3 x 3 block; all
@@ -149,6 +150,9 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 - No map choice in the start menu.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
+- What WP11.14g needs to know: `m4` is mirrored north to south, so a scatter tool that knows only the half turn
+  would give its two sites different props; and the fairness numbers come from the `_duel` files, so the new
+  measurement needs the props in those files too.
 - Measured only computer against computer with the `normal` profile on both sides. Nothing is measured for a
   human player or for the other profiles.
 - The computer player builds no shipyard, so `m5`'s water is untested in play; the tests check only that a

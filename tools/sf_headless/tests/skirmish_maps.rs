@@ -75,6 +75,9 @@ fn pins(name: &str) -> &'static Pins {
 /// The steps within which every ground cell lies of a start, an ore field or a crossing.
 const REACH_STEPS: u32 = 45;
 
+/// The most steps from a start to the nearest ore cell of each of its own fields.
+const OWN_ORE_STEPS: u32 = 24;
+
 /// Terrain ids, pinned in `the_layouts_are_pinned`.
 const GRASS: u8 = 0;
 const WATER: u8 = 2;
@@ -214,6 +217,11 @@ fn the_committed_maps_are_what_the_generator_draws() {
             committed.terrain().unwrap().ids(),
             drawn.terrain().unwrap().ids(),
             "{name}: re-run: cargo run -p sf_headless --example gen_skirmish_maps -- {name} assets/maps/{name}"
+        );
+        // The whole map: heights, materials and the numbers and names of `map.ron` too.
+        assert!(
+            committed == drawn,
+            "{name}: heights, materials or map.ron differ from the generator; re-run it"
         );
     }
 }
@@ -395,6 +403,24 @@ fn every_ore_field_is_reachable_from_both_starts() {
                 .filter(|&(x, y)| d.contains(x, y) && g.at(x, y) == ORE)
                 .count();
             assert!(cells >= 20, "{name}: field {d:?} has {cells} ore cells");
+        }
+        // An own field is near its own start and nearer to it than to the other one.
+        let open = g.open("tracked", &[]);
+        let near = g.steps(&open, &[g.start(g.l.centre_a)]);
+        let far = g.steps(&open, &[g.start(g.l.centre_b)]);
+        for d in &g.l.own_ore {
+            let least = |steps: &[u32]| {
+                g.cells()
+                    .filter(|&(x, y)| d.contains(x, y) && g.at(x, y) == ORE)
+                    .map(|(x, y)| steps[(y * g.l.w + x) as usize])
+                    .min()
+                    .unwrap()
+            };
+            let (own, other) = (least(&near), least(&far));
+            assert!(
+                own <= OWN_ORE_STEPS && own < other,
+                "{name}: own field {d:?} is {own} steps from its start, {other} from the other"
+            );
         }
         for d in &g.l.contested_ore {
             let cells = g
