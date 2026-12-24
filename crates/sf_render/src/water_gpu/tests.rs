@@ -128,3 +128,15 @@ fn the_numbers_both_sides_know_are_the_same() {
         assert_eq!(text.parse::<f32>().unwrap(), value, "{name}");
     }
 }
+
+/// The shadow of the sun lies on the light of the water and on the sun in it.
+#[test]
+fn the_shadow_dims_the_light_and_the_sun_in_the_water() {
+    let (water, _) = shaders();
+    for line in [
+        "globals.light_color.rgb * (facing * sun_vis);",
+        "sun_max * fine * sun_vis * (1.0 - foam));",
+    ] {
+        assert_eq!(water.matches(line).count(), 1, "{line}");
+    }
+}

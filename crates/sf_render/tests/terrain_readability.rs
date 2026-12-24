@@ -1834,6 +1834,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // takes it from the drab men: 60 body cases and 1 close share to 39 and none (neutral 12 -> 7, day 9 -> 8, overcast 5 -> 4,
     // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
+    // Re-pinned in WP11.19a: the paler hull of the gunboat (camo base (186, 190, 218)) takes its cases off the water: `day` 13 -> 7,
+    // `overcast` 5 -> 3, `clear_day` 14 -> 8, `low_dusk` 5 -> 4. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
         // WP11.13b-2: the medic on water, where no man goes: this line is new, and the water lines of `day` (8 -> 13),
         // `overcast` (2 -> 5), `dusk` (none -> 3), `clear_day` (10 -> 14) and `low_dusk` (1 -> 5) are longer by him alone: he has
@@ -1857,7 +1859,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`.
         // WP11.13b-2: 18 -> 20, the sniper (11.87), a fifth Meridian man in the same cloth.
         ("day", "body mean on ore0_tile", 20),
-        ("day", "body mean on water", 13),
+        ("day", "body mean on water", 7),
         ("day", "close share on bridge_photo", 2),
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
@@ -1874,7 +1876,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 4),
-        ("overcast", "body mean on water", 5),
+        ("overcast", "body mean on water", 3),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 21),
@@ -1886,7 +1888,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // The Meridian men in the shade on empty ore ground: rifleman 5 (worst 11.05), engineer 4 (10.56), rocket trooper 6,
         // scout 6, and of WP11.13b-2 the sniper 4 (11.47): 25 in all, was 20 (the rifleman 4: his ankles are thinner now).
         ("clear_day", "body mean on ore0_tile", 25),
-        ("clear_day", "body mean on water", 14),
+        ("clear_day", "body mean on water", 8),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
@@ -1900,7 +1902,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
         ("low_dusk", "body mean on bridge_photo", 20),
-        ("low_dusk", "body mean on water", 5),
+        ("low_dusk", "body mean on water", 4),
         ("low_dusk", "stripe [0, 114, 178] on water", 1),
     ];
     let look = LightLook::embedded();

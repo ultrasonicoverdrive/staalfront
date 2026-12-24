@@ -75,12 +75,17 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
   * 10 from mud and the wet bank (`WATER_FROM_BANK_DE`).
 * `every_unit_reads_against_moving_water` judges only what can move on water, by the movement class in the unit data (a land unit is never
   asked to read against water).
-* Every unit keeps the limits it has on flat water, the gunboat its 12.5 (`every_unit_reads_against_moving_water`). Both tests use `water::open_water`, the copy of the
-  shader's colour on the CPU: keep the two in step.
+* Every unit keeps the limits it has on flat water, the gunboat its 12.5 (`every_unit_reads_against_moving_water`).
+* The gunboat's hull is a pale cool grey for it: camo base (186, 190, 218) in `assets/design/model_paint_vehicle.ron`, was (158, 162, 170), which was 9.0 from the water at the least. Now 13.3; the amphibious
+  transport has 13.9 (limit 12) with its paint as it was. A lighter hull ((214, 222, 240)) reads on water too but comes too near to rock and pebbles; one with more blue comes under a stripe's distance from the blue player colour. It stays a
+  body limit from the other vessels and a stripe's distance from the player colours (`the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours`).
+* These tests take the water from `water::open_water`, the copy of the shader's colour on the CPU. The shader draws the same mean, within 6 % a channel in three lights
+  (`the_shader_draws_the_colour_of_the_copy_on_the_processor`).
 
 ## Gaps
 
 * **The water lies at the height of the land.** Lowering it needs a mesh with a dip and a `Ground` that knows it; both belong with the bank.
-* The CPU copy is compared with the shader by its constants and by eye, not pixel by pixel.
+* The CPU copy is compared with the shader for open water only: not its shallows, its slow light and dark, its foam or its edge.
+* That the sun's shadow lies on the water is held by the text of the shader, not in a picture.
 * Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.
 * A map cannot say which way its river runs.

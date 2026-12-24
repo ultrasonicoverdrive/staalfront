@@ -157,7 +157,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   lighter (162, 174, 188) made it worse (11.82); warmer (156, 162, 172) 12.47, (158, 162, 170) 12.71,
   (160, 162, 168) 12.86. With (158, 162, 170) every gunboat case on every ground in every shipped light,
   plain and at 0.85, is at least 12.5 (`the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground`),
-  and no other set v6 file changed. Since WP11.19a its base is (214, 222, 240), a pale cool grey, for the moving water
+  and no other set v6 file changed. Since WP11.19a its base is (186, 190, 218), a pale cool grey, for the moving water
   ([`water_look.md`](water_look.md)).
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):

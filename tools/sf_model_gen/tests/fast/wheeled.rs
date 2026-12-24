@@ -647,7 +647,7 @@ fn the_painter_takes_the_look_of_the_stem_for_all_eight() {
         let want = if stem.starts_with("meridian") {
             [172, 154, 116]
         } else if stem == "veyran_gunboat" {
-            [214, 222, 240]
+            [186, 190, 218]
         } else if stem.starts_with("veyran") {
             [150, 162, 176]
         } else {

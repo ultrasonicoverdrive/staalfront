@@ -14,6 +14,7 @@ use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_data::terrain_weights::WeightMask;
 use sf_render::image::Rgba8;
+use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::water::WaterLook;
@@ -312,7 +313,8 @@ fn the_foam_runs_in_to_both_shores() {
     look.fronts.share = 1.0;
     look.fronts.reach_m = 6.0;
     let (spacing, speed) = (look.fronts.spacing_m, look.fronts.speed);
-    // The mean light at each distance from a bank, and the lightest one between one and two spacings out.
+    // The mean light at each distance from a bank, and the lightest one between two and three spacings out: nearer
+    // by, the edge that reaches over the bank moves the lines too.
     let line = |img: &Rgba8, bank: f32| {
         let mut sums = vec![(0.0f64, 0u32); 200];
         for (i, _, z) in places().filter(|p| p.2 * bank > 0.0) {
@@ -324,7 +326,7 @@ fn the_foam_runs_in_to_both_shores() {
         }
         let place = |k: usize| (k as f32 + 0.5) / PX_PER_M;
         (0..sums.len())
-            .filter(|&k| (spacing..2.0 * spacing).contains(&place(k)))
+            .filter(|&k| (2.0 * spacing..3.0 * spacing).contains(&place(k)))
             .max_by(|&a, &b| {
                 let mean = |k: usize| sums[k].0 / f64::from(sums[k].1.max(1));
                 mean(a).total_cmp(&mean(b))
@@ -338,7 +340,7 @@ fn the_foam_runs_in_to_both_shores() {
     for bank in [-1.0, 1.0] {
         let (a, b) = (line(&first, bank), line(&later, bank));
         println!("bank {bank}: a line at {a:.2} m, two seconds later {b:.2} m");
-        assert!((a - 1.5 * spacing).abs() < 0.12, "{a}");
+        assert!((a - 2.5 * spacing).abs() < 0.12, "{a}");
         assert!((a - b - 2.0 * speed).abs() < 0.12, "{a} to {b}");
     }
 }
@@ -355,8 +357,10 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     let wet = picture(&mut r, &map, Some(look.clone()), 0.0);
     look.edge.wet = 0.0;
     let dry = picture(&mut r, &map, Some(look.clone()), 0.0);
+    look.edge.soft_m *= 2.0;
+    let softer = picture(&mut r, &map, Some(look), 0.0);
     let full = luma(px(&dry, (SIZE * SIZE / 2 + SIZE / 2) as usize));
-    let (mut line, mut edge) = (0u32, 0u32);
+    let (mut line, mut edge, mut wider) = (0u32, 0u32, 0u32);
     for (i, x, z) in places() {
         let (a, b) = (luma(px(&wet, i)), luma(px(&dry, i)));
         assert!(a <= b + 1.0, "lighter at {x:.2}, {z:.2}: {b} to {a}");
@@ -364,41 +368,40 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
             assert!((7.0..10.0).contains(&z.abs()), "wet at {x:.2}, {z:.2}");
             line += 1;
         }
-        edge += u32::from((0.35 * full..0.95 * full).contains(&b));
+        let part = |l: f32| u32::from((0.35 * full..0.95 * full).contains(&l));
+        edge += part(b);
+        wider += part(luma(px(&softer, i)));
     }
     // Two banks, SIZE columns each.
     let metres = |n: u32| n as f32 / (2 * SIZE) as f32 / PX_PER_M;
-    let (line, edge) = (metres(line), metres(edge));
-    println!("the wet line is {line:.2} m wide, the edge {edge:.2} m");
-    assert!((0.25..0.75).contains(&line), "{line}");
-    assert!((0.05..0.3).contains(&edge), "{edge}");
+    let (line, edge, wider) = (metres(line), metres(edge), metres(wider));
+    println!("the wet line is {line:.2} m wide, the edge {edge:.2} m, twice as soft {wider:.2} m");
+    assert!((0.6..1.4).contains(&line), "{line}");
+    assert!(edge < 0.85 && wider > 1.0, "{edge}, {wider}");
 }
 
-/// In the light of a low sun no wave turns blue: its far side keeps a share of the sun. The control has the waves take all of it.
+/// In the light of a low sun the far sides of the waves are not dents: the darkest hundredth of the water keeps most of the light
+/// of the middle. The control has the waves take all of the sun's slope.
 #[test]
 fn a_low_sun_makes_no_dents_in_the_water() {
     let mut r = renderer();
     let lights = sf_data::light_look::LightLook::embedded();
-    let light = |name: &str| sf_render::scene::Lighting::from_params(&lights.preset(name).unwrap().light);
+    let dusk = &lights.preset("low_dusk").unwrap().light;
+    r.set_lighting(Lighting::from_params(dusk));
     let map = river(false);
     let mut look = shipped();
-    (look.sky.base, look.sky.gain, look.glint.max, look.fronts.amount) = (0.0, 0.0, 0.0, 0.0);
-    let mut blue = |light, full_sun| {
+    (look.murk, look.glint.max, look.fronts.amount) = (0.0, 0.0, 0.0);
+    let mut darkest = |full_sun| {
         look.full_sun = full_sun;
-        r.set_lighting(light);
         let img = picture(&mut r, &map, Some(look.clone()), 1.0);
-        let open = places().filter(|(_, _, z)| z.abs() < 6.0);
-        open.filter(|(i, ..)| {
-            let [red, _, blue] = px(&img, *i);
-            blue > red
-        })
-        .count()
+        let open = places().filter(|(_, _, z)| z.abs() < 4.0);
+        let mut light: Vec<f32> = open.map(|(i, ..)| luma(px(&img, i))).collect();
+        light.sort_by(f32::total_cmp);
+        light[light.len() / 100] / light[light.len() / 2]
     };
-    let dusk = light("low_dusk");
-    let (now, all) = (blue(dusk, shipped().full_sun), blue(dusk, 0.05));
-    println!("blue pixels at low dusk: {now}, with all of the slope {all}");
-    assert!(all > 500, "the control has no blue: {all}");
-    assert_eq!(now, 0);
+    let (now, all) = (darkest(shipped().full_sun), darkest(0.05));
+    println!("darkest hundredth to the middle: {now:.2}, with all of the slope {all:.2}");
+    assert!(now > 0.85 && all < 0.75, "{now}, {all}");
 }
 
 /// By day the waves take the sun with all of their slope: the number for a low sun changes nothing there.
@@ -407,12 +410,99 @@ fn the_light_of_the_day_keeps_all_of_the_waves() {
     let mut r = renderer();
     let lights = sf_data::light_look::LightLook::embedded();
     let day = &lights.preset("clear_day").unwrap().light;
-    r.set_lighting(sf_render::scene::Lighting::from_params(day));
+    r.set_lighting(Lighting::from_params(day));
     let map = river(false);
     let now = picture(&mut r, &map, Some(shipped()), 1.0);
     let mut look = shipped();
     look.full_sun = 0.05;
     assert!(now == picture(&mut r, &map, Some(look), 1.0));
+}
+
+/// Looks at the middle of the map from `back` metres away, towards the sun and 45 degrees down, over 9 m of height at 60 m.
+fn look_at_the_middle(r: &mut Renderer, light: &Lighting, back: f32) -> Vec3 {
+    let to_sun = (-light.direction).normalize();
+    let level = Vec3::new(-to_sun.x, 0.0, -to_sun.z).normalize();
+    let to_eye = (level + Vec3::Y).normalize();
+    let mid = Vec3::new(SIDE as f32 / 2.0, 0.0, SIDE as f32 / 2.0);
+    let view = rh::view::look_at_mat4(mid + to_eye * back, mid, Vec3::Y);
+    let fov = 2.0 * (4.5f32 / 60.0).atan();
+    r.set_view_proj(rh::proj::directx::perspective(fov, 1.0, 1.0, back + 200.0) * view);
+    to_eye
+}
+
+/// The tests of what reads against water take its colour from `water::open_water`, a copy on the processor: it is the mean that the
+/// shader draws, in a high and in a low sun, with the sky and the sun mirrored in it.
+#[test]
+fn the_shader_draws_the_colour_of_the_copy_on_the_processor() {
+    let mut r = renderer();
+    let lights = sf_data::light_look::LightLook::embedded();
+    let map = river(false);
+    let mut look = shipped();
+    // One colour under one layer of small waves, so that the picture holds enough of them for a mean.
+    look.shallow = look.deep;
+    (look.murk, look.swell.slope, look.fronts.amount) = (0.0, 0.0, 0.0);
+    look.ripple.tile_m = 5.0;
+    let mid = f64::from(look.flow.period_s) / 2.0;
+    for name in ["clear_day", "low_dusk", "overcast"] {
+        let light = Lighting::from_params(&lights.preset(name).unwrap().light);
+        r.set_lighting(light);
+        let to_eye = look_at_the_middle(&mut r, &light, 60.0);
+        let img = picture(&mut r, &map, Some(look.clone()), mid);
+        let n = (SIZE * SIZE) as f32;
+        let drawn: [f32; 3] = std::array::from_fn(|k| {
+            let bytes = img.pixels.iter().skip(k).step_by(4);
+            bytes.map(|b| sf_render::grade::srgb8_to_linear(*b)).sum::<f32>() / n
+        });
+        let copy = sf_render::water::open_water(&look, &light, to_eye, 12.0, 2);
+        let told: Vec3 = copy.iter().map(|c| c.min(Vec3::ONE)).sum::<Vec3>() / copy.len() as f32;
+        println!("{name}: drawn {drawn:.4?}, told {told:.4}");
+        for (k, d) in drawn.into_iter().enumerate() {
+            assert!((d / told[k] - 1.0).abs() < 0.06, "{name}: {drawn:?}, told {told}");
+        }
+    }
+}
+
+/// Where a pixel is larger than a ripple the sun is gone from the water, so that it does not flicker; close by it is there.
+#[test]
+fn the_sun_is_gone_from_ripples_smaller_than_a_pixel() {
+    let mut r = renderer();
+    let light = Lighting::from_params(
+        &sf_data::light_look::LightLook::embedded()
+            .preset("clear_day")
+            .unwrap()
+            .light,
+    );
+    r.set_lighting(light);
+    let map = river(false);
+    let mut dull = shipped();
+    dull.glint.max = 0.0;
+    let mut differ = |back| {
+        look_at_the_middle(&mut r, &light, back);
+        let with = picture(&mut r, &map, Some(shipped()), 1.0);
+        let without = picture(&mut r, &map, Some(dull.clone()), 1.0);
+        (0..(SIZE * SIZE) as usize)
+            .filter(|&i| !same(&with, &without, i))
+            .count()
+    };
+    let (near, far) = (differ(60.0), differ(1200.0));
+    println!("pixels with sun: {near} close by, {far} far off");
+    assert!(near > 10_000);
+    assert_eq!(far, 0);
+}
+
+/// Beside the deck of a bridge the water is darker than further off.
+#[test]
+fn the_water_is_dark_beside_the_deck() {
+    let mut r = renderer();
+    let img = picture(&mut r, &river(true), Some(still()), 0.0);
+    let mean = |from: f32, to: f32| {
+        let at = places().filter(|(_, x, z)| (from..to).contains(&x.abs()) && z.abs() < 5.0);
+        let light: Vec<f32> = at.map(|(i, ..)| luma(px(&img, i))).collect();
+        light.iter().sum::<f32>() / light.len() as f32
+    };
+    let (beside, off) = (mean(4.1, 4.3), mean(8.0, 10.0));
+    println!("beside the deck {beside:.1}, off it {off:.1}");
+    assert!(beside < 0.8 * off, "{beside} against {off}");
 }
 
 /// The bed's own water shows nowhere beside the moving one: with a bed of another colour it is the same picture.
