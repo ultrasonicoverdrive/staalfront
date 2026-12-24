@@ -92,9 +92,11 @@ drawn two-sided by the cutout pipeline of WP11.11g; conventions in `docs/rules/f
   Below that row lies a second one of eight cells half as large: the full pictures of level 1 and 2 (`cards.full`), leaves
   or needles by the kind of the model. The first four are for cards above the middle of a clump, the last four for the
   underside. A level has no dry cards: the dry leaves of a damaged plant are in the picture, as many as level 0 has.
-* **Looks of level 1 and 2** (`cards.full.looks`, per stem): `shade` per level, `low` and `under`, so that the mean colour is
-  that of the finer level; `bend`, the lean of the baked normals of the level cards, so that two flat cards light as a round
-  clump. Bent normals only stand on cards that face up, since the back of a leaf is lit by the flipped normal.
+* **The light on the leaves** (`cards.full.looks`, per stem, every level): `shade` per level, `inner`, `low` and `under`, so
+  that the mean colour is that of the finer level and the crown is darker inside and below. The normal of a card corner is
+  that of the crown: upright, plus `out` away from its middle per axis, plus a little `clump` and `flat` (the card's own
+  normal), so that a crown lights as one leafy mass and not as a heap of lumps.
+* `ragged`: bays in the outline of the full leaf pictures. The dark inside of level 1 and 2 gets no baked occlusion.
 * **Pictures.** A leaf cluster: a twig from the left edge (the card's root, `u` = 0) with side twigs, `count` lobed leaves
   in an ellipse round its end, rear leaves darker; a dry cluster the same in brown. A needle spray: a drooping twig with
   side twigs and needles on both sides, darker under the twig. All integer maths.
@@ -153,8 +155,6 @@ Only engine constants stay in code: the hash that jitters a lump (`geo.rs`) and 
   enlarged.
 * The fallen oak's root plate is a thin disc with strands, not the tangled root mass of the concept; the snapped pine's
   break is a ring of pale torn boards.
-* At level 0 card normals are the flat card normal (no normals bent out of the crown); the shade of the crown is baked
-  into `COLOR_0` instead. Because the back of a card is lit by its flipped normal, crossed cards are darkest on the sun's
-  side of a crown; level 1 and 2 copy that so the switch does not show. Better light needs all levels and the renderer. The wind was not seen moving in the game here (the screenshots are still frames).
+* The wind was not seen moving in the game here (the screenshots are still frames).
 * No separate damaged model for rocks, the cliff and the tank trap (they cannot be destroyed).
 * The concept sheet is a reference only and never enters the repo; the side-by-sides are made outside it.

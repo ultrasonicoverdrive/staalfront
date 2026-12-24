@@ -561,7 +561,14 @@ impl<'a> Skin<'a> {
         let kind = self.kinds[usize::from(t.mat.0)];
         let base = self.base[usize::from(t.mat.0)];
         let c = self.surface(kind, base, pos, info.n, long_axis(&t.v));
-        let ao = self.occlusion(self.group[lod][tri], pos, info.n);
+        // The dark inside of a coarser plant lies within that of the finest, the scene the rays are cast in: it would
+        // come out black. What is seen of it between the cards has to look like needles or leaves.
+        let core = lod > 0 && matches!(kind, Kind::Leaf | Kind::Needle);
+        let ao = if core {
+            0
+        } else {
+            self.occlusion(self.group[lod][tri], pos, info.n)
+        };
         let dark = 1000 - self.cfg.ao.strength * ao / 1000;
         let mut c = mul(c, dark);
         let mut alpha: u8 = if kind == Kind::Team { 0 } else { 255 };
@@ -1094,13 +1101,8 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
         match card(t) {
             Some((_, v, h)) => {
                 let (c, reach, low) = crowns[lod];
-                let (dark_low, gain) = match v.checked_sub(VARIANTS) {
-                    None => (cfg.cards.low, 1000),
-                    Some(f) if f >= FULL_VARIANTS / 2 => {
-                        (look.low, look.shade[lod.max(1) - 1] * look.under / 1000)
-                    }
-                    Some(_) => (look.low, look.shade[lod.max(1) - 1]),
-                };
+                let under = v >= VARIANTS + FULL_VARIANTS / 2;
+                let gain = look.shade[lod.min(2)] * if under { look.under } else { 1000 } / 1000;
                 let uv = corner_uv(h);
                 [0, 1, 2].map(|q| {
                     let p = t.v[q];
@@ -1110,14 +1112,14 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
                     let out = (crate::paint::charts::isqrt(i128::from(d2 * 1_000_000 / reach))
                         as i32)
                         .min(1000);
-                    let mut shade = cfg.cards.inner + (1000 - cfg.cards.inner) * out / 1000;
+                    let mut shade = look.inner + (1000 - look.inner) * out / 1000;
                     // ...and so is its underside.
                     let below = ramp(
                         (c[1] - i64::from(p[1])) as i32,
                         0,
                         (c[1] - low).max(1) as i32,
                     );
-                    shade = shade * (1000 - (1000 - dark_low) * below / 1000) / 1000;
+                    shade = shade * (1000 - (1000 - look.low) * below / 1000) / 1000;
                     shade = (shade * gain / 1000).min(1000);
                     [
                         shade as f32 / 1000.0,
@@ -1138,30 +1140,61 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
             }),
         }
     };
-    // The bent normals of the nearly level cards (`FullLook::bend`): upright, leaning by the place in the crown and in
-    // the card, so a clump of two flat cards lights as a round one.
+    // The normals of the cards at every level ([`super::leafpaint::FullLook`]): those of the crown, so that crossed and level cards take the
+    // light as one leafy mass, bright towards the sun and dark away from it.
+    let extents: Vec<[f32; 3]> = full
+        .iter()
+        .zip(&crowns)
+        .map(|(l, (c, ..))| {
+            let mut e = [1f32; 3];
+            for p in l
+                .tris
+                .iter()
+                .filter(|t| card(t).is_some())
+                .flat_map(|t| t.v)
+            {
+                for k in 0..3 {
+                    e[k] = e[k].max((i64::from(p[k]) - c[k]).abs() as f32);
+                }
+            }
+            e
+        })
+        .collect();
     let bent = |lod: usize, t: &FlatTri| -> Option<[[f32; 3]; 3]> {
-        let (_, v, h) = card(t)?;
-        if v < VARIANTS || look.bend == [0, 0] {
-            return None;
-        }
-        let (c, reach, _) = crowns[lod];
+        let (_, _, h) = card(t)?;
+        let c = crowns[lod].0.map(|x| x as f32);
+        let e = extents[lod];
         let at = |p: P| p.map(|x| x as f32);
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let less = |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
-        let length = |a: [f32; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1.0);
+        let unit = |a: [f32; 3]| {
+            let l = dot(a, a).sqrt().max(1e-3);
+            a.map(|x| x / l)
+        };
         // Opposite corners of the card: 0 and 2 of the first half, 0 and 1 of the second.
         let (p, q) = (at(t.v[0]), at(t.v[if h == 0 { 2 } else { 1 }]));
         let mid = [0, 1, 2].map(|k| (p[k] + q[k]) / 2.0);
-        let half = length(less(p, mid));
-        let crown = [0, 1, 2].map(|k| c[k] as f32);
-        let radius = (reach as f32).sqrt();
-        let [by_crown, by_card] = look.bend.map(|b| b as f32 / 1000.0);
-        Some(t.v.map(|v| {
-            let (a, b) = (less(at(v), crown), less(at(v), mid));
-            let mut n = [0, 1, 2].map(|k| a[k] / radius * by_crown + b[k] / half * by_card);
+        let half = dot(less(p, mid), less(p, mid)).sqrt().max(1.0);
+        let crown = |v: [f32; 3]| {
+            let mut n = [0, 1, 2].map(|k| (v[k] - c[k]) / e[k] * look.out[k] as f32 / 1000.0);
             n[1] += 1.0;
-            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-3);
-            n.map(|x| x / l)
+            n
+        };
+        let [a, b] = [1, 2].map(|k| less(at(t.v[k]), at(t.v[0])));
+        let flat = unit([
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]);
+        let side = if dot(flat, crown(mid)) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let (by_clump, by_flat) = (look.clump as f32 / 1000.0, side * look.flat as f32 / 1000.0);
+        Some(t.v.map(|v| {
+            let (n, b) = (crown(at(v)), less(at(v), mid));
+            unit([0, 1, 2].map(|k| n[k] + b[k] / half * by_clump + flat[k] * by_flat))
         }))
     };
     let alpha = format!(

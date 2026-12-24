@@ -335,8 +335,8 @@
         // least distance of the clump from the tree's axis (mm)]; `level_lean`: fall to the tip from, to, tilt across
         // (per mille), turn (sixty-fourths). 150 one way and 60 the other lean a card by 9 degrees at most; the camera
         // looks down at 45 or more, so no card is seen at less than 35. `level_grow`: their size per damage stage (per mille).
-        "oak.level_cards": [[1, 500, 800, 780, 0], [1, -650, 800, 780, 1700], [2, 0, 970, 950, 0]],
-        "sapling.level_cards": [[1, 350, 910, 890, 0], [1, -750, 655, 645, 300], [2, 350, 880, 860, 0], [2, -750, 630, 620, 300]],
+        "oak.level_cards": [[1, 450, 895, 875, 0], [1, -900, 860, 840, 2300], [2, 0, 970, 950, 0]],
+        "sapling.level_cards": [[1, 600, 945, 925, 0], [1, -1000, 515, 505, 300], [2, 350, 855, 835, 0], [2, -750, 630, 620, 300]],
         "tree.level_lean": [[30, 150, 60, 20]],
         "tree.level_grow": [[1000, 1035, 1055]],
         // `full`, a row for level 1 and one for level 2: crossed cards, half length and half width (per mille of the
@@ -351,7 +351,7 @@
         // the height of it (per mille, as `pine.branch_root` and `_root_h`), width, radius of the one core cone (per
         // mille of the lowest tier's)].
         "pine.branches": [[7]],
-        "pine.full": [[0, 7, 580, 290, 255, 660], [1, 7, 380, 440, 320, 600]],
+        "pine.full": [[0, 6, 535, 290, 257, 705], [1, 7, 380, 440, 310, 600]],
         "tree.splinters": [[120, 80, 900, 90], [-100, 110, 1200, 80], [60, -130, 700, 70], [-130, -60, 1000, 85], [0, 0, 1500, 60]],
         // ---- the fallen oak: trunk (radius, along x); roots [x, y, z, end x, y, z, radius]; crown clumps lying
         // [x, y, z, rx, ry, rz, last level]

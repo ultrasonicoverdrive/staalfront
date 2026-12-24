@@ -1041,10 +1041,7 @@ fn the_card_pictures_have_holes_and_leaf_coloured_transparent_texels() {
 fn the_card_numbers_are_pinned() {
     let p = paint::PaintCfg::shipped();
     let c = &p.cards;
-    assert_eq!(
-        (c.cells, c.pad, c.inset, c.cutoff, c.inner, c.low),
-        (4, 4, 3, 450, 640, 720)
-    );
+    assert_eq!((c.cells, c.pad, c.inset, c.cutoff), (4, 4, 3, 450));
     assert_eq!(
         (c.leaf.count, c.leaf.len, c.leaf.wide, c.leaf.back),
         (110, 150, 560, 560)
@@ -1077,12 +1074,18 @@ fn the_card_numbers_are_pinned() {
     assert_eq!((c.needle.twig_len, c.needle.twig_along), (560, 7));
     assert_eq!(f.looks.len(), 10);
     let look = c.full_look_of("neutral_prop_broadleaf").unwrap();
-    assert_eq!((look.shade, look.low, look.under), ([920, 760], 300, 150));
-    assert_eq!((look.dry, look.bend), (750, [-1500, 2300]));
+    assert_eq!(
+        (look.shade, look.inner, look.low, look.under),
+        ([1000; 3], 560, 560, 700)
+    );
+    assert_eq!(
+        (look.dry, look.out, look.clump, look.flat),
+        (750, [1500, 900, 1500], 350, 400)
+    );
     let look = c.full_look_of("neutral_prop_sapling_damaged").unwrap();
-    assert_eq!((look.shade, look.dry), ([740, 740], 1150));
+    assert_eq!((look.shade, look.dry), ([1000; 3], 750));
     let look = c.full_look_of("neutral_prop_pine_damaged").unwrap();
-    assert_eq!((look.shade, look.bend), ([1000, 1000], [0, 0]));
+    assert_eq!((look.shade, look.out), ([1000; 3], [1800, 300, 1800]));
     assert_eq!(c.sway.len(), 8);
     let oak = c.sway_of("neutral_prop_broadleaf").unwrap();
     assert_eq!(
@@ -1119,7 +1122,7 @@ fn a_broken_card_file_is_refused() {
         ),
         ok.replacen("inner: 640,", "inner: 1640,", 1),
         ok.replacen("shade: (920, 760)", "shade: (0, 760)", 1),
-        ok.replacen("bend: (-1500, 2300)", "bend: (-1500, 12300)", 1),
+        ok.replacen("clump: 350", "clump: 12300", 1),
         ok.replacen("centre: 500, square: 300", "centre: 500, square: 1300", 1),
     ];
     for (i, text) in edits.iter().enumerate() {
@@ -1234,8 +1237,8 @@ impl Seen {
 }
 
 /// The CPU rasteriser of the coverage check: parallel projection at `pitch` degrees down, turned by `yaw`; nearest
-/// texel of the nearest mip, the shipped cutoff, a day light with the sun 38 degrees up, a back face lit by its flipped
-/// normal as in the shader.
+/// texel of the nearest mip, the shipped cutoff, a day light with the sun 38 degrees up, a normal that
+/// points away from the eye mirrored as in the shader.
 fn look_at(tris: &[Tri3], mips: &[sf_render::texture::MipLevel], pitch: f32, yaw: f32) -> Seen {
     let cutoff = paint::PaintCfg::shipped().cards.cutoff as f32 / 1000.0 * 255.0;
     let (sp, cp) = pitch.to_radians().sin_cos();
@@ -1277,8 +1280,6 @@ fn look_at(tris: &[Tri3], mips: &[sf_render::texture::MipLevel], pitch: f32, yaw
         let texels = ((e[0] * f[1] - e[1] * f[0]) * w0 * h0 / area).abs();
         let mip = (0.5 * texels.max(1e-9).log2()).round().max(0.0) as usize;
         let mip = &mips[mip.min(mips.len() - 1)];
-        let face = cross(minus(t.pos[1], t.pos[0]), minus(t.pos[2], t.pos[0]));
-        let side = if dot(face, eye) < 0.0 { -1.0 } else { 1.0 };
         let range = |k: usize| {
             let lo = s.iter().map(|p| p[k]).fold(f32::INFINITY, f32::min);
             let hi = s.iter().map(|p| p[k]).fold(f32::NEG_INFINITY, f32::max);
@@ -1311,7 +1312,10 @@ fn look_at(tris: &[Tri3], mips: &[sf_render::texture::MipLevel], pitch: f32, yaw
                     continue;
                 }
                 depth[at] = far;
-                let n = unit([0, 1, 2].map(|k| side * mixed(t.nrm.map(|n| n[k]))));
+                // As `towards_viewer` in scene.wgsl.
+                let n = unit([0, 1, 2].map(|k| mixed(t.nrm.map(|n| n[k]))));
+                let away = dot(n, eye).min(0.0);
+                let n = [0, 1, 2].map(|k| n[k] - 2.0 * away * eye[k]);
                 let up = n[1] * 0.5 + 0.5;
                 let sunlit = dot(n, sun).max(0.0);
                 let shade = mixed(t.shade);

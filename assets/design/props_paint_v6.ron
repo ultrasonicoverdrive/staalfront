@@ -95,40 +95,35 @@
         pad: 4,
         inset: 3,
         cutoff: 450,
-        inner: 640,
-        low: 720,
         leaf: (dark: (38, 60, 30), light: (134, 160, 74), twig: (74, 60, 44), count: 110, len: 150, wide: 560,
-               lobes: 3, lobe_depth: 300, spread_u: 780, spread_v: 860, centre: 560, square: 0, back: 560, twigs: 4),
+               lobes: 3, lobe_depth: 300, spread_u: 780, spread_v: 860, centre: 560, square: 0, ragged: 0, back: 560, twigs: 4),
         dry: (dark: (92, 72, 40), light: (170, 138, 78), twig: (74, 60, 44), count: 70, len: 150, wide: 560,
-              lobes: 3, lobe_depth: 320, spread_u: 760, spread_v: 820, centre: 560, square: 0, back: 600, twigs: 4),
+              lobes: 3, lobe_depth: 320, spread_u: 760, spread_v: 820, centre: 560, square: 0, ragged: 0, back: 600, twigs: 4),
         needle: (dark: (22, 40, 30), light: (84, 116, 74), twig: (66, 52, 40), droop: 300, twigs: 7,
                  twig_from: 150, twig_run: 700, twig_len: 560, twig_taper: 300, twig_along: 7, twig_across: 6,
                  needle_len: 190, step: 2, angle: 9, under: 700),
         // The full pictures of level 1 and 2 (WP11.20w-1), eight in a second row of cells half as large: denser leaves out
         // to the corners, since these cards are few and each must cover as much as several of level 0.
         full: (
-            leaf: (dark: (40, 60, 32), light: (134, 158, 79), twig: (74, 60, 44), count: 320, len: 165, wide: 560,
-                   lobes: 3, lobe_depth: 300, spread_u: 900, spread_v: 920, centre: 500, square: 300, back: 640, twigs: 4),
-            needle: (dark: (22, 40, 30), light: (84, 116, 74), twig: (66, 52, 40), droop: 40, twigs: 14,
-                     twig_from: 0, twig_run: 900, twig_len: 560, twig_taper: 330, twig_along: 5, twig_across: 8,
+            leaf: (dark: (40, 60, 32), light: (134, 158, 79), twig: (74, 60, 44), count: 330, len: 170, wide: 560,
+                   lobes: 3, lobe_depth: 300, spread_u: 900, spread_v: 920, centre: 500, square: 650, ragged: 300, back: 640, twigs: 4),
+            needle: (dark: (22, 40, 30), light: (84, 116, 74), twig: (66, 52, 40), droop: 100, twigs: 8,
+                     twig_from: 60, twig_run: 780, twig_len: 560, twig_taper: 330, twig_along: 7, twig_across: 6,
                      needle_len: 250, step: 2, angle: 9, under: 700),
-            // Per model, so that a level looks like the finer one in light and colour. `shade`: of a card at level 1 and
-            // 2 (per mille). `low`: as `low` above. `under`: the shade of the second half of the pictures. `dry`: the
-            // share of dry leaves in the picture, per mille of the share of dry cards at level 0. `bend`: how far the
-            // normals lean away from the crown's centre (negative: towards it, which is how the crossed cards of
-            // level 0 light) and from the card's own centre, so that a clump lights round (per mille of upright; 0, 0
-            // leaves the flat normals).
+            // How the cards of a model take the light, at every level. `shade`: of a card at level 0, 1 and 2 (per mille).
+            // `inner`, `low`: the shade in the middle and at the bottom of the crown. `under`: that of the second half of
+            // the full pictures. `dry`: the share of dry leaves in a full picture, per mille of the share of dry cards at
+            // level 0. The normal of a leaf is that of the crown: upright, plus `out` away from its middle (per axis),
+            // plus `clump` away from the middle of the card, plus `flat` along the card's own normal (per mille of upright).
             looks: [
-                (stem: "neutral_prop_hedge_fallen", shade: (1000, 1100), low: 720, under: 1000, dry: 750, bend: (0, 0)),
-                (stem: "neutral_prop_broadleaf_fallen", shade: (1000, 1000), low: 720, under: 1000, dry: 750, bend: (0, 0)),
-                (stem: "neutral_prop_sapling_fallen", shade: (1000, 1000), low: 720, under: 1000, dry: 750, bend: (0, 0)),
-                (stem: "neutral_prop_broadleaf_damaged", shade: (890, 740), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
-                (stem: "neutral_prop_broadleaf*", shade: (920, 760), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
-                (stem: "neutral_prop_sapling_damaged", shade: (690, 740), low: 300, under: 150, dry: 1150, bend: (-1500, 2300)),
-                (stem: "neutral_prop_sapling_heavily_damaged", shade: (760, 816), low: 300, under: 150, dry: 850, bend: (-1500, 2300)),
-                (stem: "neutral_prop_sapling*", shade: (900, 960), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
-                (stem: "neutral_prop_hedge*", shade: (1080, 850), low: 720, under: 1000, dry: 750, bend: (0, 0)),
-                (stem: "neutral_prop_pine*", shade: (1000, 1000), low: 720, under: 1000, dry: 750, bend: (0, 0)),
+                (stem: "neutral_prop_hedge_fallen", shade: (1000, 1000, 1000), inner: 700, low: 720, under: 1000, dry: 750, out: (500, 500, 1000), clump: 300, flat: 300),
+                (stem: "neutral_prop_broadleaf_fallen", shade: (1000, 1000, 1000), inner: 600, low: 650, under: 1000, dry: 750, out: (1500, 900, 1500), clump: 300, flat: 350),
+                (stem: "neutral_prop_sapling_fallen", shade: (1000, 1000, 1000), inner: 600, low: 650, under: 1000, dry: 750, out: (1500, 900, 1500), clump: 300, flat: 350),
+                (stem: "neutral_prop_broadleaf*", shade: (640, 590, 590), inner: 420, low: 440, under: 700, dry: 750, out: (1500, 900, 1500), clump: 350, flat: 400),
+                (stem: "neutral_prop_sapling*", shade: (720, 690, 690), inner: 600, low: 600, under: 700, dry: 750, out: (1500, 900, 1500), clump: 350, flat: 400),
+                (stem: "neutral_prop_hedge*", shade: (1000, 1000, 1000), inner: 640, low: 640, under: 1000, dry: 750, out: (0, 600, 1200), clump: 300, flat: 300),
+                (stem: "neutral_prop_pine_fallen", shade: (1000, 1000, 1000), inner: 600, low: 650, under: 1000, dry: 750, out: (1500, 900, 1500), clump: 300, flat: 350),
+                (stem: "neutral_prop_pine*", shade: (1000, 1000, 1000), inner: 560, low: 720, under: 1000, dry: 750, out: (1800, 300, 1800), clump: 200, flat: 300),
             ],
         ),
         sway: [

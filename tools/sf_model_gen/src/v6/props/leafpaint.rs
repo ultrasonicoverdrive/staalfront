@@ -37,6 +37,8 @@ pub struct Cluster {
     /// pushed from the ellipse towards its box (0: the ellipse, 1000: the box).
     pub centre: i32,
     pub square: i32,
+    /// How deep bays cut into the outline, per mille of the radius, so that the picture is no round disc (0: none).
+    pub ragged: i32,
     /// How dark the first (rearmost) leaf is, per mille (the last is 1000).
     pub back: i32,
     /// Side twigs off the main twig.
@@ -87,22 +89,28 @@ pub struct Sway {
     pub y_to: i32,
 }
 
-/// The cards of level 1 and 2 of one kind of model (WP11.20w-1), so that they look like those of level 0.
+/// How the cards of one kind of model take the light (WP11.20w-1), at every level, so that the levels look alike.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FullLook {
     pub stem: String,
-    /// The shade of a card at level 1 and at level 2, per mille (`COLOR_0`, at most 1 in all).
-    pub shade: [i32; 2],
-    /// As [`Cards::low`].
+    /// The shade of a card at level 0, 1 and 2, per mille (`COLOR_0`, at most 1 in all).
+    pub shade: [i32; 3],
+    /// The shade of a card corner at the centre of the crown and at the bottom of the crown (per mille; the outside top
+    /// is 1000).
+    pub inner: i32,
     pub low: i32,
-    /// The shade of the second half of the pictures, the undersides of the clumps, per mille.
+    /// The shade of the second half of the full pictures, the undersides of the clumps, per mille.
     pub under: i32,
     /// The share of dry leaves in the picture, per mille of the share of dry cards at level 0.
     pub dry: i32,
-    /// How far a card's normals lean away from the centre of the crown and from the card's own centre, per mille of
-    /// upright. `[0, 0]` leaves the flat normal; other numbers are only for cards that face up.
-    pub bend: [i32; 2],
+    /// The normal of a corner of a card is that of the crown, not of the card: upright, and per mille of it...
+    /// `out`: away from the middle of the crown, per axis (1000 where the crown is widest);
+    pub out: [i32; 3],
+    /// `clump`: away from the middle of the card;
+    pub clump: i32,
+    /// `flat`: along the card's own normal, on the side that looks out of the crown.
+    pub flat: i32,
 }
 
 /// The pictures of level 1 and 2 and their looks.
@@ -131,10 +139,6 @@ pub struct Cards {
     pub inset: u32,
     /// The material's `alphaCutoff`, per mille.
     pub cutoff: i32,
-    /// The `COLOR_0` shade of a card corner at the centre of the crown and at the bottom of the crown (per mille; the
-    /// outside top is 1000).
-    pub inner: i32,
-    pub low: i32,
     pub leaf: Cluster,
     pub dry: Cluster,
     pub needle: Spray,
@@ -160,11 +164,6 @@ impl Cards {
                 "cards.cutoff must be 50 to 950 (foliage_look.ron allows 0.05 to 0.95)".into(),
             );
         }
-        for (n, v) in [("inner", self.inner), ("low", self.low)] {
-            if !(0..=1000).contains(&v) {
-                return Err(format!("cards.{n} must be 0 to 1000"));
-            }
-        }
         for c in [&self.leaf, &self.dry, &self.full.leaf] {
             if c.count == 0 || c.len <= 0 || c.wide <= 0 || !(0..=1000).contains(&c.back) {
                 return Err(
@@ -173,8 +172,14 @@ impl Cards {
             }
         }
         for c in [&self.leaf, &self.dry, &self.full.leaf] {
-            if !(0..=1000).contains(&c.centre) || !(0..=1000).contains(&c.square) {
-                return Err("cards: the centre and square of a cluster must be 0 to 1000".into());
+            if !(0..=1000).contains(&c.centre)
+                || !(0..=1000).contains(&c.square)
+                || !(0..=900).contains(&c.ragged)
+            {
+                return Err(
+                    "cards: the centre and square of a cluster must be 0 to 1000, ragged 0 to 900"
+                        .into(),
+                );
             }
         }
         for n in [&self.needle, &self.full.needle] {
@@ -185,12 +190,16 @@ impl Cards {
         for l in &self.full.looks {
             let ok = l.shade.iter().all(|s| (1..=2000).contains(s))
                 && (0..=1000).contains(&l.low)
+                && (0..=1000).contains(&l.inner)
                 && (0..=1000).contains(&l.under)
                 && (0..=2000).contains(&l.dry)
-                && l.bend.iter().all(|b| (-5000..=5000).contains(b));
+                && [l.clump, l.flat]
+                    .iter()
+                    .chain(&l.out)
+                    .all(|b| (0..=5000).contains(b));
             if !ok {
                 return Err(format!(
-                    "cards.full.looks `{}`: shade 1 to 2000, low and under 0 to 1000, dry 0 to 2000, bend -5000 to 5000",
+                    "cards.full.looks `{}`: shade 1 to 2000, inner, low and under 0 to 1000, dry 0 to 2000, out, clump and flat 0 to 5000",
                     l.stem
                 ));
             }
@@ -213,7 +222,7 @@ impl Cards {
         self.sway.iter().find(|s| stem_matches(&s.stem, stem))
     }
 
-    /// The look of level 1 and 2 of a stem.
+    /// The look of the cards of a stem.
     pub fn full_look_of(&self, stem: &str) -> Option<&FullLook> {
         self.full.looks.iter().find(|l| stem_matches(&l.stem, stem))
     }
@@ -292,6 +301,9 @@ fn isqrt(v: i64) -> i32 {
     crate::paint::charts::isqrt(i128::from(v.max(0))) as i32
 }
 
+/// How many random radii the outline of a [`Cluster::ragged`] picture runs through.
+const BAYS: i32 = 9;
+
 /// A leaf cluster in a cell of `side` texels; of a thousand leaves, `dry.0` have the colours of the cluster `dry.1`.
 fn cluster(cv: &mut Canvas, k: &Cluster, dry: (i32, &Cluster), pad: i32, seed: u32) {
     let s = cv.side;
@@ -327,6 +339,14 @@ fn cluster(cv: &mut Canvas, k: &Cluster, dry: (i32, &Cluster), pad: i32, seed: u
         // Pushed out towards the box of the ellipse by the larger of the two shares of the direction.
         let larger = cos64(a).abs().max(sin64(a).abs());
         let push = 1000 + (16384 * 1000 / larger - 1000) * k.square / 1000;
+        // Bays in the outline: its radius goes from one of `BAYS` random values round the picture to the next.
+        let push = if k.ragged > 0 {
+            let (bay, part) = (a * BAYS / 64, a * BAYS % 64);
+            let cut = |b: i32| hm(seed + 20, (b % BAYS) as u32) * k.ragged / 1000;
+            push * (1000 - cut(bay) + (cut(bay) - cut(bay + 1)) * part / 64) / 1000
+        } else {
+            push
+        };
         let p = [
             centre[0] + scale(rx, cos64(a)) * rr / 1000 * push / 1000,
             centre[1] + scale(ry, sin64(a)) * rr / 1000 * push / 1000,
