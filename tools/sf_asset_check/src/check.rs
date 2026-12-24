@@ -860,7 +860,10 @@ impl Run {
                 }
                 continue;
             }
-            let bridge = self.name.as_ref().is_some_and(|n| n.role.starts_with("bridge"));
+            let bridge = self
+                .name
+                .as_ref()
+                .is_some_and(|n| n.role.starts_with("bridge"));
             if bridge {
                 if g.min.y < -BRIDGE_DEPTH {
                     self.report.fail(

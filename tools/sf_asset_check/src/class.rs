@@ -333,6 +333,21 @@ mod tests {
     }
 
     #[test]
+    fn the_parts_of_the_bridge_kit_are_decor() {
+        let d = defs();
+        for role in [
+            "bridge_side",
+            "bridge_side_corner_outer",
+            "bridge_float_end",
+            "bridge_ramp_cheek",
+        ] {
+            let c = classify(role, &d).unwrap_or_else(|e| panic!("{role}: {e}"));
+            assert_eq!(c.class, Class::Decor, "{role}");
+        }
+        assert!(classify("bridgeside", &d).is_err());
+    }
+
+    #[test]
     fn fences_cliff_edges_and_rubble_heaps_are_decor() {
         let d = defs();
         for role in [
