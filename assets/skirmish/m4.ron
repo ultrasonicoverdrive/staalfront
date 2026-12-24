@@ -1,0 +1,6 @@
+// A map of the setup screen of "Match against the computer" (WP15.1b-2): see `m1.ron` in this folder.
+(
+    match_file: "m4_ai",
+    name: "Three Passes",
+    order: 40,
+)

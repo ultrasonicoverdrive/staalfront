@@ -17,7 +17,7 @@ rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
 ## What the player gets
 
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
-  `assets/matches/m1.ron`, a static opponent), **Match against the computer** (`m1_ai`, WP9.4c), **Computer level: Normal**
+  `assets/matches/m1.ron`, a static opponent), **Match against the computer** (WP9.4c; since WP15.1b-2 it opens the setup screen, "The map choice" below), **Computer level: Normal**
   (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (eight buttons). Behind it stands the sandbox,
   held at its first tick.
 * **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load game** (the list of saved games; WP13.3b-1 replaced
@@ -98,14 +98,90 @@ a paused one on a real `Runner` (sandbox).
 The level button of the start menu (`Item::CycleAiLevel`) goes to the next level of `assets/config/ai_levels.ron` on each click,
 wraps from the last to the first, and is saved at once (`Change::AiLevel`: written to the settings file, nothing else to
 apply). The words are `menu_look.ron` (`start_ai_match`, `ai_level` with a `{level}` place, `ai_level_names`); `MenuLook::check`
-refuses a file whose names are not exactly the shipped levels. `Item::StartAiMatch` closes the menu and gives
-`Outcome::StartAiMatch { level }` with the level the button showed; the runner plays `m1_ai` at that level
-(`Runner::begin(Some(Scene::Match), Some(level))`, the same path `--match m1_ai --ai LEVEL` takes through `match_scene`). A scene
+refuses a file whose names are not exactly the shipped levels. Until WP15.1b-2 `Item::StartAiMatch` closed the menu and gave
+`Outcome::StartAiMatch { level }`, the runner played `m1_ai` at that level
+(`Runner::begin(Some(Scene::Match), Some(level))`, the same path `--match m1_ai --ai LEVEL` takes through `match_scene`); the outcome and
+that path stay (the tests start it), the menu's button now opens the setup screen (below), whose Start gives the same thing for the chosen map. A scene
 nobody has played is reused only when it is already that match at that level. The settings field is `ai_level` (absent =
 default Normal; an unknown name reads as Normal). Since WP9.4b-2 the cycle is Easy, Normal, Hard, Unfair (`menu_look.ron`
 `ai_level_names` names all four, checked against `ai_levels.ron`). Rules and the command line: `ai.md`, "Choosing the level in the game".
 Tests: `the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_starts_the_match`,
 `the_start_menu_starts_the_match_against_the_computer_at_the_chosen_level`; picture: `docs/screenshots/wp9.4c/`.
+
+## The map choice (WP15.1b-2)
+
+**Built and tested in phase 2 (filtered tests of `sf_game`, mutations below, pictures in `docs/screenshots/wp15.1b-2/`). `scripts/menus_e2e.py` walks through this screen (Back, Choose, Start), but it was not run since: it
+needs Linux, Xvfb and lavapipe and is in no CI workflow. Its click positions are checked against the layout by
+`the_clicks_of_the_end_to_end_script_meet_their_buttons`.**
+
+**What the player gets.** "Match against the computer" on the start menu opens the setup screen (`Screen::Skirmish`, a `Kind::List`
+screen with the load list's widgets and panel): a line **Computer level** with the same button as the start menu's (same
+setting, `Change::AiLevel`), a row for each map (its name, "96 x 96, 2 players" as plain text and a **Choose** button; the chosen map has the
+lit plate of the HUD's active tab (`ButtonState::Lit`: brackets at the corners and the underline), its button says **Chosen** and its name is in the
+heading colour), **Start** and **Back**; beside the rows a small picture of the chosen map. Esc and Back go
+back one level (to the start menu); Start closes the menu and plays the map. The start menu keeps its own level button for now
+(both change the one setting); retiring it is a later decision.
+
+**Where the list comes from.** `assets/skirmish/*.ron`, one listing file for each map (`sf_game::map_list::MapListing`:
+`match_file`, the bare match name as `--match` takes it; `name`, what the player reads; `order`, a sort number). A match with no
+listing is never shown, whatever it is called: the test, duel, demo and bench matches (`m1`, `m1_duel`, `m2_duel`, `m1_props`,
+`props_demo`) have none. A new map is added by its listing file and nothing else (its match file and map are the ones it names).
+The list is sorted by `order`, then by the listing file's name. `read_list` reads the folder once, when the screen opens
+(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`) are our own
+plain descriptions.
+
+**What a row shows.** The size and the number of seats come from the match file and its map, not from the listing. Each listed
+match is checked as the game starts it: the match file reads, its map loads, `matchplay::check` passes for the local player
+(player 0, the human at the keyboard), some seat has a computer controller, and the props file the match names, if any, reads and fits
+the map (`matchplay::prop_rules`, the same function the start uses). A listing that fails any of that, or a listing file
+that does not parse (also one with a path or an extension in `match_file`, an empty name or an unknown field), is a **row that cannot be
+started**: its line says "This map cannot be played" (no reason, no path: the reason names files of the player's computer and goes to the log),
+it has no Choose button, a click on its index does nothing, and a line with the reason is
+written to stderr (`a_map_that_cannot_be_played_has_no_button_and_start_is_off_when_none_can`: no `/`, `\\` or `:` in what the menu shows). Nothing crashes the menu. If no row can be played, Start is greyed out and the notice line says so. A missing or
+empty `assets/skirmish/` is an empty list ("No maps are listed").
+
+**What is chosen.** The map last chosen is saved at once (`Settings::skirmish_map`, the listing's file name without `.ron`;
+`Change::SkirmishMap`, written like the level; a file without it loads as "never chosen"). The chosen row is that one if it is listed and
+can be played, else the first row that can be played. The computer level is the existing `ai_level` setting, so the last level is
+remembered too (it was already).
+
+**What Start does.** `Outcome::StartSkirmish { map, level }` makes `Runner::begin_with(Scene::Match, Some(level), Some(<the row's match file>))`:
+the options are exactly those of `--match <file> --ai <level>` (`options.match_file = Some(Some(<file>))`, `options.ai_level`), so
+the game, its record and its saves are the same, and a restart keeps the map and the level. A scene nobody has played is reused
+only when it already is that file at that level. A match that cannot be built goes back to the start menu, which says "This map cannot be played"; the reason is a
+line on stderr (`a_start_that_fails_says_so_on_the_start_menu`).
+
+**The picture.** The radar's own picture of the ground (`sf_ui::Ui::map_picture`: the same painter, terrain kinds and colours as the HUD's
+map, no fog, no ore amounts), a texel a pixel, drawn as one quad from a texture of its own. It is painted when another map is chosen or its
+size or the scale changes, not per frame, and the texture is freed by the first frame that does not draw it
+(`a_map_picture_is_painted_once_and_freed_when_it_is_not_drawn`). No image file. On it stands a square at the first object of each
+player, in the colour of that player's dots on the radar (`hud::dot_color`, so the colour-blind set of the settings counts here too), and
+the word **You** centred just below the player's own (above it at the bottom edge), so that the colour is not the only sign. Below the picture stands the map's name when the window is high enough for the
+panel with that line (`Layout::preview_caption`; the panel grows by one line, else the line is left out:
+`the_map_name_stands_under_the_picture_only_where_there_is_room`). The picture is shown only where the window has `preview.min_rows` rows of
+room and two columns of the key list (`menu_view::fit`), because the panel is otherwise too narrow; there the rows keep the whole width.
+
+**Room for many maps.** The rows that fit the window (`fit.rows`, at least 3) are shared out: the level takes one, and when the maps do
+not all fit a page row (Previous, Next, "Page n of m") takes one more and the maps go on pages of the rest, as the key list does. The panel keeps
+its height from page to page. The first page shown is the one with the chosen map. Ten maps need at most ten pages at the smallest fit and one page from 11
+rows (`ten_maps_are_all_reachable_by_pages_at_any_height`, `ten_maps_fit_every_window_and_scale_with_a_button_for_each`).
+**Known gap (expected, not drawn or measured):** like the load list, the screen cannot make the window higher than it is: at 800x480 and UI scale 2.0 the panel
+(title, level, one map, page row, footer) is expected to be higher than the window; the test allows that case as the other menus' tests do (scale 2.0 below 1080 px high) and checks only
+that nothing sticks out sideways and every map is still on a page. A size line that is wider than its cell is cut short with "..."; it does not run
+under the button.
+
+**All words and numbers** are the `skirmish` block of `menu_look.ron` (words, the row's label width and weights, the picture's
+size, minimum rows, marks, word, colours), checked when it parses (`check_skirmish`) and pinned by `the_setup_screen_block_is_pinned_and_checked`.
+The one engine constant in code: the folder name `skirmish` under assets.
+
+**Tests** (run, filtered `sf_game` lib: 314 passed; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
+appears by its listing only; sort order; a broken listing or match is a row that cannot start, nine cases; empty folder; a broken props file; the picture of each shipped map is its own ground with its start places);
+`menu/tests.rs` (the screen's model, the default choice, a remembered map gone or broken, a broken row has no button, an empty list, Start only on the screen, Back and Esc, the level, ten maps by pages, the picture only where it fits);
+`menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, covering no ore cell on the five shipped maps, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
+`runner/map_choice_tests.rs` (**Start equals `--match <file> --ai <level>`: options and checksum at tick 40, every listed map at easy and unfair**; the pristine scene; the whole way by clicks with the setting saved at once; a start for a row that is gone starts nothing).
+
+**Not done, on purpose:** credits, keyboard focus, the backdrop, motion and sound of the menu plan's package 3 (`11.17c-menu-flow`); a faction choice; the number of
+players or start places chosen by the player; a map picture that shows ore amounts or props; scrolling with a wheel.
 
 ## Restart and the choice of a scene
 
