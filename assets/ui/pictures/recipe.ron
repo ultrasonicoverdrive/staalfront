@@ -31,26 +31,26 @@
 //   saturation_pct  saturation kept by the post step
 //   rim             a dark line one pixel out from the model's edge, so it reads on any well
 //   shadow          a soft ellipse under the model's lowest point
-//   ground          what the model stands on (WP11.17m-1): `haze` at the top, `earth` from `from_pct` to
-//                   `to_pct` of the height, `foot` at the lower edge; brighter in a pool of light round
-//                   `pool_at_pct` (`pool_radius_pct`; from `pool_low_pct` outside to `pool_high_pct` in the
-//                   middle); `grain`: two layers of soft spots, (size in pixels, grey levels), from `grain_from_pct`
-//                   of the height down
+//   scene           what stands behind and under the model (WP11.17m-4; every field: `sf_data::pictures::Scene`): the
+//                   colours of each side; `horizons_pct` and `suns_pct` (from the left, over the horizon): three of
+//                   each, the seed of a card chooses; clouds, hills, trees, mist; `grain` and `tracks` of the ground;
+//                   `afloat`: the roles that lie on the sea, with the pixels of each under water; `hull`: foam and
+//                   mirror image; a pool of light round `pool_at_pct`; `seed` changes them all
 //   thrown          the shadow the model throws: its own outline, soft (`blur_px`), moved right and down
 //   grade           the light of the picture: `key_pct` in the upper left corner to `key_far_pct` in the lower
 //                   right one, times `gain_pct` per channel; `sharpen_pct` of the local contrast added
 (
-    version: 3,
+    version: 5,
     light: "day",
-    sun_direction_pct: (-30, -80, 60),
-    exposure_pct: 180,
+    sun_direction_pct: (-80, -66, -14),
+    exposure_pct: 190, ambient_pct: 62,
     yaw_deg: -40,
-    pitch_deg: 32,
+    pitch_deg: 22,
     supersample: 4,
     sizes: [(240, 176)],
     fill_pct: 92,
     raise_pct: 5,
-    infantry_top_pct: 58,
+    infantry_top_pct: 50,
     whole: ["heavy_gun_team"],
     glyph_pct: 26,
     glyph_up_pct: 30,
@@ -60,12 +60,34 @@
     saturation_pct: 76,
     rim: (color: (14, 14, 12), alpha_pct: 55),
     shadow: (color: (0, 0, 0), alpha_pct: 40, width_pct: 90, height_pct: 10),
-    ground: (
-        haze: (86, 90, 82), earth: (112, 110, 92), foot: (74, 70, 54),
-        from_pct: 18, to_pct: 48,
-        pool_at_pct: (50, 60), pool_radius_pct: (42, 34), pool_low_pct: 78, pool_high_pct: 150,
-        grain: ((18, 13), (6, 9)), grain_from_pct: 25, seed: 1911,
+    back_light: (direction_pct: (80, -40, 50), color_pct: (70, 90, 120)),
+    scene: (
+        meridian: (
+            top: (74, 84, 90), low: (204, 172, 124), glow: (70, 48, 18),
+            far: (118, 110, 92), near: (70, 68, 52),
+            earth: (146, 124, 86), foot: (76, 62, 42),
+            sea: (112, 122, 112), deep: (34, 50, 52),
+            gain_pct: (126, 115, 97),
+        ),
+        veyran: (
+            top: (62, 78, 94), low: (182, 184, 174), glow: (60, 50, 32),
+            far: (98, 108, 114), near: (52, 60, 60),
+            earth: (124, 122, 106), foot: (62, 62, 54),
+            sea: (106, 122, 126), deep: (28, 46, 58),
+            gain_pct: (114, 115, 114),
+        ),
+        horizons_pct: (37, 43, 48),
+        suns_pct: ((6, 6), (22, 6), (36, 8)), glow_radius_pct: (30, 24),
+        clouds: ((70, 14, 14), (24, 6, 8)),
+        far: (over_pct: 1, rise_pct: 24, cell_px: 86),
+        near: (over_pct: 0, rise_pct: 12, cell_px: 70),
+        trees_px: (8, 15), mist_pct: 45,
+        grain: ((26, 16), (7, 12)), tracks: 26,
+        afloat: [("gunboat", 4), ("light_transport", 18), ("amphibious_transport", 18)], waves: 34,
+        hull: (foam_px: 7, foam_pct: 64, tuft_px: (7, 3), mirror_px: 34, mirror_pct: 88),
+        pool_at_pct: (46, 70), pool_radius_pct: (44, 28), pool_low_pct: 84, pool_high_pct: 145,
+        vignette_pct: 40, seed: 1911,
     ),
-    thrown: (blur_px: 6, right_px: 8, down_px: 6, alpha_pct: 55),
-    grade: (key_pct: 112, key_far_pct: 82, gain_pct: (116, 113, 106), sharpen_pct: 60),
+    thrown: (blur_px: 2, flat_pct: 34, lean_pct: 60, alpha_pct: 62, contact_px: 12, contact_pct: 80),
+    grade: (key_pct: 112, key_far_pct: 82, sharpen_pct: 60),
 )

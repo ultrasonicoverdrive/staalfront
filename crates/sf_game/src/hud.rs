@@ -31,8 +31,6 @@ use crate::hud_material::{FACE, framed_block, measure, shipped as material};
 use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
-/// Longest side of the baked minimap image in pixels.
-const MINIMAP_BAKE_SIDE: u32 = 256;
 /// Rows the game's UI atlas is given up front (WP11.17g): with the fixed width 1024 a square of
 /// 4 MiB that holds the glyphs, the skin, the grain, the cursors and the minimap's slot; the build
 /// pictures have a texture array of their own. An engine constant (a texture size, not a look);
@@ -128,6 +126,8 @@ pub struct HudStats {
     pub units: Option<u32>,
     /// The alert that stands now ([`crate::alerts`]).
     pub alert: Option<String>,
+    /// The time the radar's beam goes by, in milliseconds; `None` = no beam ("reduce motion").
+    pub sweep_ms: Option<u64>,
     /// The control groups; `None` where nobody plays.
     pub groups: Option<crate::hud_mounts::GroupCells>,
 }
@@ -163,6 +163,8 @@ pub struct Hud {
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
     world_scale: f32,
+    /// Which mission lines of the last frame the panel cut ([`crate::mission_notes::Drawn::cut`]).
+    mission_cut: u32,
     /// The blocks of the last frame.
     layout: Option<HudLayout>,
     /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
@@ -223,13 +225,16 @@ impl Hud {
         // One 1024 x 1024 atlas for the whole HUD from the start (WP11.17g), the minimap's slot
         // taken first: at the usual sizes it never grows, so its texture is made once (`ATLAS_ROWS`).
         ui.reserve_atlas_height(ATLAS_ROWS);
-        ui.reserve_minimap(MINIMAP_BAKE_SIDE);
+        if !ui.reserve_minimap(sf_ui::MOST_SIDE) || !ui.reserve_marks() {
+            eprintln!("sf_game: the UI atlas has no room for the map");
+        }
         if !ui.set_grain(&material().grain) {
             eprintln!("sf_game: the UI atlas has no room for the grain of the plates");
         }
         if !ui.set_rings(&crate::selection_view::ring_look()) {
             eprintln!("sf_game: the UI atlas has no room for the selection rings");
         }
+        ui.keep_atlas();
         Self {
             ui,
             gpu: None,
@@ -250,6 +255,7 @@ impl Hud {
             world_scale: 1.0,
             layout: None,
             frame_mode: FrameMode::default(),
+            mission_cut: 0,
             hidden: false,
         }
     }
@@ -318,6 +324,12 @@ impl Hud {
         self.hidden = hidden;
     }
 
+    /// Which mission lines the last frame could not show whole because the panel of what is selected stands
+    /// under them ([`crate::mission_notes::Drawn::cut`]).
+    pub fn mission_cut(&self) -> u32 {
+        self.mission_cut
+    }
+
     /// Whether `--no-hud` is on: nothing of [`HudStats`] is drawn.
     pub fn is_hidden(&self) -> bool {
         self.hidden
@@ -355,12 +367,10 @@ impl Hud {
         Self::dot_color(&self.dots, owner)
     }
 
-    /// Bake the minimap again, for another map (a new scene, WP11.5a).
+    /// The minimap of another map (a new scene, WP11.5a). The next frame paints it.
     pub fn rebake_minimap(&mut self, renderer: &Renderer, map: &Map) {
         if self.gpu.is_some() {
-            let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-            self.set_minimap_image(&minimap);
-            self.minimap = Some(minimap);
+            self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
         } else {
             self.attach(renderer, map);
         }
@@ -371,51 +381,25 @@ impl Hud {
         std::mem::take(&mut self.menu_actions)
     }
 
-    /// Create the GPU side and bake the minimap of `map`.
+    /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
         let gpu = &renderer.gpu();
-        let ui_gpu = UiRenderer::new(&gpu.device, renderer.color_format());
-        let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-        self.set_minimap_image(&minimap);
-        self.gpu = Some(ui_gpu);
-        self.minimap = Some(minimap);
+        self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
+        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
-    /// Write the minimap image into its atlas slot (WP11.17g: the renderer uploads only that slot;
-    /// there is no minimap texture). A full atlas is said once on the error stream; the minimap
-    /// then shows only its bed, the dots and the frame.
-    fn set_minimap_image(&mut self, minimap: &Minimap) {
-        if !self.ui.set_minimap_image(minimap.image()) {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
+    /// How much ore single cells of the minimap hold (WP7.1), `(x, y, 0 to 1)`.
+    pub fn set_minimap_ore(&mut self, cells: &[(u32, u32, f32)]) {
+        if let Some(minimap) = &mut self.minimap {
+            minimap.set_ore(cells);
         }
     }
 
-    /// Repaint single cells of the minimap (the ore a cell still holds, WP7.1) and upload the
-    /// image again if any pixel changed.
-    pub fn paint_minimap(&mut self, renderer: &Renderer, map: &Map, cells: &[(u32, u32, [u8; 3])]) {
-        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
-        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
-            && minimap.paint_cells(map, cells) > 0
-            && !self.ui.set_minimap_image(minimap.image())
-        {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
-        }
-    }
-
-    /// Lays the fog of war over the minimap, or takes it off (`None`), and uploads the image when it
-    /// changed (WP8.4). Call when the snapshot's fog version changed, not every frame.
-    pub fn set_minimap_fog(
-        &mut self,
-        renderer: &Renderer,
-        map: &Map,
-        fog: Option<(&[u8], sf_ui::MinimapFog)>,
-    ) {
-        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
-        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
-            && minimap.set_fog(map, fog)
-            && !self.ui.set_minimap_image(minimap.image())
-        {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
+    /// Lays the fog of war over the minimap, or takes it off (`None`) (WP8.4). Call when the snapshot's
+    /// fog version changed, not every frame.
+    pub fn set_minimap_fog(&mut self, states: Option<&[u8]>) {
+        if let Some(minimap) = &mut self.minimap {
+            minimap.set_fog(states);
         }
     }
 
@@ -472,6 +456,7 @@ impl Hud {
         );
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
         let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
+        self.mission_cut = 0;
         if self.hidden {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
@@ -496,11 +481,15 @@ impl Hud {
         let ui = &mut self.ui;
         // While the slot shows a readout, the mission lines over it leave it room for two rows.
         let readout = stats.selected > 0 || stats.inspecting || !stats.production.is_empty();
+        // The panel of what is selected keeps its whole place: the message is cut to its first row for it.
         let max_bottom = hud
             .selection_slot
             .filter(|s| readout && hud.mission.x < s.right() && s.x < hud.mission.right())
             .map(|s| {
                 let gutter = f32::from(hud_layout::shipped_look().gutter_px) * hud.scale;
+                if stats.panel.is_some() {
+                    return s.y - gutter;
+                }
                 let two = crate::production_view::rows_height(
                     2,
                     crate::production_view::shipped_look(),
@@ -516,7 +505,8 @@ impl Hud {
             &PlateSizes::of(&hud.metrics.mission, hud.scale),
             max_bottom,
         );
-        self.draw_panels(&input, &stats, &hud, mission);
+        self.mission_cut = mission.cut;
+        self.draw_panels(&input, &stats, &hud, mission.at);
         let ui = &mut self.ui;
         let mut menu_actions = Vec::new();
         if crate::match_view::draw_result(ui, stats.result, crate::commands::LOCAL_PLAYER)
@@ -535,7 +525,7 @@ impl Hud {
         // The map block, bottom left: the control groups mounted on it, the map in its well with the dots
         // toggle over its corner, and the power gauge.
         self.group_click = None;
-        if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
+        if let (Some(minimap), Some(block)) = (&mut self.minimap, hud.minimap) {
             let m = material();
             if let Some(cells) = &stats.groups {
                 self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
@@ -561,27 +551,36 @@ impl Hud {
             let map = minimap.map_size();
             let fov = fov_polygon(camera, (width as f32, height as f32), map);
             let palette = &self.dots;
-            let ghost_dot = crate::fog_view::shipped_look().ghost_dot;
-            let ghost_dot = Color(ghost_dot.0, ghost_dot.1, ghost_dot.2, 255);
+            let radar = crate::radar_look::shipped();
             // Only what the local player sees, and the ghosts of structures it saw (WP8.4).
-            let dots = self.show_dots.then(|| {
-                crate::fog_view::minimap_dots(snap, ghosts).map(move |(pos, dot)| {
-                    let [x, z] = vec2_cells_to_metres(pos);
-                    let color = match dot {
-                        crate::fog_view::Dot::Owner(o) => Self::dot_color(palette, o),
-                        crate::fog_view::Dot::Ghost => ghost_dot,
-                    };
-                    ((x, z), color)
+            let marks = self.show_dots.then(|| {
+                let marks = crate::fog_view::map_marks(snap, ghosts, radar.marks.large_cells);
+                marks.map(move |m| {
+                    let [x, z] = vec2_cells_to_metres(m.pos);
+                    sf_ui::Mark {
+                        at: (x, z),
+                        kind: m.kind,
+                        side: m.side,
+                        color: match m.owner {
+                            Some(owner) => Self::dot_color(palette, owner),
+                            None => radar.marks.ghost,
+                        },
+                    }
                 })
             });
             let line = hud.scale.round().max(1.0);
             let clicked = ui.minimap_in(
                 minimap,
+                radar,
                 "minimap",
                 block.map,
                 block.map.inset(line),
-                Some(&fov),
-                dots.into_iter().flatten(),
+                sf_ui::MapShow {
+                    fov: &fov,
+                    marks: marks.into_iter().flatten(),
+                    sweep: stats.sweep_ms.map(|ms| radar.sweep.turn(ms)),
+                    compact: hud.compact,
+                },
             );
             ui.painted(block.map, &m.map_edge, Cut::None);
             let power = stats.sidebar.as_ref().and_then(|s| s.power);
@@ -592,9 +591,10 @@ impl Hud {
                 (false, false) => (&m.button, m.ink.bone),
             };
             ui.painted(block.toggle, look, Cut::None);
-            let px = f32::from(hud.metrics.minimap.toggle_text_px) * hud.scale;
-            let label = &hud_layout::shipped_look().words.dots;
-            crate::hud_material::write_in(ui, block.toggle, label, px, ink);
+            let sign = f32::from(hud.metrics.minimap.toggle_sign_px) * hud.scale;
+            let (tx, ty) = block.toggle.center();
+            let at = Rect::new(tx - sign * 0.5, ty - sign * 0.5, sign, sign);
+            ui.sign(sf_ui::Sign::Marks, at, ink);
             if let Some((x, z)) = clicked {
                 // A click puts the spot in the middle of the part of the window the player plays in,
                 // not under the deck.
@@ -602,6 +602,14 @@ impl Hud {
                 camera.set_focus(hud_layout::focus_for(camera, target, hud.play, hud.window));
             }
         }
+        if let Some(block) = hud.minimap.filter(|_| self.minimap.is_some())
+            && input
+                .cursor
+                .is_some_and(|(x, y)| block.toggle.contains(x, y))
+        {
+            crate::hud_mounts::toggle_tip(&mut self.ui, &hud, &block, self.show_dots);
+        }
+        let ui = &mut self.ui;
         // The menu over everything (WP11.5a), with the real pointer.
         ui.set_frame_scale(ui_scale);
         menu_actions.extend(crate::menu_view::finish_frame(ui, real, menu));
@@ -724,10 +732,8 @@ impl Hud {
 
     /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
     #[cfg(test)]
-    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map, side: u32) {
-        let minimap = Minimap::bake(map, side);
-        self.set_minimap_image(&minimap);
-        self.minimap = Some(minimap);
+    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map) {
+        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
     /// Sets the sidebar's tab and scroll (the tests put it somewhere before a restart).
@@ -803,7 +809,9 @@ impl Hud {
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
     pub fn load_cursors(&mut self, dir: &Path) -> Result<sf_ui::CursorSet, sf_ui::CursorError> {
-        sf_ui::CursorSet::load(dir, self.ui.atlas_mut())
+        let set = sf_ui::CursorSet::load(dir, self.ui.atlas_mut());
+        self.ui.keep_atlas();
+        set
     }
 
     /// Draws cursor `index` of `set` with its hotspot at `at` (physical
@@ -1011,7 +1019,7 @@ mod tests {
     fn hud_with_minimap() -> Hud {
         let mut hud = Hud::new(&assets());
         let map = sf_data::map::generate::generate(64, 64, 1);
-        hud.bake_minimap_for_test(&map, 64);
+        hud.bake_minimap_for_test(&map);
         hud
     }
 
@@ -1109,7 +1117,7 @@ mod tests {
         let slot = hud.ui.minimap_slot().expect("the minimap's slot is taken");
         assert_eq!(
             (slot.w, slot.h),
-            (MINIMAP_BAKE_SIDE + 2, MINIMAP_BAKE_SIDE + 2)
+            (sf_ui::MOST_SIDE + 2, sf_ui::MOST_SIDE + 2)
         );
     }
 
@@ -1210,6 +1218,56 @@ mod tests {
             }
         }
         assert_eq!(hud.ui.pictures().revision(), revision);
+    }
+
+    /// The signs, the map and its marks find room after every window and scale a player can go through: a sign
+    /// without room is not drawn and nobody hears of it.
+    #[test]
+    fn the_atlas_has_room_after_many_windows_and_scales() {
+        let mut hud = hud_with_minimap();
+        let mut most = 0;
+        for round in 0..2 {
+            #[rustfmt::skip]
+            let sizes = [
+                (1280, 720), (1366, 768), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080),
+                (1920, 1200), (2560, 1080), (2560, 1440), (3440, 1440), (3840, 2160),
+            ];
+            for (w, h) in sizes {
+                for scale in [1.0f32, 1.25, 1.5, 2.0] {
+                    hud.set_user_scale(scale);
+                    run(&mut hud, (w, h), 1.0, UiInput::default(), full_stats());
+                    let what = format!("round {round}, {w} x {h}, scale {scale}");
+                    assert_eq!(hud.ui.dropped_glyphs(), 0, "{what}");
+                    assert_eq!(hud.ui.dropped_signs(), 0, "{what}");
+                    most = most.max(hud.ui.atlas().used_rows());
+                }
+            }
+        }
+        // A window dragged from small to large: one scale after another.
+        for h in (720..2160).step_by(16) {
+            run(
+                &mut hud,
+                (h * 16 / 9, h),
+                1.0,
+                UiInput::default(),
+                full_stats(),
+            );
+            assert_eq!(
+                (hud.ui.dropped_glyphs(), hud.ui.dropped_signs()),
+                (0, 0),
+                "{h}"
+            );
+            most = most.max(hud.ui.atlas().used_rows());
+        }
+        assert_eq!(
+            hud.ui.atlas().height(),
+            ATLAS_ROWS,
+            "its texture is made once"
+        );
+        println!(
+            "most rows of the atlas in use: {most} of {}",
+            hud.ui.atlas().height()
+        );
     }
 
     /// The HUD's own scale (WP11.17m-1): it grows with the window's height, so 2560 x 1440 shows what
@@ -1689,7 +1747,7 @@ mod tests {
             assert_eq!(map.map.w, map.map.h);
             assert!(map.map.h > 0.9 * map.block.h);
             let over: Vec<_> = texts_in(&hud, map.map);
-            assert_eq!(over.len(), 1, "the toggle's word alone: {over:?}");
+            assert_eq!(over.len(), 0, "the toggle is a sign: {over:?}");
         }
     }
 
@@ -1797,7 +1855,7 @@ mod tests {
         run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
         let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
         // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
-        for word in ["first of 3 selected", "game saved", "dots", "structures"] {
+        for word in ["first of 3 selected", "game saved", "structures"] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
         assert!(said.iter().any(|t| t.starts_with("time: ")), "the tooltip");
@@ -2131,6 +2189,38 @@ mod tests {
         assert!(!hud.show_dots, "a click on the toggle turns the dots off");
         let beside = (toggle.right() + 30.0, toggle.bottom() + 30.0);
         assert_ne!(focus(&mut hud, press_at(beside)), at_rest);
+    }
+
+    /// The toggle's tooltip says what a click would do, stands over the block (so it covers nothing of the
+    /// map) and inside the window, and only shows while the pointer is on the toggle.
+    #[test]
+    fn the_toggle_says_what_it_does() {
+        let words = &crate::hud_layout::shipped_look().words;
+        for (size, dpi) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1366, 768), 2.0)] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let said = |hud: &Hud, word: &str| hud.ui.texts().find(|t| t.0 == word).map(|t| t.1);
+            run(&mut hud, size, dpi, UiInput::default(), full_stats());
+            assert_eq!(said(&hud, &words.marks_hide), None);
+            let block = hud.layout().unwrap().minimap.unwrap();
+            let on = UiInput {
+                cursor: Some(block.toggle.center()),
+                ..UiInput::default()
+            };
+            for (shown, word) in [(true, &words.marks_hide), (false, &words.marks_show)] {
+                hud.show_dots = shown;
+                run(&mut hud, size, dpi, on, full_stats());
+                let at = said(&hud, word).unwrap_or_else(|| panic!("{size:?}: {word}"));
+                assert!(
+                    at.bottom() <= block.groups.y && at.y >= 0.0,
+                    "{size:?}: {at:?}"
+                );
+                assert!(
+                    at.x >= 0.0 && at.right() <= size.0 as f32,
+                    "{size:?}: {at:?}"
+                );
+            }
+        }
     }
 
     /// The notice strip: every line of it, however long, is drawn, and stays between the two top
@@ -2560,6 +2650,79 @@ mod tests {
                 "{size:?}: {readout_rows} rows of readout"
             );
         }
+    }
+
+    /// S1 of the review of #319: in a small window at UI scale 2 an alert and a message of three rows stand
+    /// over the panel of what is selected. The message gives way, not the panel: it keeps one row, and the
+    /// panel its height but for the pixels of rounding.
+    #[test]
+    fn a_message_gives_way_to_the_panel_during_an_attack() {
+        let message = ["hold the bridge"; 9].join(" ");
+        for size in [(1366, 768), (1280, 720), (1536, 864)] {
+            for (name, panel) in [
+                ("one", Panel::One(one("light tank", Some((90, 100)), None))),
+                ("factory", factory(3)),
+            ] {
+                let drawn = |alert: bool, lines: usize| {
+                    let mut hud = hud_with_minimap();
+                    hud.ui.record_texts();
+                    hud.set_user_scale(2.0);
+                    let stats = HudStats {
+                        selected: 1,
+                        panel: Some(panel.clone()),
+                        production: if name == "factory" {
+                            foot_lines()
+                        } else {
+                            Vec::new()
+                        },
+                        alert: alert.then(|| "base under attack".to_owned()),
+                        mission_lines: vec![message.clone(); lines],
+                        ..sidebar_stats()
+                    };
+                    run(&mut hud, size, 1.0, UiInput::default(), stats);
+                    let slot = hud.layout().unwrap().selection_slot.unwrap();
+                    let looks = hud.ui.boxes_of(&material().block);
+                    let own = looks
+                        .into_iter()
+                        .find(|b| b.bottom() == slot.bottom() && b.x == slot.x);
+                    let rows = hud.ui.texts().filter(|t| t.0.starts_with("hold")).count();
+                    (own, rows)
+                };
+                let (calm, _) = drawn(false, 0);
+                let calm = calm.unwrap_or_else(|| panic!("{size:?} {name}: no panel at all"));
+                let (attacked, rows) = drawn(true, 1);
+                println!("{size:?} {name}: {calm:?}, attacked {attacked:?}, {rows} rows");
+                let attacked =
+                    attacked.unwrap_or_else(|| panic!("{size:?} {name}: the panel went"));
+                assert_eq!(rows, 1, "{size:?} {name}");
+                assert!(
+                    attacked.h >= calm.h * 0.98,
+                    "{size:?} {name}: {attacked:?} of {calm:?}"
+                );
+            }
+        }
+    }
+
+    /// S4 of the review of #321: while the panel leaves of two messages one row, the HUD names both as cut, so
+    /// that their time stands still; without a selection, or in a large window, neither is.
+    #[test]
+    fn a_message_under_the_panel_keeps_its_time() {
+        let message = ["hold the bridge"; 9].join(" ");
+        let cut = |size, scale: f32, selected: bool| {
+            let mut hud = hud_with_minimap();
+            hud.set_user_scale(scale);
+            let stats = HudStats {
+                selected: u32::from(selected),
+                panel: selected.then(|| Panel::One(one("light tank", Some((90, 100)), None))),
+                mission_lines: vec![message.clone(); 2],
+                ..sidebar_stats()
+            };
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            hud.mission_cut()
+        };
+        assert_eq!(cut((1280, 720), 2.0, true), 0b11);
+        assert_eq!(cut((1280, 720), 2.0, false), 0);
+        assert_eq!(cut((1920, 1080), 1.0, true), 0);
     }
 
     /// F2 of the second review: a full status keeps its reason.

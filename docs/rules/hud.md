@@ -1,4 +1,4 @@
-# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1, WP11.17m-2)
+# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-4)
 
 What the player sees over the field: the map, the power, the control groups, the selection, the build deck, the credits, the time and the units, an alert, the mission text
 and the notices, and the marks round what is selected.
@@ -79,8 +79,30 @@ power; no credits, storage full. One stands at a time: a new one takes the place
 
 ## The map
 
-The map is a square as high as its block allows, with no title over it and the gauge beside it. The dots toggle stands over its upper left corner and takes the pointer there, so a click on it does not move the
-camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`).
+The map is a square as high as its block allows, with no title over it and the gauge beside it. Since WP11.17m-3 it is a **radar map**: dark teal glass with thin contour lines, drawn on purpose instead of a small
+picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_ui::RadarLook`, reloads while the game runs in a debug build); the painter is `sf_ui::radar`, the marks `sf_ui::radar_marks`.
+
+* **The ground**, one look a kind (`kinds` names the terrain types): water a clear blue area with a light shore, rock hatched, roads and bridges pale, open ground the glass alone, **ore warm orange** with bright
+  grains, fewer as the cell empties, and never grey or blue (`every_ground_is_told_apart_and_ore_is_orange`). A road runs on up to a bridge and water under it; one cell that sticks out of a shore is a swell, a channel
+  of one cell stays (`a_single_cell_on_a_shore_is_a_swell_and_a_channel_stays`). Over it a faint grid and rings.
+* **The contour lines are decoration.** Terrain has no height the player must know; the lines come from a smooth field that bends round rock and water. They are made from the whole map, so at the border of the known
+  area a line can bend a little round water or rock that was not seen yet, within two or three cells of it (`reach_cells`; about what the soft edge of the 3D view shows). The maps are fixed and the player can know them; no unit, structure or ore shows in a line.
+* **The marks** say what a thing is by shape and whose by shape **and** colour (`a_mark_says_what_a_thing_is_and_whose`, `the_shapes_differ_by_owner_and_by_kind`): own things stand square (a square for a structure, an upright
+  triangle for a vehicle, a dot for a soldier), an enemy's are turned (a diamond, a triangle on its tip, a cross). A structure is larger, one of 9 cells and more larger still, a vessel long, a soldier small. A ghost is an enemy structure's mark in the ghost's colour. Each has a dark edge, so a cluster
+  stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place;
+  two of one side and kind that would lie on each other are moved apart up to 3 pixels (`apart`, `marks_of_one_side_are_moved_apart`), which changes the drawing only: a click goes to the real place. Every pair that is really near
+  counts, whatever its place in the order, so no mark jumps when two change their order, but two that walk straight through each other change sides (`no_mark_jumps_when_two_change_their_order`); from 500 of one side and kind on they are moved less. A mark at the edge stays on the map
+  (`a_mark_at_the_edge_stays_on_the_map`).
+  (`a_map_with_partial_cells_draws_every_cell_in_its_own_place`).
+* **What the player does not know is not there.** A place never seen is the dark shroud alone: no ground, no ore, no lines but the grid (`the_shroud_shows_nothing_and_fog_dims`). What was seen once is dimmed, ore less than
+  the rest, so that it stays orange. A thing out of sight has no mark (`the_minimap_states_follow_the_snapshot_bitsets_and_the_dots_follow_what_is_seen`).
+* **The beam** turns once in 6 seconds. It is light on the glass and nothing else: drawn in the shader over the finished picture, it can only make a texel lighter, reads nothing of the match and shows nothing of the
+  shroud (`the_beam_adds_light_and_shows_nothing_of_the_shroud`); a quarter as strong over ground never seen, so that this does not look like known land. **"Reduce motion"** on the Accessibility page takes it away (`reduce_motion_stops_the_beam_of_the_map`).
+* **The camera** is a bright line with a dark one beside it and stronger corners.
+* **The toggle** in the upper left corner is a sign (a pair of marks) and hides or shows the marks; its tooltip says which, over the block, so it covers nothing of the map (`the_toggle_says_what_it_does`). It takes the pointer there, so a click
+  on it does not move the camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`). Clicks and drags on the map work as before (`minimap_input`).
+* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`); an update of 12,000 texels or more, in one part or all over the map, is painted on four threads (`fog_that_changes_all_over_is_painted_in_bands_without_a_seam`). Only the rectangle round the changed cells is uploaded
+  (`many_fog_updates_allocate_nothing_and_upload_only_what_changed`). Picture and beam are one quad of the HUD's one draw call. Cost: `docs/progress.md`, WP11.17m-3.
 
 ## The deck
 
@@ -89,11 +111,20 @@ than ten items has a scroll mark in the right margin (`a_long_tab_draws_its_scro
 
 A tile is its picture, edge to edge. A dark strip along its foot has the name, which has the whole width: every name of both factions stands there whole, in full or in the short form of `sidebar.ron`, at
 1920 x 1080, 1366 x 768 and UI scale 2 (`every_name_stands_whole_in_its_strip`). Upper right the price on a dark ground in brass; when it is more than the credits in rust **with struck coins before it**
-(left out only where the count has taken the room; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
+(`what_cannot_be_paid_always_has_the_struck_coins`: beside a wide count on a small tile they stand closer to the figures; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
 
-* **advances**: the percent lower right on the veiled picture, a whole green bar on top of the strip;
+* **is built**: a veil lies over what is still to be done and opens clockwise from the top as the hand of a clock does, with a soft glow behind its edge and no line (`hud_material.ron`, `tile_sweep`). It takes 48 % of
+  the light, so the picture stays a picture (`a_picture_under_the_veil_is_recognisable`), and lies under every text (`the_veil_covers_what_is_still_to_be_built_and_no_text`). One that waits its turn in the queue is veiled whole;
+* **advances**: the percent lower right over the veil, a whole green bar on top of the strip;
 * **low power**: a wedge pointing down before the percent, an amber bar;
-* **waits** (credits, exit, a structure): two upright strokes and the words where they fit, a bar broken into dashes.
+* **waits**: a sign and the words where they fit, a bar broken into dashes, a rusty glow. The sign says why (`every_state_has_its_own_sign`): struck coins for want of credits, a padlock when a structure it needs is gone, two upright strokes for
+  a blocked exit or a stopped factory;
+* **chosen**: a brass line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`). While one of that kind is going up the tile says how far it is instead, and only the line
+  shows that it is chosen.
+
+The price, the count, the state and "Place" each stand on a dark ground of their own and have no shadow; the inks have 4.5 : 1 on them over the lightest picture (`the_figures_read_on_the_lightest_picture`).
+
+The three bars differ in lightness too, the green the lightest and the red the darkest (`the_bars_differ_in_lightness`).
 
 The **tooltip** has the name, cost, time and the waiting reason, centred over its tile and kept between the deck's edges.
 
@@ -110,7 +141,7 @@ as every block and only as wide as its content.
   while its owner uses more than it makes (not during a sale, which a shortage does not slow). A structure that stands with nothing of this has **no line**: it is never "idle". A factory that goes up or is being
   sold has that as its status; one that is being repaired or short of power has a line more, in the text readout too. Idle is said of a factory with an empty queue only: it can be put to work.
   **Not shown:** that a tower is firing. The snapshot has no target or shot of a structure (its order is always `Idle`), only the projectiles in flight, which would make the word flicker.
-* **A factory.** Its status, the queue (the front item large with its percent and bar, the others small, "+N" in the last place when they do not all fit:
+* **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
@@ -119,6 +150,8 @@ as every block and only as wide as its content.
   1366 x 768 and 1920 x 1080, with the longest names too; at 1280 x 720 the slot is 264 px and the picture may go first (`the_picture_does_not_grow_at_the_cost_of_the_price`).
 * **Mission text over the slot.** While something is selected and the selection stands over the map, the mission text is cut so that the slot keeps two rows: the oldest messages go first, a last one that is still too tall
   ends in "...", one row always stays (`six_rows_of_mission_text_leave_the_readout_two_rows`).
+  When the panel stands there, the message is cut to one row, so the panel keeps its height during an attack too (`a_message_gives_way_to_the_panel_during_an_attack`).
+  The time of a message that is cut or left out for the panel stands still, so it can be read whole once the panel goes (`a_line_that_is_cut_waits_until_it_was_seen`, `a_message_under_the_panel_keeps_its_time`). There is no log of old messages.
 
 ## The text readout
 
@@ -161,7 +194,7 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 * **A vehicle or a vessel**: the same line, a fifth wider than it, and always its bar.
 * **A structure**: four corners on the ground, and its bar.
 * The ring is one quarter from the atlas, four quads, instead of 28 lines. Its light line (1.4 px) has a soft dark on both sides (2.2 px, 42 %) and a breath of light inside, so it reads on light and dark ground; measured on
-  ore, dry earth and grass its line is 7 to 12 times as light as the ground under it (`the_marks_stand_off_from_ore_earth_and_grass`), and its tone is 30 dE from every terrain, the road included. The
+  ore, dry earth and grass the light line itself, measured along the circle and not in a square round it, is over half of its round 3.8 to 6.3 times as light as the ground under it, and over three quarters of it at least 2.8 times (`the_marks_stand_off_from_ore_earth_and_grass`), and its tone is 30 dE from every terrain, the road included. The
   line grows with the UI scale (`the_line_of_a_ring_grows_with_the_ui_scale`): the quarter is kept in five sizes and a larger scale enlarges a smaller one.
 * Bars: green above 60 %, amber above 30 %, red below.
 
@@ -170,19 +203,18 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 * **The match opens on the base in the middle of the play rectangle**, not of the window: `Runner::opening` holds the base (not for `--focus` and not for a loaded game's
   camera), and the first frame applies it once (`Runner::frame_stats`, `a_match_opens_with_its_base_in_the_middle_of_the_play_rectangle`). A mission's
   `CameraTo` in that same frame comes after it and wins (`a_mission_that_says_where_to_look_wins_over_the_opening`).
-* **`hud_edges`** (`settings.ron`, default false, an old file loads with the default): the row "HUD position: Centred / Screen edges" is the last row of the Accessibility page,
-  so no row above it moves. Applied at once (`Change::HudEdges` to `Hud::set_hud_edges`) and at the start. Only changes a window wider than 16:9
+* **`hud_edges`** (`settings.ron`, default false, an old file loads with the default): the row "HUD position: Centred / Screen edges" stands on the Accessibility page. Applied at once (`Change::HudEdges` to `Hud::set_hud_edges`) and at the start. Only changes a window wider than 16:9
   (`the_hud_position_setting_moves_the_frame_on_a_wide_window`).
 * **`--no-hud`**: the runner makes no `HudStats`, `Hud::frame` builds nothing but the menu (no blocks, no notices, no result banner, no pictures read); the play rectangle is the whole window, for camera moves too. The world's own
   rings and bars stay. `no_hud_draws_nothing_but_the_menu`; the picture `no_hud_1920x1080.jpg` is the match pixel for pixel (checked in the GPU test).
 
 ## Not done (later packages of the plan)
 
-Icons for the tabs and the rail; commands and tooltips on the selection; keys on the tiles; a smooth map; upright pictures for one thing and for group
+Icons for the tabs and the rail; commands and tooltips on the selection; keys on the tiles; an alert's place on the map (a short pulse); upright pictures for one thing and for group
 cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion; frosted
 glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden stay open.
 
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-2/`. Guards on the quads: the deck under 600 (516 measured, `sidebar_cost`), a full HUD under 1000 (908, `the_whole_hud_stays_under_its_quads`).
+`hud_look::tests` (every number pinned), `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-4/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD under 1000 (868, `the_whole_hud_stays_under_its_quads`).

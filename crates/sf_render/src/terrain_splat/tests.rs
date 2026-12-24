@@ -19,17 +19,23 @@ fn shipped_manifest_and_tiles_load_cleanly() {
         assert_eq!(set.layers[i].nr.width(), 512);
     }
     // 512^2 * 4 * (1 + 1/4 + ... + 1/512^2) = 1,398,100 B per layer.
-    // 5 layers and the ore ground (WP11.11j4a) * 2 arrays = 16,777,200 B.
-    assert_eq!(set.gpu_bytes(), 16_777_200);
+    // 5 layers, the ore ground (WP11.11j4a), the road and the rock (WP11.18c3) * 2 arrays = 22,369,600 B.
+    assert_eq!(set.gpu_bytes(), 22_369_600);
     let names: Vec<&str> = set.array_layers().map(|l| l.name.as_str()).collect();
     assert_eq!(names[..SPLAT_LAYERS], LAYER_NAMES);
     assert_eq!(
         names[SPLAT_LAYERS..],
-        [ORE_NAME],
-        "the ore ground is the last layer"
+        ["ore", "road", "rock"],
+        "the grounds are the last layers"
     );
+    assert_eq!([0, 1, 2].map(|g| set.ground_layer(g)), [5, 6, 7].map(Some));
+    // A set without one of them has no gap: the next ones move up.
     let without = SplatSet { ore: None, ..set };
-    assert_eq!(without.gpu_bytes(), 13_981_000);
+    assert_eq!(without.gpu_bytes(), 19_573_400);
+    assert_eq!(
+        [0, 1, 2].map(|g| without.ground_layer(g)),
+        [None, Some(5), Some(6)]
+    );
 }
 
 #[test]

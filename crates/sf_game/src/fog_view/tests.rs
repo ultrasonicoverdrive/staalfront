@@ -192,7 +192,7 @@ fn a_world_without_vision_rules_hides_nothing() {
     assert!(book.is_empty());
     assert_eq!(book.drawn(&snap).count(), 0);
     assert_eq!(book.motions(&snap, 100).len(), 0);
-    assert_eq!(minimap_dots(&snap, &book).count(), 3);
+    assert_eq!(map_marks(&snap, &book, 9).count(), 3);
     assert_eq!(fog_step(None, snap.fog_version()), FogStep::Keep);
 }
 
@@ -452,9 +452,19 @@ fn a_structure_seen_and_then_left_behind_becomes_a_ghost_and_is_removed_when_see
         crate::drawn_scale_at_zoom_one(&style, *scout, W as f32 * 4.0),
         2.5
     );
-    // On the minimap it is a ghost dot at its middle.
-    let dots: Vec<_> = minimap_dots(&snap, &book).collect();
-    assert_eq!(dots.iter().filter(|d| d.1 == Dot::Ghost).count(), 1);
+    // On the minimap it is the mark of an enemy's structure at its middle, without an owner's colour.
+    let ghost_marks: Vec<_> = map_marks(&snap, &book, 99)
+        .filter(|m| m.owner.is_none())
+        .collect();
+    let [mark] = ghost_marks[..] else {
+        panic!("{ghost_marks:?}");
+    };
+    assert_eq!((mark.kind, mark.side), (MarkKind::Structure, MarkSide::Foe));
+    let (.., w0, h0) = snap_foot(&w, refinery);
+    let cells = u16::from(w0) * u16::from(h0);
+    let large = |cells| map_marks(&snap, &book, cells).find(|m| m.owner.is_none());
+    assert_eq!(large(cells).unwrap().kind, MarkKind::LargeStructure);
+    assert_eq!(large(cells + 1).unwrap().kind, MarkKind::Structure);
 
     // It is destroyed while nobody looks: the ghost stays, the player does not know.
     let t = w.tick();
@@ -555,28 +565,61 @@ fn a_new_game_or_an_earlier_tick_clears_the_book() {
 
 // ---- the minimap ---------------------------------------------------------------------------------
 
+/// The footprint of a structure as the world has it.
+fn snap_foot(w: &World, id: EntityId) -> (Cell, u8, u8) {
+    let snap = SimSnapshot::capture(w);
+    let i = snap.views().iter().position(|v| v.id == id).unwrap();
+    snap.footprint_at(i).unwrap()
+}
+
+/// Each kind has its own mark, at the unit's own cell, and the side says whose it is.
 #[test]
-fn the_minimap_shows_shroud_fog_and_visible_in_their_colours() {
-    let look = sf_ui::MinimapFog {
-        shroud: [1, 2, 3],
-        fog_dim: 0.5,
-    };
-    let rgb = [200, 100, 50];
-    assert_eq!(sf_ui::fogged_color(rgb, sf_ui::VISIBLE, &look), rgb);
-    assert_eq!(sf_ui::fogged_color(rgb, sf_ui::SHROUD, &look), [1, 2, 3]);
-    assert_eq!(sf_ui::fogged_color(rgb, sf_ui::FOG, &look), [101, 51, 27]);
-    assert_eq!(
-        sf_ui::fogged_color(rgb, 7, &look),
-        [1, 2, 3],
-        "an unknown state hides"
-    );
-    // The three states differ from each other for every terrain colour (a swap shows).
-    for rgb in [[255, 255, 255], [10, 20, 30], [128, 128, 128]] {
-        let v = sf_ui::fogged_color(rgb, sf_ui::VISIBLE, &look);
-        let f = sf_ui::fogged_color(rgb, sf_ui::FOG, &look);
-        let s = sf_ui::fogged_color(rgb, sf_ui::SHROUD, &look);
-        assert!(v != f && f != s && v != s, "{rgb:?}");
+fn a_mark_says_what_a_thing_is_and_whose() {
+    let mut w = world(false);
+    let want = [
+        (
+            "rifleman",
+            5,
+            LOCAL_PLAYER,
+            MarkKind::Soldier,
+            MarkSide::Own,
+        ),
+        ("light_tank", 8, ENEMY, MarkKind::Vehicle, MarkSide::Foe),
+        ("gunboat", 11, ENEMY, MarkKind::Vessel, MarkSide::Foe),
+        (
+            "light_tank",
+            14,
+            PlayerId(crate::sandbox::NEUTRAL),
+            MarkKind::Vehicle,
+            MarkSide::Neutral,
+        ),
+    ];
+    for (role, x, owner, ..) in want {
+        let command = Command::SpawnUnit {
+            kind: kind(role),
+            pos: at(x, 7),
+            owner,
+        };
+        w.schedule(w.tick(), owner, command).unwrap();
     }
+    let command = Command::PlaceStructure {
+        kind: kind("defence_tower"),
+        cell: Cell::new(20, 7),
+        owner: LOCAL_PLAYER,
+    };
+    w.schedule(w.tick(), LOCAL_PLAYER, command).unwrap();
+    w.step();
+    let snap = SimSnapshot::capture(&w);
+    let mut marks: Vec<_> = map_marks(&snap, &GhostBook::new(), 9)
+        .map(|m| (m.pos.cell().0, m.owner, m.kind, m.side))
+        .collect();
+    marks.sort_by_key(|m| m.0);
+    let mut all: Vec<_> = want
+        .iter()
+        .map(|&(_, x, owner, kind, side)| (x, Some(owner.0), kind, side))
+        .collect();
+    all.push((20, Some(LOCAL_PLAYER.0), MarkKind::Structure, MarkSide::Own));
+    assert_eq!(marks, all);
 }
 
 #[test]
@@ -606,17 +649,17 @@ fn the_minimap_states_follow_the_snapshot_bitsets_and_the_dots_follow_what_is_se
     );
     // The dots: the three shown views, not the hidden enemy.
     let book = GhostBook::new();
-    let dots: Vec<_> = minimap_dots(&snap, &book).collect();
-    assert_eq!(dots.len(), 3);
-    assert!(dots.iter().all(|(p, _)| p.cell() != (50, 30)));
-    assert_eq!(dots.iter().filter(|d| d.1 == Dot::Owner(1)).count(), 1);
-    assert_eq!(dots.iter().filter(|d| d.1 == Dot::Owner(0)).count(), 2);
+    let marks: Vec<_> = map_marks(&snap, &book, 9).collect();
+    assert_eq!(marks.len(), 3);
+    assert!(marks.iter().all(|m| m.pos.cell() != (50, 30)));
+    assert_eq!(marks.iter().filter(|m| m.owner == Some(1)).count(), 1);
+    assert_eq!(marks.iter().filter(|m| m.owner == Some(0)).count(), 2);
     // And once the scout has left, the enemy in sight is gone from the dots too.
     send_scout(&mut w, 40, 40);
     run(&mut w, 600);
     let snap = SimSnapshot::capture(&w);
-    let dots: Vec<_> = minimap_dots(&snap, &book).collect();
-    assert!(dots.iter().all(|d| d.1 == Dot::Owner(0)), "{dots:?}");
+    let marks: Vec<_> = map_marks(&snap, &book, 9).collect();
+    assert!(marks.iter().all(|m| m.owner == Some(0)), "{marks:?}");
 }
 
 // ---- when the fog is uploaded ---------------------------------------------------------------------
@@ -897,8 +940,8 @@ fn measure_the_cost_of_hiding() {
         let mut book = GhostBook::new();
         let c = median_us(|| book.update(&snap_on, &l));
         let d = median_us(|| {
-            std::hint::black_box(minimap_dots(&snap_on, &book).count());
+            std::hint::black_box(map_marks(&snap_on, &book, 9).count());
         });
-        println!("  ghost book update {c:8.1} us, minimap dots {d:8.1} us");
+        println!("  ghost book update {c:8.1} us, map marks {d:8.1} us");
     }
 }

@@ -127,6 +127,40 @@
             minimap: (70, 34, 26),
         ),
     ],
+    // The road (WP11.18c3): with the splat tiles it is packed earth (assets/terrain/splat/road_*.png) laid over the grass
+    // family, with the wheel bands of `lanes` along it. `joins`: its line runs on over a bridge.
+    road: (
+        terrain: "road",
+        joins: ["bridge"],
+        ground: (
+            patch_cell_m: 3.2, vary_cell_m: 5.0, vary_amount: 0.10,
+            // The edge is frayed over about 1.5 m; in between the stones of the road lie loose on the soil.
+            edge_coarse_m: 1.5, edge_fine_m: 0.45, edge_noise: 1.6, edge_from: 0.34, edge_width: 0.30,
+            soft_near: 0.12, soft_far: 0.45, height_pull: 0.25,
+            far_blur: 0.2, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
+            dust_tint: (1.12, 1.08, 1.0), dust_amount: 0.6,
+            specular: (0.04, 0.036, 0.03),
+        ),
+        lanes: (
+            lane_m: 6.0, gauge_m: 2.1, band_m: 0.5, rim_m: 0.45, depth: 0.42,
+            wobble_m: 1.0, broken: 0.85, streak: 0.24,
+            worn_tint: (1.16, 1.16, 1.15), worn_rough: 0.85,
+            damp_tint: (0.70, 0.68, 0.68), damp_m: 1.9,
+        ),
+    ),
+    // Rock (WP11.18c3): tumbled slabs and rubble (rock_*.png) with some earth in the gaps; at the foot the slabs go first
+    // and rubble is left on darker earth. It must read as closed ground.
+    rock: (
+        terrain: "rock",
+        ground: (
+            patch_cell_m: 3.6, vary_cell_m: 9.0, vary_amount: 0.18,
+            edge_coarse_m: 3.0, edge_fine_m: 0.8, edge_noise: 2.6, edge_from: 0.14, edge_width: 0.62,
+            soft_near: 0.04, soft_far: 0.35, height_pull: 0.10,
+            far_blur: 0.2, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
+            dust_tint: (0.55, 0.52, 0.50), dust_amount: 0.8,
+            specular: (0.018, 0.016, 0.013),
+        ),
+    ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
     splat: (
         enabled: true,

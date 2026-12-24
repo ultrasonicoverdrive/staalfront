@@ -38,15 +38,15 @@ pub fn render(config: &Config) -> Vec<Tile> {
 }
 
 /// The files of `assets/terrain/splat`: (file name, bytes), in a fixed order.
-pub fn files_of(config: &Config, tiles: &[Tile], ore: &OreTile) -> Vec<(String, Vec<u8>)> {
+pub fn files_of(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
-    for t in tiles.iter().chain([&ore.tile]) {
+    for t in tiles.iter().chain(grounds.iter().map(|g| &g.tile)) {
         out.push((manifest::albedo_file(&t.name), t.albedo.to_png()));
         out.push((manifest::nr_file(&t.name), t.nr.to_png_linear()));
     }
     out.push((
         "splat_manifest.ron".to_owned(),
-        manifest::to_ron(config, tiles, ore).into_bytes(),
+        manifest::to_ron(config, tiles, grounds).into_bytes(),
     ));
     out
 }
@@ -54,7 +54,7 @@ pub fn files_of(config: &Config, tiles: &[Tile], ore: &OreTile) -> Vec<(String, 
 /// The files of the shipped config.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let config = Config::shipped();
-    files_of(&config, &render(&config), &ore::build(&config))
+    files_of(&config, &render(&config), &ore::build_all(&config))
 }
 
 /// The tuft atlas of a config, tinted from its rendered tiles.
@@ -66,10 +66,10 @@ pub fn render_tufts(config: &Config, tiles: &[Tile]) -> tufts::Atlas {
 pub fn all_files(
     config: &Config,
     tiles: &[Tile],
-    ore: &OreTile,
+    grounds: &[OreTile; 3],
     atlas: &tufts::Atlas,
 ) -> Vec<(String, Vec<u8>)> {
-    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles, ore)
+    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles, grounds)
         .into_iter()
         .map(|(n, b)| (format!("splat/{n}"), b))
         .collect();

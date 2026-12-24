@@ -5965,3 +5965,49 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   (plan 15). Mud patches are 2.26 times a disc (plan 2.5). Each is pinned at what is true. The green share of a shipped map is held to 550 permille, 600 before.
 * **Gaps.** More brown is not possible while the far mean must stay 40 RGB from the minimap colour of empty ore. The heavy tank on pure mud is still
   only 1.4 to 3.6 dE from it. The mask of a 1024 m map takes 0.7 s at load. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c1/`.
+
+### WP11.17m-3 note: the radar map (24-12-2026, `wp/11.17m-3-radar-map`)
+
+* **Done.** Package G5 of the HUD plan. The olive minimap is a radar map: dark teal glass with contour lines, water, hatched rock, orange ore, marks that differ by kind and by owner in shape as well as colour, a crisp camera
+  frame, and a beam of 6 seconds a turn that is only light and stops with the new setting "Reduce motion". The word "Dots" is a sign with a tooltip. Rules: `docs/rules/hud.md`, "The map"; look: `radar_look.ron`, which
+  reloads; pictures: `docs/screenshots/wp11.17m-3/`.
+* **Measured** (`origin/main` b21ec7ea against this branch, test profile with optimisation, GTX 1650, laptop also used by another builder). One changed cell of fog with its write into the atlas: 0.82 -> 0.18 ms; texels
+  uploaded for it: 66,564 -> at most 2,912. Painting the whole picture (128 x 128 cells): 1.1 -> 11.7 ms at 202 pixels, 13.4 at 269, 18.0 at 404; that happens at the start, and when the map's size, scale or look
+  changes. (Not said here at first: two units far apart had nearly the whole map painted, on one thread, in play too. WP11.17m-4 repaired that.) It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
+  to 0.67 -> 0.49 to 0.51 ms, no difference that can be told from the noise. Draw calls 1 -> 1. Quads of a full HUD without units on the map: 903 at 1920 x 1080.
+* **Points of the review of #319.** A mission message gives way to the selection panel during an attack in a small window. Values nobody reads any more are gone from `menu_look.ron` and `money_look.ron`. The contrast of the
+  selection ring is measured on its own line: over half of its round 3.8 to 6.3 times as light as the ground, where the old test said 7 to 12 because it took the lightest pixel of a square.
+* **The atlas could fill up.** Letters and signs of every size stayed for good, so after many windows and scales it grew. They now start over when little room is left and the window or scale changes; it stays at 1024 rows.
+* **Known.** The contour lines are made from the whole map, so near the edge of the known area they can bend round rock or water not seen yet. An alert's place on the map is a later package. A window taller than 1080 pixels
+  that is dragged to another height paints the picture anew at each step.
+* **Tests.** 13 mutations, each caught; the list is in the pull request.
+
+### WP11.17m-4 note: painted cards and tile states (24-12-2026, `wp/11.17m-4-cards-tiles`)
+
+* **Done.** Packages G3 and G4 of the HUD plan. The 47 build pictures are small painted scenes: sky with a low sun, hills, trees, ground with ruts, in the colours of each side; vessels and the two that swim lie in the
+  sea with foam and a mirror image. A tile that is being built has a veil that opens as a clock does, over the picture and under every text; struck coins, a padlock and two strokes say why it stands still; the
+  chosen structure says "Place". Rules: `docs/rules/hud.md`; pictures: `docs/pipeline/hud_pictures.md`, `docs/screenshots/wp11.17m-4/`.
+* **Points of the review of #321**, each a commit: contour lines bend round unseen water and rock within two or three cells only (`reach_cells` 5.0 -> 1.5); changed cells far apart are painted each on their own;
+  one test at the level of the minimap; the time of a mission message stands still while the panel cuts it; the beam a quarter as strong over the shroud; marks of one side moved apart up to 3 pixels.
+* **Measured** (`origin/main` df96998a against this branch, GTX 1650, laptop also used by another builder). Two changed cells in opposite corners of the map, release: at 202 pixels 1.5 -> 0.003 ms, at 404 pixels
+  5.9 -> 0.008 ms (before: as one part on one thread, measured with the painter of this branch). Building the HUD with a selection: 133 to 135 -> 133 to 134 us a frame, without one 104 to 110 -> 103 to 112. The deck alone: 75 to 78 -> 77 to 83 us. Graphics card at 1920 x
+  1080: 0.50 -> 0.50 ms. Masters: 2,810,892 -> 3,347,485 bytes. Quads: 516 for the deck at rest, 670 for the dearest deck there can be (guard 700), 903 for a full HUD without units on the map. The HUD covers 17.1 % of 1920 x 1080.
+* **Points of the review of #322.** The percent of a factory's queue stands on a dark chip, like that of a tile (at 80 % it lay on the bright part of the picture). Text on its own dark ground has no shadow any more:
+  the deck at rest 516 -> 483 quads, a full HUD 903 -> 868. The dearest deck is now measured as it can really be, every tile without credits, both sides, two window sizes, the tooltip included: 660, guard 680 (the 670 above was
+  measured on a cheaper deck). Marks: only units that are really near push each other, however many stand between them in the order; a mark at the edge stays on the map. Fog that changes all over is painted in bands too:
+  at 202 pixels 3.16 -> 1.16 ms, at 404 pixels 7.69 -> 2.41 ms (release, one run). The cards have three horizons and three places of the sun; the two that swim lie deeper, in softer foam. Masters 3,358,591 bytes.
+* **Known.** The older infantry and structure models look plain beside the painted scene; that is the models, not the cards.
+
+### WP11.18c3 note: soil, road and rock (24-12-2026, `wp/11.18c3-soil-road-rock`)
+
+* **Done.** Trodden soil in place of the plates of cracked earth, a road of packed earth with soft wheel bands that follow it whichever way it runs, and rock of
+  warm grey-brown slabs and rubble with earth in the gaps. Road and rock lie over the grass family by the shader path of the ore, with frayed edges. The noises of the
+  dry grass, earth and mud are turned against the map, so no row of patches runs along its axes. Without the splat tiles everything is as before, bit for bit.
+* **Margins.** The five ground types are at least 15.7 dE apart in every shipped light (held to 15). For that the road became lighter than the first accepted picture
+  (tile mean (150, 118, 78) -> (166, 134, 90)) and bare earth no longer takes the warm end of the slow fields. The two pink-stripe cases on the first rock tile are gone; the list of cases
+  under a limit in a structure's shadow is that of `main`. The rock cannot go darker: the Meridian rifleman is at 12.3 of 12 there.
+* **Mud.** The largest patch away from the water is 265 m² on `m1` and 225 m² on `m2` (193 before the turn), now held to 270.
+* **Cost.** Scene pass, a screen full of one ground, 1080p, 4 samples, GTX 1650, `day`, zoom 0.30: grass 1.65 -> 1.55 ms, soil 1.75 -> 1.66, road 0.69 -> 1.75, rock 0.70 -> 1.61. Ore, in its own test, 1.29 -> 1.56. Grass on `m1` with its patches is
+  1.87 -> 1.77 ms, so nothing is dearer than that. The mask of a 1024 m map takes 173 ms on up to 8 threads. Tile memory 17.2 -> 22.4 MB.
+* **Gaps, the next small package.** The slow fields do not fade out under ore yet; they are not baked into the wear map; the ore has no `min_roughness` of its own. The vermilion
+  stripe on `ore1_tile` in the shade of `clear_day` is at 30.05 of 30. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c3/`.

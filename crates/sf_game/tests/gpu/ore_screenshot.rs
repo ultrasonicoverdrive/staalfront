@@ -121,7 +121,12 @@ impl Scene {
         let mut scene = Scene {
             renderer: renderer(&map),
             view: OreView::new(&TerrainLooks::embedded()),
-            minimap: Minimap::bake(&map, 256),
+            minimap: {
+                let look = sf_game::radar_look::shipped();
+                let mut minimap = Minimap::new(&map, look);
+                minimap.fit(look, (400.0, 400.0), 1.0);
+                minimap
+            },
             camera: camera(&map),
             world,
             map,
@@ -135,11 +140,7 @@ impl Scene {
         let snap = SimSnapshot::capture(&self.world);
         let changes = self.view.changes(&snap);
         self.renderer.update_resource_levels(&changes);
-        let colors: Vec<_> = changes
-            .iter()
-            .filter_map(|&(x, y, l)| Some((x, y, self.view.minimap_color(l)?)))
-            .collect();
-        self.minimap.paint_cells(&self.map, &colors);
+        self.minimap.set_ore(&self.view.shares(&changes));
     }
 
     fn step(&mut self, ticks: u64) {
@@ -200,6 +201,8 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     assert!(field.iter().all(|&c| scene.layer_of(c) == full));
     let ground = 0.0_f32; // the playfield is flat
     let full_pic = scene.picture();
+    let full_map = scene.minimap.clone();
+    let cells = scene.map.size_in_cells().0;
     save("tick-00000-full", &full_pic, &scene.minimap);
 
     // 2. The west half of the field is emptied, the east half loses 70 (50 left, 31 percent
@@ -246,19 +249,24 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         l_empty < l_full_before - 20.0,
         "an emptied cell is less orange than it was: {l_empty} against {l_full_before}"
     );
-    // The minimap shows it too: the pixel of an emptied cell is the level 0 colour (under the
-    // relief shade, at most 18 percent).
-    let px = scene.minimap.image();
-    let at_px = (probe_west.y * px.width + probe_west.x) as usize * 4;
-    let seen = [px.rgba[at_px], px.rgba[at_px + 1], px.rgba[at_px + 2]];
-    let want = scene.view.minimap_color(0).unwrap();
-    for c in 0..3 {
-        let w = f32::from(want[c]);
-        assert!(
-            (f32::from(seen[c]) - w).abs() <= w * 0.19 + 1.0,
-            "minimap {seen:?} vs {want:?}"
-        );
-    }
+    // The minimap shows it too: an emptied cell is less orange there than it was.
+    let on_map = |minimap: &Minimap| {
+        let picture = minimap.image();
+        // The three by three texels round the middle of the cell.
+        let of = |c: u32| (2 * c + 1) * picture.width / (2 * cells) - 1;
+        let (x0, y0) = (of(probe_west.x), of(probe_west.y));
+        let mut sum = 0.0;
+        for i in 0..9 {
+            let at = (((y0 + i / 3) * picture.width + x0 + i % 3) * 4) as usize;
+            sum += f32::from(picture.rgba[at]) - f32::from(picture.rgba[at + 2]);
+        }
+        sum / 9.0
+    };
+    let (before, after) = (on_map(&full_map), on_map(&scene.minimap));
+    assert!(
+        after < before - 40.0,
+        "on the map: {after} against {before}"
+    );
     let _ = probe_east;
 
     // 3. Sixteen thousand ticks later (13 minutes of game time) the emptied cells have grown

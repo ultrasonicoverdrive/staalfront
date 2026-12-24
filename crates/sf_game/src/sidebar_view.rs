@@ -17,12 +17,12 @@ use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
 use crate::hud_material::{
-    fill_bar, framed_block, measure, middle, shipped as material, write, write_in,
+    fill_bar, framed_block, measure, middle, shipped as material, write, write_flat, write_in,
 };
 use crate::money_view;
 use crate::production_view::sentence;
 use crate::repair_mode::ToolMode;
-use crate::sidebar::{Action, Button, Item, SidebarModel, Tab};
+use crate::sidebar::{Action, Button, Item, SidebarModel, Tab, Waiting};
 use crate::sidebar_layout::{self, Hit, Layout};
 use crate::sidebar_pictures::{self, Pictures};
 
@@ -366,8 +366,12 @@ fn draw_empty_hint(ui: &mut Ui, pen: &Pen, text: &str) {
 /// shape, so the state is not told by a colour alone.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StateSign {
-    /// It stands still (no credits, a blocked exit, a stopped factory, a missing structure).
+    /// It stands still (a blocked exit, a stopped factory).
     Waits,
+    /// It stands still for want of credits: the struck coins.
+    Broke,
+    /// It stands still because a structure it needs is gone: a padlock.
+    Locked,
     /// It goes slower than at full speed (low power).
     Slow,
 }
@@ -375,17 +379,33 @@ pub(crate) enum StateSign {
 impl StateSign {
     /// The sign of `item`; `None` while it goes at full speed or is not being built.
     pub(crate) fn of(item: &Item) -> Option<StateSign> {
-        if item.waiting.is_some() {
-            Some(StateSign::Waits)
-        } else {
-            item.low_power.then_some(StateSign::Slow)
+        match item.waiting {
+            Some(Waiting::Credits) => Some(StateSign::Broke),
+            Some(Waiting::Needs(_)) => Some(StateSign::Locked),
+            Some(Waiting::Exit | Waiting::Stopped) => Some(StateSign::Waits),
+            None => item.low_power.then_some(StateSign::Slow),
         }
     }
 
     /// The rectangles the sign is made of in the square `at`: two upright strokes, or a wedge pointing
-    /// down in four steps.
+    /// down in four steps, or the body and the bow of a padlock. The struck coins are a sign of the atlas.
     pub(crate) fn parts(self, at: Rect) -> Vec<Rect> {
+        let sq = at;
         match self {
+            StateSign::Broke => Vec::new(),
+            StateSign::Locked => {
+                let of = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                    let at = |v: f32, from: f32, size: f32| (from + v * size / 12.0).round();
+                    let (l, t) = (at(x0, sq.x, sq.w), at(y0, sq.y, sq.h));
+                    Rect::new(l, t, at(x1, sq.x, sq.w) - l, at(y1, sq.y, sq.h) - t)
+                };
+                vec![
+                    of(1.0, 5.0, 11.0, 12.0),
+                    of(3.0, 0.0, 9.0, 2.0),
+                    of(3.0, 2.0, 5.0, 5.0),
+                    of(7.0, 2.0, 9.0, 5.0),
+                ]
+            }
             StateSign::Waits => {
                 let w = (at.w * 0.34).round().max(1.0);
                 vec![
@@ -446,22 +466,27 @@ fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) -> Option<Rect> {
     let chip = Rect::new(tile.x + edge, tile.y + edge, w, h);
     ui.painted(chip, &m.chip, Cut::None);
     let at = middle(chip, chip.x + pad, (sw, sh));
-    write(ui, at, &sign, sign_px, m.ink.brass);
+    write_flat(ui, at, &sign, sign_px, m.ink.brass);
     let at = middle(chip, chip.right() - pad - cw, (cw, ch));
-    write(ui, at, &count, count_px, m.ink.figure);
+    write_flat(ui, at, &count, count_px, m.ink.figure);
     Some(chip)
 }
 
 /// The price in the upper right corner of the tile, on a dark ground; with struck coins before it when it
-/// is more than the credits, where `most` pixels leave them room.
+/// is more than the credits (left out only where `most` pixels do not even hold them close together).
 fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
     let (m, deck) = (material(), &pen.metrics.deck);
     let px = pen.px(deck.price_px);
     let price = item.cost.to_string();
     let (w, h) = measure(ui, &price, px);
-    let pad = pen.px(5).round();
     let side = (px * 0.85).round();
-    let gap = pen.px(3).round();
+    // Beside a wide count on a small tile the coins stand closer to the figures: they are the sign that does
+    // not need the colour.
+    let roomy = item.affordable || w + side + pen.px(13).round() <= most;
+    let (pad, gap) = match roomy {
+        true => (pen.px(5).round(), pen.px(3).round()),
+        false => (pen.px(2).round(), pen.px(1).round()),
+    };
     let struck = !item.affordable && w + 2.0 * pad + side + gap <= most;
     let wide = (w + 2.0 * pad + if struck { side + gap } else { 0.0 }).round();
     let ground = Rect::new(inner.right() - wide, inner.y, wide, h.round());
@@ -477,7 +502,7 @@ fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
         ui.sign(sf_ui::Sign::NoCoins, at, ink);
     }
     let at = middle(ground, ground.right() - pad - w, (w, h));
-    write(ui, at, &price, px, ink);
+    write_flat(ui, at, &price, px, ink);
 }
 
 /// Over the strip of a tile that is being built, at its right end: how far along it is, or the sign and the
@@ -520,13 +545,35 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
     let x = chip.x + pad;
     if let Some(sign) = sign {
         let y = (chip.y + (chip.h - side) * 0.5).round();
-        for part in sign.parts(Rect::new(x, y, side, side)) {
+        let at = Rect::new(x, y, side, side);
+        if sign == StateSign::Broke {
+            ui.sign(sf_ui::Sign::NoCoins, at, ink);
+        }
+        for part in sign.parts(at) {
             ui.fill(part, ink);
         }
     }
     if fits {
-        write(ui, middle(chip, x + side + gap, (w, h)), &text, px, ink);
+        write_flat(ui, middle(chip, x + side + gap, (w, h)), &text, px, ink);
     }
+}
+
+/// Over the strip of the chosen structure, at its left end: the next click on the field places it.
+fn draw_place(ui: &mut Ui, pen: &Pen, tile: Rect) {
+    let m = material();
+    let (word, px) = (&pen.look.words.place, pen.px(pen.metrics.deck.why_px));
+    let (w, h) = measure(ui, word, px);
+    let (pad, edge) = (pen.px(pen.look.chip_pad_px).round(), pen.px(3).round());
+    let y = bar_rect(pen.lay, tile).y - edge - h;
+    let chip = Rect::new(tile.x + edge, y.round(), (w + 2.0 * pad).round(), h.round());
+    ui.painted(chip, &m.tile_place, Cut::None);
+    write_flat(
+        ui,
+        middle(chip, chip.x + pad, (w, h)),
+        word,
+        px,
+        m.ink.brass,
+    );
 }
 
 /// One tile: its picture (or the colour and the short name of a role without one), the strip with the
@@ -562,12 +609,14 @@ fn draw_tile(
             }
         }
     }
-    if item.progress.is_some() || item.waiting.is_some() {
-        ui.painted(inner, &m.tile_busy, Cut::None);
+    if item.progress.is_some() || item.waiting.is_some() || item.count > 0 {
+        // One that waits its turn is veiled whole.
+        let held = item.waiting.is_some();
+        m.tile_sweep
+            .draw(ui, inner, item.progress.unwrap_or(0), held);
     } else if !item.affordable {
         ui.painted(inner, &m.tile_unpaid, Cut::None);
     }
-    ui.painted(strip, &m.tile_strip, Cut::None);
     ui.painted(tile, &m.tile_edge, Cut::None);
     // Under the texts: the light of the pointer never greys them.
     if chosen {
@@ -575,6 +624,15 @@ fn draw_tile(
     } else if pen.over(tile) {
         ui.painted(tile, &m.tile_hover, Cut::None);
     }
+    // Over the light of the chosen one, inside its line, so that the name keeps its contrast.
+    let marked = if chosen { line } else { 0.0 };
+    let strip_in = Rect::new(
+        strip.x + marked,
+        strip.y,
+        strip.w - 2.0 * marked,
+        strip.h - marked,
+    );
+    ui.painted(strip_in, &m.tile_strip, Cut::None);
 
     // The name has the whole strip; one that is still too long has its short form (`sidebar.ron`).
     let bar = bar_rect(lay, tile);
@@ -599,13 +657,16 @@ fn draw_tile(
     let taken = chip.map_or(0.0, |c| c.right() - inner.x + pen.px(3));
     draw_price(ui, pen, inner, item, inner.w - taken);
     draw_state(ui, pen, tile, item, words);
+    if chosen && item.progress.is_none() && item.waiting.is_none() {
+        draw_place(ui, pen, tile);
+    }
     if let Some(permille) = item.progress {
         ui.painted(bar, &m.tile_bar_bed, Cut::None);
         // A bar that stands still is broken into dashes, whatever its colour.
         let dash = pen.px(pen.look.bar_dash_px);
         let (fill, parts) = match StateSign::of(item) {
-            Some(StateSign::Waits) => (&m.bar_low, (bar.w / dash).round() as u32),
             Some(StateSign::Slow) => (&m.bar_mid, 1),
+            Some(_) => (&m.bar_low, (bar.w / dash).round() as u32),
             None => (&m.bar_good, 1),
         };
         fill_bar(ui, bar, permille, fill, parts);
@@ -709,4 +770,4 @@ fn draw_tooltip(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

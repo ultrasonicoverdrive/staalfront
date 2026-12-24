@@ -156,6 +156,7 @@ pub mod prop_fx;
 pub mod prop_looks;
 pub mod prop_view;
 pub mod quick_save;
+pub mod radar_look;
 pub mod rally;
 pub mod recoil;
 pub mod record;

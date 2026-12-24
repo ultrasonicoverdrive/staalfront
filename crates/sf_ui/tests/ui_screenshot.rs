@@ -5,7 +5,7 @@
 //! No golden image: glyph rasterization and the sRGB/blending path differ a
 //! little between the two software drivers, so the checks are about content
 //! that survives that (ink coverage inside a text box, the marks and the
-//! value order of the button states, the contrast of text on its material, the minimap's mean color and the field-of-view frame). Set
+//! value order of the button states, the contrast of text on its material, the minimap's cells, marks and field-of-view frame). Set
 //! `SF_SAVE_SHOTS=<dir>` to write the images for a look.
 //!
 //! Adapter rules as in `sf_render`'s screenshot tests: a software adapter is
@@ -17,8 +17,8 @@ use sf_render::camera::DVec2;
 use sf_render::image::{self, Rgba8};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 use sf_ui::{
-    Anchor, BoxLook, Color, Cut, Minimap, MinimapGeometry, Rect, Ui, UiConfig, UiInput, UiRenderer,
-    fov_polygon,
+    Anchor, BoxLook, Color, Cut, MapShow, Mark, MarkKind, MarkSide, Minimap, MinimapGeometry,
+    RadarLook, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon,
 };
 
 const W: u32 = 640;
@@ -434,17 +434,47 @@ fn ui_scale_doubles_the_button() {
 /// The terrain, the minimap bottom-right, dots and the field-of-view frame.
 struct MinimapScene {
     img: Rgba8,
-    frame: Rect,
     geom: MinimapGeometry,
     quad: Vec<(f32, f32)>,
     minimap: Minimap,
 }
 
-fn minimap_scene(with_overlays: bool) -> MinimapScene {
-    minimap_scene_of(generate(128, 128, 1), with_overlays, 170.0)
+fn radar_look() -> &'static RadarLook {
+    static LOOK: std::sync::LazyLock<RadarLook> = std::sync::LazyLock::new(RadarLook::embedded);
+    &LOOK
 }
 
-fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> MinimapScene {
+/// The map in its bed on `frame`, as the HUD draws it.
+fn draw_map(ui: &mut Ui, minimap: &mut Minimap, frame: Rect, show: MapShow<'_, Vec<Mark>>) {
+    ui.fill(frame, Color(10, 12, 12, 255));
+    ui.minimap_in(
+        minimap,
+        radar_look(),
+        "minimap",
+        frame,
+        frame.inset(2.0),
+        show,
+    );
+}
+
+fn red_marks() -> Vec<Mark> {
+    let mark = |at| Mark {
+        at,
+        kind: MarkKind::Structure,
+        side: MarkSide::Own,
+        color: Color(255, 0, 0, 255),
+    };
+    [(30.0, 30.0), (100.0, 90.0)].map(mark).to_vec()
+}
+
+/// `known` = the state of every cell (`None` = no fog), `sweep` = where the beam stands.
+fn minimap_scene_of(
+    map: sf_data::map::Map,
+    with_overlays: bool,
+    panel: f32,
+    known: Option<u8>,
+    sweep: Option<f32>,
+) -> MinimapScene {
     let mut r = renderer();
     let (mw, mh) = (map.width() as f32, map.height() as f32);
     r.set_terrain(&map);
@@ -460,11 +490,13 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
     cam.set_focus(DVec2::new(f64::from(mw) * 0.5, f64::from(mh) * 0.5));
     r.set_view_proj(cam.view_proj());
 
-    let minimap = Minimap::bake(&map, 256);
+    let mut minimap = Minimap::new(&map, radar_look());
+    let cells = map.size_in_cells();
+    let states = known.map(|s| vec![s; (cells.0 * cells.1) as usize]);
+    minimap.set_fog(states.as_deref());
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
 
     let mut ui = Ui::new(UiConfig::default());
-    assert!(ui.set_minimap_image(minimap.image()));
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let frame = ui.place(
         ui.screen(),
@@ -473,21 +505,13 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
         (panel, panel),
     );
     let quad = fov_polygon(&cam, (W as f32, H as f32), (mw, mh));
-    let dots = [
-        ((30.0, 30.0), Color(255, 0, 0, 255)),
-        ((100.0, 90.0), Color(255, 0, 0, 255)),
-    ];
-    ui.minimap(
-        &minimap,
-        "minimap",
-        frame,
-        with_overlays.then_some(quad.as_slice()),
-        if with_overlays {
-            dots.to_vec()
-        } else {
-            Vec::new()
-        },
-    );
+    let show = MapShow {
+        fov: if with_overlays { &quad } else { &[] },
+        marks: if with_overlays { red_marks() } else { vec![] },
+        sweep,
+        compact: false,
+    };
+    draw_map(&mut ui, &mut minimap, frame, show);
     ui.end_frame();
     let img = r
         .render_to_image_with(|t| ur.render(t, &mut ui))
@@ -500,7 +524,6 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
     let geom = MinimapGeometry::new(frame.inset(2.0), (mw, mh));
     MinimapScene {
         img,
-        frame,
         geom,
         quad,
         minimap,
@@ -509,11 +532,9 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
 
 /// WP2.3 review: every cell is drawn where it is, on a map of whole cells
 /// and on one whose sides end in a partial cell (130 x 126 m). The map is a
-/// flat checkerboard of water and grass cells, so every neighbour has another
-/// colour. Along the south and east edges (where a stretched image is furthest
-/// off) each cell is looked up on screen at its `world_to_screen` position,
-/// near both ends of its part on the map, and must show its own baked colour;
-/// a water cell must be blue on screen.
+/// flat checkerboard of water and grass, 2 x 2 cells each. Along the south and east
+/// edges (where a stretched image is furthest off) each cell is looked up on screen
+/// at its `world_to_screen` position: water is blue there and grass is not.
 #[test]
 fn minimap_draws_every_cell_where_it_is() {
     use sf_data::terrain::{TerrainLayer, TerrainTypes};
@@ -522,7 +543,15 @@ fn minimap_draws_every_cell_where_it_is() {
         let (water, grass) = (types.id_of("water").unwrap(), types.id_of("grass").unwrap());
         let (cw, ch) = (w.div_ceil(4), h.div_ceil(4));
         let ids: Vec<u8> = (0..ch)
-            .flat_map(|z| (0..cw).map(move |x| if (x + z) % 2 == 0 { water } else { grass }))
+            .flat_map(|z| {
+                (0..cw).map(move |x| {
+                    if (x / 2 + z / 2) % 2 == 0 {
+                        water
+                    } else {
+                        grass
+                    }
+                })
+            })
             .collect();
         let map = sf_data::map::Map::from_parts(
             w,
@@ -536,10 +565,8 @@ fn minimap_draws_every_cell_where_it_is() {
         .with_terrain(TerrainLayer::new(cw, ch, ids.clone()).unwrap(), &types)
         .unwrap();
         // A big panel: about 2.6 px per metre, so a 2 m partial cell is 5 px.
-        let s = minimap_scene_of(map, false, 340.0);
+        let s = minimap_scene_of(map, false, 340.0, None, None);
         save(&format!("minimap_cells_{w}x{h}.png"), &s.img);
-        let image = s.minimap.image();
-        let (pw, ph) = (image.width / cw, image.height / ch);
         // The cells along the last two rows and the last two columns.
         let cells: Vec<(u32, u32)> = (0..cw)
             .flat_map(|x| [(x, ch - 2), (x, ch - 1)])
@@ -551,75 +578,113 @@ fn minimap_draws_every_cell_where_it_is() {
         };
         let mut checked_water = false;
         for (cx, cz) in cells {
-            let i = ((cz * ph + ph / 2) * image.width + cx * pw + pw / 2) as usize * 4;
-            let baked = &image.rgba[i..i + 3];
-            for (fx, fz) in [(0.25, 0.25), (0.75, 0.75), (0.25, 0.75), (0.75, 0.25)] {
-                let (sx, sy) = s.geom.world_to_screen(at(cx, w, fx), at(cz, h, fz));
-                let shown = px(&s.img, sx, sy);
-                for c in 0..3 {
-                    assert!(
-                        (i32::from(shown[c]) - i32::from(baked[c])).abs() <= 12,
-                        "{w}x{h}: cell ({cx}, {cz}) at ({sx:.1}, {sy:.1}) shows {shown:?}, \
-                         its colour is {baked:?}"
-                    );
-                }
-                if ids[(cz * cw + cx) as usize] == water {
-                    // WP11.6e: the muted water is a blue-green (48, 92, 90), so the old
-                    // `b > r + 60` became `b > r + 25` (see terrain_look/tests.rs).
-                    assert!(
-                        shown[2] > shown[0] + 25 && shown[2].abs_diff(shown[1]) <= 8,
-                        "{w}x{h}: water is a blue-green: {shown:?}"
-                    );
-                    checked_water = true;
-                }
-            }
+            let (sx, sy) = s.geom.world_to_screen(at(cx, w, 0.5), at(cz, h, 0.5));
+            let shown = px(&s.img, sx, sy);
+            let blue = shown[2] > shown[0] + 60 && shown[2] > shown[1] + 20;
+            let is_water = ids[(cz * cw + cx) as usize] == water;
+            assert_eq!(blue, is_water, "{w}x{h}: cell ({cx}, {cz}) shows {shown:?}");
+            checked_water |= blue;
         }
         assert!(checked_water);
     }
 }
 
+/// The veil of a tile that is being built, a quarter along over a light ground: from the top clockwise what is
+/// done is as light as before or lighter, the rest has lost 48 % of its level; the glow lies behind the edge only,
+/// fades from it, and is no line: no pixel is much lighter than the next.
 #[test]
-fn minimap_shows_the_baked_terrain() {
-    let s = minimap_scene(false);
-    save("minimap.png", &s.img);
-    let c = s.geom.content();
-    let (mut sum, mut n) = ([0u64; 3], 0u64);
-    for y in (c.y as u32 + 2)..(c.bottom() as u32 - 2) {
-        for x in (c.x as u32 + 2)..(c.right() as u32 - 2) {
-            let p = s.img.pixel(x, y);
-            for i in 0..3 {
-                sum[i] += u64::from(p[i]);
+fn the_sweep_veils_what_is_left_and_glows_behind_its_edge() {
+    let mut r = renderer();
+    let shot = |r: &mut Renderer, done: Option<f32>| {
+        let mut ui = Ui::new(UiConfig::default());
+        ui.begin_frame(input(None, false), (W, H), 1.0);
+        let at = Rect::new(20.0, 20.0, 160.0, 120.0);
+        ui.fill(at, Color(120, 120, 120, 255));
+        if let Some(done) = done {
+            let (veil, glow) = (Color(0, 0, 0, 122), Color(255, 226, 170, 92));
+            ui.sweep(at, done, veil, glow, 14.0);
+        }
+        ui.end_frame();
+        shoot(r, &mut ui)
+    };
+    let bare = shot(&mut r, None);
+    let quarter = shot(&mut r, Some(0.25));
+    save("sweep.png", &quarter);
+    let ground = lum(px(&bare, 100.0, 80.0));
+    // The middle is (100, 80): the edge at a quarter lies flat to the right.
+    let at = |x: f32, y: f32| lum(px(&quarter, x, y));
+    assert_eq!(at(130.0, 40.0), ground, "done, away from the edge");
+    for (x, y) in [(130.0, 110.0), (60.0, 110.0), (60.0, 40.0)] {
+        let left = at(x, y) * 100 / ground;
+        assert!((48..=56).contains(&left), "({x}, {y}): {left} % left");
+    }
+    let glow: Vec<i32> = (0..18).map(|d| at(160.0, 79.0 - d as f32)).collect();
+    println!("{ground}: {glow:?}");
+    assert!(glow[1] > ground + 15, "the glow at the edge");
+    assert!(glow.windows(2).skip(1).all(|p| p[1] <= p[0]), "it fades");
+    assert!(glow[1..].windows(2).all(|p| p[0] - p[1] < 25), "no line");
+    assert_eq!(glow[17], ground, "it ends");
+    // Nothing at the very top, where what is done begins.
+    assert!(at(101.0, 30.0) <= ground + 4, "{}", at(101.0, 30.0));
+    assert_eq!(shot(&mut r, Some(1.0)), bare, "all done: no veil");
+}
+
+/// The picture on the screen is the painted one, texel for pixel; the beam only adds light, inside its reach,
+/// and a quarter of it where nothing was ever seen; what lies under the shroud makes no difference.
+#[test]
+fn the_beam_adds_light_and_shows_nothing_of_the_shroud() {
+    let shoot =
+        |seed, known, sweep| minimap_scene_of(generate(128, 128, seed), false, 170.0, known, sweep);
+    let mut most = Vec::new();
+    for known in [None, Some(sf_ui::SHROUD)] {
+        let off = shoot(1, known, None);
+        let on = shoot(1, known, Some(0.125));
+        save(&format!("minimap_beam_{known:?}.png"), &on.img);
+        let c = off.geom.content();
+        let image = off.minimap.image();
+        let mut gain = 0;
+        for y in 0..H {
+            for x in 0..W {
+                let (a, b) = (off.img.pixel(x, y), on.img.pixel(x, y));
+                let (dx, dy) = (x as f32 + 0.5 - c.x, y as f32 + 0.5 - c.y);
+                let r = (dx - c.w * 0.5).hypot(dy - c.h * 0.5);
+                if r > c.w * 0.5 {
+                    assert_eq!(a, b, "outside its reach ({x}, {y})");
+                    continue;
+                }
+                for i in 0..3 {
+                    assert!(b[i] >= a[i], "({x}, {y}) got darker: {a:?} {b:?}");
+                    let at = ((dy as u32 * image.width + dx as u32) * 4) as usize + i;
+                    assert!(a[i].abs_diff(image.rgba[at]) <= 1, "({x}, {y})");
+                }
+                // The trail alone: behind the beam, away from its line.
+                let turn = (dx - c.w * 0.5).atan2(c.h * 0.5 - dy) / std::f32::consts::TAU;
+                if (0.09..0.11).contains(&turn) && r < c.w * 0.4 {
+                    gain = gain.max(b[1] - a[1]);
+                }
             }
-            n += 1;
+        }
+        most.push(gain);
+        if known.is_some() {
+            let other = shoot(2, known, Some(0.125));
+            assert!(other.minimap.image().rgba.chunks(4).all(|t| t[3] == 0));
+            for y in c.y as u32..c.bottom() as u32 {
+                for x in c.x as u32..c.right() as u32 {
+                    assert_eq!(other.img.pixel(x, y), on.img.pixel(x, y), "({x}, {y})");
+                }
+            }
         }
     }
-    let shown: Vec<f64> = sum.iter().map(|v| *v as f64 / n as f64).collect();
-    let image = s.minimap.image();
-    let mut base = [0u64; 3];
-    for p in image.rgba.chunks_exact(4) {
-        for i in 0..3 {
-            base[i] += u64::from(p[i]);
-        }
-    }
-    let count = (image.rgba.len() / 4) as f64;
-    for i in 0..3 {
-        let want = base[i] as f64 / count;
-        println!("channel {i}: shown {:.1}, baked {want:.1}", shown[i]);
-        assert!(
-            (shown[i] - want).abs() < 12.0,
-            "channel {i}: {} vs {want}",
-            shown[i]
-        );
-    }
-    // The frame around it is the dark frame color, and the world outside is the terrain scene.
-    let edge = px(&s.img, s.frame.x + 1.0, s.frame.y + s.frame.h / 2.0);
-    assert!(lum(edge) < 60, "dark minimap frame {edge:?}");
-    assert_ne!(px(&s.img, 20.0, 20.0), edge);
+    println!(
+        "most light of the trail: {} seen, {} never seen",
+        most[0], most[1]
+    );
+    assert!(most[0] > 4 && most[1] > 0, "{most:?}");
 }
 
 #[test]
 fn minimap_draws_unit_dots_and_the_field_of_view_frame() {
-    let s = minimap_scene(true);
+    let s = minimap_scene_of(generate(128, 128, 1), true, 170.0, None, None);
     save("minimap_overlays.png", &s.img);
     for (x, z) in [(30.0, 30.0), (100.0, 90.0)] {
         let (sx, sy) = s.geom.world_to_screen(x, z);
@@ -724,10 +789,9 @@ fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
     let mut r = renderer();
     let map = generate(128, 128, 1);
     r.set_terrain(&map);
-    let minimap = Minimap::bake(&map, 256);
+    let mut minimap = Minimap::new(&map, radar_look());
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
     let mut ui = Ui::new(UiConfig::default());
-    assert!(ui.set_minimap_image(minimap.image()));
     let centre = Some((W as f32 * 0.5, 60.0));
     ui.begin_frame(input(centre, false), (W, H), 1.0);
     let bar = ui.panel(Anchor::Top, (0.0, 6.0), (400.0, 32.0));
@@ -751,13 +815,13 @@ fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
         ui.button(&format!("b{i}"), r, "Build", enabled);
     }
     let frame = ui.place(ui.screen(), Anchor::BottomRight, (6.0, 6.0), (150.0, 150.0));
-    ui.minimap(
-        &minimap,
-        "minimap",
-        frame,
-        Some(&[(10.0, 10.0), (60.0, 10.0), (60.0, 40.0), (10.0, 40.0)]),
-        vec![((30.0, 30.0), Color(255, 0, 0, 255))],
-    );
+    let show = MapShow {
+        fov: &[(10.0, 10.0), (60.0, 10.0), (60.0, 40.0), (10.0, 40.0)],
+        marks: red_marks(),
+        sweep: Some(0.2),
+        compact: false,
+    };
+    draw_map(&mut ui, &mut minimap, frame, show);
     let menu = ui.panel(Anchor::Center, (0.0, 0.0), (240.0, 200.0));
     for i in 0..4 {
         let r = ui.place(
@@ -781,12 +845,12 @@ fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
         ui.atlas().width(),
         ui.atlas().height()
     );
-    // The minimap's slot (258 x 258 with its edge) grows a fresh atlas from 128 to 512 rows; the
+    // The minimap's slot (148 x 148 with its edge) and the sheet of the marks grows a fresh atlas from 128 to 256 rows; the
     // game reserves 1024 up front (`Hud::new`). Before WP11.17g: 1024 x 128 and a texture of its own.
     assert_eq!(
         (ui.atlas().width(), ui.atlas().height()),
-        (1024, 512),
-        "1024 x 512 x 4 B = 2 MiB of VRAM"
+        (1024, 256),
+        "1024 x 256 x 4 B = 1 MiB of VRAM"
     );
     assert_eq!(ur.draw_calls(), 1, "the whole frame in one draw");
 }

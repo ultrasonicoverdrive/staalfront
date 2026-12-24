@@ -357,6 +357,34 @@ impl PlateSizes {
     }
 }
 
+/// The tooltip of the toggle over the map, over the control groups: it covers nothing of the map. `shown`:
+/// the marks show now.
+pub fn toggle_tip(ui: &mut Ui, hud: &HudLayout, at: &MinimapBlock, shown: bool) {
+    let words = &crate::hud_layout::shipped_look().words;
+    let text = match shown {
+        true => &words.marks_hide,
+        false => &words.marks_show,
+    };
+    let look = crate::sidebar_view::shipped_look();
+    let px = |v: u16| f32::from(v) * hud.scale;
+    let (pad, size) = (px(look.tip_pad_px).round(), px(look.tip_text_px));
+    let (w, h) = measure(ui, text, size);
+    let (w, h) = ((w + 2.0 * pad).ceil(), (h + 2.0 * pad).ceil());
+    let y = (at.groups.y - px(look.tip_gap_px) - h).round();
+    ui.painted(
+        Rect::new(at.block.x, y, w, h),
+        &material().tooltip,
+        Cut::None,
+    );
+    write(
+        ui,
+        (at.block.x + pad, y + pad),
+        text,
+        size,
+        material().ink.bone,
+    );
+}
+
 /// A plate with `rows` of text at `at`, as wide as its longest row; its sign stands in the first row. Does
 /// not take the pointer. Returns its place.
 pub fn text_plate(

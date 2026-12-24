@@ -59,6 +59,8 @@ impl MissionHost {
 #[derive(Clone, Debug, Default)]
 pub struct NoteBoard {
     lines: VecDeque<(String, u64)>,
+    /// When [`NoteBoard::hold`] was last asked.
+    last_ms: u64,
 }
 
 impl NoteBoard {
@@ -102,6 +104,18 @@ impl NoteBoard {
         camera
     }
 
+    /// Stops the time of the lines the last frame could not show whole, since that frame: `cut` has bit `i` for
+    /// line `i` of [`NoteBoard::lines`] ([`Drawn::cut`]). Once per frame, before the notes of the new one.
+    pub fn hold(&mut self, cut: u32, now_ms: u64) {
+        let passed = now_ms.saturating_sub(self.last_ms);
+        self.last_ms = now_ms;
+        for (i, (_, until)) in self.lines.iter_mut().enumerate().take(32) {
+            if cut >> i & 1 == 1 {
+                *until += passed;
+            }
+        }
+    }
+
     /// The lines that still stand at `now_ms`, oldest first; the ones that went are dropped.
     pub fn lines(&mut self, now_ms: u64) -> Vec<String> {
         self.lines.retain(|(_, until)| *until > now_ms);
@@ -128,13 +142,16 @@ impl MissionView {
     }
 
     /// Once per frame: takes the notes the sim thread queued, puts the messages on the panel and returns
-    /// where the local player's camera must go, if a note says so. Returns the lines to draw.
+    /// where the local player's camera must go, if a note says so. Returns the lines to draw. `cut` = which
+    /// lines of the last frame the panel under them cut ([`Drawn::cut`]): their time stands still.
     pub fn frame(
         &mut self,
         sim: &crate::sim_thread::SimHandle,
         local: PlayerId,
         now_ms: u64,
+        cut: u32,
     ) -> (Option<(f64, f64)>, Vec<String>) {
+        self.board.hold(cut, now_ms);
         self.scratch.clear();
         sim.drain_notes(&mut self.scratch);
         let camera = self
@@ -147,7 +164,8 @@ impl MissionView {
 /// The rows of the messages `lines` (oldest first), each on a plate of its own of at most `room` pixels of
 /// text, in at most `allowed` pixels of height: a message has at most [`MOST_ROWS`] rows, and the last row
 /// of one that is longer ends in "...". The oldest messages go first, as whole messages; a newest message
-/// that is still too tall loses its last rows. One row always stays, whatever `allowed` is.
+/// that is still too tall loses its last rows. One row always stays, whatever `allowed` is. With them which
+/// lines `allowed` cut, as [`Drawn::cut`].
 fn fit_plates(
     lines: &[String],
     room: f32,
@@ -155,10 +173,11 @@ fn fit_plates(
     sizes: &PlateSizes,
     measure: &dyn Fn(&str) -> f32,
     shorten: &dyn Fn(&str) -> String,
-) -> Vec<Vec<String>> {
+) -> (Vec<Vec<String>>, u32) {
     let mut kept: Vec<Vec<String>> = Vec::new();
     let mut left = allowed;
-    for line in lines.iter().rev() {
+    let mut cut = 0;
+    for (i, line) in lines.iter().enumerate().rev() {
         let mut rows = crate::menu_view::wrap(line, room, measure);
         let mut most = MOST_ROWS;
         if kept.is_empty() {
@@ -166,7 +185,12 @@ fn fit_plates(
                 most -= 1;
             }
         } else if sizes.height(rows.len().min(most)) > left {
+            // This one and every older one.
+            cut |= u32::MAX >> (31 - i.min(31));
             break;
+        }
+        if most < MOST_ROWS && rows.len() > most {
+            cut |= 1 << i.min(31);
         }
         if rows.len() > most {
             rows.truncate(most);
@@ -178,14 +202,23 @@ fn fit_plates(
         kept.push(rows);
     }
     kept.reverse();
-    kept
+    (kept, cut)
+}
+
+/// What [`draw_in`] drew.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drawn {
+    /// The box the plates took, `None` for nothing.
+    pub at: Option<Rect>,
+    /// Bit `i`: line `i` is left out or has lost rows for want of height (not for being longer than a plate).
+    pub cut: u32,
 }
 
 /// Draws the alert, if one stands, and under it `lines` (oldest first), each on a plate of its own, from the
 /// upper left corner of `rect` (one row, as wide as a plate may be) down. The plates take no pointer. With a
 /// `max_bottom` they end there at the latest: the oldest messages go first, and a last message that is still
 /// too tall loses its last rows, but one row always stays (a selection slot under it keeps room for two rows
-/// of its readout). Returns the box they took, `None` for nothing.
+/// of its readout).
 pub fn draw_in(
     ui: &mut Ui,
     alert: Option<&str>,
@@ -193,7 +226,7 @@ pub fn draw_in(
     rect: Rect,
     sizes: &PlateSizes,
     max_bottom: Option<f32>,
-) -> Option<Rect> {
+) -> Drawn {
     let room = (rect.w - sizes.beside(true)).max(1.0);
     let mut plates = Vec::new();
     let mut y = rect.y;
@@ -203,7 +236,7 @@ pub fn draw_in(
         y += sizes.row + sizes.gap;
     }
     let allowed = max_bottom.map_or(f32::INFINITY, |b| b - y);
-    let rows = fit_plates(
+    let (rows, cut) = fit_plates(
         lines,
         room,
         allowed,
@@ -220,7 +253,7 @@ pub fn draw_in(
         let wide = all.map_or(0.0, |a| a.w).max(at.w);
         all = Some(Rect::new(rect.x, rect.y, wide, at.bottom() - rect.y));
     }
-    all
+    Drawn { at: all, cut }
 }
 
 #[cfg(test)]
@@ -281,7 +314,63 @@ mod tests {
             gap: 2.0,
             sign: 0.0,
         };
-        fit_plates(&lines, 9.0, allowed, &sizes, &measure, &|t| t.to_owned())
+        fit_plates(&lines, 9.0, allowed, &sizes, &measure, &|t| t.to_owned()).0
+    }
+
+    /// Which lines the height cut: the newest that lost rows, and the older ones that are left out; not one
+    /// that is longer than a plate may be.
+    #[test]
+    fn the_lines_that_are_cut_are_named() {
+        let cut = |lines: &[&str], allowed: f32| {
+            let lines: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+            let sizes = PlateSizes {
+                text_px: 8.0,
+                row: 10.0,
+                step: 10.0,
+                pad: 0.0,
+                gap: 2.0,
+                sign: 0.0,
+            };
+            let wide = |t: &str| t.len() as f32;
+            fit_plates(&lines, 9.0, allowed, &sizes, &wide, &|t| t.to_owned()).1
+        };
+        let three = ["old", "older", "aaaa bbbb cccc"];
+        assert_eq!(cut(&three, f32::INFINITY), 0);
+        assert_eq!(cut(&three, 32.0), 0b001, "the oldest has no room");
+        assert_eq!(cut(&three, 20.0), 0b011);
+        assert_eq!(cut(&three, 10.0), 0b111, "the newest has lost a row");
+        let long = "aaaa bbbb cccc dddd eeee ffff gggg";
+        assert_eq!(cut(&[long], f32::INFINITY), 0);
+    }
+
+    /// The time of a line that is cut stands still, frame for frame; the others go on time.
+    #[test]
+    fn a_line_that_is_cut_waits_until_it_was_seen() {
+        let look = MissionLook {
+            show_ms: 1000,
+            max_lines: 3,
+        };
+        let mut b = NoteBoard::new();
+        b.hold(0, 5000);
+        b.apply(&[msg(0), msg(1)], &host(), PlayerId(0), 5000, &look);
+        assert_eq!(b.lines(5000), ["one", "two"]);
+        // Two is covered from 5400 to 9400, one is whole.
+        b.hold(0, 5400);
+        for now in (5500..=9400).step_by(100) {
+            b.hold(0b10, now);
+            assert_eq!(b.lines(now).last().unwrap(), "two", "at {now}");
+            // One has gone at 6000: two is the first line since then.
+            if now >= 6000 {
+                break;
+            }
+        }
+        assert_eq!(b.lines(6000), ["two"]);
+        b.hold(0b1, 9400);
+        // It had 600 ms left when it was covered.
+        b.hold(0, 9900);
+        assert_eq!(b.lines(9900), ["two"]);
+        b.hold(0, 10_000);
+        assert!(b.lines(10_000).is_empty());
     }
 
     /// The oldest messages go as whole messages, a newest one still too tall loses its last rows, and no

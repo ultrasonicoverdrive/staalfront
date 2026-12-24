@@ -15,6 +15,7 @@ mod glb_color0;
 mod makehuman_load;
 mod ore_look;
 mod rifleman_clips;
+mod road_rock_look;
 mod set_v3_load;
 mod set_v4_load;
 mod unit_clips;

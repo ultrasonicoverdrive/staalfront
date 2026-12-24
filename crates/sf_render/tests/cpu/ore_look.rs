@@ -1,12 +1,12 @@
 //! The fill levels of the ore look (WP7.1, WP11.11j4a): which level a cell shows, what the ore tile looks like at each
-//! level (measured with `SplatSet::ore_texels`, the CPU copy of the shader), that the minimap says the same, and that
+//! level (measured with `SplatSet::ground_texels`, the CPU copy of the shader), that the minimap says the same, and that
 //! a bad `resource` block is refused. The painted `Flecks` look is what a game without the splat tiles shows.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use sf_data::terrain::TerrainTypes;
-use sf_render::terrain_look::{LookError, OreGround, TerrainLooks};
+use sf_render::terrain_look::{GroundLay, LookError, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest, SplatSet};
 
 fn assets() -> PathBuf {
@@ -23,7 +23,9 @@ fn level_means() -> Vec<[f32; 3]> {
     r.levels
         .iter()
         .map(|l| {
-            let px = SPLAT.ore_texels(&r.ground, l.fill).expect("the ore tile");
+            let px = SPLAT
+                .ground_texels(0, &r.ground, l.fill)
+                .expect("the ore tile");
             let n = px.len() as f32;
             std::array::from_fn(|k| {
                 let v = px.iter().map(|p| p[k]).sum::<f32>() / n;
@@ -38,7 +40,7 @@ fn covers() -> Vec<Vec<f32>> {
     // Read off the colours: how far a texel has gone from the bare earth to the whole ore ground.
     let looks = looks();
     let r = looks.resource().unwrap();
-    let at = |fill: f32| SPLAT.ore_texels(&r.ground, fill).unwrap();
+    let at = |fill: f32| SPLAT.ground_texels(0, &r.ground, fill).unwrap();
     let (earth, ore) = (at(0.0), at(2.0));
     r.levels
         .iter()
@@ -104,7 +106,7 @@ fn the_shipped_levels_are_pinned() {
     assert_eq!(looks.stone_color(), Some([170, 97, 32]));
     assert_eq!(
         r.ground,
-        OreGround {
+        GroundLay {
             patch_cell_m: 3.6,
             vary_cell_m: 6.0,
             vary_amount: 0.12,

@@ -7,20 +7,22 @@ photo, download or AI image. The terrain shader blends them on grass cells (WP11
 
 ## Files
 
-Five layers and the ore ground, two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
+Five layers and three grounds (ore, road, rock), two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
 check mix shares).
 
 | Layer | Albedo mean (sRGB) | Luma std | Roughness | What it shows |
 |---|---|---|---|---|
 | `grass_green` | (74, 90, 25) | 13 | 0.91-0.95 | blade clumps of 3-6 cm in patches, dark soil between |
 | `grass_dry` | (102, 95, 47) | 13 | 0.96-1.0 | sparser straw-coloured clumps on dusty soil |
-| `earth_cracked` | (114, 91, 62) | 17 | 0.8-0.9 | plates of 0.25-0.6 m, dark cracks of 1-2 cm, finer sub-cracks |
+| `earth_cracked` | (113, 91, 61) | 18 | 0.32-0.91 | trodden soil since WP11.18c3 (the name is the old one): clods and crumbs of 3-24 cm on a pressed crust, small stones, roots, boot marks; the damp hollows are the smooth ones |
 | `mud` | (60, 50, 37) | 10 | 0.35-0.6 | puddles of 0.4-0.6 m (flat, dark, glossy, crisp shore) between clods of 8-20 cm |
 | `stone_pebbles` | (116, 112, 102) | 21 | 0.6-0.8 | pebbles of 2.5-10 cm in three tints with contact shadows, a few stones of 12-20 cm |
 | `ore` (WP11.11j4a) | (130, 75, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 1.2 m across in heaps, 57 % of the tile, open dark earth between |
+| `road` (WP11.18c3) | (163, 132, 90) | 13 | 0.38-0.91 | packed earth with small stones pressed in, calm |
+| `rock` (WP11.18c3) | (144, 134, 117) | 17 | 0.33-0.91 | a few slabs of 1.4-2.1 m across among stones and rubble, earth in the gaps |
 
-`ore` is not a layer of the grass family: it has its own entry in the manifest and lies on `earth_cracked` where a cell
-holds ore. Its **`ore_nr.png` A is the rank of the stone** (0 = the last to go, 255 = the first; every value has the
+`ore`, `road` and `rock` are not layers of the grass family: each has its own entry in the manifest and lies on `earth_cracked` in the
+cells of its type. The **A of their `_nr.png` is the rank of the stone** (0 = the last to go, 255 = the first; every value has the
 same share of the tile): the shader shows a texel while its rank is under the fill of the cell.
 
 ## Packing
@@ -30,7 +32,7 @@ same share of the tile): the shader shows a texel while its rank is under the fi
   seamlessly (all noise wraps at a whole number of cells per tile). 1024 is one number in the config (same
   seeds, same pattern at twice the detail).
 * **`<layer>_albedo.png`**: RGBA8, **sRGB**, tagged sRGB. RGB = colour. **A = height**, 0 = lowest, 255 =
-  highest, linear; the raised features (grass clumps, crack plates, pebbles) are high, the mean is 122-126.
+  highest, linear; the raised features (grass clumps, clods, pebbles) are high, the mean is 122-126.
   Meant for a height-sharpened blend between layers.
 * **`<layer>_nr.png`**: RGBA8, **linear**, no sRGB tag. R = normal component along world **+X** (texel
   columns to the right), G = normal component along world **+Z** (texel rows downward), both as

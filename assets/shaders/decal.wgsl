@@ -94,10 +94,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    // The ore ground (WP11.11j4a): ore_on = 0 draws ore as any other type. Lattice points per metre of the noise
-    // that picks the offset of the tile.
-    ore_on: u32,
-    ore_patch_freq: f32,
+    // The grounds that lie over the grass family (ore WP11.11j4a, road and rock WP11.18c3): 0 = each is drawn as any
+    // other type. How far the wheel bands of a road wander, metres.
+    ground_on: u32,
+    lane_wobble: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -120,23 +120,23 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    // The slow light and dark of the ore ground.
-    ore_vary_freq: f32,
-    ore_vary_amount: f32,
+    // How much of the wheel bands is worn away here and there, and how strong the streaks along them are.
+    lane_broken: f32,
+    lane_streak: f32,
     splat_far_mean: array<vec4<f32>, 5>,
     // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
-    ore_fill: array<vec4<f32>, 4>,
-    // The ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin.
-    ore_edge: vec4<f32>,
-    // Softness of a stone's outline near and far, the pull of its height, 1 / width of the edge.
-    ore_soft: vec4<f32>,
-    // Ore dust on the earth: colour factor and amount.
-    ore_dust: vec4<f32>,
-    // Specular colour of the ore stones, and the number of texels a metre.
-    ore_f0: vec4<f32>,
-    // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
-    // pixel) where that starts and 1 / the footprints it takes.
-    ore_far: vec4<f32>,
+    // Per terrain layer: -1 = no such ground, else twice its number below plus how full of stones it is drawn.
+    ground_fill: array<vec4<f32>, 4>,
+    // The grounds that lie over the grass family (0 ore, 1 road, 2 rock), six vectors each:
+    //   edge  the ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin
+    //   soft  softness of a stone's outline near and far, the pull of its height, 1 / width of the edge
+    //   dust  what lies on the earth under it: colour factor and amount
+    //   f0    specular colour of its stones, and the number of texels a metre
+    //   far   calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
+    //         pixel) where that starts and 1 / the footprints it takes
+    //   laid  lattice points per metre of the noise that picks the offset of the tile, the slow light and dark (lattice
+    //         points per metre, amount), and its layer of the texture arrays
+    grounds: array<vec4<f32>, 18>,
     // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
     // of the warm end (w: its share).
     splat_cool: vec4<f32>,
@@ -145,6 +145,11 @@ struct TerrainParams {
     splat_fray: vec4<f32>,
     // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
     splat_mud_sheen: vec4<f32>,
+    // The wheel bands of a lane: half the gauge, half the width of a band, the softness of its rim (m), its depth
+    // as a slope; the colour of a band and its roughness factor; the colour of the damp middle and half its width.
+    lane_band: vec4<f32>,
+    lane_worn: vec4<f32>,
+    lane_damp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

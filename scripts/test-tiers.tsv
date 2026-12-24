@@ -124,10 +124,12 @@ sf_render	cpu::makehuman_load	fast	-	-
 sf_render	gpu::msaa_gpu	gpu	-	-
 sf_render	gpu::ore_ground_gpu	gpu	-	-
 sf_render	cpu::ore_look	fast	-	-
+sf_render	cpu::road_rock_look	fast	-	-
 sf_render	gpu::painted_tank_pictures	gpu	-	-
 sf_render	painted_vehicle_pictures	gpu	timing	-
 sf_render	parallel_devices	gpu	-	-
 sf_render	cpu::rifleman_clips	fast	-	-
+sf_render	gpu::road_rock_gpu	gpu	-	-
 sf_render	gpu::screenshot	gpu	-	-
 sf_render	cpu::set_v3_load	fast	-	-
 sf_render	cpu::set_v4_load	fast	-	-
@@ -150,10 +152,8 @@ sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/
 sf_render	texture_cost	gpu	timing	-
 sf_render	cpu::unit_clips	fast	-	-
 sf_render	cpu::vehicle_spike_load	fast	-	-
-sf_ui	minimap_fog	fast	-	-
 sf_ui	minimap_input	fast	-	-
-sf_ui	minimap_paint	fast	-	-
-sf_ui	minimap_textures	gpu	timing	-
+sf_ui	minimap_textures	gpu	-	-
 sf_ui	ui_screenshot	gpu	-	-
 sf_audio	silent	fast	-	-
 sf_audio	test_sound	fast	-	-

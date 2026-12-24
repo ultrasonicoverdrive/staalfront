@@ -1631,6 +1631,8 @@ impl Runner {
             Change::UiScale => self.hud.set_user_scale(settings.ui_scale),
             Change::Palette => self.apply_palette(settings.palette, true),
             Change::HudEdges => self.hud.set_hud_edges(settings.hud_edges),
+            // The next frame reads it.
+            Change::ReduceMotion => {}
             Change::Keys => ctx.set_bindings(settings.effective_bindings(self.menu.shipped())),
             Change::Volume(which) => {
                 let now = self.menu.sound_now();
@@ -2252,9 +2254,12 @@ impl Runner {
         self.selection.forget_the_dead(&self.snap);
         self.apply_opening(scale_factor);
         let now_ms = self.now_ms();
-        let (mission_camera, mission_lines) =
-            self.mission
-                .frame(&self.sim, commands::LOCAL_PLAYER, now_ms);
+        let (mission_camera, mission_lines) = self.mission.frame(
+            &self.sim,
+            commands::LOCAL_PLAYER,
+            now_ms,
+            self.hud.mission_cut(),
+        );
         if let Some((x, z)) = mission_camera {
             self.centre_camera(scale_factor, DVec2::new(x, z));
         }
@@ -2285,6 +2290,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
+            sweep_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
             groups: self
                 .replay
                 .is_none()
@@ -2793,7 +2799,6 @@ impl Runner {
         let Some(renderer) = &mut self.renderer else {
             return;
         };
-        let look = crate::fog_view::shipped_look();
         let current = self.snap.fog_version();
         let (w, h) = self.snap.map_size();
         let (visible, explored) = self.snap.fog_words();
@@ -2803,16 +2808,12 @@ impl Runner {
             crate::fog_view::FogStep::Upload(v) => {
                 let started = Instant::now();
                 let states = sf_ui::fog_states(w, h, visible, explored);
-                self.hud.set_minimap_fog(
-                    renderer,
-                    &self.map,
-                    Some((&states, crate::fog_view::minimap_fog_of(look))),
-                );
+                self.hud.set_minimap_fog(Some(&states));
                 self.fog_applied.minimap = Some(v);
                 self.fog_ms.push(started.elapsed());
             }
             crate::fog_view::FogStep::Clear => {
-                self.hud.set_minimap_fog(renderer, &self.map, None);
+                self.hud.set_minimap_fog(None);
                 self.fog_applied.minimap = None;
             }
         }
@@ -2830,11 +2831,7 @@ impl Runner {
             return;
         }
         renderer.update_resource_levels(&changes);
-        let colors: Vec<(u32, u32, [u8; 3])> = changes
-            .iter()
-            .filter_map(|&(x, y, level)| Some((x, y, self.ore_view.minimap_color(level)?)))
-            .collect();
-        self.hud.paint_minimap(renderer, &self.map, &colors);
+        self.hud.set_minimap_ore(&self.ore_view.shares(&changes));
     }
 
     /// The sim thread's numbers for the F1 panel.
@@ -2949,6 +2946,12 @@ impl Runner {
                     Ok(()) => println!("look reloaded: {}", path.display()),
                     Err(e) => {
                         eprintln!("sf_game: hud_material.ron rejected, keeping the old one: {e}")
+                    }
+                },
+                Target::Radar => match crate::radar_look::reload(&text) {
+                    Ok(()) => println!("look reloaded: {}", path.display()),
+                    Err(e) => {
+                        eprintln!("sf_game: radar_look.ron rejected, keeping the old one: {e}")
                     }
                 },
                 other => match self.reload_looks.take(other, &text) {

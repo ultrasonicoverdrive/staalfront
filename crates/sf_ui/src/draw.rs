@@ -33,6 +33,25 @@ pub enum Texture {
     Box,
     /// A layer of the picture array (WP11.17m-1, [`crate::picture`]); the vertex names the layer.
     Picture,
+    /// The radar map (WP11.17m-3): its picture in the atlas with the light of the beam over it; the vertex
+    /// names the box that says where the beam stands ([`DrawList::radar`]).
+    Radar,
+    /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
+    Sweep,
+}
+
+/// The beam of the radar map; a light without alpha is no beam.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// How far it reaches, in parts of half the shorter side.
+    pub reach: f32,
+    /// Where it stands, in turns from north, clockwise.
+    pub turn: f32,
+    /// The part of a turn the light trails behind it.
+    pub trail: f32,
+    /// How much of its light is left where the map was never seen.
+    pub unseen: f32,
+    pub light: Color,
 }
 
 impl Texture {
@@ -43,6 +62,8 @@ impl Texture {
             Texture::Sprites => 1,
             Texture::Box => 2,
             Texture::Picture => 3,
+            Texture::Radar => 4,
+            Texture::Sweep => 5,
         }
     }
 }
@@ -66,6 +87,8 @@ impl Vertex {
             1 => Texture::Sprites,
             2 => Texture::Box,
             3 => Texture::Picture,
+            4 => Texture::Radar,
+            5 => Texture::Sweep,
             _ => Texture::Atlas,
         }
     }
@@ -206,6 +229,39 @@ impl DrawList {
         }
         self.indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// The radar map on `rect`: `uv` is its picture in the atlas, `beam` the light that goes round over it.
+    pub fn radar(&mut self, rect: Rect, uv: [f32; 4], beam: &Beam) {
+        let index = self.boxes.len() as u32;
+        self.boxes.push(BoxParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            shape: [
+                rect.w.min(rect.h) * 0.5 * beam.reach,
+                beam.turn,
+                beam.trail,
+                beam.unseen,
+            ],
+            ..bytemuck::Zeroable::zeroed()
+        });
+        self.push(Texture::Radar, index, corners(rect), uv, beam.light);
+    }
+
+    /// A veil in the colour `veil` over the part of `rect` a hand has not passed yet, which turns from the
+    /// top clockwise and stands at `done` (0 to 1). `hand` is the glow that fades
+    /// behind that edge, over what is done, `wide` pixels far.
+    pub fn sweep(&mut self, rect: Rect, done: f32, veil: Color, hand: Color, wide: f32) {
+        if rect.w <= 0.0 || rect.h <= 0.0 || done >= 1.0 {
+            return;
+        }
+        let index = self.boxes.len() as u32;
+        self.boxes.push(BoxParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            shape: [done.max(0.0), wide, 0.0, 0.0],
+            c_edge: [u32::from_le_bytes(hand.to_array()), 0, 0, 0],
+            ..bytemuck::Zeroable::zeroed()
+        });
+        self.push(Texture::Sweep, index, corners(rect), [0.0; 4], veil);
     }
 
     /// A solid rectangle (samples the white texel at `white`).

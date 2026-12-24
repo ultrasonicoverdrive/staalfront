@@ -96,9 +96,9 @@ fn full_queue_view(scene: &Scene) -> Option<FactoryView> {
                 free: false,
             })
             .to_vec(),
-        front_permille: 400,
-        front_ticks: 80,
-        status: FactoryStatus::WaitingForMoney,
+        front_permille: scene.front.0,
+        front_ticks: u32::from(scene.front.0) / 5,
+        status: scene.front.1,
         rally: Some(Cell::new(34, 60)),
         repeat: false,
         front_paid: 320,
@@ -118,6 +118,8 @@ struct Scene {
     /// The side whose build list, pictures and frame the HUD shows.
     side: Faction,
     looks: Looks,
+    /// How far the front of the full queue is, permille, and what its factory says.
+    front: (u16, FactoryStatus),
 }
 
 /// The build list of `side`.
@@ -146,6 +148,8 @@ impl Scene {
             // The material as it is on disk, so that a tuned number needs no build.
             let text = std::fs::read_to_string(assets().join("config/hud_material.ron")).unwrap();
             sf_game::hud_material::reload(&text).expect("hud_material.ron");
+            let text = std::fs::read_to_string(assets().join("config/radar_look.ron")).unwrap();
+            sf_game::radar_look::reload(&text).expect("radar_look.ron");
         }
         let scenario = Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
         let mut world = scenario.build_world().unwrap();
@@ -196,6 +200,7 @@ impl Scene {
             look,
             side,
             looks,
+            front: (400, FactoryStatus::WaitingForMoney),
         }
     }
 
@@ -337,6 +342,17 @@ impl Scene {
             model.items[4].low_power = true;
             model.waiting_words[4] = Some(self.look.words.low_power.clone());
             model.items[7].affordable = false;
+            // One that waits its turn, a locked one, a stopped one, and the structure chosen to be placed.
+            model.items[6].count = 2;
+            let needs = Waiting::Needs(model.items[0].kind);
+            for (i, why, words) in [
+                (3, needs, "needs power plant"),
+                (5, Waiting::Stopped, "stopped"),
+            ] {
+                model.items[i].waiting = Some(why);
+                model.waiting_words[i] = Some(words.to_owned());
+            }
+            model.chosen = Some(model.items[8].kind);
         }
         if state == State::LongTab {
             let (items, words) = (model.items.clone(), model.waiting_words.clone());
@@ -685,6 +701,29 @@ fn the_hud_wears_the_colour_of_each_side() {
     win.wear(scene, Faction::Meridian);
     win.shoot(scene, State::FullQueue, "steel_meridian");
     win.shoot(scene, State::Units, "steel_meridian_group");
+    if saving() {
+        win.wear(scene, Faction::Veyran);
+        win.shoot(scene, State::FullQueue, "steel_veyran");
+        win.shoot(scene, State::Units, "steel_veyran_group");
+        // The percent of a front item that is nearly done stands on a part of the picture without a veil.
+        for (status, name) in [
+            (FactoryStatus::WaitingForMoney, "front_80_waits"),
+            (FactoryStatus::Building, "front_80"),
+        ] {
+            scene.front = (800, status);
+            win.shoot(scene, State::FullQueue, name);
+        }
+        scene.front = (400, FactoryStatus::WaitingForMoney);
+        drop(win);
+        let mut win = Window::new(scene, (1920, 1080), 2.0);
+        for (side, name) in [
+            (Faction::Meridian, "x2_meridian"),
+            (Faction::Veyran, "x2_veyran"),
+        ] {
+            win.wear(scene, side);
+            win.shoot(scene, State::FullQueue, name);
+        }
+    }
 }
 
 /// WP11.17m-2: the marks of a selection over the match: men on ore, on dry earth and on grass, a tank and
@@ -693,7 +732,9 @@ fn the_hud_wears_the_colour_of_each_side() {
 #[test]
 fn the_marks_stand_off_from_ore_earth_and_grass() {
     use sf_game::selection::Selection;
-    use sf_game::selection_view::{FrameGeometry, SelectionView};
+    use sf_game::selection_view::{
+        FrameGeometry, SelectionView, entity_of, ground_loop, mark_shape,
+    };
     use sf_math::Vec2;
     use sf_sim::Command;
     let metres = |world: &World, id: EntityId| {
@@ -787,31 +828,63 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
         }
         let img = win.hud.draw_to_image(&mut win.r).expect("render");
         save(&format!("marks_x{scale}.png"), &img);
-        // Round each man: how much lighter his ring is than the ground it lies on, and than its own edge.
+        // Along the line of each man's own ring: how much lighter it is than the ground it lies on. Nothing else
+        // that is light and stands near him counts (a health bar, another man's ring).
+        let mut circles = Vec::new();
+        scene.instancer.mark_selected(
+            |_| true,
+            |unit| {
+                let shape = mark_shape(Some(sf_data::units::Category::Infantry), unit.size);
+                let centre = sf_render::glam::Vec3::from(unit.centre);
+                let mut axes = Vec::new();
+                let view = [size.0 as f32, size.1 as f32];
+                if ground_loop(&vp, view, centre, 0.0, shape, &mut axes) && axes.len() == 4 {
+                    circles.push((unit.id, axes));
+                }
+            },
+        );
         for (ids, ground) in squads.iter().zip(["ore", "earth", "grass"]) {
             let light =
                 |p: [u8; 4]| sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255));
             let mut best = Vec::new();
             for &id in ids {
-                let [x, z] = metres(&scene.world, id);
-                let y = scene.ground.height(f64::from(x), f64::from(z)) as f32;
-                let clip = vp * sf_render::glam::Vec4::new(x, y, z, 1.0);
-                let cx = (clip.x / clip.w * 0.5 + 0.5) * size.0 as f32;
-                let cy = (0.5 - clip.y / clip.w * 0.5) * size.1 as f32;
-                let mut most = 0.0_f32;
-                for dy in -40..=40 {
-                    for dx in -40..=40 {
-                        let (px, py) = ((cx as i32 + dx) as u32, (cy as i32 + dy) as u32);
-                        let (a, b) = (light(img.pixel(px, py)), light(plain.pixel(px, py)));
-                        most = most.max((a + 0.05) / (b + 0.05));
-                    }
-                }
-                best.push(most);
+                let axes = &circles
+                    .iter()
+                    .find(|c| entity_of(c.0) == id)
+                    .expect("he is drawn")
+                    .1;
+                // The circle in perspective, through its four points.
+                let middle = [0, 1].map(|k| (axes[0][k] + axes[2][k]) * 0.5);
+                let mut line: Vec<f32> = (0..64)
+                    .map(|i| {
+                        let (sin, cos) = (i as f32 * std::f32::consts::TAU / 64.0).sin_cos();
+                        let (a, b) = (
+                            axes[if cos < 0.0 { 2 } else { 0 }],
+                            axes[if sin < 0.0 { 3 } else { 1 }],
+                        );
+                        let at = [0, 1].map(|k| {
+                            middle[k]
+                                + (a[k] - middle[k]) * cos.abs()
+                                + (b[k] - middle[k]) * sin.abs()
+                        });
+                        // The line is a pixel and a half wide: its lightest pixel within one of the circle.
+                        (0..9)
+                            .map(|n| {
+                                let (px, py) = (at[0] as u32 + n % 3 - 1, at[1] as u32 + n / 3 - 1);
+                                (light(img.pixel(px, py)) + 0.05)
+                                    / (light(plain.pixel(px, py)) + 0.05)
+                            })
+                            .fold(0.0, f32::max)
+                    })
+                    .collect();
+                line.sort_by(f32::total_cmp);
+                // Over half of the round, and over three quarters of it.
+                best.push((line[32], line[16]));
             }
             assert_eq!(best.len(), ids.len());
             println!("{ground} at x{scale}: the ring against its ground {best:.2?}");
             assert!(
-                ids.len() >= 4 && best.iter().all(|b| *b > 3.0),
+                ids.len() >= 4 && best.iter().all(|b| b.0 > 3.0 && b.1 > 2.5),
                 "{ground}: {best:?}"
             );
         }
@@ -873,5 +946,157 @@ fn what_the_hud_costs_the_gpu() {
             "round {round}: frame {off:.3} ms without, {on:.3} ms with the HUD, HUD {:.3} ms",
             on - off
         );
+    }
+}
+
+/// The match of the radar pictures: far enough that the player's men fight at the other side's base, with
+/// what was seen on the way there under fog, and some of every sort of mark near the player's own base.
+const FIGHT_TICK: u64 = 5000;
+
+/// WP11.17m-3: the radar map in the HUD over a fight, with fog, ghosts and the camera's frame.
+#[test]
+fn the_radar_map_over_a_fight() {
+    use sf_math::Vec2;
+    use sf_sim::Command;
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut ghosts = GhostBook::new();
+    let spawn = [
+        ("light_tank", 40, 62, P0),
+        ("light_tank", 42, 64, P0),
+        ("heavy_tank", 40, 66, P0),
+        ("light_tank", 45, 61, PlayerId(1)),
+        ("light_tank", 46, 63, PlayerId(1)),
+        ("rifleman", 44, 66, PlayerId(1)),
+        ("rifleman", 45, 68, PlayerId(1)),
+        ("rifleman", 43, 69, PlayerId(1)),
+        ("gunboat", 50, 48, P0),
+        ("gunboat", 46, 49, PlayerId(1)),
+    ];
+    while scene.world.tick().0 < FIGHT_TICK {
+        if scene.world.tick().0 == FIGHT_TICK - 4 {
+            for (role, x, y, owner) in spawn {
+                let command = Command::SpawnUnit {
+                    kind: Kind(scene.defs.kind_of(role).unwrap()),
+                    pos: Vec2::from_ints(x, y),
+                    owner,
+                };
+                let tick = scene.world.tick();
+                scene.world.schedule(tick, owner, command).expect("a spawn");
+            }
+            let command = Command::PlaceStructure {
+                kind: Kind(scene.defs.kind_of("defence_tower").unwrap()),
+                cell: Cell::new(42, 60),
+                owner: PlayerId(1),
+            };
+            let tick = scene.world.tick();
+            scene
+                .world
+                .schedule(tick, PlayerId(1), command)
+                .expect("a tower");
+        }
+        scene.world.step();
+        if scene.world.tick().0.is_multiple_of(20) || scene.world.tick().0 > FIGHT_TICK - 4 {
+            ghosts.update(&SimSnapshot::capture(&scene.world), &scene.looks);
+        }
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    // A power plant the men passed on their way and no longer see.
+    let mut known: Vec<_> = ghosts.records().cloned().collect();
+    known.push(sf_game::fog_view::Ghost {
+        id: EntityId::new(9000, 0),
+        kind: Kind(scene.defs.kind_of("power_plant").unwrap()),
+        owner: PlayerId(1),
+        anchor: Cell::new(60, 37),
+        width: 2,
+        height: 3,
+        pos: Vec2::from_ints(61, 38),
+        facing: Default::default(),
+        stage: sf_data::damage::Stage::Intact,
+        shape: 0,
+    });
+    let ghosts = GhostBook::restored(known);
+    let shown = (0..snap.views().len()).filter(|&i| snap.view_shown(i));
+    let foes = shown.filter(|&i| snap.views()[i].owner != P0).count();
+    println!(
+        "{} views, {foes} foes seen, {} ghosts",
+        snap.views().len(),
+        ghosts.drawn(&snap).count()
+    );
+    let tower = (0..snap.views().len())
+        .find(|&i| {
+            snap.footprint_at(i)
+                .is_some_and(|f| f.0 == Cell::new(42, 60))
+        })
+        .expect("the tower stands");
+    assert!(
+        snap.view_shown(tower),
+        "a tank stands near enough to see it"
+    );
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let mut ore = sf_game::ore_view::OreView::new(&looks);
+    let ore = {
+        let cells = ore.changes(&snap);
+        ore.shares(&cells)
+    };
+    let (cw, ch) = snap.map_size();
+    let (visible, explored) = snap.fog_words();
+    let states = sf_ui::fog_states(cw, ch, visible, explored);
+    for size in [(1920, 1080), (1366, 768)] {
+        let mut win = Window::new(scene, size, 1.0);
+        win.hud.set_minimap_ore(&ore);
+        for (side, name) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+            win.wear(scene, side);
+            for (fog, blind) in [(true, false), (true, true), (false, false)] {
+                win.hud.set_minimap_fog(fog.then_some(&states[..]));
+                let choice = match blind {
+                    true => sf_game::settings::PaletteChoice::ColourBlind,
+                    false => sf_game::settings::PaletteChoice::Standard,
+                };
+                win.hud
+                    .set_owner_dots(sf_game::palette::minimap_dots(choice));
+                let mut stats = scene.stats(&snap, State::FullQueue);
+                stats.sweep_ms = Some(700);
+                // In the picture without fog the pointer is on the toggle, for its tooltip.
+                let toggle = win.hud.layout().and_then(|l| l.minimap);
+                let toggle = toggle.map(|m| m.toggle.center());
+                let pointer = UiInput {
+                    cursor: toggle.filter(|_| !fog),
+                    ..UiInput::default()
+                };
+                win.hud.frame_from(
+                    pointer,
+                    size,
+                    1.0,
+                    &mut win.camera,
+                    &snap,
+                    &ghosts,
+                    stats,
+                    None,
+                );
+                let img = win.hud.draw_to_image(&mut win.r).expect("render");
+                assert_eq!(win.hud.ui_draw_calls(), 1);
+                let blind = match (fog, blind) {
+                    (false, _) => "_clear",
+                    (_, true) => "_blind",
+                    _ => "",
+                };
+                save(
+                    &format!("radar_{name}{blind}_{}x{}.png", size.0, size.1),
+                    &img,
+                );
+            }
+        }
+    }
+    // The second map, which has a river, a road and bridges.
+    let map = Map::load(&assets().join("maps/m2")).unwrap();
+    let look = sf_game::radar_look::shipped();
+    for side in [200.0, 148.0] {
+        let mut minimap = sf_ui::Minimap::new(&map, look);
+        minimap.fit(look, (side, side), 1.0);
+        let m = minimap.image();
+        let img = Rgba8::new(m.width, m.height, m.rgba.clone());
+        save(&format!("radar_m2_{side}.png"), &img);
     }
 }

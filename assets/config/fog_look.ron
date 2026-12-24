@@ -14,12 +14,7 @@
     // one cell). 0 to 4.
     softness: 2,
     // A ghost (a structure of the other side or a neutral one, drawn as it was last seen while its
-    // cells are fog) takes the model's team parts in this colour, and shows as a dot of
-    // `ghost_dot` on the minimap.
+    // cells are fog) takes the model's team parts in this colour. (Its mark on the map, and the shroud and
+    // fog of the map, are in radar_look.ron.)
     ghost_colour: (88, 96, 112),
-    ghost_dot: (150, 156, 170),
-    // The minimap: shroud cells go to this colour, fog cells are pulled towards it by
-    // `minimap_fog_dim`.
-    minimap_shroud: (0, 0, 0),
-    minimap_fog_dim: 0.5,
 )

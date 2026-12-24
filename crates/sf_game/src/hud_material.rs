@@ -94,6 +94,27 @@ pub struct Fittings {
     pub centre: Fitting,
 }
 
+/// The veil over what is still to be built, and the glow at its edge (WP11.17m-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sweep {
+    pub veil: Color,
+    /// The glow behind the edge while it turns, and while it stands still.
+    pub hand: Color,
+    pub held: Color,
+    /// How far the glow reaches back, logical pixels.
+    pub hand_px: u8,
+}
+
+impl Sweep {
+    /// Over `rect`, `permille` along; `held` = it does not advance.
+    pub fn draw(&self, ui: &mut Ui, rect: Rect, permille: u16, held: bool) {
+        let hand = if held { self.held } else { self.hand };
+        let wide = f32::from(self.hand_px) * ui.scale();
+        ui.sweep(rect, f32::from(permille) / 1000.0, self.veil, hand, wide);
+    }
+}
+
 /// The materials of the HUD, by what they are for.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,7 +148,10 @@ pub struct HudMaterial {
     pub tile_hover: BoxLook,
     pub tile_unpaid: BoxLook,
     pub tile_chosen: BoxLook,
-    pub tile_busy: BoxLook,
+    /// Over a tile that is being built.
+    pub tile_sweep: Sweep,
+    /// Behind the word on the chosen structure.
+    pub tile_place: BoxLook,
     pub chip: BoxLook,
     pub button: BoxLook,
     pub button_hover: BoxLook,
@@ -180,7 +204,7 @@ impl HudMaterial {
             ("tile_hover", &self.tile_hover),
             ("tile_unpaid", &self.tile_unpaid),
             ("tile_chosen", &self.tile_chosen),
-            ("tile_busy", &self.tile_busy),
+            ("tile_place", &self.tile_place),
             ("chip", &self.chip),
             ("button", &self.button),
             ("button_hover", &self.button_hover),
@@ -210,6 +234,9 @@ impl HudMaterial {
         m.grain.check()?;
         for (name, look) in m.boxes() {
             look.check(name)?;
+        }
+        if m.tile_sweep.hand_px > 32 || m.tile_sweep.veil.3 == 255 {
+            return Err("tile_sweep: hand_px at most 32, a veil that shows the picture".into());
         }
         if !(50..=100).contains(&m.frame_compact_pct) {
             return Err("frame_compact_pct must be 50 to 100".into());
@@ -329,6 +356,12 @@ pub fn write(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
     ui.text_shaded_at(FACE, at, text, px, color, ink.shade, down);
 }
 
+/// [`write`] without the dark line: for a text on a dark ground of its own (a chip, the ground of a price), where the
+/// line cannot be seen and every letter would be drawn twice.
+pub fn write_flat(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
+    ui.text_face_at(FACE, at, text, px, color, 0.0);
+}
+
 /// The top left of a text of `size` that stands in the middle of the height of `rect`, `x` from the left
 /// edge of the window. On whole pixels.
 pub fn middle(rect: Rect, x: f32, size: (f32, f32)) -> (f32, f32) {
@@ -399,10 +432,20 @@ mod tests {
         assert_eq!(m.ink.bone, Color(236, 231, 216, 255));
         assert_eq!(m.ink.brass, Color(255, 223, 150, 255));
         assert_eq!(m.ink.rust, Color(248, 171, 134, 255));
+        let s = m.tile_sweep;
+        assert_eq!(
+            (s.veil, s.hand, s.held, s.hand_px),
+            (
+                Color(10, 11, 8, 122),
+                Color(255, 226, 170, 92),
+                Color(248, 171, 134, 70),
+                14
+            )
+        );
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "fe9070d782f8abe3");
+        assert_eq!(sf_data::pictures::hash_text(all), "6e5d4f1de3e2f4bd");
     }
 
     /// The steel of a block's frame, by literal, and the paint of each side's rim.
@@ -474,6 +517,7 @@ mod tests {
         assert!(broken("shadow_blur_px: 13", "shadow_blur_px: 90").contains("block"));
         assert!(broken("width_px: 8,", "width_px: 3,").contains("block.frame"));
         assert!(broken("primer_from: 1100", "primer_from: 1400").contains("block.frame"));
+        assert!(broken("hand_px: 14", "hand_px: 40").contains("tile_sweep"));
         assert!(broken("seam: 800", "seam: 1000").contains("fittings.map"));
         assert!(broken("frame_compact_pct: 75", "frame_compact_pct: 40").contains("compact"));
     }
