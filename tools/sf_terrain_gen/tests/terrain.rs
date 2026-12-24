@@ -1357,7 +1357,7 @@ fn the_shipped_deck_is_pinned() {
     assert_eq!((d.grey, d.grey_pct), ([142, 146, 148], 70));
     assert_eq!((d.damp_pct, d.stain_pct, d.gap_floor_pct), (35, 45, 8));
     assert_eq!((d.nail_mm, d.nail_color), (11, [44, 36, 32]));
-    assert_eq!((d.grade.mean, d.grade.contrast), ([145, 121, 103], 14));
+    assert_eq!((d.grade.mean, d.grade.contrast), ([131, 123, 96], 14));
 }
 
 /// The deck is old timber, a warm grey-brown: no plank of it has the hue of the red or the vermilion player. (How far it stays from them and from the other grounds as drawn: `terrain_readability.rs`.) It repeats without a
@@ -1366,7 +1366,7 @@ fn the_shipped_deck_is_pinned() {
 fn the_deck_is_weathered_timber() {
     let t = deck();
     let (mean, _) = means(&t.albedo);
-    for (got, want) in mean.into_iter().zip([145u8, 121, 103]) {
+    for (got, want) in mean.into_iter().zip([131u8, 123, 96]) {
         assert!(got.abs_diff(want) <= 1, "{mean:?}");
     }
     let (n, mut middles) = (t.nr.w, Vec::new());

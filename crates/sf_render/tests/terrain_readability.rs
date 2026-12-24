@@ -847,7 +847,7 @@ fn the_team_stripes_read_against_every_terrain() {
 const DECK_FROM_ROCK_DE: f64 = 8.0;
 
 /// WP11.18c4: the deck of a bridge as drawn is old timber: no lighter than the road that runs over it, so that a bridge is not the
-/// brightest thing on the map, and hardly redder than it. It is at least 15 dE from the other grounds the game draws
+/// brightest thing on the map, and no redder than it. It is at least 15 dE from the other grounds the game draws
 /// (rock: [`DECK_FROM_ROCK_DE`]), and as far as a stripe from the red of the standard palette and the vermilion of the
 /// colour-blind one: the red-brown deck of before had their hue.
 #[test]
@@ -880,7 +880,7 @@ fn the_deck_keeps_away_from_the_team_reds_and_the_other_grounds() {
         l <= road_l,
         "a deck lighter than the road: {l:.1}, {road_l:.1}"
     );
-    assert!(a <= road_a + 1.0, "a red deck: {a:.1}, {road_a:.1}");
+    assert!(a <= road_a, "a red deck: {a:.1}, {road_a:.1}");
 }
 
 /// What the palette file says: the stored slot colours of the factions.

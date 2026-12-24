@@ -207,7 +207,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     dark (`the_beam_lies_along_water`). All of it is drawn flat: nothing stands in front of a unit.
   * **The lanes** of the road run on over it, a little paler, with mud dragged in (`the_lanes_run_over_the_deck`, `a_bridge_has_lanes_without_a_road`).
   * **Its colour** is old warm grey-brown timber, held from five sides (`the_deck_keeps_away_from_the_team_reds_and_the_other_grounds` and the body tests): no lighter than the road, so
-    that a bridge is not the brightest thing on the map; hardly redder than the road (at most 1 in a* of Lab; the first deck, red-brown, had the hue of a team); 30 dE from the red and vermilion stripes; 12 from every body in
+    that a bridge is not the brightest thing on the map; no redder than the road (the first deck, red-brown, had the hue of a team); 30 dE from the red and vermilion stripes; 12 from every body in
     the sun; and no darker, because of the men in a structure's shadow (`MEN_IN_SHADE_DE`).
   * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair. A bridge is told by its planks, its beams and its place over water, not by
     its colour, and rock lies under no bridge and nobody crosses it. With 15 from both road and rock, a search over the colours up to the lightness of the road found none that keeps
