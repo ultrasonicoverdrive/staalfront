@@ -151,6 +151,28 @@
             loose_l: true,
             carry: (rifle: (-40, 60, -40), rifle_aim: (0, 0, 0), rifle_swing: (190, 80, -40), hand_l: (-40, 60, 40), swing_l: (190, 80, 40)),
         ),
+        // The charge before the belly. He sets it off, turns his face away and ducks.
+        "charge": (
+            carry: (rifle: (-10, 120, 0), rifle_aim: (0, 10, 0), bob_mm: 12),
+            lie: (at: (120, 128, 170), roll: -2000),
+            fire: Some((ms: 700, keys: [
+                (at: 0, pose: ()),
+                (at: 140, ease: Out, pose: (pelvis: (0, -14, 0), chest_turn: (0, 0, -20), head_turn: (0, 0, -30), rifle: (20, -10, 0))),
+                (at: 300, ease: Out, pose: (pelvis: (-40, -150, 0), chest_turn: (0, 120, -260), head_turn: (0, 500, -420), rifle: (-20, 20, 0))),
+                (at: 700, pose: ()),
+            ])),
+        ),
+        // The pole lies on the shoulder; the left arm goes. He ducks when his mate sets the charge off.
+        "pole": (
+            loose_l: true,
+            carry: (rifle: (-10, 10, 0), rifle_aim: (0, 30, 0), bob_mm: 8, hand_l: (0, 60, 30), swing_l: (180, 70, 40)),
+            lie: (at: (330, 40, 230), aim: (0, -10, -300), roll: -2000),
+            fire: Some((ms: 600, keys: [
+                (at: 0, pose: ()),
+                (at: 240, ease: Out, pose: (pelvis: (-30, -140, 0), chest_turn: (0, -100, -200), head_turn: (0, -300, -300))),
+                (at: 600, pose: ()),
+            ])),
+        ),
         // The suitcase of a civilian and the toolbox of a technician: heavy, so they hardly swing.
         "suitcase": (
             loose_l: true,

@@ -36,6 +36,10 @@
             "pack": (196, 214, 204), "roll": (176, 170, 150),
         }),
         (stem: "veyran_combat_engineer", kit: "veyran", role: "combat_engineer", palette: { "steel": (206, 210, 208) }),
+        // Two men on two skeletons in one file: `at` is where a man stands, `mate` the second one. `late` is how far the
+        // second is behind in idle, walk, fire and die, ms: they never move as one.
+        (stem: "veyran_demolition_team", kit: "veyran", role: "demolition_team", at: (150, 0, -375),
+            mate: Some((role: "demolition_carrier", at: (-150, 0, 375), late: (1300, 100, 100, 300)))),
         (stem: "neutral_civilian", kit: "neutral", role: "civilian"),
         (stem: "neutral_technician", kit: "neutral", role: "technician", palette: {
             "cloth": (92, 124, 128), "trousers": (84, 112, 118), "hat": (236, 214, 142), "leather": (96, 72, 56),
@@ -124,6 +128,22 @@
             wears: ["helmet", "pack", "webbing", "straps", "drum", "carbine", "blade"],
             joints: { "butt": (100, 1262, 180), "front": (560, 1216, 106), "tip": (730, 1196, 76) },
             muzzle: Some("tip"), hold: "carbine",
+        ),
+        // The first of the pair holds the charge before his belly with both hands; the shot is that charge.
+        "demolition_team": (
+            wears: ["helmet", "haversack", "webbing", "straps", "charge"],
+            joints: { "grip": (350, 1040, 0), "tip": (470, 1040, 0) },
+            hand_l: Some((at: (340, 1020, -190), elbow: (-300, -100, -300))),
+            hand_r: Some((at: (340, 1020, 190), elbow: (-300, -100, 300))),
+            muzzle: Some("tip"), hold: "charge",
+        ),
+        // The second has a pole charge over the right shoulder and the reel of wire on his back.
+        "demolition_carrier": (
+            wears: ["helmet", "webbing", "drum", "pole"],
+            joints: { "grip": (400, 1330, 255), "tip": (600, 1255, 255) },
+            hand_l: Some((at: (260, 940, -320), elbow: (-600, 0, -150))),
+            hand_r: Some((at: (385, 1322, 255), elbow: (0, -300, 300))),
+            hold: "pole",
         ),
         // A long dark coat, a flat cap, a suitcase.
         "civilian": (
@@ -606,6 +626,31 @@
         (name: "toolbox_lid", node: "arm_r", group: "toolbox", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "grip", d: (-280, -40, 10), r: (18, 50), lod: 0, mat: "scarf"),
             (j: "grip", d: (280, -40, 10), r: (18, 50), lod: 0, mat: "scarf"),
+        ]),
+        // ---- The demolition pair: a charge in both hands, a charge on a pole ----
+        (name: "charge", node: "arm_r", group: "charge", bones: ["rifle"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (0, -120, 0), r: (100, 168), lod: 2, mat: "roll"),
+            (j: "grip", d: (0, -44, 0), r: (104, 172), lod: 0, mat: "leather"),
+            (j: "grip", d: (0, 0, 0), r: (104, 172), lod: 0, mat: "roll"),
+            (j: "grip", d: (0, 110, 0), r: (96, 164), lod: 2, mat: "roll"),
+        ]),
+        (name: "haversack", node: "torso", group: "haversack", bones: ["chest"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+            (j: "back", d: (10, -170, 0), r: (70, 128), lod: 2, mat: "pack"),
+            (j: "back", d: (10, 50, 0), r: (62, 120), lod: 2, mat: "team"),
+        ]),
+        (name: "fuse", node: "arm_r", group: "charge", bones: ["rifle"], sides: (8, 4, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "grip", d: (90, 40, 0), r: (34, 34), lod: 1, mat: "steel"),
+            (j: "grip", d: (120, 40, 0), r: (34, 34), lod: 1, mat: "steel"),
+        ]),
+        (name: "pole", node: "arm_r", group: "pole", bones: ["rifle"], sides: (6, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "tip", d: (0, 0, 0), r: (22, 22), lod: 1, mat: "wood"),
+            (j: "grip", d: (-760, 285, 0), r: (22, 22), lod: 1, mat: "wood"),
+        ]),
+        (name: "pole_charge", node: "arm_r", group: "pole", bones: ["rifle"], sides: (4, 4, 3), up: (0, 0, 1), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-660, 248, 0), r: (96, 84), lod: 2, mat: "roll"),
+            (j: "grip", d: (-730, 274, 0), r: (100, 88), lod: 0, mat: "leather"),
+            (j: "grip", d: (-770, 289, 0), r: (100, 88), lod: 0, mat: "roll"),
+            (j: "grip", d: (-900, 338, 0), r: (96, 84), lod: 2, mat: "roll"),
         ]),
     ],
     paint: (
