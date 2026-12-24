@@ -86,7 +86,7 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
   grains, fewer as the cell empties, and never grey or blue (`every_ground_is_told_apart_and_ore_is_orange`). A road runs on up to a bridge and water under it; one cell that sticks out of a shore is a swell, a channel
   of one cell stays (`a_single_cell_on_a_shore_is_a_swell_and_a_channel_stays`). Over it a faint grid and rings.
 * **The contour lines are decoration.** Terrain has no height the player must know; the lines come from a smooth field that bends round rock and water. They are made from the whole map, so at the border of the known
-  area a line can bend round water or rock that was not seen yet. The maps are fixed and the player can know them; no unit, structure or ore shows in a line.
+  area a line can bend a little round water or rock that was not seen yet, within two or three cells of it (`reach_cells`; about what the soft edge of the 3D view shows). The maps are fixed and the player can know them; no unit, structure or ore shows in a line.
 * **The marks** say what a thing is by shape and whose by shape **and** colour (`a_mark_says_what_a_thing_is_and_whose`, `the_shapes_differ_by_owner_and_by_kind`): own things stand square (a square for a structure, an upright
   triangle for a vehicle, a dot for a soldier), an enemy's are turned (a diamond, a triangle on its tip, a cross). A structure is larger, one of 9 cells and more larger still, a vessel long, a soldier small. A ghost is an enemy structure's mark in the ghost's colour. Each has a dark edge, so a cluster
   stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place

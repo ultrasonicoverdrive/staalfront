@@ -21,7 +21,7 @@
     contour: (
         swells: 5, step: 0.42,
         line: (104, 196, 182, 66), every: 4, strong: (104, 196, 182, 104),
-        rock: 1.1, water: -1.3, reach_cells: 5.0,
+        rock: 1.1, water: -1.3, reach_cells: 1.5,
     ),
     // Areas: the fill, the second colour (the middle of water, the strokes on rock and bridge), the edge.
     water: (fill: (30, 112, 168, 255), second: (20, 84, 140, 255), edge: (112, 198, 232, 255), pitch: 4.0, stroke: 0.0),

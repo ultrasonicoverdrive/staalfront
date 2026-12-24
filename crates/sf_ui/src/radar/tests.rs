@@ -279,7 +279,7 @@ fn the_shipped_look_is_pinned() {
             strong: c(104, 196, 182, 104),
             rock: 1.1,
             water: -1.3,
-            reach_cells: 5.0,
+            reach_cells: 1.5,
         },
         water: area(
             c(30, 112, 168, 255),
