@@ -468,8 +468,9 @@ fn every_member_stands_on_ground_its_class_can_enter() {
     assert_eq!(cells(&w), [(7, 7), (10, 10), (9, 9)]);
 }
 
-/// Two free cells within reach for five soldiers: two come, the other three never do; the team is a team
-/// of two. Mutations: the radius one larger (the third cell is 17 away); the rest tried again later.
+/// Two free cells within reach for five soldiers: two come, the other three never do, not even when one of
+/// the two has gone and left its cell free; the team is a team of two, then of one.
+/// Mutations: the radius one larger (the third cell is 17 away); the rest tried again later.
 #[test]
 fn who_finds_no_room_is_left_out() {
     let islands = |x: u32, y: u32| match (x, y) {
@@ -487,8 +488,10 @@ fn who_finds_no_room_is_left_out() {
     let mut w = ground(islands, r);
     w.step();
     assert_eq!(cells(&w), [(10, 10), (12, 10)]);
+    assert!(w.despawn(members(&w)[1]));
     run_to(&mut w, 50);
-    assert_eq!(w.len(), 2);
+    assert_eq!(w.len(), 1);
+    assert_eq!(cells(&w), [(10, 10)]);
     kill_all(&mut w);
     w.step();
     assert_eq!(w.trigger_fired(1), Some(1));
@@ -703,20 +706,33 @@ fn waits_and_guards_last_their_ticks_and_variables_are_seen_a_tick_later() {
     assert_eq!(firings(&mut field(r), 1, 20, |_, _| {}), [6]);
 }
 
-/// Two walk twenty cells, one dies on the way: the step is over when the other has come, within a cell of
-/// the middle of the zone. Mutations: arrived in the tick it began; the dead counted as on their way.
+/// A tank and two soldiers go twenty cells and one soldier dies on the way. The tank (two cells per second)
+/// is there after about 200 ticks; the step is over when the other soldier (0.7) has come too, after about
+/// 570. Mutation: over when the first member has come (`any` for `all`). That the dead do not hold it needs
+/// no rule of its own: they have left the list before it runs.
 #[test]
 fn a_march_is_over_when_every_living_member_has_come() {
-    let zones = vec![spot(10, 10), spot(30, 10)];
-    let mut w = squad(zones, 2, &[TeamOrder::MoveTo(1), set(0, 1)]);
+    let r = with(
+        vec![spot(10, 10), spot(30, 10)],
+        vec![once(0, &[SPAWN])],
+        vec![team(
+            P1,
+            &[(TANK, 1), (SOLDIER, 2)],
+            &[TeamOrder::MoveTo(1), set(0, 1)],
+        )],
+    );
+    let mut w = ground(|_, _| GRASS, r);
     run_to(&mut w, 50);
-    assert!(w.despawn(members(&w)[0]));
-    // Twenty cells at two per second are 200 ticks.
-    let t = tick_set(&mut w, 0, 400);
-    assert!((180..=300).contains(&t), "{t}");
+    assert!(w.despawn(members(&w)[1]));
+    run_to(&mut w, 400);
+    let (tank, soldier) = (members(&w)[0], members(&w)[1]);
+    assert_eq!(w.order_of(tank), Some(Order::Idle), "the tank has come");
+    assert_eq!(w.trigger_variables()[0], 0, "the soldier has not");
+    let t = tick_set(&mut w, 0, 900);
+    assert!((500..=700).contains(&t), "{t}");
     let there = Vec2::from_ints(30, 10) + Vec2::new(Fx::HALF, Fx::HALF);
-    let off = pos(&w, members(&w)[0]).distance_squared(there);
-    assert!(off <= Fx::ONE, "{off:?}");
+    let off = pos(&w, soldier).distance_squared(there);
+    assert!(off <= Fx::from_int(9), "{off:?}");
 }
 
 /// Water from north to south: nobody can reach the zone. They stop on the near bank and the list goes on,
