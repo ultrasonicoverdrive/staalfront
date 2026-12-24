@@ -86,7 +86,7 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     );
     step_to(&mut first, 3);
     assert!(first.snap.get(plant).is_none(), "destroyed at tick 1");
-    let (camera, lines) = first.mission.frame(&first.sim, local, 0);
+    let (camera, lines) = first.mission.frame(&first.sim, local, 0, 0);
     assert_eq!(camera, None);
     assert_eq!(lines, vec!["Charges set.", "The plant is down."]);
     step_to(&mut first, 5);
@@ -96,7 +96,7 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     );
     save_now(&mut first, &early).expect("the early save is written");
     step_to(&mut first, 11);
-    let (camera, lines) = first.mission.frame(&first.sim, local, 1);
+    let (camera, lines) = first.mission.frame(&first.sim, local, 1, 0);
     assert_eq!(camera, Some((266.0, 154.0)), "the middle of the ford");
     assert_eq!(
         lines,
@@ -117,7 +117,7 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     let mut loaded = runner(&format!("--load {}", early.display()));
     assert_eq!(loaded.sim.latest().tick(), Tick(5));
     step_to(&mut loaded, 11);
-    let (camera, lines) = loaded.mission.frame(&loaded.sim, local, 0);
+    let (camera, lines) = loaded.mission.frame(&loaded.sim, local, 0, 0);
     assert_eq!(camera, Some((266.0, 154.0)));
     assert_eq!(lines, vec!["Take the ford."], "the panel is not saved");
     step_to(&mut loaded, 20);

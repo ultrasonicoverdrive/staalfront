@@ -619,6 +619,11 @@ impl Ui {
         }
     }
 
+    /// The veil of [`crate::draw::DrawList::sweep`]: what is done of `rect` is clear. Does not block input.
+    pub fn sweep(&mut self, rect: Rect, done: f32, veil: Color, hand: Color, wide: f32) {
+        self.list.sweep(rect, done, veil, hand, wide);
+    }
+
     /// [`Ui::text_face_at`] over a shadow in `shade`, `down` physical pixels lower: text on a picture or
     /// on the field. The two are one text in [`Ui::text_boxes`].
     #[allow(clippy::too_many_arguments)]

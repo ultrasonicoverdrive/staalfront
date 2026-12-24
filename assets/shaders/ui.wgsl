@@ -82,7 +82,8 @@ struct VertexIn {
     // In texels of the bound texture (of a picture's layer for mode 3).
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
-    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map
+    // x: 0 = coverage (glyphs, skin), 1 = colour picture, 2 = box, 3 = build picture, 4 = radar map,
+    // 5 = the veil of a tile that is being built
     // (`Texture::mode`); y, z, w: the number of the box or the layer, lowest byte first.
     @location(3) mode: vec4<u32>,
 };
@@ -390,7 +391,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
         // map was never seen (there the picture's alpha is 0).
         let b = boxes[in.index];
-        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5;
+        // Never exactly the middle: there the angle is not defined.
+        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5 + vec2<f32>(1.0e-3, 0.0);
         let r = length(p);
         let behind = fract(b.shape.y - atan2(p.x, -p.y) / 6.2831853);
         let k = max(1.0 - behind / max(b.shape.z, 1.0e-4), 0.0);
@@ -400,6 +402,29 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
         // Light on glass: it never darkens.
         return vec4<f32>(colour.rgb + in.color.rgb * a * (1.0 - colour.rgb), 1.0);
+    }
+    if (in.mode == 5u) {
+        // The veil over what is still to be built. Of the box: `shape` = how far the hand has turned (from
+        // the top, clockwise, 0 to 1) and how far its light reaches back over what is done; `c_edge.x` that light.
+        let b = boxes[in.index];
+        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5 + vec2<f32>(1.0e-3, 0.0);
+        let turn = fract(atan2(p.x, -p.y) / 6.2831853);
+        let off = (turn - b.shape.x) * 6.2831853 * length(p);
+        let veil = in.color.a * select(1.0, clamp(off + 0.5, 0.0, 1.0), b.shape.x > 0.0);
+        let c = unpack4x8unorm(b.c_edge.x);
+        // A glow that fades behind the edge: none at the middle and at the top, where it would end in a line.
+        let wide = max(b.shape.y, 1.0);
+        let back = clamp(1.0 + min(off, 0.0) / wide, 0.0, 1.0);
+        let from_top = clamp(turn * 6.2831853 * length(p) / wide, 0.0, 1.0);
+        let k = c.a * back * back * from_top * clamp(length(p) / (2.0 * wide), 0.0, 1.0) * (1.0 - clamp(off + 0.5, 0.0, 1.0));
+        var hand = c.rgb;
+        var a = vec2<f32>(veil, k);
+        if (screen.srgb_target > 0.5) {
+            hand = srgb_to_linear(hand);
+            // As for a box: as dark as it would be in sRGB levels.
+            a.x = 1.0 - pow(1.0 - veil, 2.2);
+        }
+        return lay(vec4<f32>(in.color.rgb, a.x), vec4<f32>(hand, a.y));
     }
     if (in.mode == 2u) {
         var c = box_colour(boxes[in.index], in.clip.xy);

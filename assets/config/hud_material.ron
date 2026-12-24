@@ -163,7 +163,7 @@
         lip_px: 1, lip: (255, 246, 220, 87),
     ),
     // Laid over a tile: the pointer is on it; its price is more than the credits; it is chosen to be
-    // placed; it is being built, so that the figures on the picture read.
+    // placed. (What is being built has `tile_sweep`.)
     tile_hover: (
         radius_px: 3,
         paint: ((0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (1000, (255, 246, 220, 3))),
@@ -176,16 +176,21 @@
     tile_chosen: (
         radius_px: 3,
         line_px: 2, line: (240, 207, 134, 255),
-        inset_px: 14, inset: (240, 207, 134, 110),
+        inset_px: 9, inset: (240, 207, 134, 90),
     ),
-    tile_busy: (
-        radius_px: 3,
-        paint: ((0, (12, 13, 9, 96)), (0, (12, 13, 9, 96)), (0, (12, 13, 9, 96)), (1000, (12, 13, 9, 96))),
+    // Over what is still to be built of a tile, an edge turning from the top; the glow that fades behind that
+    // edge while it turns and while it stands still, and how far it reaches.
+    tile_sweep: (veil: (10, 11, 8, 122), hand: (255, 226, 170, 92), held: (248, 171, 134, 70), hand_px: 14),
+    // Behind the word on the structure that is chosen to be placed.
+    tile_place: (
+        radius_px: 2,
+        paint: ((0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (1000, (36, 28, 12, 240))),
+        line_px: 1, line: (240, 207, 134, 255),
     ),
     // The chip behind the count and the loop sign.
     chip: (
         radius_px: 2,
-        paint: ((0, (14, 15, 11, 228)), (0, (14, 15, 11, 228)), (0, (14, 15, 11, 228)), (1000, (14, 15, 11, 228))),
+        paint: ((0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (1000, (14, 15, 11, 240))),
     ),
 
     // A button of the rail and the dots toggle: raised; pressed in with a brass foot while its mode is on.
@@ -269,7 +274,8 @@
         under_px: 1, under: (255, 240, 205, 41),
     ),
     bar_good: (
-        paint: ((0, (207, 227, 162, 255)), (350, (151, 186, 105, 255)), (750, (116, 149, 79, 255)), (1000, (93, 122, 61, 255))),
+        // The lightest of the three, the red one the darkest: the order reads without colour.
+        paint: ((0, (228, 244, 190, 255)), (350, (180, 214, 130, 255)), (750, (138, 174, 96, 255)), (1000, (108, 140, 72, 255))),
         gap_px: 2, gap: (10, 11, 9, 255),
     ),
     bar_mid: (
