@@ -1,13 +1,25 @@
-//! Per-metre runtime wear map (`Rg8Unorm`, 1 mip) for terrain splatting (WP11.11j1, WP11.18c2).
+//! Per-metre runtime wear map (`Rgba8Unorm`, 1 mip) for terrain splatting (WP11.11j1, WP11.18c2, WP11.18c4).
 //!
 //! Red is how trodden the ground is: zero at load, written by the game (`sf_game::wear_feed`) through
 //! [`WearMap::write_rect`]. Green is the slow noise of the ground's colour, made once per map ([`slow_field`]) and never
-//! written again: the shader reads it with the wear in one sample in place of working out two noises a pixel.
+//! written again: the shader reads it with the wear in one sample in place of working out two noises a pixel. Blue and alpha
+//! are the ruts of vehicles in the open ground ([`WearMap::write_use`]): how far the middle of the track lies (0 to
+//! [`RUT_REACH_M`]) and how deep the ruts are; the same sample brings them.
 
 use sf_data::terrain::TerrainLayer;
 
 /// Metres of one gameplay cell.
 const CELL: u32 = sf_math::render_bridge::METRES_PER_CELL as u32;
+
+/// The distance to the middle of a track that a full blue channel stands for, metres (`LANE_M` in `terrain.wgsl`).
+pub const RUT_REACH_M: f32 = crate::road_map::LANE_M;
+
+/// Bytes of a texel.
+pub const TEXEL_BYTES: u32 = 4;
+const TEXEL: usize = TEXEL_BYTES as usize;
+
+/// Blue and alpha of ground without ruts.
+pub const NO_RUT: [u8; 2] = [255, 0];
 
 /// `hash_cell` of `terrain.wgsl`: 0 to 1.
 pub fn hash_cell(x: i32, y: i32) -> f32 {
@@ -66,11 +78,11 @@ pub fn slow_field(layer: &TerrainLayer, fields: [f32; 3], grounds: &[(u8, f32)])
     out
 }
 
-/// GPU-backed `Rg8Unorm` wear map with a CPU mirror for dirty-rect uploads.
+/// GPU-backed `Rgba8Unorm` wear map with a CPU mirror for dirty-rect uploads.
 pub struct WearMap {
     width: u32,
     height: u32,
-    /// Wear and slow noise, two bytes a texel.
+    /// Wear, slow noise, distance to the track and depth of its ruts, four bytes a texel.
     data: Vec<u8>,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -97,7 +109,7 @@ impl WearMap {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rg8Unorm,
+            format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -110,7 +122,10 @@ impl WearMap {
         let mut map = Self {
             width: w,
             height: h,
-            data: slow.iter().flat_map(|&s| [0, s]).collect(),
+            data: slow
+                .iter()
+                .flat_map(|&s| [0, s, NO_RUT[0], NO_RUT[1]])
+                .collect(),
             texture,
             view,
         };
@@ -123,7 +138,7 @@ impl WearMap {
         Self::new(device, queue, 1, 1, &[0])
     }
 
-    /// Upload a rectangular patch of wear (`w * h` bytes, row-major) into the CPU mirror and GPU texture.
+    /// Upload a rectangular patch of wear (`w * h` bytes, row-major) into the CPU mirror and GPU texture; the ruts there stay.
     pub fn write_rect(
         &mut self,
         queue: &wgpu::Queue,
@@ -133,16 +148,21 @@ impl WearMap {
         h: u32,
         patch: &[u8],
     ) {
+        self.write(queue, [x, y, w, h], patch, None);
+    }
+
+    /// The same with the ruts of the patch, two bytes a texel: the distance to the middle of the track and the depth.
+    pub fn write_use(&mut self, queue: &wgpu::Queue, rect: [u32; 4], wear: &[u8], ruts: &[u8]) {
+        self.write(queue, rect, wear, Some(ruts));
+    }
+
+    fn write(&mut self, queue: &wgpu::Queue, rect: [u32; 4], wear: &[u8], ruts: Option<&[u8]>) {
+        let [x, y, w, h] = rect;
         if w == 0 || h == 0 {
             return;
         }
-        let texels = write_rect_into(
-            &mut self.data,
-            (self.width, self.height),
-            (x, y),
-            (w, h),
-            patch,
-        );
+        let size = (self.width, self.height);
+        let texels = write_rect_into(&mut self.data, size, (x, y), (w, h), wear, ruts);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.texture,
@@ -153,7 +173,7 @@ impl WearMap {
             &texels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w * 2),
+                bytes_per_row: Some(w * TEXEL_BYTES),
                 rows_per_image: Some(h),
             },
             wgpu::Extent3d {
@@ -164,15 +184,17 @@ impl WearMap {
         );
     }
 
-    /// Wear the whole map by `value`.
+    /// Wear the whole map by `value`, without a rut.
     pub fn fill(&mut self, queue: &wgpu::Queue, value: u8) {
-        self.data.iter_mut().step_by(2).for_each(|w| *w = value);
+        for texel in self.data.chunks_exact_mut(TEXEL) {
+            (texel[0], texel[2], texel[3]) = (value, NO_RUT[0], NO_RUT[1]);
+        }
         queue.write_texture(
             self.texture.as_image_copy(),
             &self.data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(self.width * 2),
+                bytes_per_row: Some(self.width * TEXEL_BYTES),
                 rows_per_image: Some(self.height),
             },
             wgpu::Extent3d {
@@ -192,17 +214,19 @@ impl WearMap {
     }
 
     pub fn gpu_bytes(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height) * 2
+        u64::from(self.width) * u64::from(self.height) * u64::from(TEXEL_BYTES)
     }
 }
 
-/// Puts a patch of wear, a byte a texel, into the two-byte texels of `dst` and returns the texels of the rectangle.
+/// Puts a patch of wear, a byte a texel, and of ruts, two bytes a texel, into the texels of `dst` and returns those of the
+/// rectangle.
 fn write_rect_into(
     dst: &mut [u8],
     size: (u32, u32),
     origin: (u32, u32),
     rect: (u32, u32),
     patch: &[u8],
+    ruts: Option<&[u8]>,
 ) -> Vec<u8> {
     let (width, height) = size;
     let (x, y) = origin;
@@ -216,12 +240,23 @@ fn write_rect_into(
         (w as usize) * (h as usize),
         "wear write_rect byte length mismatch"
     );
-    let mut texels = Vec::with_capacity(patch.len() * 2);
-    for (row, wear) in patch.chunks_exact(w as usize).enumerate() {
-        let at = ((y as usize + row) * width as usize + x as usize) * 2;
-        let line = &mut dst[at..at + 2 * w as usize];
-        for (texel, &v) in line.chunks_exact_mut(2).zip(wear) {
+    assert!(
+        ruts.is_none_or(|r| r.len() == 2 * patch.len()),
+        "wear write_rect byte length mismatch of the ruts"
+    );
+    let mut texels = Vec::with_capacity(patch.len() * TEXEL);
+    let across = w as usize;
+    for (row, wear) in patch.chunks_exact(across).enumerate() {
+        let at = ((y as usize + row) * width as usize + x as usize) * TEXEL;
+        let line = &mut dst[at..at + TEXEL * across];
+        for (texel, &v) in line.chunks_exact_mut(TEXEL).zip(wear) {
             texel[0] = v;
+        }
+        if let Some(ruts) = ruts {
+            let ruts = ruts[2 * row * across..].chunks_exact(2);
+            for (texel, rut) in line.chunks_exact_mut(TEXEL).zip(ruts) {
+                texel[2..4].copy_from_slice(rut);
+            }
         }
         texels.extend_from_slice(line);
     }
@@ -237,10 +272,10 @@ mod tests {
     fn write_rect_updates_exact_cells_at_row_stride() {
         let (width, height) = (6u32, 4u32);
         let slow = |i: usize| 100 + i as u8;
-        let mut buf: Vec<u8> = (0..24).flat_map(|i| [0, slow(i)]).collect();
+        let mut buf: Vec<u8> = (0..24).flat_map(|i| [0, slow(i), 255, 0]).collect();
         // Non-square 3x2 patch at (2, 1) with distinct row-major values.
         let patch = [11u8, 12, 13, 21, 22, 23];
-        let sent = write_rect_into(&mut buf, (width, height), (2, 1), (3, 2), &patch);
+        let sent = write_rect_into(&mut buf, (width, height), (2, 1), (3, 2), &patch, None);
         let expected = [
             0, 0, 0, 0, 0, 0, // row 0
             0, 0, 11, 12, 13, 0, // row 1
@@ -248,9 +283,17 @@ mod tests {
             0, 0, 0, 0, 0, 0, // row 3
         ];
         for (i, want) in expected.into_iter().enumerate() {
-            assert_eq!(buf[i * 2..][..2], [want, slow(i)], "texel {i}");
+            assert_eq!(buf[i * 4..][..4], [want, slow(i), 255, 0], "texel {i}");
         }
-        assert_eq!(sent, [11, 108, 12, 109, 13, 110, 21, 114, 22, 115, 23, 116]);
+        assert_eq!(sent.len(), 6 * 4);
+        assert_eq!(sent[..8], [11, 108, 255, 0, 12, 109, 255, 0]);
+        // With ruts: they go to the same texels, and wear alone leaves them.
+        let ruts: Vec<u8> = (0..12).map(|i| 50 + i).collect();
+        write_rect_into(&mut buf, (6, 4), (2, 1), (3, 2), &patch, Some(&ruts));
+        let sent = write_rect_into(&mut buf, (6, 4), (2, 2), (3, 1), &[1, 2, 3], None);
+        assert_eq!(sent, [1, 114, 56, 57, 2, 115, 58, 59, 3, 116, 60, 61]);
+        assert_eq!(buf[8 * 4..][..4], [11, 108, 50, 51]);
+        assert_eq!(buf[7 * 4..][..4], [0, 107, 255, 0]);
     }
 
     /// Numbers worked out apart from this code by the formula in `terrain.wgsl`.
@@ -289,13 +332,13 @@ mod tests {
     #[should_panic(expected = "out of bounds")]
     fn write_rect_rejects_out_of_bounds() {
         let mut buf = vec![0u8; 6 * 4];
-        write_rect_into(&mut buf, (6, 4), (4, 1), (3, 2), &[1u8; 6]);
+        write_rect_into(&mut buf, (6, 4), (4, 1), (3, 2), &[1u8; 6], None);
     }
 
     #[test]
     #[should_panic(expected = "byte length mismatch")]
     fn write_rect_rejects_wrong_length() {
         let mut buf = vec![0u8; 6 * 4];
-        write_rect_into(&mut buf, (6, 4), (1, 1), (3, 2), &[1u8; 5]);
+        write_rect_into(&mut buf, (6, 4), (1, 1), (3, 2), &[1u8; 5], None);
     }
 }

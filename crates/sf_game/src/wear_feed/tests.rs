@@ -61,7 +61,7 @@ fn snapshot(tick: u64, items: &[Item]) -> SimSnapshot {
 }
 
 fn step(f: &mut WearFeed, snap: &SimSnapshot) {
-    f.frame(snap, &mut |_, _, _, _, _| ());
+    f.frame(snap, &mut |_, _, _| ());
 }
 
 fn worn(f: &WearFeed) -> usize {
@@ -192,10 +192,11 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
     for (tick, player) in [(5, 1), (4, 0)] {
         let mut f = feed(&map);
         let mut picture = vec![0u8; (CELLS * CELLS * 16) as usize];
+        f.rut([50.0, 50.0], [60.0, 50.0], 0.5);
         let side = CELLS * 4;
         let mut frame = |f: &mut WearFeed, snap: &SimSnapshot| {
             for _ in 0..40 {
-                f.frame(snap, &mut |x, z, w, _, wear| {
+                f.frame(snap, &mut |[x, z, w, _], wear, _| {
                     for (row, line) in wear.chunks_exact(w as usize).enumerate() {
                         let at = ((z + row as u32) * side + x) as usize;
                         picture[at..at + w as usize].copy_from_slice(line);
@@ -210,6 +211,7 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
         assert!(!f.starts_anew(&sight(6, &mine, 0)) && f.starts_anew(&sight(tick, &theirs, player)));
         let then = frame(&mut f, &sight(tick, &theirs, player));
         assert!(then[0] == 0 && then[1] > 0, "{tick} {player}: {then:?}");
+        assert!(f.ruts.iter().all(|t| *t == Track::NONE), "ruts of the other");
     }
 }
 
@@ -233,6 +235,44 @@ fn ten_passes_of_a_tank_wear_the_ground_to_the_cap() {
         "{one} {truck} {soldier}"
     );
     assert_eq!(worn(&drive("amphibious_transport", 4)), 0);
+}
+
+/// WP11.18c4: a harvester that drives the same way presses ruts along it, deeper with every pass and most with the first ones; a
+/// tank hardly, a soldier and what hovers none. A few passes across them do not wipe them out, many do.
+#[test]
+fn ruts_lie_where_vehicles_drove() {
+    // The line runs along z = 162 m; look halfway, at x = 30 m.
+    let at = |f: &WearFeed, z: u32| f.ruts[(z * f.width + 30) as usize];
+    let passes = [1, 2, 6].map(|n| drive("harvester", n));
+    let deep = passes.each_ref().map(|f| at(f, 162).deep);
+    assert!((0.10..0.20).contains(&deep[0]), "{deep:?}");
+    assert!(deep[1] > deep[0] && deep[2] >= 0.5, "{deep:?}");
+    assert!(deep[1] - deep[0] < deep[0], "the first counts most: {deep:?}");
+    for z in 158..166 {
+        let t = at(&passes[2], z);
+        let off = (z as f32 + 0.5 - 162.0).abs();
+        if off <= RUT_M {
+            assert!((t.off - off).abs() <= 0.1, "{z}: {t:?}");
+        } else {
+            assert_eq!(t, Track::NONE, "{z}");
+        }
+    }
+    assert!(at(&drive("light_tank", 6), 162).deep < 0.6 * deep[2]);
+    for none in ["rifleman", "amphibious_transport"] {
+        assert!(drive(none, 4).ruts.iter().all(|t| *t == Track::NONE));
+    }
+    // Across: along x = 30.5 m, over the ruts of the six passes.
+    let look = look().rut;
+    let cross = |times: u32| {
+        let mut f = drive("harvester", 6);
+        for _ in 0..times {
+            f.rut([30.5, 150.0], [30.5, 174.0], look.harvester);
+        }
+        at(&f, 163)
+    };
+    let (kept, lost) = (cross(2), cross(40));
+    assert!((kept.off - 1.5).abs() <= 0.1 && kept.deep >= 0.3, "{kept:?}");
+    assert!(lost.off <= 0.1 && lost.deep >= 0.5, "{lost:?}");
 }
 
 /// A unit that jumps (it was carried, or came out of the fog) leaves no line between.
@@ -418,8 +458,8 @@ fn a_frame_uploads_little_and_only_what_changed() {
     let mut frames = 0;
     loop {
         let mut sent = 0;
-        f.frame(&snap, &mut |x, z, w, h, wear| {
-            assert_eq!(wear.len() as u32, w * h);
+        f.frame(&snap, &mut |[x, z, w, h], wear, ruts| {
+            assert_eq!([wear.len() as u32, ruts.len() as u32], [w * h, 2 * w * h]);
             sent += w * h * TEXEL_BYTES;
             for (row, line) in wear.chunks_exact(w as usize).enumerate() {
                 let at = ((z + row as u32) * side + x) as usize;
@@ -437,10 +477,10 @@ fn a_frame_uploads_little_and_only_what_changed() {
     let want: Vec<u8> = f.wear.iter().map(|&w| byte(w)).collect();
     assert!(picture == want);
     // Nothing moved: nothing goes up. A new wear map in the renderer: all of it again.
-    f.frame(&snap, &mut |_, _, _, _, _| panic!("nothing changed"));
+    f.frame(&snap, &mut |_, _, _| panic!("nothing changed"));
     f.resend();
     let mut again = 0;
-    f.frame(&snap, &mut |_, _, _, _, _| again += 1);
+    f.frame(&snap, &mut |_, _, _| again += 1);
     assert!(again > 0);
     // A new game starts on fresh ground.
     f.start(&map);

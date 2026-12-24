@@ -181,6 +181,10 @@ struct TerrainParams {
     shore_bed: vec4<f32>,
     shore_foam: vec4<f32>,
     shore_ramp: vec4<f32>,
+    // The ruts of vehicles in the open ground (WP11.18c4): half the gauge, half the width of a band, the softness of its rim (m),
+    // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
+    rut_band: vec4<f32>,
+    rut_look: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -948,6 +952,31 @@ fn lay_ground(
     return out;
 }
 
+// Presses the ruts of vehicles into the open ground (WP11.18c4): `track` is how far the middle of the track lies (0..1 of
+// LANE_M), `deep` how deep the ruts are, both from the wear map (sf_game::wear_feed), and `away` the way on the ground in which
+// that distance grows. `weight` is the share of open ground in the pixel.
+fn press_ruts(ground: Surface, p: vec2<f32>, track: f32, deep: f32, away: vec2<f32>, weight: f32) -> Surface {
+    let off = track * LANE_M - params.rut_band.x;
+    let rim = clamp((abs(off) - params.rut_band.y) / params.rut_band.z, 0.0, 1.0);
+    if (rim >= 1.0) {
+        return ground;
+    }
+    var out = ground;
+    // They are not equally deep all along, and water stands in the deepest pieces.
+    let uneven = value_noise(p * 0.8 + vec2<f32>(37.0, 5.0));
+    let depth = clamp(deep * (1.0 - params.rut_look.z * uneven), 0.0, 1.0) * weight;
+    let band = 1.0 - rim * rim * (3.0 - 2.0 * rim);
+    let k = band * depth;
+    let water = params.rut_look.w * smoothstep(0.55, 0.75, deep * (1.0 - uneven)) * smoothstep(0.55, 0.95, band) * weight;
+    out.albedo = out.albedo * (1.0 - params.rut_look.x * k) * mix(vec3<f32>(1.0), params.wet_look.rgb, 0.7 * water);
+    let slope = params.rut_band.w * 4.0 * rim * (1.0 - rim) * sign(off) * depth;
+    out.nxz = (out.nxz * (1.0 - 0.5 * k) - away * slope) * (1.0 - water);
+    out.rough = mix(mix(out.rough, params.rut_look.y, k), params.wet_look.w, water);
+    out.mud = max(out.mud, k);
+    out.wet = max(out.wet, water);
+    return out;
+}
+
 // The deck of a bridge at a pixel (WP11.18c4). Unlike the soft borders of the other types its outline is exactly that of its
 // cells: a crisp straight edge over water, and one with earth over it where it ends on land.
 struct Deck {
@@ -1155,11 +1184,21 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // and rock their own (sf_render::wear).
     var wear = 0.0;
     var slow = 0.5;
+    // The track of vehicles: how far its middle lies, how deep its ruts are and the way in which that distance grows.
+    var track = vec2<f32>(1.0, 0.0);
+    var away = vec2<f32>(0.0);
     if (params.splat_on != 0u) {
         let worn = textureSampleLevel(wear_map, splat_mask_sampler,
             in.world_xz / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
         wear = worn.r;
         slow = worn.g;
+        track = worn.ba;
+        // From its change over the screen: the ground under one pixel to the right is dpx, under one down dpy.
+        let to_x = dpdx(worn.b);
+        let to_y = dpdy(worn.b);
+        let turn = dpx.x * dpy.y - dpx.y * dpy.x;
+        away = vec2<f32>(to_x * dpy.y - to_y * dpx.y, to_y * dpx.x - to_x * dpy.x) * sign(turn);
+        away = away / max(length(away), 1e-9);
     }
     // A bridge lies over whatever is there.
     let px = footprint * params.index_meters + 1e-4;
@@ -1343,6 +1382,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     s.f0 = vec3<f32>(0.04);
     s.mud = splat_mud;
     s.wet = splat_wet;
+    // Ruts are pressed into open ground, and go with its detail; a road has its own.
+    let pressed = splat_weight * (1.0 - over) * (1.0 - splat_fade);
+    if (track.y > 0.02 && pressed > 0.0) {
+        s = press_ruts(s, in.world_xz, track.x, track.y, away, pressed);
+    }
     if (splat_weight > 0.0 && over > 0.0 && deck.cover < 1.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;

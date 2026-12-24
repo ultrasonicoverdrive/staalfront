@@ -127,6 +127,8 @@ struct TerrainParams {
     deck: [[f32; 4]; 5],
     /// The two sides of a shore, offset 1136 (see [`shore_numbers`]).
     shore: [[f32; 4]; 4],
+    /// The ruts of vehicles in the open ground, offset 1200 (see [`rut_numbers`]).
+    ruts: [[f32; 4]; 2],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -179,7 +181,7 @@ pub struct TerrainGpu {
     /// The weight mask the splat was built from; `None` while splatting is off. The tufts are scattered
     /// from it (WP11.11j2).
     pub weights: Option<sf_data::terrain_weights::WeightMask>,
-    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (14 B dummies when off).
+    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (16 B dummies when off).
     splat_bytes: u64,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
@@ -350,6 +352,17 @@ impl TerrainGpu {
         data: &[u8],
     ) {
         self.wear_map.write_rect(queue, x, y, w, h, data);
+    }
+
+    /// The same with the ruts of vehicles (see [`crate::wear::WearMap::write_use`]).
+    pub fn write_use_rect(
+        &mut self,
+        queue: &wgpu::Queue,
+        rect: [u32; 4],
+        wear: &[u8],
+        ruts: &[u8],
+    ) {
+        self.wear_map.write_use(queue, rect, wear, ruts);
     }
 
     /// Fill the terrain wear map with a uniform byte value (`0..=255`).
@@ -549,6 +562,14 @@ fn shore_numbers(bank: Option<crate::terrain_look::Bank>, ramp_m: f32) -> [[f32;
         [sr, sg, sb, b.shallow_amount],
         [b.foam_share, b.foam_m / 2.0, b.foam_off_m, b.ragged_m],
         [b.roughness, ramp_m, 0.0, 0.0],
+    ]
+}
+
+/// `rut_band` and `rut_look` of `terrain.wgsl`.
+fn rut_numbers(r: &crate::terrain_look::Ruts) -> [[f32; 4]; 2] {
+    [
+        [r.gauge_m / 2.0, r.band_m / 2.0, r.rim_m, r.slope],
+        [r.dark, r.roughness, r.broken, r.water],
     ]
 }
 
@@ -1144,8 +1165,8 @@ pub fn build(
                 view_formats: &[],
             });
             let wear = crate::wear::WearMap::dummy(device, queue);
-            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 2 B (wear 1x1) = 14 B.
-            (albedo_tex, nr_tex, weights_tex, wear, 14, (1.0, 1.0))
+            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 4 B (wear 1x1) = 16 B.
+            (albedo_tex, nr_tex, weights_tex, wear, 16, (1.0, 1.0))
         };
 
     let splat_albedo_view = splat_albedo_tex.create_view(&wgpu::TextureViewDescriptor {
@@ -1265,6 +1286,7 @@ pub fn build(
         seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
         deck: deck.unwrap_or(NO_DECK),
         shore: shore_numbers(surface.bank, surface.ramp * surface.index_meters),
+        ruts: splat_active.map_or([[0.0; 4]; 2], |(_, sl)| rut_numbers(&sl.ruts)),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1530,7 +1552,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1200);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1232);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1550,6 +1572,7 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, seams), 1008);
         assert_eq!(offset_of!(TerrainParams, deck), 1056);
         assert_eq!(offset_of!(TerrainParams, shore), 1136);
+        assert_eq!(offset_of!(TerrainParams, ruts), 1200);
         // The style bits of a cell.
         for (name, bit) in [
             ("STYLE_LIQUID", crate::terrain_look::STYLE_LIQUID),
@@ -1609,6 +1632,8 @@ mod photo_tests {
                 "shore_bed: vec4<f32>,",
                 "shore_foam: vec4<f32>,",
                 "shore_ramp: vec4<f32>,",
+                "rut_band: vec4<f32>,",
+                "rut_look: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

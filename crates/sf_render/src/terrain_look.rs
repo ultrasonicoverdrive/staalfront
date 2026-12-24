@@ -564,6 +564,49 @@ impl Puddles {
     }
 }
 
+/// Ruts in the open ground where vehicles drove (WP11.18c4, `terrain.wgsl` `press_ruts`): two wheel bands along the track the
+/// game remembers. Lengths are metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ruts {
+    /// From the middle of one band to that of the other, the width of a band and the softness of its rim.
+    pub gauge_m: f32,
+    pub band_m: f32,
+    pub rim_m: f32,
+    /// The steepest slope of the rim, how much darker the deepest rut is, and its roughness.
+    pub slope: f32,
+    pub dark: f32,
+    pub roughness: f32,
+    /// How unequally deep they are along the way, and how much of the deepest pieces holds water.
+    pub broken: f32,
+    pub water: f32,
+}
+
+impl Ruts {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("gauge_m", self.gauge_m, 0.5, 4.0),
+            ("band_m", self.band_m, 0.1, 2.0),
+            ("rim_m", self.rim_m, 0.05, 1.0),
+            ("slope", self.slope, 0.0, 0.8),
+            ("dark", self.dark, 0.0, 0.8),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("broken", self.broken, 0.0, 1.0),
+            ("water", self.water, 0.0, 1.0),
+        ];
+        for (name, v, lo, hi) in numbers {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("ruts.{name} must be {lo}..={hi}"));
+            }
+        }
+        // The game keeps the track up to 2.4 m to its sides (`sf_game::wear_feed`).
+        if (self.gauge_m + self.band_m) / 2.0 + self.rim_m > 2.4 {
+            return Err("ruts.gauge_m, band_m and rim_m must end within 2.4 m of the middle".into());
+        }
+        Ok(())
+    }
+}
+
 /// The ragged border between two ground layers of the splat: the weights are pushed about by two noises, most
 /// where a layer weighs half.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -613,6 +656,7 @@ pub struct SplatLook {
     /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
     pub mud_sheen: [f32; 3],
     pub puddles: Puddles,
+    pub ruts: Ruts,
 }
 
 /// How many tufts stand on a square metre of each leading ground, as a share of
@@ -1297,6 +1341,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
         return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
     }
     s.puddles
+        .validate()
+        .map_err(|e| LookError(format!("splat.{e}")))?;
+    s.ruts
         .validate()
         .map_err(|e| LookError(format!("splat.{e}")))?;
     if !in_range(f.amount, 0.0, 4.0) {

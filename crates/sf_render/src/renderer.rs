@@ -2931,6 +2931,13 @@ impl Renderer {
         }
     }
 
+    /// Upload what use did to a rectangle (`x, z, width, height`) of the ground: the wear (a byte a texel) and the ruts (two).
+    pub fn write_terrain_use_rect(&mut self, rect: [u32; 4], wear: &[u8], ruts: &[u8]) {
+        if let Some(t) = &mut self.terrain {
+            t.write_use_rect(&self.gpu.queue, rect, wear, ruts);
+        }
+    }
+
     /// Fill the entire terrain wear map with a uniform byte value (`0..=255`).
     pub fn fill_terrain_wear(&mut self, value: u8) {
         if let Some(t) = &mut self.terrain {

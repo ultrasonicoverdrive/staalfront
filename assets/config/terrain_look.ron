@@ -234,6 +234,11 @@
             half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.35,
             tint: (0.32, 0.30, 0.30), roughness: 0.10, sheen: (4.60, 4.60, 4.70), rim: 0.80,
         ),
+        // Ruts in the open ground where vehicles really drove (WP11.18c4): the gauge of the roads, so that a track runs
+        // on from one. How deep they are is in the wear map (decal_look.ron `wear.rut`).
+        ruts: (
+            gauge_m: 2.1, band_m: 0.48, rim_m: 0.42, slope: 0.50, dark: 0.45, roughness: 0.60, broken: 0.6, water: 0.7,
+        ),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
     // map from the weight mask, drawn only while the splat above is active. Lengths are metres.

@@ -3338,8 +3338,8 @@ impl Runner {
                 // All at once: square by square the ground of the other sight would show for a while.
                 renderer.fill_terrain_wear(0);
             }
-            self.wear.frame(&self.snap, &mut |x, z, w, h, wear| {
-                renderer.write_terrain_wear_rect(x, z, w, h, wear);
+            self.wear.frame(&self.snap, &mut |rect, wear, ruts| {
+                renderer.write_terrain_use_rect(rect, wear, ruts);
             });
         }
     }

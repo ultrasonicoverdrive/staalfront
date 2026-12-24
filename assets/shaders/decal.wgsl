@@ -179,6 +179,8 @@ struct TerrainParams {
     shore_bed: vec4<f32>,
     shore_foam: vec4<f32>,
     shore_ramp: vec4<f32>,
+    rut_band: vec4<f32>,
+    rut_look: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

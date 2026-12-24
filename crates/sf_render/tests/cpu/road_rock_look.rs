@@ -131,7 +131,7 @@ fn a_wrong_number_of_the_road_is_refused() {
     assert!(TerrainLooks::from_ron(&text).is_ok());
     for (from, to) in [
         ("lane_m: 6.0", "lane_m: 1.0"),
-        ("gauge_m: 2.1", "gauge_m: 0.4"),
+        ("gauge_m: 2.1, band_m: 0.5,", "gauge_m: 0.4, band_m: 0.5,"),
         ("band_m: 0.5", "band_m: 0.0"),
         ("rim_m: 0.45", "rim_m: 0.0"),
         ("depth: 0.42", "depth: 0.9"),
@@ -202,6 +202,29 @@ fn a_wrong_number_of_the_seams_or_the_puddles_is_refused() {
         assert_eq!(text.matches(from).count(), 1, "{from}");
         let e = TerrainLooks::from_ron(&text.replace(from, to)).expect_err(to);
         assert!(e.0.contains(of), "{to}: {e}");
+    }
+}
+
+/// The ruts in the open ground (WP11.18c4).
+#[test]
+fn a_wrong_number_of_the_ruts_is_refused() {
+    let text = text();
+    let (before, ruts) = text.split_at(text.find("        ruts: (").unwrap());
+    for (from, to, says) in [
+        ("gauge_m: 2.1", "gauge_m: 0.4", "ruts.gauge_m"),
+        ("gauge_m: 2.1", "gauge_m: 3.8", "within 2.4 m"),
+        ("band_m: 0.48", "band_m: 0.0", "ruts.band_m"),
+        ("rim_m: 0.42", "rim_m: 0.0", "ruts.rim_m"),
+        ("slope: 0.50", "slope: 0.9", "ruts.slope"),
+        ("dark: 0.45", "dark: 0.9", "ruts.dark"),
+        ("roughness: 0.60", "roughness: 0.0", "ruts.roughness"),
+        ("broken: 0.6", "broken: 1.1", "ruts.broken"),
+        ("water: 0.7", "water: 1.1", "ruts.water"),
+    ] {
+        assert!(ruts.contains(from), "{from}");
+        let bad = format!("{before}{}", ruts.replacen(from, to, 1));
+        let e = TerrainLooks::from_ron(&bad).expect_err(to);
+        assert!(e.0.contains(says), "{to}: {e}");
     }
 }
 

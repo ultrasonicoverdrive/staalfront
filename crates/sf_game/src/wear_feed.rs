@@ -6,6 +6,7 @@
 //! | Skirt | a structure's footprint (`SimSnapshot::plinths`) | trodden ground round it with a ragged rim: wide where units come out, at the dock and towards the road (without one: the nearest structure of the same owner), hardly any at the back, less at the corners |
 //! | Path | the structures of one owner | the shortest net that joins them, no stretch over `path.max_m`; from a refinery also to the nearest ore the player has explored |
 //! | Traffic | a unit that drives or walks | a soft disc for every `traffic.step_m`, by its movement class |
+//! | Ruts | a vehicle that drives | two bands along its track, deeper with every pass (`rut`): the way most often driven wins |
 //! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
 //!
 //! What the local player does not see writes nothing, so worn ground gives nothing away; what was written stays, as ground
@@ -14,20 +15,22 @@
 
 use std::collections::BTreeSet;
 
-use sf_data::decal_look::{Skirt, Wear};
+use sf_data::decal_look::{Rut, Skirt, Wear};
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
-use sf_render::wear::{hash_cell, value_noise};
+use sf_render::wear::{RUT_REACH_M, hash_cell, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
 use crate::sim_snapshot::SimSnapshot;
 
 /// Side of the squares the map is uploaded in, metres (one texel each).
 const TILE: u32 = 32;
-/// What a texel costs on its way to the GPU: the wear and the slow noise beside it.
-const TEXEL_BYTES: u32 = 2;
+/// What a texel costs on its way to the GPU: the wear, the slow noise beside it and the ruts.
+const TEXEL_BYTES: u32 = sf_render::wear::TEXEL_BYTES;
+/// How far to the sides of a track its ruts are kept, metres.
+const RUT_M: f32 = 2.4;
 
 /// A structure the player has seen, in metres.
 #[derive(Clone, Copy, Debug)]
@@ -132,14 +135,53 @@ fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// Takes a square of the wear map to the renderer: its corner, width and height in texels, and its wear row by row.
-pub type Upload<'a> = dyn FnMut(u32, u32, u32, u32, &[u8]) + 'a;
+/// Takes a square of the wear map to the renderer: its corner, width and height in texels, and its wear (a byte a
+/// texel) and ruts (two: how far the middle of the track lies and how deep they are) row by row.
+pub type Upload<'a> = dyn FnMut([u32; 4], &[u8], &[u8]) + 'a;
+
+/// The ruts at one texel: metres to the middle of the track, and how deep they are, 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Track {
+    off: f32,
+    deep: f32,
+}
+
+impl Track {
+    const NONE: Track = Track {
+        off: RUT_REACH_M,
+        deep: 0.0,
+    };
+
+    /// After one more pass `off` metres away that adds the share `add`.
+    fn passed(self, off: f32, add: f32, look: &Rut) -> Track {
+        if self.deep > 0.0 && (self.off - off).abs() > look.same_m {
+            let deep = self.deep - add * look.fade;
+            if deep > 0.0 {
+                return Track { deep, ..self };
+            }
+        } else if self.deep > 0.0 {
+            // The track moves over a little, the less the deeper it is.
+            let off = self.off + (off - self.off) * add / (self.deep + add);
+            return Track {
+                off,
+                deep: self.deep + add * (1.0 - self.deep),
+            };
+        }
+        Track { off, deep: add }
+    }
+
+    fn bytes(self) -> [u8; 2] {
+        [byte((self.off / RUT_REACH_M).min(1.0)), byte(self.deep)]
+    }
+}
 
 /// The worn ground of one game.
 pub struct WearFeed {
     look: Wear,
     /// Wear of one disc by kind number, 0 for what leaves none.
     by_kind: Vec<f32>,
+    /// What one pass adds to its ruts, by kind number.
+    ruts_by_kind: Vec<f32>,
     refineries: Vec<u16>,
     /// The kind of a harvester: its load makes mud.
     harvester: Option<u16>,
@@ -147,6 +189,7 @@ pub struct WearFeed {
     width: u32,
     height: u32,
     wear: Vec<f32>,
+    ruts: Vec<Track>,
     /// The middles of the road cells, metres.
     roads: Vec<[f32; 2]>,
     /// The structures that have their skirt and paths, in the order they were seen, and their keys.
@@ -166,28 +209,31 @@ impl WearFeed {
         let classes = &defs.classes().movement_classes;
         let t = look.traffic;
         let mut by_kind = Vec::new();
+        let mut ruts_by_kind = Vec::new();
         for u in defs.sim_units() {
             let class = u
                 .movement_class
                 .and_then(|m| classes.iter().find(|c| c.kind == m));
-            let wear = match class.map(|c| c.name.as_str()) {
-                Some("tracked") => t.tracked,
-                Some("wheeled") => t.wheeled,
-                Some("foot") => t.foot,
+            let (wear, rut) = match class.map(|c| c.name.as_str()) {
+                Some("tracked") => (t.tracked, look.rut.tracked),
+                Some("wheeled") => (t.wheeled, look.rut.wheeled),
+                Some("foot") => (t.foot, 0.0),
                 // What floats, hovers or flies does not touch the ground.
-                _ => 0.0,
+                _ => (0.0, 0.0),
             };
             let at = usize::from(u.kind);
             if by_kind.len() <= at {
                 by_kind.resize(at + 1, 0.0);
+                ruts_by_kind.resize(at + 1, 0.0);
             }
             by_kind[at] = wear;
+            ruts_by_kind[at] = rut;
         }
-        if let Some(w) = defs
-            .kind_of("harvester")
-            .and_then(|k| by_kind.get_mut(usize::from(k)))
+        if let Some(k) = defs.kind_of("harvester").map(usize::from)
+            && k < by_kind.len()
         {
-            *w = look.mud.harvester;
+            by_kind[k] = look.mud.harvester;
+            ruts_by_kind[k] = look.rut.harvester;
         }
         let refineries = defs
             .sim_buildings()
@@ -198,11 +244,13 @@ impl WearFeed {
         WearFeed {
             look: *look,
             by_kind,
+            ruts_by_kind,
             refineries,
             harvester: defs.kind_of("harvester"),
             width: 0,
             height: 0,
             wear: Vec::new(),
+            ruts: Vec::new(),
             roads: Vec::new(),
             sites: Vec::new(),
             known: BTreeSet::new(),
@@ -217,6 +265,7 @@ impl WearFeed {
     pub fn start(&mut self, map: &Map) {
         (self.width, self.height) = (map.width(), map.height());
         self.wear = vec![0.0; (self.width * self.height) as usize];
+        self.ruts = vec![Track::NONE; self.wear.len()];
         self.dirty = vec![false; (self.tiles_across() * self.height.div_ceil(TILE)) as usize];
         self.next = 0;
         self.forget();
@@ -242,7 +291,7 @@ impl WearFeed {
     /// The renderer made its wear map anew: all that is worn goes up again.
     pub fn resend(&mut self) {
         for i in 0..self.wear.len() {
-            if self.wear[i] > 0.0 {
+            if self.wear[i] > 0.0 || self.ruts[i].deep > 0.0 {
                 let tile = self.tile_of(i as u32 % self.width, i as u32 / self.width);
                 self.dirty[tile] = true;
             }
@@ -265,7 +314,7 @@ impl WearFeed {
     }
 
     /// One frame: what `snap` shows wears the ground, once a tick, and the squares that changed go to `upload`
-    /// (`x, z, width, height, wear`), at most `upload_kib` a frame.
+    /// (`[x, z, width, height], wear, ruts`), at most `upload_kib` a frame.
     pub fn frame(&mut self, snap: &SimSnapshot, upload: &mut Upload) {
         if !self.look.enabled || self.wear.is_empty() {
             return;
@@ -275,6 +324,7 @@ impl WearFeed {
             if self.starts_anew(snap) {
                 self.resend();
                 self.wear.fill(0.0);
+                self.ruts.fill(Track::NONE);
                 self.forget();
             }
             self.seen = Some(now);
@@ -494,6 +544,7 @@ impl WearFeed {
             let wear = wear.filter(|&w| w > 0.0 && v.has_stats && !snap.is_structure_at(i));
             let Some(wear) = wear else { continue };
             let laden = self.harvester == Some(v.kind.0);
+            let rut = self.ruts_by_kind[usize::from(v.kind.0)];
             let slot = v.id.index() as usize;
             if self.last.len() <= slot {
                 self.last.resize(slot + 1, None);
@@ -528,6 +579,41 @@ impl WearFeed {
                 let part = discs * t.step_m / long;
                 let at = [0, 1].map(|k| from[k] + (pos[k] - from[k]) * part);
                 self.last[slot] = Some((v.id, at));
+                self.rut(from, at, rut);
+            }
+        }
+    }
+
+    /// One pass from `a` to `b` that adds the share `add` to its ruts. A texel belongs to the stretch it lies beside, so a pass
+    /// counts once.
+    fn rut(&mut self, a: [f32; 2], b: [f32; 2], add: f32) {
+        let long = apart(a, b);
+        if add <= 0.0 || long <= 0.0 {
+            return;
+        }
+        let way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+        let look = self.look.rut;
+        let span = |k: usize, end: u32| {
+            let lo = (a[k].min(b[k]) - RUT_M).max(0.0) as u32;
+            let hi = (a[k].max(b[k]) + RUT_M + 1.0).max(0.0) as u32;
+            lo.min(end)..hi.min(end)
+        };
+        for z in span(1, self.height) {
+            for x in span(0, self.width) {
+                let to = [x as f32 + 0.5 - a[0], z as f32 + 0.5 - a[1]];
+                let along = to[0] * way[0] + to[1] * way[1];
+                let off = (to[1] * way[0] - to[0] * way[1]).abs();
+                if !(0.0..long).contains(&along) || off > RUT_M {
+                    continue;
+                }
+                let i = (z * self.width + x) as usize;
+                let old = self.ruts[i];
+                let new = old.passed(off, add, &look);
+                self.ruts[i] = new;
+                if new.bytes() != old.bytes() {
+                    let tile = self.tile_of(x, z);
+                    self.dirty[tile] = true;
+                }
             }
         }
     }
@@ -585,7 +671,7 @@ impl WearFeed {
     fn flush(&mut self, upload: &mut Upload) {
         let mut room = self.look.upload_kib * 1024 / (TILE * TILE * TEXEL_BYTES);
         let tiles = self.dirty.len();
-        let mut patch = Vec::new();
+        let (mut patch, mut ruts) = (Vec::new(), Vec::new());
         for k in 0..tiles {
             if room == 0 {
                 break;
@@ -604,11 +690,13 @@ impl WearFeed {
             );
             let (w, h) = (TILE.min(self.width - x), TILE.min(self.height - z));
             patch.clear();
+            ruts.clear();
             for row in z..z + h {
                 let at = (row * self.width + x) as usize;
                 patch.extend(self.wear[at..at + w as usize].iter().map(|&v| byte(v)));
+                ruts.extend(self.ruts[at..at + w as usize].iter().flat_map(|t| t.bytes()));
             }
-            upload(x, z, w, h, &patch);
+            upload([x, z, w, h], &patch, &ruts);
         }
     }
 }

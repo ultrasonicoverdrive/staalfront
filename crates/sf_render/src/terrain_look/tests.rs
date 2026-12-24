@@ -573,6 +573,21 @@ fn the_shipped_splat_look_is_pinned() {
     );
     assert_eq!(s.mud_sheen, [0.55, 0.36, 0.22]);
     assert_eq!(
+        s.ruts,
+        Ruts {
+            gauge_m: 2.1,
+            band_m: 0.48,
+            rim_m: 0.42,
+            slope: 0.50,
+            dark: 0.45,
+            roughness: 0.60,
+            broken: 0.6,
+            water: 0.7,
+        }
+    );
+    // A track runs on from a road: the same gauge.
+    assert_eq!(s.ruts.gauge_m, looks.road().unwrap().lanes.gauge_m);
+    assert_eq!(
         s.puddles,
         Puddles {
             cell_m: 6.0,

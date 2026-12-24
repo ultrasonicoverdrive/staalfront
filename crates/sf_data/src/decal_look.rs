@@ -58,6 +58,7 @@ pub struct Wear {
     pub path: Path,
     pub traffic: Traffic,
     pub mud: WornMud,
+    pub rut: Rut,
     /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
     pub upload_kib: u32,
 }
@@ -126,6 +127,21 @@ pub struct WornMud {
     pub route_m: f32,
     /// The wear of one disc under a harvester, in place of that of its class.
     pub harvester: f32,
+}
+
+/// The ruts vehicles press into the ground where they drove (WP11.18c4).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rut {
+    /// The share of the depth still missing that one pass adds, by movement class and under a harvester: the first passes
+    /// count most.
+    pub tracked: f32,
+    pub wheeled: f32,
+    pub harvester: f32,
+    /// A pass within this of the track that lies there, metres, deepens it; any other wears it away, by this share of what it
+    /// would add, and takes its place when nothing is left.
+    pub same_m: f32,
+    pub fade: f32,
 }
 
 /// A scorch mark where something is destroyed.
@@ -234,7 +250,7 @@ impl DecalLook {
         range("apron.opacity", look.apron.opacity, 0.0, 1.0)?;
         let w = look.wear;
         range("wear.cap", w.cap, 0.0, 1.0)?;
-        count("wear.upload_kib", w.upload_kib, 2, 256)?;
+        count("wear.upload_kib", w.upload_kib, 4, 256)?;
         range("wear.skirt.wear", w.skirt.wear, 0.0, 1.0)?;
         range("wear.skirt.reach_m", w.skirt.reach_m, 0.5, 16.0)?;
         range("wear.skirt.noise_m", w.skirt.noise_m, 0.0, 16.0)?;
@@ -269,6 +285,11 @@ impl DecalLook {
         range("wear.mud.dock_m", w.mud.dock_m, 0.0, 8.0)?;
         range("wear.mud.route_m", w.mud.route_m, 0.0, 8.0)?;
         range("wear.mud.harvester", w.mud.harvester, 0.0, 1.0)?;
+        range("wear.rut.tracked", w.rut.tracked, 0.0, 1.0)?;
+        range("wear.rut.wheeled", w.rut.wheeled, 0.0, 1.0)?;
+        range("wear.rut.harvester", w.rut.harvester, 0.0, 1.0)?;
+        range("wear.rut.same_m", w.rut.same_m, 0.1, 2.0)?;
+        range("wear.rut.fade", w.rut.fade, 0.0, 1.0)?;
         let s = look.scorch;
         range("scorch.min_body_m", s.min_body_m, 0.0, 20.0)?;
         range("scorch.size_factor", s.size_factor, 0.25, 4.0)?;
@@ -381,6 +402,13 @@ mod tests {
                     route_m: 2.2,
                     harvester: 0.09
                 },
+                rut: Rut {
+                    tracked: 0.05,
+                    wheeled: 0.03,
+                    harvester: 0.14,
+                    same_m: 0.7,
+                    fade: 0.5
+                },
                 upload_kib: 16
             }
         );
@@ -469,6 +497,19 @@ mod tests {
             ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
             ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
+            (
+                "rut: (tracked: 0.05",
+                "rut: (tracked: 1.1",
+                "wear.rut.tracked",
+            ),
+            (
+                "0.05, wheeled: 0.03",
+                "0.05, wheeled: 1.1",
+                "wear.rut.wheeled",
+            ),
+            ("harvester: 0.14", "harvester: 1.1", "wear.rut.harvester"),
+            ("same_m: 0.7", "same_m: 0.0", "wear.rut.same_m"),
+            ("fade: 0.5", "fade: 1.1", "wear.rut.fade"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
             ("reach_m: 3.8", "reach_m: 0.0", "wear.skirt.reach_m"),
             ("noise_m: 2.0", "noise_m: -1.0", "wear.skirt.noise_m"),
