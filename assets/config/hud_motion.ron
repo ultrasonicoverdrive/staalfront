@@ -1,0 +1,34 @@
+// How the in-game HUD moves (WP11.17m-6, docs/rules/hud.md, "Motion"). Read by sf_game::hud_motion, compiled into the
+// game, checked when it is parsed. Presentation only: it runs on the frame clock, and "Reduce motion" puts everything
+// at its end at once. Times are milliseconds, sizes logical pixels. A glide has a time up (on, in, more), a time down
+// and a curve: Linear, Out, CubicOut or CubicInOut.
+(
+    // The light of the pointer on a button, a tab, a tile, a cell.
+    hover: (up_ms: 90, down_ms: 140, curve: Out),
+    // A pressed one goes down this far.
+    press: (up_ms: 40, down_ms: 120, curve: Out),
+    press_px: 1,
+    // A tooltip rises to its place, and fades where it stood.
+    tooltip: (glide: (up_ms: 120, down_ms: 80, curve: CubicOut), px: 4),
+    // The plate of the selection, the same.
+    selection: (glide: (up_ms: 160, down_ms: 100, curve: CubicOut), px: 12),
+    // Its content, when something else is selected: it does not slide.
+    content: (up_ms: 100, down_ms: 100, curve: Linear),
+    // The bright foot goes to the tab that is shown now.
+    tab: (up_ms: 160, down_ms: 160, curve: CubicInOut),
+    // What is built follows its progress over one tick of the simulation; it never runs back.
+    progress: (up_ms: 50, down_ms: 0, curve: Linear),
+    // The light on a tile whose item is done: from this progress on (permille), this long and this strong.
+    done: (from: 950, ms: 220, light: (255, 240, 205, 150)),
+    // The light of the chosen structure that waits for its place: a slow wave from this share of it to all.
+    pulse: (ms: 1600, low_pct: 70),
+    // The health bar of one thing: the bar, and what a hit took of it, which stays a moment.
+    health: (up_ms: 80, down_ms: 80, curve: Out),
+    trail: (hold_ms: 250, ms: 400, color: (236, 231, 216, 130)),
+    // The credits count to their new number, by however much they change.
+    count: (up_ms: 300, down_ms: 300, curve: Out),
+    // The credits when an item is clicked that costs more: the short colour, and so many turns this far to the sides.
+    refuse: (ms: 180, px: 3, turns: 2),
+    // An alert comes in from the left; it goes at once, as the messages under it move up.
+    alert: (glide: (up_ms: 160, down_ms: 0, curve: CubicOut), px: 24),
+)

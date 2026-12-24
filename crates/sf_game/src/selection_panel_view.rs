@@ -52,6 +52,8 @@ pub struct Draw<'a> {
 /// when they had no room.
 pub struct Drawn {
     pub plate: Rect,
+    /// Where the quads of its content begin ([`Ui::mark`]).
+    pub content: usize,
     pub commands: Vec<Rect>,
 }
 
@@ -410,6 +412,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let picture = one.livery.and_then(|l| d.picture(one.kind, Some(l)));
     let plan = plan_one(ui, one, area, d, picture.is_some())?;
     let at = plate(ui, area, plan.plate_w, d);
+    let content = ui.mark();
     let pad = d.px(s.pad_px);
     let mut x = at.x + pad;
     if let (Some(w), Some(shown)) = (plan.picture, picture) {
@@ -439,7 +442,12 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
         let rect = Rect::new(x, at.y + d.px(s.bar_at_px), head_w, d.px(s.bar_px).max(1.0));
         let permille = selection_panel::permille(u64::from(v.0), u64::from(v.1));
         let parts = segments(v.1, s.segment_hp, s.segments_max);
-        bar(ui, rect, permille, d.health(permille), parts);
+        ui.painted(rect, &m.bar_bed, Cut::None);
+        let shown = match one.id {
+            Some(id) => health_now(ui, rect, id, permille),
+            None => permille,
+        };
+        fill_bar(ui, rect, shown, d.health(permille), parts);
     }
 
     let mut y = at.y + d.px(s.row_at_px);
@@ -465,8 +473,24 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     };
     Some(Drawn {
         plate: at,
+        content,
         commands,
     })
+}
+
+/// The health of `id` as its bar shows it, on its way to `permille`; what the last hit took stands beside it for a
+/// moment, in its own colour.
+fn health_now(ui: &mut Ui, rect: Rect, id: sf_sim::EntityId, permille: u16) -> u16 {
+    let motion = crate::hud_motion::shipped();
+    let which = (u64::from(id.index()) << 32) | u64::from(id.generation());
+    let to = f64::from(permille);
+    let shown = ui.glide(("health", which), to, to, motion.health);
+    let t = motion.trail;
+    let trail = ui.trail(("health trail", which), to, t.hold_ms, t.ms);
+    let x = |v: f64| (rect.x + rect.w * v as f32 / 1000.0).round();
+    let (from, end) = (x(shown), x(trail));
+    ui.fill(Rect::new(from, rect.y, end - from, rect.h), t.color);
+    shown.round() as u16
 }
 
 /// The rows of [`flow`] from `at` down; the place under them.
@@ -529,8 +553,9 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
         let rect = Rect::new(at.0, at.1, front.0, front.1);
         picture(ui, rect, tile.kind, &tile.name, d);
         if let Some(permille) = tile.permille {
-            m.tile_sweep
-                .draw(ui, rect.inset(line), permille, tile.waits);
+            let key = ("queue", u64::from(tile.kind.0));
+            let shown = crate::hud_motion::progress(ui, key, permille);
+            m.tile_sweep.draw(ui, rect.inset(line), shown, tile.waits);
             let px = d.text(d.deck.percent_px);
             let ink = if tile.waits { m.ink.rust } else { m.ink.figure };
             // On a chip, as on a tile of the deck: what is done of the picture has no veil over it.
@@ -551,7 +576,7 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
             let b = Rect::new(foot.x, foot.bottom() - h, foot.w, h);
             ui.painted(b, &m.tile_bar_bed, Cut::None);
             let fill = if tile.waits { &m.bar_low } else { &m.bar_good };
-            fill_bar(ui, b, permille, fill, 1);
+            fill_bar(ui, b, shown, fill, 1);
         }
         ui.painted(rect, &m.tile_edge, Cut::None);
     }
@@ -620,6 +645,7 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     // Beside the buttons the plate is no wider than its content, so no gap opens before them.
     let least = grid.map_or(d.px(s.unit_px.0), |_| 0.0);
     let at = plate(ui, area, w.max(least), d);
+    let content = ui.mark();
     if let (Some(w), Some(shown)) = (face, of) {
         portrait(ui, at, w, shown, d);
     }
@@ -648,6 +674,7 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     };
     Some(Drawn {
         plate: at,
+        content,
         commands,
     })
 }

@@ -11,6 +11,7 @@ use sf_ui::{BoxLook, Color, Cut, Fitting, Rect, Sign, Ui, UiInput};
 
 use crate::hud_layout::{HudLayout, MinimapBlock};
 use crate::hud_material::{framed_block, measure, middle, shipped as material, write};
+use crate::hud_motion;
 use crate::selection::{Selection, facts};
 use crate::selection_view::category_of;
 use crate::sidebar::{PowerReading, power_fill};
@@ -20,6 +21,8 @@ use crate::sim_snapshot::SimSnapshot;
 /// How far a mounted plate reaches behind its block, and the top plate beyond the window's edge, logical
 /// pixels: its lower (upper) edge is never seen. An engine constant.
 const BEHIND: f32 = 12.0;
+/// What [`Ui::kick`] is told when an item is clicked that costs more than there is.
+pub const REFUSED: &str = "refused";
 /// The most rows of one text plate; a longer text ends in "...".
 pub const MOST_ROWS: usize = 3;
 
@@ -101,12 +104,15 @@ pub fn groups(
     let mut pressed = None;
     for (n, (rect, cell)) in at.cells.iter().zip(cells).enumerate() {
         let over = input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
-        let (plate, ink) = match (cell.count > 0, over) {
-            (true, true) => (&m.group_hover, m.ink.bone),
-            (true, false) => (&m.group_cell, m.ink.bone),
-            (false, _) => (&m.group_empty, m.ink.off),
+        let (mark, key) = (ui.mark(), n as u64);
+        let ink = if cell.count > 0 {
+            let looks = (&m.group_cell, &m.group_hover);
+            hud_motion::lit(ui, ("group", key), *rect, looks, over);
+            m.ink.bone
+        } else {
+            ui.painted(*rect, &m.group_empty, Cut::None);
+            m.ink.off
         };
-        ui.painted(*rect, plate, Cut::None);
         let number = (n + 1).to_string();
         let size = measure(ui, &number, px);
         let sign = cell.sign.filter(|_| cell.count > 0);
@@ -126,6 +132,7 @@ pub fn groups(
                 _ => ui.sign(sign, to, ink),
             }
         }
+        hud_motion::press(ui, ("group press", key), *rect, mark, scale);
         if over && input.pressed[0] {
             pressed = Some(n);
         }
@@ -134,7 +141,9 @@ pub fn groups(
 }
 
 /// The credits on top of the deck, to be drawn before it: lamp figures in a dark display, with coins before
-/// them; `short` = few, or a build waits for them: another colour, and the coins are struck out.
+/// them; `short` = few, or a build waits for them: another colour, and the coins are struck out. The figures
+/// count to a new number; for a moment after a click on an item that costs more ([`REFUSED`]) they are short and
+/// shake.
 pub fn credits(ui: &mut Ui, hud: &HudLayout, credits: u64, short: bool) {
     let (m, look, scale) = (material(), &hud.metrics.credits, hud.scale);
     let at = hud.credits;
@@ -153,24 +162,35 @@ pub fn credits(ui: &mut Ui, hud: &HudLayout, credits: u64, short: bool) {
         at.h - top - foot,
     );
     ui.painted(display, &m.display, Cut::None);
-    let (on, sign) = match short {
+    let motion = hud_motion::shipped();
+    let refused = ui.since(REFUSED, motion.refuse.ms);
+    let (on, sign) = match short || refused.is_some() {
         true => (m.ink.credits_short, Sign::NoCoins),
         false => (m.ink.credits, Sign::Coins),
     };
     let inset = px(look.inset_px);
     let coins = square(display, display.x + inset, px(look.sign_px));
+    let mark = ui.mark();
     ui.sign(sign, coins, on);
     // More figures than places: they come closer to the coins, and past that they are smaller.
     let places = usize::from(look.places);
     let room = display.right() - coins.right() - 2.0 * inset;
-    let figures = credits.to_string().len().max(places);
+    let shown = ui.glide(("credits", 0), credits as f64, credits as f64, motion.count);
+    let shown = shown.round() as u64;
+    let figures = credits.max(shown).to_string().len().max(places);
     let mut h = px(look.figure_px);
     while h > 8.0 && Ui::lamp_width(figures, h) > room {
         h -= 1.0;
     }
     let y = (display.y + (display.h - Ui::lamp_height(h)) * 0.5).round();
     let colours = [on, m.ink.lamp_off, on.with_alpha(m.ink.lamp_glow)];
-    ui.lamp_figures(credits, places, (display.right() - inset, y), h, colours);
+    ui.lamp_figures(shown, places, (display.right() - inset, y), h, colours);
+    if let Some(t) = refused {
+        // Fewer pixels at every turn, and at rest at the end.
+        let turn = (t * f32::from(motion.refuse.turns) * std::f32::consts::TAU).sin();
+        let far = f32::from(motion.refuse.px) * scale * (1.0 - t);
+        ui.carry(mark, ((turn * far).round(), 0.0), 1.0);
+    }
 }
 
 /// A figure of the gauge: thousands as "12k" where the whole of it has no room.

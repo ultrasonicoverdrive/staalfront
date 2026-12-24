@@ -186,6 +186,8 @@ pub struct Ui {
     /// The one upright picture ([`Ui::set_portrait`]) and which it is.
     portrait: PictureArray,
     portrait_of: Option<usize>,
+    /// What moves ([`crate::motion`]).
+    pub(crate) motion: crate::motion::Motion,
     /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
     grain: Option<(u32, u32)>,
     /// The signs drawn so far ([`Ui::sign`]) and the rings of the world layer ([`Ui::set_rings`]).
@@ -236,6 +238,7 @@ impl Ui {
             pictures: PictureArray::default(),
             portrait: PictureArray::default(),
             portrait_of: None,
+            motion: crate::motion::Motion::default(),
             signs: crate::signs::SignCache::default(),
             rings: None,
             grain: None,
@@ -436,6 +439,9 @@ impl Ui {
         let before = (self.scale, self.screen);
         self.scale = self.cfg.effective_scale(dpi);
         self.screen = Rect::new(0.0, 0.0, screen.0 as f32, screen.1 as f32);
+        if before != (self.scale, self.screen) {
+            self.motion.forget_parts();
+        }
         // Letters and signs are kept by size and never freed: another window or scale begins anew when little
         // room is left, so nothing goes undrawn after many of them.
         let full = self.atlas.used_rows() * 4 > self.atlas.height() * 3;
@@ -484,6 +490,12 @@ impl Ui {
     /// frame, so it can answer in an event hook before this frame is built.
     pub fn blocks_pointer_at(&self, x: f32, y: f32) -> bool {
         self.blockers.iter().any(|r| r.contains(x, y))
+    }
+
+    /// The left button went down on the UI and is held over `rect` (as of the last [`Ui::end_frame`]).
+    pub fn held_on(&self, rect: Rect) -> bool {
+        let over = self.input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
+        over && self.input.down[0] && self.captured[0]
     }
 
     /// The press of `b` this frame went to the UI.

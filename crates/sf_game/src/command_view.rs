@@ -7,7 +7,7 @@ use sf_ui::{Cut, Rect, Ui};
 
 use crate::command_bar::{CommandBar, CommandButton, CommandItem, short_key, tooltip_lines};
 use crate::hud_material::{measure, middle, shipped as material, stamp, write_flat};
-use crate::sidebar_view::{button_look, draw_foot, shipped_look as sidebar_look};
+use crate::sidebar_view::{button_plate, draw_foot, shipped_look as sidebar_look};
 
 /// Where the buttons of a plate stand: rows of equal cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,8 +110,9 @@ fn draw_button(
     let (label_px, key_px) = (px(sizes.label_px), px(sizes.key_px));
     let (inset, gap) = (px(sizes.inset_px).round(), px(sizes.sign_gap_px).round());
     let sign = px(sizes.sign_px).round();
-    let (look, ink) = button_look(item.live, item.aiming, over);
-    ui.painted(rect, look, Cut::None);
+    let (mark, key) = (ui.mark(), item.what as u64);
+    let state = (item.live, item.aiming);
+    let ink = button_plate(ui, ("command", key), rect, state, over);
 
     let label = name.map(|n| (n, measure(ui, n, label_px)));
     let block = sign + label.map_or(0.0, |(_, (_, h))| gap + h);
@@ -152,6 +153,9 @@ fn draw_button(
     // The one bright line: the next click is for this button.
     if item.aiming {
         draw_foot(ui, rect.inset(scale.round().max(1.0)), scale);
+    }
+    if item.live {
+        crate::hud_motion::press(ui, ("command press", key), rect, mark, scale);
     }
 }
 

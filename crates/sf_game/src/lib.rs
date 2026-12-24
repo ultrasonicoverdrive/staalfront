@@ -136,6 +136,7 @@ pub mod hitch;
 pub mod hud;
 pub mod hud_layout;
 pub mod hud_material;
+pub mod hud_motion;
 pub mod hud_mounts;
 pub mod light_state;
 pub mod look_reload;

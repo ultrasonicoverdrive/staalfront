@@ -221,6 +221,26 @@ impl DrawList {
         }
     }
 
+    /// The quads of `other` from number `first` on after these, with their boxes.
+    pub fn append(&mut self, other: &DrawList, first: usize) {
+        for q in other.vertices[4 * first..].chunks_exact(4) {
+            let mut mode = q[0].mode;
+            if matches!(
+                q[0].texture(),
+                Texture::Box | Texture::Radar | Texture::Sweep
+            ) {
+                let [low, middle, high, _] = (self.boxes.len() as u32).to_le_bytes();
+                self.boxes.push(other.boxes[q[0].index()]);
+                mode = [mode[0], low, middle, high];
+            }
+            let base = self.vertices.len() as u32;
+            self.vertices
+                .extend(q.iter().map(|v| Vertex { mode, ..*v }));
+            self.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
     /// The quads from number `first` on once more, `dy` pixels lower, in `color`.
     pub fn repeat(&mut self, first: usize, dy: f32, color: Color) {
         for q in first..self.quad_count() {
@@ -884,5 +904,14 @@ mod tests {
         assert_eq!([alpha(1), alpha(2), alpha(3)], [100, 128, 50]);
         assert_eq!(d.quad_vertices(3)[0].pos, [13.0, 6.0]);
         assert_eq!(d.indices, still.indices);
+        // Taken over into another list each keeps its own box.
+        let mut e = DrawList::default();
+        e.painted(on(Rect::new(0.0, 0.0, 5.0, 5.0)), 255);
+        e.append(&d, first);
+        assert_eq!((e.quad_count(), e.boxes.len()), (4, 3));
+        assert_eq!(e.quad_vertices(2)[3].index(), 2);
+        assert_eq!(e.boxes[1..], d.boxes[1..]);
+        assert_eq!(e.quad_vertices(3)[0].pos, [13.0, 6.0]);
+        assert_eq!(e.indices[18..], [12, 13, 14, 12, 14, 15]);
     }
 }

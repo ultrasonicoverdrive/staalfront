@@ -1304,7 +1304,7 @@ fn the_radar_map_over_a_fight() {
                 win.hud
                     .set_owner_dots(sf_game::palette::minimap_dots(choice));
                 let mut stats = scene.stats(&snap, State::FullQueue);
-                stats.sweep_ms = Some(700);
+                stats.motion_ms = Some(700);
                 // In the picture without fog the pointer is on the toggle, for its tooltip.
                 let toggle = win.hud.layout().and_then(|l| l.minimap);
                 let toggle = toggle.map(|m| m.toggle.center());

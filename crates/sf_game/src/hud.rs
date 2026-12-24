@@ -126,8 +126,9 @@ pub struct HudStats {
     pub units: Option<u32>,
     /// The alert that stands now ([`crate::alerts`]).
     pub alert: Option<String>,
-    /// The time the radar's beam goes by, in milliseconds; `None` = no beam ("reduce motion").
-    pub sweep_ms: Option<u64>,
+    /// The clock of what moves in the HUD, in milliseconds: the radar's beam and [`crate::hud_motion`]. `None` =
+    /// no beam, and everything at its end at once ("Reduce motion").
+    pub motion_ms: Option<u64>,
     /// The control groups; `None` where nobody plays.
     pub groups: Option<crate::hud_mounts::GroupCells>,
     /// The command buttons of what is selected ([`crate::command_bar`]); they stand in the panel.
@@ -477,6 +478,7 @@ impl Hud {
             return;
         }
         self.layout = Some(hud.clone());
+        self.ui.set_motion(stats.motion_ms);
         // The whole HUD at its own scale, the notice lines, the toggle and the banner included; only the
         // menu over it keeps the scale of the settings.
         let ui_scale = self.ui.set_frame_scale(hud.scale);
@@ -587,23 +589,27 @@ impl Hud {
                 sf_ui::MapShow {
                     fov: &fov,
                     marks: marks.into_iter().flatten(),
-                    sweep: stats.sweep_ms.map(|ms| radar.sweep.turn(ms)),
+                    sweep: stats.motion_ms.map(|ms| radar.sweep.turn(ms)),
                     compact: hud.compact,
                 },
             );
             ui.painted(block.map, &m.map_edge, Cut::None);
             let power = stats.sidebar.as_ref().and_then(|s| s.power);
             crate::hud_mounts::gauge(ui, &hud, block.gauge, power);
-            let (look, ink) = match (self.show_dots, over) {
-                (true, _) => (&m.button_on, m.ink.brass),
-                (false, true) => (&m.button_hover, m.ink.bone),
-                (false, false) => (&m.button, m.ink.bone),
-            };
-            ui.painted(block.toggle, look, Cut::None);
+            let mark = ui.mark();
+            let on = self.show_dots;
+            let ink = crate::sidebar_view::button_plate(
+                ui,
+                ("toggle", 0),
+                block.toggle,
+                (true, on),
+                over,
+            );
             let sign = f32::from(hud.metrics.minimap.toggle_sign_px) * hud.scale;
             let (tx, ty) = block.toggle.center();
             let at = Rect::new(tx - sign * 0.5, ty - sign * 0.5, sign, sign);
             ui.sign(sf_ui::Sign::Marks, at, ink);
+            crate::hud_motion::press(ui, ("toggle press", 0), block.toggle, mark, hud.scale);
             if let Some((x, z)) = clicked {
                 // A click puts the spot in the middle of the part of the window the player plays in,
                 // not under the deck.
@@ -616,8 +622,12 @@ impl Hud {
                 .cursor
                 .is_some_and(|(x, y)| block.toggle.contains(x, y))
         {
+            let mark = self.ui.mark();
             crate::hud_mounts::toggle_tip(&mut self.ui, &hud, &block, self.show_dots);
+            crate::hud_motion::tooltip(&mut self.ui, mark, hud.scale);
         }
+        // What went since the last frame fades, under the menu.
+        self.ui.close_parts();
         let ui = &mut self.ui;
         // The menu over everything (WP11.5a), with the real pointer.
         ui.set_frame_scale(ui_scale);
@@ -979,6 +989,13 @@ fn selection_slot(
         .filter(|m| m.x < slot.right() && slot.x < m.right())
         .map_or(slot.y, |m| slot.y.max((m.bottom() + gutter).ceil()));
     let look = crate::production_view::shipped_look();
+    // The whole plate, in either form, comes in and goes as one part.
+    let mark = ui.mark();
+    let come = |ui: &mut Ui| {
+        let slide = crate::hud_motion::shipped().selection;
+        let down = f32::from(slide.px) * hud.scale;
+        ui.part("selection", 0, mark, slide.glide, (0.0, down));
+    };
     if let Some(panel) = &stats.panel {
         let area = Rect::new(slot.x, top, slot.w, (slot.bottom() - top).max(0.0));
         let d = crate::selection_panel_view::Draw {
@@ -995,11 +1012,20 @@ fn selection_slot(
             cursor: input.cursor,
         };
         if let Some(drawn) = crate::selection_panel_view::draw(ui, panel, area, &d) {
+            // Another thing's content comes up where it stands.
+            let glide = crate::hud_motion::shipped().content;
+            let new = ui.changed(("content", 0), panel.face(), glide);
+            if new < 1.0 {
+                ui.carry(drawn.content, (0.0, 0.0), new);
+            }
+            come(ui);
             let items = stats.commands.iter().flat_map(|bar| &bar.items);
             let (item, button) = items
                 .zip(drawn.commands)
                 .find(|(_, at)| input.cursor.is_some_and(|(x, y)| at.contains(x, y)))?;
+            let mark = ui.mark();
             crate::command_view::tooltip(ui, item, button, drawn.plate, hud.scale);
+            crate::hud_motion::tooltip(ui, mark, hud.scale);
             let pressed = item.live && input.pressed(MouseButton::Left);
             return pressed.then_some(item.what);
         }
@@ -1023,11 +1049,14 @@ fn selection_slot(
     let block = &material().block;
     framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
+    come(ui);
     None
 }
 
 #[cfg(test)]
 mod tests {
+    mod motion;
+
     use super::*;
     use crate::fog_view::GhostBook;
     use crate::menu::Item;
@@ -2112,27 +2141,30 @@ mod tests {
     }
 
     /// The dearest HUD we know of: a factory with a full queue selected with units, and the deck of
-    /// `sidebar_cost::dearest` (the credits have run out while every structure goes up), with the pointer on each tile
-    /// and each command button in turn. Only a guard: the buffers grow, nothing is left out above it.
+    /// `sidebar_cost::dearest` (the credits have run out while every structure goes up).
+    fn dearest_stats() -> HudStats {
+        let look = crate::sidebar_view::shipped_look();
+        let Panel::One(mut f) = factory(5) else {
+            unreachable!()
+        };
+        f.tag = Some("first of 3 selected".to_owned());
+        let mut stats = with_buttons(Panel::One(f), true);
+        let deck = stats.sidebar.as_mut().unwrap();
+        for (item, words) in deck.items.iter_mut().zip(&mut deck.waiting_words) {
+            (item.count, item.affordable, item.progress) = (9, false, Some(420));
+            item.waiting = Some(crate::sidebar::Waiting::Credits);
+            *words = Some(look.words.waiting_credits.clone());
+        }
+        (deck.credits, deck.waiting_for_credits) = (Some(0), true);
+        deck.chosen = Some(deck.items[1].kind);
+        stats
+    }
+
+    /// The guard on [`dearest_stats`], with the pointer on each tile and each command button in turn. Only a guard:
+    /// the buffers grow, nothing is left out above it.
     #[test]
     fn the_dearest_hud_stays_under_its_quads() {
-        let look = crate::sidebar_view::shipped_look();
-        let stats = || {
-            let Panel::One(mut f) = factory(5) else {
-                unreachable!()
-            };
-            f.tag = Some("first of 3 selected".to_owned());
-            let mut stats = with_buttons(Panel::One(f), true);
-            let deck = stats.sidebar.as_mut().unwrap();
-            for (item, words) in deck.items.iter_mut().zip(&mut deck.waiting_words) {
-                (item.count, item.affordable, item.progress) = (9, false, Some(420));
-                item.waiting = Some(crate::sidebar::Waiting::Credits);
-                *words = Some(look.words.waiting_credits.clone());
-            }
-            (deck.credits, deck.waiting_for_credits) = (Some(0), true);
-            deck.chosen = Some(deck.items[1].kind);
-            stats
-        };
+        let stats = dearest_stats;
         let mut most = 0;
         for size in [(1920, 1080), (1366, 768)] {
             let mut hud = hud_with_minimap();
@@ -2507,6 +2539,7 @@ mod tests {
 
     fn one(name: &str, health: Option<(u32, u32)>, state: Option<&str>) -> One {
         One {
+            id: Some(sf_sim::EntityId::new(1, 0)),
             kind: sf_sim::Kind(1),
             name: name.to_owned(),
             livery: Some(Livery {

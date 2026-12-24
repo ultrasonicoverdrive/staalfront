@@ -2410,7 +2410,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
-            sweep_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
+            motion_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
             groups: self
                 .replay
                 .is_none()

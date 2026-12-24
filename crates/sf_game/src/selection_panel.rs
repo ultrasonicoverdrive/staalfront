@@ -36,6 +36,8 @@ pub struct Livery {
 /// One thing: a unit, a structure or a factory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct One {
+    /// Which one it is; `None` = nothing of it moves on from one frame to the next.
+    pub id: Option<EntityId>,
     pub kind: Kind,
     pub name: String,
     /// The faction and the colour of its picture; `None` for an owner without a seat. The neutral
@@ -122,6 +124,18 @@ pub struct Entry {
     pub max_hp: u64,
     /// The health of each of them in permille of its most, the best first.
     pub units: Vec<u16>,
+}
+
+impl Panel {
+    /// The same number while the same thing is shown, or a group of the same kinds: its health, orders and queue
+    /// may change.
+    pub fn face(&self) -> u64 {
+        let id = |i: &EntityId| (i.index(), i.generation());
+        crate::hud_motion::version(match self {
+            Panel::One(one) => (one.id.as_ref().map(id), vec![one.kind]),
+            Panel::Group(g) => (None, g.entries.iter().map(|e| e.kind).collect()),
+        })
+    }
 }
 
 /// The health, in permille of the most, rounded down; 0 for nothing to measure against.
@@ -227,6 +241,7 @@ pub fn build(
         let id = selection.inspected()?;
         let v = snap.get(id)?;
         return Some(Panel::One(One {
+            id: Some(id),
             kind: v.kind,
             name: name(v.kind),
             livery: livery(v.owner),
@@ -262,6 +277,7 @@ pub fn build(
             queue.status = Line::new(Part::Status, state, Tone::Plain);
         }
         return Some(Panel::One(One {
+            id: Some(id),
             kind: v.kind,
             name: name(v.kind),
             livery: livery(v.owner),
@@ -276,6 +292,7 @@ pub fn build(
         let id = own[0];
         let v = snap.get(id)?;
         return Some(Panel::One(One {
+            id: Some(id),
             kind: v.kind,
             name: name(v.kind),
             livery: livery(v.owner),
