@@ -1,6 +1,6 @@
 //! The skinned looks of the game. The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is
 //! drawn with the skinned trial model, and the definitions the simulation is built from are the same either way.
-//! Without it the riflemen of both factions are skinned and nothing else (WP11.13c): every skinned file has a stride
+//! Without it the painted soldiers of both factions are skinned and nothing else (WP11.13c, WP11.13b-1): every skinned file has a stride
 //! speed of its own, the rifleman walks at rate one, and one that is killed falls, lies and goes. CPU only.
 
 use std::path::PathBuf;
@@ -34,8 +34,11 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
     (roster, instancer)
 }
 
+/// The roles of the infantry that move (docs/rules/infantry_v6.md, "Which roles move").
+const PAINTED: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
+
 #[test]
-fn without_the_flag_only_the_riflemen_of_the_factions_are_skinned() {
+fn without_the_flag_only_the_painted_soldiers_of_the_factions_are_skinned() {
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
     for def in defs.units() {
@@ -43,10 +46,10 @@ fn without_the_flag_only_the_riflemen_of_the_factions_are_skinned() {
             let shape = roster
                 .shape_for(Kind(def.kind), faction)
                 .unwrap_or_else(|| panic!("{} has a look", def.id));
-            // The generic look of the rifleman is a primitive.
+            // The generic look of a painted role is a primitive.
             assert_eq!(
                 instancer.skin_clips_of_shape(shape).is_some(),
-                def.id == "rifleman" && faction.is_some(),
+                PAINTED.contains(&def.id.as_str()) && faction.is_some(),
                 "{} ({faction:?})",
                 def.id
             );
@@ -114,10 +117,16 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     let trial = with_trial(&defs);
     let (roster, instancer) = scene(&trial);
     let strides = model_strides(&roster, &look);
-    // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
-    assert_eq!(strides.len(), 1, "{strides:?}");
+    // One skinned shape for the trial role (all factions share the trial model), at the speed of `trial.model`; beside it
+    // the six files of the other painted roles.
+    assert_eq!(strides.len(), 1 + 6, "{strides:?}");
+    let trial_shape = rifleman(&trial, &roster, Some(Faction::Meridian));
+    assert_eq!(
+        trial_shape,
+        rifleman(&trial, &roster, Some(Faction::Veyran))
+    );
     for (shape, v) in &strides {
-        assert_eq!(*v, 2.8);
+        assert!(*shape != trial_shape || *v == 2.8, "{v}");
         assert!(instancer.skin_clips_of_shape(*shape).is_some());
     }
     assert_eq!(
@@ -128,7 +137,7 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     // The book walks those shapes at that speed.
     let mut book = sf_game::anim_book::AnimBook::new(look.clone(), 0.05);
     book.set_strides(strides.clone());
-    assert_eq!(book.stride_of(strides[0].0), 2.8);
+    assert_eq!(book.stride_of(trial_shape), 2.8);
 }
 
 /// The kind and the shape of the rifleman of a faction in the shipped look.
@@ -167,7 +176,16 @@ fn every_skinned_file_of_the_roster_gets_its_own_stride() {
     skinned.dedup();
     assert_eq!(
         skinned,
-        ["set_v6/meridian_rifleman.glb", "set_v6/veyran_rifleman.glb"]
+        [
+            "set_v6/meridian_engineer.glb",
+            "set_v6/meridian_rifleman.glb",
+            "set_v6/meridian_rocket_trooper.glb",
+            "set_v6/meridian_scout.glb",
+            "set_v6/veyran_engineer.glb",
+            "set_v6/veyran_rifleman.glb",
+            "set_v6/veyran_rocket_trooper.glb",
+            "set_v6/veyran_scout.glb",
+        ]
     );
     // A run without a roster has the default for every shape.
     let none = new_book(None, 0.05);
@@ -190,6 +208,57 @@ fn man(shape: u8, x: f32, by: f32) -> sf_render::Motion {
     let face = sf_math::Facing::new(0);
     sf_render::Motion::from_fixed(shape, 0, at(x - by), at(x), face, face)
         .with_id(sf_render::UnitId::from_parts(1, 0))
+}
+
+/// WP11.13b-1: every painted role of the infantry walks at the speed the simulation gives it, so its boots do not slide.
+#[test]
+fn every_painted_role_walks_at_its_own_speed() {
+    use sf_game::anim_book::new_book;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, _) = scene(&defs);
+    let book = new_book(Some(&roster), 0.05);
+    for role in PAINTED {
+        let kind = defs.kind_of(role).expect("the role exists");
+        let units = defs.sim_units();
+        let unit = units.iter().find(|u| u.kind == kind).unwrap();
+        let speed = sf_math::render_bridge::cells_to_metres(unit.speed_per_tick) / 0.05;
+        for faction in FACTIONS {
+            let shape = roster
+                .shape_for(Kind(kind), Some(faction))
+                .expect("a shape");
+            let rate = look.walk_rate_at(book.stride_of(shape), speed);
+            println!("{role} {faction:?}: {speed:.2} m/s, rate {rate:.3}");
+            assert!((rate - 1.0).abs() < 0.15, "{role} {faction:?}: rate {rate}");
+        }
+    }
+}
+
+/// WP11.13b-1: the book hands each man the tone of his id, so a squad has light and dark men.
+#[test]
+fn the_book_gives_each_man_his_tone() {
+    use sf_game::anim_book::new_book;
+    use sf_render::AnimSource;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    let shape = rifleman(&defs, &roster, Some(Faction::Meridian));
+    let id = |n: u32| sf_render::UnitId::from_parts(n, 0);
+    let mut book = new_book(Some(&roster), 0.05);
+    book.feed(
+        &mut instancer,
+        (0..12).map(|n| man(shape, 40.0, 0.0).with_id(id(n))),
+        &[],
+        0.05,
+    );
+    let tones: Vec<f32> = (0..12)
+        .map(|n| book.pose(id(n)).expect("tracked").tone)
+        .collect();
+    let want: Vec<f32> = (0..12).map(|n| look.tone_of(id(n).index())).collect();
+    assert_eq!(tones, want);
+    for tone in look.tones {
+        assert!(tones.contains(&tone), "{tone} in {tones:?}");
+    }
 }
 
 #[test]

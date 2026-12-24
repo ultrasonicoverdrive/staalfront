@@ -1,8 +1,8 @@
 # Infantry of art set v6
 
-WP11.13a, WP11.13c. The rifleman of both factions, painted, on a skeleton with four clips (stand, jog, fire, fall): `assets/set_v6/meridian_rifleman.glb` and
-`veyran_rifleman.glb`. Presentation only: size, footprint, speed and every checksum are those of before. The other infantry
-roles still use set v3.
+WP11.13a, WP11.13c, WP11.13b-1. The rifleman, rocket trooper, engineer and scout of both factions, painted, on a skeleton with clips (stand,
+jog, fire, fall): `assets/set_v6/<faction>_<role>.glb`, eight files. Presentation only: size, footprint, speed and every checksum are those
+of before. The other infantry roles still use set v3.
 
 ## Which roles move
 
@@ -11,8 +11,25 @@ role its skeleton moves the role in this list.
 
 | Moves | Does not move yet |
 |---|---|
-| `rifleman` (WP11.13c) | `rocket_trooper`, `engineer`, `scout`, `sniper`, `medic`, `demolition_team`, `combat_engineer`, `civilian`, `technician` (WP11.13b); `heavy_gun_team` (a package of its own after it) |
+| `rifleman` (WP11.13c); `rocket_trooper`, `engineer`, `scout` (WP11.13b-1) | `sniper`, `medic`, `demolition_team`, `combat_engineer`, `civilian`, `technician` (WP11.13b); `heavy_gun_team` (a package of its own after it) |
 
+## A role is data
+
+There is one man; a role says what he wears and holds. `roles` of `infantry_v6.ron` gives per role: the groups of parts he
+`wears` (a part without a `group` is on every man), the `joints` that stand elsewhere for him, where his hands are (`hand_l`,
+`hand_r`; the arms bend to them), the joint his shot leaves from (`muzzle`, none for a man without a weapon; a figure may name its own) and the `hold` of
+`infantry_clips_v6.ron` he moves with. A hold says how the thing is carried in the jog, where it lies after the fall, and may
+have an `idle`, `walk` or `fire` of its own. A new role is a row in `roles`, its parts, a hold if it holds something new, and two `figures`.
+
+| Role | Told by (outline, never a team hue) | Moves |
+|---|---|---|
+| `rocket_trooper` | the tube on the right shoulder (Meridian: a shield at its mouth; Veyran: a warhead), two rounds over the pack | jog with the tube level; `fire`: the tube climbs, the shoulder goes back 13 cm, he settles in 0.4 s |
+| `engineer` | the cable drum on his back, the case in his right hand, the spade | jog with the case swinging, the left arm free; no weapon, so no `muzzle` and no `fire` |
+| `scout` | no pack: a brimmed hat (Meridian) or a flat cap (Veyran), scarf, satchel, a pistol in one hand | runs at 5.2 m/s, his own `walk`; `fire` with one arm |
+
+The Veyran scout has a `palette` of his own over that of his kit: cap, scarf and roll are pale, so he stands apart from the blue men at the
+start zoom. `fast::infantry::every_role_has_an_outline_of_his_own` holds the outlines of any two roles of a faction, at level 1 from the
+game's angle, to at least 20 % of their common cells apart.
 ## The rules
 
 - **Data.** `assets/design/infantry_v6.ron` holds the figure: the named joints of the stance, the skeleton, the parts, the palettes and
@@ -30,14 +47,16 @@ role its skeleton moves the role in this list.
   the paint (`side`, `mask_steps`, `crease_cos_permille`, `ao_reach_mm`, `ao_offset_mm` below the reach, `ao_strength`,
   `low`, the team paint); a skeleton that is not the 17 bones the clips move, on what they hang on, a bone on no joint, a limb
   with two bones in one place, `blend_mm` outside 1 to 200, a part on no bone, on one that is none or on a chain that does
-  not hang together. The test has 50 cases and asserts that number.
+  not hang together. WP11.13b-1 added the roles (a group nobody
+  wears or no part has, a role nobody is, a joint or muzzle that is none, a figure with a muzzle whose role has no weapon, a hand over 2 m away), a figure's own palette, and the numbers of the
+  folds, marks, fingers and texels. The test has 75 cases and asserts that number.
 - **No skin crosses itself.** `up` is the direction the first half size of a ring is measured along, made square to
   the path at each ring. Where the path bends in the plane of `up`, that direction passes through the path and the
   skin turns through itself (the pack straps of the first files, 160 degrees on the shoulder): give such a part an
   `up` square to the plane it bends in. A ring tilted against the next one does the same on a small scale (the
   Meridian brim of the first files: its first ring stood 5 mm forward of the second). The two triangles of a quad are
   wound together, because a quad stretched at a sharp bend is not flat.
-  `fast::infantry::no_triangle_of_any_part_faces_inward` walks every part at all three levels (1 886 triangles) and
+  `fast::infantry::no_triangle_of_any_part_faces_inward` walks every part of every man at all three levels and
   fails when an edge is walked twice in the same direction.
 - **No open end shows.** The game culls back faces, so an end that is not closed is a hole the camera looks through.
   Every end the camera can see into is closed at every level that draws the part: `far_caps` on the arms (shoulder
@@ -45,24 +64,26 @@ role its skeleton moves the role in this list.
   first or last ring of the part in the file, also where a level drops that ring: the shoulder of an arm is cloth at
   level 1, though the first ring kept there is the team patch
   (`fast::infantry::a_far_cap_has_the_material_of_the_end_ring`).
-  `fast::infantry::no_open_end_shows_to_the_game_camera` looks at both figures at the three levels from pitches 45,
+  `fast::infantry::no_open_end_shows_to_the_game_camera` looks at every man at the three levels from pitches 45,
   52.6 and 60 degrees over eight headings: per 10 mm cell the nearest triangle, back faces included. Back-face cells
   are at most 2 per mille of the figure (measured: 0.93 at the worst, a Veyran man at level 1 from 45 degrees; 43 before
   the ends were closed), and no part has more than 5 of them. Named exceptions, each for one level with its own
-  limit (`OPEN_BY_NAME`): the hip tops of the legs at level 1, the muzzle of the rifle at level 2 (full at 60 triangles),
-  and the Veyran neck skirt, a sheet with one skin. Do not close the hip tops: the lids are hidden, but
+  limit (`OPEN_BY_NAME`): the hip tops of the legs at level 1, the rims behind the jaw of the Meridian helmet and of the Veyran neck skirt
+  (a sheet with one skin), the crown of the head inside a scout's hat, the shoulder under a tube, and the pistol at level 2 (full at 60 triangles). The
+  rifle, the case and the tube are closed at every level: the pack has three sides at level 2, its flat one to the back, which pays for the lids. Do not close the hip tops: the lids are hidden, but
   `terrain_readability` does not know what hides what and counts them as body (12.34 instead of 12.85 on cracked earth).
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
   the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
-  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 8 at level 1
+  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 1.3 (Meridian) and 1.8 (Veyran) at level 0, 8 at level 1
   (measured 6.5, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
   52.6 degrees of the game, a single view from 45 degrees has up to 18, a third of it the butt) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
-- **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have 1312 / 274 / 60 and
-  1282 / 272 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
+- **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have, Meridian and Veyran: rifleman 1307 / 274 / 58 and
+  1277 / 272 / 58, rocket trooper 1483 / 309 / 59 and 1493 / 318 / 59, engineer 1439 / 292 / 59 and 1409 / 298 / 59, scout 1259 / 305 / 60 and 1249 / 292 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
-  legs, the helmet, the pack and the rifle; the arms are gone.
+  legs, the helmet or hat, the pack or satchel and what he holds; the arms, the cable drum and the warhead are gone, and the checker warns of
+  that by size (`lod-size`, named in the test).
 - **Widths.** A pixel at the start zoom is about 50 mm, so no arm or leg is thinner than 100 mm at level 1. That is
   measured on the lofted mesh, not on the half sizes in the data: every stretch between two rings is seen along its own
   length and both of its rings must be 100 mm at the narrowest
@@ -73,27 +94,42 @@ role its skeleton moves the role in this list.
   the bend, so the tube is as wide seen along either stretch (a plain mitre is thinner by the cosine of half the bend).
   Rings of more corners are not stretched: at level 0 a sharp elbow is thinner than its rings say, which shows only
   closer than the start zoom. The rifle is thicker than life on purpose.
-- **Muzzle.** Every level has an empty node `muzzle` at the barrel tip. The data names the joint (`muzzle: "tip"`), the
-  last ring of the rifle stands on the same joint. The rifle flash starts there instead of at the fallback of
-  `effects.ron`; `fast::infantry::the_engine_loads_both_and_the_checker_passes_them` loads the written files with the
-  engine's loader and finds the anchor at (0.98, 1.165, 0.045) m at every level.
-- **Factions.** Meridian: sand tunic, green-grey trousers, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
+- **Muzzle.** Every level has an empty node `muzzle` where the weapon ends, whatever part of it ends there
+  (`fast::infantry::the_muzzle_is_at_the_barrel_tip_at_every_level` looks at all that rides on the bone `rifle`). The data names the joint (`muzzle: "tip"`), the
+  last ring of the rifle stands on the same joint. The Veyran rocket trooper names his own, `warhead_tip`: his warhead stands 268 mm
+  out of the tube. At level 1 its last ring is gone (28 mm short of the anchor), at level 2 the whole warhead, so there the flash starts 268 mm before the tube. The flash starts at the anchor instead of at the fallback of
+  `effects.ron`; `fast::infantry::the_engine_loads_them_and_the_checker_passes_them` loads the written files with the
+  engine's loader and finds the anchor at the joint the role names at every level ((0.98, 1.165, 0.045) m for a rifleman; none for an engineer).
+- **Factions.** Meridian: drab sand tunic, darker brown-grey trousers, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
   webbing, a darker flat-topped helmet with a neck skirt, a canister under the pack.
 - **Team colour.** Worn paint on the helmet band, both shoulder patches, the pack flap and the top of the pack (the
   pack's last ring is team material, so its top cap is too; at level 2 that cap is the only team surface left), nowhere
   else. The Meridian band is 90 mm high, the Veyran one 54: the Meridian red is the quieter colour at the start zoom. The mask is
-  carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
-  7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`): 11.3 /
-  11.0 % for Meridian and 10.5 / 11.3 % for Veyran at levels 0 / 1, 4.8 % for both at level 2. From straight above at
+  carried 12 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
+  7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`): 7.6 % (Meridian scout, level 1) to
+  11.9 % (Meridian engineer, level 0). At level 2 it is the lid of the pack or satchel alone, 1 to 3 %. The engineer's drum has one
+  flange in team paint, not two: with two he was at 14 %. From straight above at
   level 2 the checker allows 40 %; the Meridian figure is close under it, so the top of the pack is 76 mm deep, not 80.
-- **Image.** One image of 256 x 256 per figure (the plan's size; 512 looked the same in the game at the start zoom and
-  at zoom 0.05). The files are 445 136 and 437 344 bytes; the clips and weights are about 180 KB of that.
-- **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
-  in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
-  earth (limit 12, now 12.85 at the worst), a greener one to the hazed grass. On the empty ore field (the same earth
-  as a tile, `ore0_tile`) it keeps 12.52 in the open, but in a structure's shadow it is under 12 in every case by day
-  and in neutral light (9.02 at the worst): pinned as measured in `terrain_readability`, and open for the palette. Measure with `terrain_readability` after
-  every change of the palette.
+- **Image.** One image of 512 x 512 per figure (256 until WP11.13b-1; the build cards show the man large). Every material has charts of its
+  own (`paint.texel`), so a border between two colours is a straight edge at any size, and the skin has twice the texels of the cloth. The team
+  paint has no worn edge: the pale undercoat it let through was what made white specks round the bands. The files are 590 to 652 KB (the riflemen
+  were 445 and 437); a picture with its mips takes 1.33 MiB of video memory instead of 0.33, for the eight men 10.7 MiB.
+- **Folds, marks and fingers** (`paint.folds`, `paint.marks`, `paint.fingers`, code `v6/infantry/marks.rs`) are gains on the paint, not
+  triangles. Folds are few and soft: at an elbow, knee or ankle they run across the limb and fan out from the inside of the bend; under and
+  over the belt they hang down. Marks are ellipsoids at a joint: hair, brow, eyes, mouth, the light and shadow of the nose, the straps and buckles of the pack, buttons,
+  pockets, the welt of a boot. Fingers are dark lines across what a hand holds. The clamp of the painter's gain went from 1000 to 2000 for
+  them (`v6/props/paint.rs`); `--set v6 --check` shows that no other file of the set changes by a byte.
+- **Tone per man.** Cloth and pack of a man are 12 % darker, as painted or 8 % lighter, by his id and for life (`tones` of
+  `assets/config/anim_look.ron`, `AnimLook::tone_of`), so a squad is not one man twelve times. Face, boots, weapon and team colour stay. It costs no
+  texture and no field: the value takes the place of the padding of `AnimInstance`, and a corner that takes it is marked by its fourth
+  joint, `skin::TONED` with weight 0, which moves nothing (`paint.toned` names the materials). Tests: `fast::infantry::the_tone_marks_cloth_and_pack_and_nothing_else`,
+  `skinning::a_tone_lights_the_marked_vertices_and_no_other`, and `terrain_readability::every_tone_of_a_man_keeps_the_body_limit`.
+- **Readability.** The palette was solved, not guessed: how far every ground is from the mean of every man, in every light, by the colours of cloth, trousers,
+  pack and kit. The Meridian cloth lies between three grounds: greener or yellower comes too close to dusty grass, lighter to the tufts on pebbles, redder to
+  the cracked earth. So the kit is a drab brown-grey and not the ochre of before: on cracked earth the rifleman keeps 14.97 (12.85 before, limit 12.7), and
+  the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the four Meridian men are still under 12 on the empty ore
+  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
+  where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
   `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift
   and the rest pose is the painted figure of WP11.13a unchanged
@@ -114,7 +150,7 @@ role its skeleton moves the role in this list.
   planted boot stays planted and the hands stay on the rifle whatever the rest does. All poses are this project's own, written as
   numbers; no motion data or clip of anybody else is used. Only `+ - * /` and `sqrt`, no `sin` or `cos`, so the files are
   the same bytes on every platform. A key is written for each of the 30 frames a second the engine bakes.
-- **The four clips.** `idle`, 4 s, loops: the weight goes from leg to leg and he looks and points left and right. `walk`,
+- **The shared clips.** `idle`, 4 s, loops: the weight goes from leg to leg and he looks and points left and right. `walk`,
   0.6 s, loops: a jog of two steps. `fire`, 0.4 s, once: still
   while the flash shows, then the kick (the barrel climbs 0.3 m, chest and hips rock back) and back to the stance. The rifle fires
   once a second, so the clip always ends before the next shot; a man who stands keeps the aim it ends on until 1.2 s after the shot
@@ -124,14 +160,14 @@ role its skeleton moves the role in this list.
   came from: the engine has one `die` per model and picks no other.
 - **No skating.** A boot is on the ground 450 thousandths of the cycle and goes 756 mm back under him: 2.8 m/s, the speed of the
   rifleman on open ground (0.7 cells a second). It stands flat and then rolls off over its tip, which moves with the ground all
-  the while. `stride_speeds` of `assets/config/anim_look.ron` has that speed for both files, so the clip plays at rate 1
-  there. `fast::infantry_rig::the_walk_is_planted_at_the_units_speed` holds clip, look file and unit to one number and lets
-  the tip of a planted boot slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
+  the while. `stride_speeds` of `assets/config/anim_look.ron` has that speed for the riflemen, rocket troopers and engineers and 5.2 for the scouts, so the clip plays at rate 1
+  for a rifleman (`anim_trial_look::every_painted_role_walks_at_its_own_speed` holds all roles to 15 %). `fast::infantry_rig::the_walk_is_planted_at_the_units_speed` holds clip, look file and unit to one number and lets
+  the tip of a planted boot, left and right, followed in quarters of a frame, slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
   the other two.
 - **The flash.** An anchor does not move with a bone yet, so the flash is drawn at the `muzzle` of the stance. For the 0.08 s
   it shows (frames 0 to 2.4) the barrel tip stays within 50 mm of it (39 at the most), a pixel at the start zoom; the recoil comes
   after.
-- **Two boxes.** The culling uses what holds every pose of every clip (a box of 2.98 and 2.97 m, `ModelBounds::reach`), so a falling
+- **Two boxes.** The culling uses what holds every pose of every clip (a box of 2.98 to 3.20 m, `ModelBounds::reach`), so a falling
   man never disappears at the edge of the screen. The click box, the selection ring, the health bar, the contact shadow and
   the level of detail go by the box of the stance (`ModelBounds::rest_min` and `rest_max`, 1.27 x 0.69 m on the ground, 2.27 and 2.26 m
   across), in every pose: the ring is 1.59 m wide, as before the clips, and the box of all poses would give one of 2.40 m. Men on
@@ -148,5 +184,5 @@ role its skeleton moves the role in this list.
   length, keys out of order, a loop that ends on another pose than it starts with, a place over 2 m, a turn over 20 000, a
   share outside 0 to 1000, a number of the jog outside its range, and a field that is missing or unknown.
 - **Not there yet.** A fall for a man who dies in a frame that covers more than one tick (a stall over 50 ms, a fast
-  replay): `SimSnapshot::deaths` holds the last tick only, so he is gone at once. The other roles, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
+  replay): `SimSnapshot::deaths` holds the last tick only, so he is gone at once. The roles of the right column above, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
   down, an anchor that moves with its bone.

@@ -46,6 +46,9 @@ pub struct AnimLook {
     /// Seconds a corpse holds its last frame, `0.0..=60.0`.
     pub die_hold_seconds: f32,
     pub trial: Trial,
+    /// How much lighter or darker the cloth and pack of a man are than painted, `-0.3..=0.3` each; a unit has one of
+    /// them for life ([`AnimLook::tone_of`]).
+    pub tones: [f32; 3],
 }
 
 impl AnimLook {
@@ -67,6 +70,9 @@ impl AnimLook {
         range("walk_rate_max", look.walk_rate_max, 1.0, 8.0)?;
         range("fire_hold_seconds", look.fire_hold_seconds, 0.0, 10.0)?;
         range("die_hold_seconds", look.die_hold_seconds, 0.0, 60.0)?;
+        for v in look.tones {
+            range("tones", v, -0.3, 0.3)?;
+        }
         if look.walk_hold_ticks > 40 {
             return Err(format!(
                 "walk_hold_ticks must be 0 to 40, not {}",
@@ -97,6 +103,13 @@ impl AnimLook {
             .get(model)
             .copied()
             .unwrap_or(self.stride_speed)
+    }
+
+    /// The tone of the unit in this slot: a fixed hash, so neighbours in a squad differ and nobody changes.
+    pub fn tone_of(&self, slot: u32) -> f32 {
+        // The golden section in 32 bits: the men of one squad fall evenly over the tones.
+        let at = u64::from(slot.wrapping_mul(0x9e37_79b1)) * self.tones.len() as u64;
+        self.tones[(at >> 32) as usize]
     }
 
     /// [`AnimLook::walk_rate`] for a model whose walk is planted at `stride` metres per second.
@@ -131,7 +144,32 @@ mod tests {
         // The painted riflemen of set v6 (WP11.13c).
         assert_eq!(look.stride_speed_of("set_v6/meridian_rifleman.glb"), 2.8);
         assert_eq!(look.stride_speed_of("set_v6/veyran_rifleman.glb"), 2.8);
-        assert_eq!(look.stride_speeds.len(), 4);
+        // WP11.13b-1: three more roles; the scout runs.
+        for side in ["meridian", "veyran"] {
+            for (role, speed) in [("rocket_trooper", 2.8), ("engineer", 2.8), ("scout", 5.2)] {
+                let file = format!("set_v6/{side}_{role}.glb");
+                assert_eq!(look.stride_speed_of(&file), speed, "{file}");
+            }
+        }
+        assert_eq!(look.stride_speeds.len(), 10);
+        assert_eq!(look.tones, [-0.12, 0.0, 0.08]);
+    }
+
+    /// Men made one after another do not all have one tone, every tone is used about as often, and a man keeps his.
+    #[test]
+    fn the_tones_are_spread_over_the_men() {
+        let look = AnimLook::embedded();
+        let mut count = [0; 3];
+        for slot in 0..300 {
+            let tone = look.tone_of(slot);
+            assert_eq!(tone, look.tone_of(slot));
+            count[look.tones.iter().position(|t| *t == tone).unwrap()] += 1;
+        }
+        assert!(count.iter().all(|n| (80..=120).contains(n)), "{count:?}");
+        for first in 0..300 {
+            let of = |n: u32| look.tone_of(first + n);
+            assert!((1..6).any(|n| of(n) != of(0)), "six alike from {first}");
+        }
     }
 
     #[test]
@@ -160,5 +198,6 @@ mod tests {
         assert!(bad("rifleman_anim.glb\": 2.8", "rifleman_anim.glb\": 0.0").is_err());
         assert!(bad("role: \"rifleman\"", "role: \"\"").is_err());
         assert!(bad("trial:", "trails:").is_err());
+        assert!(bad("tones: (-0.12", "tones: (-0.5").is_err());
     }
 }

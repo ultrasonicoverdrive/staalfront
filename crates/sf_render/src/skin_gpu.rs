@@ -120,9 +120,9 @@ pub(crate) const SKIN_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBu
     attributes: &SKIN_ATTRS,
 };
 
-/// Start row and frame count (`vec2<u32>`, location 11) and position in frames (location 12).
-const ANIM_ATTRS: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![11 => Uint32x2, 12 => Float32];
+/// Start row and frame count (`vec2<u32>`, location 11) and position in frames (location 12), the man's tone (location 13).
+const ANIM_ATTRS: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![11 => Uint32x2, 12 => Float32, 13 => Float32];
 pub(crate) const ANIM_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: std::mem::size_of::<AnimInstance>() as u64,
     step_mode: wgpu::VertexStepMode::Instance,

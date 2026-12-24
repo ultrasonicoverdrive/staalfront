@@ -1,0 +1,27 @@
+(
+    name: "look", map: "m1", seed: 458758,
+    players: [
+        (id: 0, faction: Meridian, credits: 4000, objects: [
+                (role: "rifleman", cell: (48, 29)),
+                (role: "rifleman", cell: (48, 30)),
+                (role: "rocket_trooper", cell: (49, 29)),
+                (role: "rocket_trooper", cell: (49, 30)),
+                (role: "engineer", cell: (50, 29)),
+                (role: "engineer", cell: (50, 30)),
+                (role: "scout", cell: (51, 29)),
+                (role: "scout", cell: (51, 30)),
+                (role: "construction_center", cell: (12, 68)),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+                (role: "rifleman", cell: (53, 29)),
+                (role: "rifleman", cell: (53, 30)),
+                (role: "rocket_trooper", cell: (54, 29)),
+                (role: "rocket_trooper", cell: (54, 30)),
+                (role: "engineer", cell: (55, 29)),
+                (role: "engineer", cell: (55, 30)),
+                (role: "scout", cell: (56, 29)),
+                (role: "scout", cell: (56, 30)),
+                (role: "construction_center", cell: (72, 14)),
+        ]),
+    ],
+)

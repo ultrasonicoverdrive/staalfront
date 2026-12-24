@@ -475,6 +475,7 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
 - **Inverse bind matrices are required** (a skin without them is refused). Weights are scaled to
   a sum of 1 and stored as unorm8 summing to exactly 255; a vertex with no positive weight is
   refused, so is a joint index past the skin.
+- **Fourth joint**: the fourth joint of a vertex may carry a mark instead of a bone: joint 1 with weight 0 (`skin::TONED`) means that the tone of a man lights this vertex, so a file from another exporter must write joint 0 wherever the weight is 0.
 - **Clips**: translation, rotation and scale channels, `LINEAR` (rotation: slerp) or `STEP`.
   `CUBICSPLINE` is refused (bake it to LINEAR in the exporter); morph targets and morph-weight
   channels are refused. Clips without a skin are refused.
@@ -499,10 +500,12 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
   side against the class's side budget (infantry 1024: about 34 s of clips); the checker reports
   joints, clips and the baked size. The checker's geometry rules (ground, orientation, team share,
   size) stay on the rest pose.
-- **Bounds**: picking, culling and the contact shadow use one box per model that holds every row of
-  every clip (per joint the box of its vertices, carried through each row and boxed again; a sphere
-  round that box until WP11.13c, which made a figure with a rifle half a metre longer than it is). It is the union over all clips, so a model
-  with a lying death pose gets a wider click box and contact shadow in every pose.
+- **Bounds**: the click box, the selection ring, the health bar, the contact shadow and the level of detail go by
+  the box of the **rest pose** (`ModelBounds::rest_min`, `rest_max`), so they do not change size when a man runs or
+  falls, and a clip that ends lying down does not give a standing man the ring of a lying one. Only culling goes by
+  every clip: its margin is `ModelBounds::reach`, which no vertex of any level passes in any row of any clip. The box
+  of all clips (`min`, `max`: per joint the box of its vertices, carried through each row and boxed again) stays for
+  what needs the whole movement. For a model without a skin the two boxes are the same.
 - **Not yet**: an anchor (`muzzle*`, `fx_*`) under a joint stays at its rest place, and a rigid
   mesh hung under a joint does not follow the clip.
 
@@ -545,7 +548,9 @@ WP11.7f-0; the 7-joint trial rig before).
   its muzzle flash; the event carries the slot but not the generation, so the shot counts for the unit in
   that slot only if it is of the shooter's player and within 4 m of where the shot left; a shooter the
   player does not see is not in the book, so its shot starts nothing, whatever `shown` holds); a shot **wins over walking** (one clip drives the whole body, there are no layers
-  yet, and the shot is what the player reads at a distance); *die* beats everything.
+  yet, and the shot is what the player reads at a distance); a unit that **stands still** then holds the last frame
+  of the clip, its aim, until `fire_hold_seconds` (1.2) after the shot, so it does not look around between two shots of
+  a fight; one that walks does not: its legs go as soon as the clip ends; *die* beats everything.
 - **Death**: a unit destroyed **without a wreck** (the sim's `Death` has `wreck: None`, not a structure;
   today only infantry, whose size is under `wreck_min_size`) stays in the picture, plays `die` once and
   holds its last frame for `die_hold_seconds` (4 s), then goes. Before this WP such a unit vanished at

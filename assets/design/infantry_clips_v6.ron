@@ -40,8 +40,6 @@
         hip_fwd_mm: 30, hip_drop_mm: 95, bob_mm: 40, sway_mm: 22, hip_yaw: 120,
         // Leaning in: hips, chest and head; the chest nods with every step, turns against the hips and rolls.
         hip_lean: 63, lean: 190, head_lean: 47, nod: 30, chest_twist: -100, chest_yaw: 170, chest_roll: 40,
-        // The rifle across the chest, going down and up with the step.
-        rifle: (-60, -40, -20), rifle_aim: (-330, 330, -380), rifle_bob_mm: 25,
     ),
     // One shot. The flash shows for the first 80 ms at the `muzzle` of the stance, so the tip stays within 50 mm of it for
     // that long (one pixel at the start zoom). The kick comes after it, all at once: the shoulder goes back, the barrel climbs
@@ -92,4 +90,45 @@
             free_r: 1000, hand_r: (200, -1140, 80), elbow_r: (0, 500, 500),
         )),
     ]),
+    // How each thing is held, by the name the role gives (`hold`). `carry` is the jog: `rifle` and `rifle_aim` as in a pose
+    // for what he holds, down `bob_mm` and up with every step, and `rifle_swing` of it forward with the left foot; with
+    // `loose_l` the left hand holds nothing: it goes with the chest, in the jog at `hand_l` from its stance and `swing_l`
+    // forward with the right foot. `lie`: where it comes to lie beside where the rifle does in `die` (`at`, `aim`, `roll`).
+    // `idle`, `walk` or `fire` here stand in place of the shared clip. The fall is one for all: a man drops what he has.
+    holds: {
+        // Across the chest, going down and up with the step.
+        "rifle": (carry: (rifle: (-60, -40, -20), rifle_aim: (-330, 330, -380), bob_mm: 25)),
+        // The tube stays on the shoulder and is held level against the lean. The shot throws him back a little: a
+        // launcher has no kick, but its blast shakes him.
+        "launcher": (
+            carry: (rifle: (-10, 14, 0), rifle_aim: (0, 46, 0), bob_mm: 8),
+            lie: (at: (0, 66, 150), aim: (0, -80, -60)),
+            fire: Some((ms: 400, keys: [
+                (at: 0, pose: ()),
+                (at: 100, ease: Out, pose: (pelvis: (-10, -8, 0), chest_turn: (0, 0, 14), rifle: (-10, 0, 0))),
+                (at: 166, ease: Out, pose: (pelvis: (-64, -50, 0), pelvis_turn: (0, -50, 60), chest_turn: (0, -170, 230), head_turn: (0, 40, 60), rifle: (-74, 16, 0), rifle_aim: (0, 92, 0))),
+                (at: 266, pose: (pelvis: (-38, -36, 0), pelvis_turn: (0, -24, 30), chest_turn: (0, -80, 90), rifle: (-34, 4, 0), rifle_aim: (0, 22, 0))),
+                (at: 400, pose: ()),
+            ])),
+        ),
+        // The case hangs from the right hand and swings a little; the left arm swings free.
+        "case": (
+            loose_l: true,
+            carry: (rifle: (-10, 30, 10), rifle_aim: (0, 36, 0), bob_mm: 10, rifle_swing: (70, 8, 0), hand_l: (60, 200, 90), swing_l: (190, 70, 40)),
+            lie: (at: (-60, 36, 160), aim: (0, -80, -150)),
+        ),
+        // One arm out with the pistol. He runs at his own speed (unit_defs.ron: 1.3 cells a second, 5.2 m/s), both arms
+        // going: `travel_mm` 780 over 300 of 500 ms.
+        "pistol": (
+            loose_l: true,
+            carry: (rifle: (-230, -220, 70), rifle_aim: (-20, 40, 0), rifle_swing: (170, 70, 0), hand_l: (-20, 0, 0), swing_l: (190, 90, 50)),
+            lie: (at: (30, -20, 40), aim: (0, -40, 60)),
+            walk: Some((
+                ms: 500, stance: 300, travel_mm: 780, front_mm: 360, track_mm: 75, toe_mm: 205,
+                heel_from: 450, heel_up: 900, lift_mm: 260, swing_pitch: 1900, swing_peak: 300,
+                hip_fwd_mm: 40, hip_drop_mm: 90, bob_mm: 45, sway_mm: 16, hip_yaw: 170,
+                hip_lean: 110, lean: 270, head_lean: 60, nod: 30, chest_twist: 0, chest_yaw: 260, chest_roll: 30,
+            )),
+        ),
+    },
 )

@@ -41,7 +41,7 @@ fn rows_of_wraps_inside_the_clip() {
         start: 5,
         frames: 3,
         pos,
-        _pad: 0,
+        tone: 0.0,
     };
     assert_eq!(BakedAnimation::rows_of(a(0.0)), (5, 6, 0.0));
     assert_eq!(BakedAnimation::rows_of(a(1.25)), (6, 7, 0.25));
@@ -119,7 +119,7 @@ fn the_axis_conversion_conjugates_the_joint_matrices() {
         start: 1,
         frames: 30,
         pos: 29.0,
-        _pad: 0,
+        tone: 0.0,
     };
     let p = skin_point(&baked, &skin, [0.0; 3], at_end);
     let expect = s.transform_vector3(Vec3::X) * (29.0 / 30.0);
