@@ -26,9 +26,9 @@
          low: (104, 90, 60), high: (156, 140, 78), patch: (96, 94, 46), patch_pct: 15,
          patch_mm: 700, feature_mm: 60, feature2_mm: 42, line_mm: 14, density_pct: 50, grain: 6,
          height: (80, 240), relief_mm: 25, roughness: (230, 255), mix_pct: 10),
-        // Cracked earth: plates of 0.25 to 0.6 m (Voronoi), cracks of 1 to 2 cm, finer sub-cracks.
-        // Patches small and weak (0.5 m, 10 %): larger ones showed as a plaid every 4 m at 32 px/m.
-        (name: "earth_cracked", kind: Cracked, seed: 1301,
+        // Bare earth: trodden, crumbly soil (WP11.18c3; the key is from the cracked plates it was before). Drawn from
+        // `soil` below; of this line only the name, mean, contrast, height and mix_pct are used.
+        (name: "earth_cracked", kind: Soil, seed: 1301,
          mean: (114, 91, 62), contrast: 18,
          low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 10,
          patch_mm: 500, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
@@ -59,7 +59,7 @@
     ore: (
         name: "ore", seed: 1602,
         // rust, orange, amber, fresh face
-        ore_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), (231, 156, 58)],
+        stone_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), (231, 156, 58)],
         crust_ramp: [(72, 46, 34), (98, 64, 45), (122, 82, 56)],
         dust: (128, 72, 42), dust_pct: 45,
         // The marbled strands: 5 and 11 noise cells a tile, half the ground, 20 cm higher than the bed.
@@ -73,6 +73,69 @@
         crust_stone_pct: 6, bed_ore_pct: 5, stretch_pct: 18, chip_mm: 14,
         heart_tone_pct: 35, stone_tone_pct: 45, facet_tone_pct: 50, mottle_pct: 20, rind_pct: 45, edge_pct: 35,
         gap_floor_pct: 15,
+    ),
+    // The other grounds drawn by the same hand (WP11.18c3). `stone_ramp` is the colour of what lies on the crust.
+    // The road: packed earth with stones pressed in flush. Its wheel bands, damp middle and edge are the shader's
+    // (terrain_look.ron `road`), because they follow the road and not the tile.
+    road: (
+        name: "road", seed: 1701,
+        stone_ramp: [(104, 88, 68), (140, 120, 94), (166, 146, 116), (184, 166, 138)],
+        crust_ramp: [(116, 92, 64), (132, 106, 74), (146, 118, 84)],
+        dust: (150, 122, 84), dust_pct: 40,
+        strand_cells: (4, 9), strand_bend_pct: 7, strand_pct: 55, ridge_mm: 12,
+        stones: [
+            (count: 26, radius_mm: (55, 95), height_pct: 30, heart_pct: 0, bed_pct: 25, tone_pct: 0, tilt_pct: 14, grey_pct: 45),
+            (count: 260, radius_mm: (24, 52), height_pct: 38, heart_pct: 0, bed_pct: 35, tone_pct: 0, tilt_pct: 20, grey_pct: 45),
+            (count: 1900, radius_mm: (16, 26), height_pct: 45, heart_pct: 0, bed_pct: 45, tone_pct: -6, grey_pct: 30),
+        ],
+        crust_stone_pct: 25, bed_ore_pct: 70, stretch_pct: 25, chip_mm: 4,
+        heart_tone_pct: 10, stone_tone_pct: 60, facet_tone_pct: 25, mottle_pct: 25, rind_pct: 35, edge_pct: 15,
+        gap_floor_pct: 25,
+        sink_pct: 12, floor_mm: (14, 16), damp_pct: 12,
+        grey_ramp: [(92, 88, 82), (128, 124, 116), (160, 156, 146)],
+        grade: Some((mean: (150, 118, 78), contrast: 13)),
+    ),
+    // Rock: angular slabs of 0.6 to 2.5 m, tumbled over each other, with dark gaps; the small rubble has the low
+    // ranks, so at the foot of the rock the slabs go first and the rubble is left.
+    rock: (
+        name: "rock", seed: 1803,
+        stone_ramp: [(92, 86, 78), (132, 127, 117), (160, 156, 147), (186, 182, 172)],
+        crust_ramp: [(48, 42, 34), (74, 66, 54), (98, 88, 74)],
+        dust: (92, 82, 66), dust_pct: 45,
+        strand_cells: (3, 7), strand_bend_pct: 7, strand_pct: 95, ridge_mm: 90,
+        stones: [
+            (count: 9, radius_mm: (800, 1250), height_pct: 34, heart_pct: 0, bed_pct: 0, tone_pct: 12, rank_pct: (62, 100), tilt_pct: 24),
+            (count: 26, radius_mm: (380, 720), height_pct: 46, heart_pct: 0, bed_pct: 40, tone_pct: 8, rank_pct: (45, 90), tilt_pct: 30),
+            (count: 60, radius_mm: (150, 330), height_pct: 62, heart_pct: 0, bed_pct: 60, tone_pct: 0, rank_pct: (22, 60)),
+            (count: 380, radius_mm: (30, 120), height_pct: 75, heart_pct: 0, bed_pct: 100, tone_pct: -8, rank_pct: (0, 36)),
+        ],
+        crust_stone_pct: 0, bed_ore_pct: 100, stretch_pct: 45, chip_mm: 16,
+        heart_tone_pct: 8, stone_tone_pct: 45, facet_tone_pct: 40, mottle_pct: 35, rind_pct: 25, edge_pct: 45,
+        gap_floor_pct: 12,
+        grade: Some((mean: (146, 142, 136), contrast: 30)),
+    ),
+    // Trodden soil: clods and crumbs of several sizes on a pressed crust, a few small stones and roots, damp darker
+    // hollows and the marks of boots. No lines and no ruts. Everything is small and even: the tile is laid without
+    // another offset, so one large thing in it would be seen every 4 m.
+    soil: (
+        name: "earth_cracked", seed: 1311,
+        stone_ramp: [(84, 64, 43), (104, 82, 56), (121, 98, 69), (138, 114, 83)],
+        crust_ramp: [(66, 49, 33), (90, 69, 46), (112, 88, 60)],
+        dust: (112, 88, 60), dust_pct: 40,
+        strand_cells: (10, 21), strand_bend_pct: 5, strand_pct: 62, ridge_mm: 24,
+        stones: [
+            (count: 60, radius_mm: (70, 120), height_pct: 34, heart_pct: 0, bed_pct: 30, tone_pct: -4),
+            (count: 520, radius_mm: (34, 70), height_pct: 46, heart_pct: 0, bed_pct: 30, tone_pct: 0, grey_pct: 4),
+            (count: 2600, radius_mm: (17, 34), height_pct: 58, heart_pct: 0, bed_pct: 45, tone_pct: 0, grey_pct: 5),
+            (count: 3600, radius_mm: (16, 20), height_pct: 55, heart_pct: 0, bed_pct: 70, tone_pct: 0, grey_pct: 4),
+        ],
+        crust_stone_pct: 30, bed_ore_pct: 55, stretch_pct: 25, chip_mm: 24,
+        heart_tone_pct: 15, stone_tone_pct: 40, facet_tone_pct: 14, mottle_pct: 50, rind_pct: 60, edge_pct: 10,
+        gap_floor_pct: 22,
+        floor_mm: (34, 30), damp_pct: 34,
+        grey_ramp: [(92, 86, 78), (126, 120, 110), (154, 148, 136)],
+        prints: (count: 22, depth_mm: 20),
+        roots: (count: 16, length_mm: 620, width_mm: 12, color: (74, 54, 36)),
     ),
     // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
     // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's

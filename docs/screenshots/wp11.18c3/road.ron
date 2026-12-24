@@ -1,0 +1,30 @@
+// The road scene of the pictures of WP11.18c3 (m2): vehicles and riflemen on the road by the bridge, rock beside it.
+(
+    name: "c3_road",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "heavy_tank", cell: (45, 29)),
+                (role: "light_tank", cell: (48, 28)),
+                (role: "light_tank", cell: (50, 30)),
+                (role: "rifleman", cell: (47, 30)),
+                (role: "rifleman", cell: (43, 31)),
+                (role: "rifleman", cell: (42, 27)),
+                (role: "construction_center", cell: (12, 10)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+        ),
+    ],
+)
