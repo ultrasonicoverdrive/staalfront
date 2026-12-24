@@ -3,8 +3,9 @@
 //!
 //! Same adapter rules as `terrain_types_screenshot.rs`.
 
-use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use glam::camera::rh;
@@ -67,6 +68,28 @@ fn gates() -> (Sender<()>, Sender<()>, Gates) {
     (plain, full, [Some(plain_gate), Some(full_gate)])
 }
 
+/// How long a call that must not wait for a pipeline may take: far more than the work it does itself.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Runs `call`, which must not wait for the gates of `senders`. If it is still running after [`LIMIT`] the gates are opened
+/// (their senders dropped), so that it ends and the test fails instead of hanging.
+fn unless_held<S: Send>(senders: S, call: impl FnOnce()) -> S {
+    let (done, wait) = channel::<()>();
+    std::thread::scope(|scope| {
+        let watch = scope.spawn(move || {
+            let held = wait.recv_timeout(LIMIT) == Err(RecvTimeoutError::Timeout);
+            (!held).then_some(senders)
+        });
+        // Sent also when `call` panics: `done` is dropped then.
+        let called = catch_unwind(AssertUnwindSafe(call));
+        drop(done);
+        let kept = watch.join().expect("the watch");
+        let kept = kept.unwrap_or_else(|| panic!("held for {LIMIT:?} by a pipeline"));
+        called.unwrap_or_else(|cause| resume_unwind(cause));
+        kept
+    })
+}
+
 /// The largest step between two colours of the picture, over all pixels and channels.
 fn spread(img: &Rgba8) -> u8 {
     let first = img.pixel(0, 0);
@@ -90,9 +113,11 @@ fn the_ground_comes_whole_and_is_the_ground_of_a_renderer_that_waited() {
     let mut r = renderer();
     let (plain, full, gates) = gates();
     r.start_gated_ground_pipelines(SAMPLES, gates);
-    // Neither of the two waits: with the gates shut they would never return.
-    r.set_msaa(SAMPLES);
-    r.set_terrain(&map(true));
+    // Neither of the two waits: the gates are shut, and stay so unless a call is held for `LIMIT`.
+    let (plain, full) = unless_held((plain, full), || {
+        r.set_msaa(SAMPLES);
+        r.set_terrain(&map(true));
+    });
     assert_eq!(r.poll_ground(), GroundState::Waiting);
     let none = r.render_to_image().expect("render");
     assert!(spread(&none) <= 2, "no ground yet: {}", spread(&none));
@@ -104,7 +129,9 @@ fn the_ground_comes_whole_and_is_the_ground_of_a_renderer_that_waited() {
     }
 
     full.send(()).unwrap();
+    let end = Instant::now() + 30 * LIMIT;
     while r.poll_ground() == GroundState::Waiting {
+        assert!(Instant::now() < end, "the full pipeline never came");
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(r.poll_ground(), GroundState::Ready);

@@ -2132,6 +2132,7 @@ impl Renderer {
     /// changes, not every frame; [`Renderer::upload_units`] does it when
     /// needed.
     pub fn set_model_meshes<M: std::borrow::Borrow<MeshData>>(&mut self, meshes: &[M]) {
+        let _lap = crate::gpu::Lap::new("set_model_meshes");
         self.meshes.truncate(BUILTIN_MESHES);
         // The built-in meshes use only the white texel; the old set's textures go.
         self.materials.reset();

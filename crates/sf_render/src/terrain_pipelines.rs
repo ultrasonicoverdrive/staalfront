@@ -329,8 +329,10 @@ mod tests {
                 1_u8
             });
             hangs.settle(wait, Duration::ZERO);
-            assert_eq!(hangs.error(), Some("not ready after 0 s"));
+            let told = hangs.error().map(str::to_owned);
+            // Let go before anything can fail: a slot that is still being made joins its thread when it is dropped.
             drop(hold);
+            assert_eq!(told.as_deref(), Some("not ready after 0 s"));
         }
     }
 }

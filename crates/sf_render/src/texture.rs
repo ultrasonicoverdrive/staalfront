@@ -29,7 +29,7 @@
 //! before.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// Largest side of a base-colour texture the loader accepts, in texels.
 ///
@@ -123,6 +123,50 @@ fn to_srgb(l: f32) -> u8 {
         1.055 * l.powf(1.0 / 2.4) - 0.055
     };
     (c * 255.0).round() as u8
+}
+
+/// [`to_linear`] and [`to_srgb`] as tables, for the mip chains: the power function took four of the five seconds in which
+/// the renderer took over the models of the game (WP11.11t). They give what the functions give, bit for bit.
+struct Srgb {
+    linear: [f32; 256],
+    /// The least light that rounds to each byte.
+    least: [f32; 256],
+    /// The byte of the darkest light of each of [`BUCKETS`] equal parts of `0..1`.
+    from: [u8; BUCKETS],
+}
+
+const BUCKETS: usize = 4096;
+
+static SRGB: LazyLock<Srgb> = LazyLock::new(|| {
+    let least = |byte: u8| {
+        // Halves the bit patterns between 0 and 1, which are in the order of their numbers.
+        let (mut below, mut at) = (0, 1.0f32.to_bits());
+        while byte > 0 && at - below > 1 {
+            let mid = below + (at - below) / 2;
+            if to_srgb(f32::from_bits(mid)) >= byte {
+                at = mid;
+            } else {
+                below = mid;
+            }
+        }
+        if byte == 0 { 0.0 } else { f32::from_bits(at) }
+    };
+    Srgb {
+        linear: std::array::from_fn(|i| to_linear(i as u8)),
+        least: std::array::from_fn(|i| least(i as u8)),
+        from: std::array::from_fn(|i| to_srgb(i as f32 / BUCKETS as f32)),
+    }
+});
+
+impl Srgb {
+    /// [`to_srgb`] of a light in `0..=1`.
+    fn byte(&self, l: f32) -> u8 {
+        let mut byte = self.from[((l * BUCKETS as f32) as usize).min(BUCKETS - 1)];
+        while byte < 255 && l >= self.least[usize::from(byte) + 1] {
+            byte += 1;
+        }
+        byte
+    }
 }
 
 /// One mip level: its size and RGBA8 sRGB texels.
@@ -319,6 +363,7 @@ impl BaseTexture {
 /// Half size, a box of up to 2x2 texels per output texel; colour averaged in
 /// linear light, alpha averaged as stored.
 fn downsample(src: &MipLevel) -> MipLevel {
+    let srgb = &*SRGB;
     let (w, h) = ((src.width / 2).max(1), (src.height / 2).max(1));
     let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
     for y in 0..h {
@@ -338,14 +383,14 @@ fn downsample(src: &MipLevel) -> MipLevel {
                 for &sx in xs {
                     let at = ((sy * src.width + sx) * 4) as usize;
                     for (c, s) in sum.iter_mut().enumerate() {
-                        *s += to_linear(src.rgba[at + c]);
+                        *s += srgb.linear[usize::from(src.rgba[at + c])];
                     }
                     alpha += u32::from(src.rgba[at + 3]);
                     n += 1;
                 }
             }
             for s in sum {
-                rgba.push(to_srgb(s / n as f32));
+                rgba.push(srgb.byte(s / n as f32));
             }
             rgba.push(((alpha + n / 2) / n) as u8);
         }
@@ -393,6 +438,23 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tables are the functions: every byte, both sides of every step between two bytes, and lights all over the range.
+    #[test]
+    fn the_srgb_tables_give_what_the_functions_give() {
+        for byte in 0..=255u8 {
+            assert_eq!(SRGB.linear[usize::from(byte)], to_linear(byte));
+            let step = SRGB.least[usize::from(byte)].to_bits();
+            for bits in step.saturating_sub(40)..=(step + 40).min(1.0f32.to_bits()) {
+                let l = f32::from_bits(bits);
+                assert_eq!(SRGB.byte(l), to_srgb(l), "{l}");
+            }
+        }
+        for i in 0..=1_000_000u32 {
+            let l = i as f32 / 1e6;
+            assert_eq!(SRGB.byte(l), to_srgb(l), "{l}");
+        }
+    }
 
     #[test]
     fn white_is_one_opaque_white_texel() {
