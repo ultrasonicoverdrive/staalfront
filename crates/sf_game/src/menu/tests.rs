@@ -44,7 +44,8 @@ fn click(m: &mut Menu, item: Item) -> Vec<Outcome> {
 }
 
 #[test]
-fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_that_order() {
+fn the_start_menu_offers_the_campaign_the_matches_the_ai_level_sandbox_settings_and_quit_in_that_order()
+ {
     let mut m = menu();
     assert!(!m.is_open() && m.model(fit()).is_none());
     m.open_start();
@@ -54,6 +55,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
     assert_eq!(
         texts(&model.buttons),
         [
+            "Campaign",
             "Match",
             "Match against the computer",
             "Computer level: Normal",
@@ -67,6 +69,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
     assert_eq!(
         items(&model.buttons),
         [
+            Item::OpenCampaign,
             Item::StartMatch,
             Item::StartAiMatch,
             Item::CycleAiLevel,
@@ -187,6 +190,13 @@ fn every_button_of_the_pause_and_start_menus_does_what_it_says() {
         (vec![Outcome::Quit], vec![Screen::Pause])
     );
     assert_eq!(
+        outcome(true, Item::OpenCampaign),
+        (
+            vec![Outcome::ListCampaign],
+            vec![Screen::Start, Screen::Campaign]
+        )
+    );
+    assert_eq!(
         outcome(true, Item::StartMatch),
         (vec![Outcome::StartMatch], vec![])
     );
@@ -219,6 +229,9 @@ fn with_no_menu_open_only_restart_and_main_menu_answer() {
     for item in [
         Item::Resume,
         Item::Quit,
+        Item::OpenCampaign,
+        Item::StartMission,
+        Item::NextMission,
         Item::StartMatch,
         Item::StartAiMatch,
         Item::CycleAiLevel,
@@ -972,6 +985,7 @@ fn open_preset_opens_what_the_screenshots_ask_for() {
         ("accessibility", Preset::Accessibility),
         ("sound", Preset::Sound),
         ("skirmish", Preset::Skirmish),
+        ("campaign", Preset::Campaign),
     ] {
         assert_eq!(Preset::parse(name), Some(preset));
     }
@@ -1814,4 +1828,319 @@ fn the_chosen_map_is_lit_and_says_chosen_and_the_size_line_is_plain_text() {
     assert_eq!(texts(row(&md, "Two Bridges"))[1], "Chosen");
     assert_eq!(texts(row(&md, "Lakeside Ridges"))[1], "Choose");
     assert_eq!(md.preview_name.as_deref(), Some("Two Bridges"));
+}
+
+// --- WP12.8-6: the campaign and the result of a mission ----------------------------------------------------------
+
+use crate::campaign_list::{MissionEnd, MissionRow, MissionState, fake_row as mission};
+use crate::campaign_progress::Trouble;
+
+/// The start menu with the campaign screen open over it and `states` handed over, as the runner does.
+fn campaign(states: &[MissionState]) -> Menu {
+    let mut m = menu();
+    m.open_start();
+    assert_eq!(click(&mut m, Item::OpenCampaign), [Outcome::ListCampaign]);
+    m.set_campaign("The Test", missions(states), None);
+    m
+}
+
+fn missions(states: &[MissionState]) -> Vec<MissionRow> {
+    states
+        .iter()
+        .enumerate()
+        .map(|(i, s)| mission(i + 1, *s))
+        .collect()
+}
+
+fn mission_picks(model: &Model) -> Vec<usize> {
+    model
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Setting { controls, .. } => Some(controls),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|c| match c.item {
+            Item::PickMission(i) => Some(i),
+            _ => None,
+        })
+        .collect()
+}
+
+fn start_of(m: &Menu) -> Control {
+    let model = model(m);
+    assert_eq!(model.footer[0].item, Item::StartMission);
+    model.footer[0].clone()
+}
+
+#[test]
+fn the_campaign_screen_shows_each_mission_with_place_and_state_and_what_the_chosen_one_is_about() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    let mut m = campaign(&[Done, Open, Locked, NotBuilt, Broken]);
+    let shown = model(&m);
+    assert_eq!(
+        (shown.kind, shown.title.as_str()),
+        (Kind::List, "Campaign: The Test")
+    );
+    let place = "A place of at most forty characters here";
+    for (label, state, button) in [
+        ("1. Mission title 1", "Done", "Choose"),
+        ("2. Mission title 2", "Open", "Chosen"),
+        ("3. Mission title 3", "Locked", "Choose"),
+        ("4. Mission title 4", "Not built yet", "Choose"),
+        ("5. Mission title 5", "Cannot be played", "Choose"),
+    ] {
+        assert_eq!(texts(row(&shown, label)), [place, state, button]);
+    }
+    assert_eq!(mission_picks(&shown), [0, 1, 2, 3, 4]);
+    // Under the rows: the chosen one, which is the open one, and what it is about.
+    let about = |i: usize| m.mission_rows()[i].about.clone();
+    assert_eq!(
+        shown.rows[5..],
+        [
+            Row::Heading("2. Mission title 2".into()),
+            Row::Note(about(1))
+        ]
+    );
+    assert_eq!(texts(&shown.footer), ["Start", "Back"]);
+    assert_eq!(items(&shown.footer), [Item::StartMission, Item::Back]);
+    // Start stands out from Back.
+    assert!(shown.footer[0].lit && !shown.footer[1].lit);
+    assert_eq!(shown.notice, None);
+    let third = about(2);
+    // Another one can be chosen to read about it: its line shows; Start is off on a mission that is not open.
+    assert!(click(&mut m, Item::PickMission(2)).is_empty());
+    assert_eq!(model(&m).rows.last(), Some(&Row::Note(third)));
+    assert_eq!(model(&m).rows.len(), shown.rows.len());
+}
+
+/// Start is on for an open and a won mission only, and does nothing for the others, whatever is clicked.
+#[test]
+fn only_an_open_or_a_won_mission_starts() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    for (state, starts) in [
+        (Done, true),
+        (Open, true),
+        (Locked, false),
+        (NotBuilt, false),
+        (Broken, false),
+    ] {
+        let mut m = campaign(&[state, state]);
+        click(&mut m, Item::PickMission(1));
+        let start = start_of(&m);
+        assert_eq!((start.enabled, start.lit), (starts, starts), "{state:?}");
+        let out = click(&mut m, Item::StartMission);
+        if starts {
+            assert_eq!(out, [Outcome::StartMission { mission: 1 }]);
+            assert!(!m.is_open());
+        } else {
+            assert!(out.is_empty(), "{state:?}");
+            assert_eq!(m.screen(), Some(Screen::Campaign));
+        }
+    }
+    // Only on its own screen.
+    let mut m = campaign(&[Open]);
+    click(&mut m, Item::Back);
+    assert_eq!(m.stack(), [Screen::Start]);
+    assert!(click(&mut m, Item::StartMission).is_empty());
+    assert!(m.is_open());
+}
+
+#[test]
+fn the_campaign_opens_on_the_first_open_mission_and_back_and_esc_return() {
+    use MissionState::{Broken, Done, Locked, NotBuilt, Open};
+    for (states, chosen) in [
+        (&[Done, Open, Locked][..], Some(1)),
+        (&[Open, Open][..], Some(0)),
+        (&[Done, Done, NotBuilt][..], Some(1)),
+        (&[Broken, Locked][..], Some(0)),
+        (&[NotBuilt, NotBuilt][..], Some(0)),
+        (&[][..], None),
+    ] {
+        let m = campaign(states);
+        assert_eq!(m.chosen_mission(), chosen, "{states:?}");
+        // A list with nothing to start says so.
+        let nothing = !states.iter().any(|s| matches!(s, Open | Done));
+        let notice = model(&m).notice.map(|n| n.text);
+        assert_eq!(
+            notice.as_deref(),
+            nothing.then_some("No mission can be played yet")
+        );
+    }
+    for event in [Event::Escape, Event::Click(Item::Back)] {
+        let mut m = campaign(&[Open]);
+        assert!(m.handle(event).is_empty());
+        assert_eq!(m.stack(), [Screen::Start], "one level");
+    }
+}
+
+/// The line on the campaign screen says what is wrong with the progress file, before anything else.
+#[test]
+fn the_campaign_screen_says_what_is_wrong_with_the_progress() {
+    for (trouble, says) in [
+        (Trouble::Broken, "is broken"),
+        (Trouble::Newer, "newer game"),
+        (Trouble::Unreadable, "cannot be read now"),
+        (Trouble::Unsaved, "could not be saved"),
+    ] {
+        let mut m = campaign(&[]);
+        m.set_campaign("T", missions(&[MissionState::NotBuilt]), Some(trouble));
+        let notice = model(&m).notice.expect("a line");
+        assert!(notice.warn && notice.text.contains(says), "{notice:?}");
+    }
+}
+
+/// Ten missions at every height a window can give: each has a button on some page, the pages hold their height, and
+/// the first page shown is the one of the chosen mission.
+#[test]
+fn ten_missions_are_all_reachable_by_pages_at_any_height() {
+    let mut states = [MissionState::Locked; 10];
+    states[..7].fill(MissionState::Done);
+    states[7] = MissionState::Open;
+    for rows in 3..=20 {
+        let fit = Fit { rows, columns: 2 };
+        let mut m = campaign(&states);
+        let first = m.model(fit).unwrap();
+        assert!(mission_picks(&first).contains(&7), "{rows} rows");
+        assert!(first.rows.len() <= first.rows_per_column, "{rows} rows");
+        assert!(first.rows_per_column <= rows, "{rows} rows");
+        // The line about the chosen mission wraps: a second row is kept free for it, but in a very low window.
+        let free = usize::from(rows >= 5);
+        assert_eq!(
+            first.rows_per_column,
+            first.rows.len() + free,
+            "{rows} rows"
+        );
+        let mut seen = Vec::new();
+        for page in 0..10 {
+            click(&mut m, Item::MissionsPage(page));
+            let model = m.model(fit).unwrap();
+            assert_eq!(model.rows_per_column, first.rows_per_column);
+            assert_eq!(model.rows.len(), first.rows.len(), "{rows} rows");
+            seen.extend(mission_picks(&model));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..10).collect::<Vec<_>>(), "{rows} rows");
+    }
+}
+
+fn end(won: bool, next: Option<usize>) -> MissionEnd {
+    MissionEnd {
+        title: "The North Road".into(),
+        won,
+        closing: None,
+        time: "12:34".into(),
+        own_losses: 4,
+        enemy_losses: 17,
+        next,
+        unsaved: false,
+    }
+}
+
+fn ended(e: MissionEnd) -> Menu {
+    let mut m = menu();
+    assert_eq!(m.open_mission_result(e), [Outcome::Paused]);
+    assert_eq!(m.stack(), [Screen::MissionResult]);
+    m
+}
+
+#[test]
+fn the_result_of_a_mission_says_how_it_went_and_offers_the_way_on() {
+    let won = model(&ended(MissionEnd {
+        closing: Some("MIRA: Junction clear.".into()),
+        ..end(true, Some(3))
+    }));
+    assert_eq!(won.title, "Mission accomplished");
+    assert_eq!(
+        won.rows[..2],
+        [
+            Row::Heading("The North Road".into()),
+            Row::Note("MIRA: Junction clear.".into())
+        ]
+    );
+    assert_eq!(texts(row(&won, "Time")), ["12:34"]);
+    assert_eq!(texts(row(&won, "Own losses")), ["4"]);
+    assert_eq!(texts(row(&won, "Enemy losses")), ["17"]);
+    assert_eq!(texts(&won.footer), ["Continue", "Try again", "Main menu"]);
+    assert_eq!(
+        items(&won.footer),
+        [Item::NextMission, Item::Restart, Item::MainMenu]
+    );
+    assert_eq!(won.notice, None);
+    let lost = model(&ended(end(false, Some(3))));
+    assert_eq!(lost.title, "Mission failed");
+    assert!(
+        matches!(&lost.rows[1], Row::Note(t) if t.starts_with("The mission is lost")),
+        "a sentence of its own without a closing message"
+    );
+    assert_eq!(texts(&lost.footer), ["Try again", "Missions", "Main menu"]);
+    assert_eq!(
+        items(&lost.footer),
+        [Item::Restart, Item::OpenCampaign, Item::MainMenu]
+    );
+    for m in [&won, &lost] {
+        let lit: Vec<bool> = m.footer.iter().map(|c| c.lit).collect();
+        assert_eq!(lit, [true, false, false], "the way on stands out");
+    }
+    // A low window: the same facts on fewer lines.
+    let low = ended(end(true, None))
+        .model(Fit {
+            rows: 3,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(
+        low.rows,
+        [
+            Row::Note("The objectives of this mission are met.".into()),
+            Row::Note("Time 12:34 · Own losses 4 · Enemy losses 17".into())
+        ]
+    );
+    // A win that was not written is said.
+    let unsaved = model(&ended(MissionEnd {
+        unsaved: true,
+        ..end(true, None)
+    }));
+    assert!(unsaved.notice.expect("a line").warn);
+}
+
+#[test]
+fn the_buttons_of_the_result_go_where_they_say() {
+    let mut m = ended(end(true, Some(3)));
+    assert_eq!(
+        click(&mut m, Item::NextMission),
+        [Outcome::StartMission { mission: 3 }]
+    );
+    assert!(!m.is_open());
+    // No next mission: the list, with the start menu under it and the game held.
+    let mut m = ended(end(true, None));
+    assert_eq!(
+        click(&mut m, Item::NextMission),
+        [Outcome::MainMenu, Outcome::ListCampaign]
+    );
+    assert_eq!(m.stack(), [Screen::Start, Screen::Campaign]);
+    let mut m = ended(end(false, None));
+    assert_eq!(
+        click(&mut m, Item::OpenCampaign),
+        [Outcome::MainMenu, Outcome::ListCampaign]
+    );
+    assert_eq!(m.stack(), [Screen::Start, Screen::Campaign]);
+    let mut m = ended(end(false, None));
+    assert_eq!(click(&mut m, Item::Restart), [Outcome::Restart]);
+    assert!(!m.is_open());
+    let mut m = ended(end(false, None));
+    assert_eq!(click(&mut m, Item::MainMenu), [Outcome::MainMenu]);
+    assert_eq!(m.stack(), [Screen::Start]);
+    // Esc and Back do nothing: the mission is over.
+    let mut m = ended(end(true, Some(3)));
+    assert!(m.handle(Event::Escape).is_empty());
+    assert!(click(&mut m, Item::Back).is_empty());
+    assert_eq!(m.stack(), [Screen::MissionResult]);
+    // It does not open over another menu.
+    let mut m = menu();
+    m.open_pause();
+    assert!(m.open_mission_result(end(true, None)).is_empty());
+    assert_eq!(m.stack(), [Screen::Pause]);
 }

@@ -13,6 +13,8 @@ use sf_engine::winit::keyboard::KeyCode;
 use sf_engine::{Action, Bindings};
 
 use crate::ai_level::AiLevels;
+use crate::campaign_list::{MissionEnd, MissionRow, MissionState};
+use crate::campaign_progress::Trouble;
 use crate::map_list::{MapPreview, MapRow};
 use crate::menu_look::{FileKind, MenuLook, fill};
 use crate::palette::Palette;
@@ -51,6 +53,11 @@ pub enum Screen {
     /// The setup of the match against the computer (WP15.1b-2): the maps, the level, Start and Back; opened from the
     /// start menu.
     Skirmish,
+    /// The missions of the campaign (WP12.8-6): Start and Back; opened from the start menu.
+    Campaign,
+    /// How a mission of the campaign ended (WP12.8-6), over the held game. Nothing lies under it: it is left by one
+    /// of its buttons.
+    MissionResult,
 }
 
 /// What a click can mean: the identity of every button.
@@ -68,6 +75,16 @@ pub enum Item {
     PickMap(usize),
     /// Show this page of the map list.
     MapsPage(usize),
+    /// "Campaign": opens the list of missions (WP12.8-6), from the start menu or from the result of a mission.
+    OpenCampaign,
+    /// Choose the mission of this row (an index into [`Menu::mission_rows`]).
+    PickMission(usize),
+    /// Show this page of the missions.
+    MissionsPage(usize),
+    /// "Start" of the campaign screen: the chosen mission.
+    StartMission,
+    /// "Continue" of the result screen: the next mission, or the list when there is none to play.
+    NextMission,
     /// The next level of the computer opponent, wrapping round (WP9.4c).
     CycleAiLevel,
     StartSandbox,
@@ -184,6 +201,12 @@ pub enum Outcome {
         map: usize,
         level: &'static str,
     },
+    /// The campaign screen opened (WP12.8-6): the game hands the missions over ([`Menu::set_campaign`]).
+    ListCampaign,
+    /// Play the mission with this index in the campaign from its start (WP12.8-6).
+    StartMission {
+        mission: usize,
+    },
     /// Play the sandbox from the start.
     StartSandbox,
     /// The start menu is open over the game; hold the simulation.
@@ -235,6 +258,8 @@ pub enum Preset {
     Saves,
     /// The setup screen of the match against the computer, over the start menu (WP15.1b-2).
     Skirmish,
+    /// The missions of the campaign, over the start menu (WP12.8-6).
+    Campaign,
 }
 
 impl Preset {
@@ -249,6 +274,7 @@ impl Preset {
             "sound" => Preset::Sound,
             "saves" => Preset::Saves,
             "skirmish" => Preset::Skirmish,
+            "campaign" => Preset::Campaign,
             _ => return None,
         })
     }
@@ -411,6 +437,8 @@ pub struct Model {
     /// The width of the label column of the rows, when it is not the settings' (`row.label_px`): the list of
     /// saved games has short labels.
     pub label_px: Option<u16>,
+    /// The width of the panel, when it is not the one of its kind: the result of a mission is narrower than a list.
+    pub width_px: Option<u16>,
     pub notice: Option<Notice>,
     pub footer: Vec<Control>,
     /// The small picture of the chosen map, beside the rows of the setup screen (WP15.1b-2).
@@ -440,6 +468,17 @@ pub struct Menu {
     maps: Vec<MapRow>,
     /// The page of the map list the player turned to; `None` = the page of the chosen map.
     maps_page: Option<usize>,
+    /// The campaign as the game handed it over when its screen opened (WP12.8-6): its title and its missions.
+    campaign_title: String,
+    missions: Vec<MissionRow>,
+    /// The mission the player chose on the screen; `None` = the one it opens with ([`Menu::chosen_mission`]).
+    mission_pick: Option<usize>,
+    /// The page of the missions the player turned to; `None` = the page of the chosen one.
+    missions_page: Option<usize>,
+    /// What is wrong with the progress file, for the line on the campaign screen.
+    progress_trouble: Option<Trouble>,
+    /// What the result screen shows.
+    mission_end: Option<MissionEnd>,
     /// The game has no folder for saved games (no settings folder): the empty list says so.
     no_saves_folder: bool,
     /// The last match's file is in the saves folder (WP13.2c): set by the game, which reads the folder; the menu
@@ -474,6 +513,12 @@ impl Menu {
             saves: Vec::new(),
             maps: Vec::new(),
             maps_page: None,
+            campaign_title: String::new(),
+            missions: Vec::new(),
+            mission_pick: None,
+            missions_page: None,
+            progress_trouble: None,
+            mission_end: None,
             no_saves_folder: false,
             last_match: false,
             delete_ask: None,
@@ -595,6 +640,10 @@ impl Menu {
                 self.open_start();
                 self.open_skirmish()
             }
+            Preset::Campaign => {
+                self.open_start();
+                self.open_campaign()
+            }
         }
     }
 
@@ -672,6 +721,61 @@ impl Menu {
             .or_else(|| self.maps.iter().position(MapRow::is_ready))
     }
 
+    /// The campaign screen opens over the start menu: the game reads the progress ([`Outcome::ListCampaign`]) and hands
+    /// the missions over.
+    pub fn open_campaign(&mut self) -> Vec<Outcome> {
+        self.stack.push(Screen::Campaign);
+        self.reset_transients();
+        self.missions.clear();
+        self.mission_pick = None;
+        self.missions_page = None;
+        self.progress_trouble = None;
+        vec![Outcome::ListCampaign]
+    }
+
+    /// The missions of the campaign `title` and what is wrong with the progress file, if anything; the menu never reads
+    /// a file.
+    pub fn set_campaign(&mut self, title: &str, rows: Vec<MissionRow>, trouble: Option<Trouble>) {
+        title.clone_into(&mut self.campaign_title);
+        self.missions = rows;
+        self.progress_trouble = trouble;
+    }
+
+    pub fn mission_rows(&self) -> &[MissionRow] {
+        &self.missions
+    }
+
+    /// The mission the campaign screen has chosen: the player's pick, else the first that is open and not won, else the
+    /// last that can be played again, else the first. A mission that cannot be started can be chosen, to read about it.
+    pub fn chosen_mission(&self) -> Option<usize> {
+        let rows = &self.missions;
+        self.mission_pick
+            .filter(|&i| i < rows.len())
+            .or_else(|| rows.iter().position(|r| r.state == MissionState::Open))
+            .or_else(|| rows.iter().rposition(MissionRow::startable))
+            .or((!rows.is_empty()).then_some(0))
+    }
+
+    /// A mission of the campaign ended: its result opens over the game, which is held. Does nothing while another menu
+    /// is open; the game asks again.
+    pub fn open_mission_result(&mut self, end: MissionEnd) -> Vec<Outcome> {
+        if self.is_open() {
+            return Vec::new();
+        }
+        self.stack = vec![Screen::MissionResult];
+        self.reset_transients();
+        self.mission_end = Some(end);
+        vec![Outcome::Paused]
+    }
+
+    /// From the result of a mission to the list: the start menu lies under it, as when it is opened there.
+    fn campaign_over_start(&mut self) -> Vec<Outcome> {
+        self.open_start();
+        let mut out = vec![Outcome::MainMenu];
+        out.extend(self.open_campaign());
+        out
+    }
+
     /// Opens the list of saved games on the screen that is open (the start or the pause menu).
     fn open_saves(&mut self) -> Vec<Outcome> {
         self.stack.push(Screen::Saves);
@@ -718,7 +822,7 @@ impl Menu {
             return Vec::new();
         }
         match self.screen() {
-            Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish) => {
+            Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish | Screen::Campaign) => {
                 self.stack.pop();
                 self.reset_transients();
                 Vec::new()
@@ -727,7 +831,8 @@ impl Menu {
                 self.close();
                 vec![Outcome::Resumed]
             }
-            Some(Screen::Start) | None => Vec::new(),
+            // The mission is over: there is no game to go back to, so its result is left by a button.
+            Some(Screen::Start | Screen::MissionResult) | None => Vec::new(),
         }
     }
 
@@ -803,6 +908,43 @@ impl Menu {
                 self.maps_page = Some(n);
                 Vec::new()
             }
+            Item::OpenCampaign => match self.screen() {
+                Some(Screen::Start) => self.open_campaign(),
+                Some(Screen::MissionResult) => self.campaign_over_start(),
+                _ => Vec::new(),
+            },
+            Item::PickMission(i) => {
+                if i < self.missions.len() {
+                    self.mission_pick = Some(i);
+                    self.message = None;
+                }
+                Vec::new()
+            }
+            Item::MissionsPage(n) => {
+                self.missions_page = Some(n);
+                Vec::new()
+            }
+            Item::StartMission => match self.chosen_mission() {
+                // Only on the campaign screen, and only a mission that can be played, whatever was clicked.
+                Some(mission)
+                    if self.screen() == Some(Screen::Campaign)
+                        && self.missions[mission].startable() =>
+                {
+                    self.close();
+                    vec![Outcome::StartMission { mission }]
+                }
+                _ => Vec::new(),
+            },
+            Item::NextMission if self.screen() == Some(Screen::MissionResult) => {
+                match self.mission_end.as_ref().and_then(|e| e.next) {
+                    Some(mission) => {
+                        self.close();
+                        vec![Outcome::StartMission { mission }]
+                    }
+                    None => self.campaign_over_start(),
+                }
+            }
+            Item::NextMission => Vec::new(),
             Item::CycleAiLevel => {
                 let next = AiLevels::embedded().next_after(self.ai_level()).to_owned();
                 self.settings.ai_level = Some(next);
@@ -866,7 +1008,7 @@ impl Menu {
                 // Back always leaves the page, also while a key is awaited.
                 if matches!(
                     self.screen(),
-                    Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish)
+                    Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish | Screen::Campaign)
                 ) {
                     self.stack.pop();
                 }
@@ -980,6 +1122,7 @@ impl Menu {
             Screen::Start => Model::buttons(
                 &words.game_title,
                 vec![
+                    Control::new(&self.look.campaign.open, Item::OpenCampaign),
                     Control::new(&words.start_match, Item::StartMatch),
                     Control::new(&words.start_ai_match, Item::StartAiMatch),
                     Control::new(
@@ -1011,6 +1154,8 @@ impl Menu {
             Screen::Settings(page) => self.settings_model(page, fit),
             Screen::Saves => self.saves_model(fit),
             Screen::Skirmish => self.skirmish_model(fit),
+            Screen::Campaign => self.campaign_model(fit),
+            Screen::MissionResult => self.mission_result_model(fit),
         };
         if matches!(model.kind, Kind::Buttons | Kind::List) {
             model.notice = self.message.clone().or(model.notice.take());
@@ -1032,6 +1177,7 @@ impl Menu {
             rows_per_column: 0,
             rows_reserved: 0,
             label_px: Some(self.look.saves.list.label_px),
+            width_px: None,
             notice: None,
             footer: vec![Control::new(&w.back, Item::Back)],
             preview: None,
@@ -1140,6 +1286,7 @@ impl Menu {
             columns: 1,
             rows_reserved: 0,
             label_px: Some(k.label_px),
+            width_px: None,
             notice: chosen.is_none().then(|| Notice {
                 text: k.none_playable.clone(),
                 warn: true,
@@ -1198,6 +1345,207 @@ impl Menu {
             label: row.name.clone(),
             controls,
         }
+    }
+
+    /// The campaign screen (WP12.8-6): the missions in order (a page of them when the window is too low), under them
+    /// the name of the chosen one and the line it is about, Start and Back.
+    fn campaign_model(&self, fit: Fit) -> Model {
+        let k = &self.look.campaign;
+        let chosen = self.chosen_mission();
+        let startable = chosen.is_some_and(|c| self.missions[c].startable());
+        let n = self.missions.len();
+        // What stands under the missions: two rows of room for the line about the chosen one (it wraps), one in a very
+        // low window, and its name as a heading only where all missions fit with it.
+        let room = fit.rows.max(3);
+        let about = if room < 5 { 1 } else { 2 };
+        let (per_page, pages) = if n + about <= room {
+            (n.max(1), 1)
+        } else {
+            let per_page = room.saturating_sub(1 + about).max(1);
+            (per_page, n.div_ceil(per_page))
+        };
+        let headed = pages == 1 && n + about < room;
+        let page = self
+            .missions_page
+            .unwrap_or_else(|| chosen.map_or(0, |c| c / per_page))
+            .min(pages - 1);
+        let mut rows = Vec::new();
+        for (i, row) in self
+            .missions
+            .iter()
+            .enumerate()
+            .skip(page * per_page)
+            .take(per_page)
+        {
+            rows.push(self.mission_row_model(i, row, chosen == Some(i)));
+        }
+        if pages > 1 {
+            // A short last page keeps the page row where it was.
+            while rows.len() < per_page {
+                rows.push(Row::Spacer);
+            }
+            rows.push(Row::Setting {
+                label: fill(
+                    &k.page,
+                    &[
+                        ("page", &(page + 1).to_string()),
+                        ("pages", &pages.to_string()),
+                    ],
+                ),
+                controls: vec![
+                    Control::new(&k.prev, Item::MissionsPage(page.saturating_sub(1)))
+                        .disabled_if(page == 0),
+                    Control::new(&k.next, Item::MissionsPage(page + 1))
+                        .disabled_if(page + 1 >= pages),
+                ],
+            });
+        }
+        if let Some(c) = chosen {
+            if headed {
+                rows.push(Row::Heading(self.mission_name(c, &self.missions[c].title)));
+            }
+            rows.push(Row::Note(self.missions[c].about.clone()));
+        }
+        let warn = |text: &str| Notice {
+            text: text.to_owned(),
+            warn: true,
+        };
+        let notice = match self.progress_trouble {
+            Some(Trouble::Broken) => Some(warn(&k.progress_broken)),
+            Some(Trouble::Newer) => Some(warn(&k.progress_newer)),
+            Some(Trouble::Unreadable) => Some(warn(&k.progress_unreadable)),
+            Some(Trouble::Unsaved) => Some(warn(&k.progress_unsaved)),
+            None => (!self.missions.iter().any(MissionRow::startable)).then(|| Notice {
+                text: k.none_playable.clone(),
+                warn: false,
+            }),
+        };
+        Model {
+            kind: Kind::List,
+            title: fill(&k.title, &[("campaign", &self.campaign_title)]),
+            buttons: Vec::new(),
+            tabs: Vec::new(),
+            // The panel keeps its height whatever is chosen and whatever page is shown.
+            rows_per_column: per_page + usize::from(pages > 1) + usize::from(headed) + about,
+            rows,
+            columns: 1,
+            rows_reserved: 0,
+            label_px: Some(k.label_px),
+            width_px: None,
+            notice,
+            footer: vec![
+                // Start has the lit plate, so it is not one of two equal buttons.
+                Control::new(&k.start, Item::StartMission)
+                    .lit(startable)
+                    .disabled_if(!startable),
+                Control::new(&self.look.words.back, Item::Back),
+            ],
+            preview: None,
+            preview_name: None,
+            dots: None,
+        }
+    }
+
+    /// `3. The North Road`.
+    fn mission_name(&self, index: usize, title: &str) -> String {
+        fill(
+            &self.look.campaign.mission,
+            &[("n", &(index + 1).to_string()), ("title", title)],
+        )
+    }
+
+    /// One mission of the campaign screen: its name, its place, how it stands and the button that chooses it.
+    fn mission_row_model(&self, index: usize, row: &MissionRow, chosen: bool) -> Row {
+        let k = &self.look.campaign;
+        let state = match row.state {
+            MissionState::NotBuilt => &k.not_built,
+            MissionState::Broken => &k.broken,
+            MissionState::Locked => &k.locked,
+            MissionState::Open => &k.available,
+            MissionState::Done => &k.done,
+        };
+        Row::Setting {
+            label: self.mission_name(index, &row.title),
+            controls: vec![
+                Control::new(&row.place, Item::Noop)
+                    .plain()
+                    .weighted(k.place_weight),
+                Control::new(state, Item::Noop)
+                    .plain()
+                    .weighted(k.state_weight),
+                Control::new(
+                    if chosen { &k.chosen } else { &k.choose },
+                    Item::PickMission(index),
+                )
+                .chosen(chosen)
+                .lit(chosen)
+                .weighted(k.choose_weight),
+            ],
+        }
+    }
+
+    /// The result of a mission (WP12.8-6): won or lost, the mission's closing line, the time and the losses. The button
+    /// that goes on has the lit plate: Continue after a win, Try again after a loss.
+    fn mission_result_model(&self, fit: Fit) -> Model {
+        let k = &self.look.campaign.result;
+        let words = &self.look.words;
+        let mut model = Model {
+            kind: Kind::List,
+            width_px: Some(k.width_px),
+            label_px: Some(k.label_px),
+            ..Model::buttons("", Vec::new())
+        };
+        let Some(end) = &self.mission_end else {
+            return model;
+        };
+        model.title = if end.won { &k.won } else { &k.lost }.clone();
+        let closing =
+            end.closing
+                .as_ref()
+                .unwrap_or(if end.won { &k.won_line } else { &k.lost_line });
+        let (own, enemy) = (end.own_losses.to_string(), end.enemy_losses.to_string());
+        // Below six rows of room the facts share one line and the mission's name goes.
+        if fit.rows < 6 {
+            model.rows = vec![
+                Row::Note(closing.clone()),
+                Row::Note(fill(
+                    &k.short,
+                    &[("time", &end.time), ("own", &own), ("enemy", &enemy)],
+                )),
+            ];
+        } else {
+            let fact = |label: &str, value: &str| Row::Setting {
+                label: label.to_owned(),
+                controls: vec![Control::new(value, Item::Noop).plain()],
+            };
+            model.rows = vec![
+                Row::Heading(end.title.clone()),
+                Row::Note(closing.clone()),
+                fact(&k.time, &end.time),
+                fact(&k.own_losses, &own),
+                fact(&k.enemy_losses, &enemy),
+            ];
+        }
+        model.notice = end.unsaved.then(|| Notice {
+            text: self.look.campaign.progress_unsaved.clone(),
+            warn: true,
+        });
+        let again = Control::new(&k.again, Item::Restart);
+        let main_menu = Control::new(&words.main_menu, Item::MainMenu);
+        model.footer = if end.won {
+            vec![
+                Control::new(&k.forward, Item::NextMission).lit(true),
+                again,
+                main_menu,
+            ]
+        } else {
+            vec![
+                again.lit(true),
+                Control::new(&k.missions, Item::OpenCampaign),
+                main_menu,
+            ]
+        };
+        model
     }
 
     /// One row of the list: label, match, date, and the buttons.
@@ -1321,6 +1669,7 @@ impl Menu {
             rows_per_column: 0,
             rows_reserved: self.keys_rows_per_column(fit),
             label_px: None,
+            width_px: None,
             notice: None,
             footer: vec![back],
             preview: None,
@@ -1658,6 +2007,7 @@ impl Model {
             rows_per_column: 0,
             rows_reserved: 0,
             label_px: None,
+            width_px: None,
             notice: None,
             footer: Vec::new(),
             preview: None,

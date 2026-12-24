@@ -30,6 +30,10 @@ pub const MAX_MISSIONS: usize = 99;
 pub const MAX_INTERLUDES: usize = 64;
 /// The longest a title can be, in characters.
 pub const MAX_TITLE: usize = 80;
+/// The longest a mission's place can be, in characters: one short cell of the campaign screen.
+pub const MAX_PLACE: usize = 40;
+/// The longest the line about a mission can be, in characters: one line of the campaign screen.
+pub const MAX_ABOUT: usize = 100;
 /// Every mission path must start with this (the mission file lies under the assets).
 pub const MISSION_DIR: &str = "assets/";
 
@@ -58,6 +62,10 @@ pub struct CampaignMission {
     pub id: String,
     /// The title, as in `content/campaign.md`.
     pub title: String,
+    /// Where it is, in a few words, for the campaign screen (WP12.8-6). At most [`MAX_PLACE`] characters.
+    pub place: String,
+    /// One line of what the mission is about, for the campaign screen. At most [`MAX_ABOUT`] characters.
+    pub about: String,
     /// The mission file, relative to the root and under `assets/`; `None` while the mission is not playable
     /// yet. A `Some` path must exist and load as a [`MissionDef`].
     #[serde(default)]
@@ -122,11 +130,19 @@ fn faction_digit(f: Faction) -> Option<u32> {
 }
 
 fn name_ok(what: &str, text: &str) -> Result<(), CampaignError> {
+    line_ok(what, text, MAX_TITLE)
+}
+
+/// A text of the file that is shown as one line: not empty, no line break, at most `max` characters.
+fn line_ok(what: &str, text: &str, max: usize) -> Result<(), CampaignError> {
     if text.trim().is_empty() {
         return err(format!("{what} is empty"));
     }
-    if text.chars().count() > MAX_TITLE {
-        return err(format!("{what} is longer than {MAX_TITLE} characters"));
+    if text.contains(['\n', '\r']) {
+        return err(format!("{what} must be one line"));
+    }
+    if text.chars().count() > max {
+        return err(format!("{what} is longer than {max} characters"));
     }
     Ok(())
 }
@@ -155,6 +171,11 @@ fn parse_id(id: &str) -> Option<(u32, u32)> {
 }
 
 impl Campaign {
+    /// The place of the mission with this id in the list.
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        self.missions.iter().position(|m| m.id == id)
+    }
+
     /// Reads a campaign file and checks what the file can say by itself. What needs the unit definitions or
     /// the files on disk is [`Campaign::check`].
     pub fn from_ron(text: &str) -> Result<Campaign, CampaignError> {
@@ -209,6 +230,8 @@ impl Campaign {
                 ));
             }
             name_ok(&format!("mission {} title", m.id), &m.title)?;
+            line_ok(&format!("mission {} place", m.id), &m.place, MAX_PLACE)?;
+            line_ok(&format!("mission {} about", m.id), &m.about, MAX_ABOUT)?;
             path_ok(&format!("mission {} briefing", m.id), &m.briefing)?;
             if let Some(p) = &m.mission {
                 path_ok(&format!("mission {} mission file", m.id), p)?;

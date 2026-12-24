@@ -101,7 +101,9 @@ with two shapes, so the roles form is `NoStandingRoles`.
   `Destroy` and `ForceTrigger` run and gave `RevealZone` and `CameraTo` a `player` (required, a listed player; the
   file had no player there before, and no shipped file used them: the one fixture that did,
   `sf_data/tests/fixtures/mission_example.ron`, now names player 0). The team parts (`TeamAlive`, `SpawnTeam`,
-  `DisbandTeam`, team orders) are still provisional (WP10.3b).
+  `DisbandTeam`, team orders) are still provisional (WP10.3b). The simulation can run teams since WP12.8-2
+  (`triggers.md`, *Teams*: where they come, when they have arrived, what ends a step); the bridge does not hand
+  them over yet, so everything below about refusing them still holds.
 * Counts: at most 64 zones, 64 variables, 64 teams, 256 triggers, 256 named objects (the limit of the simulation); ticks 1 to 1,000,000; messages 1 to 200
   characters. No floats anywhere: cells, ticks and counts are integers.
 

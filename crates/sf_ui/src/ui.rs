@@ -183,6 +183,11 @@ pub struct Ui {
     glyphs: GlyphCache,
     /// The build pictures ([`Ui::set_pictures`]).
     pictures: PictureArray,
+    /// The one upright picture ([`Ui::set_portrait`]) and which it is.
+    portrait: PictureArray,
+    portrait_of: Option<usize>,
+    /// What moves ([`crate::motion`]).
+    pub(crate) motion: crate::motion::Motion,
     /// The picture of [`Ui::map_picture`], one layer while it is drawn; the map it was painted from; and whether this
     /// frame drew it.
     pub(crate) map_texels: PictureArray,
@@ -236,6 +241,9 @@ impl Ui {
             mark_order: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
+            portrait: PictureArray::default(),
+            portrait_of: None,
+            motion: crate::motion::Motion::default(),
             map_texels: PictureArray::default(),
             map_held: None,
             map_drawn: false,
@@ -390,6 +398,27 @@ impl Ui {
         &self.pictures
     }
 
+    /// The upright picture [`Ui::portrait`] draws, RGBA of `size`: number `which` of the caller's. A texture of
+    /// one picture that is written when another one is asked for and not before; the texels are the caller's to
+    /// keep. Refused, with the old one kept, when `texels` is not of `size`.
+    pub fn set_portrait(
+        &mut self,
+        which: usize,
+        size: (u32, u32),
+        texels: &[u8],
+    ) -> Result<(), String> {
+        if self.portrait_of != Some(which) {
+            self.portrait.set(size, vec![texels.to_vec()])?;
+            self.portrait_of = Some(which);
+        }
+        Ok(())
+    }
+
+    /// The texture of the portrait: one layer, or none before the first.
+    pub fn portrait_texture(&self) -> &PictureArray {
+        &self.portrait
+    }
+
     /// The picture of [`Ui::map_picture`]: one layer while it is drawn, else none.
     pub fn map_texels(&self) -> &PictureArray {
         &self.map_texels
@@ -423,6 +452,9 @@ impl Ui {
         let before = (self.scale, self.screen);
         self.scale = self.cfg.effective_scale(dpi);
         self.screen = Rect::new(0.0, 0.0, screen.0 as f32, screen.1 as f32);
+        if before != (self.scale, self.screen) {
+            self.motion.forget_parts();
+        }
         // Letters and signs are kept by size and never freed: another window or scale begins anew when little
         // room is left, so nothing goes undrawn after many of them.
         let full = self.atlas.used_rows() * 4 > self.atlas.height() * 3;
@@ -475,6 +507,12 @@ impl Ui {
     /// frame, so it can answer in an event hook before this frame is built.
     pub fn blocks_pointer_at(&self, x: f32, y: f32) -> bool {
         self.blockers.iter().any(|r| r.contains(x, y))
+    }
+
+    /// The left button went down on the UI and is held over `rect` (as of the last [`Ui::end_frame`]).
+    pub fn held_on(&self, rect: Rect) -> bool {
+        let over = self.input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
+        over && self.input.down[0] && self.captured[0]
     }
 
     /// The press of `b` this frame went to the UI.
@@ -634,6 +672,25 @@ impl Ui {
             let uv = crate::picture::cover(self.pictures.size(), rect, zoom, at);
             self.list.picture(rect, layer, uv, tint);
         }
+    }
+
+    /// The portrait ([`Ui::set_portrait`]) over the whole of `rect`, as [`Ui::picture`] draws a picture.
+    pub fn portrait(&mut self, rect: Rect, tint: Color, zoom: f32, at: (f32, f32)) {
+        if !self.portrait.is_empty() {
+            let uv = crate::picture::cover(self.portrait.size(), rect, zoom, at);
+            self.list.portrait(rect, uv, tint);
+        }
+    }
+
+    /// How many quads the panels have so far: where a part that is carried begins ([`Ui::carry`]).
+    pub fn mark(&self) -> usize {
+        self.list.quad_count()
+    }
+
+    /// Everything drawn since `mark` moved by `by` physical pixels and faded to `alpha` of itself
+    /// ([`crate::draw::DrawList::carry`]). What takes the pointer stays where it is.
+    pub fn carry(&mut self, mark: usize, by: (f32, f32), alpha: f32) {
+        self.list.carry(mark, by, alpha);
     }
 
     /// The veil of [`crate::draw::DrawList::sweep`]: what is done of `rect` is clear. Does not block input.

@@ -1,12 +1,12 @@
-# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-4)
+# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-6)
 
 What the player sees over the field: the map, the power, the control groups, the selection, the build deck, the credits, the time and the units, an alert, the mission text
 and the notices, and the marks round what is selected.
 Presentation only: `sf_sim` is untouched and no checksum depends on it. Rules in our own words (clean-room, B5).
 Code: `crates/sf_game/src/hud_layout.rs` (every rectangle), `sidebar_layout.rs` (the deck's inner parts and its hit test), `hud_material.rs` (what
-everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud.rs` (the frame). Numbers:
-`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while a debug build runs, `hot_reload.md`)
-and `assets/config/selection_look.ron` (the marks).
+everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud_motion.rs` (what moves), `hud.rs` (the frame). Numbers:
+`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while a debug build runs, `hot_reload.md`),
+`assets/config/hud_motion.ron` (times and curves) and `assets/config/selection_look.ron` (the marks).
 
 ## Material
 
@@ -133,7 +133,8 @@ The **tooltip** has the name, cost, time and the waiting reason, centred over it
 `selection_panel::build` (pure, from the snapshot, the selection and the words of `hud.ron`) gives the model; `selection_panel_view::draw` draws it as a plate as high
 as every block and only as wide as its content.
 
-* **One thing.** Its picture in a well at the left, its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
+* **One thing.** Its portrait in a well at the left: an upright picture made with a lower camera, so a soldier shows a face and a vehicle its front (`docs/pipeline/hud_pictures.md`). The well keeps the shape of the
+  portrait here: a narrower one is lower too, so no head and no gun is cut off (`a_portrait_is_whole_in_every_slot_and_is_written_once`). A role whose portrait cannot be read shows its card there (`a_role_without_a_portrait_shows_its_card`). Then its name, its health as figures and as a bar with a segment per hundred points (at most twenty), then what it is
   doing. The bar is green from 60 %, amber from 25 %, red under that; the figures say the same. "enemy" in rust, "neutral" plain; no orders are shown for either.
 * **Whose picture.** The model of the **owner's** faction in the owner's team colour (`an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour`). A thing without a picture has a plate
   without an empty place for one (`a_thing_without_a_picture_has_a_clean_plate`).
@@ -144,6 +145,9 @@ as every block and only as wide as its content.
 * **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
+  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. Its well is as high as the plate has room at every width: the picture covers it and loses its sides, not its head (`the_portrait_of_a_group_covers_its_well`, `focus_pct` of `pictures.ron`). In the small set of sizes a portrait, one card and the buttons need 303 px (the buttons are not made narrower for it), and 52 more for each further card. The plate of 1280 x 720 (also 2560 x 1440 at scale 1.5) is 264 px wide: a group has none there. At 1366 x 768 a group of one kind has it, one of two or more kinds has none. It goes before a card or a button does
+  (`a_group_has_the_portrait_of_its_largest_kind`). Of kinds that are as many it stays with the one it showed (`the_portrait_of_a_group_stays_while_the_counts_are_equal`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
+  have one bar for all of them (`a_card_has_a_pip_for_each_unit`).
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
 * **What gives way**, in this order: the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
   whole panel and the text readout below stands. No text is shortened beside a picture (`no_text_of_the_panel_leaves_the_plate`). The price of the next unit stands with the picture beside it at
@@ -161,7 +165,7 @@ there is room, and its present key in the corner, in the ink of the name for the
 | Selection | Buttons | Off when |
 |---|---|---|
 | units (one or a group), a factory among them or not | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack and Fire at: nothing selected has a weapon |
-| a factory without units | Rally, Add, Next kind, Cancel | the factory is going up or being sold; nothing to add; one kind only; an empty queue |
+| a factory without units | Rally, Add, Next kind, Cancel | no selected factory stands (each is going up or being sold; one that stands is enough, `rally_is_live_while_any_selected_factory_can_take_a_point`); nothing to add; one kind only; an empty queue |
 | another structure, something not ours, a replay | none | |
 
 * **No order is made here that the keys do not make.** A button that acts at once goes to the handler of its key (`a_button_that_acts_at_once_sends_what_its_key_sends`, `the_buttons_of_a_factory_send_what_their_keys_send`), the queue key
@@ -220,9 +224,39 @@ atlas for each size. The graphics card scales now, between two mips, half a leve
 of the four structures of the first row that can be compared, against an exact area filter of the same master to the same size (local contrast between neighbouring pixels over the overall contrast): 0.83 to 0.89 of the exact filter; without the half level 0.70 to 0.78.
 A tile is 110 x 81 pixels; it was 60 x 44 before WP11.17m-1.
 
+**The portraits** (WP11.17m-6) are 225 x 303, read at the start too and kept in memory. One is on the screen at a time, so the graphics card has a texture for one, outside the atlas; it is written when another kind is
+selected and not in between (`Ui::set_portrait`). The frame is 150 x 202 at 1920 x 1080: they are sharp up to 2560 x 1440 and a little soft above it.
+
 ## One draw call
 
 Text, boxes, pictures, cursors and the map go out in one `draw_indexed`; the mode is per vertex (`ui_theme.md`; `gpu::hud_draw_calls`).
+
+## Motion
+
+What changes goes to its new state in a moment instead of jumping (`hud_motion.ron`, `hud_motion.rs`; `sf_ui::motion` keeps what is on its way). It is drawing only: it runs on the clock of the frame (`HudStats::motion_ms`), never in
+`sf_sim`; the figures and words say what is at once, and what takes the pointer stands at its place from the first frame.
+
+| What | How |
+|---|---|
+| the pointer on a button, tab, tile or group cell | its light comes in 90 ms and goes in 140 |
+| a button, tile or cell that is held | 1 px down in 40 ms, back in 120 |
+| a tooltip | rises 4 px in 120 ms, fades in 80; from one tile to the next it stands (`the_tooltip_and_the_light_follow_the_pointer`) |
+| the plate of the selection | rises 12 px in 160 ms, fades in 100 (`the_plate_of_the_selection_comes_and_goes`) |
+| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`); a group whose kinds change places is the same thing (`a_group_whose_kinds_change_places_does_not_blink`) |
+| the bright foot of the tabs | goes to the new tab in 160 ms (`the_foot_goes_to_the_tab_that_is_shown`) |
+| what is being built | the hand and the bar follow over one tick (50 ms) and never run back |
+| an item that is done | a light on its tile, 220 ms; not for one that is cancelled before 95 % (`a_tile_follows_its_progress_and_lights_up_when_it_is_done`) |
+| the chosen structure that waits for its place | its light goes between 70 % and all of it in 1.6 s (`the_chosen_structure_breathes_slowly`) |
+| the health of one thing | the bar in 80 ms; what the hit took stands pale for 250 ms and is gone after 400 more (`a_hit_leaves_a_trail_on_the_health_bar`) |
+| the credits | count to the new number in 300 ms, by however much (`the_credits_count_in_300_ms_at_most`) |
+| a click on an item that costs more than there is | the credits in their short colour, shaking 3 px, 180 ms (`the_credits_shake_when_they_do_not_suffice`) |
+| an alert | comes in from the left in 160 ms (`an_alert_slides_in_within_160_ms`) |
+
+* **"Reduce motion"** (Accessibility page) takes all of it away with the beam of the map: everything stands at its end in the same frame (`at_rest_the_hud_is_the_one_without_motion`).
+* **The first frame stands still**: nothing flies in when a match begins, and after a restart or a load nothing of the old one moves on
+  (`nothing_of_the_old_match_moves_on_into_the_next`, `the_first_frame_after_a_restart_or_a_load_stands_still`). The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
+* Times that would keep the player waiting, or a light that flickers faster than once a second, are refused when the file is read (`a_motion_that_is_too_slow_or_flickers_is_refused`).
+* It is at most a few quads more: the second box of a light that comes or goes. A part that fades is drawn in place of itself (`motion_stays_under_the_quads_of_the_dearest_hud`).
 
 ## Selection marks
 
@@ -248,11 +282,11 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 
 ## Not done (later packages of the plan)
 
-Keys on the tiles; an alert's place on the map (a short pulse); upright pictures for one thing and for group
-cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion; frosted
+Keys on the tiles; an alert's place on the map (a short pulse of three rings: an alert has no place yet); upright pictures for the group
+cards (they show the middle of the wide master); motion of the pips and of the power gauge; frosted
 glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden stay open.
 
 ## Tests
 
-`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
+`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `hud_motion::tests`, `hud::tests::motion`, `sf_ui` `motion::tests`, `sf_data`
 `hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-5/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD with the deck at rest under 1000 (882 with a factory, at most 987 with the command buttons and a tooltip: a factory selected with units, `the_whole_hud_stays_under_its_quads`), that selection beside the dearest deck under 1160 (1136, `the_dearest_hud_stays_under_its_quads`). They watch the cost only: the buffers grow and nothing is left out above them.
