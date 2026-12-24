@@ -402,6 +402,7 @@ fn an_apron_is_opaque_and_never_fades() {
         let i = b.build(now, None)[0];
         assert_eq!(i.centre[3], l.apron.opacity);
         assert_eq!(i.shape[3], 0.0, "stretched, not repeated");
+        assert_eq!(i.ground[2][2], l.apron.fray_m, "its edge is frayed");
         // Flat ground at 0: the lift, and the extra for a pad of 12 m across.
         let want = l.lift + l.lift_per_m * 12.0;
         assert!((i.centre[1] - want).abs() < 1e-6, "{}", i.centre[1]);

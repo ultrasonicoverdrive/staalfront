@@ -27,8 +27,9 @@
         track: (54, 47, 38),
     ),
     // A pad under a structure: every structure whose footprint covers at least `min_cells` cells, the
-    // footprint grown by `margin_m` on every side.
-    apron: (min_cells: 6, margin_m: 1.2, opacity: 0.90),
+    // footprint grown by `margin_m` on every side; its corners are round and its edge is frayed over `fray_m`, so that the
+    // trodden ground of `wear` below comes through and no straight edge shows.
+    apron: (min_cells: 6, margin_m: 1.2, opacity: 0.50, fray_m: 1.6),
     // A scorch mark where a unit or structure is destroyed: its size is the body's longer side times
     // `size_factor`, kept between `min_m` and `max_m`; a body smaller than `min_body_m` leaves none.
     // The mark lives `lifetime_s` and fades over its last `fade_s`.
@@ -47,4 +48,20 @@
     // between two frames (it was teleported, or came out of the fog) starts a new line. WP11.11t: `far_at` and
     // `fade_band` as for the marks: a track piece is less than a pixel wide well before the farthest zoom.
     tracks: (capacity: 3072, segment_m: 1.2, width_m: 1.7, opacity: 0.80, lifetime_s: 45.0, fade_s: 20.0, max_gap_m: 6.0, far_at: 0.6, fade_band: 0.15),
+    // What use does to the ground (WP11.18c2, docs/rules/terrain.md "Ground in use"): how worn it is, 0 to 1, in the wear
+    // map of the terrain. Under the `wear_mud_start` of terrain_look.ron it is trodden soil, over it mud: `cap` keeps
+    // all use under it. What the player does not see wears nothing; what is worn stays.
+    wear: (
+        enabled: true,
+        cap: 0.42,
+        // Round a structure: from `wear` at the wall to nothing at `reach_m` and up to `noise_m` more, and up to `exit_m`
+        // more towards a road within `road_m`, or else towards the owner's nearest structure.
+        skirt: (wear: 0.42, reach_m: 3.0, noise_m: 2.0, exit_m: 6.0, road_m: 24.0),
+        // Between the structures of one owner, by the shortest net, and from a refinery to the nearest ore.
+        path: (wear: 0.30, width_m: 2.5, bend_m: 1.5, max_m: 48.0),
+        // Under units on the move: a soft disc of `radius_m` every `step_m`. What hovers, floats or flies leaves none.
+        traffic: (step_m: 1.2, radius_m: 1.2, tracked: 0.05, wheeled: 0.03, foot: 0.005, max_gap_m: 6.0),
+        // The most that goes to the graphics card in one frame.
+        upload_kib: 16,
+    ),
 )
