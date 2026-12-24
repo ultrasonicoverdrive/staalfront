@@ -832,8 +832,12 @@ where
         })?;
         let mut idx = [0u8; 4];
         for k in 0..4 {
-            // A joint with weight 0 may name anything; it is drawn as joint 0.
+            // A joint with weight 0 may name anything; it is drawn as joint 0. The one that says something is the
+            // mark of a corner that takes the tone of the man.
             if q[k] == 0 {
+                if k == 3 && w[3] == 0.0 && j[3] == u16::from(crate::skin::TONED) && n > 1 {
+                    idx[3] = crate::skin::TONED;
+                }
                 continue;
             }
             if usize::from(j[k]) >= n {

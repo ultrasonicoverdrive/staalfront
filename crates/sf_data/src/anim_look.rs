@@ -46,7 +46,7 @@ pub struct AnimLook {
     /// Seconds a corpse holds its last frame, `0.0..=60.0`.
     pub die_hold_seconds: f32,
     pub trial: Trial,
-    /// How much lighter or darker the clothes and kit of a man are than painted, `-0.3..=0.3` each; a unit has one of
+    /// How much lighter or darker the cloth and pack of a man are than painted, `-0.3..=0.3` each; a unit has one of
     /// them for life ([`AnimLook::tone_of`]).
     pub tones: [f32; 3],
 }

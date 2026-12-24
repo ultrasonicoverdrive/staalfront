@@ -34,6 +34,10 @@ pub const MAX_BAKED_ROWS: usize = 2048;
 /// Texels per joint in a row: the three rows of a 3x4 affine matrix.
 pub const TEXELS_PER_JOINT: usize = 3;
 
+/// The fourth joint, with weight 0, of a vertex the tone of a man works on ([`AnimInstance::tone`]): his cloth and pack,
+/// not his face, boots or weapon. A joint of weight 0 moves nothing. Keep in step with `TONED` of scene.wgsl.
+pub const TONED: u8 = 1;
+
 /// The skin of one vertex: up to four joints (indices into the skin's joint list) and their
 /// weights as unorm8 that sum to exactly 255 ([`quantise_weights`]). An extra vertex buffer of
 /// its own (slot 3), like the UVs, so the 40-byte [`crate::mesh::Vertex`] of every rigid mesh
@@ -53,8 +57,8 @@ pub struct SkinVertex {
 /// holds `pos = frames`, its last key exactly. All zero (`frames == 0`) is the rest pose, row 0:
 /// what an instance without an animation draws.
 ///
-/// `tone` is the light or dark of the man's own things (WP11.13b-1): the texture's colour times `1 + tone`, the team
-/// colour left as it is. 0 changes no bit.
+/// `tone` is the light or dark of the man's cloth and pack (WP11.13b-1): the colour of the vertices marked [`TONED`]
+/// times `1 + tone`. 0 changes no bit.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct AnimInstance {

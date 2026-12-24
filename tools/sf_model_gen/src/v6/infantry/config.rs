@@ -77,27 +77,75 @@ pub struct Mark {
     pub both: bool,
 }
 
-/// Folds in the cloth: a height field whose slopes toward the sky are light and whose undersides are dark, deeper round
-/// the joints where cloth gathers.
+/// Folds in the cloth, painted along its pull: few and soft, and only where cloth gathers.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Folds {
     pub mats: Vec<String>,
-    /// How long a fold is across the body and how wide up and down, mm.
-    pub long_mm: i32,
-    pub wide_mm: i32,
-    /// How far a fold climbs per mille of its way across, and how far it wanders, mm.
-    pub slant: i32,
-    pub wander_mm: i32,
-    /// The step the slope is measured over, mm.
-    pub step_mm: i32,
     /// How strong the light and the dark are, per mille of the slope, and at most.
     pub depth: i32,
     pub most: i32,
-    /// The depth away from the joints, per mille, and how far a joint gathers the cloth, mm.
-    pub open: i32,
+    /// The step the slope is measured over, mm.
+    pub step_mm: i32,
+    pub gathers: Vec<Gather>,
+    pub belt: Belt,
+}
+
+/// The folds at a bend, on the parts of the node `node`: they run across the limb `from` - `at` - `to`, close together
+/// on the inside of the bend and fanned out on the outside.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gather {
+    pub node: String,
+    pub from: String,
+    pub at: String,
+    pub to: String,
+    /// How far along the limb they reach, mm, and how wide and how long one is.
     pub reach_mm: i32,
-    pub joints: Vec<String>,
+    pub wide_mm: i32,
+    pub long_mm: i32,
+    /// How far from the inside of the bend they are as wide as `wide_mm`, mm: small is a sharp fan.
+    pub fan_mm: i32,
+}
+
+/// The folds that hang from the belt and are pulled up to it, on the parts of the node `node`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Belt {
+    pub node: String,
+    pub at: String,
+    pub reach_mm: i32,
+    pub wide_mm: i32,
+    pub long_mm: i32,
+}
+
+/// The lines between the fingers of a closed hand: across what he holds, from the knuckles on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fingers {
+    pub mat: String,
+    /// Hand and elbow.
+    pub hands: Vec<(String, String)>,
+    /// How far round the joint of the hand they are drawn, mm.
+    pub reach_mm: i32,
+    /// From one line to the next, and the width of a line.
+    pub pitch_mm: i32,
+    pub line_mm: i32,
+    /// Where the knuckles are along the hand, from its joint, and how long they are.
+    pub from_mm: i32,
+    pub knuckle_mm: i32,
+    /// The gains of a line and of a knuckle, per mille.
+    pub line: i32,
+    pub knuckle: i32,
+}
+
+/// The size of a texel: every material has a chart of its own, so a border between two is as sharp as the screen.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Texel {
+    /// In the common unit the packer finds.
+    pub body: i64,
+    pub of: Vec<(String, i64)>,
 }
 
 /// One cross-section of a part.
@@ -184,6 +232,10 @@ pub struct Paint {
     pub wood: Wood,
     pub folds: Folds,
     pub marks: Vec<Mark>,
+    pub fingers: Fingers,
+    pub texel: Texel,
+    /// The materials the tone of a man works on (`tones` of `anim_look.ron`): his cloth and pack, not his face or gun.
+    pub toned: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -399,30 +451,88 @@ impl Config {
         range("low.ground", pt.low.ground, 0, 1000)?;
         range("low.to_mm", pt.low.to_mm, 1, 4000)?;
         let f = &pt.folds;
-        range("folds.long_mm", f.long_mm, 5, 2000)?;
-        range("folds.wide_mm", f.wide_mm, 5, 2000)?;
-        range("folds.slant", f.slant, -3000, 3000)?;
-        range("folds.wander_mm", f.wander_mm, 0, 1000)?;
         range("folds.step_mm", f.step_mm, 1, 200)?;
         range("folds.depth", f.depth, 0, 5000)?;
         range("folds.most", f.most, 0, 900)?;
-        range("folds.open", f.open, 0, 1000)?;
-        range("folds.reach_mm", f.reach_mm, 1, 2000)?;
         let mat = |n: &String| self.materials.iter().any(|(m, _)| m == n);
-        if let Some(m) = f.mats.iter().find(|m| !mat(m)) {
-            return Err(format!("paint.folds.mats: no material `{m}`"));
+        let known = |field: &str, n: &String| {
+            if mat(n) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: no material `{n}`"))
+            }
+        };
+        let joint = |field: &str, n: &String| {
+            if self.joints.contains_key(n) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: no joint `{n}`"))
+            }
+        };
+        let node = |field: &str, n: &String| {
+            if NODES.contains(&n.as_str()) {
+                Ok(())
+            } else {
+                Err(format!("paint.{field}: `{n}` is no node of a figure"))
+            }
+        };
+        for m in &f.mats {
+            known("folds.mats", m)?;
         }
-        if let Some(j) = f.joints.iter().find(|j| !self.joints.contains_key(*j)) {
-            return Err(format!("paint.folds.joints: no joint `{j}`"));
+        for (i, g) in f.gathers.iter().enumerate() {
+            let at = |field: &str| format!("folds.gathers[{i}].{field}");
+            node(&at("node"), &g.node)?;
+            for j in [&g.from, &g.at, &g.to] {
+                joint(&at("at"), j)?;
+            }
+            if self.joints[&g.from] == self.joints[&g.to] {
+                return Err(format!("paint.{}: `{}` twice", at("to"), g.to));
+            }
+            for (n, v) in [
+                ("reach_mm", g.reach_mm),
+                ("wide_mm", g.wide_mm),
+                ("long_mm", g.long_mm),
+                ("fan_mm", g.fan_mm),
+            ] {
+                range(&at(n), v, 5, 2000)?;
+            }
+        }
+        node("folds.belt.node", &f.belt.node)?;
+        joint("folds.belt.at", &f.belt.at)?;
+        range("folds.belt.reach_mm", f.belt.reach_mm, 5, 2000)?;
+        range("folds.belt.wide_mm", f.belt.wide_mm, 5, 2000)?;
+        range("folds.belt.long_mm", f.belt.long_mm, 5, 2000)?;
+        let h = &pt.fingers;
+        known("fingers.mat", &h.mat)?;
+        for (hand, elbow) in &h.hands {
+            joint("fingers.hands", hand)?;
+            joint("fingers.hands", elbow)?;
+        }
+        range("fingers.reach_mm", h.reach_mm, 1, 400)?;
+        range("fingers.pitch_mm", h.pitch_mm, 4, 200)?;
+        range("fingers.line_mm", h.line_mm, 1, h.pitch_mm)?;
+        range("fingers.from_mm", h.from_mm, -200, 200)?;
+        range("fingers.knuckle_mm", h.knuckle_mm, 1, 200)?;
+        range("fingers.line", h.line, 0, 2000)?;
+        range("fingers.knuckle", h.knuckle, 0, 2000)?;
+        for (field, n) in std::iter::once(("texel.body", pt.texel.body))
+            .chain(pt.texel.of.iter().map(|(_, n)| ("texel.of", *n)))
+        {
+            range(field, i32::try_from(n).unwrap_or(0), 1, 8)?;
+        }
+        for (m, _) in &pt.texel.of {
+            known("texel.of", m)?;
+        }
+        for m in &pt.toned {
+            known("toned", m)?;
+            if m == TEAM {
+                return Err("paint.toned: the team colour has no tone".into());
+            }
         }
         for (i, m) in pt.marks.iter().enumerate() {
             let at = |field: &str| format!("marks[{i}].{field}");
-            if !mat(&m.mat) {
-                return Err(format!("paint.marks[{i}].mat: no material `{}`", m.mat));
-            }
-            if !self.joints.contains_key(&m.j) {
-                return Err(format!("paint.marks[{i}].j: no joint `{}`", m.j));
-            }
+            known(&at("mat"), &m.mat)?;
+            joint(&at("j"), &m.j)?;
             for r in m.r {
                 range(&at("r"), r, 1, 2000)?;
             }

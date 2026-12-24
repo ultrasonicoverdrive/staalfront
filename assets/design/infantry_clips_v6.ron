@@ -105,9 +105,9 @@
             lie: (at: (0, 66, 150), aim: (0, -80, -60)),
             fire: Some((ms: 400, keys: [
                 (at: 0, pose: ()),
-                (at: 100, ease: Out, pose: (pelvis: (-8, -8, 0), chest_turn: (0, 0, 10))),
-                (at: 166, ease: Out, pose: (pelvis: (-44, -46, 0), pelvis_turn: (0, -30, 40), chest_turn: (0, -90, 130), head_turn: (0, 20, 40), rifle: (-26, 0, 0), rifle_aim: (0, 24, 0))),
-                (at: 266, pose: (pelvis: (-26, -30, 0), pelvis_turn: (0, -14, 20), chest_turn: (0, -40, 40), rifle: (-12, 0, 0))),
+                (at: 100, ease: Out, pose: (pelvis: (-10, -8, 0), chest_turn: (0, 0, 14), rifle: (-10, 0, 0))),
+                (at: 166, ease: Out, pose: (pelvis: (-64, -50, 0), pelvis_turn: (0, -50, 60), chest_turn: (0, -170, 230), head_turn: (0, 40, 60), rifle: (-74, 16, 0), rifle_aim: (0, 92, 0))),
+                (at: 266, pose: (pelvis: (-38, -36, 0), pelvis_turn: (0, -24, 30), chest_turn: (0, -80, 90), rifle: (-34, 4, 0), rifle_aim: (0, 22, 0))),
                 (at: 400, pose: ()),
             ])),
         ),

@@ -211,6 +211,16 @@ pub fn hidden(level: &FlatLevel, t: &FlatTri, n: [i64; 3], cfg: &Config) -> bool
 
 type Key = (String, u8, i8);
 
+/// The name of a triangle's piece in its [`Key`]: the node, and with [`Config::split`] its material too.
+fn piece(level: &FlatLevel, t: &FlatTri, cfg: &Config) -> String {
+    let node = &level.nodes[t.node].name;
+    if cfg.split.is_some() {
+        format!("{node}#{}", t.mat.0)
+    } else {
+        node.clone()
+    }
+}
+
 /// The node of a bin's load (the ore of a harvester).
 pub const LOAD_NODE: &str = "load";
 
@@ -335,7 +345,7 @@ pub struct Chart {
     /// Size in texels, the gutter included.
     pub w: u32,
     pub h: u32,
-    /// How many times the atlas's texel this chart's texel is (1; the load of a bin takes `Config::load_texel`).
+    /// How many times the atlas's texel this chart's texel is (1; the load of a bin takes `Config::load_texel`, a man [`Config::split`]).
     pub coarse: i64,
 }
 
@@ -381,7 +391,7 @@ impl Atlas {
                     continue;
                 }
                 let (axis, sign) = dominant(n);
-                k.push(Some((level.nodes[t.node].name.clone(), axis, sign)));
+                k.push(Some((piece(level, t, cfg), axis, sign)));
                 u.push(t.v.map(|p| project(axis, sign, p)));
             }
             uv.push(u);
@@ -398,7 +408,16 @@ impl Atlas {
             }
         }
         let v0: Vec<[P; 3]> = levels[0].tris.iter().map(|t| t.v).collect();
-        let new_chart = |charts: &mut Vec<Chart>, key: &Key| -> usize {
+        // The texel of a chart, from any triangle of it.
+        let coarse = |key: &Key, t: &FlatTri| match &cfg.split {
+            Some(s) => {
+                let own = s.of.iter().find(|(m, _)| *m == t.mat.0);
+                own.map_or(s.texel, |(_, n)| *n)
+            }
+            None if key.0 == LOAD_NODE => i64::from(cfg.load_texel),
+            None => 1,
+        };
+        let new_chart = |charts: &mut Vec<Chart>, key: &Key, t: &FlatTri| -> usize {
             charts.push(Chart {
                 node: key.0.clone(),
                 axis: key.1,
@@ -408,11 +427,7 @@ impl Atlas {
                 y: 0,
                 w: 0,
                 h: 0,
-                coarse: if key.0 == LOAD_NODE {
-                    i64::from(cfg.load_texel)
-                } else {
-                    1
-                },
+                coarse: coarse(key, t),
             });
             charts.len() - 1
         };
@@ -420,7 +435,7 @@ impl Atlas {
         for (key, tris) in &buckets {
             let comps = components(tris, &uv[0], &v0);
             for members in layers(&comps, cfg) {
-                let c = new_chart(&mut charts, key);
+                let c = new_chart(&mut charts, key, &levels[0].tris[tris[0]]);
                 chart_range.entry(key.clone()).or_default().push(c);
                 for m in members {
                     for &t in &comps[m].tris {
@@ -460,7 +475,7 @@ impl Atlas {
             for (key, tris) in &missing {
                 let comps = components(tris, &uv[lod], &vl);
                 for members in layers(&comps, cfg) {
-                    let c = new_chart(&mut charts, key);
+                    let c = new_chart(&mut charts, key, &levels[lod].tris[tris[0]]);
                     for m in members {
                         for &t in &comps[m].tris {
                             chart_of[lod][t] = Some(c);

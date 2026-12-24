@@ -433,6 +433,16 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     pc.hidden_colour = cfg.sides.hidden_colour;
     pc.hide_inner_node = String::new();
     pc.hide_inner_z_mm = 0;
+    let named = |n: &str| {
+        let at = c.materials.iter().position(|(m, _)| m == n);
+        at.expect("checked when the file loads") as u8
+    };
+    let texel = &c.paint.texel;
+    pc.split = Some(paint::config::Split {
+        texel: texel.body,
+        of: texel.of.iter().map(|(m, n)| (named(m), *n)).collect(),
+    });
+    let toned: Vec<u8> = c.paint.toned.iter().map(|m| named(m)).collect();
     let levels: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
     let ao = AoScenes {
         scenes: levels
@@ -446,14 +456,19 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
             .collect(),
     };
     let low = c.paint.low;
-    let mats: Vec<Vec<u8>> = levels
+    let of: Vec<Vec<(String, u8)>> = levels
         .iter()
-        .map(|l| l.tris.iter().map(|t| t.mat.0).collect())
+        .map(|l| {
+            let tris = l.tris.iter();
+            tris.map(|t| (l.nodes[t.node].name.clone(), t.mat.0))
+                .collect()
+        })
         .collect();
     let drawn = marks::Marks::new(own, cfg.seed);
     let shade = |lod: usize, tri: usize, p: P| {
         let low = low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000;
-        low * drawn.gain(mats[lod][tri], p) / 1000
+        let (node, mat) = &of[lod][tri];
+        low * drawn.gain(node, *mat, p) / 1000
     };
     let Baked {
         atlas,
@@ -494,7 +509,15 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
                 at: skeleton.at[i],
             })
             .collect(),
-        influence: &|lod, _, t| hung[lod][&levels[lod].nodes[t.node].name][t.local],
+        influence: &|lod, _, t| {
+            let mut on = hung[lod][&levels[lod].nodes[t.node].name][t.local];
+            if toned.contains(&t.mat.0) {
+                for (joints, _) in &mut on {
+                    joints[3] = out::TONED;
+                }
+            }
+            on
+        },
         clips: moves.baked(&skeleton, own.tip(), own.muzzle.is_some()),
     };
     out::glb_bytes_skinned(&model.stem, &levels, &atlas, &png, crease, &skin)

@@ -370,6 +370,9 @@ pub struct Config {
     pub hide_inner_top_mm: Option<i32>,
     /// How many times coarser the texels of the node `load` are than the rest of the model: 1 to 4.
     pub load_texel: u32,
+    /// Set by the infantry alone ([`Split`]); `None` charts as before, byte for byte.
+    #[serde(skip)]
+    pub split: Option<Split>,
     /// Per faction and per kind of vehicle, see [`Config::for_model`].
     pub factions: Vec<FactionLook>,
     pub models: Vec<ModelRule>,
@@ -393,6 +396,16 @@ pub struct Config {
     /// [`Config::with_vehicle`], so every other model paints as before.
     #[serde(skip)]
     pub vehicle: Option<VehicleLayers>,
+}
+
+/// Charts of one material each (WP11.13b-1): the border between two materials is then the edge of a triangle, as sharp as
+/// the screen, and no longer a row of texels.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Split {
+    /// The texel of a chart, in units of the atlas's texel.
+    pub texel: i64,
+    /// The materials with a texel of their own.
+    pub of: Vec<(u8, i64)>,
 }
 
 fn within(name: &str, v: i64, lo: i64, hi: i64) -> Result<(), String> {

@@ -23,7 +23,10 @@
         (stem: "meridian_engineer", kit: "meridian", role: "engineer"),
         (stem: "veyran_engineer", kit: "veyran", role: "engineer"),
         (stem: "meridian_scout", kit: "meridian", role: "scout"),
-        (stem: "veyran_scout", kit: "veyran", role: "scout"),
+        // His cap is nearly the blue of the helmets, so what tells him from above is pale: cap, scarf and the roll at his belt.
+        (stem: "veyran_scout", kit: "veyran", role: "scout", palette: {
+            "hat": (186, 184, 172), "scarf": (206, 200, 184), "roll": (204, 198, 180),
+        }),
     ],
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
@@ -32,14 +35,14 @@
             "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
             "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
             "tube": (138, 132, 92), "bore": (30, 28, 26), "warhead": (92, 98, 66), "steel": (150, 150, 146),
-            "cable": (206, 180, 128), "tin": (196, 184, 148), "hat": (168, 152, 104),
+            "cable": (206, 180, 128), "tin": (196, 184, 148), "hat": (168, 152, 104), "scarf": (232, 216, 174),
         },
         "veyran": {
             "cloth": (146, 158, 174), "trousers": (108, 116, 130), "web": (66, 58, 54), "pack": (116, 104, 92),
             "roll": (130, 126, 120), "helmet": (84, 92, 108), "boots": (52, 48, 50), "leather": (82, 64, 54),
             "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (232, 226, 212),
             "tube": (74, 80, 84), "bore": (26, 26, 28), "warhead": (120, 116, 104), "steel": (142, 146, 150),
-            "cable": (188, 168, 128), "tin": (166, 168, 166), "hat": (96, 104, 122),
+            "cable": (188, 168, 128), "tin": (166, 168, 166), "hat": (96, 104, 122), "scarf": (66, 58, 54),
         },
     },
     // What makes a role of the man they all are: the groups of parts he `wears`, the `joints` that stand elsewhere for
@@ -82,7 +85,7 @@
         ("cloth", "sandbag"), ("trousers", "sandbag"), ("web", "sandbag"), ("pack", "sandbag"), ("roll", "sandbag"),
         ("helmet", "metal"), ("boots", "plain"), ("leather", "plain"), ("skin", "plain"), ("gun", "metal"),
         ("wood", "wood"), ("team", "team"), ("tube", "metal"), ("bore", "plain"), ("warhead", "metal"), ("steel", "metal"),
-        ("cable", "sandbag"), ("tin", "metal"), ("hat", "sandbag"),
+        ("cable", "sandbag"), ("tin", "metal"), ("hat", "sandbag"), ("scarf", "sandbag"),
     ],
     // The stance: knees bent, the left foot forward, leaning in, the rifle in the right shoulder and a little down.
     joints: {
@@ -184,9 +187,9 @@
             (j: "head", d: (0, -70, 0), r: (104, 84), lod: 0, mat: "skin"),
             (j: "head", d: (-6, 96, 0), r: (106, 92), lod: 1, mat: "skin"),
         ]),
-        (name: "nose", node: "head", bones: ["head"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 600, caps: (true, true), rings: [
-            (j: "head", d: (112, -50, 0), r: (20, 15), lod: 0, mat: "skin"),
-            (j: "head", d: (106, 10, 0), r: (12, 10), lod: 0, mat: "skin"),
+        (name: "nose", node: "head", bones: ["head"], sides: (3, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
+            (j: "head", d: (104, -50, 0), r: (34, 24), lod: 0, mat: "skin"),
+            (j: "head", d: (98, 6, 0), r: (18, 12), lod: 0, mat: "skin"),
         ]),
         (name: "chinstrap", node: "head", group: "helmet", bones: ["head"], sides: (10, 0, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
             (j: "head", d: (-35, -84, 0), r: (74, 82), lod: 0, mat: "leather"),
@@ -272,23 +275,23 @@
             (j: "guard", d: (-10, -150, 0), r: (32, 20), lod: 0, mat: "gun"),
         ]),
         // ---- The rocket trooper: the tube on his shoulder, two rounds up from the pack ----
-        (name: "tube", node: "arm_r", group: "launcher", bones: ["rifle"], sides: (12, 6, 3), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "tube", node: "arm_r", group: "launcher", bones: ["rifle"], sides: (10, 5, 3), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (false, false), mid_caps: (true, true), rings: [
             (j: "tube_back", d: (0, 0, 0), r: (104, 104), lod: 1, mat: "bore"),
             (j: "tube_back", d: (16, 0, 0), r: (112, 112), lod: 2, mat: "tube"),
-            (j: "tube_back", d: (130, 0, 0), r: (76, 76), lod: 1, mat: "tube"),
+            (j: "tube_back", d: (130, 0, 0), r: (76, 76), lod: 0, mat: "tube"),
             (j: "tube_back", d: (270, 0, 0), r: (76, 76), lod: 1, mat: "team"),
             (j: "tube_back", d: (400, 0, 0), r: (76, 76), lod: 1, mat: "tube"),
             (j: "tube_front", d: (0, 0, 0), r: (76, 76), lod: 2, mat: "bore"),
         ]),
-        (name: "shield_m", node: "arm_r", group: "launcher", only: Some("meridian"), bones: ["rifle"], sides: (12, 6, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+        (name: "shield_m", node: "arm_r", group: "launcher", only: Some("meridian"), bones: ["rifle"], sides: (10, 5, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "tube_front", d: (-120, 0, 0), r: (74, 74), lod: 1, mat: "tube"),
             (j: "tube_front", d: (-70, 0, 0), r: (160, 160), lod: 1, mat: "tube"),
             (j: "tube_front", d: (-58, 0, 0), r: (152, 152), lod: 0, mat: "tube"),
         ]),
-        (name: "warhead_v", node: "arm_r", group: "launcher", only: Some("veyran"), bones: ["rifle"], sides: (12, 6, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+        (name: "warhead_v", node: "arm_r", group: "launcher", only: Some("veyran"), bones: ["rifle"], sides: (10, 5, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "tube_front", d: (-4, 0, 0), r: (50, 50), lod: 0, mat: "steel"),
             (j: "tube_front", d: (40, 0, 0), r: (104, 104), lod: 1, mat: "warhead"),
-            (j: "tube_front", d: (130, 0, 0), r: (98, 98), lod: 1, mat: "warhead"),
+            (j: "tube_front", d: (130, 0, 0), r: (98, 98), lod: 0, mat: "warhead"),
             (j: "tube_front", d: (240, 0, 0), r: (34, 34), lod: 1, mat: "steel"),
             (j: "tube_front", d: (268, 0, 0), r: (20, 20), lod: 0, mat: "steel"),
         ]),
@@ -304,12 +307,12 @@
             (j: "grip", d: (152, -60, -12), r: (20, 18), lod: 0, mat: "wood"),
             (j: "grip", d: (150, -180, -30), r: (20, 18), lod: 0, mat: "wood"),
         ]),
-        (name: "round_a", node: "torso", group: "rounds", bones: ["chest"], sides: (8, 4, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+        (name: "round_a", node: "torso", group: "rounds", bones: ["chest"], sides: (8, 3, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "back", d: (-20, 100, -10), r: (50, 50), lod: 1, mat: "warhead"),
             (j: "back", d: (-20, 265, -10), r: (50, 50), lod: 0, mat: "steel"),
             (j: "back", d: (-20, 350, -10), r: (22, 22), lod: 1, mat: "steel"),
         ]),
-        (name: "round_b", node: "torso", group: "rounds", bones: ["chest"], sides: (8, 4, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+        (name: "round_b", node: "torso", group: "rounds", bones: ["chest"], sides: (8, 3, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "back", d: (-20, 100, -118), r: (50, 50), lod: 1, mat: "warhead"),
             (j: "back", d: (-20, 235, -118), r: (50, 50), lod: 0, mat: "steel"),
             (j: "back", d: (-20, 320, -118), r: (22, 22), lod: 1, mat: "steel"),
@@ -323,7 +326,7 @@
             (j: "back", d: (-120, 190, 164), r: (150, 150), lod: 0, mat: "wood"),
             (j: "back", d: (-120, 190, 190), r: (150, 150), lod: 1, mat: "team"),
         ]),
-        (name: "case", node: "arm_r", group: "case", bones: ["rifle"], sides: (4, 4, 4), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "case", node: "arm_r", group: "case", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (true, true), rings: [
             (j: "grip", d: (-205, -148, 0), r: (108, 78), lod: 2, mat: "tin"),
             (j: "grip", d: (205, -148, 0), r: (108, 78), lod: 2, mat: "tin"),
         ]),
@@ -340,7 +343,7 @@
             (j: "back", d: (0, 60, -168), r: (15, 13), lod: 0, mat: "wood"),
         ]),
         // ---- The scout: a hat, a pistol, field glasses, a satchel and a rolled sheet at the belt ----
-        (name: "hat_m", node: "head", group: "hat", only: Some("meridian"), bones: ["head"], sides: (16, 8, 5), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "hat_m", node: "head", group: "hat", only: Some("meridian"), bones: ["head"], sides: (16, 8, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
             (j: "head", d: (0, 8, 0), r: (212, 206), lod: 2, mat: "hat"),
             (j: "head", d: (-13, 56, 0), r: (136, 118), lod: 1, mat: "team"),
             (j: "head", d: (-23, 104, 0), r: (130, 112), lod: 1, mat: "hat"),
@@ -359,9 +362,9 @@
             (j: "head", d: (182, 28, 0), r: (9, 72), lod: 1, mat: "leather"),
         ]),
         (name: "scarf", node: "torso", group: "hat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
-            (j: "neck", d: (-14, -40, 0), r: (124, 146), lod: 1, mat: "web"),
-            (j: "neck", d: (-4, 20, 0), r: (112, 118), lod: 0, mat: "web"),
-            (j: "neck", d: (0, 56, 0), r: (84, 84), lod: 1, mat: "web"),
+            (j: "neck", d: (-14, -40, 0), r: (124, 146), lod: 1, mat: "scarf"),
+            (j: "neck", d: (-4, 20, 0), r: (112, 118), lod: 0, mat: "scarf"),
+            (j: "neck", d: (0, 56, 0), r: (84, 84), lod: 1, mat: "scarf"),
         ]),
         (name: "glass_l", node: "torso", group: "hat", bones: ["chest"], sides: (8, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, true), rings: [
             (j: "chest", d: (178, -50, -40), r: (38, 38), lod: 0, mat: "gun"),
@@ -391,9 +394,9 @@
         ]),
     ],
     paint: (
-        side: 256,
+        side: 512,
         // The team mask is carried this many texels into the gaps, so the small mips of the start zoom keep it.
-        mask_steps: 8,
+        mask_steps: 12,
         crease_cos_permille: 250,
         ao_reach_mm: 260,
         ao_offset_mm: 12,
@@ -402,35 +405,59 @@
         low: (ground: 880, to_mm: 1000),
         team: (
             strength: 900, carrier: (212, 202, 184), carrier_mix: 400,
-            dirt_cell_mm: 120, dirt_depth: 150, streak_cell_mm: 30, streak_len_mm: 200, streak_depth: 200,
-            fade_cell_mm: 140, fade_from: 420, fade_depth: 50, chip_cell_mm: 26, chip_from: 880,
-            edge_mm: 6, edge_jitter_mm: 6,
+            dirt_cell_mm: 120, dirt_depth: 110, streak_cell_mm: 30, streak_len_mm: 200, streak_depth: 120,
+            fade_cell_mm: 140, fade_from: 420, fade_depth: 50, chip_cell_mm: 26, chip_from: 1000,
+            // No worn edge: it let the pale undercoat through, and that is what the white specks round the bands were.
+            edge_mm: 0, edge_jitter_mm: 0,
         ),
-        cloth: (weave_mm: 9, weave_depth: 90, fold_cell: 210, fold_width: 90, fold_depth: 170, tone_cell: 110,
-                tone_depth: 260, dirt_mm: 420, dirt_colour: (108, 100, 82), dirt_depth: 380),
-        plain: (cell: 60, depth: 200),
+        cloth: (weave_mm: 16, weave_depth: 50, fold_cell: 210, fold_width: 90, fold_depth: 0, tone_cell: 260,
+                tone_depth: 90, dirt_mm: 420, dirt_colour: (108, 100, 82), dirt_depth: 380),
+        plain: (cell: 60, depth: 80),
         metal: (cell: 60, depth: 240, streak_cell: 30, streak_len: 200, streak_depth: 300),
         wood: (grain_long: 500, grain_short: 18, grain_width: 130, grain_depth: 260, tone_cell: 200, tone_depth: 260,
                grey: (150, 140, 120), grey_depth: 250),
-        // Folds: slopes of a noise `long_mm` across and `wide_mm` up and down, climbing `slant` thousandths and wandering
-        // `wander_mm`, measured over `step_mm`; light above and dark below, at their full
-        // `depth` round the joints named (within `reach_mm`) and at `open` thousandths of it elsewhere.
+        // A chart for every material, so a border between two is as sharp as the screen; the skin has the finer texels.
+        texel: (body: 2, of: [("skin", 1)]),
+        // What the tone of a man (`tones` of assets/config/anim_look.ron) makes lighter or darker.
+        toned: ["cloth", "trousers", "web", "pack", "roll", "hat", "scarf"],
+        // Folds: few, soft, along the pull of the cloth. At a bend they run across the limb and fan out from its inside,
+        // `reach_mm` along it; under and over the belt they hang down. Light on the side that looks up, dark below.
         folds: (
-            mats: ["cloth", "trousers", "roll", "hat", "pack"], long_mm: 200, wide_mm: 74, slant: 650, wander_mm: 70, step_mm: 10,
-            depth: 1700, most: 330,
-            open: 450, reach_mm: 260, joints: ["knee_l", "knee_r", "ankle_l", "ankle_r", "elbow_l", "elbow_r", "waist", "pelvis"],
+            mats: ["cloth", "trousers"], depth: 1500, most: 300, step_mm: 16,
+            gathers: [
+                (node: "arm_l", from: "shoulder_l", at: "elbow_l", to: "hand_l", reach_mm: 210, wide_mm: 80, long_mm: 220, fan_mm: 90),
+                (node: "arm_r", from: "shoulder_r", at: "elbow_r", to: "hand_r", reach_mm: 210, wide_mm: 80, long_mm: 220, fan_mm: 90),
+                (node: "leg_l", from: "hip_l", at: "knee_l", to: "ankle_l", reach_mm: 230, wide_mm: 95, long_mm: 220, fan_mm: 90),
+                (node: "leg_r", from: "hip_r", at: "knee_r", to: "ankle_r", reach_mm: 230, wide_mm: 95, long_mm: 220, fan_mm: 90),
+                (node: "leg_l", from: "knee_l", at: "ankle_l", to: "hip_l", reach_mm: 240, wide_mm: 80, long_mm: 220, fan_mm: 90),
+                (node: "leg_r", from: "knee_r", at: "ankle_r", to: "hip_r", reach_mm: 240, wide_mm: 80, long_mm: 220, fan_mm: 90),
+            ],
+            belt: (node: "torso", at: "waist", reach_mm: 230, wide_mm: 75, long_mm: 420),
+        ),
+        // The fingers of a closed hand: lines across what he holds, from the knuckles on.
+        fingers: (
+            mat: "skin", hands: [("hand_l", "elbow_l"), ("hand_r", "elbow_r")], reach_mm: 110, pitch_mm: 25, line_mm: 6,
+            from_mm: -24, knuckle_mm: 16, line: 520, knuckle: 1130,
         ),
         // Marks: the paint of `mat` within `r` of joint `j` plus `d` times `gain` (thousandths), fading from `soft` of the
         // radius outward; `both` paints it on his other side too.
         marks: [
             // The face: hair at the back and sides, the shadow of the helmet, brow, eyes, cheeks, mouth, chin.
             (mat: "skin", j: "head", d: (-110, 10, 0), r: (120, 130, 150), gain: 360, soft: 800),
-            (mat: "skin", j: "head", d: (60, 84, 0), r: (150, 62, 140), gain: 560, soft: 200),
-            (mat: "skin", j: "head", d: (105, 13, 44), r: (60, 11, 34), gain: 300, soft: 500, both: true),
-            (mat: "skin", j: "head", d: (105, -14, 44), r: (60, 15, 24), gain: 130, soft: 500, both: true),
-            (mat: "skin", j: "head", d: (105, -44, 0), r: (60, 22, 90), gain: 1140, soft: 200),
-            (mat: "skin", j: "head", d: (105, -78, 0), r: (60, 8, 34), gain: 480, soft: 400),
-            (mat: "skin", j: "head", d: (40, -112, 0), r: (130, 34, 90), gain: 680, soft: 300),
+            (mat: "skin", j: "head", d: (60, 84, 0), r: (150, 62, 140), gain: 600, soft: 200),
+            (mat: "skin", j: "head", d: (105, 14, 44), r: (60, 8, 30), gain: 330, soft: 700, both: true),
+            // An eye: its socket, the white, the dark of it.
+            (mat: "skin", j: "head", d: (105, -10, 42), r: (60, 18, 30), gain: 780, soft: 400, both: true),
+            (mat: "skin", j: "head", d: (105, -11, 43), r: (60, 9, 19), gain: 1550, soft: 750, both: true),
+            (mat: "skin", j: "head", d: (105, -11, 41), r: (60, 10, 8), gain: 160, soft: 700, both: true),
+            // The nose: light down its ridge, dark under it.
+            (mat: "skin", j: "head", d: (134, -20, 0), r: (18, 44, 9), gain: 1160, soft: 300),
+            (mat: "skin", j: "head", d: (112, -56, 0), r: (50, 9, 28), gain: 640, soft: 300),
+            (mat: "skin", j: "head", d: (95, -44, 58), r: (50, 24, 24), gain: 1100, soft: 200, both: true),
+            // The mouth: the line, the light on the lower lip.
+            (mat: "skin", j: "head", d: (105, -76, 0), r: (70, 6, 30), gain: 380, soft: 700),
+            (mat: "skin", j: "head", d: (105, -86, 0), r: (70, 7, 22), gain: 1130, soft: 300),
+            (mat: "skin", j: "head", d: (40, -116, 0), r: (130, 26, 90), gain: 700, soft: 300),
             // The pack: the lid, two straps down its back, their buckles, the seams.
             (mat: "pack", j: "back", d: (0, 62, 0), r: (200, 9, 220), gain: 560, soft: 500),
             (mat: "pack", j: "back", d: (-90, -40, 70), r: (40, 260, 15), gain: 580, soft: 700, both: true),
