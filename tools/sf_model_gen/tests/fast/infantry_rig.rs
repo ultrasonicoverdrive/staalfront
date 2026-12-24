@@ -81,6 +81,40 @@ fn squad() -> Vec<Man> {
     men().into_iter().zip(LOADED.iter()).map(own).collect()
 }
 
+/// The limits of the fall and the shot that a man needs wider than the riflemen, because of what he holds. A man who is not
+/// named has those of WP11.13c. Each is a little over what he measures (the tests print it).
+struct Room {
+    /// The most a bone turns from one frame of `fire` to the next, degrees.
+    fire_turn: f64,
+    /// The lowest point of the fall, metres.
+    lowest: f32,
+    /// How high the middle of what he held lies at the end, metres.
+    held: f32,
+    /// The share of open ends in the fall at level 0, per mille.
+    open: f64,
+    /// How far the box of all poses goes to his right, metres.
+    right: f32,
+}
+
+fn room(stem: &str) -> Room {
+    let mut r = Room {
+        fire_turn: 15.0,
+        lowest: -0.035,
+        held: 0.12,
+        open: 1.0,
+        right: 0.8,
+    };
+    match stem {
+        // MEASURE(phase 2): every number below, from the printed lines.
+        "meridian_rocket_trooper" => (r.fire_turn, r.lowest, r.held) = (23.0, -0.042, 0.15),
+        "veyran_rocket_trooper" => (r.fire_turn, r.held) = (23.0, 0.15),
+        "meridian_engineer" | "veyran_engineer" => r.held = 0.15,
+        "meridian_scout" | "veyran_scout" => r.fire_turn = 24.0,
+        _ => {}
+    }
+    r
+}
+
 /// Every man with every clip he has.
 fn each_clip(squad: &[Man]) -> impl Iterator<Item = (&Man, usize)> {
     squad.iter().flat_map(|man| {
@@ -293,8 +327,8 @@ fn a_skinned_mesh_on_a_node_off_the_origin_is_refused() {
 /// No open end shows in a clip either: a limb that swings or a man who lies turns ends to the camera that the stance
 /// hides. The posed triangles of every third frame, at the three levels, from the pitch of the game and eight headings;
 /// the share of cells whose nearest surface is a back face (the measure of
-/// `infantry::no_open_end_shows_to_the_game_camera`). Standing, jogging and firing the limit is 1 per mille at level 0 (2 in the fall, where the
-/// Veyran neck skirt lifts), 2 at level 1 (the hip tops), 3 at level 2.
+/// `infantry::no_open_end_shows_to_the_game_camera`). Standing, jogging and firing the limit is 1 per mille at level 0 (in the fall that of
+/// [`room`]), 2 at level 1 (the hip tops), 3 at level 2.
 /// The dead man shows the neck skirt of the Veyran helmet from inside at level 1 (6.5 per mille), and at level 2 the open
 /// foot of the jacket, the pack and the legs (63): there is no triangle left to close them, and a man is under 12 pixels
 /// tall there.
@@ -340,7 +374,7 @@ fn no_open_end_shows_in_any_clip() {
                 );
                 let most = match (lod, clip == DIE) {
                     (0, false) => 1.0,
-                    (0, true) => 2.0,
+                    (0, true) => room(&m.name).open,
                     (1, false) => 2.0,
                     (1, true) => 8.0,
                     (_, false) => 3.0,
@@ -461,29 +495,37 @@ fn the_walk_is_planted_at_the_units_speed() {
         assert!((walk.speed() - own).abs() < 1e-3, "{}: {own}", f.stem);
         let frames = moves.frames(WALK) as u32;
         let b = baked(m);
-        // The left foot lands half a cycle later. In a cycle of an odd number of frames that is between two of them: its
-        // slide is that of the right one, and only its lift is looked at.
-        let even = frames.is_multiple_of(2);
-        for (ankle, lands, whole) in [("ankle_r", 0, true), ("ankle_l", frames / 2, even)] {
+        // The left foot lands half a cycle later: in a cycle of an odd number of frames between two of them, so it is on
+        // the ground from the first frame after that. Both are followed in quarters of a frame, mixed as the shader does.
+        for (ankle, lands) in [("ankle_r", 0.0), ("ankle_l", f64::from(frames) / 2.0)] {
             let at = s.at[bone(ankle)];
             let tip = [at[0] + walk.toe_mm, 0, at[2]];
             let mut first: Option<Vec3> = None;
             let mut on_ground = 0;
-            for i in 0..frames {
-                if !whole || f64::from(i) / f64::from(frames) > f64::from(walk.stance) / 1000.0 {
-                    break;
-                }
-                let t = i as f32 / FPS as f32;
-                let p = carried(b, WALK, (lands + i) % frames, ankle, tip)
-                    + Vec3::X * walk.speed() as f32 * t;
+            let boot = SkinVertex {
+                joints: [bone(ankle) as u8, 0, 0, 0],
+                weights: [255, 0, 0, 0],
+            };
+            let from = lands.ceil();
+            // A cycle and the phase in it at which the boot leaves the ground, in frames.
+            let until = lands + f64::from(frames) * f64::from(walk.stance) / 1000.0;
+            let (mut most, mut quarter) = (0.0f32, 0u32);
+            // The last whole frame on the ground; a hair of room, because the phase is a division.
+            while from + f64::from(quarter) / 4.0 <= (until + 1e-6).floor() {
+                let pos = from + f64::from(quarter) / 4.0;
+                let mut at = row(b, WALK, 0);
+                at.pos = (pos % f64::from(frames)) as f32;
+                let p = skin_point(b, &boot, tip.map(|v| v as f32 / 1000.0), at)
+                    + Vec3::X * walk.speed() as f32 * (pos / f64::from(FPS)) as f32;
                 let slide = p.distance(*first.get_or_insert(p));
-                assert!(slide < 0.001, "{} {ankle} frame {i}: {slide}", m.name);
-                assert!(p.y.abs() < 0.001, "{} {ankle} frame {i}: {p}", m.name);
-                on_ground += 1;
+                assert!(slide < 0.001, "{} {ankle} at {pos}: {slide}", m.name);
+                assert!(p.y.abs() < 0.001, "{} {ankle} at {pos}: {p}", m.name);
+                most = most.max(slide);
+                on_ground += u32::from(quarter.is_multiple_of(4));
+                quarter += 1;
             }
-            if whole {
-                assert_eq!(on_ground, planted, "{}: frames on the ground", f.stem);
-            }
+            println!("{} {ankle}: slides {most:.5} m at most", m.name);
+            assert_eq!(on_ground, planted, "{} {ankle}: on the ground", f.stem);
             // And in the air it is lifted.
             let top = (0..frames)
                 .map(|i| carried(b, WALK, i, ankle, at).y)
@@ -560,8 +602,9 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
             }
         }
         println!("{}: lowest point per clip {lowest:?}", m.name);
-        // Half a pixel of the start zoom, in the fall only; the man who stands does not sink.
-        assert!(lowest[DIE] > -0.045, "{lowest:?}");
+        // Under a pixel of the start zoom (50 mm), in the fall only; the man who stands does not sink.
+        let room = room(&m.name);
+        assert!(lowest[DIE] > room.lowest, "{}: {lowest:?}", m.name);
         for clip in [IDLE, WALK, FIRE] {
             assert!(lowest[clip] > -0.012, "{}: {lowest:?}", NAMES[clip]);
         }
@@ -580,9 +623,8 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
         assert!(touching > 50, "{touching} vertices on the ground");
         // The rifle lies too.
         let rifle = carried(b, DIE, clip_at(b, DIE).frames, "rifle", c.tip());
-        // The tube and the case are as thick as they are: 0.15 m from the middle to the ground at most.
         println!("{}: what he held lies at {rifle}", m.name);
-        assert!(rifle.y < 0.15, "{}: {rifle}", m.name);
+        assert!(rifle.y < room.held, "{}: {rifle}", m.name);
     }
 }
 
@@ -698,7 +740,7 @@ fn the_clips_fit_the_engine_and_checker_limits() {
 fn every_clip_is_finite_and_no_bone_flips() {
     let squad = squad();
     for (Man { f, c, s, moves, .. }, clip) in each_clip(&squad) {
-        let most = [5.0, 45.0, 25.0, 60.0][clip];
+        let most = [5.0, 45.0, room(&f.stem).fire_turn, 60.0][clip];
         let mut worst = (0.0f64, String::new());
         let mut before: Option<Vec<[f64; 4]>> = None;
         for i in 0..=moves.frames(clip) {
@@ -745,7 +787,12 @@ fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
         println!("{}: the stance alone {:.3} m", m.name, a.distance(b));
         assert!((bounds.rest_min - a).length() < 1e-4 && (bounds.rest_max - b).length() < 1e-4);
         assert!(bounds.rest_diameter() < 2.6, "{}", bounds.rest_diameter());
-        assert!(lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < 0.9);
+        let right = room(&m.name).right;
+        assert!(
+            lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < right,
+            "{}: {lo} to {hi}",
+            m.name
+        );
         // And it holds what it should: every vertex of every frame.
         for clip in clips_of(baked(m)) {
             for i in 0..=clip_at(baked(m), clip).frames {

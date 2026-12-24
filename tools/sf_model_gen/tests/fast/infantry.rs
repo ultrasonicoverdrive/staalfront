@@ -156,7 +156,6 @@ fn the_rifleman_has_these_measures() {
     // The muzzle is a joint by name, not a second copy of its numbers; an engineer has none.
     let muzzles: Vec<(Option<String>, Option<P>)> = men()
         .into_iter()
-        .take(4)
         .map(|(_, c)| (c.muzzle.clone(), c.muzzle_at()))
         .collect();
     let at = |j: &str, p: P| (Some(j.to_owned()), Some(p));
@@ -166,6 +165,11 @@ fn the_rifleman_has_these_measures() {
             (None, None),
             at("tip", [980, 1165, 45]),
             at("tube_front", [690, 1505, 250]),
+            at("tip", [850, 1372, 92]),
+            (None, None),
+            at("tip", [980, 1165, 45]),
+            // At the tip of the warhead, which stands 268 mm out of the tube.
+            at("warhead_tip", [958, 1505, 250]),
             at("tip", [850, 1372, 92]),
         ]
     );
@@ -526,7 +530,16 @@ fn a_far_cap_has_the_material_of_the_end_ring() {
     }
 }
 
-/// Every armed man has a `muzzle` where the thing he holds ends, at every level; an engineer has none.
+/// Everything that rides on the bone `rifle` alone, at a level: the weapon with all that sticks out of it.
+fn weapon(c: &Config, lod: u8) -> Vec<Tri> {
+    let on_it = |p: &&sf_model_gen::v6::infantry::config::Part| p.bones == ["rifle"];
+    let parts = c.parts.iter().filter(on_it);
+    parts.flat_map(|p| loft(c, p, Lod(lod)).tris).collect()
+}
+
+/// Every armed man has a `muzzle` where his weapon ends, whatever part of it ends there, at every level; an engineer has
+/// none. The Veyran warhead loses its last ring at level 1 and is gone at level 2, where the man is under 12 pixels: there
+/// the anchor stands that far before what is drawn, never inside it.
 #[test]
 fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
     for (m, (f, c)) in models().iter().zip(men()) {
@@ -537,15 +550,24 @@ fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
             };
             let at = anchor.at;
             assert_eq!(Some(at), c.muzzle_at());
-            let mesh = part_of(&c, held(&f), lod as u8);
+            let mesh = weapon(&c, lod as u8);
             let tip = bounds(&mesh).1[0];
-            assert!((at[0] - tip).abs() <= 10, "{} L{lod}: {at:?}", m.stem);
+            let ahead = match (m.stem.as_str(), lod) {
+                ("veyran_rocket_trooper", 1) => 28,
+                ("veyran_rocket_trooper", 2) => 268,
+                _ => 0,
+            };
+            assert!(
+                (at[0] - tip - ahead).abs() <= 10,
+                "{} L{lod}: {at:?}, the weapon ends at {tip}",
+                m.stem
+            );
             // The front end of the barrel lies round it: a tube is wider than a rifle.
             let wide = if f.role == "rocket_trooper" { 90 } else { 40 };
             let near: Vec<P> = mesh
                 .iter()
                 .flat_map(|t| t.v)
-                .filter(|p| (p[0] - at[0]).abs() < 20)
+                .filter(|p| (p[0] - tip).abs() < 20)
                 .collect();
             assert!(near.len() >= 3);
             for p in near {
@@ -784,6 +806,16 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "muzzle: Some(\"tip\")",
             "muzzle: Some(\"nozzle\")",
             "roles.rifleman.muzzle: no joint `nozzle`",
+        ),
+        (
+            "muzzle: Some(\"warhead_tip\")",
+            "muzzle: Some(\"fuse\")",
+            "figures.veyran_rocket_trooper.muzzle: no joint `fuse`",
+        ),
+        (
+            "role: \"engineer\"),",
+            "role: \"engineer\", muzzle: Some(\"tip\")),",
+            "figures.meridian_engineer.muzzle: the role `engineer` has no weapon",
         ),
         ("\"tip\": (980,", "\"tip\": (9800,", "joints.tip"),
         // The part.
@@ -1036,7 +1068,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("soft: 800", "soft: 1000", "paint.marks[0].soft = 1000"),
     ];
     // The number of cases the documents state: these rows and the three written out below.
-    assert_eq!(rows.len() + 3, 73);
+    assert_eq!(rows.len() + 3, 75);
     for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);

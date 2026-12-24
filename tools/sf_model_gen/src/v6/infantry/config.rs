@@ -27,6 +27,9 @@ pub struct Figure {
     /// The palette of the kit with what this figure has otherwise; filled up when the file is read.
     #[serde(default)]
     pub palette: BTreeMap<String, [u8; 3]>,
+    /// The joint his shot leaves from, when his weapon ends elsewhere than that of his role ([`Role::muzzle`]).
+    #[serde(default)]
+    pub muzzle: Option<String>,
 }
 
 /// Where a role holds a hand: the place of the hand, mm, and the push that turns the elbow (as `elbow_l` of a clip).
@@ -252,7 +255,7 @@ pub struct Config {
     pub bones: Vec<super::rig::Bone>,
     /// How far on either side of a joint the skin is shared by the two bones that meet there.
     pub blend_mm: i32,
-    /// The joint the shot leaves the weapon at, from the role ([`Config::resolved`]).
+    /// The joint the shot leaves the weapon at, from the figure or its role ([`Config::resolved`]).
     #[serde(skip)]
     pub muzzle: Option<String>,
     /// [`super::rig::Skeleton::base`] of the file this was resolved from.
@@ -357,6 +360,20 @@ impl Config {
                 return Err(format!("roles.{name}.muzzle: no joint `{m}`"));
             }
         }
+        for f in &self.figures {
+            let (Some(m), Some(r)) = (&f.muzzle, self.roles.get(&f.role)) else {
+                continue;
+            };
+            if r.muzzle.is_none() {
+                return Err(format!(
+                    "figures.{}.muzzle: the role `{}` has no weapon",
+                    f.stem, f.role
+                ));
+            }
+            if !r.joints.contains_key(m) && !self.joints.contains_key(m) {
+                return Err(format!("figures.{}.muzzle: no joint `{m}`", f.stem));
+            }
+        }
         Ok(())
     }
 
@@ -378,7 +395,7 @@ impl Config {
         });
         c.joints
             .extend(role.joints.iter().map(|(k, v)| (k.clone(), *v)));
-        c.muzzle = role.muzzle.clone();
+        c.muzzle = f.muzzle.clone().or_else(|| role.muzzle.clone());
         super::rig::hold(&mut c, self, role);
         Ok(c)
     }
