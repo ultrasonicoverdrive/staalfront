@@ -10,6 +10,9 @@
 //! * **Stage.** A standing prop is drawn as the damage stage its hit points are in (`damage.ron`, the thresholds
 //!   structures use), with the stage model when the art has one; a fallen prop as what it left, along the
 //!   direction it fell in.
+//! * **Place.** A tree or a rock stands a little off the middle of its cell and is a little smaller or larger than its
+//!   model (WP11.14g, `loose` in `prop_looks.ron`), fixed by its cell; what it leaves, its dust and its smoke go
+//!   along. The cell a click finds it by is the simulation's.
 //! * **Ids.** A prop's motion has the id `(PROP_SLOT_BASE + index, PROP_GENERATION)`: a slot no entity can have, so
 //!   a pick of a prop names no entity (a force-fire order of a later WP reads the index out of it with
 //!   [`prop_index_of`]).
@@ -26,7 +29,7 @@ use sf_sim::{Cell, Visibility};
 use crate::looks::{Looks, PROP_COLOUR_BASE, PROP_GENERATION, PROP_SLOT_BASE};
 use crate::prop_events::PropEvent;
 use crate::prop_fx::{Burning, Fall, FallStyle, PropFx};
-use crate::prop_looks::{PropLooks, PropPiece};
+use crate::prop_looks::{Loose, PropLooks, PropPiece};
 use crate::sim_snapshot::SimSnapshot;
 
 /// The facing steps one fall direction is: a full turn of 256 steps over [`FALL_STEPS`] directions.
@@ -51,11 +54,15 @@ pub enum Seen {
 }
 
 /// A prop as the sim reports it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 struct Row {
     kind: u16,
     cell: Cell,
     footprint: (u8, u8),
+    /// Where it is drawn, in cells ([`place_of`]).
+    at: Vec2,
+    /// Its size, times that of its model.
+    size: f32,
     facing: u8,
     hp: u32,
     max_hp: u32,
@@ -73,12 +80,12 @@ struct Anim {
     fall: &'static Fall,
 }
 
-/// A prop that has landed: the dust the picture raises at its middle (taken with [`PropBook::take_impacts`]).
+/// A prop that has landed: the dust the picture raises where it stood (taken with [`PropBook::take_impacts`]).
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Impact {
     /// The prop's index.
     pub index: u32,
-    /// The middle of its footprint, in cells.
+    /// Where it is drawn, in cells.
     pub at: Vec2,
     /// Dust puffs.
     pub count: u32,
@@ -100,7 +107,7 @@ pub enum Smoke {
 pub struct SmokeSource {
     /// The prop's index.
     pub index: u32,
-    /// The middle of its footprint, in cells.
+    /// Where it is drawn, in cells.
     pub at: Vec2,
     /// The longer side of its footprint, cells.
     pub length_cells: u8,
@@ -192,12 +199,24 @@ impl PropBook {
                     sf_data::props::Durability::Indestructible => 0,
                 })
         };
+        let mut loose = vec![None; max_kind + 1];
+        for d in &defs.props {
+            loose[usize::from(d.kind)] = looks.look_of(&d.id).and_then(|l| l.loose);
+        }
         self.rows = table
             .iter()
-            .map(|v| Row {
+            .map(|v| {
+                (
+                    v,
+                    place_of(v, loose.get(usize::from(v.kind)).copied().flatten()),
+                )
+            })
+            .map(|(v, (at, size))| Row {
                 kind: v.kind,
                 cell: v.cell,
                 footprint: v.footprint,
+                at,
+                size,
                 facing: v.facing.raw(),
                 hp: v.hp,
                 max_hp: max_hp_of(v.kind),
@@ -358,7 +377,7 @@ impl PropBook {
             };
             Some(SmokeSource {
                 index: i,
-                at: centre_of(row),
+                at: row.at,
                 length_cells: row.footprint.0.max(row.footprint.1),
                 smoke,
             })
@@ -416,7 +435,7 @@ impl PropBook {
             if self.visible[i] && a.fall.dust_count > 0 {
                 self.impacts.push(Impact {
                     index: i as u32,
-                    at: centre_of(&self.rows[i]),
+                    at: self.rows[i].at,
                     count: a.fall.dust_count,
                     radius_m: a.fall.dust_radius_m,
                 });
@@ -484,12 +503,21 @@ impl PropBook {
     }
 }
 
-/// The middle of the footprint of `row`, in cells.
-fn centre_of(row: &Row) -> Vec2 {
-    Vec2::new(
-        Fx::from_ratio(i64::from(row.cell.x) * 2 + i64::from(row.footprint.0), 2),
-        Fx::from_ratio(i64::from(row.cell.y) * 2 + i64::from(row.footprint.1), 2),
-    )
+/// Where the prop `v` is drawn, in cells, and its size times that of its model: the middle of its footprint at 1, or off
+/// it by what `loose` gives its cell.
+fn place_of(v: &PropView, loose: Option<Loose>) -> (Vec2, f32) {
+    let ((dx, dy), size) = loose.map_or(((0, 0), 1000), |l| l.of(v.cell.x, v.cell.y));
+    let along = |cell: u32, cells: u8, off: i32| {
+        Fx::from_ratio(
+            i64::from(cell) * 2000 + i64::from(cells) * 1000 + i64::from(off) * 2,
+            2000,
+        )
+    };
+    let at = Vec2::new(
+        along(v.cell.x, v.footprint.0, dx),
+        along(v.cell.y, v.footprint.1, dy),
+    );
+    (at, size as f32 / 1000.0)
 }
 
 /// A fall being watched, as `prop_motion` draws it: the stage the prop stood in, whether it tips toward the way it
@@ -556,13 +584,13 @@ fn prop_motion(
     let shape = roster
         .prop_shape(row.kind, piece)
         .or_else(|| roster.prop_shape(row.kind, PropPiece::Standing))?;
-    let at = centre_of(row);
     let facing = Facing::new(facing);
     let (prev, now) = watched.map_or((FallPose::default(), FallPose::default()), |w| {
         (w.prev, w.now)
     });
     Some(
-        Motion::from_fixed(shape, colour, at, at, facing, facing)
+        Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
+            .with_size(row.size)
             .with_fall(prev, now)
             .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
             // A prop is as big as a structure at every zoom, casts no contact shadow and is no strategic symbol.

@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 use sf_data::props::PropDefs;
+use sf_render::decal::mix_bits;
 
 /// The text of `assets/config/prop_looks.ron`, compiled in.
 pub const EMBEDDED_PROP_LOOKS: &str = include_str!("../../../assets/config/prop_looks.ron");
@@ -59,6 +60,31 @@ pub struct Look {
     pub natural_size: bool,
 }
 
+/// How the props of a kind differ from each other (WP11.14g): each stands beside the middle of its cell and is a
+/// little smaller or larger than its model, both fixed by its cell. The cell itself stays what the simulation says.
+#[derive(Copy, Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Loose {
+    /// The most it stands off the middle along x and along y, per mille of a cell.
+    pub offset: u32,
+    /// The smallest and the largest size, per mille of the model.
+    pub size: (u32, u32),
+}
+
+impl Loose {
+    /// The most `offset` may be: the foot stays well inside the cell.
+    pub const MAX_OFFSET: u32 = 400;
+
+    /// Where the prop whose cell is `(x, y)` stands, in per mille of a cell off the middle, and its size in per mille.
+    pub fn of(&self, x: u32, y: u32) -> ((i32, i32), u32) {
+        // Three numbers from one cell: a different salt for each.
+        let roll = |salt: u32, below: u32| mix_bits(mix_bits(x ^ (salt << 16)) ^ y) % below;
+        let off = |salt| roll(salt, 2 * self.offset + 1) as i32 - self.offset as i32;
+        let (small, large) = self.size;
+        ((off(1), off(2)), small + roll(3, large - small + 1))
+    }
+}
+
 /// The looks of one kind.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +95,10 @@ pub struct PropLook {
     pub standing: Look,
     /// What it leaves; `Some` exactly when the kind can be destroyed.
     pub fallen: Option<Look>,
+    /// How each prop of the kind stands off its cell's middle and how large it is; left out for what joins its
+    /// neighbours or was placed exactly (a hedge, a wall, a house): it stands in the middle at the model's size.
+    #[serde(default)]
+    pub loose: Option<Loose>,
 }
 
 /// The whole of `prop_looks.ron`, checked.
@@ -144,6 +174,18 @@ impl PropLooks {
             check_look(&format!("{} standing", l.id), &l.standing)?;
             if let Some(f) = &l.fallen {
                 check_look(&format!("{} fallen", l.id), f)?;
+            }
+            if let Some(Loose {
+                offset,
+                size: (small, large),
+            }) = l.loose
+                && (offset > Loose::MAX_OFFSET || small < 500 || large < small || large > 1500)
+            {
+                return Err(format!(
+                    "{}: loose wants an offset up to {} and a size of 500 to 1500, small first",
+                    l.id,
+                    Loose::MAX_OFFSET
+                ));
             }
         }
         Ok(())
@@ -343,6 +385,22 @@ mod tests {
                 ),
             ]
         );
+        // What stands loose in its cell: the trees and the rocks, never what joins its neighbours.
+        let loose: Vec<_> = p
+            .looks
+            .iter()
+            .filter_map(|l| l.loose.map(|s| (l.id.as_str(), s.offset, s.size)))
+            .collect();
+        assert_eq!(
+            loose,
+            [
+                ("sapling", 350, (750, 1150)),
+                ("pine", 350, (850, 1150)),
+                ("broadleaf", 350, (850, 1150)),
+                ("rock_small", 350, (850, 1150)),
+                ("rock_large", 200, (900, 1100)),
+            ]
+        );
         // Every model the file names is on disk.
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         for l in &p.looks {
@@ -352,6 +410,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Over a whole map: every value inside its range and up to both ends of it, no drift to a side, neighbours differ.
+    #[test]
+    fn a_loose_prop_stands_off_the_middle_by_its_cell_inside_the_range() {
+        let l = Loose {
+            offset: 350,
+            size: (850, 1150),
+        };
+        let all: Vec<_> = (0..96)
+            .flat_map(|y| (0..96).map(move |x| (x, y)))
+            .map(|(x, y)| l.of(x, y))
+            .collect();
+        let range = |v: Vec<i32>| (*v.iter().min().unwrap(), *v.iter().max().unwrap());
+        assert_eq!(range(all.iter().map(|a| a.0.0).collect()), (-350, 350));
+        assert_eq!(range(all.iter().map(|a| a.0.1).collect()), (-350, 350));
+        assert_eq!(range(all.iter().map(|a| a.1 as i32).collect()), (850, 1150));
+        let mean = |v: i64| v / all.len() as i64;
+        assert!(mean(all.iter().map(|a| i64::from(a.0.0)).sum()).abs() < 15);
+        assert!(mean(all.iter().map(|a| i64::from(a.0.1)).sum()).abs() < 15);
+        assert!(all.windows(2).filter(|w| w[0] == w[1]).count() == 0);
     }
 
     /// Each broken edit of the shipped file is refused.
@@ -375,6 +454,10 @@ mod tests {
                 "height_tenths: 0, colour: \"steel\", natural_size: true",
                 1,
             ),
+            // A tree that would stand in its neighbour's cell, one of no size, and a range the wrong way round.
+            ok.replacen("offset: 350", "offset: 401", 1),
+            ok.replacen("size: (850, 1150)", "size: (499, 1150)", 1),
+            ok.replacen("size: (850, 1150)", "size: (1150, 850)", 1),
             // An id twice.
             ok.replacen("id: \"pine\"", "id: \"sapling\"", 1),
             // An unknown field.
