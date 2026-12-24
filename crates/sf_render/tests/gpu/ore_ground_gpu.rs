@@ -227,6 +227,11 @@ fn is_ore(p: [u8; 4]) -> bool {
 fn the_edge_of_a_field_is_ragged() {
     let map = map_of(|x, _| if x < CELLS / 2 { ORE } else { GRASS });
     let mut r = renderer(&map, Ore::Shipped);
+    // Without the slow fields of the grass family (WP11.18c1): their warm end makes earth look like ore to `is_ore`.
+    let mut look = TerrainLooks::embedded().splat().unwrap().clone();
+    look.repeat.vary_amount = 0.0;
+    r.set_terrain_splat_look(Some(look));
+    r.set_terrain(&map);
     // The border is at x = 48 m, the middle of the picture.
     let img = from_above(&mut r, 48.0, 48.0, (W / PX_PER_M) as f32);
     let ends: Vec<f32> = (0..H)
