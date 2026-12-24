@@ -23,8 +23,7 @@ fn waiting(line: &str) -> Runner {
     let map = make_map(&o).expect("the map loads");
     let lod = sf_render::TerrainConfig::embedded().lod;
     let failed = Arc::new(AtomicBool::new(false));
-    let mut r =
-        Runner::with_sim(o, map, lod, None, failed, SimConfig::default()).expect("a runner");
+    let mut r = Runner::new(o, map, lod, None, failed).expect("a runner");
     r.menu.open_start();
     r.note_ground(GroundState::Waiting);
     r
