@@ -4,7 +4,8 @@
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::TerrainCost;
-use sf_render::terrain_look::{GroundLay, Lanes, Seams, TerrainLooks};
+use sf_render::terrain_look::{DeckLook, GroundLay, Lanes, Seams, TerrainLooks};
+use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 
 fn text() -> String {
     std::fs::read_to_string(concat!(
@@ -202,6 +203,84 @@ fn a_wrong_number_of_the_seams_or_the_puddles_is_refused() {
         let e = TerrainLooks::from_ron(&text.replace(from, to)).expect_err(to);
         assert!(e.0.contains(of), "{to}: {e}");
     }
+}
+
+/// The deck of a bridge (WP11.18c4).
+#[test]
+fn the_shipped_deck_is_pinned() {
+    assert_eq!(
+        TerrainLooks::embedded().deck().unwrap(),
+        &DeckLook {
+            terrain: "bridge".into(),
+            beam_m: 0.33,
+            beam_tint: [1.22, 1.20, 1.16],
+            post_m: 2.0,
+            post_side_m: 0.40,
+            worn_tint: [1.20, 1.26, 1.30],
+            worn_rough: 0.9,
+            lift: 0.97,
+            damp: 0.30,
+            damp_m: 0.9,
+            shade: 0.55,
+            shade_m: 0.8,
+            spill_m: 0.40,
+            relief: 1.0,
+            min_roughness: 0.45,
+        }
+    );
+}
+
+#[test]
+fn a_wrong_number_of_the_deck_is_refused() {
+    let text = text();
+    let at = text.find("    deck: (").unwrap();
+    let (before, deck) = text.split_at(at);
+    for (from, to) in [
+        ("beam_m: 0.33", "beam_m: 1.1"),
+        ("beam_tint: (1.22", "beam_tint: (2.1"),
+        ("post_m: 2.0", "post_m: 0.5"),
+        ("post_side_m: 0.40", "post_side_m: 1.1"),
+        ("worn_tint: (1.20", "worn_tint: (0.2"),
+        ("worn_rough: 0.9", "worn_rough: 0.1"),
+        ("lift: 0.97", "lift: 0.7"),
+        ("damp: 0.30", "damp: 0.9"),
+        ("damp_m: 0.9", "damp_m: 0.0"),
+        ("shade: 0.55", "shade: 1.0"),
+        ("shade_m: 0.8", "shade_m: 2.0"),
+        ("spill_m: 0.40", "spill_m: 1.1"),
+        ("relief: 1.0", "relief: 2.1"),
+        ("min_roughness: 0.45", "min_roughness: 0.03"),
+    ] {
+        let bad = format!("{before}{}", deck.replacen(from, to, 1));
+        assert_ne!(bad, text, "{from}");
+        let e = TerrainLooks::from_ron(&bad).expect_err(to);
+        let key = to.split(':').next().unwrap();
+        assert!(e.0.contains(&format!("bridge: deck.{key} ")), "{to}: {e}");
+    }
+    // The name of a type that does not exist.
+    let bad = format!("{before}{}", deck.replacen("\"bridge\"", "\"brigde\"", 1));
+    let looks = TerrainLooks::from_ron(&bad).unwrap();
+    assert!(looks.check_names(&TerrainTypes::embedded()).is_err());
+}
+
+/// The beam is the first plank of the tile laid along the side: the gap behind that plank lies where the beam ends.
+#[test]
+fn the_beam_is_the_first_plank_of_the_tile() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let set = SplatSet::load(&assets, SPLAT_MANIFEST_PATH).unwrap();
+    let side = set.side as usize;
+    let tile = set.deck.as_ref().unwrap().albedo.rgba();
+    // The mean height of the rows of the first half metre.
+    let rows: Vec<f32> = (0..side / 8)
+        .map(|y| {
+            let row = &tile[y * side * 4..(y + 1) * side * 4];
+            row.chunks_exact(4).map(|t| f32::from(t[3])).sum::<f32>() / side as f32
+        })
+        .collect();
+    let gap = (10..rows.len()).min_by(|a, b| rows[*a].total_cmp(&rows[*b]));
+    let gap_m = (gap.unwrap() as f32 + 0.5) / side as f32 * set.tile_m;
+    let beam = TerrainLooks::embedded().deck().unwrap().beam_m;
+    assert!((gap_m - beam).abs() <= 0.03, "gap {gap_m:.3}, beam {beam}");
 }
 
 /// A team stripe may read worse on rock than elsewhere, because no unit ever stands there: every movement class but the

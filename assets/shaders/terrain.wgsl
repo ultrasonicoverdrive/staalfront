@@ -165,6 +165,15 @@ struct TerrainParams {
     seam: vec4<f32>,
     seam_moss: vec4<f32>,
     seam_wet: vec4<f32>,
+    // The deck of a bridge (WP11.18c4): its terrain layer (-1 = drawn as any other type), its layer of the texture arrays, how far
+    // earth lies over its ends, the least roughness. The beam along its sides: colour factor and width. The posts on it: how far
+    // apart, half their side; how dark the water beside the deck is and how far. The wheel bands: colour and roughness
+    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief.
+    deck_tile: vec4<f32>,
+    deck_beam: vec4<f32>,
+    deck_post: vec4<f32>,
+    deck_worn: vec4<f32>,
+    deck_damp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -932,6 +941,146 @@ fn lay_ground(
     return out;
 }
 
+// The deck of a bridge at a pixel (WP11.18c4). Unlike the soft borders of the other types its outline is exactly that of its
+// cells: a crisp straight edge over water, and one with earth over it where it ends on land.
+struct Deck {
+    // How much of the pixel is deck.
+    cover: f32,
+    // Inside: metres to the nearest side with water. Outside: metres to the deck. FAR_OFF when there is none in the four cells.
+    side: f32,
+    outside: f32,
+    // Whether that side lies across x, and which way (1 or -1) it is to the middle of the deck.
+    side_x: bool,
+    inward: f32,
+    // Whether the bridge runs along x.
+    along_x: bool,
+};
+const FAR_OFF: f32 = 2.0;
+// The style bits of a cell: the same as in sf_render::terrain_look and sf_render::terrain_gpu (a test compares).
+const STYLE_LIQUID: u32 = 2u;
+const DECK_ALONG_X: u32 = 4u;
+
+fn no_deck() -> Deck {
+    return Deck(0.0, FAR_OFF, FAR_OFF, false, 1.0, false);
+}
+
+fn is_deck(cell: vec2<u32>) -> bool {
+    return f32(cell.x) == params.deck_tile.x;
+}
+
+// `b` is the place between the four cell centres, 0..1, `px` the metres under a pixel.
+fn deck_at(
+    p: vec2<f32>, b: vec2<f32>, px: f32, c00: vec2<u32>, c10: vec2<u32>, c01: vec2<u32>, c11: vec2<u32>,
+) -> Deck {
+    var out = no_deck();
+    let d = abs(b - vec2<f32>(0.5)) * params.index_meters;
+    // The cell of the pixel, its neighbours across x and across y, and the one across the corner.
+    let right = b.x >= 0.5;
+    let low = b.y >= 0.5;
+    let top = select(c00, c10, right);
+    let top_x = select(c10, c00, right);
+    let bottom = select(c01, c11, right);
+    let bottom_x = select(c11, c01, right);
+    let own = select(top, bottom, low);
+    let by_x = select(top_x, bottom_x, low);
+    let by_y = select(bottom, top, low);
+    let corner = select(bottom_x, top_x, low);
+    if (!is_deck(own)) {
+        out.outside = min(min(select(FAR_OFF, d.x, is_deck(by_x)), select(FAR_OFF, d.y, is_deck(by_y))),
+            select(FAR_OFF, length(d), is_deck(corner)));
+        let nearest = select(select(corner, by_y, is_deck(by_y)), by_x, is_deck(by_x));
+        out.along_x = (nearest.y & DECK_ALONG_X) != 0u;
+        out.cover = clamp(0.5 - out.outside / px, 0.0, 1.0);
+        return out;
+    }
+    out.along_x = (own.y & DECK_ALONG_X) != 0u;
+    let water_x = (by_x.y & STYLE_LIQUID) != 0u;
+    let water_y = (by_y.y & STYLE_LIQUID) != 0u;
+    let wet_x = select(FAR_OFF, d.x, water_x);
+    let wet_y = select(FAR_OFF, d.y, water_y);
+    out.side = min(wet_x, wet_y);
+    out.side_x = wet_x < wet_y;
+    out.inward = select(-1.0, 1.0, select(low, right, out.side_x));
+    let dry = min(select(FAR_OFF, d.x, !is_deck(by_x) && !water_x), select(FAR_OFF, d.y, !is_deck(by_y) && !water_y));
+    var inside = min(min(out.side, dry), select(FAR_OFF, length(d), !is_deck(corner)));
+    if (dry < params.deck_tile.z) {
+        inside = min(inside, dry - params.deck_tile.z * value_noise(p * 1.9 + vec2<f32>(41.0, 5.0)));
+    }
+    out.cover = clamp(0.5 + inside / px, 0.0, 1.0);
+    return out;
+}
+
+// The weights of the four cells without those of the deck: the ground runs on under its edge.
+fn without_deck(w: vec4<f32>, deck4: vec4<bool>) -> vec4<f32> {
+    let left = select(w, vec4<f32>(0.0), deck4);
+    return left / max(left.x + left.y + left.z + left.w, 1e-4);
+}
+
+// Lays the deck over the ground `under` of the pixel. `fade` is how far its detail has gone with the distance.
+fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> Surface {
+    let one = vec3<f32>(1.0);
+    let layer = i32(params.deck_tile.y);
+    // The rows of the tile, its planks, lie across the bridge. Along it every next tile is moved over by whole joists, so
+    // that four metres of planks do not repeat in a line.
+    let block = floor(p * params.splat_inv_tile);
+    let row = select(block.y, block.x, deck.along_x);
+    let moved = floor(DECK_JOISTS * hash_cell(vec2<i32>(i32(row), 77))) / DECK_JOISTS;
+    var uv = turned_uv(p, deck.along_x) * params.splat_inv_tile + vec2<f32>(moved, 0.0);
+    var turned = deck.along_x;
+    // The beam is the first plank of the tile, laid along the side.
+    let beam = deck.side < params.deck_beam.w;
+    let run = select(p.x, p.y, deck.side_x);
+    if (beam) {
+        uv = vec2<f32>(run, deck.side) * params.splat_inv_tile;
+        turned = deck.side_x;
+    }
+    let gx = turned_uv(dpx, turned) * params.splat_inv_tile;
+    let gy = turned_uv(dpy, turned) * params.splat_inv_tile;
+    var c = textureSampleGrad(splat_albedo, material_sampler, uv, layer, gx, gy).rgb * params.deck_damp.z;
+    let nr = textureSampleGrad(splat_nr, material_sampler, uv, layer, gx, gy);
+    var slope = (nr.rg * 255.0 - 128.0) / 127.0 * params.deck_damp.w;
+    var rough = nr.b;
+    var damp = 0.0;
+    if (beam) {
+        slope.y = slope.y * deck.inward;
+        c = c * params.deck_beam.rgb;
+        // The heads of the posts: a paler square with a dark rim. Too small to see they are not drawn.
+        let to_post = max(abs(fract(run / params.deck_post.x) - 0.5) * params.deck_post.x,
+            abs(deck.side - 0.5 * params.deck_beam.w));
+        let near = 1.0 - smoothstep(0.10, 0.25, px);
+        let head = 1.0 - smoothstep(-0.07, -0.03, to_post - params.deck_post.y);
+        let rim = 1.0 - smoothstep(0.0, 0.03 + px, abs(to_post - params.deck_post.y));
+        c = c * (1.0 + 0.25 * head * near) * (1.0 - 0.6 * rim * near);
+    } else {
+        // The lanes run on from the road (sf_render::road_map).
+        let way = textureSampleLevel(road_map, splat_mask_sampler,
+            p / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
+        let kept = max(min(length(way.ba * 2.0 - 1.0), 1.0) - LANE_WORN, 0.0) / (1.0 - LANE_WORN);
+        let off = abs(way.g * LANE_M - params.lane_band.x);
+        let band = (1.0 - smoothstep(0.0, params.lane_band.z, off - params.lane_band.y)) * kept;
+        c = c * mix(one, params.deck_worn.rgb, band);
+        rough = rough * mix(1.0, params.deck_worn.w, band);
+        slope = slope * (1.0 - 0.4 * band);
+        // Damp along the sides, and the beam stands a little over the planks: they are dark at its foot.
+        let in_side = deck.side - params.deck_beam.w;
+        damp = 1.0 - smoothstep(0.0, params.deck_damp.y, in_side);
+        c = c * (1.0 - params.deck_damp.x * damp) * (1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.12 + px, in_side)));
+        rough = rough * (1.0 - 0.25 * damp);
+    }
+    let k = deck.cover;
+    var out = under;
+    out.albedo = mix(under.albedo, c, k);
+    out.nxz = mix(under.nxz, turned_uv(slope, turned) * (1.0 - fade), k);
+    out.rough = mix(under.rough, clamp(rough, 0.0, 1.0), k);
+    out.least_rough = mix(under.least_rough, params.deck_tile.w, k);
+    out.f0 = mix(under.f0, vec3<f32>(0.04, 0.032, 0.026), k);
+    out.mud = mix(under.mud, 0.6 + 0.4 * damp, k);
+    out.wet = mix(under.wet, 0.0, k);
+    return out;
+}
+// The joists under one tile (tools/sf_terrain_gen/src/deck.rs).
+const DECK_JOISTS: f32 = 4.0;
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = in.world_xz / params.tile_meters;
@@ -970,6 +1119,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         wear = worn.r;
         slow = worn.g;
     }
+    // A bridge lies over whatever is there.
+    let px = footprint * params.index_meters + 1e-4;
+    let deck4 = vec4<bool>(is_deck(c00), is_deck(c10), is_deck(c01), is_deck(c11));
+    let by_deck = any(deck4);
+    var deck = no_deck();
+    if (by_deck) {
+        deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
+    }
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);
@@ -977,12 +1134,20 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         of4 = vec4<f32>(ground_of(c00.x), ground_of(c10.x), ground_of(c01.x), ground_of(c11.x));
         let b = fract(q);
         b4 = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+        if (by_deck) {
+            b4 = without_deck(b4, deck4);
+        }
     }
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
     // The fields fade out under ore, road and rock: their ends are too near the colours that must read there.
     let keep = 1.0 - smoothstep(0.0, params.splat_field_end, over);
     let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
-    if (one_kind) {
+    if (deck.cover >= 1.0) {
+        // Nothing of the ground shows.
+        albedo = vec3<f32>(0.0);
+        flat_weight = 1.0;
+        liquid_weight = 0.0;
+    } else if (one_kind) {
         // Inside a uniform stretch: one sample, no weights.
         let ground = of4.x;
         if (ground >= 0.0 && ground - 2.0 * floor(ground * 0.5) >= GROUND_COVERS_ALL) {
@@ -1030,9 +1195,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // a pixel so the border does not alias when zoomed out.
         let r = clamp(max(params.ramp, 0.5 * footprint), 0.001, 0.5);
         let w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
-        let w4 = vec4<f32>(
+        var w4 = vec4<f32>(
             (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
             (1.0 - w.x) * w.y, w.x * w.y);
+        if (by_deck) {
+            w4 = without_deck(w4, deck4);
+        }
         let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
         let liquid4 = vec4<f32>(
             f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
@@ -1116,6 +1284,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let t01 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy);
             let t11 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy);
             albedo = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y);
+            if (by_deck) {
+                albedo = t00 * w4.x + t10 * w4.y + t01 * w4.z + t11 * w4.w;
+            }
             flat_weight = dot(w4, flat4);
             liquid_weight = dot(w4, liquid4);
         }
@@ -1130,7 +1301,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     s.f0 = vec3<f32>(0.04);
     s.mud = splat_mud;
     s.wet = splat_wet;
-    if (splat_weight > 0.0 && over > 0.0) {
+    if (splat_weight > 0.0 && over > 0.0 && deck.cover < 1.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
         if (one_kind) {
@@ -1147,6 +1318,19 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 }
             }
         }
+    }
+    if (deck.outside < params.deck_post.w) {
+        // The water is dark right beside the deck.
+        let dark = 1.0 - smoothstep(0.0, params.deck_post.w, deck.outside);
+        s.albedo = s.albedo * (1.0 - params.deck_post.z * dark * liquid_weight);
+    }
+    if (deck.cover > 0.0) {
+        let fade = splat_detail_fade(world);
+        s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);
+        flat_weight = mix(flat_weight, 1.0, deck.cover);
+        liquid_weight = liquid_weight * (1.0 - deck.cover);
+        splat_weight = mix(splat_weight, 1.0, deck.cover);
+        splat_fade = mix(splat_fade, fade, deck.cover);
     }
     albedo = s.albedo;
     // A light line where a liquid meets something else: strongest where the

@@ -292,8 +292,9 @@ fn splat_normals_brighten_the_sun_side_in_both_x_and_z() {
     );
 }
 
-/// M3: non-grass terrain types are untouched by the splat: water and bridge always, and ore, road and rock when the set has
-/// no tile for them (since WP11.11j4a and WP11.18c3 the shipped set has: `ore_ground_gpu.rs`, `road_rock_gpu.rs`).
+/// M3: non-grass terrain types are untouched by the splat: water always, and ore, road, rock and bridge when the set has no
+/// tile for them (since WP11.11j4a, WP11.18c3 and WP11.18c4 the shipped set has: `ore_ground_gpu.rs`, `road_rock_gpu.rs`,
+/// `deck_gpu.rs`).
 #[test]
 fn non_grass_terrain_types_are_untouched_by_the_splat() {
     let shipped = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
@@ -302,12 +303,19 @@ fn non_grass_terrain_types_are_untouched_by_the_splat() {
         ore: None,
         road: None,
         rock: None,
+        deck: None,
         ..shipped.clone()
     };
     let every_type = vec![1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1];
     untouched_by_the_splat(every_type, without);
-    let no_tile = vec![5, 2, 2, 5, 2, 2, 5, 5, 2, 5, 5, 2, 5, 2, 5, 2];
-    untouched_by_the_splat(no_tile, shipped);
+    assert!(shipped.deck.is_some());
+    let bridges = vec![5, 2, 2, 5, 2, 2, 5, 5, 2, 5, 5, 2, 5, 2, 5, 2];
+    let no_deck = SplatSet {
+        deck: None,
+        ..shipped.clone()
+    };
+    untouched_by_the_splat(bridges, no_deck);
+    untouched_by_the_splat(vec![2; 16], shipped);
 }
 
 fn untouched_by_the_splat(ids: Vec<u8>, set: SplatSet) {
@@ -636,8 +644,8 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
         r_on.set_terrain_splat(Some(set));
         r_on.set_terrain(&map);
         // 14,396,060 before the ore ground of WP11.11j4a: two more 512 px layers with mips (2 x 1,398,100 B); 17,192,260
-        // before the road and the rock of WP11.18c3: four more.
-        assert_eq!(r_on.terrain_splat_bytes(), 22_850_196);
+        // before the road and the rock of WP11.18c3: four more; 22,850,196 before the deck of WP11.18c4: two more.
+        assert_eq!(r_on.terrain_splat_bytes(), 25_646_396);
     }
 }
 

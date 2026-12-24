@@ -329,6 +329,63 @@ pub struct RoadGround {
     pub lanes: Lanes,
 }
 
+/// The planks of a bridge (WP11.18c4, `terrain.wgsl` `lay_deck`): they lie across it, so its lanes run over them. Lengths are
+/// metres. The wheel bands have the gauge and the width of those of the road.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeckLook {
+    /// The terrain type (by name).
+    pub terrain: String,
+    /// The beam along a side over water: its width, which is that of the first plank of the tile, and its colour factor. A
+    /// post stands on it every `post_m`, `post_side_m` square.
+    pub beam_m: f32,
+    pub beam_tint: [f32; 3],
+    pub post_m: f32,
+    pub post_side_m: f32,
+    /// Factors on colour and roughness in a wheel band, and how much lighter or darker the deck is drawn so that its mean stays.
+    pub worn_tint: [f32; 3],
+    pub worn_rough: f32,
+    pub lift: f32,
+    /// How much darker the planks are along a side over water, and how far in.
+    pub damp: f32,
+    pub damp_m: f32,
+    /// How much darker the water is right beside the deck, and how far out.
+    pub shade: f32,
+    pub shade_m: f32,
+    /// How far earth lies over the ends of the deck.
+    pub spill_m: f32,
+    /// The part of the tile's slopes that is drawn, and the least roughness it is lit with.
+    pub relief: f32,
+    pub min_roughness: f32,
+}
+
+impl DeckLook {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("beam_m", self.beam_m, 0.0, 1.0),
+            ("post_m", self.post_m, 1.0, 16.0),
+            ("post_side_m", self.post_side_m, 0.0, 1.0),
+            ("worn_rough", self.worn_rough, 0.2, 2.0),
+            ("lift", self.lift, 0.8, 1.3),
+            ("damp", self.damp, 0.0, 0.8),
+            ("damp_m", self.damp_m, 0.1, 2.0),
+            ("shade", self.shade, 0.0, 0.9),
+            ("shade_m", self.shade_m, 0.1, 1.9),
+            ("spill_m", self.spill_m, 0.0, 1.0),
+            ("relief", self.relief, 0.0, 2.0),
+            ("min_roughness", self.min_roughness, 0.04, 1.0),
+        ];
+        let beam = self.beam_tint.map(|t| ("beam_tint", t, 0.3, 2.0));
+        let worn = self.worn_tint.map(|t| ("worn_tint", t, 0.3, 2.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(beam).chain(worn) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("deck.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Rock drawn as slabs over the grass family (WP11.18c3).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -596,6 +653,8 @@ struct LookFile {
     #[serde(default)]
     rock: Option<RockGround>,
     #[serde(default)]
+    deck: Option<DeckLook>,
+    #[serde(default)]
     splat: Option<SplatLook>,
     #[serde(default)]
     tufts: Option<TuftLook>,
@@ -621,6 +680,7 @@ pub struct TerrainLooks {
     resource: Option<ResourceLooks>,
     road: Option<RoadGround>,
     rock: Option<RockGround>,
+    deck: Option<DeckLook>,
     splat: Option<SplatLook>,
     tufts: Option<TuftLook>,
 }
@@ -715,6 +775,10 @@ impl TerrainLooks {
                 .and_then(|()| r.seams.validate())
                 .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
         }
+        if let Some(d) = &file.deck {
+            d.validate()
+                .map_err(|e| LookError(format!("{}: {e}", d.terrain)))?;
+        }
         if let Some(s) = &file.splat {
             validate_splat(s)?;
         }
@@ -727,6 +791,7 @@ impl TerrainLooks {
             resource: file.resource,
             road: file.road,
             rock: file.rock,
+            deck: file.deck,
             splat: file.splat,
             tufts: file.tufts,
         })
@@ -739,6 +804,11 @@ impl TerrainLooks {
 
     pub fn rock(&self) -> Option<&RockGround> {
         self.rock.as_ref()
+    }
+
+    /// How the planks of a bridge are drawn, if the file says so.
+    pub fn deck(&self) -> Option<&DeckLook> {
+        self.deck.as_ref()
     }
 
     /// The fill levels of the resource terrain type, if the file has them.
@@ -790,7 +860,8 @@ impl TerrainLooks {
             .iter()
             .flat_map(|r| r.joins.iter().chain([&r.terrain]));
         let rock = self.rock.iter().map(|r| &r.terrain);
-        if let Some(bad) = road.chain(rock).find(|n| types.id_of(n).is_none()) {
+        let deck = self.deck.iter().map(|d| &d.terrain);
+        if let Some(bad) = road.chain(rock).chain(deck).find(|n| types.id_of(n).is_none()) {
             return Err(LookError(format!("{bad}: no such terrain type")));
         }
         if let Some(s) = &self.splat

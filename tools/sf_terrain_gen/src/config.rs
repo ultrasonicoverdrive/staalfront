@@ -275,6 +275,83 @@ pub struct GroundCfg {
     pub grade: Option<GradeCfg>,
 }
 
+/// The deck of a bridge (WP11.18c4, `deck.rs`): planks along the texel rows.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DeckCfg {
+    pub name: String,
+    pub seed: u32,
+    /// Planks across the tile, and how much wider than the narrowest one may be, percent.
+    pub planks: u32,
+    pub width_var_pct: u32,
+    /// How far the edge of a plank wanders, the gap between two and the joint of two boards in one row, mm.
+    pub edge_mm: u32,
+    pub gap_mm: u32,
+    pub joint_mm: u32,
+    /// Share of the rows with two boards a tile, percent; the others have one.
+    pub two_boards_pct: u32,
+    /// How unequally high the boards lie, percent of the relief, and the relief, mm.
+    pub step_pct: u32,
+    pub relief_mm: u32,
+    /// The wood from dark to light (sRGB, mixed in linear light), and how far a board and its grain move along it, percent.
+    pub ramp: Vec<[u8; 3]>,
+    pub tone_pct: u32,
+    pub grain_pct: u32,
+    /// Weathered boards: their colour and the most of it, percent.
+    pub grey: [u8; 3],
+    pub grey_pct: u32,
+    /// How much darker damp places and the rust of a nail are, percent.
+    pub damp_pct: u32,
+    pub stain_pct: u32,
+    /// Radius of a nail, mm, and its colour.
+    pub nail_mm: u32,
+    pub nail_color: [u8; 3],
+    /// The light left in a gap, percent.
+    pub gap_floor_pct: u32,
+    pub grade: GradeCfg,
+}
+
+impl DeckCfg {
+    fn validate(&self, tile_mm: u32) -> Result<(), String> {
+        let ranges = [
+            ("planks", self.planks, 4, 32),
+            ("width_var_pct", self.width_var_pct, 0, 200),
+            ("edge_mm", self.edge_mm, 0, 60),
+            ("gap_mm", self.gap_mm, 8, 80),
+            ("joint_mm", self.joint_mm, 4, 80),
+            ("two_boards_pct", self.two_boards_pct, 0, 100),
+            // With the rounding, the grain and a nail a board stays under the full height.
+            ("step_pct", self.step_pct, 0, 30),
+            ("relief_mm", self.relief_mm, 1, 100),
+            ("tone_pct", self.tone_pct, 0, 200),
+            ("grain_pct", self.grain_pct, 0, 200),
+            ("grey_pct", self.grey_pct, 0, 100),
+            ("damp_pct", self.damp_pct, 0, 100),
+            ("stain_pct", self.stain_pct, 0, 100),
+            ("nail_mm", self.nail_mm, 4, 40),
+            ("gap_floor_pct", self.gap_floor_pct, 0, 100),
+            ("grade.contrast", self.grade.contrast, 1, 60),
+        ];
+        for (key, v, lo, hi) in ranges {
+            if !(lo..=hi).contains(&v) {
+                return Err(format!("{key} not in {lo}..={hi}"));
+            }
+        }
+        if self.name.is_empty() || !self.name.chars().all(|c| c.is_ascii_lowercase()) {
+            return Err("name must be lower case".into());
+        }
+        if self.ramp.len() < 2 {
+            return Err("ramp needs two colours".into());
+        }
+        // The narrowest plank still shows between two gaps.
+        let narrow = tile_mm * 100 / (self.planks * (100 + self.width_var_pct));
+        if narrow < 2 * (self.gap_mm + self.edge_mm) {
+            return Err("planks: too many for the gap_mm and edge_mm".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -288,6 +365,7 @@ pub struct Config {
     pub road: GroundCfg,
     pub rock: GroundCfg,
     pub soil: GroundCfg,
+    pub deck: DeckCfg,
     pub tufts: TuftsCfg,
     pub preview: PreviewCfg,
 }
@@ -382,6 +460,12 @@ impl Config {
             .any(|l| l.kind == Kind::Soil && l.name == self.soil.name)
         {
             return Err(format!("soil: no Soil layer named {}", self.soil.name));
+        }
+        self.deck
+            .validate(self.tile_mm)
+            .map_err(|e| format!("deck: {e}"))?;
+        if !names.insert(self.deck.name.clone()) {
+            return Err(format!("deck: {} is also a layer", self.deck.name));
         }
         self.validate_tufts()?;
         let p = &self.preview;

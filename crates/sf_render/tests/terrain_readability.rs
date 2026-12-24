@@ -596,7 +596,13 @@ fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
         // the painted looks.
         let road = set.road_texels(looks.road().unwrap());
         let rock = set.rock_texels(looks.rock().unwrap());
-        for (name, px) in [("road_tile", road), ("rock_tile", rock)] {
+        // WP11.18c4: the planks of a bridge with their worn lanes.
+        let deck = set.deck_texels(looks.deck().unwrap(), &looks.road().unwrap().lanes);
+        for (name, px) in [
+            ("road_tile", road),
+            ("rock_tile", rock),
+            ("bridge_tile", deck),
+        ] {
             let px = px.expect("the tile of the ground");
             out.push((
                 name.to_owned(),
@@ -698,7 +704,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
             "ore2_tile",
             "ore3_tile",
             "road_tile",
-            "rock_tile"
+            "rock_tile",
+            "bridge_tile"
         ]
     );
     let units = units();

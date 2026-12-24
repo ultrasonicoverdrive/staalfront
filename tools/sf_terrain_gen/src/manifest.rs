@@ -49,6 +49,18 @@ pub struct OreEntry {
     pub relief_mm: u32,
 }
 
+/// The deck of a bridge (WP11.18c4): packed like a layer.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DeckEntry {
+    pub name: String,
+    pub albedo: String,
+    pub nr: String,
+    pub mean: (u8, u8, u8),
+    pub far_mean: (u8, u8, u8),
+    pub height_mean: u8,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -60,6 +72,7 @@ pub struct Manifest {
     pub ore: OreEntry,
     pub road: OreEntry,
     pub rock: OreEntry,
+    pub deck: DeckEntry,
 }
 
 /// Mean RGB and mean alpha of an image.
@@ -85,7 +98,7 @@ pub fn nr_file(name: &str) -> String {
 }
 
 /// The manifest as RON text, written by hand so the bytes are fixed.
-pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> String {
+pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3], deck: &Tile) -> String {
     let mut s = String::new();
     s.push_str(
         "// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.\n\
@@ -96,7 +109,8 @@ pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> String
          // the generator's check mix, not an engine input (11.11j1 sets the shares per map).\n\
          // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is\n\
          // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.\n\
-         // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.\n(\n",
+         // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.\n\
+         // deck: the planks of a bridge, packed like a layer.\n(\n",
     );
     let _ = writeln!(
         s,
@@ -148,6 +162,22 @@ pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> String
             g.relief_mm
         );
     }
+    let (m, h) = means(&deck.albedo);
+    let f = crate::light::far_mean(&deck.albedo);
+    let _ = writeln!(
+        s,
+        "    deck: (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), far_mean: ({}, {}, {}), height_mean: {}),",
+        deck.name,
+        albedo_file(&deck.name),
+        nr_file(&deck.name),
+        m[0],
+        m[1],
+        m[2],
+        f[0],
+        f[1],
+        f[2],
+        h
+    );
     s.push_str(")\n");
     s
 }

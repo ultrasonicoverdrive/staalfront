@@ -161,6 +161,11 @@ struct TerrainParams {
     seam: vec4<f32>,
     seam_moss: vec4<f32>,
     seam_wet: vec4<f32>,
+    deck_tile: vec4<f32>,
+    deck_beam: vec4<f32>,
+    deck_post: vec4<f32>,
+    deck_worn: vec4<f32>,
+    deck_damp: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).

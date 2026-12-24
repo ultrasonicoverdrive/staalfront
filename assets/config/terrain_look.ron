@@ -175,6 +175,16 @@
             moss_tint: (0.66, 0.78, 0.45), moss_amount: 0.40, moss_reach: 0.34,
         ),
     ),
+    // The deck of a bridge (WP11.18c4): with the splat tiles it is planks (assets/terrain/splat/deck_*.png) across the
+    // bridge, a beam with posts along each side over water, and wheel lanes over the planks that run on from the road. The posts
+    // are drawn flat: nothing stands in front of a unit.
+    deck: (
+        terrain: "bridge",
+        beam_m: 0.33, beam_tint: (1.22, 1.20, 1.16), post_m: 2.0, post_side_m: 0.40,
+        worn_tint: (1.20, 1.26, 1.30), worn_rough: 0.9, lift: 0.97,
+        damp: 0.30, damp_m: 0.9, shade: 0.55, shade_m: 0.8, spill_m: 0.40,
+        relief: 1.0, min_roughness: 0.45,
+    ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
     splat: (
         enabled: true,
