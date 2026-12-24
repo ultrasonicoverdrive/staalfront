@@ -1022,3 +1022,21 @@ fn reduce_motion_stops_the_beam_of_the_map() {
     assert!(with(false).is_some());
     assert_eq!(with(true), None);
 }
+
+/// WP11.19a: "Reduce motion" of the settings holds the moving water too; the switch is read every frame.
+#[test]
+fn reduce_motion_holds_the_water() {
+    let mut r = runner("--sandbox");
+    let mut with = |reduce_motion: bool| {
+        let settings = crate::settings::Settings {
+            reduce_motion,
+            ..r.menu.settings().clone()
+        };
+        r.menu.set_settings(settings);
+        r.water_time(0.7)
+    };
+    let moving = with(false);
+    assert!(moving > 0.0, "{moving}");
+    assert_eq!(with(true), 0.0);
+    assert_eq!(with(false), moving);
+}

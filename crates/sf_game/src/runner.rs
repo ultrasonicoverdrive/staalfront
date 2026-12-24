@@ -512,6 +512,8 @@ pub struct Runner {
     terrain_splat: Option<sf_render::terrain_splat::SplatSet>,
     /// The grass tufts last handed to the renderer for a scene (`--tufts`, WP11.11j2).
     terrain_tufts: Option<sf_render::tufts::TuftSet>,
+    /// The moving water last handed to the renderer for a scene (`--water`, WP11.19a).
+    terrain_water: Option<sf_render::water::WaterLook>,
     /// The colour grade in force and its file (WP11.11a); presentation only.
     grade: crate::grade_state::GradeState,
     reload_looks: crate::look_reload::Looks,
@@ -907,6 +909,7 @@ impl Runner {
             terrain_photo: None,
             terrain_splat: None,
             terrain_tufts: None,
+            terrain_water: None,
             grade: look.0,
             reload_looks,
             pending_looks: Vec::new(),
@@ -1338,6 +1341,7 @@ impl Runner {
             terrain_photo: _,
             terrain_splat: _,
             terrain_tufts: _,
+            terrain_water: _,
             grade: _,
             light: fresh_light,
             sun_shadows: _,
@@ -1542,13 +1546,18 @@ impl Runner {
         renderer.set_terrain_photo(self.terrain_photo.clone());
         renderer.set_terrain_splat(self.terrain_splat.clone());
         renderer.set_terrain_tufts(self.terrain_tufts.clone());
+        renderer.set_terrain_water(self.terrain_water.clone());
     }
 
     /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
     fn decide_terrain_photo(&mut self) {
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
-        (self.terrain_photo, self.terrain_splat, self.terrain_tufts) =
-            terrain_sets(&self.options, &root);
+        (
+            self.terrain_photo,
+            self.terrain_splat,
+            self.terrain_tufts,
+            self.terrain_water,
+        ) = terrain_sets(&self.options, &root);
     }
 
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
@@ -1563,6 +1572,7 @@ impl Runner {
         renderer.set_terrain_photo(self.terrain_photo.clone());
         renderer.set_terrain_splat(self.terrain_splat.clone());
         renderer.set_terrain_tufts(self.terrain_tufts.clone());
+        renderer.set_terrain_water(self.terrain_water.clone());
         renderer.set_terrain(&self.map);
         self.wear.resend();
         renderer.set_terrain_lod(self.lod);
@@ -3589,6 +3599,16 @@ impl Runner {
         }
     }
 
+    /// The clock of the moving water for the frame about to be drawn.
+    fn water_time(&self, alpha: f32) -> f64 {
+        water_time(
+            self.menu.settings().reduce_motion,
+            &self.anims,
+            self.snap.tick().0,
+            alpha,
+        )
+    }
+
     /// No grass tuft stands in a structure the player sees (WP11.11j2).
     fn clear_tufts_under_structures(&mut self) {
         if self.terrain_tufts.is_none() {
@@ -4604,6 +4624,7 @@ impl App for Runner {
             sounds_started = self.fx_sound.play_frame(&mut self.fx, audio).planned;
         }
         self.hitch.lap(Lap::Audio, Instant::now());
+        let water_time = self.water_time(alpha);
         if let Some(renderer) = &mut self.renderer {
             // The GPU time of this frame arrives frames later; the number
             // lets the benchmark credit it to this frame (`bench_after_render`
@@ -4624,6 +4645,7 @@ impl App for Runner {
                 self.camera.zoom() as f32,
             );
             renderer.set_wind(wind);
+            renderer.set_water_time(water_time);
             // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
             // itself, so it is left to it.
             if self.debug.visible() && self.bench.is_none() {
@@ -5715,8 +5737,8 @@ fn terrain_splat_set(
     }
 }
 
-/// The photo tiles, the splat set and the grass tufts a scene hands the renderer (WP11.11j2b): the tufts
-/// follow the splat that was actually handed over, not the options alone.
+/// The photo tiles, the splat set, the grass tufts and the moving water a scene hands the renderer (WP11.11j2b,
+/// WP11.19a): the tufts and the water follow the splat that was actually handed over, not the options alone.
 fn terrain_sets(
     options: &Options,
     asset_root: &std::path::Path,
@@ -5724,11 +5746,21 @@ fn terrain_sets(
     Option<sf_render::terrain_photo::PhotoSet>,
     Option<sf_render::terrain_splat::SplatSet>,
     Option<sf_render::tufts::TuftSet>,
+    Option<sf_render::water::WaterLook>,
 ) {
     let photo = terrain_photo_set(options, asset_root);
     let splat = terrain_splat_set(options, asset_root);
     let tufts = terrain_tuft_set(options, asset_root, splat.is_some());
-    (photo, splat, tufts)
+    let water = terrain_water_look(options, splat.is_some());
+    (photo, splat, tufts, water)
+}
+
+/// The moving water a scene hands the renderer (`--water`, WP11.19a): `None` without the splat (it is drawn against the
+/// splat's shores and decks), with `--water off`, or when `terrain_look.ron` `water.enabled` is false.
+fn terrain_water_look(options: &Options, splat: bool) -> Option<sf_render::water::WaterLook> {
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let look = looks.water().filter(|w| w.enabled)?;
+    (options.water && splat).then(|| look.clone())
 }
 
 /// Which grass tufts a scene hands the renderer (`--tufts`, WP11.11j2): `None` without the splat (the tufts
@@ -5750,6 +5782,21 @@ fn terrain_tuft_set(
             eprintln!("sf_game: --tufts: {e}; no grass tufts");
             None
         }
+    }
+}
+
+/// Where the moving water is this frame, seconds (WP11.19a): the game clock, as for [`foliage_wind`], so a paused game
+/// stands it still and `--shots` gives the same picture for the same tick. "Reduce motion" holds it at 0.
+fn water_time(
+    reduce_motion: bool,
+    anims: &crate::anim_book::AnimBook,
+    tick: u64,
+    alpha: f32,
+) -> f64 {
+    if reduce_motion {
+        0.0
+    } else {
+        anims.clock_at(tick, alpha)
     }
 }
 
@@ -5780,6 +5827,20 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(30));
         assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);
         assert_ne!(super::foliage_wind(&look, &anims, 135, 1.0, 0.2), paused);
+    }
+
+    /// The moving water follows the same clock, and "Reduce motion" holds it where it was at the start.
+    #[test]
+    fn the_water_follows_the_game_clock_and_reduce_motion_holds_it() {
+        let anims = crate::anim_book::new_book(None, 1.0 / 20.0);
+        let paused = super::water_time(false, &anims, 120, 1.0);
+        assert_eq!(paused, 6.0);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(super::water_time(false, &anims, 120, 1.0), paused);
+        assert!(super::water_time(false, &anims, 120, 0.5) < paused);
+        for tick in [0, 120, 9000] {
+            assert_eq!(super::water_time(true, &anims, tick, 1.0), 0.0);
+        }
     }
 
     /// A new match started in-process follows the light of its mission (`replace_scene` calls
