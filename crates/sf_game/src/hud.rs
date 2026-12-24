@@ -381,6 +381,7 @@ impl Hud {
     /// The minimap of another map (a new scene, WP11.5a). The next frame paints it.
     pub fn rebake_minimap(&mut self, renderer: &Renderer, map: &Map) {
         if self.gpu.is_some() {
+            let _lap = sf_render::StartLap::new("minimap picture");
             self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
         } else {
             self.attach(renderer, map);
@@ -395,8 +396,11 @@ impl Hud {
     /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
         let gpu = &renderer.gpu();
+        let lap = sf_render::StartLap::new("UI pipeline");
         self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
+        drop(lap);
         sf_render::trace_start("the UI pipeline is made");
+        let _lap = sf_render::StartLap::new("minimap picture");
         self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
@@ -787,6 +791,7 @@ impl Hud {
     /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
     #[cfg(test)]
     pub(crate) fn bake_minimap_for_test(&mut self, map: &Map) {
+        let _lap = sf_render::StartLap::new("minimap picture");
         self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 

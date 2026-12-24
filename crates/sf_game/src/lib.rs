@@ -196,7 +196,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sf_engine::EngineConfig;
-use sf_render::TerrainConfig;
+use sf_render::{StartLap, TerrainConfig};
 
 pub use args::{Options, Preset};
 
@@ -224,6 +224,7 @@ pub fn run(preset: Preset) -> i32 {
         Preset::Game => "sf_game",
         Preset::Demo => "sf_demo",
     };
+    let lap = StartLap::new("options, settings and models");
     let mut options = Options::from_env(preset);
     for warning in &options.warnings {
         eprintln!("{name}: {warning}");
@@ -285,6 +286,7 @@ pub fn run(preset: Preset) -> i32 {
         eprintln!("{name}: {e}");
         return 1;
     }
+    drop(lap);
     let map = match runner::make_map(&options) {
         Ok(map) => map,
         Err(e) => {

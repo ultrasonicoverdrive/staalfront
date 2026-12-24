@@ -112,7 +112,9 @@ pub use effects::{EffectInstance, EmitView, ParticlePool, ZoomBand, effects_weig
 pub use frustum::{Aabb, Frustum, Visibility};
 /// Re-exported so the game can name the `Mat4` and `Vec3` of the camera and the picking without a second dependency.
 pub use glam;
-pub use gpu::{Gpu, GpuOptions, Present, RenderError, mark_start, trace_start};
+pub use gpu::{
+    Gpu, GpuOptions, Lap as StartLap, Present, RenderError, mark_start, trace_lap, trace_start,
+};
 pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;

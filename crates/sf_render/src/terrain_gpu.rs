@@ -840,6 +840,8 @@ pub fn build(
         splat_weights,
     } = *source;
     // Chunk meshes of all levels in one vertex and one index buffer.
+    let lap = |what: &str| crate::gpu::Lap::new(&format!("terrain_gpu: {what}"));
+    let part = lap("mesh");
     let mesh = terrain::build_mesh_with(
         map,
         MeshOptions {
@@ -858,6 +860,8 @@ pub fn build(
         usage: wgpu::BufferUsages::INDEX,
     });
     let mut planner = LodPlanner::new(&mesh, packed.ranges);
+    drop(part);
+    let part = lap("materials");
 
     // Material texture array with a full mip chain: one layer per terrain
     // type (WP2.2), or per map material without a terrain layer.
@@ -907,6 +911,7 @@ pub fn build(
             );
         }
     }
+    drop(part);
     let array_view = array.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
@@ -1109,6 +1114,7 @@ pub fn build(
         }
     }
     let lanes = road_ground.map(|(r, _)| r.lanes);
+    let part = lap("road map");
     let road_map = road_ground.zip(map.terrain()).and_then(|((r, id), layer)| {
         let joins: Vec<u8> = r.joins.iter().filter_map(|n| types.id_of(n)).collect();
         crate::road_map::build(layer, id, &joins, &r.lanes)
@@ -1140,6 +1146,7 @@ pub fn build(
             &road_map.rgba,
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
+    drop(part);
     let splat_family_mask = grass_family_mask | ground_mask;
 
     let mut weights = None;
@@ -1169,6 +1176,7 @@ pub fn build(
                 "terrain splat nr",
                 wgpu::TextureFormat::Rgba8Unorm,
             ));
+            let part = lap("splat tiles");
             for (layer_idx, layer) in set.array_layers().enumerate() {
                 for (mip_idx, level) in layer.albedo.mip_chain().iter().enumerate() {
                     queue.write_texture(
@@ -1225,6 +1233,8 @@ pub fn build(
                 }
             }
 
+            drop(part);
+            let part = lap("splat weights");
             let mask = splat_weights.cloned().unwrap_or_else(|| {
                 sf_data::terrain_weights::generate(
                     map,
@@ -1272,6 +1282,8 @@ pub fn build(
                 );
             }
 
+            drop(part);
+            let part = lap("slow field and wear map");
             // The slow light and dark of every ground, worked out once here instead of in every pixel.
             let own: Vec<(u8, f32)> = [
                 ore_ground.map(|(r, l)| {
@@ -1291,6 +1303,7 @@ pub fn build(
                 &own,
             );
             let wear = crate::wear::WearMap::new(device, queue, mask.width(), mask.height(), &slow);
+            drop(part);
             let total = set.gpu_bytes() + weights_bytes + wear.gpu_bytes();
             let mask_size = (mask.width() as f32, mask.height() as f32);
             weights = Some(mask);

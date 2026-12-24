@@ -295,6 +295,7 @@ impl Gpu {
 
     /// Create an instance with the options' backends.
     pub fn instance(options: &GpuOptions) -> wgpu::Instance {
+        let _lap = Lap::new("GPU instance");
         trace(&format!("instance ({:?})", options.backends));
         wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: options.backends,
@@ -309,6 +310,7 @@ impl Gpu {
         options: &GpuOptions,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, RenderError> {
+        let _lap = Lap::new("GPU adapter and device");
         trace(&format!("request adapter ({:?})", options.power_preference));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: options.power_preference,
@@ -438,12 +440,13 @@ fn since_start_ms() -> f64 {
 }
 
 /// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms, done at <ms since the start> ms` on stderr when it
-/// is dropped, only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim. Made after a step's early
+/// is dropped, only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim (the game uses it for the steps
+/// of its start, WP11.11t). Made after a step's early
 /// returns, so a step that builds nothing prints nothing and the lines count real builds.
-pub(crate) struct Lap(Option<(String, Instant)>);
+pub struct Lap(Option<(String, Instant)>);
 
 impl Lap {
-    pub(crate) fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         Self(tracing().then(|| (name.to_owned(), Instant::now())))
     }
 }
@@ -451,12 +454,19 @@ impl Lap {
 impl Drop for Lap {
     fn drop(&mut self) {
         if let Some((name, start)) = &self.0 {
-            eprintln!(
-                "sf_render lap: {name} {:.1} ms, done at {:.0} ms",
-                start.elapsed().as_secs_f64() * 1000.0,
-                since_start_ms()
-            );
+            trace_lap(name, *start);
         }
+    }
+}
+
+/// The line of a [`Lap`] for a step that began at `start` and ends now.
+pub fn trace_lap(name: &str, start: Instant) {
+    if tracing() {
+        eprintln!(
+            "sf_render lap: {name} {:.1} ms, done at {:.0} ms",
+            start.elapsed().as_secs_f64() * 1000.0,
+            since_start_ms()
+        );
     }
 }
 

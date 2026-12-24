@@ -643,6 +643,7 @@ impl Renderer {
             mode: format!("{present_mode:?}"),
             note,
         };
+        let lap = crate::gpu::Lap::new("configure surface and first fill");
         crate::gpu::trace("configure surface");
         surface.configure(&gpu.device, &config);
         crate::gpu::trace("surface ready");
@@ -650,6 +651,7 @@ impl Renderer {
             show_fill(&gpu, &surface, config.format, srgb);
             crate::gpu::trace_start("first frame presented");
         }
+        drop(lap);
         let format = config.format;
         Ok(Self::build(
             gpu,
@@ -3053,7 +3055,9 @@ impl Renderer {
         self.ground_range = ground_range(map);
         self.lowest_ground = lowest_ground(map);
         self.rebuild_decal_pipeline();
+        let lap = crate::gpu::Lap::new("build_tufts");
         self.build_tufts(map, &types, &looks);
+        drop(lap);
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
         self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
         self.rebuild_smoke_depth();

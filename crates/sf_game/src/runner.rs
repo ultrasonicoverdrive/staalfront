@@ -619,11 +619,13 @@ fn follow_light(
 }
 
 /// Startup laps (WP0.114e): with `SF_LAPS` set, one stderr line `lap <what> <ms>` for a step of making a
-/// runner. Reads the clock, never the sim; off by default.
+/// runner; with `SF_GPU_TRACE` the same step stands in the trace of the start (WP11.11t). Reads the clock, never the
+/// sim; off by default.
 fn lap(what: &str, since: Instant) {
     if std::env::var_os("SF_LAPS").is_some() {
         eprintln!("lap {what} {:.1} ms", since.elapsed().as_secs_f64() * 1e3);
     }
+    sf_render::trace_lap(what, since);
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -865,10 +867,15 @@ impl Runner {
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let reload_looks = crate::look_reload::Looks::embedded();
         let gizmos = sf_render::gizmo::Gizmos::new(reload_looks.gizmos.gizmos.max_lines as usize);
+        let loading = Instant::now();
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
         let wear = Self::make_wear(&reload_looks.decal.wear, &map, &ploughed);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
+        lap("decals, wear, smoke of the runner", loading);
+        let loading = Instant::now();
         let mut hud = Hud::new(&assets_root);
+        lap("Hud::new", loading);
+        let loading = Instant::now();
         hud.set_hidden(options.no_hud);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
@@ -880,6 +887,7 @@ impl Runner {
                 .map_err(|e| eprintln!("sf_game: cursors: {e}; keeping the system cursor"))
                 .ok()
         });
+        lap("cursors", loading);
         // The menus (WP11.5a) belong to the scenes a player plays. The start menu stands over the
         // scene it was started with, which is held until a choice is made.
         let menus =
@@ -4273,6 +4281,7 @@ impl App for Runner {
             ctx.scale_factor(),
             ctx.assets().root().display()
         );
+        let began = Instant::now();
         let mut audio = AudioSystem::new(ctx.assets().root());
         // audio.ron (`--ra-audio` wins over its ra_audio): original audio, spatial numbers, volume, the
         // fight-sound rules. Tested in fx_sound.rs (`start_audio_follows_the_file_on_disk`).
@@ -4293,6 +4302,7 @@ impl App for Runner {
         self.new_announcer(fx_sound.announce_config());
         self.fx_sound = fx_sound;
         audio.set_music_trace(true);
+        lap("sound: device, bank and rules", began);
         println!(
             "audio: {}",
             if audio.is_silent() {
