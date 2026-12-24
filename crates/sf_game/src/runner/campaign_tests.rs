@@ -181,6 +181,88 @@ fn a_campaign_by_clicks_from_the_list_to_the_next_mission_and_back() {
     assert_eq!(r.menu.chosen_mission(), Some(1), "the open one is chosen");
 }
 
+/// The shipped campaign as it is: its first mission is open in the list, and Start plays the real file on its own map, in
+/// its own light, with its own messages.
+#[test]
+fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
+    use MissionState::{NotBuilt, Open};
+    let dir = scratch("campaign_m01");
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    r.campaign.progress = ProgressStore::new(Some(progress_file(&dir)));
+    click(&mut r, Item::OpenCampaign);
+    assert_eq!(states(&r)[..2], [Open, NotBuilt]);
+    assert_eq!(r.menu.chosen_mission(), Some(0));
+    assert_ne!(r.light.name(), "low_dusk", "the light before it");
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    assert!(!r.menu.is_open());
+    assert_eq!(
+        r.options.match_file,
+        Some(Some(
+            sf_engine::AssetRoot::resolve()
+                .root()
+                .join("missions/f1_m01.ron")
+        ))
+    );
+    let name = r.save_identity.as_ref().map(|i| i.name.as_str());
+    assert_eq!(name, Some("missions/f1_m01.ron"), "a save names it so");
+    assert_eq!(r.light.name(), "low_dusk");
+    frame_at(&mut r, 20);
+    assert_eq!(
+        r.mission.last_message(Tick(20), 40),
+        Some("Objective: Establish a base: build a power plant and a barracks.")
+    );
+    assert_eq!(r.snap.match_result(), None);
+    assert_eq!(r.mission_end, EndStage::Playing);
+}
+
+/// The first mission won: its file with one trigger in front that gives the base and removes the camp, so the real
+/// mission's own triggers end it. The result says the mission's own last words, and Continue opens the list.
+#[test]
+fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
+    let dir = scratch("campaign_m01_won");
+    let real = sf_engine::AssetRoot::resolve()
+        .root()
+        .join("missions/f1_m01.ron");
+    let text = std::fs::read_to_string(real).unwrap();
+    let head = "    triggers: [\n";
+    assert_eq!(text.matches(head).count(), 1);
+    let camp: String = (1..=7)
+        .map(|n| format!("Destroy(object: \"camp_{n}\"), "))
+        .collect();
+    let short = format!(
+        "{head}(name: \"test_short\", lifetime: Once, events: [Time(ticks: 20)], actions: [\
+         SetVariable(variable: \"has_power\", value: 1), \
+         SetVariable(variable: \"has_barracks\", value: 1), {camp}]),\n"
+    );
+    let path = dir.join("m01.ron");
+    std::fs::write(&path, text.replace(head, &short)).unwrap();
+    let path = path.to_string_lossy().replace('\\', "/");
+
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    set_missions(&mut r, &[&path], &dir);
+    click(&mut r, Item::OpenCampaign);
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    frame_at(&mut r, 60);
+    let end = r.snap.match_result().expect("the camp is gone").tick.0;
+    assert!((20..60).contains(&end), "tick {end}");
+    assert!(progress_text(&dir).expect("written").contains("F1-M01"));
+    frame_at(&mut r, end + 40);
+    let shown = model(&r);
+    assert_eq!(shown.title, "Mission accomplished");
+    let lines = says(&shown);
+    assert_eq!(lines[0], "Ashes at First Light");
+    assert!(lines[1].starts_with("MIRA: Junction clear."), "{lines:?}");
+    assert_eq!(lines[3..], ["Own losses: 0", "Enemy losses: 7"]);
+    click(&mut r, Item::NextMission);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
+    assert_eq!(
+        states(&r)[..2],
+        [MissionState::Done, MissionState::NotBuilt]
+    );
+}
+
 /// Continue with no mission to play next opens the list; the result waits for a menu that is open at the end.
 #[test]
 fn continue_without_a_next_mission_opens_the_list_and_an_open_menu_is_waited_for() {
