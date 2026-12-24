@@ -48,9 +48,9 @@ Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused
 | Key | Shipped | Range | Meaning |
 |---|---|---|---|
 | `terrain`, `joins` | `water`, `bridge` | terrain types | the type that is water, and those it runs on under |
-| `deep`, `shallow` | (42, 68, 46), (86, 86, 56) | sRGB | colour far out and by the shore |
-| `deep_m` | 7.0 | 0.5..=12 | metres from the shore where it is deep |
-| `edge_cover`, `cover_m` | 0.45, 0.9 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
+| `deep`, `shallow` | (66, 62, 46), (112, 98, 64) | sRGB | colour far out and by the shore |
+| `deep_m` | 9.0 | 0.5..=12 | metres from the shore where it is deep |
+| `edge_cover`, `cover_m` | 0.6, 1.6 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
 | `murk`, `murk_m` | 0.20, 53 | 0..=0.8, 8..=400 | slow light and dark, and its size |
 | `ripple`, `swell` | (9, 0.15), (23, 0.09) | 2..=100, 0..=0.5 | metres of one repeat of the wave tile; slope of the waves (root mean square) |
 | `flow` | 0.8, 5.0 | 0..=5, 1..=30 | speed of the current (m/s); seconds of a stretch of ripples |
@@ -73,3 +73,14 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 * The CPU copy is compared with the shader by its constants and by eye, not pixel by pixel.
 * Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.
 * A map cannot say which way its river runs.
+
+## Look round 2 (written without a build, NOT yet drawn or tested)
+
+* Colour: brown-olive deep and shallow, the sky in the water is the ambient light with 80 % of its colour taken out
+  (`SKY_GREY` in water.wgsl, an engine constant of the look).
+* Edge: wanders on two scales crossways to the cell grid, is soft (0.25 m), and ends in a darker wet band.
+* Foam: pieces cut by noise finer than a metre; no line longer than about 1 m is wanted. Unmeasured.
+* Depth: the map is averaged over a ring of 0.9 cells and moved by slow noise, so that the change does not follow the cells.
+* Open: the contrast of units on this water is not measured; `the_foam_runs_in_to_both_shores` may need the pieces change
+  looked at.
+

@@ -11,11 +11,11 @@ fn the_shipped_water_is_pinned() {
         enabled: true,
         terrain: "water".into(),
         joins: vec!["bridge".into()],
-        deep: [42, 68, 46],
-        shallow: [86, 86, 56],
-        deep_m: 7.0,
-        edge_cover: 0.45,
-        cover_m: 0.9,
+        deep: [66, 62, 46],
+        shallow: [112, 98, 64],
+        deep_m: 9.0,
+        edge_cover: 0.6,
+        cover_m: 1.6,
         murk: 0.20,
         murk_m: 53.0,
         ripple: Waves {
@@ -45,13 +45,13 @@ fn the_shipped_water_is_pinned() {
             gone_px_m: 0.25,
         },
         fronts: Fronts {
-            color: [0.34, 0.42, 0.40],
-            amount: 0.38,
+            color: [0.46, 0.43, 0.36],
+            amount: 0.30,
             spacing_m: 1.5,
             speed: 0.22,
             width_m: 0.16,
             reach_m: 2.6,
-            share: 0.42,
+            share: 0.30,
         },
     };
     assert_eq!(shipped(), want);
@@ -63,9 +63,9 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
     let at = text.find("    water: (\n").unwrap();
     let (before, block) = text.split_at(at);
     for (from, to, key) in [
-        ("deep_m: 7.0", "deep_m: 13.0", "deep_m"),
-        ("edge_cover: 0.45", "edge_cover: 1.1", "edge_cover"),
-        ("cover_m: 0.9", "cover_m: 0.0", "cover_m"),
+        ("deep_m: 9.0", "deep_m: 13.0", "deep_m"),
+        ("edge_cover: 0.6", "edge_cover: 1.1", "edge_cover"),
+        ("cover_m: 1.6", "cover_m: 0.0", "cover_m"),
         ("murk: 0.20", "murk: 0.9", "murk"),
         ("murk_m: 53.0", "murk_m: 1.0", "murk_m"),
         ("(tile_m: 9.0", "(tile_m: 0.5", "ripple.tile_m"),
@@ -85,12 +85,12 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("max: 0.6", "max: 1.3", "glint.max"),
         ("gone_px_m: 0.25", "gone_px_m: 0.0", "glint.gone_px_m"),
         ("color: (0.34", "color: (1.34", "fronts.color"),
-        ("amount: 0.38", "amount: 1.1", "fronts.amount"),
+        ("amount: 0.30", "amount: 1.1", "fronts.amount"),
         ("spacing_m: 1.5", "spacing_m: 0.1", "fronts.spacing_m"),
         ("speed: 0.22", "speed: 4.0", "fronts.speed"),
         ("width_m: 0.16", "width_m: 0.8", "fronts.width_m"),
         ("reach_m: 2.6", "reach_m: 0.1", "fronts.reach_m"),
-        ("share: 0.42", "share: 1.1", "fronts.share"),
+        ("share: 0.30", "share: 1.1", "fronts.share"),
     ] {
         assert!(block.contains(from), "{from}");
         let bad = format!("{before}{}", block.replacen(from, to, 1));

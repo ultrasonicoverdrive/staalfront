@@ -300,9 +300,9 @@
         // Types the water runs on under: their edge is no shore.
         joins: ["bridge"],
         // Colours (sRGB) far from the shore and where the bed shines through, and from how far out it is deep.
-        deep: (42, 68, 46), shallow: (86, 86, 56), deep_m: 7.0,
+        deep: (66, 62, 46), shallow: (112, 98, 64), deep_m: 9.0,
         // How much of the bed the water hides at its edge, and from where it hides all of it.
-        edge_cover: 0.45, cover_m: 0.9,
+        edge_cover: 0.6, cover_m: 1.6,
         // Slow patches, lighter and darker by this share, over so many metres.
         murk: 0.20, murk_m: 53.0,
         // Two layers of waves: one repeat of the wave tile in metres, and the slope (root mean square). The ripples go with
@@ -317,7 +317,7 @@
         glint: (roughness: 0.32, strength: 1.0, max: 0.6, gone_px_m: 0.25),
         // Lines of foam that run onto the shore.
         fronts: (
-            color: (0.34, 0.42, 0.40), amount: 0.38, spacing_m: 1.5, speed: 0.22, width_m: 0.16, reach_m: 2.6, share: 0.42,
+            color: (0.46, 0.43, 0.36), amount: 0.30, spacing_m: 1.5, speed: 0.22, width_m: 0.16, reach_m: 2.6, share: 0.30,
         ),
     ),
 )

@@ -319,6 +319,8 @@ struct Deck {
 };
 const FAR_OFF: f32 = 2.0;
 const EARTH_RIM_M: f32 = 0.25;
+// How much of its colour the sky in the water loses (0 = the ambient colour, 1 = grey). An engine constant of the look.
+const SKY_GREY: f32 = 0.8;
 // The style bits of a cell: the same as in sf_render::terrain_look and sf_render::terrain_gpu (a test compares).
 const STYLE_LIQUID: u32 = 2u;
 const DECK_ALONG_X: u32 = 4u;
@@ -480,7 +482,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let reach = max(params.shore_ramp.y, 0.01);
         out_m = mix(line, max(out_m, line), smoothstep(0.6 * reach, reach, line));
     }
-    let covers = smoothstep(-0.08 - px, 0.08 + px, out_m);
+    // The edge wanders on two scales that sit crossways to the cell grid and to the tear of the bed (WP11.19a look round 2),
+    // and is soft, so that there is no even scallop and no hard line.
+    let skew = vec2<f32>(dot(p, vec2<f32>(0.64, -0.77)), dot(p, vec2<f32>(0.77, 0.64)));
+    let warp = value_noise(skew * 0.23 + vec2<f32>(11.0, 47.0));
+    let wander = 0.65 * (value_noise(skew * 0.29 + 3.0 * warp) - 0.5) + 0.35 * (value_noise(skew * 1.3 + 5.0 * warp) - 0.5);
+    out_m = out_m + 1.1 * wander * (1.0 - smoothstep(1.0, 3.0, out_m));
+    let covers = smoothstep(-0.25 - px, 0.25 + px, out_m);
     if (covers <= 0.0) {
         discard;
     }
@@ -502,7 +510,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // The body of the water: it takes the light as the ground does.
     let murk = 1.0 + water.body.y * (2.0 * slow - 1.0);
-    let depth = smoothstep(0.0, 1.0, max(out_m, 0.0) * water.deep.w);
+    // The depth does not follow the cells: the map is averaged over a ring wider than a cell and moved by slow noise.
+    let ring = 0.9 * params.index_meters * water.sky.zw;
+    let blur = 0.2 * (here.r
+        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(ring.x, ring.y), 0.0).r
+        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(-ring.x, ring.y), 0.0).r
+        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(ring.x, -ring.y), 0.0).r
+        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(-ring.x, -ring.y), 0.0).r);
+    let blur_m = max(blur * (LAND_M + FAR_M) - LAND_M, 0.0);
+    let deep_m = mix(max(out_m, 0.0), blur_m, smoothstep(1.0, 3.0, out_m)) + 1.6 * (value_noise(p * 0.17 + vec2<f32>(7.0, 2.0)) - 0.5) * smoothstep(1.0, 3.0, out_m);
+    let depth = smoothstep(0.0, 1.0, clamp(deep_m * water.deep.w, 0.0, 1.0));
     let albedo = mix(water.shallow.rgb, water.deep.rgb, depth) * murk;
     let world = vec3<f32>(p.x, in.world_y, p.y);
     let sun = globals.light_dir.xyz;
@@ -520,7 +537,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let wide = max(half_m, 0.5 * px);
         let drawn = (1.0 - smoothstep(0.4 * wide, 1.4 * wide, from_line)) * half_m / wide;
         let from_share = 0.8 - 0.6 * water.fronts.w;
-        let there = value_noise(p * 0.37 + vec2<f32>(23.0, 5.0)) + 0.35 * (ripple.b - 0.5);
+        // Short broken flecks, none longer than about a metre: the pieces are cut by noise finer than a metre.
+        let there = 0.6 * value_noise(p * 1.9 + vec2<f32>(23.0, 5.0)) + 0.4 * value_noise(p * 4.7 + vec2<f32>(2.0, 71.0)) + 0.35 * (ripple.b - 0.5);
         let near = 1.0 - smoothstep(0.4, 1.4, px);
         let pieces = mix(water.fronts.w, smoothstep(from_share - 0.08, from_share + 0.08, there), near);
         foam = drawn * pieces * water.foam.w * (1.0 - smoothstep(0.3 * water.fronts.z, water.fronts.z, out_m));
@@ -534,7 +552,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         v = normalize(globals.eye.xyz - world);
     }
     let low = 1.0 - clamp(reflect(-v, n).y, 0.0, 1.0);
-    color = color + globals.ambient.rgb * ((water.sky.x + water.sky.y * low * low) * (1.0 - foam));
+    // The sky it mirrors is a hazy grey: the ambient light with most of its colour taken out.
+    let haze = mix(globals.ambient.rgb, vec3<f32>(dot(globals.ambient.rgb, vec3<f32>(0.3, 0.59, 0.11))), SKY_GREY);
+    color = color + haze * ((water.sky.x + water.sky.y * low * low) * (1.0 - foam));
     let fine = 1.0 - smoothstep(0.3, 1.0, px * water.glint.w);
     if (seen_from && fine > 0.0) {
         let spec = sun_specular(n, v, sun, water.glint.x, vec3<f32>(WATER_F0)).x * water.glint.y;
@@ -557,6 +577,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let shown = mix(fogged, color, visible);
         color = mix(vec3<f32>(params.shroud_r, params.shroud_g, params.shroud_b), shown, explored);
     }
+    // A darker wet band of mud at the edge that fades out into the water.
+    color = color * mix(0.6, 1.0, smoothstep(0.0, 1.2, max(out_m, 0.0)));
     // The bed shines through at the edge.
     let hides = mix(water.shallow.w, 1.0, smoothstep(0.0, 1.0, max(out_m, 0.0) * water.body.x));
     return vec4<f32>(color, covers * max(hides, foam) * (1.0 - deck.cover));
