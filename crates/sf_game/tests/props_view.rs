@@ -183,9 +183,14 @@ fn the_demo_match_gives_the_world_its_props_and_a_match_without_a_props_file_is_
     )
     .unwrap();
     assert_eq!(again.checksum(), bare.checksum());
-    // The shipped match m1 names none.
-    let m1 = matchplay::load(&matchplay::file_path(None, &assets())).unwrap();
-    assert_eq!(m1.props, None);
+    // The duel on m1 names none (its result is pinned); the match a player starts does.
+    let named = |name: &str| {
+        matchplay::load(&matchplay::file_path(Some(Path::new(name)), &assets()))
+            .unwrap()
+            .props
+    };
+    assert_eq!(named("m1_duel"), None);
+    assert_eq!(named("m1").as_deref(), Some("props.ron"));
 }
 
 #[test]
@@ -272,6 +277,53 @@ fn a_standing_prop_has_the_shape_and_colour_of_its_look() {
     assert!(
         look(3, PropPiece::Standing),
         "the hedge has a model since WP11.12o"
+    );
+}
+
+/// WP11.14g: a tree stands off the middle of its cell and has a size of its own, inside what `prop_looks.ron` says, the same
+/// every time; what joins its neighbours stands in the middle at the model's size. What a tree leaves lies where it stood.
+#[test]
+fn trees_stand_loose_in_their_cells_and_hedges_in_the_middle() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let again = Rig::new(demo_world(), shipped_looks());
+    let (mut trees, mut exact) = (0, 0);
+    for index in 0..rig.world.prop_count() as u32 {
+        let Some(m) = rig.motion_of(index) else {
+            continue;
+        };
+        let p = rig.world.prop(index).unwrap();
+        let middle = [
+            (p.cell.x as f32 + f32::from(p.footprint.0) / 2.0) * 4.0,
+            (p.cell.y as f32 + f32::from(p.footprint.1) / 2.0) * 4.0,
+        ];
+        let at = m.at(1.0).0;
+        let off = [at[0] - middle[0], at[1] - middle[1]];
+        if p.kind <= 2 {
+            trees += 1;
+            assert!(off[0].abs() < 1.401 && off[1].abs() < 1.401, "{off:?}");
+            let least = if p.kind == 0 { 0.75 } else { 0.85 };
+            assert!((least..=1.15).contains(&m.size()), "{}", m.size());
+            assert!(off != [0.0; 2]);
+        } else if p.kind <= 8 {
+            exact += 1;
+            assert_eq!((off, m.size()), ([0.0; 2], 1.0), "kind {}", p.kind);
+        }
+        let other = again.motion_of(index).unwrap();
+        assert_eq!((other.at(1.0), other.size()), (m.at(1.0), m.size()));
+    }
+    assert!(trees > 5 && exact > 5, "{trees} trees, {exact} others");
+    let pine = prop_index_at(&rig.world, 18, 60);
+    let stood = rig.motion_of(pine).unwrap();
+    let event = fall_event(&rig, pine, 4);
+    rig.book.apply(&[event]);
+    for _ in 0..40 {
+        rig.step();
+    }
+    let lies = rig.motion_of(pine).unwrap();
+    assert_ne!(lies.shape, stood.shape);
+    assert_eq!(
+        (lies.at(1.0).0, lies.size()),
+        (stood.at(1.0).0, stood.size())
     );
 }
 
@@ -782,11 +834,8 @@ fn a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once() {
     assert_eq!(impacts.len(), 1);
     let i = impacts[0];
     assert_eq!((i.index, i.count, i.radius_m), (pine, 6, 2.0));
-    assert_eq!(
-        i.at,
-        Vec2::new(Fx::from_ratio(37, 2), Fx::from_ratio(121, 2)),
-        "the middle of cell (18, 60)"
-    );
+    let foot = [i.at.x, i.at.y].map(|v| sf_math::render_bridge::fx_to_f32(v) * 4.0);
+    assert_eq!(foot, m.at(1.0).0, "where the tree is drawn");
     rig.step();
     assert!(rig.book.take_impacts().is_empty(), "a landing comes once");
 }

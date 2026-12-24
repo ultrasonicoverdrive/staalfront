@@ -75,7 +75,10 @@ fn props_file() -> PropsFile {
         }
     }
     assert_eq!(props.len(), PROPS);
-    PropsFile { props }
+    PropsFile {
+        props,
+        ploughed: Vec::new(),
+    }
 }
 
 fn build(with_props: bool) -> World {

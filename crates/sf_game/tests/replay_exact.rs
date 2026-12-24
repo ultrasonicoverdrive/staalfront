@@ -37,6 +37,7 @@ fn fresh(file: &Path) -> (World, Vec<sf_ai::Ai>) {
     let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
     let world = matchplay::configure(world, &def, &defs).unwrap();
+    let world = matchplay::with_props(world, &def, &defs, &assets).unwrap();
     let ais = matchplay::ais(&def, &defs, &assets).unwrap();
     (world, ais)
 }

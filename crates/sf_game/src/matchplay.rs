@@ -178,6 +178,18 @@ pub fn prop_rules(
     Ok(Some((path, rules)))
 }
 
+/// The ploughed plots of the match's props file (WP11.14g), for the picture; none without a file. A file that is wrong has
+/// already stopped the match in [`with_props`].
+pub fn ploughed(def: &MissionDef, assets: &Path) -> Vec<sf_data::props::Ploughed> {
+    let Some(name) = &def.props else {
+        return Vec::new();
+    };
+    std::fs::read_to_string(map_dir(def, assets).join(name))
+        .ok()
+        .and_then(|text| sf_data::props::PropsFile::from_ron(&text).ok())
+        .map_or_else(Vec::new, |file| file.ploughed)
+}
+
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player
 /// whose controller is `Ai`, made by the loader `sf_headless` uses for the AIs of a scenario too
 /// (`sf_ai::match_ais`, WP9.5a, which uses `sf_ai::make_ai`: the profile text is checked, resolved for the player's faction against the unit

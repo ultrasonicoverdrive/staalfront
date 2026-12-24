@@ -2,7 +2,7 @@
 //! game's own recorder, replays in `sf_headless` to the same checksum at every tick.
 //!
 //! The game side is built with the production functions the game uses (`playfield::make_world`,
-//! `matchplay::configure` and `schedule`, one step, then `SimHandle` with `record_commands`, as
+//! `matchplay::configure`, `with_props` and `schedule`, one step, then `SimHandle` with `record_commands`, as
 //! `Runner::new` makes it with `--record`). The commands are the script of the pinned `match`
 //! scenario (build, produce, rally, attack-move across the map) and a few moves to positions that are
 //! not a cell middle. Each is sent the way the game sends one (`SimHandle::send`, stamped one tick
@@ -36,7 +36,9 @@ fn game_world() -> (World, (u32, u32)) {
     let cells = map.size_in_cells();
     let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
-    let mut world = matchplay::configure(world, &def, &defs).unwrap();
+    let world = matchplay::configure(world, &def, &defs).unwrap();
+    let mut world = matchplay::with_props(world, &def, &defs, &assets).unwrap();
+    assert!(world.prop_count() > 500, "the props of the map are in");
     matchplay::schedule(&mut world, &def, &defs).unwrap();
     world.step();
     (world, cells)
@@ -416,7 +418,8 @@ fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
     let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
     let played = matchplay::with_level(&def, "unfair").unwrap();
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
-    let mut world = matchplay::configure(world, &played, &defs).unwrap();
+    let world = matchplay::configure(world, &played, &defs).unwrap();
+    let mut world = matchplay::with_props(world, &played, &defs, &assets).unwrap();
     assert_eq!(world.income_bonus(PlayerId(1)), 250);
     matchplay::schedule(&mut world, &played, &defs).unwrap();
     world.step();
