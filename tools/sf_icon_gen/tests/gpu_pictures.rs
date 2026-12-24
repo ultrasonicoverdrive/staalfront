@@ -49,7 +49,7 @@ fn committed(stem: &str, size: (u16, u16)) -> Picture {
     Picture::from_stacked(img.width, img.height, &img.pixels).unwrap()
 }
 
-/// A tank and an infantry figure: the model fills its share of the picture, in the middle (a figure stands
+/// A tank, an infantry figure and a vessel on the sea: the model fills its share of the picture, in the middle (a figure stands
 /// on the lower edge), the picture has no see-through pixel, and the team area is in the committed file at
 /// the same place within a pixel (so the committed file is this role's).
 #[test]
@@ -61,7 +61,11 @@ fn a_model_is_drawn_on_its_ground_where_the_committed_picture_has_it() {
         GpuOptions::software()
     };
     let mut worst = 0;
-    for stem in ["light_tank_meridian", "rocket_trooper_veyran"] {
+    for stem in [
+        "light_tank_meridian",
+        "rocket_trooper_veyran",
+        "gunboat_veyran",
+    ] {
         let made = generate(&assets(), &adapter, Some(stem))
             .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE or a broken model: {e}"));
         assert_eq!(made.len(), 1, "{stem}");

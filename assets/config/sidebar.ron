@@ -70,6 +70,8 @@
         // On an item that advances, but more slowly, because its player is short of power (WP6.4).
         low_power: "low power",
         needs: "needs",
+        // On the structure that is chosen: the next click on the field places it.
+        place: "Place",
         nothing: "Nothing to build",
         // The repeat button next to Repair and Sell (WP6.10), and the sign on an item of a factory
         // that repeats.

@@ -21,7 +21,7 @@
     contour: (
         swells: 5, step: 0.42,
         line: (104, 196, 182, 66), every: 4, strong: (104, 196, 182, 104),
-        rock: 1.1, water: -1.3, reach_cells: 5.0,
+        rock: 1.1, water: -1.3, reach_cells: 1.5,
     ),
     // Areas: the fill, the second colour (the middle of water, the strokes on rock and bridge), the edge.
     water: (fill: (30, 112, 168, 255), second: (20, 84, 140, 255), edge: (112, 198, 232, 255), pitch: 4.0, stroke: 0.0),
@@ -42,6 +42,8 @@
         large_cells: 9,
         edge: 13, edge_alpha: 245,
         lift: 340,
+        // Two marks of one side and kind nearer than this, tenths of a logical pixel, are moved apart up to it.
+        apart: 30,
         ghost: (150, 160, 168, 255),
     ),
     // What the camera sees.
@@ -49,7 +51,7 @@
         line: 15, shade: 10,
         line_colour: (243, 247, 238, 255), shade_colour: (3, 16, 15, 170), fill: (240, 255, 250, 8),
     ),
-    // The beam: one turn in 6 s, light over the map and under the marks, half as strong where nothing was
+    // The beam: one turn in 6 s, light over the map and under the marks, a quarter as strong where nothing was
     // ever seen. None with the setting "Reduce motion".
-    sweep: (turn_ms: 6000, trail: 150, reach: 960, light: (120, 240, 215, 21), unseen: 500),
+    sweep: (turn_ms: 6000, trail: 150, reach: 960, light: (120, 240, 215, 21), unseen: 250),
 )

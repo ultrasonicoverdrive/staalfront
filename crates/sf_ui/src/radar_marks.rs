@@ -67,6 +67,9 @@ pub struct MarksLook {
     pub edge_alpha: u8,
     /// How far the colours of the units (not of the structures) go towards white, permille.
     pub lift: u16,
+    /// Two units of one side and kind that are nearer to each other than this, tenths of a logical pixel, are
+    /// moved apart up to it.
+    pub apart: u16,
     /// A structure that was seen and is not seen now.
     pub ghost: Color,
 }
@@ -84,8 +87,11 @@ impl MarksLook {
                 return Err(format!("marks.{name} must be 20 to 200 tenths of a pixel"));
             }
         }
-        if self.edge > 40 || self.lift > 1000 {
-            return Err("marks.edge must be at most 40, marks.lift at most 1000".into());
+        if self.edge > 40 || self.lift > 1000 || self.apart > 60 {
+            return Err(
+                "marks.edge must be at most 40, marks.lift at most 1000, marks.apart at most 60"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -207,6 +213,45 @@ fn outside(kind: MarkKind, side: MarkSide, x: f32, y: f32, r: f32) -> f32 {
     }
 }
 
+/// From this many marks of one side and kind on they are moved apart less, by as many times as there are more: a
+/// bound on the work in a crowd, where there is no room to move to. An engine constant.
+const MANY: usize = 500;
+
+/// Where the marks of one side and kind at `at` (pixels, from north to south) are drawn: two that are nearer
+/// than `apart` go half of what is missing each, on the line between them, and none goes further than `apart`
+/// from its place. Every pair that is really near counts, whatever its place in the order, and a pair counts for
+/// nothing at the moment it comes near: so it changes smoothly as they move, also when two change their order.
+/// (Two that walk straight through each other do change sides.)
+fn moved_apart(at: &[(f32, f32)], apart: f32) -> Vec<(f32, f32)> {
+    let apart = apart * (MANY as f32 / at.len().max(1) as f32).min(1.0);
+    let mut push = vec![(0.0_f32, 0.0_f32); at.len()];
+    for (i, a) in at.iter().enumerate() {
+        for (j, b) in at.iter().enumerate().skip(i + 1) {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            if dy >= apart {
+                break;
+            }
+            let far = dx.hypot(dy);
+            if far >= apart {
+                continue;
+            }
+            // On one spot: side by side.
+            let (ux, uy) = match far > 1e-3 {
+                true => (dx / far, dy / far),
+                false => (1.0, 0.0),
+            };
+            let half = (apart - far) * 0.5;
+            push[i] = (push[i].0 - ux * half, push[i].1 - uy * half);
+            push[j] = (push[j].0 + ux * half, push[j].1 + uy * half);
+        }
+    }
+    let moved = at.iter().zip(push).map(|(a, p)| {
+        let k = (apart / p.0.hypot(p.1).max(1e-3)).min(1.0);
+        (a.0 + p.0 * k, a.1 + p.1 * k)
+    });
+    moved.collect()
+}
+
 /// The marks in the atlas, for one size of the map.
 #[derive(Clone, Debug, Default)]
 pub struct MarkSheet {
@@ -309,7 +354,8 @@ impl Ui {
         ((wide * FINE as f32).ceil() as u32).clamp(4, MarkSheet::ROOM.0)
     }
 
-    /// The marks, at the places `place` gives them; those outside `content` are left out.
+    /// The marks, at the places `place` gives them; those whose own place is outside `content` are left out, and one that
+    /// is moved apart stays inside.
     pub(crate) fn marks(
         &mut self,
         (marks, frame): (&MarksLook, &FrameLook),
@@ -321,7 +367,10 @@ impl Ui {
         self.make_marks(marks, frame, compact);
         let mut order = std::mem::take(&mut self.mark_order);
         order.clear();
-        order.extend(all);
+        order.extend(all.into_iter().filter(|m| {
+            let (x, y) = place(m.at);
+            content.contains(x, y)
+        }));
         // Soldiers over vehicles over structures; of one kind the enemy's on top, and the southern over the
         // northern, so that in a crowd the dark edge of each stays in sight and nothing jumps.
         order.sort_by(|a, b| {
@@ -329,13 +378,19 @@ impl Ui {
             (a.kind, a.side).cmp(&(b.kind, b.side)).then(south)
         });
         let side = self.marks.side as f32;
-        for m in &order {
-            let (x, y) = place(m.at);
-            if let Some(cell) = self
-                .marks
-                .cell(m.kind, m.side)
-                .filter(|_| content.contains(x, y))
-            {
+        let apart = f32::from(marks.apart) / 10.0 * self.scale();
+        let mut drawn = Vec::with_capacity(order.len());
+        for alike in order.chunk_by(|a, b| (a.kind, a.side) == (b.kind, b.side)) {
+            let at: Vec<_> = alike.iter().map(|m| place(m.at)).collect();
+            match alike[0].kind > MarkKind::Structure {
+                true => drawn.extend(moved_apart(&at, apart)),
+                false => drawn.extend(at),
+            }
+        }
+        for (m, (x, y)) in order.iter().zip(drawn) {
+            if let Some(cell) = self.marks.cell(m.kind, m.side) {
+                let x = x.clamp(content.x, content.right());
+                let y = y.clamp(content.y, content.bottom());
                 let at = Rect::new(
                     (x - side * 0.5).round(),
                     (y - side * 0.5).round(),
@@ -433,6 +488,118 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Marks nearer than `apart` end about that far from each other, none goes further than that from its place,
+    /// one that stands alone does not move, and a small step of one is a small step of all.
+    #[test]
+    fn marks_of_one_side_are_moved_apart() {
+        let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+        let two = moved_apart(&[(10.0, 10.0), (11.0, 10.0)], 3.0);
+        assert_eq!(two, [(9.0, 10.0), (12.0, 10.0)]);
+        assert_eq!(moved_apart(&[(5.0, 5.0); 2], 3.0), [(3.5, 5.0), (6.5, 5.0)]);
+        let alone = [(0.0, 0.0), (3.0, 0.0), (0.0, 4.0)];
+        assert_eq!(moved_apart(&alone, 3.0), alone);
+        let crowd: Vec<_> = (0..12)
+            .map(|i| (20.0 + (i * 7 % 5) as f32 * 0.6, 20.0 + i as f32 * 0.3))
+            .collect();
+        let was = moved_apart(&crowd, 3.0);
+        for (a, b) in crowd.iter().zip(&was) {
+            assert!(far(*a, *b) <= 3.001, "{a:?} to {b:?}");
+        }
+        let mut step = crowd.clone();
+        step[4].0 += 0.05;
+        for (a, b) in was.iter().zip(moved_apart(&step, 3.0)) {
+            assert!(far(*a, b) < 1.0, "{a:?} jumps to {b:?}");
+        }
+    }
+
+    /// One walks south through a crowd, past the others in the order: no mark jumps at any step.
+    #[test]
+    fn no_mark_jumps_when_two_change_their_order() {
+        let crowd = |step: u32| {
+            let mut all: Vec<(usize, (f32, f32))> = (0..40)
+                .map(|i| {
+                    (
+                        i,
+                        (20.0 + (i * 7 % 10) as f32 * 0.9, 20.0 + i as f32 * 0.07),
+                    )
+                })
+                .collect();
+            all[4].1.0 += 0.45;
+            all[4].1.1 += step as f32 * 0.05;
+            all.sort_by(|a, b| a.1.1.total_cmp(&b.1.1));
+            let at: Vec<_> = all.iter().map(|a| a.1).collect();
+            let place = all.iter().position(|a| a.0 == 4).unwrap();
+            let mut drawn = vec![(0.0, 0.0); all.len()];
+            for ((i, _), to) in all.iter().zip(moved_apart(&at, 3.0)) {
+                drawn[*i] = to;
+            }
+            (place, drawn)
+        };
+        let (first, mut was) = crowd(0);
+        let mut last = first;
+        for step in 1..=60 {
+            let (place, now) = crowd(step);
+            for (i, (a, b)) in was.iter().zip(&now).enumerate() {
+                let far = (a.0 - b.0).hypot(a.1 - b.1);
+                assert!(far < 0.6, "step {step}: mark {i} jumps {far} pixels");
+            }
+            (last, was) = (place, now);
+        }
+        assert!(last > first + 30, "it passed the others: {first} to {last}");
+    }
+
+    /// A unit at the edge of the map keeps its mark when it is moved apart, on the map; one off the map has none.
+    #[test]
+    fn a_mark_at_the_edge_stays_on_the_map() {
+        let look = crate::radar::RadarLook::embedded();
+        let mark = |x: f32| Mark {
+            at: (x, 50.0),
+            kind: MarkKind::Soldier,
+            side: MarkSide::Own,
+            color: Color(9, 9, 9, 255),
+        };
+        let mut ui = Ui::new(crate::color::UiConfig::default());
+        ui.begin_frame(crate::ui::UiInput::default(), (200, 200), 1.0);
+        let content = Rect::new(10.0, 10.0, 100.0, 100.0);
+        let all = [mark(10.2), mark(10.4), mark(109.7), mark(109.9), mark(9.5)];
+        ui.marks((&look.marks, &look.frame), false, content, |p| p, all);
+        ui.end_frame();
+        let list = ui.draw_list();
+        assert_eq!(list.quad_count(), 4, "all but the one off the map");
+        for q in 0..4 {
+            let v = list.quad_vertices(q);
+            let middle = (v[0].pos[0] + v[2].pos[0]) * 0.5;
+            // On whole pixels, so half a pixel over the edge at most.
+            assert!((9.5..=110.5).contains(&middle), "mark {q} at {middle}");
+        }
+    }
+
+    /// The marks of a crowd are drawn apart, structures where they stand.
+    #[test]
+    fn the_map_draws_a_crowd_apart() {
+        let look = crate::radar::RadarLook::embedded();
+        let xs = |kind| {
+            let mark = |x: f32| Mark {
+                at: (x, 50.0),
+                kind,
+                side: MarkSide::Own,
+                color: Color(9, 9, 9, 255),
+            };
+            let mut ui = Ui::new(crate::color::UiConfig::default());
+            ui.begin_frame(crate::ui::UiInput::default(), (200, 200), 1.0);
+            let all = [mark(50.0), mark(51.0)];
+            let content = Rect::new(0.0, 0.0, 100.0, 100.0);
+            ui.marks((&look.marks, &look.frame), false, content, |p| p, all);
+            ui.end_frame();
+            let list = ui.draw_list();
+            [0, 1].map(|q| list.quad_vertices(q)[0].pos[0])
+        };
+        let [a, b] = xs(MarkKind::Soldier);
+        assert_eq!(b - a, 3.0);
+        let [a, b] = xs(MarkKind::Structure);
+        assert_eq!(b - a, 1.0);
     }
 
     /// In a crowd the marks lie in a fixed order: structures, vehicles, soldiers; of one kind own under enemy

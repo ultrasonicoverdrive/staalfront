@@ -33,6 +33,9 @@ use crate::ui::Ui;
 /// The longest side of the picture in texels. An engine constant: the atlas has room for one of this size.
 pub const MOST_SIDE: u32 = 416;
 
+/// The changed cells of one update are painted in at most this many groups each way. An engine constant.
+const GROUPS: u32 = 6;
+
 /// The picture: sRGB RGBA8, row-major, top row = north. Alpha is how much the player knows of the place (0 =
 /// never seen); the beam is weaker there, the picture is drawn opaque.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -125,17 +128,35 @@ impl Minimap {
         self.painted = Some((look, scale));
         (self.image.width, self.image.height) = size;
         self.image.rgba = vec![0; (size.0 * size.1 * 4) as usize];
-        self.paint(self.painter.whole());
+        self.paint(&[self.painter.whole()]);
         true
     }
 
-    fn paint(&mut self, part: Part) {
-        let Some((look, _)) = self.painted.filter(|_| !part.is_empty()) else {
+    /// Paints round the cells `changed`: those near each other as one part, so that two units in opposite
+    /// corners do not paint what lies between them. Returns how many cells there were.
+    fn paint_cells(&mut self, changed: impl Iterator<Item = (u32, u32)>) -> usize {
+        let mut parts = [None::<Part>; (GROUPS * GROUPS) as usize];
+        let (cw, ch) = self.cells;
+        let mut cells = 0;
+        for (x, y) in changed {
+            let p = self.painter.part_of(x, y);
+            let group = &mut parts[(y * GROUPS / ch * GROUPS + x * GROUPS / cw) as usize];
+            *group = Some(group.map_or(p, |g| g.with(p)));
+            cells += 1;
+        }
+        let parts: Vec<Part> = parts.into_iter().flatten().collect();
+        self.paint(&parts);
+        cells
+    }
+
+    fn paint(&mut self, parts: &[Part]) {
+        let Some((look, _)) = self.painted else {
             return;
         };
+        let parts: Vec<Part> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
         let fog = self.fog.as_ref().map(|f| &f.1);
-        self.painter.paint(look, fog, part, &mut self.image.rgba);
-        self.fresh = Some(self.fresh.map_or(part, |f| f.with(part)));
+        self.painter.paint(look, fog, &parts, &mut self.image.rgba);
+        self.fresh = parts.into_iter().chain(self.fresh).reduce(Part::with);
     }
 
     /// Lays the fog of war over the picture (WP8.4): `states` is one of [`SHROUD`], [`FOG`], [`VISIBLE`]
@@ -146,40 +167,36 @@ impl Minimap {
         if states.is_some_and(|s| s.len() != (cw * ch) as usize) {
             return false;
         }
-        let part = match (states, &self.fog) {
+        let old = match (states, self.fog.take()) {
             (None, None) => return false,
-            (Some(new), Some((old, _))) => {
-                let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
-                let parts = changed.map(|i| self.painter.part_of(i % cw, i / cw));
-                match parts.reduce(Part::with) {
-                    Some(part) => part,
-                    None => return false,
-                }
+            (Some(new), Some(old)) if new == old.0 => {
+                self.fog = Some(old);
+                return false;
             }
-            _ => self.painter.whole(),
+            (_, old) => old,
         };
         let cells = (cw as usize, ch as usize);
         self.fog = states.map(|s| (s.to_vec(), Fog::new(cells, s)));
-        self.paint(part);
+        match (states, old) {
+            (Some(new), Some((old, _))) => {
+                let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
+                self.paint_cells(changed.map(|i| (i % cw, i / cw)));
+            }
+            _ => self.paint(&[self.painter.whole()]),
+        }
         true
     }
 
     /// Sets how much ore single cells hold (WP7.1), each `(x, y, amount)` with 0 = none and 1 = full.
     /// Returns how many of them held something else before.
     pub fn set_ore(&mut self, cells: &[(u32, u32, f32)]) -> usize {
-        let mut changed = 0;
-        let mut part: Option<Part> = None;
+        let mut changed = Vec::new();
         for &(x, y, amount) in cells {
             if self.painter.set_ore(x, y, amount) {
-                let p = self.painter.part_of(x, y);
-                part = Some(part.map_or(p, |o| o.with(p)));
-                changed += 1;
+                changed.push((x, y));
             }
         }
-        if let Some(part) = part {
-            self.paint(part);
-        }
-        changed
+        self.paint_cells(changed.into_iter())
     }
 
     pub fn image(&self) -> &MinimapImage {
@@ -388,7 +405,7 @@ pub fn clip_to_rect(polygon: &[(f32, f32)], size: (f32, f32)) -> Vec<(f32, f32)>
 impl Ui {
     /// Room in the atlas for a minimap image of at most `side` x `side` texels (WP11.17g), taken
     /// once: every later image that fits reuses it (the packer cannot free). The slot has a
-    /// one-texel edge on every side, which [`Ui::set_minimap_image`] fills with the image's own
+    /// one-texel edge on every side, which [`Ui::write_minimap`] fills with the image's own
     /// edge texels, so bilinear sampling at the image's border gives what clamp-to-edge gave on
     /// the texture of its own. Returns `false` when the atlas has no room.
     pub fn reserve_minimap(&mut self, side: u32) -> bool {
@@ -527,6 +544,118 @@ mod tests {
 
     fn close(a: f32, b: f32, eps: f32) -> bool {
         (a - b).abs() <= eps
+    }
+
+    /// Two cells in opposite corners change: only what lies round each is painted, not what lies between.
+    #[test]
+    fn cells_far_apart_are_painted_on_their_own() {
+        let look = look();
+        let mut m = Minimap::new(&generate(256, 256, 1), look);
+        m.fit(look, (202.0, 202.0), 1.0);
+        let mut states = vec![VISIBLE; 64 * 64];
+        m.set_fog(Some(&states));
+        // A mark in every texel that no paint leaves there.
+        m.image.rgba.fill(1);
+        (states[2 * 64 + 2], states[61 * 64 + 61]) = (FOG, FOG);
+        m.set_fog(Some(&states));
+        let painted = m.image.rgba.chunks_exact(4).filter(|t| t[3] == 255).count();
+        assert!((2 * 81..=2 * 144).contains(&painted), "{painted} texels");
+    }
+
+    /// Fog that changes all over the map, more texels than one thread paints: the bands across the groups leave the
+    /// picture a fresh minimap paints.
+    #[test]
+    fn fog_that_changes_all_over_is_painted_in_bands_without_a_seam() {
+        let look = look();
+        let mut m = Minimap::new(&generate(256, 256, 1), look);
+        let mut fresh = m.clone();
+        m.fit(look, (202.0, 202.0), 1.0);
+        let mut states = vec![VISIBLE; 64 * 64];
+        m.set_fog(Some(&states));
+        for i in (0..64 * 64).step_by(7) {
+            states[i] = [FOG, SHROUD][i / 7 % 2];
+        }
+        // Nothing of the old picture may be left either.
+        m.image.rgba.fill(1);
+        m.set_fog(Some(&states));
+        fresh.set_fog(Some(&states));
+        fresh.fit(look, (202.0, 202.0), 1.0);
+        assert!(m.image == fresh.image);
+    }
+
+    /// A map with more cells than texels (256 cells at 202 pixels) and one with fewer: whatever fog and ore
+    /// change in whatever order, the picture is the one a fresh minimap paints. So no texel is stale, ore that
+    /// changed under the shroud is there once its cell is seen, a state nobody knows hides, and taking the fog
+    /// off gives the clear picture back.
+    #[test]
+    fn a_picture_painted_in_parts_is_the_picture_painted_whole() {
+        let look = look();
+        for (cells, shown) in [(256, 202.0), (256, 148.0), (64, 202.0)] {
+            let map = sf_data::map::generate::generate_cells(cells, cells, 3);
+            let ground = Minimap::new(&map, look);
+            let ore: Vec<u32> = (0..cells * cells)
+                .filter(|&i| ground.painter.is_ore(i % cells, i / cells))
+                .collect();
+            assert!(!ore.is_empty());
+            let mut seed = 77_u32;
+            let mut random = move |n: u32| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) % n
+            };
+            let mut map_now = ground.clone();
+            map_now.fit(look, (shown, shown), 1.0);
+            let clear = map_now.image.rgba.clone();
+            let mut states = vec![SHROUD; (cells * cells) as usize];
+            let mut held: Vec<(u32, u32, f32)> = Vec::new();
+            let fresh = |states: Option<&[u8]>, held: &[(u32, u32, f32)]| {
+                let mut m = ground.clone();
+                m.set_ore(held);
+                m.set_fog(states);
+                m.fit(look, (shown, shown), 1.0);
+                m.image.rgba
+            };
+            for step in 0..12 {
+                // A few discs of sight somewhere, some of a state that does not exist, and a few ore cells.
+                for _ in 0..1 + random(3) {
+                    let (x, y, r) = (random(cells), random(cells), 1 + random(9));
+                    let state = [VISIBLE, FOG, SHROUD, 7][random(4) as usize];
+                    for i in 0..cells * cells {
+                        let (dx, dy) = (x.abs_diff(i % cells), y.abs_diff(i / cells));
+                        if dx * dx + dy * dy <= r * r {
+                            states[i as usize] = state;
+                        }
+                    }
+                }
+                for _ in 0..random(4) {
+                    let i = ore[random(ore.len() as u32) as usize];
+                    let cell = (i % cells, i / cells, random(5) as f32 / 4.0);
+                    held.push(cell);
+                    map_now.set_ore(&[cell]);
+                }
+                map_now.set_fog(Some(&states));
+                let want = fresh(Some(&states), &held);
+                assert!(map_now.image.rgba == want, "{cells} cells, step {step}");
+            }
+            // A state that does not exist is the shroud.
+            let known = |s: &u8| if *s == 7 { SHROUD } else { *s };
+            let known: Vec<u8> = states.iter().map(known).collect();
+            assert!(map_now.image.rgba == fresh(Some(&known), &held));
+            // Ore taken away under the shroud shows when its cell is seen.
+            map_now.set_fog(Some(&vec![SHROUD; states.len()]));
+            let gone: Vec<_> = ore.iter().map(|i| (i % cells, i / cells, 0.0)).collect();
+            assert!(map_now.set_ore(&gone) > 0);
+            let hidden = map_now.image.rgba.clone();
+            assert!(hidden.chunks_exact(4).all(|t| t[3] == 0));
+            let all = vec![VISIBLE; states.len()];
+            map_now.set_fog(Some(&all));
+            assert!(map_now.image.rgba == fresh(None, &gone));
+            assert!(map_now.image.rgba != clear, "the empty ore is seen");
+            // Without fog and with the ore back it is the picture it began with.
+            map_now.set_fog(None);
+            let full: Vec<_> = ore.iter().map(|i| (i % cells, i / cells, 1.0)).collect();
+            map_now.set_ore(&full);
+            assert!(map_now.image.rgba == clear);
+        }
     }
 
     #[test]
