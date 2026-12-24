@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::rig::{BONES, Skeleton, bone};
+use super::config::Does;
+use super::rig::{Skeleton, bone};
 use super::{V, cross, dot, unit};
 use crate::kit::P;
 use crate::paint::out::{SkinChannel, SkinClip, SkinKeys};
@@ -122,7 +123,7 @@ macro_rules! pose {
 }
 
 pose! {
-    places: pelvis, foot_l, foot_r, knee_l, knee_r, rifle, rifle_aim, hand_l, hand_r, elbow_l, elbow_r, swing_l;
+    places: pelvis, foot_l, foot_r, knee_l, knee_r, rifle, rifle_aim, hand_l, hand_r, elbow_l, elbow_r, swing_l, slide;
     turns: pelvis_turn, chest_turn, head_turn, foot_l_turn, foot_r_turn;
     shares: dropped, free_l, free_r;
     roll: rifle_roll
@@ -189,6 +190,9 @@ pub struct Carry {
     pub hand_l: P,
     #[serde(default)]
     pub swing_l: P,
+    /// How far a gear that rolls turns in one cycle, thousandths of a turn: a whole number of eighths.
+    #[serde(default)]
+    pub roll: i32,
 }
 
 /// Where what he held comes to lie when he has let go, beside where the rifle does.
@@ -207,9 +211,15 @@ pub struct Hold {
     /// The left hand holds nothing: it goes with the chest and swings in the jog.
     #[serde(default)]
     pub loose_l: bool,
+    /// What he holds stands on the ground: it does not go with his chest and he does not drop it.
+    #[serde(default)]
+    pub stands: bool,
     pub carry: Carry,
     #[serde(default)]
     pub lie: Lie,
+    /// How far from where the others fall he comes down, mm: two men of a file do not fall in one pile.
+    #[serde(default)]
+    pub thrown: P,
     /// Clips of his own in place of the shared ones.
     #[serde(default)]
     pub idle: Option<Keyed>,
@@ -245,8 +255,10 @@ pub struct Moves {
     pub fire: Keyed,
     pub die: Keyed,
     pub loose_l: bool,
+    pub stands: bool,
     pub carry: Carry,
     pub lie: Lie,
+    pub thrown: P,
 }
 
 impl Clips {
@@ -265,8 +277,10 @@ impl Clips {
             fire: h.fire.clone().unwrap_or_else(|| self.fire.clone()),
             die: self.die.clone(),
             loose_l: h.loose_l,
+            stands: h.stands,
             carry: h.carry.clone(),
             lie: h.lie,
+            thrown: h.thrown,
         })
     }
 
@@ -301,6 +315,29 @@ impl Clips {
 }
 
 impl Moves {
+    /// The shared fall as this man has it: all of him goes `thrown` further while he lets go of what he holds. What
+    /// stands on the ground stays there, from the blow on.
+    fn fall(&self, mut t: Targets) -> Targets {
+        let far = by(self.thrown.map(f64::from), t.dropped);
+        let blow = t.pelvis[0];
+        for at in [
+            &mut t.pelvis,
+            &mut t.foot_l,
+            &mut t.foot_r,
+            &mut t.hand_l,
+            &mut t.hand_r,
+        ] {
+            *at = plus(*at, far);
+        }
+        if self.stands {
+            // The blow takes his hands off the bar: from there they go back with him, twice as far as his hips.
+            t.swing_l[0] = 2.0 * blow;
+            t.free_r = t.free_l;
+            (t.rifle, t.rifle_aim, t.rifle_roll, t.dropped) = ([0.0; 3], [0.0; 3], 0.0, 0.0);
+        }
+        t
+    }
+
     /// The frames of a clip of [`NAMES`]; it has one key more.
     pub fn frames(&self, clip: usize) -> i32 {
         [self.idle.ms, self.walk.ms, self.fire.ms, self.die.ms][clip] * FPS / 1000
@@ -318,53 +355,132 @@ impl Moves {
                 f64::from(frame % self.frames(1)) / f64::from(self.frames(1)),
             ),
             2 => keyed(&self.fire, ms),
-            _ => keyed(&self.die, ms),
+            _ => self.fall(keyed(&self.die, ms)),
         };
-        solve(s, tip, &t, self)
+        let mut o = solve(s, tip, &t, self);
+        if clip == 1 {
+            let on = o.turn[bone("rifle")];
+            // Not back to 0 at the end: there it has turned by a whole number of eighths, and looks the same.
+            let share =
+                f64::from(self.carry.roll) / 1000.0 * f64::from(frame) / f64::from(self.frames(1));
+            for (i, _) in s.gear.iter().enumerate().filter(|g| *g.1 == Does::Rolls) {
+                o.turn[super::rig::BONES.len() + i] = times(on, rolled(share));
+            }
+        }
+        o
+    }
+}
+
+/// A man of a file with all that moves him.
+#[derive(Clone, Debug)]
+pub struct Man {
+    pub skeleton: Skeleton,
+    /// Where what he holds ends in the stance.
+    pub tip: P,
+    pub moves: Moves,
+    /// How far he is behind in each clip of [`NAMES`], ms.
+    pub late: [i32; 4],
+}
+
+impl Man {
+    fn late(&self, clip: usize) -> i32 {
+        self.late[clip] * FPS / 1000
     }
 
-    /// The four clips as the writer wants them: a turn of every bone and the place of the root and the rifle, each in the
-    /// frame of the bone it hangs on. A man without a weapon has no `fire`.
-    pub fn baked(&self, s: &Skeleton, tip: P, armed: bool) -> Vec<SkinClip> {
-        (0..NAMES.len())
-            .filter(|clip| armed || NAMES[*clip] != "fire")
-            .map(|clip| {
-                let poses: Vec<Solved> = (0..=self.frames(clip))
-                    .map(|f| self.solve(s, tip, clip, f))
-                    .collect();
-                let own_turn = |p: &Solved, b: usize| -> [f32; 4] {
-                    let own = match s.parent[b] {
-                        Some(up) => times(back(p.turn[up]), p.turn[b]),
-                        None => p.turn[b],
-                    };
-                    own.map(|v| v as f32)
-                };
-                let own_place = |p: &Solved, b: usize| -> [f32; 3] {
-                    let at = match s.parent[b] {
-                        Some(up) => turned(back(p.turn[up]), minus(p.at[b], p.at[up])),
-                        None => p.at[b],
-                    };
-                    at.map(|v| (v / 1000.0) as f32)
-                };
-                let turns = (0..BONES.len()).map(|b| SkinChannel {
-                    joint: b,
-                    keys: SkinKeys::Turn(poses.iter().map(|p| own_turn(p, b)).collect()),
-                });
-                let places = ["root", "rifle"].map(bone).map(|b| SkinChannel {
-                    joint: b,
-                    keys: SkinKeys::Place(poses.iter().map(|p| own_place(p, b)).collect()),
-                });
-                SkinClip {
-                    name: NAMES[clip].into(),
-                    // The engine asks for row `i` at `i as f32 / 30.0`: the same division, so a row falls on its key.
-                    times: (0..=self.frames(clip))
-                        .map(|f| f as f32 / FPS as f32)
-                        .collect(),
-                    channels: turns.chain(places).collect(),
-                }
-            })
-            .collect()
+    /// His pose at a frame of the clip of the file. In a loop he is as much further on in his own round; in a clip that
+    /// ends he starts later, and stands or lies still when he is done.
+    pub fn at(&self, clip: usize, frame: i32) -> Solved {
+        let (late, frames) = (self.late(clip), self.moves.frames(clip));
+        let own = if clip > 1 {
+            (frame - late).clamp(0, frames)
+        } else if late == 0 {
+            frame
+        } else {
+            (frame + late) % frames
+        };
+        self.moves.solve(&self.skeleton, self.tip, clip, own)
     }
+}
+
+/// The frames of a clip of a file: the longest of its men.
+///
+/// # Errors
+/// Two men whose loops are not equally long.
+pub fn frames(men: &[Man], clip: usize) -> Result<i32, String> {
+    let of = |m: &Man| m.moves.frames(clip) + if clip > 1 { m.late(clip) } else { 0 };
+    let most = men.iter().map(of).max().unwrap_or(0);
+    if clip < 2 && men.iter().any(|m| of(m) != most) {
+        return Err(format!(
+            "{}: the two men of a file need loops of one length",
+            NAMES[clip]
+        ));
+    }
+    Ok(most)
+}
+
+/// The four clips of a file as the writer wants them: a turn of every bone and the place of the roots, the rifles and the
+/// gear that slides, each in the frame of the bone it hangs on. The second man's bones come after the first one's, and
+/// his root hangs on the first one's (a skin has one root), which never turns. A file without a weapon has no `fire`.
+///
+/// # Errors
+/// As [`frames`].
+pub fn baked(men: &[Man], armed: bool) -> Result<Vec<SkinClip>, String> {
+    let mut out = Vec::new();
+    for (clip, name) in NAMES.iter().enumerate() {
+        if !armed && *name == "fire" {
+            continue;
+        }
+        let last = frames(men, clip)?;
+        let poses: Vec<Vec<Solved>> = men
+            .iter()
+            .map(|m| (0..=last).map(|f| m.at(clip, f)).collect())
+            .collect();
+        let (mut turns, mut places, mut first) = (Vec::new(), Vec::new(), 0);
+        for (man, own) in men.iter().zip(&poses) {
+            let s = &man.skeleton;
+            // The bone it hangs on at a frame: its place and turn.
+            let on = |f: usize, b: usize| match s.parent[b] {
+                Some(up) => Some((own[f].at[up], own[f].turn[up])),
+                None if first > 0 => Some((poses[0][f].at[0], poses[0][f].turn[0])),
+                None => None,
+            };
+            let own_turn = |f: usize, b: usize| -> [f32; 4] {
+                let turn = own[f].turn[b];
+                on(f, b)
+                    .map_or(turn, |(_, t)| times(back(t), turn))
+                    .map(|v| v as f32)
+            };
+            let own_place = |f: usize, b: usize| -> [f32; 3] {
+                let at = own[f].at[b];
+                on(f, b)
+                    .map_or(at, |(from, t)| turned(back(t), minus(at, from)))
+                    .map(|v| (v / 1000.0) as f32)
+            };
+            turns.extend((0..s.at.len()).map(|b| SkinChannel {
+                joint: first + b,
+                keys: SkinKeys::Turn((0..own.len()).map(|f| own_turn(f, b)).collect()),
+            }));
+            let slides = s
+                .gear
+                .iter()
+                .enumerate()
+                .filter(|g| *g.1 == Does::Slides)
+                .map(|(i, _)| super::rig::BONES.len() + i);
+            let placed = ["root", "rifle"].map(bone).into_iter().chain(slides);
+            places.extend(placed.map(|b| SkinChannel {
+                joint: first + b,
+                keys: SkinKeys::Place((0..own.len()).map(|f| own_place(f, b)).collect()),
+            }));
+            first += s.at.len();
+        }
+        out.push(SkinClip {
+            name: (*name).into(),
+            // The engine asks for row `i` at `i as f32 / 30.0`: the same division, so a row falls on its key.
+            times: (0..=last).map(|f| f as f32 / FPS as f32).collect(),
+            channels: turns.into_iter().chain(places).collect(),
+        });
+    }
+    Ok(out)
 }
 
 fn check_ms(ms: i32) -> Result<(), String> {
@@ -456,6 +572,12 @@ fn check_hold(h: &Hold) -> Result<(), String> {
     if !(0..=200).contains(&c.bob_mm) {
         return Err(format!("carry.bob_mm: {} must be 0 to 200", c.bob_mm));
     }
+    if !(0..=4000).contains(&c.roll) || c.roll % 125 != 0 {
+        return Err(format!(
+            "carry.roll: {} must be 0 to 4000 in eighths of a turn (125)",
+            c.roll
+        ));
+    }
     if !(-20_000..=20_000).contains(&h.lie.roll) {
         return Err(format!("lie.roll: {} must be within 20000", h.lie.roll));
     }
@@ -467,6 +589,7 @@ fn check_hold(h: &Hold) -> Result<(), String> {
         ("carry.swing_l", c.swing_l),
         ("lie.at", h.lie.at),
         ("lie.aim", h.lie.aim),
+        ("thrown", h.thrown),
     ] {
         if v.iter().any(|v| !(-2000..=2000).contains(v)) {
             return Err(format!("{name}: {v:?} is over 2 m"));
@@ -546,6 +669,24 @@ fn arc(a: V, b: V) -> Turn {
     let (a, b) = (unit(a), unit(b));
     let [x, y, z] = cross(a, b);
     whole([x, y, z, 1.0 + dot(a, b)])
+}
+
+/// The turn of a wheel that has rolled `share` of a turn towards +X: by whole eighths, and between two of them as a turn
+/// is mixed anywhere here. An eighth has a sine and cosine that need only a root.
+fn rolled(share: f64) -> Turn {
+    let half = 0.5f64.sqrt();
+    let eighth = [
+        0.0,
+        0.0,
+        -((1.0 - half) / 2.0).sqrt(),
+        ((1.0 + half) / 2.0).sqrt(),
+    ];
+    let whole_ones = (share * 8.0).floor();
+    let mut q = STILL;
+    for _ in 0..whole_ones as i32 {
+        q = times(eighth, q);
+    }
+    times(between(STILL, eighth, share * 8.0 - whole_ones), q)
 }
 
 /// The turn a share `t` of the way from `a` to `b`, the short way round.
@@ -631,7 +772,8 @@ fn walk(m: &Moves, s: &Skeleton, p: f64) -> Targets {
     // 1 in the middle of a step, when the weight is on the bent leg; 1 over the right foot; 1 with the right foot ahead.
     let (low, side, ahead) = (wave(2.0 * (p - middle)), wave(p - middle), wave(p));
     let one = |ankle: &str, off: f64, track: f64| -> (V, V) {
-        let at = s.point(bone(ankle));
+        // Seen from where he stands in his file.
+        let at = minus(s.point(bone(ankle)), s.origin.map(f64::from));
         let u = p + off;
         let (x, y, pitch) = foot(w, at[1], u - u.floor());
         ([x - at[0], y, track - at[2]], [0.0, 0.0, pitch])
@@ -725,7 +867,7 @@ impl Solved {
 }
 
 fn still(s: &Skeleton) -> Solved {
-    let n = BONES.len();
+    let n = s.at.len();
     Solved {
         at: (0..n).map(|b| s.point(b)).collect(),
         turn: vec![STILL; n],
@@ -765,9 +907,28 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
         ),
     );
     let [base, base_l, base_r] = s.base.map(|p| p.map(f64::from));
-    let ground = plus(plus(base, t.rifle), m.lie.at.map(f64::from));
-    o.at[rifle] = mix(o.carry(s, chest, plus(grip, t.rifle)), ground, t.dropped);
-    o.turn[rifle] = between(times(o.turn[chest], aim), aim, t.dropped);
+    let there = plus(m.lie.at.map(f64::from), m.thrown.map(f64::from));
+    let ground = plus(plus(base, t.rifle), there);
+    let (held, turn_held) = if m.stands {
+        (plus(grip, t.rifle), aim)
+    } else {
+        (
+            o.carry(s, chest, plus(grip, t.rifle)),
+            times(o.turn[chest], aim),
+        )
+    };
+    o.at[rifle] = mix(held, ground, t.dropped);
+    o.turn[rifle] = between(turn_held, aim, t.dropped);
+    for (i, does) in s.gear.iter().enumerate() {
+        let b = super::rig::BONES.len() + i;
+        let slide = if *does == Does::Slides {
+            t.slide
+        } else {
+            [0.0; 3]
+        };
+        o.at[b] = o.carry(s, rifle, plus(s.point(b), slide));
+        o.turn[b] = o.turn[rifle];
+    }
 
     let limbs = LIMBS.map(|l| l.map(bone));
     for (i, down, free, elbow, loose, swing) in [
@@ -785,7 +946,7 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
             t.free_r,
             t.elbow_r,
             false,
-            [0.0; 3],
+            if m.stands { t.swing_l } else { [0.0; 3] },
         ),
     ] {
         let [top, mid, end] = limbs[i];

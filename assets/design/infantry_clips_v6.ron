@@ -13,6 +13,7 @@
 //   rifle         how far the grip moves, mm; rifle_aim: how far the barrel tip moves relative to the grip (the barrel only
 //                 turns); rifle_roll: about its own length. The rifle goes with the chest; `dropped` 1000 lets it go: it is
 //                 then where the numbers say in the figure's frame.
+//   slide         how far a gear that slides goes, mm: the barrel of a gun.
 //   free_l, _r    a hand is on the rifle (0) or at its own place (1000), hand_*: how far that is from the stance, mm.
 // `at` is in ms; `ease` is how the pose before it goes over into this one: Smooth (default), In (speeds up: a fall), Out
 // (slows down: a blow), Linear. A clip is baked at 30 frames a second, so `ms` is a multiple of 100.
@@ -112,22 +113,154 @@
             ])),
         ),
         // The case hangs from the right hand and swings a little; the left arm swings free.
+        // It falls clear of his thigh, to his right.
         "case": (
             loose_l: true,
-            carry: (rifle: (-10, 30, 10), rifle_aim: (0, 36, 0), bob_mm: 10, rifle_swing: (70, 8, 0), hand_l: (60, 200, 90), swing_l: (190, 70, 40)),
-            lie: (at: (-60, 36, 160), aim: (0, -80, -150)),
+            carry: (rifle: (-10, 30, 24), rifle_aim: (0, 36, 0), bob_mm: 10, rifle_swing: (70, 8, 0), hand_l: (60, 200, 90), swing_l: (190, 70, 40)),
+            lie: (at: (140, 36, 340), aim: (0, -80, -150)),
         ),
         // One arm out with the pistol. He runs at his own speed (unit_defs.ron: 1.3 cells a second, 5.2 m/s), both arms
         // going: `travel_mm` 780 over 300 of 500 ms.
         "pistol": (
             loose_l: true,
-            carry: (rifle: (-230, -220, 70), rifle_aim: (-20, 40, 0), rifle_swing: (170, 70, 0), hand_l: (-20, 0, 0), swing_l: (190, 90, 50)),
+            carry: (rifle: (-210, -190, 80), rifle_aim: (-20, 40, 0), rifle_swing: (170, 70, 0), hand_l: (-20, 0, 0), swing_l: (190, 90, 50)),
             lie: (at: (30, -20, 40), aim: (0, -40, 60)),
             walk: Some((
                 ms: 500, stance: 300, travel_mm: 780, front_mm: 360, track_mm: 75, toe_mm: 205,
                 heel_from: 450, heel_up: 900, lift_mm: 260, swing_pitch: 1900, swing_peak: 300,
                 hip_fwd_mm: 40, hip_drop_mm: 90, bob_mm: 45, sway_mm: 16, hip_yaw: 170,
                 hip_lean: 110, lean: 270, head_lean: 60, nod: 30, chest_twist: 0, chest_yaw: 260, chest_roll: 30,
+            )),
+        ),
+        // The rifle of the sniper is long: held closer to level across the chest. The kick is slow and heavy.
+        "long_rifle": (
+            carry: (rifle: (-110, -30, -10), rifle_aim: (-420, 330, -560), bob_mm: 22),
+            lie: (at: (0, 0, 220), aim: (0, 20, -60)),
+            fire: Some((ms: 700, keys: [
+                (at: 0, pose: ()),
+                (at: 100, ease: Out, pose: (pelvis: (-8, -4, 0), head_turn: (0, 0, 20), rifle: (-20, 0, 0))),
+                (at: 200, ease: Out, pose: (pelvis: (-86, -58, 0), pelvis_turn: (0, -60, 80), chest_turn: (0, -210, 330), head_turn: (0, 20, 110), rifle: (-86, 0, 0), rifle_aim: (0, 190, 0))),
+                (at: 400, pose: (pelvis: (-56, -42, 0), pelvis_turn: (0, -30, 45), chest_turn: (0, -110, 160), head_turn: (0, 0, 40), rifle: (-44, 0, 0), rifle_aim: (0, 40, 0))),
+                (at: 700, pose: ()),
+            ])),
+        ),
+        "carbine": (
+            carry: (rifle: (-60, -60, -10), rifle_aim: (-190, 180, -250), bob_mm: 25),
+            lie: (aim: (0, -20, 40)),
+        ),
+        // Nothing in his hands: both arms go, the right one with the left foot.
+        "empty": (
+            loose_l: true,
+            carry: (rifle: (-40, 60, -40), rifle_aim: (0, 0, 0), rifle_swing: (190, 80, -40), hand_l: (-40, 60, 40), swing_l: (190, 80, 40)),
+        ),
+        // The charge before the belly. He sets it off, turns his face away and ducks.
+        "charge": (
+            carry: (rifle: (-10, 120, 0), rifle_aim: (0, 10, 0), bob_mm: 12),
+            thrown: (120, 0, -100),
+            lie: (at: (120, 128, 170), roll: -2000),
+            fire: Some((ms: 700, keys: [
+                (at: 0, pose: ()),
+                (at: 140, ease: Out, pose: (pelvis: (0, -14, 0), chest_turn: (0, 0, -20), head_turn: (0, 0, -30), rifle: (20, -10, 0))),
+                (at: 300, ease: Out, pose: (pelvis: (-40, -150, 0), chest_turn: (0, 120, -260), head_turn: (0, 500, -420), rifle: (-20, 20, 0))),
+                (at: 700, pose: ()),
+            ])),
+        ),
+        // The pole lies on the shoulder; the left arm goes. He ducks when his mate sets the charge off.
+        "pole": (
+            loose_l: true,
+            carry: (rifle: (-10, 10, 0), rifle_aim: (0, 30, 0), bob_mm: 8, hand_l: (0, 60, 30), swing_l: (180, 70, 40)),
+            thrown: (-160, 0, 100),
+            lie: (at: (330, 40, 230), aim: (0, -10, -300), roll: -2000),
+            fire: Some((ms: 600, keys: [
+                (at: 0, pose: ()),
+                (at: 240, ease: Out, pose: (pelvis: (-30, -140, 0), chest_turn: (0, -100, -200), head_turn: (0, -300, -300))),
+                (at: 600, pose: ()),
+            ])),
+        ),
+        // The gun: he stands to it and leans into the bar when it is pushed. `roll` is how far the wheels turn in one walk
+        // cycle, thousandths of a turn: 1440 mm of ground on an axle 262 mm high. A gear that rolls looks the same
+        // every eighth of a turn, so it is a whole number of eighths.
+        "gun": (
+            stands: true,
+            thrown: (-420, 0, -120),
+            carry: (rifle: (0, 0, 0), rifle_aim: (0, 0, 0), roll: 875),
+            idle: Some((ms: 4000, keys: [
+                (at: 0, pose: ()),
+                (at: 1000, pose: (pelvis: (0, -16, -24), chest_turn: (20, 60, -30), head_turn: (0, 260, 0))),
+                (at: 2200, pose: (pelvis: (10, -30, 10), chest_turn: (0, -40, -70), head_turn: (0, -120, -60))),
+                (at: 3100, pose: (pelvis: (4, -14, 22), chest_turn: (-20, -60, -20), head_turn: (0, -320, 0))),
+                (at: 4000, pose: ()),
+            ])),
+            fire: Some((ms: 1800, keys: [
+                (at: 0, pose: ()),
+                (at: 133, ease: Out, pose: (head_turn: (0, 0, -30))),
+                (at: 200, ease: Out, pose: (pelvis: (-46, -40, 0), chest_turn: (0, 40, 90), head_turn: (0, 160, 60), rifle: (-34, 0, 0), slide: (-210, 0, 0))),
+                (at: 500, pose: (pelvis: (-20, -30, 0), chest_turn: (0, 20, -20), slide: (-160, 0, 0))),
+                (at: 1000, pose: (pelvis: (6, -30, 0), chest_turn: (0, 0, -60), head_turn: (0, -160, -60))),
+                (at: 1800, pose: ()),
+            ])),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 60,
+                hip_lean: 90, lean: 230, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 60, chest_roll: 40,
+            )),
+        ),
+        // The round of the loader: up to the breech, in, down for the next one. It goes over his thigh, not through it.
+        "shell": (
+            thrown: (-180, 0, 170),
+            carry: (rifle: (0, 170, 0), rifle_aim: (0, 30, 0), bob_mm: 10),
+            lie: (at: (120, 45, 60), aim: (0, 0, 60)),
+            idle: Some((ms: 4000, keys: [
+                (at: 0, pose: ()),
+                (at: 1200, pose: (pelvis: (0, -18, 26), chest_turn: (-20, -70, -20), head_turn: (0, -380, 0))),
+                (at: 2600, pose: (pelvis: (0, -10, -20), chest_turn: (10, 40, -20), head_turn: (0, 300, -20))),
+                (at: 4000, pose: ()),
+            ])),
+            fire: Some((ms: 1800, keys: [
+                (at: 0, pose: ()),
+                (at: 133, pose: (head_turn: (0, -200, 0))),
+                (at: 240, ease: Out, pose: (pelvis: (-40, -50, 0), chest_turn: (0, -120, 60), head_turn: (0, -420, 0))),
+                (at: 450, pose: (pelvis: (-20, -46, -10), chest_turn: (0, 40, -20), head_turn: (0, -200, 0), rifle: (20, 60, -10), rifle_aim: (40, -20, 90))),
+                (at: 700, pose: (pelvis: (0, -40, -30), chest_turn: (0, 200, -120), rifle: (60, 10, -80), rifle_aim: (100, -40, 170))),
+                (at: 900, pose: (pelvis: (10, -40, -40), chest_turn: (0, 260, -160), rifle: (90, 0, -110), rifle_aim: (100, -40, 170))),
+                (at: 1050, ease: In, pose: (pelvis: (20, -40, -40), chest_turn: (0, 260, -200), rifle: (130, 0, -110), rifle_aim: (100, -40, 170))),
+                (at: 1250, pose: (pelvis: (20, -70, -20), chest_turn: (0, 60, -280), head_turn: (0, 0, -150), rifle: (40, 90, -20), rifle_aim: (30, 0, 60))),
+                (at: 1400, pose: (pelvis: (0, -100, 0), chest_turn: (0, -60, -340), head_turn: (0, 0, -300), rifle: (30, 90, 10))),
+                (at: 1800, pose: ()),
+            ])),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 60,
+                hip_lean: 90, lean: 230, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 60, chest_roll: 40,
+            )),
+        ),
+        // The suitcase of a civilian and the toolbox of a technician: heavy, so they hardly swing.
+        "suitcase": (
+            loose_l: true,
+            carry: (rifle: (-20, 60, 34), rifle_aim: (0, 24, 0), bob_mm: 10, rifle_swing: (40, 4, 0), hand_l: (50, 150, 70), swing_l: (170, 60, 40)),
+            lie: (at: (60, 330, 200), aim: (0, -80, -150), roll: -2000),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 100,
+                hip_lean: 40, lean: 130, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 150, chest_roll: 40,
+            )),
+        ),
+        "toolbox": (
+            loose_l: true,
+            carry: (rifle: (-20, 60, 34), rifle_aim: (0, 24, 0), bob_mm: 10, rifle_swing: (40, 4, 0), hand_l: (50, 150, 70), swing_l: (170, 60, 40)),
+            lie: (at: (60, 200, 230), aim: (0, -80, -150), roll: -2000),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 100,
+                hip_lean: 40, lean: 130, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 150, chest_roll: 40,
             )),
         ),
     },
