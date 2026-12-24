@@ -1509,7 +1509,7 @@ fn the_setup_screen_shows_the_level_the_maps_with_size_and_players_and_start_and
     assert_eq!(texts(row(&model, "Computer level")), ["Normal"]);
     assert_eq!(items(row(&model, "Computer level")), [Item::CycleAiLevel]);
     let one = row(&model, "Lakeside Ridges");
-    assert_eq!(texts(one), ["96 x 96, 2 players", "Choose"]);
+    assert_eq!(texts(one), ["96 x 96, 2 players", "Chosen"]);
     assert_eq!(items(one), [Item::Noop, Item::PickMap(0)]);
     assert_eq!(
         texts(row(&model, "Two Bridges")),
@@ -1593,10 +1593,21 @@ fn a_remembered_map_that_is_gone_or_broken_falls_back() {
 /// is greyed out and says so when nothing can be played.
 #[test]
 fn a_map_that_cannot_be_played_has_no_button_and_start_is_off_when_none_can() {
-    let mut m = setup(vec![broken_row("a", "Broken one", "map m9: not found")]);
+    let mut m = setup(vec![broken_row(
+        "a",
+        "Broken one",
+        "cannot read C:\\Users\\someone\\assets/matches/x.ron: os error 2",
+    )]);
     let md = model(&m);
     let broken = row(&md, "Broken one");
-    assert_eq!(texts(broken), ["cannot be played: map m9: not found"]);
+    // The player reads a short line; the reason (with the path of the computer) is for the log.
+    assert_eq!(texts(broken), ["This map cannot be played"]);
+    for t in texts(broken) {
+        assert!(
+            !t.contains('/') && !t.contains('\\') && !t.contains(':'),
+            "{t}"
+        );
+    }
     assert_eq!(items(broken), [Item::Noop]);
     assert!(picks(&md).is_empty());
     assert!(!md.footer[0].enabled);
@@ -1783,4 +1794,24 @@ fn the_picture_shows_the_chosen_map_on_a_big_enough_window_only() {
     // Nothing chosen (nothing playable): no picture.
     let none = setup(vec![broken_row("a", "B", "x")]);
     assert!(none.model(wide).unwrap().preview.is_none());
+}
+
+/// The chosen map is a lit plate that says "Chosen", its name is drawn bright; the others say "Choose"; the size line
+/// is plain text (no plate, no hatching) and answers no click.
+#[test]
+fn the_chosen_map_is_lit_and_says_chosen_and_the_size_line_is_plain_text() {
+    let mut m = setup(two_maps());
+    let md = model(&m);
+    let (one, two) = (row(&md, "Lakeside Ridges"), row(&md, "Two Bridges"));
+    assert_eq!(texts(one), ["96 x 96, 2 players", "Chosen"]);
+    assert_eq!(texts(two), ["112 x 112, 2 players", "Choose"]);
+    let flags = |r: &[Control]| r.iter().map(|c| (c.lit, c.plain)).collect::<Vec<_>>();
+    assert_eq!(flags(one), [(false, true), (true, false)]);
+    assert_eq!(flags(two), [(false, true), (false, false)]);
+    assert!(one.iter().all(|c| !c.plain || !c.enabled));
+    click(&mut m, Item::PickMap(1));
+    let md = model(&m);
+    assert_eq!(texts(row(&md, "Two Bridges"))[1], "Chosen");
+    assert_eq!(texts(row(&md, "Lakeside Ridges"))[1], "Choose");
+    assert_eq!(md.preview_name.as_deref(), Some("Two Bridges"));
 }

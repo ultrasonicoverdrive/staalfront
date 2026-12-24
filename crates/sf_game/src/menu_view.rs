@@ -45,6 +45,8 @@ pub struct Layout {
     pub footer: Vec<Rect>,
     /// The frame of the map picture of the setup screen (WP15.1b-2), square, at the right of the rows.
     pub preview: Option<Rect>,
+    /// The line under the picture that says which map it is; only where the rows leave room for it.
+    pub preview_caption: Option<Rect>,
 }
 
 /// How many columns and rows of the key list the window holds at `scale`: the columns the panel is
@@ -156,6 +158,7 @@ pub fn layout(
     let mut notice = None;
     let mut footer = Vec::new();
     let mut preview = None;
+    let mut caption = None;
     // The height this screen has less than the tallest settings page.
     let mut slack = 0.0f32;
 
@@ -276,15 +279,32 @@ pub fn layout(
                 rows.push(placed);
             }
             let drawn = used.iter().copied().fold(0.0, f32::max);
-            let content = if model.rows_per_column > 0 {
+            let rows_h = if model.rows_per_column > 0 {
                 model.rows_per_column as f32 * pitch
             } else {
                 drawn
             }
-            .max(drawn)
-            .max(preview_w);
+            .max(drawn);
+            let mut content = rows_h.max(preview_w);
             preview = (preview_w > 0.0)
                 .then(|| Rect::new(x0 + inner_w - preview_w, rows_top, preview_w, preview_w));
+            // The name under the picture: the panel grows by its line when the window is tall enough for the
+            // whole panel with it (the notice line, the footer and the padding below the rows included);
+            // otherwise the line is left out.
+            if let (Some(pic), true) = (preview, model.preview_name.is_some()) {
+                let cap_h = (row_h * 0.7).round();
+                let with = rows_h.max(preview_w + gap + cap_h);
+                let below = if model.notice.is_some() {
+                    px(look.panel.notice_height_px, scale) + gap
+                } else {
+                    0.0
+                } + px(look.footer.height_px, scale)
+                    + pad;
+                if rows_top + with + gap + below <= screen.h - 2.0 * px(p.margin_px, scale) {
+                    caption = Some(Rect::new(pic.x, pic.y + pic.h + gap, pic.w, cap_h));
+                    content = with;
+                }
+            }
             y += content + gap;
             // What this page has less than the tallest one (rows, the notice line): the panel stands
             // where the tallest would, so the tabs stay in place from page to page.
@@ -338,6 +358,7 @@ pub fn layout(
         notice: notice.map(at),
         footer: footer.into_iter().map(at).collect(),
         preview: preview.map(at),
+        preview_caption: caption.map(at),
     }
 }
 
@@ -384,11 +405,36 @@ fn control(
     clicked: &mut Option<Item>,
 ) {
     let scale = ui.scale();
+    if c.plain {
+        // Text in the row: no plate, no hatching.
+        let (_, th) = ui.measure(&c.text);
+        let text_px = ui.text_px();
+        ui.text_px_at(
+            rect.x,
+            rect.y + ((rect.h - th) * 0.5).round(),
+            &c.text,
+            text_px,
+            ui.theme().text.body,
+        );
+        return;
+    }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
     let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
+    }
+    if c.lit && c.enabled {
+        // The chosen map: the lit plate of the HUD's active tab, over the button.
+        ui.button_look_ex(
+            rect,
+            &c.text,
+            sf_ui::ButtonState::Lit,
+            sf_ui::PlateLabel {
+                selected: true,
+                ..sf_ui::PlateLabel::default()
+            },
+        );
     }
     if !plain {
         let size = px(look.swatch.size_px, scale);
@@ -603,7 +649,11 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                     placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     label,
                     text_px,
-                    ui.theme().text.body,
+                    if controls.iter().any(|c| c.lit) {
+                        ui.theme().text.heading
+                    } else {
+                        ui.theme().text.body
+                    },
                 );
                 for (rect, c) in placed
                     .controls
@@ -618,6 +668,16 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     }
     if let (Some(rect), Some(picture)) = (lay.preview, &model.preview) {
         draw_preview(ui, look, rect, picture);
+    }
+    if let (Some(rect), Some(name)) = (lay.preview_caption, &model.preview_name) {
+        let (tw, th) = ui.measure(name);
+        ui.text_px_at(
+            (rect.x + (rect.w - tw) * 0.5).max(rect.x).round(),
+            rect.y + ((rect.h - th) * 0.5).round(),
+            name,
+            text_px,
+            ui.theme().text.heading,
+        );
     }
     if let (Some(rect), Some(notice)) = (lay.notice, &model.notice) {
         let (_, th) = ui.measure(&notice.text);

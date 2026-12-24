@@ -504,6 +504,8 @@ pub struct SkirmishLook {
     pub level_label: String,
     pub start: String,
     pub choose: String,
+    /// The button of the map that is chosen.
+    pub chosen: String,
     pub empty: String,
     pub prev: String,
     pub next: String,
@@ -513,7 +515,7 @@ pub struct SkirmishLook {
     pub info: String,
     /// `{w}` and `{h}` cells.
     pub size: String,
-    /// What a row says of a map that cannot be played: `{why}`.
+    /// What a row says of a map that cannot be played. No reason, no path: the reason goes to the log.
     pub broken: String,
     /// What the notice line says when the list is empty or the chosen map cannot be played.
     pub none_playable: String,
@@ -783,15 +785,16 @@ impl MenuLook {
             &k.prev,
             &k.next,
             &k.none_playable,
+            &k.chosen,
+            &k.broken,
         ];
         if texts.iter().any(|t| t.is_empty()) {
             return Err("skirmish: a word is empty".into());
         }
-        let places: [(&str, &str, &[&str]); 4] = [
+        let places: [(&str, &str, &[&str]); 3] = [
             ("page", &k.page, &["{page}", "{pages}"]),
             ("info", &k.info, &["{size}", "{players}"]),
             ("size", &k.size, &["{w}", "{h}"]),
-            ("broken", &k.broken, &["{why}"]),
         ];
         for (name, text, need) in places {
             if let Some(missing) = need.iter().find(|n| !text.contains(**n)) {
@@ -1130,10 +1133,11 @@ mod tests {
                 "Page {page} of {pages}",
                 "{size}, {players} players",
                 "{w} x {h}",
-                "cannot be played: {why}",
+                "This map cannot be played",
                 "No map that can be played is listed",
             )
         );
+        assert_eq!(k.chosen, "Chosen");
         assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 5, 3));
         let v = &k.preview;
         assert_eq!(
@@ -1153,10 +1157,7 @@ mod tests {
             ("page: \"Page {page} of {pages}\"", "page: \"Page {page}\""),
             ("info: \"{size}, {players} players\"", "info: \"{size}\""),
             ("size: \"{w} x {h}\"", "size: \"{w}\""),
-            (
-                "broken: \"cannot be played: {why}\"",
-                "broken: \"cannot be played\"",
-            ),
+            ("broken: \"This map cannot be played\"", "broken: \"\""),
             ("start: \"Start\",", "start: \"\","),
         ] {
             assert!(broken(from, to).is_err(), "{from} -> {to}");

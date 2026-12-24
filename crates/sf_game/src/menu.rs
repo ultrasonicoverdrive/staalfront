@@ -273,6 +273,10 @@ pub struct Control {
     /// keeps a row that has one control fewer than its neighbours (the music has no test button)
     /// lined up with them.
     pub blank: bool,
+    /// The lit plate of a chosen map (the look of the HUD's active tab); its row's name is drawn bright.
+    pub lit: bool,
+    /// Plain text in its row: no plate, no hatching, left-aligned, in the body colour.
+    pub plain: bool,
 }
 
 impl Control {
@@ -285,6 +289,8 @@ impl Control {
             weight: 1,
             swatches: Vec::new(),
             blank: false,
+            lit: false,
+            plain: false,
         }
     }
 
@@ -309,6 +315,17 @@ impl Control {
     }
 
     fn disabled(mut self) -> Control {
+        self.enabled = false;
+        self
+    }
+
+    fn lit(mut self, lit: bool) -> Control {
+        self.lit = lit;
+        self
+    }
+
+    fn plain(mut self) -> Control {
+        self.plain = true;
         self.enabled = false;
         self
     }
@@ -398,6 +415,8 @@ pub struct Model {
     pub footer: Vec<Control>,
     /// The small picture of the chosen map, beside the rows of the setup screen (WP15.1b-2).
     pub preview: Option<Arc<MapPreview>>,
+    /// The name of the map the picture shows, said below it when there is room.
+    pub preview_name: Option<String>,
 }
 
 /// The menu state.
@@ -1013,6 +1032,7 @@ impl Menu {
             notice: None,
             footer: vec![Control::new(&w.back, Item::Back)],
             preview: None,
+            preview_name: None,
         };
         if self.saves.is_empty() {
             model.rows.push(Row::Note(if self.no_saves_folder {
@@ -1102,6 +1122,9 @@ impl Menu {
             .filter(|_| wide)
             .and_then(|c| self.maps[c].info())
             .map(|info| Arc::clone(&info.preview));
+        let preview_name = preview
+            .as_ref()
+            .and_then(|_| chosen.map(|c| self.maps[c].name.clone()));
         Model {
             kind: Kind::List,
             title: k.title.clone(),
@@ -1122,6 +1145,7 @@ impl Menu {
                 Control::new(&w.back, Item::Back),
             ],
             preview,
+            preview_name,
         }
     }
 
@@ -1144,21 +1168,23 @@ impl Menu {
                 );
                 vec![
                     Control::new(text, Item::Noop)
-                        .disabled()
+                        .plain()
                         .weighted(k.info_weight),
-                    Control::new(&k.choose, Item::PickMap(index))
-                        .chosen(chosen)
-                        .weighted(k.choose_weight),
+                    Control::new(
+                        if chosen { &k.chosen } else { &k.choose },
+                        Item::PickMap(index),
+                    )
+                    .chosen(chosen)
+                    .lit(chosen)
+                    .weighted(k.choose_weight),
                 ]
             }
             None => {
-                let why = match &row.state {
-                    crate::map_list::MapState::Broken(why) => why.as_str(),
-                    crate::map_list::MapState::Ready(_) => "",
-                };
+                // The reason is for the log (`map_list` writes it to stderr), never for the player's screen: it
+                // names files of the player's computer.
                 vec![
-                    Control::new(fill(&k.broken, &[("why", why)]), Item::Noop)
-                        .disabled()
+                    Control::new(&k.broken, Item::Noop)
+                        .plain()
                         .weighted(k.info_weight + k.choose_weight),
                 ]
             }
@@ -1293,6 +1319,7 @@ impl Menu {
             notice: None,
             footer: vec![back],
             preview: None,
+            preview_name: None,
         };
         match page {
             Page::Keys => self.keys_page_model(&mut model, fit),
@@ -1628,6 +1655,7 @@ impl Model {
             notice: None,
             footer: Vec::new(),
             preview: None,
+            preview_name: None,
         }
     }
 }

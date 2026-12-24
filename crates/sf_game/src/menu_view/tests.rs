@@ -840,3 +840,48 @@ fn the_setup_screen_draws_and_a_click_on_choose_gives_its_item() {
     assert_eq!(hit(&model, &lay, x, y), Some(Item::PickMap(0)));
     let _ = &mut m;
 }
+
+/// The name of the chosen map stands under the picture when the rows are tall enough to hold both; it never
+/// leaves the panel or reaches the footer, and a window with no picture has no caption.
+#[test]
+fn the_map_name_stands_under_the_picture_only_where_there_is_room() {
+    let l = look();
+    let build = |n: u32| {
+        let mut m = menu();
+        m.open_start();
+        m.handle(Event::Click(Item::StartAiMatch));
+        m.set_map_rows(
+            (0..n)
+                .map(|i| fake_row(&format!("m{i}"), &format!("Map {i}"), (96, 96), 2))
+                .collect(),
+        );
+        m
+    };
+    let win = screen(1920, 1080);
+    // Five maps: the rows are taller than the picture and its line.
+    let model = build(5).model(fit(win, 1.0, l)).unwrap();
+    assert_eq!(model.preview_name.as_deref(), Some("Map 0"));
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let (p, c) = (lay.preview.unwrap(), lay.preview_caption.expect("room"));
+    assert!(c.y >= p.bottom() && inside(lay.panel, c));
+    assert!(c.bottom() <= lay.footer[0].y, "{c:?} {:?}", lay.footer);
+    // One map: the picture is taller than the rows, and the panel grows by the line.
+    let model = build(1).model(fit(win, 1.0, l)).unwrap();
+    let lay = layout(&model, l, win, 1.0, &measure(1.0));
+    let (p, c) = (lay.preview.unwrap(), lay.preview_caption.expect("room"));
+    assert!(c.y >= p.bottom() && inside(lay.panel, c));
+    // A window too low for the panel with the line: the picture stays, the line goes.
+    let low = screen(1920, lay.panel.h as u32 + 10);
+    let lay2 = layout(&model, l, low, 1.0, &measure(1.0));
+    assert!(lay2.preview.is_some() && lay2.preview_caption.is_none());
+    assert!(lay2.panel.h < lay.panel.h);
+    // A small window: no picture, no caption.
+    let small = screen(800, 480);
+    let model = build(5).model(fit(small, 1.0, l)).unwrap();
+    assert!(model.preview_name.is_none());
+    assert!(
+        layout(&model, l, small, 1.0, &measure(1.0))
+            .preview_caption
+            .is_none()
+    );
+}
