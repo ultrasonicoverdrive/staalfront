@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use sf_data::terrain::TerrainTypes;
-use sf_render::terrain_look::{LookError, OreGround, TerrainLooks};
+use sf_render::terrain_look::{LookError, GroundLay, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest, SplatSet};
 
 fn assets() -> PathBuf {
@@ -104,7 +104,7 @@ fn the_shipped_levels_are_pinned() {
     assert_eq!(looks.stone_color(), Some([170, 97, 32]));
     assert_eq!(
         r.ground,
-        OreGround {
+        GroundLay {
             patch_cell_m: 3.6,
             vary_cell_m: 6.0,
             vary_amount: 0.12,

@@ -89,10 +89,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    // The ore ground (WP11.11j4a): ore_on = 0 draws ore as any other type. Lattice points per metre of the noise
-    // that picks the offset of the tile.
-    ore_on: u32,
-    ore_patch_freq: f32,
+    // The grounds that lie over the grass family (ore WP11.11j4a, road and rock WP11.18c3): 0 = each is drawn as any
+    // other type. How far the wheel bands of a road wander, metres.
+    ground_on: u32,
+    lane_wobble: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -115,23 +115,23 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    // The slow light and dark of the ore ground.
-    ore_vary_freq: f32,
-    ore_vary_amount: f32,
+    // How much of the wheel bands is worn away here and there, and how strong the streaks along them are.
+    lane_broken: f32,
+    lane_streak: f32,
     splat_far_mean: array<vec4<f32>, 5>,
     // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
-    ore_fill: array<vec4<f32>, 4>,
-    // The ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin.
-    ore_edge: vec4<f32>,
-    // Softness of a stone's outline near and far, the pull of its height, 1 / width of the edge.
-    ore_soft: vec4<f32>,
-    // Ore dust on the earth: colour factor and amount.
-    ore_dust: vec4<f32>,
-    // Specular colour of the ore stones, and the number of texels a metre.
-    ore_f0: vec4<f32>,
-    // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
-    // pixel) where that starts and 1 / the footprints it takes.
-    ore_far: vec4<f32>,
+    // Per terrain layer: -1 = no such ground, else twice its number below plus how full of stones it is drawn.
+    ground_fill: array<vec4<f32>, 4>,
+    // The grounds that lie over the grass family (0 ore, 1 road, 2 rock), six vectors each:
+    //   edge  the ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin
+    //   soft  softness of a stone's outline near and far, the pull of its height, 1 / width of the edge
+    //   dust  what lies on the earth under it: colour factor and amount
+    //   f0    specular colour of its stones, and the number of texels a metre
+    //   far   calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
+    //         pixel) where that starts and 1 / the footprints it takes
+    //   laid  lattice points per metre of the noise that picks the offset of the tile, the slow light and dark (lattice
+    //         points per metre, amount), and its layer of the texture arrays
+    grounds: array<vec4<f32>, 18>,
     // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
     // of the warm end (w: its share).
     splat_cool: vec4<f32>,
@@ -140,6 +140,11 @@ struct TerrainParams {
     splat_fray: vec4<f32>,
     // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
     splat_mud_sheen: vec4<f32>,
+    // The wheel bands of a lane: half the gauge, half the width of a band, the softness of its rim (m), its depth
+    // as a slope; the colour of a band and its roughness factor; the colour of the damp middle and half its width.
+    lane_band: vec4<f32>,
+    lane_worn: vec4<f32>,
+    lane_damp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -213,6 +218,9 @@ fn ground_visibility(world: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
 @group(1) @binding(9) var splat_weights: texture_2d<f32>;
 @group(1) @binding(10) var wear_map: texture_2d<f32>;
 @group(1) @binding(11) var splat_mask_sampler: sampler;
+// Where the road runs (WP11.18c3, sf_render::road_map), one texel a metre: how far inside its edge (R, -2 to 2 m), how
+// far from the middle of its lane (G, 0 to 4 m) and which way that grows (BA).
+@group(1) @binding(12) var road_map: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -603,50 +611,71 @@ fn eval_splat(
     return out;
 }
 
-// One end of the repeat break of the ore ground: the tile at its `k`-th offset.
-fn ore_offset(k: f32) -> vec2<f32> {
+// The numbers of the grounds that lie over the grass family: see `grounds` in TerrainParams.
+const GROUND_ROAD: u32 = 1u;
+const G_EDGE: u32 = 0u;
+const G_SOFT: u32 = 1u;
+const G_DUST: u32 = 2u;
+const G_F0: u32 = 3u;
+const G_FAR: u32 = 4u;
+const G_LAID: u32 = 5u;
+
+fn ground_num(g: u32, what: u32) -> vec4<f32> {
+    return params.grounds[g * 6u + what];
+}
+
+// The place on the tile, or the gradient, for a patch whose axes are swapped when `turned`.
+fn turned_uv(uv: vec2<f32>, turned: bool) -> vec2<f32> {
+    return select(uv, uv.yx, turned);
+}
+
+// One end of the repeat break of a ground: the tile at its `k`-th offset.
+fn ground_offset(k: f32) -> vec2<f32> {
     return sin(vec2<f32>(3.0, 7.0) * k);
 }
 
-// The ore tile for the patch `k`, with its axes swapped when `turned`: the place, both gradients and (in the relief)
-// the two slopes. The gradients are explicit, so the samples may stand in a branch.
-fn ore_albedo(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
-    let at = select(uv, uv.yx, turned) + ore_offset(k);
-    return textureSampleGrad(splat_albedo, material_sampler, at, 5, select(gx, gx.yx, turned), select(gy, gy.yx, turned));
+// The tile of a ground for the patch `k`. The gradients are explicit, so the samples may stand in a branch.
+fn ground_albedo(layer: i32, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
+    return textureSampleGrad(splat_albedo, material_sampler, turned_uv(uv, turned) + ground_offset(k), layer,
+        turned_uv(gx, turned), turned_uv(gy, turned));
 }
 
-fn ore_relief(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
-    let at = select(uv, uv.yx, turned) + ore_offset(k);
-    let nr = textureSampleGrad(splat_nr, material_sampler, at, 5, select(gx, gx.yx, turned), select(gy, gy.yx, turned));
+fn ground_relief(layer: i32, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
+    let nr = textureSampleGrad(splat_nr, material_sampler, turned_uv(uv, turned) + ground_offset(k), layer,
+        turned_uv(gx, turned), turned_uv(gy, turned));
     return select(nr, nr.grba, turned);
 }
 
-// The fill from which the ore ground hides the earth under it.
-const ORE_COVERS_ALL: f32 = 1.1;
+// The fill from which a ground hides the earth under it.
+const GROUND_COVERS_ALL: f32 = 1.1;
 
-struct OreEval {
+struct GroundEval {
     albedo: vec3<f32>,
-    // How much of the pixel is ore ground, 0..1; the rest is the earth under it.
+    // How much of the pixel is this ground, 0..1; the rest is the earth under it.
     cover: f32,
     nxz: vec2<f32>,
     rough: f32,
 };
 
-// The ore ground (WP11.11j4a) where `fill` of the stones lie: a stone shows while its rank is under the fill.
-fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval {
+// The ground `g` where `fill` of its stones lie: a stone shows while its rank is under the fill.
+fn eval_ground(g: u32, p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> GroundEval {
     let uv = p * params.splat_inv_tile;
+    let far_num = ground_num(g, G_FAR);
+    let laid = ground_num(g, G_LAID);
+    let soft_num = ground_num(g, G_SOFT);
+    let layer = i32(laid.w);
     // Seen from far the ground is sampled coarser than a pixel, so that the small stones melt into the large ones:
     // no restless grit and no shimmer.
-    let lod = log2(max(max(length(dpx), length(dpy)) * params.ore_f0.w, 0.001));
-    let far = clamp((lod - params.ore_far.z) * params.ore_far.w, 0.0, 1.0);
-    let coarse = params.splat_inv_tile * (1.0 + params.ore_far.x * far);
+    let lod = log2(max(max(length(dpx), length(dpy)) * ground_num(g, G_F0).w, 0.001));
+    let far = clamp((lod - far_num.z) * far_num.w, 0.0, 1.0);
+    let coarse = params.splat_inv_tile * (1.0 + far_num.x * far);
     let gx = dpx * coarse;
     let gy = dpy * coarse;
     // The 4 m tile must not show as a grid: patches of a few metres take it at another offset, and every other patch
     // takes it turned (its axes swapped), so the heaps of the tile do not all lie the same way. Where two patches meet
     // the higher stone wins: most stones stay whole there, but a seam can still cut one. Four steps of the noise, not
     // more: a patch narrower than a stone cuts it on both sides, and the cuts show as arcs.
-    let n = value_noise(p * params.ore_patch_freq) * 4.0;
+    let n = value_noise(p * laid.x) * 4.0;
     let k = floor(n);
     let odd = fract(k * 0.5) > 0.25;
     // The heart of a patch takes one offset, the wide rim where two patches meet both.
@@ -654,12 +683,12 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     var c = vec4<f32>(0.0);
     var nr = vec4<f32>(0.0);
     if (t < 1.0) {
-        c = ore_albedo(uv, gx, gy, k, odd);
-        nr = ore_relief(uv, gx, gy, k, odd);
+        c = ground_albedo(layer, uv, gx, gy, k, odd);
+        nr = ground_relief(layer, uv, gx, gy, k, odd);
     }
     if (t > 0.0) {
-        let cb = ore_albedo(uv, gx, gy, k + 1.0, !odd);
-        let nb = ore_relief(uv, gx, gy, k + 1.0, !odd);
+        let cb = ground_albedo(layer, uv, gx, gy, k + 1.0, !odd);
+        let nb = ground_relief(layer, uv, gx, gy, k + 1.0, !odd);
         let lean = (t * 2.0 - 1.0) + (cb.a - c.a) * 1.5 * 4.0 * t * (1.0 - t);
         let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
         c = mix(c, cb, w);
@@ -667,23 +696,47 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     }
     // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
     // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
-    let soft = mix(params.ore_soft.x, params.ore_soft.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
-    var out: OreEval;
-    let test_rank = smoothstep(-soft, soft, fill - nr.a + params.ore_soft.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    let soft = mix(soft_num.x, soft_num.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
+    var out: GroundEval;
+    let test_rank = smoothstep(-soft, soft, fill - nr.a + soft_num.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
     // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
-    out.cover = max(test_rank, smoothstep(1.0, ORE_COVERS_ALL, fill));
-    let v = value_noise(p * params.ore_vary_freq) * 2.0 - 1.0;
-    out.albedo = c.rgb * (1.0 + params.ore_vary_amount * v);
-    out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, params.ore_far.y, far);
+    out.cover = max(test_rank, smoothstep(1.0, GROUND_COVERS_ALL, fill));
+    let v = value_noise(p * laid.y) * 2.0 - 1.0;
+    out.albedo = c.rgb * (1.0 + laid.z * v);
+    out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, far_num.y, far);
     out.rough = nr.b;
     return out;
 }
 
-fn ore_fill_of(layer: u32) -> f32 {
+// What wheels made of a road (WP11.18c3), at `lane` metres from the middle of its lane, `away` pointing from that
+// middle: two worn, slightly sunken bands with streaks along them, and a darker damp strip between them.
+fn wear_lanes(road: GroundEval, p: vec2<f32>, lane: f32, away: vec2<f32>) -> GroundEval {
+    var out = road;
+    // The bands wander a little and are worn away here and there.
+    let slow = value_noise(p * 0.31 + vec2<f32>(3.0, 47.0));
+    let at = lane + params.lane_wobble * (slow - 0.5);
+    let kept = 1.0 - params.lane_broken * smoothstep(0.45, 0.85, value_noise(p * 0.23 + vec2<f32>(71.0, 9.0)));
+    let off = at - params.lane_band.x;
+    let rim = clamp((abs(off) - params.lane_band.y) / params.lane_band.z, 0.0, 1.0);
+    let band = (1.0 - rim * rim * (3.0 - 2.0 * rim)) * kept;
+    // Long along the lane and narrow across it: the noise is read across by the distance to the middle.
+    let streak = value_noise(vec2<f32>(at * 9.0, (p.x + 0.37 * p.y) * 0.45)) - 0.5;
+    let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow);
+    out.albedo = out.albedo * mix(vec3<f32>(1.0), params.lane_worn.rgb, band) * (1.0 + params.lane_streak * streak)
+        * mix(vec3<f32>(1.0), params.lane_damp.rgb, damp);
+    // The rims slope down into the band from both sides; in the band the stones are pressed flat.
+    let slope = params.lane_band.w * 4.0 * rim * (1.0 - rim) * sign(off) * kept;
+    out.nxz = out.nxz * (1.0 - 0.5 * band) - away * slope;
+    out.rough = clamp(out.rough * mix(1.0, params.lane_worn.w, band), 0.0, 1.0);
+    return out;
+}
+
+// What `ground_fill` says of a terrain layer.
+fn ground_of(layer: u32) -> f32 {
     if (layer >= 16u) {
         return -1.0;
     }
-    return params.ore_fill[layer >> 2u][layer & 3u];
+    return params.ground_fill[layer >> 2u][layer & 3u];
 }
 
 @fragment
@@ -716,8 +769,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var splat_mud = 0.0;
     if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
         // Inside a uniform stretch: one sample, no weights.
-        if (params.ore_on != 0u && ore_fill_of(c00.x) >= ORE_COVERS_ALL) {
-            // The middle of a full field: the earth would be hidden, so it is not worked out.
+        let ground = ground_of(c00.x);
+        if (params.ground_on != 0u && ground >= 0.0 && ground - 2.0 * floor(ground * 0.5) >= GROUND_COVERS_ALL) {
+            // The middle of a full field of ore, of a road or of rock: the earth would be hidden, so it is not worked out.
             albedo = vec3<f32>(0.0);
             splat_weight = 1.0;
             splat_fade = splat_detail_fade(world);
@@ -843,35 +897,58 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             liquid_weight = dot(w4, liquid4);
         }
     }
-    // The ore ground lies on the grass family's earth (ore is a member of the family while it is on). Its stones thin
-    // out over the edge of the field, blended between the four cell centres and frayed by two noises.
-    if (params.ore_on != 0u && splat_weight > 0.0) {
-        let fill4 = vec4<f32>(ore_fill_of(c00.x), ore_fill_of(c10.x), ore_fill_of(c01.x), ore_fill_of(c11.x));
-        let ore4 = step(vec4<f32>(0.0), fill4);
-        let b = fract(q);
-        let k4 = ore4 * vec4<f32>(
-            (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
-        let inside = k4.x + k4.y + k4.z + k4.w;
-        if (inside > 0.0) {
-            // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
-            var ragged = 0.0;
-            if (inside < 1.0) {
-                ragged = 0.55 * value_noise(in.world_xz * params.ore_edge.x + vec2<f32>(13.0, 7.0))
-                    + 0.45 * value_noise(in.world_xz * params.ore_edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
-            }
-            let moved = inside + params.ore_edge.z * inside * (1.0 - inside) * ragged - params.ore_edge.w;
-            let e = clamp(moved * params.ore_soft.w, 0.0, 1.0);
-            let fill = dot(k4, fill4) / inside * e;
-            let dust = params.ore_dust.w * smoothstep(0.0, 0.8, e);
-            albedo = albedo * mix(vec3<f32>(1.0), params.ore_dust.rgb, dust * splat_weight);
-            if (fill > 0.0) {
-                let ore = eval_ore(in.world_xz, fill, dpx, dpy);
-                let k = ore.cover * splat_weight;
-                albedo = mix(albedo, ore.albedo, k);
-                splat_nxz = mix(splat_nxz, ore.nxz * (1.0 - splat_fade), k);
-                splat_rough = mix(splat_rough, ore.rough, k);
-                splat_f0 = mix(splat_f0, params.ore_f0.rgb, k);
-                splat_mud = splat_mud * (1.0 - k);
+    // Ore, road and rock lie on the grass family's earth (they are members of the family while they are on). Their stones
+    // thin out over the edge, blended between the four cell centres and frayed by two noises.
+    if (params.ground_on != 0u && splat_weight > 0.0) {
+        let of4 = vec4<f32>(ground_of(c00.x), ground_of(c10.x), ground_of(c01.x), ground_of(c11.x));
+        if (any(of4 >= vec4<f32>(0.0))) {
+            let kind4 = floor(of4 * 0.5);
+            let fill4 = of4 - 2.0 * kind4;
+            let b = fract(q);
+            let b4 = vec4<f32>(
+                (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+            for (var g = 0u; g < 3u; g = g + 1u) {
+                // No ground has the number -1, so its cells weigh nothing here.
+                let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(f32(g)));
+                let inside = k4.x + k4.y + k4.z + k4.w;
+                if (inside <= 0.0) {
+                    continue;
+                }
+                let edge = ground_num(g, G_EDGE);
+                // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
+                var ragged = 0.0;
+                if (inside < 1.0) {
+                    ragged = 0.55 * value_noise(in.world_xz * edge.x + vec2<f32>(13.0, 7.0))
+                        + 0.45 * value_noise(in.world_xz * edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
+                }
+                var way = vec4<f32>(0.0);
+                var share = inside;
+                if (g == GROUND_ROAD) {
+                    // A road keeps to its own line, not to its cells: a staircase of cells is a slanting road.
+                    way = textureSampleLevel(road_map, splat_mask_sampler,
+                        in.world_xz / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
+                    if (inside < 1.0) {
+                        share = way.r * smoothstep(0.0, 0.12, inside);
+                    }
+                }
+                let moved = share + edge.z * share * (1.0 - share) * ragged - edge.w;
+                let e = clamp(moved * ground_num(g, G_SOFT).w, 0.0, 1.0);
+                let fill = dot(k4, fill4) / inside * e;
+                let dust_num = ground_num(g, G_DUST);
+                let dust = dust_num.w * smoothstep(0.0, 0.8, e);
+                albedo = albedo * mix(vec3<f32>(1.0), dust_num.rgb, dust * splat_weight);
+                if (fill > 0.0) {
+                    var laid = eval_ground(g, in.world_xz, fill, dpx, dpy);
+                    if (g == GROUND_ROAD) {
+                        laid = wear_lanes(laid, in.world_xz, way.g * 4.0, way.ba * 2.0 - 1.0);
+                    }
+                    let k = laid.cover * splat_weight;
+                    albedo = mix(albedo, laid.albedo, k);
+                    splat_nxz = mix(splat_nxz, laid.nxz * (1.0 - splat_fade), k);
+                    splat_rough = mix(splat_rough, laid.rough, k);
+                    splat_f0 = mix(splat_f0, ground_num(g, G_F0).rgb, k);
+                    splat_mud = splat_mud * (1.0 - k);
+                }
             }
         }
     }

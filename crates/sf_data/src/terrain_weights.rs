@@ -99,6 +99,23 @@ pub struct PatchRule {
     /// Octaves of the noise, each half the period of the one before: 2 or 3.
     #[serde(default = "two_octaves")]
     pub octaves: u32,
+    /// How far the lattice of the noise is turned against the axes of the map, degrees: 0 = not, and the borders
+    /// then like to run straight along x and z.
+    #[serde(default)]
+    pub turn_deg: u32,
+}
+
+impl PatchRule {
+    /// What makes the noise of the patch; two rules with the same numbers here have the same noise.
+    fn noise(&self) -> (u32, u32, u32, u32, u32) {
+        (
+            self.salt,
+            self.period_m,
+            self.warp_m,
+            self.octaves,
+            self.turn_deg,
+        )
+    }
 }
 
 fn two_octaves() -> u32 {
@@ -241,6 +258,21 @@ impl TerrainWeights {
                 return Err(format!(
                     "patches[{i}].salt ({}) is duplicated on its layer",
                     patch.salt
+                ));
+            }
+            // A ring needs the very same noise.
+            if let Some(q) = self.patches[..i].iter().find(|q| q.salt == patch.salt)
+                && q.noise() != patch.noise()
+            {
+                return Err(format!(
+                    "patches[{i}] shares salt {} with a patch of another period_m, warp_m, octaves or turn_deg",
+                    patch.salt
+                ));
+            }
+            if patch.turn_deg >= 90 {
+                return Err(format!(
+                    "patches[{i}].turn_deg must be under 90, got {}",
+                    patch.turn_deg
                 ));
             }
             if patch.warp_m > MAX_WARP_M {
@@ -501,8 +533,55 @@ impl Octaves {
     }
 }
 
+/// The lattice of a noise turned against the axes of the map, about a corner so that no place is negative.
+#[derive(Clone, Copy)]
+struct Turn {
+    /// Cosine and sine, Q12.
+    cos: i64,
+    sin: i64,
+    /// Height of the map in steps: what keeps the turned x at 0 or more.
+    height: i64,
+}
+
+impl Turn {
+    fn new(deg: u32, (_, height): (u32, u32)) -> Self {
+        // Bhaskara's sine, exact at 0 and 90 degrees: 4 d (180 - d) / (40500 - d (180 - d)).
+        let sine = |d: i64| {
+            let p = d * (180 - d);
+            4096 * 4 * p / (40500 - p)
+        };
+        let d = i64::from(deg);
+        Self {
+            cos: sine(90 - d),
+            sin: sine(d),
+            height: i64::from(height) * STEPS_PER_M,
+        }
+    }
+
+    fn at(self, x: i64, z: i64) -> (i64, i64) {
+        (
+            (x * self.cos + (self.height - z) * self.sin) >> 12,
+            (x * self.sin + z * self.cos) >> 12,
+        )
+    }
+
+    /// The size, in metres, of what the turned map covers.
+    fn size(self, (width, height): (u32, u32)) -> (u32, u32) {
+        if self.sin == 0 {
+            return (width, height);
+        }
+        let (w, h) = (i64::from(width), i64::from(height));
+        let up = |v: i64| (v >> 12) as u32 + 1;
+        (
+            up(w * self.cos + h * self.sin),
+            up(w * self.sin + h * self.cos),
+        )
+    }
+}
+
 struct CompiledPatch {
     layer: Layer,
+    turn: Turn,
     from: u64,
     to: u64,
     max: u8,
@@ -516,9 +595,12 @@ struct CompiledPatch {
 
 impl CompiledPatch {
     fn new(seed: u32, size: (u32, u32), p: &PatchRule) -> Self {
+        let turn = Turn::new(p.turn_deg, size);
+        let size = turn.size(size);
         let bend = |first| Octaves::build(seed, p.salt, first, size, p.period_m / 2, 3, 0);
         Self {
             layer: p.layer,
+            turn,
             from: u64::from(p.from_permille),
             to: u64::from(p.to_permille),
             max: p.max,
@@ -531,7 +613,9 @@ impl CompiledPatch {
 
     /// The noise of the patch at texel `(x, z)`, in permille.
     fn permille(&self, x: u32, z: u32) -> u64 {
-        let (x, z) = (i64::from(x) * STEPS_PER_M, i64::from(z) * STEPS_PER_M);
+        let (x, z) = self
+            .turn
+            .at(i64::from(x) * STEPS_PER_M, i64::from(z) * STEPS_PER_M);
         let (px, pz) = match &self.warp {
             Some((wx, wz)) => (wx.push(x, z, self.warp_m), wz.push(x, z, self.warp_m)),
             None => (0, 0),
@@ -608,11 +692,7 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
         .iter()
         .enumerate()
         .map(|(i, p)| CompiledPatch {
-            same_noise: i > 0 && {
-                let q = &rules.patches[i - 1];
-                (q.salt, q.period_m, q.warp_m, q.octaves)
-                    == (p.salt, p.period_m, p.warp_m, p.octaves)
-            },
+            same_noise: i > 0 && rules.patches[i - 1].noise() == p.noise(),
             ..CompiledPatch::new(rules.seed, (width, height), p)
         })
         .collect();
@@ -634,7 +714,7 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
     let slope_max = rules.slope.max;
     let scale_mm_u64 = u64::from(scale_mm);
 
-    for z in 0..height {
+    let row = |z: u32, out: &mut [u8]| {
         let cell_z = z / 4;
         let cz_hm = 2 * z + 1;
 
@@ -746,12 +826,26 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
             left -= earth;
             let dry = raw_dry.min(left);
 
-            let i = ((z as usize) * (width as usize) + (x as usize)) * 4;
-            rgba[i] = dry;
-            rgba[i + 1] = earth;
-            rgba[i + 2] = mud;
-            rgba[i + 3] = stone;
+            let i = (x as usize) * 4;
+            out[i..i + 4].copy_from_slice(&[dry, earth, mud, stone]);
         }
+    };
+
+    // The rows do not depend on each other, so they are shared out over the cores; the bits are the same for any number.
+    let row_bytes = (width as usize) * 4;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let rows_each = (height as usize).div_ceil(cores).max(1);
+    if row_bytes > 0 {
+        std::thread::scope(|scope| {
+            for (part, rows) in rgba.chunks_mut(row_bytes * rows_each).enumerate() {
+                let row = &row;
+                scope.spawn(move || {
+                    for (i, out) in rows.chunks_exact_mut(row_bytes).enumerate() {
+                        row((part * rows_each + i) as u32, out);
+                    }
+                });
+            }
+        });
     }
 
     WeightMask {

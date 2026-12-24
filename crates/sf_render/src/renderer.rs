@@ -323,7 +323,7 @@ pub struct Renderer {
     /// Optional override for `TerrainLooks::splat()` (GPU tests).
     terrain_splat_look: Option<crate::terrain_look::SplatLook>,
     /// Optional override for how the ore ground is laid (GPU tests).
-    terrain_ore_ground: Option<crate::terrain_look::OreGround>,
+    terrain_ore_ground: Option<crate::terrain_look::GroundLay>,
     /// Optional override for j0's weight mask (GPU tests).
     terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Grass tuft atlas for the next `set_terrain` (WP11.11j2); `None` = off (test default).
@@ -2812,7 +2812,7 @@ impl Renderer {
 
     /// Override how the ore ground of the next [`Renderer::set_terrain`] is laid (tests).
     #[doc(hidden)]
-    pub fn set_terrain_ore_ground(&mut self, ground: Option<crate::terrain_look::OreGround>) {
+    pub fn set_terrain_ore_ground(&mut self, ground: Option<crate::terrain_look::GroundLay>) {
         self.terrain_ore_ground = ground;
     }
 

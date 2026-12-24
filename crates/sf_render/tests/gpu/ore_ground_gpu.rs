@@ -14,7 +14,7 @@ use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_render::camera::DVec2;
 use sf_render::image::Rgba8;
-use sf_render::terrain_look::{OreGround, TerrainLooks};
+use sf_render::terrain_look::{GroundLay, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
@@ -44,7 +44,7 @@ enum Ore {
     TilesOnly,
 }
 
-fn ground() -> OreGround {
+fn ground() -> GroundLay {
     TerrainLooks::embedded().resource().unwrap().ground
 }
 
@@ -204,7 +204,7 @@ fn the_ore_tile_does_not_repeat_in_the_field() {
     let map = field();
     let alike = |patch_cell_m: f32| {
         let mut r = renderer(&map, Ore::Shipped);
-        r.set_terrain_ore_ground(Some(OreGround {
+        r.set_terrain_ore_ground(Some(GroundLay {
             patch_cell_m,
             ..ground()
         }));

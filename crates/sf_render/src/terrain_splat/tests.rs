@@ -25,7 +25,7 @@ fn shipped_manifest_and_tiles_load_cleanly() {
     assert_eq!(names[..SPLAT_LAYERS], LAYER_NAMES);
     assert_eq!(
         names[SPLAT_LAYERS..],
-        [ORE_NAME],
+        [GROUND_NAMES[0], GROUND_NAMES[1], GROUND_NAMES[2]],
         "the ore ground is the last layer"
     );
     let without = SplatSet { ore: None, ..set };
