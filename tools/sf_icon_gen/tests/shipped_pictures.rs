@@ -95,7 +95,7 @@ fn count(rgba: &[u8]) -> u32 {
 #[test]
 fn every_picture_reads_as_its_role() {
     let mut fails = Vec::new();
-    for &size in &Recipe::embedded().sizes {
+    for size in Recipe::embedded().all_sizes() {
         for (name, _, p) in pictures(size) {
             let (c, s) = (contrast(&p), mean_saturation(&p.color));
             let team = count(&p.mask);
@@ -122,7 +122,7 @@ fn every_picture_reads_as_its_role() {
 /// role's own model, never a copy of another's).
 #[test]
 fn every_size_is_there_and_no_two_pictures_are_the_same() {
-    for &size in &Recipe::embedded().sizes {
+    for size in Recipe::embedded().all_sizes() {
         let all = pictures(size);
         assert_eq!(all.len(), Manifest::embedded().pictures.len());
         for (i, (a, _, pa)) in all.iter().enumerate() {

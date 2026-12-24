@@ -225,7 +225,7 @@ pub struct Grade {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Portrait {
-    /// The size written, twice the largest place it has in the panel.
+    /// The size written: one and a half times the largest place it has in the panel at scale 1.
     pub size: (u16, u16),
     /// As those of [`Recipe`].
     pub yaw_deg: i16,

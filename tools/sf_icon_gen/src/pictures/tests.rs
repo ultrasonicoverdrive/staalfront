@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (5, "531b42291c38ca5c");
+const SOURCE_PIN: (u32, &str) = (6, "2e8905c40c121a85");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -375,4 +375,184 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
     assert_eq!(p.mask[at(14, 42) + 3], 0);
     assert_eq!(p.mask[at(15, 42) + 3], 255, "right of the glyph");
     assert_eq!(p.mask[at(1, 28) + 3], 255, "above the glyph");
+}
+
+/// The outline of `model` as the generator's camera of `recipe` sees it, without a GPU: every triangle of
+/// level 0 filled. The pixels of the part `head` are team area, also where something stands before them.
+fn silhouette(model: &LoadedModel, recipe: &Recipe, head: Option<usize>) -> Drawn {
+    let (w, h) = recipe.largest();
+    let (w, h) = (u32::from(w), u32::from(h));
+    let view = camera(model, recipe, w as f32 / h as f32).expect("a model with vertices");
+    let n = (w * h) as usize;
+    let (mut body, mut team) = (vec![false; n], vec![false; n]);
+    for (i, m) in rest_parts(model) {
+        let mesh = &model.levels[0].parts[i].mesh;
+        let at: Vec<[f32; 2]> = mesh
+            .vertices
+            .iter()
+            .map(|v| (view * m).project_point3(Vec3::from_array(v.position)))
+            .map(|p| [(p.x + 1.0) * 0.5 * w as f32, (1.0 - p.y) * 0.5 * h as f32])
+            .collect();
+        for t in mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|k| at[k as usize]);
+            let side = |p: [f32; 2], q: [f32; 2], x: f32, y: f32| {
+                (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
+            };
+            let span = |k: usize, most: u32| {
+                let (lo, hi) = (a[k].min(b[k]).min(c[k]), a[k].max(b[k]).max(c[k]));
+                (lo.max(0.0) as u32)..(hi.max(0.0).ceil() as u32).min(most)
+            };
+            for y in span(1, h) {
+                for x in span(0, w) {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let s = [side(a, b, px, py), side(b, c, px, py), side(c, a, px, py)];
+                    if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) {
+                        let k = (y * w + x) as usize;
+                        body[k] = true;
+                        team[k] |= head == Some(i);
+                    }
+                }
+            }
+        }
+    }
+    let shot = |paint: &dyn Fn(usize) -> [u8; 4]| (0..n).flat_map(paint).collect::<Vec<u8>>();
+    let model_or = |k: usize, model: u8, back: u8| match body[k] {
+        true => [model, model, model, 255],
+        false => [back, back, back, 255],
+    };
+    Drawn {
+        width: w,
+        height: h,
+        on_black: shot(&|k| model_or(k, 120, 0)),
+        on_white: shot(&|k| model_or(k, 120, 255)),
+        team_white: shot(&|k| model_or(k, if team[k] { 220 } else { 120 }, 0)),
+        team_black: shot(&|k| model_or(k, if team[k] { 20 } else { 120 }, 0)),
+        back: vec![0; n * 4],
+        back_white: vec![0; n * 4],
+    }
+}
+
+/// Every model of `category` in the definitions, with its role.
+fn models_of(
+    wanted: &dyn Fn(sf_data::units::Category) -> bool,
+) -> Vec<(String, String, LoadedModel)> {
+    use sf_data::units::{Model, UnitDefs};
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut out = Vec::new();
+    for d in UnitDefs::embedded().units() {
+        for &f in d.factions.iter().filter(|_| wanted(d.category)) {
+            let Model::Glb(file) = d.model_for(Some(f)) else {
+                continue;
+            };
+            let axes = sf_render::glb::AxisConvention::ENGINE;
+            let model = sf_render::glb::load_glb_file(&assets.join(file), &axes).unwrap();
+            out.push((d.id.clone(), file.clone(), model));
+        }
+    }
+    out
+}
+
+/// The portrait's recipe drawn at its own size, not larger: the framing is the same.
+fn upright() -> Recipe {
+    Recipe {
+        supersample: 1,
+        ..Recipe::embedded().for_portrait()
+    }
+}
+
+/// WP11.17m-6: every head of every soldier role of the definitions, a crew's and a pair's too, stands whole in the
+/// portrait, clear of its edges, and is large enough to be a face.
+#[test]
+fn a_portrait_has_the_whole_head_of_every_soldier_role() {
+    use sf_data::units::Category;
+    let (recipe, r) = (Recipe::embedded(), upright());
+    let size = r.largest();
+    let (w, h) = (u32::from(size.0), u32::from(size.1));
+    let mut roles = std::collections::BTreeSet::new();
+    for (role, file, model) in models_of(&|c| c == Category::Infantry) {
+        let parts = &model.levels[0].parts;
+        let heads: Vec<usize> = (0..parts.len())
+            .filter(|&i| parts[i].name.starts_with("head"))
+            .collect();
+        assert!(!heads.is_empty(), "{file}: no head");
+        for head in heads {
+            let what = format!("{file}, {}", parts[head].name);
+            let drawn = silhouette(&model, &r, Some(head));
+            let top = r.crop_pct(&role, Category::Infantry);
+            let cut = recipe.portrait_cut(&role, Category::Infantry);
+            let p = finish_cut(&drawn, &r, (w, h), top, cut).unwrap();
+            let (x0, y0, x1, y1) = alpha_box(w, h, &p.mask).unwrap_or_else(|| panic!("{what}"));
+            println!("{what}: {x0}..{x1} x {y0}..{y1}");
+            assert!(x0 >= 2 && x1 + 2 <= w, "{what}: {x0}..{x1} of {w}");
+            assert!(y0 >= 2 && y1 + 2 <= h, "{what}: {y0}..{y1} of {h}");
+            assert!((y1 - y0) * 100 >= h * 12, "{what}: {} high", y1 - y0);
+        }
+        roles.insert(role);
+    }
+    assert_eq!(roles.len(), 11, "{roles:?}");
+}
+
+/// Anything but a soldier has its front whole at the left and loses at most its rear: the first column of the model
+/// stands inside the picture, the model never leaves it at the top or the foot, and it is larger than it would be
+/// with nothing cut.
+#[test]
+fn a_portrait_of_a_vehicle_or_a_structure_shows_its_front() {
+    use sf_data::units::Category;
+    let (recipe, r) = (Recipe::embedded(), upright());
+    let (w, h) = r.largest();
+    let (w, h) = (u32::from(w), u32::from(h));
+    let (mut seen, mut cut_off) = (0, 0);
+    for (role, file, model) in models_of(&|c| !matches!(c, Category::Infantry | Category::Object)) {
+        let drawn = silhouette(&model, &r, None);
+        let at = |cut| {
+            let p = finish_cut(&drawn, &r, (w, h), 100, cut).unwrap();
+            alpha_box(w, h, &p.color).unwrap()
+        };
+        let whole = at(Cut::Nothing);
+        let (x0, y0, x1, y1) = at(recipe.portrait_cut(&role, Category::Vehicle));
+        assert!(x0 >= 2, "{file}: the front at {x0}");
+        assert!(y0 >= 1 && y1 <= h, "{file}: {y0}..{y1}");
+        assert!(y1 - y0 >= whole.3 - whole.1, "{file}: smaller");
+        assert!(x1 + 2 >= whole.2, "{file}: ends at {x1}");
+        cut_off += usize::from(x1 == w);
+        seen += 1;
+    }
+    assert!(seen > 30 && cut_off > seen / 2, "{cut_off} of {seen}");
+}
+
+/// The cut on a drawing made by hand, a box of 40 x 30 with a head of 6 at its left: with nothing cut it is as wide
+/// as the picture's room; at the rear it runs to the right edge; a head stays whole however much may go.
+#[test]
+fn what_is_cut_leaves_the_front_or_the_head() {
+    let r = upright();
+    let mut d = drawn();
+    for y in 10..40 {
+        for x in 20..60 {
+            let at = ((y * W + x) * 4) as usize;
+            let (body, head) = (y >= 16, y < 16 && (22..28).contains(&x));
+            let k = |on: u8, off: u8| if body || head { [on; 4] } else { [off; 4] };
+            d.on_black[at..at + 4].copy_from_slice(&k(120, 0));
+            d.on_white[at..at + 4].copy_from_slice(&k(120, 255));
+            d.team_white[at..at + 4].copy_from_slice(&k(if head { 220 } else { 120 }, 0));
+            d.team_black[at..at + 4].copy_from_slice(&k(if head { 20 } else { 120 }, 0));
+        }
+    }
+    let at = |cut| {
+        let p = finish_cut(&d, &r, (90, 120), 100, cut).unwrap();
+        let body = alpha_box(90, 120, &p.color).unwrap();
+        (body, alpha_box(90, 120, &p.mask).unwrap())
+    };
+    let (whole, _) = at(Cut::Nothing);
+    assert!(whole.0 >= 1 && whole.2 <= 89, "{whole:?}");
+    let (rear, _) = at(Cut::Rear { wider_pct: 30 });
+    assert!(rear.0 >= 1 && rear.2 == 90, "{rear:?}");
+    let taller = |b: (u32, u32, u32, u32)| b.3 - b.1;
+    assert!(taller(rear) * 10 > taller(whole) * 12, "{rear:?} {whole:?}");
+    // The head is near the left side, so all that goes goes at the right.
+    let (side, head) = at(Cut::BesideTheCrown {
+        wider_pct: 100,
+        crown_pct: 15,
+    });
+    assert!(side.2 == 90, "{side:?}");
+    assert!(head.0 >= 2 && head.2 <= 88, "{head:?}");
 }

@@ -116,7 +116,7 @@ fn the_shipped_recipe_is_pinned() {
     let g = r.grade;
     assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
     let portrait = Portrait {
-        size: (300, 404),
+        size: (225, 303),
         yaw_deg: -28,
         pitch_deg: 8,
         fill_pct: 94,
@@ -124,7 +124,7 @@ fn the_shipped_recipe_is_pinned() {
         wider_pct: 30,
         crown_pct: 15,
         horizons_pct: [52, 57, 61],
-        draft_pct: 150,
+        draft_pct: 120,
     };
     assert_eq!(r.portrait, portrait);
 }
@@ -135,12 +135,12 @@ fn the_shipped_recipe_is_pinned() {
 fn the_portraits_have_a_recipe_of_their_own() {
     let r = Recipe::embedded();
     let p = r.for_portrait();
-    assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (300, 404)]);
-    assert_eq!(p.largest(), (300, 404));
+    assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (225, 303)]);
+    assert_eq!(p.largest(), (225, 303));
     assert!(p.pitch_deg < r.pitch_deg && p.yaw_deg.abs() < r.yaw_deg.abs());
     assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 46));
     assert_eq!(p.scene.horizons_pct, [52, 57, 61]);
-    assert_eq!(p.scene.draft_of("light_transport"), Some(27));
+    assert_eq!(p.scene.draft_of("light_transport"), Some(21));
     let mut same = p.clone();
     same.sizes.clone_from(&r.sizes);
     (same.yaw_deg, same.pitch_deg) = (r.yaw_deg, r.pitch_deg);
@@ -221,14 +221,14 @@ fn a_broken_recipe_is_refused() {
         ("pool_low_pct: 84", "pool_low_pct: 146", "pool_low_pct"),
         ("blur_px: 2", "blur_px: 0", "thrown"),
         ("key_far_pct: 82", "key_far_pct: 113", "grade"),
-        ("size: (300, 404)", "size: (404, 300)", "portrait.size"),
-        ("size: (300, 404)", "size: (300, 804)", "portrait.size"),
+        ("size: (225, 303)", "size: (303, 225)", "portrait.size"),
+        ("size: (225, 303)", "size: (225, 803)", "portrait.size"),
         ("pitch_deg: 8", "pitch_deg: 0", "portrait"),
         ("fill_pct: 94", "fill_pct: 40", "portrait"),
         ("wider_pct: 30", "wider_pct: 101", "wider_pct"),
         ("crown_pct: 15", "crown_pct: 4", "crown_pct"),
         ("horizons_pct: (52,", "horizons_pct: (81,", "horizons_pct"),
-        ("draft_pct: 150", "draft_pct: 40", "draft_pct"),
+        ("draft_pct: 120", "draft_pct: 40", "draft_pct"),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");

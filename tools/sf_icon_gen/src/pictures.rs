@@ -17,8 +17,8 @@
 //! is the light on the team area as drawn with a white team colour, its alpha the team coverage. The
 //! game draws the picture, then the mask tinted with the player's muted colour over it.
 
-use sf_data::pictures::{Cut, Recipe};
 use sf_data::pictures::filter::resample;
+use sf_data::pictures::{Cut, Recipe};
 use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::LoadedModel;
 use sf_render::model::{BUILTIN_MESHES, MeshId};
@@ -386,12 +386,7 @@ pub fn rim_and_shadow(width: u32, height: u32, rgba: &mut [u8], recipe: &Recipe,
 
 /// The columns `(from, to)` of a model in the columns `x0..x1` that stand between the margins of a picture when
 /// at least `need` of them must and `fit` can.
-fn columns(
-    cut: Cut,
-    (x0, x1): (u32, u32),
-    crown: (u32, u32),
-    fit: u64,
-) -> (u32, u32) {
+fn columns(cut: Cut, (x0, x1): (u32, u32), crown: (u32, u32), fit: u64) -> (u32, u32) {
     let shown = fit.min(u64::from(x1 - x0)) as u32;
     let from = match cut {
         Cut::Nothing | Cut::Rear { .. } => x0,
@@ -1078,7 +1073,7 @@ fn back_lighting(recipe: &Recipe, l: Lighting) -> Lighting {
 #[derive(Clone, Debug)]
 pub struct Made {
     pub entry: sf_data::pictures::Entry,
-    /// `(file name, png bytes, picture)` per size, in the recipe's order.
+    /// `(file name, png bytes, picture)` per size, in the order of [`Recipe::all_sizes`]: the portrait last.
     pub files: Vec<(String, Vec<u8>, Picture)>,
     /// Where the model with its rim and its ground shadow is in each of them, `(x0, y0, x1, y1)`: a
     /// finished picture has no see-through pixel to measure it by.
@@ -1104,8 +1099,13 @@ pub fn generate(
     let lighting = picture_lighting(&recipe, &preset.light);
     let defs = sf_data::units::UnitDefs::load(&assets.join("config"), assets)
         .map_err(|e| e.to_string())?;
-    let (rw, rh) = render_size(&recipe);
-    let mut renderer = Renderer::headless(rw, rh, adapter).map_err(|e| e.to_string())?;
+    // The cards and the portraits: the same steps with another camera, size and cut.
+    let upright = recipe.for_portrait();
+    let screen = |r: &Recipe| {
+        let (w, h) = render_size(r);
+        Renderer::headless(w, h, adapter).map_err(|e| e.to_string())
+    };
+    let (mut renderer, mut upright_renderer) = (screen(&recipe)?, screen(&upright)?);
     println!("adapter: {}", renderer.adapter_summary());
     let mut out = Vec::new();
     for w in p::wanted(&defs) {
@@ -1117,7 +1117,6 @@ pub fn generate(
             &sf_render::glb::AxisConvention::ENGINE,
         )
         .map_err(|e| format!("{}: {e:?}", w.model))?;
-        let drawn = draw(&mut renderer, &model, &recipe, lighting).map_err(|e| e.to_string())?;
         let mut files = Vec::new();
         let mut boxes = Vec::new();
         let top = recipe.crop_pct(&w.role, w.category);
@@ -1133,17 +1132,26 @@ pub fn generate(
             }
             None => None,
         };
-        for &(sw, sh) in &recipe.sizes {
-            let mut pic = finish(&drawn, &recipe, u32::from(sw), u32::from(sh), top)
-                .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
-            let cut_out = alpha_box(pic.width, pic.height, &pic.color);
-            stage(&mut pic, &recipe, w.faction, (&w.role, &w.file));
-            if let Some(img) = &icon {
-                bake_glyph(&mut pic, &img.pixels, img.width, &recipe);
+        let cut = recipe.portrait_cut(&w.role, w.category);
+        for (r, renderer, cut) in [
+            (&recipe, &mut renderer, Cut::Nothing),
+            (&upright, &mut upright_renderer, cut),
+        ] {
+            let drawn = draw(renderer, &model, r, lighting).map_err(|e| e.to_string())?;
+            let top = r.crop_pct(&w.role, w.category);
+            for &(sw, sh) in &r.sizes {
+                let size = (u32::from(sw), u32::from(sh));
+                let mut pic = finish_cut(&drawn, r, size, top, cut)
+                    .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
+                let cut_out = alpha_box(pic.width, pic.height, &pic.color);
+                stage(&mut pic, r, w.faction, (&w.role, &w.file));
+                if let Some(img) = icon.as_ref().filter(|_| r.glyph_pct > 0) {
+                    bake_glyph(&mut pic, &img.pixels, img.width, r);
+                }
+                let png = sf_render::texture::encode_png(pic.width, pic.height * 2, &pic.stacked());
+                files.push((p::picture_file(&w.file, (sw, sh)), png, pic));
+                boxes.extend(cut_out);
             }
-            let png = sf_render::texture::encode_png(pic.width, pic.height * 2, &pic.stacked());
-            files.push((p::picture_file(&w.file, (sw, sh)), png, pic));
-            boxes.extend(cut_out);
         }
         let hash = p::input_hash_on_disk(
             assets,
@@ -1179,7 +1187,7 @@ pub fn manifest_text(entries: &[sf_data::pictures::Entry]) -> String {
         "// The build pictures (WP11.17h, docs/pipeline/hud_pictures.md). Written by\n\
          // `cargo run -p sf_icon_gen -- --pictures`; do not edit by hand. `inputs` is the hash of what the\n\
          // picture was made from (the model, the images it names, recipe.ron, the light preset and the\n\
-         // crop); `pngs` the hash of each file as written, in the recipe's order of sizes:\n\
+         // crop); `pngs` the hash of each file as written, the cards' sizes and then the portrait's:\n\
          // sf_asset_check fails when either no longer matches the files.\n(\n    pictures: [\n",
     );
     for e in entries {
@@ -1226,22 +1234,22 @@ pub fn composite(p: &Picture, well: [u8; 3], tint: [u8; 3]) -> Vec<[u8; 3]> {
 }
 
 /// The contact sheet of `pictures` (name, picture): per picture its pixels at 1:1 and the same
-/// at 4 times (each pixel a 4 x 4 block), on `well`, the team area in `tint`; four per row.
+/// at `zoom` times (each pixel a block; 0 = not again), on `well`, the team area in `tint`; `per_row` in a row.
 /// Returns width, height and RGBA.
 pub fn contact_sheet(
     pictures: &[(String, Picture)],
     well: [u8; 3],
     tint: [u8; 3],
+    (zoom, per_row): (u32, u32),
 ) -> (u32, u32, Vec<u8>) {
     const GAP: u32 = 8;
-    const PER_ROW: u32 = 4;
     let (pw, ph) = pictures
         .first()
         .map_or((240, 176), |(_, p)| (p.width, p.height));
-    let cell_w = GAP + pw + GAP + 4 * pw + GAP;
-    let cell_h = GAP + 4 * ph + GAP;
-    let rows = (pictures.len() as u32).div_ceil(PER_ROW).max(1);
-    let (w, h) = (cell_w * PER_ROW, cell_h * rows);
+    let cell_w = GAP + pw + GAP + (zoom * pw + GAP) * zoom.min(1);
+    let cell_h = GAP + zoom.max(1) * ph + GAP;
+    let rows = (pictures.len() as u32).div_ceil(per_row).max(1);
+    let (w, h) = (cell_w * per_row, cell_h * rows);
     let back = [44u8, 44, 40];
     let mut rgba: Vec<u8> = (0..w * h)
         .flat_map(|_| [back[0], back[1], back[2], 255])
@@ -1251,15 +1259,19 @@ pub fn contact_sheet(
         rgba[at..at + 3].copy_from_slice(&c);
     };
     for (n, (_, p)) in pictures.iter().enumerate() {
-        let (cx, cy) = ((n as u32 % PER_ROW) * cell_w, (n as u32 / PER_ROW) * cell_h);
+        let (cx, cy) = ((n as u32 % per_row) * cell_w, (n as u32 / per_row) * cell_h);
         let px = composite(p, well, tint);
         for y in 0..p.height {
             for x in 0..p.width {
                 let c = px[(y * p.width + x) as usize];
                 put(cx + GAP + x, cy + GAP + y, c);
-                for dy in 0..4 {
-                    for dx in 0..4 {
-                        put(cx + 2 * GAP + pw + x * 4 + dx, cy + GAP + y * 4 + dy, c);
+                for dy in 0..zoom {
+                    for dx in 0..zoom {
+                        put(
+                            cx + 2 * GAP + pw + x * zoom + dx,
+                            cy + GAP + y * zoom + dy,
+                            c,
+                        );
                     }
                 }
             }
