@@ -43,7 +43,7 @@
             mate: Some((role: "demolition_carrier", at: (-330, 0, 400), late: (1300, 100, 100, 300)))),
         // The gun hangs on the bones of the gunner; the loader stands on the other side of the trail.
         (stem: "veyran_heavy_gun_team", kit: "veyran", role: "heavy_gun_team", at: (-308, 0, -360), palette: { "steel": (120, 124, 128), "wood": (150, 112, 80) },
-            mate: Some((role: "heavy_gun_loader", at: (-618, 0, 270), late: (1700, 300, 0, 400)))),
+            mate: Some((role: "heavy_gun_loader", at: (-614, 0, 270), late: (1700, 300, 0, 400)))),
         (stem: "neutral_civilian", kit: "neutral", role: "civilian"),
         (stem: "neutral_technician", kit: "neutral", role: "technician", palette: {
             "cloth": (92, 124, 128), "trousers": (84, 112, 118), "hat": (236, 214, 142), "leather": (96, 72, 56), "roll": (116, 124, 104),
@@ -156,7 +156,7 @@
         "heavy_gun_team": (
             wears: ["helmet", "webbing", "straps", "gun", "rations"],
             joints: {
-                "grip": (548, 720, 360), "tip": (1268, 720, 360), "breech": (484, 720, 360), "axle": (652, 262, 360),
+                "grip": (548, 720, 360), "tip": (1190, 720, 360), "breech": (484, 720, 360), "axle": (652, 262, 360),
             },
             gear: [(name: "barrel", at: "breech", does: Slides), (name: "wheels", at: "axle", does: Rolls)],
             hand_l: Some((at: (425, 975, -20), elbow: (0, -300, -300))),
@@ -632,12 +632,12 @@
         (name: "coat_l", node: "leg_l", group: "coat", bones: ["hip_l"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_l", d: (-6, 70, 20), r: (146, 150), lod: 1, mat: "cloth"),
             (j: "hip_l", d: (40, -190, -6), r: (146, 146), lod: 0, mat: "cloth"),
-            (j: "knee_l", d: (-64, -90, 0), r: (176, 198), lod: 1, mat: "cloth"),
+            (j: "knee_l", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "cloth"),
         ]),
         (name: "coat_r", node: "leg_r", group: "coat", bones: ["hip_r"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_r", d: (-6, 70, -20), r: (146, 150), lod: 1, mat: "cloth"),
             (j: "hip_r", d: (-8, -190, 26), r: (146, 146), lod: 0, mat: "cloth"),
-            (j: "knee_r", d: (-64, -90, 0), r: (176, 198), lod: 1, mat: "cloth"),
+            (j: "knee_r", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "cloth"),
         ]),
         (name: "muffler", node: "torso", group: "coat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "neck", d: (-14, -44, 0), r: (128, 152), lod: 1, mat: "scarf"),
@@ -651,12 +651,12 @@
             (j: "head", d: (-10, 146, 0), r: (90, 76), lod: 2, mat: "hat"),
         ]),
         (name: "suitcase", node: "arm_r", group: "suitcase", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
-            (j: "grip", d: (-250, -206, 10), r: (162, 76), lod: 2, mat: "leather"),
-            (j: "grip", d: (-150, -206, 10), r: (166, 80), lod: 0, mat: "web"),
-            (j: "grip", d: (-110, -206, 10), r: (162, 76), lod: 0, mat: "leather"),
-            (j: "grip", d: (110, -206, 10), r: (166, 80), lod: 0, mat: "web"),
-            (j: "grip", d: (150, -206, 10), r: (162, 76), lod: 0, mat: "leather"),
-            (j: "grip", d: (250, -206, 10), r: (162, 76), lod: 2, mat: "leather"),
+            (j: "grip", d: (-215, -222, 10), r: (178, 76), lod: 2, mat: "leather"),
+            (j: "grip", d: (-150, -222, 10), r: (182, 80), lod: 0, mat: "web"),
+            (j: "grip", d: (-110, -222, 10), r: (178, 76), lod: 0, mat: "leather"),
+            (j: "grip", d: (110, -222, 10), r: (182, 80), lod: 0, mat: "web"),
+            (j: "grip", d: (150, -222, 10), r: (178, 76), lod: 0, mat: "leather"),
+            (j: "grip", d: (215, -222, 10), r: (178, 76), lod: 2, mat: "leather"),
         ]),
         (name: "suitcase_handle", node: "arm_r", group: "suitcase", bones: ["rifle"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
             (j: "grip", d: (-88, -46, 0), r: (14, 12), lod: 0, mat: "web"),

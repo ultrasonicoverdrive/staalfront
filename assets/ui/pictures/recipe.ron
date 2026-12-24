@@ -40,7 +40,7 @@
 //   grade           the light of the picture: `key_pct` in the upper left corner to `key_far_pct` in the lower
 //                   right one, times `gain_pct` per channel; `sharpen_pct` of the local contrast added
 (
-    version: 5,
+    version: 6,
     light: "day",
     sun_direction_pct: (-80, -66, -14),
     exposure_pct: 190, ambient_pct: 62,

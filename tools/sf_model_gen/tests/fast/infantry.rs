@@ -35,22 +35,21 @@ const STEMS: [&str; 15] = [
 /// The files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
 const PINNED: [(&str, usize, u64); 15] = [
-    ("meridian_engineer.glb", 638752, 0x9633856e00b1f95b),
-    ("meridian_rifleman.glb", 615488, 0xa1043ee25e651bf4),
-    ("meridian_rocket_trooper.glb", 652184, 0xb6da534db0f61fab),
-    ("meridian_scout.glb", 602184, 0xae3a1dc97d368384),
-    // MEASURE(phase 2): the rows with a 0.
-    ("meridian_sniper.glb", 0, 0),
-    ("neutral_civilian.glb", 0, 0),
-    ("neutral_technician.glb", 0, 0),
-    ("veyran_combat_engineer.glb", 0, 0),
-    ("veyran_demolition_team.glb", 0, 0),
-    ("veyran_engineer.glb", 620568, 0x771a7dfd3ce97816),
-    ("veyran_heavy_gun_team.glb", 0, 0),
-    ("veyran_medic.glb", 0, 0),
-    ("veyran_rifleman.glb", 599300, 0xef97d3c55fc44b3e),
-    ("veyran_rocket_trooper.glb", 643024, 0x044d0f633a498322),
-    ("veyran_scout.glb", 590472, 0x1e435be16bb8015b),
+    ("meridian_engineer.glb", 634524, 0xc77016973f7e0acc),
+    ("meridian_rifleman.glb", 621176, 0x4ec0aeaee857b3d9),
+    ("meridian_rocket_trooper.glb", 650340, 0xe6f09b6c0d45d114),
+    ("meridian_scout.glb", 602088, 0x90b742d0596e61ed),
+    ("meridian_sniper.glb", 619660, 0x0e45897284d81b4c),
+    ("neutral_civilian.glb", 547776, 0x7a9bdd9a6e520ac9),
+    ("neutral_technician.glb", 550496, 0x23b5b95a550259f9),
+    ("veyran_combat_engineer.glb", 632440, 0x1abbb2769d37055e),
+    ("veyran_demolition_team.glb", 1019360, 0x71539064541b7e15),
+    ("veyran_engineer.glb", 615320, 0xff453fecf4c43bc8),
+    ("veyran_heavy_gun_team.glb", 1098236, 0xaac7c6adc45a8327),
+    ("veyran_medic.glb", 579804, 0x3b73deb4c81fe36b),
+    ("veyran_rifleman.glb", 597024, 0x46087ed0206e6d2f),
+    ("veyran_rocket_trooper.glb", 645784, 0x466bd2d013e16ffa),
+    ("veyran_scout.glb", 590976, 0xd49818730c740658),
 ];
 
 /// One run of the generator, shared by the tests of this file and of `infantry_rig`.
@@ -189,7 +188,7 @@ fn seen_team_share(m: &Model, lod: usize) -> f64 {
 
 /// The top of each man, mm (the tube of a rocket trooper and the drum of an engineer count too).
 const HEIGHTS: [i32; 15] = [
-    1795, 1795, 1795, 1772, 1768, 1754, 1783, 1792, 1792, 1792, 1792, 1819, 1792, 1792, 1761,
+    1795, 1795, 1795, 1772, 1768, 1754, 1783, 1792, 1792, 1792, 1792, 1792, 1792, 1792, 1761,
 ];
 
 #[test]
@@ -212,11 +211,11 @@ fn the_rifleman_has_these_measures() {
             (None, None),
             (None, None),
             at("tip", [730, 1196, 76]),
-            // The front of the charge in the hands of the first of the pair, and the mouth of the gun: 0.96 m before the
+            // The front of the charge in the hands of the first of the pair, and the mouth of the gun: 0.88 m before the
             // middle of the file, where the man himself stands behind it.
             at("tip", [800, 1040, -400]),
             (None, None),
-            at("tip", [960, 720, 0]),
+            at("tip", [882, 720, 0]),
             (None, None),
             at("tip", [980, 1165, 45]),
             // At the tip of the warhead, which stands 268 mm out of the tube.
@@ -1380,6 +1379,7 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
     let made = &*MADE;
     assert_eq!(made.len(), STEMS.len());
     let checker = Checker::embedded();
+    let mut wrong: Vec<String> = Vec::new();
     for (((name, bytes), stem), (_, own)) in made.iter().zip(STEMS).zip(men()) {
         assert_eq!(*name, format!("{stem}.glb"));
         let path = assets().join("set_v6").join(name);
@@ -1388,18 +1388,19 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
             "{name} is out of date: run `cargo run -p sf_model_gen -- --set v6 --only infantry`"
         );
         let r = checker.check_bytes(name, bytes);
-        // MEASURE(phase 2): which of the seven of WP11.13b-2 warn.
-        // One warning by name: the far level of an engineer has no cable drum and that of a scout no arms, and the
-        // Veyran tube no warhead (60 triangles): 0.18 to 0.27 m of their size.
+        // One warning by name: 60 triangles leave no cable drum on an engineer, no warhead in the Veyran tube, no poles on the
+        // stretcher of the medic, no arms on the neutral two and no pole charge on the pair: 0.18 to 0.31 m of their size.
         let rules: Vec<&str> = r.findings.iter().map(|f| f.rule).collect();
-        let small = ["engineer", "scout", "veyran_rocket"];
+        let small = ["engineer", "veyran_rocket", "medic", "demolition", "neutral"];
         let want = if small.iter().any(|s| name.contains(s)) {
             (Status::Warn, vec!["lod-size"])
         } else {
             (Status::Pass, vec![])
         };
         println!("{name}: {:?} {rules:?}", r.status());
-        assert_eq!((r.status(), rules), want, "{name}: {:#?}", r.findings);
+        if (r.status(), rules) != want {
+            wrong.push(format!("{name}: {:?} {:#?}", r.status(), r.findings));
+        }
         // The engine's loader on the written file: three levels, each with one anchor, `muzzle`, at the joint the data
         // names (millimetres there, metres and the same axes here), and none on a man without a weapon.
         let m = load_glb_file(&path, &AxisConvention::ENGINE).expect("loads");
@@ -1424,4 +1425,5 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
