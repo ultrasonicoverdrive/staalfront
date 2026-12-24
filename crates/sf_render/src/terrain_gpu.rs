@@ -196,8 +196,14 @@ impl TerrainGpu {
         depth_format: wgpu::TextureFormat,
         samples: u32,
     ) {
-        self.pipeline =
-            build_pipeline(device, &self.pipeline_layout, format, depth_format, samples);
+        self.pipeline = build_pipeline(
+            device,
+            &self.pipeline_layout,
+            format,
+            depth_format,
+            samples,
+            self.base_params.photo_on != 0,
+        );
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -587,13 +593,15 @@ const NO_DECK: [[f32; 4]; 6] = [
 /// The style bit of a deck cell whose bridge runs along x (`DECK_ALONG_X` in `terrain.wgsl`).
 const DECK_ALONG_X: u8 = 4;
 
-/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
+/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`). `photo`: with the code of
+/// the photo tiles, which costs in every pixel and so is left out while they are off.
 fn build_pipeline(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     samples: u32,
+    photo: bool,
 ) -> wgpu::RenderPipeline {
     let _lap = crate::gpu::Lap::new("terrain build_pipeline");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -637,7 +645,10 @@ fn build_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("PHOTO", f64::from(u8::from(photo)))],
+                ..Default::default()
+            },
             targets: &[
                 Some(wgpu::ColorTargetState {
                     format,
@@ -1467,7 +1478,14 @@ pub fn build(
         bind_group_layouts: &[Some(globals_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = build_pipeline(device, &pipeline_layout, format, depth_format, samples);
+    let pipeline = build_pipeline(
+        device,
+        &pipeline_layout,
+        format,
+        depth_format,
+        samples,
+        photo_on,
+    );
     TerrainGpu {
         pipeline,
         pipeline_layout,
@@ -1501,6 +1519,42 @@ mod photo_tests {
     fn shipped_set() -> crate::terrain_photo::PhotoSet {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         crate::terrain_photo::PhotoSet::load(&root).unwrap()
+    }
+
+    /// WP11.18c6: what made the ground dear (docs/rules/terrain.md, "What makes this shader dear"). A local array that is
+    /// indexed at run time is kept in memory, and a function is copied to every place that calls it: both cost in every
+    /// pixel of the ground, also where the code does not run. Measure `gpu::ground_cost` and the fight bench before
+    /// a number here goes up.
+    #[test]
+    fn the_ground_shader_has_no_local_array_and_calls_its_large_parts_once() {
+        let code: String = EMBEDDED_TERRAIN_SHADER
+            .lines()
+            .map(|l| l.split("//").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // The arrays of the uniform are members (`name: array<`), not variables.
+        for line in code.lines().map(str::trim) {
+            let local = line.starts_with("var ") || line.starts_with("let ");
+            assert!(!(local && line.contains("array<")), "{line}");
+        }
+        let calls = |name: &str| code.matches(&format!("{name}(")).count() - 1;
+        for (name, most) in [
+            ("eval_splat", 1),
+            ("puddle", 1),
+            // One for each of ore, road and rock, each with only its own code.
+            ("lay_ground", 3),
+            ("eval_ground", 1),
+            ("wear_lanes", 1),
+            // One for each of the four cells, and one inside a uniform stretch.
+            ("sample_layer", 5),
+            ("ground_visibility", 1),
+            ("deck_at", 1),
+            ("press_ruts", 1),
+            ("wash_shore", 1),
+            ("lay_deck", 1),
+        ] {
+            assert_eq!(calls(name), most, "{name}");
+        }
     }
 
     /// The committed guard of "switch off draws what it drew before": no set, or a map without a terrain

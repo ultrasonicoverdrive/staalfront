@@ -243,6 +243,78 @@ fn the_borders_are_frayed_and_do_not_repeat() {
     }
 }
 
+/// Under the rock lies bare earth, up to where it ends (WP11.18c6): between its stones, from the heart of the field out to
+/// half a metre before its border, no grass comes up. Until then the ground under a seam turned from earth to grass on the
+/// line through the outermost cell centres, 2 m before the border.
+#[test]
+fn between_the_stones_of_a_rock_lies_earth_and_no_grass() {
+    let img = shipped(&map_of(|x, _| if x < CELLS / 2 { ROCK } else { GRASS }));
+    let share = |from_m: f32, to_m: f32| {
+        let at = |m: f32| (W as f32 / 2.0 + m * PX_PER_M as f32) as u32;
+        let green = (0..H)
+            .flat_map(|y| (at(from_m)..at(to_m)).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = img.pixel(x, y);
+                i32::from(p[1]) > i32::from(p[0]) + 4
+            })
+            .count();
+        green as f32 / (H * (at(to_m) - at(from_m))) as f32
+    };
+    let (heart, rim, beside) = (share(-6.0, -2.0), share(-2.0, -0.5), share(3.0, 6.0));
+    println!("green: heart {heart:.4}, rim {rim:.4}, beside the rock {beside:.4}");
+    assert!(beside > 0.9, "the grass beside it is green: {beside}");
+    assert!(heart < 0.001, "{heart}");
+    assert!(rim < 0.001, "{rim}");
+}
+
+/// The rock with seams as wide as the look allows and `gone` of the stones gone in them.
+fn wide_seams(gone: &str) -> Rgba8 {
+    let shipped = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/config/terrain_look.ron"),
+    )
+    .unwrap();
+    let numbers = "half: 0.03, soft: 0.28, piece_m: 7.0, gone: 0.80,";
+    assert_eq!(shipped.matches(numbers).count(), 1);
+    let text = shipped.replace(
+        numbers,
+        &format!("half: 0.3, soft: 0.28, piece_m: 7.0, gone: {gone},"),
+    );
+    let looks = TerrainLooks::from_ron(&text).unwrap();
+    picture_with(&map_of(|_, _| ROCK), Some(SPLAT.clone()), Some(looks))
+}
+
+/// Which pixels are stone and not the dark earth of a seam.
+fn stone_of(img: &Rgba8) -> Vec<bool> {
+    (0..W * H)
+        .map(|i| luma(img.pixel(i % W, i / W)) > 75.0)
+        .collect()
+}
+
+/// Where two patches of the rock tile meet in a seam, a slab that lies in one of them only stays whole (WP11.18c6), so
+/// less of the earth lies bare. When the patches were mixed first, the slab ended on the line where they meet (0.105 of the
+/// picture was earth, 0.054 now).
+#[test]
+fn a_slab_in_a_seam_stays_whole_where_patches_meet() {
+    let stone = stone_of(&wide_seams("0.55"));
+    let earth = stone.iter().filter(|s| !**s).count() as f32 / stone.len() as f32;
+    println!("earth {earth:.4}");
+    assert!((0.03..0.075).contains(&earth), "{earth}");
+}
+
+/// The sides of a seam are torn finely (WP11.18c6), so that they do not cut a slab along a straight line: they are half as
+/// long again as with the one coarse noise along the axes of the map (7,070 pixels, 10,390 now).
+#[test]
+fn the_sides_of_a_seam_are_torn() {
+    let stone = stone_of(&wide_seams("1.0"));
+    let at = |x: u32, y: u32| stone[(y * W + x) as usize];
+    let sides = (0..H - 1)
+        .flat_map(|y| (0..W - 1).map(move |x| (x, y)))
+        .map(|(x, y)| u32::from(at(x, y) != at(x + 1, y)) + u32::from(at(x, y) != at(x, y + 1)))
+        .sum::<u32>();
+    println!("sides {sides}");
+    assert!(sides > 8_800, "{sides}");
+}
+
 /// The light of the picture without what is slower than 2 m: the slow light and dark of the ground is meant and no tile.
 fn fine(img: &Rgba8) -> Vec<f32> {
     let half = PX_PER_M as usize;

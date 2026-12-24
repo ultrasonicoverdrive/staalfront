@@ -21,6 +21,8 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod anim_tests;
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod last_match_tests;
 mod quick_save;
 #[cfg(test)]
@@ -70,6 +72,7 @@ use crate::announce::{self, Announcer, Facts};
 use crate::args::{BenchOptions, Options, Scene};
 use crate::bench::{self, FrameSample, Recorder, Report};
 use crate::build_mode::BuildMode;
+use crate::command_bar::{self, Aim, Aiming, CommandButton};
 use crate::commands;
 use crate::construction_view;
 use crate::cursor::{self, CursorArt, CursorKind, Hover, Modifiers};
@@ -441,6 +444,11 @@ pub struct Runner {
     build: BuildMode,
     /// The Repair or Sell mode of the sidebar, if one is on (WP6.6, [`crate::repair_mode`]).
     tool: Option<crate::repair_mode::ToolMode>,
+    /// What the next click on the field is for, after a command button that needs a target (WP11.17m-5,
+    /// [`crate::command_bar`]).
+    aim: Option<Aiming>,
+    /// The command button without a target that was clicked this frame: its key's handler takes it.
+    command: Option<CommandButton>,
     /// What the sidebar offers (WP11.1); `None` in the scenes without a sidebar.
     catalog: Option<Catalog>,
     /// Which of the units the selected factory offers the queue key adds (WP6.5); wraps.
@@ -966,6 +974,8 @@ impl Runner {
             os_cursor_hidden: false,
             build,
             tool: None,
+            aim: None,
+            command: None,
             catalog,
             rejected_seen: 0,
             produce_pick: 0,
@@ -1039,12 +1049,11 @@ impl Runner {
                 // Every key goes to the menu, Esc (which ends the wait) included.
                 events.extend(ctx.input().keys_pressed_now().into_iter().map(Event::Key));
             } else if ctx.actions().pressed(Action::Quit) {
-                match EscKey::for_frame(self.menu.is_open(), self.tool.is_some()) {
+                match EscKey::for_frame(self.menu.is_open(), self.mode_is_on()) {
                     EscKey::ToMenu => events.push(Event::Escape),
                     EscKey::EndMode => {
-                        // A Repair or Sell mode that is on ends first; the next Esc opens the menu (WP6.6).
-                        self.tool = None;
-                        println!("sidebar: mode off");
+                        // A mode that is on ends first; the next Esc opens the menu (WP6.6).
+                        self.end_mode();
                     }
                     EscKey::OpenPause => {
                         let out = self.menu.open_pause();
@@ -1254,6 +1263,8 @@ impl Runner {
             cursor_kind,
             build,
             tool,
+            aim,
+            command,
             catalog,
             produce_pick,
             tab_follow,
@@ -1407,6 +1418,8 @@ impl Runner {
         self.cursor_kind = cursor_kind;
         self.build = build;
         self.tool = tool;
+        self.aim = aim;
+        self.command = command;
         self.catalog = catalog;
         self.produce_pick = produce_pick;
         self.tab_follow = tab_follow;
@@ -1913,7 +1926,7 @@ impl Runner {
         let mut acted = false;
         let mut additive_step = false;
         if actions.pressed(Action::SelectClick)
-            && select_press_starts_selection(ui_busy, self.build.is_active(), self.tool.is_some())
+            && select_press_starts_selection(ui_busy, self.build.is_active(), self.mode_is_on())
             && let Some(at) = cursor
         {
             self.pointer.press(at);
@@ -2034,11 +2047,17 @@ impl Runner {
             prop: None,
             edges: ctx.actions().edges(),
         };
-        // The prop under the mouse is looked up only while force fire is held (WP11.14k): a scan of the props.
-        let modifiers = Modifiers::from_actions(ctx.actions());
+        // The prop under the mouse is looked up only for force fire (WP11.14k), its key held or its button
+        // aimed: a scan of the props.
+        let held = Modifiers::from_actions(ctx.actions());
+        let aim = self.aim.as_ref().map(|a| a.what);
+        let modifiers = aim.map_or(held, |a| a.modifiers(held));
         self.hover.look_up_prop(&self.snap, &self.props, modifiers);
         self.cursor_kind =
             cursor::cursor_context(&self.snap, &self.selection, &self.hover, modifiers);
+        if let Some(aim) = aim {
+            self.cursor_kind = aim.cursor(&self.snap, &self.selection, &self.hover, held);
+        }
         // A mode of the sidebar shows what a click will do (WP6.6): the spanner or the coin over a
         // structure it can act on, the forbidden sign elsewhere; the scroll arrows of the screen
         // edge still win, as in every row of `cursor.md`.
@@ -2076,6 +2095,11 @@ impl Runner {
     /// tick; the simulation does the rest.
     fn handle_orders(&mut self, keys: &Keys, right_click: RightClick) {
         let actions = keys.actions();
+        // A command button does what its key does.
+        let clicked = self.command.take();
+        let asked = |action: Action| {
+            actions.pressed(action) || clicked.and_then(CommandButton::action) == Some(action)
+        };
         let queued = actions.held(Action::OrderQueue);
         let ui_busy = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
         // A right-click gives the order the cursor shows (WP3.5): the same
@@ -2083,37 +2107,21 @@ impl Runner {
         // nothing is ordered.
         if actions.pressed(Action::OrderMove) && !ui_busy && right_click == RightClick::Order {
             let modifiers = Modifiers::from_actions(actions);
-            // The units get the order of the cursor; the selected factories (WP6.9) set or clear
-            // their rally point from the same cursor kind. Only the unit order has a voice: a
-            // rally click on its own says nothing, a mixed selection speaks as for a plain order.
-            let unit_order =
-                commands::right_click(&self.snap, &self.selection, &self.hover, modifiers);
-            let rally = commands::rally_clicks(&self.snap, &self.selection, &self.hover, modifiers);
-            if let Some(command) = unit_order {
-                let voice = order_voice(&command);
-                let units = order_units(&command).to_vec();
-                commands::issue(&self.sim, command);
-                if let Some(voice) = voice {
-                    self.say(voice, &units);
-                }
-            }
-            for command in rally {
-                commands::issue(&self.sim, command);
-            }
+            self.order_click(modifiers);
         }
-        if actions.pressed(Action::OrderStop) {
+        if asked(Action::OrderStop) {
             let ids = self.selection.orderable(&self.snap);
             if let Some(command) = commands::stop_command(&ids) {
                 commands::issue(&self.sim, command);
             }
         }
-        if actions.pressed(Action::OrderScatter) {
+        if asked(Action::OrderScatter) {
             let ids = self.selection.orderable(&self.snap);
             if let Some(command) = commands::scatter_command(&ids, queued) {
                 commands::issue(&self.sim, command);
             }
         }
-        if actions.pressed(Action::OrderHold) {
+        if asked(Action::OrderHold) {
             let ids = self.selection.orderable(&self.snap);
             if let Some(command) = commands::hold_command(&ids, queued) {
                 commands::issue(&self.sim, command);
@@ -2140,6 +2148,110 @@ impl Runner {
         let (cx, cy) = cells.cell();
         let (cx, cy) = (u32::try_from(cx).ok()?, u32::try_from(cy).ok()?);
         (cx < self.cells.0 && cy < self.cells.1).then(|| sf_sim::Cell::new(cx, cy))
+    }
+
+    /// The order of a click on the field with `modifiers`: the right click's, and that of a command button's aim
+    /// (WP11.17m-5). The units get the order of the cursor; the selected factories (WP6.9) set or clear their rally
+    /// point from the same cursor kind. Only the unit order has a voice: a rally click on its own says nothing, a
+    /// mixed selection speaks as for a plain order. Whether the units got one.
+    fn order_click(&mut self, modifiers: Modifiers) -> bool {
+        let order = commands::right_click(&self.snap, &self.selection, &self.hover, modifiers);
+        let rally = commands::rally_clicks(&self.snap, &self.selection, &self.hover, modifiers);
+        let given = order.is_some();
+        if let Some(command) = order {
+            self.give_order(command);
+        }
+        for command in rally {
+            commands::issue(&self.sim, command);
+        }
+        given
+    }
+
+    /// Sends an order of a click on the field, with the units' answer.
+    fn give_order(&mut self, command: sf_sim::Command) {
+        let voice = order_voice(&command);
+        let units = order_units(&command).to_vec();
+        commands::issue(&self.sim, command);
+        if let Some(voice) = voice {
+            self.say(voice, &units);
+        }
+    }
+
+    /// Esc with a mode on: the mode ends and nothing is ordered (`handle_menu`).
+    fn end_mode(&mut self) {
+        self.tool = None;
+        self.aim = None;
+        println!("sidebar: mode off");
+    }
+
+    /// Whether a mode has the clicks on the field: Repair, Sell, or the aim of a command button.
+    fn mode_is_on(&self) -> bool {
+        self.tool.is_some() || self.aim.is_some()
+    }
+
+    /// The command buttons of this frame; `None` in a replay, where nobody gives orders.
+    fn command_bar(&self, bindings: &sf_engine::Bindings) -> Option<command_bar::CommandBar> {
+        if self.replay.is_some() {
+            return None;
+        }
+        let kinds = crate::production_view::selected_factory(&self.snap, &self.selection)
+            .map_or(0, |(_, function)| self.production_menu(function).len());
+        let aiming = self.aim.as_ref().map(|a| a.what);
+        command_bar::build(&self.snap, &self.selection, kinds, aiming, bindings)
+    }
+
+    /// A click on a command button: one that needs a target takes the next click on the field for it (a
+    /// second click on it lets go), the others go to the handler of their key.
+    fn handle_command_click(&mut self) {
+        self.command = None;
+        let Some(button) = self.hud.take_command_click() else {
+            return;
+        };
+        let Some(what) = button.aim() else {
+            self.command = Some(button);
+            return;
+        };
+        if self.aim.as_ref().is_some_and(|a| a.what == what) {
+            self.aim = None;
+            return;
+        }
+        // One mode at a time.
+        self.tool = None;
+        self.build.cancel();
+        self.aim = Some(Aiming::new(what, &self.selection));
+    }
+
+    /// The click on the field a command button waits for (WP11.17m-5), after the selection's handler, so the
+    /// click that ends the aim selects nothing. The order button leaves; a click that is not the order does
+    /// nothing and the aim stays; the order ends it, or with the queue key held the release of that key.
+    /// Another selection ends it too, and the loss of the last unit that could take the order.
+    fn handle_aim(&mut self, keys: &Keys) {
+        let Some(aiming) = &self.aim else { return };
+        let what = aiming.what;
+        let queue = keys.actions().held(Action::OrderQueue);
+        if aiming.let_go(queue) || !aiming.holds(&self.snap, &self.selection) {
+            self.aim = None;
+            return;
+        }
+        if self.hud.pointer_over_ui() || self.debug.pointer_over_panel() {
+            return;
+        }
+        let actions = keys.actions();
+        if actions.pressed(Action::OrderMove) {
+            self.aim = None;
+        } else if actions.pressed(Action::SelectClick) {
+            let given = match what {
+                Aim::Rally => self.set_rally(keys),
+                _ => {
+                    let held = Modifiers::from_actions(actions);
+                    let click = what.click(&self.snap, &self.selection, &self.hover, held);
+                    click.is_some_and(|modifiers| self.order_click(modifiers))
+                }
+            };
+            if given && !self.aim.as_mut().is_some_and(|a| a.after_order(queue)) {
+                self.aim = None;
+            }
+        }
     }
 
     /// The Repair and Sell modes (WP6.6, [`crate::repair_mode`]): with a mode on, the select button
@@ -2303,6 +2415,8 @@ impl Runner {
                 .replay
                 .is_none()
                 .then(|| crate::hud_mounts::group_cells(&self.selection, &self.snap)),
+            // They need the player's keys, which the caller has.
+            commands: None,
         }
     }
 
@@ -2349,9 +2463,13 @@ impl Runner {
         if self.replay.is_some() {
             return;
         }
+        self.handle_command_click();
         self.handle_sidebar();
         self.handle_tool(keys);
         self.handle_build(keys, now);
+        if self.tool.is_some() || self.build.is_active() {
+            self.aim = None;
+        }
         self.handle_production(keys);
     }
 
@@ -2362,6 +2480,7 @@ impl Runner {
             return;
         }
         self.handle_orders(keys, right_click);
+        self.handle_aim(keys);
         self.follow_selection_tab();
     }
 
@@ -2436,6 +2555,15 @@ impl Runner {
     /// The build line of the notice strip: the chosen structure and the verdict of the ghost, or the
     /// last refusal for a few seconds.
     fn build_line(&self, now: Instant) -> Option<String> {
+        if let Some(aiming) = &self.aim {
+            let words = &crate::hud_layout::shipped_look().words.commands;
+            return Some(match aiming.what {
+                Aim::Attack => words.attack.hint.clone(),
+                Aim::Guard => words.guard.hint.clone(),
+                Aim::Fire => words.fire.hint.clone(),
+                Aim::Rally => words.rally.hint.clone(),
+            });
+        }
         if let Some(mode) = self.tool {
             let look = crate::repair_view::shipped_look();
             return Some(match mode {
@@ -2593,18 +2721,21 @@ impl Runner {
             return;
         };
         let actions = keys.actions();
+        // A command button does what its key does.
+        let clicked = self.command.and_then(CommandButton::action);
+        let asked = |action: Action| actions.pressed(action) || clicked == Some(action);
         let menu = self.production_menu(function);
-        if actions.pressed(Action::ProduceCycle) && !menu.is_empty() {
+        if asked(Action::ProduceCycle) && !menu.is_empty() {
             self.produce_pick = (self.produce_pick + 1) % menu.len();
         }
         let pick = crate::production_view::menu_pick(&menu, self.produce_pick);
-        if actions.pressed(Action::ProduceQueue)
+        if asked(Action::ProduceQueue)
             && let Some(kind) = pick
         {
             println!("production: queue {}", self.build.name_of(kind));
             commands::issue(&self.sim, sf_sim::Command::QueueUnit { factory, kind });
         }
-        if actions.pressed(Action::ProduceCancel)
+        if asked(Action::ProduceCancel)
             && let Some(view) = self.snap.factory_of(factory)
             && let Some(last) = view.queue.len().checked_sub(1)
         {
@@ -2617,19 +2748,23 @@ impl Runner {
             );
         }
         if actions.pressed(Action::RallySet) {
-            let cursor = self
-                .hover_at
-                .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)));
-            if let Some(cell) = self.cell_under(cursor) {
-                commands::issue(
-                    &self.sim,
-                    sf_sim::Command::SetRally {
-                        factory,
-                        cell: Some(cell),
-                    },
-                );
-            }
+            self.set_rally(keys);
         }
+    }
+
+    /// Sets the rally point of the selected factory to the cell under the cursor (the key and the button);
+    /// whether there was one.
+    fn set_rally(&self, keys: &Keys) -> bool {
+        let selected = crate::production_view::selected_factory(&self.snap, &self.selection);
+        let cursor = self
+            .hover_at
+            .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)));
+        let (Some((factory, _)), Some(cell)) = (selected, self.cell_under(cursor)) else {
+            return false;
+        };
+        let cell = Some(cell);
+        commands::issue(&self.sim, sf_sim::Command::SetRally { factory, cell });
+        true
     }
 
     /// The selection panel of this frame (WP11.17i part two): the picture, name and health of what is
@@ -4290,7 +4425,8 @@ impl App for Runner {
         self.shots_before_render();
         // Build the UI first (it may move the camera on a minimap click), then
         // let the camera read the input the UI left over.
-        let stats = self.frame_stats(now, ctx.scale_factor());
+        let mut stats = self.frame_stats(now, ctx.scale_factor());
+        stats.commands = self.command_bar(ctx.bindings());
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
         if self.catalog.is_some() {
@@ -4550,7 +4686,7 @@ impl App for Runner {
         }
         // Decided once, before the handlers: the click that puts the structure
         // away must not also order the selection (handle_build ends build mode).
-        let right_click = RightClick::for_frame(self.build.is_active(), self.tool.is_some());
+        let right_click = RightClick::for_frame(self.build.is_active(), self.mode_is_on());
         if menu_open {
             // No click, key or drag reaches the sidebar, the map or the orders while a menu is open
             // (WP11.5a); a drag the player had begun is dropped, not finished by the next click.
@@ -5474,7 +5610,8 @@ enum RightClick {
 
 impl RightClick {
     fn for_frame(build_active: bool, tool_active: bool) -> Self {
-        // A Repair or Sell mode (WP6.6) takes the order button too: it leaves the mode.
+        // A Repair or Sell mode (WP6.6) and the aim of a command button (WP11.17m-5) take the order button
+        // too: it leaves the mode.
         if build_active || tool_active {
             RightClick::PutAway
         } else {
@@ -5488,7 +5625,7 @@ impl RightClick {
 enum EscKey {
     /// A menu is open: Esc goes to the menu (back one screen or resume).
     ToMenu,
-    /// No menu, but a Repair or Sell mode is on: Esc only ends the mode.
+    /// No menu, but a Repair or Sell mode or the aim of a command button is on: Esc only ends the mode.
     EndMode,
     /// No menu and no mode: Esc opens the pause menu.
     OpenPause,
@@ -5514,8 +5651,8 @@ fn fullscreen_key_works(menu_open: bool) -> bool {
 }
 
 /// Whether a left (select) press on the map starts a selection pointer (click or box). Not over
-/// the UI, not in build mode, and not in a Repair or Sell mode (WP6.6): there the click is the
-/// mode's command and never a selection.
+/// the UI, not in build mode, and not in a Repair or Sell mode (WP6.6) or while a command button waits for
+/// its target (WP11.17m-5): there the click is the mode's command and never a selection.
 fn select_press_starts_selection(ui_busy: bool, build_active: bool, tool_active: bool) -> bool {
     !ui_busy && !build_active && !tool_active
 }

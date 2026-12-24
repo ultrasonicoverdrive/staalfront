@@ -265,7 +265,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     towards it (`crossings_junctions_and_yards_have_no_bands`); a bend keeps them (`a_bend_keeps_its_bands`).
   * **Wheel bands** (`lanes`): two darker, slightly sunken ruts (lighter bands where the ground is dry, until WP11.18c2 everywhere) 2.1 m apart along every lane, a darker damp strip between them. They
     wander by up to `wobble_m` and are worn away in places (`broken`); both are worked out into the map of the roads. On a straight road the lines of the ruts are
-    darker than the strip between them and the road beside them, whichever way it runs (`the_wheel_bands_follow_the_road`).
+    darker than the strip between them and the road beside them, whichever way it runs (`the_wheel_bands_follow_the_road`). The light of half-metre lines along the
+    road spreads by at least 4, and by more than that of lines across it; until WP11.18c2 the limit was 1.5 times as much, but water and stones now lie across the ruts.
   * **The colour of the road** is held from three sides: 15 dE from bare earth (lighter), 30 from the vermilion stripe in a structure's shadow
     (30.3 in `day`: not more orange), 15 from rock.
   * **The colour of the rock** is held from two sides: body limit 12 in a structure's shadow (12.3, the Meridian rifleman in `neutral`: no darker) and
@@ -289,7 +290,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
     from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.
-  * **Not saved**: after a load the skirts and paths come back, the traffic does not (`after_a_load_the_structures_have_their_ground_again`).
+  * **Not saved**: after a load the skirts and paths come back with the first frame, the traffic does not (`a_loaded_game_has_the_ground_of_its_own_structures_only`). The base then stands
+    there at once, where it was built one by one, so its tongues and paths may run otherwise than before the save.
   * **Another player's sight** or an earlier tick, both in the viewer of a replay, starts with fresh ground, so it shows nothing that player does not know
     (`another_sight_or_an_earlier_tick_starts_anew`).
   * **Upload**: squares of 32 m that changed, at most 16 KiB a frame (`a_frame_uploads_little_and_only_what_changed`).
@@ -298,6 +300,9 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **The road** has soaked stretches where its slow noise is low: both ruts dark, the lower one with brown water in pieces, water in the low places of the strip, stones standing out of it. It takes
     at most 4 % of any 16 m, also on crossings and yards (`standing_water_on_roads_stays_few`). Mud is dragged in from its sides. `lanes.lift` makes the dry road lighter by what these take.
   * **Rock** has seams of dark damp earth where its slow noise is in the middle, with moss on one side; `seams.lift` keeps the mean.
+    Where two patches of the tile meet in a seam, a slab that lies in one of them stays whole (`a_slab_in_a_seam_stays_whole_where_patches_meet`); the sides of a seam are torn by
+    a coarse and a fine noise askew to the map (`the_sides_of_a_seam_are_torn`). They can still cut a slab, but not along a straight line. Under the rock lies bare earth up to half a
+    metre before its border, no grass (`between_the_stones_of_a_rock_lies_earth_and_no_grass`) (WP11.18c6).
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
   an ordinary layer of the ground array, not a model) and four for ore, one per fill level
@@ -534,6 +539,32 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   out; it was 1.29 before WP11.18c3), road 1.74 -> 1.82 / 1.90 -> 1.99, rock 1.61 -> 1.63 / 1.78 -> 1.84, grass 1.55 -> 1.61 / 1.79 -> 1.86, soil 1.66 -> 1.70 / 1.86 -> 1.91, grass of `m1` 1.77 -> 1.90 / 1.99 -> 2.13. At zoom 0.12 road +0.12 to 0.13, rock +0.08 to 0.11.
   In the fight bench it is dearer than the full screens say: GPU p99 7.9 -> 8.9 ms, scene pass mean 3.2 -> 3.7 (three alternating runs; the frame p99 did not rise). Every new piece of the shader costs there, also where
   it does not run: without the seams, the lanes and the wet and muddy places it was 8.05. Branches round the noises gave nothing; the noises of the seams and the lanes replaced by a value that is read anyway gave back 0.4 to 0.6, so baking them is the next saving.
+* **What makes this shader dear (WP11.18c6).** Three things cost in every pixel of the ground, also where the code does not run; `the_ground_shader_has_no_local_array_and_calls_its_large_parts_once` holds the first two:
+  1. A local array indexed at run time is kept in memory, not in registers: use vectors and `select`.
+  2. A function is copied to every place that calls it: call a large part once, and choose its input before the call.
+  3. Code behind a switch that is off still counts: the photo tiles are compiled in only when they are on (`override PHOTO`).
+  Two that cost more than they look: a uniform stretch leaves the blend of the four cells by its own branch (0.15 ms of a screen of grass), and one call for all three grounds is dearer in the fight than three with a fixed number.
+* **Cost after that**, GTX 1650, 1920 x 1080, 4 samples, `main` against WP11.18c6 in alternating runs, with other builds on the processor. Fight bench, four runs a side:
+
+  | | main (runs) | here (runs) |
+  |---|---|---|
+  | GPU p99, ms | 8.87 (8.85 to 9.01) | **7.45** (7.35 to 7.54) |
+  | scene pass, mean / p99 | 3.71 / 7.23 | 3.21 / 5.79 |
+  | frame p99 | 14.1 (12.2 to 15.6) | 12.1 (11.1 to 13.7) |
+
+  A screen full of one ground (`gpu::ground_cost`, zoom 0.30, `day` / `clear_day`, scene pass, lowest of three alternating runs of seven rounds; mud two):
+
+  | ground | main | here |
+  |---|---|---|
+  | grass of `m1` | 1.90 / 2.13 | 1.86 / 2.10 |
+  | grass | 1.61 / 1.86 | 1.63 / 1.89 |
+  | soil | 1.71 / 1.91 | 1.73 / 1.94 |
+  | mud | 1.69 / 1.89 | 1.71 / 1.93 |
+  | road | 1.82 / 2.00 | 2.00 / 2.19 |
+  | rock | 1.64 / 1.85 | 1.90 / 2.11 |
+  | ore | 1.47 / 1.71 | 1.62 / 1.80 |
+
+  So the fight is 1.4 ms cheaper at its worst, and a screen of nothing but road, rock or ore 0.1 to 0.3 ms **dearer**. One call for a uniform stretch and a loop for the rest gave back about 0.1 of that and cost 0.4 in the fight.
 * **Trodden soil (WP11.18c3)** took the place of the plates of cracked earth: clods, crumbs, a few stones and boot marks, no lines. Same mean, so
   no body margin moved. Its light is evened out per metre in the generator, because the layers of the family are laid without another offset and a dark
   metre would come back every 4 m (`no_tile_sized_blotch`).
