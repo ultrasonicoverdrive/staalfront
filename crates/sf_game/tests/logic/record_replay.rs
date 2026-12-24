@@ -19,7 +19,7 @@ use sf_game::{bench_scene, matchplay, playfield, record};
 use sf_headless::run::{RunOptions, run};
 use sf_headless::scenario::Scenario;
 use sf_math::{Fx, Vec2};
-use sf_sim::{Cell, Command, EntityId, Order, PlayerId, Tick, World};
+use sf_sim::{Command, EntityId, Order, PlayerId, Tick, World};
 
 const WAIT: Duration = Duration::from_secs(60);
 
@@ -57,18 +57,6 @@ fn script() -> Vec<(u64, PlayerId, Command)> {
         .filter(|(tick, ..)| tick.0 >= 1)
         .map(|(tick, player, command)| (tick.0, player, command.clone()))
         .collect();
-    // The scenario has no props. On the map of the match (WP11.14g) its power plant, cell (8, 62), would stand in the
-    // trees north of the construction centre and be refused; three cells farther north the ground is free.
-    let mut moved = 0;
-    for (.., command) in &mut list {
-        if let Command::BuildStructure { cell, .. } = command
-            && *cell == Cell::new(8, 62)
-        {
-            *cell = Cell::new(8, 59);
-            moved += 1;
-        }
-    }
-    assert_eq!(moved, 1);
     // Orders to a spot a click would give: not the middle of a cell. They go to slots 15 to 17, the first
     // three units of the barracks queue (riflemen), while they wait at the rally point, before the script's attack-move of tick 2400 replaces them, so
     // the scripted attack is left intact and the match is decided by the script itself.

@@ -29,11 +29,12 @@
     // The kinds that hide a unit behind them.
     tall: ["pine", "broadleaf", "house_small", "house_large"],
     // Small groups inside the reach of a construction centre, so the first view is not bare. `spots` are offsets
-    // from its middle, in the order they are tried.
+    // from its middle, in the order they are tried. The cells (8, 62) to (13, 64) of m1 stay free: the scripted opening
+    // of the save and replay tests builds its first power plant there.
     yard_copses: (
         count: 4,
         least: 3,
-        spots: [(-8, -5), (7, -5), (6, -3), (-7, -3), (-4, -7), (3, -7), (-8, 5), (7, 5), (-4, 6), (3, 6)],
+        spots: [(-8, -5), (7, -5), (6, -3), (-7, -3), (-3, -8), (3, -7), (-8, 5), (7, 5), (-4, 6), (3, 6)],
         shape: [(0, 0), (1, 0), (0, 1), (1, -1), (-1, 0)],
         kinds: [("broadleaf", 40), ("pine", 20), ("sapling", 25), ("rock_small", 15)],
     ),
