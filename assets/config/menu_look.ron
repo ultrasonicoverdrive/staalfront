@@ -128,9 +128,9 @@
         broken: "This map cannot be played",
         none_playable: "No map that can be played is listed",
         label_px: 170,
-        // Half and half: what a map says of itself fills its half, so no gap opens before its button.
-        info_weight: 1,
-        choose_weight: 1,
+        // 3 to 5: what a map says of itself fills most of its share, so no wide gap opens before its button.
+        info_weight: 3,
+        choose_weight: 5,
         // side_px is the picture's largest side; mark_px the square on a start place, in the player's colour of the
         // radar's dots, with an outline of a pixel. The player's own start has the word `you` beside it, on a plate
         // of the backdrop's colour with you_pad_px round it.

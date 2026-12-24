@@ -1128,7 +1128,7 @@ mod tests {
             )
         );
         assert_eq!(k.chosen, "Chosen");
-        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 1, 1));
+        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 3, 5));
         let v = &k.preview;
         assert_eq!(
             (v.side_px, v.min_rows, v.mark_px, v.you_pad_px),
@@ -1144,7 +1144,7 @@ mod tests {
             ("side_px: 220", "side_px: 0"),
             ("side_px: 220", "side_px: 900"),
             ("min_rows: 9", "min_rows: 0"),
-            ("choose_weight: 1", "choose_weight: 0"),
+            ("choose_weight: 5", "choose_weight: 0"),
             ("page: \"Page {page} of {pages}\"", "page: \"Page {page}\""),
             ("info: \"{size}, {players} players\"", "info: \"{size}\""),
             ("size: \"{w} x {h}\"", "size: \"{w}\""),

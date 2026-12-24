@@ -169,7 +169,7 @@ rows (`ten_maps_are_all_reachable_by_pages_at_any_height`, `ten_maps_fit_every_w
 **Known gap (expected, not drawn or measured):** like the load list, the screen cannot make the window higher than it is: at 800x480 and UI scale 2.0 the panel
 (title, level, one map, page row, footer) is expected to be higher than the window; the test allows that case as the other menus' tests do (scale 2.0 below 1080 px high) and checks only
 that nothing sticks out sideways and every map is still on a page. A size line that is wider than its cell is cut short with "..."; it does not run
-under the button. What a map says of itself and its button share the row half and half, so there is no empty middle between them
+under the button. What a map says of itself and its button share the row 3 to 5, so there is no empty middle between them
 (`the_columns_of_the_map_list_leave_no_empty_middle`).
 
 **All words and numbers** are the `skirmish` block of `menu_look.ron` (words, the row's label width and weights, the picture's

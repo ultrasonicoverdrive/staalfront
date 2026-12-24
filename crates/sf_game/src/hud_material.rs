@@ -427,7 +427,7 @@ mod tests {
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "345b49ca8655e412");
+        assert_eq!(sf_data::pictures::hash_text(all), "bff577b276faaf45");
     }
 
     /// The bevel of a block and the line of each side under it, by literal. A mount has the same bevel, so it
