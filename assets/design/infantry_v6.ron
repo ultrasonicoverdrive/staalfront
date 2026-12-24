@@ -35,6 +35,7 @@
         (stem: "veyran_medic", kit: "veyran", role: "medic", palette: {
             "pack": (196, 214, 204), "roll": (176, 170, 150),
         }),
+        (stem: "veyran_combat_engineer", kit: "veyran", role: "combat_engineer", palette: { "steel": (206, 210, 208) }),
     ],
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
@@ -113,6 +114,12 @@
             hand_l: Some((at: (330, 960, -330), elbow: (-600, 0, -150))),
             hand_r: Some((at: (300, 960, 335), elbow: (-600, 0, 150))),
             hold: "empty",
+        ),
+        // A carbine half as long as the rifle, the drum of cable and a pale spade standing over his left shoulder.
+        "combat_engineer": (
+            wears: ["helmet", "pack", "webbing", "straps", "drum", "carbine", "blade"],
+            joints: { "butt": (100, 1262, 180), "front": (560, 1216, 106), "tip": (730, 1196, 76) },
+            muzzle: Some("tip"), hold: "carbine",
         ),
     },
     // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
@@ -497,6 +504,27 @@
             (j: "back", d: (-212, -280, -180), r: (52, 52), lod: 2, mat: "team"),
             (j: "back", d: (-212, -200, -137), r: (60, 60), lod: 1, mat: "roll"),
             (j: "back", d: (-212, 380, 175), r: (58, 58), lod: 2, mat: "roll"),
+        ]),
+        // ---- The combat engineer: a short carbine, a spade up over the left shoulder ----
+        (name: "carbine", node: "arm_r", group: "carbine", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "butt", d: (0, -10, 0), r: (54, 26), lod: 2, mat: "wood"),
+            (j: "grip", d: (-60, 0, 10), r: (42, 28), lod: 0, mat: "gun"),
+            (j: "guard", d: (0, 0, 0), r: (46, 32), lod: 1, mat: "wood"),
+            (j: "front", d: (0, 0, 0), r: (40, 30), lod: 0, mat: "gun"),
+            (j: "tip", d: (0, 0, 0), r: (28, 28), lod: 2, mat: "gun"),
+        ]),
+        (name: "carbine_magazine", node: "arm_r", group: "carbine", bones: ["rifle"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "guard", d: (-40, -20, 4), r: (40, 20), lod: 0, mat: "gun"),
+            (j: "guard", d: (0, -190, 0), r: (34, 20), lod: 0, mat: "gun"),
+        ]),
+        (name: "blade", node: "torso", group: "blade", bones: ["chest"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "back", d: (-60, 270, -240), r: (16, 104), lod: 1, mat: "steel"),
+            (j: "back", d: (-86, 440, -240), r: (15, 100), lod: 0, mat: "steel"),
+            (j: "back", d: (-104, 550, -240), r: (14, 56), lod: 1, mat: "steel"),
+        ]),
+        (name: "shaft", node: "torso", group: "blade", bones: ["chest"], sides: (6, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
+            (j: "back", d: (32, -330, -240), r: (20, 20), lod: 0, mat: "wood"),
+            (j: "back", d: (-60, 276, -240), r: (20, 20), lod: 0, mat: "wood"),
         ]),
     ],
     paint: (
