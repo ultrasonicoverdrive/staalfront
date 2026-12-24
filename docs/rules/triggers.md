@@ -434,6 +434,17 @@ orders, one gets them from teams and the other by command, so the difference is 
 four patrols of five units; the most the rules allow (64 teams of 256 units that take their whole list of 32 orders in
 every tick); 64 teams of 32 lines in five movement classes that never find room.
 
+Measured 24-12-2026, release, three runs, other builds running on the machine. What the teams cost per tick on average:
+
+| Case | Ticks | Tick without teams | Teams, mean of each run | In the tick they come |
+|---|---|---|---|---|
+| 4 patrols of 5, 1,000 other units | 5000 | 202 to 300 µs | 2.0, 1.0, 0.8 µs | lost in the noise (-0.1 to 0.3 ms) |
+| 64 teams of 256 | 500 | 2.5 to 2.6 ms | 183, 196, 186 µs | 13 to 17 ms, once |
+| 64 teams without room | 2000 | 126 to 133 µs | 504, 513, 530 µs | 10 to 11 ms, once |
+
+A tick lasts 50 ms. The test asserts a mean of at most 200 µs for the first case and 5 ms for the other two, in release only.
+Not measured: the largest teams while they march or fight.
+
 ## The test probe
 
 `Triggers` has a `#[cfg(test)]` field `probe` (tick and live count at each run of the stage) for the test of
