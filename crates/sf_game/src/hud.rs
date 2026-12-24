@@ -3032,7 +3032,10 @@ mod tests {
             (0..FRAMES).for_each(|_| f());
             t.elapsed().as_nanos() as f64 / f64::from(FRAMES) / 1000.0
         };
-        let base = sidebar_stats();
+        let base = HudStats {
+            alert: Some("Low power".to_owned()),
+            ..full_stats()
+        };
         // Not through `run`: that makes a snapshot of its own each time, which costs far more than the HUD.
         let config = CameraConfig {
             map_size: DVec2::new(64.0, 64.0),

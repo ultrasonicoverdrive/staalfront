@@ -5912,3 +5912,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
   (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
   8 minutes on a strip test that made a renderer for every moment (now one: 44 s).
+
+### WP11.17m-2 note: the HUD in worn steel (24-12-2026, `wp/11.17m-2-hud-steel`)
+
+* **Done.** Packages G1 and G2 of `docs/handover/2026-12-18/notes/buildplan-11.17m-2-hud-steel.md`, and the loose ends of its section 6. A riveted, worn steel frame in the colour of the side, painted in the same quad
+  as the plate; the power gauge beside the map; nine control groups that take a click; the credits as lamp figures; the plate with the time and the units; text plates and alerts instead of the fade; the price at the
+  top right of a tile, so every name stands whole at every size; thin pale marks instead of green rings. Rules: `docs/rules/hud.md`; pictures: `docs/screenshots/wp11.17m-2/`.
+* **Measured** (`origin/main` 23c1b10e, then this branch; three runs each in turn, test profile with optimisation, GTX 1650, laptop also used by another builder). Quads of a full HUD at 1920 x 1080: 820 -> 908
+  (main has no clock, groups or alert to draw), at 1366 x 768 654 -> 880; the deck alone 479 -> 516. Draw calls 1 -> 1. Building the HUD on the processor, mean per frame: 78 -> 106 us with nothing
+  selected, 108 -> 136 us with a barracks and its queue. Graphics card, frame with the HUD less the frame without it, 1920 x 1080: 0.37 -> 0.49 ms. Atlas: 1024 x 1024 RGBA, 4 MiB, unchanged.
+  Boxes without a frame: the same pixels as on `main`. Coverage, counted on the plates of a drawn frame: 17.1 % at 1920 x 1080 and 14.6 % at 1536 x 864, limit 17.5 %.
+* **The contrast test found four inks under 4.5 : 1** on the lightest picture (a price 3.8, a price that cannot be paid 2.6, the percent in low power 4.35, the waiting reason 3.7). The grounds of the price and of the
+  chip are a little more solid for it.
+* **The marks on ore, dry earth and grass**: the line is 7 to 12 times as light as the ground, so it got no extra dark edge. Nobody can stand on the concrete of a lot, so that is checked on the colour only (30 dE).
+* **Gives way**: at 1280 x 720 the selection's slot is 264 px and the picture may go before the price of the next unit. In a compact tile that repeats, the count can take the room of the struck coins; the price
+  is then in rust and the tile dimmed, without a sign.
+* **Tests.** 21 mutations, each caught (one, a shader rim a pixel too wide, only after the test was made stricter). List in the pull request.
+* **Not done.** Icons for the tabs and the rail, commands and tooltips, keys on the tiles, the smooth map, upright pictures, motion, glass (later packages of the plan).
