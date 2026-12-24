@@ -280,7 +280,7 @@ fn middle_of(cell: Cell) -> Vec2 {
 /// Whether unit `i` is still on its way: it has a `Move` or `AttackMove`, or will go on with one after
 /// the fight it is in. A unit at the end of a route to a place nobody can reach is not on its way (its
 /// order never ends), and neither is one that gave its order up or was given something else to do.
-fn under_way(e: &Entities, i: usize) -> bool {
+pub(super) fn under_way(e: &Entities, i: usize) -> bool {
     let order = match e.order[i] {
         Order::Pursue(_) => e.eng[i].resume.unwrap_or(Order::Idle),
         order => order,
@@ -481,7 +481,8 @@ impl World {
             }
             let lasted = tick.0.saturating_sub(s.since.0);
             let over = match order {
-                // Not in the tick it began: nobody has walked yet.
+                // From the tick after it began on. (Who took the order is on its way at once, so this only
+                // matters for a team of which nobody could take it.)
                 TeamOrder::MoveTo(_) | TeamOrder::AttackMove(_) => {
                     lasted >= MARCH_LIMIT_TICKS || (lasted > 0 && self.team_arrived(s))
                 }

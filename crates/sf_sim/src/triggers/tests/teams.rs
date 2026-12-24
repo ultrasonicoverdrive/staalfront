@@ -9,9 +9,12 @@ use crate::armor::ArmorTable;
 use crate::movement::{ClassCosts, Cost, MovementTable};
 use crate::orders::{GuardTarget, Order};
 use crate::outcome::{MatchResult, MatchRules, Verdict};
+use crate::path::RouteState;
 use crate::targeting::TargetingConfig;
 use crate::terrain::{Terrain, TerrainDef, TerrainFlags, TerrainId};
-use crate::triggers::teams::{MARCH_LIMIT_TICKS, MAX_TEAM_SIZE, MAX_TEAM_TICKS, MAX_TEAMS};
+use crate::triggers::teams::{
+    MARCH_LIMIT_TICKS, MAX_TEAM_SIZE, MAX_TEAM_TICKS, MAX_TEAMS, under_way,
+};
 use crate::weapons::{Loadout, Mount, ProjectileKind, WeaponStats, WeaponTable};
 
 const RIFLEMAN: Kind = ot::RIFLEMAN;
@@ -951,6 +954,85 @@ fn quiet_front(r: TriggerRules) -> World {
     ot::place(&mut w, 0, CENTRE, P0, 4, 56);
     ot::place(&mut w, 0, CENTRE, P1, 56, 56);
     w
+}
+
+/// An attack-move with a hut on the way: while a member shoots at it (it follows the order `Pursue` and
+/// will resume the march) the step goes on, and it ends on arrival. The fight lasts hundreds of ticks:
+/// two rifles do 1 damage each per 20 ticks to a hut of 100.
+/// Mutation: `Pursue` does not count as on its way.
+#[test]
+fn a_member_that_still_fights_is_on_its_way() {
+    let mut w = quiet_front(with(
+        vec![spot(20, 10), spot(40, 10)],
+        vec![once(0, &[SPAWN])],
+        vec![team(
+            P1,
+            &[(SOLDIER, 2)],
+            &[TeamOrder::AttackMove(1), set(0, 1)],
+        )],
+    ));
+    ot::place(&mut w, 0, HUT, P0, 30, 10);
+    w.step();
+    let hut = w.occupant_at(Cell::new(30, 10)).unwrap();
+    let mut all_fought = 0;
+    while w.hp_of(hut).is_some() {
+        assert!(w.tick().0 < 5000, "the hut stands");
+        w.step();
+        assert_eq!(w.trigger_variables()[0], 0, "arrived in the fight");
+        let fights = |&id: &EntityId| matches!(w.order_of(id), Some(Order::Pursue(_)));
+        all_fought += u32::from(members(&w).iter().all(fights));
+    }
+    assert!(all_fought > 200, "{all_fought}");
+    let fallen = w.tick().0;
+    let t = tick_set(&mut w, 0, MARCH_LIMIT_TICKS - 1);
+    // About fourteen cells to go at 0.7 per second.
+    assert!(t > fallen + 200, "{t}, the hut fell in {fallen}");
+    let there = Vec2::from_ints(40, 10) + Vec2::new(Fx::HALF, Fx::HALF);
+    for id in members(&w) {
+        let off = pos(&w, id).distance_squared(there);
+        assert!(off <= Fx::from_int(4), "{off:?}");
+    }
+}
+
+/// Every order and route state a member can be in, by hand. Mutations: `Pursue` left out; what it resumes
+/// not looked at; the half `unreachable` of the stranded rule left out (one that a body in its way strands
+/// would count as arrived).
+#[test]
+fn who_is_on_its_way() {
+    let mut w = squad(vec![spot(10, 10)], 1, &[]);
+    w.step();
+    let id = members(&w)[0];
+    let i = w.live_index(id).unwrap();
+    let p = Vec2::from_ints(20, 20);
+    let guard = Order::Guard(GuardTarget::Point(p));
+    let (go, attack, chase) = (Order::Move(p), Order::AttackMove(p), Order::Pursue(id));
+    for (order, resume, want) in [
+        (go, None, true),
+        (attack, None, true),
+        (Order::Idle, None, false),
+        (guard, None, false),
+        (chase, Some(attack), true),
+        (chase, Some(go), true),
+        (chase, Some(guard), false),
+        (chase, Some(Order::Idle), false),
+        (chase, None, false),
+    ] {
+        w.entities.order[i] = order;
+        w.entities.eng[i].resume = resume;
+        for (state, unreachable, stops) in [
+            (RouteState::Stranded, true, true),
+            (RouteState::Stranded, false, false),
+            (RouteState::Active, true, false),
+        ] {
+            w.entities.route[i].state = state;
+            w.entities.route[i].unreachable = unreachable;
+            assert_eq!(
+                under_way(&w.entities, i),
+                want && !stops,
+                "{order:?}, then {resume:?}; {state:?}, unreachable {unreachable}"
+            );
+        }
+    }
 }
 
 /// The last member is shot by a tank and the team comes again in that same tick, in the slot of the dead
