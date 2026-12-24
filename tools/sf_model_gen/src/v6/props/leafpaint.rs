@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::kit::{cos64, scale, sin64};
 
+use super::cards::VARIANTS;
 use super::geo::hm;
 
 type Rgb = [u8; 3];
@@ -32,6 +33,10 @@ pub struct Cluster {
     /// The ellipse the leaves sit in, per mille of the free cell side: along the twig and across.
     pub spread_u: i32,
     pub spread_v: i32,
+    /// Where the middle of the ellipse lies along the twig, per mille of the free cell side, and how far the leaves are
+    /// pushed from the ellipse towards its box (0: the ellipse, 1000: the box).
+    pub centre: i32,
+    pub square: i32,
     /// How dark the first (rearmost) leaf is, per mille (the last is 1000).
     pub back: i32,
     /// Side twigs off the main twig.
@@ -48,6 +53,15 @@ pub struct Spray {
     /// How far the twig droops at its tip, per mille of the cell side.
     pub droop: i32,
     pub twigs: u32,
+    /// The side twigs: where the first starts and over what length of the twig they are spread, how long the first is
+    /// and how much shorter the last (per mille of the free cell side), and how they point (tenths of their length
+    /// along the twig and across it).
+    pub twig_from: i32,
+    pub twig_run: i32,
+    pub twig_len: i32,
+    pub twig_taper: i32,
+    pub twig_along: i32,
+    pub twig_across: i32,
     /// Needle length (per mille of the cell side), the step between needles along a twig (texels), the angle off the
     /// twig (sixty-fourths of a turn).
     pub needle_len: i32,
@@ -73,6 +87,40 @@ pub struct Sway {
     pub y_to: i32,
 }
 
+/// The cards of level 1 and 2 of one kind of model (WP11.20w-1), so that they look like those of level 0.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FullLook {
+    pub stem: String,
+    /// The shade of a card at level 1 and at level 2, per mille (`COLOR_0`, at most 1 in all).
+    pub shade: [i32; 2],
+    /// As [`Cards::low`].
+    pub low: i32,
+    /// The shade of the second half of the pictures, the undersides of the clumps, per mille.
+    pub under: i32,
+    /// The share of dry leaves in the picture, per mille of the share of dry cards at level 0.
+    pub dry: i32,
+    /// How far a card's normals lean away from the centre of the crown and from the card's own centre, per mille of
+    /// upright. `[0, 0]` leaves the flat normal; other numbers are only for cards that face up.
+    pub bend: [i32; 2],
+}
+
+/// The pictures of level 1 and 2 and their looks.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FullCards {
+    pub leaf: Cluster,
+    pub needle: Spray,
+    /// The first row whose stem matches (a trailing `*` matches the start) counts.
+    pub looks: Vec<FullLook>,
+}
+
+fn stem_matches(pattern: &str, stem: &str) -> bool {
+    pattern
+        .strip_suffix('*')
+        .map_or(pattern == stem, |p| stem.starts_with(p))
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cards {
@@ -90,6 +138,7 @@ pub struct Cards {
     pub leaf: Cluster,
     pub dry: Cluster,
     pub needle: Spray,
+    pub full: FullCards,
     /// The first row whose stem matches (a trailing `*` matches the start) counts.
     pub sway: Vec<Sway>,
 }
@@ -116,15 +165,35 @@ impl Cards {
                 return Err(format!("cards.{n} must be 0 to 1000"));
             }
         }
-        for c in [&self.leaf, &self.dry] {
+        for c in [&self.leaf, &self.dry, &self.full.leaf] {
             if c.count == 0 || c.len <= 0 || c.wide <= 0 || !(0..=1000).contains(&c.back) {
                 return Err(
                     "cards: a cluster needs leaves, a length, a width and back 0 to 1000".into(),
                 );
             }
         }
-        if self.needle.step <= 0 || self.needle.needle_len <= 0 {
-            return Err("cards.needle: step and needle_len above 0".into());
+        for c in [&self.leaf, &self.dry, &self.full.leaf] {
+            if !(0..=1000).contains(&c.centre) || !(0..=1000).contains(&c.square) {
+                return Err("cards: the centre and square of a cluster must be 0 to 1000".into());
+            }
+        }
+        for n in [&self.needle, &self.full.needle] {
+            if n.step <= 0 || n.needle_len <= 0 {
+                return Err("cards.needle: step and needle_len above 0".into());
+            }
+        }
+        for l in &self.full.looks {
+            let ok = l.shade.iter().all(|s| (1..=2000).contains(s))
+                && (0..=1000).contains(&l.low)
+                && (0..=1000).contains(&l.under)
+                && (0..=2000).contains(&l.dry)
+                && l.bend.iter().all(|b| (-5000..=5000).contains(b));
+            if !ok {
+                return Err(format!(
+                    "cards.full.looks `{}`: shade 1 to 2000, low and under 0 to 1000, dry 0 to 2000, bend -5000 to 5000",
+                    l.stem
+                ));
+            }
         }
         for s in &self.sway {
             for v in [s.card_root, s.card_tip, s.wood_max] {
@@ -141,11 +210,12 @@ impl Cards {
 
     /// The sway row of a stem.
     pub fn sway_of(&self, stem: &str) -> Option<&Sway> {
-        self.sway.iter().find(|s| {
-            s.stem
-                .strip_suffix('*')
-                .map_or(s.stem == stem, |p| stem.starts_with(p))
-        })
+        self.sway.iter().find(|s| stem_matches(&s.stem, stem))
+    }
+
+    /// The look of level 1 and 2 of a stem.
+    pub fn full_look_of(&self, stem: &str) -> Option<&FullLook> {
+        self.full.looks.iter().find(|l| stem_matches(&l.stem, stem))
     }
 }
 
@@ -222,13 +292,13 @@ fn isqrt(v: i64) -> i32 {
     crate::paint::charts::isqrt(i128::from(v.max(0))) as i32
 }
 
-/// A leaf cluster in a cell of `side` texels.
-fn cluster(cv: &mut Canvas, k: &Cluster, pad: i32, seed: u32) {
+/// A leaf cluster in a cell of `side` texels; of a thousand leaves, `dry.0` have the colours of the cluster `dry.1`.
+fn cluster(cv: &mut Canvas, k: &Cluster, dry: (i32, &Cluster), pad: i32, seed: u32) {
     let s = cv.side;
     let free = s - 2 * pad;
     // In sixteenths of a texel.
     let base = [pad * 16, s * 8];
-    let centre = [(pad + free * 560 / 1000) * 16, s * 8];
+    let centre = [(pad + free * k.centre / 1000) * 16, s * 8];
     let (rx, ry) = (free * k.spread_u / 2, free * k.spread_v / 2); // sixteenths: free*spread/1000*16/2*... see below
     let (rx, ry) = (rx * 16 / 1000, ry * 16 / 1000);
     let tw = (s * 16 / 90).max(16);
@@ -250,14 +320,16 @@ fn cluster(cv: &mut Canvas, k: &Cluster, pad: i32, seed: u32) {
     }
     ends.push(tip);
     // The leaves, rearmost first.
-    let (dark, light) = (rgb(k.dark), rgb(k.light));
     let n = k.count as i32;
     for i in 0..k.count {
         let a = hm(seed + 10, i) * 64 / 1000;
         let rr = isqrt(i64::from(hm(seed + 11, i)) * 1000);
+        // Pushed out towards the box of the ellipse by the larger of the two shares of the direction.
+        let larger = cos64(a).abs().max(sin64(a).abs());
+        let push = 1000 + (16384 * 1000 / larger - 1000) * k.square / 1000;
         let p = [
-            centre[0] + scale(rx, cos64(a)) * rr / 1000,
-            centre[1] + scale(ry, sin64(a)) * rr / 1000,
+            centre[0] + scale(rx, cos64(a)) * rr / 1000 * push / 1000,
+            centre[1] + scale(ry, sin64(a)) * rr / 1000 * push / 1000,
         ];
         // Each leaf hangs from the nearest twig end, pointing away from it.
         let from = *ends
@@ -278,7 +350,8 @@ fn cluster(cv: &mut Canvas, k: &Cluster, pad: i32, seed: u32) {
         // The leaf starts a little before the point, so it covers the point.
         let start = [p[0] - dir[0] * len / 3072, p[1] - dir[1] * len / 3072];
         let depth = k.back + (1000 - k.back) * i as i32 / n.max(1);
-        let tone = mix(dark, light, hm(seed + 14, i));
+        let of = if hm(seed + 15, i) < dry.0 { dry.1 } else { k };
+        let tone = mix(rgb(of.dark), rgb(of.light), hm(seed + 14, i));
         let x0 = (start[0].min(start[0] + dir[0] * len / 1024) - hw) >> 4;
         let x1 = (start[0].max(start[0] + dir[0] * len / 1024) + hw) >> 4;
         let y0 = (start[1].min(start[1] + dir[1] * len / 1024) - hw) >> 4;
@@ -338,14 +411,14 @@ fn needles(cv: &mut Canvas, k: &Spray, pad: i32, seed: u32) {
         vec![(pad..=s - pad).step_by(step as usize).map(at).collect()];
     for t in 0..k.twigs {
         let x = pad
-            + free * (150 + 700 * t as i32 / k.twigs.max(1) as i32) / 1000
+            + free * (k.twig_from + k.twig_run * t as i32 / k.twigs.max(1) as i32) / 1000
             + hm(seed, t) * free / 12000;
         let from = at(x);
         let side = if t % 2 == 0 { 1 } else { -1 };
-        let len = free * (560 - 300 * t as i32 / k.twigs.max(1) as i32) / 1000;
+        let len = free * (k.twig_len - k.twig_taper * t as i32 / k.twigs.max(1) as i32) / 1000;
         let to = [
-            from[0] + len * 16 * 7 / 10,
-            from[1] + side * len * 16 * 6 / 10 + len * 16 / 6,
+            from[0] + len * 16 * k.twig_along / 10,
+            from[1] + side * len * 16 * k.twig_across / 10 + len * 16 / 6,
         ];
         let pts = (0..=8)
             .map(|q| {
@@ -402,15 +475,35 @@ fn needles(cv: &mut Canvas, k: &Spray, pad: i32, seed: u32) {
 /// The picture of `kind`, variant `variant`, in a cell of `side` texels: RGBA rows, alpha 0 off the leaves, the colour
 /// there spread from the leaves.
 pub fn picture(kind: CardKind, variant: u8, side: u32, c: &Cards) -> Vec<[u8; 4]> {
-    let s = side as i32;
-    let mut cv = Canvas::new(s);
+    let mut cv = Canvas::new(side as i32);
     let seed = 9000 + u32::from(variant) * 131;
     let pad = c.pad as i32;
     match kind {
-        CardKind::Leaf => cluster(&mut cv, &c.leaf, pad, seed),
-        CardKind::Dry => cluster(&mut cv, &c.dry, pad, seed + 7),
+        CardKind::Leaf => cluster(&mut cv, &c.leaf, (0, &c.dry), pad, seed),
+        CardKind::Dry => cluster(&mut cv, &c.dry, (0, &c.dry), pad, seed + 7),
         CardKind::Needle => needles(&mut cv, &c.needle, pad, seed + 13),
     }
+    finish(cv, pad)
+}
+
+/// The full picture `variant` (0 to 7) of level 1 and 2, as [`picture`]: leaves, `dry` of a thousand of them dry, or
+/// needles.
+pub fn full_picture(kind: CardKind, variant: u8, side: u32, c: &Cards, dry: i32) -> Vec<[u8; 4]> {
+    let mut cv = Canvas::new(side as i32);
+    let seed = 9000 + u32::from(VARIANTS + variant) * 131;
+    let pad = c.pad as i32;
+    match kind {
+        CardKind::Leaf | CardKind::Dry => {
+            cluster(&mut cv, &c.full.leaf, (dry, &c.dry), pad, seed);
+        }
+        CardKind::Needle => needles(&mut cv, &c.full.needle, pad, seed + 13),
+    }
+    finish(cv, pad)
+}
+
+/// The canvas as texels: a free border, and under alpha 0 the leaves' own colour.
+fn finish(mut cv: Canvas, pad: i32) -> Vec<[u8; 4]> {
+    let s = cv.side;
     // Keep the border free: a card's edge must sample no leaf (texels outside the island are another picture).
     for y in 0..s {
         for x in 0..s {

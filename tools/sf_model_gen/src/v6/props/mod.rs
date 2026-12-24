@@ -110,6 +110,7 @@ fn one(c: &Config, stem: &str, stage: u8, build: impl Fn(&Ctx) -> Mesh) -> Model
                 mesh = mesh.moved([0, -low, 0]);
             }
         }
+        cards::top_down(&mut mesh);
         vec![Node::part("body", [0, 0, 0], mesh)]
     });
     compact(&mut m);
