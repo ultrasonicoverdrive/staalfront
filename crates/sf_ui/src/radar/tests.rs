@@ -243,7 +243,9 @@ fn measure_the_painter() {
             p.paint(&look, Some(&f), ends[0].with(ends[1]), &mut out)
         }));
         let two = best(Box::new(|| {
-            ends.map(|e| p.paint(&look, Some(&f), e, &mut out));
+            for e in ends {
+                p.paint(&look, Some(&f), e, &mut out);
+            }
         }));
         println!(
             "{side} px: ground {lay:.2} ms, fog {fog:.2}, paint {whole:.2}, one cell {cell:.3}, \

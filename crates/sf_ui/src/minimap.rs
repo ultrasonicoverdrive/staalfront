@@ -546,6 +546,81 @@ mod tests {
         (a - b).abs() <= eps
     }
 
+    /// A map with more cells than texels (256 cells at 202 pixels) and one with fewer: whatever fog and ore
+    /// change in whatever order, the picture is the one a fresh minimap paints. So no texel is stale, ore that
+    /// changed under the shroud is there once its cell is seen, a state nobody knows hides, and taking the fog
+    /// off gives the clear picture back.
+    #[test]
+    fn a_picture_painted_in_parts_is_the_picture_painted_whole() {
+        let look = look();
+        for (cells, shown) in [(256, 202.0), (256, 148.0), (64, 202.0)] {
+            let map = sf_data::map::generate::generate_cells(cells, cells, 3);
+            let ground = Minimap::new(&map, look);
+            let ore: Vec<u32> = (0..cells * cells)
+                .filter(|&i| ground.painter.is_ore(i % cells, i / cells))
+                .collect();
+            assert!(!ore.is_empty());
+            let mut seed = 77_u32;
+            let mut random = move |n: u32| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) % n
+            };
+            let mut map_now = ground.clone();
+            map_now.fit(look, (shown, shown), 1.0);
+            let clear = map_now.image.rgba.clone();
+            let mut states = vec![SHROUD; (cells * cells) as usize];
+            let mut held: Vec<(u32, u32, f32)> = Vec::new();
+            let fresh = |states: Option<&[u8]>, held: &[(u32, u32, f32)]| {
+                let mut m = ground.clone();
+                m.set_ore(held);
+                m.set_fog(states);
+                m.fit(look, (shown, shown), 1.0);
+                m.image.rgba
+            };
+            for step in 0..12 {
+                // A few discs of sight somewhere, some of a state that does not exist, and a few ore cells.
+                for _ in 0..1 + random(3) {
+                    let (x, y, r) = (random(cells), random(cells), 1 + random(9));
+                    let state = [VISIBLE, FOG, SHROUD, 7][random(4) as usize];
+                    for i in 0..cells * cells {
+                        let (dx, dy) = (x.abs_diff(i % cells), y.abs_diff(i / cells));
+                        if dx * dx + dy * dy <= r * r {
+                            states[i as usize] = state;
+                        }
+                    }
+                }
+                for _ in 0..random(4) {
+                    let i = ore[random(ore.len() as u32) as usize];
+                    let cell = (i % cells, i / cells, random(5) as f32 / 4.0);
+                    held.push(cell);
+                    map_now.set_ore(&[cell]);
+                }
+                map_now.set_fog(Some(&states));
+                let want = fresh(Some(&states), &held);
+                assert!(map_now.image.rgba == want, "{cells} cells, step {step}");
+            }
+            // A state that does not exist is the shroud.
+            let known = |s: &u8| if *s == 7 { SHROUD } else { *s };
+            let known: Vec<u8> = states.iter().map(known).collect();
+            assert!(map_now.image.rgba == fresh(Some(&known), &held));
+            // Ore taken away under the shroud shows when its cell is seen.
+            map_now.set_fog(Some(&vec![SHROUD; states.len()]));
+            let gone: Vec<_> = ore.iter().map(|i| (i % cells, i / cells, 0.0)).collect();
+            assert!(map_now.set_ore(&gone) > 0);
+            let hidden = map_now.image.rgba.clone();
+            assert!(hidden.chunks_exact(4).all(|t| t[3] == 0));
+            let all = vec![VISIBLE; states.len()];
+            map_now.set_fog(Some(&all));
+            assert!(map_now.image.rgba == fresh(None, &gone));
+            assert!(map_now.image.rgba != clear, "the empty ore is seen");
+            // Without fog and with the ore back it is the picture it began with.
+            map_now.set_fog(None);
+            let full: Vec<_> = ore.iter().map(|i| (i % cells, i / cells, 1.0)).collect();
+            map_now.set_ore(&full);
+            assert!(map_now.image.rgba == clear);
+        }
+    }
+
     #[test]
     fn world_screen_round_trip_square_and_letterboxed() {
         for (frame, map) in [

@@ -518,6 +518,12 @@ impl Painter {
         }
     }
 
+    /// Whether cell `(x, y)` is ore ground, full or empty.
+    #[cfg(test)]
+    pub(crate) fn is_ore(&self, x: u32, y: u32) -> bool {
+        self.grounds[y as usize * self.cells.0 + x as usize] == Ground::Ore
+    }
+
     /// Sets how much ore cell `(x, y)` holds; whether that changed anything.
     pub fn set_ore(&mut self, x: u32, y: u32, amount: f32) -> bool {
         let (x, y) = (x as usize, y as usize);
