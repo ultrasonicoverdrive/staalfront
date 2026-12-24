@@ -138,6 +138,10 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
             &look,
         )),
         mission_lines: vec!["Hold the bridge".to_owned()],
+        clock: Some("12:47".to_owned()),
+        units: Some(34),
+        alert: Some("Base under attack".to_owned()),
+        groups: Some(sf_game::hud_mounts::GroupCells::default()),
         ..HudStats::default()
     };
 

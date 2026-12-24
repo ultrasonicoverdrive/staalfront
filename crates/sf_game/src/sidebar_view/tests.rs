@@ -499,8 +499,16 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
     };
     let (amber, rust) = (m.ink.amber, m.ink.rust);
     assert!(signs_in(0, amber).is_empty() && signs_in(0, rust).is_empty());
-    assert!(is_sign(1, StateSign::Slow, amber), "{:?}", signs_in(1, amber));
-    assert!(is_sign(2, StateSign::Waits, rust), "{:?}", signs_in(2, rust));
+    assert!(
+        is_sign(1, StateSign::Slow, amber),
+        "{:?}",
+        signs_in(1, amber)
+    );
+    assert!(
+        is_sign(2, StateSign::Waits, rust),
+        "{:?}",
+        signs_in(2, rust)
+    );
     let lines = tooltip_lines(&model.items[1], model.waiting_words[1].as_deref(), &f.look);
     assert_eq!(lines.last(), Some(&("Low power".to_owned(), true)));
     let lines = tooltip_lines(&model.items[2], model.waiting_words[2].as_deref(), &f.look);
@@ -535,7 +543,12 @@ fn the_shown_tab_has_the_light_and_the_brass_foot() {
     let t = l.tabs[0];
     assert_eq!(
         out.ui.boxes_of(&m.foot),
-        [Rect::new(t.x + 1.0, t.bottom() - 1.0 - foot, t.w - 2.0, foot)]
+        [Rect::new(
+            t.x + 1.0,
+            t.bottom() - 1.0 - foot,
+            t.w - 2.0,
+            foot
+        )]
     );
 }
 
@@ -929,7 +942,10 @@ fn the_figures_read_on_the_lightest_picture() {
         let a = f32::from(veil.3) / 255.0;
         luminance_srgb(Color(veil.0, veil.1, veil.2, 255)) * a + light * (1.0 - a)
     };
-    let strip = under(&m.tile_strip, lightest(false, true).max(lightest(true, true)));
+    let strip = under(
+        &m.tile_strip,
+        lightest(false, true).max(lightest(true, true)),
+    );
     let price = under(&m.tile_price, lightest(true, false));
     let count = under(&m.chip, lightest(false, false));
     // The state stands on a tile that is being built, which lies under a shade.
@@ -1010,7 +1026,10 @@ fn the_price_stands_at_the_top_right_and_says_whether_it_can_be_paid() {
     for (n, item) in model.items.iter().enumerate().take(l.visible_slots()) {
         let tile = l.slot(n);
         let ground = grounds[n];
-        assert_eq!((ground.right(), ground.y), (tile.right() - 1.0, tile.y + 1.0));
+        assert_eq!(
+            (ground.right(), ground.y),
+            (tile.right() - 1.0, tile.y + 1.0)
+        );
         let price = item.cost.to_string();
         let (_, at) = ui
             .texts()
@@ -1055,7 +1074,8 @@ fn every_name_stands_whole_in_its_strip() {
                     else {
                         panic!("an item to copy");
                     };
-                    (item.kind, item.name, item.cost) = (entry.kind, entry.name.clone(), entry.cost);
+                    (item.kind, item.name, item.cost) =
+                        (entry.kind, entry.name.clone(), entry.cost);
                     (one.items, one.waiting_words) = (vec![item], vec![None]);
                     let (ui, l) = texts_of(&f, &one, size, scale);
                     let strip = strip_rect(&l, l.slot(0));

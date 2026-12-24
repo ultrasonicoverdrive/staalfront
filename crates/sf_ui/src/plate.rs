@@ -668,6 +668,57 @@ mod tests {
         assert!(!b.is(&BoxLook::flat(Color::WHITE)));
     }
 
+    /// The numbers of a frame reach the shader in pixels of the file with the scale beside them, the rim wears
+    /// the side's paint only where the look says so, and a look without a frame stays as it was.
+    #[test]
+    fn a_frame_takes_its_numbers_and_the_paint_of_the_side() {
+        let r = Rect::new(10.0, 20.0, 400.0, 200.0);
+        let (own, side) = (Color(50, 60, 70, 255), Color(112, 40, 32, 255));
+        let frame = Frame {
+            width_px: 8,
+            gusset_px: 23,
+            strap_px: 13,
+            rivet_tenths: 27,
+            rivet_light_pct: 160,
+            side: true,
+            paint: own,
+            primer_from: 1100,
+            bare_from: (1350, 1600),
+            grime_pct: 34,
+            rust_pct: 85,
+            rust_from: -300,
+            shade_tenths: 34,
+            shade_pct: 60,
+            ..Frame::default()
+        };
+        let fitting = Fitting {
+            straps: (250, 750),
+            side_strap: 500,
+            seam: 800,
+        };
+        let steel = BoxLook { frame, ..look() };
+        let plain = BoxParams::new(&steel, r, Cut::Diagonal, 0.0, 2.0, Some((5, 6)));
+        let b = plain.framed(&steel, &fitting, 2.0, side);
+        assert_eq!(b.frame, [8.0, 23.0, 6.5, 2.7]);
+        assert_eq!(b.straps, [50.0, 150.0, 50.0, 160.0]);
+        assert_eq!(b.wear, [2.0, 1.1, 1.35, 1.6]);
+        assert_eq!(b.weather, [3.4, 0.6, 0.34, 0.85]);
+        assert_eq!((b.shape[1], f32::from_bits(b.c_under[1])), (1.6, -0.3));
+        assert_eq!(b.cuts, [24.0, 0.0, 24.0, 0.0]);
+        assert_eq!(b.c_frame[0], pack(side));
+        let mut own_paint = steel;
+        own_paint.frame.side = false;
+        let c = plain.framed(&own_paint, &fitting, 2.0, side);
+        assert_eq!(c.c_frame[0], pack(own));
+        // A thinner frame on a small HUD: the same numbers, a smaller unit.
+        assert_eq!(plain.framed(&steel, &fitting, 1.5, side).wear[0], 1.5);
+        // No frame: nothing of it, whatever the side and the fitting.
+        let none = BoxParams::new(&look(), r, Cut::Diagonal, 0.0, 2.0, Some((5, 6)));
+        let same = none.framed(&look(), &fitting, 2.0, side);
+        assert_eq!(format!("{same:?}"), format!("{none:?}"));
+        assert_eq!((same.frame, same.wear), ([0.0; 4], [0.0; 4]));
+    }
+
     #[test]
     fn a_look_that_makes_no_sense_is_refused() {
         assert!(look().check("x").is_ok());

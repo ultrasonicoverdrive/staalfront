@@ -320,7 +320,11 @@ fn a_man_has_a_bar_when_he_is_hurt_or_pointed_at() {
     let defs = UnitDefs::embedded();
     let man = Kind(defs.kind_of("rifleman").unwrap());
     let mut snap = f.snap();
-    let tank = f.ids.iter().copied().find(|&id| facts(&snap, id).is_some_and(|x| x.owner.0 == 0));
+    let tank = f
+        .ids
+        .iter()
+        .copied()
+        .find(|&id| facts(&snap, id).is_some_and(|x| x.owner.0 == 0));
     let id = tank.unwrap();
     let mut selection = local();
     selection.click(&snap, Some(id), false);
@@ -337,7 +341,11 @@ fn a_man_has_a_bar_when_he_is_hurt_or_pointed_at() {
     let other = f.ids.iter().copied().find(|&o| o != id);
     assert_eq!(quads_of(&mut f, &selection, &snap, other), RING);
     snap.set_hp_for_test(id, full - 1);
-    assert_eq!(quads_of(&mut f, &selection, &snap, None), RING + BAR, "hurt");
+    assert_eq!(
+        quads_of(&mut f, &selection, &snap, None),
+        RING + BAR,
+        "hurt"
+    );
     let look = shipped_look();
     assert!(look.infantry.bar.when_needed);
     assert!(!look.vehicle.bar.when_needed && !look.structure.bar.when_needed);

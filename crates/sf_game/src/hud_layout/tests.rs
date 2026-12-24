@@ -131,7 +131,10 @@ fn the_cells_and_the_gauge_stand_in_their_block() {
                 assert!(c[1].x - c[0].right() >= 1.0, "{what}: {c:?}");
             }
             let (first, last) = (m.cells[0], m.cells[8]);
-            assert!(first.x > m.groups.x && last.right() < m.groups.right(), "{what}");
+            assert!(
+                first.x > m.groups.x && last.right() < m.groups.right(),
+                "{what}"
+            );
             let narrow = m.cells.iter().map(|c| c.w).fold(f32::MAX, f32::min);
             let wide = m.cells.iter().map(|c| c.w).fold(0.0, f32::max);
             assert!(wide - narrow <= 1.0, "{what}: {narrow} to {wide}");
@@ -290,7 +293,10 @@ fn the_open_middle_is_at_least_300() {
     let l = at(1280, 720, 2.0);
     let (s, m) = (l.selection_slot.unwrap(), l.minimap.unwrap());
     // Over the control groups on the map block.
-    assert_eq!((s.x, s.w, s.bottom()), (m.block.x, 458.0, m.groups.y - 13.0));
+    assert_eq!(
+        (s.x, s.w, s.bottom()),
+        (m.block.x, 458.0, m.groups.y - 13.0)
+    );
     assert!(s.h >= 150.0 * l.scale, "{s:?}");
     // Without a minimap there is no slot.
     let l = layout(

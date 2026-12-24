@@ -705,7 +705,11 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
     let [x, y] = metres(&scene.world, barracks);
     let (bx, by) = ((x / 4.0) as i32, (y / 4.0) as i32);
     let far = |c: &(u32, u32, u16)| (c.0 as i32 - bx).pow(2) + (c.1 as i32 - by).pow(2);
-    let ore = *before.ore_cells().iter().min_by_key(|c| far(c)).expect("ore");
+    let ore = *before
+        .ore_cells()
+        .iter()
+        .min_by_key(|c| far(c))
+        .expect("ore");
     let (ox, oy) = (ore.0 as i32, ore.1 as i32);
     println!("barracks {bx},{by}; ore {ox},{oy}");
     let mut squads = Vec::new();
@@ -734,7 +738,10 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
     scene.instancer.update_tick(motions);
     let size = (1920, 1080);
     let mut win = Window::new(scene, size, 1.0);
-    let middle = DVec2::new(f64::from(bx + ox) * 2.0 - 9.0, f64::from(by + oy) * 2.0 + 3.0);
+    let middle = DVec2::new(
+        f64::from(bx + ox) * 2.0 - 9.0,
+        f64::from(by + oy) * 2.0 + 3.0,
+    );
     win.camera.set_zoom(0.22);
     win.camera.set_focus(middle);
     let vp = win.camera.view_proj();
@@ -782,9 +789,8 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
         save(&format!("marks_x{scale}.png"), &img);
         // Round each man: how much lighter his ring is than the ground it lies on, and than its own edge.
         for (ids, ground) in squads.iter().zip(["ore", "earth", "grass"]) {
-            let light = |p: [u8; 4]| {
-                sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255))
-            };
+            let light =
+                |p: [u8; 4]| sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255));
             let mut best = Vec::new();
             for &id in ids {
                 let [x, z] = metres(&scene.world, id);
@@ -804,7 +810,68 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
             }
             assert_eq!(best.len(), ids.len());
             println!("{ground} at x{scale}: the ring against its ground {best:.2?}");
-            assert!(ids.len() >= 4 && best.iter().all(|b| *b > 3.0), "{ground}: {best:?}");
+            assert!(
+                ids.len() >= 4 && best.iter().all(|b| *b > 3.0),
+                "{ground}: {best:?}"
+            );
         }
+    }
+}
+
+/// What the HUD costs the GPU (a measurement, not a test that can fail): the median time of a frame with a
+/// full HUD less that of the same frame without one, on a hardware adapter with timestamp queries:
+/// `cargo test --release -p sf_game --test gpu what_the_hud_costs -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn what_the_hud_costs_the_gpu() {
+    let scene = &mut Scene::new(Faction::Meridian);
+    let (size, scale) = ((1920, 1080), 1.0);
+    let Ok(mut r) = Renderer::headless(size.0, size.1, &GpuOptions::test_hardware()) else {
+        println!("no hardware adapter: nothing measured");
+        return;
+    };
+    println!("adapter: {}", r.adapter_summary());
+    if !r.enable_gpu_timing() {
+        println!("no timestamp queries: nothing measured");
+        return;
+    }
+    r.set_scene(&[]);
+    r.set_terrain(&scene.map);
+    let mut hud = Hud::new(&assets());
+    hud.attach(&r, &scene.map);
+    let tint = sf_ui::Color(191, 47, 47, 255);
+    assert_eq!(
+        hud.set_sidebar_pictures_from(assets, scene.side, tint),
+        None
+    );
+    let mut camera = Camera::new(CameraConfig::default(), size.0, size.1);
+    r.set_view_proj(camera.view_proj());
+    let snap = SimSnapshot::capture(&scene.world);
+    let mut tag = 0_u64;
+    let mut median = |r: &mut Renderer, hud: &mut Hud, camera: &mut Camera, hidden: bool| {
+        hud.set_hidden(hidden);
+        let (first, mut times) = (tag + 40, Vec::new());
+        while times.len() < 400 && tag < first + 8000 {
+            r.set_gpu_frame_tag(tag);
+            tag += 1;
+            let (stats, ghosts) = (scene.stats(&snap, State::FullQueue), GhostBook::new());
+            let input = UiInput::default();
+            hud.frame_from(input, size, scale, camera, &snap, &ghosts, stats, None);
+            hud.draw(r).expect("render");
+            let wait = sf_render::wgpu::PollType::wait_indefinitely();
+            r.gpu().device.poll(wait).unwrap();
+            let got = r.take_gpu_pass_times().into_iter();
+            times.extend(got.filter(|t| t.0 >= first).map(|(_, t)| t.frame_ms));
+        }
+        times.sort_by(f64::total_cmp);
+        times.get(times.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    for round in 0..4 {
+        let off = median(&mut r, &mut hud, &mut camera, true);
+        let on = median(&mut r, &mut hud, &mut camera, false);
+        println!(
+            "round {round}: frame {off:.3} ms without, {on:.3} ms with the HUD, HUD {:.3} ms",
+            on - off
+        );
     }
 }

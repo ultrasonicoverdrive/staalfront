@@ -553,12 +553,7 @@ fn draw_tile(
             // The label stands between the price and the strip; it gives way to the figures of an item that is
             // being built.
             let price = measure(ui, "0", pen.px(deck.price_px)).1.round();
-            let free = Rect::new(
-                inner.x,
-                inner.y + price,
-                inner.w,
-                inner.h - strip.h - price,
-            );
+            let free = Rect::new(inner.x, inner.y + price, inner.w, inner.h - strip.h - price);
             let px = pen.px(pen.look.label_px);
             let (w, h) = measure(ui, &item.picture.label, px);
             let busy = item.progress.is_some() || chip_text(item, pen.look).is_some();

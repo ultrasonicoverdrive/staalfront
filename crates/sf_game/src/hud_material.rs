@@ -443,9 +443,15 @@ mod tests {
         assert_eq!((m.centre.frame.width_px, m.centre.frame.side), (6, true));
         assert_eq!(m.frame_compact_pct, 75);
         let f = &m.fittings;
-        assert_eq!((f.map.straps, f.map.side_strap, f.map.seam), ((348, 0), 500, 800));
+        assert_eq!(
+            (f.map.straps, f.map.side_strap, f.map.seam),
+            ((348, 0), 500, 800)
+        );
         assert_eq!((f.selection.straps, f.selection.seam), ((327, 673), 504));
-        assert_eq!((f.deck.straps, f.deck.side_strap, f.deck.seam), ((229, 771), 500, 500));
+        assert_eq!(
+            (f.deck.straps, f.deck.side_strap, f.deck.seam),
+            ((229, 771), 500, 500)
+        );
         assert_eq!(f.centre, Fitting::default());
         // Nothing but the blocks, the mounts and the plate at the top has a frame.
         let framed = |b: &&(&str, &BoxLook)| b.1.frame.width_px > 0;
@@ -511,7 +517,9 @@ mod tests {
         let lightest = |b: &BoxLook| -> Color {
             let light = |c: &Color| luminance_srgb(over(*c, field));
             let stops = b.paint.map(|(_, c)| c);
-            let top = stops.into_iter().max_by(|a, b| light(a).total_cmp(&light(b)));
+            let top = stops
+                .into_iter()
+                .max_by(|a, b| light(a).total_cmp(&light(b)));
             let lit = over(b.light, over(b.glow, over(top.unwrap(), field)));
             let grain = &m.grain;
             let most = f32::from(grain.fine + grain.brush + grain.cloud) / 255.0;

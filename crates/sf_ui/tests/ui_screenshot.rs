@@ -978,3 +978,82 @@ fn a_smaller_picture_keeps_its_fine_lines() {
     // 122 with the half level, 68 without.
     assert!(range > 95, "{range} {row:?}");
 }
+
+/// WP11.17m-2: a box without a rim is drawn as it was before the frames: a set of looks drawn by
+/// `Ui::framed` with a side set is the picture of `Ui::painted` pixel for pixel, and the parts of the frame
+/// term that a look without one could leak (the rivets, the wear, the rust) change nothing. A look with a
+/// frame differs, so the comparison can fail.
+#[test]
+fn a_box_without_a_rim_is_unchanged_pixel_for_pixel() {
+    let mut r = renderer();
+    let plain = BoxLook {
+        radius_px: 3,
+        cut_px: 12,
+        paint: [
+            (0, Color(92, 93, 83, 255)),
+            (480, Color(67, 68, 60, 255)),
+            (520, Color(51, 52, 46, 255)),
+            (1000, Color(43, 44, 39, 255)),
+        ],
+        line_px: 1,
+        line: Color(9, 10, 8, 255),
+        lip_px: 1,
+        lip: Color(255, 246, 220, 87),
+        shadow_blur_px: 8,
+        shadow_down_px: 3,
+        shadow: Color(0, 0, 0, 125),
+        ..BoxLook::default()
+    };
+    // Every number of a frame but its width: it must stay off.
+    let dormant = BoxLook {
+        frame: sf_ui::Frame {
+            gusset_px: 23,
+            strap_px: 13,
+            rivet_tenths: 27,
+            rivet_light_pct: 160,
+            side: true,
+            grime_pct: 34,
+            rust_pct: 85,
+            rust_from: -300,
+            shade_tenths: 34,
+            shade_pct: 60,
+            primer_from: 1100,
+            bare_from: (1350, 1600),
+            ..sf_ui::Frame::default()
+        },
+        ..plain
+    };
+    let mut steel = dormant;
+    steel.frame.width_px = 8;
+    let fitting = sf_ui::Fitting {
+        straps: (300, 700),
+        side_strap: 500,
+        seam: 500,
+    };
+    let mut shot = |look: Option<&BoxLook>| {
+        let mut ui = Ui::new(UiConfig::default());
+        ui.set_side(Color(112, 40, 32, 255));
+        ui.begin_frame(input(None, false), (W, H), 1.0);
+        for (i, cut) in [Cut::None, Cut::Diagonal, Cut::TopRight]
+            .into_iter()
+            .enumerate()
+        {
+            let rect = Rect::new(20.0 + 200.0 * i as f32, 60.0, 180.0, 200.0);
+            match look {
+                Some(look) => ui.framed(rect, look, cut, &fitting, 1.0),
+                None => ui.painted(rect, &plain, cut),
+            }
+        }
+        ui.end_frame();
+        shoot(&mut r, &mut ui)
+    };
+    let before = shot(None);
+    save("boxes_without_a_rim.png", &before);
+    println!(
+        "the boxes without a rim: {:016x}",
+        sf_data::pictures::file_hash(&before.pixels)
+    );
+    assert!(before == shot(Some(&plain)), "a look without a frame");
+    assert!(before == shot(Some(&dormant)), "a frame of no width");
+    assert!(before != shot(Some(&steel)), "the frame shows");
+}

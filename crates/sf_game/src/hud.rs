@@ -1797,12 +1797,7 @@ mod tests {
         run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
         let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
         // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
-        for word in [
-            "first of 3 selected",
-            "game saved",
-            "dots",
-            "structures",
-        ] {
+        for word in ["first of 3 selected", "game saved", "dots", "structures"] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
         assert!(said.iter().any(|t| t.starts_with("time: ")), "the tooltip");
@@ -1888,6 +1883,205 @@ mod tests {
         }
     }
 
+    /// A frame with everything a player has in the middle of a match: the tab full, a factory with its queue
+    /// selected, groups, the time, an alert and one row of mission text.
+    fn full_stats() -> HudStats {
+        let of = |count, sign| crate::hud_mounts::GroupCell {
+            count,
+            sign: Some(sign),
+        };
+        let mut groups = crate::hud_mounts::GroupCells::default();
+        groups[0] = of(12, sf_ui::Sign::Soldier);
+        groups[1] = of(5, sf_ui::Sign::Vehicle);
+        let mut stats = HudStats {
+            selected: 1,
+            production: foot_lines(),
+            panel: Some(factory(5)),
+            clock: Some("12:47".to_owned()),
+            units: Some(34),
+            groups: Some(groups),
+            mission_lines: vec!["Hold the bridge until the convoy has passed it".to_owned()],
+            ..sidebar_stats()
+        };
+        let power = crate::sidebar::PowerReading {
+            made: 200,
+            used: 140,
+        };
+        stats.sidebar.as_mut().unwrap().power = Some(power);
+        stats
+    }
+
+    /// What the HUD covers, measured on the plates that were drawn: the blocks, the mounts, the plate at the
+    /// top and one row of mission text stay under the budget of `hud.ron` at the two pinned sizes.
+    #[test]
+    fn a_drawn_frame_covers_no_more_than_the_budget() {
+        let budget = hud_layout::shipped_look().coverage_permille;
+        for (size, most, least) in [
+            ((1920_u32, 1080_u32), budget.0, 150.0),
+            ((1536, 864), budget.1, 120.0),
+        ] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), full_stats());
+            let m = material();
+            let looks = [&m.block, &m.mount, &m.centre, &m.text_plate];
+            let drawn: Vec<Vec<Rect>> = looks.iter().map(|l| hud.ui.boxes_of(l)).collect();
+            let counts: Vec<usize> = drawn.iter().map(Vec::len).collect();
+            assert_eq!(counts, [3, 2, 1, 1], "all of it is drawn");
+            let plates: Vec<Rect> = drawn.into_iter().flatten().collect();
+            let covered = (0..size.0 * size.1)
+                .map(|i| ((i % size.0) as f32 + 0.5, (i / size.0) as f32 + 0.5))
+                .filter(|&(x, y)| plates.iter().any(|p| p.contains(x, y)))
+                .count();
+            let permille = covered as f64 * 1000.0 / f64::from(size.0 * size.1);
+            println!("{size:?}: {covered} px, {permille:.1} permille");
+            assert!(permille <= f64::from(most), "{size:?}: {permille}");
+            assert!(permille > least, "{size:?}: {permille}");
+        }
+    }
+
+    /// Guard on the quads of the whole HUD (WP11.17m-2, the first one): a full frame at the two pinned sizes.
+    /// A quad more for each of many parts is seen here before it is a cost.
+    #[test]
+    fn the_whole_hud_stays_under_its_quads() {
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), full_stats());
+            let quads = hud.ui.draw_list().quad_count();
+            println!("{size:?}: {quads} quads");
+            assert!(quads < 1000, "{size:?}: {quads}");
+            assert!(quads > 500, "{size:?}: {quads}");
+        }
+    }
+
+    /// A press on the cell of a group asks for that group and for nothing else, and the runner gives it to the
+    /// loop that serves the number keys: recall, assign and centre are one piece of code for both.
+    #[test]
+    fn a_click_on_a_group_cell_does_what_its_key_does() {
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            full_stats(),
+        );
+        assert_eq!(hud.take_group_click(), None);
+        let cells = hud.layout().unwrap().minimap.unwrap().cells;
+        for (n, cell) in cells.iter().enumerate() {
+            let mut input = UiInput {
+                cursor: Some(cell.center()),
+                ..UiInput::default()
+            };
+            (input.pressed[0], input.down[0]) = (true, true);
+            run(&mut hud, (1920, 1080), 1.0, input, full_stats());
+            assert!(hud.ui.press_consumed(sf_ui::MouseButton::Left), "cell {n}");
+            assert_eq!(hud.take_group_click(), Some(n));
+            assert_eq!(hud.take_group_click(), None, "once");
+            assert!(hud.take_sidebar_actions().is_empty());
+        }
+        let src = include_str!("runner.rs").replace("\r\n", "\n");
+        let one = src
+            .split("let clicked = self.hud.take_group_click();")
+            .nth(1);
+        let one = one.expect("the runner takes the click");
+        let (before, after) = one
+            .split_once("if !actions.pressed(action) && clicked != Some(n) {")
+            .expect("a key or a click, one path");
+        assert!(before.len() < 200 && after[..900].contains("recall_group"));
+        assert!(after[..900].contains("assign_group"));
+    }
+
+    /// The plate at the top and the notices take the pointer where they are drawn and nothing beside them,
+    /// and leave the window's edge to the edge scroll; an alert and a mission text take none.
+    #[test]
+    fn the_plates_at_the_top_take_only_their_own_clicks() {
+        let stats = || HudStats {
+            alert: Some("Base under attack".to_owned()),
+            notice_line: Some("Game saved".to_owned()),
+            ..full_stats()
+        };
+        for (size, dpi) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1280, 720), 2.0)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, dpi, UiInput::default(), stats());
+            let l = hud.layout().unwrap().clone();
+            let m = material();
+            let hit = l.centre_hit(hud.edge_band);
+            assert!(hit.y >= hud.edge_band && hit.bottom() == l.centre.bottom());
+            let [notice] = hud.ui.boxes_of(&m.notice)[..] else {
+                panic!("one notice");
+            };
+            for r in [hit, notice] {
+                let (cx, cy) = r.center();
+                for (x, y) in [
+                    (cx, cy),
+                    (r.x + 1.0, r.y + 1.0),
+                    (r.right() - 1.0, r.bottom() - 1.0),
+                ] {
+                    assert!(
+                        hud.ui.blocks_pointer_at(x, y),
+                        "{size:?}: ({x}, {y}) in {r:?}"
+                    );
+                }
+                for (x, y) in [
+                    (r.x - 1.0, cy),
+                    (r.right() + 1.0, cy),
+                    (cx, r.y - 1.0),
+                    (cx, r.bottom() + 1.0),
+                ] {
+                    assert!(
+                        !hud.ui.blocks_pointer_at(x, y),
+                        "{size:?}: ({x}, {y}) by {r:?}"
+                    );
+                }
+            }
+            for plate in [&m.text_plate, &m.alert_plate] {
+                let [at] = hud.ui.boxes_of(plate)[..] else {
+                    panic!("an alert and a mission text");
+                };
+                let (x, y) = at.center();
+                assert!(!hud.ui.blocks_pointer_at(x, y), "{size:?}: {at:?}");
+            }
+        }
+    }
+
+    /// An alert stands over the mission text, at the same edge, and a text of many words has three rows, each
+    /// of them on its plate.
+    #[test]
+    fn an_alert_stands_over_the_mission_text() {
+        let m = material();
+        for size in [(1920, 1080), (1366, 768)] {
+            let long = "Hold the bridge until the convoy has passed it and then go back ".repeat(6);
+            let stats = |alert: Option<&str>| HudStats {
+                alert: alert.map(str::to_owned),
+                mission_lines: vec![long.clone()],
+                ..sidebar_stats()
+            };
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            run(&mut hud, size, 1.0, UiInput::default(), stats(None));
+            assert!(hud.ui.boxes_of(&m.alert_plate).is_empty());
+            let quiet = hud.ui.boxes_of(&m.text_plate)[0];
+            let mission = hud.layout().unwrap().mission;
+            assert_eq!((quiet.x, quiet.y), (mission.x, mission.y));
+            run(
+                &mut hud,
+                size,
+                1.0,
+                UiInput::default(),
+                stats(Some("Low power")),
+            );
+            let alert = hud.ui.boxes_of(&m.alert_plate)[0];
+            let under = hud.ui.boxes_of(&m.text_plate)[0];
+            assert_eq!((alert.x, alert.y), (mission.x, mission.y));
+            assert!(under.y > alert.bottom() && under.x == alert.x);
+            assert_eq!(texts_in(&hud, alert).len(), 1);
+            let rows = texts_in(&hud, under);
+            assert_eq!(rows.len(), 3, "{rows:?}");
+            assert!(rows[2].0.ends_with("..."));
+            assert!(rows.iter().all(|(_, b)| b.bottom() <= under.bottom()));
+        }
+    }
+
     /// The dots toggle stands over a corner of the map and takes the pointer there: a click flips the dots
     /// and does not move the camera, which a press on the map beside it does.
     #[test]
@@ -1965,7 +2159,13 @@ mod tests {
             hud.ui.record_texts();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
-            let others = [l.credits, l.deck, l.centre, l.minimap.unwrap().block, l.mission];
+            let others = [
+                l.credits,
+                l.deck,
+                l.centre,
+                l.minimap.unwrap().block,
+                l.mission,
+            ];
             for start in ["REPLAY", "Power plant", "Game saved"] {
                 let (text, t) = hud
                     .ui

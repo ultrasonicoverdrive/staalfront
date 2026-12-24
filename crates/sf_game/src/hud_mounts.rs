@@ -478,7 +478,10 @@ mod tests {
             let head = hud.minimap.unwrap().gauge;
             let parts = quads_in(ui, m.ink.amber);
             // The steps of the wedge get narrower downwards; a bolt is one quad.
-            let steps: Vec<_> = parts.iter().filter(|q| q.bottom() < head.y + 30.0).collect();
+            let steps: Vec<_> = parts
+                .iter()
+                .filter(|q| q.bottom() < head.y + 30.0)
+                .collect();
             steps.len() == 4 && steps.windows(2).all(|p| p[1].w < p[0].w)
         };
         let (ui, hud) = gauge_of(None);
@@ -523,7 +526,9 @@ mod tests {
                         // The tenth under a line of text holds no ink.
                         let ink = Rect::new(b.x, b.y, b.w, b.h * 0.9);
                         assert!(inside(ink, at) && b.y >= column.bottom(), "{what}");
-                        let v = t.strip_suffix('k').map(|t| t.parse::<u32>().unwrap() * 1000);
+                        let v = t
+                            .strip_suffix('k')
+                            .map(|t| t.parse::<u32>().unwrap() * 1000);
                         let v = v.unwrap_or_else(|| t.parse().unwrap());
                         assert!(v == used || v == 10_000, "{what}");
                     }
@@ -550,13 +555,21 @@ mod tests {
                         panic!("{what}: one display");
                     };
                     assert!(inside(display, hud.credits), "{what}");
-                    let on = if short { m.ink.credits_short } else { m.ink.credits };
+                    let on = if short {
+                        m.ink.credits_short
+                    } else {
+                        m.ink.credits
+                    };
                     let lit = quads_in(&ui, on);
                     assert!(lit.len() >= 2, "{what}: the coins and a figure");
                     assert!(lit.iter().all(|q| inside(*q, display)), "{what}: {lit:?}");
                     let dark = quads_in(&ui, m.ink.lamp_off);
                     assert!(dark.iter().all(|q| inside(*q, display)), "{what}");
-                    let other = if short { m.ink.credits } else { m.ink.credits_short };
+                    let other = if short {
+                        m.ink.credits
+                    } else {
+                        m.ink.credits_short
+                    };
                     assert!(quads_in(&ui, other).is_empty(), "{what}");
                 }
             }
@@ -640,10 +653,17 @@ mod tests {
             };
             for (n, c) in at.cells.iter().enumerate() {
                 assert_eq!(press(c.center().0, c.center().1, 0), Some(n));
-                assert_eq!(press(c.center().0, c.center().1, 1), None, "the right button");
+                assert_eq!(
+                    press(c.center().0, c.center().1, 1),
+                    None,
+                    "the right button"
+                );
             }
             assert_eq!(press(at.groups.x + 1.0, at.cells[0].center().1, 0), None);
-            assert_eq!(press(at.cells[0].right() + 0.5, at.cells[0].center().1, 0), None);
+            assert_eq!(
+                press(at.cells[0].right() + 0.5, at.cells[0].center().1, 0),
+                None
+            );
         }
     }
 
@@ -665,7 +685,10 @@ mod tests {
                     for b in &texts {
                         assert!(inside(*b, plate), "{what}: {b:?} in {plate:?}");
                     }
-                    assert!(texts[0].bottom() <= texts[1].y + 0.25 * texts[1].h, "{what}");
+                    assert!(
+                        texts[0].bottom() <= texts[1].y + 0.25 * texts[1].h,
+                        "{what}"
+                    );
                     if let Some((_, ink)) = look.sign {
                         let signs = quads_in(&ui, ink);
                         let sign = signs[0];

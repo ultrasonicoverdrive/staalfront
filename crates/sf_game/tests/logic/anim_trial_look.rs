@@ -291,7 +291,9 @@ fn the_drawn_box_of_a_rifleman_is_that_of_his_stance() {
         // He faces +x, so the middle of his box is that far ahead of his place.
         let ahead = 0.5 * (bounds.rest_min.x + bounds.rest_max.x);
         assert!((centre[0] - 40.0 - ahead).abs() < 0.01, "{centre:?}");
-        let GroundShape::Circle(radius) = mark_shape(Some(sf_data::units::Category::Infantry), seen[0].size) else {
+        let GroundShape::Circle(radius) =
+            mark_shape(Some(sf_data::units::Category::Infantry), seen[0].size)
+        else {
             panic!("a man has a round ring");
         };
         assert!(

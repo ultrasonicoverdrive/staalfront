@@ -76,4 +76,54 @@ mod tests {
         assert_eq!(board.line(16_999, words), harvester, "its own five seconds");
         assert_eq!(board.line(17_000, words), None);
     }
+
+    /// Six of the announcer's events are shown, each with its own words; the others are only heard.
+    #[test]
+    fn the_events_that_are_shown_have_their_own_words() {
+        let words = &crate::hud_layout::shipped_look().words.alerts;
+        let shown: Vec<_> = A::ALL
+            .into_iter()
+            .filter_map(|a| alert_of(a, words).map(|(_, text)| (a, text)))
+            .collect();
+        for (a, text) in [
+            (A::BaseUnderAttack, "Base under attack"),
+            (A::HarvesterUnderAttack, "Harvester under attack"),
+            (A::StructureLost, "Structure lost"),
+            (A::LowPower, "Low power"),
+            (A::InsufficientFunds, "Not enough credits"),
+            (A::StorageFull, "Ore storage full"),
+        ] {
+            assert!(shown.contains(&(a, text)), "{a:?}: {shown:?}");
+        }
+        assert_eq!(shown.len(), 6, "{shown:?}");
+    }
+
+    /// Without sound the alerts still come, once for each event and not again inside the repeat gap: what is
+    /// raised is handed on whether it is heard or not.
+    #[test]
+    fn an_alert_comes_without_sound_too() {
+        use crate::announce::{Announcer, Mute};
+        use sf_audio::AudioConfig;
+        let look = crate::hud_layout::shipped_look();
+        let words = &look.words.alerts;
+        let mut announcer = Announcer::new(AudioConfig::embedded().announce);
+        let mut board = AlertBoard::default();
+        assert!(announcer.raise(A::BaseUnderAttack, 1000));
+        let raised = announcer.take_raised();
+        assert_eq!(raised, [A::BaseUnderAttack]);
+        board.take(&raised, 1000, look.alert_ms, words);
+        announcer.speak(1000, &mut Mute);
+        assert_eq!(board.line(1000, words), Some(words.base_attacked.clone()));
+        assert!(announcer.take_raised().is_empty(), "handed on once");
+        assert!(
+            !announcer.raise(A::BaseUnderAttack, 1100),
+            "the same attack"
+        );
+        assert!(announcer.take_raised().is_empty());
+        // The runner takes what was raised before it asks whether there is sound.
+        let src = include_str!("runner.rs").replace("\r\n", "\n");
+        let taken = src.find("self.announcer.take_raised();").expect("taken");
+        let sound = src[taken..].find("match &mut self.audio {").expect("sound");
+        assert!(src[taken..taken + sound].contains("self.alerts"));
+    }
 }
