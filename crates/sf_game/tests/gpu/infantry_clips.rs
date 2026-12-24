@@ -443,6 +443,138 @@ fn meadow() -> sf_data::map::Map {
     .expect("terrain")
 }
 
+/// The scene of a match by day on `map`: its ground, light, shadows and grade.
+fn by_day(s: &mut Scene, map: &sf_data::map::Map) -> std::sync::Arc<sf_render::TerrainGround> {
+    s.inst.set_shadow_look(ShadowLook::embedded());
+    let ground = std::sync::Arc::new(sf_render::TerrainGround::new(map));
+    // The look of a match by day.
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let splat = looks.splat().expect("splat");
+    let tiles = sf_render::terrain_splat::SplatSet::load(&assets(), &splat.manifest);
+    s.renderer
+        .set_terrain_splat(Some(tiles.expect("the splat tiles")));
+    s.renderer.set_terrain(map);
+    let light = sf_game::light_state::LightState::embedded(None).unwrap();
+    let mut grade = sf_game::grade_state::GradeState::embedded();
+    grade.choose(light.grade_name());
+    s.renderer.set_grade(*grade.params());
+    s.renderer.set_lighting(light.lighting());
+    s.renderer.set_sun_shadow(Some(light.sun_shadow()));
+    s.renderer
+        .set_ao(Some(sf_data::ao_look::AoLook::embedded()))
+        .expect("the occlusion");
+    ground
+}
+
+/// The four roles of both factions beside each other on the grass by day, seen from the game's camera: a row that
+/// stands, one that jogs, one that fires and one that falls, each man at another moment. 1280 x 720, zoom 0.30 and 0.12.
+#[test]
+#[ignore = "writes field_* of docs/screenshots/wp11.13b-1, run by hand"]
+fn the_roles_on_the_field() {
+    use sf_render::Ground;
+    let mut s = scene();
+    let defs = UnitDefs::embedded();
+    let map = meadow();
+    let ground = by_day(&mut s, &map);
+    let shapes: Vec<(u8, u8, f32)> = [Faction::Meridian, Faction::Veyran]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(owner, f)| ROLES.map(|r| (owner as u8, f, r)))
+        .map(|(owner, f, r)| {
+            let kind = defs.kind_of(r).unwrap();
+            let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+            let shape = s.roster.shape_for(Kind(kind), Some(f)).unwrap();
+            (owner, shape, cells_to_metres(sim.speed_per_tick))
+        })
+        .collect();
+    // Two men of every role, so a role is not judged on one tone or one moment.
+    let (last, middle) = (40_u32, (96.0_f32, 96.0_f32));
+    let men: Vec<(u32, usize, usize, usize)> = (0..4 * 16)
+        .map(|i| (i as u32, i / 16, i % 16 / 2, i % 2))
+        .collect();
+    let falls = |col: usize, twin: usize| last - 3 - (col as u32 * 3 + twin as u32 * 11) % 22;
+    let fires = |col: usize, twin: usize| last - (col as u32 + twin as u32 * 3) % 7;
+    for tick in 1..=last {
+        let mut list = Vec::new();
+        let mut notes = Vec::new();
+        for &(i, row, col, twin) in &men {
+            let (owner, shape, step) = shapes[col];
+            let x = |t: u32| {
+                let gone = if row == 1 {
+                    t as f32 - last as f32
+                } else {
+                    0.0
+                };
+                middle.0 + (col as f32 - 3.5) * 3.4 + twin as f32 * 1.5 - 0.7 + gone * step
+            };
+            let z = middle.1 + (row as f32 - 1.5) * 2.8 + twin as f32 * 0.6;
+            let at = |t: u32| Vec2::new(metres_to_cells(x(t)), metres_to_cells(z));
+            if row == 3 && tick == falls(col, twin) {
+                notes.push(DeathNote {
+                    index: i,
+                    generation: 0,
+                    wreck: false,
+                    structure: false,
+                });
+            }
+            if row < 3 || tick < falls(col, twin) {
+                let face = Facing::new(0);
+                list.push(
+                    Motion::from_fixed(shape, owner, at(tick - 1), at(tick), face, face)
+                        .with_shadow_class(sf_render::shadow::ShadowClass::Infantry)
+                        .with_id(UnitId::from_parts(i, 0)),
+                );
+            }
+        }
+        let clock = s.book.clock_at(u64::from(tick), 0.0);
+        s.book.feed(&mut s.inst, list, &notes, clock);
+        let shots: Vec<FxEvent> = men
+            .iter()
+            .filter(|(_, row, col, twin)| *row == 2 && tick == fires(*col, *twin))
+            .map(|&(i, _, col, twin)| FxEvent {
+                tick: 0,
+                kind: FxKind::Fire { slot: 0 },
+                shooter: i,
+                player: shapes[col].0,
+                pos: [
+                    middle.0 + (col as f32 - 3.5) * 3.4 + twin as f32 * 1.5 - 0.7,
+                    middle.1 + 1.4 + twin as f32 * 0.6,
+                ],
+                ..FxEvent::default()
+            })
+            .collect();
+        s.book.on_fire(&shots, clock);
+    }
+    let cfg = CameraConfig {
+        map_size: DVec2::new(192.0, 192.0),
+        ..CameraConfig::default()
+    };
+    for zoom in [0.30, 0.12] {
+        for (side, x) in [("both", 0.0_f64), ("meridian", -6.8), ("veyran", 6.8)] {
+            if (zoom > 0.2) != (side == "both") {
+                continue;
+            }
+            let mut cam = Camera::new(cfg, WINDOW.0, WINDOW.1);
+            cam.set_ground(ground.clone());
+            cam.set_zoom(zoom);
+            cam.set_focus(DVec2::new(f64::from(middle.0) + x, f64::from(middle.1)));
+            let vp = cam.view_proj();
+            let eye = EyeView::from_view_proj(vp, WINDOW.1 as f32);
+            let clock = s.book.clock_at(u64::from(last), 0.5);
+            let frustum = Frustum::from_view_proj(vp);
+            let view = FrameView::new(&frustum, 0.5, eye, Blend::MODELS, 1.0)
+                .with_anim_clock(&s.book, clock);
+            s.inst.build_frame(&view, |x, z| {
+                ground.height(f64::from(x), f64::from(z)) as f32
+            });
+            s.renderer.set_view_proj(vp);
+            s.renderer.upload_units(&s.inst);
+            let img = s.renderer.render_to_image().expect("renders");
+            save(&format!("field_{side}_{zoom:.2}"), vec![img]);
+        }
+    }
+}
+
 /// Twelve riflemen walk to a point together, so they stand in the formation of the game; then four of them go on. All
 /// twelve are selected. A thirteenth, not selected, falls beside them. By day, 1280 x 720, zoom 0.30.
 #[test]
@@ -460,25 +592,8 @@ fn a_selected_squad_at_the_start_zoom() {
         .roster
         .shape_for(s.kind, Some(Faction::Meridian))
         .expect("a shape");
-    s.inst.set_shadow_look(ShadowLook::embedded());
     let map = meadow();
-    let ground = std::sync::Arc::new(sf_render::TerrainGround::new(&map));
-    // The look of a match by day.
-    let looks = sf_render::terrain_look::TerrainLooks::embedded();
-    let splat = looks.splat().expect("splat");
-    let tiles = sf_render::terrain_splat::SplatSet::load(&assets(), &splat.manifest);
-    s.renderer
-        .set_terrain_splat(Some(tiles.expect("the splat tiles")));
-    s.renderer.set_terrain(&map);
-    let light = sf_game::light_state::LightState::embedded(None).unwrap();
-    let mut grade = sf_game::grade_state::GradeState::embedded();
-    grade.choose(light.grade_name());
-    s.renderer.set_grade(*grade.params());
-    s.renderer.set_lighting(light.lighting());
-    s.renderer.set_sun_shadow(Some(light.sun_shadow()));
-    s.renderer
-        .set_ao(Some(sf_data::ao_look::AoLook::embedded()))
-        .expect("the occlusion");
+    let ground = by_day(&mut s, &map);
 
     // The world as the game builds it: with the crowd, the arrival slots and the formations of `sim.ron`.
     let world = sf_game::playfield::make_world(WorldConfig::new(1).with_map_size(48, 48), &map)

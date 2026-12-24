@@ -298,7 +298,6 @@ impl Clips {
         Self::parse(CLIPS_RON)
             .unwrap_or_else(|e| panic!("assets/design/infantry_clips_v6.ron: {e}"))
     }
-
 }
 
 impl Moves {
@@ -658,10 +657,7 @@ fn walk(m: &Moves, s: &Skeleton, p: f64) -> Targets {
             by(c.rifle_swing.map(f64::from), -ahead),
         ),
         rifle_aim: c.rifle_aim.map(f64::from),
-        swing_l: plus(
-            c.hand_l.map(f64::from),
-            by(c.swing_l.map(f64::from), ahead),
-        ),
+        swing_l: plus(c.hand_l.map(f64::from), by(c.swing_l.map(f64::from), ahead)),
         foot_l,
         foot_l_turn,
         foot_r,
@@ -762,10 +758,7 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
     let barrel = minus(tip.map(f64::from), grip);
     let lie = |v: P| by(v.map(f64::from), t.dropped);
     let aim = times(
-        arc(
-            barrel,
-            plus(barrel, plus(t.rifle_aim, lie(m.lie.aim))),
-        ),
+        arc(barrel, plus(barrel, plus(t.rifle_aim, lie(m.lie.aim)))),
         about(
             unit(barrel),
             t.rifle_roll + f64::from(m.lie.roll) * t.dropped,
@@ -778,8 +771,22 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
 
     let limbs = LIMBS.map(|l| l.map(bone));
     for (i, down, free, elbow, loose, swing) in [
-        (0, plus(base_l, t.hand_l), t.free_l, t.elbow_l, m.loose_l, t.swing_l),
-        (1, plus(base_r, t.hand_r), t.free_r, t.elbow_r, false, [0.0; 3]),
+        (
+            0,
+            plus(base_l, t.hand_l),
+            t.free_l,
+            t.elbow_l,
+            m.loose_l,
+            t.swing_l,
+        ),
+        (
+            1,
+            plus(base_r, t.hand_r),
+            t.free_r,
+            t.elbow_r,
+            false,
+            [0.0; 3],
+        ),
     ] {
         let [top, mid, end] = limbs[i];
         // A loose hand goes with the chest, one that holds with what it holds.

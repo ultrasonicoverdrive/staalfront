@@ -182,30 +182,30 @@
             (j: "neck", d: (0, -10, 0), r: (62, 62), lod: 1, mat: "skin"),
             (j: "head", d: (-15, -95, 0), r: (72, 64), lod: 0, mat: "skin"),
             (j: "head", d: (0, -70, 0), r: (104, 84), lod: 0, mat: "skin"),
-            (j: "head", d: (0, 58, 0), r: (116, 98), lod: 1, mat: "skin"),
+            (j: "head", d: (-6, 96, 0), r: (106, 92), lod: 1, mat: "skin"),
         ]),
         (name: "nose", node: "head", bones: ["head"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 600, caps: (true, true), rings: [
-            (j: "head", d: (112, -52, 0), r: (24, 20), lod: 0, mat: "skin"),
-            (j: "head", d: (108, 8, 0), r: (16, 14), lod: 0, mat: "skin"),
+            (j: "head", d: (112, -50, 0), r: (20, 15), lod: 0, mat: "skin"),
+            (j: "head", d: (106, 10, 0), r: (12, 10), lod: 0, mat: "skin"),
         ]),
         (name: "chinstrap", node: "head", group: "helmet", bones: ["head"], sides: (10, 0, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
             (j: "head", d: (-35, -84, 0), r: (74, 82), lod: 0, mat: "leather"),
             (j: "head", d: (-30, 38, 0), r: (76, 106), lod: 0, mat: "leather"),
         ]),
         (name: "helmet_m", node: "head", group: "helmet", bones: ["head"], only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (-8, 30, 0), r: (184, 168), lod: 2, mat: "helmet"),
-            (j: "head", d: (-5, 46, 0), r: (188, 167), lod: 1, mat: "team"),
+            (j: "head", d: (-12, 32, 0), r: (174, 164), lod: 2, mat: "helmet"),
+            (j: "head", d: (-17, 50, 0), r: (174, 162), lod: 1, mat: "team"),
             // The band is 90 mm high (it ends at the ring 106 mm up): the Meridian red is quiet, so its helmet shows more of it.
-            (j: "head", d: (-5, 120, 0), r: (165, 147), lod: 0, mat: "team"),
-            (j: "head", d: (-5, 136, 0), r: (152, 135), lod: 1, mat: "helmet"),
-            (j: "head", d: (-5, 165, 0), r: (128, 114), lod: 0, mat: "helmet"),
-            (j: "head", d: (-5, 202, 0), r: (60, 54), lod: 2, mat: "helmet"),
+            (j: "head", d: (-19, 120, 0), r: (165, 147), lod: 0, mat: "team"),
+            (j: "head", d: (-22, 136, 0), r: (152, 135), lod: 1, mat: "helmet"),
+            (j: "head", d: (-29, 165, 0), r: (128, 114), lod: 0, mat: "helmet"),
+            (j: "head", d: (-37, 202, 0), r: (60, 54), lod: 2, mat: "helmet"),
         ]),
         (name: "helmet_v", node: "head", group: "helmet", bones: ["head"], only: Some("veyran"), sides: (16, 6, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (-6, 30, 0), r: (184, 168), lod: 2, mat: "helmet"),
-            (j: "head", d: (-6, 60, 0), r: (174, 158), lod: 1, mat: "team"),
-            (j: "head", d: (-6, 114, 0), r: (163, 147), lod: 1, mat: "helmet"),
-            (j: "head", d: (-6, 188, 0), r: (122, 106), lod: 2, mat: "helmet"),
+            (j: "head", d: (-8, 34, 0), r: (176, 164), lod: 2, mat: "helmet"),
+            (j: "head", d: (-14, 62, 0), r: (170, 156), lod: 1, mat: "team"),
+            (j: "head", d: (-19, 114, 0), r: (163, 147), lod: 1, mat: "helmet"),
+            (j: "head", d: (-34, 188, 0), r: (122, 106), lod: 2, mat: "helmet"),
         ]),
         // The neck skirt: its front half is inside the head.
         (name: "skirt_v", node: "head", group: "helmet", bones: ["head"], only: Some("veyran"), sides: (12, 3, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
@@ -341,22 +341,22 @@
         ]),
         // ---- The scout: a hat, a pistol, field glasses, a satchel and a rolled sheet at the belt ----
         (name: "hat_m", node: "head", group: "hat", only: Some("meridian"), bones: ["head"], sides: (16, 8, 5), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (-8, 8, 0), r: (218, 206), lod: 2, mat: "hat"),
-            (j: "head", d: (-16, 56, 0), r: (136, 118), lod: 1, mat: "team"),
-            (j: "head", d: (-4, 104, 0), r: (130, 112), lod: 1, mat: "hat"),
-            (j: "head", d: (-4, 160, 0), r: (108, 88), lod: 1, mat: "hat"),
-            (j: "head", d: (-4, 178, 0), r: (66, 50), lod: 2, mat: "hat"),
+            (j: "head", d: (0, 8, 0), r: (212, 206), lod: 2, mat: "hat"),
+            (j: "head", d: (-13, 56, 0), r: (136, 118), lod: 1, mat: "team"),
+            (j: "head", d: (-23, 104, 0), r: (130, 112), lod: 1, mat: "hat"),
+            (j: "head", d: (-35, 160, 0), r: (108, 88), lod: 1, mat: "hat"),
+            (j: "head", d: (-39, 178, 0), r: (66, 50), lod: 2, mat: "hat"),
         ]),
         (name: "cap_v", node: "head", group: "hat", only: Some("veyran"), bones: ["head"], sides: (14, 7, 4), up: (1, 0, 0), boxy: 200, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (-6, 26, 0), r: (130, 112), lod: 2, mat: "hat"),
-            (j: "head", d: (-8, 40, 0), r: (140, 122), lod: 1, mat: "team"),
-            (j: "head", d: (-8, 88, 0), r: (142, 124), lod: 1, mat: "hat"),
-            (j: "head", d: (-14, 144, 0), r: (146, 124), lod: 0, mat: "hat"),
-            (j: "head", d: (-14, 164, 0), r: (112, 92), lod: 2, mat: "hat"),
+            (j: "head", d: (-2, 26, 0), r: (130, 112), lod: 2, mat: "hat"),
+            (j: "head", d: (-6, 40, 0), r: (140, 122), lod: 1, mat: "team"),
+            (j: "head", d: (-13, 88, 0), r: (142, 124), lod: 1, mat: "hat"),
+            (j: "head", d: (-28, 144, 0), r: (146, 124), lod: 0, mat: "hat"),
+            (j: "head", d: (-31, 164, 0), r: (112, 92), lod: 2, mat: "hat"),
         ]),
         (name: "peak_v", node: "head", group: "hat", only: Some("veyran"), bones: ["head"], sides: (4, 4, 0), up: (0, 1, 0), boxy: 1000, caps: (false, true), far_caps: (false, true), rings: [
-            (j: "head", d: (90, 38, 0), r: (12, 100), lod: 1, mat: "leather"),
-            (j: "head", d: (212, 10, 0), r: (9, 70), lod: 1, mat: "leather"),
+            (j: "head", d: (86, 46, 0), r: (12, 98), lod: 1, mat: "leather"),
+            (j: "head", d: (182, 28, 0), r: (9, 72), lod: 1, mat: "leather"),
         ]),
         (name: "scarf", node: "torso", group: "hat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "neck", d: (-14, -40, 0), r: (124, 146), lod: 1, mat: "web"),
@@ -425,10 +425,10 @@
         marks: [
             // The face: hair at the back and sides, the shadow of the helmet, brow, eyes, cheeks, mouth, chin.
             (mat: "skin", j: "head", d: (-110, 10, 0), r: (120, 130, 150), gain: 360, soft: 800),
-            (mat: "skin", j: "head", d: (60, 52, 0), r: (140, 46, 130), gain: 480, soft: 300),
-            (mat: "skin", j: "head", d: (105, 6, 42), r: (50, 10, 30), gain: 430, soft: 500, both: true),
-            (mat: "skin", j: "head", d: (105, -16, 40), r: (50, 12, 20), gain: 240, soft: 500, both: true),
-            (mat: "skin", j: "head", d: (90, -42, 62), r: (50, 16, 28), gain: 1130, soft: 200, both: true),
+            (mat: "skin", j: "head", d: (60, 84, 0), r: (150, 62, 140), gain: 560, soft: 200),
+            (mat: "skin", j: "head", d: (105, 13, 44), r: (60, 11, 34), gain: 300, soft: 500, both: true),
+            (mat: "skin", j: "head", d: (105, -14, 44), r: (60, 15, 24), gain: 130, soft: 500, both: true),
+            (mat: "skin", j: "head", d: (105, -44, 0), r: (60, 22, 90), gain: 1140, soft: 200),
             (mat: "skin", j: "head", d: (105, -78, 0), r: (60, 8, 34), gain: 480, soft: 400),
             (mat: "skin", j: "head", d: (40, -112, 0), r: (130, 34, 90), gain: 680, soft: 300),
             // The pack: the lid, two straps down its back, their buckles, the seams.
