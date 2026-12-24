@@ -58,10 +58,10 @@ fn entry(match_file: &str, name: &str, order: i32) -> String {
     format!("(match_file: \"{match_file}\", name: \"{name}\", order: {order})")
 }
 
-/// The shipped list, pinned: two maps today, in this order, with these names, sizes and seats. A third map is a
-/// third listing file and one row more here.
+/// The shipped list, pinned: five maps today, in this order, with these names, sizes and seats. A new map is a
+/// listing file and one row more here.
 #[test]
-fn the_shipped_list_is_m1_and_m2_with_their_sizes_and_seats() {
+fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
     let rows = read_list(&real_assets(), look());
     let seen: Vec<_> = rows
         .iter()
@@ -81,6 +81,9 @@ fn the_shipped_list_is_m1_and_m2_with_their_sizes_and_seats() {
         [
             ("m1", "Lakeside Ridges", "m1_ai", (96, 96), 2),
             ("m2", "Two Bridges", "m2_ai", (112, 112), 2),
+            ("m3", "Ring Road Fields", "m3_ai", (96, 96), 2),
+            ("m4", "Three Passes", "m4_ai", (96, 96), 2),
+            ("m5", "River Island", "m5_ai", (96, 96), 2),
         ]
     );
 }
@@ -142,9 +145,19 @@ fn no_unlisted_match_shows() {
         let shown = listed.contains(file);
         // A name that looks like a map is not enough, and a name that looks like a test is not enough to hide:
         // only the listing decides.
-        assert_eq!(shown, matches!(file.as_str(), "m1_ai" | "m2_ai"), "{file}");
+        assert_eq!(shown, matches!(file.as_str(), "m1_ai" | "m2_ai" | "m3_ai" | "m4_ai" | "m5_ai"),
+            "{file}");
     }
-    for never in ["m1", "m1_duel", "m2_duel", "m1_props", "props_demo"] {
+    for never in [
+        "m1",
+        "m1_duel",
+        "m2_duel",
+        "m3_duel",
+        "m4_duel",
+        "m5_duel",
+        "m1_props",
+        "props_demo",
+    ] {
         assert!(!listed.iter().any(|l| l == never), "{never}");
     }
 }

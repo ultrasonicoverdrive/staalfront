@@ -761,7 +761,7 @@ fn ten_maps_fit_every_window_and_scale_with_a_button_for_each() {
 #[test]
 fn the_picture_stands_beside_the_rows_on_a_big_window_and_is_left_out_on_a_small_one() {
     let l = look();
-    let mut m = ten_maps();
+    let m = ten_maps();
     let win = screen(2560, 1440);
     let model = m.model(fit(win, 1.0, l)).unwrap();
     let lay = layout(&model, l, win, 1.0, &measure(1.0));
