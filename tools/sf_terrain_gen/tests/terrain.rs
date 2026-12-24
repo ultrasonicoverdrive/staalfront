@@ -194,7 +194,7 @@ fn config_checks_reject_bad_values() {
     );
     assert!(bad("prints: (count: 22", "prints: (count: 201").contains("prints"));
     assert!(bad("length_mm: 620", "length_mm: 2001").contains("roots"));
-    assert!(bad("contrast: 20)", "contrast: 61)").contains("grade"));
+    assert!(bad("contrast: 17)", "contrast: 61)").contains("grade"));
 }
 
 // ---------------------------------------------------------------- pins
@@ -223,6 +223,7 @@ fn pins() -> Vec<(String, usize, u64)> {
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels. WP11.11j4a: the four `ore` rows are new and
 /// the manifest has the ore entry; no other row moved. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
+/// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
 /// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte.
 const PINS: [(&str, usize, u64); 33] = [
     ("grass_green_albedo.png", 747680, 0x1789889abc89a6cc),
@@ -237,11 +238,11 @@ const PINS: [(&str, usize, u64); 33] = [
     ("stone_pebbles_nr.png", 639744, 0x5c6b6c57a9c69537),
     ("ore_albedo.png", 387406, 0xfd2d50e5c1d41292),
     ("ore_nr.png", 474356, 0xb83047e4bb8935c4),
-    ("road_albedo.png", 458735, 0x641f517e7f550f34),
+    ("road_albedo.png", 458595, 0x71102ff67287ec68),
     ("road_nr.png", 578273, 0x447b2e69129ba26e),
-    ("rock_albedo.png", 367323, 0x68add41551aeb9c6),
+    ("rock_albedo.png", 349126, 0xe6f9e4b5b22ffc5a),
     ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
-    ("splat_manifest.ron", 2337, 0x0c458e1e7627d9b9),
+    ("splat_manifest.ron", 2337, 0x0f7f63f5c97696a0),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -254,9 +255,9 @@ const PINS: [(&str, usize, u64); 33] = [
     ("stone_pebbles_nr.rgba", 1048576, 0x237e10f81d8c1a87),
     ("ore_albedo.rgba", 1048576, 0x05ea589ac9d894eb),
     ("ore_nr.rgba", 1048576, 0xacd76b5079282718),
-    ("road_albedo.rgba", 1048576, 0x4dd8c1b9fa11f597),
+    ("road_albedo.rgba", 1048576, 0x5e7c5b8d50ca3d17),
     ("road_nr.rgba", 1048576, 0x6223f2caa99be845),
-    ("rock_albedo.rgba", 1048576, 0xc43aff6a544da14f),
+    ("rock_albedo.rgba", 1048576, 0xb82f4d5bb4f218b8),
     ("rock_nr.rgba", 1048576, 0xcf18da80eefdd796),
 ];
 
@@ -1145,11 +1146,11 @@ fn the_shipped_road_rock_and_soil_are_pinned() {
         |g: &sf_terrain_gen::config::GroundCfg| g.grade.as_ref().map(|g| (g.mean, g.contrast));
     assert_eq!(
         (c.road.seed, grade(&c.road)),
-        (1701, Some(([167, 131, 82], 13)))
+        (1701, Some(([166, 134, 90], 13)))
     );
     assert_eq!(
         (c.rock.seed, grade(&c.rock)),
-        (1803, Some(([144, 134, 117], 20)))
+        (1803, Some(([144, 134, 117], 17)))
     );
     // The soil takes the mean and the contrast of its layer.
     assert_eq!((c.soil.seed, grade(&c.soil)), (1311, None));

@@ -93,7 +93,7 @@
         gap_floor_pct: 25,
         sink_pct: 12, floor_mm: (14, 16), damp_pct: 12,
         grey_ramp: [(92, 88, 82), (128, 124, 116), (160, 156, 146)],
-        grade: Some((mean: (167, 131, 82), contrast: 13)),
+        grade: Some((mean: (166, 134, 90), contrast: 13)),
     ),
     // Rock: a few large slabs of 1.4 to 2.2 m among broken pieces of every size, with earth in the gaps; the small
     // rubble has the low ranks, so at the foot of the rock the slabs go first and the rubble is left.
@@ -112,7 +112,7 @@
         crust_stone_pct: 0, bed_ore_pct: 100, stretch_pct: 45, chip_mm: 16,
         heart_tone_pct: 8, stone_tone_pct: 60, facet_tone_pct: 40, mottle_pct: 40, rind_pct: 30, edge_pct: 22,
         gap_floor_pct: 14,
-        grade: Some((mean: (144, 134, 117), contrast: 20)),
+        grade: Some((mean: (144, 134, 117), contrast: 17)),
     ),
     // Trodden soil: clods and crumbs of several sizes on a pressed crust, a few small stones and roots, damp darker
     // hollows and the marks of boots. No lines and no ruts. Everything is small and even: the tile is laid without
