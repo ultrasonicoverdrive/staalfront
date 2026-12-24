@@ -91,10 +91,6 @@ mod tests {
                 .unwrap_err()
                 .contains("softness")
         );
-        assert!(
-            FogLook::parse(&good.replacen("minimap_fog_dim: 0.5", "minimap_fog_dim: -0.1", 1))
-                .is_err()
-        );
         assert!(FogLook::parse(&good.replacen("shroud:", "shrouds:", 1)).is_err());
     }
 }

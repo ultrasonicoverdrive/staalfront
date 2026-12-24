@@ -368,6 +368,7 @@ mod tests {
             "hud_material.ron",
             "input.ron",
             "light_look.ron",
+            "radar_look.ron",
             "shadow_look.ron",
             "smoke_look.ron",
             "surface_look.ron",

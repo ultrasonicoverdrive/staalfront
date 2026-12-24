@@ -161,10 +161,11 @@ mod tests {
         assert!(view.changes(&SimSnapshot::capture(&w)).is_empty());
     }
 
+    /// What the map of the HUD is told: the level as a part of the highest one.
     #[test]
-    fn every_level_has_a_minimap_colour() {
+    fn the_shares_run_from_empty_to_full() {
         let view = OreView::new(&TerrainLooks::embedded());
-        assert!((0..4).all(|l| view.minimap_color(l).is_some()));
-        assert!(view.minimap_color(4).is_none());
+        let shares = view.shares(&[(1, 2, 0), (3, 4, 1), (5, 6, 3)]);
+        assert_eq!(shares, [(1, 2, 0.0), (3, 4, 1.0 / 3.0), (5, 6, 1.0)]);
     }
 }

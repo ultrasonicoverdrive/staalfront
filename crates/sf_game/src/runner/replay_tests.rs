@@ -802,7 +802,7 @@ fn a_click_on_a_tile_of_the_panel_passes_no_order_through() {
         .unwrap();
     let mut r = runner(&format!("--match {}", mission.display()));
     let map = make_map(&r.options).expect("the map loads");
-    r.hud.bake_minimap_for_test(&map, 64);
+    r.hud.bake_minimap_for_test(&map);
     let snap = r.snap.clone();
     for v in snap.views() {
         if v.owner == crate::commands::LOCAL_PLAYER {

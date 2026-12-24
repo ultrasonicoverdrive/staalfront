@@ -169,6 +169,8 @@ pub struct Ui {
     /// The display face for titles and headings (fix round of WP11.17a).
     display: Font,
     pub(crate) atlas: Atlas,
+    /// What stays in the atlas when the letters and signs start over ([`Ui::keep_atlas`]).
+    kept: Option<crate::atlas::ShelfPacker>,
     /// The minimap image's room in the atlas (WP11.17g), with a one-texel edge on every side.
     pub(crate) minimap_slot: Option<crate::atlas::AtlasRect>,
     /// Size of the image written into the slot last; `None` until one is.
@@ -221,6 +223,7 @@ impl Ui {
             font: Font::embedded(),
             display: Font::of(Face::Display),
             atlas,
+            kept: None,
             minimap_slot: None,
             minimap_size: None,
             minimap_scratch: Vec::new(),
@@ -353,9 +356,20 @@ impl Ui {
         self.atlas.reserve_height(height);
     }
 
+    /// What is in the atlas now stays for good; the letters and signs that come after it may start over when
+    /// the window or the scale changes and little room is left.
+    pub fn keep_atlas(&mut self) {
+        self.kept = Some(self.atlas.kept());
+    }
+
     /// Glyphs the atlas had no room for (should stay 0).
     pub fn dropped_glyphs(&self) -> u32 {
         self.glyphs.dropped
+    }
+
+    /// Signs the atlas had no room for (should stay 0).
+    pub fn dropped_signs(&self) -> u32 {
+        self.signs.dropped
     }
 
     /// The build pictures of the UI, one layer each ([`crate::picture`]). Refused, with the old ones
@@ -393,8 +407,21 @@ impl Ui {
             texts.clear();
         }
         self.input = input;
+        let before = (self.scale, self.screen);
         self.scale = self.cfg.effective_scale(dpi);
         self.screen = Rect::new(0.0, 0.0, screen.0 as f32, screen.1 as f32);
+        // Letters and signs are kept by size and never freed: another window or scale begins anew when little
+        // room is left, so nothing goes undrawn after many of them.
+        let full = self.atlas.used_rows() * 4 > self.atlas.height() * 3;
+        if let Some(kept) = self
+            .kept
+            .as_ref()
+            .filter(|_| full && before != (self.scale, self.screen))
+        {
+            self.atlas.back_to(kept);
+            self.glyphs = GlyphCache::default();
+            self.signs = crate::signs::SignCache::default();
+        }
     }
 
     /// Finish the frame: decide what the UI consumed (see the module docs).

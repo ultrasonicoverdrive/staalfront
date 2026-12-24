@@ -362,13 +362,17 @@ fn raster(sign: Sign, w: usize, h: usize) -> Vec<u8> {
 #[derive(Debug, Default)]
 pub struct SignCache {
     slots: HashMap<(Sign, u16, u16), Option<AtlasRect>>,
+    /// Signs that could not be packed (atlas full).
+    pub(crate) dropped: u32,
 }
 
 impl SignCache {
     fn get(&mut self, atlas: &mut Atlas, sign: Sign, w: u16, h: u16) -> Option<AtlasRect> {
         *self.slots.entry((sign, w, h)).or_insert_with(|| {
             let texels = raster(sign, usize::from(w), usize::from(h));
-            atlas.add(u32::from(w), u32::from(h), &texels)
+            let at = atlas.add(u32::from(w), u32::from(h), &texels);
+            self.dropped += u32::from(at.is_none());
+            at
         })
     }
 }

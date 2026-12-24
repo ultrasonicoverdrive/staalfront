@@ -35,7 +35,6 @@ pub struct UiConfig {
     pub scale: f32,
     /// Default text size in logical pixels.
     pub font_size: f32,
-    pub fov_frame: Color,
 }
 
 impl Default for UiConfig {
@@ -43,7 +42,6 @@ impl Default for UiConfig {
         Self {
             scale: 1.0,
             font_size: 14.0,
-            fov_frame: Color(255, 255, 255, 235),
         }
     }
 }

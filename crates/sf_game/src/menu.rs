@@ -1169,7 +1169,8 @@ impl Menu {
                         controls: vec![
                             Control::new(&w.off, Item::SetReduceMotion(false))
                                 .chosen(!s.reduce_motion),
-                            Control::new(&w.on, Item::SetReduceMotion(true)).chosen(s.reduce_motion),
+                            Control::new(&w.on, Item::SetReduceMotion(true))
+                                .chosen(s.reduce_motion),
                         ],
                     },
                 ];

@@ -18,7 +18,12 @@ fn the_shipped_look_is_pinned() {
             l.words.selected.as_str(),
             l.words.inspecting.as_str()
         ),
-        ("Dots", "selected", "inspecting")
+        (
+            "Hide units and structures",
+            "Show units and structures",
+            "selected",
+            "inspecting"
+        )
     );
     let w = &l.words;
     assert_eq!(

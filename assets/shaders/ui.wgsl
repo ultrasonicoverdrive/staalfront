@@ -398,7 +398,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let off = min(behind, 1.0 - behind) * 6.2831853 * r;
         let light = max(k * k, 1.6 * clamp(1.1 - off, 0.0, 1.0)) * clamp(b.shape.x - r, 0.0, 1.0);
         let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
-        return vec4<f32>(mix(colour.rgb, in.color.rgb, a), 1.0);
+        // Light on glass: it never darkens.
+        return vec4<f32>(colour.rgb + in.color.rgb * a * (1.0 - colour.rgb), 1.0);
     }
     if (in.mode == 2u) {
         var c = box_colour(boxes[in.index], in.clip.xy);

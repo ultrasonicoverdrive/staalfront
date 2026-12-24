@@ -84,6 +84,7 @@ impl Vertex {
             1 => Texture::Sprites,
             2 => Texture::Box,
             3 => Texture::Picture,
+            4 => Texture::Radar,
             _ => Texture::Atlas,
         }
     }

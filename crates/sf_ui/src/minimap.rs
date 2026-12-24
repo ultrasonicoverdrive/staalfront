@@ -25,8 +25,6 @@ use sf_math::CELL_METRES;
 use sf_render::Camera;
 use sf_render::camera::DVec2;
 
-use crate::color::Color;
-use crate::draw::Texture;
 use crate::layout::Rect;
 use crate::radar::{Fog, Ground, Painter, Part, RadarLook};
 use crate::radar_marks::Mark;
@@ -515,19 +513,16 @@ impl Ui {
 mod tests {
     use super::*;
     use glam::{DVec3, DVec4};
-    use sf_data::map::generate::{generate, generate_cells};
+    use sf_data::map::generate::generate;
     use sf_render::CameraConfig;
 
-    use crate::color::UiConfig;
+    use crate::color::{Color, UiConfig};
     use crate::draw::Texture as Tex;
+    use crate::radar_marks::{MarkKind, MarkSide};
     use crate::ui::UiInput;
 
-    /// The minimap colour of a terrain type id, from the shipped looks.
-    fn mini(id: u8) -> [u8; 3] {
-        let types = TerrainTypes::embedded();
-        TerrainLooks::embedded()
-            .look_for(&types.get(id).unwrap().name)
-            .minimap_color()
+    fn look() -> &'static RadarLook {
+        Box::leak(Box::new(RadarLook::embedded()))
     }
 
     fn close(a: f32, b: f32, eps: f32) -> bool {
@@ -926,217 +921,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn bake_gives_a_whole_number_of_pixels_per_cell() {
-        // 64 x 48 m = 16 x 12 gameplay cells -> 16 px per cell.
-        let map = generate(64, 48, 1);
-        let img = bake_terrain(&map, 256);
-        assert_eq!((img.width, img.height), (256, 192));
-        assert_eq!(img.rgba.len(), 256 * 192 * 4);
-        assert!(img.rgba.chunks_exact(4).all(|p| p[3] == 255));
-        let distinct: std::collections::BTreeSet<_> = img
-            .rgba
-            .chunks_exact(4)
-            .map(|p| (p[0], p[1], p[2]))
-            .collect();
-        assert!(
-            distinct.len() > 8,
-            "terrain is not a flat color: {} colors",
-            distinct.len()
-        );
-        assert_eq!(img, bake_terrain(&map, 256), "baking is deterministic");
-        // Every pixel of one cell has the colour of the cell.
-        for (cx, cz) in [(0usize, 0usize), (5, 7), (15, 11)] {
-            let first = &img.rgba[((cz * 16) * 256 + cx * 16) * 4..][..4];
-            for dy in 0..16 {
-                for dx in 0..16 {
-                    let at = ((cz * 16 + dy) * 256 + cx * 16 + dx) * 4;
-                    assert_eq!(&img.rgba[at..at + 4], first, "cell ({cx}, {cz})");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn bake_downsizes_big_maps_to_the_requested_side() {
-        // 256 x 128 m = 64 x 32 cells.
-        let map = generate(256, 128, 2);
-        let img = bake_terrain(&map, 64);
-        assert_eq!((img.width, img.height), (64, 32));
-        let same = bake_terrain(&map, 256);
-        assert_eq!((same.width, same.height), (256, 128));
-        // A 250 x 125 cell map is sampled down to a side of 100 px.
-        let big = generate_cells(250, 125, 2);
-        let img = bake_terrain(&big, 100);
-        assert_eq!((img.width, img.height), (100, 50));
-    }
-
-    /// A map of `wc x hc` gameplay cells with the given terrain ids and a
-    /// height function over the 1 m vertices (raw u16 heights).
-    fn map_with_types(wc: u32, hc: u32, ids: Vec<u8>, raw_height: impl Fn(u32, u32) -> u16) -> Map {
-        let (w, h) = (wc * CELL_METRES, hc * CELL_METRES);
-        let heights: Vec<u16> = (0..=h)
-            .flat_map(|z| (0..=w).map(move |x| (x, z)))
-            .map(|(x, z)| raw_height(x, z))
-            .collect();
-        Map::from_parts(
-            w,
-            h,
-            8.0,
-            vec!["grass".into()],
-            heights,
-            vec![0; (w * h) as usize],
-        )
-        .unwrap()
-        .with_terrain(
-            sf_data::terrain::TerrainLayer::new(wc, hc, ids).unwrap(),
-            &TerrainTypes::embedded(),
-        )
-        .unwrap()
-    }
-
-    fn texel(img: &MinimapImage, x: u32, y: u32) -> [u8; 3] {
-        let at = ((y * img.width + x) * 4) as usize;
-        [img.rgba[at], img.rgba[at + 1], img.rgba[at + 2]]
-    }
-
-    /// WP2.3: on a small map with every terrain type, the texel of a cell
-    /// has the colour of its type, at one pixel per cell and at several.
-    #[test]
-    fn a_texel_has_the_colour_of_its_cells_terrain_type() {
-        // 6 x 3 cells: row 0 = ids 0..=5, row 1 = reversed, row 2 = all water.
-        let mut ids: Vec<u8> = (0..6).collect();
-        ids.extend((0..6).rev());
-        ids.extend([2; 6]);
-        let map = map_with_types(6, 3, ids.clone(), |_, _| 0);
-        for max_side in [6, 12, 24, 96] {
-            let img = bake_terrain(&map, max_side);
-            let s = max_side / 6;
-            assert_eq!((img.width, img.height), (6 * s, 3 * s), "side {max_side}");
-            for cz in 0..3u32 {
-                for cx in 0..6u32 {
-                    let want = mini(ids[(cz * 6 + cx) as usize]);
-                    for (dx, dy) in [(0, 0), (s - 1, s - 1), (s / 2, s / 2)] {
-                        assert_eq!(
-                            texel(&img, cx * s + dx, cz * s + dy),
-                            want,
-                            "cell ({cx}, {cz}) at {s} px per cell"
-                        );
-                    }
-                }
-            }
-        }
-        // Every pair of types gives a different texel.
-        let img = bake_terrain(&map, 6);
-        let firsts: std::collections::BTreeSet<_> = (0..6).map(|x| texel(&img, x, 0)).collect();
-        assert_eq!(firsts.len(), 6);
-    }
-
-    #[test]
-    fn the_relief_shades_the_type_colour_lightly_and_never_changes_the_type() {
-        let ids = vec![0u8; 8 * 3];
-        let grass = mini(0);
-        let lum = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
-        // Ground that rises to the east faces away from the north-west light
-        // (darker); ground that falls to the east faces it (brighter).
-        let rising = map_with_types(8, 3, ids.clone(), |x, _| (x * 1000) as u16);
-        let falling = map_with_types(8, 3, ids.clone(), |x, _| ((32 - x) * 1000) as u16);
-        let flat = map_with_types(8, 3, ids, |_, _| 5000);
-        let (r, f, l) = (
-            texel(&bake_terrain(&rising, 8), 4, 1),
-            texel(&bake_terrain(&falling, 8), 4, 1),
-            texel(&bake_terrain(&flat, 8), 4, 1),
-        );
-        assert_eq!(l, grass, "flat ground is the plain type colour");
-        assert!(lum(r) < lum(l) && lum(l) < lum(f), "{r:?} {l:?} {f:?}");
-        for c in [r, f] {
-            for i in 0..3 {
-                let ratio = f32::from(c[i]) / f32::from(grass[i]);
-                assert!(
-                    (1.0 - RELIEF_SHADE - 0.01..=1.0 + RELIEF_SHADE + 0.01).contains(&ratio),
-                    "shade {ratio} beyond the limit"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_map_without_a_terrain_layer_falls_back_to_the_material_colour() {
-        let map = Map::from_parts(
-            16,
-            16,
-            8.0,
-            vec!["grass".into()],
-            vec![0; 17 * 17],
-            vec![0; 16 * 16],
-        )
-        .unwrap();
-        assert!(map.terrain().is_none());
-        let img = bake_terrain(&map, 4);
-        assert_eq!((img.width, img.height), (4, 4));
-        let want = material_colors(&map)[0];
-        assert_eq!(texel(&img, 2, 2), want);
-    }
-
-    #[test]
-    fn a_type_the_table_lacks_is_grey_not_a_panic() {
-        let map = map_with_types(2, 1, vec![0, 3], |_, _| 0);
-        let only_grass =
-            TerrainTypes::new(vec![TerrainTypes::embedded().get(0).unwrap().clone()]).unwrap();
-        let img = bake_terrain_with(&map, 2, &only_grass, &TerrainLooks::embedded());
-        assert_eq!(texel(&img, 1, 0), UNKNOWN);
-        assert_eq!(texel(&img, 0, 0), mini(0));
-    }
-
-    /// The shipped bridge map has water, rock, road and a bridge: all of them
-    /// show on its minimap, and the bridge is not swallowed by the water.
-    #[test]
-    fn the_bridge_map_shows_water_rock_and_a_bridge() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/bridge");
-        let map = Map::load(&dir).expect("bridge map");
-        let types = TerrainTypes::embedded();
-        let img = bake_terrain(&map, 256);
-        let (cw, ch) = map.size_in_cells();
-        let s = img.width / cw;
-        let layer = map.terrain().expect("terrain layer");
-        for name in ["water", "rock", "bridge"] {
-            let id = types.id_of(name).unwrap();
-            let (cx, cz) = (0..ch)
-                .flat_map(|z| (0..cw).map(move |x| (x, z)))
-                .find(|&(x, z)| layer.get(x, z) == Some(id))
-                .unwrap_or_else(|| panic!("the bridge map has no {name} cell"));
-            let want = mini(id);
-            let got = texel(&img, cx * s + s / 2, cz * s + s / 2);
-            for i in 0..3 {
-                let ratio = f32::from(got[i]) / f32::from(want[i]);
-                assert!(
-                    (1.0 - RELIEF_SHADE - 0.01..=1.0 + RELIEF_SHADE + 0.01).contains(&ratio),
-                    "{name} cell ({cx}, {cz}): {got:?} vs {want:?}"
-                );
-            }
-        }
-    }
-
     /// Review WP2.3 round 1: a map side that is not a multiple of 4 m ends in
     /// a partial cell, and the image (whole cells) is wider than the map. Every
     /// cell must still be drawn where its metres are, and the unit dots, the
     /// field-of-view frame and a click must land on the same cell as the image.
     /// With the whole image stretched over the map (the round-0 bug) cells near
-    /// the far edges show their neighbour.
+    /// the far edges show their neighbour. (What a cell looks like is `radar::tests`.)
     #[test]
     fn a_map_with_partial_cells_draws_every_cell_in_its_own_place() {
         const SCREEN: (u32, u32) = (1200, 1200);
-        for (w, h, side) in [
-            (66_u32, 50_u32, 256_u32),
-            (66, 50, 17),
-            (130, 62, 256),
-            (1022, 1022, 256),
+        for (w, h, panel) in [
+            (66_u32, 50_u32, 256.0_f32),
+            (66, 50, 90.0),
+            (130, 62, 256.0),
+            (1022, 1022, 1100.0),
         ] {
             let (cw, ch) = (w.div_ceil(CELL_METRES), h.div_ceil(CELL_METRES));
-            // Neighbours always differ: +1 per column, +2 per row (mod 6).
-            let ids: Vec<u8> = (0..ch)
-                .flat_map(|z| (0..cw).map(move |x| ((x + 2 * z) % 6) as u8))
-                .collect();
             let map = Map::from_parts(
                 w,
                 h,
@@ -1145,16 +945,11 @@ mod tests {
                 vec![0; ((w + 1) * (h + 1)) as usize],
                 vec![0; (w * h) as usize],
             )
-            .unwrap()
-            .with_terrain(
-                sf_data::terrain::TerrainLayer::new(cw, ch, ids.clone()).unwrap(),
-                &TerrainTypes::embedded(),
-            )
             .unwrap();
             assert_eq!(map.size_in_cells(), (cw, ch));
-            let minimap = Minimap::bake(&map, side);
-            let img = minimap.image();
-            let frame = Rect::new(20.0, 20.0, 1100.0, 1100.0);
+            let look = look();
+            let mut minimap = Minimap::new(&map, look);
+            let frame = Rect::new(20.0, 20.0, panel, panel);
             let step = (cw / 24).max(1);
             let cells: Vec<(u32, u32)> = (0..ch)
                 .step_by(step as usize)
@@ -1191,10 +986,15 @@ mod tests {
             // Click in the middle of the last cell.
             let click_world = ((lx.0 + lx.1) * 0.5, (lz.0 + lz.1) * 0.5);
             let mut ui = Ui::new(UiConfig::default());
-            assert!(ui.set_minimap_image(minimap.image()));
+            let show = |fov: &'static [(f32, f32)], marks: Vec<Mark>| MapShow {
+                fov,
+                marks,
+                sweep: None,
+                compact: false,
+            };
             // Where would the click be: draw once to learn the quad.
             ui.begin_frame(UiInput::default(), SCREEN, 1.0);
-            ui.minimap(&minimap, "m", frame, None, []);
+            ui.minimap_in(&mut minimap, look, "m", frame, frame, show(&[], vec![]));
             ui.end_frame();
             let quad = minimap_quad(&ui);
             let click = quad.world_to_screen(click_world, (w as f32, h as f32));
@@ -1205,13 +1005,16 @@ mod tests {
             input.pressed[0] = true;
             input.down[0] = true;
             ui.begin_frame(input, SCREEN, 1.0);
-            let target = ui.minimap(
-                &minimap,
-                "m",
-                frame,
-                Some(&fov),
-                dots.iter().map(|&(_, p, c)| (p, c)),
-            );
+            let marks = dots.iter().map(|&(_, at, color)| Mark {
+                at,
+                kind: MarkKind::Structure,
+                side: MarkSide::Own,
+                color,
+            });
+            let fov: &'static [(f32, f32)] = Box::leak(Box::new(fov));
+            let show = show(fov, marks.collect());
+            let target = ui.minimap_in(&mut minimap, look, "m", frame, frame, show);
+            let img = minimap.image();
             ui.end_frame();
             let quad = minimap_quad(&ui);
             let list = ui.draw_list();
@@ -1231,15 +1034,17 @@ mod tests {
                     "{w}x{h}: dot of cell ({cx}, {cz}) at {p:?} is not drawn"
                 );
                 let centre = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
-                // A dot is snapped to whole pixels; less than a pixel off.
+                // The mark and the picture each stand on whole pixels; less than a pixel off.
                 let exact = quad.world_to_screen(p, (w as f32, h as f32));
                 assert!(
-                    (centre.0 - exact.0).abs() <= 0.5 && (centre.1 - exact.1).abs() <= 0.5,
+                    (centre.0 - exact.0).abs() < 1.0 && (centre.1 - exact.1).abs() < 1.0,
                     "{w}x{h}: dot of cell ({cx}, {cz}) at {centre:?}, the image has it at {exact:?}"
                 );
-                let (u, v) = quad.texel(exact);
-                let want = mini(ids[(cz * cw + cx) as usize]);
-                if texel(img, u, v) != want {
+                // The picture has as many pixels as it is shown on, so a cell is hardly more than one: the place
+                // in the picture is compared, not a whole texel.
+                let (u, v) = quad.texel_f(exact);
+                let cell = |t: f32, cells: u32, side: u32| (t * cells as f32 / side as f32) as u32;
+                if (cell(u, cw, img.width), cell(v, ch, img.height)) != (cx, cz) {
                     wrong.push((cx, cz));
                 }
             }
@@ -1247,14 +1052,14 @@ mod tests {
             wrong.dedup();
             assert!(
                 wrong.is_empty(),
-                "{w}x{h} at side {side}: {} cells show another cell's colour, e.g. {:?}",
+                "{w}x{h} at {panel} px: {} cells show another cell, e.g. {:?}",
                 wrong.len(),
                 &wrong[..wrong.len().min(5)]
             );
             // The frame of the field of view sits on the borders of the last
             // cell in the image: its edges map to that cell's first texel and
             // to the end of the image.
-            let fov_colour = UiConfig::default().fov_frame.to_array();
+            let fov_colour = look.frame.line_colour.to_array();
             let frame_pts: Vec<(f32, f32)> = list
                 .vertices
                 .iter()
@@ -1266,11 +1071,13 @@ mod tests {
             let right = frame_pts.iter().map(|p| p.0).fold(f32::MIN, f32::max);
             let top = frame_pts.iter().map(|p| p.1).fold(f32::MAX, f32::min);
             let bottom = frame_pts.iter().map(|p| p.1).fold(f32::MIN, f32::max);
-            // The line is a pixel thick around the exact edge.
-            let (ul, vt) = quad.texel_f((left + 0.5, top + 0.5));
-            let (ur, vb) = quad.texel_f((right - 0.5, bottom - 0.5));
+            // The line's quads reach half their width past the exact edge.
+            let half = (f32::from(look.frame.line) / 10.0 + 1.0) * 0.5;
+            let (ul, vt) = quad.texel_f((left + half, top + half));
+            let (ur, vb) = quad.texel_f((right - half, bottom - half));
             let (px_x, px_y) = (img.width as f32 / cw as f32, img.height as f32 / ch as f32);
-            let tol = quad.texels_per_pixel() + 0.01;
+            // (The picture stands on whole pixels, the frame does not.)
+            let tol = 1.5 * quad.texels_per_pixel() + 0.01;
             for (got, want, what) in [
                 (ul, (cw - 1) as f32 * px_x, "left"),
                 (vt, (ch - 1) as f32 * px_y, "top"),
@@ -1331,12 +1138,12 @@ mod tests {
         }
     }
 
-    /// The image's quad (the only colour quad of the list), its UV taken back to the image's own
+    /// The image's quad (the only quad of its kind), its UV taken back to the image's own
     /// texels (the slot's origin and edge subtracted).
     fn minimap_quad(ui: &Ui) -> DrawnQuad {
         let list = ui.draw_list();
         let quads: Vec<usize> = (0..list.quad_count())
-            .filter(|&i| list.quad_vertices(i)[0].texture() == Tex::Sprites)
+            .filter(|&i| list.quad_vertices(i)[0].texture() == Tex::Radar)
             .collect();
         assert_eq!(quads.len(), 1, "the minimap image is drawn once");
         let vs = list.quad_vertices(quads[0]);
@@ -1360,62 +1167,122 @@ mod tests {
         }
     }
 
-    /// WP11.17g: the minimap image lives in an atlas slot with its edge texels repeated one texel
-    /// outwards (what clamp-to-edge gave on a texture of its own); a second image of the same size
-    /// or smaller reuses the slot, and only the slot's rectangle is logged for upload.
+    /// WP11.17g: the minimap image lives in an atlas slot with its edge texels repeated one texel outwards
+    /// (what clamp-to-edge gave on a texture of its own); after a change of one cell only the texels round it
+    /// are written, and the slot is what a whole write would have made it.
     #[test]
     fn the_slot_repeats_the_image_edge() {
-        let (w, h) = (3_u32, 2_u32);
-        let rgba: Vec<u8> = (0..w * h)
-            .flat_map(|i| [i as u8 * 10, 100 + i as u8, 200, 255])
-            .collect();
-        let image = MinimapImage {
-            width: w,
-            height: h,
-            rgba: rgba.clone(),
-        };
+        let map = generate(64, 48, 1);
+        let look = look();
+        let mut minimap = Minimap::new(&map, look);
+        assert!(minimap.fit(look, (160.0, 120.0), 1.0));
         let mut ui = Ui::new(UiConfig::default());
-        assert!(ui.reserve_minimap(4));
+        assert!(ui.reserve_minimap(MOST_SIDE));
         let slot = ui.minimap_slot.unwrap();
-        assert_eq!((slot.w, slot.h), (6, 6));
-        let held = ui.atlas().revision();
-        assert!(ui.set_minimap_image(&image));
-        let atlas = ui.atlas();
-        let at = |x: i32, y: i32| {
-            // Image texel (x, y), clamped like clamp-to-edge.
-            let (cx, cy) = (
-                x.clamp(0, w as i32 - 1) as u32,
-                y.clamp(0, h as i32 - 1) as u32,
-            );
-            let i = ((cy * w + cx) * 4) as usize;
-            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-        };
-        for y in -1..=h as i32 {
-            for x in -1..=w as i32 {
-                let tx = (slot.x as i32 + 1 + x) as u32;
-                let ty = (slot.y as i32 + 1 + y) as u32;
-                assert_eq!(atlas.texel(tx, ty), at(x, y), "({x}, {y})");
+        assert_eq!((slot.w, slot.h), (MOST_SIDE + 2, MOST_SIDE + 2));
+        let same = |ui: &Ui, minimap: &Minimap| {
+            let i = minimap.image();
+            for y in 0..i.height + 2 {
+                for x in 0..i.width + 2 {
+                    let cx = x.saturating_sub(1).min(i.width - 1);
+                    let cy = y.saturating_sub(1).min(i.height - 1);
+                    let at = ((cy * i.width + cx) * 4) as usize;
+                    let got = ui.atlas().texel(slot.x + x, slot.y + y);
+                    assert_eq!(got, i.rgba[at..at + 4], "({x}, {y})");
+                }
             }
-        }
-        let changed: Vec<_> = atlas.changes_since(held).unwrap().collect();
-        assert_eq!(
-            changed,
-            vec![crate::atlas::AtlasRect {
-                x: slot.x,
-                y: slot.y,
-                w: w + 2,
-                h: h + 2
-            }]
-        );
-        // Another image that fits takes the same slot; one that does not takes a new one.
-        assert!(ui.set_minimap_image(&image));
-        assert_eq!(ui.minimap_slot, Some(slot));
-        let big = MinimapImage {
-            width: 8,
-            height: 8,
-            rgba: vec![9; 8 * 8 * 4],
         };
-        assert!(ui.set_minimap_image(&big));
-        assert_ne!(ui.minimap_slot, Some(slot));
+        let held = ui.atlas().revision();
+        assert!(ui.write_minimap(&mut minimap));
+        same(&ui, &minimap);
+        let written = |ui: &Ui, held| -> Vec<_> {
+            let rects = ui.atlas().changes_since(held).unwrap();
+            rects.map(|r| (r.w, r.h)).collect()
+        };
+        assert_eq!(written(&ui, held), [(162, 122)]);
+        // Nothing new: nothing written.
+        let held = ui.atlas().revision();
+        assert!(ui.write_minimap(&mut minimap));
+        assert!(written(&ui, held).is_empty());
+        // The fog moves over one cell in the middle, then over the four corners one by one.
+        let mut states = vec![VISIBLE; 16 * 12];
+        assert!(minimap.set_fog(Some(&states)));
+        assert!(ui.write_minimap(&mut minimap));
+        for (x, y, most) in [
+            (8, 6, 51),
+            (0, 0, 31),
+            (15, 0, 31),
+            (0, 11, 31),
+            (15, 11, 31),
+        ] {
+            let held = ui.atlas().revision();
+            states[y * 16 + x] = SHROUD;
+            assert!(minimap.set_fog(Some(&states)));
+            assert!(ui.write_minimap(&mut minimap));
+            same(&ui, &minimap);
+            let [(w, h)] = written(&ui, held)[..] else {
+                panic!("one write");
+            };
+            assert!(w <= most && h <= most, "cell ({x}, {y}): {w} x {h}");
+        }
+        // Another size, up to the largest, takes the same slot.
+        assert!(minimap.fit(look, (2000.0, 1500.0), 1.0));
+        assert_eq!((minimap.image().width, minimap.image().height), (416, 312));
+        assert!(ui.write_minimap(&mut minimap));
+        same(&ui, &minimap);
+        assert_eq!(ui.minimap_slot, Some(slot));
+    }
+
+    /// The beam changes the light of one quad and nothing else of the frame: not the picture, not the marks.
+    /// Off, the frame has the same quads and no light.
+    #[test]
+    fn the_beam_is_light_on_one_quad() {
+        let look = look();
+        let mut minimap = Minimap::new(&generate(64, 64, 1), look);
+        let mut ui = Ui::new(UiConfig::default());
+        let frame = Rect::new(20.0, 20.0, 200.0, 200.0);
+        let marks = || {
+            [(10.0, 10.0), (50.0, 30.0)].map(|at| Mark {
+                at,
+                kind: MarkKind::Vehicle,
+                side: MarkSide::Foe,
+                color: Color(1, 2, 3, 255),
+            })
+        };
+        let fov = [(5.0, 5.0), (30.0, 5.0), (30.0, 30.0), (5.0, 30.0)];
+        let mut shot = |sweep: Option<f32>| {
+            ui.begin_frame(UiInput::default(), (400, 400), 1.0);
+            let show = MapShow {
+                fov: &fov,
+                marks: marks(),
+                sweep,
+                compact: false,
+            };
+            ui.minimap_in(&mut minimap, look, "m", frame, frame, show);
+            ui.end_frame();
+            let list = ui.draw_list();
+            let of = |radar: bool| {
+                let quads = (0..list.quad_count()).map(|q| list.quad_vertices(q));
+                let mine = quads.filter(move |q| (q[0].texture() == Tex::Radar) == radar);
+                mine.flatten().copied().collect::<Vec<_>>()
+            };
+            (
+                of(true),
+                of(false),
+                list.boxes.clone(),
+                minimap.image().clone(),
+            )
+        };
+        let off = shot(None);
+        let (a, b) = (shot(Some(0.0)), shot(Some(0.25)));
+        assert_eq!((off.0.len(), a.0.len()), (4, 4), "one quad");
+        assert!(off.0.iter().all(|v| v.color[3] == 0), "no light");
+        assert!(a.0.iter().all(|v| v.color == look.sweep.light.to_array()));
+        assert_eq!(a.0, b.0);
+        assert_eq!((a.2[0].shape[1], b.2[0].shape[1]), (0.0, 0.25));
+        for on in [&a, &b] {
+            assert_eq!(on.1, off.1, "the marks and the frame");
+            assert_eq!(on.3, off.3, "the picture");
+        }
     }
 }

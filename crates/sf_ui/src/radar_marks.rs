@@ -155,7 +155,9 @@ impl SweepLook {
             && self.reach.max(self.unseen) <= 1000
         {
             true => Ok(()),
-            false => Err("sweep: turn_ms from 1000, trail 1 to 900, reach and unseen to 1000".into()),
+            false => {
+                Err("sweep: turn_ms from 1000, trail 1 to 900, reach and unseen to 1000".into())
+            }
         }
     }
 
@@ -393,6 +395,86 @@ impl Ui {
                 self.list
                     .quad_points(Texture::Atlas, quad, [from, row, to, row], color);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which places of a square the shape covers, at its shipped size, 4 places a pixel.
+    fn shape(kind: MarkKind, side: MarkSide) -> Vec<bool> {
+        let r = crate::radar::RadarLook::embedded().marks.width(kind, false) * 2.0;
+        let at = |i: i32| ((i % 61 - 30) as f32, (i / 61 - 30) as f32);
+        (0..61 * 61)
+            .map(|i| outside(kind, side, at(i).0, at(i).1, r) < 0.0)
+            .collect()
+    }
+
+    /// Own and enemy are told apart without colour: the shapes of one kind differ in a fifth of their area or
+    /// more, and so do the kinds of one side (a large structure is a larger one of the same shape).
+    #[test]
+    fn the_shapes_differ_by_owner_and_by_kind() {
+        let apart = |a: &[bool], b: &[bool]| {
+            let differ = a.iter().zip(b).filter(|(a, b)| a != b).count() as f32;
+            let area = a.iter().chain(b).filter(|v| **v).count() as f32 * 0.5;
+            differ / area
+        };
+        for kind in KINDS {
+            let (own, foe) = (shape(kind, MarkSide::Own), shape(kind, MarkSide::Foe));
+            assert!(apart(&own, &foe) > 0.2, "{kind:?}: {}", apart(&own, &foe));
+        }
+        for side in [MarkSide::Own, MarkSide::Foe] {
+            for (i, a) in KINDS.iter().enumerate().skip(1) {
+                for b in &KINDS[i + 1..] {
+                    let d = apart(&shape(*a, side), &shape(*b, side));
+                    assert!(d > 0.2, "{side:?} {a:?} {b:?}: {d}");
+                }
+            }
+        }
+    }
+
+    /// In a crowd the marks lie in a fixed order: structures, vehicles, soldiers; of one kind own under enemy
+    /// and north under south, whatever order they come in.
+    #[test]
+    fn a_crowd_has_one_order() {
+        let look = crate::radar::RadarLook::embedded();
+        let mark = |kind, side, z: f32, n: u8| Mark {
+            at: (50.0, z),
+            kind,
+            side,
+            color: Color(0, 0, n, 255),
+        };
+        let mut all = vec![
+            mark(MarkKind::Structure, MarkSide::Foe, 50.0, 1),
+            mark(MarkKind::Vehicle, MarkSide::Own, 40.0, 2),
+            mark(MarkKind::Vehicle, MarkSide::Own, 41.0, 3),
+            mark(MarkKind::Vehicle, MarkSide::Foe, 39.0, 4),
+            mark(MarkKind::Soldier, MarkSide::Own, 40.0, 5),
+        ];
+        let want: Vec<[u8; 4]> = all
+            .iter()
+            .map(|m| look.marks.colour(m.kind, m.color).to_array())
+            .collect();
+        for _ in 0..all.len() {
+            all.rotate_left(1);
+            let mut ui = Ui::new(crate::color::UiConfig::default());
+            ui.begin_frame(crate::ui::UiInput::default(), (200, 200), 1.0);
+            let content = Rect::new(0.0, 0.0, 100.0, 100.0);
+            ui.marks(
+                (&look.marks, &look.frame),
+                false,
+                content,
+                |p| p,
+                all.clone(),
+            );
+            ui.end_frame();
+            let list = ui.draw_list();
+            let got: Vec<_> = (0..list.quad_count())
+                .map(|q| list.quad_vertices(q)[0].color)
+                .collect();
+            assert_eq!(got, want);
         }
     }
 }

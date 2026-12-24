@@ -1198,7 +1198,7 @@ mod tests {
     #[test]
     fn every_word_lands_in_its_own_field() {
         let texts = &Words::FIELDS[1..];
-        assert_eq!((Words::FIELDS[0], texts.len()), ("ai_level_names", 99));
+        assert_eq!((Words::FIELDS[0], texts.len()), ("ai_level_names", 100));
         let mut fields: Vec<String> = texts.iter().map(|f| format!("{f}: \"<{f}>\"")).collect();
         fields.push("ai_level_names: [(\"a\", \"A\")]".into());
         fields.reverse();

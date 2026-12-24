@@ -232,6 +232,7 @@ impl Hud {
         if !ui.set_rings(&crate::selection_view::ring_look()) {
             eprintln!("sf_game: the UI atlas has no room for the selection rings");
         }
+        ui.keep_atlas();
         Self {
             ui,
             gpu: None,
@@ -470,11 +471,15 @@ impl Hud {
         let ui = &mut self.ui;
         // While the slot shows a readout, the mission lines over it leave it room for two rows.
         let readout = stats.selected > 0 || stats.inspecting || !stats.production.is_empty();
+        // The panel of what is selected keeps its whole place: the message is cut to its first row for it.
         let max_bottom = hud
             .selection_slot
             .filter(|s| readout && hud.mission.x < s.right() && s.x < hud.mission.right())
             .map(|s| {
                 let gutter = f32::from(hud_layout::shipped_look().gutter_px) * hud.scale;
+                if stats.panel.is_some() {
+                    return s.y - gutter;
+                }
                 let two = crate::production_view::rows_height(
                     2,
                     crate::production_view::shipped_look(),
@@ -793,7 +798,9 @@ impl Hud {
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
     pub fn load_cursors(&mut self, dir: &Path) -> Result<sf_ui::CursorSet, sf_ui::CursorError> {
-        sf_ui::CursorSet::load(dir, self.ui.atlas_mut())
+        let set = sf_ui::CursorSet::load(dir, self.ui.atlas_mut());
+        self.ui.keep_atlas();
+        set
     }
 
     /// Draws cursor `index` of `set` with its hotspot at `at` (physical
@@ -1099,7 +1106,7 @@ mod tests {
         let slot = hud.ui.minimap_slot().expect("the minimap's slot is taken");
         assert_eq!(
             (slot.w, slot.h),
-            (MINIMAP_BAKE_SIDE + 2, MINIMAP_BAKE_SIDE + 2)
+            (sf_ui::MOST_SIDE + 2, sf_ui::MOST_SIDE + 2)
         );
     }
 
@@ -1200,6 +1207,56 @@ mod tests {
             }
         }
         assert_eq!(hud.ui.pictures().revision(), revision);
+    }
+
+    /// The signs, the map and its marks find room after every window and scale a player can go through: a sign
+    /// without room is not drawn and nobody hears of it.
+    #[test]
+    fn the_atlas_has_room_after_many_windows_and_scales() {
+        let mut hud = hud_with_minimap();
+        let mut most = 0;
+        for round in 0..2 {
+            #[rustfmt::skip]
+            let sizes = [
+                (1280, 720), (1366, 768), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080),
+                (1920, 1200), (2560, 1080), (2560, 1440), (3440, 1440), (3840, 2160),
+            ];
+            for (w, h) in sizes {
+                for scale in [1.0f32, 1.25, 1.5, 2.0] {
+                    hud.set_user_scale(scale);
+                    run(&mut hud, (w, h), 1.0, UiInput::default(), full_stats());
+                    let what = format!("round {round}, {w} x {h}, scale {scale}");
+                    assert_eq!(hud.ui.dropped_glyphs(), 0, "{what}");
+                    assert_eq!(hud.ui.dropped_signs(), 0, "{what}");
+                    most = most.max(hud.ui.atlas().used_rows());
+                }
+            }
+        }
+        // A window dragged from small to large: one scale after another.
+        for h in (720..2160).step_by(16) {
+            run(
+                &mut hud,
+                (h * 16 / 9, h),
+                1.0,
+                UiInput::default(),
+                full_stats(),
+            );
+            assert_eq!(
+                (hud.ui.dropped_glyphs(), hud.ui.dropped_signs()),
+                (0, 0),
+                "{h}"
+            );
+            most = most.max(hud.ui.atlas().used_rows());
+        }
+        assert_eq!(
+            hud.ui.atlas().height(),
+            ATLAS_ROWS,
+            "its texture is made once"
+        );
+        println!(
+            "most rows of the atlas in use: {most} of {}",
+            hud.ui.atlas().height()
+        );
     }
 
     /// The HUD's own scale (WP11.17m-1): it grows with the window's height, so 2560 x 1440 shows what
@@ -1679,7 +1736,7 @@ mod tests {
             assert_eq!(map.map.w, map.map.h);
             assert!(map.map.h > 0.9 * map.block.h);
             let over: Vec<_> = texts_in(&hud, map.map);
-            assert_eq!(over.len(), 1, "the toggle's word alone: {over:?}");
+            assert_eq!(over.len(), 0, "the toggle is a sign: {over:?}");
         }
     }
 
@@ -1787,7 +1844,7 @@ mod tests {
         run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
         let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
         // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
-        for word in ["first of 3 selected", "game saved", "dots", "structures"] {
+        for word in ["first of 3 selected", "game saved", "structures"] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
         assert!(said.iter().any(|t| t.starts_with("time: ")), "the tooltip");
@@ -2121,6 +2178,38 @@ mod tests {
         assert!(!hud.show_dots, "a click on the toggle turns the dots off");
         let beside = (toggle.right() + 30.0, toggle.bottom() + 30.0);
         assert_ne!(focus(&mut hud, press_at(beside)), at_rest);
+    }
+
+    /// The toggle's tooltip says what a click would do, stands over the block (so it covers nothing of the
+    /// map) and inside the window, and only shows while the pointer is on the toggle.
+    #[test]
+    fn the_toggle_says_what_it_does() {
+        let words = &crate::hud_layout::shipped_look().words;
+        for (size, dpi) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1366, 768), 2.0)] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let said = |hud: &Hud, word: &str| hud.ui.texts().find(|t| t.0 == word).map(|t| t.1);
+            run(&mut hud, size, dpi, UiInput::default(), full_stats());
+            assert_eq!(said(&hud, &words.marks_hide), None);
+            let block = hud.layout().unwrap().minimap.unwrap();
+            let on = UiInput {
+                cursor: Some(block.toggle.center()),
+                ..UiInput::default()
+            };
+            for (shown, word) in [(true, &words.marks_hide), (false, &words.marks_show)] {
+                hud.show_dots = shown;
+                run(&mut hud, size, dpi, on, full_stats());
+                let at = said(&hud, word).unwrap_or_else(|| panic!("{size:?}: {word}"));
+                assert!(
+                    at.bottom() <= block.groups.y && at.y >= 0.0,
+                    "{size:?}: {at:?}"
+                );
+                assert!(
+                    at.x >= 0.0 && at.right() <= size.0 as f32,
+                    "{size:?}: {at:?}"
+                );
+            }
+        }
     }
 
     /// The notice strip: every line of it, however long, is drawn, and stays between the two top
@@ -2549,6 +2638,57 @@ mod tests {
                 readout_rows >= 2,
                 "{size:?}: {readout_rows} rows of readout"
             );
+        }
+    }
+
+    /// S1 of the review of #319: in a small window at UI scale 2 an alert and a message of three rows stand
+    /// over the panel of what is selected. The message gives way, not the panel: it keeps one row, and the
+    /// panel its height but for the pixels of rounding.
+    #[test]
+    fn a_message_gives_way_to_the_panel_during_an_attack() {
+        let message = ["hold the bridge"; 9].join(" ");
+        for size in [(1366, 768), (1280, 720), (1536, 864)] {
+            for (name, panel) in [
+                ("one", Panel::One(one("light tank", Some((90, 100)), None))),
+                ("factory", factory(3)),
+            ] {
+                let drawn = |alert: bool, lines: usize| {
+                    let mut hud = hud_with_minimap();
+                    hud.ui.record_texts();
+                    hud.set_user_scale(2.0);
+                    let stats = HudStats {
+                        selected: 1,
+                        panel: Some(panel.clone()),
+                        production: if name == "factory" {
+                            foot_lines()
+                        } else {
+                            Vec::new()
+                        },
+                        alert: alert.then(|| "base under attack".to_owned()),
+                        mission_lines: vec![message.clone(); lines],
+                        ..sidebar_stats()
+                    };
+                    run(&mut hud, size, 1.0, UiInput::default(), stats);
+                    let slot = hud.layout().unwrap().selection_slot.unwrap();
+                    let looks = hud.ui.boxes_of(&material().block);
+                    let own = looks
+                        .into_iter()
+                        .find(|b| b.bottom() == slot.bottom() && b.x == slot.x);
+                    let rows = hud.ui.texts().filter(|t| t.0.starts_with("hold")).count();
+                    (own, rows)
+                };
+                let (calm, _) = drawn(false, 0);
+                let calm = calm.unwrap_or_else(|| panic!("{size:?} {name}: no panel at all"));
+                let (attacked, rows) = drawn(true, 1);
+                println!("{size:?} {name}: {calm:?}, attacked {attacked:?}, {rows} rows");
+                let attacked =
+                    attacked.unwrap_or_else(|| panic!("{size:?} {name}: the panel went"));
+                assert_eq!(rows, 1, "{size:?} {name}");
+                assert!(
+                    attacked.h >= calm.h * 0.98,
+                    "{size:?} {name}: {attacked:?} of {calm:?}"
+                );
+            }
         }
     }
 
