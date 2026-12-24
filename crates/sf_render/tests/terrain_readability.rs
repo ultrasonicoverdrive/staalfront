@@ -27,10 +27,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sf_data::grade_look::{GradeLook, GradeParams};
 use sf_data::light_look::LightLook;
-use sf_render::skin::TONED;
 use sf_render::glam::Vec3;
 use sf_render::glb::{self, AxisConvention, LoadedModel};
 use sf_render::scene::Lighting;
+use sf_render::skin::TONED;
 use sf_render::terrain_look::TerrainLooks;
 use sf_render::texture::BaseTexture;
 
@@ -493,9 +493,11 @@ fn read_triangles(model: &LoadedModel, level: usize, cargo: bool) -> Vec<Triangl
                 normal,
                 len,
                 share,
-                toned: t
-                    .iter()
-                    .all(|i| m.skin.get(*i as usize).is_some_and(|s| s.joints[3] == TONED)),
+                toned: t.iter().all(|i| {
+                    m.skin
+                        .get(*i as usize)
+                        .is_some_and(|s| s.joints[3] == TONED)
+                }),
             });
         }
     }
@@ -1541,16 +1543,15 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
-        // WP11.13b-1: the painted soldiers of three more roles and a greyer brown for the Meridian cloth and trousers. The
-        // engineers, scouts and rocket troopers of set v3 are gone from every list on grass; on the brown cracked earth the
-        // four Meridian men are the cases left, 38 in all, and the worst is 10.06 where it was 8.90.
-        ("neutral", "body mean on ore0_tile", 1),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 2),
         ("day", "body mean on grass_photo", 2),
-        // Engineer 5 (worst 10.06), rocket trooper 5, scout 6, rifleman 3.
-        ("day", "body mean on ore0_tile", 19),
-        ("day", "body mean on water", 9),
+        // WP11.13b-1: the painted soldiers of three more roles and a greyer brown for the Meridian cloth and trousers. The
+        // engineers, scouts and rocket troopers of set v3 are gone from every list on grass, and `neutral`, `overcast` and
+        // `grey_day` have no man under a limit any more. On the brown cracked earth the four Meridian men are the cases
+        // left: engineer 5 (worst 10.18, where the worst was 8.90), rocket trooper 4, scout 6, rifleman 3.
+        ("day", "body mean on ore0_tile", 18),
+        ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
@@ -1567,8 +1568,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 4),
-        // The Meridian engineer, 11.96.
-        ("overcast", "body mean on ore0_tile", 1),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
@@ -1578,9 +1577,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "body mean on bridge_photo", 33),
         ("clear_day", "body mean on grass", 2),
         ("clear_day", "body mean on grass_photo", 2),
-        // The four Meridian men in the shade on empty ore ground: rifleman 6 (worst 10.78), engineer 5 (10.34), rocket
+        // The four Meridian men in the shade on empty ore ground: rifleman 5 (worst 11.08), engineer 4 (10.55), rocket
         // trooper 6, scout 6.
-        ("clear_day", "body mean on ore0_tile", 23),
+        ("clear_day", "body mean on ore0_tile", 20),
         ("clear_day", "body mean on water", 10),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
@@ -2107,14 +2106,14 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 /// WP11.13b-1: mostly the Meridian scout on the bridge now, whose hat and drab cloth lie near its planks; the grey day alone
 /// rose (4.12).
 const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
-    ("neutral", 4.86),
-    ("day", 4.89),
-    ("overcast", 5.75),
-    ("dusk", 7.23),
+    ("neutral", 4.87),
+    ("day", 4.93),
+    ("overcast", 5.77),
+    ("dusk", 7.18),
     // The looks of WP11.18a.
-    ("clear_day", 5.40),
-    ("low_dusk", 5.32),
-    ("grey_day", 6.08),
+    ("clear_day", 5.44),
+    ("low_dusk", 5.48),
+    ("grey_day", 5.63),
 ];
 
 // ---------------------------------------------------------------------------------------------

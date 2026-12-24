@@ -167,7 +167,16 @@ fn every_skinned_file_of_the_roster_gets_its_own_stride() {
     skinned.dedup();
     assert_eq!(
         skinned,
-        ["set_v6/meridian_rifleman.glb", "set_v6/veyran_rifleman.glb"]
+        [
+            "set_v6/meridian_engineer.glb",
+            "set_v6/meridian_rifleman.glb",
+            "set_v6/meridian_rocket_trooper.glb",
+            "set_v6/meridian_scout.glb",
+            "set_v6/veyran_engineer.glb",
+            "set_v6/veyran_rifleman.glb",
+            "set_v6/veyran_rocket_trooper.glb",
+            "set_v6/veyran_scout.glb",
+        ]
     );
     // A run without a roster has the default for every shape.
     let none = new_book(None, 0.05);
@@ -190,6 +199,55 @@ fn man(shape: u8, x: f32, by: f32) -> sf_render::Motion {
     let face = sf_math::Facing::new(0);
     sf_render::Motion::from_fixed(shape, 0, at(x - by), at(x), face, face)
         .with_id(sf_render::UnitId::from_parts(1, 0))
+}
+
+/// WP11.13b-1: every painted role of the infantry walks at the speed the simulation gives it, so its boots do not slide.
+#[test]
+fn every_painted_role_walks_at_its_own_speed() {
+    use sf_game::anim_book::new_book;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, _) = scene(&defs);
+    let book = new_book(Some(&roster), 0.05);
+    for role in ["rifleman", "rocket_trooper", "engineer", "scout"] {
+        let kind = defs.kind_of(role).expect("the role exists");
+        let unit = *defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+        let speed = sf_math::render_bridge::cells_to_metres(unit.speed_per_tick) / 0.05;
+        for faction in FACTIONS {
+            let shape = roster
+                .shape_for(Kind(kind), Some(faction))
+                .expect("a shape");
+            let rate = look.walk_rate_at(book.stride_of(shape), speed);
+            println!("{role} {faction:?}: {speed:.2} m/s, rate {rate:.3}");
+            assert!((rate - 1.0).abs() < 0.15, "{role} {faction:?}: rate {rate}");
+        }
+    }
+}
+
+/// WP11.13b-1: the book hands each man the tone of his id, so a squad has light and dark men.
+#[test]
+fn the_book_gives_each_man_his_tone() {
+    use sf_game::anim_book::new_book;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    let shape = rifleman(&defs, &roster, Some(Faction::Meridian));
+    let id = |n: u32| sf_render::UnitId::from_parts(n, 0);
+    let mut book = new_book(Some(&roster), 0.05);
+    book.feed(
+        &mut instancer,
+        (0..12).map(|n| man(shape, 40.0, 0.0).with_id(id(n))),
+        &[],
+        0.05,
+    );
+    let tones: Vec<f32> = (0..12)
+        .map(|n| book.pose(id(n)).expect("tracked").tone)
+        .collect();
+    let want: Vec<f32> = (0..12).map(|n| look.tone_of(id(n).index())).collect();
+    assert_eq!(tones, want);
+    for tone in look.tones {
+        assert!(tones.contains(&tone), "{tone} in {tones:?}");
+    }
 }
 
 #[test]

@@ -456,6 +456,50 @@ fn two_instances_in_one_draw_take_two_poses() {
     ));
 }
 
+/// WP11.13b-1: the tone of a man lights the vertices marked `TONED` and no other, on each instance by itself.
+#[test]
+fn a_tone_lights_the_marked_vertices_and_no_other() {
+    use sf_render::skin::TONED;
+    let mut r = renderer();
+    let mut model = bar();
+    let part = model.levels[0]
+        .parts
+        .iter_mut()
+        .find(|p| p.name == "skin")
+        .unwrap();
+    for v in &mut std::sync::Arc::make_mut(&mut part.mesh).skin[24..48] {
+        assert_eq!(v.weights[3], 0);
+        v.joints[3] = TONED;
+    }
+    let (left, right) = (Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0));
+    let anims = [
+        AnimInstance::REST,
+        AnimInstance {
+            tone: -0.5,
+            ..AnimInstance::REST
+        },
+    ];
+    let instances = [instance(left), instance(right)];
+    let img = draw(&mut r, &model, &instances, Some(&anims));
+    let at = |p: Vec3| {
+        let (x, y) = pixel_of(p);
+        img.pixel(x, y)
+    };
+    let (upper, lower) = (Vec3::new(0.0, 1.5, 0.0), Vec3::new(0.0, 0.4, 0.0));
+    println!(
+        "marked {:?} and {:?}, not marked {:?} and {:?}",
+        at(left + upper),
+        at(right + upper),
+        at(left + lower),
+        at(right + lower)
+    );
+    assert!(at(left + lower)[0] > 60);
+    assert_eq!(at(left + lower), at(right + lower), "not marked");
+    // Half the linear light is about 0.73 of the sRGB value.
+    let ratio = f32::from(at(right + upper)[0]) / f32::from(at(left + upper)[0]);
+    assert!((0.66..0.80).contains(&ratio), "{ratio}");
+}
+
 #[test]
 fn rigid_models_never_use_the_skinned_pipeline() {
     let mut r = renderer();

@@ -81,9 +81,10 @@ impl<'a> Marks<'a> {
             }
         });
         let f = &c.paint.fingers;
-        let held = c.joints.get("grip").map_or([1.0, 0.0, 0.0], |g| {
-            unit(between(*g, c.tip()))
-        });
+        let held = c
+            .joints
+            .get("grip")
+            .map_or([1.0, 0.0, 0.0], |g| unit(between(*g, c.tip())));
         let hands = f.hands.iter().map(|(hand, elbow)| {
             let at = c.joints[hand];
             let out = unit(between(c.joints[elbow], at));

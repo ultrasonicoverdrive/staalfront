@@ -75,7 +75,7 @@
         "scout": (
             wears: ["hat", "webbing", "satchel", "pistol"],
             joints: { "grip": (600, 1330, 110), "tip": (850, 1372, 92) },
-            hand_l: Some((at: (330, 1110, -190), elbow: (-400, -300, -300))),
+            hand_l: Some((at: (270, 930, -310), elbow: (-500, 0, -300))),
             hand_r: Some((at: (592, 1322, 114), elbow: (0, -300, 200))),
             muzzle: Some("tip"), hold: "pistol",
         ),
@@ -196,7 +196,7 @@
             (j: "head", d: (-30, 38, 0), r: (76, 106), lod: 0, mat: "leather"),
         ]),
         (name: "helmet_m", node: "head", group: "helmet", bones: ["head"], only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (-12, 32, 0), r: (174, 164), lod: 2, mat: "helmet"),
+            (j: "head", d: (-16, 32, 0), r: (182, 174), lod: 2, mat: "helmet"),
             (j: "head", d: (-17, 50, 0), r: (174, 162), lod: 1, mat: "team"),
             // The band is 90 mm high (it ends at the ring 106 mm up): the Meridian red is quiet, so its helmet shows more of it.
             (j: "head", d: (-19, 120, 0), r: (165, 147), lod: 0, mat: "team"),
@@ -216,9 +216,9 @@
             (j: "head", d: (-30, 42, 0), r: (152, 160), lod: 1, mat: "helmet"),
         ]),
         // ---- The kit ----
-        (name: "pack", node: "torso", group: "pack", bones: ["chest"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+        (name: "pack", node: "torso", group: "pack", bones: ["chest"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
-            (j: "back", d: (5, 130, 0), r: (76, 140), lod: 2, mat: "team"),
+            (j: "back", d: (5, 130, 0), r: (84, 148), lod: 2, mat: "team"),
         ]),
         (name: "flap", node: "torso", group: "flap", bones: ["chest"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
@@ -263,7 +263,7 @@
             (j: "neck", d: (-115, -30, 100), r: (28, 16), lod: 0, mat: "web"),
         ]),
         // ---- The rifle ----
-        (name: "rifle", node: "arm_r", group: "rifle", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (false, true), rings: [
+        (name: "rifle", node: "arm_r", group: "rifle", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), rings: [
             (j: "butt", d: (0, -15, 0), r: (66, 28), lod: 2, mat: "wood"),
             (j: "grip", d: (-60, 0, 10), r: (40, 27), lod: 0, mat: "gun"),
             (j: "guard", d: (0, 0, 0), r: (42, 30), lod: 0, mat: "wood"),
@@ -275,12 +275,12 @@
             (j: "guard", d: (-10, -150, 0), r: (32, 20), lod: 0, mat: "gun"),
         ]),
         // ---- The rocket trooper: the tube on his shoulder, two rounds up from the pack ----
-        (name: "tube", node: "arm_r", group: "launcher", bones: ["rifle"], sides: (10, 5, 3), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (false, false), mid_caps: (true, true), rings: [
+        (name: "tube", node: "arm_r", group: "launcher", bones: ["rifle"], sides: (10, 5, 3), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "tube_back", d: (0, 0, 0), r: (104, 104), lod: 1, mat: "bore"),
             (j: "tube_back", d: (16, 0, 0), r: (112, 112), lod: 2, mat: "tube"),
             (j: "tube_back", d: (130, 0, 0), r: (76, 76), lod: 0, mat: "tube"),
-            (j: "tube_back", d: (270, 0, 0), r: (76, 76), lod: 1, mat: "team"),
-            (j: "tube_back", d: (400, 0, 0), r: (76, 76), lod: 1, mat: "tube"),
+            (j: "tube_back", d: (240, 0, 0), r: (76, 76), lod: 1, mat: "team"),
+            (j: "tube_back", d: (440, 0, 0), r: (76, 76), lod: 1, mat: "tube"),
             (j: "tube_front", d: (0, 0, 0), r: (76, 76), lod: 2, mat: "bore"),
         ]),
         (name: "shield_m", node: "arm_r", group: "launcher", only: Some("meridian"), bones: ["rifle"], sides: (10, 5, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
@@ -288,7 +288,7 @@
             (j: "tube_front", d: (-70, 0, 0), r: (160, 160), lod: 1, mat: "tube"),
             (j: "tube_front", d: (-58, 0, 0), r: (152, 152), lod: 0, mat: "tube"),
         ]),
-        (name: "warhead_v", node: "arm_r", group: "launcher", only: Some("veyran"), bones: ["rifle"], sides: (10, 5, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+        (name: "warhead_v", node: "arm_r", group: "launcher", only: Some("veyran"), bones: ["rifle"], sides: (10, 5, 0), up: (0, 1, 0), smooth: true, caps: (false, true), far_caps: (true, true), rings: [
             (j: "tube_front", d: (-4, 0, 0), r: (50, 50), lod: 0, mat: "steel"),
             (j: "tube_front", d: (40, 0, 0), r: (104, 104), lod: 1, mat: "warhead"),
             (j: "tube_front", d: (130, 0, 0), r: (98, 98), lod: 0, mat: "warhead"),
@@ -319,14 +319,14 @@
         ]),
         // ---- The engineer: a drum of cable over the pack, a case in his hand, a spade ----
         (name: "drum", node: "torso", group: "drum", bones: ["chest"], sides: (14, 6, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
-            (j: "back", d: (-120, 190, -190), r: (150, 150), lod: 1, mat: "team"),
+            (j: "back", d: (-120, 190, -190), r: (150, 150), lod: 1, mat: "wood"),
             (j: "back", d: (-120, 190, -164), r: (150, 150), lod: 0, mat: "wood"),
             (j: "back", d: (-120, 190, -150), r: (112, 112), lod: 1, mat: "cable"),
             (j: "back", d: (-120, 190, 150), r: (112, 112), lod: 1, mat: "wood"),
             (j: "back", d: (-120, 190, 164), r: (150, 150), lod: 0, mat: "wood"),
             (j: "back", d: (-120, 190, 190), r: (150, 150), lod: 1, mat: "team"),
         ]),
-        (name: "case", node: "arm_r", group: "case", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (true, true), rings: [
+        (name: "case", node: "arm_r", group: "case", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
             (j: "grip", d: (-205, -148, 0), r: (108, 78), lod: 2, mat: "tin"),
             (j: "grip", d: (205, -148, 0), r: (108, 78), lod: 2, mat: "tin"),
         ]),
@@ -383,7 +383,7 @@
             (j: "waist", d: (-190, -20, -170), r: (62, 62), lod: 1, mat: "roll"),
             (j: "waist", d: (-190, -20, 170), r: (62, 62), lod: 1, mat: "roll"),
         ]),
-        (name: "pistol", node: "arm_r", group: "pistol", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (false, true), rings: [
+        (name: "pistol", node: "arm_r", group: "pistol", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (true, true), rings: [
             (j: "grip", d: (-60, 44, 6), r: (30, 24), lod: 2, mat: "gun"),
             (j: "grip", d: (110, 44, -6), r: (30, 24), lod: 0, mat: "gun"),
             (j: "tip", d: (0, 0, 0), r: (22, 22), lod: 2, mat: "gun"),
