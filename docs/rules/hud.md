@@ -139,6 +139,7 @@ as every block and only as wide as its content.
 * **Mission text over the slot.** While something is selected and the selection stands over the map, the mission text is cut so that the slot keeps two rows: the oldest messages go first, a last one that is still too tall
   ends in "...", one row always stays (`six_rows_of_mission_text_leave_the_readout_two_rows`).
   When the panel stands there, the message is cut to one row, so the panel keeps its height during an attack too (`a_message_gives_way_to_the_panel_during_an_attack`).
+  The time of a message that is cut or left out for the panel stands still, so it can be read whole once the panel goes (`a_line_that_is_cut_waits_until_it_was_seen`, `a_message_under_the_panel_keeps_its_time`). There is no log of old messages.
 
 ## The text readout
 

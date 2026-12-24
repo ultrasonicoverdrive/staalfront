@@ -163,6 +163,8 @@ pub struct Hud {
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
     world_scale: f32,
+    /// Which mission lines of the last frame the panel cut ([`crate::mission_notes::Drawn::cut`]).
+    mission_cut: u32,
     /// The blocks of the last frame.
     layout: Option<HudLayout>,
     /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
@@ -253,6 +255,7 @@ impl Hud {
             world_scale: 1.0,
             layout: None,
             frame_mode: FrameMode::default(),
+            mission_cut: 0,
             hidden: false,
         }
     }
@@ -319,6 +322,12 @@ impl Hud {
     /// notices, no result banner, no pictures read), and the play rectangle is the whole window.
     pub fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
+    }
+
+    /// Which mission lines the last frame could not show whole because the panel of what is selected stands
+    /// under them ([`crate::mission_notes::Drawn::cut`]).
+    pub fn mission_cut(&self) -> u32 {
+        self.mission_cut
     }
 
     /// Whether `--no-hud` is on: nothing of [`HudStats`] is drawn.
@@ -447,6 +456,7 @@ impl Hud {
         );
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
         let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
+        self.mission_cut = 0;
         if self.hidden {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
@@ -495,7 +505,8 @@ impl Hud {
             &PlateSizes::of(&hud.metrics.mission, hud.scale),
             max_bottom,
         );
-        self.draw_panels(&input, &stats, &hud, mission);
+        self.mission_cut = mission.cut;
+        self.draw_panels(&input, &stats, &hud, mission.at);
         let ui = &mut self.ui;
         let mut menu_actions = Vec::new();
         if crate::match_view::draw_result(ui, stats.result, crate::commands::LOCAL_PLAYER)
@@ -2690,6 +2701,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// S4 of the review of #321: while the panel leaves of two messages one row, the HUD names both as cut, so
+    /// that their time stands still; without a selection, or in a large window, neither is.
+    #[test]
+    fn a_message_under_the_panel_keeps_its_time() {
+        let message = ["hold the bridge"; 5].join(" ");
+        let cut = |size, scale: f32, selected: bool| {
+            let mut hud = hud_with_minimap();
+            hud.set_user_scale(scale);
+            let stats = HudStats {
+                selected: u32::from(selected),
+                panel: selected.then(|| Panel::One(one("light tank", Some((90, 100)), None))),
+                mission_lines: vec![message.clone(); 2],
+                ..sidebar_stats()
+            };
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            hud.mission_cut()
+        };
+        assert_eq!(cut((1280, 720), 2.0, true), 0b11);
+        assert_eq!(cut((1280, 720), 2.0, false), 0);
+        assert_eq!(cut((1920, 1080), 1.0, true), 0);
     }
 
     /// F2 of the second review: a full status keeps its reason.

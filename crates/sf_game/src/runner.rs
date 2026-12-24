@@ -2254,9 +2254,12 @@ impl Runner {
         self.selection.forget_the_dead(&self.snap);
         self.apply_opening(scale_factor);
         let now_ms = self.now_ms();
-        let (mission_camera, mission_lines) =
-            self.mission
-                .frame(&self.sim, commands::LOCAL_PLAYER, now_ms);
+        let (mission_camera, mission_lines) = self.mission.frame(
+            &self.sim,
+            commands::LOCAL_PLAYER,
+            now_ms,
+            self.hud.mission_cut(),
+        );
         if let Some((x, z)) = mission_camera {
             self.centre_camera(scale_factor, DVec2::new(x, z));
         }
