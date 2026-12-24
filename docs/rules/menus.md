@@ -110,12 +110,13 @@ Tests: `the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that
 
 ## The map choice (WP15.1b-2)
 
-**Written in phase 1; nothing below is run yet. Every number marked MEASURE has not been measured.**
+**Built and tested in phase 2 (filtered tests of `sf_game`, mutations below, pictures in `docs/screenshots/wp15.1b-2/`). Not run on a real window with real X events: `scripts/menus_e2e.py` needs Linux, Xvfb and lavapipe, which this machine has not.**
 
 **What the player gets.** "Match against the computer" on the start menu opens the setup screen (`Screen::Skirmish`, a `Kind::List`
 screen with the load list's widgets and panel): a line **Computer level** with the same button as the start menu's (same
-setting, `Change::AiLevel`), a row for each map (its name, "96 x 96, 2 players" and a **Choose** button; the chosen one has the
-accent underline of a current choice), **Start** and **Back**; beside the rows a small picture of the chosen map. Esc and Back go
+setting, `Change::AiLevel`), a row for each map (its name, "96 x 96, 2 players" as plain text and a **Choose** button; the chosen map has the
+lit plate of the HUD's active tab (`ButtonState::Lit`: brackets at the corners and the underline), its button says **Chosen** and its name is in the
+heading colour), **Start** and **Back**; beside the rows a small picture of the chosen map. Esc and Back go
 back one level (to the start menu); Start closes the menu and plays the map. The start menu keeps its own level button for now
 (both change the one setting); retiring it is a later decision.
 
@@ -124,15 +125,16 @@ back one level (to the start menu); Start closes the menu and plays the map. The
 listing is never shown, whatever it is called: the test, duel, demo and bench matches (`m1`, `m1_duel`, `m2_duel`, `m1_props`,
 `props_demo`) have none. A new map is added by its listing file and nothing else (its match file and map are the ones it names).
 The list is sorted by `order`, then by the listing file's name. `read_list` reads the folder once, when the screen opens
-(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges for `m1`, Two Bridges for `m2`) are our own
+(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`) are our own
 plain descriptions.
 
 **What a row shows.** The size and the number of seats come from the match file and its map, not from the listing. Each listed
 match is checked as the game starts it: the match file reads, its map loads, `matchplay::check` passes for the local player
 (player 0, the human at the keyboard) and some seat has a computer controller. A listing that fails any of that, or a listing file
 that does not parse (also one with a path or an extension in `match_file`, an empty name or an unknown field), is a **row that cannot be
-started**: its line says "cannot be played: <reason>", it has no Choose button, a click on its index does nothing, and a line is
-written to stderr. Nothing crashes the menu. If no row can be played, Start is greyed out and the notice line says so. A missing or
+started**: its line says "This map cannot be played" (no reason, no path: the reason names files of the player's computer and goes to the log),
+it has no Choose button, a click on its index does nothing, and a line with the reason is
+written to stderr (`a_map_that_cannot_be_played_has_no_button_and_start_is_off_when_none_can`: no `/`, `\\` or `:` in what the menu shows). Nothing crashes the menu. If no row can be played, Start is greyed out and the notice line says so. A missing or
 empty `assets/skirmish/` is an empty list ("No maps are listed").
 
 **What is chosen.** The map last chosen is saved at once (`Settings::skirmish_map`, the listing's file name without `.ron`;
@@ -148,7 +150,9 @@ before).
 
 **The picture.** Painted by the radar's own painter (`sf_ui::Minimap`, the same terrain kinds and colours as the HUD's map, no fog, no
 ore amounts), cut down by an average of the pixels under each square to at most `skirmish.preview.grid` squares on the longer side
-(`map_list::cut_down`, integer arithmetic), with the first object of each player marked as a coloured square on top. The squares
+(`map_list::cut_down`, integer arithmetic), with the first object of each player marked as a coloured square on top. Below it stands the map's name when the window is high enough for the
+panel with that line (`Layout::preview_caption`; the panel grows by one line, else the line is left out:
+`the_map_name_stands_under_the_picture_only_where_there_is_room`). The squares
 are drawn as filled rectangles whose shared edges are rounded as a pair (`menu_view::preview_square`: no gap, no overlap at any
 scale). No new image file. It is shown only where the window has `preview.min_rows` rows of room and two columns of the key list
 (`menu_view::fit`), because the panel is otherwise too narrow; there the rows keep the whole width.
@@ -157,7 +161,7 @@ scale). No new image file. It is shown only where the window has `preview.min_ro
 not all fit a page row (Previous, Next, "Page n of m") takes one more and the maps go on pages of the rest, as the key list does. The panel keeps
 its height from page to page. The first page shown is the one with the chosen map. Ten maps need at most ten pages at the smallest fit and one page from 11
 rows (`ten_maps_are_all_reachable_by_pages_at_any_height`, `ten_maps_fit_every_window_and_scale_with_a_button_for_each`).
-**Known gap (MEASURE):** like the load list, the screen cannot make the window higher than it is: at 800x480 and UI scale 2.0 the panel
+**Known gap (expected, not drawn or measured):** like the load list, the screen cannot make the window higher than it is: at 800x480 and UI scale 2.0 the panel
 (title, level, one map, page row, footer) is expected to be higher than the window; the test allows that case as the other menus' tests do (scale 2.0 below 1080 px high) and checks only
 that nothing sticks out sideways and every map is still on a page.
 
@@ -165,7 +169,7 @@ that nothing sticks out sideways and every map is still on a page.
 grid, size, minimum rows, colours), checked when it parses (`check_skirmish`) and pinned by `the_setup_screen_block_is_pinned_and_checked`.
 The one engine constants in code: the folder name `skirmish` under assets, the radar painter's oversampling factor 4 and the three-pixel minimum of a start mark.
 
-**Tests** (written, not run): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
+**Tests** (run, filtered `sf_game` lib: 314 passed; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
 appears by its listing only; sort order; a broken listing or match is a row that cannot start, nine cases; empty folder; the cut-down; the squares; the picture of each shipped map);
 `menu/tests.rs` (the screen's model, the default choice, a remembered map gone or broken, a broken row has no button, an empty list, Start only on the screen, Back and Esc, the level, ten maps by pages, the picture only where it fits);
 `menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the squares tile);
