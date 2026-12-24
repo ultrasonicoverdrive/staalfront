@@ -11,11 +11,12 @@ use sf_render::{Camera, CameraConfig, Style, glam::DVec2, zoom::CameraSettings};
 
 const STATES: [&str; 4] = ["", "_damaged", "_heavily_damaged", "_fallen"];
 
-/// The first switch size of every kind, in the order of [`STATES`].
+/// The first switch size of every kind, in the order of [`STATES`]. Trees leave level 0 at 19 px per metre of the
+/// diameter of their box, hedges at 48.
 const FIRST_SWITCH: [(&str, [f32; 4]); 4] = [
-    ("pine", [635.0, 635.0, 565.0, 485.0]),
-    ("broadleaf", [760.0, 745.0, 730.0, 565.0]),
-    ("sapling", [270.0, 265.0, 265.0, 205.0]),
+    ("pine", [254.0, 254.0, 226.0, 194.0]),
+    ("broadleaf", [304.0, 298.0, 292.0, 226.0]),
+    ("sapling", [108.0, 106.0, 106.0, 82.0]),
     ("hedge", [220.0, 220.0, 210.0, 210.0]),
 ];
 
@@ -54,10 +55,10 @@ fn px(camera: &Camera, diameter: f32, middle: f32, size: f32, down: f64) -> f32 
 }
 
 #[test]
-fn a_plant_is_on_its_second_level_at_the_start_zoom_and_on_its_finest_close_up() {
+fn a_tree_keeps_its_finest_level_at_the_start_zoom_and_a_hedge_is_on_its_second() {
     let file = pack_file();
     let hysteresis = Style::embedded().lod_settings().hysteresis;
-    let (play, close) = (camera(0.30), camera(0.12));
+    let (play, far, close) = (camera(0.30), camera(0.60), camera(0.12));
     assert_eq!(play.config().start_zoom, 0.30, "the zoom a match starts at");
     let half_fov = 0.5 * play.config().fov_y;
     for (kind, _) in FIRST_SWITCH {
@@ -67,22 +68,37 @@ fn a_plant_is_on_its_second_level_at_the_start_zoom_and_on_its_finest_close_up()
             let chain = &set.models()[0];
             let b = chain.bounds().copied().unwrap();
             let (diameter, middle) = ((b.max - b.min).length(), 0.5 * (b.max.y + b.min.y));
-            // The largest one a map places (1.15 times), at the bottom edge of the picture, coming from close up.
-            let largest = px(&play, diameter, middle, 1.15, half_fov);
-            assert_eq!(
-                chain.select(largest, Some(0), hysteresis),
-                1,
-                "{name}: {largest} px at zoom 0.30"
-            );
-            // And the one in the middle of the picture never falls to the coarsest level there.
             let mid = px(&play, diameter, middle, 1.0, 0.0);
-            assert_eq!(chain.select(mid, Some(2), hysteresis), 1, "{name}: {mid}");
+            // The largest one a map places (1.15 times), at the bottom edge of the picture.
+            let largest = px(&play, diameter, middle, 1.15, half_fov);
+            let far_px = px(&far, diameter, middle, 1.0, 0.0);
+            if kind == "hedge" {
+                assert_eq!(chain.select(mid, Some(0), hysteresis), 1, "{name}: {mid}");
+            } else {
+                assert_eq!(
+                    chain.select(mid, Some(0), hysteresis),
+                    0,
+                    "{name}: {mid} px at 0.30"
+                );
+                assert_eq!(
+                    chain.select(largest, Some(0), hysteresis),
+                    0,
+                    "{name}: {largest}"
+                );
+                assert_ne!(
+                    chain.select(far_px, Some(0), hysteresis),
+                    0,
+                    "{name}: {far_px} px at 0.60 (not the finest)"
+                );
+            }
+            // None falls to the coarsest level in the middle of the picture, at either zoom.
+            assert!(chain.select(mid, Some(2), hysteresis) < 2, "{name}: {mid}");
             // Close up the plant in the middle is the finest again, coming from far.
             let near = px(&close, diameter, middle, 1.0, 0.0);
             assert_eq!(
                 chain.select(near, Some(1), hysteresis),
                 0,
-                "{name}: {near} px at zoom 0.12"
+                "{name}: {near} px at 0.12"
             );
         }
     }

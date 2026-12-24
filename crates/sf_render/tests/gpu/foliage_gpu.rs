@@ -3,7 +3,7 @@
 //! * The loader reads `alphaMode` `MASK` + `alphaCutoff` and `COLOR_0` alpha as the sway weight, and
 //!   refuses what cannot be drawn (cutoff out of range, no texture, an opaque texture in the same part).
 //! * The cutout pipeline drops the texels under the cutoff (the background shows through), draws both
-//!   faces and lights the back face by its flipped normal.
+//!   faces and lights a leaf by the normal of its crown turned to the viewer.
 //! * The sun shadow of a leaf card has the holes of the card, and sways with it.
 //! * The wind moves a vertex by its weight (the picture agrees with `foliage::sway_offset`), a vertex
 //!   without a weight stays put, a calm wind is the still picture.
@@ -1004,5 +1004,137 @@ fn the_pictures() {
     ] {
         let img = grove(&mut r, samples, t, wind);
         image::write_png(&dir.join(name), &img).unwrap();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A tree changes level while the camera zooms
+
+/// Draws the shipped tree `name` (the file of `neutral_prop_<name>.glb`) at the zoom steps `zooms`, each on the level
+/// the model's own switch sizes give (coming from the finest, zooming out, with the shipped hysteresis), on black.
+/// Returns, per step, the level, the picture and the projected size of the tree's bounding diameter in pixels.
+fn zoom_steps(r: &mut Renderer, name: &str, zooms: &[f64]) -> Vec<(u8, Rgba8, f32)> {
+    use sf_render::glam::DVec2;
+    use sf_render::icons::IconShape;
+    use sf_render::model::EyeView;
+    use sf_render::zoom::CameraSettings;
+    use sf_render::{Camera, CameraConfig};
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
+    let file = glb::parse_pack_file(&text).unwrap();
+    let path = format!("set_v6/neutral_prop_{name}.glb");
+    let set = glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
+        .unwrap()
+        .set;
+    r.set_model_meshes(set.extra_meshes());
+    let chain = &set.models()[0];
+    let bounds = chain.bounds().copied().unwrap();
+    let (diameter, middle) = (
+        (bounds.max - bounds.min).length(),
+        0.5 * (bounds.max.y + bounds.min.y),
+    );
+    let hysteresis = Style::embedded().lod_settings().hysteresis;
+    let cfg: CameraConfig = CameraSettings::embedded().camera_config(DVec2::new(448.0, 448.0));
+    let mut camera = Camera::new(cfg, 1920, 1080);
+    camera.set_focus(DVec2::new(224.0, 224.0));
+    r.set_lighting(Lighting::default());
+    let mut level = 0u8;
+    let mut out = Vec::new();
+    for &zoom in zooms {
+        camera.set_zoom(zoom);
+        let height = camera.eye().y - f64::from(middle);
+        let distance = height / camera.pitch().sin();
+        let view = EyeView::new(camera.eye().as_vec3(), 1080.0, camera.config().fov_y as f32);
+        let px = view.projected_px(diameter, distance as f32);
+        level = chain.select(px, Some(level), hysteresis);
+        r.set_view_proj(camera.view_proj());
+        r.set_mesh_instances(
+            chain.level(level).mesh,
+            &[Instance {
+                model: Mat4::from_translation(Vec3::new(224.0, 0.0, 224.0)).to_cols_array_2d(),
+                color: [1.0; 4],
+            }],
+        );
+        let img = r.render_to_image().unwrap();
+        // Only the level drawn this step has an instance.
+        r.set_mesh_instances(chain.level(level).mesh, &[]);
+        out.push((level, img, px));
+    }
+    out
+}
+
+/// The share of the tree's projected disc that is covered, and the mean colour of what covers it.
+fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
+    let (mut n, mut sum) = (0u64, [0u64; 3]);
+    for p in img.pixels.chunks_exact(4) {
+        if p[..3].iter().any(|&c| c > 6) {
+            n += 1;
+            for i in 0..3 {
+                sum[i] += u64::from(p[i]);
+            }
+        }
+    }
+    let mean = sum.map(|s| s as f32 / n.max(1) as f32);
+    (n as f32 / (px * px), mean)
+}
+
+/// Six steps of zoom round the zoom at which a tree changes level: how much the crown's mean colour (per channel, of
+/// 255) and its cover (share of the projected disc of the tree) differ between two steps. Pictures with
+/// `SF_SAVE_SHOTS`, as a strip. Measured (software adapter): across the change the oak's mean colour moves 3.7 and
+/// its cover 0.005, the pine's 1.5 and 0.004; between steps on one level at most 0.1 and 0.003. The limits are 5 and 0.01.
+#[test]
+fn a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover() {
+    let mut r = renderer_of(1920, 1080);
+    r.set_msaa(4);
+    for (name, colour_jump, cover_jump) in [("broadleaf", 5.0, 0.01), ("pine", 5.0, 0.01)] {
+        // Where the level changes: the first of the fine steps of 0.005 on level 1.
+        let scan: Vec<f64> = (0..=60).map(|i| 0.30 + f64::from(i) * 0.005).collect();
+        let at = zoom_steps(&mut r, name, &scan);
+        let change = at.iter().position(|s| s.0 == 1).expect("a level change");
+        assert!(change > 0, "{name}: on level 1 already at zoom 0.30");
+        let z = scan[change];
+        let zooms: Vec<f64> = [-0.075, -0.045, -0.015, 0.015, 0.045, 0.075]
+            .iter()
+            .map(|d| z + d)
+            .collect();
+        let steps = zoom_steps(&mut r, name, &zooms);
+        assert_eq!(
+            steps.iter().map(|s| s.0).collect::<Vec<_>>(),
+            [0, 0, 0, 1, 1, 1],
+            "{name} z {z}"
+        );
+        let numbers: Vec<(f32, [f32; 3])> =
+            steps.iter().map(|s| crown_numbers(&s.1, s.2)).collect();
+        let mut line = format!("{name}: change at zoom {z:.3}");
+        let (mut worst_colour, mut worst_cover) = (0.0f32, 0.0f32);
+        for pair in numbers.windows(2) {
+            let colour = (0..3)
+                .map(|i| (pair[0].1[i] - pair[1].1[i]).abs())
+                .fold(0.0, f32::max);
+            let cover = (pair[0].0 - pair[1].0).abs();
+            line += &format!(" | d colour {colour:.1} d cover {cover:.3}");
+            worst_colour = worst_colour.max(colour);
+            worst_cover = worst_cover.max(cover);
+        }
+        println!("{line}");
+        if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+            // A strip of the six steps, each cut to 360 x 360 round the middle of what is drawn.
+            let (w, h) = (360usize, 360usize);
+            let mut strip = vec![0u8; w * 6 * h * 4];
+            for (k, (_, img, _)) in steps.iter().enumerate() {
+                let (x0, y0) = (960 - w / 2, 540 - h / 2 - 40);
+                for y in 0..h {
+                    let from = ((y0 + y) * 1920 + x0) * 4;
+                    let to = (y * w * 6 + k * w) * 4;
+                    strip[to..to + w * 4].copy_from_slice(&img.pixels[from..from + w * 4]);
+                }
+            }
+            let strip = Rgba8::new((w * 6) as u32, h as u32, strip);
+            let dir = PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            image::write_png(&dir.join(format!("level_change_{name}.png")), &strip).unwrap();
+        }
+        assert!(worst_colour <= colour_jump, "{name}: colour {worst_colour}");
+        assert!(worst_cover <= cover_jump, "{name}: cover {worst_cover}");
     }
 }

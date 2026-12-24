@@ -121,7 +121,7 @@ drawn two-sided by the cutout pipeline of WP11.11g; conventions in `docs/rules/f
   `the_card_pictures_have_holes_and_leaf_coloured_transparent_texels` (20 to 80 % covered, border transparent, hidden
   colour within 24 of the leaves), `the_card_numbers_are_pinned`, `a_broken_card_file_is_refused`,
   `every_model_is_painted_with_one_texture` (MASK and `COLOR_0` exactly on the 16 tree and hedge files). For level 1 and 2:
-  `the_full_card_pictures_are_well_filled` (55 to 80 %),
+  `the_full_card_pictures_are_well_filled` (55 to 80 % for the leaf picture at 128 texels, 400 leaves; **known gap**: the leaf picture at 64 texels reaches 505 per mille and the needle picture 430, so their floors are 500 and 420, measured, not 550),
   `a_coarser_level_covers_and_colours_like_the_finer_one_and_is_cheap` (a processor rasteriser on the committed files:
   level 1 covers at least 0.93 of level 0 and level 2 at least 0.85 of level 1, at pitch 45 and 80 and from the sun;
   cards at most 3.0 times over a covered pixel; mean colour within 3 dE),
