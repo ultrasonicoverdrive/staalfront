@@ -3329,10 +3329,15 @@ impl Runner {
 
     /// This frame's wear of the ground (WP11.18c2): what the snapshot shows, into the wear map of the terrain.
     fn wear_ground(&mut self) {
-        if self.terrain_splat.is_none() {
+        // Without its tiles, or on a map without terrain types, the ground shows no wear.
+        if self.terrain_splat.is_none() || self.map.terrain().is_none() {
             return;
         }
         if let Some(renderer) = &mut self.renderer {
+            if self.wear.starts_anew(&self.snap) {
+                // All at once: square by square the ground of the other sight would show for a while.
+                renderer.fill_terrain_wear(0);
+            }
             self.wear.frame(&self.snap, &mut |x, z, w, h, wear| {
                 renderer.write_terrain_wear_rect(x, z, w, h, wear);
             });

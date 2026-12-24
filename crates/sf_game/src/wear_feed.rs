@@ -3,7 +3,7 @@
 //!
 //! | What | From | Rule |
 //! |---|---|---|
-//! | Skirt | a structure's footprint (`SimSnapshot::plinths`) | trodden ground round it with a ragged rim, longest towards the nearest road or, without one, the nearest structure of the same owner |
+//! | Skirt | a structure's footprint (`SimSnapshot::plinths`) | trodden ground round it with a ragged rim: wide where units come out, at the dock and towards the road (without one: the nearest structure of the same owner), hardly any at the back, less at the corners |
 //! | Path | the structures of one owner | the shortest net that joins them, no stretch over `path.max_m`; from a refinery also to the nearest ore the player has explored |
 //! | Traffic | a unit that drives or walks | a soft disc for every `traffic.step_m`, by its movement class |
 //! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use sf_data::decal_look::Wear;
+use sf_data::decal_look::{Skirt, Wear};
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
@@ -35,6 +35,8 @@ struct Site {
     id: EntityId,
     owner: PlayerId,
     refinery: bool,
+    /// Where units come out, or harvesters unload.
+    door: Option<[f32; 2]>,
     /// Where the harvesters unload.
     dock: Option<[f32; 2]>,
     min: [f32; 2],
@@ -47,6 +49,78 @@ impl Site {
             (self.min[0] + self.max[0]) * 0.5,
             (self.min[1] + self.max[1]) * 0.5,
         ]
+    }
+}
+
+/// How far the use round a structure reaches on each of its sides, as a share of the look's reach.
+#[derive(Clone, Copy, Debug)]
+struct Rim {
+    min: [f32; 2],
+    max: [f32; 2],
+    /// Towards -x, +x, -z, +z.
+    sides: [f32; 4],
+    /// The way out of the structure, a unit vector.
+    out: Option<[f32; 2]>,
+    corner: f32,
+    slow: f32,
+    slow_m: f32,
+}
+
+impl Rim {
+    /// `out` is the way out. The side it goes through is the front and has the whole reach; the back has little and the other
+    /// two something between, by a hash of the place: whoever sees the structure sees the same ground.
+    fn new(site: &Site, s: &Skirt, out: Option<[f32; 2]>) -> Rim {
+        let (x, z) = (site.min[0] as i32, site.min[1] as i32);
+        let own = |k: i32| hash_cell(x + 31 * k + 7, z - 17 * k + 3);
+        let front = match out {
+            Some(o) if o[0].abs() >= o[1].abs() => usize::from(o[0] > 0.0),
+            Some(o) => 2 + usize::from(o[1] > 0.0),
+            None => (own(9) * 3.99) as usize,
+        };
+        let sides = std::array::from_fn(|k| {
+            let h = own(k as i32);
+            if k == front {
+                1.0
+            } else if k == front ^ 1 {
+                s.back * (0.5 + h)
+            } else {
+                s.back + (0.85 - s.back) * h
+            }
+        });
+        Rim {
+            min: site.min,
+            max: site.max,
+            sides,
+            out,
+            corner: s.corner,
+            slow: s.slow,
+            slow_m: s.slow_m,
+        }
+    }
+
+    /// How far `p` lies from the wall.
+    fn away(&self, p: [f32; 2]) -> f32 {
+        let d = self.off(p);
+        d[0].hypot(d[1])
+    }
+
+    /// The same along x and along z.
+    fn off(&self, p: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|k| (self.min[k] - p[k]).max(p[k] - self.max[k]).max(0.0))
+    }
+
+    /// The share of the reach at `p`: that of its side, less round a corner, and swelling and shrinking slowly from place to place.
+    fn share(&self, p: [f32; 2]) -> f32 {
+        let d = self.off(p);
+        let away = d[0].hypot(d[1]);
+        if away <= 0.0 {
+            return 1.0;
+        }
+        let part = d.map(|v| (v / away).powi(2));
+        let side = |k: usize| self.sides[2 * k + usize::from(p[k] > self.max[k])];
+        let of = part[0] * side(0) + part[1] * side(1);
+        let slow = value_noise(p[0] / self.slow_m + 71.0, p[1] / self.slow_m + 13.0) * 2.0 - 1.0;
+        of * (1.0 - self.corner * 4.0 * part[0] * part[1]) * (1.0 + self.slow * slow)
     }
 }
 
@@ -184,6 +258,12 @@ impl WearFeed {
         }
     }
 
+    /// Whether `snap` is another player's sight or an earlier tick (the viewer of a replay): what was worn is not known there.
+    pub fn starts_anew(&self, snap: &SimSnapshot) -> bool {
+        self.seen
+            .is_some_and(|s| s.1 != snap.watching() || s.0 > snap.tick().0)
+    }
+
     /// One frame: what `snap` shows wears the ground, once a tick, and the squares that changed go to `upload`
     /// (`x, z, width, height, wear`), at most `upload_kib` a frame.
     pub fn frame(&mut self, snap: &SimSnapshot, upload: &mut Upload) {
@@ -192,8 +272,7 @@ impl WearFeed {
         }
         let now = (snap.tick().0, snap.watching());
         if self.seen != Some(now) {
-            // Another player's sight, or an earlier tick (the viewer of a replay): what was worn is not known there.
-            if self.seen.is_some_and(|s| s.1 != now.1 || s.0 > now.0) {
+            if self.starts_anew(snap) {
                 self.resend();
                 self.wear.fill(0.0);
                 self.forget();
@@ -219,14 +298,17 @@ impl WearFeed {
             if self.known.insert(key(v.id)) {
                 let min = [at.x as f32, at.y as f32].map(|c| c * METRES_PER_CELL);
                 let refinery = v.has_stats && self.refineries.contains(&v.kind.0);
-                let dock = refinery.then(|| crate::rally::exit_cell_centre(snap, v.id));
+                let door = v
+                    .has_stats
+                    .then(|| crate::rally::exit_cell_centre(snap, v.id))
+                    .flatten()
+                    .map(|(x, y)| [x, y].map(|c| c * METRES_PER_CELL));
                 fresh.push(Site {
                     id: v.id,
                     owner: v.owner,
                     refinery,
-                    dock: dock
-                        .flatten()
-                        .map(|(x, y)| [x, y].map(|c| c * METRES_PER_CELL)),
+                    door,
+                    dock: door.filter(|_| refinery),
                     min,
                     max: [
                         min[0] + f32::from(w) * METRES_PER_CELL,
@@ -249,8 +331,9 @@ impl WearFeed {
             .collect();
         for i in first..self.sites.len() {
             let site = self.sites[i];
-            self.skirt(&site, &standing);
-            self.mud_round(&site);
+            let rim = Rim::new(&site, &self.look.skirt, self.way_out(&site, &standing));
+            self.skirt(&rim);
+            self.mud_round(&site, &rim);
             if site.refinery {
                 self.path_to_ore(&site, snap);
             }
@@ -269,11 +352,11 @@ impl WearFeed {
         }
     }
 
-    /// Trodden ground round a structure.
-    fn skirt(&mut self, site: &Site, standing: &[Site]) {
-        let (s, cap) = (self.look.skirt, self.look.cap);
+    /// The way out of a structure, a unit vector: through its door, else to the nearest road, else to the nearest structure of
+    /// the same owner.
+    fn way_out(&self, site: &Site, standing: &[Site]) -> Option<[f32; 2]> {
+        let s = self.look.skirt;
         let mid = site.middle();
-        // The way out: to the nearest road, else to the nearest structure of the same owner.
         let road = self
             .roads
             .iter()
@@ -287,24 +370,29 @@ impl WearFeed {
                 .map(Site::middle)
                 .min_by(|a, b| apart(*a, mid).total_cmp(&apart(*b, mid)))
         };
-        let out = road.or_else(other).map(|to| {
+        site.door.or(road).or_else(other).map(|to| {
             let d = apart(to, mid).max(0.01);
             [(to[0] - mid[0]) / d, (to[1] - mid[1]) / d]
-        });
-        let reach = s.reach_m + s.noise_m + s.exit_m;
+        })
+    }
+
+    /// Trodden ground round a structure.
+    fn skirt(&mut self, rim: &Rim) {
+        let (s, cap) = (self.look.skirt, self.look.cap);
+        let mid = [0, 1].map(|k| (rim.min[k] + rim.max[k]) * 0.5);
+        let reach = (s.reach_m + s.noise_m) * (1.0 + s.slow) + s.exit_m;
         self.each(
-            [site.min[0] - reach, site.min[1] - reach],
-            [site.max[0] + reach, site.max[1] + reach],
+            [rim.min[0] - reach, rim.min[1] - reach],
+            [rim.max[0] + reach, rim.max[1] + reach],
             |p| {
-                let d = [0, 1].map(|k| (site.min[k] - p[k]).max(p[k] - site.max[k]).max(0.0));
-                let away = d[0].hypot(d[1]);
-                let tongue = out.map_or(0.0, |o| {
+                let tongue = rim.out.map_or(0.0, |o| {
                     let to = [p[0] - mid[0], p[1] - mid[1]];
                     let along = (to[0] * o[0] + to[1] * o[1]) / to[0].hypot(to[1]).max(0.01);
                     along.max(0.0).powi(6) * s.exit_m
                 });
                 let ragged = value_noise(p[0] / 2.6 + 11.0, p[1] / 2.6 + 5.0) * s.noise_m;
-                (s.wear * (1.0 - away / (s.reach_m + ragged + tongue))).min(cap)
+                let far = ((s.reach_m + ragged) * rim.share(p) + tongue).max(0.3);
+                (s.wear * (1.0 - rim.away(p) / far)).min(cap)
             },
         );
     }
@@ -325,8 +413,8 @@ impl WearFeed {
         look.cap + (m.cap - look.cap) * ((wet - m.from) / m.soft).clamp(0.0, 1.0)
     }
 
-    /// Mud against the walls of a structure and at its dock.
-    fn mud_round(&mut self, site: &Site) {
+    /// Mud against the walls of a structure, where they are walked past, and at its dock.
+    fn mud_round(&mut self, site: &Site, rim: &Rim) {
         let look = self.look;
         let m = look.mud;
         let r = m.wall_m;
@@ -334,9 +422,8 @@ impl WearFeed {
             [site.min[0] - r, site.min[1] - r],
             [site.max[0] + r, site.max[1] + r],
             |p| {
-                let d = [0, 1].map(|k| (site.min[k] - p[k]).max(p[k] - site.max[k]).max(0.0));
                 let ragged = 0.4 + value_noise(p[0] / 2.6 + 11.0, p[1] / 2.6 + 5.0);
-                if d[0].hypot(d[1]) <= r * ragged.min(1.0) {
+                if rim.away(p) <= r * ragged.min(1.0) * rim.share(p).min(1.0) {
                     Self::heaviest(&look, p)
                 } else {
                     0.0

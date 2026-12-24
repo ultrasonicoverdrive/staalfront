@@ -119,7 +119,7 @@ fn only_the_heaviest_use_makes_mud() {
     let mut f = feed(&map);
     step(&mut f, &snapshot(1, &[("barracks", 0, 20, 20, (3, 3))]));
     let near = mud(&f, 78..94, 78..94) - mud(&f, 80..92, 80..92);
-    assert!((14..=96).contains(&near), "{near} of 112");
+    assert!((6..=96).contains(&near), "{near} of 112");
     assert_eq!(mud(&f, 0..192, 0..192), mud(&f, 78..94, 78..94), "far off");
 }
 
@@ -207,6 +207,7 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
         let first = frame(&mut f, &sight(5, &mine, 0));
         assert!(first[0] > 0 && first[1] == 0, "{first:?}");
         // The same tick, held, seen by the other; or the same player at an earlier tick.
+        assert!(!f.starts_anew(&sight(6, &mine, 0)) && f.starts_anew(&sight(tick, &theirs, player)));
         let then = frame(&mut f, &sight(tick, &theirs, player));
         assert!(then[0] == 0 && then[1] > 0, "{tick} {player}: {then:?}");
     }
@@ -266,6 +267,7 @@ fn the_paths_are_the_shortest_net() {
         id: EntityId::new(x as u32, 0),
         owner: PlayerId(0),
         refinery: false,
+        door: None,
         dock: None,
         min: [x, 0.0],
         max: [x, 0.0],
@@ -302,10 +304,56 @@ fn a_skirt_is_ragged_and_reaches_for_the_road() {
             .take_while(|&d| f.at(if right { 92 + d } else { 79 - d }, z) > 0.02)
             .count()
     };
-    let left: Vec<usize> = (81..91).map(|z| reach(z, false)).collect();
-    let (lo, hi) = (left.iter().min().unwrap(), left.iter().max().unwrap());
-    assert!(*lo >= 2 && *hi <= 6 && hi > lo, "{left:?}");
-    assert!(reach(86, true) >= hi + 2, "{} of {hi}", reach(86, true));
+    let row = |right: bool| -> Vec<usize> { (81..91).map(|z| reach(z, right)).collect() };
+    let (left, right) = (row(false), row(true));
+    let (lo, hi) = (right.iter().min().unwrap(), right.iter().max().unwrap());
+    assert!(*lo >= 3 && *hi <= 13 && hi > lo, "{right:?}");
+    // The back of it is hardly trodden.
+    let back = left.iter().max().unwrap();
+    assert!(*back <= 3 && hi >= &(back + 4), "{left:?}, {right:?}");
+}
+
+/// WP11.18c4: no even ring. Over many structures without a road the sides differ widely, a corner is less trodden than the
+/// middle of a side, and the same place gives the same ground again.
+#[test]
+fn a_skirt_is_wide_in_front_and_thin_at_the_back() {
+    let map = map(|_, _| false);
+    let s = look().skirt;
+    let (mut ratio, mut corner, mut side) = (Vec::new(), 0.0, 0.0);
+    for i in 0..36i32 {
+        let base = [("barracks", 0, 3 + i % 6 * 7, 3 + i / 6 * 7, (3, 3))];
+        let mut f = feed(&map);
+        step(&mut f, &snapshot(1, &base));
+        let mut again = feed(&map);
+        step(&mut again, &snapshot(1, &base));
+        assert!(f.wear == again.wear);
+        // The mean width of the skirt beside each wall, in metres.
+        let lo = [base[0].2, base[0].3].map(|c| c as u32 * 4);
+        let sum = |x: std::ops::Range<u32>, z: std::ops::Range<u32>| {
+            z.flat_map(|z| x.clone().map(move |x| (x, z)))
+                .filter(|&(x, z)| f.at(x, z) > 0.02)
+                .count() as f32
+        };
+        let ([x, z], out) = (lo, 9);
+        let widths = [
+            sum(x - out..x, z..z + 12),
+            sum(x + 12..x + 12 + out, z..z + 12),
+            sum(x..x + 12, z - out..z),
+            sum(x..x + 12, z + 12..z + 12 + out),
+        ]
+        .map(|n| n / 12.0);
+        let most = widths.into_iter().fold(0.0, f32::max);
+        let least = widths.into_iter().fold(f32::MAX, f32::min);
+        assert!((1.5..=8.5).contains(&most), "{widths:?}");
+        ratio.push(most / least.max(0.25));
+        // The corners: the trodden part of the quarter discs of the look's reach round them.
+        let r = s.reach_m as u32;
+        corner += sum(x - r..x, z - r..z) + sum(x + 12..x + 12 + r, z + 12..z + 12 + r);
+        side += sum(x - r..x, z + 4..z + 4 + r) + sum(x + 12..x + 12 + r, z + 4..z + 4 + r);
+    }
+    ratio.sort_by(f32::total_cmp);
+    assert!(ratio[18] >= 2.5, "the sides are alike: {ratio:?}");
+    assert!(corner <= 0.5 * side, "corners {corner}, sides {side}");
 }
 
 /// Fog: a structure and a tank of the enemy that the player does not see wear nothing, the player's own do.

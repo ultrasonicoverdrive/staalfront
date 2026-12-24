@@ -73,6 +73,13 @@ pub struct Skirt {
     pub noise_m: f32,
     pub exit_m: f32,
     pub road_m: f32,
+    /// The share of that reach at the back, about; the front, where the way out goes, has all of it.
+    pub back: f32,
+    /// How much of it is gone round a corner.
+    pub corner: f32,
+    /// How much it swells and shrinks from place to place, and over how many metres.
+    pub slow: f32,
+    pub slow_m: f32,
 }
 
 /// Paths between the structures of one owner and from a refinery to its ore.
@@ -233,6 +240,10 @@ impl DecalLook {
         range("wear.skirt.noise_m", w.skirt.noise_m, 0.0, 16.0)?;
         range("wear.skirt.exit_m", w.skirt.exit_m, 0.0, 16.0)?;
         range("wear.skirt.road_m", w.skirt.road_m, 0.0, 128.0)?;
+        range("wear.skirt.back", w.skirt.back, 0.0, 0.85)?;
+        range("wear.skirt.corner", w.skirt.corner, 0.0, 1.0)?;
+        range("wear.skirt.slow", w.skirt.slow, 0.0, 1.0)?;
+        range("wear.skirt.slow_m", w.skirt.slow_m, 2.0, 64.0)?;
         range("wear.path.wear", w.path.wear, 0.0, 1.0)?;
         range("wear.path.width_m", w.path.width_m, 0.5, 16.0)?;
         range("wear.path.bend_m", w.path.bend_m, 0.0, 8.0)?;
@@ -335,10 +346,14 @@ mod tests {
                 cap: 0.42,
                 skirt: Skirt {
                     wear: 0.42,
-                    reach_m: 3.0,
+                    reach_m: 3.8,
                     noise_m: 2.0,
-                    exit_m: 6.0,
-                    road_m: 24.0
+                    exit_m: 5.0,
+                    road_m: 24.0,
+                    back: 0.22,
+                    corner: 0.55,
+                    slow: 0.45,
+                    slow_m: 9.0
                 },
                 path: Path {
                     wear: 0.30,
@@ -455,10 +470,14 @@ mod tests {
             ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
-            ("reach_m: 3.0", "reach_m: 0.0", "wear.skirt.reach_m"),
+            ("reach_m: 3.8", "reach_m: 0.0", "wear.skirt.reach_m"),
             ("noise_m: 2.0", "noise_m: -1.0", "wear.skirt.noise_m"),
-            ("exit_m: 6.0", "exit_m: 17.0", "wear.skirt.exit_m"),
+            ("exit_m: 5.0", "exit_m: 17.0", "wear.skirt.exit_m"),
             ("road_m: 24.0", "road_m: -1.0", "wear.skirt.road_m"),
+            ("back: 0.22", "back: 0.9", "wear.skirt.back"),
+            ("corner: 0.55", "corner: 1.1", "wear.skirt.corner"),
+            ("slow: 0.45", "slow: 1.1", "wear.skirt.slow"),
+            ("slow_m: 9.0", "slow_m: 1.0", "wear.skirt.slow_m"),
             ("path: (wear: 0.30", "path: (wear: 1.1", "wear.path.wear"),
             ("width_m: 2.5", "width_m: 0.0", "wear.path.width_m"),
             ("bend_m: 1.5", "bend_m: 9.0", "wear.path.bend_m"),

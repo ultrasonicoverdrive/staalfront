@@ -200,5 +200,6 @@ fn use_keeps_the_ground_what_it_is() {
     // type moves by itself, and at most what the patches of open ground do (18, `the_terrain_types_tell_each_other_apart`).
     assert!(de(mean, mean_used) <= 6.0);
     assert!(moved[moved.len() - 1] <= 18.0);
+    assert!(far(&after) <= 18.0, "a window lies {:.1} from open ground", far(&after));
     assert!(mud > 0 && most <= 32);
 }
