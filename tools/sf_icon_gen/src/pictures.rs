@@ -1132,8 +1132,8 @@ pub fn generate(
         let (w, h) = render_size(r);
         Renderer::headless(w, h, adapter).map_err(|e| e.to_string())
     };
-    let (mut renderer, mut upright_renderer) = (screen(&recipe)?, screen(&upright)?);
-    println!("adapter: {}", renderer.adapter_summary());
+    // One headless renderer exists at a time (`HeadlessSlot`): the card's is dropped before the portrait's is made.
+    println!("adapter: {}", screen(&recipe)?.adapter_summary());
     let mut out = Vec::new();
     for w in p::wanted(&defs) {
         if only.is_some_and(|o| !o.split(',').any(|o| o == w.file)) {
@@ -1160,11 +1160,11 @@ pub fn generate(
             None => None,
         };
         let cut = recipe.portrait_cut(&w.role, w.category);
-        for (r, renderer, cut) in [
-            (&recipe, &mut renderer, Cut::Nothing),
-            (&upright, &mut upright_renderer, cut),
-        ] {
-            let drawn = draw(renderer, &model, r, lighting).map_err(|e| e.to_string())?;
+        for (r, cut) in [(&recipe, Cut::Nothing), (&upright, cut)] {
+            let drawn = {
+                let mut renderer = screen(r)?;
+                draw(&mut renderer, &model, r, lighting).map_err(|e| e.to_string())?
+            };
             let top = r.crop_pct(&w.role, w.category);
             for &(sw, sh) in &r.sizes {
                 let size = (u32::from(sw), u32::from(sh));
