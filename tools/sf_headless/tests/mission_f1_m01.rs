@@ -18,7 +18,7 @@ use common::saves::{
 };
 use common::{TempDir, scenario_path};
 use sf_data::map::Map;
-use sf_data::mission::{Goal, MissionDef, Team, TeamOrder};
+use sf_data::mission::{Action, Event, Goal, MissionDef, Team, TeamOrder};
 use sf_data::movement::MovementCosts;
 use sf_data::props::{Blocks, PropDefs, PropsFile};
 use sf_data::units::BuildingFunction;
@@ -522,6 +522,27 @@ fn the_numbers_of_the_mission_are_those_of_the_document() {
     assert!(player.goals.victory.is_empty());
     assert!(enemy.goals.defeat.is_empty());
     assert_eq!(enemy.goals.victory, [Goal::LastInMatch]);
+}
+
+/// Everybody of the camp is counted, and by one trigger only: the win cannot come with one of them alive.
+#[test]
+fn each_of_the_camp_is_counted_once() {
+    let mut counted: Vec<String> = mission()
+        .triggers
+        .into_iter()
+        .filter(|t| {
+            let add = |a: &Action| matches!(a, Action::AddVariable { variable, amount: 1 } if variable == "camp_dead");
+            t.actions.iter().any(add)
+        })
+        .map(|t| match &t.events[..] {
+            [Event::Destroyed { object }] => object.clone(),
+            other => panic!("{}: {other:?}", t.name),
+        })
+        .collect();
+    counted.sort();
+    let mut camp: Vec<String> = (1..=CAMP).map(|i| format!("camp_{i}")).collect();
+    camp.sort();
+    assert_eq!(counted, camp);
 }
 
 /// The rows of the message table of the document: id, speaker, text.
@@ -1114,6 +1135,21 @@ fn a_player_who_beat_camp_and_patrol_is_not_left_in_silence() {
     assert_eq!(p.when(ANOTHER).len(), 1);
 }
 
+/// The camp falls last of all: the mission is won in that tick, and no reminder of the wait comes after MSG_07 to
+/// take its place on the result screen.
+#[test]
+fn the_last_word_of_a_win_by_the_camp_is_the_missions_own() {
+    const TAKEN: u64 = RAID_COMES + 200;
+    let mut p = Play::with_triggers(&camp_falls_at(TAKEN));
+    p.build_base_until(PATROL_COMES + 300);
+    falls(&mut p, 0);
+    p.run(RAID_COMES + 10 - p.g.world.tick().0);
+    falls(&mut p, 1);
+    p.run(TAKEN + 10 - p.g.world.tick().0);
+    assert_eq!((p.verdict(), p.heard(HOLD)), (Some(Verdict::Won(P0)), 0));
+    assert!(p.said.last().unwrap().1.starts_with(CLEAR), "{:?}", p.said);
+}
+
 /// Camp and both groups beaten without a base: no win, and objective A comes back every three and a half minutes to
 /// say why. The reminder of the wait stays away: it would not be true. With the base built the mission is won.
 #[test]
@@ -1480,10 +1516,10 @@ fn a_standing_barracks_keeps_the_mission_going() {
 // --- The pinned game ----------------------------------------------------------------------------------------
 
 /// The tick `f1_m01_win` is won in, and the player's losses on the way.
-const WON: u64 = 12_955;
-const LOST: u32 = 16;
+const WON: u64 = 12_594;
+const LOST: u32 = 14;
 /// The tick `f1_m01_idle` is lost in.
-const IDLE_LOST: u64 = 11_694;
+const IDLE_LOST: u64 = 11_774;
 
 fn pinned_scenario(name: &str) -> Scenario {
     Scenario::load(&scenario_path(&format!("{name}.ron"))).unwrap()

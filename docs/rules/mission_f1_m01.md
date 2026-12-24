@@ -139,13 +139,18 @@ five seconds, so a human is slower and loses more.
 
 | player | what he does | end | his losses |
 |---|---|---|---|
-| ordinary (`f1_m01_win`) | plant, barracks, refinery; up to 40 riflemen; holds the base against the patrol (down at 7:44), takes the camp (down at 9:08), beats the group of 10:00 | wins at tick 12955, 10:47 | 16 |
-| no refinery | the same without income | wins at 11:06 | 23 |
-| one early group | 20 or 27 riflemen, all at once at the camp (down before 3:00), then the patrol | loses to the group of 10:00, about 14:40 | all 30 |
-| twenty early, with a refinery | attacks before the patrol comes | loses at 12:58 | 36 |
-| careless | everybody runs to the camp alone, nobody at home | loses at 10:19 | all 30 |
-| nobody (`f1_m01_idle`) | nothing | loses at tick 11694, 9:45 | all 5 |
+| ordinary (`f1_m01_win`) | plant, barracks, refinery; up to 40 riflemen; holds the base against the patrol (down at 7:42), takes the camp (down at 9:01), beats the group of 10:00 | wins at tick 12594, 10:29 | 14 |
+| no refinery | the same without income | wins at 10:36 | 12 |
+| one early group | 20 or 27 riflemen, all at once at the camp (down before 3:00), then the patrol, then the group of 10:00 | wins at 10:24 and 10:21 | 14 and 10 |
+| twenty early, with a refinery | attacks before the patrol comes (camp down at 5:02) | wins at 13:07 | 31 |
+| careless | everybody runs to the camp alone, nobody at home | loses at 10:24 | all 30 |
+| nobody (`f1_m01_idle`) | nothing | loses at tick 11774, 9:48 | all 5 |
 
-Only the first and the last row are pinned; the others were measured on 24-12-2026, and the tests hold who wins. Against
-the patrol alone five riflemen kept at the base, with the fallen replaced, are enough (15 losses); twelve lose four.
-Against the group of 10:00 riflemen at the base alone are not enough: a player needs an income or a good squad left.
+The ticks of the first and the last row are pinned. Of the other rows the tests hold **who wins**, that the early groups
+do not win before the group of 10:00 has fallen, and nothing else; their times and losses were measured on 24-12-2026.
+Against the patrol alone five riflemen kept at the base, with the fallen replaced, are enough (15 losses); twelve lose
+four (measured once, no test).
+
+**Known limits.** A reminder that comes in the last two seconds before a defeat without MSG_08 is the closing line of the
+result screen. No trigger condition says "the mission is being lost", so it is left to the package with the list of
+objectives.
