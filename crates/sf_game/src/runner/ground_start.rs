@@ -56,8 +56,8 @@ pub(super) struct Start {
     pub(super) error: Option<String>,
     /// Which first frames the trace has told: the menu, the scene behind it, the match.
     told: [bool; 3],
-    /// The ground, being made on its thread ([`Step::Ground`]).
-    pub(super) ground: Option<JoinHandle<sf_render::MadeGround>>,
+    /// The ground and the mip chains of the models, being made on their threads ([`Step::Ground`]).
+    pub(super) ground: Option<JoinHandle<(sf_render::MadeGround, sf_render::ModelMips)>>,
     /// The sound, being opened on its thread.
     pub(super) sound: Option<JoinHandle<Sound>>,
 }

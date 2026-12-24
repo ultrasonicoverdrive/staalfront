@@ -13,7 +13,7 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 use crate::detail::DetailTexture;
-use crate::texture::BaseTexture;
+use crate::texture::{BaseTexture, MipLevel};
 
 /// Format of every base-colour texture: sRGB, so sampling returns linear light.
 pub const BASE_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -52,6 +52,8 @@ pub(crate) struct Materials {
     /// The 1x1 stand-in detail image every material without one binds (its size is how the shader
     /// tells), made once.
     none_view: wgpu::TextureView,
+    /// Chains made ahead for the meshes that come next ([`crate::Renderer::set_model_mips`]).
+    pub ahead: ModelMips,
     /// Whether detail images are uploaded (`SurfaceLook::enabled` when the models load); off, every
     /// material binds the stand-in and the VRAM is not spent.
     detail_enabled: bool,
@@ -106,6 +108,7 @@ impl Materials {
             cache: BTreeMap::new(),
             none_view,
             detail_enabled: true,
+            ahead: ModelMips::default(),
             stats: TextureStats::default(),
             white_stats: TextureStats::default(),
             zero_uvs: zero_buffer(device, 1),
@@ -160,7 +163,9 @@ impl Materials {
         }
         let uploaded = detail.map(|d| upload_detail(device, queue, d));
         let view = uploaded.as_ref().map_or(&self.none_view, |(v, _)| v);
-        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, texture, view);
+        let chain = self.ahead.take(texture);
+        let chain = chain.unwrap_or_else(|| texture.mip_chain());
+        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, &chain, view);
         let at = self.groups.len();
         self.groups.push(group);
         same.push((texture.clone(), detail.cloned(), at));
@@ -182,6 +187,33 @@ impl Materials {
 
     pub fn stats(&self) -> TextureStats {
         self.stats
+    }
+}
+
+/// The mip chains of the base textures of a model set, made ahead on any thread (WP11.11t): the ones of the game take a
+/// second. A texture that is not among them gets its chain when it is uploaded.
+#[derive(Default)]
+pub struct ModelMips(Vec<(Arc<BaseTexture>, Vec<MipLevel>)>);
+
+impl ModelMips {
+    /// The chain of every texture of `meshes`, once each.
+    pub fn of(meshes: &[Arc<crate::mesh::MeshData>]) -> Self {
+        let _lap = crate::gpu::Lap::new("mips of the models");
+        let mut mips = Self::default();
+        for texture in meshes.iter().filter_map(|m| m.texture.as_ref()) {
+            if mips.find(texture).is_none() {
+                mips.0.push((texture.clone(), texture.mip_chain()));
+            }
+        }
+        mips
+    }
+
+    fn find(&self, texture: &Arc<BaseTexture>) -> Option<usize> {
+        self.0.iter().position(|(t, _)| t == texture)
+    }
+
+    fn take(&mut self, texture: &Arc<BaseTexture>) -> Option<Vec<MipLevel>> {
+        self.find(texture).map(|at| self.0.swap_remove(at).1)
     }
 }
 
@@ -216,21 +248,20 @@ fn zero_buffer(device: &wgpu::Device, vertices: usize) -> wgpu::Buffer {
 }
 
 /// Create the texture with its full mip chain (built on the CPU in linear
-/// light, [`BaseTexture::mip_chain`]) and its bind group.
+/// light, [`BaseTexture::mip_chain`], level 0 first) and its bind group.
 fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
-    texture: &BaseTexture,
+    chain: &[MipLevel],
     detail: &wgpu::TextureView,
 ) -> (wgpu::BindGroup, u32) {
-    let chain = texture.mip_chain();
     let gpu = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("base colour"),
         size: wgpu::Extent3d {
-            width: texture.width(),
-            height: texture.height(),
+            width: chain[0].width,
+            height: chain[0].height,
             depth_or_array_layers: 1,
         },
         mip_level_count: chain.len() as u32,
@@ -334,6 +365,30 @@ fn upload_detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each image once, its own chain, given out once.
+    #[test]
+    fn the_chains_made_ahead_are_those_of_the_textures() {
+        let image = |v: u8| Arc::new(BaseTexture::from_rgba(4, 2, vec![v; 32]).unwrap());
+        let mesh = |texture: Option<Arc<BaseTexture>>| {
+            Arc::new(crate::mesh::MeshData {
+                texture,
+                ..Default::default()
+            })
+        };
+        let (a, b) = (image(10), image(200));
+        let meshes = [
+            mesh(Some(a.clone())),
+            mesh(None),
+            mesh(Some(b.clone())),
+            mesh(Some(a.clone())),
+        ];
+        let mut mips = ModelMips::of(&meshes);
+        assert_eq!(mips.0.len(), 2);
+        assert_eq!(mips.take(&b), Some(b.mip_chain()));
+        assert_eq!(mips.take(&a), Some(a.mip_chain()));
+        assert_eq!(mips.take(&a), None);
+    }
 
     #[test]
     fn the_sampler_repeats_filters_trilinearly_and_anisotropically() {

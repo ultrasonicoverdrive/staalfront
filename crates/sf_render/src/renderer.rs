@@ -2151,12 +2151,19 @@ impl Renderer {
             }
             self.meshes.push(gpu);
         }
+        // Those of another model set would only take room.
+        self.materials.ahead = crate::ModelMips::default();
         self.dynamic.truncate(BUILTIN_MESHES);
         self.dynamic
             .resize_with(self.meshes.len(), DynamicInstances::default);
         self.dynamic_anim.truncate(BUILTIN_MESHES);
         self.dynamic_anim
             .resize_with(self.meshes.len(), DynamicInstances::default);
+    }
+
+    /// The mip chains of the models that the next [`Renderer::set_model_meshes`] uploads, made ahead (WP11.11t).
+    pub fn set_model_mips(&mut self, mips: crate::ModelMips) {
+        self.materials.ahead = mips;
     }
 
     /// The base-colour textures on the GPU (WP11.7b): how many, how many were

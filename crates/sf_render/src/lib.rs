@@ -75,7 +75,7 @@ pub mod image;
 pub mod instancing;
 pub mod lod;
 mod material_gpu;
-pub use material_gpu::TextureStats;
+pub use material_gpu::{ModelMips, TextureStats};
 pub mod mesh;
 pub mod model;
 pub mod overlay;

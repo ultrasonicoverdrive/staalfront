@@ -1600,20 +1600,24 @@ impl Runner {
     }
 
     /// Starts making the ground of the map on a thread (WP11.11t), from the photo tiles, the splat and the tufts the options
-    /// ask for ([`terrain_sets`]). A set that fails to load is reported there and the generated look stays.
+    /// ask for ([`terrain_sets`]), and beside it the mip chains of the scene's models. A set that fails to load is reported
+    /// there and the generated look stays.
     fn ground_job(
         &self,
         renderer: &sf_render::renderer::Renderer,
-    ) -> std::thread::JoinHandle<sf_render::MadeGround> {
+    ) -> std::thread::JoinHandle<(sf_render::MadeGround, sf_render::ModelMips)> {
         let mut job = renderer.ground_job();
         let (map, options) = (self.map.clone(), self.options.clone());
+        let meshes = self.instancer.models().extra_meshes().to_vec();
+        let mips = boot::job("sf_game mips", move || sf_render::ModelMips::of(&meshes));
         boot::job("sf_game ground", move || {
             let began = Instant::now();
             let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
             let s = &mut job.sources;
             (s.photo, s.splat, s.tufts) = terrain_sets(&options, &root);
             lap("the tiles of the ground read", began);
-            job.make(&map, &sf_render::TerrainConfig::embedded())
+            let ground = job.make(&map, &sf_render::TerrainConfig::embedded());
+            (ground, boot::joined(mips))
         })
     }
 
@@ -5030,7 +5034,8 @@ impl Runner {
                     self.renderer = Some(renderer);
                     return;
                 }
-                let made = boot::joined(job);
+                let (made, mips) = boot::joined(job);
+                renderer.set_model_mips(mips);
                 self.terrain_photo = made.sources.photo.clone();
                 self.terrain_splat = made.sources.splat.clone();
                 self.terrain_tufts = made.sources.tufts.clone();
