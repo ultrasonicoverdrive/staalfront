@@ -480,7 +480,7 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   `R + G + B + A <= 255` holds strictly at every mip.
 * **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
   Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
-  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3, 1056 with the wet ground of WP11.18c2). Binding `12` is the map of the roads
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3, 1056 with the wet ground of WP11.18c2, 1248 with the deck, the shore and the ruts of WP11.18c4). Binding `12` is the map of the roads
   (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
   are copied verbatim from `scene.wgsl`.
 * **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on
@@ -493,7 +493,7 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   is mutually exclusive with `--terrain-photo` (photo wins, `splat_on = 0`). `Renderer` defaults to
   `terrain_splat: None` so existing GPU tests stay bit-identical and pay 0 CPU for j0.
 * **VRAM ledger:** on a 256 m map 22,850,196 B (22,784,660 before the second channel of the wear map): 22,369,600 for the eight tiles (each 2,796,200 with mips) and the rest for the weights and the wear; it was
-  17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. 14 B dummies when off.
+  17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. The wear map is 4 B a square metre since WP11.18c4 (the ruts), 2 before. 16 B dummies when off.
 * **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
   minimap and ore-level colours (`splat_far_mean_of_grass_areas_stays_within_bounds`), since WP11.18c1: `m1` `(87.1, 91.9, 36.3)`
