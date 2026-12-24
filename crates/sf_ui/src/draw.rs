@@ -248,7 +248,8 @@ impl DrawList {
     }
 
     /// A veil in the colour `veil` over the part of `rect` a hand has not passed yet, which turns from the
-    /// top clockwise and stands at `done` (0 to 1). `hand` is its light, `wide` pixels to a side of its edge.
+    /// top clockwise and stands at `done` (0 to 1). `hand` is the glow that fades
+    /// behind that edge, over what is done, `wide` pixels far.
     pub fn sweep(&mut self, rect: Rect, done: f32, veil: Color, hand: Color, wide: f32) {
         if rect.w <= 0.0 || rect.h <= 0.0 || done >= 1.0 {
             return;

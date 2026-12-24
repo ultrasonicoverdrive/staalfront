@@ -404,15 +404,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     if (in.mode == 5u) {
         // The veil over what is still to be built. Of the box: `shape` = how far the hand has turned (from
-        // the top, clockwise, 0 to 1) and the half width of its light; `c_edge.x` that light.
+        // the top, clockwise, 0 to 1) and how far its light reaches back over what is done; `c_edge.x` that light.
         let b = boxes[in.index];
         let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5 + vec2<f32>(1.0e-3, 0.0);
         let turn = fract(atan2(p.x, -p.y) / 6.2831853);
         let off = (turn - b.shape.x) * 6.2831853 * length(p);
         let veil = in.color.a * select(1.0, clamp(off + 0.5, 0.0, 1.0), b.shape.x > 0.0);
         let c = unpack4x8unorm(b.c_edge.x);
-        // No hand before it has begun to turn.
-        let k = c.a * clamp(b.shape.y + 0.5 - abs(off), 0.0, 1.0) * step(1.0e-4, b.shape.x);
+        // A glow that fades behind the edge: none at the middle and at the top, where it would end in a line.
+        let wide = max(b.shape.y, 1.0);
+        let back = clamp(1.0 + min(off, 0.0) / wide, 0.0, 1.0);
+        let from_top = clamp(turn * 6.2831853 * length(p) / wide, 0.0, 1.0);
+        let k = c.a * back * back * from_top * clamp(length(p) / (2.0 * wide), 0.0, 1.0) * (1.0 - clamp(off + 0.5, 0.0, 1.0));
         var hand = c.rgb;
         var a = vec2<f32>(veil, k);
         if (screen.srgb_target > 0.5) {

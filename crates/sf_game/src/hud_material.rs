@@ -94,15 +94,15 @@ pub struct Fittings {
     pub centre: Fitting,
 }
 
-/// The veil over what is still to be built, and the hand at its edge (WP11.17m-4).
+/// The veil over what is still to be built, and the glow at its edge (WP11.17m-4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sweep {
     pub veil: Color,
-    /// The light of the hand while it turns, and while it stands still.
+    /// The glow behind the edge while it turns, and while it stands still.
     pub hand: Color,
     pub held: Color,
-    /// Half its width, logical pixels.
+    /// How far the glow reaches back, logical pixels.
     pub hand_px: u8,
 }
 
@@ -235,8 +235,8 @@ impl HudMaterial {
         for (name, look) in m.boxes() {
             look.check(name)?;
         }
-        if m.tile_sweep.hand_px > 8 || m.tile_sweep.veil.3 == 255 {
-            return Err("tile_sweep: hand_px at most 8, a veil that shows the picture".into());
+        if m.tile_sweep.hand_px > 32 || m.tile_sweep.veil.3 == 255 {
+            return Err("tile_sweep: hand_px at most 32, a veil that shows the picture".into());
         }
         if !(50..=100).contains(&m.frame_compact_pct) {
             return Err("frame_compact_pct must be 50 to 100".into());

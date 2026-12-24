@@ -438,6 +438,7 @@ pub fn finish(
     let area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
     let mut color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
     let mask = resample(&l.mask, l.width, (x0, y0, x1, y1), width, height, area);
+    let mask = soft_mask(&mask, &color, width as usize);
     desaturate(&mut color, recipe.saturation_pct);
     rim_and_shadow(width, height, &mut color, recipe, !cropped);
     Some(Picture {
@@ -446,6 +447,35 @@ pub fn finish(
         color,
         mask,
     })
+}
+
+/// The team mask with a soft edge: each pixel the mean of its 3 x 3 (1 2 1 each way), light by coverage, so
+/// that a stripe one pixel wide stays a line when the graphics card makes the picture smaller. Never past
+/// the outline of the model in `color`.
+fn soft_mask(mask: &[u8], color: &[u8], w: usize) -> Vec<u8> {
+    let h = mask.len() / 4 / w;
+    let mut out = vec![0u8; mask.len()];
+    for i in 0..w * h {
+        let (x, y) = (i % w, i / w);
+        let (mut sum, mut light) = (0u32, [0u32; 3]);
+        for (dy, wy) in [(0usize, 1u32), (1, 2), (2, 1)] {
+            for (dx, wx) in [(0usize, 1u32), (1, 2), (2, 1)] {
+                let sy = (y + dy).saturating_sub(1).min(h - 1);
+                let sx = (x + dx).saturating_sub(1).min(w - 1);
+                let m = &mask[(sy * w + sx) * 4..][..4];
+                let share = u32::from(m[3]) * wx * wy;
+                sum += share;
+                for (l, &v) in light.iter_mut().zip(m) {
+                    *l += u32::from(v) * share;
+                }
+            }
+        }
+        for (o, l) in out[i * 4..].iter_mut().zip(light) {
+            *o = (l + sum / 2).checked_div(sum).unwrap_or(0) as u8;
+        }
+        out[i * 4 + 3] = ((sum + 8) / 16).min(u32::from(color[i * 4 + 3])) as u8;
+    }
+    out
 }
 
 /// `a` to `b` by `t` of 4096.
@@ -603,6 +633,37 @@ impl Backdrop<'_> {
         c.map(|v| v * pool / 4096 + speck * near / 4096)
     }
 
+    /// The sea `down` pixels under the waterline of a hull (over it when negative): its mirror image, which
+    /// the waves sway, and the foam against it. `calm` = how much of the hull touches the water here (0 to
+    /// 4096); `hull(up, sway)` = its colour that high over the line.
+    fn at_hull(
+        &self,
+        sea: Rgb,
+        (x, down): (i64, i64),
+        calm: i64,
+        hull: impl Fn(i64, i64) -> Option<Rgb>,
+    ) -> Rgb {
+        let k = &self.scene.hull;
+        let (reach, foam) = (i64::from(k.mirror_px), i64::from(k.foam_px));
+        let mut c = sea;
+        if (0..reach).contains(&down) {
+            let sway = spots(x, down * 4, (22, 9), self.seed ^ 0x21) * down / (2048 * 5);
+            // The sides of a hull are dark in the water: a third of their light, in the colour of the deep.
+            if let Some(m) = hull(down * 3 / 2, sway) {
+                let seen = mix(rgb(self.air.deep), m, 1100).map(|v| v / 2);
+                let t = (reach - down) * 4096 / reach;
+                c = mix(c, seen, t * i64::from(k.mirror_pct) / 100);
+            }
+        }
+        // Broken into tufts, wider in some places than in others.
+        let wide = foam * (spots(x, 0, (9, 1), self.seed ^ 0x22) + 4096) / 4096;
+        let off = if down < 0 { -down * 2 } else { down };
+        let tuft = spots(x, down, (3, 2), self.seed ^ 0x23) + 3072;
+        let t = ((wide + 1 - off) * 4096 / (wide + 1)).clamp(0, 4096) * tuft.clamp(0, 4096) / 4096;
+        let white = rgb((206, 214, 212));
+        mix(c, white, t * i64::from(k.foam_pct) / 100 * calm / 4096)
+    }
+
     /// The scene at a pixel, and how much of it is ground a shadow can lie on (0 to 4096).
     fn at(&self, x: i64, y: i64) -> (Rgb, i64) {
         let (s, a) = (self.scene, self.air);
@@ -645,6 +706,36 @@ fn soften(alpha: &[u8], width: usize, r: usize) -> Vec<u32> {
     a
 }
 
+/// Per column the row where the water begins against a hull whose lowest rows are `low`, `draft` pixels up,
+/// and how much of the hull touches it (0 to 4096). The line is a band stretched under the hull, so that it
+/// runs straight from wheel to wheel; between the wheels, and at a bow that rises steeply, nothing touches.
+fn waterline(low: &[Option<usize>], draft: i64) -> Vec<Option<(i64, i64)>> {
+    let mut band: Vec<(i64, i64)> = Vec::new();
+    for (x, y) in (0i64..)
+        .zip(low)
+        .filter_map(|(x, y)| Some((x, (*y)? as i64)))
+    {
+        while let [.., a, b] = band[..] {
+            if (b.0 - a.0) * (y - a.1) < (x - a.0) * (b.1 - a.1) {
+                break;
+            }
+            band.pop();
+        }
+        band.push((x, y));
+    }
+    let mut out = vec![None; low.len()];
+    for (a, b) in band.iter().zip(band.iter().skip(1)) {
+        let steep = (b.1 - a.1).abs() * 5 / (b.0 - a.0);
+        for x in a.0..=b.0 {
+            let row = a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0) + 1 - draft;
+            let over = low[x as usize].map_or(64, |y| row - y as i64);
+            let touch = (9 - steep).min(4 - over).clamp(0, 4) * 1024;
+            out[x as usize] = Some((row, touch));
+        }
+    }
+    out
+}
+
 /// Lays the cut-out `pic` in the scene of `faction` (WP11.17m-4): the sky, the hills, the ground or the sea,
 /// the shadow the model throws on it, the model in the light of the picture, and the whole a little sharper.
 /// `(role, file)` say which picture it is: every one has its own hills and clouds. The result has no
@@ -660,12 +751,13 @@ pub fn stage(
     let name = file.bytes().fold(0x811C_9DC5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
+    let draft = recipe.scene.draft_of(role);
     let back = Backdrop {
         w: w as i64,
         h: h as i64,
         scene: &recipe.scene,
         air: recipe.scene.air(faction),
-        sea: recipe.scene.afloat.iter().any(|r| r == role),
+        sea: draft.is_some(),
         seed: name ^ recipe.scene.seed,
     };
     let outline: Vec<u8> = pic.color.chunks_exact(4).map(|p| p[3]).collect();
@@ -690,6 +782,7 @@ pub fn stage(
         .map(|x| (0..h).rev().find(|y| outline[y * w + x] > 127))
         .map(|y| y.filter(|&y| (foot as usize - y - 1) * 100 < 45 * h))
         .collect();
+    let line = draft.map_or(Vec::new(), |d| waterline(&low, d));
     let gain = <[u8; 3]>::from(back.air.gain_pct).map(i64::from);
     let mut flat = vec![[0i64; 3]; w * h];
     for y in 0..h {
@@ -705,13 +798,30 @@ pub fn stage(
                 (0..reach).contains(&down).then(|| reach - down)
             });
             let touch = near.sum::<i64>() * 4096 / (7 * reach) * i64::from(t.contact_pct) / 100;
-            let ground = match back.sea {
-                true => ground.map(|v| v + (230 * 16 - v) * touch / 8192),
-                false => {
-                    left = left * (4096 - touch) / 4096;
-                    ground
+            let mut ground = ground;
+            let mut a = i64::from(pic.color[i * 4 + 3]);
+            if back.sea {
+                // Nothing is thrown on the sea: the hull stands in it, with foam and its mirror image.
+                left = 16 * 255 * 100;
+                if let Some((row, calm)) = line[x].filter(|_| land == 4096) {
+                    let down = y as i64 - row;
+                    let laid = back.at_hull(ground, (x as i64, down), calm, |up, sway| {
+                        let sx = (x as i64 + sway).clamp(0, w as i64 - 1) as usize;
+                        let sy = (row - 1 - up).max(0) as usize;
+                        let p = &pic.color[(sy * w + sx) * 4..][..4];
+                        (p[3] > 127).then(|| [p[0], p[1], p[2]].map(|v| i64::from(v) * 16))
+                    });
+                    // Up to the horizon the far end of a hull loses itself in the haze.
+                    let off = y as i64 * 16 - back.horizon();
+                    ground = mix(ground, laid, (off * 4096 / 400).clamp(0, 4096));
+                    if down >= 0 {
+                        a /= 5;
+                        pic.mask[i * 4 + 3] /= 5;
+                    }
                 }
-            };
+            } else {
+                left = left * (4096 - touch) / 4096;
+            }
             // From the upper left corner (0) to the lower right one (4096).
             let along = (x * 2048 / w + y * 2048 / h) as i64;
             let key = lerp(
@@ -720,7 +830,6 @@ pub fn stage(
                 along,
             );
             let lit = |v: u8, c: usize| i64::from(v) * 16 * key / 6400 * gain[c] / 100;
-            let a = i64::from(pic.color[i * 4 + 3]);
             for c in 0..3 {
                 let under = ground[c] * left / (16 * 255 * 100);
                 let model = lit(pic.color[i * 4 + c], c).min(255 * 16);

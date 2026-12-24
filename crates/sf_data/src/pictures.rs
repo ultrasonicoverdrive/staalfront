@@ -113,6 +113,18 @@ pub struct Hills {
     pub cell_px: u8,
 }
 
+/// How a vessel lies in the sea (WP11.17m-4). Heights in pixels from its waterline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hull {
+    /// The foam against it: how far it reaches and how white it is.
+    pub foam_px: u8,
+    pub foam_pct: u8,
+    /// Its mirror image in the water, dark: how far that reaches and how strong it is.
+    pub mirror_px: u8,
+    pub mirror_pct: u8,
+}
+
 /// What stands behind and under a model (WP11.17m-4). Places in percent of the picture's height or width.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,9 +148,11 @@ pub struct Scene {
     pub grain: ((u8, u8), (u8, u8)),
     /// The tracks in the ground: the levels they darken it.
     pub tracks: u8,
-    /// The roles that lie on the sea, and the levels of its waves.
-    pub afloat: Vec<String>,
+    /// The roles that lie on the sea, with how many pixels of each are under water, and the levels of its
+    /// waves.
+    pub afloat: Vec<(String, u8)>,
     pub waves: u8,
+    pub hull: Hull,
     /// The pool of light on the ground: its middle, its radii, and the brightness outside and in the middle.
     pub pool_at_pct: (u8, u8),
     pub pool_radius_pct: (u8, u8),
@@ -150,6 +164,12 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// How deep `role` lies in the sea, pixels; `None` = it stands on the ground.
+    pub fn draft_of(&self, role: &str) -> Option<i64> {
+        let of = self.afloat.iter().find(|(r, _)| r == role);
+        of.map(|(_, draft)| i64::from(*draft))
+    }
+
     /// The colours of `faction`'s scene.
     pub fn air(&self, faction: Faction) -> &Air {
         match faction {
@@ -170,8 +190,7 @@ pub struct Thrown {
     /// How far its top leans to the right, percent of the model's height.
     pub lean_pct: u8,
     pub alpha_pct: u8,
-    /// Right under the model's own lower line: how far down it is dark, pixels, and how dark. On the sea the
-    /// same line is foam.
+    /// Right under the model's own lower line: how far down it is dark, pixels, and how dark.
     pub contact_px: u8,
     pub contact_pct: u8,
 }
@@ -343,6 +362,10 @@ impl Recipe {
         let g = &r.scene;
         if !(10..=80).contains(&g.horizon_pct) || g.mist_pct > 100 || g.vignette_pct > 100 {
             return Err("scene: horizon_pct 10..=80, mist_pct and vignette_pct at most 100".into());
+        }
+        let k = &g.hull;
+        if k.foam_px == 0 || k.mirror_px == 0 || k.foam_pct > 100 || k.mirror_pct > 100 {
+            return Err("scene.hull: foam_px and mirror_px above 0, shares at most 100".into());
         }
         let radii = [g.glow_radius_pct, g.pool_radius_pct];
         if radii.iter().any(|r| r.0 == 0 || r.1 == 0) {

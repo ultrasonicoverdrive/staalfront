@@ -178,9 +178,9 @@
         line_px: 2, line: (240, 207, 134, 255),
         inset_px: 9, inset: (240, 207, 134, 90),
     ),
-    // Over what is still to be built of a tile, a hand turning from the top; the light of the hand while it
-    // turns and while it stands still.
-    tile_sweep: (veil: (10, 11, 8, 122), hand: (255, 236, 190, 200), held: (248, 171, 134, 150), hand_px: 1),
+    // Over what is still to be built of a tile, an edge turning from the top; the glow that fades behind that
+    // edge while it turns and while it stands still, and how far it reaches.
+    tile_sweep: (veil: (10, 11, 8, 122), hand: (255, 226, 170, 92), held: (248, 171, 134, 70), hand_px: 14),
     // Behind the word on the structure that is chosen to be placed.
     tile_place: (
         radius_px: 2,

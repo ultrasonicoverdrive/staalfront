@@ -16,6 +16,8 @@ fn drawn() -> Drawn {
         on_white: vec![255; (W * H * 4) as usize],
         team_white: vec![0; (W * H * 4) as usize],
         team_black: vec![0; (W * H * 4) as usize],
+        back: vec![0; (W * H * 4) as usize],
+        back_white: vec![0; (W * H * 4) as usize],
     };
     for y in 10..40 {
         for x in 20..60 {
@@ -189,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (3, "12669f4b0ee7b990");
+const SOURCE_PIN: (u32, &str) = (4, "85248578df1f36a1");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -206,6 +208,118 @@ fn the_generator_source_matches_the_recipe_version() {
         (Recipe::embedded().version, h.as_str()),
         SOURCE_PIN,
         "src/pictures.rs or the filter changed: bump the recipe's version if what it draws changed, regenerate, re-pin"
+    );
+}
+
+/// The mask is soft at its edge, so that a stripe one pixel wide keeps a line under it when the picture is made
+/// smaller, and it never leaves the model.
+#[test]
+fn the_team_mask_is_soft_and_stays_on_the_model() {
+    let (w, h) = (9usize, 9usize);
+    let stripe = |x: usize| if x == 4 { [200, 180, 160, 255] } else { [0; 4] };
+    let mask: Vec<u8> = (0..w * h).flat_map(|i| stripe(i % w)).collect();
+    // The model ends right of column 4.
+    let cover = |x: usize| [90, 90, 90, if x <= 4 { 255 } else { 0 }];
+    let model: Vec<u8> = (0..w * h).flat_map(|i| cover(i % w)).collect();
+    let soft = soft_mask(&mask, &model, w);
+    let row: Vec<&[u8]> = soft[4 * w * 4..5 * w * 4].chunks_exact(4).collect();
+    let shares: Vec<u8> = row.iter().map(|p| p[3]).collect();
+    assert_eq!(shares, [0, 0, 0, 64, 128, 0, 0, 0, 0]);
+    // The light is that of the stripe, not mixed with the nothing beside it.
+    assert_eq!(&row[3][..3], &[200, 180, 160]);
+}
+
+/// The waterline runs straight from wheel to wheel, `draft` pixels up, and only what reaches it touches it.
+#[test]
+fn a_hull_lies_on_one_waterline() {
+    // Two wheels down to row 30, the body between them ends at row 12.
+    let low: Vec<Option<usize>> = (0..40)
+        .map(|x| match x {
+            5..=9 | 28..=32 => Some(30),
+            10..=27 => Some(12),
+            _ => None,
+        })
+        .collect();
+    let line = waterline(&low, 8);
+    for (x, at) in line.iter().enumerate() {
+        match x {
+            5..=9 | 28..=32 => assert_eq!(*at, Some((23, 4096)), "column {x}"),
+            10..=27 => assert_eq!(*at, Some((23, 0)), "column {x}: over the water"),
+            _ => assert_eq!(*at, None, "column {x}: no hull"),
+        }
+    }
+}
+
+/// A cut-out laid in its scene, as `(picture, before)`.
+fn staged(role: &str, faction: sf_data::units::Faction, file: &str) -> (Picture, Picture) {
+    let r = Recipe::embedded();
+    let before = finish(&drawn(), &r, 240, 176, 100).unwrap();
+    let mut p = before.clone();
+    stage(&mut p, &r, faction, (role, file));
+    (p, before)
+}
+
+fn mean(p: &Picture, (x0, y0, x1, y1): (u32, u32, u32, u32)) -> [i64; 3] {
+    let mut sum = [0i64; 3];
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = ((y * p.width + x) * 4) as usize;
+            for (s, v) in sum.iter_mut().zip(&p.color[at..]) {
+                *s += i64::from(*v);
+            }
+        }
+    }
+    sum.map(|v| v / i64::from((x1 - x0) * (y1 - y0)))
+}
+
+/// A scene has no see-through pixel, each side has its own air, each card its own hills, and the model throws
+/// its shadow away from the sun.
+#[test]
+fn a_card_is_a_scene_of_its_side() {
+    use sf_data::units::Faction::{Meridian, Veyran};
+    let (a, before) = staged("power_plant", Meridian, "a");
+    assert!(a.color.chunks_exact(4).all(|p| p[3] == 255));
+    let (b, _) = staged("power_plant", Meridian, "b");
+    let (v, _) = staged("power_plant", Veyran, "a");
+    assert_ne!(a.color, b.color, "every card has its own hills");
+    // At the left of the horizon the low sun: warm for Meridian, colder for Veyran.
+    let sky = (0, 50, 20, 60);
+    let (m, c) = (mean(&a, sky), mean(&v, sky));
+    assert!(m[0] - m[2] > c[0] - c[2] + 10, "{m:?} against {c:?}");
+    // Right of the model's foot the ground is darker than left of it.
+    let (x0, _, x1, y1) = alpha_box(240, 176, &before.color).unwrap();
+    let left = mean(&a, (x0 - 10, y1 - 14, x0 - 2, y1 - 4))[1];
+    let right = mean(&a, (x1 + 2, y1 - 14, x1 + 10, y1 - 4))[1];
+    assert!(right * 10 < left * 8, "{right} right of it, {left} left");
+}
+
+/// A vessel lies in the sea: water where the ground was, its lowest part under water, foam against it and no
+/// shadow beside it.
+#[test]
+fn a_vessel_lies_in_the_water() {
+    use sf_data::units::Faction::Veyran;
+    let (sea, before) = staged("gunboat", Veyran, "a");
+    let (land, _) = staged("power_plant", Veyran, "a");
+    let (x0, _, x1, y1) = alpha_box(240, 176, &before.color).unwrap();
+    let foot = (4, 150, 40, 170);
+    let (w, g) = (mean(&sea, foot), mean(&land, foot));
+    let blue = |c: [i64; 3]| c[2] - c[0];
+    assert!(blue(w) > blue(g) + 10, "sea {w:?}, ground {g:?}");
+    // The rows at the waterline are lighter than the same without foam.
+    let draft = Recipe::embedded().scene.draft_of("gunboat").unwrap() as u32;
+    let mid = (x0 + x1) / 2;
+    let line = (mid - 30, y1 - draft - 1, mid + 30, y1 - draft + 2);
+    let mut calm = Recipe::embedded();
+    calm.scene.hull.foam_pct = 0;
+    let mut bare = before.clone();
+    stage(&mut bare, &calm, Veyran, ("gunboat", "a"));
+    let (foam, none) = (mean(&sea, line)[1], mean(&bare, line)[1]);
+    assert!(foam > none + 12, "foam {foam}, without {none}");
+    let beside = mean(&sea, (x1 + 2, y1 - 14, x1 + 10, y1 - 4))[1];
+    let left = mean(&sea, (x0 - 10, y1 - 14, x0 - 2, y1 - 4))[1];
+    assert!(
+        beside * 10 > left * 7,
+        "no shadow on the sea: {beside}, {left}"
     );
 }
 
