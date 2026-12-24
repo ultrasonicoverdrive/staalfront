@@ -19,8 +19,10 @@ fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
+type Centres = Vec<(PlayerId, (f64, f64))>;
+
 /// The match after its first tick, the size of its map in metres and the middle of every player's centre in cells.
-fn started(name: &str) -> (World, (f64, f64), Vec<(PlayerId, (f64, f64))>) {
+fn started(name: &str) -> (World, (f64, f64), Centres) {
     let assets = assets();
     let def = matchplay::load(&matchplay::file_path(Some(Path::new(name)), &assets)).unwrap();
     let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();
