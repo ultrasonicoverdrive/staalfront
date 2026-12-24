@@ -23,12 +23,16 @@ Where a note and the code differ, the code wins.
   WP11.17i-2 HUD, second part (#307); WP11.11j4a orange ore ground (#305);
   WP11.17m-1 the 2026 HUD, first part (#311); WP11.13a the new riflemen (#308);
   WP0.114f part 2 the Windows `game-gpu` group in three (#312); WP11.12h
-  harvester load (#313); WP11.13c riflemen that jog, fire and fall (#315).
-- **Open PRs:** `gh pr list --state open`. On 24-12-2026: 11.18b with 11.18a
-  (#316, `wp/11.18ab-light-haze`, in its first fix round) and faster builds of
-  `sf_game` (#317, `wp/0.117-split-sf-game`, approved). Being built: HUD G1
-  and G2 (`wp/11.17m-2-hud-steel`). Ask the running session before starting
-  one of them again.
+  harvester load (#313); WP11.13c riflemen that jog, fire and fall (#315);
+  WP11.18a and b light and haze (#316); WP0.117 faster builds of `sf_game`
+  (#317); WP0.114g `terrain_readability` in seconds (#318); WP11.17m-2 the HUD
+  in steel, G1 and G2 (#319); WP11.18c1 broken ground (#320).
+- **Open PRs:** `gh pr list --state open`. On 24-12-2026 two are being
+  built: HUD G5, the radar map (`wp/11.17m-3-radar-map`, taken before G3 and
+  G4 because the old map dated the HUD most) and 11.18c3 soil, road and rock
+  (`wp/11.18c3-soil-road-rock`, with the points of the review of #320; soil
+  was added to the plan's c3, and c3 goes before c2). Ask the running session
+  before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #312, Windows included. The tests of the Windows `game-gpu` group take
   between 436 s and 1360 s from run to run: the runners differ that much. #312
@@ -49,7 +53,7 @@ cycle of section 5.
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD) | in each PR |
 | 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | **Done, #305.** Warm orange, dense, broken stone; the plan's blue-grey was rejected by the owner and no longer counts. Crystals, harvester load, minimap and dust follow the same orange. Left over: item 5 of the list below | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
-| 3 | WP0.114f part 2 | **Done but for step 7, #312.** Left: `terrain_readability` computes each body and ground once per light, when no other builder touches that file | 2 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
+| 3 | WP0.114f part 2 | **Done, #312 and #318** | 2 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; **Replaced by 11.18b**, item 3 of the list below | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
@@ -62,7 +66,8 @@ plan says otherwise, this list counts:
 
 1. Orange ore (#305) and the 2026 HUD, first part (#311): done. The rest of
    the HUD goes on in worn steel, with a radar map, icons and command buttons:
-   `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8. The split of
+   `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8; G1 and G2
+   done (#319), then G5, G3 with G4, G6, G7 with G8. The split of
    `sf_game` in `notes/buildplan-0.117-split-sf-game.md` was measured and
    dropped: one derived function was the cost, and #317 took it out (an edit
    of `hud.rs` builds in 26 s, was 96).
@@ -70,7 +75,10 @@ plan says otherwise, this list counts:
 3. **11.18b haze only far away (no more green discs), then 11.18a light, tone
    curve and grade,** together in one PR:
    `notes/buildplan-11.18ab-light-haze.md`. They replace row 4 of the table
-   (k3b).
+   (k3b). Done, #316. Open: in `low_dusk` shaded rock is navy blue
+   (`docs/rules/grade_look.md`); solve it before a mission uses that look.
+   Nobody has watched the ground shadow with a moving camera. `clear_day`
+   costs about 0.25 ms more than `day` on a full screen of grass.
 4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
    done, #315. Left for small packages: a man who dies in a frame of more than
    one tick vanishes without falling (`SimSnapshot::deaths` holds the last tick
@@ -92,7 +100,8 @@ plan says otherwise, this list counts:
    - For j4b: middle-sized stones fewer and larger, and a test that holds
      `SplatSet::ore_texels` to the picture of the shader.
 6. 11.18c ground dressing, plan `notes/buildplan-11.18c-ground.md`, packages
-   c1 to c5 one after the other; step 7 of 0.114f (row 3) goes first. Roads, ragged aprons, no flat sheets, no round
+   one after the other: c1 done (#320), then c3 with a new soil tile, c2, c4,
+   c5. A full screen of grass costs 1.9 ms now: the rest may add little. Roads, ragged aprons, no flat sheets, no round
    brown and yellow patches (they show more once 11.18b is in), and mud,
    tyre tracks, puddles as wet ground, rubble. Then the ore crystals j4b, with
    a light warm glow on the big crystals only (owner).
@@ -104,8 +113,7 @@ plan says otherwise, this list counts:
    buildings (owner's wish: flags, tarps, cables, antennas; walls stay stiff).
 9. 11.12s with 11.11q1, then 11.11q2 effects; 11.12n wrecks; 11.11n2 water;
    11.11r1 local lights; 11.18e sharpness; the menu backdrop.
-10. Row 3 (step 7 of 0.114f) and row 6 (1.19) where a slot is
-    free; 1.19 before the effects. Row 5 (j2c) is put off.
+10. Row 6 (1.19) where a slot is free; 1.19 before the effects. Row 5 (j2c) is put off.
 
 Rows 2 to 5 all touch `terrain_readability.rs` or the terrain and
 haze pins: one after the other.
@@ -154,8 +162,6 @@ In order; reorder only with the owner.
 
 ## 4. Known open points
 
-- A clear, saturated disc shows round every unit by day: the haze island
-  (WP11.11k3). Goes with #316.
 - The rifle flash of #299 was never seen in play: the pictures ran too slowly
   to catch it. Look once at zoom 0.30 with 30 frames a second or more. Too
   weak: `flash_bullet.size_m` 0.5 to 0.6.
@@ -164,7 +170,7 @@ In order; reorder only with the owner.
   on mud. Small today (a band at water), urgent once vehicles wear the ground
   to mud (WP11.11j3).
 - Close to the ground a patch of too green grass shows as a round island on
-  dry land (seen in the pictures of #292); no package yet.
+  dry land (seen in the pictures of #292); look again after #320.
 - The farthest tuft tone is at dE 7.87 of 8 and the shimmer test at 1.16 of
   1.2. When a change turns one red, lower `vary_light` or `mip_bias`; do not
   raise the limit.
@@ -274,6 +280,11 @@ measurements without it.
 - Never keep a headless renderer in a `static`: it holds the only device slot
   of the process and every other GPU test hangs. No output for 5 minutes is a
   hang; look for the cause.
+- For look work, stop the builder at the first pictures of the real game; when
+  the look is accepted, a fresh builder does tests, costs and PR. That saves
+  the heavy tests of rejected looks and keeps the agent's history short.
+- When a build or a test is slow, first let someone measure where the time
+  goes: twice (#317, #318) one small spot was the cause.
 - Give each agent its own scratch folder; two builders once overwrote each
   other's PR text.
 - A new CI scenario also needs a line in
