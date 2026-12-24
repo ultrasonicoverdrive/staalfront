@@ -114,22 +114,43 @@ fn the_shipped_recipe_is_pinned() {
     );
     assert_eq!((t.contact_px, t.contact_pct), (12, 80));
     let g = r.grade;
-    assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
+    assert_eq!(
+        (g.key_pct, g.key_far_pct, g.sharpen_pct, g.grain),
+        (112, 82, 60, 0)
+    );
+    assert_eq!(
+        (r.self_shadow_pct, r.smooth_deg, r.foot_pct, r.crew_top_pct),
+        (0, 0, 0, 100)
+    );
     let portrait = Portrait {
         size: (225, 303),
         yaw_deg: -28,
         pitch_deg: 8,
         fill_pct: 94,
-        infantry_top_pct: 46,
+        infantry_top_pct: 66,
+        crew_top_pct: 84,
+        foot_pct: 88,
         wider_pct: 30,
+        structure_wider_pct: 50,
         crown_pct: 15,
         horizons_pct: [52, 57, 61],
         draft_pct: 120,
+        front_focus_pct: 34,
+        sun_direction_pct: (-45, -55, -72),
+        exposure_pct: 300,
+        ambient_pct: 32,
+        back_light: BackLight {
+            direction_pct: (85, -35, 20),
+            color_pct: (110, 140, 190),
+        },
+        self_shadow_pct: 95,
+        smooth_deg: 60,
+        grain: 2,
     };
     assert_eq!(r.portrait, portrait);
 }
 
-/// The portraits have the recipe of the cards but for the size, the camera, the framing and the horizon; and what
+/// The portraits have the recipe of the cards but for the size, the camera, the framing, the light and the horizon; and what
 /// may be cut off is a rule over the category: no role is named but the crew that is shown whole.
 #[test]
 fn the_portraits_have_a_recipe_of_their_own() {
@@ -138,7 +159,10 @@ fn the_portraits_have_a_recipe_of_their_own() {
     assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (225, 303)]);
     assert_eq!(p.largest(), (225, 303));
     assert!(p.pitch_deg < r.pitch_deg && p.yaw_deg.abs() < r.yaw_deg.abs());
-    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 46));
+    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 66));
+    assert_eq!(p.crop_pct("heavy_gun_team", Category::Infantry), 84);
+    assert_eq!(r.crop_pct("heavy_gun_team", Category::Infantry), 100);
+    assert_eq!(p.crop_pct("barracks", Category::Structure), 100);
     assert_eq!(p.scene.horizons_pct, [52, 57, 61]);
     assert_eq!(p.scene.draft_of("light_transport"), Some(21));
     let mut same = p.clone();
@@ -146,7 +170,13 @@ fn the_portraits_have_a_recipe_of_their_own() {
     (same.yaw_deg, same.pitch_deg) = (r.yaw_deg, r.pitch_deg);
     (same.fill_pct, same.raise_pct) = (r.fill_pct, r.raise_pct);
     (same.glyph_pct, same.glyph_up_pct) = (r.glyph_pct, r.glyph_up_pct);
-    same.infantry_top_pct = r.infantry_top_pct;
+    (same.infantry_top_pct, same.crew_top_pct) = (r.infantry_top_pct, r.crew_top_pct);
+    same.foot_pct = r.foot_pct;
+    same.sun_direction_pct = r.sun_direction_pct;
+    (same.exposure_pct, same.ambient_pct) = (r.exposure_pct, r.ambient_pct);
+    same.back_light = r.back_light;
+    (same.self_shadow_pct, same.smooth_deg) = (r.self_shadow_pct, r.smooth_deg);
+    same.grade.grain = r.grade.grain;
     same.scene.horizons_pct = r.scene.horizons_pct;
     same.scene.afloat.clone_from(&r.scene.afloat);
     assert_eq!(same, r, "nothing else is different");
@@ -161,6 +191,7 @@ fn the_portraits_have_a_recipe_of_their_own() {
                 wider_pct: 30,
                 crown_pct: 15,
             },
+            Category::Structure => Cut::Rear { wider_pct: 50 },
             _ => Cut::Rear { wider_pct: 30 },
         };
         assert_eq!(r.portrait_cut(&d.id, d.category), want, "{}", d.id);
@@ -233,6 +264,18 @@ fn a_broken_recipe_is_refused() {
         ("crown_pct: 15", "crown_pct: 4", "crown_pct"),
         ("horizons_pct: (52,", "horizons_pct: (81,", "horizons_pct"),
         ("draft_pct: 120", "draft_pct: 40", "draft_pct"),
+        ("crew_top_pct: 84", "crew_top_pct: 60", "crew_top_pct"),
+        ("foot_pct: 88", "foot_pct: 40", "foot_pct"),
+        (
+            "structure_wider_pct: 50",
+            "structure_wider_pct: 20",
+            "structure_wider_pct",
+        ),
+        ("(-45, -55, -72)", "(-45, 55, -72)", "sun_direction_pct"),
+        ("exposure_pct: 300", "exposure_pct: 30", "exposure_pct"),
+        ("self_shadow_pct: 95", "self_shadow_pct: 101", "portrait"),
+        ("smooth_deg: 60", "smooth_deg: 90", "portrait"),
+        ("grain: 2,", "grain: 17,", "portrait"),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");
@@ -243,7 +286,7 @@ fn a_broken_recipe_is_refused() {
 
 fn entry(role: &str, file: &str, inputs: &str) -> String {
     format!(
-        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\", pngs: [\"{inputs}\"])"
+        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\", pngs: [\"{inputs}\"], focus_pct: 50)"
     )
 }
 
@@ -471,7 +514,7 @@ fn an_orphan_file_is_found() {
     let recipe = Recipe::embedded();
     let m = Manifest::parse(
         "(pictures: [(role: \"a\", faction: Meridian, model: \"m.glb\", file: \"a_meridian\", \
-         inputs: \"0123456789abcdef\", pngs: [])])",
+         inputs: \"0123456789abcdef\", pngs: [], focus_pct: 50)])",
     )
     .unwrap();
     for name in ["recipe.ron", "pictures.ron"] {

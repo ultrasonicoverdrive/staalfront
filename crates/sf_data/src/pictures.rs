@@ -217,6 +217,8 @@ pub struct Grade {
     pub key_far_pct: u8,
     /// How much of the local contrast is added.
     pub sharpen_pct: u8,
+    /// Grain, the same in all three channels: at most this many grey levels up or down; 0 = none.
+    pub grain: u8,
 }
 
 /// The upright picture of what is selected (WP11.17m-6), made from the same models: what is different from the
@@ -232,14 +234,30 @@ pub struct Portrait {
     pub pitch_deg: i16,
     pub fill_pct: u8,
     pub infantry_top_pct: u8,
+    pub crew_top_pct: u8,
+    pub foot_pct: u8,
     /// How much wider than its frame a model may be, percent of the frame: that much is cut off.
     pub wider_pct: u8,
+    /// The same of a structure: with the camera at its corner the longer of its two sides fills the frame then.
+    pub structure_wider_pct: u8,
     /// The top of a figure that is never cut at the sides, percent of its height: its head.
     pub crown_pct: u8,
     /// Where sky and ground meet: lower than on a card, for the camera is lower.
     pub horizons_pct: [u8; 3],
     /// How deep a vessel lies, percent of its depth on a card: it is drawn larger.
     pub draft_pct: u8,
+    /// Where across the picture the front of anything but a figure stands, percent: the middle of what a frame
+    /// narrower than the picture shows ([`Entry::focus_pct`]). A figure has its head there.
+    pub front_focus_pct: u8,
+    /// The light, as the fields of [`Recipe`] with these names: a key from one side, little from the sky.
+    pub sun_direction_pct: (i16, i16, i16),
+    pub exposure_pct: u16,
+    pub ambient_pct: u8,
+    pub back_light: BackLight,
+    pub self_shadow_pct: u8,
+    pub smooth_deg: u8,
+    /// As [`Grade::grain`].
+    pub grain: u8,
 }
 
 impl Portrait {
@@ -268,8 +286,49 @@ impl Portrait {
         if !(50..=250).contains(&self.draft_pct) {
             return Err("portrait.draft_pct: 50..=250".into());
         }
-        Ok(())
+        if !(self.infantry_top_pct..=100).contains(&self.crew_top_pct) {
+            return Err("portrait.crew_top_pct: infantry_top_pct..=100".into());
+        }
+        if !(60..=95).contains(&self.foot_pct) || self.front_focus_pct > 100 {
+            return Err("portrait: foot_pct 60..=95, front_focus_pct at most 100".into());
+        }
+        if !(self.wider_pct..=100).contains(&self.structure_wider_pct) {
+            return Err("portrait.structure_wider_pct: wider_pct..=100".into());
+        }
+        check_light(self.sun_direction_pct, self.exposure_pct, &self.back_light)
+            .and_then(|()| check_figure(self.self_shadow_pct, self.smooth_deg, self.grain))
+            .map_err(|e| format!("portrait: {e}"))
     }
+}
+
+/// The light of a picture: its sun, how bright it is, and the light from behind.
+fn check_light(
+    (x, y, z): (i16, i16, i16),
+    exposure_pct: u16,
+    back: &BackLight,
+) -> Result<(), String> {
+    if [x, y, z].iter().any(|v| !(-100..=100).contains(v)) || y > -10 {
+        return Err(format!(
+            "sun_direction_pct {:?}: each part -100..=100, the vertical one below -10",
+            (x, y, z)
+        ));
+    }
+    if !(50..=400).contains(&exposure_pct) {
+        return Err(format!("exposure_pct {exposure_pct} is not in 50..=400"));
+    }
+    let (bx, by, bz) = back.direction_pct;
+    if [bx, by, bz].iter().any(|v| !(-100..=100).contains(v)) || (bx, by, bz) == (0, 0, 0) {
+        return Err("back_light.direction_pct: each part -100..=100, not all 0".into());
+    }
+    Ok(())
+}
+
+/// The shadow a model throws on itself, the smoothing of a figure and the grain.
+fn check_figure(self_shadow_pct: u8, smooth_deg: u8, grain: u8) -> Result<(), String> {
+    if self_shadow_pct > 100 || smooth_deg > 89 || grain > 16 {
+        return Err("self_shadow_pct at most 100, smooth_deg 89, grain 16".into());
+    }
+    Ok(())
 }
 
 /// What may be cut off at the sides of a model that is wider than its picture.
@@ -301,6 +360,11 @@ pub struct Recipe {
     pub exposure_pct: u16,
     /// The light of sky and ground times this on top of it: less makes the shaded sides darker.
     pub ambient_pct: u8,
+    /// How much of the sun a part loses that another part of the model stands before, percent; 0 = the model
+    /// throws no shadow on itself.
+    pub self_shadow_pct: u8,
+    /// A figure is shaded round where its faces meet at no more than this angle, degrees; 0 = as its normals are.
+    pub smooth_deg: u8,
     /// The camera's turn round the model, degrees from the model's front (+X) towards +Z.
     pub yaw_deg: i16,
     /// How far the camera looks down, degrees above the horizon (1..=89).
@@ -314,6 +378,9 @@ pub struct Recipe {
     /// How far a whole model stands over the middle, percent of the picture's height: the dark foot of a
     /// tile lies over the lower part.
     pub raise_pct: u8,
+    /// Where the lowest row of a whole model stands at least, percent of the picture's height from the top: a low
+    /// one has the sky over it and not the ground before it. 0 = by `raise_pct` alone.
+    pub foot_pct: u8,
     /// An infantry role shows only the top of its figure, this many percent of its height (head to
     /// thigh, standing on the picture's lower edge, no ground shadow): a whole figure is a thin
     /// sliver in a wide well and the kinds cannot be told apart. 100 = the whole figure.
@@ -321,6 +388,8 @@ pub struct Recipe {
     /// Infantry roles shown whole all the same (with their ground shadow): a crew whose weapon
     /// stands beside it on the ground (the heavy gun team), which the cut would take away.
     pub whole: Vec<String>,
+    /// How much of the height of such a crew is shown, percent.
+    pub crew_top_pct: u8,
     /// The side of the role's strategic icon (`icon` in `unit_defs.ron`, `assets/icons/<icon>.png`)
     /// baked into the bottom-left corner of every infantry picture, percent of the picture's height;
     /// 0 = none. Rifleman, scout and engineer models look alike at tile size; their signs do not.
@@ -365,19 +434,8 @@ impl Recipe {
         if !(1..=89).contains(&r.pitch_deg) {
             return Err(format!("pitch_deg {} is not in 1..=89", r.pitch_deg));
         }
-        let (sx, sy, sz) = r.sun_direction_pct;
-        if [sx, sy, sz].iter().any(|v| !(-100..=100).contains(v)) || sy > -10 {
-            return Err(format!(
-                "sun_direction_pct {:?}: each part -100..=100, the vertical one below -10",
-                r.sun_direction_pct
-            ));
-        }
-        if !(50..=400).contains(&r.exposure_pct) {
-            return Err(format!(
-                "exposure_pct {} is not in 50..=400",
-                r.exposure_pct
-            ));
-        }
+        check_light(r.sun_direction_pct, r.exposure_pct, &r.back_light)?;
+        check_figure(r.self_shadow_pct, r.smooth_deg, r.grade.grain)?;
         if !(1..=8).contains(&r.supersample) {
             return Err(format!("supersample {} is not in 1..=8", r.supersample));
         }
@@ -403,6 +461,9 @@ impl Recipe {
                 "infantry_top_pct {} is not in 30..=100",
                 r.infantry_top_pct
             ));
+        }
+        if !(30..=100).contains(&r.crew_top_pct) || r.foot_pct > 95 {
+            return Err("crew_top_pct 30..=100, foot_pct at most 95".into());
         }
         let mut whole = r.whole.clone();
         whole.sort_unstable();
@@ -467,10 +528,6 @@ impl Recipe {
         {
             return Err("thrown: blur_px 1..=32, flat_pct 1..=100, alpha_pct at most 100".into());
         }
-        let (bx, by, bz) = r.back_light.direction_pct;
-        if [bx, by, bz].iter().any(|v| !(-100..=100).contains(v)) || (bx, by, bz) == (0, 0, 0) {
-            return Err("back_light.direction_pct: each part -100..=100, not all 0".into());
-        }
         if r.grade.key_far_pct > r.grade.key_pct || r.grade.sharpen_pct > 200 {
             return Err("grade: key_far_pct at most key_pct, sharpen_pct at most 200".into());
         }
@@ -501,7 +558,7 @@ impl Recipe {
             .chain(std::iter::once(self.portrait.size))
     }
 
-    /// The recipe of the portraits: this one with the size, the camera and the framing of
+    /// The recipe of the portraits: this one with the size, the camera, the framing and the light of
     /// [`Recipe::portrait`], and without the badge (the name stands beside a portrait).
     pub fn for_portrait(&self) -> Recipe {
         let p = self.portrait;
@@ -509,7 +566,13 @@ impl Recipe {
         r.sizes = vec![p.size];
         (r.yaw_deg, r.pitch_deg) = (p.yaw_deg, p.pitch_deg);
         (r.fill_pct, r.raise_pct) = (p.fill_pct, 0);
-        r.infantry_top_pct = p.infantry_top_pct;
+        (r.infantry_top_pct, r.crew_top_pct) = (p.infantry_top_pct, p.crew_top_pct);
+        r.foot_pct = p.foot_pct;
+        r.sun_direction_pct = p.sun_direction_pct;
+        (r.exposure_pct, r.ambient_pct) = (p.exposure_pct, p.ambient_pct);
+        r.back_light = p.back_light;
+        (r.self_shadow_pct, r.smooth_deg) = (p.self_shadow_pct, p.smooth_deg);
+        r.grade.grain = p.grain;
         (r.glyph_pct, r.glyph_up_pct) = (0, 0);
         r.scene.horizons_pct = p.horizons_pct;
         for (_, draft) in &mut r.scene.afloat {
@@ -520,7 +583,7 @@ impl Recipe {
     }
 
     /// What a portrait of `role` (of `category`) may lose at its sides: a figure its elbows, never its head;
-    /// a crew that is shown whole nothing; anything else its rear.
+    /// a crew of [`Recipe::whole`] nothing; a vehicle and a vessel their rear, a structure more of it.
     pub fn portrait_cut(&self, role: &str, category: Category) -> Cut {
         let (wider_pct, crown_pct) = (self.portrait.wider_pct, self.portrait.crown_pct);
         match category {
@@ -529,18 +592,22 @@ impl Recipe {
                 wider_pct,
                 crown_pct,
             },
+            Category::Structure => Cut::Rear {
+                wider_pct: self.portrait.structure_wider_pct,
+            },
             _ => Cut::Rear { wider_pct },
         }
     }
 
     /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry
-    /// role not listed in [`Recipe::whole`] keeps [`Recipe::infantry_top_pct`], everything else 100.
+    /// role keeps [`Recipe::infantry_top_pct`], one listed in [`Recipe::whole`] [`Recipe::crew_top_pct`],
+    /// everything else 100.
     /// Part of the input hash, so a role that changes category or joins `whole` goes stale.
     pub fn crop_pct(&self, role: &str, category: Category) -> u8 {
-        if category == Category::Infantry && !self.whole.iter().any(|w| w == role) {
-            self.infantry_top_pct
-        } else {
-            100
+        match category {
+            Category::Infantry if self.whole.iter().any(|w| w == role) => self.crew_top_pct,
+            Category::Infantry => self.infantry_top_pct,
+            _ => 100,
         }
     }
 
@@ -571,6 +638,9 @@ pub struct Entry {
     /// [`file_hash`] of each file as the generator wrote it, in the order of [`Recipe::all_sizes`]: a file
     /// changed after it was made (an edit by hand, a copy over it) is found.
     pub pngs: Vec<String>,
+    /// Where across the portrait what must be seen stands, percent from the left: the head of a figure, between
+    /// the heads of a crew, the front of anything else. A narrower frame shows the portrait round it.
+    pub focus_pct: u8,
 }
 
 impl Entry {
@@ -628,6 +698,9 @@ impl Manifest {
             };
             if !e.pngs.iter().all(|h| hex(h)) {
                 return Err(format!("{}: a png hash is not 16 hex digits", e.role));
+            }
+            if e.focus_pct > 100 {
+                return Err(format!("{}: focus_pct is above 100", e.role));
             }
             keys.push((e.role.clone(), e.faction));
             stems.push(e.file.clone());
