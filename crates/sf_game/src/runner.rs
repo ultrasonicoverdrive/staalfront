@@ -20,10 +20,16 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 mod anim_tests;
+mod campaign;
+#[cfg(test)]
+mod campaign_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
 mod last_match_tests;
+mod map_choice;
+#[cfg(test)]
+mod map_choice_tests;
 mod quick_save;
 #[cfg(test)]
 mod quick_save_tests;
@@ -504,6 +510,10 @@ pub struct Runner {
     list_reads: usize,
     /// The first frame that showed this match's result has asked for `last_match.sfsg` (WP13.2c); once per match.
     last_match_asked: bool,
+    /// How far the end of a campaign mission is (WP12.8-6); of the scene, like the flag above.
+    mission_end: campaign::EndStage,
+    /// The campaign and the player's progress in it (WP12.8-6). Of the program.
+    campaign: campaign::CampaignHost,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -1013,6 +1023,13 @@ impl Runner {
             list_reads: 0,
             // A game loaded already finished (the last match's file) has had its result before: no second file.
             last_match_asked: loaded && snap_over,
+            // Nor a second result of its mission: the banner says how it ended.
+            mission_end: if loaded && snap_over {
+                campaign::EndStage::Other
+            } else {
+                campaign::EndStage::Playing
+            },
+            campaign: campaign::CampaignHost::shipped(),
             notice: None,
             failed,
         };
@@ -1031,6 +1048,14 @@ impl Runner {
         self.saves = store
             .path()
             .and_then(|p| crate::quick_save::SaveFiles::beside(p, &MenuLook::embedded().saves));
+        // And so does the progress of the campaign (WP12.8-6).
+        self.campaign.progress = crate::campaign_progress::ProgressStore::new(None);
+        if let Some(p) = store.path() {
+            self.campaign.progress = crate::campaign_progress::ProgressStore::beside(
+                p,
+                &MenuLook::embedded().campaign.file,
+            );
+        }
         self.store = store;
         self.refresh_last_match();
     }
@@ -1129,6 +1154,10 @@ impl Runner {
                     let _ = self.quick_save();
                 }
                 Outcome::ListSaves => self.refresh_saves(),
+                Outcome::ListMaps => self.refresh_maps(),
+                Outcome::StartSkirmish { map, level } => self.start_skirmish(map, level),
+                Outcome::ListCampaign => self.refresh_campaign(),
+                Outcome::StartMission { mission } => self.start_mission(mission),
                 Outcome::LoadSave(index) => self.load_from_list(index),
                 Outcome::DeleteSave(index) => self.delete_from_list(index),
                 Outcome::WatchSave(index) => self.watch_from_list(index),
@@ -1149,17 +1178,34 @@ impl Runner {
     /// is the level of the computer opponent: the match is then `m1_ai` played at that level; with
     /// `None` and a scene, the match is the default one with no computer; a restart keeps both.
     fn begin(&mut self, scene: Option<Scene>, ai: Option<&'static str>) {
+        self.begin_with(scene, ai, None);
+    }
+
+    /// [`Runner::begin`] with the match file to play: `file` (a name or a path as `--match` takes it: the setup screen's
+    /// map, WP15.1b-2, or a mission of the campaign, WP12.8-6, which has no `ai`). With `None` it is `m1_ai` of
+    /// `ai_levels.ron` for the match against the computer and the default match otherwise. Whether the scene plays;
+    /// if not, the start menu is open and says so.
+    fn begin_with(
+        &mut self,
+        scene: Option<Scene>,
+        ai: Option<&'static str>,
+        file: Option<PathBuf>,
+    ) -> bool {
+        // The match file asked for; `None` = the default one, which has no computer.
+        let file = match (ai, file) {
+            (Some(_), None) => Some(crate::ai_level::AiLevels::embedded().ai_match_path()),
+            (_, file) => file,
+        };
         // The scene under the start menu has not run a tick: playing it needs no new world. That is so
         // only for the scene as it is: a match against the computer is the one the options hold already,
         // at the level asked for, or it is built.
         let same_ai = match ai {
             // The plain match is the default match file: a pristine named file (`--match m1_ai`) is not it.
             None => {
-                self.options.ai_level.is_none() && !matches!(self.options.match_file, Some(Some(_)))
+                self.options.ai_level.is_none() && self.options.match_file.clone().flatten() == file
             }
             Some(level) => {
-                self.options.match_file
-                    == Some(Some(crate::ai_level::AiLevels::embedded().ai_match_path()))
+                self.options.match_file == Some(file.clone())
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
@@ -1171,18 +1217,12 @@ impl Runner {
         {
             self.sim.start();
             self.pristine = false;
-            return;
+            return true;
         }
         let mut options = self.options.clone();
         if let Some(scene) = scene {
             options.scene = scene;
-            options.match_file = match (scene == Scene::Match, ai) {
-                (false, _) => None,
-                (true, None) => Some(None),
-                (true, Some(_)) => {
-                    Some(Some(crate::ai_level::AiLevels::embedded().ai_match_path()))
-                }
-            };
+            options.match_file = (scene == Scene::Match).then_some(file);
             options.ai_level = ai.map(str::to_owned);
             // A match or sandbox started from a menu is a game that is played, not the replay the session began with
             // (a restart, with no scene, stays what it is).
@@ -1223,11 +1263,16 @@ impl Runner {
                 if let Some(replay) = self.replay.as_mut() {
                     replay.from_menu = from_menu;
                 }
+                true
             }
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
                 self.menu.open_start();
+                // The reason names files of the player's computer: it is for the log.
+                let words = &MenuLook::embedded().skirmish;
+                self.menu.say(words.broken.as_str(), true);
                 self.sim.set_paused(true);
+                false
             }
         }
     }
@@ -1290,6 +1335,8 @@ impl Runner {
             pending_files,
             replay,
             last_match_asked,
+            mission_end,
+            campaign: _,
             saves: _,
             autosave: _,
             notice: _,
@@ -1456,6 +1503,7 @@ impl Runner {
         self.pending_files = pending_files;
         self.replay = replay;
         self.last_match_asked = last_match_asked;
+        self.mission_end = mission_end;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -1632,7 +1680,7 @@ impl Runner {
     /// A change that needs no window or engine: written to the settings file at once, `true` when
     /// `change` was one (the AI level, WP9.4c: it is only read when a match starts).
     fn apply_change_without_window(&mut self, change: Change) -> bool {
-        if change != Change::AiLevel {
+        if !matches!(change, Change::AiLevel | Change::SkirmishMap) {
             return false;
         }
         let settings = self.menu.settings().clone();
@@ -1683,7 +1731,7 @@ impl Runner {
                 }
             }
             // Saved above, in `apply_change_without_window`.
-            Change::AiLevel => {}
+            Change::AiLevel | Change::SkirmishMap => {}
             Change::RaAudio => {
                 let now = self.menu.sound_now();
                 if let Some(audio) = &mut self.audio {
@@ -2416,7 +2464,7 @@ impl Runner {
             money: self.money_hud(),
             production: self.production_lines(panel.as_ref()),
             panel,
-            result: self.snap.match_result(),
+            result: self.banner_result(),
             sidebar: self.sidebar_model(),
             replay: self.replay_hud(),
             mission_lines,
@@ -2429,7 +2477,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
-            sweep_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
+            motion_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
             groups: self
                 .replay
                 .is_none()
@@ -2731,7 +2779,7 @@ impl Runner {
 
     /// Production by key (WP6.5, [`crate::production_view`]): with a factory selected, U adds
     /// the unit on offer to its queue, I picks the next unit on offer, O takes the last one out
-    /// and G sets the rally point to the cell under the cursor. The simulation checks every one
+    /// and G sets the rally point of every selected factory that stands to the cell under the cursor. The simulation checks every one
     /// again and says a refusal on the console.
     fn handle_production(&mut self, keys: &Keys) {
         let Some((factory, function)) =
@@ -2771,19 +2819,21 @@ impl Runner {
         }
     }
 
-    /// Sets the rally point of the selected factory to the cell under the cursor (the key and the button);
-    /// whether there was one.
+    /// Sets the rally point of the selected factories that stand to the cell under the cursor (the key and the
+    /// button, [`crate::rally::set_all`]); whether there was one.
     fn set_rally(&self, keys: &Keys) -> bool {
-        let selected = crate::production_view::selected_factory(&self.snap, &self.selection);
         let cursor = self
             .hover_at
             .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)));
-        let (Some((factory, _)), Some(cell)) = (selected, self.cell_under(cursor)) else {
+        let Some(cell) = self.cell_under(cursor) else {
             return false;
         };
-        let cell = Some(cell);
-        commands::issue(&self.sim, sf_sim::Command::SetRally { factory, cell });
-        true
+        let all = crate::rally::set_all(&self.snap, &self.selection, cell);
+        let any = !all.is_empty();
+        for command in all {
+            commands::issue(&self.sim, command);
+        }
+        any
     }
 
     /// The selection panel of this frame (WP11.17i part two): the picture, name and health of what is
@@ -3141,7 +3191,8 @@ impl Runner {
                         }
                         println!("look reloaded: {}", path.display());
                     }
-                    Ok(Change::Decal(mut look)) => {
+                    Ok(Change::Decal(look)) => {
+                        let mut look = *look;
                         let assets = ctx.assets().root();
                         look.enabled = look.enabled && self.options.decals;
                         if self.options.decals_full {
@@ -3487,12 +3538,17 @@ impl Runner {
 
     /// This frame's wear of the ground (WP11.18c2): what the snapshot shows, into the wear map of the terrain.
     fn wear_ground(&mut self) {
-        if self.terrain_splat.is_none() {
+        // Without its tiles, or on a map without terrain types, the ground shows no wear.
+        if self.terrain_splat.is_none() || self.map.terrain().is_none() {
             return;
         }
         if let Some(renderer) = &mut self.renderer {
-            self.wear.frame(&self.snap, &mut |x, z, w, h, wear| {
-                renderer.write_terrain_wear_rect(x, z, w, h, wear);
+            if self.wear.starts_anew(&self.snap) {
+                // All at once: square by square the ground of the other sight would show for a while.
+                renderer.fill_terrain_wear(0);
+            }
+            self.wear.frame(&self.snap, &mut |rect, wear, ruts| {
+                renderer.write_terrain_use_rect(rect, wear, ruts);
             });
         }
     }
@@ -4440,6 +4496,8 @@ impl App for Runner {
             ra: self.ra_load(),
         });
         self.open_pending_menu(ctx);
+        // The end of a mission of the campaign (WP12.8-6): its win is written, its result opens.
+        self.poll_mission_end();
         let menu_was_open = self.menu.is_open();
         self.update_debug_ui(ctx);
         self.shots_before_render();
@@ -6268,21 +6326,44 @@ mod tests {
         assert_eq!(r.camera.focus(), DVec2::new(100.0, 100.0));
     }
 
-    /// WP10.1c: a mission with teams is refused by the game with the bridge's message (the trigger and the
-    /// part), as a load error and not a panic: `Runner::with_sim` returns it.
+    /// WP12.8-4: a mission with teams starts, and one whose team has a wrong name in it is refused with the
+    /// team and the name, as a load error and not a panic: `Runner::with_sim` returns it.
     #[test]
-    fn a_mission_with_teams_is_refused_by_the_game_naming_the_team() {
-        let e = match try_runner(&format!(
-            "--match {}",
-            mission_path("goal_roles_defs/mission_teams.ron")
-        )) {
-            Ok(_) => panic!("a mission with teams must not start"),
-            Err(e) => e,
-        };
-        assert!(
-            e.contains("teams[0] \"raid\"") && e.contains("teams are not run before WP10.3"),
-            "{e}"
-        );
+    fn a_mission_with_a_wrong_team_is_refused_by_the_game_naming_it() {
+        let good = mission_path("goal_roles_defs/mission_teams.ron");
+        assert!(try_runner(&format!("--match {good}")).is_ok());
+        let text = std::fs::read_to_string(&good).unwrap();
+        let dir = save_tests::scratch("wrong_teams");
+        for (i, (from, to, words)) in [
+            // The owner does not take part in the match.
+            ("owner: 0", "owner: 5", ["teams[0] \"raid\"", "owner 5"]),
+            // A unit class that does not exist.
+            (
+                "(\"light_tank\", 1)",
+                "(\"ghost_tank\", 1)",
+                ["teams[0] \"raid\" members[0]", "\"ghost_tank\""],
+            ),
+            // A place that does not exist.
+            (
+                "orders: []",
+                "orders: [MoveTo(zone: \"nowhere\")]",
+                ["teams[0] \"raid\" orders[0]", "\"nowhere\""],
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            let path = dir.join(format!("wrong_{i}.ron"));
+            std::fs::write(&path, text.replace(from, to)).unwrap();
+            let e = match try_runner(&format!("--match {}", path.display())) {
+                Ok(_) => panic!("{to} must not start"),
+                Err(e) => e,
+            };
+            for w in words {
+                assert!(e.contains(w), "{to}: {e}");
+            }
+        }
     }
 
     /// WP10.1c: after the first step the game refuses a mission whose named object the start commands did not

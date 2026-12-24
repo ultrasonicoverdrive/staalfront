@@ -17,6 +17,7 @@ mod camera_screenshot;
 mod concept_views;
 mod debug_overlay;
 mod decal_gpu;
+mod deck_gpu;
 mod dust_cloud;
 mod dust_cost;
 mod foliage_cost;

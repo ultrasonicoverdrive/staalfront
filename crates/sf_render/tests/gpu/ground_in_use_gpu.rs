@@ -200,6 +200,63 @@ fn the_wet_places_stay_few() {
     );
 }
 
+/// WP11.18c4: two bands of ruts where vehicles drove: darker than the ground beside them and than the strip between them, along
+/// the whole track; none with a depth of 0. Together with the puddles, the water in them stays within 4 % of 16 m.
+#[test]
+fn ruts_are_two_dark_bands_along_the_track() {
+    use sf_render::wear::RUT_REACH_M;
+    let wear = DecalLook::embedded().wear;
+    // A track down the middle of the map (x = 64 m), as deep as many passes make it.
+    let picture = |deep: f32, water: bool| {
+        let mut r = renderer(look(|l| {
+            l.puddles.rim = 0.0;
+            if !water {
+                (l.puddles.share, l.ruts.water) = (0.0, 0.0);
+            }
+        }));
+        let (w, h) = (32u32, 128u32);
+        let worn = vec![(wear.mud.cap * 255.0) as u8; (w * h) as usize];
+        let ruts: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let off = ((i % w) as f32 + 0.5 - 16.0).abs();
+                let there = off <= 2.4;
+                let off = if there { off / RUT_REACH_M } else { 1.0 };
+                [off, if there { deep } else { 0.0 }].map(|v| (v * 255.0).round() as u8)
+            })
+            .collect();
+        r.write_terrain_use_rect([48, 0, w, h], &worn, &ruts);
+        from_above(&mut r, 64.0)
+    };
+    let (with, without) = (picture(0.9, false), picture(0.0, false));
+    // The mean ratio of a column 4 pixels a metre, `off` metres from the middle of the track.
+    let ratio = |off: f32| {
+        let x = (SIDE / 2) as i32 + (off * 4.0).round() as i32;
+        let sum = |p: &Rgba8| (0..SIDE).map(|y| luma(p.pixel(x as u32, y))).sum::<f32>();
+        sum(&with) / sum(&without)
+    };
+    let half = TerrainLooks::embedded().splat().unwrap().ruts.gauge_m / 2.0;
+    let (left, middle, right) = (ratio(-half), ratio(0.0), ratio(half));
+    println!(
+        "ruts {left:.3} {right:.3}, between {middle:.3}, beside {:.3}",
+        ratio(4.0)
+    );
+    assert!(left <= 0.88 && right <= 0.88, "{left} {right}");
+    assert!(middle >= 0.95 && ratio(4.0) >= 0.99, "{middle}");
+    // In every stretch of 16 m, not here and there.
+    for y0 in (0..SIDE).step_by(64) {
+        let x = SIDE / 2 + (half * 4.0).round() as u32;
+        let sum = |p: &Rgba8| (y0..y0 + 64).map(|y| luma(p.pixel(x, y))).sum::<f32>();
+        assert!(sum(&with) <= 0.95 * sum(&without), "gone at {y0}");
+    }
+    let (all, worst) = shares(&darker(&picture(0.9, true), &with));
+    println!(
+        "water in and beside ruts: {:.2} %, at most {:.2} %",
+        all * 100.0,
+        worst * 100.0
+    );
+    assert!(worst <= 0.04, "{worst}");
+}
+
 /// WP11.14g: `wear::puddle_near` knows where the shader puts its puddles: ground worn to the cap everywhere but there shows hardly
 /// any water. A ploughed field is kept dry that way.
 #[test]
@@ -215,7 +272,7 @@ fn ground_kept_dry_where_puddles_would_lie_has_none() {
                 ((if kept { splat.wear_from } else { cap }) * 255.0).round() as u8
             })
             .collect();
-        r.write_terrain_wear_rect(0, 0, 128, 128, &worn);
+        r.write_terrain_use_rect([0, 0, 128, 128], &worn, &[0u8; 2 * 128 * 128]);
         from_above(&mut r, 64.0)
     };
     let wet = |dry: bool| shares(&darker(&picture(splat.share, dry), &picture(0.0, dry))).0;

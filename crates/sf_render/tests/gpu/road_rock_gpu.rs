@@ -373,10 +373,15 @@ fn road_and_rock_do_not_repeat_in_the_field() {
 /// of the picture; road and rock themselves are the painted ones without their tiles, bit for bit, and not with them.
 #[test]
 fn only_road_and_rock_are_drawn_differently() {
+    // Without a road there are no lanes on a deck either (WP11.18c4), so both pictures are drawn without its tile.
+    let full = || SplatSet {
+        deck: None,
+        ..SPLAT.clone()
+    };
     let bare = || SplatSet {
         road: None,
         rock: None,
-        ..SPLAT.clone()
+        ..full()
     };
     let kinds = [GRASS, WATER, BRIDGE, GRASS];
     let other = map_of(|x, y| match y {
@@ -385,7 +390,7 @@ fn only_road_and_rock_are_drawn_differently() {
         _ => kinds[((x / 3 + y / 3) % 4) as usize],
     });
     assert!(
-        shipped(&other) == picture(&other, Some(bare())),
+        picture(&other, Some(full())) == picture(&other, Some(bare())),
         "other ground changed"
     );
     for kind in [ROAD, ROCK] {

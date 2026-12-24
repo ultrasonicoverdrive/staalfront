@@ -474,7 +474,7 @@ fn the_header_is_pinned() {
     let w = busy(fresh(), 2);
     let bytes = w.save().unwrap();
     assert_eq!(&bytes[..4], b"SFSV");
-    assert_eq!(&bytes[4..8], &[8, 0, 0, 0]);
+    assert_eq!(&bytes[4..8], &[9, 0, 0, 0]);
     assert_eq!(&bytes[8..16], &w.rules_digest().to_le_bytes());
     assert_eq!(&bytes[16..24], &2u64.to_le_bytes());
     assert_eq!(&bytes[24..28], &[17, 0, 0, 0]);
@@ -482,7 +482,7 @@ fn the_header_is_pinned() {
         sections(&bytes).iter().map(|s| s.0).collect::<Vec<_>>(),
         b"WEQXDPFMOHCUIGVTp".to_vec()
     );
-    assert_eq!(FORMAT_VERSION, 8);
+    assert_eq!(FORMAT_VERSION, 9);
 }
 
 #[test]
@@ -504,9 +504,12 @@ fn a_wrong_header_is_refused() {
     // The version before WP11.14d (no section `p`): the same.
     bad[4] = 7;
     assert_eq!(World::restore(fresh(), &bad), Err(SaveError::Version(7)));
+    // The version before WP12.8-4 (no teams in `T`): the same.
+    bad[4] = 8;
+    assert_eq!(World::restore(fresh(), &bad), Err(SaveError::Version(8)));
     assert_eq!(
         SaveError::Version(6).to_string(),
-        "save format 6, this build reads 8"
+        "save format 6, this build reads 9"
     );
     let mut bad = bytes.clone();
     bad[9] ^= 0x40;

@@ -876,6 +876,17 @@ fn the_command_buttons_of_each_selection() {
                 let s = stats(scene, ids, None);
                 win.shoot_stats(&snap, s, None, &format!("{own}_{name}"));
             }
+            // The same group hurt: a pip for each unit, the colour and the size of the bed by its health.
+            let mut s = stats(scene, &mixed, None);
+            if let Some(sf_game::selection_panel::Panel::Group(g)) = &mut s.panel {
+                for e in &mut g.entries {
+                    let n = e.units.len() as u16;
+                    for (i, u) in e.units.iter_mut().enumerate() {
+                        *u = 1000 - 900 * i as u16 / n.max(1);
+                    }
+                }
+            }
+            win.shoot_stats(&snap, s, None, &format!("{own}_hurt"));
             let s = stats(scene, &mixed, Some(Aim::Attack));
             win.shoot_stats(&snap, s, None, &format!("{own}_aim"));
             // The pointer over the third button of the first row, and over the first of the harvester's (off).
@@ -1304,7 +1315,7 @@ fn the_radar_map_over_a_fight() {
                 win.hud
                     .set_owner_dots(sf_game::palette::minimap_dots(choice));
                 let mut stats = scene.stats(&snap, State::FullQueue);
-                stats.sweep_ms = Some(700);
+                stats.motion_ms = Some(700);
                 // In the picture without fog the pointer is on the toggle, for its tooltip.
                 let toggle = win.hud.layout().and_then(|l| l.minimap);
                 let toggle = toggle.map(|m| m.toggle.center());

@@ -31,7 +31,7 @@ pub const EMBEDDED_TERRAIN_LOOK: &str = include_str!("../../../assets/config/ter
 
 /// Style bit: drawn flat, without hill shading (water, a bridge deck).
 pub const STYLE_FLAT: u8 = 1;
-/// Style bit: a liquid; the shader draws a light line along its shore.
+/// Style bit: a liquid; the shader draws a wet bank and broken foam along its shore.
 pub const STYLE_LIQUID: u8 = 2;
 
 /// The procedural pattern of a look.
@@ -64,7 +64,7 @@ pub struct TerrainLook {
     /// No hill shading: the ground is drawn level.
     #[serde(default)]
     pub flat: bool,
-    /// A liquid: gets the shore line.
+    /// A liquid: gets a shore.
     #[serde(default)]
     pub liquid: bool,
     /// The flat colour of the type on the minimap (WP2.3), sRGB, when it
@@ -82,8 +82,53 @@ pub struct TerrainLook {
 pub struct Edge {
     pub ramp_m: f32,
     pub wobble_m: f32,
+    /// The line of foam along a shore (linear) and its strength; without `bank` it is not drawn.
     pub shore: [f32; 3],
     pub shore_amount: f32,
+    #[serde(default)]
+    pub bank: Option<Bank>,
+}
+
+/// The two sides of a shore (WP11.18c4, `terrain.wgsl` `wash_shore`): a wet dark bank on the land, shallows and a thin
+/// broken line of foam on the water. Colours are linear.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bank {
+    /// Wet earth: its colour, how much of it lies over the ground there, and its roughness.
+    pub color: [f32; 3],
+    pub amount: f32,
+    pub roughness: f32,
+    /// The bed seen through the water at its edge, and how much of it.
+    pub shallow: [f32; 3],
+    pub shallow_amount: f32,
+    /// The foam: how much of the length of a shore has it, how wide it is and how far from the middle of the border, metres.
+    pub foam_share: f32,
+    pub foam_m: f32,
+    pub foam_off_m: f32,
+    /// How far noise moves the bank and the line, metres.
+    pub ragged_m: f32,
+}
+
+impl Bank {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("amount", self.amount, 0.0, 1.0),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("shallow_amount", self.shallow_amount, 0.0, 1.0),
+            ("foam_share", self.foam_share, 0.0, 1.0),
+            ("foam_m", self.foam_m, 0.02, 1.0),
+            ("foam_off_m", self.foam_off_m, 0.0, 0.8),
+            ("ragged_m", self.ragged_m, 0.0, 1.0),
+        ];
+        let colours = self.color.map(|c| ("color", c, 0.0, 1.0));
+        let shallow = self.shallow.map(|c| ("shallow", c, 0.0, 1.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(colours).chain(shallow) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("edge.bank.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How a resource cell looks at one fill level (WP7.1): the ore cell is drawn from the first
@@ -329,6 +374,74 @@ pub struct RoadGround {
     pub lanes: Lanes,
 }
 
+/// The planks of a bridge (WP11.18c4, `terrain.wgsl` `lay_deck`): they lie across it, so its lanes run over them. Lengths are
+/// metres. The wheel bands have the gauge and the width of those of the road.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeckLook {
+    /// The terrain type (by name).
+    pub terrain: String,
+    /// The beam along a side over water: its width, which is that of the first plank of the tile, and its colour factor. A
+    /// post stands on it every `post_m`, `post_side_m` square.
+    pub beam_m: f32,
+    pub beam_tint: [f32; 3],
+    pub post_m: f32,
+    pub post_side_m: f32,
+    /// Factors on colour and roughness in a wheel band, and how much lighter or darker the deck is drawn so that its mean stays.
+    pub worn_tint: [f32; 3],
+    pub worn_rough: f32,
+    pub lift: f32,
+    /// How much darker the planks are along a side over water, and how far in.
+    pub damp: f32,
+    pub damp_m: f32,
+    /// How unequal in tone the planks are, by their place in the world: a plank is at most half of this lighter or darker.
+    pub plank_tone: f32,
+    /// The beam stands over the planks: how dark its shadow on them is, and how wide.
+    pub foot: f32,
+    pub foot_m: f32,
+    /// How much mud from the road (`lanes.mud_tint`) lies in the wheel bands and near the ends on land.
+    pub dirt: f32,
+    /// How much darker the water is right beside the deck, and how far out.
+    pub shade: f32,
+    pub shade_m: f32,
+    /// How far earth lies over the ends of the deck, at most: its rim is torn.
+    pub spill_m: f32,
+    /// The part of the tile's slopes that is drawn, and the least roughness it is lit with.
+    pub relief: f32,
+    pub min_roughness: f32,
+}
+
+impl DeckLook {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("beam_m", self.beam_m, 0.0, 1.0),
+            ("post_m", self.post_m, 1.0, 16.0),
+            ("post_side_m", self.post_side_m, 0.0, 1.0),
+            ("worn_rough", self.worn_rough, 0.2, 2.0),
+            ("lift", self.lift, 0.8, 1.3),
+            ("damp", self.damp, 0.0, 0.8),
+            ("damp_m", self.damp_m, 0.1, 2.0),
+            ("plank_tone", self.plank_tone, 0.0, 1.0),
+            ("foot", self.foot, 0.0, 0.9),
+            ("foot_m", self.foot_m, 0.02, 1.0),
+            ("dirt", self.dirt, 0.0, 1.0),
+            ("shade", self.shade, 0.0, 0.9),
+            ("shade_m", self.shade_m, 0.1, 1.9),
+            ("spill_m", self.spill_m, 0.0, 1.0),
+            ("relief", self.relief, 0.0, 2.0),
+            ("min_roughness", self.min_roughness, 0.04, 1.0),
+        ];
+        let beam = self.beam_tint.map(|t| ("beam_tint", t, 0.3, 2.0));
+        let worn = self.worn_tint.map(|t| ("worn_tint", t, 0.3, 2.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(beam).chain(worn) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("deck.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Rock drawn as slabs over the grass family (WP11.18c3).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -454,9 +567,58 @@ impl Puddles {
         if self.wear_full <= self.wear_from {
             return Err("puddles.wear_full must be over wear_from".into());
         }
-        // The rim ends at `wear::PUDDLE_RIM` (1.86) times half the length, and a puddle keeps inside its cell.
-        if self.half_max_m < self.half_min_m || 3.72 * self.half_max_m > self.cell_m {
-            return Err("puddles.half_max_m must be half_min_m up to cell_m / 3.72".into());
+        // The rim ends at `wear::PUDDLE_RIM` times half the length, and a puddle keeps inside its cell.
+        let across = 2.0 * crate::wear::PUDDLE_RIM;
+        if self.half_max_m < self.half_min_m || across * self.half_max_m > self.cell_m {
+            return Err(format!(
+                "puddles.half_max_m must be half_min_m up to cell_m / {across}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Ruts in the open ground where vehicles drove (WP11.18c4, `terrain.wgsl` `press_ruts`): two wheel bands along the track the
+/// game remembers. Lengths are metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ruts {
+    /// From the middle of one band to that of the other, the width of a band and the softness of its rim.
+    pub gauge_m: f32,
+    pub band_m: f32,
+    pub rim_m: f32,
+    /// The steepest slope of the rim, how much darker the deepest rut is, and its roughness.
+    pub slope: f32,
+    pub dark: f32,
+    pub roughness: f32,
+    /// How unequally deep they are along the way, and how much of the deepest pieces holds water.
+    pub broken: f32,
+    pub water: f32,
+}
+
+impl Ruts {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("gauge_m", self.gauge_m, 0.5, 4.0),
+            ("band_m", self.band_m, 0.1, 2.0),
+            ("rim_m", self.rim_m, 0.05, 1.0),
+            ("slope", self.slope, 0.0, 0.8),
+            ("dark", self.dark, 0.0, 0.8),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("broken", self.broken, 0.0, 1.0),
+            ("water", self.water, 0.0, 1.0),
+        ];
+        for (name, v, lo, hi) in numbers {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("ruts.{name} must be {lo}..={hi}"));
+            }
+        }
+        // The game keeps the track up to `RUT_M` to its sides (`sf_game::wear_feed`).
+        if (self.gauge_m + self.band_m) / 2.0 + self.rim_m > crate::wear::RUT_M {
+            return Err(format!(
+                "ruts.gauge_m, band_m and rim_m must end within {} m of the middle",
+                crate::wear::RUT_M
+            ));
         }
         Ok(())
     }
@@ -511,6 +673,7 @@ pub struct SplatLook {
     /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
     pub mud_sheen: [f32; 3],
     pub puddles: Puddles,
+    pub ruts: Ruts,
 }
 
 /// How many tufts stand on a square metre of each leading ground, as a share of
@@ -596,6 +759,8 @@ struct LookFile {
     #[serde(default)]
     rock: Option<RockGround>,
     #[serde(default)]
+    deck: Option<DeckLook>,
+    #[serde(default)]
     splat: Option<SplatLook>,
     #[serde(default)]
     tufts: Option<TuftLook>,
@@ -621,6 +786,7 @@ pub struct TerrainLooks {
     resource: Option<ResourceLooks>,
     road: Option<RoadGround>,
     rock: Option<RockGround>,
+    deck: Option<DeckLook>,
     splat: Option<SplatLook>,
     tufts: Option<TuftLook>,
 }
@@ -649,6 +815,9 @@ impl TerrainLooks {
         }
         if !e.shore.iter().all(|c| (0.0..=1.0).contains(c)) {
             return Err(LookError("shore must be a linear colour, 0..=1".into()));
+        }
+        if let Some(b) = &e.bank {
+            b.validate().map_err(LookError)?;
         }
         for (i, l) in file.looks.iter().enumerate() {
             if !(0.0..=1.0).contains(&l.contrast) {
@@ -715,6 +884,10 @@ impl TerrainLooks {
                 .and_then(|()| r.seams.validate())
                 .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
         }
+        if let Some(d) = &file.deck {
+            d.validate()
+                .map_err(|e| LookError(format!("{}: {e}", d.terrain)))?;
+        }
         if let Some(s) = &file.splat {
             validate_splat(s)?;
         }
@@ -727,6 +900,7 @@ impl TerrainLooks {
             resource: file.resource,
             road: file.road,
             rock: file.rock,
+            deck: file.deck,
             splat: file.splat,
             tufts: file.tufts,
         })
@@ -739,6 +913,11 @@ impl TerrainLooks {
 
     pub fn rock(&self) -> Option<&RockGround> {
         self.rock.as_ref()
+    }
+
+    /// How the planks of a bridge are drawn, if the file says so.
+    pub fn deck(&self) -> Option<&DeckLook> {
+        self.deck.as_ref()
     }
 
     /// The fill levels of the resource terrain type, if the file has them.
@@ -790,7 +969,12 @@ impl TerrainLooks {
             .iter()
             .flat_map(|r| r.joins.iter().chain([&r.terrain]));
         let rock = self.rock.iter().map(|r| &r.terrain);
-        if let Some(bad) = road.chain(rock).find(|n| types.id_of(n).is_none()) {
+        let deck = self.deck.iter().map(|d| &d.terrain);
+        if let Some(bad) = road
+            .chain(rock)
+            .chain(deck)
+            .find(|n| types.id_of(n).is_none())
+        {
             return Err(LookError(format!("{bad}: no such terrain type")));
         }
         if let Some(s) = &self.splat
@@ -961,9 +1145,10 @@ pub struct TerrainSurface {
     pub ramp: f32,
     /// Wobble of the borders, in texels.
     pub wobble: f32,
-    /// Shore line colour (linear) and strength.
+    /// Colour (linear) and strength of the foam along a shore, and its two sides.
     pub shore: [f32; 3],
     pub shore_amount: f32,
+    pub bank: Option<Bank>,
     /// The resource type's fill levels (WP7.1): the texture-array layer of the first level (the
     /// others follow it), the terrain type id whose cells they replace and the style bits of
     /// that type. `None` without a terrain layer or without `resource` in the looks.
@@ -1016,6 +1201,7 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
             wobble: 0.0,
             shore: edge.shore,
             shore_amount: 0.0,
+            bank: None,
             resource: None,
         };
     };
@@ -1066,6 +1252,7 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
         wobble: edge.wobble_m / cell,
         shore: edge.shore,
         shore_amount: edge.shore_amount,
+        bank: edge.bank,
         resource,
     }
 }
@@ -1175,6 +1362,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
         return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
     }
     s.puddles
+        .validate()
+        .map_err(|e| LookError(format!("splat.{e}")))?;
+    s.ruts
         .validate()
         .map_err(|e| LookError(format!("splat.{e}")))?;
     if !in_range(f.amount, 0.0, 4.0) {

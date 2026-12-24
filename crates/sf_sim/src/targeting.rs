@@ -574,20 +574,21 @@ impl Targeting {
         &mut self,
         e: &mut Entities,
         cx: &Context<'_>,
-        attacks: &mut Vec<(u32, EntityId)>,
+        attacks: &mut Vec<(EntityId, EntityId)>,
     ) {
-        attacks.sort_unstable_by_key(|&(v, a)| (v, a.index(), a.generation()));
+        // By slot, as before the generation was kept: the victims all lived at the same moment, so one slot
+        // is one victim.
+        attacks.sort_unstable_by_key(|&(v, a)| (v.index(), a.index(), a.generation()));
         attacks.dedup();
         let mut from = 0;
         while from < attacks.len() {
-            let i = attacks[from].0 as usize;
-            let n = attacks[from..]
-                .iter()
-                .take_while(|a| a.0 as usize == i)
-                .count();
+            let victim = attacks[from].0;
+            let i = victim.index() as usize;
+            let n = attacks[from..].iter().take_while(|a| a.0 == victim).count();
             let group = &attacks[from..from + n];
             from += n;
-            if !e.alive[i] || e.def[i] == NO_DEF {
+            // Dead, or dead with a new unit in its slot (a mission team that came in this tick).
+            if !e.alive[i] || e.generation[i] != victim.generation() || e.def[i] == NO_DEF {
                 continue;
             }
             let stats = cx.units.at(e.def[i] as usize);
