@@ -61,15 +61,29 @@ pub fn layout() -> Layout {
         w: W,
         h: H,
         symmetry,
-        base_a: Rect::new(centre_a.0 - 13, centre_a.1 - 13, centre_a.0 + 16, centre_a.1 + 16),
+        base_a: Rect::new(
+            centre_a.0 - 13,
+            centre_a.1 - 13,
+            centre_a.0 + 16,
+            centre_a.1 + 16,
+        ),
         centre_a,
         centre_b: Layout::centre_image(symmetry, W, H, centre_a),
         own_ore: own,
         contested_ore: contested,
         crossings: vec![
-            Crossing { name: "centre", rect: centre },
-            Crossing { name: "north-west", rect: corner },
-            Crossing { name: "south-east", rect: corner.image(symmetry, W, H) },
+            Crossing {
+                name: "centre",
+                rect: centre,
+            },
+            Crossing {
+                name: "north-west",
+                rect: corner,
+            },
+            Crossing {
+                name: "south-east",
+                rect: corner.image(symmetry, W, H),
+            },
         ],
     }
 }
@@ -93,7 +107,11 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
             let off = wander(seed, t, 17, 6);
             let tip = (along - GAP).min(END - along);
             let half = (THICK + wander(seed ^ 1, t, 9, 2)).min(1 + tip / 2);
-            let grain = if hash(seed ^ 2, i64::from(x), i64::from(y)) < 250 { 1 } else { 0 };
+            let grain = if hash(seed ^ 2, i64::from(x), i64::from(y)) < 250 {
+                1
+            } else {
+                0
+            };
             if (d - off).abs() <= half + grain {
                 canvas.put(x, y, rock);
             }

@@ -741,7 +741,11 @@ fn one_water_and_shipyards(
         u32::from(ProductionSettings::embedded().exit_radius),
     );
     assert_eq!(radius, 4);
-    let setup = load_setup(&assets(), &assets().join(format!("matches/{name}_duel.ron"))).unwrap();
+    let setup = load_setup(
+        &assets(),
+        &assets().join(format!("matches/{name}_duel.ron")),
+    )
+    .unwrap();
     let mut world = prepare(&setup, [Faction::Meridian, Faction::Veyran], 1, 2)
         .unwrap()
         .world;
@@ -824,7 +828,12 @@ fn inside(r: Rect, n: u32) -> impl Iterator<Item = (u32, u32)> {
 }
 
 /// Whether a walk over `open` leads from the cells `from` to any of the cells `to`.
-fn reaches(g: &Ground, open: &[bool], from: Vec<(u32, u32)>, to: impl Iterator<Item = (u32, u32)>) -> bool {
+fn reaches(
+    g: &Ground,
+    open: &[bool],
+    from: Vec<(u32, u32)>,
+    to: impl Iterator<Item = (u32, u32)>,
+) -> bool {
     let steps = g.steps(open, &from);
     let mut to = to;
     to.any(|(x, y)| steps[(y * g.l.w + x) as usize] != u32::MAX)
@@ -872,8 +881,14 @@ fn m7_has_a_channel_past_both_sides_of_each_island_and_to_each_base() {
     let mut shut: Vec<(String, Vec<Rect>)> = vec![("all open".to_string(), Vec::new())];
     for r in &island {
         let (x0, x1) = (r.x0 - 2, r.x1 + 2);
-        shut.push((format!("north of {x0} shut"), vec![Rect::new(x0, 0, x1, mid - 1)]));
-        shut.push((format!("south of {x0} shut"), vec![Rect::new(x0, mid, x1, g.l.h - 1)]));
+        shut.push((
+            format!("north of {x0} shut"),
+            vec![Rect::new(x0, 0, x1, mid - 1)],
+        ));
+        shut.push((
+            format!("south of {x0} shut"),
+            vec![Rect::new(x0, mid, x1, g.l.h - 1)],
+        ));
     }
     for (what, closed) in shut {
         let open: Vec<bool> = g

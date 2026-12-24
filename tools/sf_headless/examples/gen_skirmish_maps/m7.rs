@@ -66,16 +66,33 @@ pub fn layout() -> Layout {
         w: W,
         h: H,
         symmetry,
-        base_a: Rect::new(centre_a.0 - 13, centre_a.1 - 13, centre_a.0 + 16, centre_a.1 + 16),
+        base_a: Rect::new(
+            centre_a.0 - 13,
+            centre_a.1 - 13,
+            centre_a.0 + 16,
+            centre_a.1 + 16,
+        ),
         centre_a,
         centre_b: Layout::centre_image(symmetry, W, H, centre_a),
         own_ore: own,
         contested_ore: contested,
         crossings: vec![
-            Crossing { name: "west", rect: west },
-            Crossing { name: "west island", rect: isle },
-            Crossing { name: "east island", rect: isle.image(symmetry, W, H) },
-            Crossing { name: "east", rect: west.image(symmetry, W, H) },
+            Crossing {
+                name: "west",
+                rect: west,
+            },
+            Crossing {
+                name: "west island",
+                rect: isle,
+            },
+            Crossing {
+                name: "east island",
+                rect: isle.image(symmetry, W, H),
+            },
+            Crossing {
+                name: "east",
+                rect: west.image(symmetry, W, H),
+            },
         ],
     }
 }
@@ -179,7 +196,10 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
         (138, 48),
         (224 - bx - 12, 224 - by - 4),
     ];
-    let branches = [[(53, 124), (49, 140), (62, 152)], [(53, 97), (60, 84), (ix - 1, 82)]];
+    let branches = [
+        [(53, 124), (49, 140), (62, 152)],
+        [(53, 97), (60, 84), (ix - 1, 82)],
+    ];
     let roads = [&south[..], &north, &branches[0], &branches[1]];
     for (n, road) in roads.into_iter().enumerate() {
         canvas.path_road(road, 3, 3, seed ^ (60 + n as u32));
