@@ -28,6 +28,23 @@ pub enum Sign {
     Structure,
     /// The marks of the map: a square, a triangle, a dot and a diamond.
     Marks,
+    /// The rail of the deck (WP11.17m-5): repair, sell, and a factory that goes on by itself.
+    Spanner,
+    Tag,
+    Loop,
+    /// The orders of units: a sight, a stop board, four corners round a spot, a shield, arrows apart, and a
+    /// burst on the ground.
+    Attack,
+    Stop,
+    Hold,
+    Guard,
+    Scatter,
+    Fire,
+    /// The orders of a factory: the rally flag, one more, the next kind, and one less.
+    Rally,
+    Add,
+    Next,
+    Cancel,
     /// The bars of a lamp figure, bit 0 the top one, then clockwise, bit 6 the middle ([`bars_of`]).
     Lamp(u8),
     /// The light round those bars.
@@ -110,6 +127,48 @@ fn disc(x: f32, y: f32, r: f32) -> Part {
 /// The upper half of an ellipse on its flat side.
 fn dome(x: f32, foot: f32, rx: f32, ry: f32) -> Part {
     add(&arc([x, foot], [rx, ry], 0.5, 1.0))
+}
+
+/// A straight stroke from `a` to `b`, `half` wide on either side.
+fn stroke(a: [f32; 2], b: [f32; 2], half: f32) -> Part {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let k = half / dx.hypot(dy);
+    let (nx, ny) = (-dy * k, dx * k);
+    add(&[
+        [a[0] + nx, a[1] + ny],
+        [b[0] + nx, b[1] + ny],
+        [b[0] - nx, b[1] - ny],
+        [a[0] - nx, a[1] - ny],
+    ])
+}
+
+/// Half of the loop: a bent band with an arrow at its end, clockwise from `from` to `to` turns.
+fn turn(from: f32, to: f32) -> [Part; 2] {
+    let c = [12.0, 12.0];
+    let mut band = arc(c, [9.1, 9.1], from, to);
+    band.extend(arc(c, [6.0, 6.0], to, from));
+    let (sin, cos) = (std::f32::consts::TAU * to).sin_cos();
+    let at = |out: f32, on: f32| {
+        let r = 7.5 + out;
+        [c[0] + r * cos - on * sin, c[1] + r * sin + on * cos]
+    };
+    [add(&band), add(&[at(4.4, 0.0), at(0.0, 6.2), at(-4.4, 0.0)])]
+}
+
+/// The outline of a shield, `inset` inside the outermost.
+fn shield(inset: f32) -> Vec<[f32; 2]> {
+    let (l, r, top) = (3.4 + inset, 20.6 - inset, 3.6 + inset);
+    let foot = 22.8 - inset * 1.3;
+    vec![
+        [l, top],
+        [12.0, top - 2.2 + inset * 0.3],
+        [r, top],
+        [r, 11.4],
+        [r - 1.4, 16.0 - inset * 0.4],
+        [12.0, foot],
+        [l + 1.4, 16.0 - inset * 0.4],
+        [l, 11.4],
+    ]
 }
 
 fn coins() -> Vec<Part> {
@@ -217,6 +276,114 @@ fn parts_of(sign: Sign) -> Vec<Part> {
             add(&[[17.4, 2.4], [22.4, 11.0], [12.4, 11.0]]),
             disc(6.0, 17.6, 4.0),
             add(&[[17.4, 12.6], [22.4, 17.6], [17.4, 22.6], [12.4, 17.6]]),
+        ],
+        Sign::Spanner => vec![
+            stroke([14.6, 9.4], [5.0, 19.0], 2.5),
+            disc(5.0, 19.0, 3.2),
+            disc(16.6, 7.4, 6.4),
+            cut(stroke([15.4, 8.6], [24.0, 0.0], 2.5)),
+            cut(disc(5.0, 19.0, 1.2)),
+        ],
+        Sign::Tag => vec![
+            add(&[
+                [2.0, 3.4],
+                [3.4, 2.0],
+                [11.8, 2.0],
+                [22.4, 12.6],
+                [12.6, 22.4],
+                [2.0, 11.8],
+            ]),
+            cut(disc(7.0, 7.0, 2.2)),
+        ],
+        Sign::Loop => turn(0.57, 0.90)
+            .into_iter()
+            .chain(turn(0.07, 0.40))
+            .collect(),
+        Sign::Attack => vec![
+            disc(12.0, 12.0, 8.6),
+            cut(disc(12.0, 12.0, 6.0)),
+            bar(10.7, 0.8, 13.3, 7.6),
+            bar(10.7, 16.4, 13.3, 23.2),
+            bar(0.8, 10.7, 7.6, 13.3),
+            bar(16.4, 10.7, 23.2, 13.3),
+            disc(12.0, 12.0, 1.8),
+        ],
+        Sign::Stop => vec![
+            add(&[
+                [7.6, 1.4],
+                [16.4, 1.4],
+                [22.6, 7.6],
+                [22.6, 16.4],
+                [16.4, 22.6],
+                [7.6, 22.6],
+                [1.4, 16.4],
+                [1.4, 7.6],
+            ]),
+            cut(bar(5.6, 10.0, 18.4, 14.0)),
+        ],
+        Sign::Hold => {
+            let mut parts = vec![bar(8.2, 8.2, 15.8, 15.8)];
+            for (x, dx) in [(1.8, 1.0), (22.2, -1.0)] {
+                for (y, dy) in [(1.8, 1.0), (22.2, -1.0)] {
+                    parts.push(bar(x, y, x + 7.0 * dx, y + 2.9 * dy));
+                    parts.push(bar(x, y, x + 2.9 * dx, y + 7.0 * dy));
+                }
+            }
+            parts
+        }
+        Sign::Guard => vec![
+            add(&shield(0.0)),
+            cut(add(&shield(2.5))),
+            // The left half is whole, as on a painted shield.
+            add(&[[4.6, 4.2], [12.0, 2.4], [12.0, 21.8], [5.6, 16.0], [4.6, 11.6]]),
+        ],
+        Sign::Scatter => vec![
+            add(&[[12.0, 0.6], [16.8, 6.8], [7.2, 6.8]]),
+            add(&[[23.4, 12.0], [17.2, 16.8], [17.2, 7.2]]),
+            add(&[[12.0, 23.4], [7.2, 17.2], [16.8, 17.2]]),
+            add(&[[0.6, 12.0], [6.8, 7.2], [6.8, 16.8]]),
+            bar(10.8, 6.0, 13.2, 9.6),
+            bar(10.8, 14.4, 13.2, 18.0),
+            bar(6.0, 10.8, 9.6, 13.2),
+            bar(14.4, 10.8, 18.0, 13.2),
+        ],
+        Sign::Fire => vec![
+            // A burst over the ground, open in its middle.
+            add(&[
+                [1.0, 14.6],
+                [6.0, 13.6],
+                [3.4, 5.6],
+                [9.4, 9.8],
+                [12.0, 1.0],
+                [14.6, 9.8],
+                [20.6, 5.6],
+                [18.0, 13.6],
+                [23.0, 14.6],
+                [19.0, 18.6],
+                [5.0, 18.6],
+            ]),
+            cut(add(&[[8.6, 18.6], [9.8, 14.4], [12.0, 12.6], [14.2, 14.4], [15.4, 18.6]])),
+            bar(1.4, 20.2, 22.6, 22.8),
+        ],
+        Sign::Rally => vec![
+            bar(4.4, 1.6, 7.0, 21.0),
+            add(&[
+                [8.0, 2.4],
+                [22.4, 2.4],
+                [18.4, 7.6],
+                [22.4, 12.8],
+                [8.0, 12.8],
+            ]),
+            bar(1.8, 20.2, 9.6, 22.6),
+        ],
+        Sign::Add => vec![bar(9.9, 2.4, 14.1, 21.6), bar(2.4, 9.9, 21.6, 14.1)],
+        Sign::Next => vec![
+            add(&[[3.0, 2.8], [15.8, 12.0], [3.0, 21.2]]),
+            bar(17.4, 2.8, 21.2, 21.2),
+        ],
+        Sign::Cancel => vec![
+            stroke([4.0, 4.0], [20.0, 20.0], 2.3),
+            stroke([20.0, 4.0], [4.0, 20.0], 2.3),
         ],
         Sign::Lamp(bars) | Sign::Glow(bars) => lamp(bars),
     }
@@ -492,7 +659,7 @@ impl Ui {
 mod tests {
     use super::*;
 
-    const ALL: [Sign; 12] = [
+    const ALL: [Sign; 25] = [
         Sign::Bolt,
         Sign::Coins,
         Sign::NoCoins,
@@ -505,6 +672,19 @@ mod tests {
         Sign::Vessel,
         Sign::Structure,
         Sign::Marks,
+        Sign::Spanner,
+        Sign::Tag,
+        Sign::Loop,
+        Sign::Attack,
+        Sign::Stop,
+        Sign::Hold,
+        Sign::Guard,
+        Sign::Scatter,
+        Sign::Fire,
+        Sign::Rally,
+        Sign::Add,
+        Sign::Next,
+        Sign::Cancel,
     ];
 
     fn share(sign: Sign, w: usize, h: usize) -> f32 {
