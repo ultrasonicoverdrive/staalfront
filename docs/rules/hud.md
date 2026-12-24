@@ -242,7 +242,7 @@ What changes goes to its new state in a moment instead of jumping (`hud_motion.r
 | a button, tile or cell that is held | 1 px down in 40 ms, back in 120 |
 | a tooltip | rises 4 px in 120 ms, fades in 80; from one tile to the next it stands (`the_tooltip_and_the_light_follow_the_pointer`) |
 | the plate of the selection | rises 12 px in 160 ms, fades in 100 (`the_plate_of_the_selection_comes_and_goes`) |
-| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`) |
+| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`); a group whose kinds change places is the same thing (`a_group_whose_kinds_change_places_does_not_blink`) |
 | the bright foot of the tabs | goes to the new tab in 160 ms (`the_foot_goes_to_the_tab_that_is_shown`) |
 | what is being built | the hand and the bar follow over one tick (50 ms) and never run back |
 | an item that is done | a light on its tile, 220 ms; not for one that is cancelled before 95 % (`a_tile_follows_its_progress_and_lights_up_when_it_is_done`) |
@@ -253,7 +253,8 @@ What changes goes to its new state in a moment instead of jumping (`hud_motion.r
 | an alert | comes in from the left in 160 ms (`an_alert_slides_in_within_160_ms`) |
 
 * **"Reduce motion"** (Accessibility page) takes all of it away with the beam of the map: everything stands at its end in the same frame (`at_rest_the_hud_is_the_one_without_motion`).
-* **The first frame stands still**: nothing flies in when a match begins. The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
+* **The first frame stands still**: nothing flies in when a match begins, and after a restart or a load nothing of the old one moves on
+  (`nothing_of_the_old_match_moves_on_into_the_next`, `the_first_frame_after_a_restart_or_a_load_stands_still`). The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
 * Times that would keep the player waiting, or a light that flickers faster than once a second, are refused when the file is read (`a_motion_that_is_too_slow_or_flickers_is_refused`).
 * It is at most a few quads more: the second box of a light that comes or goes. A part that fades is drawn in place of itself (`motion_stays_under_the_quads_of_the_dearest_hud`).
 

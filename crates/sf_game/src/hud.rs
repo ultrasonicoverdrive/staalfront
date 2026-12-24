@@ -749,9 +749,34 @@ impl Hud {
         self.sidebar.scroll = 0;
     }
 
-    /// Puts the sidebar back on its default tab at scroll 0 (a Restart or a new scene).
+    /// Puts the sidebar back on its default tab at scroll 0 (a Restart, a load or a new scene). Nothing of the old
+    /// scene moves on: the first frame of the new one stands still, as the first one of the program does.
     pub fn reset_sidebar(&mut self) {
         self.sidebar = crate::sidebar_view::SidebarState::default();
+        self.ui.set_motion(None);
+    }
+
+    /// All that the last frame drew but the map with its beam: every quad, and the box of those that have one.
+    #[cfg(test)]
+    pub(crate) fn drawn_for_test(
+        &self,
+    ) -> Vec<(Vec<sf_ui::draw::Vertex>, Option<sf_ui::BoxParams>)> {
+        use sf_ui::Texture;
+        let list = self.ui.draw_list();
+        let quads = list.vertices.chunks_exact(4);
+        quads
+            .filter(|q| q[0].texture() != Texture::Radar)
+            .map(|q| {
+                let boxed = matches!(q[0].texture(), Texture::Box | Texture::Sweep);
+                let own = boxed.then(|| list.boxes[q[0].index()]);
+                // The number of the box is not of the picture.
+                let plain = q.iter().map(|v| sf_ui::draw::Vertex {
+                    mode: [v.mode[0], 0, 0, 0],
+                    ..*v
+                });
+                (plain.collect(), own)
+            })
+            .collect()
     }
 
     /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).

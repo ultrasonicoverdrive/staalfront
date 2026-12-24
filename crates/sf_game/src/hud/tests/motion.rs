@@ -30,23 +30,9 @@ fn pointer(at: (f32, f32)) -> UiInput {
     }
 }
 
-/// All that is drawn but the map with its beam: every quad, and the box of those that have one.
+/// All that is drawn but the map with its beam.
 fn drawn(hud: &Hud) -> Vec<(Vec<Vertex>, Option<sf_ui::BoxParams>)> {
-    let list = hud.ui.draw_list();
-    let quads = list.vertices.chunks_exact(4);
-    quads
-        .filter(|q| q[0].texture() != Texture::Radar)
-        .map(|q| {
-            let boxed = matches!(q[0].texture(), Texture::Box | Texture::Sweep);
-            let own = boxed.then(|| list.boxes[q[0].index()]);
-            // The number of the box is not of the picture.
-            let plain = q.iter().map(|v| Vertex {
-                mode: [v.mode[0], 0, 0, 0],
-                ..*v
-            });
-            (plain.collect(), own)
-        })
-        .collect()
+    hud.drawn_for_test()
 }
 
 fn slot(hud: &Hud) -> Rect {
@@ -99,6 +85,35 @@ fn at_rest_the_hud_is_the_one_without_motion() {
     quiet(&mut hud, START + 1620, &from);
     play(&mut hud, None, UiInput::default(), &from);
     assert!(drawn(&hud) == begin, "it moves without a clock");
+}
+
+/// A new scene begins as the first one did: in the middle of the old one's movements (a plate that is there, the foot
+/// on its way to another tab, the credits counting) the first frame after [`Hud::reset_sidebar`] is the one without a
+/// clock, and so are the next ones. Without the reset the old plate, the foot and the credits move on.
+#[test]
+fn nothing_of_the_old_match_moves_on_into_the_next() {
+    let mut old = unit(80);
+    old.sidebar.as_mut().unwrap().credits = Some(4000);
+    let new = with_credits(10_000);
+    for cleared in [false, true] {
+        let mut hud = hud_with_minimap();
+        // The letters of both, so that the atlas is the same from here on.
+        play(&mut hud, None, UiInput::default(), &old);
+        play(&mut hud, None, UiInput::default(), &new);
+        let rest = drawn(&hud);
+        quiet(&mut hud, START, &sidebar_stats());
+        hud.show_sidebar_tab(crate::sidebar::Tab::Vehicles);
+        quiet(&mut hud, START + 20, &old);
+        quiet(&mut hud, START + 120, &old);
+        match cleared {
+            true => hud.reset_sidebar(),
+            false => hud.set_sidebar_state(Default::default()),
+        }
+        for ms in [140, 160, 200] {
+            quiet(&mut hud, START + ms, &new);
+            assert_eq!(drawn(&hud) == rest, cleared, "{ms}, cleared: {cleared}");
+        }
+    }
 }
 
 /// The same clocks and the same input give the same frames.
