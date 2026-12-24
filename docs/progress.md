@@ -5981,3 +5981,15 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Known.** The contour lines are made from the whole map, so near the edge of the known area they can bend round rock or water not seen yet. An alert's place on the map is a later package. A window taller than 1080 pixels
   that is dragged to another height paints the picture anew at each step.
 * **Tests.** 13 mutations, each caught; the list is in the pull request.
+
+### WP11.17m-4 note: painted cards and tile states (24-12-2026, `wp/11.17m-4-cards-tiles`)
+
+* **Done.** Packages G3 and G4 of the HUD plan. The 47 build pictures are small painted scenes: sky with a low sun, hills, trees, ground with ruts, in the colours of each side; vessels and the two that swim lie in the
+  sea with foam and a mirror image. A tile that is being built has a veil that opens as a clock does, over the picture and under every text; struck coins, a padlock and two strokes say why it stands still; the
+  chosen structure says "Place". Rules: `docs/rules/hud.md`; pictures: `docs/pipeline/hud_pictures.md`, `docs/screenshots/wp11.17m-4/`.
+* **Points of the review of #321**, each a commit: contour lines bend round unseen water and rock within two or three cells only (`reach_cells` 5.0 -> 1.5); changed cells far apart are painted each on their own;
+  one test at the level of the minimap; the time of a mission message stands still while the panel cuts it; the beam a quarter as strong over the shroud; marks of one side moved apart up to 3 pixels.
+* **Measured** (`origin/main` df96998a against this branch, GTX 1650, laptop also used by another builder). Two changed cells in opposite corners of the map, release: at 202 pixels 1.5 -> 0.003 ms, at 404 pixels
+  5.9 -> 0.008 ms (before: as one part on one thread, measured with the painter of this branch). Building the HUD with a selection: 133 to 135 -> 133 to 134 us a frame, without one 104 to 110 -> 103 to 112. The deck alone: 75 to 78 -> 77 to 83 us. Graphics card at 1920 x
+  1080: 0.50 -> 0.50 ms. Masters: 2,810,892 -> 3,347,485 bytes. Quads: 516 for the deck at rest, 670 for the dearest deck there can be (guard 700), 903 for a full HUD without units on the map. The HUD covers 17.1 % of 1920 x 1080.
+* **Known.** The older infantry and structure models look plain beside the painted scene; that is the models, not the cards. The two that swim stand a little high in the water at the front wheel.
