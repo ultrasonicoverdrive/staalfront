@@ -109,6 +109,10 @@ pub const ROUTES: &[(&str, Route)] = &[
         Route::Restart("repair overlay settings are built once at start"),
     ),
     (
+        "selection_look.ron",
+        Route::Restart("the selection's rings are painted into the UI atlas once at start"),
+    ),
+    (
         "storage_look.ron",
         Route::Restart("storage indicator settings are built once at start"),
     ),

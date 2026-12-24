@@ -7,8 +7,8 @@
 //! use sf_data::hud_look::HudLook;
 //!
 //! let look = HudLook::embedded();
-//! assert_eq!(look.full.deck.tile_px, (112, 79));
-//! assert_eq!(look.compact.deck.tile_px, (84, 58));
+//! assert_eq!(look.full.deck.tile_px, (110, 81));
+//! assert_eq!(look.compact.deck.tile_px, (83, 60));
 //! ```
 
 use serde::Deserialize;
@@ -19,10 +19,12 @@ pub const EMBEDDED_HUD_LOOK: &str = include_str!("../../../assets/config/hud.ron
 /// The smallest text of the HUD, logical pixels at scale 1: no size in the file is under it.
 pub const SMALLEST_TEXT_PX: u16 = 12;
 
-/// The map block: a square plate, the map in its middle and the dots toggle over the map.
+/// The map block: the map with the dots toggle over its corner, and the power gauge beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MinimapBlock {
+    /// Space between the block's edge and the map and the gauge.
+    pub pad_px: u16,
     /// Side of the square map.
     pub map_px: u16,
     /// The dots toggle.
@@ -31,6 +33,80 @@ pub struct MinimapBlock {
     pub toggle_at_px: u16,
     /// Size of its label.
     pub toggle_text_px: u16,
+    /// Space between the map and the gauge, and the gauge's width.
+    pub gauge_gap_px: u16,
+    pub gauge_px: u16,
+    /// The bolt on top of it, and the size of the figures at its foot.
+    pub bolt_px: u16,
+    pub text_px: u16,
+    /// Its segments and their distance from its sides.
+    pub segments: u16,
+    pub side_px: u16,
+}
+
+impl MinimapBlock {
+    /// Width of the block.
+    pub fn width_px(&self) -> u32 {
+        [
+            self.pad_px,
+            self.map_px,
+            self.gauge_gap_px,
+            self.gauge_px,
+            self.pad_px,
+        ]
+        .into_iter()
+        .map(u32::from)
+        .sum()
+    }
+}
+
+/// The control groups, mounted on top of the map block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Groups {
+    /// How much of the mount shows, and its distance from the block's left side.
+    pub size_px: (u16, u16),
+    pub side_px: u16,
+    /// Space between the mount's edge and the cells, and between two cells.
+    pub pad_px: (u16, u16),
+    pub gap_px: u16,
+    pub text_px: u16,
+    /// The sign of what is in a group; 0 = a mark of `mark_px` instead.
+    pub sign_px: u16,
+    pub mark_px: u16,
+}
+
+impl Groups {
+    /// The control groups of the game: one cell each.
+    pub const CELLS: u16 = 9;
+}
+
+/// The credits, mounted on top of the deck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Credits {
+    /// How much of the mount shows, and its distance from the deck's right side.
+    pub size_px: (u16, u16),
+    pub side_px: u16,
+    /// Space between the mount's edge and the display, and inside the display's sides.
+    pub pad_px: (u16, u16),
+    pub inset_px: u16,
+    /// Height of a figure and how many places there are at least.
+    pub figure_px: u16,
+    pub places: u16,
+    pub sign_px: u16,
+}
+
+/// The plate at the top: the time and the units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Centre {
+    pub size_px: (u16, u16),
+    pub text_px: u16,
+    pub sign_px: u16,
+    /// Space between a sign and its text, and on either side of the line between the two.
+    pub gap_px: u16,
+    pub sep_px: u16,
 }
 
 /// The selection slot; it is as high as every block.
@@ -49,6 +125,8 @@ pub struct Slot {
 pub struct Panel {
     /// Space between the plate's edge and its parts.
     pub pad_px: u16,
+    /// More space beside the words and the cards of a group.
+    pub side_px: u16,
     /// The picture of one thing at its largest.
     pub portrait_px: (u16, u16),
     /// The narrowest picture; where the words leave less, there is none.
@@ -106,14 +184,14 @@ pub struct Deck {
     pub tile_px: (u16, u16),
     /// Space between two columns and between two rows.
     pub tile_gap_px: (u16, u16),
-    /// Height of a tile's dark foot, which holds the name and the price.
-    pub foot_px: u16,
-    /// Height of a tile's progress bar, along its lower edge.
+    /// Height of the strip along a tile's lower edge, which holds the name.
+    pub strip_px: u16,
+    /// Room right of the grid for the scroll mark.
+    pub scroll_lane_px: u16,
+    /// Height of a tile's progress bar, on top of the strip.
     pub bar_height_px: u16,
     /// Distance of a tile's texts from its sides.
     pub text_inset_px: u16,
-    /// Whether a tile has its name; without it the name is in the tooltip.
-    pub tile_names: bool,
     /// Text sizes.
     pub tab_px: u16,
     pub rail_px: u16,
@@ -121,44 +199,19 @@ pub struct Deck {
     pub price_px: u16,
     pub count_px: u16,
     pub percent_px: u16,
-    /// How far under the tile's top the percent, or why it waits, stands.
-    pub percent_at_px: u16,
     pub why_px: u16,
 }
 
-/// The strip along the top: a fade over the field, and the credits and the power at its right.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Top {
-    /// Height of the row the texts stand in.
-    pub row_px: u16,
-    /// How far down the fade reaches.
-    pub fade_px: u16,
-    /// Distance of the texts from the sides of the frame.
-    pub side_px: u16,
-    /// Width of the group of the credits and the power.
-    pub resources_px: u16,
-    /// Size of the credits figure, of the other texts, and of the two labels.
-    pub credits_px: u16,
-    pub text_px: u16,
-    pub label_px: u16,
-    /// Space on either side of the line between the credits and the power.
-    pub gap_px: u16,
-    /// The power bar, and its number of segments.
-    pub power_px: (u16, u16),
-    pub power_segments: u16,
-    /// The places of the word before the bar and of the figures after it.
-    pub power_label_px: u16,
-    pub power_figures_px: u16,
-}
-
-/// A stack of lines at the top: its width, the height of one line and the size of its text.
+/// A stack of text plates at the top: the most one is wide, the height of a row, the size of its text, the
+/// space between two plates and beside a text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cluster {
     pub width_px: u16,
     pub line_px: u16,
     pub text_px: u16,
+    pub gap_px: u16,
+    pub pad_px: u16,
 }
 
 /// One set of metrics.
@@ -170,10 +223,12 @@ pub struct Metrics {
     /// Height of every block.
     pub height_px: u16,
     pub minimap: MinimapBlock,
+    pub groups: Groups,
+    pub credits: Credits,
+    pub centre: Centre,
     pub slot: Slot,
     pub panel: Panel,
     pub deck: Deck,
-    pub top: Top,
     pub mission: Cluster,
     pub notice: Cluster,
 }
@@ -200,12 +255,39 @@ pub struct Words {
     pub attacking: String,
     pub holding: String,
     pub guarding: String,
+    /// What an alert says.
+    pub alerts: AlertWords,
     /// What a harvester carries: "cargo 120 / 500" (`{held}`, `{capacity}`).
     pub cargo: String,
     /// What a factory is doing.
     pub factory: FactoryWords,
     /// What a structure of any kind is going through.
     pub structure: StructureWords,
+}
+
+/// The alerts of the top left, in words.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlertWords {
+    pub base_attacked: String,
+    pub harvester_attacked: String,
+    pub structure_lost: String,
+    pub low_power: String,
+    pub no_credits: String,
+    pub storage_full: String,
+}
+
+impl AlertWords {
+    fn all(&self) -> [&String; 6] {
+        [
+            &self.base_attacked,
+            &self.harvester_attacked,
+            &self.structure_lost,
+            &self.low_power,
+            &self.no_credits,
+            &self.storage_full,
+        ]
+    }
 }
 
 /// What a structure is going through, in words; one that stands and has nothing to say has no word.
@@ -293,6 +375,8 @@ pub struct HudLook {
     pub slot_min_px: u16,
     /// The coverage budget at 1920 x 1080 and at 1536 x 864, in permille.
     pub coverage_permille: (u16, u16),
+    /// How long an alert stands, milliseconds.
+    pub alert_ms: u16,
     /// The words of the blocks.
     pub words: Words,
     pub full: Metrics,
@@ -321,11 +405,12 @@ impl Deck {
             + (u32::from(Self::ROWS) - 1) * u32::from(self.tile_gap_px.1)
     }
 
-    /// Width of the deck: the padding, the rail, the space after it and the grid.
+    /// Width of the deck: the padding, the rail, the space after it, the grid and the scroll mark's room.
     pub fn width_px(&self) -> u32 {
         2 * u32::from(self.pad_px)
             + u32::from(self.rail_plate_px.0)
             + u32::from(self.rail_to_grid_px)
+            + u32::from(self.scroll_lane_px)
             + self.grid_width_px()
     }
 
@@ -346,7 +431,8 @@ impl Deck {
 
 impl Metrics {
     fn check(&self, which: &str) -> Result<(), String> {
-        let (m, p, d, t) = (&self.minimap, &self.panel, &self.deck, &self.top);
+        let (m, p, d) = (&self.minimap, &self.panel, &self.deck);
+        let (g, c, t) = (&self.groups, &self.credits, &self.centre);
         for (name, v) in [
             ("minimap.map_px", m.map_px),
             ("minimap.toggle_px.0", m.toggle_px.0),
@@ -370,14 +456,16 @@ impl Metrics {
             ("deck.tab_height_px", d.tab_height_px),
             ("deck.tile_px.0", d.tile_px.0),
             ("deck.tile_px.1", d.tile_px.1),
-            ("deck.foot_px", d.foot_px),
+            ("deck.strip_px", d.strip_px),
             ("deck.bar_height_px", d.bar_height_px),
-            ("top.row_px", t.row_px),
-            ("top.power_px.0", t.power_px.0),
-            ("top.power_px.1", t.power_px.1),
-            ("top.power_segments", t.power_segments),
-            ("top.power_label_px", t.power_label_px),
-            ("top.power_figures_px", t.power_figures_px),
+            ("minimap.gauge_px", m.gauge_px),
+            ("minimap.segments", m.segments),
+            ("groups.size_px.1", g.size_px.1),
+            ("groups.mark_px", g.mark_px),
+            ("credits.size_px.1", c.size_px.1),
+            ("credits.places", c.places),
+            ("centre.size_px.0", t.size_px.0),
+            ("centre.size_px.1", t.size_px.1),
             ("mission.width_px", self.mission.width_px),
             ("mission.line_px", self.mission.line_px),
             ("notice.width_px", self.notice.width_px),
@@ -398,9 +486,10 @@ impl Metrics {
             ("deck.count_px", d.count_px),
             ("deck.percent_px", d.percent_px),
             ("deck.why_px", d.why_px),
-            ("top.credits_px", t.credits_px),
-            ("top.text_px", t.text_px),
-            ("top.label_px", t.label_px),
+            ("minimap.text_px", m.text_px),
+            ("groups.text_px", g.text_px),
+            ("credits.figure_px", c.figure_px),
+            ("centre.text_px", t.text_px),
             ("mission.text_px", self.mission.text_px),
             ("notice.text_px", self.notice.text_px),
         ] {
@@ -411,7 +500,7 @@ impl Metrics {
             }
         }
         let height = u32::from(self.height_px);
-        if m.map_px > self.height_px {
+        if m.map_px + 2 * m.pad_px > self.height_px {
             return Err(format!("{which}.minimap.map_px is larger than the block"));
         }
         if m.toggle_px.0.max(m.toggle_px.1) + 2 * m.toggle_at_px > m.map_px {
@@ -427,11 +516,22 @@ impl Metrics {
         if d.rail_height_px() > height - 2 * u32::from(d.pad_px) {
             return Err(format!("{which}.deck: the rail is taller than the deck"));
         }
-        // The foot of a tile holds the bar and a line of text.
-        if d.foot_px > d.tile_px.1 || d.bar_height_px + d.price_px > d.foot_px {
+        // Under the price: a row for how far along it is, the bar and the strip with the name.
+        if d.name_px > d.strip_px
+            || d.price_px + d.percent_px + d.bar_height_px + d.strip_px > d.tile_px.1
+        {
             return Err(format!(
-                "{which}.deck: the tile's foot has no room for a bar and a line of text"
+                "{which}.deck: the tile has no room for its price, its percent and its name"
             ));
+        }
+        // The cells of the groups and the figures of the credits fit their mounts.
+        let gaps = 2 * g.pad_px.0 + (Groups::CELLS - 1) * g.gap_px;
+        if gaps + Groups::CELLS * g.text_px > g.size_px.0 || u32::from(g.size_px.0) > m.width_px() {
+            return Err(format!("{which}.groups: nine cells do not fit the mount"));
+        }
+        let inside = 2 * (c.pad_px.0 + c.inset_px) + c.sign_px + c.places * c.figure_px;
+        if inside > c.size_px.0 || c.pad_px.1 + c.figure_px > c.size_px.1 {
+            return Err(format!("{which}.credits: the figures do not fit the mount"));
         }
         if d.grid_width_px() < u32::from(Deck::TABS) * 24 {
             return Err(format!("{which}.deck: the tabs are narrower than 24 px"));
@@ -455,14 +555,6 @@ impl Metrics {
         if factory + rest.into_iter().map(u32::from).sum::<u32>() > height {
             return Err(format!("{which}.panel: a queue and its rows do not fit"));
         }
-        if t.fade_px < t.row_px {
-            return Err(format!("{which}.top: the fade ends inside the row"));
-        }
-        if u32::from(t.power_px.0) + 2 * u32::from(t.gap_px) > u32::from(t.resources_px) {
-            return Err(format!(
-                "{which}.top: the power bar leaves no room for the credits"
-            ));
-        }
         Ok(())
     }
 }
@@ -483,6 +575,9 @@ impl HudLook {
         if look.coverage_permille.0 > 1000 || look.coverage_permille.1 > 1000 {
             return Err("coverage_permille is at most 1000".into());
         }
+        if look.alert_ms == 0 {
+            return Err("alert_ms must be above 0".into());
+        }
         if look.height_base_px == 0 {
             return Err("height_base_px must be above 0".into());
         }
@@ -498,6 +593,7 @@ impl HudLook {
             || look.words.holding.is_empty()
             || look.words.guarding.is_empty()
             || look.words.cargo.is_empty()
+            || look.words.alerts.all().iter().any(|w| w.is_empty())
             || look.words.factory.all().iter().any(|w| w.is_empty())
             || look.words.structure.all().iter().any(|w| w.is_empty())
         {

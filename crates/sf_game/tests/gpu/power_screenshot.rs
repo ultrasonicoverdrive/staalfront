@@ -19,6 +19,7 @@ use sf_data::map::Map;
 use sf_data::money_look::MoneyLook;
 use sf_data::sidebar_look::SidebarLook;
 use sf_data::units::{Faction, UnitDefs};
+use sf_game::hud_mounts;
 use sf_game::playfield::{
     make_world, with_buildings, with_combat, with_harvest, with_money, with_movement, with_power,
     with_production, with_storage,
@@ -259,6 +260,8 @@ impl Scene {
         };
         let mut state = SidebarState { tab, scroll: 0 };
         sidebar_view::frame(&mut ui, &input, &mut state, &model, &setup);
+        let gauge = hud().minimap.expect("a map block").gauge;
+        hud_mounts::gauge(&mut ui, &hud(), gauge, power);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
@@ -287,20 +290,32 @@ fn count_in(img: &Rgba8, area: Rect, c: (u8, u8, u8, u8), tol: i32) -> usize {
         .count()
 }
 
-/// The strip along the bottom edge of the item in slot `n` (where its progress bar is).
+/// The progress bar of the item in slot `n`.
 fn bar_strip(n: usize) -> Rect {
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    let slot = layout.slot(n);
-    let h = layout.parts.bar_h;
-    Rect::new(slot.x, slot.bottom() - h, slot.w, h)
+    sidebar_view::bar_rect(&layout, layout.slot(n))
 }
 
 fn opaque(c: (u8, u8, u8)) -> (u8, u8, u8, u8) {
     (c.0, c.1, c.2, 255)
 }
 
+fn hud() -> sf_game::hud_layout::HudLayout {
+    sf_game::hud_layout::layout(
+        Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        sf_game::hud_layout::shipped_look(),
+        4.0,
+        sf_game::hud_layout::FrameMode::Centred,
+        true,
+    )
+}
+
+/// The segments of the power gauge.
 fn power_bar() -> Rect {
-    sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).power
+    let ui = Ui::new(UiConfig::default());
+    let at = hud().minimap.expect("a map block").gauge;
+    hud_mounts::gauge_column(&ui, &hud(), at).0
 }
 
 fn area(r: Rect) -> usize {

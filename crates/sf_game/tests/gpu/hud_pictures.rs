@@ -18,6 +18,7 @@ use sf_data::sidebar_look::SidebarLook;
 use sf_data::units::{Faction, UnitDefs};
 use sf_game::fog_view::GhostBook;
 use sf_game::hud::{Hud, HudStats};
+use sf_game::hud_mounts::{self, GroupCell};
 use sf_game::light_state::LightState;
 use sf_game::looks::Looks;
 use sf_game::population::Population;
@@ -35,7 +36,7 @@ use sf_render::{
     Renderer, Style, TerrainGround,
 };
 use sf_sim::{Cell, EntityId, FactoryStatus, FactoryView, Kind, PlayerId, QueueItem, World};
-use sf_ui::UiInput;
+use sf_ui::{Sign, UiInput};
 
 const P0: PlayerId = PlayerId(0);
 /// The tick the player's base, its harvester and its first units stand (`match_screenshot`).
@@ -118,6 +119,26 @@ struct Scene {
     side: Faction,
 }
 
+/// The build list of `side`.
+fn catalog_of(defs: &UnitDefs, side: Faction, look: &SidebarLook) -> Catalog {
+    Catalog::build(defs, side, look, sf_game::playfield::shipped_build_speed())
+}
+
+/// Control groups as a player in the middle of a match has them.
+fn some_groups() -> hud_mounts::GroupCells {
+    let of = |count, sign| GroupCell {
+        count,
+        sign: Some(sign),
+    };
+    let mut cells = hud_mounts::GroupCells::default();
+    cells[0] = of(12, Sign::Soldier);
+    cells[1] = of(5, Sign::Vehicle);
+    cells[2] = of(2, Sign::Vehicle);
+    cells[4] = of(3, Sign::Vessel);
+    cells[8] = of(1, Sign::Structure);
+    cells
+}
+
 impl Scene {
     fn new(side: Faction) -> Scene {
         if saving() {
@@ -161,12 +182,7 @@ impl Scene {
         let motions: Vec<_> = sf_game::runner::motions_of(&looks, &snap).collect();
         instancer.update_tick(motions);
         let look = SidebarLook::embedded();
-        let catalog = Catalog::build(
-            &defs,
-            side,
-            &look,
-            sf_game::playfield::shipped_build_speed(),
-        );
+        let catalog = catalog_of(&defs, side, &look);
         Scene {
             map,
             ground,
@@ -400,6 +416,16 @@ impl Scene {
             production,
             sidebar: Some(model),
             mission_lines: vec!["Destroy the construction centre in the north-east".to_owned()],
+            clock: Some(sf_game::match_view::clock(snap.tick().0)),
+            units: Some(hud_mounts::unit_count(snap, P0)),
+            alert: (state == State::FullQueue).then(|| {
+                let words = &sf_game::hud_layout::shipped_look().words;
+                words.alerts.harvester_attacked.clone()
+            }),
+            groups: Some(match state {
+                State::Nothing => hud_mounts::GroupCells::default(),
+                _ => some_groups(),
+            }),
             ..HudStats::default()
         }
     }
@@ -467,6 +493,15 @@ impl Window {
         }
     }
 
+    /// The HUD of `side` over the same match.
+    fn wear(&mut self, scene: &mut Scene, side: Faction) {
+        scene.side = side;
+        scene.catalog = catalog_of(&scene.defs, side, &scene.look);
+        let colour = scene.instancer.style().srgb(P0.0);
+        let tint = sf_game::sidebar_pictures::tint(colour, scene.light.params());
+        assert_eq!(self.hud.set_sidebar_pictures_from(assets, side, tint), None);
+    }
+
     /// The same frame as [`Window::shoot`] with `--no-hud` on: the picture is the world's, pixel for pixel,
     /// and the HUD has drawn nothing.
     fn shoot_hidden(&mut self, scene: &Scene, state: State, name: &str) {
@@ -505,7 +540,7 @@ impl Window {
     }
 
     /// The HUD in `state` over the match, checked and saved under `name`.
-    fn shoot(&mut self, scene: &Scene, state: State, name: &str) {
+    fn shoot(&mut self, scene: &Scene, state: State, name: &str) -> Rgba8 {
         let snap = SimSnapshot::capture(&scene.world);
         let stats = scene.stats(&snap, state);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
@@ -566,6 +601,7 @@ impl Window {
             .filter(|&x| img.pixel(x, y) != self.world.pixel(x, y))
             .count();
         assert!(covered as f32 > l.deck.w * 0.9, "{name}: {covered}");
+        img
     }
 }
 
@@ -612,16 +648,39 @@ fn the_hud_in_four_states_at_two_sizes() {
     }
 }
 
-/// WP11.17m-2: the HUD of each side at 1920 x 1080: the frame wears the side's colour. The match under it
-/// is the first player's, whichever side the HUD is of.
+/// WP11.17m-2: the HUD of each side at 1920 x 1080 and in a small window: the frame wears the side's colour.
+/// The match under it is the first player's, whichever side the HUD is of, so it is drawn once per window.
 #[test]
 fn the_hud_wears_the_colour_of_each_side() {
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut win = Window::new(scene, (1920, 1080), 1.0);
+    let mut rims = Vec::new();
     for (side, name) in [
         (Faction::Meridian, "steel_meridian"),
         (Faction::Veyran, "steel_veyran"),
     ] {
-        let scene = &mut Scene::new(side);
-        let mut win = Window::new(scene, (1920, 1080), 1.0);
-        win.shoot(scene, State::FullQueue, name);
+        win.wear(scene, side);
+        let img = win.shoot(scene, State::FullQueue, name);
+        win.shoot(scene, State::Units, &format!("{name}_group"));
+        // The mean of the paint on the flat of the deck's upper rim, between a strap and the credits.
+        let deck = win.hud.layout().expect("a frame was built").deck;
+        let (x0, y0) = (deck.x as u32 + 200, deck.y as u32 + 2);
+        let mut sum = [0u32; 3];
+        for (x, y) in (x0..x0 + 200).flat_map(|x| (y0..y0 + 3).map(move |y| (x, y))) {
+            let p = img.pixel(x, y);
+            (0..3).for_each(|k| sum[k] += u32::from(p[k]));
+        }
+        rims.push(sum.map(|v| (v / 600) as i32));
     }
+    println!("rims: {rims:?}");
+    for (rim, paint) in rims.iter().zip([[0x70, 0x28, 0x20], [0x2C, 0x4A, 0x63]]) {
+        for k in 0..3 {
+            assert!((rim[k] - paint[k]).abs() <= 9, "{rims:?} against {paint:?}");
+        }
+    }
+    drop(win);
+    let mut win = Window::new(scene, (1366, 768), 1.0);
+    win.wear(scene, Faction::Meridian);
+    win.shoot(scene, State::FullQueue, "steel_meridian");
+    win.shoot(scene, State::Units, "steel_meridian_group");
 }

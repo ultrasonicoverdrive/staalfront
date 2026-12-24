@@ -89,7 +89,8 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
     let at = Rect::new(area.x, area.bottom() - h, width.min(area.w), h);
     ui.block_rect(at);
     let fitting = &material().fittings.selection;
-    framed_block(ui, at, Cut::TopRight, fitting, d.compact);
+    let block = &material().block;
+    framed_block(ui, at, block, Cut::TopRight, fitting, d.compact);
     at
 }
 
@@ -204,7 +205,8 @@ fn fit_one(
         Some(_) => area.w,
         None => area.w.min(d.px(s.unit_px.1)),
     };
-    let room = most - 2.0 * pad - side;
+    let beside = 2.0 * pad + d.px(s.side_px);
+    let room = most - beside - side;
     let name_w = measure(ui, &sentence(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
     if room <= 0.0 || (picture.is_some() && name_w > room) {
         return None;
@@ -236,14 +238,14 @@ fn fit_one(
     let longest = rows.iter().flatten().map(wide).fold(name_w, f32::max);
     let plate_w = match one.queue {
         Some(_) => most,
-        None => (longest + side + 2.0 * pad)
+        None => (longest + side + beside)
             .ceil()
             .clamp(d.px(s.unit_px.0).min(most), most),
     };
     Some(OnePlan {
         picture,
         rows,
-        words_w: plate_w - 2.0 * pad - side,
+        words_w: plate_w - beside - side,
         plate_w,
     })
 }
@@ -406,7 +408,8 @@ fn rest(ui: &mut Ui, rect: Rect, left: usize, d: &Draw) {
 
 fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Rect> {
     let (m, s) = (material(), d.sizes);
-    let (card, gap, pad) = (d.size(s.card_px), d.px(s.card_gap_px), d.px(s.pad_px));
+    let (card, gap) = (d.size(s.card_px), d.px(s.card_gap_px));
+    let pad = d.px(s.pad_px) + d.px(s.side_px);
     let n = group.entries.len();
     let fit = ((area.w - 2.0 * pad + gap) / (card.0 + gap)).floor() as usize;
     if fit == 0 || fit < n.min(2) || d.px(s.card_at_px) + card.1 > area.h.min(d.height) {

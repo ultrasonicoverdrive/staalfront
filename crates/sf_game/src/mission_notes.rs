@@ -17,7 +17,8 @@ use sf_sim::PlayerId;
 use sf_sim::triggers::TriggerNote;
 use sf_ui::{Rect, Ui};
 
-use crate::hud_material::{FACE, measure, middle, write};
+use crate::hud_material::{FACE, measure};
+use crate::hud_mounts::{MOST_ROWS, PlateSizes, alert_plate, quiet_plate, text_plate};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static MissionLook {
@@ -143,94 +144,83 @@ impl MissionView {
     }
 }
 
-/// The rows of the messages `lines` (oldest first) with their heights, and the height of all of them with
-/// `gap` between two, in at most `allowed` pixels: the oldest messages go first, as whole messages; a
-/// newest message that is still too tall loses its last rows and the row that stays last ends in "...".
-/// One row always stays, whatever `allowed` is (nothing, or less than nothing, included). Each message
-/// is wrapped at most once and a message that has no place is not looked past.
-fn fit_rows(
+/// The rows of the messages `lines` (oldest first), each on a plate of its own of at most `room` pixels of
+/// text, in at most `allowed` pixels of height: a message has at most [`MOST_ROWS`] rows, and the last row
+/// of one that is longer ends in "...". The oldest messages go first, as whole messages; a newest message
+/// that is still too tall loses its last rows. One row always stays, whatever `allowed` is.
+fn fit_plates(
     lines: &[String],
     room: f32,
-    gap: f32,
     allowed: f32,
-    measure: &dyn Fn(&str) -> (f32, f32),
+    sizes: &PlateSizes,
+    measure: &dyn Fn(&str) -> f32,
     shorten: &dyn Fn(&str) -> String,
-) -> (Vec<(String, f32)>, f32) {
-    // From the newest back: a message stands while all of it and the newer ones fit.
-    let mut kept: Vec<Vec<(String, f32)>> = Vec::new();
-    let mut inner = -gap;
+) -> Vec<Vec<String>> {
+    let mut kept: Vec<Vec<String>> = Vec::new();
+    let mut left = allowed;
     for line in lines.iter().rev() {
-        let message: Vec<(String, f32)> = crate::menu_view::wrap(line, room, &|t| measure(t).0)
-            .into_iter()
-            .map(|row| {
-                let h = measure(&row).1;
-                (row, h)
-            })
-            .collect();
-        let with = message.iter().fold(inner, |sum, (_, h)| sum + gap + h);
-        if !kept.is_empty() && with > allowed {
+        let mut rows = crate::menu_view::wrap(line, room, measure);
+        let mut most = MOST_ROWS;
+        if kept.is_empty() {
+            while most > 1 && sizes.height(most.min(rows.len())) > left {
+                most -= 1;
+            }
+        } else if sizes.height(rows.len().min(most)) > left {
             break;
         }
-        inner = with;
-        kept.push(message);
-    }
-    let mut rows: Vec<(String, f32)> = kept.into_iter().rev().flatten().collect();
-    if inner > allowed {
-        // One message, too tall: its first rows.
-        let (mut fit, mut sum) = (0, -gap);
-        for (_, h) in &rows {
-            if fit > 0 && sum + gap + h > allowed {
-                break;
-            }
-            sum += gap + h;
-            fit += 1;
-        }
-        if fit < rows.len() {
-            rows.truncate(fit);
-            if let Some((last, _)) = rows.last_mut() {
+        if rows.len() > most {
+            rows.truncate(most);
+            if let Some(last) = rows.last_mut() {
                 *last = shorten(&format!("{}...", last.trim_end()));
             }
         }
-        inner = sum;
+        left -= sizes.height(rows.len()) + sizes.gap;
+        kept.push(rows);
     }
-    (rows, inner.max(0.0))
+    kept.reverse();
+    kept
 }
 
-/// Writes `lines` (oldest first) on the fade of the top strip, from the first row of the HUD's mission
-/// text (`rect`: one row, `rect.w` wide) down, each message wrapped to that width, `text_px` large in
-/// physical pixels; nothing for no lines. There is no plate: the text takes no pointer. With a
-/// `max_bottom` it ends there at the latest: the oldest messages go first, and a last message that is
-/// still too tall loses its last rows (the one that is left ends in "..."), but one row always stays
-/// (WP11.17i part two: a selection slot under it keeps room for two rows of its readout). Returns the
-/// box it took, `None` for no lines.
+/// Draws the alert, if one stands, and under it `lines` (oldest first), each on a plate of its own, from the
+/// upper left corner of `rect` (one row, as wide as a plate may be) down. The plates take no pointer. With a
+/// `max_bottom` they end there at the latest: the oldest messages go first, and a last message that is still
+/// too tall loses its last rows, but one row always stays (a selection slot under it keeps room for two rows
+/// of its readout). Returns the box they took, `None` for nothing.
 pub fn draw_in(
     ui: &mut Ui,
+    alert: Option<&str>,
     lines: &[String],
     rect: Rect,
-    text_px: f32,
+    sizes: &PlateSizes,
     max_bottom: Option<f32>,
 ) -> Option<Rect> {
-    if lines.is_empty() {
-        return None;
-    }
-    let row = rect.h;
-    let (rows, h) = fit_rows(
-        lines,
-        rect.w.max(1.0),
-        0.0,
-        max_bottom.map_or(f32::INFINITY, |b| b - rect.y),
-        &|t| (measure(ui, t, text_px).0, row),
-        &|t| ui.shorten_in(FACE, t, text_px, rect.w),
-    );
-    let ink = crate::hud_material::shipped().ink.bone;
+    let room = (rect.w - sizes.beside(true)).max(1.0);
+    let mut plates = Vec::new();
     let mut y = rect.y;
-    for (line, _) in &rows {
-        let size = measure(ui, line, text_px);
-        let at = middle(Rect::new(rect.x, y, rect.w, row), rect.x, size);
-        write(ui, at, line, text_px, ink);
-        y += row;
+    if let Some(alert) = alert {
+        let alert = ui.shorten_in(FACE, alert, sizes.text_px, room);
+        plates.push((vec![alert], alert_plate()));
+        y += sizes.row + sizes.gap;
     }
-    Some(Rect::new(rect.x, rect.y, rect.w, h))
+    let allowed = max_bottom.map_or(f32::INFINITY, |b| b - y);
+    let rows = fit_plates(
+        lines,
+        room,
+        allowed,
+        sizes,
+        &|t| measure(ui, t, sizes.text_px).0,
+        &|t| ui.shorten_in(FACE, t, sizes.text_px, room),
+    );
+    plates.extend(rows.into_iter().map(|r| (r, quiet_plate())));
+    let mut all: Option<Rect> = None;
+    let mut y = rect.y;
+    for (rows, look) in &plates {
+        let at = text_plate(ui, (rect.x, y), rows, *look, sizes);
+        y = at.bottom() + sizes.gap;
+        let wide = all.map_or(0.0, |a| a.w).max(at.w);
+        all = Some(Rect::new(rect.x, rect.y, wide, at.bottom() - rect.y));
+    }
+    all
 }
 
 #[cfg(test)]

@@ -482,8 +482,13 @@ fn a_selected_squad_at_the_start_zoom() {
     assert_eq!(men.iter().filter(|m| walking(m)).count(), 4, "four jog");
 
     let mut selection = Selection::new(LOCAL_PLAYER);
-    let snap = SimSnapshot::capture(&world);
+    let mut snap = SimSnapshot::capture(&world);
     selection.drag(&snap, &men[..12], false);
+    // Three of them are hurt: only they have a bar.
+    let full = snap.stats_of(men[0]).expect("a man").hp;
+    for (man, percent) in [(men[1], 80), (men[6], 50), (men[11], 20)] {
+        snap.set_hp_for_test(man, full * percent / 100);
+    }
     assert_eq!(selection.ids().len(), 12);
     let cfg = CameraConfig {
         map_size: DVec2::new(192.0, 192.0),
@@ -504,6 +509,7 @@ fn a_selected_squad_at_the_start_zoom() {
     });
     s.renderer.set_view_proj(vp);
     let mut ui = sf_ui::Ui::new(sf_ui::UiConfig::default());
+    ui.set_rings(&sf_game::selection_view::ring_look());
     ui.begin_frame(sf_ui::UiInput::default(), WINDOW, 1.0);
     ui.end_frame();
     let frame = FrameGeometry {

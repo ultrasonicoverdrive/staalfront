@@ -24,7 +24,17 @@ pub struct Ink {
     pub off: Color,
     /// The one accent: a price, a button that is on.
     pub brass: Color,
+    /// The lit figures of the credits, the same when they are short, the ones that are out, and the
+    /// strength of the light round the lit ones (alpha).
     pub credits: Color,
+    pub credits_short: Color,
+    pub lamp_off: Color,
+    pub lamp_glow: u8,
+    /// The figures and the bolt of the power gauge; a thing that goes slowly.
+    pub gauge: Color,
+    pub amber: Color,
+    /// The text of an alert.
+    pub alert: Color,
     /// What cannot be paid or waits.
     pub rust: Color,
     /// The figures on a picture.
@@ -81,6 +91,7 @@ pub struct Fittings {
     pub map: Fitting,
     pub selection: Fitting,
     pub deck: Fitting,
+    pub centre: Fitting,
 }
 
 /// The materials of the HUD, by what they are for.
@@ -90,14 +101,28 @@ pub struct HudMaterial {
     pub grain: GrainLook,
     pub sides: Sides,
     pub block: BoxLook,
+    /// A plate mounted on a block, and the plate at the top.
+    pub mount: BoxLook,
+    pub centre: BoxLook,
+    /// The cell of a control group.
+    pub group_cell: BoxLook,
+    pub group_hover: BoxLook,
+    pub group_empty: BoxLook,
+    /// The dark screen under the credits and the power, and the segments of the power.
+    pub display: BoxLook,
+    pub gauge_off: BoxLook,
+    pub gauge_on: BoxLook,
+    pub gauge_low: BoxLook,
     /// The frame of a compact HUD against that of a full one.
     pub frame_compact_pct: u16,
     pub fittings: Fittings,
     pub well: BoxLook,
     pub well_edge: BoxLook,
-    pub map_glass: BoxLook,
+    pub map_edge: BoxLook,
     pub tile: BoxLook,
     pub tile_foot: BoxLook,
+    pub tile_strip: BoxLook,
+    pub tile_price: BoxLook,
     pub tile_edge: BoxLook,
     pub tile_hover: BoxLook,
     pub tile_unpaid: BoxLook,
@@ -121,9 +146,9 @@ pub struct HudMaterial {
     pub bar_low: BoxLook,
     pub tile_bar_bed: BoxLook,
     pub scroll_thumb: BoxLook,
-    pub top_fade: BoxLook,
-    pub top_line: BoxLook,
     pub tooltip: BoxLook,
+    pub text_plate: BoxLook,
+    pub alert_plate: BoxLook,
     pub notice: BoxLook,
     pub ink: Ink,
     pub tile_framing: Framing,
@@ -132,14 +157,25 @@ pub struct HudMaterial {
 
 impl HudMaterial {
     /// Every box look with its name in the file.
-    pub fn boxes(&self) -> [(&'static str, &BoxLook); 31] {
+    pub fn boxes(&self) -> [(&'static str, &BoxLook); 42] {
         [
             ("block", &self.block),
+            ("mount", &self.mount),
+            ("centre", &self.centre),
+            ("group_cell", &self.group_cell),
+            ("group_hover", &self.group_hover),
+            ("group_empty", &self.group_empty),
+            ("display", &self.display),
+            ("gauge_off", &self.gauge_off),
+            ("gauge_on", &self.gauge_on),
+            ("gauge_low", &self.gauge_low),
             ("well", &self.well),
             ("well_edge", &self.well_edge),
-            ("map_glass", &self.map_glass),
+            ("map_edge", &self.map_edge),
             ("tile", &self.tile),
             ("tile_foot", &self.tile_foot),
+            ("tile_strip", &self.tile_strip),
+            ("tile_price", &self.tile_price),
             ("tile_edge", &self.tile_edge),
             ("tile_hover", &self.tile_hover),
             ("tile_unpaid", &self.tile_unpaid),
@@ -161,9 +197,9 @@ impl HudMaterial {
             ("bar_low", &self.bar_low),
             ("tile_bar_bed", &self.tile_bar_bed),
             ("scroll_thumb", &self.scroll_thumb),
-            ("top_fade", &self.top_fade),
-            ("top_line", &self.top_line),
             ("tooltip", &self.tooltip),
+            ("text_plate", &self.text_plate),
+            ("alert_plate", &self.alert_plate),
             ("notice", &self.notice),
         ]
     }
@@ -179,7 +215,12 @@ impl HudMaterial {
             return Err("frame_compact_pct must be 50 to 100".into());
         }
         let f = &m.fittings;
-        for (name, fitting) in [("map", f.map), ("selection", f.selection), ("deck", f.deck)] {
+        for (name, fitting) in [
+            ("map", f.map),
+            ("selection", f.selection),
+            ("deck", f.deck),
+            ("centre", f.centre),
+        ] {
             fitting.check(&format!("fittings.{name}"))?;
         }
         if m.foot_px == 0 || m.foot_px > 6 {
@@ -202,6 +243,10 @@ impl HudMaterial {
             ("off", i.off),
             ("brass", i.brass),
             ("credits", i.credits),
+            ("credits_short", i.credits_short),
+            ("gauge", i.gauge),
+            ("amber", i.amber),
+            ("alert", i.alert),
             ("rust", i.rust),
             ("figure", i.figure),
         ] {
@@ -252,14 +297,21 @@ pub fn reload(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A block of the HUD in its steel frame, `compact` for the small set of sizes.
-pub fn framed_block(ui: &mut Ui, rect: Rect, cut: Cut, fitting: &Fitting, compact: bool) {
-    let m = shipped();
+/// A plate of the HUD (`look`: a block, a mount, the plate at the top) in its steel frame, `compact` for
+/// the small set of sizes.
+pub fn framed_block(
+    ui: &mut Ui,
+    rect: Rect,
+    look: &BoxLook,
+    cut: Cut,
+    fitting: &Fitting,
+    compact: bool,
+) {
     let size = match compact {
-        true => f32::from(m.frame_compact_pct) / 100.0,
+        true => f32::from(shipped().frame_compact_pct) / 100.0,
         false => 1.0,
     };
-    ui.framed(rect, &m.block, cut, fitting, size);
+    ui.framed(rect, look, cut, fitting, size);
 }
 
 /// The face of every text of the HUD.

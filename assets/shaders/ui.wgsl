@@ -21,7 +21,7 @@ struct Screen {
 struct BoxParams {
     // x, y, w, h.
     rect: vec4<f32>,
-    // Corner radius, how far across the box the highlight of a glass reaches (0 = no glass), unused, one
+    // Corner radius, how much stronger the light on a rivet is, unused, one
     // logical pixel.
     shape: vec4<f32>,
     // The size of the cut at each corner: top left, top right, bottom right, bottom left (0 = none).
@@ -57,7 +57,7 @@ struct BoxParams {
     c_light: vec4<u32>,
     // Inner shadow, soft shadow, tight shadow, segment gap.
     c_dark: vec4<u32>,
-    // The line of light under the box, the highlight of a glass, the rust, then unused.
+    // The line of light under the box, where the rust on the steel begins (the bits of an f32), the rust, then unused.
     c_under: vec4<u32>,
     // The frame's paint, its steel, bare metal, primer.
     c_frame: vec4<u32>,
@@ -265,10 +265,12 @@ fn frame_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
     c = mix(c, steel * 1.12, step(rivet, radius + 0.2));
     c = mix(c, unpack4x8unorm(b.c_frame.w).rgb, primer);
     c = mix(c, unpack4x8unorm(b.c_frame.z).rgb, chip);
-    let rust = smoothstep(0.35, 1.5, noise + cloud * 0.4) * here.y * b.weather.w;
+    let rusty = bitcast<f32>(b.c_under.y);
+    let rust = smoothstep(rusty, rusty + 1.15, noise + cloud * 0.4) * here.y * b.weather.w;
     c = mix(c, unpack4x8unorm(b.c_under.z).rgb, rust);
     c += tile.b * 0.16;
-    c = c * (0.38 + 0.94 * lit) + glint * (0.18 + 0.27 * chip);
+    let shine = mix(1.0, b.shape.y, step(rivet, radius + 0.2));
+    c = c * (0.38 + 0.94 * lit * shine) + glint * (0.18 + 0.27 * chip) * shine;
     let ring = (rivet - radius - 0.7) / 0.75;
     c *= 1.0 - 0.6 * exp(-ring * ring);
     if (b.straps.w > 0.0) {
@@ -329,9 +331,11 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
         let k = clamp(1.0 + (d + b.edge.x + band) / b.inner.z, 0.0, 1.0);
         c = lay(c, faded(b.c_dark.x, k * k));
     }
-    if (b.segment.x > 0.0) {
-        let x = (p.x - b.rect.x) % b.segment.x;
-        c = lay(c, faded(b.c_dark.w, x - (b.segment.x - b.segment.y) + 0.5));
+    if (b.segment.x != 0.0) {
+        // Along the box, or with a pitch under 0 up from its foot.
+        let pitch = abs(b.segment.x);
+        let x = select(from_foot, p.x - b.rect.x, b.segment.x > 0.0) % pitch;
+        c = lay(c, faded(b.c_dark.w, x - (pitch - b.segment.y) + 0.5));
     }
     if (b.edge.w > 0.0) {
         // The lip follows the top of the box, the cut corner included.
@@ -351,12 +355,6 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
             part_of(b.edge.z, b.rect.w, from_top),
         );
         c = lay(c, vec4<f32>(rim.rgb, rim.a * clamp(d + frame + 0.5, 0.0, 1.0)));
-    }
-    if (b.shape.y > 0.0) {
-        // The glass: one highlight from the upper left that ends along a slanted line.
-        let at = (p - b.rect.xy) / b.rect.w;
-        let k = (at.x * 0.375 + at.y * 0.927) / b.shape.y;
-        c = lay(c, faded(b.c_under.y, (1.0 - 0.65 * k) * clamp((1.0 - k) * b.rect.w * b.shape.y, 0.0, 1.0)));
     }
     if (band > 0.0) {
         // Under the rim: its shade on the panel, deepest at the top, and a line of light at the foot.

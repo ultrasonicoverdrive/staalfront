@@ -29,7 +29,7 @@ pub const MAX_HEIGHT: u32 = 2048;
 pub const CHANGE_LOG: usize = 32;
 
 /// A packed bitmap: position and size in texels (without the margin).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AtlasRect {
     pub x: u32,
     pub y: u32,

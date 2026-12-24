@@ -403,11 +403,43 @@ impl Iterator for Spans {
 pub struct Layer<'a> {
     list: &'a mut DrawList,
     white: (f32, f32),
+    rings: Option<crate::signs::Rings>,
 }
 
 impl<'a> Layer<'a> {
-    pub(crate) fn new(list: &'a mut DrawList, white: (f32, f32)) -> Self {
-        Self { list, white }
+    pub(crate) fn new(
+        list: &'a mut DrawList,
+        white: (f32, f32),
+        rings: Option<crate::signs::Rings>,
+    ) -> Self {
+        Self { list, white, rings }
+    }
+
+    /// The ring of a selected unit as it lies on the ground: `centre` and the points `across` (at its
+    /// right) and `down` (at its front) of a circle in perspective, `opposite` the two beyond the centre.
+    /// Four quads, one for each quarter; none before [`crate::Ui::set_rings`].
+    pub fn ring(&mut self, centre: [f32; 2], axes: [[f32; 2]; 4], color: Color) {
+        let Some(rings) = self.rings else {
+            return;
+        };
+        let long = |p: [f32; 2]| (p[0] - centre[0]).hypot(p[1] - centre[1]);
+        let radius = axes.into_iter().map(long).fold(0.0, f32::max);
+        let near = |(r, _): &&(f32, crate::atlas::AtlasRect)| *r >= radius * 0.75;
+        let (r, at) = *rings.0.iter().find(near).unwrap_or(&rings.0[3]);
+        // The quarter reaches a little beyond the ring's own radius.
+        let k = (at.w as f32 - 0.5) / r;
+        let (x, y, end) = (at.x as f32, at.y as f32, at.w as f32);
+        let uv = [x + 0.5, y + 0.5, x + end, y + end];
+        for i in 0..4 {
+            let (a, b) = (axes[i], axes[(i + 1) % 4]);
+            let to = |u: f32, v: f32| {
+                let of =
+                    |c: usize| centre[c] + (a[c] - centre[c]) * k * u + (b[c] - centre[c]) * k * v;
+                (of(0), of(1))
+            };
+            let quad = [to(0.0, 0.0), to(1.0, 0.0), to(1.0, 1.0), to(0.0, 1.0)];
+            self.list.quad_points(Texture::Sprites, quad, uv, color);
+        }
     }
 
     /// A solid rectangle.
@@ -469,7 +501,7 @@ mod tests {
     fn fill_quad_is_one_solid_quad_with_the_given_corners() {
         let mut d = DrawList::default();
         let corners = [(10.0, 10.0), (50.0, 12.0), (60.0, 40.0), (5.0, 38.0)];
-        Layer::new(&mut d, WHITE).fill_quad(corners, Color(1, 2, 3, 200));
+        Layer::new(&mut d, WHITE, None).fill_quad(corners, Color(1, 2, 3, 200));
         assert_eq!(
             (d.vertices.len(), d.indices.len(), d.quad_count()),
             (4, 6, 1)
@@ -479,7 +511,7 @@ mod tests {
         // Every corner samples the white texel.
         assert!(d.vertices.iter().all(|v| v.uv == [WHITE.0, WHITE.1]));
         // A fully transparent quad is not drawn.
-        Layer::new(&mut d, WHITE).fill_quad(corners, Color(1, 2, 3, 0));
+        Layer::new(&mut d, WHITE, None).fill_quad(corners, Color(1, 2, 3, 0));
         assert_eq!(d.quad_count(), 1);
     }
 

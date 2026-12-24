@@ -355,6 +355,8 @@ pub struct Runner {
     unit_voices: UnitVoices,
     /// The status announcements of the base (WP11.2c).
     announcer: Announcer,
+    /// The alert the HUD shows of what the announcer was told (WP11.17m-2).
+    alerts: crate::alerts::AlertBoard,
     /// The last music load printed (WP11.4), so it is printed once.
     music_load_logged: Option<sf_audio::MusicLoad>,
     /// The glTF models the units are drawn with, after the placeholders.
@@ -917,6 +919,7 @@ impl Runner {
             fx_sound: FxSound::new(&AudioConfig::embedded()),
             unit_voices: UnitVoices::new(AudioConfig::embedded().voices),
             announcer: Announcer::new(AudioConfig::embedded().announce),
+            alerts: crate::alerts::AlertBoard::default(),
             music_load_logged: None,
             pack: pack_slot.take(),
             looks,
@@ -1283,6 +1286,7 @@ impl Runner {
             fx_sound: _,
             unit_voices: _,
             announcer: _,
+            alerts: _,
             music_load_logged: _,
             stats: _,
             terrain: _,
@@ -1436,6 +1440,8 @@ impl Runner {
         } else {
             self.announcer.reset();
         }
+        let _ = self.announcer.take_raised();
+        self.alerts = crate::alerts::AlertBoard::default();
     }
 
     /// A new announcer with `config` (the audio system's, `on_start`), in the state the scene asks for.
@@ -1943,9 +1949,11 @@ impl Runner {
                 None => {}
             }
         }
+        // A click on the cell of a group does what its number key does.
+        let clicked = self.hud.take_group_click();
         let assign = actions.held(Action::GroupAssign);
         for (n, action) in Action::GROUPS.into_iter().enumerate() {
-            if !actions.pressed(action) {
+            if !actions.pressed(action) && clicked != Some(n) {
                 continue;
             }
             if assign {
@@ -2268,6 +2276,19 @@ impl Runner {
             sidebar: self.sidebar_model(),
             replay: self.replay_hud(),
             mission_lines,
+            clock: self
+                .has_deck()
+                .then(|| crate::match_view::clock(self.snap.tick().0)),
+            units: self
+                .has_deck()
+                .then(|| crate::hud_mounts::unit_count(&self.snap, commands::LOCAL_PLAYER)),
+            alert: self
+                .alerts
+                .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
+            groups: self
+                .replay
+                .is_none()
+                .then(|| crate::hud_mounts::group_cells(&self.selection, &self.snap)),
         }
     }
 
@@ -3486,6 +3507,9 @@ impl Runner {
             blend: self.instancer.blend(),
             icon_px: self.instancer.icon_params().size_px,
         };
+        let pointed_at = self.hovered.as_ref();
+        self.selection_view
+            .point_at(pointed_at.map(|p| selection_view::entity_of(p.id)));
         let mut layer = self.hud.world_layer();
         self.selection_view.mark(
             &mut self.instancer,
@@ -4326,6 +4350,36 @@ impl App for Runner {
         // The camera works in metres, so does the audio.
         let focus = self.camera.focus();
         let focus_y = self.camera.focus_height() as f32;
+        // The status announcements of the base (WP11.2c), from the same snapshot and the same shown
+        // events; only in a match, where the local player has a base. What is raised also stands at the
+        // top left of the HUD for a while ([`crate::alerts`]), without sound too.
+        // Not above 2x or while a jump runs (WP13.2b): the lines would queue up or come late.
+        if announcer_runs(self.options.scene == Scene::Match, announcer_quiet) {
+            let tick = self.snap.tick().0;
+            observe_base(
+                &mut self.announcer,
+                &self.snap,
+                self.catalog.as_ref(),
+                announce_ms,
+            );
+            for a in announce::deaths(self.fx.shown(), commands::LOCAL_PLAYER) {
+                self.announcer.raise_live(a, announce_ms);
+            }
+            let look = crate::hud_layout::shipped_look();
+            let raised = self.announcer.take_raised();
+            self.alerts
+                .take(&raised, announce_ms, look.alert_ms, &look.words.alerts);
+            let said = match &mut self.audio {
+                Some(audio) => self.announcer.speak(announce_ms, audio),
+                None => {
+                    self.announcer.speak(announce_ms, &mut announce::Mute);
+                    None
+                }
+            };
+            if let Some(said) = said {
+                println!("announce: tick {tick} {}", said.event());
+            }
+        }
         if let Some(audio) = &mut self.audio {
             audio.set_listener(Listener::new(
                 [focus.x as f32, focus_y, focus.y as f32],
@@ -4338,24 +4392,6 @@ impl App for Runner {
             let mood =
                 self.fx_sound
                     .music_frame(&self.fx, [focus.x as f32, focus.y as f32], now, audio);
-            // The status announcements of the base (WP11.2c), from the same snapshot and the same shown
-            // events; only in a match, where the local player has a base.
-            // Not above 2x or while a jump runs (WP13.2b): the lines would queue up or come late.
-            if announcer_runs(self.options.scene == Scene::Match, announcer_quiet) {
-                let tick = self.snap.tick().0;
-                observe_base(
-                    &mut self.announcer,
-                    &self.snap,
-                    self.catalog.as_ref(),
-                    announce_ms,
-                );
-                for a in announce::deaths(self.fx.shown(), commands::LOCAL_PLAYER) {
-                    self.announcer.raise_live(a, announce_ms);
-                }
-                if let Some(said) = self.announcer.speak(announce_ms, audio) {
-                    println!("announce: tick {tick} {}", said.event());
-                }
-            }
             for t in audio.take_music_trace() {
                 println!("music: tick {now} mood {} track {}", t.mood.name(), t.track);
                 self.hitch.note(|| {

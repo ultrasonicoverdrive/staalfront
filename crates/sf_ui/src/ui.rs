@@ -180,6 +180,9 @@ pub struct Ui {
     pictures: PictureArray,
     /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
     grain: Option<(u32, u32)>,
+    /// The signs drawn so far ([`Ui::sign`]) and the rings of the world layer ([`Ui::set_rings`]).
+    pub(crate) signs: crate::signs::SignCache,
+    pub(crate) rings: Option<crate::signs::Rings>,
     /// The paint of the frames ([`Ui::set_side`]); plain steel until a side is set.
     side: Color,
     pub(crate) skin: Skin,
@@ -220,6 +223,8 @@ impl Ui {
             minimap_scratch: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
+            signs: crate::signs::SignCache::default(),
+            rings: None,
             grain: None,
             side: Color::rgb(96, 95, 86),
             skin,
@@ -326,7 +331,7 @@ impl Ui {
     /// [`Ui::end_frame`], so the game can draw what depends on this frame's
     /// camera after the UI was built. Does not block input.
     pub fn world_layer(&mut self) -> Layer<'_> {
-        Layer::new(&mut self.under, self.skin.white)
+        Layer::new(&mut self.under, self.skin.white, self.rings)
     }
 
     pub fn atlas(&self) -> &Atlas {

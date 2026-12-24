@@ -56,6 +56,8 @@ pub struct Frame {
     pub strap_px: u16,
     /// Radius of a rivet, tenths of a pixel (0 = no rivets).
     pub rivet_tenths: u16,
+    /// How much stronger the light on a rivet is than on the rest of the frame, percent.
+    pub rivet_light_pct: u16,
     /// The rim wears the colour of the player's side ([`crate::Ui::set_side`]) instead of `paint`.
     pub side: bool,
     pub paint: Color,
@@ -71,6 +73,8 @@ pub struct Frame {
     /// The strength of the grime on the paint and the rust on the steel, percent.
     pub grime_pct: u8,
     pub rust_pct: u8,
+    /// Where the rust on the steel begins, permille of the spread of the wear tile: lower is more of it.
+    pub rust_from: i16,
     /// The shade the rim throws on the panel: its reach in tenths of a pixel, its strength.
     pub shade_tenths: u16,
     pub shade_pct: u8,
@@ -94,6 +98,9 @@ impl Frame {
         }
         if self.grime_pct > 100 || self.rust_pct > 100 || self.shade_pct > 100 {
             return Err(format!("{name}.frame: a strength is at most 100 percent"));
+        }
+        if !(100..=300).contains(&self.rivet_light_pct) {
+            return Err(format!("{name}.frame.rivet_light_pct must be 100 to 300"));
         }
         if self.shade_tenths == 0 {
             return Err(format!("{name}.frame.shade_tenths must be above 0"));
@@ -178,9 +185,6 @@ pub struct BoxLook {
     /// A line of light under the box's lower edge: the lower lip of a recess.
     pub under_px: u16,
     pub under: Color,
-    /// The highlight on a glass, and how far down it reaches, permille of the height.
-    pub glass: Color,
-    pub glass_reach: u16,
     /// The steel frame.
     pub frame: Frame,
     /// The gap between two segments of a bar (the pitch is the caller's).
@@ -206,9 +210,6 @@ impl BoxLook {
         }
         if self.grain_pct > 100 {
             return Err(format!("{name}.grain_pct is at most 100"));
-        }
-        if self.glass.3 > 0 && self.glass_reach == 0 {
-            return Err(format!("{name}.glass_reach must be above 0"));
         }
         self.frame.check(name)
     }
@@ -281,7 +282,7 @@ impl BoxParams {
             rect: [rect.x, rect.y, rect.w, rect.h],
             shape: [
                 far(look.radius_px).min(most),
-                lit(look.glass, part(f32::from(look.glass_reach))),
+                1.0,
                 0.0,
                 scale.round().max(1.0),
             ],
@@ -345,7 +346,7 @@ impl BoxParams {
                 pack(look.contact),
                 pack(look.gap),
             ],
-            c_under: [pack(look.under), pack(look.glass), pack(look.frame.rust), 0],
+            c_under: [pack(look.under), 0, pack(look.frame.rust), 0],
             c_frame: [
                 0,
                 pack(look.frame.steel),
@@ -399,6 +400,8 @@ impl BoxParams {
             f32::from(f.grime_pct) / 100.0,
             f32::from(f.rust_pct) / 100.0,
         ];
+        self.shape[1] = f32::from(f.rivet_light_pct) / 100.0;
+        self.c_under[1] = (f32::from(f.rust_from) / 1000.0).to_bits();
         self.c_frame[0] = pack(if f.side { side } else { f.paint });
         self
     }
@@ -414,7 +417,7 @@ impl BoxParams {
         // Not the paint of a frame: that is the player's side.
         let steel = |b: &BoxParams| [b.c_frame[1], b.c_frame[2], b.c_frame[3]];
         let colours = |b: &BoxParams| {
-            let lines = (b.c_edge, b.c_light, b.c_dark, b.c_under);
+            let lines = (b.c_edge, b.c_light, b.c_dark, [b.c_under[0], b.c_under[2]]);
             (b.paint, lines, steel(b))
         };
         self.stops == of.stops && colours(self) == colours(&of)
@@ -634,7 +637,7 @@ mod tests {
         let b = BoxParams::new(&look(), r, Cut::Diagonal, 0.0, 2.0, Some((5, 6)));
         assert_eq!(
             (b.shape, b.cuts),
-            ([6.0, 0.0, 0.0, 2.0], [24.0, 0.0, 24.0, 0.0])
+            ([6.0, 1.0, 0.0, 2.0], [24.0, 0.0, 24.0, 0.0])
         );
         assert_eq!((b.inner[3], b.segment[2], b.segment[3]), (0.75, 5.0, 6.0));
         assert_eq!(b.paint[0].to_le_bytes(), [10, 20, 30, 255]);

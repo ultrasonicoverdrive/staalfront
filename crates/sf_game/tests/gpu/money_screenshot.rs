@@ -2,7 +2,7 @@
 //! lavapipe / DX12 WARP): the playfield with a construction centre, a refinery and two harvesters,
 //! and a power plant that is built with 150 starting credits. One frame per state, as `sf_game`
 //! draws it: the models, the construction bar (`construction_view`, which turns to the paused look
-//! while the structure waits for money) and the credits readout (`money_view::draw_panel`, the
+//! while the structure waits for money) and the credits (`hud_mounts::credits`, the
 //! function the HUD calls) on the UI.
 //!
 //! The states are *found* in the simulation (`World::credits`, `World::stalled`). The checks look at
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use sf_data::map::Map;
 use sf_data::units::UnitDefs;
 use sf_game::construction_view;
-use sf_game::money_view::{self, MoneyHud};
+use sf_game::money_view;
 use sf_game::ore_view::OreView;
 use sf_game::placement_view::GhostFrame;
 use sf_game::playfield::{make_world, with_buildings, with_harvest, with_movement};
@@ -257,18 +257,10 @@ impl Scene {
             );
         }
         // The readout, by the function the HUD calls, for the local player.
-        let money = MoneyHud {
-            credits: snap.credits_of(P0).expect("a world with money"),
-            waiting: snap.waits_for_money(P0),
-        };
-        money_view::draw_in(
-            &mut ui,
-            &money,
-            money_view::shipped_look(),
-            hud().resources,
-            &hud().metrics.top,
-            1.0,
-        );
+        let credits = snap.credits_of(P0).expect("a world with money");
+        let waits = snap.waits_for_money(P0);
+        let short = money_view::is_short(money_view::shipped_look(), credits, waits);
+        sf_game::hud_mounts::credits(&mut ui, &hud(), credits, short);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());

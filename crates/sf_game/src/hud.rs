@@ -1,7 +1,7 @@
-//! The in-game HUD (WP1.12, the low deck of WP11.17i, painted anew in WP11.17m-1, `docs/rules/hud.md`):
-//! the map block bottom left with the selection beside it and the build deck bottom right, all of one
-//! height; at the top a fade over the field with the mission text, the notices, the credits and the
-//! power. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
+//! The in-game HUD (WP1.12, the low deck of WP11.17i, in riveted steel since WP11.17m-2,
+//! `docs/rules/hud.md`): the map block with the power gauge and the control groups bottom left, the
+//! selection beside it and the build deck with the credits bottom right, all of one height; at the top the
+//! plate with the time and the units, the alert and the mission text, and the notices. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
 //! the same rectangles. What they are made of is [`crate::hud_material`].
 //!
 //! Frame order in `main.rs`: [`Hud::frame`] builds the UI from this frame's
@@ -27,7 +27,8 @@ use sf_ui::{
 };
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
-use crate::hud_material::{FACE, framed_block, measure, middle, shipped as material, write};
+use crate::hud_material::{FACE, framed_block, measure, shipped as material};
+use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
 /// Longest side of the baked minimap image in pixels.
@@ -121,6 +122,14 @@ pub struct HudStats {
     pub replay: Option<ReplayHud>,
     /// The mission's messages that stand now, oldest first (WP10.3a, [`crate::mission_notes`]).
     pub mission_lines: Vec<String>,
+    /// The time of the match, for the plate at the top; `None` = no plate.
+    pub clock: Option<String>,
+    /// How many units the player has; `None` where nobody plays (a replay).
+    pub units: Option<u32>,
+    /// The alert that stands now ([`crate::alerts`]).
+    pub alert: Option<String>,
+    /// The control groups; `None` where nobody plays.
+    pub groups: Option<crate::hud_mounts::GroupCells>,
 }
 
 pub struct Hud {
@@ -132,6 +141,8 @@ pub struct Hud {
     sidebar: crate::sidebar_view::SidebarState,
     /// What the sidebar's clicks asked for in the last frame; the runner takes them.
     sidebar_actions: Vec<crate::sidebar::Action>,
+    /// The control group whose cell was clicked in the last frame; the runner takes it.
+    group_click: Option<usize>,
     /// The edge-scroll band of `input.ron`, in physical pixels: the sidebar keeps out of it.
     edge_band: f32,
     /// `ui.ron` as it is on disk; the UI runs with its scale times [`Hud::set_user_scale`] (WP11.5a).
@@ -216,6 +227,9 @@ impl Hud {
         if !ui.set_grain(&material().grain) {
             eprintln!("sf_game: the UI atlas has no room for the grain of the plates");
         }
+        if !ui.set_rings(&crate::selection_view::ring_look()) {
+            eprintln!("sf_game: the UI atlas has no room for the selection rings");
+        }
         Self {
             ui,
             gpu: None,
@@ -223,6 +237,7 @@ impl Hud {
             show_dots: true,
             sidebar: crate::sidebar_view::SidebarState::default(),
             sidebar_actions: Vec::new(),
+            group_click: None,
             edge_band: load_edge_band(assets),
             base_config,
             user_scale: 1.0,
@@ -461,6 +476,7 @@ impl Hud {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
             self.sidebar_actions.clear();
+            self.group_click = None;
             self.menu_actions = crate::menu_view::finish_frame(&mut self.ui, real, menu)
                 .into_iter()
                 .collect();
@@ -473,8 +489,9 @@ impl Hud {
         if let Some(side) = self.side {
             self.ui.set_side(material().sides.of(side));
         }
-        // The top strip has no plate: a fade over the field as wide as the window.
-        self.ui.painted(hud.top, &material().top_fade, Cut::None);
+        if let Some(clock) = &stats.clock {
+            crate::hud_mounts::centre(&mut self.ui, &hud, clock, stats.units, self.edge_band);
+        }
         self.notice_strip(&stats, &hud);
         let ui = &mut self.ui;
         // While the slot shows a readout, the mission lines over it leave it room for two rows.
@@ -493,9 +510,10 @@ impl Hud {
             });
         let mission = crate::mission_notes::draw_in(
             ui,
+            stats.alert.as_deref(),
             &stats.mission_lines,
             hud.mission,
-            f32::from(hud.metrics.mission.text_px) * hud.scale,
+            &PlateSizes::of(&hud.metrics.mission, hud.scale),
             max_bottom,
         );
         self.draw_panels(&input, &stats, &hud, mission);
@@ -514,13 +532,19 @@ impl Hud {
             ));
         }
 
-        // The map block, bottom left: the map in its well, the dots toggle over its corner.
+        // The map block, bottom left: the control groups mounted on it, the map in its well with the dots
+        // toggle over its corner, and the power gauge.
+        self.group_click = None;
         if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
             let m = material();
+            if let Some(cells) = &stats.groups {
+                self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
+            }
             ui.block_rect(block.block);
             framed_block(
                 ui,
                 block.block,
+                &m.block,
                 Cut::BottomLeft,
                 &m.fittings.map,
                 hud.compact,
@@ -559,7 +583,9 @@ impl Hud {
                 Some(&fov),
                 dots.into_iter().flatten(),
             );
-            ui.painted(block.map, &m.map_glass, Cut::None);
+            ui.painted(block.map, &m.map_edge, Cut::None);
+            let power = stats.sidebar.as_ref().and_then(|s| s.power);
+            crate::hud_mounts::gauge(ui, &hud, block.gauge, power);
             let (look, ink) = match (self.show_dots, over) {
                 (true, _) => (&m.button_on, m.ink.brass),
                 (false, true) => (&m.button_hover, m.ink.bone),
@@ -582,50 +608,45 @@ impl Hud {
         self.menu_actions = menu_actions;
     }
 
-    /// The notices in the middle of the top strip: the replay's line and verdict (WP13.2b), what is being
-    /// built (WP6.2), and what a save or a load did (WP13.3a), one line each on a quiet plate as wide as
-    /// its text, one under the other. The gap between two is `menu_look.ron` (`replay.strip_gap`); the
-    /// height of a line, the most it is wide and the size of its text are `hud.ron`.
+    /// The notices under the plate in the middle: the replay's line and verdict (WP13.2b), what is being
+    /// built (WP6.2), and what a save or a load did (WP13.3a), one line each on a plate as wide as its
+    /// text, one under the other. The height of a row, the most it is wide, the size of its text and the
+    /// space between two are `hud.ron`.
     fn notice_strip(&mut self, stats: &HudStats, hud: &HudLayout) {
         let ui = &mut self.ui;
         let m = material();
-        let look = &crate::menu_look::MenuLook::embedded().replay;
-        let gap = (f32::from(look.strip_gap) * hud.scale).round();
-        let pad = (f32::from(look.verdict_pad) * hud.scale).round();
+        let sizes = PlateSizes::of(&hud.metrics.notice, hud.scale);
         let first = hud.notice;
-        let resources = hud.resources;
-        let mut row = 0.0;
-        // The plate of the next line, `width` wide.
-        let mut strip = |ui: &mut Ui, width: f32| {
-            let x = (first.x + (first.w - width) * 0.5).round().max(0.0);
-            let mut y = first.y + row;
-            // A wide verdict that would reach under the credits starts below them.
-            if x + width > resources.x && x < resources.right() {
-                y = y.max(resources.bottom() + gap);
-            }
-            let at = Rect::new(x, y, width, first.h);
-            ui.block_rect(at);
-            ui.painted(at, &m.notice, Cut::None);
-            row = (y - first.y) + first.h + gap;
-            at
-        };
-        // A line is shortened (with an ellipsis) to the strip, never drawn over its edge.
-        let px = f32::from(hud.metrics.notice.text_px) * hud.scale;
+        let mut y = first.y;
+        // A line is shortened (with an ellipsis) to the most a plate is wide, never drawn over its edge.
         let mut say = |ui: &mut Ui, line: &str, px: f32, ink: Color, most: f32| {
-            let line = ui.shorten_in(FACE, line, px, most - 2.0 * pad);
-            let size = measure(ui, &line, px);
-            let at = strip(ui, (size.0 + 2.0 * pad).ceil());
-            write(ui, middle(at, at.x + pad, size), &line, px, ink);
+            let look = crate::hud_mounts::PlateLook {
+                ink,
+                ..notice_plate(None)
+            };
+            let s = PlateSizes {
+                text_px: px,
+                row: sizes.row.max((px * 1.5).round()),
+                ..sizes
+            };
+            let line = ui.shorten_in(FACE, line, px, most - s.beside(false));
+            let w = (measure(ui, &line, px).0 + s.beside(false)).ceil();
+            let x = (first.x + (first.w - w) * 0.5).round();
+            let screen = ui.screen();
+            let x = x.min(screen.right() - w).max(0.0);
+            let at = text_plate(ui, (x, y), &[line], look, &s);
+            ui.block_rect(at);
+            y = at.bottom() + s.gap;
         };
         if let Some(replay) = &stats.replay {
-            say(ui, &replay.line, px, m.ink.bone, first.w);
+            say(ui, &replay.line, sizes.text_px, m.ink.bone, first.w);
             if let Some(v) = &replay.verdict {
                 // The plate is as wide as the sentence needs, and the sentence is made smaller when even the
                 // whole window is too narrow for it.
                 let px0 = f32::from(v.px) * hud.scale;
                 let (text_w, _) = measure(ui, &v.text, px0);
                 let screen_w = ui.screen().w;
-                let pad = f32::from(look.verdict_pad);
+                let pad = sizes.pad / hud.scale;
                 let (px, _) = verdict_fit(text_w, px0, hud.scale, pad, 0.0, screen_w);
                 let c = v.colour;
                 say(ui, &v.text, px, Color(c.0, c.1, c.2, c.3), screen_w);
@@ -635,7 +656,7 @@ impl Hud {
             .into_iter()
             .flatten()
         {
-            say(ui, line, px, m.ink.bone, first.w);
+            say(ui, line, sizes.text_px, m.ink.bone, first.w);
         }
     }
 
@@ -718,6 +739,11 @@ impl Hud {
     /// What the sidebar's clicks of the last frame asked for; taken once.
     pub fn take_sidebar_actions(&mut self) -> Vec<crate::sidebar::Action> {
         std::mem::take(&mut self.sidebar_actions)
+    }
+
+    /// The control group whose cell was clicked in the last frame (`0` is the key 1); taken once.
+    pub fn take_group_click(&mut self) -> Option<usize> {
+        self.group_click.take()
     }
 
     /// A click on the sidebar, as the next frame's [`Hud::take_sidebar_actions`] returns it (tests of what a
@@ -855,14 +881,9 @@ fn draw_panels(
         }
         None => {
             if let Some(money) = &stats.money {
-                crate::money_view::draw_in(
-                    ui,
-                    money,
-                    crate::money_view::shipped_look(),
-                    hud.resources,
-                    &hud.metrics.top,
-                    hud.scale,
-                );
+                let look = crate::money_view::shipped_look();
+                let short = crate::money_view::is_short(look, money.credits, money.waiting);
+                crate::hud_mounts::credits(ui, hud, money.credits, short);
             }
         }
     }
@@ -948,7 +969,8 @@ fn selection_slot(
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
     ui.block_rect(plate);
     let fitting = &material().fittings.selection;
-    framed_block(ui, plate, Cut::TopRight, fitting, hud.compact);
+    let block = &material().block;
+    framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
 }
 

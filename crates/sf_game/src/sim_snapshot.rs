@@ -351,8 +351,9 @@ impl SimSnapshot {
 
     /// Sets the hit points of the view of `id` (tests of what reads them; a sim of the tests may
     /// have no rules that take hit points away).
-    #[cfg(test)]
-    pub(crate) fn set_hp_for_test(&mut self, id: EntityId, hp: u32) {
+    /// Also for the pictures of the GPU tests, which are a crate of their own.
+    #[doc(hidden)]
+    pub fn set_hp_for_test(&mut self, id: EntityId, hp: u32) {
         let v = self
             .views
             .iter_mut()

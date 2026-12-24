@@ -265,6 +265,7 @@ impl Scene {
             }
         }
         let mut ui = Ui::new(UiConfig::default());
+        ui.set_rings(&sf_game::selection_view::ring_look());
         ui.begin_frame(UiInput::default(), (W, H), 1.0);
         ui.end_frame();
         let frame = FrameGeometry {
@@ -415,7 +416,7 @@ fn the_ring_is_green_and_surrounds_the_unit() {
     let c = scene.screen(&cam, id);
     // Pixels in the ring's colour that were not there before, near the unit
     // (the health bar is another green and is not counted).
-    let own = sf_game::selection_view::OWN;
+    let own = sf_game::selection_view::shipped_look().own;
     let near = |a: u8, b: u8| (i32::from(a) - i32::from(b)).abs() < 12;
     let (mut lo, mut hi, mut n) = ([f32::MAX; 2], [f32::MIN; 2], 0);
     for y in 0..H {
