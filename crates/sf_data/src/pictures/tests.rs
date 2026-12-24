@@ -152,7 +152,11 @@ fn the_portraits_have_a_recipe_of_their_own() {
     assert_eq!(same, r, "nothing else is different");
     for d in UnitDefs::embedded().units() {
         let want = match d.category {
-            Category::Infantry if d.id == "heavy_gun_team" => Cut::Nothing,
+            Category::Infantry
+                if ["heavy_gun_team", "demolition_team"].contains(&d.id.as_str()) =>
+            {
+                Cut::Nothing
+            }
             Category::Infantry => Cut::BesideTheCrown {
                 wider_pct: 30,
                 crown_pct: 15,
