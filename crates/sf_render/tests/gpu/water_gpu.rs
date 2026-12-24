@@ -371,7 +371,10 @@ fn the_shroud_and_the_fog_lie_over_the_water() {
         .map(|(a, b)| a.abs_diff(*b))
         .max()
         .unwrap();
-    assert!(off <= 64 && worst <= 1, "seen: {off} bytes off by up to {worst}");
+    assert!(
+        off <= 64 && worst <= 1,
+        "seen: {off} bytes off by up to {worst}"
+    );
 }
 
 /// The debug views of the terrain show its bed: the water is not drawn over them.
