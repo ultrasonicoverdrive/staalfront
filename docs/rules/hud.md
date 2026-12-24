@@ -5,7 +5,7 @@ and the notices, and the marks round what is selected.
 Presentation only: `sf_sim` is untouched and no checksum depends on it. Rules in our own words (clean-room, B5).
 Code: `crates/sf_game/src/hud_layout.rs` (every rectangle), `sidebar_layout.rs` (the deck's inner parts and its hit test), `hud_material.rs` (what
 everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud.rs` (the frame). Numbers:
-`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while the game runs)
+`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while a debug build runs, `hot_reload.md`)
 and `assets/config/selection_look.ron` (the marks).
 
 ## Material

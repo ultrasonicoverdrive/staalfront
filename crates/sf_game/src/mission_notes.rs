@@ -295,7 +295,7 @@ mod tests {
         let all = vec![vec!["old".to_owned()], newest.clone()];
         assert_eq!(fitted(&lines, f32::INFINITY, n), all);
         assert_eq!(fitted(&lines, 32.0, n), all);
-        assert_eq!(fitted(&lines, 31.0, n), [newest.clone()]);
+        assert_eq!(fitted(&lines, 31.0, n), std::slice::from_ref(&newest));
         assert_eq!(fitted(&lines, 20.0, n), [newest]);
         for allowed in [19.0, 10.0, 3.0, 0.0, -1.0, -500.0] {
             let one = [vec!["aaaa bbbb...".to_owned()]];

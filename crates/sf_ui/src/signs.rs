@@ -304,9 +304,11 @@ fn smear(field: &[f32], w: usize, r: usize, down: bool) -> Vec<f32> {
     let h = field.len() / w;
     let at = |x: isize, y: isize| {
         let within = x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h;
-        within
-            .then(|| field[y as usize * w + x as usize])
-            .unwrap_or(0.0)
+        if within {
+            field[y as usize * w + x as usize]
+        } else {
+            0.0
+        }
     };
     let r = r as isize;
     (0..field.len())

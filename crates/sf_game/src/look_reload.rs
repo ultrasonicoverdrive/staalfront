@@ -361,6 +361,7 @@ mod tests {
             "foliage_look.ron",
             "grade_look.ron",
             "haze_look.ron",
+            "hud_material.ron",
             "input.ron",
             "light_look.ron",
             "shadow_look.ron",
