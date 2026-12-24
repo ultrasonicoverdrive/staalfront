@@ -87,12 +87,14 @@ pub const SEED: u32 = 5;
 
 /// What is as before the outlines: the crossings and their heads (each bridge road with 3 cells round it), the
 /// starts (the construction centre with 3 cells round it) and a quay by each base where a shipyard can stand
-/// (with the water in the exit radius). The canvas adds the images.
-const PROTECTED: [Rect; 4] = [
+/// (with the water in the exit radius), and a piece of the western coast whose image serves the eastern shipyard
+/// places of base B. Every shipyard place of the straight coast stays that way. The canvas adds the images.
+const PROTECTED: [Rect; 5] = [
     Rect::new(27, 46, 38, 65),
     Rect::new(50, 35, 61, 76),
     Rect::new(17, 85, 26, 94),
-    Rect::new(9, 97, 27, 108),
+    Rect::new(9, 97, 32, 108),
+    Rect::new(5, 79, 8, 84),
 ];
 
 /// Every cell inside the ellipse with half axes `(a, b)` round the middle of the map, in doubled coordinates,

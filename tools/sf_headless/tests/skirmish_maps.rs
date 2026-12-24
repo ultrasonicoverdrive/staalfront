@@ -59,8 +59,8 @@ const PINS: &[Pins] = &[
         name: "m5",
         size: (112, 112),
         symmetry: Symmetry::Rot,
-        counts: [9368, 164, 2470, 64, 298, 180],
-        digest: 0x6591_adfd_55ed_7cc9,
+        counts: [9286, 164, 2552, 64, 298, 180],
+        digest: 0x563f_f2cc_a770_8a41,
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
     },
@@ -346,7 +346,8 @@ fn the_layouts_are_pinned() {
 /// (FNV-1a over the terrain ids of their cells in row order) of the cells as they were before the outlines
 /// were drawn (WP15.1b-1). The rectangles are the construction centres with 3 cells round them, the passes of
 /// `m4`, and for `m5` each bridge road with 3 cells round it and a quay by each base where a shipyard can
-/// stand, with the water in its exit radius (the image of the quay of one base is the quay of the other).
+/// stand, with the water in its exit radius (the image of the quay of one base is the quay of the other), and a
+/// piece of the western coast whose image serves the eastern shipyard places of base B.
 const PROTECTED: &[(&str, &[Rect], u64)] = &[
     ("m3", &[Rect::new(15, 77, 24, 86)], 0x3702_7190_f725_c8c5),
     (
@@ -365,9 +366,10 @@ const PROTECTED: &[(&str, &[Rect], u64)] = &[
             Rect::new(17, 85, 26, 94),
             Rect::new(27, 46, 38, 65),
             Rect::new(50, 35, 61, 76),
-            Rect::new(9, 97, 27, 108),
+            Rect::new(9, 97, 32, 108),
+            Rect::new(5, 79, 8, 84),
         ],
-        0x3905_d0bf_ff62_807d,
+        0xd656_37b1_f043_3925,
     ),
 ];
 
@@ -667,22 +669,32 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
         }
     }
     world.step();
-    for player in [PlayerId(0), PlayerId(1)] {
-        let sites = g
-            .cells()
-            .filter(|&(x, y)| {
-                let p = world.preview_placement(shipyard, Cell::new(x, y), player);
-                p.verdict.is_ok()
-                    && p.exit.is_some_and(|e| {
-                        g.cells().any(|(i, j)| {
-                            water[(j * g.l.w + i) as usize]
-                                && i.abs_diff(e.cell.x) <= radius
-                                && j.abs_diff(e.cell.y) <= radius
-                        })
+    // The lowest cells of every place there was before the outlines (WP15.1b-1): none of them may go.
+    let before: [&[Rect]; 2] = [
+        &[Rect::new(8, 98, 32, 99)],
+        &[Rect::new(76, 8, 100, 9), Rect::new(96, 10, 100, 32)],
+    ];
+    for (player, before) in [PlayerId(0), PlayerId(1)].into_iter().zip(before) {
+        let is_site = |x: u32, y: u32| {
+            let p = world.preview_placement(shipyard, Cell::new(x, y), player);
+            p.verdict.is_ok()
+                && p.exit.is_some_and(|e| {
+                    g.cells().any(|(i, j)| {
+                        water[(j * g.l.w + i) as usize]
+                            && i.abs_diff(e.cell.x) <= radius
+                            && j.abs_diff(e.cell.y) <= radius
                     })
-            })
-            .count();
-        assert!(sites > 0, "player {}: no shipyard site", player.0);
+                })
+        };
+        for (x, y) in g.cells() {
+            if before.iter().any(|r| r.contains(x, y)) {
+                assert!(
+                    is_site(x, y),
+                    "player {}: the shipyard site ({x}, {y}) is gone",
+                    player.0
+                );
+            }
+        }
     }
 }
 

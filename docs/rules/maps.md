@@ -43,8 +43,9 @@ Everything is written through the canvas with its image, so the maps stay symmet
 
 **Protected cells.** Cell for cell as before the outlines (a test holds a digest of each map's set): the construction
 centres with 3 cells round them; the crossing rectangles of `m4`; for `m5` each bridge road with 3 cells round it, and
-a quay by each base (x 9..27, y 97..108 and its half turn) where a shipyard can stand with the water in its exit radius.
-Not every shipyard site of the straight coast is kept: outside the quays the coast wanders, and the sites there changed.
+a quay by each base (x 9..32, y 97..108) and a piece of the western coast (x 5..8, y 79..84) with their half turns.
+With these every shipyard place of the straight coast is still one (a test tries each of them on a base with its first
+buildings); the wandering coast adds a few.
 The crossing names, start cells, sizes and symmetries are as before.
 
 A search can draw another seed without building again: `gen_skirmish_maps <name> <dir> <seed>`.
@@ -74,11 +75,10 @@ sea with a wandering coast runs along the west edge south of the river and along
 other side is its half turn. River and seas are one water body, and vessels pass under the bridges. Each base has two
 ore fields, each side has a neutral field, and the island's field is the contested one. Two rocks on each side.
 
-Terrain cells: grass 9368, road 164, water 2470, rock 64, ore 298, bridge 180.
+Terrain cells: grass 9286, road 164, water 2552, rock 64, ore 298, bridge 180.
 
 **Shipyards.** By the game's placement rule each start has at least one place for a shipyard (4 x 5, inside the
-building radius of the construction centre) with water within the exit radius (4) of its exit cell; the quays keep
-such places. The exit
+building radius of the construction centre) with water within the exit radius (4) of its exit cell. The exit
 side of a shipyard is east for both players, so the half turn does not give the two sites the same places: the
 south-west start builds towards the southern sea, the north-east start has the northern and the eastern one.
 The computer player builds no shipyard, so the water does not enter the measured results below except as ground
@@ -95,8 +95,8 @@ crossing cuts the map (`m4`, `m5`; `m3` has none); a body 5 x 5 cells wide (wide
 everywhere such a body fits, over each crossing alone, and every ground cell lies in an open 3 x 3 block; all
 ore is reachable from both starts; the base rectangles are free of rock and water; every ground cell is within
 45 steps of a start, an ore field or a crossing;
-the match files; a short duel per map is deterministic. For `m5` also: one water body, and a shipyard site per
-start.
+the match files; a short duel per map is deterministic. For `m5` also: one water body, and every shipyard
+place of the straight coast.
 
 ## Fairness
 
@@ -112,7 +112,7 @@ The samples are small against the sensitivity: a 40-game split is good to about 
 **Measured** (release build, `sf_headless tournament assets/matches/<name>_duel.ron --games 200
 --profiles normal,normal --seed <seed>`, cap 60,000 ticks; factions and start sites on the 8-cycle of the
 tool), on the committed files. Site 0 is the start of player 0 in the match file. The search saw seeds 458758 and
-777; seeds 2001 and 2002 are confirmations that no search saw.
+777; seeds 2001, 2002 and 2003 are confirmations that no search saw.
 
 | map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median length (decided) |
 |---|---|---|---|---|---|---|---|---|
@@ -122,20 +122,27 @@ tool), on the committed files. Site 0 is the start of player 0 in the match file
 | m4 | 2001 | 200 | 197 | 107 : 90 | 54.3 % [47.3, 61.1] | 92 | 3 (0, 3) | 34,116 ticks |
 | m4 | 458758 | 200 | 195 | 102 : 93 | 52.3 % [45.3, 59.2] | 96 | 5 (0, 5) | 33,754 ticks |
 | m4 | 777 | 200 | 194 | 103 : 91 | 53.1 % [46.1, 60.0] | 83 | 6 (0, 6) | 33,100 ticks |
+| m5 | 2003 | 200 | 178 | 109 : 69 | 61.2 % [53.9, 68.1] | 85 | 22 (1, 21) | 30,421 ticks |
 | m5 | 2002 | 200 | 180 | 96 : 84 | 53.3 % [46.1, 60.5] | 89 | 20 (1, 19) | 35,085 ticks |
 | m5 | 458758 | 200 | 192 | 103 : 89 | 53.6 % [46.6, 60.6] | 105 | 8 (0, 8) | 35,167 ticks |
 | m5 | 777 | 200 | 187 | 101 : 86 | 54.0 % [46.9, 61.0] | 84 | 13 (0, 13) | 33,563 ticks |
 
 (The two `m3` rows with 92 : 99 are different games with the same totals.)
 
-**Result.** `m3` and `m4` are inside the target on the fresh seed. `m5` is inside on the share (53.3 %) but **not on
-the undecided games**: 20 of 200 is 10.0 %, and the target is under 10 %. Over its three runs it is 300 : 259 (53.7 %)
-with 41 of 600 undecided (6.8 %). Every interval is about 7 points to either side, so these samples cannot tell 45 from 55.
+**Result.** `m3` and `m4` are inside the target on the fresh seed. **`m5` is not.** On its last fresh seed (2003) site 0
+won 61.2 % and 22 of 200 games stayed undecided. The run before it (2002) was inside on the share and just out on the
+undecided games (10.0 %, the target is under 10 %). The two fresh seeds together are 205 : 153, 57.3 % [52.1, 62.3], 42 of
+400 undecided; all four runs 409 : 328, 55.5 % [51.9, 59.0], 63 of 800 undecided (7.9 %). So the south-west start has an
+advantage that the search seeds did not show. The search was stopped there, at three confirmations: a fourth would
+pick the kindest seed.
+
+The rows of `m5` are played on the committed file. Seeds 2002, 458758 and 777 were first played before the last shipyard
+places were put back in the coast. Played again after that, 2002 gave the same games one by one and the other two the same
+totals and lengths; the computer probably never uses that strip.
 
 **Rejected on the fresh seed.** The first `m5` outline that passed the search (seed 71 of the drawing: 193 : 182 over
-458758 and 777) gave 107 : 75 on seed 2001, 58.8 % [51.5, 65.7], 18 undecided. Over its three runs it is 300 : 257
-(53.9 %), 43 of 600 undecided. The committed outline is the one with the better pooled numbers. It had not passed the
-search's own gate of 47 to 53 % (53.8 % on the search seeds).
+458758 and 777) gave 107 : 75 on seed 2001, 58.8 % [51.5, 65.7], 18 undecided. The committed outline (seed 5) had not passed
+the search's own gate of 47 to 53 % (53.8 % on the search seeds).
 
 **The search.** Only the noise seed of each map was varied (and for `m3` the roughness and size of the ore fields),
 never a unit, a config value or the computer player: per candidate 16 games, then 40, then 200 on each of 458758 and
