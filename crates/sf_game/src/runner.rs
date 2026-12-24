@@ -522,6 +522,8 @@ pub struct Runner {
     msaa: u32,
     /// The ground decals (WP11.11e): aprons, scorch marks, craters, tracks; presentation only.
     decals: crate::decal_feed::DecalFeed,
+    /// The ground worn by use (WP11.18c2); presentation only. It writes nothing while the splat is off.
+    wear: crate::wear_feed::WearFeed,
     /// Why the decal atlas is the placeholder, said once at the start (WP11.11e).
     decal_note: Option<String>,
     /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
@@ -838,6 +840,7 @@ impl Runner {
         let reload_looks = crate::look_reload::Looks::embedded();
         let gizmos = sf_render::gizmo::Gizmos::new(reload_looks.gizmos.gizmos.max_lines as usize);
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
+        let wear = Self::make_wear(&reload_looks.decal.wear, &map);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         hud.set_hidden(options.no_hud);
@@ -905,6 +908,7 @@ impl Runner {
             sun_shadows: options.shadows,
             msaa: options.msaa,
             decals: decals.0,
+            wear,
             decal_note: decals.1,
             decals_filled: false,
             fx: Self::make_fx(smoke.as_ref()),
@@ -1328,6 +1332,7 @@ impl Runner {
             sun_shadows: _,
             msaa: _,
             decals: _,
+            wear: _,
             decal_note: _,
             decals_filled: _,
             smoke: _,
@@ -1381,6 +1386,8 @@ impl Runner {
         // A new game starts without the marks and tracks of the last one (WP11.11e).
         self.decals.clear();
         self.decals_filled = false;
+        // Nor with its trodden ground (WP11.18c2): `self.map` is the new one here.
+        self.wear.start(&self.map);
         self.mission = mission;
         self.pack = pack;
         self.looks = looks;
@@ -1544,6 +1551,7 @@ impl Runner {
         renderer.set_terrain_splat(self.terrain_splat.clone());
         renderer.set_terrain_tufts(self.terrain_tufts.clone());
         renderer.set_terrain(&self.map);
+        self.wear.resend();
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
         self.hand_smoke_flipbook(&mut renderer);
@@ -2986,6 +2994,11 @@ impl Runner {
                         let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, assets);
                         self.decals = crate::decal_feed::DecalFeed::new(&look, &atlas);
                         self.decal_note = why;
+                        // The ground is trodden anew by the new numbers.
+                        self.wear = Self::make_wear(&look.wear, &self.map);
+                        if let Some(renderer) = &mut self.renderer {
+                            renderer.fill_terrain_wear(0);
+                        }
                         if let Some(mut renderer) = self.renderer.take() {
                             self.hand_decal_atlas(&mut renderer);
                             self.renderer = Some(renderer);
@@ -3302,6 +3315,25 @@ impl Runner {
         }
         let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, assets);
         (crate::decal_feed::DecalFeed::new(&look, &atlas), why)
+    }
+
+    /// The ground worn by use of a new game (WP11.18c2): the `wear` block of `decal_look.ron`.
+    fn make_wear(look: &sf_data::decal_look::Wear, map: &Map) -> crate::wear_feed::WearFeed {
+        let mut wear = crate::wear_feed::WearFeed::new(look, &UnitDefs::embedded());
+        wear.start(map);
+        wear
+    }
+
+    /// This frame's wear of the ground (WP11.18c2): what the snapshot shows, into the wear map of the terrain.
+    fn wear_ground(&mut self) {
+        if self.terrain_splat.is_none() {
+            return;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            self.wear.frame(&self.snap, &mut |x, z, w, h, wear| {
+                renderer.write_terrain_wear_rect(x, z, w, h, wear);
+            });
+        }
     }
 
     /// The soft smoke of a new game (WP11.11f): the look of `smoke_look.ron` (off with `--smoke off`) and the
@@ -4094,6 +4126,7 @@ impl App for Runner {
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);
                 renderer.set_terrain(&self.map);
+                self.wear.resend();
                 renderer.set_terrain_lod(self.lod);
                 if let Some(why) = &self.decal_note {
                     println!("decals: {why}; drawing the placeholder atlas");
@@ -4310,6 +4343,7 @@ impl App for Runner {
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
             self.build_decals(alpha, clock);
+            self.wear_ground();
             self.clear_tufts_under_structures();
             // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
