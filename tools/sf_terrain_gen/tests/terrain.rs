@@ -281,7 +281,7 @@ const PINS: [(&str, usize, u64); 37] = [
     ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
     ("deck_albedo.png", 192345, 0x885acdc7e99f3cff),
     ("deck_nr.png", 261966, 0x6c73ffb70eadea2e),
-    ("splat_manifest.ron", 2529, 0x2efb8f9517e8dc15),
+    ("splat_manifest.ron", 2584, 0xd4367c6097fc1775),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
