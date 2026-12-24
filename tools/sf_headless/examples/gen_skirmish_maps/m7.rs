@@ -1,54 +1,66 @@
-use super::draw::{hash, lab, noise, wander};
+//! `m7` (WP15.1d, docs/rules/maps.md "m7"): a wide river. 224 x 224 cells, half turn.
+//!
+//! ```text
+//!   river     twenty rows wide across the middle (y 102..121), wider round two islands
+//!   crossings four: a bridge west of the western island (x 50..57), a route over that island (two bridges)
+//!             and their half turns
+//!   arms      from the river down the west side of base A, then east below it: water for its shipyard
+//!   bases     A in the south-west, construction centre on (56, 160); B in the north-east on (164, 60)
+//!   ore       each base: two fields of radius 4 to its north; contested fields round the map and one on each
+//!             island
+//!   roads     from base to base over an island, with branches to the direct bridges
+//! ```
+//!
+//! The banks, arms, islands, rocks, roads and ore rims are drawn with noise from [`SEED`]; the bridges are
+//! straight.
+
+use super::draw::{hash, noise, wander};
 use super::{Canvas, Crossing, Disc, Layout, Rect, Symmetry};
 
 const W: u32 = 224;
 const H: u32 = 224;
-pub const SEED: u32 = 1;
+/// The noise seed of the committed outlines.
+pub const SEED: u32 = 32;
+/// The column of the middle of the western island (its half turn is the eastern one).
+const ISLAND_X: u32 = 84;
+/// The radius of the round field each ore patch has as many cells as (the islands' fields are smaller).
+const ORE_R: u32 = 4;
 /// The river, first and last row.
 const RIVER: (u32, u32) = (102, 121);
 /// Half axes of an island and of the water round it.
 const ISLAND: (i64, i64) = (13, 9);
-const ISLAND_WATER: (i64, i64) = (24, 23);
+const ISLAND_WATER: (i64, i64) = (26, 25);
 
 fn disc(x: i64, y: i64, r: u32) -> Disc {
     Disc::new(x as u32, y as u32, r)
 }
 
-/// The column of the middle of the western island (its half turn is the eastern one).
-fn island_x() -> i64 {
-    lab("IX", 72)
-}
-
 pub fn layout() -> Layout {
     let symmetry = Symmetry::Rot;
-    let (bx, by) = (lab("BX", 56), lab("BY", 160));
+    let (bx, by) = (56, 160);
     let centre_a = (bx as u32, by as u32);
-    let r = lab("RAD", 4) as u32;
-    let own = vec![
-        disc(bx + lab("O1X", 20), by + lab("O1Y", 4), r),
-        disc(bx + lab("O2X", 4), by + lab("O2Y", -22), r),
-    ];
-    let ix = island_x();
+    let own = vec![disc(bx + 2, by - 18, ORE_R), disc(bx + 2, by + 12, ORE_R)];
+    let ix = i64::from(ISLAND_X);
     let side = [
-        disc(bx + 34, by + 26, r),
-        disc(bx - 36, by + 34, r),
-        disc(bx + 40, by - 24, r),
-        disc(24, 18, r),
-        disc(78, 16, r),
-        disc(46, 48, r),
-        disc(160, 12, r),
-        disc(10, 146, r),
-        disc(112, 40, r),
+        disc(bx + 34, by + 26, ORE_R),
+        disc(bx - 36, by + 34, ORE_R),
+        disc(bx + 40, by - 24, ORE_R),
+        disc(24, 18, ORE_R),
+        disc(78, 16, ORE_R),
+        disc(46, 48, ORE_R),
+        disc(160, 12, ORE_R),
+        disc(10, 146, ORE_R),
+        disc(112, 40, ORE_R),
         disc(ix + 8, 111, 3),
-        disc(206, 148, r),
+        disc(206, 148, ORE_R),
     ];
     let mut contested = Vec::new();
     for d in side {
         contested.push(d);
         contested.push(d.image(symmetry, W, H));
     }
-    let west = Rect::new(20, 98, 27, 125);
-    let isle = Rect::new(ix as u32 - 4, 82, ix as u32 + 3, 141);
+    let west = Rect::new(50, 98, 57, 125);
+    let isle = Rect::new(ISLAND_X - 4, 84, ISLAND_X + 3, 139);
     Layout {
         name: "m7",
         w: W,
@@ -118,16 +130,11 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
             canvas.put(x, y as u32, water);
         }
     }
-    let ix = island_x();
+    let ix = i64::from(ISLAND_X);
     ellipse(canvas, ix, ISLAND_WATER, water, seed ^ 6, 2);
     ellipse(canvas, ix, ISLAND, grass, seed ^ 7, 1);
     // The core of the island is solid, so the road over it meets no hole.
     ellipse(canvas, ix, (ISLAND.0 - 3, ISLAND.1 - 1), grass, 0, 0);
-    for c in &layout.crossings[..2] {
-        let r = c.rect;
-        // Only the bridge road itself, straight across.
-        canvas.road(r);
-    }
     let rocks: [(i64, i64, usize); 10] = [
         (20, 60, 50),
         (64, 46, 34),
@@ -158,5 +165,51 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
     {
         canvas.ore_patch(*d, 1000, 80, seed ^ (30 + n as u32));
     }
+    // A road from base to base over an island, and from each head of the direct bridge a branch that joins it;
+    // the half turn gives the road over the other island. The bridges themselves are straight.
+    for c in &layout.crossings[..2] {
+        canvas.road(c.rect);
+    }
+    let ix = ISLAND_X;
+    let south = [(bx + 4, by - 8), (ix - 1, 146), (ix - 1, 136)];
+    let north = [
+        (ix - 1, 87),
+        (ix, 76),
+        (104, 64),
+        (138, 48),
+        (224 - bx - 12, 224 - by - 4),
+    ];
+    let branches = [[(53, 124), (49, 140), (62, 152)], [(53, 97), (60, 84), (ix - 1, 82)]];
+    let roads = [&south[..], &north, &branches[0], &branches[1]];
+    for (n, road) in roads.into_iter().enumerate() {
+        canvas.path_road(road, 3, 3, seed ^ (60 + n as u32));
+    }
     canvas.fill_slivers();
+    drain(canvas);
+}
+
+/// Water that no ship can reach from the western end of the river, a pocket the noise or a road left, is grass.
+fn drain(canvas: &mut Canvas) {
+    let wet = |c: &Canvas, x: u32, y: u32| c.get(x, y) == c.water || c.get(x, y) == c.bridge;
+    let mut reached = vec![false; (W * H) as usize];
+    let mut stack = vec![(0, RIVER.0 + 8)];
+    while let Some((x, y)) = stack.pop() {
+        if x >= W || y >= H || reached[(y * W + x) as usize] || !wet(canvas, x, y) {
+            continue;
+        }
+        reached[(y * W + x) as usize] = true;
+        stack.extend([
+            (x.wrapping_sub(1), y),
+            (x + 1, y),
+            (x, y.wrapping_sub(1)),
+            (x, y + 1),
+        ]);
+    }
+    for y in 0..H {
+        for x in 0..W {
+            if canvas.get(x, y) == canvas.water && !reached[(y * W + x) as usize] {
+                canvas.put(x, y, canvas.grass);
+            }
+        }
+    }
 }

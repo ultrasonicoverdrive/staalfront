@@ -125,10 +125,6 @@ impl Layout {
 // Integer value noise from a fixed seed, so a map is the same on every run and machine.
 
 /// A number from 0 to 999 for the lattice point (x, y) of the noise `seed`.
-pub fn lab(name: &str, default: i64) -> i64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
-}
-
 pub fn hash(seed: u32, x: i64, y: i64) -> i64 {
     let mut h = u64::from(seed) ^ 0x9e37_79b9_7f4a_7c15;
     for v in [x as u64, y as u64] {
@@ -427,6 +423,41 @@ impl Canvas {
                 self.road(Rect::new(x, y, x, y));
             }
             before = c;
+        }
+    }
+
+    /// A road of `width` cells through `points` (the lowest cell of the road's square at each), wandering by at
+    /// most `amp` cells to the side of each leg and not at all at its ends. A leg may run at any angle, so a corner
+    /// is cut by naming two points a few cells apart. It moves one cell along x or y at a time, so it has no gap.
+    pub fn path_road(&mut self, points: &[(u32, u32)], width: u32, amp: i64, seed: u32) {
+        let mut at = (i64::from(points[0].0), i64::from(points[0].1));
+        for (n, leg) in points.windows(2).enumerate() {
+            let a = (i64::from(leg[0].0), i64::from(leg[0].1));
+            let b = (i64::from(leg[1].0), i64::from(leg[1].1));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.abs().max(dy.abs());
+            for i in 0..=len {
+                let room = i.min(len - i) / 2;
+                let off = wander(seed ^ n as u32, i as u32, 13, amp).clamp(-room, room);
+                let mut to = (a.0 + dx * i / len.max(1), a.1 + dy * i / len.max(1));
+                if dx.abs() > dy.abs() {
+                    to.1 += off;
+                } else {
+                    to.0 += off;
+                }
+                loop {
+                    let (x, y) = (at.0 as u32, at.1 as u32);
+                    self.road(Rect::new(x, y, x + width - 1, y + width - 1));
+                    if at == to {
+                        break;
+                    }
+                    if (to.0 - at.0).abs() >= (to.1 - at.1).abs() {
+                        at.0 += (to.0 - at.0).signum();
+                    } else {
+                        at.1 += (to.1 - at.1).signum();
+                    }
+                }
+            }
         }
     }
 

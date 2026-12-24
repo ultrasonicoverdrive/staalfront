@@ -83,7 +83,7 @@ const PINS: &[Pins] = &[
         symmetry: Symmetry::Rot,
         counts: [0, 0, 0, 0, 0, 0],
         digest: 0,
-        centres: [(0, 0), (0, 0)],
+        centres: [(48, 172), (172, 48)],
         crossings: &["centre", "north-west", "south-east"],
     },
     Pins {
@@ -93,7 +93,7 @@ const PINS: &[Pins] = &[
         symmetry: Symmetry::Rot,
         counts: [0, 0, 0, 0, 0, 0],
         digest: 0,
-        centres: [(0, 0), (0, 0)],
+        centres: [(56, 160), (164, 60)],
         crossings: &["west", "west island", "east island", "east"],
     },
 ];

@@ -130,8 +130,8 @@ back one level (to the start menu); Start closes the menu and plays the map. The
 listing is never shown, whatever it is called: the test, duel, demo and bench matches (`m1`, `m1_duel`, `m2_duel`, `m1_props`,
 `props_demo`) have none. A new map is added by its listing file and nothing else (its match file and map are the ones it names).
 The list is sorted by `order`, then by the listing file's name. `read_list` reads the folder once, when the screen opens
-(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`) are our own
-plain descriptions.
+(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`, Longridge Flats `m6`,
+Twin Eyot Reach `m7`) are our own plain descriptions.
 
 **What a row shows.** The size and the number of seats come from the match file and its map, not from the listing. Each listed
 match is checked as the game starts it: the match file reads, its map loads, `matchplay::check` passes for the local player
