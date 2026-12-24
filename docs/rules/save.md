@@ -277,13 +277,14 @@ its kind, so the kind alone does not say which.
 
 ## Not saved yet: the gates
 
-**None is left** (WP13.1c-3b): every world saves, vision included. The gate `triggers` of WP10.2a (a
+**One** (WP12.8-2): a world whose trigger rules have teams is refused with `Unsupported("teams")` until section `T`
+holds their state. Every other world saves, vision included (WP13.1c-3b). The gate `triggers` of WP10.2a (a
 world with trigger rules) is gone too (WP10.2c, section `T`), and so is the gate `props` of WP11.14b (a world with props refused
-with `Unsupported("props")`; WP11.14d, section `p`). The table of gates is empty:
+with `Unsupported("props")`; WP11.14d, section `p`). The table of gates:
 
 | Section | `save` refuses when |
 |---|---|
-| (none) | |
+| `teams` | the trigger rules have a team, spawned or not (`a_world_with_teams_refuses_to_save`) |
 
 The gate `vision` (a world with vision rules at all) is gone (WP13.1c-3b, section `V`).
 The gates `repair` (a structure repairing or being sold) and `outcome` (a world with match rules)
