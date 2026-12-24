@@ -10,7 +10,7 @@ fn the_shipped_look_is_pinned() {
     assert_eq!(l.frame_ratio, (16, 9));
     assert_eq!((l.open_middle_min_px, l.slot_min_px), (300, 260));
     assert_eq!(l.coverage_permille, (175, 175));
-    assert_eq!(l.alert_ms, 5000);
+    assert_eq!((l.alert_ms, l.power_tight_permille), (5000, 900));
     assert_eq!(
         (
             l.words.marks_hide.as_str(),
@@ -171,7 +171,7 @@ fn the_shipped_look_is_pinned() {
             size_px: (212, 40),
             side_px: 14,
             pad_px: (7, 5),
-            figure_px: 21,
+            figure_px: 26,
             places: 6,
             sign_px: 19,
             inset_px: 9,
@@ -205,6 +205,7 @@ fn the_shipped_look_is_pinned() {
             unit_px: (340, 400),
             name_at_px: 12,
             name_px: 24,
+            name_min_px: 19,
             bar_at_px: 43,
             bar_px: 10,
             segment_hp: 100,
@@ -323,7 +324,7 @@ fn the_shipped_look_is_pinned() {
             size_px: (160, 29),
             side_px: 14,
             pad_px: (7, 5),
-            figure_px: 14,
+            figure_px: 18,
             places: 6,
             sign_px: 14,
             inset_px: 9,
@@ -357,6 +358,7 @@ fn the_shipped_look_is_pinned() {
             unit_px: (280, 340),
             name_at_px: 7,
             name_px: 19,
+            name_min_px: 15,
             bar_at_px: 31,
             bar_px: 8,
             segment_hp: 100,
@@ -486,6 +488,8 @@ fn a_look_that_cannot_hold_its_parts_is_refused() {
     assert!(broken("places: 6", "places: 8").contains("figures do not fit"));
     assert!(broken("size_px: (212, 40)", "size_px: (212, 25)").contains("figures do not fit"));
     assert!(broken("size_px: (286, 40)", "size_px: (0, 40)").contains("centre.size_px.0"));
+    let tight = broken("power_tight_permille: 900", "power_tight_permille: 1001");
+    assert!(tight.contains("power_tight_permille"));
     assert!(broken("alert_ms: 5000", "alert_ms: 0").contains("alert_ms"));
     let empty = broken("\"Low power\"", "\"\"");
     assert!(empty.contains("words must not be empty"), "{empty}");

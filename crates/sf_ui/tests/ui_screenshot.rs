@@ -87,14 +87,14 @@ fn button_scene(
 }
 
 /// WP11.17a: each state of a button shows its mark in the rendered pixels (not only its colour):
-/// hover the accent bar at the left edge, pressed a wider bar, disabled the hatch strokes at the
+/// hover the light bar at the left edge, pressed a wider bar, disabled the hatch strokes at the
 /// right end; idle none of them. The plate is lighter on hover and darker when pressed.
 #[test]
 fn button_states_show_their_marks_in_the_pixels() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
     let theme = sf_ui::Theme::embedded();
-    let accent = theme.accents.ochre;
+    let bar = theme.states.bar;
     let mut shot = |ui: &mut Ui, enabled, cursor, pressed| {
         let (_, b) = button_scene(ui, "Build", enabled, cursor, pressed);
         (shoot(&mut r, ui), b)
@@ -116,17 +116,17 @@ fn button_states_show_their_marks_in_the_pixels() {
     };
     let y = b.y + b.h * 0.5;
     // The bar: 4 px wide from the seam on hover, 6 px when pressed, absent at rest and disabled.
-    assert!(near(px(&hover, b.x + 2.0, y), accent, 12), "hover bar");
+    assert!(near(px(&hover, b.x + 2.0, y), bar, 12), "hover bar");
     assert!(
-        !near(px(&hover, b.x + 6.0, y), accent, 40),
+        !near(px(&hover, b.x + 6.0, y), bar, 40),
         "hover bar is 4 px"
     );
     assert!(
-        near(px(&pressed, b.x + 6.0, y), accent, 12),
+        near(px(&pressed, b.x + 6.0, y), bar, 12),
         "pressed bar is 6 px"
     );
     for img in [&idle, &disabled] {
-        assert!(!near(px(img, b.x + 2.0, y), accent, 40), "no bar");
+        assert!(!near(px(img, b.x + 2.0, y), bar, 40), "no bar");
     }
     // The hatch: light strokes in the right end of a disabled button only (the plate there is
     // dark; the strokes are the theme's `hatch` colour over it).
@@ -192,10 +192,10 @@ fn lightest(img: &Rgba8, area: Rect, skip: Option<Rect>) -> [u8; 4] {
 }
 
 /// WP11.17a: contrast measured on the rendered frame. A button label (idle and hover) against the
-/// lightest pixel of its steel plate outside the label, inside the seam and bevel: at least 7:1. A title in the label colour
-/// and body text on a canvas panel against the lightest canvas pixel: 7:1 and 4.5:1.
+/// lightest pixel of its plate outside the label, inside the line and bevel: at least 7:1. A title in the label colour
+/// and body text on a panel against the lightest pixel of the panel: 7:1 and 4.5:1.
 #[test]
-fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
+fn rendered_text_meets_its_contrast_on_a_button_and_a_panel() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
     let theme = sf_ui::Theme::embedded();
@@ -214,13 +214,13 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
             th + 3.0,
         );
         let ink = lightest(&img, label, None);
-        // The plate outside the label, clear of the bar of the hover mark, inside the seam and the
-        // bevel (the theme's `Inner` region: 4 of 12 border texels drawn 10 px wide, under 4 px).
+        // The plate outside the label, clear of the bar of the hover mark, inside the line and the
+        // bevel (two pixels).
         let plate = Rect::new(b.x + 8.0, b.y + 4.0, b.w - 12.0, b.h - 8.0);
         let back = lightest(&img, plate, Some(label));
         let c = contrast(ink, back);
         println!(
-            "{name}: label {ink:?} on steel {back:?}: {}.{:02}:1",
+            "{name}: label {ink:?} on the plate {back:?}: {}.{:02}:1",
             c / 100,
             c % 100
         );
@@ -244,7 +244,7 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
     );
     ui.end_frame();
     let img = shoot(&mut r, &mut ui);
-    save("text_on_canvas.png", &img);
+    save("text_on_panel.png", &img);
     let face = Rect::new(
         panel.x + 14.0,
         panel.y + 14.0,
@@ -266,7 +266,7 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
         );
         let c = contrast(ink, back);
         println!(
-            "{name}: {ink:?} on canvas {back:?}: {}.{:02}:1",
+            "{name}: {ink:?} on the panel {back:?}: {}.{:02}:1",
             c / 100,
             c % 100
         );
@@ -362,17 +362,16 @@ fn diacritics_add_ink_above_the_letter() {
     );
 }
 
-/// How far two points of the canvas's tiled middle may differ per channel (the mottle), and the
-/// small panel's middle from the big one's. Measured once in WP11.17g on WARP: 1 and 2 levels
-/// (the test prints both, so a lavapipe run shows its own); the bounds are those plus 2. They were
-/// 10 and 12 before, not measured.
-const MOTTLE_ALONG_X: u8 = 3;
-const MOTTLE_SMALL_BIG: u8 = 4;
+/// How far two points of a panel at one height may differ per channel: the grain of the paint is not on without
+/// [`Ui::set_grain`], so only the rounding is left.
+const ALONG_X: u8 = 1;
 
+/// A panel keeps its round corner, its dark line and its bevel at every size, and one height has one colour.
 #[test]
-fn nine_slice_panel_stretches_without_distorting_the_corners() {
+fn a_panel_has_the_same_edge_at_every_size() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
+    let look = sf_ui::Theme::embedded().plates.panel;
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let big = ui.panel(Anchor::TopLeft, (20.0, 20.0), (400.0, 200.0));
     let small = ui.panel(Anchor::BottomRight, (20.0, 20.0), (60.0, 40.0));
@@ -380,30 +379,23 @@ fn nine_slice_panel_stretches_without_distorting_the_corners() {
     let img = shoot(&mut r, &mut ui);
     save("panels.png", &img);
 
-    // The corner keeps its size: the dark seam of the canvas (WP11.17a) at the very corner.
-    let clear = px(&img, 2.0, 2.0);
-    let corner = px(&img, big.x, big.y);
-    assert!(lum(corner) < 40, "the seam at the corner {corner:?}");
-    assert_ne!(corner, clear);
-    // The stretched middle is near uniform along x at a fixed y (the canvas mottles a little).
-    let y = big.y + 100.0;
-    let a = px(&img, big.x + 40.0, y);
-    let b = px(&img, big.x + 360.0, y);
-    let m = px(&img, small.x + small.w / 2.0, small.y + small.h / 2.0);
     let most = |p: [u8; 4], q: [u8; 4]| (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap_or(0);
-    println!(
-        "nine-slice middles: along x {} levels, small against big {} levels",
-        most(a, b),
-        most(m, a)
-    );
-    for c in 0..3 {
-        assert!(a[c].abs_diff(b[c]) <= MOTTLE_ALONG_X, "{a:?} vs {b:?}");
+    let of = |c: Color| [c.0, c.1, c.2, 255];
+    for panel in [big, small] {
+        let mid = panel.x + panel.w * 0.5;
+        let line = px(&img, mid, panel.y);
+        let rim = px(&img, mid, panel.y + 1.0);
+        println!("{panel:?}: line {line:?}, rim {rim:?}");
+        assert!(most(line, of(look.line)) <= 8, "the dark line {line:?}");
+        assert!(most(rim, of(look.rim.top)) <= 16, "the bevel {rim:?}");
+        // The corner is round: its pixel is not the line.
+        let corner = px(&img, panel.x, panel.y);
+        assert_ne!(corner, line, "a square corner");
     }
-    assert_ne!(a, clear, "the panel covers the clear color");
-    // The small panel is made of the same pieces: its middle matches the big one's.
-    for c in 0..3 {
-        assert!(m[c].abs_diff(a[c]) <= MOTTLE_SMALL_BIG, "{m:?} vs {a:?}");
-    }
+    let y = big.y + 100.0;
+    let (a, b) = (px(&img, big.x + 40.0, y), px(&img, big.x + 360.0, y));
+    assert!(most(a, b) <= ALONG_X, "{a:?} vs {b:?}");
+    assert_ne!(a, px(&img, 2.0, 2.0), "the panel covers the clear color");
 }
 
 #[test]
@@ -1090,93 +1082,69 @@ fn a_smaller_picture_keeps_its_fine_lines() {
     assert!(range > 95, "{range} {row:?}");
 }
 
-/// WP11.17m-2: a box without a rim is drawn as it was before the frames: a set of looks drawn by
-/// `Ui::framed` with a side set is the picture of `Ui::painted` pixel for pixel, and the parts of the frame
-/// term that a look without one could leak (the rivets, the wear, the rust) change nothing. A look with a
-/// frame differs, so the comparison can fail.
+/// WP11.17n: the line of the player's side lies along the top of a box inside its rim, whole pixels high and
+/// in the side's colour, and nowhere else; a box without one is the same picture whatever the side is.
 #[test]
-fn a_box_without_a_rim_is_unchanged_pixel_for_pixel() {
+fn the_side_line_lies_along_the_top_and_nowhere_else() {
     let mut r = renderer();
     let plain = BoxLook {
         radius_px: 3,
         cut_px: 12,
         paint: [
-            (0, Color(92, 93, 83, 255)),
-            (480, Color(67, 68, 60, 255)),
-            (520, Color(51, 52, 46, 255)),
-            (1000, Color(43, 44, 39, 255)),
+            (0, Color(42, 47, 52, 255)),
+            (480, Color(34, 38, 42, 255)),
+            (520, Color(28, 31, 34, 255)),
+            (1000, Color(25, 28, 30, 255)),
         ],
         line_px: 1,
-        line: Color(9, 10, 8, 255),
-        lip_px: 1,
-        lip: Color(255, 246, 220, 87),
-        shadow_blur_px: 8,
-        shadow_down_px: 3,
-        shadow: Color(0, 0, 0, 125),
+        line: Color(9, 11, 13, 255),
+        rim: sf_ui::Rim {
+            width_px: 3,
+            top: Color(131, 138, 144, 255),
+            mid: Color(89, 95, 100, 255),
+            mid_px: 40,
+            foot: Color(60, 65, 69, 255),
+        },
         ..BoxLook::default()
     };
-    // Every number of a frame but its width: it must stay off.
-    let dormant = BoxLook {
-        frame: sf_ui::Frame {
-            gusset_px: 23,
-            strap_px: 13,
-            rivet_tenths: 27,
-            rivet_light_pct: 160,
-            side: true,
-            grime_pct: 34,
-            rust_pct: 85,
-            rust_from: -300,
-            shade_tenths: 34,
-            shade_pct: 60,
-            primer_from: 1100,
-            bare_from: (1350, 1600),
-            ..sf_ui::Frame::default()
-        },
+    let lined = BoxLook {
+        side_px: 2,
         ..plain
     };
-    let mut steel = dormant;
-    steel.frame.width_px = 8;
-    let fitting = sf_ui::Fitting {
-        straps: (300, 700),
-        side_strap: 500,
-        seam: 500,
-    };
-    let mut shot = |look: Option<&BoxLook>| {
+    let side = Color(206, 62, 50, 255);
+    let mut shot = |look: &BoxLook, side: Option<Color>| {
         let mut ui = Ui::new(UiConfig::default());
-        ui.set_side(Color(112, 40, 32, 255));
+        if let Some(side) = side {
+            ui.set_side(side);
+        }
         ui.begin_frame(input(None, false), (W, H), 1.0);
         for (i, cut) in [Cut::None, Cut::Diagonal, Cut::TopRight]
             .into_iter()
             .enumerate()
         {
             let rect = Rect::new(20.0 + 200.0 * i as f32, 60.0, 180.0, 200.0);
-            match look {
-                Some(look) => ui.framed(rect, look, cut, &fitting, 1.0),
-                None => ui.painted(rect, &plain, cut),
-            }
+            ui.painted(rect, look, cut);
         }
         ui.end_frame();
         shoot(&mut r, &mut ui)
     };
-    let before = shot(None);
-    save("boxes_without_a_rim.png", &before);
-    println!(
-        "the boxes without a rim: {:016x}",
-        sf_data::pictures::file_hash(&before.pixels)
+    let before = shot(&plain, None);
+    assert!(
+        before == shot(&plain, Some(side)),
+        "a look without the line"
     );
-    // The outermost column is the line itself and the next one the paint under the lip's height: the frame
-    // term takes no pixel of either.
-    for (x, want) in [
-        (20.5, [9, 10, 8]),
-        (21.5, [67, 68, 60]),
-        (110.0, [67, 68, 60]),
-    ] {
-        // Just above the middle of the box, where the paint is its second stop.
-        let p = px(&before, x, 60.0 + 0.48 * 200.0);
-        let near = (0..3).all(|k| (i32::from(p[k]) - want[k]).abs() <= 2);
-        assert!(near, "{x}: {p:?} for {want:?}");
+    assert!(before == shot(&lined, None), "no side yet");
+    let after = shot(&lined, Some(side));
+    save("boxes_with_the_side_line.png", &after);
+    // Under the line (1) and the rim (3): two rows of the side's colour, then the paint.
+    for (y, on) in [(63.5, false), (64.5, true), (65.5, true), (66.5, false)] {
+        let p = px(&after, 110.0, y);
+        let near = (0..3).all(|k| (i32::from(p[k]) - i32::from(side.to_array()[k])).abs() <= 2);
+        assert_eq!(near, on, "row {y}: {p:?}");
     }
-    assert!(before == shot(Some(&plain)), "a look without a frame");
-    assert!(before == shot(Some(&dormant)), "a frame of no width");
-    assert!(before != shot(Some(&steel)), "the frame shows");
+    for y in [100.0, 160.0, 254.5] {
+        for x in [22.5, 24.5, 110.0, 197.5] {
+            assert_eq!(px(&after, x, y), px(&before, x, y), "{x},{y}");
+        }
+    }
 }
