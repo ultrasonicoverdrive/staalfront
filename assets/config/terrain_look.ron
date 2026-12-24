@@ -144,13 +144,15 @@
         repeat: (
             far_scale: 0.137,
             far_amount: 0.45,
-            // Fields: slow light and dark, cooler where dark and warmer where light.
+            // Fields: a slow noise takes the ground to two colour factors, `vary_warm` at its high end and
+            // `vary_cool` at its low end, by `vary_amount`. The cool end is for green grass only: darker earth or
+            // dry grass comes under the body limit of 12.
             vary_cell_m: 61.0,
-            vary_amount: 0.20,
+            vary_amount: 1.0,
             vary_fine_m: 13.0,
             vary_fine_share: 0.4,
-            vary_cool: (0.90, 1.0, 1.08),
-            vary_warm: (1.16, 1.0, 0.80),
+            vary_cool: (0.84, 0.92, 0.98),
+            vary_warm: (1.36, 1.19, 0.96),
         ),
         // The border between two layers is torn by two noises, most where a layer weighs half.
         fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0),

@@ -229,12 +229,12 @@ pub struct SplatRepeat {
     pub far_amount: f32,
     /// Lattice spacing of the slow colour variation noise, in metres (`> 0`).
     pub vary_cell_m: f32,
-    /// Slow colour variation strength (`0..=1`): the light and dark of whole fields.
+    /// Strength of the slow variation (`0..=1`): 0 = none, 1 = the two colour factors below at its ends.
     pub vary_amount: f32,
     /// Lattice spacing of a second, finer noise in the slow variation, in metres (`> 0`), and its share (`0..=1`).
     pub vary_fine_m: f32,
     pub vary_fine_share: f32,
-    /// Colour factors of a field at the low and at the high end of the variation: cool and warm.
+    /// Colour factors at the low end (green grass only) and at the high end of the variation: cool and warm.
     pub vary_cool: [f32; 3],
     pub vary_warm: [f32; 3],
 }
@@ -551,7 +551,7 @@ impl TerrainLooks {
     ///
     /// If the shipped file is invalid, which a test rules out.
     pub fn embedded() -> Self {
-        Self::from_ronEMBEDDED_TERRAIN_LOOK).expect("the embedded terrain_look.ron is valid")
+        Self::from_ron(EMBEDDED_TERRAIN_LOOK).expect("the embedded terrain_look.ron is valid")
     }
 
     /// The entry for a terrain type name, if the file has one.

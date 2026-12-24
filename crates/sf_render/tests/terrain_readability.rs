@@ -3322,6 +3322,20 @@ fn the_rifleman_has_room_on_cracked_earth() {
     );
 }
 
+/// The colour factors of the slow fields of the splat (WP11.18c1, `terrain.wgsl` `eval_splat`): none, and the two ends
+/// of the noise, which the ground comes near in few places.
+fn field_ends() -> [(&'static str, [f64; 3]); 3] {
+    let looks = TerrainLooks::embedded();
+    let r = looks.splat().expect("splat settings").repeat;
+    let amount = f64::from(r.vary_amount);
+    let end = |tint: [f32; 3]| tint.map(|c| 1.0 + amount * (f64::from(c) - 1.0));
+    [
+        ("plain", [1.0; 3]),
+        ("cool", end(r.vary_cool)),
+        ("warm", end(r.vary_warm)),
+    ]
+}
+
 /// Print only (WP11.11j1b): the smallest body dE of every unit on each splat layer's `far_mean`, lit by the default
 /// light and by every shipped light with its grade (the body mean is graded as one colour, which differs from the
 /// mean of the graded faces by under a level; the report is not a limit). Run with `--ignored --nocapture`.
@@ -3340,8 +3354,15 @@ fn splat_layer_margins_report() {
         units().into_iter().map(|f| (f.clone(), load(&f))).collect();
     for (name, light, grade) in &cases {
         let mut worst: Vec<(f64, String)> = Vec::new();
-        for layer in &splat.layers {
-            let far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+        for (layer, (end, field)) in splat
+            .layers
+            .iter()
+            .flat_map(|l| field_ends().into_iter().map(move |f| (l, f)))
+        {
+            let mut far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+            for (c, f) in far.iter_mut().zip(field) {
+                *c *= f;
+            }
             let ground = shown(light, far, [0.0, 1.0, 0.0]);
             let mut min = (f64::MAX, String::new());
             for (file, model) in &models {
@@ -3361,7 +3382,10 @@ fn splat_layer_margins_report() {
                     }
                 }
             }
-            worst.push((min.0, format!("{} {:.2} ({})", layer.name, min.0, min.1)));
+            worst.push((
+                min.0,
+                format!("{} {end} {:.2} ({})", layer.name, min.0, min.1),
+            ));
         }
         println!(
             "light {name:9}: {}",

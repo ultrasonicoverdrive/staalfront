@@ -138,7 +138,7 @@ impl TerrainWeights {
 
     /// Returns the embedded shipped rules.
     pub fn embedded() -> TerrainWeights {
-        TerrainWeights::parseEMBEDDED_TERRAIN_WEIGHTS)
+        TerrainWeights::parse(EMBEDDED_TERRAIN_WEIGHTS)
             .expect("embedded terrain_weights.ron must be valid")
     }
 
@@ -238,7 +238,10 @@ impl TerrainWeights {
             }
             // Two layers may share a salt: the same noise with other bounds, so that one rings the other.
             if !seen_salts.insert((patch.salt, patch.layer)) {
-                return Err(format!("patches[{i}].salt ({}) is duplicated on its layer", patch.salt));
+                return Err(format!(
+                    "patches[{i}].salt ({}) is duplicated on its layer",
+                    patch.salt
+                ));
             }
             if patch.warp_m > MAX_WARP_M {
                 return Err(format!(
@@ -604,7 +607,15 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
         .collect();
     let fields = rules.fields;
     let field_noise = (fields.shift_permille > 0).then(|| {
-        Octaves::build(rules.seed, fields.salt, 0, (width, height), fields.period_m, 2, 0)
+        Octaves::build(
+            rules.seed,
+            fields.salt,
+            0,
+            (width, height),
+            fields.period_m,
+            2,
+            0,
+        )
     });
 
     let slope_from = u64::from(rules.slope.from_permille);
