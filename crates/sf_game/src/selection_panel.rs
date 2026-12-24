@@ -115,6 +115,17 @@ pub struct Group {
     pub entries: Vec<Entry>,
 }
 
+impl Group {
+    /// The kind whose portrait stands for the group, when that of `shown` stood there last: the most numerous one;
+    /// of equal ones the one that is shown, else the first.
+    pub fn leader(&self, shown: Option<Kind>) -> Option<Kind> {
+        let first = self.entries.first()?;
+        let mut most = self.entries.iter().filter(|e| e.count == first.count);
+        let kept = most.find(|e| Some(e.kind) == shown);
+        Some(kept.unwrap_or(first).kind)
+    }
+}
+
 /// One kind of a group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

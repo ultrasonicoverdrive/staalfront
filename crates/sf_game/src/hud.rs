@@ -177,6 +177,8 @@ pub struct Hud {
     world_scale: f32,
     /// Which mission lines of the last frame the panel cut ([`crate::mission_notes::Drawn::cut`]).
     mission_cut: u32,
+    /// The kind whose portrait stood for the group in the last frame ([`crate::selection_panel::Group::leader`]).
+    leader: Option<sf_sim::Kind>,
     /// The blocks of the last frame.
     layout: Option<HudLayout>,
     /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
@@ -269,6 +271,7 @@ impl Hud {
             layout: None,
             frame_mode: FrameMode::default(),
             mission_cut: 0,
+            leader: None,
             hidden: false,
         }
     }
@@ -753,6 +756,7 @@ impl Hud {
     /// scene moves on: the first frame of the new one stands still, as the first one of the program does.
     pub fn reset_sidebar(&mut self) {
         self.sidebar = crate::sidebar_view::SidebarState::default();
+        self.leader = None;
         self.ui.set_motion(None);
     }
 
@@ -867,7 +871,12 @@ impl Hud {
         });
         self.sidebar_actions =
             draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
-        self.command_click = selection_slot(&mut self.ui, input, stats, hud, mission, pictures);
+        self.leader = match &stats.panel {
+            Some(crate::selection_panel::Panel::Group(group)) => group.leader(self.leader),
+            _ => None,
+        };
+        let shown = (pictures, self.leader);
+        self.command_click = selection_slot(&mut self.ui, input, stats, hud, mission, shown);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -986,7 +995,10 @@ fn selection_slot(
     stats: &HudStats,
     hud: &HudLayout,
     mission: Option<Rect>,
-    pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
+    (pictures, leader): (
+        Option<crate::sidebar_pictures::Pictures<'_>>,
+        Option<sf_sim::Kind>,
+    ),
 ) -> Option<crate::command_bar::CommandButton> {
     let slot = hud.selection_slot?;
     // The match is decided and the slot stands over the map (a small window): the buttons under the banner
@@ -1034,6 +1046,7 @@ fn selection_slot(
             selected_word: &words.selected,
             commands: stats.commands.as_ref(),
             cursor: input.cursor,
+            leader,
         };
         if let Some(drawn) = crate::selection_panel_view::draw(ui, panel, area, &d) {
             // Another thing's content comes up where it stands.
@@ -3573,10 +3586,39 @@ mod tests {
         assert_eq!(with, [1, 2, 3], "the groups with a portrait at 1920 x 1080");
     }
 
+    /// Of two kinds that are as many the portrait stays with the one it showed, whichever stands first; it goes to
+    /// the other one when that is really more numerous. A group that is selected anew begins with its first kind.
+    #[test]
+    fn the_portrait_of_a_group_stays_while_the_counts_are_equal() {
+        fn shows(hud: &mut Hud, group: &[(&str, u32)], role: &str, what: &str) {
+            let stats = group_of(group);
+            run(hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            assert!(upright(hud).is_some(), "{what}");
+            let defs = sf_data::units::UnitDefs::embedded();
+            let kind = sf_sim::Kind(defs.kind_of(role).unwrap());
+            let set = hud.pictures.as_ref().unwrap();
+            let layer = set.layer(sf_data::units::Faction::Meridian, kind).unwrap();
+            let own = hud.ui.portrait_texture().layer(0);
+            assert!(own == set.portrait(layer), "{what}: not {role}");
+        }
+        let (mut hud, none) = (hud_and_stats_of("rifleman").0, sidebar_stats());
+        let (tank, man) = ("heavy_tank", "rifleman");
+        for (one, other) in [(tank, man), (man, tank)] {
+            shows(&mut hud, &[(one, 5), (other, 4)], one, "most");
+            shows(&mut hud, &[(one, 4), (other, 4)], one, "equal");
+            shows(&mut hud, &[(other, 4), (one, 4)], one, "equal, other first");
+            shows(&mut hud, &[(other, 4), (one, 3)], other, "really more");
+            shows(&mut hud, &[(one, 3), (other, 3)], other, "equal again");
+        }
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), none);
+        shows(&mut hud, &[(man, 3), (tank, 3)], man, "selected anew");
+    }
+
     /// The portrait of a group fills its well: as high as the plate has room at every width it may have, never
     /// stretched, cut at its sides alone, and what must be seen of it is in what is left. At 2560 x 1440 and scale 1.5,
-    /// where the plate is that of 1280 x 720, there is no room for one beside even one card and the buttons: the
-    /// portrait goes, the cards and the buttons stay.
+    /// where the plate is that of 1280 x 720, there is no room for one beside even one card and the buttons, which are
+    /// not made narrower for it: the portrait goes, the cards and the buttons stay. At 1366 x 768 one kind has it, two
+    /// have not.
     #[test]
     fn the_portrait_of_a_group_covers_its_well() {
         let kinds = [("rocket_trooper", 5), ("heavy_tank", 3), ("harvester", 1)];
@@ -3602,7 +3644,7 @@ mod tests {
                 );
                 let l = hud.layout().unwrap();
                 let Some((_, at, _)) = upright(&hud) else {
-                    // The least that a portrait, the cards and the buttons take beside each other.
+                    // The least that a portrait and the cards take beside the buttons at their full width.
                     let (p, slot) = (&l.metrics.panel, l.selection_slot.unwrap());
                     let (b, kinds) = (&p.commands, n as u16);
                     let cards = kinds * (p.card_min_px + p.card_gap_px) - p.card_gap_px;
@@ -3611,6 +3653,9 @@ mod tests {
                     let least = 2 * (p.pad_px + p.side_px) + face + cards + buttons;
                     let room = slot.w / l.scale;
                     assert!(room < f32::from(least), "{what}: {room} of {least}");
+                    if (n, scale) == (1, 1.5) {
+                        assert_eq!((room.round(), least), (264.0, 303), "{what}");
+                    }
                     let of = |look| hud.ui.boxes_of(look).into_iter();
                     let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
                     assert_eq!(of(&material().button).filter(inside).count(), 6, "{what}");
@@ -3642,6 +3687,7 @@ mod tests {
                 assert!((u0..u1).contains(&focus), "{what}: {focus} in {u0}..{u1}");
             }
             assert_eq!(here > 0, scale < 1.5, "portraits at {size:?} x{scale}");
+            assert!(size != (1366, 768) || here == 1, "{here} at {size:?}");
             seen += here;
         }
         assert!(seen >= 6 && narrow >= 1, "{seen} seen, {narrow} narrow");
