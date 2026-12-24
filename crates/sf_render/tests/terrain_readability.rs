@@ -1615,41 +1615,42 @@ fn the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases() {
     type Case<'a> = (&'a str, &'a str, &'a str, &'a str, usize, f64);
     let pinned: &[Case<'_>] = &[
         ("neutral", "floor", "technician", "water", 2, 11.93),
-        ("neutral", "shade", "civilian", "bridge_photo", 5, 11.68),
+        ("neutral", "shade", "technician", "water", 14, 10.03),
         ("neutral", "shade", "technician", "rock", 5, 9.86),
-        ("neutral", "shade", "technician", "rock_photo", 3, 10.60),
-        ("neutral", "shade", "technician", "rock_tile", 2, 11.10),
-        ("neutral", "shade", "technician", "water", 14, 10.00),
-        ("day", "floor", "civilian", "bridge_photo", 13, 11.39),
+        ("neutral", "shade", "technician", "rock_photo", 3, 10.58),
+        ("neutral", "shade", "civilian", "bridge_photo", 3, 11.79),
+        ("neutral", "shade", "technician", "rock_tile", 2, 11.14),
         ("day", "floor", "technician", "water", 2, 11.95),
-        ("day", "shade", "civilian", "bridge", 18, 11.00),
-        ("day", "shade", "civilian", "bridge_photo", 18, 9.01),
+        ("day", "floor", "civilian", "bridge_photo", 13, 11.57),
         ("day", "shade", "technician", "water", 14, 9.70),
-        ("overcast", "sun", "civilian", "bridge_photo", 10, 11.79),
-        ("overcast", "floor", "civilian", "bridge_photo", 18, 11.11),
+        ("day", "shade", "civilian", "bridge", 18, 11.16),
+        ("day", "shade", "civilian", "bridge_photo", 18, 9.13),
+        ("overcast", "sun", "civilian", "bridge_photo", 2, 11.97),
         ("overcast", "floor", "technician", "water", 5, 11.50),
-        ("overcast", "shade", "civilian", "bridge_photo", 18, 10.47),
+        ("overcast", "floor", "civilian", "bridge_photo", 18, 11.28),
         ("overcast", "shade", "technician", "water", 11, 10.67),
-        ("dusk", "shade", "civilian", "bridge_photo", 18, 10.41),
+        ("overcast", "shade", "civilian", "bridge_photo", 18, 10.60),
         ("dusk", "shade", "technician", "water", 9, 10.61),
+        ("dusk", "shade", "civilian", "bridge_photo", 18, 10.57),
         ("clear_day", "floor", "technician", "water", 2, 11.89),
-        ("clear_day", "shade", "civilian", "bridge_photo", 18, 9.91),
-        ("clear_day", "shade", "technician", "rock", 5, 9.70),
-        ("clear_day", "shade", "technician", "rock_photo", 3, 10.40),
-        ("clear_day", "shade", "technician", "rock_tile", 2, 10.40),
         ("clear_day", "shade", "technician", "water", 16, 9.16),
+        ("clear_day", "shade", "technician", "rock", 5, 9.71),
+        ("clear_day", "shade", "technician", "rock_photo", 3, 10.44),
+        ("clear_day", "shade", "civilian", "bridge_photo", 18, 10.02),
+        ("clear_day", "shade", "technician", "rock_tile", 2, 10.40),
         ("low_dusk", "sun", "technician", "water", 3, 11.79),
         ("low_dusk", "floor", "technician", "water", 3, 11.42),
-        ("low_dusk", "shade", "civilian", "bridge_photo", 18, 10.72),
         ("low_dusk", "shade", "technician", "water", 15, 9.82),
-        ("grey_day", "shade", "civilian", "bridge_photo", 9, 11.27),
+        ("low_dusk", "shade", "civilian", "bridge_photo", 18, 10.84),
         ("grey_day", "shade", "technician", "water", 3, 11.60),
+        ("grey_day", "shade", "civilian", "bridge_photo", 8, 11.44),
     ];
     let men = ["civilian", "technician"].map(|r| format!("set_v6/neutral_{r}.glb"));
     let defs = std::fs::read_to_string(assets().join("config/unit_defs.ron")).unwrap();
     for file in &men {
         assert!(defs.contains(file.as_str()), "{file} is not in the game");
-        let marked = |p: &sf_render::glb::LoadedPart| p.mesh.skin.iter().any(|s| s.joints[3] == TONED);
+        let marked =
+            |p: &sf_render::glb::LoadedPart| p.mesh.skin.iter().any(|s| s.joints[3] == TONED);
         assert!(load(file).levels[0].parts.iter().any(marked), "{file}");
     }
     let cases = toned_cases(&men);
@@ -1662,8 +1663,15 @@ fn the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases() {
         let preset = look.preset(&name).unwrap();
         let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
         let floor = dimmed(&light, AO_MEAN_FLOOR);
-        let shade = (sun.in_full_shadow(&light), sun.ground_in_full_shadow(&light));
-        let ways = [("sun", light, light), ("floor", floor, floor), ("shade", shade.0, shade.1)];
+        let shade = (
+            sun.in_full_shadow(&light),
+            sun.ground_in_full_shadow(&light),
+        );
+        let ways = [
+            ("sun", light, light),
+            ("floor", floor, floor),
+            ("shade", shade.0, shade.1),
+        ];
         for (i, (how, on_man, on_ground)) in ways.into_iter().enumerate() {
             let bodies = par_map(&cases, |(file, level, pitch, tone)| {
                 let tone = f64::from(tones[*tone]);
@@ -1678,7 +1686,9 @@ fn the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases() {
                     let n = all.filter(|d| *d < MIN_MEAN_DE).count();
                     least[i] = least[i].min(worst);
                     if n > 0 {
-                        println!("(\"{name}\", \"{how}\", \"{man}\", \"{ground}\", {n}, {worst:.2}),");
+                        println!(
+                            "(\"{name}\", \"{how}\", \"{man}\", \"{ground}\", {n}, {worst:.2}),"
+                        );
                         found.push((name.clone(), how, *man, ground.clone(), n, worst));
                     }
                 }

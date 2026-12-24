@@ -456,7 +456,10 @@ pub fn paint_static(c: &Config, f: &Figure) -> Vec<u8> {
 fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     let model = model(c, f);
     let men = c.crew(f).expect("checked when the file loads");
-    let cfg = c.paint_cfg();
+    let mut cfg = c.paint_cfg();
+    if let Some(under) = f.under {
+        cfg.sides.hidden_colour = under;
+    }
     let mut pc = paint::Config::shipped();
     pc.side = c.paint.side;
     pc.gutter = cfg.sides.gutter;

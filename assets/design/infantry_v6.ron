@@ -44,7 +44,9 @@
         // The gun hangs on the bones of the gunner; the loader stands on the other side of the trail.
         (stem: "veyran_heavy_gun_team", kit: "veyran", role: "heavy_gun_team", at: (-308, 0, -360), palette: { "steel": (120, 124, 128), "wood": (150, 112, 80) },
             mate: Some((role: "heavy_gun_loader", at: (-614, 0, 270), late: (1700, 300, 0, 400)))),
-        (stem: "neutral_civilian", kit: "neutral", role: "civilian"),
+        // `under`: the colour of all that looks at the ground (else the near-black of the props). He turns the hem of his long
+        // coat to the camera when he has fallen.
+        (stem: "neutral_civilian", kit: "neutral", role: "civilian", under: Some((84, 72, 65))),
         (stem: "neutral_technician", kit: "neutral", role: "technician", palette: {
             "cloth": (92, 124, 128), "trousers": (84, 112, 118), "hat": (236, 214, 142), "leather": (96, 72, 56), "roll": (116, 124, 104),
         }),
@@ -629,16 +631,15 @@
             (j: "back", d: (-92, 196, -338), r: (18, 18), lod: 0, mat: "wood"),
         ]),
         // ---- The civilian: a coat whose skirts go with the thighs, a flat cap, a scarf, a suitcase ----
-        // The material of the last ring is that of the lid alone: a pale lining, because the fallen man turns it to the camera.
         (name: "coat_l", node: "leg_l", group: "coat", bones: ["hip_l"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_l", d: (-6, 70, 20), r: (146, 150), lod: 1, mat: "cloth"),
             (j: "hip_l", d: (40, -190, -6), r: (146, 146), lod: 0, mat: "cloth"),
-            (j: "knee_l", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "roll"),
+            (j: "knee_l", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "cloth"),
         ]),
         (name: "coat_r", node: "leg_r", group: "coat", bones: ["hip_r"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), mid_caps: (false, true), rings: [
             (j: "hip_r", d: (-6, 70, -20), r: (146, 150), lod: 1, mat: "cloth"),
             (j: "hip_r", d: (-8, -190, 26), r: (146, 146), lod: 0, mat: "cloth"),
-            (j: "knee_r", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "roll"),
+            (j: "knee_r", d: (-80, -75, 0), r: (196, 228), lod: 1, mat: "cloth"),
         ]),
         (name: "muffler", node: "torso", group: "coat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
             (j: "neck", d: (-14, -44, 0), r: (128, 152), lod: 1, mat: "scarf"),

@@ -40,7 +40,7 @@ const PINNED: [(&str, usize, u64); 15] = [
     ("meridian_rocket_trooper.glb", 650340, 0xe6f09b6c0d45d114),
     ("meridian_scout.glb", 602088, 0x90b742d0596e61ed),
     ("meridian_sniper.glb", 619660, 0x0e45897284d81b4c),
-    ("neutral_civilian.glb", 547776, 0x7a9bdd9a6e520ac9),
+    ("neutral_civilian.glb", 547776, 0x49a2771a80455dea),
     ("neutral_technician.glb", 550496, 0x23b5b95a550259f9),
     ("veyran_combat_engineer.glb", 632440, 0x1abbb2769d37055e),
     ("veyran_demolition_team.glb", 1019360, 0x71539064541b7e15),

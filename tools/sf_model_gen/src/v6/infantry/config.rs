@@ -35,6 +35,9 @@ pub struct Figure {
     /// The joint his shot leaves from, when his weapon ends elsewhere than that of his role ([`Role::muzzle`]).
     #[serde(default)]
     pub muzzle: Option<String>,
+    /// The colour of the faces that look at the ground, which have no paint of their own; none: that of the props.
+    #[serde(default)]
+    pub under: Option<[u8; 3]>,
     /// Where he stands in the file, mm.
     #[serde(default)]
     pub at: P,

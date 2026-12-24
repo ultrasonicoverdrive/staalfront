@@ -150,6 +150,8 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   own (`paint.texel`), so a border between two colours is a straight edge at any size, and the skin has twice the texels of the cloth. The team
   paint has no worn edge: the pale undercoat it let through was what made white specks round the bands. The files are 548 to 650 KB, those of two
   men about 1.0 and 1.1 MB; a picture with its mips takes 1.33 MiB of video memory, for the fifteen files 20 MiB (computed). Two men share one picture.
+  Faces that look at the ground get no paint: they share one near-black patch. `under` of a figure gives that patch another colour; the civilian has a brown one, because he turns
+  the hem of his long coat to the camera when he has fallen.
 - **Folds, marks and fingers** (`paint.folds`, `paint.marks`, `paint.fingers`, code `v6/infantry/marks.rs`) are gains on the paint, not
   triangles. Folds are few and soft: at an elbow, knee or ankle they run across the limb and fan out from the inside of the bend; under and
   over the belt they hang down. Marks are ellipsoids at a joint: hair, brow, eyes, mouth, the light and shadow of the nose, the straps and buckles of the pack, buttons,
@@ -171,10 +173,10 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   on water, 10.05 at the worst, where no soldier goes. Trousers one step warmer, (134, 117, 94), were tried and put back: every Meridian man lost up to 0.4.
   **The neutral two** have a test of their own, `terrain_readability::the_neutral_men_keep_the_body_limit_but_for_the_pinned_cases` (three tones, all levels, both
   pitches, every ground, every light), with each case under 12 pinned. The dark coat of the civilian is under 12 in the sun on one ground he can walk on, the photo
-  bridge of the dev switch (`bridge_photo`) in `overcast`: 11.79; under the occlusion's floor he has 11.11 there, and 11.39 in `day`. On every ground the game draws by
+  bridge of the dev switch (`bridge_photo`) in `overcast`: 11.97; under the occlusion's floor he has 11.28 there, and 11.57 in `day`. On every ground the game draws by
   default he keeps 12 in both. The teal overall of the technician is under 12 only on water, where he cannot go: in the sun in `low_dusk` (11.79), under the floor in five
-  lights (11.42 at the worst). In a structure's shadow the floor is 8.90 for them too: the civilian has 11.0 on `bridge` and 9.01 on `bridge_photo` (`day`), the technician
-  9.70 on `rock` and 9.16 on water (`clear_day`).
+  lights (11.42 at the worst). In a structure's shadow the floor is 8.90 for them too: the civilian has 11.16 on `bridge` and 9.13 on `bridge_photo` (`day`), the technician
+  9.71 on `rock` and 9.16 on water (`clear_day`).
   No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and

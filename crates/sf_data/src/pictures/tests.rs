@@ -378,11 +378,8 @@ fn a_role_listed_whole_is_not_cropped() {
         assert_eq!(d.category, Category::Infantry, "{role}");
     }
     // The crop is part of each picture's hash: listing a role whole makes its pictures stale.
-    let more = EMBEDDED_RECIPE.replacen(
-        "whole: [\"heavy_gun_team\", ",
-        "whole: [\"rifleman\", ",
-        1,
-    );
+    let more =
+        EMBEDDED_RECIPE.replacen("whole: [\"heavy_gun_team\", ", "whole: [\"rifleman\", ", 1);
     let r2 = Recipe::parse(&more).unwrap();
     assert_eq!(r2.crop_pct("rifleman", Category::Infantry), 100);
 }
