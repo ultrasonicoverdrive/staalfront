@@ -114,7 +114,7 @@ fn the_shipped_road_and_rock_are_pinned() {
             soft: 0.28,
             piece_m: 7.0,
             gone: 0.80,
-            lift: 1.10,
+            lift: 1.11,
             dark: 0.70,
             roughness: 0.45,
             moss_tint: [0.66, 0.78, 0.45],
@@ -174,7 +174,7 @@ fn a_wrong_number_of_the_seams_or_the_puddles_is_refused() {
         (" dark: 0.70", " dark: 0.1", "rock"),
         ("soft: 0.28", "soft: 0.0", "rock"),
         ("m: 7.0, gone: 0.80", "m: 7.0, gone: 1.1", "rock"),
-        ("lift: 1.10", "lift: 1.4", "rock"),
+        ("lift: 1.11", "lift: 1.4", "rock"),
         (
             "roughness: 0.45,\n            moss",
             "roughness: 0.0,\n            moss",

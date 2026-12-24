@@ -237,6 +237,19 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
         .flat_map(|f| {
             ["rifleman", "rocket_trooper", "engineer", "scout"].map(|r| format!("{f}_{r}.glb"))
         })
+        // WP11.13b-2: and the roles of one side.
+        .chain(
+            [
+                "meridian_sniper",
+                "neutral_civilian",
+                "neutral_technician",
+                "veyran_combat_engineer",
+                "veyran_demolition_team",
+                "veyran_heavy_gun_team",
+                "veyran_medic",
+            ]
+            .map(|s| format!("{s}.glb")),
+        )
         .collect();
     let (mut inf, mut want) = (inf, want);
     inf.sort();

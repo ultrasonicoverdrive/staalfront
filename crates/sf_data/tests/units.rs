@@ -735,7 +735,7 @@ fn a_role_can_have_a_model_per_faction() {
     // A role with no `models` is drawn with `model` whoever owns it.
     let sniper = get("sniper");
     assert!(sniper.models.is_empty());
-    assert_eq!(sniper.model, glb("set_v3/meridian_sniper.glb"));
+    assert_eq!(sniper.model, glb("set_v6/meridian_sniper.glb"));
     for faction in [Some(Faction::Meridian), Some(Faction::Veyran), None] {
         assert_eq!(sniper.model_for(faction), &sniper.model);
     }
@@ -749,8 +749,7 @@ fn a_role_can_have_a_model_per_faction() {
 }
 
 /// Which art set draws a role: the structures are set v4 (WP11.6c replaces them), every vehicle,
-/// vessel and the heavy gun team set v5 (WP11.6a/b), the infantry set v3 (WP11.6b put Tijmen's
-/// figures back). Every file a role names is listed in the pack of its directory.
+/// vessel set v5 (WP11.6a/b) and then v6 (WP11.12), the infantry set v6 (WP11.13). Every file a role names is listed in the pack of its directory.
 #[test]
 fn every_role_is_wired_to_its_art_set() {
     use sf_data::units::Model;
@@ -863,11 +862,11 @@ fn every_role_is_wired_to_its_art_set() {
     for (id, file) in [
         ("decoy_emplacement", "set_v5/meridian_decoy_emplacement"),
         ("fortified_bunker", "set_v5/veyran_fortified_bunker"),
-        ("sniper", "set_v3/meridian_sniper"),
-        ("medic", "set_v3/veyran_medic"),
-        ("combat_engineer", "set_v3/veyran_combat_engineer"),
-        ("demolition_team", "set_v3/veyran_demolition_team"),
-        ("heavy_gun_team", "set_v5/veyran_heavy_gun_team"),
+        ("sniper", "set_v6/meridian_sniper"),
+        ("medic", "set_v6/veyran_medic"),
+        ("combat_engineer", "set_v6/veyran_combat_engineer"),
+        ("demolition_team", "set_v6/veyran_demolition_team"),
+        ("heavy_gun_team", "set_v6/veyran_heavy_gun_team"),
         ("transport_truck", "set_v6/veyran_transport_truck"),
         ("light_transport", "set_v6/meridian_light_transport"),
         (
@@ -877,8 +876,8 @@ fn every_role_is_wired_to_its_art_set() {
         ("gunboat", "set_v6/veyran_gunboat"),
         ("supply_truck", "set_v6/neutral_supply_truck"),
         ("ferry", "set_v6/neutral_ferry"),
-        ("civilian", "set_v3/neutral_civilian"),
-        ("technician", "set_v3/neutral_technician"),
+        ("civilian", "set_v6/neutral_civilian"),
+        ("technician", "set_v6/neutral_technician"),
         ("relay_transmitter", "set_v5/neutral_relay_transmitter"),
         ("fuel_depot", "set_v5/neutral_fuel_depot"),
         ("archive_building", "set_v5/neutral_archive_building"),
@@ -924,29 +923,30 @@ fn every_role_is_wired_to_its_art_set() {
             }
         }
     }
-    // The v3 infantry: six single files (WP11.13a, WP11.13b-1: the roles with a file per faction are on set v6); the v5 files: 13
+    // The v3 infantry: none is left (WP11.13a, WP11.13b-1, WP11.13b-2: every role is on set v6); the v5 files: 13
     // faction files of the pairs and 7 single files (transport truck, light transport,
     // amphibious transport, gunboat, supply truck, ferry, heavy gun team); WP11.6c: the other 15
     // structure looks of both factions, the ore silo (2), the decoy, the bunker and nine mission
     // objects (11); WP11.6d: the ore field (1).
-    assert_eq!(counted[0], 6, "the set v3 infantry files");
+    assert_eq!(counted[0], 0, "the set v3 infantry files");
     // WP11.12b: 16 of those files are the painted vehicles of set v6 (10 files of the five roles of
     // both factions, the transport truck, the light and amphibious transport, the gunboat, the
-    // supply truck and the ferry); the heavy gun team stays on set v5.
+    // supply truck and the ferry).
     // WP11.12l-2: and the Meridian construction center (1 more; it leaves the v5 count, which names it as a pair).
     // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
     // WP11.12l-4: and the Meridian refinery (1 more, out of the v5 count likewise).
     // WP11.12l-5: and the Meridian power plant, radar and ore silo (3 more, out of the v5 count likewise).
     // WP11.13a: and the rifleman of both factions (2 more, out of the v3 count).
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
+    // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7,
         "the set v6 files"
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1,
         "the set v5 files"
     );
 }
@@ -1043,7 +1043,7 @@ fn a_glb_model_must_lie_in_a_model_pack() {
     let load = |generic: &str, faction: &str| {
         // The other roles' files are not in the temporary assets: they become primitives.
         let units = strip_glbs(&lf(EMBEDDED_UNITS).replacen(
-            "model: Glb(\"set_v3/meridian_sniper.glb\")",
+            "model: Glb(\"set_v6/meridian_sniper.glb\")",
             "model: @G@, models: {Meridian: @F@}",
             1,
         ))

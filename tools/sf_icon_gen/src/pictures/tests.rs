@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (5, "531b42291c38ca5c");
+const SOURCE_PIN: (u32, &str) = (6, "f51515411b6548fd");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -375,4 +375,29 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
     assert_eq!(p.mask[at(14, 42) + 3], 0);
     assert_eq!(p.mask[at(15, 42) + 3], 255, "right of the glyph");
     assert_eq!(p.mask[at(1, 28) + 3], 255, "above the glyph");
+}
+
+/// A soldier shown to the thigh moves aside until the sign of his role covers nothing of him, and no further; one the
+/// sign does not reach stays in the middle.
+#[test]
+fn a_soldier_stands_clear_of_the_sign_of_his_role() {
+    let left_of = |r: &Recipe| {
+        let p = finish(&drawn(), r, 100, 44, 50).unwrap();
+        let (x0, ..) = alpha_box(100, 44, &p.color).unwrap();
+        (p, x0)
+    };
+    let mut r = Recipe::embedded();
+    r.glyph_pct = 0;
+    let (_, middle) = left_of(&r);
+    // As high as the picture: it reaches past where he stands.
+    (r.glyph_pct, r.glyph_up_pct) = (70, 0);
+    let (side, (gx, gy)) = (30, glyph_at(44, 30, 0));
+    assert!(middle < gx + side, "the sign does not reach him: {middle}");
+    let (p, aside) = left_of(&r);
+    for y in gy..gy + side {
+        for x in 0..gx + side {
+            assert!(p.color[((y * 100 + x) * 4 + 3) as usize] < 128, "{x}, {y}");
+        }
+    }
+    assert!((gx + side..=gx + side + 2).contains(&aside), "{aside}");
 }
