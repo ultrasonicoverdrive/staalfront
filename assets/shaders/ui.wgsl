@@ -391,7 +391,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // turn from north, clockwise), how far the light trails behind it, how much of it is left where the
         // map was never seen (there the picture's alpha is 0).
         let b = boxes[in.index];
-        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5;
+        // Never exactly the middle: there the angle is not defined.
+        let p = in.clip.xy - b.rect.xy - b.rect.zw * 0.5 + vec2<f32>(1.0e-3, 0.0);
         let r = length(p);
         let behind = fract(b.shape.y - atan2(p.x, -p.y) / 6.2831853);
         let k = max(1.0 - behind / max(b.shape.z, 1.0e-4), 0.0);

@@ -1,4 +1,4 @@
-# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1, WP11.17m-2)
+# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1 to WP11.17m-4)
 
 What the player sees over the field: the map, the power, the control groups, the selection, the build deck, the credits, the time and the units, an alert, the mission text
 and the notices, and the marks round what is selected.
@@ -89,16 +89,17 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
   area a line can bend a little round water or rock that was not seen yet, within two or three cells of it (`reach_cells`; about what the soft edge of the 3D view shows). The maps are fixed and the player can know them; no unit, structure or ore shows in a line.
 * **The marks** say what a thing is by shape and whose by shape **and** colour (`a_mark_says_what_a_thing_is_and_whose`, `the_shapes_differ_by_owner_and_by_kind`): own things stand square (a square for a structure, an upright
   triangle for a vehicle, a dot for a soldier), an enemy's are turned (a diamond, a triangle on its tip, a cross). A structure is larger, one of 9 cells and more larger still, a vessel long, a soldier small. A ghost is an enemy structure's mark in the ghost's colour. Each has a dark edge, so a cluster
-  stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place
+  stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place;
+  two of one side and kind that would lie on each other are moved apart up to 3 pixels (`apart`, `marks_of_one_side_are_moved_apart`), which changes the drawing only: a click goes to the real place.
   (`a_map_with_partial_cells_draws_every_cell_in_its_own_place`).
 * **What the player does not know is not there.** A place never seen is the dark shroud alone: no ground, no ore, no lines but the grid (`the_shroud_shows_nothing_and_fog_dims`). What was seen once is dimmed, ore less than
-  the rest, so that it stays orange. A thing out of sight has no mark (`the_minimap_states_follow_the_snapshot_and_hidden_units_have_no_dot`).
+  the rest, so that it stays orange. A thing out of sight has no mark (`the_minimap_states_follow_the_snapshot_bitsets_and_the_dots_follow_what_is_seen`).
 * **The beam** turns once in 6 seconds. It is light on the glass and nothing else: drawn in the shader over the finished picture, it can only make a texel lighter, reads nothing of the match and shows nothing of the
-  shroud (`the_beam_adds_light_and_shows_nothing_of_the_shroud`); half as strong over ground never seen. **"Reduce motion"** on the Accessibility page takes it away (`reduce_motion_stops_the_beam_of_the_map`).
+  shroud (`the_beam_adds_light_and_shows_nothing_of_the_shroud`); a quarter as strong over ground never seen, so that this does not look like known land. **"Reduce motion"** on the Accessibility page takes it away (`reduce_motion_stops_the_beam_of_the_map`).
 * **The camera** is a bright line with a dark one beside it and stronger corners.
 * **The toggle** in the upper left corner is a sign (a pair of marks) and hides or shows the marks; its tooltip says which, over the block, so it covers nothing of the map (`the_toggle_says_what_it_does`). It takes the pointer there, so a click
   on it does not move the camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`). Clicks and drags on the map work as before (`minimap_input`).
-* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint and upload the texels round the cells that changed
+* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`), and upload the rectangle round them
   (`many_fog_updates_allocate_nothing_and_upload_only_what_changed`). Picture and beam are one quad of the HUD's one draw call. Cost: `docs/progress.md`, WP11.17m-3.
 
 ## The deck
@@ -205,4 +206,4 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-2/`. Guards on the quads: the deck under 600 (516 measured, `sidebar_cost`), a full HUD under 1000 (908, `the_whole_hud_stays_under_its_quads`).
+`hud_look::tests` (every number pinned), `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-2/`. Guards on the quads: the deck under 600 (516 measured, `sidebar_cost`), a full HUD under 1000 (908, `the_whole_hud_stays_under_its_quads`).

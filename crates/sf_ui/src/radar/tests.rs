@@ -237,10 +237,10 @@ fn measure_the_painter() {
         let cell = best(Box::new(|| {
             p.paint(&look, Some(&f), p.part_of(50, 50), &mut out)
         }));
-        // One cell in each of two opposite corners: as one part, as before WP11.17m-4, and as two.
+        // One cell in each of two opposite corners: as one part on one thread, as before WP11.17m-4, and as two.
         let ends = [p.part_of(4, 4), p.part_of(123, 123)];
         let one = best(Box::new(|| {
-            p.paint(&look, Some(&f), ends[0].with(ends[1]), &mut out)
+            p.paint_rows(&look, Some(&f), ends[0].with(ends[1]), &mut out)
         }));
         let two = best(Box::new(|| {
             for e in ends {
@@ -342,6 +342,7 @@ fn the_shipped_look_is_pinned() {
             edge: 13,
             edge_alpha: 245,
             lift: 340,
+            apart: 30,
             ghost: c(150, 160, 168, 255),
         },
         frame: crate::radar_marks::FrameLook {
@@ -356,7 +357,7 @@ fn the_shipped_look_is_pinned() {
             trail: 150,
             reach: 960,
             light: c(120, 240, 215, 21),
-            unseen: 500,
+            unseen: 250,
         },
     };
     assert_eq!(RadarLook::embedded(), want);

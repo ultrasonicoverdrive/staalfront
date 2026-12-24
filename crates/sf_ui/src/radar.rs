@@ -462,7 +462,7 @@ impl Painter {
     pub fn new(grounds: Vec<Ground>, cells: (usize, usize)) -> Painter {
         let mut seed = 0x811C_9DC5_u32;
         for g in &grounds {
-            // Ore does not count: the lines are of the ground.
+            // Ore ground counts, how much it holds does not: the lines stay while a field empties.
             seed = (seed ^ *g as u32).wrapping_mul(0x0100_0193);
         }
         let ore_ground = Self::only(&grounds, cells, Ground::Ore);

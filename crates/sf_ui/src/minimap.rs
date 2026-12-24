@@ -405,7 +405,7 @@ pub fn clip_to_rect(polygon: &[(f32, f32)], size: (f32, f32)) -> Vec<(f32, f32)>
 impl Ui {
     /// Room in the atlas for a minimap image of at most `side` x `side` texels (WP11.17g), taken
     /// once: every later image that fits reuses it (the packer cannot free). The slot has a
-    /// one-texel edge on every side, which [`Ui::set_minimap_image`] fills with the image's own
+    /// one-texel edge on every side, which [`Ui::write_minimap`] fills with the image's own
     /// edge texels, so bilinear sampling at the image's border gives what clamp-to-edge gave on
     /// the texture of its own. Returns `false` when the atlas has no room.
     pub fn reserve_minimap(&mut self, side: u32) -> bool {
