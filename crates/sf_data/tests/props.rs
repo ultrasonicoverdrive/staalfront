@@ -443,8 +443,10 @@ fn mission(extra: &str) -> String {
 #[test]
 fn a_mission_has_no_props_file_by_default() {
     assert_eq!(MissionDef::from_ron(&mission("")).unwrap().props, None);
-    assert_eq!(MissionDef::embedded().props, None);
-    assert_eq!(MissionDef::embedded_ai().props, None);
+    // The shipped matches name theirs (WP11.14g).
+    for shipped in [MissionDef::embedded(), MissionDef::embedded_ai()] {
+        assert_eq!(shipped.props.as_deref(), Some("props.ron"));
+    }
 }
 
 #[test]

@@ -517,6 +517,12 @@ fn the_shipped_rules_are_pinned() {
         (3, 1, 4, 2, 1, 2)
     );
     assert_eq!((c.front.from, c.front.to, c.front.width), (12, 26, 5));
+    let w = &r.wood;
+    assert_eq!(
+        (w.heart, w.heart_chance, w.rim_chance, w.lump, w.clearing),
+        (420, 800, 260, 300, 170)
+    );
+    assert_eq!(r.field.ploughed, 700);
     let l = &r.lanes;
     assert_eq!((l.ways, l.apart, l.room, l.field_share), (2, 9, 2, 1500));
     let n = &r.per_10000;
@@ -530,7 +536,7 @@ fn the_shipped_rules_are_pinned() {
     assert_eq!(
         maps,
         [
-            ("m1", 11_141, Symmetry::None, 1000),
+            ("m1", 11_161, Symmetry::None, 1000),
             ("m2", 11_142, Symmetry::HalfTurn, 1000)
         ]
     );

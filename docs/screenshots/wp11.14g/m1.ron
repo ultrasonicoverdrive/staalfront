@@ -1,5 +1,5 @@
 // The scenes of the pictures of WP11.14g on m1: farm, ploughed field and pine wood in the east, farm and field in the north-west, the woods by the lake.
-// The scouts and the relays give the player sight of the places, so that no fog lies over them.
+// The scouts give the player sight of the places, so that no fog lies over them.
 (
     name: "g_m1",
     map: "m1",
@@ -23,11 +23,22 @@
                 (role: "scout", cell: (10, 34)),
                 (role: "scout", cell: (24, 32)),
                 (role: "scout", cell: (43, 34)),
-                (role: "scout", cell: (37, 28)),
-                (role: "scout", cell: (48, 26)),
+                (role: "scout", cell: (38, 27)),
+                (role: "scout", cell: (47, 25)),
                 (role: "scout", cell: (73, 46)),
                 (role: "scout", cell: (68, 40)),
                 (role: "scout", cell: (79, 38)),
+                (role: "scout", cell: (60, 60)),
+                (role: "scout", cell: (60, 55)),
+                (role: "scout", cell: (64, 67)),
+                (role: "scout", cell: (74, 76)),
+                (role: "scout", cell: (81, 76)),
+                (role: "scout", cell: (66, 72)),
+                (role: "scout", cell: (13, 15)),
+                (role: "scout", cell: (22, 15)),
+                (role: "scout", cell: (8, 28)),
+                (role: "scout", cell: (38, 22)),
+                (role: "scout", cell: (47, 21)),
                 (role: "light_tank", cell: (75, 57)),
                 (role: "light_tank", cell: (79, 58)),
                 (role: "rifleman", cell: (22, 27)),
