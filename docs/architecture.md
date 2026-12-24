@@ -1110,7 +1110,7 @@ One frame of `sf_render::Renderer::draw` is four steps, in this order:
    the sun and sky of the light in force; the smoke-class particles are drawn here instead of in the scene pass.
 2. **Grade pass** (`assets/shaders/post.wgsl`, `sf_render::grade_gpu::PostPass`): a full-screen triangle writes
    the HDR target to the surface or the offscreen texture: encode, 33^3 LUT (`grade()` baked by our own code,
-   per look change, not per frame), vignette, grain. The neutral look is a plain copy (mode 0).
+   per look change, not per frame), vignette, grain. The neutral look is a plain copy (mode 0). Mode 2 puts a tone curve in front (WP11.18a, `docs/rules/grade_look.md`).
 3. **Icon pass** on the graded frame (`icon.wgsl`, no depth buffer, alpha blended): the strategic icons keep
    their player colour. Before WP11.11a they were drawn in the scene pass with depth `Always`, before the
    particles; now a particle flash at strategic zoom lies under the icon of a wreck.

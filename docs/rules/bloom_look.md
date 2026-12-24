@@ -22,6 +22,18 @@ How strong it is belongs to the light: `bloom: (strength, gain)` per preset in `
    gaps, below. With no glow source in the frame the chain is not recorded and strength 0 is written, so the picture is bit for bit the
    old one.
 
+## Light of the scene (WP11.18a, built, off in every shipped light)
+
+`bloom.scene: (threshold, knee, share)` in a preset of `light_look.ron` lets `share` of what lies over `threshold` (brightest channel, linear, soft
+start of one `knee`) into level 0 before the glow is drawn (`fs_bright`, CPU copy `bloom::bright`). It needs no glow source and no extra pass
+beside the chain. Share 0, the default, is the old code path bit for bit (`a_share_of_0_is_the_old_picture_and_records_nothing`).
+
+The halo test holds: beyond 128 px of a patch of light 3.0 it is 0.000008, budget 0.0002
+(`a_patch_over_the_threshold_blooms_and_its_halo_stays_in_the_budget`). It is off all the same, for two reasons measured with the planned
+numbers (day 1.6 / 0.5 / 0.25, dusk 1.3 / 0.5 / 0.25): in the game's pictures on and off differ no more than two runs of the same build, for seven
+passes in every frame; and at dusk the sunlit side of a rifleman reaches 2.12, so men would glow. The threshold a light must keep is pinned by
+`no_ground_and_no_body_reaches_the_threshold_of_the_scene_bloom` (day 1.6, dusk 2.2). It waits for lamps and wet or metal surfaces (11.11r).
+
 ## Order of bloom and haze
 
 As the plan says: the haze acts in the composite pass on the scene (glow particles are hazed there, right for a far flash); the bloom is
@@ -112,7 +124,7 @@ measured: a frame with a large explosion in view. VRAM 2.76 MB at 1920 x 1080.
 ## Gaps
 
 * Bloom is not hazed (see above) and not hidden by smoke puffs in front of a glow (the target is tested against the scene depth only).
-* Sun glints on surfaces do not bloom (there is no threshold; plan verdict). Only glow-class effect instances do.
+* Sun glints on surfaces do not bloom in any shipped light (see "Light of the scene"). Only glow-class effect instances do.
 * `flames`, `lamps`, `cones` have no caller (11.11q, 11.11r).
 * The Karis average takes about 8 % of the energy of a texel of 0.7 on the first step and more above (knee 4); halos of very bright cores are a little weaker.
 * Day and overcast: no halo room under the occlusion's mean without the haze mask (above); with the mask of WP11.11k-2 the budget 0.0002 holds there.

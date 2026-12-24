@@ -4,18 +4,20 @@ use super::*;
 fn the_shipped_look_is_pinned() {
     let look = HazeLook::embedded();
     assert!(look.enabled);
+    // WP11.18b: near.max 0.35 -> 0 and far.start 2.15 -> 3.2, so that no screen of the game is hazed (the clear
+    // islands round the units were seen as green discs).
     assert_eq!(
         look.near,
         Layer {
             start: 1.0,
             reach: 1.0,
-            max: 0.35
+            max: 0.0
         }
     );
     assert_eq!(
         look.far,
         Layer {
-            start: 2.15,
+            start: 3.2,
             reach: 4.0,
             max: 0.5
         }
@@ -61,10 +63,10 @@ fn a_broken_look_is_refused_with_the_name_of_the_number() {
     };
     assert!(bad("start: 1.0", "start: 0.2").contains("near.start"));
     assert!(bad("start: 1.0", "start: 5.0").contains("near.start"));
-    assert!(bad("start: 2.15", "start: 4.5").contains("far.start"));
+    assert!(bad("start: 3.2", "start: 4.5").contains("far.start"));
     assert!(bad("reach: 1.0", "reach: 0.5").contains("near.reach"));
     assert!(bad("reach: 4.0", "reach: 17.0").contains("far.reach"));
-    assert!(bad("max: 0.35", "max: 0.9").contains("near.max"));
+    assert!(bad("max: 0.0", "max: 0.9").contains("near.max"));
     assert!(bad("max: 0.5", "max: -0.1").contains("far.max"));
     assert!(bad("falloff_m: 60.0", "falloff_m: 0.5").contains("height.falloff_m"));
     assert!(bad("falloff_m: 60.0", "falloff_m: 900.0").contains("height.falloff_m"));
@@ -102,8 +104,8 @@ fn every_number_is_inside_its_range_at_both_ends() {
         ("start: 1.0", "start: 0.5"),
         ("start: 1.0", "start: 4.0"),
         ("reach: 1.0", "reach: 16.0"),
-        ("max: 0.35", "max: 0.0"),
-        ("max: 0.5", "max: 0.8"),
+        ("max: 0.0", "max: 0.8"),
+        ("max: 0.5", "max: 0.0"),
         ("falloff_m: 60.0", "falloff_m: 1.0"),
         ("falloff_m: 60.0", "falloff_m: 500.0"),
         ("share: 0.6", "share: 0.0"),
