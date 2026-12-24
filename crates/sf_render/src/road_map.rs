@@ -6,6 +6,9 @@
 
 use sf_data::terrain::TerrainLayer;
 
+#[cfg(test)]
+mod tests;
+
 /// Metres of one gameplay cell.
 const CELL: f32 = sf_math::render_bridge::METRES_PER_CELL;
 /// The windows, standard deviations in metres: a wide one for the direction (a short wide road must still know which
@@ -48,10 +51,7 @@ impl Cells<'_> {
     }
 
     fn at(&self, p: [f32; 2]) -> bool {
-        self.on(
-            (p[0] / CELL).floor() as i32,
-            (p[1] / CELL).floor() as i32,
-        )
+        self.on((p[0] / CELL).floor() as i32, (p[1] / CELL).floor() as i32)
     }
 
     /// Weight, mean and spread of the cells of the line seen from `p` through a window of `sigma` metres.

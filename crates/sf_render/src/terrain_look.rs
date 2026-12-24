@@ -629,7 +629,10 @@ impl TerrainLooks {
         {
             return Err(LookError(format!("{}: no such terrain type", r.terrain)));
         }
-        let road = self.road.iter().flat_map(|r| r.joins.iter().chain([&r.terrain]));
+        let road = self
+            .road
+            .iter()
+            .flat_map(|r| r.joins.iter().chain([&r.terrain]));
         let rock = self.rock.iter().map(|r| &r.terrain);
         if let Some(bad) = road.chain(rock).find(|n| types.id_of(n).is_none()) {
             return Err(LookError(format!("{bad}: no such terrain type")));

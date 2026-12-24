@@ -10,7 +10,7 @@ use std::time::Instant;
 use sf_data::map::Map;
 use sf_data::map::generate::generate_cells;
 use sf_data::terrain::TerrainTypes;
-use sf_data::terrain_weights::{TerrainWeights, WeightMask, generate};
+use sf_data::terrain_weights::{Layer, TerrainWeights, WeightMask, generate};
 
 fn map_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -34,14 +34,16 @@ fn check_mask(label: &str, map: &Map, expected_fnv: u64, expected_shares: [u32; 
 // under and beside an ore field is wholly cracked earth. Every map here has ore; its earth share rose, the rest is the same rule.
 // Re-pinned in WP11.18c1 (broken ground): bent patches in three octaves, rings and fields. `rules_without_the_new_keys_give_the_old_masks`
 // holds the masks of before.
+// Re-pinned in WP11.18c3: the lattices of the patch noises are turned (`turn_deg`), so no border runs along the map axes.
+// `rules_without_a_turn_give_the_masks_of_before` holds the masks of WP11.18c1.
 #[test]
 fn the_generated_64_cell_mask_is_pinned() {
     let map = generate_cells(64, 64, 1);
     check_mask(
         "gen64_seed1",
         &map,
-        0xa9edfaa2164f2844,
-        [534, 229, 128, 75, 31],
+        0x68e05418a24f563e,
+        [536, 221, 137, 73, 31],
     );
 }
 
@@ -51,8 +53,8 @@ fn another_seed_mask_is_pinned_too() {
     check_mask(
         "gen64_seed7",
         &map,
-        0x782bd921a75d5a97,
-        [533, 231, 130, 73, 31],
+        0x0dca5719fdc17c12,
+        [531, 226, 140, 70, 31],
     );
 }
 
@@ -62,21 +64,21 @@ fn the_test64_mask_is_pinned() {
     check_mask(
         "test64",
         &map,
-        0x45c7f832205b8951,
-        [316, 122, 278, 166, 116],
+        0x1193e553f9f68aa6,
+        [302, 119, 282, 178, 116],
     );
 }
 
 #[test]
 fn the_m1_mask_is_pinned() {
     let map = Map::load(&map_path("m1")).expect("load m1");
-    check_mask("m1", &map, 0x551ca5ee127e702f, [624, 228, 104, 41, 0]);
+    check_mask("m1", &map, 0x526ba9f06ef43171, [609, 233, 113, 44, 0]);
 }
 
 #[test]
 fn the_m2_mask_is_pinned() {
     let map = Map::load(&map_path("m2")).expect("load m2");
-    check_mask("m2", &map, 0x35de28a5570c435a, [590, 219, 102, 86, 0]);
+    check_mask("m2", &map, 0x20ce65b1f6e4d98a, [572, 225, 114, 87, 0]);
 }
 
 /// The rules as they were before WP11.18c1, without one of its keys.
@@ -118,6 +120,100 @@ fn rules_without_the_new_keys_give_the_old_masks() {
     }
 }
 
+/// WP11.18c3: `turn_deg` 0 gives the masks of before bit for bit, on the shipped rules with everything else in them, so
+/// only the angles moved the five pins above.
+#[test]
+fn rules_without_a_turn_give_the_masks_of_before() {
+    let types = TerrainTypes::embedded();
+    let mut rules = TerrainWeights::embedded();
+    rules.patches.iter_mut().for_each(|p| p.turn_deg = 0);
+    let load = |name: &str| Map::load(&map_path(name)).expect("load map");
+    for (label, map, fnv) in [
+        (
+            "gen64_seed1",
+            generate_cells(64, 64, 1),
+            0xa9edfaa2164f2844_u64,
+        ),
+        ("gen64_seed7", generate_cells(64, 64, 7), 0x782bd921a75d5a97),
+        ("test64", load("test64"), 0x45c7f832205b8951),
+        ("m1", load("m1"), 0x551ca5ee127e702f),
+        ("m2", load("m2"), 0x35de28a5570c435a),
+    ] {
+        assert_eq!(generate(&map, &types, &rules).fnv(), fnv, "{label}");
+    }
+}
+
+/// The mud away from the band along the water: `(all of it, the largest patch)` in square metres, and on how many places
+/// a vehicle of 6 x 6 m stands wholly on mud (places of 6 m apart that do not overlap).
+fn mud_patches(map: &Map, mask: &WeightMask) -> (u32, u32, u32) {
+    let water = TerrainTypes::embedded().id_of("water").unwrap();
+    let terrain = map.terrain().unwrap();
+    let (w, h) = (mask.width(), mask.height());
+    // The band reaches 6 m, so two cells away from water there is none.
+    let dry = |x: u32, z: u32| {
+        let (cx, cz) = (x / 4, z / 4);
+        (cz.saturating_sub(2)..=cz + 2)
+            .all(|b| (cx.saturating_sub(2)..=cx + 2).all(|a| terrain.get(a, b) != Some(water)))
+    };
+    let on: Vec<bool> = (0..w * h)
+        .map(|i| (i % w, i / w))
+        .map(|(x, z)| mask.leading(x, z) == Layer::Mud && dry(x, z))
+        .collect();
+    let mut seen = vec![false; on.len()];
+    let mut largest = 0;
+    for start in 0..on.len() {
+        let (mut stack, mut area) = (vec![start], 0);
+        while let Some(i) = stack.pop() {
+            if !on[i] || std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            area += 1;
+            let (x, z) = (i as u32 % w, i as u32 / w);
+            let mut go = |ok: bool, j: usize| {
+                if ok {
+                    stack.push(j);
+                }
+            };
+            go(x > 0, i.wrapping_sub(1));
+            go(x + 1 < w, i + 1);
+            go(z > 0, i.wrapping_sub(w as usize));
+            go(z + 1 < h, i + w as usize);
+        }
+        largest = largest.max(area);
+    }
+    let mut taken = vec![false; on.len()];
+    let mut places = 0;
+    for z in 0..h - 5 {
+        for x in 0..w - 5 {
+            let spot = || (0..36).map(move |k| ((z + k / 6) * w + x + k % 6) as usize);
+            if spot().all(|i| on[i] && !taken[i]) {
+                spot().for_each(|i| taken[i] = true);
+                places += 1;
+            }
+        }
+    }
+    (on.iter().filter(|&&m| m).count() as u32, largest, places)
+}
+
+/// Mud is dark, and a dark vehicle reads worst on it, so there may not be a field of it: the largest patch away from the
+/// water is at most 280 m2 (275 on `m1` and 147 on `m2`; 193 on both before the noises were turned, with 4 and 8 places for
+/// a vehicle) and all of it together under 1 percent of the map.
+#[test]
+fn no_patch_of_mud_is_large() {
+    let (types, rules) = (TerrainTypes::embedded(), TerrainWeights::embedded());
+    for name in ["m1", "m2"] {
+        let map = Map::load(&map_path(name)).expect("load map");
+        let mask = generate(&map, &types, &rules);
+        let (all, largest, places) = mud_patches(&map, &mask);
+        println!(
+            "{name}: {all} m2 of mud away from water, the largest patch {largest} m2, {places} places for a vehicle"
+        );
+        assert!(largest <= 280, "{name}: a patch of {largest} m2");
+        assert!(places <= 8, "{name}: {places} places");
+        assert!(all * 100 <= map.width() * map.height(), "{name}: {all} m2");
+    }
+}
+
 #[test]
 fn the_shipped_maps_keep_green_in_the_lead() {
     let types = TerrainTypes::embedded();
@@ -126,7 +222,7 @@ fn the_shipped_maps_keep_green_in_the_lead() {
         let map = Map::load(&map_path(name)).expect("load map");
         let shares = generate(&map, &types, &rules).shares();
         println!("{name} shares: {shares:?}");
-        // 600 until WP11.18c1 broke the ground: m2 has 590, more than all the rest together.
+        // 600 until WP11.18c1 broke the ground: m2 has 572, more than all the rest together.
         assert!(shares[0] >= 550, "{name}: green share {} < 550", shares[0]);
         assert!(
             (60..=250).contains(&shares[1]),

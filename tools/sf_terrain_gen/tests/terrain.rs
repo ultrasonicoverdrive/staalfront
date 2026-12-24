@@ -35,9 +35,14 @@ fn shipped() -> &'static (Config, Vec<Tile>) {
     })
 }
 
+/// The ore, the road and the rock.
+fn grounds() -> &'static [OreTile; 3] {
+    static CELL: OnceLock<[OreTile; 3]> = OnceLock::new();
+    CELL.get_or_init(|| ore::build_all(&shipped().0))
+}
+
 fn ore_tile() -> &'static OreTile {
-    static CELL: OnceLock<OreTile> = OnceLock::new();
-    CELL.get_or_init(|| ore::build(&shipped().0))
+    &grounds()[0]
 }
 
 fn tile<'a>(tiles: &'a [Tile], name: &str) -> &'a Tile {
@@ -55,7 +60,7 @@ fn shipped_config_is_pinned() {
     let want: [Want; 5] = [
         ("grass_green", Kind::Grass, 1101, [74, 90, 25], 13, 84),
         ("grass_dry", Kind::Grass, 1201, [103, 95, 47], 13, 10),
-        ("earth_cracked", Kind::Cracked, 1301, [114, 91, 62], 18, 3),
+        ("earth_cracked", Kind::Soil, 1301, [113, 91, 61], 18, 3),
         ("mud", Kind::Mud, 1401, [60, 50, 37], 10, 2),
         ("stone_pebbles", Kind::Pebbles, 1501, [116, 112, 102], 22, 1),
     ];
@@ -90,7 +95,7 @@ fn shipped_config_is_pinned() {
     let shape: [Shape; 5] = [
         ([600, 48, 34, 12, 72, 6], (70, 230), 30, (217, 242)),
         ([700, 60, 42, 14, 50, 6], (80, 240), 25, (230, 255)),
-        ([500, 420, 150, 16, 0, 5], (20, 200), 12, (204, 230)),
+        ([500, 420, 150, 16, 0, 5], (36, 216), 12, (204, 230)),
         ([1500, 700, 160, 10, 100, 3], (50, 210), 20, (89, 153)),
         ([800, 110, 450, 10, 30, 3], (45, 245), 25, (153, 204)),
     ];
@@ -155,8 +160,8 @@ fn config_checks_reject_bad_values() {
     assert!(bad("name: \"ore\"", "name: \"Ore\"").contains("lower case"));
     assert!(
         bad(
-            "ore_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), ",
-            "ore_ramp: ["
+            "stone_ramp: [(112, 54, 24), (173, 89, 28), (212, 124, 36), ",
+            "stone_ramp: ["
         )
         .contains("two colours")
     );
@@ -164,20 +169,43 @@ fn config_checks_reject_bad_values() {
     assert!(bad("strand_pct: 50", "strand_pct: 96").contains("strand_pct"));
     assert!(bad("gap_floor_pct: 15", "gap_floor_pct: 101").contains("percent"));
     assert!(bad("radius_mm: (22, 42)", "radius_mm: (10, 42)").contains("radius_mm"));
-    assert!(bad("radius_mm: (340, 620)", "radius_mm: (340, 801)").contains("radius_mm"));
+    assert!(bad("radius_mm: (340, 620)", "radius_mm: (340, 1334)").contains("radius_mm"));
     assert!(bad("height_pct: 62", "height_pct: 5").contains("out of range"));
     assert!(bad("tints: [(176, 166, 150), ", "tints: [").contains("tints"));
+    // The grounds of WP11.18c3 and their keys.
+    assert!(bad("name: \"rock\"", "name: \"road\"").contains("also a layer"));
+    assert!(
+        bad(
+            "name: \"earth_cracked\", seed: 1311",
+            "name: \"earth\", seed: 1311"
+        )
+        .contains("soil")
+    );
+    assert!(bad("sink_pct: 12", "sink_pct: 101").contains("percent"));
+    assert!(bad("floor_mm: (14, 16)", "floor_mm: (101, 16)").contains("floor_mm"));
+    assert!(bad("rank_pct: (62, 100)", "rank_pct: (62, 62)").contains("out of range"));
+    assert!(bad("tilt_pct: 18", "tilt_pct: 61").contains("out of range"));
+    assert!(
+        bad(
+            "grey_ramp: [(92, 88, 82), (128, 124, 116), (160, 156, 146)],",
+            ""
+        )
+        .contains("grey_ramp")
+    );
+    assert!(bad("prints: (count: 22", "prints: (count: 201").contains("prints"));
+    assert!(bad("length_mm: 620", "length_mm: 2001").contains("roots"));
+    assert!(bad("contrast: 20)", "contrast: 61)").contains("grade"));
 }
 
 // ---------------------------------------------------------------- pins
 
 fn pins() -> Vec<(String, usize, u64)> {
     let (c, t) = shipped();
-    let mut out: Vec<(String, usize, u64)> = files_of(c, t, ore_tile())
+    let mut out: Vec<(String, usize, u64)> = files_of(c, t, grounds())
         .into_iter()
         .map(|(name, bytes)| (name, bytes.len(), fnv1a(&bytes)))
         .collect();
-    for x in t.iter().chain([&ore_tile().tile]) {
+    for x in t.iter().chain(grounds().iter().map(|g| &g.tile)) {
         out.push((
             format!("{}_albedo.rgba", x.name),
             x.albedo.rgba.len(),
@@ -194,33 +222,42 @@ fn pins() -> Vec<(String, usize, u64)> {
 
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels. WP11.11j4a: the four `ore` rows are new and
-/// the manifest has the ore entry; no other row moved.
-const PINS: [(&str, usize, u64); 25] = [
+/// the manifest has the ore entry; no other row moved. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
+/// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte.
+const PINS: [(&str, usize, u64); 33] = [
     ("grass_green_albedo.png", 747680, 0x1789889abc89a6cc),
     ("grass_green_nr.png", 704543, 0x0aaf1ec0c6d9f908),
     ("grass_dry_albedo.png", 722074, 0xf7ff5a670d93f355),
     ("grass_dry_nr.png", 628977, 0xfe20d9a8777d9112),
-    ("earth_cracked_albedo.png", 691389, 0xd53bb3a2ed5e4cc8),
-    ("earth_cracked_nr.png", 592802, 0xf5147b64048198d3),
+    ("earth_cracked_albedo.png", 555540, 0x5337e99745f2c6cd),
+    ("earth_cracked_nr.png", 682954, 0xda157ea142a70469),
     ("mud_albedo.png", 564685, 0x927abbd0d415dec9),
     ("mud_nr.png", 287163, 0x01ea658882a9dcfd),
     ("stone_pebbles_albedo.png", 714388, 0xe67ab70ff2573797),
     ("stone_pebbles_nr.png", 639744, 0x5c6b6c57a9c69537),
     ("ore_albedo.png", 387406, 0xfd2d50e5c1d41292),
     ("ore_nr.png", 474356, 0xb83047e4bb8935c4),
-    ("splat_manifest.ron", 1842, 0x588ddd3c113e8bf1),
+    ("road_albedo.png", 458735, 0x641f517e7f550f34),
+    ("road_nr.png", 578273, 0x447b2e69129ba26e),
+    ("rock_albedo.png", 367323, 0x68add41551aeb9c6),
+    ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
+    ("splat_manifest.ron", 2337, 0x0c458e1e7627d9b9),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
     ("grass_dry_nr.rgba", 1048576, 0x765a7b97aaa75556),
-    ("earth_cracked_albedo.rgba", 1048576, 0x82ea93a311138869),
-    ("earth_cracked_nr.rgba", 1048576, 0xaba02d578efbb202),
+    ("earth_cracked_albedo.rgba", 1048576, 0xb2eaf19c069b6729),
+    ("earth_cracked_nr.rgba", 1048576, 0xbb68aa72a7e1f7eb),
     ("mud_albedo.rgba", 1048576, 0xd6729ee8b7e8ab79),
     ("mud_nr.rgba", 1048576, 0xd3675e37d270ae96),
     ("stone_pebbles_albedo.rgba", 1048576, 0x00396d8c2b098d54),
     ("stone_pebbles_nr.rgba", 1048576, 0x237e10f81d8c1a87),
     ("ore_albedo.rgba", 1048576, 0x05ea589ac9d894eb),
     ("ore_nr.rgba", 1048576, 0xacd76b5079282718),
+    ("road_albedo.rgba", 1048576, 0x4dd8c1b9fa11f597),
+    ("road_nr.rgba", 1048576, 0x6223f2caa99be845),
+    ("rock_albedo.rgba", 1048576, 0xc43aff6a544da14f),
+    ("rock_nr.rgba", 1048576, 0xcf18da80eefdd796),
 ];
 
 #[test]
@@ -239,9 +276,9 @@ fn outputs_are_pinned_by_length_and_fnv() {
 #[test]
 fn output_is_deterministic() {
     let c = Config::shipped();
-    let a = files_of(&c, &render(&c), &ore::build(&c));
+    let a = files_of(&c, &render(&c), &ore::build_all(&c));
     let (_, t) = shipped();
-    let b = files_of(&c, t, ore_tile());
+    let b = files_of(&c, t, grounds());
     assert_eq!(a, b);
 }
 
@@ -249,7 +286,7 @@ fn output_is_deterministic() {
 fn committed_files_match_the_generator() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/terrain/splat");
     let (c, t) = shipped();
-    for (name, bytes) in files_of(c, t, ore_tile()) {
+    for (name, bytes) in files_of(c, t, grounds()) {
         let mut on_disk = std::fs::read(dir.join(&name)).unwrap_or_default();
         // A Windows checkout may hold the manifest with CRLF line ends; the PNGs are binary.
         if name.ends_with(".ron") {
@@ -687,7 +724,8 @@ fn roughness_in_the_plan_range() {
     let want = [
         ("grass_green", 216, 243),
         ("grass_dry", 229, 255),
-        ("earth_cracked", 204, 230),
+        // Trodden soil since WP11.18c3: dry crumbs at 0.8 to 0.9, damp hollows and small stones far smoother.
+        ("earth_cracked", 50, 240),
         ("mud", 89, 153),
         ("stone_pebbles", 153, 204),
     ];
@@ -706,7 +744,7 @@ fn roughness_in_the_plan_range() {
 #[test]
 fn manifest_names_the_files_and_their_means() {
     let (c, t) = shipped();
-    let text = sf_terrain_gen::manifest::to_ron(c, t, ore_tile());
+    let text = sf_terrain_gen::manifest::to_ron(c, t, grounds());
     let m: Manifest = ron::from_str(&text).unwrap();
     assert_eq!((m.side, m.tile_mm), (512, 4000));
     let names: Vec<&str> = m.layers.iter().map(|l| l.name.as_str()).collect();
@@ -735,35 +773,42 @@ fn manifest_names_the_files_and_their_means() {
         assert_eq!(e.far_mean, (f[0], f[1], f[2]));
     }
     assert_eq!(m.layers.iter().map(|l| l.check_mix_pct).sum::<u32>(), 100);
-    let (e, o) = (&m.ore, ore_tile());
-    let (mean, h) = means(&o.tile.albedo);
-    let f = far_mean(&o.tile.albedo);
-    assert_eq!(
-        (e.name.as_str(), e.albedo.as_str(), e.nr.as_str()),
-        ("ore", "ore_albedo.png", "ore_nr.png")
-    );
-    assert_eq!((e.mean, e.height_mean), ((mean[0], mean[1], mean[2]), h));
-    assert_eq!(e.far_mean, (f[0], f[1], f[2]));
-    assert_eq!(
-        (e.stone_mean, e.stone_pct),
-        (o.stone_mean.into(), o.stone_pct)
-    );
-    assert_eq!(e.relief_mm, o.relief_mm);
+    let entries = [("ore", &m.ore), ("road", &m.road), ("rock", &m.rock)];
+    for ((name, e), o) in entries.into_iter().zip(grounds()) {
+        let (mean, h) = means(&o.tile.albedo);
+        let f = far_mean(&o.tile.albedo);
+        assert_eq!(o.tile.name, name);
+        assert_eq!(
+            (e.name.as_str(), &e.albedo, &e.nr),
+            (
+                name,
+                &format!("{name}_albedo.png"),
+                &format!("{name}_nr.png")
+            )
+        );
+        assert_eq!((e.mean, e.height_mean), ((mean[0], mean[1], mean[2]), h));
+        assert_eq!(e.far_mean, (f[0], f[1], f[2]));
+        assert_eq!(
+            (e.stone_mean, e.stone_pct),
+            (o.stone_mean.into(), o.stone_pct)
+        );
+        assert_eq!(e.relief_mm, o.relief_mm);
+    }
 }
 
 #[test]
 fn gpu_byte_cost_is_modest() {
     let (_, t) = shipped();
     let mut total = 0u64;
-    for x in t.iter().chain([&ore_tile().tile]) {
+    for x in t.iter().chain(grounds().iter().map(|g| &g.tile)) {
         for img in [&x.albedo, &x.nr] {
             // RGBA8 with a full mip chain is a third more than the base level.
             total += u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3;
         }
     }
     println!("GPU bytes with mips: {total}");
-    // 12 x 1 MiB x 4/3 = 16 MiB (the ore ground of WP11.11j4a is the sixth pair).
-    assert!(total <= 17 * 1024 * 1024, "{total}");
+    // 16 x 1 MiB x 4/3 = 21.3 MiB (the ore ground of WP11.11j4a is the sixth pair, road and rock of WP11.18c3 two more).
+    assert!(total <= 22 * 1024 * 1024, "{total}");
 }
 
 // ---------------------------------------------------------------- look at game scale (fix round)
@@ -975,7 +1020,7 @@ fn every_field_repeats_exactly_once_per_tile() {
 const FAR_MEANS: [(&str, [u8; 3], [u8; 3]); 5] = [
     ("grass_green", [74, 90, 25], [75, 91, 25]),
     ("grass_dry", [102, 95, 47], [104, 96, 47]),
-    ("earth_cracked", [114, 91, 62], [116, 93, 63]),
+    ("earth_cracked", [113, 91, 61], [116, 93, 63]),
     ("mud", [60, 50, 37], [61, 51, 38]),
     ("stone_pebbles", [116, 112, 102], [119, 115, 105]),
 ];
@@ -988,7 +1033,7 @@ fn the_shipped_ore_config_is_pinned() {
     let o = Config::shipped().ore;
     assert_eq!((o.name.as_str(), o.seed), ("ore", 1602));
     assert_eq!(
-        o.ore_ramp,
+        o.stone_ramp,
         [[112, 54, 24], [173, 89, 28], [212, 124, 36], [231, 156, 58]]
     );
     assert_eq!(o.crust_ramp, [[72, 46, 34], [98, 64, 45], [122, 82, 56]]);
@@ -1081,4 +1126,148 @@ fn the_ore_is_dense_with_dark_gaps() {
     let (low, high) = (mean_luma(&|h| h < 40), mean_luma(&|h| h > 140));
     println!("mean luma low {low}, high {high}");
     assert!(9 * low < 5 * high, "low {low}, high {high}");
+}
+
+// ---------------------------------------------------------------- road, rock and soil (WP11.18c3)
+
+/// The numbers of the three new grounds that a picture was judged on: mean and contrast, and the stones by size.
+#[test]
+fn the_shipped_road_rock_and_soil_are_pinned() {
+    let c = Config::shipped();
+    type Stones = Vec<(u32, (u32, u32), (u32, u32))>;
+    let stones = |g: &sf_terrain_gen::config::GroundCfg| -> Stones {
+        g.stones
+            .iter()
+            .map(|s| (s.count, s.radius_mm, s.rank_pct))
+            .collect()
+    };
+    let grade =
+        |g: &sf_terrain_gen::config::GroundCfg| g.grade.as_ref().map(|g| (g.mean, g.contrast));
+    assert_eq!(
+        (c.road.seed, grade(&c.road)),
+        (1701, Some(([150, 118, 78], 13)))
+    );
+    assert_eq!(
+        (c.rock.seed, grade(&c.rock)),
+        (1803, Some(([144, 133, 115], 20)))
+    );
+    // The soil takes the mean and the contrast of its layer.
+    assert_eq!((c.soil.seed, grade(&c.soil)), (1311, None));
+    let all = (0, 100);
+    assert_eq!(
+        stones(&c.road),
+        [
+            (26, (55, 95), all),
+            (260, (24, 52), all),
+            (1900, (16, 26), all)
+        ]
+    );
+    assert_eq!(
+        stones(&c.rock),
+        [
+            (6, (680, 1050), (62, 100)),
+            (22, (280, 560), (45, 90)),
+            (130, (110, 260), (22, 60)),
+            (620, (32, 100), (0, 36)),
+        ]
+    );
+    assert_eq!(
+        stones(&c.soil),
+        [
+            (60, (70, 120), all),
+            (520, (34, 70), all),
+            (2600, (17, 34), all),
+            (3600, (16, 20), all),
+        ]
+    );
+    assert_eq!((c.soil.prints.count, c.soil.roots.count), (22, 16));
+}
+
+#[test]
+fn road_and_rock_repeat_without_a_seam() {
+    for g in &grounds()[1..] {
+        for (what, img) in [("albedo", &g.tile.albedo), ("nr", &g.tile.nr)] {
+            println!("{} {what}: {:?}", g.tile.name, seam_steps(img));
+            if let Err(e) = tiles_cleanly(img, 4) {
+                panic!("{} {what}: {e}", g.tile.name);
+            }
+        }
+    }
+}
+
+/// The mean of the texels of a ground that `keep` takes by (height, rank), and their share of the tile, percent.
+fn part_of(g: &OreTile, keep: impl Fn(u8, u8) -> bool) -> ([i64; 3], i64) {
+    let (mut sum, mut n) = ([0i64; 3], 0i64);
+    for (a, r) in g
+        .tile
+        .albedo
+        .rgba
+        .chunks_exact(4)
+        .zip(g.tile.nr.rgba.chunks_exact(4))
+    {
+        if keep(a[3], r[3]) {
+            n += 1;
+            (0..3).for_each(|k| sum[k] += i64::from(a[k]));
+        }
+    }
+    let all = (g.tile.albedo.rgba.len() / 4) as i64;
+    (sum.map(|v| v / n.max(1)), n * 100 / all)
+}
+
+/// Rock is warm stone with earth in its gaps, not a white field of chips: its mean is redder than blue by 25, no stone is
+/// near white, the low ground between the stones is darker and browner than what stands out of it, and large slabs lie
+/// among the rubble: they are the first to go at the foot of the rock, and stand higher than the rubble that stays.
+#[test]
+fn rock_is_warm_stone_of_every_size_with_earth_in_the_gaps() {
+    let g = &grounds()[2];
+    let (mean, _) = part_of(g, |_, _| true);
+    let (gap, gap_pct) = part_of(g, |h, _| h < 50);
+    let (stone, _) = part_of(g, |h, _| h > 120);
+    let mut light: Vec<i32> = g
+        .tile
+        .albedo
+        .rgba
+        .chunks_exact(4)
+        .map(|p| luma([p[0], p[1], p[2]].map(i32::from)))
+        .collect();
+    light.sort_unstable();
+    let p99 = light[light.len() * 99 / 100];
+    println!(
+        "rock: mean {mean:?}, gaps {gap:?} ({gap_pct} percent), stones {stone:?}, lightest hundredth from luma {p99}"
+    );
+    assert!(mean[0] >= mean[2] + 25, "cold: {mean:?}");
+    assert!(p99 <= 185, "near white: {p99}");
+    assert!((8..=35).contains(&gap_pct), "{gap_pct} percent low ground");
+    assert!(gap[1] + 15 <= stone[1], "gaps {gap:?}, stones {stone:?}");
+    assert!(
+        gap[0] * stone[2] > stone[0] * gap[2],
+        "the gaps are no browner: {gap:?} against {stone:?}"
+    );
+    let height = |keep: &dyn Fn(u8) -> bool| {
+        let h: Vec<u64> = g
+            .tile
+            .albedo
+            .rgba
+            .chunks_exact(4)
+            .zip(g.tile.nr.rgba.chunks_exact(4))
+            .filter(|(_, r)| keep(r[3]))
+            .map(|(a, _)| u64::from(a[3]))
+            .collect();
+        h.iter().sum::<u64>() / h.len() as u64
+    };
+    let (slabs, rubble) = (height(&|r| r >= 170), height(&|r| r < 85));
+    println!("rock: height of the first third to go {slabs}, of the last {rubble}");
+    assert!(slabs > rubble + 20, "{slabs} against {rubble}");
+}
+
+/// The road is trodden earth: far calmer than rock, and its stones are pressed in and few.
+#[test]
+fn the_road_is_flat_beside_the_rock() {
+    let tilt = |g: &OreTile| {
+        let t = g.tile.nr.rgba.chunks_exact(4).map(|p| tilt_of(p).0);
+        t.sum::<i64>() / i64::from(g.tile.nr.w * g.tile.nr.h)
+    };
+    let (road, rock) = (tilt(&grounds()[1]), tilt(&grounds()[2]));
+    println!("mean tilt: road {road}/1000, rock {rock}/1000");
+    assert!(road * 3 <= rock * 2, "{road} against {rock}");
 }

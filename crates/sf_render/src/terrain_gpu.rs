@@ -1397,19 +1397,21 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 624);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 880);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
         assert_eq!(offset_of!(TerrainParams, splat_far_mean), 336);
-        // The ore ground (WP11.11j4a): four numbers sit where padding was, the vectors behind everything else.
-        assert_eq!(offset_of!(TerrainParams, ore_on), 120);
-        assert_eq!(offset_of!(TerrainParams, ore_patch_freq), 124);
-        assert_eq!(offset_of!(TerrainParams, ore_vary_freq), 328);
-        assert_eq!(offset_of!(TerrainParams, ore_vary_amount), 332);
-        assert_eq!(offset_of!(TerrainParams, ore_fill), 416);
-        assert_eq!(offset_of!(TerrainParams, ore_edge), 480);
-        assert_eq!(offset_of!(TerrainParams, ore_far), 544);
+        // The grounds over the grass family (WP11.11j4a, WP11.18c3): four numbers sit where padding was, the vectors
+        // behind everything else.
+        assert_eq!(offset_of!(TerrainParams, ground_on), 120);
+        assert_eq!(offset_of!(TerrainParams, lane_wobble), 124);
+        assert_eq!(offset_of!(TerrainParams, lane_broken), 328);
+        assert_eq!(offset_of!(TerrainParams, lane_streak), 332);
+        assert_eq!(offset_of!(TerrainParams, ground_fill), 416);
+        assert_eq!(offset_of!(TerrainParams, grounds), 480);
+        assert_eq!(offset_of!(TerrainParams, splat_cool), 768);
+        assert_eq!(offset_of!(TerrainParams, lane_band), 832);
         // The three shaders that bind the block say the same members in the same order.
         let members = |wgsl: &str| -> Vec<String> {
             let start = wgsl.find("struct TerrainParams").unwrap();
@@ -1424,24 +1426,23 @@ mod photo_tests {
         let at = |name: &str| terrain.iter().position(|m| m.starts_with(name)).unwrap();
         assert_eq!(
             terrain[at("photo_layer") - 2..at("photo_layer")],
-            ["ore_on: u32,", "ore_patch_freq: f32,"]
+            ["ground_on: u32,", "lane_wobble: f32,"]
         );
         assert_eq!(
             terrain[at("splat_far_mean") - 2..],
             [
-                "ore_vary_freq: f32,",
-                "ore_vary_amount: f32,",
+                "lane_broken: f32,",
+                "lane_streak: f32,",
                 "splat_far_mean: array<vec4<f32>, 5>,",
-                "ore_fill: array<vec4<f32>, 4>,",
-                "ore_edge: vec4<f32>,",
-                "ore_soft: vec4<f32>,",
-                "ore_dust: vec4<f32>,",
-                "ore_f0: vec4<f32>,",
-                "ore_far: vec4<f32>,",
+                "ground_fill: array<vec4<f32>, 4>,",
+                "grounds: array<vec4<f32>, 18>,",
                 "splat_cool: vec4<f32>,",
                 "splat_warm: vec4<f32>,",
                 "splat_fray: vec4<f32>,",
                 "splat_mud_sheen: vec4<f32>,",
+                "lane_band: vec4<f32>,",
+                "lane_worn: vec4<f32>,",
+                "lane_damp: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {
@@ -1473,16 +1474,20 @@ mod photo_tests {
             plain_layer: 4,
         };
         assert_eq!(types.len(), 6);
-        let fill: Vec<f32> = ore_fills(Some((res, layers)))
-            .into_iter()
-            .flatten()
-            .collect();
+        let flat = |f: [[f32; 4]; 4]| f.into_iter().flatten().collect::<Vec<f32>>();
+        let fill = flat(ground_fills(Some((res, layers)), None, None));
         let l: Vec<f32> = res.levels.iter().map(|l| l.fill).collect();
         let mut want = [-1.0_f32; 16];
         want[4] = l[3];
         want[6..10].copy_from_slice(&l);
         assert_eq!(fill, want);
-        assert_eq!(ore_fills(None), [[-1.0; 4]; 4]);
+        assert_eq!(ground_fills(None, None, None), [[-1.0; 4]; 4]);
+        // The road and the rock (WP11.18c3): the whole part of the number, halved, is the ground; both lie full.
+        let all = flat(ground_fills(Some((res, layers)), Some(1), Some(3)));
+        assert_eq!(COVERS_ALL, 1.15);
+        want[1] = 2.0 + COVERS_ALL;
+        want[3] = 4.0 + COVERS_ALL;
+        assert_eq!(all, want);
     }
 
     #[test]

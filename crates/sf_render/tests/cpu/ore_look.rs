@@ -1,12 +1,12 @@
 //! The fill levels of the ore look (WP7.1, WP11.11j4a): which level a cell shows, what the ore tile looks like at each
-//! level (measured with `SplatSet::ore_texels`, the CPU copy of the shader), that the minimap says the same, and that
+//! level (measured with `SplatSet::ground_texels`, the CPU copy of the shader), that the minimap says the same, and that
 //! a bad `resource` block is refused. The painted `Flecks` look is what a game without the splat tiles shows.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use sf_data::terrain::TerrainTypes;
-use sf_render::terrain_look::{LookError, GroundLay, TerrainLooks};
+use sf_render::terrain_look::{GroundLay, LookError, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest, SplatSet};
 
 fn assets() -> PathBuf {
@@ -23,7 +23,9 @@ fn level_means() -> Vec<[f32; 3]> {
     r.levels
         .iter()
         .map(|l| {
-            let px = SPLAT.ground_texels(0, &r.ground, l.fill).expect("the ore tile");
+            let px = SPLAT
+                .ground_texels(0, &r.ground, l.fill)
+                .expect("the ore tile");
             let n = px.len() as f32;
             std::array::from_fn(|k| {
                 let v = px.iter().map(|p| p[k]).sum::<f32>() / n;

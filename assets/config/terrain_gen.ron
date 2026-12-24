@@ -32,7 +32,7 @@
          mean: (113, 91, 61), contrast: 18,
          low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 10,
          patch_mm: 500, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
-         height: (20, 200), relief_mm: 12, roughness: (204, 230), mix_pct: 3),
+         height: (36, 216), relief_mm: 12, roughness: (204, 230), mix_pct: 3),
         // Mud: puddles of 0.4 to 0.6 m with a crisp shore (dark, flat, glossy) in `density_pct` of
         // the 0.7 m cells, between them clods of 8 to 20 cm (feature2) that are drier and rough. No
         // rut: ruts are the track decal's (j3). line_mm is not used by mud.

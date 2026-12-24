@@ -373,9 +373,14 @@ impl Config {
             }
         }
         for o in [&self.ore, &self.road, &self.rock, &self.soil] {
-            self.validate_ground(o).map_err(|e| format!("{}: {e}", o.name))?;
+            self.validate_ground(o)
+                .map_err(|e| format!("{}: {e}", o.name))?;
         }
-        if !self.layers.iter().any(|l| l.kind == Kind::Soil && l.name == self.soil.name) {
+        if !self
+            .layers
+            .iter()
+            .any(|l| l.kind == Kind::Soil && l.name == self.soil.name)
+        {
             return Err(format!("soil: no Soil layer named {}", self.soil.name));
         }
         self.validate_tufts()?;
@@ -442,7 +447,10 @@ impl Config {
         if r.count > 200 || r.length_mm > self.tile_mm / 2 || r.width_mm > 60 {
             return Err("roots out of range".into());
         }
-        if o.grade.as_ref().is_some_and(|g| !(1..=60).contains(&g.contrast)) {
+        if o.grade
+            .as_ref()
+            .is_some_and(|g| !(1..=60).contains(&g.contrast))
+        {
             return Err("grade: contrast not in 1..=60".into());
         }
         if o.stones.is_empty() {

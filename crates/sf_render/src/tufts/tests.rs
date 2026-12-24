@@ -166,10 +166,11 @@ fn the_same_map_gives_the_same_tufts() {
     // Re-pinned in WP11.11j4a: the ore band of `terrain_weights.ron` went from 180 to 255, so more ground beside the
     // map's ore field is earth and 157 tufts are gone (it was (102_504, 0x1300_1073_7a8c_ee28), which 180 gives back).
     // Re-pinned in WP11.18c1: the broken ground of the weights leaves 14 percent fewer (it was (102_347, 0xcb08_7d79_fe11_0cb7)).
+    // Re-pinned in WP11.18c3: the noises of the weights are turned (it was (87_898, 0x82d3_9593_bff1_5a1d)).
     let got = (a.instances().len(), fnv(&a));
     assert_eq!(
         got,
-        (87_898, 0x82d3_9593_bff1_5a1d),
+        (87_538, 0xcbb2_6d25_73d4_004e),
         "got ({}, {:#x})",
         got.0,
         got.1

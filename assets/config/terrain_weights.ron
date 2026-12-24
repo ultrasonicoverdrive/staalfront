@@ -10,10 +10,10 @@
   patches: [
       (layer: GrassDry,     period_m: 28, from_permille: 590, to_permille: 770, max: 220, salt: 1, warp_m: 9, octaves: 3, turn_deg: 23),
       // The same noise with other bounds: dry grass rings the bare earth, and bare earth the mud.
-      (layer: GrassDry,     period_m: 19, from_permille: 560, to_permille: 705, max: 225, salt: 2, warp_m: 9, octaves: 3, turn_deg: 38),
-      (layer: EarthCracked, period_m: 19, from_permille: 660, to_permille: 815, max: 235, salt: 2, warp_m: 9, octaves: 3, turn_deg: 38),
-      (layer: EarthCracked, period_m: 23, from_permille: 710, to_permille: 810, max: 200, salt: 3, warp_m: 9, octaves: 3, turn_deg: 61),
-      (layer: Mud,          period_m: 23, from_permille: 760, to_permille: 890, max: 200, salt: 3, warp_m: 9, octaves: 3, turn_deg: 61),
+      (layer: GrassDry,     period_m: 19, from_permille: 560, to_permille: 705, max: 225, salt: 2, warp_m: 9, octaves: 3, turn_deg: 61),
+      (layer: EarthCracked, period_m: 19, from_permille: 660, to_permille: 815, max: 235, salt: 2, warp_m: 9, octaves: 3, turn_deg: 61),
+      (layer: EarthCracked, period_m: 23, from_permille: 710, to_permille: 810, max: 200, salt: 3, warp_m: 9, octaves: 3, turn_deg: 36),
+      (layer: Mud,          period_m: 23, from_permille: 760, to_permille: 890, max: 200, salt: 3, warp_m: 9, octaves: 3, turn_deg: 36),
   ],
   fields: (period_m: 80, shift_permille: 170, salt: 4),
 )

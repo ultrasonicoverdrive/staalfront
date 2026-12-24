@@ -128,6 +128,7 @@ sf_render	gpu::painted_tank_pictures	gpu	-	-
 sf_render	painted_vehicle_pictures	gpu	timing	-
 sf_render	parallel_devices	gpu	-	-
 sf_render	cpu::rifleman_clips	fast	-	-
+sf_render	gpu::road_rock_gpu	gpu	-	-
 sf_render	gpu::screenshot	gpu	-	-
 sf_render	cpu::set_v3_load	fast	-	-
 sf_render	cpu::set_v4_load	fast	-	-

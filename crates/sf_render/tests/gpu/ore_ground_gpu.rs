@@ -1,5 +1,5 @@
 //! The ore ground (WP11.11j4a) in the picture: orange stones of the tile `ore_*.png` on the cracked earth, drawn by
-//! `terrain.wgsl` `eval_ore` when the splat tiles are loaded. Whole stones go as a field empties, the edge is ragged,
+//! `terrain.wgsl` `eval_ground` when the splat tiles are loaded. Whole stones go as a field empties, the edge is ragged,
 //! the 4 m tile does not show as a grid, it shimmers no more than the painted ore it replaced, and every other ground
 //! is the same bit for bit. Without the splat tiles ore is the painted `Flecks` look as before.
 //!

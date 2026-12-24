@@ -533,6 +533,9 @@ impl Octaves {
     }
 }
 
+/// The most threads the rows of a mask are shared out over.
+const MAX_WORKERS: usize = 8;
+
 /// The lattice of a noise turned against the axes of the map, about a corner so that no place is negative.
 #[derive(Clone, Copy)]
 struct Turn {
@@ -653,6 +656,18 @@ fn ramp(value: u64, from: u64, to: u64, max: u8) -> u8 {
 
 /// Generates the RGBA8 grass-family weight mask for `map`.
 pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> WeightMask {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    generate_with_workers(map, types, rules, cores.min(MAX_WORKERS))
+}
+
+/// [`generate`] on this many threads; the mask is the same for any number.
+#[doc(hidden)]
+pub fn generate_with_workers(
+    map: &Map,
+    types: &TerrainTypes,
+    rules: &TerrainWeights,
+    workers: usize,
+) -> WeightMask {
     let scale_mm = (map.height_scale() * 1000.0).round() as u32;
     let width = map.width();
     let height = map.height();
@@ -833,8 +848,7 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
 
     // The rows do not depend on each other, so they are shared out over the cores; the bits are the same for any number.
     let row_bytes = (width as usize) * 4;
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
-    let rows_each = (height as usize).div_ceil(cores).max(1);
+    let rows_each = (height as usize).div_ceil(workers.max(1)).max(1);
     if row_bytes > 0 {
         std::thread::scope(|scope| {
             for (part, rows) in rgba.chunks_mut(row_bytes * rows_each).enumerate() {

@@ -15,7 +15,7 @@ use sf_fx_gen::noise::{Wrap, fbm3, hash, isqrt, smoothstep};
 
 use crate::config::{Config, GroundCfg};
 use crate::light::{to_linear, to_srgb};
-use crate::tile::{Tile, grade};
+use crate::tile::{Tile, grade, luma};
 
 /// The tile is drawn this many times finer than it is written.
 const SS: u32 = 2;
@@ -313,7 +313,8 @@ fn roots(cfg: &GroundCfg, side: i64, texel: i64) -> Vec<i32> {
         let (mut x, mut y) = (i64::from(d(0)) * side / 16, i64::from(d(1)) * side / 16);
         let mut turn = d(2);
         let bend = d(3) - ONE / 2;
-        let length = i64::from(r.length_mm) * 256 * i64::from(pct(40) + mul(d(4), pct(60))) / 4096 / texel;
+        let length =
+            i64::from(r.length_mm) * 256 * i64::from(pct(40) + mul(d(4), pct(60))) / 4096 / texel;
         let half = (i64::from(r.width_mm) * 256 / texel).max(2);
         for t in 0..length {
             // It winds, and gets thinner to both ends.
@@ -326,13 +327,51 @@ fn roots(cfg: &GroundCfg, side: i64, texel: i64) -> Vec<i32> {
                 for ox in -half..=half {
                     let far = isqrt(((ox * ox + oy * oy) * 65536) as u64) as i64;
                     let w = (4096 - far * 16 * 2 / (thick + 1)).clamp(0, 4096) as i32;
-                    let j = (((y >> 8) + oy).rem_euclid(side) * side + ((x >> 8) + ox).rem_euclid(side)) as usize;
+                    let j = (((y >> 8) + oy).rem_euclid(side) * side
+                        + ((x >> 8) + ox).rem_euclid(side)) as usize;
                     root[j] = root[j].max(w);
                 }
             }
         }
     }
     root
+}
+
+/// The longest sideways part of a normal of the soil, of 127.
+const MAX_TILT: i64 = 108;
+
+/// Take the slow light and dark out of a tile that is laid without another offset: a blotch of a metre is seen again
+/// every 4 m. Every metre gets the light of the whole tile, blended between the middles of the metres; what is smaller stays.
+fn even_out(config: &Config, img: &mut Image) {
+    let n = config.side as usize;
+    let block = n * 1000 / config.tile_mm as usize;
+    let blocks = n / block;
+    // Blending leaves a part of a blotch, so a few rounds.
+    for _ in 0..4 {
+        let mut light = vec![0i64; blocks * blocks];
+        for (i, t) in img.rgba.chunks_exact(4).enumerate() {
+            let (x, y) = (i % n / block, i / n / block);
+            light[y * blocks + x] += i64::from(luma([t[0], t[1], t[2]].map(i32::from)));
+        }
+        let whole = light.iter().sum::<i64>() / (blocks * blocks) as i64;
+        // Q12 factor of every block.
+        let gain: Vec<i64> = light.iter().map(|l| whole * 4096 / (*l).max(1)).collect();
+        for (i, t) in img.rgba.chunks_exact_mut(4).enumerate() {
+            // The place among the middles of the blocks, in halves of a texel.
+            let at = |v: usize| {
+                let p = 2 * v + 1 + (2 * n - block);
+                (p / (2 * block) % blocks, (p % (2 * block)) as i64)
+            };
+            let ((x0, fx), (y0, fy)) = (at(i % n), at(i / n));
+            let (x1, y1) = ((x0 + 1) % blocks, (y0 + 1) % blocks);
+            let full = 2 * block as i64;
+            let row = |y: usize| gain[y * blocks + x0] * (full - fx) + gain[y * blocks + x1] * fx;
+            let g = (row(y0) * (full - fy) + row(y1) * fy) / (full * full);
+            for v in &mut t[..3] {
+                *v = ((i64::from(*v) * g + 2048) / 4096).clamp(0, 255) as u8;
+            }
+        }
+    }
 }
 
 /// The trodden soil of a layer: the ground `soil` of the config, graded onto the layer's own mean, contrast and height.
@@ -347,10 +386,17 @@ pub fn build_soil(config: &Config, l: &crate::config::LayerCfg) -> Tile {
     for t in tile.albedo.rgba.chunks_exact_mut(4) {
         t[3] = (lo + (hi - lo) * u32::from(t[3]) / 255) as u8;
     }
-    // A layer has no ranks: metal, 0.
+    // A layer has no ranks: metal, 0. And no needles: a slope of at most 60 degrees.
     for t in tile.nr.rgba.chunks_exact_mut(4) {
         t[3] = 0;
+        let (x, y) = (i64::from(t[0]) - 128, i64::from(t[1]) - 128);
+        let long = isqrt((x * x + y * y) as u64) as i64;
+        if long > MAX_TILT {
+            t[0] = (128 + x * MAX_TILT / long) as u8;
+            t[1] = (128 + y * MAX_TILT / long) as u8;
+        }
     }
+    even_out(config, &mut tile.albedo);
     tile
 }
 
@@ -431,7 +477,8 @@ pub fn build_ground(config: &Config, cfg: &GroundCfg) -> OreTile {
                 count += 1;
             }
         }
-        let foot = ground / count + (pile - ground) / count * 35 / 100 - s.r * i64::from(cfg.sink_pct) / 100;
+        let foot = ground / count + (pile - ground) / count * 35 / 100
+            - s.r * i64::from(cfg.sink_pct) / 100;
         // It never goes before what it lies on, so no hole opens in a stone under it.
         let under = own[at(x0, y0)];
         if under != BED {
@@ -485,7 +532,10 @@ pub fn build_ground(config: &Config, cfg: &GroundCfg) -> OreTile {
     // Boots press what lies there down into the crust; roots lie on top.
     let press = prints(cfg, mi, texel);
     let root = roots(cfg, mi, texel);
-    let (deep, thick) = (cfg.prints.depth_mm as i32 * 256, cfg.roots.width_mm as i32 * 128);
+    let (deep, thick) = (
+        cfg.prints.depth_mm as i32 * 256,
+        cfg.roots.width_mm as i32 * 128,
+    );
     for i in 0..texels {
         if press[i] > 0 {
             height[i] += mul(base[i] - deep - height[i], press[i]);
@@ -513,7 +563,10 @@ pub fn build_ground(config: &Config, cfg: &GroundCfg) -> OreTile {
     // Colour and roughness.
     let stone_ramp: Vec<Lin> = cfg.stone_ramp.iter().map(|&c| lin(c)).collect();
     let crust_ramp: Vec<Lin> = cfg.crust_ramp.iter().map(|&c| lin(c)).collect();
-    let (dust, fresh) = (lin(cfg.dust), *stone_ramp.last().expect("a ramp has colours"));
+    let (dust, fresh) = (
+        lin(cfg.dust),
+        *stone_ramp.last().expect("a ramp has colours"),
+    );
     let (n1, n2, n3, n4) = (
         fbm(51, 32, 3),
         fbm(61, 96, 2),
@@ -522,7 +575,11 @@ pub fn build_ground(config: &Config, cfg: &GroundCfg) -> OreTile {
     );
     let half = ONE / 2;
     let grey_ramp: Vec<Lin> = cfg.grey_ramp.iter().map(|&c| lin(c)).collect();
-    let damp = if cfg.damp_pct > 0 { fbm(151, 9, 4) } else { Vec::new() };
+    let damp = if cfg.damp_pct > 0 {
+        fbm(151, 9, 4)
+    } else {
+        Vec::new()
+    };
     let root_colour = lin(cfg.roots.color);
     let mut colour = vec![[0i32; 3]; texels];
     let mut rough = vec![0i32; texels];
