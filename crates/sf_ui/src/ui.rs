@@ -183,6 +183,9 @@ pub struct Ui {
     glyphs: GlyphCache,
     /// The build pictures ([`Ui::set_pictures`]).
     pictures: PictureArray,
+    /// The one upright picture ([`Ui::set_portrait`]) and which it is.
+    portrait: PictureArray,
+    portrait_of: Option<usize>,
     /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
     grain: Option<(u32, u32)>,
     /// The signs drawn so far ([`Ui::sign`]) and the rings of the world layer ([`Ui::set_rings`]).
@@ -231,6 +234,8 @@ impl Ui {
             mark_order: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
+            portrait: PictureArray::default(),
+            portrait_of: None,
             signs: crate::signs::SignCache::default(),
             rings: None,
             grain: None,
@@ -380,6 +385,27 @@ impl Ui {
 
     pub fn pictures(&self) -> &PictureArray {
         &self.pictures
+    }
+
+    /// The upright picture [`Ui::portrait`] draws, RGBA of `size`: number `which` of the caller's. A texture of
+    /// one picture that is written when another one is asked for and not before; the texels are the caller's to
+    /// keep. Refused, with the old one kept, when `texels` is not of `size`.
+    pub fn set_portrait(
+        &mut self,
+        which: usize,
+        size: (u32, u32),
+        texels: &[u8],
+    ) -> Result<(), String> {
+        if self.portrait_of != Some(which) {
+            self.portrait.set(size, vec![texels.to_vec()])?;
+            self.portrait_of = Some(which);
+        }
+        Ok(())
+    }
+
+    /// The texture of the portrait: one layer, or none before the first.
+    pub fn portrait_texture(&self) -> &PictureArray {
+        &self.portrait
     }
 
     /// Packs the grain of `look` into the atlas for the boxes that ask for it ([`Ui::painted`]); once: a
@@ -617,6 +643,25 @@ impl Ui {
             let uv = crate::picture::cover(self.pictures.size(), rect, zoom, at);
             self.list.picture(rect, layer, uv, tint);
         }
+    }
+
+    /// The portrait ([`Ui::set_portrait`]) over the whole of `rect`, as [`Ui::picture`] draws a picture.
+    pub fn portrait(&mut self, rect: Rect, tint: Color, zoom: f32, at: (f32, f32)) {
+        if !self.portrait.is_empty() {
+            let uv = crate::picture::cover(self.portrait.size(), rect, zoom, at);
+            self.list.portrait(rect, uv, tint);
+        }
+    }
+
+    /// How many quads the panels have so far: where a part that is carried begins ([`Ui::carry`]).
+    pub fn mark(&self) -> usize {
+        self.list.quad_count()
+    }
+
+    /// Everything drawn since `mark` moved by `by` physical pixels and faded to `alpha` of itself
+    /// ([`crate::draw::DrawList::carry`]). What takes the pointer stays where it is.
+    pub fn carry(&mut self, mark: usize, by: (f32, f32), alpha: f32) {
+        self.list.carry(mark, by, alpha);
     }
 
     /// The veil of [`crate::draw::DrawList::sweep`]: what is done of `rect` is clear. Does not block input.

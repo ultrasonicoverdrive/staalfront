@@ -290,6 +290,9 @@ impl Hud {
         }
         match crate::sidebar_pictures::PictureSet::load(&assets(), &mut self.ui) {
             Ok(set) => {
+                if let Some(e) = set.missing_portrait() {
+                    eprintln!("sf_game: a portrait: {e}; the picture of the deck stands for it");
+                }
                 self.pictures = Some(set);
                 None
             }
@@ -1124,11 +1127,16 @@ mod tests {
 
     /// The pictures the last frame drew in `r`: each layer and its place.
     fn pictures_in(hud: &Hud, r: Rect) -> Vec<(u8, Rect, [u8; 4])> {
+        quads_in(hud, r, sf_ui::Texture::Picture)
+    }
+
+    /// [`pictures_in`] for the quads that are drawn from `texture`.
+    fn quads_in(hud: &Hud, r: Rect, texture: sf_ui::Texture) -> Vec<(u8, Rect, [u8; 4])> {
         hud.ui
             .draw_list()
             .vertices
             .chunks_exact(4)
-            .filter(|q| q[0].texture() == sf_ui::Texture::Picture)
+            .filter(|q| q[0].texture() == texture)
             .map(|q| {
                 let at = Rect::new(
                     q[0].pos[0],
@@ -2647,6 +2655,7 @@ mod tests {
             count: n,
             hp: 50,
             max_hp: 100,
+            units: vec![500; n as usize],
         };
         let mut hud = hud_with_minimap();
         hud.ui.record_texts();
@@ -2727,6 +2736,7 @@ mod tests {
             count: 3,
             hp: 50,
             max_hp: 100,
+            units: vec![1000, 500, 100],
         };
         Panel::Group(Group {
             total: usize::from(n) * 3,
@@ -3321,15 +3331,240 @@ mod tests {
         (hud, stats)
     }
 
-    /// The large picture of the last frame, if there is one: its layer, its place and its tint. (A queue's
-    /// front tile is lower than any of them.)
+    /// The large picture of one thing in the last frame, if there is one: its layer (0 for an upright one, which
+    /// has a texture of its own), its place and its tint. (A queue's front tile is lower than any of them.)
     fn portrait(hud: &Hud) -> Option<(u8, Rect, [u8; 4])> {
         let l = hud.layout().unwrap();
         let (_, least) = l.metrics.panel.front_px;
         let mut all = pictures_in(hud, l.selection_slot.unwrap());
+        all.extend(upright(hud));
         all.retain(|(_, at, _)| at.h > f32::from(least) * l.scale + 1.0);
         assert!(all.len() <= 1, "{all:?}");
         all.pop()
+    }
+
+    /// The upright portrait of the last frame.
+    fn upright(hud: &Hud) -> Option<(u8, Rect, [u8; 4])> {
+        let all = quads_in(hud, window(hud), sf_ui::Texture::Portrait);
+        assert!(all.len() <= 1, "{all:?}");
+        all.first().copied()
+    }
+
+    /// Of a picture in the last frame at `at`: the part of its texture that is shown.
+    fn shown_part(hud: &Hud, at: Rect) -> [f32; 4] {
+        use sf_ui::Texture::{Picture, Portrait};
+        let mut quads = hud.ui.draw_list().vertices.chunks_exact(4);
+        let q = quads
+            .find(|q| q[0].pos == [at.x, at.y] && matches!(q[0].texture(), Picture | Portrait))
+            .unwrap();
+        [q[0].uv[0], q[0].uv[1], q[2].uv[0], q[2].uv[1]]
+    }
+
+    /// WP11.17m-6: every thing with a picture shows its own portrait, whole in the narrowest slot too: the frame
+    /// gets lower with its width, so nothing of a head or a gun is cut away. The texture is written when another
+    /// thing is selected and not in between.
+    #[test]
+    fn a_portrait_is_whole_in_every_slot_and_is_written_once() {
+        let (mut hud, _) = hud_and_stats_of("rifleman");
+        use sf_data::units::Faction::{Meridian, Veyran};
+        for (role, faction) in [
+            ("rifleman", Meridian),
+            ("demolition_team", Veyran),
+            ("heavy_tank", Meridian),
+            ("combat_engineer", Veyran),
+        ] {
+            let (_, mut stats) = hud_and_stats_of(role);
+            let Some(Panel::One(thing)) = &mut stats.panel else {
+                unreachable!()
+            };
+            thing.livery.as_mut().unwrap().faction = faction;
+            let kind = thing.kind;
+            let before = hud.ui.portrait_texture().revision();
+            let mut seen = 0;
+            for (size, scale) in [
+                ((1280, 720), 1.0),
+                ((1366, 768), 1.0),
+                ((1920, 1080), 1.0),
+                ((2560, 1440), 1.5),
+            ] {
+                let what = format!("{role} {size:?} x{scale}");
+                hud.set_user_scale(scale);
+                run(&mut hud, size, 1.0, UiInput::default(), stats.clone());
+                let Some((_, at, _)) = upright(&hud) else {
+                    continue;
+                };
+                seen += 1;
+                let (w, h) = hud.ui.portrait_texture().size();
+                let [u0, v0, u1, v1] = shown_part(&hud, at);
+                assert!(u1 - u0 >= w as f32 * 0.98, "{what}: {u0}..{u1} of {w}");
+                assert!(v1 - v0 >= h as f32 * 0.98, "{what}: {v0}..{v1} of {h}");
+                let l = hud.layout().unwrap();
+                let least = f32::from(l.metrics.panel.portrait_min_px) * l.scale;
+                assert!(at.w >= least.floor(), "{what}: {at:?}");
+                assert!(l.selection_slot.unwrap().contains(at.right(), at.bottom()));
+            }
+            assert!(seen >= 3, "{role}: a portrait at {seen} of the sizes");
+            assert_eq!(hud.ui.portrait_texture().revision(), before + 1, "{role}");
+            let set = hud.pictures.as_ref().unwrap();
+            let layer = set.layer(faction, kind).unwrap();
+            let own = hud.ui.portrait_texture().layer(0);
+            assert!(own == set.portrait(layer), "{role}: not its own portrait");
+        }
+    }
+
+    /// Without portraits nothing is lost: the plate shows the picture of the deck in the same frame at its full
+    /// height, with the same words.
+    #[test]
+    fn a_role_without_a_portrait_shows_its_card() {
+        let (mut hud, stats) = hud_and_stats_of("rifleman");
+        hud.ui.record_texts();
+        let mut words = Vec::new();
+        for without in [false, true] {
+            if without {
+                hud.pictures.as_mut().unwrap().drop_portraits();
+            }
+            run(
+                &mut hud,
+                (1920, 1080),
+                1.0,
+                UiInput::default(),
+                stats.clone(),
+            );
+            assert_eq!(upright(&hud).is_none(), without);
+            let (_, at, _) = portrait(&hud).expect("a picture");
+            assert_eq!((at.w, at.h), (150.0, 202.0), "without: {without}");
+            words.push(slot_words(&hud));
+        }
+        assert_eq!(words[0], words[1]);
+    }
+
+    /// A group of these roles, the first the most numerous.
+    fn group_of(roles: &[(&str, u32)]) -> HudStats {
+        let defs = sf_data::units::UnitDefs::embedded();
+        let entries = roles.iter().map(|&(role, count)| Entry {
+            kind: sf_sim::Kind(defs.kind_of(role).unwrap()),
+            name: role.replace('_', " "),
+            count,
+            hp: 50 * u64::from(count),
+            max_hp: 100 * u64::from(count),
+            units: vec![500; count as usize],
+        });
+        with_buttons(
+            Panel::Group(Group {
+                total: roles.iter().map(|r| r.1 as usize).sum(),
+                entries: entries.collect(),
+            }),
+            true,
+        )
+    }
+
+    /// A group has the portrait of its most numerous kind left of the cards while every kind keeps a card and every
+    /// button its place; with more kinds the portrait goes, never a card. Nothing of it lies on another.
+    #[test]
+    fn a_group_has_the_portrait_of_its_largest_kind() {
+        let all = [
+            ("heavy_tank", 5),
+            ("rifleman", 4),
+            ("rocket_trooper", 3),
+            ("engineer", 2),
+            ("scout", 1),
+        ];
+        let mut with = Vec::new();
+        for n in 1..=all.len() {
+            let mut counts = [0; 2];
+            for (i, dropped) in [false, true].into_iter().enumerate() {
+                let (mut hud, _) = hud_and_stats_of("rifleman");
+                hud.ui.record_texts();
+                if dropped {
+                    hud.pictures.as_mut().unwrap().drop_portraits();
+                }
+                let stats = group_of(&all[..n]);
+                run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+                let slot = hud.layout().unwrap().selection_slot.unwrap();
+                let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                let of = |look| -> Vec<Rect> {
+                    let all = hud.ui.boxes_of(look).into_iter();
+                    all.filter(inside).collect()
+                };
+                counts[i] = of(&material().tile).len();
+                assert_eq!(of(&material().button).len(), 6, "{n} kinds");
+                let Some((_, at, _)) = upright(&hud) else {
+                    continue;
+                };
+                assert!(!dropped);
+                with.push(n);
+                for r in of(&material().tile).iter().chain(&of(&material().button)) {
+                    assert!(at.right() <= r.x, "{n} kinds: {at:?} on {r:?}");
+                }
+                let (_, header) = texts_in(&hud, slot)
+                    .into_iter()
+                    .find(|(t, _)| t.ends_with("selected"))
+                    .expect("the header");
+                assert!(header.x > at.right() && header.right() <= slot.right());
+                let set = hud.pictures.as_ref().unwrap();
+                let Some(Panel::Group(g)) = &group_of(&all[..n]).panel else {
+                    unreachable!()
+                };
+                let first = g.entries[0].kind;
+                let layer = set.layer(sf_data::units::Faction::Meridian, first);
+                let own = hud.ui.portrait_texture().layer(0);
+                assert!(own == set.portrait(layer.unwrap()), "{n} kinds");
+            }
+            assert_eq!(counts[0], counts[1], "{n} kinds: a card went");
+            assert!(counts[0] >= n.min(3), "{n} kinds: {counts:?}");
+        }
+        assert_eq!(with, [1, 2, 3], "the groups with a portrait at 1920 x 1080");
+    }
+
+    /// A card has a pip for each unit, up to eight: as wide as the bar together, higher and in another colour for a
+    /// healthier one; equal ones are one box in parts. More units have one bar for all of them.
+    #[test]
+    fn a_card_has_a_pip_for_each_unit() {
+        let m = material();
+        let shot = |units: Vec<u16>| {
+            let mut hud = hud_with_minimap();
+            let entry = Entry {
+                kind: sf_sim::Kind(1),
+                name: "tank".to_owned(),
+                count: units.len() as u32,
+                hp: units.iter().map(|&u| u64::from(u)).sum(),
+                max_hp: 1000 * units.len() as u64,
+                units,
+            };
+            let stats = HudStats {
+                selected: 2,
+                panel: Some(Panel::Group(Group {
+                    total: 2,
+                    entries: vec![entry],
+                })),
+                ..sidebar_stats()
+            };
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            [&m.bar_bed, &m.bar_good, &m.bar_mid, &m.bar_low].map(|look| {
+                let all = hud.ui.boxes_of(look).into_iter();
+                all.filter(|r| slot.contains(r.x, r.y)).collect::<Vec<_>>()
+            })
+        };
+        let [bed, good, mid, low] = shot(vec![1000, 700, 600, 599, 100]);
+        assert_eq!([bed.len(), good.len(), mid.len(), low.len()], [1; 4]);
+        let (bed, one) = (bed[0], bed[0].w / 5.0);
+        assert_eq!(bed.h, 8.0);
+        for (r, first, n, h) in [
+            (good[0], 0, 3, 8.0),
+            (mid[0], 3, 1, 5.0),
+            (low[0], 4, 1, 3.0),
+        ] {
+            assert!((r.x - bed.x - first as f32 * one).abs() < 0.1, "{r:?}");
+            assert!((r.w - n as f32 * one).abs() < 0.1, "{r:?}");
+            assert_eq!((r.h, r.bottom()), (h, bed.bottom()));
+        }
+        // Eight have pips, nine one bar at their mean.
+        let [_, good, _, low] = shot([vec![1000; 7], vec![10]].concat());
+        assert_eq!((good.len(), low.len()), (1, 1));
+        let [bed, good, _, low] = shot([vec![1000; 8], vec![10]].concat());
+        assert_eq!((good.len(), low.len(), bed[0].h), (1, 0, 6.0));
+        assert!((good[0].w / bed[0].w - 0.89).abs() < 0.02, "{good:?}");
     }
 
     /// Whatever stands in the slot, no text leaves the plate: each begins and ends inside its margins, at
@@ -3520,13 +3755,13 @@ mod tests {
                 });
             }
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
-            let (layer, _, tint) = portrait(&hud).expect(role);
+            let (_, _, tint) = upright(&hud).expect(role);
             assert_eq!(tint, [40, 80, 200, 255], "{role}: the team area");
-            let file = format!("ui/pictures/{role}_veyran_240x176.png");
+            let file = format!("ui/pictures/{role}_veyran_225x303.png");
             let master = sf_render::image::read_png(&assets().join(file)).unwrap();
             let ground = material().tile.paint[0].1;
             let want = crate::sidebar_pictures::layer_of(&master.pixels, ground);
-            let got = hud.ui.pictures().layer(usize::from(layer)).unwrap();
+            let got = hud.ui.portrait_texture().layer(0).unwrap();
             assert!(got == want, "{role}: not the Veyran master");
         }
     }
@@ -3683,14 +3918,8 @@ mod tests {
                 hud.set_user_scale(scale);
                 run(&mut hud, size, 1.0, UiInput::default(), stats);
                 let (_, at, _) = portrait(&hud).expect(&what);
-                let q = hud
-                    .ui
-                    .draw_list()
-                    .vertices
-                    .chunks_exact(4)
-                    .find(|q| q[0].pos == [at.x, at.y] && q[0].texture() == sf_ui::Texture::Picture)
-                    .unwrap();
-                let (tw, th) = (q[2].uv[0] - q[0].uv[0], q[2].uv[1] - q[0].uv[1]);
+                let [u0, v0, u1, v1] = shown_part(&hud, at);
+                let (tw, th) = (u1 - u0, v1 - v0);
                 assert!((at.w / tw - at.h / th).abs() < 0.02, "{what}: {tw} x {th}");
                 assert_eq!((at.x.fract(), at.y.fract()), (0.0, 0.0), "{what}");
             }

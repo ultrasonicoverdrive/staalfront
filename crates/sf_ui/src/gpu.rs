@@ -52,6 +52,9 @@ pub struct UiRenderer {
     /// The picture array ([`crate::picture`]); one empty layer until the UI has pictures.
     pictures: wgpu::Texture,
     pictures_revision: u64,
+    /// The one upright picture of what is selected ([`crate::Ui::set_portrait`]), a texture of its own.
+    portrait: wgpu::Texture,
+    portrait_revision: u64,
     /// The boxes of the frame ([`crate::plate`]).
     boxes: wgpu::Buffer,
     box_capacity: u64,
@@ -229,6 +232,16 @@ impl UiRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -309,6 +322,8 @@ impl UiRenderer {
             mip_sampler,
             pictures: picture_texture(device, srgb, (1, 1), 1),
             pictures_revision: 0,
+            portrait: picture_texture(device, srgb, (1, 1), 1),
+            portrait_revision: 0,
             boxes: buffer(device, wgpu::BufferUsages::STORAGE, BOX_START),
             box_capacity: BOX_START,
             pipeline,
@@ -376,6 +391,9 @@ impl UiRenderer {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let portrait = self
+            .portrait
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui atlas"),
             layout: &self.texture_layout,
@@ -403,6 +421,10 @@ impl UiRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: self.boxes.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&portrait),
                 },
             ],
         });
@@ -443,17 +465,34 @@ impl UiRenderer {
         if !box_bytes.is_empty() {
             queue.write_buffer(&self.boxes, 0, box_bytes);
         }
-        let pictures = ui.pictures();
-        if self.pictures_revision != pictures.revision() {
-            self.pictures_revision = pictures.revision();
+        for (pictures, texture, revision) in [
+            (
+                ui.pictures(),
+                &mut self.pictures,
+                &mut self.pictures_revision,
+            ),
+            (
+                ui.portrait_texture(),
+                &mut self.portrait,
+                &mut self.portrait_revision,
+            ),
+        ] {
+            if *revision == pictures.revision() {
+                continue;
+            }
+            *revision = pictures.revision();
             let (size, layers) = if pictures.is_empty() {
                 ((1, 1), 1)
             } else {
                 (pictures.size(), pictures.len() as u32)
             };
-            self.pictures = picture_texture(device, self.srgb, size, layers);
-            upload_pictures(queue, &self.pictures, pictures);
-            rebind = true;
+            // Another portrait goes into the texture of the last one.
+            let now = texture.size();
+            if (now.width, now.height, now.depth_or_array_layers) != (size.0, size.1, layers) {
+                *texture = picture_texture(device, self.srgb, size, layers);
+                rebind = true;
+            }
+            upload_pictures(queue, texture, pictures);
         }
         if self.atlas.is_none() || self.atlas_height != atlas_height {
             let texture = Self::atlas_texture(device, atlas_height);

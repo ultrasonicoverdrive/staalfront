@@ -120,6 +120,8 @@ pub struct Entry {
     /// The hit points of all of the kind together, and the most they have.
     pub hp: u64,
     pub max_hp: u64,
+    /// The health of each of them in permille of its most, the best first.
+    pub units: Vec<u16>,
 }
 
 /// The health, in permille of the most, rounded down; 0 for nothing to measure against.
@@ -296,12 +298,18 @@ pub fn build(
             count: 0,
             hp: 0,
             max_hp: 0,
+            units: Vec::new(),
         });
+        let max = u64::from(snap.max_hp(&v));
         e.count += 1;
         e.hp += u64::from(v.hp);
-        e.max_hp += u64::from(snap.max_hp(&v));
+        e.max_hp += max;
+        e.units.push(permille(u64::from(v.hp), max));
     }
     let mut entries: Vec<Entry> = by_kind.into_values().collect();
+    for e in &mut entries {
+        e.units.sort_by(|a, b| b.cmp(a));
+    }
     entries.sort_by(|a, b| b.count.cmp(&a.count).then(a.kind.cmp(&b.kind)));
     Some(Panel::Group(Group {
         total: own.len(),
@@ -487,6 +495,9 @@ mod tests {
             [(kind("rifleman"), 3), (singles[0], 1), (singles[1], 1)]
         );
         assert_eq!(g.entries[0].hp, 60);
+        // The health of each, the best first.
+        let of = |hp: u64| permille(hp, g.entries[0].max_hp / 3);
+        assert_eq!(g.entries[0].units, [30, 20, 10].map(of));
     }
 
     /// A factory: its queue as tiles with the front one's progress, its status without the name, and the

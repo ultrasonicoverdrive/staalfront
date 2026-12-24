@@ -162,6 +162,10 @@ pub struct Panel {
     pub card_min_px: u16,
     pub card_at_px: u16,
     pub card_gap_px: u16,
+    /// Height of the row of pips on a card, one for each unit.
+    pub pip_px: u16,
+    /// The most pips a card has; over it stands one bar for all of the kind.
+    pub pips_max: u16,
     pub commands: Commands,
 }
 
@@ -569,6 +573,8 @@ impl Metrics {
             ("panel.card_px.0", p.card_px.0),
             ("panel.card_px.1", p.card_px.1),
             ("panel.card_min_px", p.card_min_px),
+            ("panel.pip_px", p.pip_px),
+            ("panel.pips_max", p.pips_max),
             ("panel.commands.min_width_px", p.commands.min_width_px),
             ("panel.commands.sign_px", p.commands.sign_px),
             ("deck.tab_sign_px", d.tab_sign_px),
@@ -696,6 +702,12 @@ impl Metrics {
         if c.min_width_px > narrow || p.card_min_px > p.card_px.0 {
             return Err(format!(
                 "{which}.panel: a narrowest is wider than the widest"
+            ));
+        }
+        // A pip and the line after it are at least 5 px on the narrowest card.
+        if p.pips_max * 5 > p.card_min_px {
+            return Err(format!(
+                "{which}.panel.pips_max: more pips than the narrowest card shows"
             ));
         }
         if c.sign_px + 2 * c.inset_px > c.min_width_px {
