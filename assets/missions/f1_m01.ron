@@ -54,7 +54,6 @@
                 (role: "rifleman", cell: (32, 29), name: Some("camp_14")),
                 (role: "light_tank", cell: (32, 33), name: Some("camp_15")),
                 (role: "light_tank", cell: (34, 31), name: Some("camp_16")),
-                (role: "light_tank", cell: (30, 33), name: Some("camp_17")),
             ],
             goals: (defeat: [], victory: [LastInMatch]),
         ),
@@ -63,7 +62,7 @@
         (name: "start", min: (0, 48), max: (15, 63)),
         (name: "ore_ridge", min: (4, 33), max: (13, 40)),
         (name: "junction", min: (25, 25), max: (38, 38)),
-        // The road the patrol comes down, and the farm its message points at.
+        // The road the patrol comes down, and the farm between the junction and the base.
         (name: "east_road", min: (40, 29), max: (63, 34)),
         (name: "farm_walls", min: (16, 36), max: (24, 44)),
         // Where the patrol and the later groups come onto the map: round the middle, (61, 32).
@@ -87,6 +86,7 @@
         (name: "patrol_down"),
         (name: "raid_down"),
         (name: "raids_begun"),
+        (name: "raid_here"),
         (name: "junction_clear"),
         (name: "evidence_m01_schedule"),
     ],
@@ -110,12 +110,13 @@
                 Loop(to: 3),
             ],
         ),
-        // T_RAID: the later groups, straight through to the base.
+        // T_RAID: the later groups, straight through to the base. A group that is on the map says so with its first order.
         (
             name: "raid",
             owner: 1,
-            members: [("rifleman", 4), ("light_tank", 2)],
+            members: [("rifleman", 5), ("light_tank", 1)],
             orders: [
+                SetVariable(variable: "raid_here", value: 1),
                 AttackMove(zone: "junction"),
                 AttackMove(zone: "sweep_1"),
                 AttackMove(zone: "sweep_2"),
@@ -124,7 +125,7 @@
                 AttackMove(zone: "sweep_5"),
                 AttackMove(zone: "sweep_6"),
                 AttackMove(zone: "sweep_7"),
-                Loop(to: 1),
+                Loop(to: 2),
             ],
         ),
     ],
@@ -136,7 +137,7 @@
             events: [Always],
             actions: [
                 Message(text: "MIRA: Scouts report a small hostile camp around the junction. No heavy armour yet."),
-                Message(text: "CAPTAIN ELIAN: Then we move before they can reinforce it. Establish a base, secure the junction, and keep the relay road open."),
+                Message(text: "CAPTAIN ELIAN: Then we build before we march. Establish a base, secure the junction, and keep the relay road open."),
                 RevealZone(zone: "start", player: 0),
                 RevealZone(zone: "ore_ridge", player: 0),
                 Message(text: "Objective: Establish a base: build a power plant and a barracks."),
@@ -181,7 +182,7 @@
             ],
             actions: [
                 SetVariable(variable: "base_built", value: 1),
-                Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, three light tanks, no entrenchments."),
+                Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, two light tanks, no entrenchments."),
                 RevealZone(zone: "junction", player: 0),
                 Message(text: "Objective: Secure the road junction and hold it against the eastern patrols."),
             ],
@@ -207,7 +208,7 @@
                 SpawnTeam(team: "patrol", zone: "east_entry"),
                 RevealZone(zone: "east_road", player: 0),
                 Message(text: "MIRA: Captain, a second patrol is coming down the eastern road. Not from the camp. They were already on their way before we arrived."),
-                Message(text: "CAPTAIN ELIAN: Hold them at the junction. Infantry in the farm walls, keep the harvester out of their line."),
+                Message(text: "CAPTAIN ELIAN: Let them come to us. Keep the infantry together at the base, and the harvester out of their line."),
             ],
         ),
         (
@@ -218,7 +219,7 @@
                 SetVariable(variable: "patrol_down", value: 1),
             ],
         ),
-        // The seventeen of the camp, counted.
+        // The sixteen of the camp, counted.
         (
             name: "camp_1_down",
             lifetime: Once,
@@ -347,14 +348,6 @@
                 AddVariable(variable: "camp_dead", amount: 1),
             ],
         ),
-        (
-            name: "camp_17_down",
-            lifetime: Once,
-            events: [Destroyed(object: "camp_17")],
-            actions: [
-                AddVariable(variable: "camp_dead", amount: 1),
-            ],
-        ),
         // TR_06. The patrol and the first of the later groups must have fallen; it does not wait for those after that,
         // so it asks for variables and not for `AllDestroyed`.
         (
@@ -363,15 +356,29 @@
             events: [Always],
             conditions: [
                 VariableIs(variable: "base_built", value: 1),
-                VariableAtLeast(variable: "camp_dead", value: 17),
+                VariableAtLeast(variable: "camp_dead", value: 16),
                 VariableIs(variable: "patrol_down", value: 1),
                 VariableIs(variable: "raid_down", value: 1),
             ],
             actions: [
                 SetVariable(variable: "junction_clear", value: 1),
                 SetVariable(variable: "evidence_m01_schedule", value: 1),
-                Message(text: "MIRA: Junction clear. I pulled their patrol schedule off the camp radio. Both groups were ordered here two days ago, with our arrival time on it."),
+                Message(text: "MIRA: Junction clear. I pulled their patrol schedule off the camp radio. Every group was ordered here two days ago, with our arrival time on it."),
                 Win(player: 0),
+            ],
+        ),
+        // TR_12: objective A again while the base is not built, from 3:30 on every three and a half minutes: half a
+        // minute after MSG_03, and never together with the patrol or a later group. Before `overrun`: the last word of
+        // a lost mission is that one's.
+        (
+            name: "base_reminder",
+            lifetime: Persistent,
+            events: [Time(ticks: 4200)],
+            conditions: [
+                VariableIs(variable: "base_built", value: 0),
+            ],
+            actions: [
+                Message(text: "Objective: Establish a base: build a power plant and a barracks."),
             ],
         ),
         // The text of TR_07 and TR_08; the defeat goal decides the loss.
@@ -417,6 +424,18 @@
             ],
             actions: [
                 SpawnTeam(team: "raid", zone: "east_entry"),
+            ],
+        ),
+        // The message belongs to the group and not to the clock: `SpawnTeam` does nothing while the last one lives.
+        (
+            name: "raid_is_here",
+            lifetime: Persistent,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "raid_here", value: 1),
+            ],
+            actions: [
+                SetVariable(variable: "raid_here", value: 0),
                 Message(text: "MIRA: Another group on the eastern road. It is heading for your base."),
             ],
         ),
@@ -434,12 +453,28 @@
             lifetime: Once,
             events: [Always],
             conditions: [
-                VariableAtLeast(variable: "camp_dead", value: 17),
+                VariableAtLeast(variable: "camp_dead", value: 16),
                 VariableIs(variable: "patrol_down", value: 1),
                 VariableIs(variable: "raids_begun", value: 0),
             ],
             actions: [
-                Message(text: "MIRA: The junction is ours for now, but there is one more group on their schedule. Hold until it has come and gone."),
+                Message(text: "MIRA: The junction is ours for now, but there is one more group on that road. Hold until it has come and gone."),
+            ],
+        ),
+        // TR_13: base and camp are done and the last group the win waits for is not beaten: what the player waits for.
+        // The event is latched, so it speaks as soon as the camp is down (from 2:00 on) and then every two minutes.
+        // `raid_down` keeps it away from the last word of a won mission.
+        (
+            name: "hold_reminder",
+            lifetime: Persistent,
+            events: [Time(ticks: 2400)],
+            conditions: [
+                VariableIs(variable: "base_built", value: 1),
+                VariableAtLeast(variable: "camp_dead", value: 16),
+                VariableIs(variable: "raid_down", value: 0),
+            ],
+            actions: [
+                Message(text: "Objective: Hold until both groups from the east are beaten. The second comes at ten minutes."),
             ],
         ),
     ],

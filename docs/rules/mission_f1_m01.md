@@ -54,14 +54,14 @@ The player has 3000 credits, a construction centre and five riflemen.
 
 | enemy | what | when |
 |---|---|---|
-| camp | 14 riflemen, 3 light tanks | from the start; a static opponent (`match.md`): holds its ground and fires back |
+| camp | 14 riflemen, 2 light tanks | from the start; a static opponent (`match.md`): holds its ground and fires back |
 | patrol (team `patrol`) | 4 riflemen, 1 light tank | 5:00, from the east edge |
-| later groups (team `raid`) | 4 riflemen, 2 light tanks | 10:00, then every 5:00 unless the last one still lives |
+| later groups (team `raid`) | 5 riflemen, 1 light tank | 10:00, then every 5:00 unless the last one still lives |
 
 **The patrol** attack-moves down the road to the junction, stands guard there for 90 seconds beside what is left of
 the camp, and then attack-moves on to the player's base. **The later groups** go through the junction to the base
 without a stop. In the base both go round seven cells (`sweep_1` .. `sweep_7`) until they are dead. From one of the
-seven or another a rifle reaches every place a barracks can stand on
+seven or another a rifle reaches every place a barracks can stand on; the test reads the places from the orders of each team
 (`the_round_through_the_base_reaches_every_place_for_a_barracks`), so no structure that keeps the player in the game
 is out of their way. Teams and their orders: [`triggers.md`](triggers.md).
 
@@ -74,13 +74,28 @@ is out of their way. Teams and their orders: [`triggers.md`](triggers.md).
 | `early_contact` | a player unit in the junction before the base stands | reveals the junction | TR_04 |
 | `patrol_comes` | 5:00 (6000 ticks) | the patrol, MSG_05, MSG_06, reveals the east road | TR_05 |
 | `patrol_falls` | the last of the patrol falls | `patrol_down` | TR_06 |
-| `camp_1_down` .. `camp_17_down` | that one falls | counts it | TR_06 |
-| `junction_clear` | base built, seventeen of the camp, the patrol and the first later group down, in any order | MSG_07, `evidence_m01_schedule`, win | TR_06 |
+| `camp_1_down` .. `camp_16_down` | that one falls | counts it | TR_06 |
+| `junction_clear` | base built, sixteen of the camp, the patrol and the first later group down, in any order | MSG_07, `evidence_m01_schedule`, win | TR_06 |
 | `overrun` | the construction centre falls and no barracks was built | MSG_08 | TR_07, TR_08 |
 | `patrol_marches_on` | the patrol leaves the junction | MSG_09 | TR_09 |
-| `raids_begin`, `raid_comes` | 10:00 (12000 ticks), then every 6000 ticks | a later group, MSG_10 | TR_10 |
+| `raids_begin`, `raid_comes` | 10:00 (12000 ticks), then every 6000 ticks | a later group, unless the last one still lives | TR_10 |
+| `raid_is_here` | a later group is on the map: its first order sets `raid_here` | MSG_10, one tick after the group | TR_10 |
 | `raid_falls` | the last of the first later group falls | `raid_down` | TR_06 |
 | `one_more` | camp and patrol are down before 10:00 | MSG_11 | TR_11 |
+| `base_reminder` | 3:30 (4200 ticks) and every 3:30 after it, while the base is not built | objective A again | TR_12 |
+| `hold_reminder` | base and camp are done and `raid_down` is not: as soon as that is so (from 2:00 on), then every 2:00 (2400 ticks) | what the player waits for | TR_13 |
+
+**Reminders.** A message stands for eight seconds and there is no list of objectives, so the two things a player can wait
+for without knowing it are said again (`a_player_who_took_the_camp_early_hears_what_he_waits_for`,
+`a_player_who_beat_camp_and_patrol_is_not_left_in_silence`, `a_player_without_a_base_hears_what_is_missing`). A
+reminder is one line under the others (up to four stand at once), and it does not take the place of a message that comes
+with it, such as MSG_05 and MSG_06. The first reminder comes half a minute after MSG_03 and does not share its ticks with the patrol or
+a later group in the first half hour. The second can come together with MSG_11, under it, as an objective stands under MSG_04. It stops when
+the group of 10:00 has fallen, so the last word of a won mission is MSG_07.
+
+**A group is announced when it is there.** `raid_comes` fires every five minutes whatever lives, and `SpawnTeam` does
+nothing while the last group lives; the message hangs on the group's own first order
+(`a_group_that_does_not_come_is_not_announced`).
 
 **Why the win waits for the group of 10:00.** A stronger camp alone does not make the mission longer. A script that
 puts all its money in 20 riflemen and attacks at once took every camp that was tried, up to 20 riflemen and 3 light
@@ -99,13 +114,14 @@ Where version 1 differs from the document:
 
 * `timer_patrol`, `timer_tutorial` and `patrol_arrived` are not variables: a trigger on the time does their work, and
   `patrol_down` can only be set once the patrol came.
-* The camp counts as cleared when its seventeen are dead, wherever they fell; the document looks at who stands in the
+* The camp counts as cleared when its sixteen are dead, wherever they fell; the document looks at who stands in the
   junction.
 * Objectives are messages that start with "Objective: ". There is no list of objectives yet.
 * The speaker is written in front of the text ("MIRA: ..."). The texts are the document's, word for word.
 * The loss is simpler than TR_07 and TR_08: credits and living soldiers are not looked at.
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
-  loses the centre after having lost a barracks loses without MSG_08.
+  loses the centre after having lost a barracks loses without MSG_08. That is the usual defeat, so most losses end without a
+  word; the package with the list of objectives is the place to mend it.
 * The camp radio is a hut without a rule, and the two barns of the farm are whole.
 * No limit on what can be built. The document allows a power plant, a barracks, a refinery, riflemen and a harvester
   and locks the rest, the vehicle factory and the advanced defences among them; version 1 offers all that the faction

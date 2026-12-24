@@ -18,7 +18,7 @@ use common::saves::{
 };
 use common::{TempDir, scenario_path};
 use sf_data::map::Map;
-use sf_data::mission::{Goal, MissionDef};
+use sf_data::mission::{Goal, MissionDef, Team, TeamOrder};
 use sf_data::movement::MovementCosts;
 use sf_data::props::{Blocks, PropDefs, PropsFile};
 use sf_data::units::BuildingFunction;
@@ -279,19 +279,35 @@ fn a_way_leads_out_of_every_cell_a_patrol_can_come_on() {
     }
 }
 
-/// The patrol goes round seven places in the base. Wherever a barracks can stand (within the eight cells round the
+/// The places a team goes round for ever: the attack-moves of its order list from the step its `Loop` goes back to.
+fn round_of(def: &MissionDef, team: &Team) -> Vec<At> {
+    let Some(TeamOrder::Loop { to }) = team.orders.last() else {
+        panic!("{} ends in a loop", team.name);
+    };
+    team.orders[*to as usize..]
+        .iter()
+        .filter_map(|o| match o {
+            TeamOrder::AttackMove { zone } => Some(zone_middle(def, zone)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The patrol and the later groups go round seven places in the base, read here from their orders. Wherever a barracks can stand (within the eight cells round the
 /// construction centre, on free ground), one of the seven is within rifle range of it, so a barracks in a corner does not
 /// keep the mission from being lost.
 #[test]
 fn the_round_through_the_base_reaches_every_place_for_a_barracks() {
     let (g, def) = (Ground::load(), mission());
-    let sweeps: Vec<At> = (1..=7)
+    let zones: Vec<At> = (1..=7)
         .map(|i| zone_middle(&def, &format!("sweep_{i}")))
         .collect();
+    let rounds: Vec<Vec<At>> = def.teams.iter().map(|t| round_of(&def, t)).collect();
+    assert_eq!(rounds, [zones.clone(), zones], "each team, every place");
     // No structure stands on a prop, a hedge that infantry walks through among them.
     let open = g.open("tracked", &[]);
-    for &at in &sweeps {
-        assert!(open.contains(&at), "{at:?} can be walked on");
+    for at in rounds.iter().flatten() {
+        assert!(open.contains(at), "{at:?} can be walked on");
     }
     // The centre: cells (6, 54) to (9, 57). The gap between it and a new structure is at most 8 cells.
     let centre = |x: i32, y: i32| (6..=9).contains(&x) && (54..=57).contains(&y);
@@ -305,13 +321,15 @@ fn the_round_through_the_base_reaches_every_place_for_a_barracks() {
             }
             places += 1;
             // In half cells, from the middle of the cell to the edge of the structure; rifle range is 4 cells.
-            let near = sweeps.iter().any(|&(sx, sy)| {
-                let (px, py) = (2 * sx + 1, 2 * sy + 1);
-                let dx = (2 * x - px).max(px - 2 * (x + 2)).max(0);
-                let dy = (2 * y - py).max(py - 2 * (y + 3)).max(0);
-                dx * dx + dy * dy <= 64
-            });
-            assert!(near, "a barracks on ({x}, {y})");
+            for (round, team) in rounds.iter().zip(&def.teams) {
+                let near = round.iter().any(|&(sx, sy)| {
+                    let (px, py) = (2 * sx + 1, 2 * sy + 1);
+                    let dx = (2 * x - px).max(px - 2 * (x + 2)).max(0);
+                    let dy = (2 * y - py).max(py - 2 * (y + 3)).max(0);
+                    dx * dx + dy * dy <= 64
+                });
+                assert!(near, "{}: a barracks on ({x}, {y})", team.name);
+            }
         }
     }
     assert!(places > 150, "{places}");
@@ -391,10 +409,10 @@ fn the_base_and_the_camp_are_level_and_the_yard_is_free() {
 
 /// The camp: riflemen and light tanks; and the same of the patrol and of the later groups.
 const CAMP_RIFLES: usize = 14;
-const CAMP_TANKS: usize = 3;
+const CAMP_TANKS: usize = 2;
 const CAMP: usize = CAMP_RIFLES + CAMP_TANKS;
 const PATROL: (u32, u32) = (4, 1);
-const RAID: (u32, u32) = (4, 2);
+const RAID: (u32, u32) = (5, 1);
 
 /// The rows of the document's teams and starting objects have the numbers above.
 #[test]
@@ -535,13 +553,17 @@ fn the_messages_are_the_documents_word_for_word() {
         .partition(|m| m.starts_with("Objective: "));
     // In the order of the file, which is the order of the document but for MSG_03 (its trigger stands before).
     assert_eq!(said, wanted);
-    assert_eq!(
-        objectives,
-        [
-            "Objective: Establish a base: build a power plant and a barracks.",
-            "Objective: Secure the road junction and hold it against the eastern patrols.",
-        ]
-    );
+    // Objective A, objective B, then the two reminders: A again, and what is still to come.
+    let table = std::fs::read_to_string(assets().join("../content/missions/F1-M01.md")).unwrap();
+    let objective = |id: &str| {
+        let row = table.lines().find(|l| l.starts_with(&format!("| {id} | ")));
+        let text = row.unwrap().split('|').nth(2).unwrap().trim();
+        format!("Objective: {text}")
+    };
+    let (a, b) = (objective("A"), objective("B"));
+    let hold = objective("B, reminder (TR_13)");
+    assert_eq!(objectives, [a.clone(), b, a, hold]);
+    assert!(objectives[2].starts_with(BASE_AGAIN) && objectives[3].starts_with(HOLD));
 }
 
 // --- Played on the shipped data -----------------------------------------------------------------------------
@@ -607,10 +629,33 @@ impl Play {
 
     /// How often a message that starts like this was shown.
     fn heard(&self, start: &str) -> usize {
+        self.when(start).len()
+    }
+
+    /// The ticks a message that starts like this was shown in.
+    fn when(&self, start: &str) -> Vec<u64> {
         self.said
             .iter()
             .filter(|(_, t)| t.starts_with(start))
-            .count()
+            .map(|&(tick, _)| tick)
+            .collect()
+    }
+
+    /// How often a trigger of the mission fired.
+    fn fired(&self, name: &str) -> u32 {
+        let at = self.g.def.triggers.iter().position(|t| t.name == name);
+        self.g.world.trigger_fired(at.unwrap()).unwrap()
+    }
+
+    /// Lets the base be built, and nothing else, up to `tick`.
+    fn build_base_until(&mut self, tick: u64) {
+        let mut builder = self.base();
+        let mut cmds = Vec::new();
+        while self.g.world.tick().0 < tick {
+            cmds.clear();
+            builder.think(&self.g.world, &self.g.defs, &mut cmds);
+            self.step(&cmds);
+        }
     }
 
     fn variable(&self, name: &str) -> i32 {
@@ -650,10 +695,16 @@ const CLEAR: &str = "MIRA: Junction clear.";
 const OVERRUN: &str = "OPERATIONS: Garrison overrun.";
 
 const PATROL_SEEN: &str = "MIRA: Captain, a second patrol";
-const HOLD_THEM: &str = "CAPTAIN ELIAN: Hold them at the junction.";
+const LET_THEM_COME: &str = "CAPTAIN ELIAN: Let them come to us.";
 const MARCHES_ON: &str = "MIRA: The patrol is leaving the junction.";
 const ANOTHER: &str = "MIRA: Another group on the eastern road.";
 const ONE_MORE: &str = "MIRA: The junction is ours for now,";
+/// The two reminders: objective A again, and what the player still waits for.
+const BASE_AGAIN: &str = "Objective: Establish a base:";
+const HOLD: &str = "Objective: Hold until both groups";
+/// A reminder of the base every 3:30, one of the wait every 2:00.
+const BASE_REMINDER: u64 = 4_200;
+const HOLD_REMINDER: u64 = 2_400;
 
 /// A bound far above what the base takes (about 500 ticks) and one above what the whole mission takes (25 minutes).
 const BASE_BOUND: u64 = 3_000;
@@ -666,6 +717,10 @@ const RAID_AGAIN: u64 = 6_000;
 
 /// Triggers that remove the camp a tick or two after the start (at most 16 actions fit in one).
 fn camp_falls() -> String {
+    camp_falls_at(20)
+}
+
+fn camp_falls_at(tick: u64) -> String {
     let names: Vec<String> = (1..=CAMP)
         .map(|i| format!("Destroy(object: \"camp_{i}\")"))
         .collect();
@@ -674,7 +729,7 @@ fn camp_falls() -> String {
         .enumerate()
         .map(|(k, part)| {
             format!(
-                "(name: \"test_camp_falls_{k}\", lifetime: Once, events: [Time(ticks: 20)], actions: [{}]),\n",
+                "(name: \"test_camp_falls_{k}\", lifetime: Once, events: [Time(ticks: {tick})], actions: [{}]),\n",
                 part.join(", ")
             )
         })
@@ -695,7 +750,7 @@ fn the_start_shows_two_messages_the_objective_the_base_and_the_ore() {
     let said: Vec<&str> = p.said.iter().map(|(_, t)| t.as_str()).collect();
     assert_eq!(said.len(), 3, "{said:?}");
     assert!(said[0].starts_with("MIRA: Scouts report"));
-    assert!(said[1].starts_with("CAPTAIN ELIAN: Then we move"));
+    assert!(said[1].starts_with("CAPTAIN ELIAN: Then we build"));
     assert!(said[2].starts_with("Objective: Establish a base"));
     // Fifteen cells from the nearest soldier: the reveal, not sight.
     assert!(p.knows((8, 36)), "the ore is revealed");
@@ -916,7 +971,7 @@ fn an_ordinary_player_wins_after_the_camp_and_both_groups() {
     for (text, times) in [
         (BASE_UP, 1),
         (PATROL_SEEN, 1),
-        (HOLD_THEM, 1),
+        (LET_THEM_COME, 1),
         (CLEAR, 1),
         (POWER_FIRST, 0),
         (OVERRUN, 0),
@@ -941,13 +996,7 @@ fn the_camp_and_the_base_do_not_win_before_both_groups_have_fallen() {
     p.run(400);
     assert_eq!(p.variable("camp_dead"), CAMP as i32);
     assert_eq!(p.verdict(), None, "no base yet");
-    let mut builder = p.base();
-    let mut cmds = Vec::new();
-    while p.g.world.tick().0 < PATROL_COMES + 300 {
-        cmds.clear();
-        builder.think(&p.g.world, &p.g.defs, &mut cmds);
-        p.step(&cmds);
-    }
+    p.build_base_until(PATROL_COMES + 300);
     assert_eq!(p.variable("base_built"), 1);
     assert_eq!(patrol(&p).len(), (PATROL.0 + PATROL.1) as usize);
     assert_eq!((p.verdict(), p.heard(CLEAR)), (None, 0));
@@ -962,6 +1011,130 @@ fn the_camp_and_the_base_do_not_win_before_both_groups_have_fallen() {
     p.step(&[]);
     assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
     assert_eq!((p.heard(BASE_UP), p.heard(CLEAR)), (1, 1));
+}
+
+/// The other order: the group of 10:00 is called at 5:05 and falls while the patrol is still on the road. Camp, base
+/// and that group are done, and it is no win before the patrol has fallen too.
+#[test]
+fn the_patrol_must_fall_too_when_the_later_group_fell_first() {
+    let early = format!(
+        "{}(name: \"test_raid\", lifetime: Once, events: [Time(ticks: {})], \
+         actions: [ForceTrigger(trigger: \"raid_comes\")]),\n",
+        camp_falls(),
+        PATROL_COMES + 100
+    );
+    let mut p = Play::with_triggers(&early);
+    p.build_base_until(PATROL_COMES + 110);
+    falls(&mut p, 1);
+    p.run(20);
+    assert_eq!(patrol(&p).len(), (PATROL.0 + PATROL.1) as usize);
+    assert_eq!(p.variable("camp_dead"), CAMP as i32);
+    let done = ["base_built", "raid_down", "patrol_down"].map(|name| p.variable(name));
+    assert_eq!(done, [1, 1, 0]);
+    assert_eq!((p.verdict(), p.heard(CLEAR)), (None, 0));
+    falls(&mut p, 0);
+    p.step(&[]);
+    assert_eq!((p.verdict(), p.heard(CLEAR)), (Some(Verdict::Won(P0)), 1));
+}
+
+/// A group is announced when it comes, not when it is due: called again while it lives, `raid_comes` fires and nothing
+/// comes and nothing is said; called after it fell, the next one comes with its message.
+#[test]
+fn a_group_that_does_not_come_is_not_announced() {
+    let calls: String = [1_000, 1_400, 1_800]
+        .iter()
+        .map(|tick| {
+            format!(
+                "(name: \"test_raid_{tick}\", lifetime: Once, events: [Time(ticks: {tick})], \
+                 actions: [ForceTrigger(trigger: \"raid_comes\")]),\n"
+            )
+        })
+        .collect();
+    let mut p = Play::with_triggers(&calls);
+    let step_to = |p: &mut Play, tick: u64| p.run(tick - p.g.world.tick().0);
+    step_to(&mut p, 1_100);
+    let first = group(&p, 1);
+    assert_eq!(first.len(), (RAID.0 + RAID.1) as usize);
+    assert_eq!((p.fired("raid_comes"), p.heard(ANOTHER)), (1, 1));
+    step_to(&mut p, 1_500);
+    assert_eq!(group(&p, 1), first, "the same group");
+    assert_eq!((p.fired("raid_comes"), p.heard(ANOTHER)), (2, 1));
+    falls(&mut p, 1);
+    step_to(&mut p, 1_900);
+    assert_eq!(group(&p, 1).len(), first.len());
+    assert_eq!((p.fired("raid_comes"), p.heard(ANOTHER)), (3, 2));
+}
+
+/// The camp taken before 5:00: the player hears at once what he waits for, and again every two minutes until the
+/// group of 10:00 has fallen. The win keeps its own last word.
+#[test]
+fn a_player_who_took_the_camp_early_hears_what_he_waits_for() {
+    const TAKEN: u64 = 3_000;
+    let mut p = Play::with_triggers(&camp_falls_at(TAKEN));
+    p.build_base_until(PATROL_COMES + 300);
+    assert_eq!((p.variable("base_built"), p.heard(BASE_AGAIN)), (1, 1));
+    // The camp dies in the pass of `TAKEN`, is counted and spoken of in the next.
+    let first = TAKEN + 1;
+    assert_eq!(p.when(HOLD), [first, first + HOLD_REMINDER]);
+    falls(&mut p, 0);
+    p.run(RAID_COMES + 1_000 - p.g.world.tick().0);
+    let all: Vec<u64> = (0..5).map(|k| first + k * HOLD_REMINDER).collect();
+    assert_eq!((p.heard(ONE_MORE), p.when(HOLD)), (1, all));
+    falls(&mut p, 1);
+    p.step(&[]);
+    assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
+    assert!(p.said.last().unwrap().1.starts_with(CLEAR), "{:?}", p.said);
+    assert_eq!(p.heard(HOLD), 5);
+}
+
+/// The camp falls last, after the patrol and before 10:00: MSG_11 and the reminder come together, and between
+/// them and the group of 10:00 the player is never left for more than two minutes without a word.
+#[test]
+fn a_player_who_beat_camp_and_patrol_is_not_left_in_silence() {
+    const TAKEN: u64 = 7_000;
+    let mut p = Play::with_triggers(&camp_falls_at(TAKEN));
+    p.build_base_until(PATROL_COMES + 300);
+    falls(&mut p, 0);
+    p.run(TAKEN - p.g.world.tick().0);
+    assert_eq!(
+        (p.heard(ONE_MORE), p.heard(HOLD)),
+        (0, 0),
+        "the camp stands"
+    );
+    p.run(RAID_COMES + 10 - p.g.world.tick().0);
+    let first = TAKEN + 1;
+    assert_eq!(p.when(ONE_MORE), [first]);
+    let all: Vec<u64> = (0..3).map(|k| first + k * HOLD_REMINDER).collect();
+    assert_eq!(p.when(HOLD), all);
+    let after: Vec<u64> = p.said.iter().map(|s| s.0).filter(|&t| t >= first).collect();
+    assert!(
+        after.windows(2).all(|w| w[1] - w[0] <= HOLD_REMINDER),
+        "{after:?}"
+    );
+    assert_eq!(p.when(ANOTHER).len(), 1);
+}
+
+/// Camp and both groups beaten without a base: no win, and objective A comes back every three and a half minutes to
+/// say why. The reminder of the wait stays away: it would not be true. With the base built the mission is won.
+#[test]
+fn a_player_without_a_base_hears_what_is_missing() {
+    let mut p = Play::with_triggers(&camp_falls());
+    p.run(PATROL_COMES + 10 - p.g.world.tick().0);
+    falls(&mut p, 0);
+    p.run(RAID_COMES + 10 - p.g.world.tick().0);
+    falls(&mut p, 1);
+    p.run(3 * BASE_REMINDER + 10 - p.g.world.tick().0);
+    let done = ["base_built", "raid_down", "patrol_down"].map(|name| p.variable(name));
+    assert_eq!((done, p.verdict()), ([0, 1, 1], None));
+    let reminders = p.when(BASE_AGAIN);
+    // The first of them is the opening.
+    assert_eq!(reminders[1..], [1, 2, 3].map(|k| k * BASE_REMINDER));
+    assert_eq!(p.heard(HOLD), 0);
+    p.build_base_until(3 * BASE_REMINDER + BASE_BOUND);
+    assert_eq!(
+        (p.verdict(), p.heard(BASE_AGAIN)),
+        (Some(Verdict::Won(P0)), 4)
+    );
 }
 
 /// Takes the whole living group away.
@@ -1028,7 +1201,7 @@ fn the_patrol_comes_at_five_minutes_holds_the_junction_and_marches_on() {
     p.run(1_300);
     assert_eq!(p.heard(MARCHES_ON), 1);
     assert!(!inside(&p), "on the way to the base");
-    assert_eq!((p.heard(PATROL_SEEN), p.heard(HOLD_THEM)), (1, 1));
+    assert_eq!((p.heard(PATROL_SEEN), p.heard(LET_THEM_COME)), (1, 1));
 }
 
 /// A player who does nothing loses, on the shipped definitions, and to the patrol alone: before the group of 10:00
@@ -1081,14 +1254,19 @@ fn a_player_with_nothing_left_after_the_patrol_is_not_stuck() {
     p.run(RAID_COMES - p.g.world.tick().0);
     assert_eq!((p.variable("patrol_down"), p.verdict()), (1, None));
     assert!(group(&p, 1).is_empty());
+    // The message comes in the tick after the group.
     p.step(&[]);
     let whole = (RAID.0 + RAID.1) as usize;
-    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 1));
+    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 0));
+    p.step(&[]);
+    assert_eq!(p.heard(ANOTHER), 1);
     falls(&mut p, 1);
     p.run(RAID_COMES + RAID_AGAIN - p.g.world.tick().0);
     assert!(group(&p, 1).is_empty());
     p.step(&[]);
-    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 2));
+    assert_eq!((group(&p, 1).len(), p.heard(ANOTHER)), (whole, 1));
+    p.step(&[]);
+    assert_eq!(p.heard(ANOTHER), 2);
     while p.verdict().is_none() && p.g.world.tick().0 < BOUND {
         p.step(&[]);
     }
@@ -1096,20 +1274,46 @@ fn a_player_with_nothing_left_after_the_patrol_is_not_stuck() {
     assert_eq!(p.verdict(), Some(Verdict::Won(P1)));
 }
 
-/// A careless player (everybody runs to the camp alone, no income, nobody at home) gets a decision too.
+/// The rows of the page's table between the ordinary player and the idle one: who wins (the times are measured, not
+/// pinned).
 #[test]
-fn a_careless_player_gets_a_decision() {
+fn a_careless_player_loses() {
     let mut p = Play::shipped();
     let c = play(&mut p, CARELESS, BOUND);
     println!("{}", report("careless", &p, &c));
-    assert!(p.verdict().is_some());
+    assert_eq!(p.verdict(), Some(Verdict::Won(P1)));
 }
 
-/// The whole starting money in riflemen and all of them at the camp at once: the camp falls early, the patrol too,
-/// and what is left of that one group does not beat the group of 10:00. Without that group both of these had won
+#[test]
+fn the_ordinary_plan_without_a_refinery_wins() {
+    let mut p = Play::shipped();
+    let plan = Plan {
+        refinery: false,
+        ..ORDINARY
+    };
+    let c = play(&mut p, plan, BOUND);
+    println!("{}", report("no refinery", &p, &c));
+    assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
+}
+
+#[test]
+fn twenty_early_with_a_refinery_win_after_the_group_of_ten_minutes() {
+    let mut p = Play::shipped();
+    let plan = Plan {
+        patrol_first: false,
+        ..ORDINARY
+    };
+    let c = play(&mut p, plan, BOUND);
+    println!("{}", report("twenty early, refinery", &p, &c));
+    assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
+    assert!(c.raid_down.is_some() && p.g.world.tick().0 > RAID_COMES);
+}
+
+/// The whole starting money in riflemen and all of them at the camp at once: the camp falls early, the patrol too.
+/// Such a player may win, but not before the group of 10:00 came and fell; without that group both of these had won
 /// before 6:00.
 #[test]
-fn one_early_group_does_not_win() {
+fn one_early_group_does_not_win_before_the_group_of_ten_minutes_has_fallen() {
     for size in [20, 27] {
         let mut p = Play::shipped();
         let plan = Plan {
@@ -1123,7 +1327,11 @@ fn one_early_group_does_not_win() {
         let c = play(&mut p, plan, BOUND);
         println!("{}", report(&format!("early {size}"), &p, &c));
         assert!(c.camp_down.is_some_and(|t| t < PATROL_COMES), "{size}");
-        assert_eq!(p.verdict(), Some(Verdict::Won(P1)), "{size}");
+        assert!(c.patrol_down.is_some_and(|t| t < RAID_COMES), "{size}");
+        // `play` stops at the verdict, so nobody had won before this tick.
+        assert!(p.g.world.tick().0 > RAID_COMES, "{size}");
+        assert_eq!(p.verdict(), Some(Verdict::Won(P0)), "{size}");
+        assert_eq!((p.variable("raid_down"), p.fired("raid_comes")), (1, 1));
     }
 }
 
@@ -1161,13 +1369,7 @@ fn the_base_alone_shows_the_junction_and_does_not_win() {
 fn building_nothing_for_three_minutes_gets_one_reminder() {
     let mut p = Play::shipped();
     p.run(3_800);
-    let reminders: Vec<u64> = p
-        .said
-        .iter()
-        .filter(|(_, t)| t.starts_with(POWER_FIRST))
-        .map(|&(tick, _)| tick)
-        .collect();
-    assert_eq!(reminders, [3_600]);
+    assert_eq!(p.when(POWER_FIRST), [3_600]);
     assert_eq!(p.verdict(), None);
 }
 
