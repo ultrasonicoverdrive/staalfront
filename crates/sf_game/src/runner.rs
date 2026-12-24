@@ -5569,7 +5569,7 @@ mod tests {
         let mut light = LightState::embedded(None).unwrap();
         let mut grade = GradeState::embedded();
         grade.choose(light.grade_name());
-        assert_eq!((light.name(), grade.name()), ("day", "bleach"));
+        assert_eq!((light.name(), grade.name()), ("clear_day", "clear_day"));
         let dusk = LightState::embedded(Some("dusk")).unwrap();
         assert!(super::follow_light(&mut light, &mut grade, false, &dusk));
         assert_eq!((light.name(), grade.name()), ("dusk", "dusk"));
@@ -5580,7 +5580,7 @@ mod tests {
         // A pinned grade stays.
         let day = LightState::embedded(None).unwrap();
         assert!(super::follow_light(&mut light, &mut grade, true, &day));
-        assert_eq!((light.name(), grade.name()), ("day", "dusk"));
+        assert_eq!((light.name(), grade.name()), ("clear_day", "dusk"));
     }
 
     #[test]

@@ -41,6 +41,8 @@ struct Globals {
     eye: vec4<f32>,
     surface: vec4<f32>,
     surface2: vec4<f32>,
+    // The sun shadow on the ground (WP11.18a): x strength, y disc radius in texels, z 1 = the ground has its own.
+    shadow2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

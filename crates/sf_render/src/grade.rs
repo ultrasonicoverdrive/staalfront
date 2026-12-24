@@ -8,7 +8,7 @@
 //! are per pixel and separate.
 
 use crate::image::Rgba8;
-use sf_data::grade_look::GradeParams;
+use sf_data::grade_look::{GradeParams, ToneParams};
 
 /// Rec. 709 luminance weights.
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -176,6 +176,40 @@ pub fn grade(look: &GradeParams, rgb_linear: [f32; 3]) -> [f32; 3] {
     v.map(|e| srgb_decode(e.clamp(0.0, 1.0)))
 }
 
+/// The tone curve (WP11.18a): linear light of any brightness to `0.0..1.0`, before the grade.
+///
+/// With `p` the brightest channel, `k` the knee and `d = 1 - k`: a colour with `p <= k` is returned as it is,
+/// bit for bit (at a pre-exposure of 0). Above the knee `p` becomes `p' = k + d * t / (1 + t)` with
+/// `t = (p - k) / d` (the Reinhard shoulder, 1 at infinity), the colour is scaled by `p' / p` and then mixed
+/// towards white by `1 - 1 / (desat * (p - p') + 1)`: the highlight compression and desaturation of the Khronos
+/// PBR Neutral tone mapper, without its black offset. `post.wgsl` has the same formula (`tone_map`).
+pub fn tone_map(tone: &ToneParams, rgb_linear: [f32; 3]) -> [f32; 3] {
+    let gain = tone.pre_exposure.exp2();
+    let c = rgb_linear.map(|v| v.max(0.0) * gain);
+    let p = c[0].max(c[1]).max(c[2]);
+    if p <= tone.knee {
+        return c;
+    }
+    let d = 1.0 - tone.knee;
+    let t = (p - tone.knee) / d;
+    let q = tone.knee + d * t / (1.0 + t);
+    let pale = 1.0 - 1.0 / (tone.desat * (p - q) + 1.0);
+    c.map(|v| {
+        let v = v * (q / p);
+        v + (q - v) * pale
+    })
+}
+
+/// Linear scene light of any brightness as the look shows it (linear, `0.0..=1.0`): the tone curve when the look
+/// has one, then [`grade`]. What `post.wgsl` does to a pixel, without the vignette and the grain.
+pub fn display(look: &GradeParams, rgb_linear: [f32; 3]) -> [f32; 3] {
+    match &look.tone {
+        Some(tone) => grade(look, tone_map(tone, rgb_linear)),
+        // Light over 1 is cut off per channel before the LUT.
+        None => grade(look, rgb_linear.map(|v| v.min(1.0))),
+    }
+}
+
 /// The vignette factor for a picture position `uv` (`0..1` both ways): multiply the linear colour
 /// by it. 1 up to `vignette_start` (0 in the middle, 1 at the corner), then falling to
 /// `1 - vignette` at the corner.
@@ -209,7 +243,7 @@ pub fn grain(look: &GradeParams, pixel: [u32; 2], frame_seed: u32) -> f32 {
     look.grain * (a + b - 1.0)
 }
 
-/// Grades a whole 8-bit picture: [`grade`], then [`vignette`] on the linear colour, then
+/// Grades a whole 8-bit picture: [`display`], then [`vignette`] on the linear colour, then
 /// [`grain`] on the encoded one. Alpha is kept.
 pub fn grade_image(look: &GradeParams, image: &Rgba8, frame_seed: u32) -> Rgba8 {
     let mut out = image.pixels.clone();
@@ -227,7 +261,7 @@ pub fn grade_image(look: &GradeParams, image: &Rgba8, frame_seed: u32) -> Rgba8 
                 [(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32],
             );
             let g = grain(look, [x, y], frame_seed);
-            let graded = grade(look, lin);
+            let graded = display(look, lin);
             for k in 0..3 {
                 out[i + k] = to_byte(srgb_encode(graded[k] * vig) + g);
             }
@@ -286,6 +320,89 @@ mod tests {
             }
         }
         assert!(worst <= 1, "worst error {worst}/255");
+    }
+
+    const TONE: ToneParams = ToneParams {
+        pre_exposure: 0.0,
+        knee: 0.76,
+        desat: 0.15,
+    };
+
+    #[test]
+    fn the_tone_curve_is_the_identity_up_to_the_knee_bit_for_bit() {
+        for c in [
+            [0.0, 0.0, 0.0],
+            [0.1, 0.5, 0.3],
+            [0.76, 0.2, 0.0],
+            [0.0, 0.759_999_9, 0.76],
+        ] {
+            assert_eq!(tone_map(&TONE, c), c);
+        }
+        // And it leaves the knee without a step.
+        let just_over = tone_map(&TONE, [0.7601, 0.2, 0.0]);
+        assert!((just_over[0] - 0.7601).abs() < 1e-4, "{just_over:?}");
+        assert!(just_over[0] < 0.7601 && just_over[0] > 0.76);
+    }
+
+    #[test]
+    fn the_tone_curve_keeps_the_bright_apart_and_never_reaches_white() {
+        let at = |v: f32| tone_map(&TONE, [v; 3])[0];
+        // 1 - d^2 / (p + d - k): the numbers of the formula.
+        for (p, want) in [(1.0, 0.880), (2.0, 0.961), (4.0, 0.9834), (8.0, 0.9923)] {
+            assert!((at(p) - want).abs() < 1e-3, "{p}: {}", at(p));
+        }
+        let mut last = 0.0;
+        for i in 0..=6400 {
+            let v = at(i as f32 * 0.01);
+            assert!(v >= last && v < 1.0, "{i}: {v} after {last}");
+            last = v;
+        }
+        // The pre-exposure comes before the curve: one stop up is the curve of twice the light.
+        let up = ToneParams {
+            pre_exposure: 1.0,
+            ..TONE
+        };
+        assert_eq!(
+            tone_map(&up, [1.0, 0.5, 0.25]),
+            tone_map(&TONE, [2.0, 1.0, 0.5])
+        );
+    }
+
+    #[test]
+    fn a_hot_flame_keeps_its_hue_and_pales_as_it_gets_brighter() {
+        let hue = [1.0_f32, 0.4, 0.08];
+        let mut last = 0.0;
+        for gain in [1.0_f32, 2.0, 4.0, 8.0, 16.0] {
+            let c = tone_map(&TONE, hue.map(|v| v * gain));
+            assert!(c[0] > c[1] && c[1] > c[2], "{gain}: {c:?}");
+            // Paler: the weakest channel over the strongest grows.
+            assert!(c[2] / c[0] > last + 0.01, "{gain}: {c:?}");
+            last = c[2] / c[0];
+        }
+        let flame = tone_map(&TONE, [4.0, 1.6, 0.32]);
+        for (got, want) in flame.iter().zip([0.983, 0.581, 0.363]) {
+            assert!((got - want).abs() < 5e-3, "{flame:?}");
+        }
+    }
+
+    #[test]
+    fn a_look_without_a_tone_curve_cuts_light_over_one_off() {
+        for (name, look) in presets() {
+            let hot = [4.0, 1.6, 0.32];
+            if look.tone.is_none() {
+                assert_eq!(
+                    display(&look, hot),
+                    grade(&look, [1.0, 1.0, 0.32]),
+                    "{name}"
+                );
+            } else {
+                assert_eq!(
+                    display(&look, hot),
+                    grade(&look, tone_map(&TONE, hot)),
+                    "{name}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -379,7 +496,9 @@ mod tests {
             }
             let (hg, sg, _) = hsv8(green);
             let (hg2, sg2, _) = rgb_to_hsv(run8(&look, green));
-            assert!(sg2 < sg * 0.75, "{name}: green saturation {sg} -> {sg2}");
+            // The looks of WP11.18a keep more of the green (their depth comes from the light, not from grey).
+            let at_most = if look.tone.is_some() { 0.9 } else { 0.75 };
+            assert!(sg2 < sg * at_most, "{name}: green saturation {sg} -> {sg2}");
             let moved = hue_diff(hg2, hg);
             assert!(
                 (-30.0..=-2.0).contains(&moved),

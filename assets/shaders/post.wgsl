@@ -8,7 +8,9 @@
 //      tone are all inside it),
 //   3. decode it, multiply by the vignette (linear light),
 //   4. encode and add the grain (encoded units),
-// and writes the result as linear light: the target is an sRGB format, which encodes it again.
+// Mode 2 (WP11.18a) does the same after a tone curve on the linear scene colour (`tone_map`, the formula of
+// `sf_render::grade::tone_map`), so light over 1 rolls off to white instead of being cut off by step 1.
+// Every mode writes the result as linear light: the target is an sRGB format, which encodes it again.
 // The vignette and grain are the same formulas and the same integer hash as `vignette` and `grain`
 // in crates/sf_render/src/grade.rs (a test compares them).
 
@@ -18,12 +20,14 @@ struct Post {
     grain: f32,
     seed: u32,
     size: vec2<f32>,
-    // 0 = copy, 1 = graded.
+    // 0 = copy, 1 = graded, 2 = tone curve and graded.
     mode: u32,
     // Number of LUT nodes per axis, as a float.
     lut_size: f32,
     // The bloom (WP11.11l): its strength in x (0 = nothing is added and the bloom texture is not read), 0 in the rest.
     bloom: vec4<f32>,
+    // The tone curve of mode 2: the gain in front of it, the knee, the desaturation, 0.
+    tone: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -55,6 +59,23 @@ fn srgb_decode(v: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// The tone curve (WP11.18a): the brightest channel p is left alone up to the knee k; above it p becomes
+// k + d * t / (1 + t) with d = 1 - k and t = (p - k) / d, the colour keeps its ratios and pales with the light it
+// lost. The same formula as `grade::tone_map` (a test compares the picture).
+fn tone_map(light: vec3<f32>) -> vec3<f32> {
+    let c = max(light, vec3<f32>(0.0)) * post.tone.x;
+    let p = max(c.r, max(c.g, c.b));
+    let k = post.tone.y;
+    if p <= k {
+        return c;
+    }
+    let d = 1.0 - k;
+    let t = (p - k) / d;
+    let q = k + d * t / (1.0 + t);
+    let pale = 1.0 - 1.0 / (post.tone.z * (p - q) + 1.0);
+    return mix(c * (q / p), vec3<f32>(q), pale);
+}
+
 fn hash32(v: u32) -> u32 {
     var x = v;
     x = x ^ (x >> 16u);
@@ -84,6 +105,9 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     }
     if post.mode == 0u {
         return vec4<f32>(scene, 1.0);
+    }
+    if post.mode == 2u {
+        scene = tone_map(scene);
     }
     // Node i of the LUT is the input i / (n - 1); the texel centre is half a texel in.
     let n = post.lut_size;

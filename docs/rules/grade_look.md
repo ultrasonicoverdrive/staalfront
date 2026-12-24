@@ -1,7 +1,7 @@
 # The colour grade (WP11.11a-0)
 
 A pure function, `sf_render::grade::grade(look, rgb_linear) -> rgb_linear`, with its numbers in
-`assets/config/grade_look.ron` (`sf_data::grade_look`, four named presets, every number range-checked
+`assets/config/grade_look.ron` (`sf_data::grade_look`, seven named presets, every number range-checked
 on load: a bad value is refused with the preset and field named). No GPU, no window, no clock: the
 later package 11.11a bakes this same function into a 3D LUT. Presentation only; no checksum, no
 golden and no scenario depends on it. This package draws nothing in the game: it only feeds the dev
@@ -31,9 +31,26 @@ and `grain(look, pixel, frame_seed)` (triangular noise within `+-grain`, added t
 seeded integer hash of x, y and the seed, never a clock) are per pixel and come last in
 `grade_image`.
 
+## The tone curve (WP11.18a)
+
+`tone: Some((pre_exposure, knee, desat))` puts a curve in front of the steps above, on the linear light of the scene after the bloom:
+`grade::display(look, light) = grade(look, tone_map(light))`. With `p` the brightest channel, `k` the knee and `d = 1 - k`:
+
+* `p <= k`: unchanged, bit for bit (at a pre-exposure of 0).
+* above: `t = (p - k) / d`, `p' = k + d t / (1 + t)`; the colour is scaled by `p' / p` and mixed towards white by
+  `1 - 1 / (desat (p - p') + 1)`.
+
+So a lit wall and a flame keep their hue and never reach white, where the older looks cut each channel off at 1. The form is that of the
+Khronos PBR Neutral tone mapper, written from its formula, without its toe. Shipped: knee 0.76, desat 0.15, pre-exposure 0 in `clear_day`, `low_dusk`
+and `grey_day`. A look without `tone` clamps as before and runs the same shader mode as before (`post.mode` 1; the curve is mode 2).
+
+Tests: `the_tone_curve_is_the_identity_up_to_the_knee_bit_for_bit`, `the_tone_curve_keeps_the_bright_apart_and_never_reaches_white`,
+`a_hot_flame_keeps_its_hue_and_pales_as_it_gets_brighter`; on the GPU `display` against the picture up to light 8.0 (at most 2/255) and the golden
+`tone_clear_day_320.png`.
+
 ## Presets
 
-`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). The three looks were re-tuned in
+`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). The three older looks (`bleach`, `overcast`, `dusk`; those of WP11.18a are below) were re-tuned in
 WP11.11b because the first numbers (bleach: saturation 0.75, bleach 0.4, slope 1.2) broke the readability
 limits (176 of 3060 cases): `bleach` now has global saturation 0.9, bleach 0.2, slope 1.1 (white point 1.18)
 and a greens band of -5 degrees and x0.75 (softer, so that the LUT stays within 2/255); `overcast`:
@@ -43,6 +60,19 @@ a good part of the separation between units and ground; the grade alone does not
 the tints of `dusk` are unchanged. The price is a milder decolourisation: the mean grass saturation (HSV, as
 the readability test measures it with the light) is 0.684 neutral, 0.573 `day`/`bleach`, 0.538 `overcast`,
 0.579 `dusk` (11.11a `bleach`: 0.446, which was unreadable).
+
+The looks of WP11.18a (`clear_day`, `low_dusk`, `grey_day`) have a tone curve and less or no bleach. In `clear_day` the greens band is centred
+on 95, so that the grass (hue 73) lies in its full-strength core. `grey_day` has its centre at 105, saturation x0.75, bleach 0.15 and the curve of
+`overcast`: its grass in the game's picture (map m1) is (84, 94, 52), HSV saturation 0.45, against (83, 93, 53), 0.43, in `overcast` (first round of
+WP11.18a: (80, 93, 43), 0.54). With the centre at 95, or with `overcast`'s own numbers, bodies fall under the readability limit of 12 at the
+occlusion's floor (11.0 and 11.6). `saturation_drops_in_every_graded_picture`
+(`tools/sf_look_preview`) holds every look to less than 0.9 of the plain grass saturation of 0.681: `clear_day` 0.545, `low_dusk` 0.592,
+`grey_day` 0.584 (was 0.654).
+
+**Open: the navy shade of `low_dusk`.** Rock turned away from the low sun is (52, 62, 87). Two skies with less blue at the same brightness were
+tried: (0.16, 0.172, 0.20) gives (58, 63, 72), a slate grey, but under the occlusion's floor the blue stripe on water falls to 28.3 (limit 30) and a
+close share on grass rises to 0.53 (limit 0.5); (0.145, 0.171, 0.255) still misses the close share. Less blue in `shadow_tint` breaks the 0.9 above
+(0.91 at (-0.02, 0, 0.035)). So the look is unchanged; no mission uses it.
 
 ## Guarantees (tests in `sf_render::grade`)
 
@@ -67,7 +97,7 @@ same bytes on two runs.
 ## In the engine (WP11.11a)
 
 Every game frame goes through the grade of the preset named by `active` in `grade_look.ron`
-(shipped: `bleach`; change that one word, or press "next" in the F1 panel's "View" section, or start
+(shipped: `clear_day` since WP11.18a; change that one word, or press "next" in the F1 panel's "View" section, or start
 the game with `--grade NAME`). The HUD (`sf_ui`), the egui panels, the strategic icons, selection
 rings and health bars are drawn after the grade and are not graded. Frame structure:
 `docs/architecture.md` section 20.
@@ -83,7 +113,7 @@ rings and health bars are drawn after the grade and are not graded. Frame struct
 
 The LUT stores the encoded result as `Rgba16Float` (hand-converted half floats, no dependency). It is baked
 when the look changes (a switch of preset, a reload of the file), never per frame; the neutral look bakes
-nothing and the shader copies. Colours of the scene above 1.0 are clamped before the lookup: the HDR target
+nothing and the shader copies. Colours of the scene above 1.0 are clamped before the lookup (a look with a tone curve rolls them off first): the HDR target
 is there so that blending and the particles work in float, not for highlights above white; the exposure and
 shoulder of the CPU function act on 0..1 as they were tuned.
 
@@ -106,10 +136,13 @@ are the same bytes with the grade on and off; a resize makes the HDR target agai
 
 ### Known limits
 
-* Highlights above 1.0 are clamped, see above.
+* Highlights above 1.0 are clamped in the looks without a tone curve, see above.
 * Particles are graded with the world; icons are drawn over them (see the architecture note).
 * The LUT error reaches exactly 2/255 on some colours of `bleach`, `overcast` and `dusk` (measured, the
   limit of the test), so there is no margin; a finer LUT was not tried. With the first WP11.11b numbers
   (greens band -10 degrees, x0.55) it was 3/255 at a saturated light green, which is why the band is softer.
+* The looks of WP11.18a, on 1.9 million random colours with a copy of the grade and the table outside the repository: worst error 2.2/255
+  (`clear_day`), 2.7 (`low_dusk`), 2.0 (`grey_day`). The test's grid stays within 2. An overall saturation over 1 makes a kink the table cannot follow
+  (16.8 at 1.12).
 * The hot reload of `grade_look.ron` (debug builds, routed through `sf_game::look_reload`; see `docs/rules/hot_reload.md`)
   re-reads the presets, and the preset in force stays if the new file has it.

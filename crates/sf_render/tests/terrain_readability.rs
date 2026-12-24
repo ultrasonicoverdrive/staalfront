@@ -121,8 +121,10 @@ fn pitches() -> [f64; 2] {
 /// Unit headings the body is averaged over (a unit turns; the light and the camera do not).
 const HEADINGS: usize = 8;
 
+/// Linear light to sRGB. Light over 1 keeps its value (the same curve carried on, WP11.18a): the grade cuts it off or
+/// rolls it off (`graded`), not the light.
 fn lin_to_srgb(l: f64) -> f64 {
-    let l = l.clamp(0.0, 1.0);
+    let l = l.max(0.0);
     if l <= 0.003_130_8 {
         12.92 * l
     } else {
@@ -173,7 +175,7 @@ fn lit_factor(light: &Lighting, normal: [f64; 3]) -> [f64; 3] {
         .map(f64::from)
 }
 
-/// Linear colour times light, to sRGB 0..1.
+/// Linear colour times light, to sRGB (0..1, more for light over 1).
 fn shown(light: &Lighting, linear: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
     let f = lit_factor(light, normal);
     [
@@ -770,7 +772,7 @@ fn render_srgb8(light: &Lighting, c: [u8; 3]) -> [f64; 3] {
 //
 // The measurement is the one above on the colours `shown` and `ground` give, with the light of a
 // preset of `light_look.ron` (hemisphere ambient, sun, muted team colour: `Lighting::from_params`, the
-// code the game uses) and each colour then passed through `sf_render::grade::grade` with the grade
+// code the game uses) and each colour then passed through `sf_render::grade::display` (the tone curve where the grade has one, then `grade`) with the grade
 // that preset names (the function the GPU LUT is baked from; `the_gpu_lut_matches_the_cpu_grade_
 // within_two_levels...` in `grade_gpu.rs` holds the GPU to it within 2/255). The vignette (at most
 // 15 % darker at the very corner) and the grain (plus or minus 2.5 % of the range, zero on average)
@@ -782,13 +784,13 @@ fn render_srgb8(light: &Lighting, c: [u8; 3]) -> [f64; 3] {
 /// A rendered colour (sRGB 0..1) after the grade.
 fn graded(
     look: &GradeParams,
-    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    cache: &mut std::collections::HashMap<[u16; 3], [f64; 3]>,
     c: [f64; 3],
 ) -> [f64; 3] {
-    let key = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let key = c.map(|v| (v.max(0.0) * 255.0).round() as u16);
     *cache.entry(key).or_insert_with(|| {
-        let lin = key.map(sf_render::grade::srgb8_to_linear);
-        sf_render::grade::grade(look, lin).map(|v| f64::from(sf_render::grade::srgb_encode(v)))
+        let lin = key.map(|v| srgb_to_lin(f64::from(v) / 255.0) as f32);
+        sf_render::grade::display(look, lin).map(|v| f64::from(sf_render::grade::srgb_encode(v)))
     })
 }
 
@@ -862,7 +864,7 @@ impl Haze {
     fn over_by(&self, c: [f64; 3], amount: f64) -> [f64; 3] {
         let mut out = [0.0; 3];
         for i in 0..3 {
-            let lin = srgb_to_lin(c[i].clamp(0.0, 1.0));
+            let lin = srgb_to_lin(c[i].max(0.0));
             out[i] = lin_to_srgb(lin * (1.0 - amount) + self.colour[i] * amount + self.add);
         }
         out
@@ -870,10 +872,21 @@ impl Haze {
 }
 
 fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>) -> GradedMargins {
+    graded_margins_of(light, light, look, haze)
+}
+
+/// The measurement with a light on the units and one on the ground (WP11.18a: in a cast shadow the ground keeps less of
+/// the sun than what stands on it).
+fn graded_margins_of(
+    light: &Lighting,
+    ground: &Lighting,
+    look: &GradeParams,
+    haze: Option<Haze>,
+) -> GradedMargins {
     let mut cache = std::collections::HashMap::new();
     let hz = |c: [f64; 3]| haze.map_or(c, |h| h.over(c));
     let hz_unit = |c: [f64; 3]| haze.map_or(c, |h| h.over_unit(c));
-    let terrains: Vec<(String, [f64; 3])> = terrains(light)
+    let terrains: Vec<(String, [f64; 3])> = terrains(ground)
         .into_iter()
         .map(|(name, px)| {
             let g: Vec<[f64; 3]> = px
@@ -1038,6 +1051,14 @@ fn graded_readability_report() {
     }
 }
 
+/// WP11.18a: the HSV saturation of the graded grass in the looks of 2026, pinned. They take their mood from the light
+/// and not from grey, so the rule that a look mutes the grass to 85 % of the neutral one is for the older looks only.
+const GRASS_SATURATION: [(&str, f64); 3] = [
+    ("clear_day", 0.556),
+    ("low_dusk", 0.644),
+    ("grey_day", 0.553),
+];
+
 /// WP11.11b: the three limits of the ungraded test (body mean dE 12, close share 0.5, team stripe dE
 /// 30) hold for every shipped light preset together with the grade it names and the team colour as
 /// that light mutes it, against every terrain, every unit model and level of detail: no case under a
@@ -1049,7 +1070,18 @@ fn graded_readability_report() {
 fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     let pairs = shipped_pairs();
     let names: Vec<&str> = pairs.iter().map(|p| p.0.as_str()).collect();
-    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
+    assert_eq!(
+        names,
+        [
+            "neutral",
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day"
+        ]
+    );
     let mut neutral_grass = 0.0;
     for (name, light, look) in &pairs {
         let m = graded_margins(light, look);
@@ -1064,6 +1096,12 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
         assert!(m.stripe_de >= MIN_STRIPE_DE, "{name}");
         if name == "neutral" {
             neutral_grass = m.grass.1;
+        } else if let Some((_, want)) = GRASS_SATURATION.iter().find(|(n, _)| n == name) {
+            assert!(
+                (m.grass.1 - want).abs() < 0.02,
+                "{name}: grass saturation {:.3}, pinned {want}",
+                m.grass.1
+            );
         } else {
             assert!(
                 m.grass.1 <= 0.85 * neutral_grass,
@@ -1121,7 +1159,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
     // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
     // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
-    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65). No line of a ground the game draws by default moved.
+    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65), `low_dusk` 17 -> 20 (11.40). No line of a ground the game draws by default moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
@@ -1163,6 +1201,40 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
+        // WP11.18a: the ground keeps 0.28 of the sun and a unit 0.34. 85 + 3 + 10 cases against 73 + 4 + 11 in `day`: drab
+        // men and hulls on dark ground, and the two colour-blind stripes of `day`. The grass is as muted as in `day`.
+        ("clear_day", "body mean on bridge_photo", 33),
+        ("clear_day", "body mean on grass", 8),
+        ("clear_day", "body mean on grass_photo", 8),
+        // All Meridian infantry in the shade on empty ore ground: rifleman 6 (worst dE 8.90), engineer 6, rocket trooper 5,
+        // sniper 4, scout 2. `day` has 9: rifleman 6 (9.02), rocket trooper 2, engineer 1.
+        ("clear_day", "body mean on ore0_tile", 23),
+        ("clear_day", "body mean on water", 13),
+        ("clear_day", "close share on grass", 1),
+        ("clear_day", "close share on grass_photo", 1),
+        ("clear_day", "close share on ore0_tile", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore0", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
+        ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
+        ("clear_day", "stripe [204, 121, 167] on rock", 1),
+        ("clear_day", "stripe [204, 121, 167] on rock_photo", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore2_tile", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3_photo", 1),
+        ("clear_day", "stripe [213, 94, 0] on ore3_tile", 1),
+        // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
+        // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
+        ("low_dusk", "body mean on bridge_photo", 20),
+        ("low_dusk", "body mean on ore0_tile", 2),
+        ("low_dusk", "body mean on water", 1),
+        ("low_dusk", "close share on grass", 1),
+        ("low_dusk", "close share on grass_photo", 1),
+        ("low_dusk", "stripe [0, 114, 178] on water", 1),
+        // Under the muted grass the engineer comes just below the limit in the shade (11.90); in the sun every body keeps 14.0.
+        ("grey_day", "body mean on grass", 1),
+        ("grey_day", "body mean on grass_photo", 1),
+        ("grey_day", "body mean on ore0_tile", 9),
     ];
     let look = LightLook::embedded();
     let mut found = Vec::new();
@@ -1170,11 +1242,13 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         let preset = look.preset(&name).unwrap();
         let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
         let shade = sun.in_full_shadow(&light);
+        // WP11.18a: the ground has a shadow of its own in the newer looks; in the older ones it is the same.
+        let ground = sun.ground_in_full_shadow(&light);
         assert!(
             shade.color.max_element() < light.color.max_element(),
             "{name}"
         );
-        let m = graded_margins(&shade, &grade);
+        let m = graded_margins_of(&shade, &ground, &grade, None);
         print_margins(&format!("{name}/shade"), &m);
         assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
         for ((file, case), (n, worst)) in &m.failing_files {
@@ -1189,6 +1263,155 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
         .collect();
     assert_eq!(found, want, "the cases under a limit in shadow changed");
+}
+
+/// A probe for WP11.18a: the margins in the sun and under the occlusion's floor and the misses in a structure's shadow for
+/// other numbers, without a rebuild. `SF_SHADE_PROBE="low_dusk:0.60,0.70;clear_day:0.66,0.78,-8,0.7,0.95"`: the light, the
+/// shadow strength on units and on the ground, and (optional) the greens' hue shift, their saturation and the global
+/// saturation, then the toe and the slope, then the exposure, the greens' centre and the bleach; `SF_SHADE_ONLY=1` leaves the first two out. Prints the body, close-share and stripe cases and those on other grounds than the photo tiles. Run by hand.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_the_shade() {
+    let Ok(spec) = std::env::var("SF_SHADE_PROBE") else {
+        return;
+    };
+    let look = LightLook::embedded();
+    for case in spec.split(';') {
+        let (name, v) = case.split_once(':').unwrap();
+        let v: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        let (_, light, mut grade) = shipped_pairs()
+            .into_iter()
+            .find(|p| p.0 == name)
+            .expect("a light");
+        let mut sun = sf_render::sun_shadow::SunShadow::from_params(
+            &look.preset(name).unwrap().shadow,
+            &look.shadow_map,
+        );
+        sun.strength = v[0];
+        if let Some(g) = &mut sun.ground {
+            g.strength = v[1];
+        }
+        if let [_, _, shift, green, all, ..] = v[..] {
+            grade.green_hue_shift = shift;
+            grade.green_saturation = green;
+            grade.saturation = all;
+        }
+        if let [_, _, _, _, _, toe, slope, ..] = v[..] {
+            (grade.toe, grade.slope) = (toe, slope);
+        }
+        if let [.., exposure, centre, bleach] = v[..]
+            && v.len() == 10
+        {
+            (grade.exposure, grade.green_centre, grade.bleach) = (exposure, centre, bleach);
+        }
+        let ao = dimmed(&light, AO_MEAN_FLOOR);
+        for (tag, unit, ground) in [
+            ("sun", light, light),
+            ("ao 0.85", ao, ao),
+            (
+                "shade",
+                sun.in_full_shadow(&light),
+                sun.ground_in_full_shadow(&light),
+            ),
+        ] {
+            if tag != "shade" && std::env::var_os("SF_SHADE_ONLY").is_some() {
+                continue;
+            }
+            let m = graded_margins_of(&unit, &ground, &grade, None);
+            let count = |start: &str, photo: bool| -> usize {
+                m.failing
+                    .iter()
+                    .filter(|(k, _)| k.starts_with(start) && (photo || !k.ends_with("_photo")))
+                    .map(|(_, n)| n)
+                    .sum()
+            };
+            let [all, own] =
+                [true, false].map(|p| ["body", "close", "stripe"].map(|k| count(k, p)));
+            println!(
+                "{case} {tag}: misses {all:?}, without the photo tiles {own:?}; body {:.2}, close {:.2}, stripe {:.1}; grass {:?} {:.3}",
+                m.body_de, m.close_share, m.stripe_de, m.grass.0, m.grass.1
+            );
+            if !m.failing.is_empty() {
+                println!("    {:?}", m.failing);
+            }
+        }
+    }
+}
+
+/// WP11.18a: the low dusk is not the clear day with a yellow cast: the sunlit road and the sunlit rock differ by at
+/// least 9 dE between the two pictures.
+#[test]
+fn the_sunlit_road_and_rock_of_the_low_dusk_are_not_those_of_the_clear_day() {
+    let pairs = shipped_pairs();
+    let ground = |light: &str, ground: &str| {
+        let (_, light, look) = pairs.iter().find(|p| p.0 == light).unwrap();
+        let mut cache = std::collections::HashMap::new();
+        let (_, px) = terrains(light)
+            .into_iter()
+            .find(|(n, _)| n == ground)
+            .unwrap();
+        let px: Vec<[f64; 3]> = px
+            .iter()
+            .step_by(4)
+            .map(|p| graded(look, &mut cache, *p))
+            .collect();
+        mean_px(&px)
+    };
+    for name in ["road", "rock"] {
+        let d = de(ground("clear_day", name), ground("low_dusk", name));
+        println!("sunlit {name}: clear_day against low_dusk dE {d:.1}");
+        assert!(d >= 9.0, "{name}: dE {d:.1}");
+    }
+}
+
+/// The lowest thresholds of the scene bloom the ground and the units leave room for (WP11.18a). No shipped light uses the
+/// scene bloom yet; a light that turns it on must stay at or above these.
+const SCENE_BLOOM_FLOOR: [(&str, f32); 2] = [("clear_day", 1.6), ("low_dusk", 2.2)];
+
+/// WP11.18a: the bloom of the scene's own light is for glints and pale walls: no texel of the level ground and no face of
+/// a unit in the full sun reaches the threshold of a light. The halo rule of "no limit within 128 px of a glow" then never
+/// excuses a unit. The plan's 1.3 for the dusk fails here: the sunlit side of a rifleman reaches 2.12. The photo tiles of
+/// the dev switch `--terrain-photo` are left out: under 0.1 % of the texels of their ore, the edges of crystals, reach 3.0.
+#[test]
+fn no_ground_and_no_body_reaches_the_threshold_of_the_scene_bloom() {
+    let look = LightLook::embedded();
+    let top = |c: &[f64; 3]| c.iter().map(|v| srgb_to_lin(*v)).fold(0.0, f64::max);
+    for (name, light, _) in shipped_pairs() {
+        let scene = look.preset(&name).unwrap().bloom.scene;
+        let floor = SCENE_BLOOM_FLOOR.iter().find(|(n, _)| *n == name);
+        let limit = match (scene.share > 0.0, floor) {
+            (true, _) => f64::from(scene.threshold),
+            (false, Some((_, t))) => f64::from(*t),
+            (false, None) => continue,
+        };
+        let mut worst = (0.0, String::new());
+        for (ground, px) in terrains(&light) {
+            if ground.ends_with("_photo") {
+                continue;
+            }
+            let m = px.iter().map(top).fold(0.0, f64::max);
+            if m > worst.0 {
+                worst = (m, ground);
+            }
+        }
+        for file in units() {
+            let model = load(&file);
+            for f in pitches()
+                .into_iter()
+                .flat_map(|p| body(&light, model, 0, p))
+            {
+                let m = top(&f.colour);
+                if m > worst.0 {
+                    worst = (m, file.clone());
+                }
+            }
+        }
+        println!(
+            "{name}: the brightest ground or body is {:.3} ({}), threshold {limit}",
+            worst.0, worst.1
+        );
+        assert!(worst.0 < limit, "{name}: {worst:?} against {limit}");
+    }
 }
 
 /// Join J3c: the gunboat's smallest body dE on every ground in every shipped light, plain and at the occlusion mean,
@@ -1350,7 +1573,11 @@ const AO_MEASURED_MEAN: f32 = 0.966;
 /// The haze at the top corner of the screen of the game camera at `zoom`: its amount (the CPU copy
 /// `sf_render::haze::amount`, ground at height 0) and the distance in focus distances.
 /// `size` is the screen in pixels (the game's 16:9 is 1920 x 1080, 21:9 is 2560 x 1080).
-fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
+fn top_corner_haze_at(
+    haze: &sf_data::haze_look::HazeLook,
+    zoom: f64,
+    size: (u32, u32),
+) -> (f32, f32) {
     let cfg = sf_render::zoom::CameraSettings::embedded()
         .camera_config(sf_render::glam::DVec2::new(256.0, 256.0));
     let mut cam = sf_render::Camera::new(cfg, size.0, size.1);
@@ -1368,7 +1595,7 @@ fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
         let t = (ground_y - eye.y) / dir.y;
         let d = if t > 0.0 { t } else { 1.0e6 };
         let focus = cam.distance() as f32;
-        let a = sf_render::haze::amount(&sf_data::haze_look::HazeLook::embedded(), d, focus, 0.0);
+        let a = sf_render::haze::amount(haze, d, focus, 0.0);
         if a > worst.0 {
             worst = (a, d / focus);
         }
@@ -1376,7 +1603,8 @@ fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
     worst
 }
 
-/// The worst haze over the game camera's zooms (the nearest, the two the readability test stands for).
+/// The worst haze over the game camera's zooms (the nearest, the two the readability test stands for) with the fixed
+/// test look (WP11.18b), not the shipped one: the amounts the limits and the tiers are held at.
 fn worst_screen_haze() -> (f32, f32) {
     worst_screen_haze_at((1920, 1080))
 }
@@ -1384,7 +1612,7 @@ fn worst_screen_haze() -> (f32, f32) {
 fn worst_screen_haze_at(size: (u32, u32)) -> (f32, f32) {
     [0.0, 0.12, 0.30]
         .into_iter()
-        .map(|z| top_corner_haze_at(z, size))
+        .map(|z| top_corner_haze_at(&sf_data::haze_look::HazeLook::test_look(), z, size))
         .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a })
 }
 
@@ -1467,7 +1695,8 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
 
 /// Every shipped light with its grade keeps the three limits (unchanged: body dE 12, close share 0.5, stripe dE 30) on
 /// a 16:9 screen (1920 x 1080) where the haze is worst, alone, under the occlusion's measured mean and under its
-/// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The screen's haze there is
+/// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The haze there, of the fixed
+/// test look (WP11.18b: the shipped one is 0 on every screen of the game, a unit under a low camera takes any), is
 /// pinned: 0.2561 at 2.235 focus distances (the top corner of the nearest zoom), so the haze really is on the units'
 /// part of the screen. With the shipped `clear_strength` 1.0 and `share` 0.0 the unit and its ground are evaluated
 /// at haze 0 (hence the name): the haze colours, `near` and `far` cannot fail this test, only the pin above. The
@@ -1482,6 +1711,32 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0() {
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
+/// WP11.18b: on every screen of the game the shipped haze is exactly 0, so the far ground is the ground without haze
+/// (`every_shipped_light_with_its_grade_keeps_the_three_limits`). The farthest level ground, at the nearest zoom, is
+/// 2.235 focus distances away at 16:9, 2.495 at 21:9 and 3.12 at 32:9; the shipped haze starts at 3.2.
+#[test]
+fn the_shipped_haze_is_0_on_every_screen_of_the_game() {
+    let shipped = sf_data::haze_look::HazeLook::embedded();
+    let near = sf_data::haze_look::HazeLook::test_look();
+    for (size, farthest) in [
+        ((1920, 1080), 2.235),
+        ((2560, 1080), 2.495),
+        ((3840, 1080), 3.12),
+    ] {
+        for zoom in [0.0, 0.12, 0.30, 0.50, 1.0] {
+            let (_, u) = top_corner_haze_at(&near, zoom, size);
+            assert!(u < farthest + 5e-3, "{size:?} zoom {zoom}: {u}");
+            assert_eq!(
+                top_corner_haze_at(&shipped, zoom, size).0,
+                0.0,
+                "{size:?} {zoom}"
+            );
+        }
+        let (_, u) = top_corner_haze_at(&near, 0.0, size);
+        assert!((u - farthest).abs() < 5e-3, "{size:?}: {u}");
+    }
+}
+
 /// The same on a 21:9 screen (2560 x 1080), whose top corner is farther: the screen's haze there is pinned (0.3016
 /// at 2.495 focus distances); all three limits hold, alone and under the occlusion's mean and floor.
 #[test]
@@ -1494,11 +1749,12 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
-/// The smallest body dE of a unit (unhazed) against ground with the screen's full haze, per light, plain, over the
+/// The smallest body dE of a unit (unhazed) against ground with the full haze of the test look (WP11.18b: what a low
+/// camera sees; the shipped haze is as strong at 6.1 and 6.9 focus distances), per light, plain, over the
 /// eight amounts and both screen ratios of `tier_amounts` (WP11.11t; was 7.26 / 7.38 / 6.74 / 10.68 at the worst
 /// haze of 16:9 alone: dE is not monotone in the amount). Reported, not a tier: no silhouette lies on that ground
 /// (`the_readability_tiers_hold_behind_the_silhouette`).
-const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
+const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     ("neutral", 6.24),
     ("day", 6.10),
     // Was 6.10 (the set v3 rifleman); the painted Meridian rifleman of WP11.13a is still the lowest, at level 2 on
@@ -1506,6 +1762,10 @@ const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
     // jacket and the legs of level 2 are wider, so more of the mean is cloth; the files of before give 6.41 again).
     ("overcast", 6.12),
     ("dusk", 10.24),
+    // The looks of WP11.18a.
+    ("clear_day", 6.53),
+    ("low_dusk", 8.12),
+    ("grey_day", 4.12),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1534,7 +1794,7 @@ type Hist = Vec<([f64; 3], f64)>;
 fn hist_of(items: impl Iterator<Item = ([f64; 3], f64)>) -> Hist {
     let mut m: std::collections::BTreeMap<[u16; 3], f64> = Default::default();
     for (c, w) in items {
-        *m.entry(c.map(|v| (v.clamp(0.0, 1.0) * 1023.0).round() as u16))
+        *m.entry(c.map(|v| (v.max(0.0) * 1023.0).round() as u16))
             .or_default() += w;
     }
     m.into_iter()
@@ -1673,7 +1933,7 @@ fn behind_silhouette(
 /// The graded mean of each histogram under `amount` of the haze `colour` (linear).
 fn hazed_means(
     look: &GradeParams,
-    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    cache: &mut std::collections::HashMap<[u16; 3], [f64; 3]>,
     hists: &[(String, Hist)],
     colour: [f64; 3],
     amount: f64,
@@ -1705,7 +1965,7 @@ fn hazed_means(
 fn smallest_body_de(
     scene: &TierScene,
     look: &GradeParams,
-    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    cache: &mut std::collections::HashMap<[u16; 3], [f64; 3]>,
     colour: [f64; 3],
     unit: f64,
     ground: f64,
@@ -1717,7 +1977,7 @@ fn smallest_body_de(
 fn smallest_body_de_of(
     scene: &TierScene,
     look: &GradeParams,
-    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    cache: &mut std::collections::HashMap<[u16; 3], [f64; 3]>,
     colour: [f64; 3],
     unit: f64,
     ground: f64,
@@ -1731,7 +1991,7 @@ fn smallest_body_de_of(
 fn smallest_of_means(
     scene: &TierScene,
     look: &GradeParams,
-    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    cache: &mut std::collections::HashMap<[u16; 3], [f64; 3]>,
     colour: [f64; 3],
     b: &[[f64; 3]],
     ground: f64,
@@ -1756,7 +2016,7 @@ fn smallest_of_means(
     worst
 }
 
-/// The screen hazes the tiers are read at: eight amounts from an eighth of the screen's worst to the worst, at
+/// The hazes the tiers are read at: eight amounts from an eighth of the test look's worst on a screen to the worst, at
 /// 16:9 and 21:9 (a unit stands anywhere on the screen, so at any haze up to the worst).
 fn tier_amounts() -> Vec<(String, f64)> {
     let mut out = Vec::new();
@@ -2378,6 +2638,11 @@ const DUST_MISSES: &[(&str, f64)] = &[
         "dusk, opacity 1: stripe [240, 228, 66] on road_photo",
         28.21,
     ),
+    // WP11.18a: thin dust on the grass at the low dusk brings it nearer the drab men.
+    ("low_dusk, opacity 0.1: close share on grass", 0.53),
+    ("low_dusk, opacity 0.1: close share on grass_photo", 0.53),
+    ("low_dusk, opacity 0.25: close share on grass", 0.53),
+    ("low_dusk, opacity 0.25: close share on grass_photo", 0.53),
 ];
 
 /// The measurement with the ground of `terrain` under its own dust at opacity `g` (the unit clear): the smallest

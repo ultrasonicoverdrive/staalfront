@@ -130,7 +130,7 @@ fn picture(
     r.set_view_proj(vp);
     if haze {
         r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
-        r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
+        r.set_haze(Some(sf_data::haze_look::HazeLook::test_look()))
             .unwrap();
         r.set_focus_distance(Some(cam.distance() as f32 * 0.6));
     }

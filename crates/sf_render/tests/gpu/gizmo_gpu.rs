@@ -195,7 +195,7 @@ fn a_line_leaves_the_haze_mask_alone() {
     let mut r = renderer_of();
     let focus = 10.0_f32;
     r.set_focus_distance(Some(focus));
-    let look = HazeLook::embedded();
+    let look = HazeLook::test_look();
     let colours = LightLook::embedded().preset("day").unwrap().haze;
     r.set_haze_light(colours);
     // A gizmo-free picture first (haze off), to find the line's own pixel below: at the computed

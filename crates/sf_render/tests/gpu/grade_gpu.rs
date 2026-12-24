@@ -9,12 +9,13 @@
 use std::path::PathBuf;
 
 use sf_data::grade_look::{GradeLook, GradeParams};
+use sf_data::light_look::LightLook;
 use sf_data::map::Map;
 use sf_render::camera::DVec2;
-use sf_render::grade::{grade, grade_image, linear_to_srgb8, srgb8_to_linear};
+use sf_render::grade::{display, grade_image, linear_to_srgb8, srgb8_to_linear};
 use sf_render::icons::{IconConfig, IconId, IconInstance};
 use sf_render::image::{self, Rgba8, Tolerance, compare};
-use sf_render::scene::world_markers;
+use sf_render::scene::{Lighting, world_markers};
 use sf_render::{Camera, CameraConfig, GpuOptions, OverlayFrame, Renderer};
 
 const W: u32 = 320;
@@ -107,7 +108,7 @@ fn gradient_picture(w: u32, h: u32) -> Rgba8 {
 }
 
 /// The LUT against the grade function. Walks the whole 17^3 grid for every shipped preset with the
-/// vignette and grain off, and holds the GPU to 2/255 of `grade()`.
+/// vignette and grain off, and holds the GPU to 2/255 of `display()` (`grade()` behind the look's tone curve).
 #[test]
 fn the_gpu_lut_matches_the_cpu_grade_within_two_levels_for_every_shipped_preset() {
     let input = grid_picture();
@@ -129,7 +130,7 @@ fn the_gpu_lut_matches_the_cpu_grade_within_two_levels_for_every_shipped_preset(
         {
             // The last colours of the picture are padding; they are still graded.
             let _ = i;
-            let want = grade(&look, [p[0], p[1], p[2]].map(srgb8_to_linear)).map(linear_to_srgb8);
+            let want = display(&look, [p[0], p[1], p[2]].map(srgb8_to_linear)).map(linear_to_srgb8);
             for k in 0..3 {
                 let d = want[k].abs_diff(q[k]);
                 if d > worst {
@@ -144,9 +145,60 @@ fn the_gpu_lut_matches_the_cpu_grade_within_two_levels_for_every_shipped_preset(
         );
         assert!(
             worst <= 2,
-            "preset {}: the GPU differs from grade() by {worst}/255 at input {at:?}",
+            "preset {}: the GPU differs from display() by {worst}/255 at input {at:?}",
             preset.name
         );
+    }
+}
+
+/// WP11.18a: light far over 1. Every shipped look on a grid of linear light up to 8 with the vignette and the grain
+/// off: the GPU is within 2/255 of `grade::display` (the tone curve where the look has one, a cut at 1 where not),
+/// also at a pre-exposure of a stop, which has to come before the curve.
+#[test]
+fn the_gpu_shows_light_up_to_8_as_the_cpu_display_does_for_every_shipped_preset() {
+    let levels = [
+        0.0_f32, 0.05, 0.18, 0.4, 0.7, 0.76, 0.8, 1.0, 1.4, 2.0, 3.0, 4.5, 6.0, 8.0,
+    ];
+    let mut light = Vec::new();
+    for r in levels {
+        for g in levels {
+            for b in levels {
+                light.push([r, g, b]);
+            }
+        }
+    }
+    light.resize(70 * 40, [8.0; 3]);
+    let mut looks: Vec<(String, GradeParams)> = looks()
+        .presets
+        .iter()
+        .map(|p| (p.name.clone(), p.look))
+        .collect();
+    let mut up = looks[4].1;
+    up.tone
+        .as_mut()
+        .expect("clear_day has a tone curve")
+        .pre_exposure = 1.0;
+    looks.push(("clear_day, a stop up".to_owned(), up));
+    for (name, look) in looks {
+        let look = GradeParams {
+            vignette: 0.0,
+            grain: 0.0,
+            ..look
+        };
+        let mut r = picture_renderer(70, 40, look, 0);
+        let out = r.grade_light(&light).expect("grade the light");
+        let mut worst = (0u8, [0.0; 3]);
+        for (c, q) in light.iter().zip(out.pixels.chunks_exact(4)) {
+            let want = display(&look, *c).map(linear_to_srgb8);
+            for k in 0..3 {
+                let d = want[k].abs_diff(q[k]);
+                if d > worst.0 {
+                    worst = (d, *c);
+                }
+            }
+        }
+        println!("{name}: largest error {}/255 at {:?}", worst.0, worst.1);
+        assert!(worst.0 <= 2, "{name}: {}/255 at {:?}", worst.0, worst.1);
     }
 }
 
@@ -541,4 +593,56 @@ fn the_bleach_look_on_terrain_and_models_matches_its_golden() {
         "the bleach look desaturates"
     );
     check_golden("grade_bleach_320.png", &img);
+}
+
+/// WP11.18a: the same scene in the `clear_day` light and look with a flash of light 6 in it: golden-checked. The
+/// flash keeps its orange, where the cut at 1 of the looks before turns its body yellow.
+#[test]
+fn the_clear_day_look_with_a_flash_matches_its_golden() {
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
+    let light = LightLook::embedded().preset("clear_day").unwrap().light;
+    let mut r = renderer(W, H);
+    r.set_scene(&world_markers(map.width(), |x, z| map.height_at(x, z)));
+    r.set_terrain(&map);
+    r.set_lighting(Lighting::from_params(&light));
+    let look = *looks().preset("clear_day").unwrap();
+    r.set_grade(look);
+    r.set_grade_seed(3);
+    let mut cam = Camera::new(
+        CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            far_margin: 0.25,
+            ..CameraConfig::default()
+        },
+        W,
+        H,
+    );
+    cam.set_zoom(0.05);
+    cam.set_focus(DVec2::new(32.0, 32.0));
+    r.set_view_proj(cam.view_proj());
+    let at = [36.0, map.height_at(36.0, 34.0) + 2.0, 34.0];
+    r.set_effects(&[sf_render::effects::EffectInstance {
+        position: at,
+        size_px: 60.0,
+        color: [6.0, 2.4, 0.5, 0.0],
+    }]);
+    let golden = r.render_to_image().expect("render");
+    r.set_grade(GradeParams { tone: None, ..look });
+    let cut = r.render_to_image().expect("render");
+    // The flash is orange (green 0.4 of red). Cut at 1 per channel its body turns yellow, green as bright as red; the
+    // curve keeps it orange.
+    let yellow = |im: &Rgba8| {
+        let px = im.pixels.chunks_exact(4);
+        px.filter(|p| p[0] > 180 && u32::from(p[1]) * 100 > u32::from(p[0]) * 93)
+            .count()
+    };
+    println!(
+        "yellow pixels: {} with the curve, {} cut",
+        yellow(&golden),
+        yellow(&cut)
+    );
+    assert!(yellow(&cut) > 500 && yellow(&golden) * 10 < yellow(&cut));
+    check_golden("tone_clear_day_320.png", &golden);
 }

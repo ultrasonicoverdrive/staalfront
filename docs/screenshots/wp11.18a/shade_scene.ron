@@ -1,0 +1,35 @@
+// The shade picture of WP11.18a (`sf_game --match docs/screenshots/wp11.18a/shade_scene.ron --focus 200,112 --no-hud
+// --shots DIR --shots-tick 20 --shots-zooms 0.12,0.3 --light clear_day`, and `low_dusk`): m2, Meridian riflemen in the
+// shadow of a power plant on cracked earth beside a road, more of them on the road and in the sun.
+(
+    name: "shade_scene",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (40, 25)),
+                (role: "power_plant", cell: (48, 24)),
+                (role: "rifleman", cell: (49, 27)),
+                (role: "rifleman", cell: (50, 27)),
+                (role: "rifleman", cell: (51, 27)),
+                (role: "rifleman", cell: (51, 26)),
+                (role: "rifleman", cell: (50, 28)),
+                (role: "rifleman", cell: (46, 29)),
+                (role: "rifleman", cell: (47, 31)),
+                (role: "light_tank", cell: (50, 31)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+        ),
+    ],
+)

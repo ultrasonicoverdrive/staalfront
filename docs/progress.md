@@ -5809,6 +5809,35 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   release build of `sf_game` six).
 * **Not done.** Icons, commands and tooltips of the selection, keys on the tiles (packages 4, 5), smooth map (6), upright pictures (7), motion and the mission text that fades to its first row (8), glass (9).
 
+### WP11.18b note: haze for a low camera only (23-12-2026, `wp/11.18ab-light-haze`)
+
+* **Done.** The green discs round the units are gone: they were the clear islands in the hazed ground, and no screen of the game is hazed any
+  more. `haze_look.ron`: `near.max` 0.35 -> 0, `far.start` 2.15 -> 3.2, past the farthest level ground of the nearest zoom (2.235, 2.495 and 3.12
+  focus distances at 16:9, 21:9 and 32:9). A low camera keeps the haze (0.18 at 5 focus distances, 0.35 at 8).
+* **Frame skip.** A frame whose farthest corner, on the map's lowest vertex, has no haze records no haze pass, no islands and no mask resolve.
+* **Tests.** The tests of the mechanism read a fixed look (`HazeLook::test_look`, the numbers shipped before); the readability limits and tiers are
+  held at its amounts, unchanged. No golden moved.
+* **Not done.** The time saved was not measured. The ground behind a silhouette under a low camera is not in the readability test. Rules, mutations and
+  pictures: `docs/rules/haze_look.md`, `docs/screenshots/wp11.18b/`.
+
+### WP11.18a note: light, tone curve and ground shadow of 2026 (23-12-2026, `wp/11.18ab-light-haze`)
+
+* **Done.** Three new looks, `clear_day` (now the shipped one), `low_dusk` and `grey_day`, each with its grade. A tone curve (`tone` in `grade_look.ron`) rolls off light above
+  1, so a lit wall and a flame keep their hue. The ground has a shadow strength and softness of its own (`shadow.ground`). `day`, `dusk`, `overcast` and `neutral` stay bit for
+  bit (`--light day` is the picture of before) and no existing golden moved; new goldens: `tone_clear_day_320.png`, `shadow_ground_soft_256.png`.
+* **Numbers.** Shade to sun on level ground: `clear_day` 0.443 (`day` 0.549), `low_dusk` 0.549, `grey_day` 0.714. Sunlit body dE 15.1 / 15.3 / 14.0, limit 12; stripes under the
+  occlusion's floor 30.3 / 31.7 / 32.7, limit 30. Cases in a structure's shadow (body + close share + stripe): 85 + 3 + 10 (`day` 73 + 4 + 11), 23 + 2 + 1 (`dusk` 27 + 2 + 0),
+  11 + 0 + 0 (`overcast` 13 + 0 + 1). No limit was lowered. The grass of `clear_day` is as muted as
+  in `day`: (80, 88, 44) against (79, 89, 44); the plan's grade gave a fresher green, (83, 96, 38).
+* **Other than planned.** (1) Dusk: a lower shadow strength on the units made the misses in the shade worse (0.45: 149 bodies); a lower one on the ground helped, so `low_dusk` has
+  0.52 on units and 0.56 on the ground instead of 0.60 and 0.70. Its shade is therefore no deeper than that of `day`; the mood comes from length and colour. (2) The day's ground
+  shadow is 0.72, not 0.78: with the muted grass 0.78 gives about 146 + 68 + 9 cases. (3) Bloom of the scene's own light is built and tested, and off (share 0): the halo test holds, but the pictures do not change
+  and at dusk the sunlit side of a rifleman (2.12) would glow.
+* **Tests.** 15 mutations, each caught; the readability test holds seven looks instead of four and takes 497 s instead of 230 s in CI (Linux).
+* **Fix round.** The grass of `grey_day` is as muted as in `overcast` (`grade_look.md`); `sf_look_preview` follows the number of presets.
+* **Not done.** The navy shade of `low_dusk`: two skies with less blue broke a readability limit (`grade_look.md`); solve it before a mission uses the look. The cost on the graphics card
+  is not measured. The ambient occlusion was left alone. Rules and pictures: `docs/rules/{light,grade,shadow,bloom}_look.md`, `docs/screenshots/wp11.18a/`.
+
 ### WP0.114f part 2 note: the Windows `game-gpu` group in three, runner hardware, two checker holes (23-12-2026, `wp/0.114f-2-ci-split`)
 
 * **Measured** (`main` run 51408067712, the job logs through `scripts/ci_times.py`; per-module seconds are the gaps between libtest result lines, so an indication). Windows `game-gpu`: 28 min = setup 53 s + compile 268 s + tests 1348 s (72 passed, 4 ignored) of 1618 s for the step. Linux: 344 s = compile 139 s + tests 205 s. So the tests are the cost (83 %), and Windows is 6.6 times slower than Linux on the test part and 1.9 times on the compile part. The adapter on Windows is `Microsoft Basic Render Driver [Cpu, Dx12]` (WARP, software). Windows seconds per module: `damage_screenshot` 188, `hud_draw_calls` 160 (one test), `props_screenshot` 102, `rifleman_screenshot` 102, `defences_screenshot` 84, `faction_models_screenshot` 84, `selection_screenshot` 68, `ai_screenshot` 60, `build_screenshot` 59, `sidebar_screenshot` 47, the other 20 modules 15 to 32 each (together 395). The Linux order is the same; no one test explains the time, so it is not a regression of one test.

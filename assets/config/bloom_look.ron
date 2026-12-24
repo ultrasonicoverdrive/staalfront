@@ -6,7 +6,8 @@
 // What glows is drawn into a quarter-resolution target of its own (only instances of the glow class:
 // smoke never), tested against the scene's depth by hand, blurred down `levels` steps and up again, and added to
 // the picture in the grade pass, before the clamp and the LUT. There is no brightness threshold: nothing
-// but a glow source enters the target, so a lit white wall adds nothing.
+// but a glow source enters the target, so a lit white wall adds nothing. The exception (WP11.18a): a light of
+// light_look.ron with `bloom.scene` lets a share of the scene's light over its own threshold in as well.
 (
     // Off draws the picture of before, bit for bit (also `--bloom off`).
     enabled: true,
