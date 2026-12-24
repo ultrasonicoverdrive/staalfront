@@ -25,10 +25,9 @@ use sf_render::water::WaterLook;
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
 /// The colours to choose from: name, deep, shallow. A is the shipped one.
-const WATERS: [(&str, [u8; 3], [u8; 3]); 3] = [
+const WATERS: [(&str, [u8; 3], [u8; 3]); 2] = [
     ("a_brown", [66, 62, 46], [112, 98, 64]),
     ("b_brown", [50, 62, 40], [94, 88, 54]),
-    ("c_grey_green", [38, 66, 56], [78, 86, 66]),
 ];
 /// Name, map, the place looked at (metres).
 const PLACES: [(&str, &str, [f64; 2]); 2] = [
