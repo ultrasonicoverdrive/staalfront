@@ -595,7 +595,7 @@ fn terrain_texels() -> &'static [(String, Vec<[f64; 3]>)] {
         // WP11.18c3: the packed earth of the road and the slabs of rock the game draws; "road" and "rock" above are
         // the painted looks.
         let road = set.road_texels(looks.road().unwrap());
-        let rock = set.ground_texels(2, &looks.rock().unwrap().ground, 1.15);
+        let rock = set.rock_texels(looks.rock().unwrap());
         for (name, px) in [("road_tile", road), ("rock_tile", rock)] {
             let px = px.expect("the tile of the ground");
             out.push((
@@ -1514,15 +1514,15 @@ const MEN_IN_SHADE_DE: f64 = 8.90;
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
     // Measured with the dark (-0.12), plain (0) and light (+0.08) tone. The untoned list of the test below counts every
     // figure, these men among them, so a plain count here is never higher than the count there.
+    // WP11.18c2: the two lines on `rock_tile` (`neutral` 3, `clear_day` 1) are gone: between its seams the rock is drawn a
+    // tenth lighter (`seams.lift`), further from the men. No other line moved.
     // MEASURE(phase 2): these are the counts of the eight men of WP11.13b-1; five more are in it now.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
-        ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
         ("day", "body mean on water", [0, 0, 2], 11.93),
         ("day", "body mean on ore0_tile", [10, 18, 22], 9.95),
         ("overcast", "body mean on ore0_tile", [0, 0, 2], 11.88),
         ("clear_day", "body mean on water", [0, 2, 3], 11.89),
         ("clear_day", "body mean on ore0_tile", [13, 20, 23], 10.43),
-        ("clear_day", "body mean on rock_tile", [0, 0, 1], 11.85),
     ];
     let men = toned_men();
     let cases = toned_cases(&men);
@@ -3574,6 +3574,81 @@ fn layer_margins() -> Vec<LayerMargin> {
     out
 }
 
+/// The smallest dE of a player's stripe and of a unit's body on every ground at both ends of its slow noise, `name end`, in one
+/// light: the grass family's fields, and the light and dark of ore, road and rock (`vary_amount`).
+fn end_margins(light: &Lighting, look: &GradeParams) -> Vec<(String, f64, f64)> {
+    use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
+    let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
+    let mut grounds: Vec<(String, Vec<[f64; 3]>)> = Vec::new();
+    for layer in SplatManifest::from_ron(&text).unwrap().layers {
+        let far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+        for (end, field) in field_ends(&layer.name) {
+            if layer.name != "mud" && (end != "cool" || layer.name == "grass_green") {
+                let c = std::array::from_fn(|k| far[k] * field[k]);
+                grounds.push((format!("{} {end}", layer.name), vec![c]));
+            }
+        }
+    }
+    let looks = TerrainLooks::embedded();
+    for (name, texels) in terrain_texels() {
+        let vary = match name.as_str() {
+            "road_tile" => looks.road().unwrap().ground.vary_amount,
+            "rock_tile" => looks.rock().unwrap().ground.vary_amount,
+            n if n.starts_with("ore") && n.ends_with("_tile") => {
+                looks.resource().unwrap().ground.vary_amount
+            }
+            _ => continue,
+        };
+        for (end, f) in [("plain", 0.0), ("dark", -1.0), ("light", 1.0)] {
+            let k = 1.0 + f * f64::from(vary);
+            let px = texels.iter().step_by(4).map(|c| c.map(|v| v * k));
+            grounds.push((format!("{name} {end}"), px.collect()));
+        }
+    }
+    let palette = |file: &str| {
+        let text = std::fs::read_to_string(assets().join(file)).unwrap();
+        text.split("srgb: (")
+            .skip(1)
+            .take(4)
+            .map(|t| {
+                let v: Vec<u8> = t
+                    .split(')')
+                    .next()
+                    .unwrap()
+                    .split(',')
+                    .map(|x| x.trim().parse().unwrap())
+                    .collect();
+                [v[0], v[1], v[2]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut cache = ColourMap::default();
+    let mut colours = palette("config/units.ron");
+    colours.extend(palette("config/palette_colour_blind.ron"));
+    let stripes: Vec<[f64; 3]> = colours
+        .into_iter()
+        .map(|c| graded(look, &mut cache, team_shown(light, c)))
+        .collect();
+    let bodies = graded_bodies(light, look, Veil::CLEAR);
+    grounds
+        .into_iter()
+        .map(|(name, px)| {
+            // The mean of the graded texels, as in `graded_grounds`.
+            let seen: Vec<[f64; 3]> = px
+                .iter()
+                .map(|c| graded(look, &mut cache, shown(light, *c, [0.0, 1.0, 0.0])))
+                .collect();
+            let ground = mean_px(&seen);
+            let least = |m: &mut dyn Iterator<Item = [f64; 3]>| {
+                m.map(|c| de(c, ground)).fold(f64::MAX, f64::min)
+            };
+            let stripe = least(&mut stripes.iter().copied());
+            let body = least(&mut bodies.iter().map(|b| b.mean));
+            (name, stripe, body)
+        })
+        .collect()
+}
+
 /// Print only (WP11.11j1b): every number of [`layer_margins`]. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "report, prints only"]
@@ -3589,6 +3664,7 @@ fn splat_layer_margins_report() {
 /// WP11.18c1: the slow fields take no unit under the body limit of 12, in any shipped light: green grass at both ends,
 /// every other ground at the warm one (the shader gives only green grass the cool one). Mud has no body limit, with or
 /// without the fields (its share of the maps is small, `sf_data` pins it), but the warm end is never nearer than mud is.
+/// WP11.18c2: the team stripes too, and the same for the light and dark of the four levels of ore, the road and the rock.
 #[test]
 fn the_ends_of_the_fields_keep_the_body_limit() {
     let margins = layer_margins();
@@ -3611,4 +3687,25 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
         }
     }
     println!("worst: {}", worst.1);
+    // The stripes of the players there, and on the grounds with a light and dark of their own the bodies as well (those on the
+    // layers are above). The light end of the ore was never measured before WP11.18c2 and is unchanged by it: under `dusk` the vermilion
+    // stripe is up to 1.7 under the limit there. The noise comes near its end in few places. Never worse than this.
+    const LIGHT_ORE_AT_DUSK: f64 = 28.3;
+    let mut wrong = Vec::new();
+    for (light, lighting, grade) in shipped_pairs() {
+        for (ground, stripe, body) in end_margins(&lighting, &grade) {
+            println!("{light:9} {ground:20} stripe {stripe:5.1} body {body:5.1}");
+            let light_ore =
+                light == "dusk" && ground.starts_with("ore") && ground.ends_with("light");
+            let least = if light_ore {
+                LIGHT_ORE_AT_DUSK
+            } else {
+                MIN_STRIPE_DE
+            };
+            if stripe < least || (ground.contains("_tile") && body < MIN_MEAN_DE) {
+                wrong.push(format!("{light} {ground}: {stripe:.2}, {body:.2}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

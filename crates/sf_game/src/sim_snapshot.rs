@@ -349,6 +349,12 @@ impl SimSnapshot {
         self.tick = Tick(tick);
     }
 
+    /// Sets whose sight the snapshot says it carries.
+    #[cfg(test)]
+    pub(crate) fn set_watching_for_test(&mut self, watching: Option<PlayerId>) {
+        self.watching = watching;
+    }
+
     /// Sets the hit points of the view of `id` (tests of what reads them; a sim of the tests may
     /// have no rules that take hit points away).
     #[cfg(test)]

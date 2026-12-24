@@ -324,6 +324,8 @@ pub struct Renderer {
     terrain_splat_look: Option<crate::terrain_look::SplatLook>,
     /// Optional override for how the ore ground is laid (GPU tests).
     terrain_ore_ground: Option<crate::terrain_look::GroundLay>,
+    /// Optional other looks of the terrain (GPU tests).
+    terrain_looks: Option<crate::terrain_look::TerrainLooks>,
     /// Optional override for j0's weight mask (GPU tests).
     terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Grass tuft atlas for the next `set_terrain` (WP11.11j2); `None` = off (test default).
@@ -1017,6 +1019,7 @@ impl Renderer {
             terrain_splat: None,
             terrain_splat_look: None,
             terrain_ore_ground: None,
+            terrain_looks: None,
             terrain_splat_weights: None,
             terrain_tufts: None,
             terrain_tuft_look: None,
@@ -2810,6 +2813,12 @@ impl Renderer {
         self.terrain_splat_look = look;
     }
 
+    /// Other looks than `terrain_look.ron` for the next [`Renderer::set_terrain`] (tests).
+    #[doc(hidden)]
+    pub fn set_terrain_looks(&mut self, looks: Option<crate::terrain_look::TerrainLooks>) {
+        self.terrain_looks = looks;
+    }
+
     /// Override how the ore ground of the next [`Renderer::set_terrain`] is laid (tests).
     #[doc(hidden)]
     pub fn set_terrain_ore_ground(&mut self, ground: Option<crate::terrain_look::GroundLay>) {
@@ -2910,7 +2919,7 @@ impl Renderer {
     }
 
     /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
-    /// Returns 13 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
+    /// Returns 14 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
     pub fn terrain_splat_bytes(&self) -> u64 {
         self.terrain.as_ref().map_or(0, |t| t.splat_bytes())
     }
@@ -2936,7 +2945,8 @@ impl Renderer {
         // (an unknown id is refused there), and a test checks the shipped
         // looks against the same table.
         let types = sf_data::terrain::TerrainTypes::embedded();
-        let looks = crate::terrain_look::TerrainLooks::embedded();
+        let looks = self.terrain_looks.clone();
+        let looks = looks.unwrap_or_else(crate::terrain_look::TerrainLooks::embedded);
         debug_assert!(looks.check_names(&types).is_ok());
         self.terrain = Some(crate::terrain_gpu::build(
             &self.gpu.device,

@@ -1,5 +1,5 @@
 //! What a full screen of one ground costs the GPU (WP11.18c1, WP11.18c3, a measurement, not a test that can fail): the
-//! widest stretch of grass of map `m1`, and flat fields of green grass, bare earth, road and rock, with the
+//! widest stretch of grass of map `m1`, and flat fields of green grass, bare earth, road, rock and ore, with the
 //! shipped ground, no tufts, 1920 x 1080, 4 samples, the game's camera at zoom 0.12 and 0.30, in the lights `day` and `clear_day` with their grade, sun shadow and haze. Prints the lowest and the median of
 //! the medians of the rounds of the scene pass and of the frame: another program on the GPU can only make a round slower.
 //!
@@ -121,6 +121,8 @@ fn what_a_screen_of_ground_costs() {
         return;
     }
     r.set_scene(&[]);
+    let ore = sf_render::terrain_look::TerrainLooks::embedded();
+    r.set_terrain_ore_ground(Some(ore.resource().unwrap().ground));
     r.set_msaa(4);
     r.set_haze(Some(HazeLook::embedded())).unwrap();
     let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
@@ -132,6 +134,7 @@ fn what_a_screen_of_ground_costs() {
         ("earth", middle, field("grass"), Some(all_of(Some(1)))),
         ("road", middle, field("road"), Some(all_of(None))),
         ("rock", middle, field("rock"), Some(all_of(None))),
+        ("ore", middle, field("ore"), Some(all_of(None))),
     ];
     let views: Vec<(f64, &str)> = [0.12, 0.3]
         .into_iter()

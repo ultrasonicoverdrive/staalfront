@@ -4,7 +4,7 @@
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::TerrainCost;
-use sf_render::terrain_look::{GroundLay, Lanes, TerrainLooks};
+use sf_render::terrain_look::{GroundLay, Lanes, Seams, TerrainLooks};
 
 fn text() -> String {
     std::fs::read_to_string(concat!(
@@ -46,6 +46,7 @@ fn the_shipped_road_and_rock_are_pinned() {
             dust_tint: [1.12, 1.08, 1.0],
             dust_amount: 0.6,
             specular: [0.04, 0.036, 0.03],
+            min_roughness: 0.45,
         }
     );
     assert_eq!(
@@ -63,6 +64,22 @@ fn the_shipped_road_and_rock_are_pinned() {
             worn_rough: 0.85,
             damp_tint: [0.70, 0.68, 0.68],
             damp_m: 1.9,
+            lift: 1.03,
+            soaked_until: 0.25,
+            dry_from: 0.40,
+            water_from: 0.50,
+            water_full: 0.62,
+            wet_tint: [0.42, 0.37, 0.32],
+            wet_rough: 0.24,
+            wet_sheen: 0.30,
+            wet_stones: 0.9,
+            rut_dark: 0.70,
+            rut_until: 0.60,
+            rut_gone: 0.95,
+            rut_rough: 0.55,
+            mud_m: 2.2,
+            mud_tint: [0.58, 0.52, 0.46],
+            mud_amount: 0.90,
         }
     );
     assert_eq!(
@@ -86,6 +103,22 @@ fn the_shipped_road_and_rock_are_pinned() {
             dust_tint: [0.55, 0.52, 0.50],
             dust_amount: 0.8,
             specular: [0.018, 0.016, 0.013],
+            min_roughness: 0.45,
+        }
+    );
+    assert_eq!(
+        rock.seams,
+        Seams {
+            half: 0.03,
+            soft: 0.28,
+            piece_m: 7.0,
+            gone: 0.80,
+            lift: 1.10,
+            dark: 0.70,
+            roughness: 0.45,
+            moss_tint: [0.66, 0.78, 0.45],
+            moss_amount: 0.40,
+            moss_reach: 0.34,
         }
     );
 }
@@ -109,11 +142,65 @@ fn a_wrong_number_of_the_road_is_refused() {
         ("damp_tint: (0.70", "damp_tint: (0.2"),
         ("damp_m: 1.9", "damp_m: 0.0"),
         ("patch_cell_m: 3.2", "patch_cell_m: 0.5"),
+        ("lift: 1.03", "lift: 1.4"),
+        ("soaked_until: 0.25", "soaked_until: 0.40"),
+        ("water_from: 0.50", "water_from: 0.62"),
+        ("wet_tint: (0.42", "wet_tint: (0.2"),
+        ("wet_rough: 0.24", "wet_rough: 0.03"),
+        ("wet_sheen: 0.30", "wet_sheen: 1.1"),
+        ("wet_stones: 0.9", "wet_stones: 1.1"),
+        ("rut_dark: 0.70", "rut_dark: 0.9"),
+        ("rut_gone: 0.95", "rut_gone: 0.60"),
+        ("rut_rough: 0.55", "rut_rough: 0.0"),
+        ("mud_m: 2.2", "mud_m: 0.0"),
+        ("mud_tint: (0.58", "mud_tint: (0.2"),
+        ("mud_amount: 0.90", "mud_amount: 1.1"),
     ] {
         assert_eq!(text.matches(from).count(), 1, "{from}");
         let e = TerrainLooks::from_ron(&text.replace(from, to)).expect_err(to);
         let key = to.split(':').next().unwrap();
         assert!(e.0.contains(key) && e.0.contains("road"), "{to}: {e}");
+    }
+}
+
+/// The same for the seams of rock and the puddles.
+#[test]
+fn a_wrong_number_of_the_seams_or_the_puddles_is_refused() {
+    let text = text();
+    for (from, to, of) in [
+        ("half: 0.03", "half: 0.6", "rock"),
+        ("piece_m: 7.0", "piece_m: 0.5", "rock"),
+        (" dark: 0.70", " dark: 0.1", "rock"),
+        ("soft: 0.28", "soft: 0.0", "rock"),
+        ("m: 7.0, gone: 0.80", "m: 7.0, gone: 1.1", "rock"),
+        ("lift: 1.10", "lift: 1.4", "rock"),
+        (
+            "roughness: 0.45,\n            moss",
+            "roughness: 0.0,\n            moss",
+            "rock",
+        ),
+        ("moss_tint: (0.66", "moss_tint: (0.2", "rock"),
+        ("moss_amount: 0.40", "moss_amount: 1.1", "rock"),
+        ("moss_reach: 0.34", "moss_reach: 0.0", "rock"),
+        (
+            "cell_m: 6.0, share",
+            "cell_m: 3.0, share",
+            "puddles.half_max_m",
+        ),
+        ("share: 0.6,", "share: 1.1,", "puddles"),
+        ("wear_from: 0.18", "wear_from: 0.32", "puddles.wear_full"),
+        ("half_min_m: 0.5", "half_min_m: 0.0", "puddles"),
+        ("half_max_m: 0.95", "half_max_m: 1.9", "puddles"),
+        ("width: 0.6,", "width: 0.1,", "puddles"),
+        ("low_pull: 0.35", "low_pull: 2.1", "puddles"),
+        ("tint: (0.32", "tint: (0.2", "puddles"),
+        ("roughness: 0.10", "roughness: 0.03", "puddles"),
+        ("sheen: (4.60", "sheen: (10.1", "puddles"),
+        ("rim: 0.80", "rim: 1.1", "puddles"),
+    ] {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        let e = TerrainLooks::from_ron(&text.replace(from, to)).expect_err(to);
+        assert!(e.0.contains(of), "{to}: {e}");
     }
 }
 

@@ -619,7 +619,7 @@ fn wet_mud_catches_a_brighter_sun_highlight_than_matte_grass() {
     );
 }
 
-/// M10: default `Renderer` has splat off (13 B dummies), and 256 m map matches exact VRAM budget.
+/// M10: default `Renderer` has splat off (14 B dummies), and 256 m map matches exact VRAM budget.
 #[test]
 fn splat_off_uses_dummy_vram_and_on_matches_budget() {
     let map = flat_map(64, 64, vec![0; 64 * 64]); // 256 x 256 m
@@ -627,7 +627,7 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
         let mut r_off = headless(64, 64);
         r_off.set_scene(&[]);
         r_off.set_terrain(&map);
-        assert_eq!(r_off.terrain_splat_bytes(), 13);
+        assert_eq!(r_off.terrain_splat_bytes(), 14);
     }
     let set = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
     {
@@ -637,13 +637,13 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
         r_on.set_terrain(&map);
         // 14,396,060 before the ore ground of WP11.11j4a: two more 512 px layers with mips (2 x 1,398,100 B); 17,192,260
         // before the road and the rock of WP11.18c3: four more.
-        assert_eq!(r_on.terrain_splat_bytes(), 22_784_660);
+        assert_eq!(r_on.terrain_splat_bytes(), 22_850_196);
     }
 }
 
 /// M10 (bit-identity): disabling splat produces the exact same pixels as a fresh renderer and
 /// matches the procedural grass colour (never sampling the 1x1 black dummy arrays).
-/// Note: dummy splat textures are 13 B total (1x1 placeholders), not 0 B.
+/// Note: dummy splat textures are 14 B total (1x1 placeholders), not 0 B.
 #[test]
 fn splat_off_is_bit_identical_and_uses_zero_vram() {
     // Grass in the middle, where its colour is read, and every other type round it (WP11.18c3).
@@ -658,7 +658,7 @@ fn splat_off_is_bit_identical_and_uses_zero_vram() {
         r_base.set_terrain(&map);
         r_base.set_view_proj(vp);
         let img = r_base.render_to_image().unwrap();
-        assert_eq!(r_base.terrain_splat_bytes(), 13);
+        assert_eq!(r_base.terrain_splat_bytes(), 14);
         img
     };
     let gm = mean_rgb(&base, 72, 52, 88, 68);
@@ -674,7 +674,7 @@ fn splat_off_is_bit_identical_and_uses_zero_vram() {
         r_toggle.set_terrain(&map);
         r_toggle.set_view_proj(vp);
         let img = r_toggle.render_to_image().unwrap();
-        assert_eq!(r_toggle.terrain_splat_bytes(), 13);
+        assert_eq!(r_toggle.terrain_splat_bytes(), 14);
         img
     };
     assert_eq!(off.pixels, base.pixels);
@@ -704,7 +704,7 @@ fn photo_mode_disables_splat() {
         r_both.set_terrain(&map);
         r_both.set_view_proj(vp);
         let img = r_both.render_to_image().unwrap();
-        assert_eq!(r_both.terrain_splat_bytes(), 13);
+        assert_eq!(r_both.terrain_splat_bytes(), 14);
         img
     };
 

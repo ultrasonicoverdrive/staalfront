@@ -242,14 +242,38 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **Where the road runs** is worked out once per map from its cells (`road_map::build`) into a small texture, a texel per metre (binding 12):
     how far inside the smoothed edge, how far from the middle of the lane, and the way across. A staircase of cells is a slanting
     road; a road of more than `lane_m` (6 m) gets more lanes; the line runs on over a bridge (`joins`).
-  * **Wheel bands** (`lanes`): two lighter, slightly sunken bands 2.1 m apart along every lane, a darker damp strip between them. They
-    wander by up to `wobble_m` and are worn away in places (`broken`). On a straight road a line along it differs from the next 1.7
-    times as much as one across it (`the_wheel_bands_follow_the_road`).
+    Where a road has no one direction (a crossing, a junction, a square yard) it has no bands and no strip, and they fade out over 3 m
+    towards it (`crossings_junctions_and_yards_have_no_bands`); a bend keeps them (`a_bend_keeps_its_bands`).
+  * **Wheel bands** (`lanes`): two darker, slightly sunken ruts (lighter bands where the ground is dry, until WP11.18c2 everywhere) 2.1 m apart along every lane, a darker damp strip between them. They
+    wander by up to `wobble_m` and are worn away in places (`broken`); both are worked out into the map of the roads. On a straight road the lines of the ruts are
+    darker than the strip between them and the road beside them, whichever way it runs (`the_wheel_bands_follow_the_road`).
   * **The colour of the road** is held from three sides: 15 dE from bare earth (lighter), 30 from the vermilion stripe in a structure's shadow
     (30.3 in `day`: not more orange), 15 from rock.
   * **The colour of the rock** is held from two sides: body limit 12 in a structure's shadow (12.3, the Meridian rifleman in `neutral`: no darker) and
     the pink stripe (204, 121, 167) at 30 (31.4 in `clear_day`: no greyer; the first, greyer tile had 29.8 in `day` and 29.2 in `clear_day`). No unit but aircraft can be over rock
     (`no_unit_stands_on_rock`), but the limits hold all the same. A tile contrast over 17 takes the 5th-percentile texel under 8.
+* **Ground in use (WP11.18c2).** `sf_game::wear_feed` writes the wear map from the snapshot, by the `wear` block of `decal_look.ron`. Presentation
+  only: nothing goes back to the simulation.
+  * **Skirt**: round every structure the player sees the ground is trodden, from 0.42 at the wall to nothing 3 to 5 m out, and up to 6 m farther
+    towards a road within 24 m or, without one, the owner's nearest structure (`a_skirt_is_ragged_and_reaches_for_the_road`).
+  * **Paths** (0.30, 2.5 m wide) join the structures of one owner by the shortest net without a stretch over 48 m, and a refinery to the nearest
+    ore the player has explored (`the_paths_are_the_shortest_net`).
+  * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.055 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
+    (`ten_passes_of_a_tank_wear_the_ground_to_the_cap`).
+  * **Mud only where use is heaviest**: everything stops at `cap` 0.42, under `wear_mud_start` 0.45, but for the block `wear.mud`: within 1.7 m of the walls,
+    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.54 (`only_the_heaviest_use_makes_mud`). It does so in torn patches
+    of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
+    from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
+  * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.
+  * **Not saved**: after a load the skirts and paths come back, the traffic does not (`after_a_load_the_structures_have_their_ground_again`).
+  * **Another player's sight** or an earlier tick, both in the viewer of a replay, starts with fresh ground, so it shows nothing that player does not know
+    (`another_sight_or_an_earlier_tick_starts_anew`).
+  * **Upload**: squares of 32 m that changed, at most 16 KiB a frame (`a_frame_uploads_little_and_only_what_changed`).
+  * **Puddles** (`splat.puddles`) lie on ground worn over 0.18, one or none in every 6 m of a turned grid, on at most 4 % of any 16 m
+    (`the_wet_places_stay_few`). No rain falls.
+  * **The road** has soaked stretches where its slow noise is low: both ruts dark, the lower one with brown water in pieces, water in the low places of the strip, stones standing out of it. It takes
+    at most 4 % of any 16 m, also on crossings and yards (`standing_water_on_roads_stays_few`). Mud is dragged in from its sides. `lanes.lift` makes the dry road lighter by what these take.
+  * **Rock** has seams of dark damp earth where its slow noise is in the middle, with moss on one side; `seams.lift` keeps the mean.
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
   an ordinary layer of the ground array, not a model) and four for ore, one per fill level
@@ -406,8 +430,10 @@ Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **173 ms** once 
 
 Presentation only (`sf_sim` and checksums untouched). Loads the 5 committed 512 px splat sets
 (`assets/terrain/splat/splat_manifest.ron`) via `sf_render::terrain_splat::SplatSet`, consumes
-j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separate zero-filled
-`R8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip, dirty-rect upload ready for WP11.11j3).
+j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separate
+`Rg8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip): red is the wear, zero at load and written by the game ("Ground in use" below);
+green is the slow noise of the ground's colour, made once per map (`slow_field`; the fields of the grass family, in the cells of ore, road
+and rock their own light and dark), so that no pixel works those noises out (WP11.18c2).
 
 * **Config (`assets/config/terrain_look.ron` `splat`):** `enabled: true`, `family: ["grass"]`,
   `height_sharpness: 0.10`, `normal_strength: 1.0`, `specular: 1.0`, `ambient_specular: 0.5`,
@@ -416,7 +442,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   * **Fields** (`vary_*`): two noises (`vary_cell_m` 61, `vary_fine_m` 13 with share 0.4) take the ground towards `vary_warm`
     (1.36, 1.19, 0.96) at the high end and `vary_cool` (0.84, 0.92, 0.98) at the low end, by `vary_amount` 1.0; nothing in the
     middle. The cool end is for **green grass only** (`only_green_grass_takes_the_cool_end`): earth or dry grass that much darker comes under the
-    body limit of 12 (earth 7.9 to 12.5 in all lights but the two dusks). The warm end is for grass, green and dry (WP11.18c3): warm bare earth comes within 11 dE of the road. `the_ends_of_the_fields_keep_the_body_limit` holds the rest over 12 in every light (in the sun; the ends have not been measured in a structure's shadow).
+    body limit of 12 (earth 7.9 to 12.5 in all lights but the two dusks). The warm end is for grass, green and dry (WP11.18c3): warm bare earth comes within 11 dE of the road. `the_ends_of_the_fields_keep_the_body_limit` holds the rest over 12 in every light (in the sun; the ends have not been measured in a structure's shadow), and the team stripes over 30.
   * **Fray** (`fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0)`): two noises push the shares of the layers about, most where a layer
     weighs half, one split at a time (bare against grass, mud against the other bare ground, dry against green), so a tear shows
     the neighbour and never a third layer. Both noises stand askew to the metres of the mask and to each other: on one grid
@@ -430,7 +456,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   `R + G + B + A <= 255` holds strictly at every mip.
 * **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
   Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
-  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3). Binding `12` is the map of the roads
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3, 1056 with the wet ground of WP11.18c2). Binding `12` is the map of the roads
   (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
   are copied verbatim from `scene.wgsl`.
 * **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on
@@ -442,8 +468,8 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
 * **Switch & precedence:** `sf_game --splat on|off` defaults to `on` (honouring `splat.enabled`) and
   is mutually exclusive with `--terrain-photo` (photo wins, `splat_on = 0`). `Renderer` defaults to
   `terrain_splat: None` so existing GPU tests stay bit-identical and pay 0 CPU for j0.
-* **VRAM ledger:** on a 256 m map 22,784,660 B: 22,369,600 for the eight tiles (each 2,796,200 with mips) and the rest for the weights and the wear; it was
-  17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. 13 B dummies when off.
+* **VRAM ledger:** on a 256 m map 22,850,196 B (22,784,660 before the second channel of the wear map): 22,369,600 for the eight tiles (each 2,796,200 with mips) and the rest for the weights and the wear; it was
+  17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. 14 B dummies when off.
 * **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
   minimap and ore-level colours (`splat_far_mean_of_grass_areas_stays_within_bounds`), since WP11.18c1: `m1` `(87.1, 91.9, 36.3)`
@@ -468,13 +494,22 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   share of earth goes under it.
 * **A margin that hangs by a thread:** the vermilion stripe (213, 94, 0) on `ore1_tile` in a structure's shadow under `clear_day` is at 30.05 against the limit of 30. Any change of
   the ore tile, its dust, the earth under it or that light can take it under. Measure it first.
+* **The slow light and dark** of ore, road and rock (`vary_amount`, 12, 10 and 18 % at its ends) is not in the margins of `ore*_tile`, `road_tile` and `rock_tile`: those are of the mean.
+  At the ends, in the sun, `the_ends_of_the_fields_keep_the_body_limit` holds bodies and stripes to the limits, with one miss that was there before it was measured: the vermilion stripe on the light end of the ore under
+  `dusk` is at 28.4 against 30 (held to 28.3). The noise comes near its end in few places.
+* **What the test of `--splat off` proves:** that the tiles set and taken away again give the picture of a renderer that never had them, on the same build. It does not prove that this is the picture of an older build; that
+  was compared by hand.
 * **Fields end only in the sun:** the two ends of the fields were measured in the sun and not in a structure's shadow.
 * **`min_roughness` 0.45** is there because the sky mirrored in smooth ground reads as a cold sheen. It dulls the smoothest quarter of the tiles too: about 27 % of the ore
-  tile and 29 % of the mud lie under it. A value of its own for the ore is open.
+  tile and 29 % of the mud lie under it. Ore, road and rock have a value of their own since WP11.18c2 (`ground.min_roughness`, still 0.45); standing water goes under all of them.
 * **Cost of road, rock and soil (WP11.18c3)**, same test and card, a screen full of one ground at zoom 0.30 in `day`, scene pass, lowest of seven rounds, `main` -> here: grass 1.65 -> 1.55 ms, soil 1.75 -> 1.66, road
   0.69 -> 1.75, rock 0.70 -> 1.61; under `clear_day` road 1.10 -> 1.91 and rock 1.10 -> 1.79. So no ground is dearer than grass with its patches on `m1` (1.77). Road and rock were one painted tile a cell; now the grass family is worked out under
-  them, with 2 samples of their own tile in the heart of a patch and 4 at its rim, and 1 of the map of the roads. A screen full of ore went from 1.29 to 1.56 ms (four samples, zoom 0.30), because the three
+  them at their rim only (inside, where all four cells are of one ground, it is not), with 2 samples of their own tile in the heart of a patch and 4 at its rim, and 1 of the map of the roads. A screen full of ore went from 1.29 to 1.56 ms (four samples, zoom 0.30), because the three
   grounds share one path of the shader; it is still under grass there (1.75 -> 1.63).
+* **Cost of the ground in use (WP11.18c2)**, same test and card, zoom 0.30, `day` / `clear_day`, scene pass, lowest of seven rounds, before -> here: ore 1.67 -> 1.46 / 1.83 -> 1.71 ms (the grass under the heart of a patch is not worked
+  out; it was 1.29 before WP11.18c3), road 1.74 -> 1.82 / 1.90 -> 1.99, rock 1.61 -> 1.63 / 1.78 -> 1.84, grass 1.55 -> 1.61 / 1.79 -> 1.86, soil 1.66 -> 1.70 / 1.86 -> 1.91, grass of `m1` 1.77 -> 1.90 / 1.99 -> 2.13. At zoom 0.12 road +0.12 to 0.13, rock +0.08 to 0.11.
+  In the fight bench it is dearer than the full screens say: GPU p99 7.9 -> 8.9 ms, scene pass mean 3.2 -> 3.7 (three alternating runs; the frame p99 did not rise). Every new piece of the shader costs there, also where
+  it does not run: without the seams, the lanes and the wet and muddy places it was 8.05. Branches round the noises gave nothing; the noises of the seams and the lanes replaced by a value that is read anyway gave back 0.4 to 0.6, so baking them is the next saving.
 * **Trodden soil (WP11.18c3)** took the place of the plates of cracked earth: clods, crumbs, a few stones and boot marks, no lines. Same mean, so
   no body margin moved. Its light is evened out per metre in the generator, because the layers of the family are laid without another offset and a dark
   metre would come back every 4 m (`no_tile_sized_blotch`).
