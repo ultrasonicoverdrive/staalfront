@@ -47,7 +47,7 @@ the table to 100 mm, two pixels at the start zoom.
 The game draws one model per unit, so a pair is one file with two skeletons in one skin. A figure with a `mate` gives his role, the place of
 both (`at`) and how `late` the second is in each clip. The bones of the second come after those of the first (`j2_<bone>`), his nodes end in
 `_2`. They walk out of step and one is down 0.3 s (pair) or 0.4 s (gun team) before the other; both clips must be equally long. The budget of
-triangles is per man, so these files have twice that of one: 2538 / 562 / 111 and 2794 / 618 / 116.
+`sf_asset_check` for a file of two figures (it knows them by the `_2` nodes) is twice that of one: 2538 / 562 / 111 and 2794 / 618 / 116.
 `fast::infantry_crew` asks the second man what `fast::infantry_rig` asks the first.
 
 ## The gun team
@@ -102,14 +102,14 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   `terrain_readability` does not know what hides what and counts them as body (12.34 instead of 12.85 on cracked earth).
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
   the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
-  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 1.3 (Meridian) and 1.8 (Veyran) at level 0, 8 at level 1
+  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 8 at level 1
   (measured 6.5, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
   52.6 degrees of the game, a single view from 45 degrees has up to 18, a third of it the butt) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
 - **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have, Meridian and Veyran: rifleman 1307 / 274 / 58 and
-  1277 / 272 / 58, rocket trooper 1483 / 309 / 59 and 1493 / 318 / 59, engineer 1439 / 292 / 59 and 1409 / 298 / 59, scout 1259 / 305 / 60 and 1249 / 292 / 60,
-  sniper 1231 / 272 / 58, medic 1261 / 309 / 58, combat engineer 1429 / 316 / 58, civilian 1195 / 262 / 52, technician 1155 / 275 / 52, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
+  1277 / 272 / 58, rocket trooper 1483 / 309 / 59 and 1493 / 318 / 59, engineer 1439 / 292 / 59 and 1409 / 298 / 59, scout 1259 / 307 / 60 and 1249 / 294 / 60,
+  sniper 1231 / 276 / 58, medic 1261 / 311 / 58, combat engineer 1429 / 316 / 58, civilian 1195 / 266 / 52, technician 1155 / 275 / 52, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
   legs, the helmet or hat, the pack or satchel and what he holds; the arms, the cable drum and the warhead are gone, and the checker warns of
   that by size (`lod-size`, named in the test).
@@ -187,6 +187,8 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   does so at once (`anim_trial_look::a_rifleman_keeps_his_aim_from_shot_to_shot`). The kick is clear at zoom 0.12 and 1 to 3 pixels at 0.30.
   `die`, 1.2 s, once and held: thrown back, the knees give, down onto his face, the rifle beside him. There is one fall, whatever the shot
   came from: the engine has one `die` per model and picks no other.
+- **Nothing carried goes through a thigh** (`fast::infantry_crew::nothing_he_carries_goes_through_a_thigh`; the exceptions are named there with
+  their depth). The satchel of a scout hangs on the bone of his thigh, and the case of an engineer falls to his right.
 - **No skating.** A boot is on the ground 450 thousandths of the cycle and goes 756 mm back under him: 2.8 m/s, the speed of the
   rifleman on open ground (0.7 cells a second). It stands flat and then rolls off over its tip, which moves with the ground all
   the while. `stride_speeds` of `assets/config/anim_look.ron` has that speed for the riflemen, rocket troopers and engineers and 5.2 for the scouts, so the clip plays at rate 1

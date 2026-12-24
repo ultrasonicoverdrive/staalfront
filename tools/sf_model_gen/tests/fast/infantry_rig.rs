@@ -85,9 +85,7 @@ fn squad() -> Vec<Man> {
 
 /// The limits of the fall and the shot. The start values are those of WP11.13c; a man who needs a wider one is named, and
 /// it is a little over what he measures (the tests print it). `fire_turn`, `lowest` and `right` are wider because of what
-/// he holds. `open` is wider for all eight, the riflemen too, because WP11.13b-1 changed the shape of the men: the
-/// riflemen went from 0.32 (Meridian) and 0.40 (Veyran) per mille to 1.16 and 1.73. Accepted: the worst single view shows
-/// 43 square centimetres, under two pixels at the start zoom, for a moment in the fall.
+/// he holds.
 struct Room {
     /// The most a bone turns from one frame of `fire` to the next, degrees.
     fire_turn: f64,
@@ -95,8 +93,6 @@ struct Room {
     lowest: f32,
     /// How high the middle of what he held lies at the end, metres.
     held: f32,
-    /// The share of open ends in the fall at level 0, per mille.
-    open: f64,
     /// How far the box of all poses goes to his right, metres.
     right: f32,
     /// And to his left, ahead of him and behind him.
@@ -114,7 +110,6 @@ fn room(stem: &str) -> Room {
         fire_turn: 15.0,
         lowest: -0.035,
         held: 0.12,
-        open: 1.0,
         right: 0.8,
         left: 0.8,
         ahead: 1.1,
@@ -124,37 +119,31 @@ fn room(stem: &str) -> Room {
     };
     match stem {
         // Measured (the tests print it); each a little over.
-        "meridian_rocket_trooper" => {
-            (r.fire_turn, r.lowest, r.open, r.right) = (23.0, -0.042, 1.3, 0.85)
-        }
-        "veyran_rocket_trooper" => (r.fire_turn, r.open, r.right) = (23.0, 1.8, 0.9),
+        "meridian_rocket_trooper" => (r.fire_turn, r.lowest, r.right) = (23.0, -0.042, 0.85),
+        "veyran_rocket_trooper" => (r.fire_turn, r.right) = (23.0, 0.9),
         // The cable drum on the back of an engineer stands up when he lies.
-        "meridian_engineer" => (r.open, r.lies) = (1.3, (0.78, 65)),
-        "veyran_engineer" => (r.open, r.lies) = (1.8, (0.78, 65)),
-        "meridian_rifleman" => r.open = 1.3,
-        "veyran_rifleman" => r.open = 1.8,
-        "meridian_scout" => (r.fire_turn, r.open) = (24.0, 1.3),
-        "veyran_scout" => (r.fire_turn, r.open) = (24.0, 1.8),
-        // WP11.13b-2, from a copy of the solver in another language; `open` is MEASURE(phase 2).
+        "meridian_engineer" | "veyran_engineer" => r.lies = (0.78, 65),
+        "meridian_scout" | "veyran_scout" => r.fire_turn = 24.0,
+        // WP11.13b-2, from a copy of the solver in another language.
         // His rifle lies 1.30 m ahead of him.
-        "meridian_sniper" => (r.open, r.ahead) = (1.3, 1.33),
+        "meridian_sniper" => r.ahead = 1.33,
         // The box on his back stands up when he lies.
-        "veyran_medic" => (r.open, r.lies) = (1.8, (0.72, 70)),
+        "veyran_medic" => r.lies = (0.72, 70),
         // So do the spade and the reel.
         "veyran_combat_engineer" => {
-            (r.open, r.fire_turn, r.lies) = (1.8, 18.0, (0.86, 71));
+            (r.fire_turn, r.lies) = (18.0, (0.86, 71));
         }
         // The case and the box stand beside him.
         "neutral_civilian" => (r.held, r.right) = (0.39, 0.92),
         "neutral_technician" => (r.held, r.right, r.lies) = (0.26, 0.87, (0.75, 75)),
         // Two men, 0.8 m apart; the charge lies on its side.
         "veyran_demolition_team" => {
-            (r.open, r.held, r.lies) = (1.8, 0.23, (0.75, 75));
+            (r.held, r.lies) = (0.23, (0.75, 75));
             (r.left, r.right, r.stance) = (0.95, 1.61, 2.8);
         }
         // Two men and the gun they stand behind.
         "veyran_heavy_gun_team" => {
-            (r.open, r.fire_turn) = (1.8, 23.0);
+            r.fire_turn = 23.0;
             (r.left, r.right, r.behind, r.stance) = (0.96, 0.98, 1.45, 2.95);
         }
         _ => {}
@@ -435,8 +424,7 @@ fn no_open_end_shows_in_any_clip() {
                     m.name, worst.0, worst.1
                 );
                 let most = match (lod, clip == DIE) {
-                    (0, false) => 1.0,
-                    (0, true) => room(&m.name).open,
+                    (0, _) => 1.0,
                     (1, false) => 2.0,
                     (1, true) => 8.0,
                     (_, false) => 3.0,

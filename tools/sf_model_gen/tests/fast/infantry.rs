@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
+use sf_asset_check::class::{Class, budget};
 use sf_asset_check::{Checker, Status};
 use sf_model_gen::kit::{Lod, Model, P, TEAM, Tri};
 use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
@@ -385,18 +386,18 @@ const TRIANGLES: [[usize; 3]; 15] = [
     [1439, 292, 59],
     [1307, 274, 58],
     [1483, 309, 59],
-    [1259, 305, 60],
-    [1231, 272, 58],
-    [1195, 262, 52],
+    [1259, 307, 60],
+    [1231, 276, 58],
+    [1195, 266, 52],
     [1155, 275, 52],
     [1429, 316, 58],
     [2538, 562, 111],
     [1409, 298, 59],
     [2794, 618, 116],
-    [1261, 309, 58],
+    [1261, 311, 58],
     [1277, 272, 58],
     [1493, 318, 59],
-    [1249, 292, 60],
+    [1249, 294, 60],
 ];
 
 #[test]
@@ -404,16 +405,16 @@ fn every_level_is_inside_the_infantry_budget() {
     let counts = models().iter().map(Model::triangles).collect::<Vec<_>>();
     println!("triangles {counts:?}");
     for (m, t) in models().iter().zip(&counts) {
-        // `sf_asset_check::class::budget`, as literals: a file of two men has twice that of one, and no more for the gun.
+        // The checker's own number: it takes a file for two figures by its `_2` nodes, so the gun team is one too.
         let two = matches!(
             m.stem.as_str(),
             "veyran_demolition_team" | "veyran_heavy_gun_team"
         );
         assert_eq!(m.lods[0].find("head_2").is_some(), two, "{}", m.stem);
-        let men = if two { 2 } else { 1 };
+        let most = budget(Class::Infantry, two);
         assert!(
-            t[0] <= 1500 * men && t[1] <= 320 * men && t[2] <= 60 * men,
-            "{}: {t:?}",
+            t.iter().zip(most).all(|(t, most)| *t <= most as usize),
+            "{}: {t:?} of {most:?}",
             m.stem
         );
     }

@@ -307,14 +307,13 @@ fn men_with_loops_of_two_lengths_are_refused() {
     assert!(e.contains("walk: the two men"), "{e}");
 }
 
-/// How far, mm, something a man carries may go into his thigh, by role; not named: not at all. The first four are the
-/// figures of WP11.13b-1 as they are (a case and a satchel in the fall); a new role is not to join them.
+/// How far, mm, something a man carries may go into his thigh, by role; not named: not at all. Each is what he measures in
+/// the fall, a little over. WP11.13b-2 brought the engineer's case from 98 to 25 and the scout's satchel from 92 to none.
 fn through(role: &str) -> f64 {
     match role {
         "rifleman" => 22.0,
         "rocket_trooper" => 78.0,
-        "engineer" => 99.0,
-        "scout" => 93.0,
+        "engineer" => 26.0,
         // The bag, in the fall, by the thickness of its cloth.
         "medic" => 3.0,
         // The round passes over his thigh on its way down.
