@@ -17,7 +17,7 @@ role its skeleton moves the role in this list.
 
 There is one man; a role says what he wears and holds. `roles` of `infantry_v6.ron` gives per role: the groups of parts he
 `wears` (a part without a `group` is on every man), the `joints` that stand elsewhere for him, where his hands are (`hand_l`,
-`hand_r`; the arms bend to them), the joint his shot leaves from (`muzzle`, none for a man without a weapon) and the `hold` of
+`hand_r`; the arms bend to them), the joint his shot leaves from (`muzzle`, none for a man without a weapon; a figure may name its own) and the `hold` of
 `infantry_clips_v6.ron` he moves with. A hold says how the thing is carried in the jog, where it lies after the fall, and may
 have an `idle`, `walk` or `fire` of its own. A new role is a row in `roles`, its parts, a hold if it holds something new, and two `figures`.
 
@@ -48,8 +48,8 @@ game's angle, to at least 20 % of their common cells apart.
   `low`, the team paint); a skeleton that is not the 17 bones the clips move, on what they hang on, a bone on no joint, a limb
   with two bones in one place, `blend_mm` outside 1 to 200, a part on no bone, on one that is none or on a chain that does
   not hang together. WP11.13b-1 added the roles (a group nobody
-  wears or no part has, a role nobody is, a joint or muzzle that is none, a hand over 2 m away), a figure's own palette, and the numbers of the
-  folds, marks, fingers and texels. The test has 73 cases and asserts that number.
+  wears or no part has, a role nobody is, a joint or muzzle that is none, a figure with a muzzle whose role has no weapon, a hand over 2 m away), a figure's own palette, and the numbers of the
+  folds, marks, fingers and texels. The test has 75 cases and asserts that number.
 - **No skin crosses itself.** `up` is the direction the first half size of a ring is measured along, made square to
   the path at each ring. Where the path bends in the plane of `up`, that direction passes through the path and the
   skin turns through itself (the pack straps of the first files, 160 degrees on the shoulder): give such a part an
@@ -94,8 +94,10 @@ game's angle, to at least 20 % of their common cells apart.
   the bend, so the tube is as wide seen along either stretch (a plain mitre is thinner by the cosine of half the bend).
   Rings of more corners are not stretched: at level 0 a sharp elbow is thinner than its rings say, which shows only
   closer than the start zoom. The rifle is thicker than life on purpose.
-- **Muzzle.** Every level has an empty node `muzzle` at the barrel tip. The data names the joint (`muzzle: "tip"`), the
-  last ring of the rifle stands on the same joint. The rifle flash starts there instead of at the fallback of
+- **Muzzle.** Every level has an empty node `muzzle` where the weapon ends, whatever part of it ends there
+  (`fast::infantry::the_muzzle_is_at_the_barrel_tip_at_every_level` looks at all that rides on the bone `rifle`). The data names the joint (`muzzle: "tip"`), the
+  last ring of the rifle stands on the same joint. The Veyran rocket trooper names his own, `warhead_tip`: his warhead stands 268 mm
+  out of the tube. At level 1 its last ring is gone (28 mm short of the anchor), at level 2 the whole warhead, so there the flash starts 268 mm before the tube. The flash starts at the anchor instead of at the fallback of
   `effects.ron`; `fast::infantry::the_engine_loads_them_and_the_checker_passes_them` loads the written files with the
   engine's loader and finds the anchor at the joint the role names at every level ((0.98, 1.165, 0.045) m for a rifleman; none for an engineer).
 - **Factions.** Meridian: drab sand tunic, darker brown-grey trousers, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
@@ -126,7 +128,7 @@ game's angle, to at least 20 % of their common cells apart.
   pack and kit. The Meridian cloth lies between three grounds: greener or yellower comes too close to dusty grass, lighter to the tufts on pebbles, redder to
   the cracked earth. So the kit is a drab brown-grey and not the ochre of before: on cracked earth the rifleman keeps 14.97 (12.85 before, limit 12.7), and
   the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the four Meridian men are still under 12 on the empty ore
-  field (`ore0_tile`), 10.2 at the worst (8.9 before); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
+  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
   `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift
@@ -160,7 +162,7 @@ game's angle, to at least 20 % of their common cells apart.
   rifleman on open ground (0.7 cells a second). It stands flat and then rolls off over its tip, which moves with the ground all
   the while. `stride_speeds` of `assets/config/anim_look.ron` has that speed for the riflemen, rocket troopers and engineers and 5.2 for the scouts, so the clip plays at rate 1
   for a rifleman (`anim_trial_look::every_painted_role_walks_at_its_own_speed` holds all roles to 15 %). `fast::infantry_rig::the_walk_is_planted_at_the_units_speed` holds clip, look file and unit to one number and lets
-  the tip of a planted boot slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
+  the tip of a planted boot, left and right, followed in quarters of a frame, slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
   the other two.
 - **The flash.** An anchor does not move with a bone yet, so the flash is drawn at the `muzzle` of the stance. For the 0.08 s
   it shows (frames 0 to 2.4) the barrel tip stays within 50 mm of it (39 at the most), a pixel at the start zoom; the recoil comes

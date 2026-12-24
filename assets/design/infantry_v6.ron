@@ -19,7 +19,8 @@
         (stem: "meridian_rifleman", kit: "meridian", role: "rifleman"),
         (stem: "veyran_rifleman", kit: "veyran", role: "rifleman"),
         (stem: "meridian_rocket_trooper", kit: "meridian", role: "rocket_trooper"),
-        (stem: "veyran_rocket_trooper", kit: "veyran", role: "rocket_trooper"),
+        // The warhead stands out of his tube, so his shot leaves at its tip and not at the mouth.
+        (stem: "veyran_rocket_trooper", kit: "veyran", role: "rocket_trooper", muzzle: Some("warhead_tip")),
         (stem: "meridian_engineer", kit: "meridian", role: "engineer"),
         (stem: "veyran_engineer", kit: "veyran", role: "engineer"),
         (stem: "meridian_scout", kit: "meridian", role: "scout"),
@@ -79,7 +80,7 @@
     // What makes a role of the man they all are: the groups of parts he `wears`, the `joints` that stand elsewhere for
     // him (`grip` carries the bone `rifle`, whatever he holds; `tip` with it gives the direction it points), where his
     // hands are (`at`, and a push for the elbow; the arm bends to it with the lengths it has), the joint his shot leaves
-    // from, and the hold of infantry_clips_v6.ron he moves with.
+    // from (`muzzle`; a figure whose weapon ends elsewhere names its own), and the hold of infantry_clips_v6.ron he moves with.
     // `swap` paints a material of the shared parts as another one: a man of no side wears cloth where the others have
     // their team colour.
     roles: {
@@ -91,6 +92,7 @@
             wears: ["helmet", "pack", "webbing", "straps", "launcher", "rounds"],
             joints: {
                 "grip": (330, 1505, 250), "tip": (690, 1505, 250), "tube_back": (-540, 1505, 250), "tube_front": (690, 1505, 250),
+                "warhead_tip": (958, 1505, 250),
             },
             hand_l: Some((at: (480, 1385, 215), elbow: (0, -500, -200))),
             hand_r: Some((at: (330, 1385, 250), elbow: (0, -200, 500))),
@@ -203,8 +205,8 @@
         "shoulder_l": (110, 1370, -215), "elbow_l": (320, 1130, -165), "hand_l": (560, 1190, 90),
         "shoulder_r": (50, 1370, 215), "elbow_r": (50, 1120, 335), "hand_r": (315, 1215, 165),
         "back": (-160, 1210, 0),
-        // The ends of the launcher tube, where the rocket trooper has them.
-        "tube_back": (-540, 1505, 250), "tube_front": (690, 1505, 250),
+        // The ends of the launcher tube, where the rocket trooper has them, and the tip of the Veyran warhead in it.
+        "tube_back": (-540, 1505, 250), "tube_front": (690, 1505, 250), "warhead_tip": (958, 1505, 250),
         "butt": (60, 1275, 185), "grip": (290, 1248, 150), "guard": (446, 1229, 126), "front": (686, 1200, 90),
         "tip": (980, 1165, 45),
     },
@@ -400,7 +402,7 @@
             (j: "tube_front", d: (40, 0, 0), r: (104, 104), lod: 1, mat: "warhead"),
             (j: "tube_front", d: (130, 0, 0), r: (98, 98), lod: 0, mat: "warhead"),
             (j: "tube_front", d: (240, 0, 0), r: (34, 34), lod: 1, mat: "steel"),
-            (j: "tube_front", d: (268, 0, 0), r: (20, 20), lod: 0, mat: "steel"),
+            (j: "warhead_tip", d: (0, 0, 0), r: (20, 20), lod: 0, mat: "steel"),
         ]),
         (name: "sight", node: "arm_r", group: "launcher", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "grip", d: (30, 74, -62), r: (42, 30), lod: 0, mat: "gun"),

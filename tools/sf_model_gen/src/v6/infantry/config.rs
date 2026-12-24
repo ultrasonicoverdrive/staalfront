@@ -32,6 +32,9 @@ pub struct Figure {
     /// The palette of the kit with what this figure has otherwise; filled up when the file is read.
     #[serde(default)]
     pub palette: BTreeMap<String, [u8; 3]>,
+    /// The joint his shot leaves from, when his weapon ends elsewhere than that of his role ([`Role::muzzle`]).
+    #[serde(default)]
+    pub muzzle: Option<String>,
     /// Where he stands in the file, mm.
     #[serde(default)]
     pub at: P,
@@ -297,7 +300,7 @@ pub struct Config {
     pub bones: Vec<super::rig::Bone>,
     /// How far on either side of a joint the skin is shared by the two bones that meet there.
     pub blend_mm: i32,
-    /// The joint the shot leaves the weapon at, from the role ([`Config::resolved`]).
+    /// The joint the shot leaves the weapon at, from the figure or its role ([`Config::resolved`]).
     #[serde(skip)]
     pub muzzle: Option<String>,
     /// [`super::rig::Skeleton::base`] of the file this was resolved from.
@@ -429,6 +432,20 @@ impl Config {
                 }
             }
         }
+        for f in &self.figures {
+            let (Some(m), Some(r)) = (&f.muzzle, self.roles.get(&f.role)) else {
+                continue;
+            };
+            if r.muzzle.is_none() {
+                return Err(format!(
+                    "figures.{}.muzzle: the role `{}` has no weapon",
+                    f.stem, f.role
+                ));
+            }
+            if !r.joints.contains_key(m) && !self.joints.contains_key(m) {
+                return Err(format!("figures.{}.muzzle: no joint `{m}`", f.stem));
+            }
+        }
         Ok(())
     }
 
@@ -473,7 +490,11 @@ impl Config {
         }
         c.joints
             .extend(role.joints.iter().map(|(k, v)| (k.clone(), *v)));
-        c.muzzle = role.muzzle.clone();
+        // The figure's own is that of his weapon: a mate without one has none.
+        c.muzzle = role
+            .muzzle
+            .as_ref()
+            .map(|own| f.muzzle.as_ref().unwrap_or(own).clone());
         c.gear.clone_from(&role.gear);
         super::rig::hold(&mut c, self, role);
         let there = |p: P| [0, 1, 2].map(|k| p[k] + origin[k]);

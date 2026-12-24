@@ -1440,10 +1440,8 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     }
 }
 
-/// WP11.13b-1: the lightest and the darkest man of a squad keep the body limit too, on every ground, in every shipped light
-/// with its grade, plain and under the occlusion's floor. The tests above measure the man as painted (tone 0).
-#[test]
-fn every_tone_of_a_man_keeps_the_body_limit() {
+/// The soldiers with a tone: the unit models with a marked vertex.
+fn toned_men() -> Vec<String> {
     let men: Vec<String> = units()
         .into_iter()
         .filter(|f| {
@@ -1454,6 +1452,24 @@ fn every_tone_of_a_man_keeps_the_body_limit() {
         })
         .collect();
     assert_eq!(men.len(), 8, "{men:?}");
+    men
+}
+
+/// Each of them at every level and pitch, with every shipped tone: the file, the level, the pitch and which tone.
+fn toned_cases(men: &[String]) -> Vec<(&String, usize, f64, usize)> {
+    men.iter()
+        .flat_map(|f| (0..3).map(move |l| (f, l)))
+        .flat_map(|(f, l)| pitches().map(|p| (f, l, p)))
+        .flat_map(|(f, l, p)| [0, 1, 2].map(|t| (f, l, p, t)))
+        .collect()
+}
+
+/// WP11.13b-1: the lightest and the darkest man of a squad keep the body limit too, on every ground, in every shipped light
+/// with its grade, plain and under the occlusion's floor. The tests above measure the man as painted (tone 0). In a
+/// structure's shadow: `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`.
+#[test]
+fn every_tone_of_a_man_keeps_the_body_limit() {
+    let men = toned_men();
     let tones = sf_data::anim_look::AnimLook::embedded().tones;
     let mut worst = (f64::MAX, String::new());
     for (name, light, look) in shipped_pairs() {
@@ -1463,14 +1479,9 @@ fn every_tone_of_a_man_keeps_the_body_limit() {
                     .into_iter()
                     .map(|(n, c)| (n, lab(c)))
                     .collect();
-            let cases: Vec<(&String, usize, f64, f32)> = men
-                .iter()
-                .flat_map(|f| (0..3).map(move |l| (f, l)))
-                .flat_map(|(f, l)| pitches().map(|p| (f, l, p)))
-                .flat_map(|(f, l, p)| tones.map(|t| (f, l, p, t)))
-                .collect();
-            let least = par_map(&cases, |(file, level, pitch, tone)| {
-                let faces = body_toned(&light, load(file), *level, *pitch, false, f64::from(*tone));
+            let least = par_map(&toned_cases(&men), |(file, level, pitch, tone)| {
+                let tone = f64::from(tones[*tone]);
+                let faces = body_toned(&light, load(file), *level, *pitch, false, tone);
                 let mean = lab(GradedBody::of(&faces, &look, Veil::CLEAR).mean);
                 grounds
                     .iter()
@@ -1488,6 +1499,99 @@ fn every_tone_of_a_man_keeps_the_body_limit() {
     }
     println!("a man with a tone: worst {:.2}, {}", worst.0, worst.1);
     assert!(worst.0 >= MIN_MEAN_DE, "{worst:?}");
+}
+
+/// The worst body dE of a man in a structure's shadow before WP11.13b-1. No man of any tone may fall under it: if one
+/// does, make the tones of `anim_look.ron` smaller.
+const MEN_IN_SHADE_DE: f64 = 8.90;
+
+/// WP11.13b-1: a squad in a structure's shadow, on ground in the same shadow: the measurement of
+/// `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases` for the eight painted men with
+/// each of the three tones. That test sees them as painted, and two men in three are not. The cases under the body limit
+/// and over the close share are pinned per light and ground: how many for the dark, the plain and the light man (of 48
+/// each) and the worst value.
+#[test]
+fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
+    // Measured with the dark (-0.12), plain (0) and light (+0.08) tone; the untoned list above is the middle column's
+    // subset of the eight men, so a plain-tone count here may be higher than a count there.
+    let pinned: &[(&str, &str, [usize; 3], f64)] = &[
+        ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
+        ("day", "body mean on water", [0, 0, 2], 11.93),
+        ("day", "body mean on ore0_tile", [10, 18, 22], 9.95),
+        ("overcast", "body mean on ore0_tile", [0, 0, 2], 11.88),
+        ("clear_day", "body mean on water", [0, 2, 3], 11.89),
+        ("clear_day", "body mean on ore0_tile", [13, 20, 23], 10.43),
+        ("clear_day", "body mean on rock_tile", [0, 0, 1], 11.85),
+    ];
+    let men = toned_men();
+    let cases = toned_cases(&men);
+    let tones = sf_data::anim_look::AnimLook::embedded().tones;
+    let look = LightLook::embedded();
+    let mut found: Vec<(String, String, [usize; 3], f64)> = Vec::new();
+    let mut least = (f64::MAX, String::new());
+    for (name, light, grade) in shipped_pairs() {
+        let preset = look.preset(&name).unwrap();
+        let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
+        let shade = sun.in_full_shadow(&light);
+        let grounds = graded_grounds(
+            &sun.ground_in_full_shadow(&light),
+            &grade,
+            Veil::CLEAR,
+            |_| true,
+        );
+        let bodies = par_map(&cases, |(file, level, pitch, tone)| {
+            let tone = f64::from(tones[*tone]);
+            let faces = body_toned(&shade, load(file), *level, *pitch, false, tone);
+            GradedBody::of(&faces, &grade, Veil::CLEAR)
+        });
+        for (ground, mean) in &grounds {
+            let ground_lab = lab(*mean);
+            let mut body = ([0; 3], f64::MAX);
+            let mut close = ([0; 3], 0.0f64);
+            // Per man and tone, for the printed lines.
+            let mut by_man = std::collections::BTreeMap::<(&String, usize), (usize, f64)>::new();
+            for ((file, level, pitch, tone), b) in cases.iter().zip(&bodies) {
+                let d = lab_distance(lab(b.mean), ground_lab);
+                if d < least.0 {
+                    let tone = tones[*tone];
+                    least = (
+                        d,
+                        format!("{name}: {file} L{level} pitch {pitch:.2} tone {tone} on {ground}"),
+                    );
+                }
+                if d < MIN_MEAN_DE {
+                    body.0[*tone] += 1;
+                    body.1 = body.1.min(d);
+                    let by = by_man.entry((*file, *tone)).or_insert((0, f64::MAX));
+                    *by = (by.0 + 1, by.1.min(d));
+                }
+                let share = b.close_share(ground_lab);
+                if share > MAX_CLOSE_SHARE {
+                    close.0[*tone] += 1;
+                    close.1 = close.1.max(share);
+                }
+            }
+            for ((file, tone), (n, d)) in by_man {
+                println!(
+                    "    {name}: {file} tone {} on {ground}: {n}, worst {d:.2}",
+                    tones[tone]
+                );
+            }
+            for (what, (n, worst)) in [("body mean", body), ("close share", close)] {
+                if n != [0; 3] {
+                    println!("(\"{name}\", \"{what} on {ground}\", {n:?}, {worst:.2}),");
+                    found.push((name.clone(), format!("{what} on {ground}"), n, worst));
+                }
+            }
+        }
+    }
+    println!("a man in the shade: worst {:.2}, {}", least.0, least.1);
+    assert!(least.0 >= MEN_IN_SHADE_DE, "{least:?}");
+    let same = found.len() == pinned.len()
+        && found.iter().zip(pinned).all(|(f, p)| {
+            (f.0.as_str(), f.1.as_str(), f.2) == (p.0, p.1, p.2) && (f.3 - p.3).abs() < 0.01
+        });
+    assert!(same, "the men under a limit in shadow changed: {found:#?}");
 }
 
 /// The measurement above includes the mute of the team colour: every shipped preset except `neutral`
@@ -1550,6 +1654,11 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // engineers, scouts and rocket troopers of set v3 are gone from every list on grass, and `neutral`, `overcast` and
         // `grey_day` have no man under a limit any more. On the brown cracked earth the four Meridian men are the cases
         // left: engineer 5 (worst 10.18, where the worst was 8.90), rocket trooper 4, scout 6, rifleman 3.
+        // This line is longer than it was (8 -> 18), and so is that of `clear_day` (15 -> 20). Accepted, because the whole
+        // list went from 260 to 209 cases, grass is nearly free of them (`day` 8 -> 2, `clear_day` 8 -> 2, the other lights
+        // none), and the worst man on this ground stands clearer than before; a kit further from cracked earth comes too
+        // close to grass or to the pebbles (docs/rules/infantry_v6.md, "Readability"). The men with a tone:
+        // `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`.
         ("day", "body mean on ore0_tile", 18),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
@@ -1577,8 +1686,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "body mean on bridge_photo", 33),
         ("clear_day", "body mean on grass", 2),
         ("clear_day", "body mean on grass_photo", 2),
-        // The four Meridian men in the shade on empty ore ground: rifleman 5 (worst 11.08), engineer 4 (10.55), rocket
-        // trooper 6, scout 6.
+        // The four Meridian men in the shade on empty ore ground: rifleman 4 (worst 11.08), engineer 4 (10.55), rocket
+        // trooper 6, scout 6: 20 in all. Was 15; why the longer line is accepted stands at that of `day`.
         ("clear_day", "body mean on ore0_tile", 20),
         ("clear_day", "body mean on water", 10),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
@@ -2103,13 +2212,14 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 /// eight amounts and both screen ratios of `tier_amounts` (WP11.11t; was 7.26 / 7.38 / 6.74 / 10.68 at the worst
 /// haze of 16:9 alone: dE is not monotone in the amount). Reported, not a tier: no silhouette lies on that ground
 /// (`the_readability_tiers_hold_behind_the_silhouette`).
-/// WP11.13b-1: mostly the Meridian scout on the bridge now, whose hat and drab cloth lie near its planks; the grey day alone
-/// rose (4.12).
+/// WP11.13b-1: mostly the Meridian scout on the bridge now, whose hat and drab cloth lie near its planks. Six of the seven
+/// fell, the grey day rose: neutral was 6.24, day 6.10, overcast 6.12, dusk 10.24, `clear_day` 6.53, `low_dusk` 8.12,
+/// `grey_day` 4.12.
 const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     ("neutral", 4.87),
     ("day", 4.93),
-    ("overcast", 5.77),
-    ("dusk", 7.18),
+    ("overcast", 5.76),
+    ("dusk", 7.23),
     // The looks of WP11.18a.
     ("clear_day", 5.44),
     ("low_dusk", 5.48),

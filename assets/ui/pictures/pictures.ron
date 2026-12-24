@@ -41,7 +41,7 @@
         (role: "rifleman", faction: Meridian, model: "set_v6/meridian_rifleman.glb", file: "rifleman_meridian", inputs: "e9545ed7774ad3ac", pngs: ["9d74c4d10078e0e0"]),
         (role: "rifleman", faction: Veyran, model: "set_v6/veyran_rifleman.glb", file: "rifleman_veyran", inputs: "4e44b33371c390e5", pngs: ["26a886c244ba5c70"]),
         (role: "rocket_trooper", faction: Meridian, model: "set_v6/meridian_rocket_trooper.glb", file: "rocket_trooper_meridian", inputs: "395ea22324322d17", pngs: ["16b1a615d61d16f9"]),
-        (role: "rocket_trooper", faction: Veyran, model: "set_v6/veyran_rocket_trooper.glb", file: "rocket_trooper_veyran", inputs: "34bedab03bf9cf37", pngs: ["5a9409e4c0f8ff79"]),
+        (role: "rocket_trooper", faction: Veyran, model: "set_v6/veyran_rocket_trooper.glb", file: "rocket_trooper_veyran", inputs: "61540ef4dd7fe534", pngs: ["5a9409e4c0f8ff79"]),
         (role: "scout", faction: Meridian, model: "set_v6/meridian_scout.glb", file: "scout_meridian", inputs: "73b4cf937b61a094", pngs: ["bb16657bac44f199"]),
         (role: "scout", faction: Veyran, model: "set_v6/veyran_scout.glb", file: "scout_veyran", inputs: "4d0f0dea50820db7", pngs: ["fec456717dea0afb"]),
         (role: "shipyard", faction: Meridian, model: "set_v5/meridian_shipyard.glb", file: "shipyard_meridian", inputs: "5e518253d8a02e56", pngs: ["b0d440dc9ed93317"]),

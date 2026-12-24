@@ -48,7 +48,7 @@ const PINNED: [(&str, usize, u64); 15] = [
     ("veyran_heavy_gun_team.glb", 0, 0),
     ("veyran_medic.glb", 0, 0),
     ("veyran_rifleman.glb", 599300, 0xef97d3c55fc44b3e),
-    ("veyran_rocket_trooper.glb", 643020, 0xea60ea5d39692297),
+    ("veyran_rocket_trooper.glb", 643024, 0x044d0f633a498322),
     ("veyran_scout.glb", 590472, 0x1e435be16bb8015b),
 ];
 
@@ -188,7 +188,7 @@ fn seen_team_share(m: &Model, lod: usize) -> f64 {
 
 /// The top of each man, mm (the tube of a rocket trooper and the drum of an engineer count too).
 const HEIGHTS: [i32; 15] = [
-    1795, 1795, 1795, 1772, 1804, 1754, 1806, 1832, 1792, 1792, 1792, 1819, 1792, 1792, 1761,
+    1795, 1795, 1795, 1772, 1804, 1754, 1809, 1832, 1792, 1792, 1792, 1819, 1792, 1792, 1761,
 ];
 
 #[test]
@@ -1008,6 +1008,16 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "muzzle: Some(\"nozzle\")",
             "roles.rifleman.muzzle: no joint `nozzle`",
         ),
+        (
+            "muzzle: Some(\"warhead_tip\")",
+            "muzzle: Some(\"fuse\")",
+            "figures.veyran_rocket_trooper.muzzle: no joint `fuse`",
+        ),
+        (
+            "role: \"engineer\"),",
+            "role: \"engineer\", muzzle: Some(\"tip\")),",
+            "figures.meridian_engineer.muzzle: the role `engineer` has no weapon",
+        ),
         ("\"tip\": (980,", "\"tip\": (9800,", "joints.tip"),
         // Another material, more bones, a second man (WP11.13b-2).
         (
@@ -1290,7 +1300,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("soft: 800", "soft: 1000", "paint.marks[0].soft = 1000"),
     ];
     // The number of cases the documents state: these rows and the three written out below.
-    assert_eq!(rows.len() + 3, 79);
+    assert_eq!(rows.len() + 3, 81);
     for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);
