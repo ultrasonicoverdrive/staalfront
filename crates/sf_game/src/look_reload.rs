@@ -78,7 +78,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ("radar_look.ron", Route::Reload(Target::Radar)),
     ("ui.ron", Route::Reload(Target::Ui)),
     ("input.ron", Route::Reload(Target::Input)),
-    // Restart-needed look files (12)
+    // Restart-needed look files (13)
     (
         "anim_look.ron",
         Route::Restart("animation book is built once at start; reloading may reset clip state"),

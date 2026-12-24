@@ -252,14 +252,15 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     // The minimap shows it too: an emptied cell is less orange there than it was.
     let on_map = |minimap: &Minimap| {
         let picture = minimap.image();
-        let per = picture.width / cells;
-        let (x0, y0) = (probe_west.x * per, probe_west.y * per);
+        // The three by three texels round the middle of the cell.
+        let of = |c: u32| (2 * c + 1) * picture.width / (2 * cells) - 1;
+        let (x0, y0) = (of(probe_west.x), of(probe_west.y));
         let mut sum = 0.0;
-        for i in 0..per * per {
-            let at = (((y0 + i / per) * picture.width + x0 + i % per) * 4) as usize;
+        for i in 0..9 {
+            let at = (((y0 + i / 3) * picture.width + x0 + i % 3) * 4) as usize;
             sum += f32::from(picture.rgba[at]) - f32::from(picture.rgba[at + 2]);
         }
-        sum / (per * per) as f32
+        sum / 9.0
     };
     let (before, after) = (on_map(&full_map), on_map(&scene.minimap));
     assert!(

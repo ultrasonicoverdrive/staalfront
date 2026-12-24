@@ -695,7 +695,9 @@ fn the_hud_wears_the_colour_of_each_side() {
 #[test]
 fn the_marks_stand_off_from_ore_earth_and_grass() {
     use sf_game::selection::Selection;
-    use sf_game::selection_view::{FrameGeometry, SelectionView};
+    use sf_game::selection_view::{
+        FrameGeometry, SelectionView, entity_of, ground_loop, mark_shape,
+    };
     use sf_math::Vec2;
     use sf_sim::Command;
     let metres = |world: &World, id: EntityId| {
@@ -789,31 +791,63 @@ fn the_marks_stand_off_from_ore_earth_and_grass() {
         }
         let img = win.hud.draw_to_image(&mut win.r).expect("render");
         save(&format!("marks_x{scale}.png"), &img);
-        // Round each man: how much lighter his ring is than the ground it lies on, and than its own edge.
+        // Along the line of each man's own ring: how much lighter it is than the ground it lies on. Nothing else
+        // that is light and stands near him counts (a health bar, another man's ring).
+        let mut circles = Vec::new();
+        scene.instancer.mark_selected(
+            |_| true,
+            |unit| {
+                let shape = mark_shape(Some(sf_data::units::Category::Infantry), unit.size);
+                let centre = sf_render::glam::Vec3::from(unit.centre);
+                let mut axes = Vec::new();
+                let view = [size.0 as f32, size.1 as f32];
+                if ground_loop(&vp, view, centre, 0.0, shape, &mut axes) && axes.len() == 4 {
+                    circles.push((unit.id, axes));
+                }
+            },
+        );
         for (ids, ground) in squads.iter().zip(["ore", "earth", "grass"]) {
             let light =
                 |p: [u8; 4]| sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255));
             let mut best = Vec::new();
             for &id in ids {
-                let [x, z] = metres(&scene.world, id);
-                let y = scene.ground.height(f64::from(x), f64::from(z)) as f32;
-                let clip = vp * sf_render::glam::Vec4::new(x, y, z, 1.0);
-                let cx = (clip.x / clip.w * 0.5 + 0.5) * size.0 as f32;
-                let cy = (0.5 - clip.y / clip.w * 0.5) * size.1 as f32;
-                let mut most = 0.0_f32;
-                for dy in -40..=40 {
-                    for dx in -40..=40 {
-                        let (px, py) = ((cx as i32 + dx) as u32, (cy as i32 + dy) as u32);
-                        let (a, b) = (light(img.pixel(px, py)), light(plain.pixel(px, py)));
-                        most = most.max((a + 0.05) / (b + 0.05));
-                    }
-                }
-                best.push(most);
+                let axes = &circles
+                    .iter()
+                    .find(|c| entity_of(c.0) == id)
+                    .expect("he is drawn")
+                    .1;
+                // The circle in perspective, through its four points.
+                let middle = [0, 1].map(|k| (axes[0][k] + axes[2][k]) * 0.5);
+                let mut line: Vec<f32> = (0..64)
+                    .map(|i| {
+                        let (sin, cos) = (i as f32 * std::f32::consts::TAU / 64.0).sin_cos();
+                        let (a, b) = (
+                            axes[if cos < 0.0 { 2 } else { 0 }],
+                            axes[if sin < 0.0 { 3 } else { 1 }],
+                        );
+                        let at = [0, 1].map(|k| {
+                            middle[k]
+                                + (a[k] - middle[k]) * cos.abs()
+                                + (b[k] - middle[k]) * sin.abs()
+                        });
+                        // The line is a pixel and a half wide: its lightest pixel within one of the circle.
+                        (0..9)
+                            .map(|n| {
+                                let (px, py) = (at[0] as u32 + n % 3 - 1, at[1] as u32 + n / 3 - 1);
+                                (light(img.pixel(px, py)) + 0.05)
+                                    / (light(plain.pixel(px, py)) + 0.05)
+                            })
+                            .fold(0.0, f32::max)
+                    })
+                    .collect();
+                line.sort_by(f32::total_cmp);
+                // Over half of the round, and over three quarters of it.
+                best.push((line[32], line[16]));
             }
             assert_eq!(best.len(), ids.len());
             println!("{ground} at x{scale}: the ring against its ground {best:.2?}");
             assert!(
-                ids.len() >= 4 && best.iter().all(|b| *b > 3.0),
+                ids.len() >= 4 && best.iter().all(|b| b.0 > 3.0 && b.1 > 2.5),
                 "{ground}: {best:?}"
             );
         }

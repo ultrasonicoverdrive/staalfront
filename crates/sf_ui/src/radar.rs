@@ -435,6 +435,26 @@ fn stroke(along: f32, pitch: f32, width: f32) -> f32 {
     (width * 0.5 + 0.5 - d).clamp(0.0, 1.0)
 }
 
+/// The bands a whole picture is painted in, each on a thread of its own. An engine constant.
+const BANDS: usize = 4;
+
+/// `one` of each of `n` things, in their order; worked out in [`BANDS`] bands.
+fn in_bands<T: Copy + Default + Send>(n: usize, one: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let mut out = vec![T::default(); n];
+    let band = n.div_ceil(BANDS).max(1);
+    std::thread::scope(|s| {
+        for (k, part) in out.chunks_mut(band).enumerate() {
+            let one = &one;
+            s.spawn(move || {
+                for (i, v) in part.iter_mut().enumerate() {
+                    *v = one(k * band + i);
+                }
+            });
+        }
+    });
+    out
+}
+
 impl Painter {
     pub fn new(grounds: Vec<Ground>, cells: (usize, usize)) -> Painter {
         let mut seed = 0x811C_9DC5_u32;
@@ -519,78 +539,82 @@ impl Painter {
             ..*a
         };
         let (mut water, road) = (join(&water), join(&road));
-        let to_water = water.distance();
-        let areas = [&rock, &road, &bridge].map(|c| (c.clone(), c.distance()));
+        let (to_water, areas) = std::thread::scope(|s| {
+            let of = [&rock, &road, &bridge].map(|c| s.spawn(|| c.distance()));
+            let to_water = water.distance();
+            (
+                to_water,
+                of.map(|t| t.join().expect("no part of it can fail")),
+            )
+        });
         water.round_shore();
-        let [rock, road, bridge] = areas;
+        let [to_rock, to_road, to_bridge] = areas;
+        let (rock, road, bridge) = ((rock, to_rock), (road, to_road), (bridge, to_bridge));
         let areas = [(water, to_water), rock, road, bridge];
         let (water, to_water) = &areas[0];
         let field = self.field(look, to_water, &areas[1].1);
         let (du, dv) = (cw as f32 / w as f32, ch as f32 / h as f32);
-        let heights: Vec<f32> = (0..w * h)
-            .map(|i| field.read(((i % w) as f32 + 0.5) * du, ((i / w) as f32 + 0.5) * dv))
-            .collect();
+        let heights = in_bands(w * h, |i| {
+            field.read(((i % w) as f32 + 0.5) * du, ((i / w) as f32 + 0.5) * dv)
+        });
         let line = scale.max(1.0);
-        self.base = (0..w * h)
-            .map(|i| {
-                let (px, py) = (i % w, i / w);
-                let (u, v) = ((px as f32 + 0.5) * du, (py as f32 + 0.5) * dv);
-                let cell = (v as usize).min(ch - 1) * cw + (u as usize).min(cw - 1);
-                let inside = |k: usize| {
-                    let (own, to) = &areas[k];
-                    match to.v[cell] < 2.5 {
-                        true => area_and_edge(depth(own, u, v, du, dv), line),
-                        false => (0.0, 0.0),
-                    }
-                };
-                let from_middle =
-                    ((px as f32 / w as f32 - 0.5).hypot(py as f32 / h as f32 - 0.5)) / 0.7071;
-                let mut c = mix(rgb(look.glass.0), rgb(look.glass.1), soft(from_middle));
-                let k = &look.contour;
-                let here = heights[i];
-                let right = heights[if px + 1 < w { i + 1 } else { i - 1 }];
-                let below = heights[if py + 1 < h { i + w } else { i - w }];
-                let slope = (right - here).hypot(below - here) / k.step;
-                let q = here / k.step;
-                let off = (q - q.round()).abs() / slope.max(1e-4);
-                let there = (0.5 + line * 0.5 - off).clamp(0.0, 1.0) * soft(slope * 30.0);
-                let strong = (q.round() as i64).rem_euclid(i64::from(k.every)) == 0;
-                c = over(c, if strong { k.strong } else { k.line }, there);
-                let along = (px + py) as f32 * std::f32::consts::FRAC_1_SQRT_2;
-                let (fill, edge) = inside(2);
-                c = over(over(c, look.road.fill, fill), look.road.edge, edge);
-                let (fill, edge) = inside(0);
-                if fill > 0.0 {
-                    // Lighter at the shore, the second colour where it is wide.
-                    let deep = soft(depth(water, u, v, du, dv) / (6.0 * line));
-                    c = over(c, look.water.fill, fill);
-                    c = over(c, look.water.second, fill * deep);
-                    c = over(c, look.water.edge, edge);
+        self.base = in_bands(w * h, |i| {
+            let (px, py) = (i % w, i / w);
+            let (u, v) = ((px as f32 + 0.5) * du, (py as f32 + 0.5) * dv);
+            let cell = (v as usize).min(ch - 1) * cw + (u as usize).min(cw - 1);
+            let inside = |k: usize| {
+                let (own, to) = &areas[k];
+                match to.v[cell] < 2.5 {
+                    true => area_and_edge(depth(own, u, v, du, dv), line),
+                    false => (0.0, 0.0),
                 }
-                let (fill, edge) = inside(3);
-                if fill > 0.0 {
-                    c = over(c, look.bridge.fill, fill);
-                    let planks =
-                        stroke(along, look.bridge.pitch * scale, look.bridge.stroke * scale);
-                    c = over(
-                        over(c, look.bridge.second, fill * planks),
-                        look.bridge.edge,
-                        edge,
-                    );
-                }
-                let (fill, edge) = inside(1);
-                if fill > 0.0 {
-                    c = over(c, look.rock.fill, fill);
-                    let hatch = stroke(along, look.rock.pitch * scale, look.rock.stroke * scale);
-                    c = over(
-                        over(c, look.rock.second, fill * hatch),
-                        look.rock.edge,
-                        edge,
-                    );
-                }
-                c.map(|v| v.round().clamp(0.0, 255.0) as u8)
-            })
-            .collect();
+            };
+            let from_middle = ((px as f32 / w as f32 - 0.5).hypot(py as f32 / h as f32 - 0.5))
+                * std::f32::consts::SQRT_2;
+            let mut c = mix(rgb(look.glass.0), rgb(look.glass.1), soft(from_middle));
+            let k = &look.contour;
+            let here = heights[i];
+            let right = heights[if px + 1 < w { i + 1 } else { i - 1 }];
+            let below = heights[if py + 1 < h { i + w } else { i - w }];
+            let slope = (right - here).hypot(below - here) / k.step;
+            let q = here / k.step;
+            let off = (q - q.round()).abs() / slope.max(1e-4);
+            let there = (0.5 + line * 0.5 - off).clamp(0.0, 1.0) * soft(slope * 30.0);
+            let strong = (q.round() as i64).rem_euclid(i64::from(k.every)) == 0;
+            c = over(c, if strong { k.strong } else { k.line }, there);
+            let along = (px + py) as f32 * std::f32::consts::FRAC_1_SQRT_2;
+            let (fill, edge) = inside(2);
+            c = over(over(c, look.road.fill, fill), look.road.edge, edge);
+            let (fill, edge) = inside(0);
+            if fill > 0.0 {
+                // Lighter at the shore, the second colour where it is wide.
+                let deep = soft(depth(water, u, v, du, dv) / (6.0 * line));
+                c = over(c, look.water.fill, fill);
+                c = over(c, look.water.second, fill * deep);
+                c = over(c, look.water.edge, edge);
+            }
+            let (fill, edge) = inside(3);
+            if fill > 0.0 {
+                c = over(c, look.bridge.fill, fill);
+                let planks = stroke(along, look.bridge.pitch * scale, look.bridge.stroke * scale);
+                c = over(
+                    over(c, look.bridge.second, fill * planks),
+                    look.bridge.edge,
+                    edge,
+                );
+            }
+            let (fill, edge) = inside(1);
+            if fill > 0.0 {
+                c = over(c, look.rock.fill, fill);
+                let hatch = stroke(along, look.rock.pitch * scale, look.rock.stroke * scale);
+                c = over(
+                    over(c, look.rock.second, fill * hatch),
+                    look.rock.edge,
+                    edge,
+                );
+            }
+            c.map(|v| v.round().clamp(0.0, 255.0) as u8)
+        });
         let long = w.max(h) as f32;
         let square = long / f32::from(look.grid.squares);
         let on_line = |p: usize, n: usize| {
@@ -598,18 +622,16 @@ impl Painter {
             let to = (x / square - (x / square).round()).abs() * square;
             (line * 0.5 + 0.25 - to).clamp(0.0, 1.0)
         };
-        self.lines = (0..w * h)
-            .map(|i| {
-                let (px, py) = (i % w, i / w);
-                let grid = on_line(px, w).max(on_line(py, h));
-                let r = (px as f32 + 0.5 - w as f32 * 0.5).hypot(py as f32 + 0.5 - h as f32 * 0.5);
-                let ring = look.grid.rings.iter().filter(|r| **r > 0);
-                let ring = ring
-                    .map(|at| line * 0.5 + 0.5 - (r - f32::from(*at) / 1000.0 * long).abs())
-                    .fold(0.0, f32::max);
-                [grid, ring].map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
-            })
-            .collect();
+        self.lines = in_bands(w * h, |i| {
+            let (px, py) = (i % w, i / w);
+            let grid = on_line(px, w).max(on_line(py, h));
+            let r = (px as f32 + 0.5 - w as f32 * 0.5).hypot(py as f32 + 0.5 - h as f32 * 0.5);
+            let ring = look.grid.rings.iter().filter(|r| **r > 0);
+            let ring = ring
+                .map(|at| line * 0.5 + 0.5 - (r - f32::from(*at) / 1000.0 * long).abs())
+                .fold(0.0, f32::max);
+            [grid, ring].map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
+        });
     }
 
     /// The field the lines are drawn from, a height a cell.
@@ -631,6 +653,23 @@ impl Painter {
     /// Paints `part` of `out` (RGBA, the whole picture): the ground, the ore on it, the fog over both and
     /// the lines over everything. The alpha is how much of the place is known.
     pub fn paint(&self, look: &RadarLook, fog: Option<&Fog>, part: Part, out: &mut [u8]) {
+        let row = self.size.0 as usize * 4;
+        if part != self.whole() {
+            self.paint_rows(look, fog, part, &mut out[part.y0 as usize * row..]);
+            return;
+        }
+        let band = (self.size.1 as usize).div_ceil(BANDS).max(1);
+        std::thread::scope(|s| {
+            for (k, rows) in out.chunks_mut(band * row).enumerate() {
+                let y0 = (k * band) as u32;
+                let y1 = y0 + (rows.len() / row) as u32;
+                s.spawn(move || self.paint_rows(look, fog, Part { y0, y1, ..part }, rows));
+            }
+        });
+    }
+
+    /// [`Painter::paint`] with `out` from the first row of `part` on.
+    fn paint_rows(&self, look: &RadarLook, fog: Option<&Fog>, part: Part, out: &mut [u8]) {
         let (cw, ch) = self.cells;
         let (w, h) = self.size;
         let (du, dv) = (cw as f32 / w as f32, ch as f32 / h as f32);
@@ -665,7 +704,8 @@ impl Painter {
                 }
                 let [grid, ring] = self.lines[i].map(|v| f32::from(v) / 255.0);
                 c = over(over(c, look.grid.line, grid), look.grid.ring, ring);
-                let texel = &mut out[i * 4..i * 4 + 4];
+                let to = i - (part.y0 * w) as usize;
+                let texel = &mut out[to * 4..to * 4 + 4];
                 for (t, v) in texel.iter_mut().zip(c) {
                     *t = v.round().clamp(0.0, 255.0) as u8;
                 }

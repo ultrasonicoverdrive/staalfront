@@ -1128,11 +1128,6 @@ mod tests {
             )
         }
 
-        fn texel(&self, s: (f32, f32)) -> (u32, u32) {
-            let (u, v) = self.texel_f(s);
-            (u.floor() as u32, v.floor() as u32)
-        }
-
         fn texels_per_pixel(&self) -> f32 {
             (self.uv[2] - self.uv[0]) / (self.pos[2] - self.pos[0])
         }

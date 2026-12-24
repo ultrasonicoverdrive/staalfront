@@ -1002,3 +1002,23 @@ fn a_restart_after_a_step_and_a_jump_replays_to_proven() {
     );
     std::fs::remove_dir_all(&*dir).ok();
 }
+
+/// WP11.17m-3: the radar's beam turns with the clock, and "Reduce motion" stops it.
+#[test]
+fn reduce_motion_stops_the_beam_of_the_map() {
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    let mut with = |reduce_motion: bool| {
+        let settings = crate::settings::Settings {
+            reduce_motion,
+            ..r.menu.settings().clone()
+        };
+        r.menu.set_settings(settings);
+        r.frame_stats(Instant::now(), 1.0).sweep_ms
+    };
+    assert!(with(false).is_some());
+    assert_eq!(with(true), None);
+}

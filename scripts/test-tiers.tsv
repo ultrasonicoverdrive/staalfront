@@ -148,9 +148,7 @@ sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/
 sf_render	texture_cost	gpu	timing	-
 sf_render	cpu::unit_clips	fast	-	-
 sf_render	cpu::vehicle_spike_load	fast	-	-
-sf_ui	minimap_fog	fast	-	-
 sf_ui	minimap_input	fast	-	-
-sf_ui	minimap_paint	fast	-	-
 sf_ui	minimap_textures	gpu	timing	-
 sf_ui	ui_screenshot	gpu	-	-
 sf_audio	silent	fast	-	-
