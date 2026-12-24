@@ -130,6 +130,8 @@ pub struct HudStats {
     pub sweep_ms: Option<u64>,
     /// The control groups; `None` where nobody plays.
     pub groups: Option<crate::hud_mounts::GroupCells>,
+    /// The command buttons of what is selected ([`crate::command_bar`]); they stand in the panel.
+    pub commands: Option<crate::command_bar::CommandBar>,
 }
 
 pub struct Hud {
@@ -143,6 +145,8 @@ pub struct Hud {
     sidebar_actions: Vec<crate::sidebar::Action>,
     /// The control group whose cell was clicked in the last frame; the runner takes it.
     group_click: Option<usize>,
+    /// The command button that was pressed in the last frame; the runner takes it.
+    command_click: Option<crate::command_bar::CommandButton>,
     /// The edge-scroll band of `input.ron`, in physical pixels: the sidebar keeps out of it.
     edge_band: f32,
     /// `ui.ron` as it is on disk; the UI runs with its scale times [`Hud::set_user_scale`] (WP11.5a).
@@ -242,6 +246,7 @@ impl Hud {
             show_dots: true,
             sidebar: crate::sidebar_view::SidebarState::default(),
             sidebar_actions: Vec::new(),
+            command_click: None,
             group_click: None,
             edge_band: load_edge_band(assets),
             base_config,
@@ -462,6 +467,7 @@ impl Hud {
             self.layout = Some(hud);
             self.sidebar_actions.clear();
             self.group_click = None;
+            self.command_click = None;
             self.menu_actions = crate::menu_view::finish_frame(&mut self.ui, real, menu)
                 .into_iter()
                 .collect();
@@ -639,7 +645,11 @@ impl Hud {
             };
             let line = ui.shorten_in(FACE, line, px, most - s.beside(false));
             let w = (measure(ui, &line, px).0 + s.beside(false)).ceil();
-            let x = (first.x + (first.w - w) * 0.5).round();
+            let mut x = (first.x + (first.w - w) * 0.5).round();
+            let (lo, hi) = hud.notice_room;
+            if w > first.w && w <= hi - lo {
+                x = x.min(hi - w).max(lo);
+            }
             let screen = ui.screen();
             let x = x.min(screen.right() - w).max(0.0);
             let at = text_plate(ui, (x, y), &[line], look, &s);
@@ -660,11 +670,13 @@ impl Hud {
                 say(ui, &v.text, px, Color(c.0, c.1, c.2, c.3), screen_w);
             }
         }
+        // These grow with their text, over the plate's usual width when it needs more.
+        let (lo, hi) = hud.notice_room;
         for line in [&stats.build_line, &stats.notice_line]
             .into_iter()
             .flatten()
         {
-            say(ui, line, sizes.text_px, m.ink.bone, first.w);
+            say(ui, line, sizes.text_px, m.ink.bone, hi - lo);
         }
     }
 
@@ -752,11 +764,25 @@ impl Hud {
         self.group_click.take()
     }
 
+    /// The command button that was pressed in the last frame; taken once.
+    pub fn take_command_click(&mut self) -> Option<crate::command_bar::CommandButton> {
+        self.command_click.take()
+    }
+
     /// A click on the sidebar, as the next frame's [`Hud::take_sidebar_actions`] returns it (tests of what a
     /// frame does with it).
     #[cfg(test)]
     pub(crate) fn push_sidebar_action_for_test(&mut self, action: crate::sidebar::Action) {
         self.sidebar_actions.push(action);
+    }
+
+    /// A click on a command button, as the next frame's [`Hud::take_command_click`] returns it.
+    #[cfg(test)]
+    pub(crate) fn push_command_click_for_test(
+        &mut self,
+        button: crate::command_bar::CommandButton,
+    ) {
+        self.command_click = Some(button);
     }
 
     /// Whether the UI took this frame's wheel movement.
@@ -804,7 +830,7 @@ impl Hud {
         });
         self.sidebar_actions =
             draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
-        selection_slot(&mut self.ui, stats, hud, mission, pictures);
+        self.command_click = selection_slot(&mut self.ui, input, stats, hud, mission, pictures);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -819,6 +845,11 @@ impl Hud {
     /// which clears the list; call it last, before [`Hud::draw`].
     pub fn draw_cursor(&mut self, set: &sf_ui::CursorSet, index: usize, at: (f32, f32)) {
         self.ui.draw_cursor(set, index, at);
+    }
+
+    /// The boxes of the last frame painted with `look` (tests and pictures).
+    pub fn boxes_of(&self, look: &sf_ui::BoxLook) -> Vec<Rect> {
+        self.ui.boxes_of(look)
     }
 
     /// The UI's draw calls in the last [`Hud::draw`] (WP11.17g: 1 whatever the HUD shows).
@@ -909,21 +940,22 @@ fn hud_scale_factor(window: (u32, u32), scale_factor: f64) -> f64 {
 /// "inspecting" over the production readout of the selected factory, on a plate as high as its rows,
 /// at most [`HudLayout::selection_slot`], on the slot's lower edge and under `mission`, the box the
 /// mission lines took. One selected factory has no header: its readout begins with its name. Not drawn
-/// while nothing is selected and no factory shows its queue.
+/// while nothing is selected and no factory shows its queue. The answer is the command button that was
+/// pressed: as everywhere in the HUD a button acts when the pointer goes down on it, and one that is off
+/// does not.
 fn selection_slot(
     ui: &mut Ui,
+    input: &UiInput,
     stats: &HudStats,
     hud: &HudLayout,
     mission: Option<Rect>,
     pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
-) {
-    let Some(slot) = hud.selection_slot else {
-        return;
-    };
+) -> Option<crate::command_bar::CommandButton> {
+    let slot = hud.selection_slot?;
     // The match is decided and the slot stands over the map (a small window): the buttons under the banner
     // need its place.
     if stats.result.is_some() && hud.minimap.is_some_and(|m| slot.x <= m.block.x) {
-        return;
+        return None;
     }
     let words = &hud_layout::shipped_look().words;
     let header = if stats.inspecting {
@@ -937,7 +969,7 @@ fn selection_slot(
         None
     };
     if header.is_none() && stats.production.is_empty() {
-        return;
+        return None;
     }
     let gutter = f32::from(hud_layout::shipped_look().gutter_px) * hud.scale;
     let top = mission
@@ -956,9 +988,17 @@ fn selection_slot(
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
+            commands: stats.commands.as_ref(),
+            cursor: input.cursor,
         };
-        if crate::selection_panel_view::draw(ui, panel, area, &d).is_some() {
-            return;
+        if let Some(drawn) = crate::selection_panel_view::draw(ui, panel, area, &d) {
+            let items = stats.commands.iter().flat_map(|bar| &bar.items);
+            let (item, button) = items
+                .zip(drawn.commands)
+                .find(|(_, at)| input.cursor.is_some_and(|(x, y)| at.contains(x, y)))?;
+            crate::command_view::tooltip(ui, item, button, drawn.plate, hud.scale);
+            let pressed = item.live && input.pressed(MouseButton::Left);
+            return pressed.then_some(item.what);
         }
     }
     let rows = crate::production_view::rows(
@@ -971,7 +1011,7 @@ fn selection_slot(
     )
     .rows;
     if rows.is_empty() {
-        return;
+        return None;
     }
     let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
@@ -980,6 +1020,7 @@ fn selection_slot(
     let block = &material().block;
     framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
+    None
 }
 
 #[cfg(test)]
@@ -1997,6 +2038,13 @@ mod tests {
         }
     }
 
+    /// The guard on a full HUD with the deck at rest: 987 measured, a factory with units and a tooltip.
+    const MOST_QUADS: usize = 1000;
+
+    /// The guard on the dearest HUD, 1136 measured: that selection beside a deck in which every structure waits for
+    /// credits.
+    const MOST_QUADS_DEAREST: usize = 1160;
+
     /// Guard on the quads of the whole HUD (WP11.17m-2, the first one): a full frame at the two pinned sizes.
     /// A quad more for each of many parts is seen here before it is a cost.
     #[test]
@@ -2006,9 +2054,107 @@ mod tests {
             run(&mut hud, size, 1.0, UiInput::default(), full_stats());
             let quads = hud.ui.draw_list().quad_count();
             println!("{size:?}: {quads} quads");
-            assert!(quads < 1000, "{size:?}: {quads}");
+            assert!(quads < MOST_QUADS, "{size:?}: {quads}");
             assert!(quads > 500, "{size:?}: {quads}");
+            // With the command buttons, live and off, the pointer on one (its tooltip).
+            for (name, panel) in [
+                (
+                    "unit",
+                    Panel::One(one("light tank", Some((900, 1000)), Some("moving"))),
+                ),
+                ("group", kinds(6)),
+                ("factory", factory(5)),
+                ("factory and units", {
+                    let Panel::One(mut f) = factory(5) else {
+                        unreachable!()
+                    };
+                    f.tag = Some("first of 3 selected".to_owned());
+                    Panel::One(f)
+                }),
+            ] {
+                for live in [true, false] {
+                    // Off, of the units' only the two that need a weapon can be.
+                    let stats = || {
+                        let mut stats = with_buttons(panel.clone(), live);
+                        let bar = stats.commands.as_mut().unwrap();
+                        for item in bar.items.iter_mut().filter(|_| !bar.factory) {
+                            item.live |= !item.what.needs_weapon();
+                        }
+                        stats
+                    };
+                    run(&mut hud, size, 1.0, UiInput::default(), stats());
+                    let slot = hud.layout().unwrap().selection_slot.unwrap();
+                    let look = match live {
+                        true => &material().button,
+                        false => &material().button_dead,
+                    };
+                    let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                    let at = hud.ui.boxes_of(look).into_iter().find(inside).unwrap();
+                    let input = UiInput {
+                        cursor: Some(at.center()),
+                        ..UiInput::default()
+                    };
+                    run(&mut hud, size, 1.0, input, stats());
+                    let quads = hud.ui.draw_list().quad_count();
+                    println!("{size:?}: {quads} quads, {name}, live {live}");
+                    assert!(quads < MOST_QUADS, "{size:?} {name}: {quads}");
+                }
+            }
         }
+    }
+
+    /// The dearest HUD there is: a factory with a full queue selected with units, and the deck of
+    /// `sidebar_cost::dearest` (the credits have run out while every structure goes up), with the pointer on each tile
+    /// and each command button in turn. Only a guard: the buffers grow, nothing is left out above it.
+    #[test]
+    fn the_dearest_hud_stays_under_its_quads() {
+        let look = crate::sidebar_view::shipped_look();
+        let stats = || {
+            let Panel::One(mut f) = factory(5) else {
+                unreachable!()
+            };
+            f.tag = Some("first of 3 selected".to_owned());
+            let mut stats = with_buttons(Panel::One(f), true);
+            let deck = stats.sidebar.as_mut().unwrap();
+            for (item, words) in deck.items.iter_mut().zip(&mut deck.waiting_words) {
+                (item.count, item.affordable, item.progress) = (9, false, Some(420));
+                item.waiting = Some(crate::sidebar::Waiting::Credits);
+                *words = Some(look.words.waiting_credits.clone());
+            }
+            (deck.credits, deck.waiting_for_credits) = (Some(0), true);
+            deck.chosen = Some(deck.items[1].kind);
+            stats
+        };
+        let mut most = 0;
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), stats());
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            let buttons = hud.ui.boxes_of(&material().button).into_iter();
+            let mut at: Vec<_> = buttons
+                .map(|b| b.center())
+                .filter(|c| slot.contains(c.0, c.1))
+                .collect();
+            assert_eq!(at.len(), 6);
+            let screen = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+            let deck = crate::sidebar_layout::layout(screen, 1.0, 4.0, true);
+            let tiles = stats().sidebar.unwrap().items.len();
+            assert_eq!(tiles, 10);
+            at.extend((0..tiles).map(|n| deck.slot(n).center()));
+            for cursor in at {
+                let input = UiInput {
+                    cursor: Some(cursor),
+                    ..UiInput::default()
+                };
+                run(&mut hud, size, 1.0, input, stats());
+                let quads = hud.ui.draw_list().quad_count();
+                println!("{size:?} {cursor:?}: {quads} quads");
+                most = most.max(quads);
+            }
+        }
+        println!("the dearest: {most} quads");
+        assert!(most > MOST_QUADS, "{most}: the deck is not the dearest");
+        assert!(most < MOST_QUADS_DEAREST, "{most}");
     }
 
     /// A press on the cell of a group asks for that group and for nothing else, and the runner gives it to the
@@ -2223,11 +2369,58 @@ mod tests {
         }
     }
 
+    /// WP11.17m-5: the hint of each command button that waits for a click stands whole on its plate, inside the
+    /// window and clear of the mission text, at every size the HUD is made for.
+    #[test]
+    fn no_hint_of_a_waiting_button_is_cut() {
+        let words = &hud_layout::shipped_look().words.commands;
+        let hints = [&words.attack, &words.guard, &words.fire, &words.rally];
+        let hints = hints.map(|word| word.hint.clone());
+        // A text wider than the usual plate: the plate grows.
+        let wide = format!("{} and {}", hints[0], hints[2]);
+        for (size, dpi, user) in [
+            ((1920, 1080), 1.0, 1.0),
+            ((1366, 768), 1.0, 1.0),
+            ((1536, 864), 1.0, 1.0),
+            ((1280, 720), 1.0, 1.0),
+            ((1280, 720), 1.5, 1.0),
+            ((1280, 720), 1.0, 2.0),
+            ((1920, 1080), 1.0, 2.0),
+            ((2560, 1440), 2.0, 1.0),
+            ((3440, 1440), 1.0, 1.0),
+            ((800, 600), 1.0, 1.0),
+        ] {
+            let at_full = size == (1920, 1080) && user == 1.0;
+            for hint in hints.iter().chain(at_full.then_some(&wide)) {
+                let what = format!("{size:?} x{dpi} x{user}: {hint}");
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                hud.set_user_scale(user);
+                let stats = HudStats {
+                    build_line: Some(hint.clone()),
+                    mission_lines: vec!["Hold the bridge until the convoy has passed".to_owned()],
+                    ..sidebar_stats()
+                };
+                run(&mut hud, size, dpi, UiInput::default(), stats);
+                let l = hud.layout().unwrap().clone();
+                let text = hud.ui.texts().find(|(t, _)| t == hint);
+                let (_, text) = text.unwrap_or_else(|| panic!("{what}: cut"));
+                let plates = hud.ui.boxes_of(&material().notice);
+                let plate = plates.iter().find(|p| p.contains(text.x, text.center().1));
+                let plate = plate.unwrap_or_else(|| panic!("{what}: no plate"));
+                assert!(text.right() < plate.right(), "{what}");
+                assert!(plate.x >= l.notice_room.0.floor(), "{what}: {plate:?}");
+                assert!(plate.right() <= l.notice_room.1.ceil(), "{what}: {plate:?}");
+                assert_eq!(plate.w > l.notice.w, *hint == wide, "{what}: {plate:?}");
+            }
+        }
+    }
+
     /// The notice strip: every line of it, however long, is drawn, and stays between the two top
     /// clusters and clear of the other blocks.
     #[test]
     fn the_notice_strip_stays_between_the_top_clusters() {
-        let long = " and a very long reason why this place will not do".repeat(4);
+        let long = " and a very long reason why this place will not do".repeat(12);
         let stats = HudStats {
             build_line: Some(format!("Power plant: choose a place{long}")),
             notice_line: Some(format!("Game saved{long}")),
@@ -2264,9 +2457,9 @@ mod tests {
                     .unwrap_or_else(|| panic!("{size:?}: {start} is not drawn"));
                 assert!(text.ends_with("..."), "{size:?}: {text}");
                 assert!(
-                    t.x >= l.notice.x && t.right() <= l.notice.right(),
+                    t.x >= l.notice_room.0 && t.right() <= l.notice_room.1,
                     "{size:?}: {t:?} outside {:?}",
-                    l.notice
+                    l.notice_room
                 );
                 for o in &others {
                     assert!(
@@ -2490,6 +2683,239 @@ mod tests {
             .sum();
         assert!(shown >= 3 && left > 0, "{words:?}");
         assert_eq!(shown * 10 + left, 200, "{words:?}");
+    }
+
+    /// The bar of units or of a factory, with all buttons live or all off.
+    fn bar(factory: bool, live: bool) -> crate::command_bar::CommandBar {
+        use crate::command_bar::{CommandBar, CommandButton, CommandItem};
+        let all = match factory {
+            true => CommandButton::FACTORY.to_vec(),
+            false => CommandButton::UNITS.to_vec(),
+        };
+        let bindings = sf_engine::Bindings::builtin();
+        let item = |what: CommandButton| CommandItem {
+            what,
+            live,
+            aiming: false,
+            set: false,
+            key: what
+                .action()
+                .and_then(|a| crate::settings::primary_key_name(&bindings, a)),
+        };
+        CommandBar {
+            items: all.into_iter().map(item).collect(),
+            factory,
+        }
+    }
+
+    /// What the panel shows in the tests of the buttons: a unit, a group of `kinds`, a factory.
+    /// A factory that is tagged as the first of several has units with it, whose buttons these are.
+    fn with_buttons(panel: Panel, live: bool) -> HudStats {
+        let factory = matches!(&panel, Panel::One(o) if o.queue.is_some() && o.tag.is_none());
+        HudStats {
+            selected: 1,
+            panel: Some(panel),
+            commands: Some(bar(factory, live)),
+            ..full_stats()
+        }
+    }
+
+    fn kinds(n: u16) -> Panel {
+        let entry = |k: u16| Entry {
+            kind: sf_sim::Kind(k),
+            name: format!("kind{k}"),
+            count: 3,
+            hp: 50,
+            max_hp: 100,
+        };
+        Panel::Group(Group {
+            total: usize::from(n) * 3,
+            entries: (1..=n).map(entry).collect(),
+        })
+    }
+
+    /// WP11.17m-5: at the sizes the HUD is made for every selection has its buttons, on the plate, each its own
+    /// place, and beside a group at least two kinds have a card. A press on one asks for that button once and
+    /// is the panel's; one that is off asks for nothing and is the panel's too. The tooltip says the name and
+    /// the key.
+    #[test]
+    fn every_command_button_has_its_place_and_its_press() {
+        type Case = (&'static str, fn() -> Panel);
+        let cases: [Case; 7] = [
+            ("factory and units", || {
+                let Panel::One(mut f) = factory(5) else {
+                    unreachable!()
+                };
+                f.tag = Some("first of 3 selected".to_owned());
+                Panel::One(f)
+            }),
+            ("unit", || {
+                Panel::One(one("light tank", Some((90, 100)), Some("moving")))
+            }),
+            ("two kinds", || kinds(2)),
+            ("six kinds", || kinds(6)),
+            ("factory", || factory(5)),
+            ("idle factory", || factory(0)),
+            ("one kind", || kinds(1)),
+        ];
+        let words = &crate::hud_layout::shipped_look().words.commands;
+        for (size, scale) in [
+            ((1920_u32, 1080_u32), 1.0),
+            ((1366, 768), 1.0),
+            ((1280, 720), 1.0),
+            ((2560, 1440), 2.0),
+        ] {
+            for (name, panel) in cases {
+                let what = format!("{name} at {size:?} x{scale}");
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                run(
+                    &mut hud,
+                    size,
+                    scale,
+                    UiInput::default(),
+                    with_buttons(panel(), true),
+                );
+                assert_eq!(hud.take_command_click(), None, "{what}");
+                let slot = hud.layout().unwrap().selection_slot.unwrap();
+                let m = material();
+                let of = |hud: &Hud, look| -> Vec<Rect> {
+                    let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                    hud.ui.boxes_of(look).into_iter().filter(inside).collect()
+                };
+                let places = of(&hud, &m.button);
+                let bar = with_buttons(panel(), true).commands.unwrap();
+                assert_eq!(places.len(), bar.items.len(), "{what}: all of them");
+                // The names stand at one height in their buttons, the one without a key too.
+                let tops: Vec<f32> = bar
+                    .items
+                    .iter()
+                    .zip(&places)
+                    .filter_map(|(item, at)| {
+                        let name = &item.what.word(words).name;
+                        let mut texts = hud.ui.texts();
+                        let mine = |(t, r): &(&str, Rect)| {
+                            *t == name && at.contains(r.center().0, r.center().1)
+                        };
+                        texts.find(mine).map(|(_, r)| r.y - at.y)
+                    })
+                    .collect();
+                assert_eq!(tops.len(), places.len(), "{what}: the names");
+                assert!(tops.iter().all(|t| *t == tops[0]), "{what}: {tops:?}");
+                for (i, a) in places.iter().enumerate() {
+                    assert!(
+                        a.x >= slot.x && a.right() <= slot.right() && a.bottom() <= slot.bottom(),
+                        "{what}: {a:?} in {slot:?}"
+                    );
+                    for b in &places[i + 1..] {
+                        assert!(a.right() <= b.x || a.bottom() <= b.y, "{what}: {a:?} {b:?}");
+                    }
+                }
+                if name == "factory and units" {
+                    let (shown, more) = queue_tiles(&hud);
+                    assert_eq!(shown + more, 5, "{what}: the queue stays");
+                }
+                if name == "six kinds" {
+                    let cards = slot_words(&hud).iter().filter(|w| w.ends_with('x')).count();
+                    assert!(cards >= 2, "{what}: {cards} cards");
+                }
+                for (item, at) in bar.items.iter().zip(&places) {
+                    let mut press = UiInput {
+                        cursor: Some(at.center()),
+                        ..UiInput::default()
+                    };
+                    (press.pressed[0], press.down[0]) = (true, true);
+                    run(&mut hud, size, scale, press, with_buttons(panel(), true));
+                    assert!(hud.ui.press_consumed(MouseButton::Left), "{what}");
+                    assert_eq!(hud.take_command_click(), Some(item.what), "{what}");
+                    assert_eq!(hud.take_command_click(), None, "once");
+                    let word = item.what.word(words);
+                    let key = item.key.as_deref().unwrap_or("");
+                    for line in [word.name.clone(), word.key.replace("{key}", key)] {
+                        let above =
+                            |(t, r): &(&str, Rect)| *t == line && r.bottom() <= slot.bottom();
+                        assert!(hud.ui.texts().any(|t| above(&t)), "{what}: {line:?}");
+                    }
+                    run(&mut hud, size, scale, press, with_buttons(panel(), false));
+                    assert!(hud.ui.press_consumed(MouseButton::Left), "{what}, off");
+                    assert_eq!(hud.take_command_click(), None, "{what}, off");
+                }
+            }
+        }
+    }
+
+    /// The key in the corner of a button that can be used has the ink of the name, not the second ink, which does not
+    /// read on the light corner (`the_inks_read_on_the_lightest_paint` holds that ink to the button).
+    #[test]
+    fn the_key_of_a_button_has_the_ink_of_its_name() {
+        let ink = material().ink.bone;
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let stats = with_buttons(kinds(2), true);
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            for key in ["F", "C", "H", "X", "Ctrl"] {
+                let mut texts = hud.ui.texts();
+                let at =
+                    texts.find(|(t, r)| *t == key && slot.contains(r.center().0, r.center().1));
+                let at = at.unwrap_or_else(|| panic!("{size:?}: {key}")).1;
+                let glyphs = hud.ui.draw_list().vertices.chunks_exact(4).filter(|q| {
+                    let (a, b) = (q[0].pos, q[2].pos);
+                    q[0].texture() == sf_ui::Texture::Atlas
+                        && at.contains((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
+                });
+                let inks: Vec<[u8; 4]> = glyphs.map(|q| q[0].color).collect();
+                assert_eq!(inks.len(), key.len(), "{size:?}: {key}");
+                let bone = [ink.0, ink.1, ink.2, ink.3];
+                assert!(inks.iter().all(|c| *c == bone), "{size:?} {key}: {inks:?}");
+            }
+        }
+    }
+
+    /// The bright line under a command button means one thing, that the next click is for it. A rally point that
+    /// is set is words, beside the status or in the button's tooltip, and the button looks like the others.
+    #[test]
+    fn the_bright_line_is_the_waiting_button_alone() {
+        let m = material();
+        for (size, scale) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((2560, 1440), 2.0)] {
+            for (aiming, set) in [(false, false), (false, true), (true, false), (true, true)] {
+                let what = format!("{size:?}, aiming {aiming}, set {set}");
+                let stats = || {
+                    let mut stats = with_buttons(factory(5), true);
+                    stats.production = foot_lines();
+                    let rally = &mut stats.commands.as_mut().unwrap().items[0];
+                    (rally.aiming, rally.set) = (aiming, set);
+                    if !set {
+                        stats.production.remove(0);
+                    }
+                    stats
+                };
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                run(&mut hud, size, scale, UiInput::default(), stats());
+                let slot = hud.layout().unwrap().selection_slot.unwrap();
+                let of = |hud: &Hud, look| -> Vec<Rect> {
+                    let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
+                    hud.ui.boxes_of(look).into_iter().filter(inside).collect()
+                };
+                assert_eq!(of(&hud, &m.foot).len(), usize::from(aiming), "{what}");
+                assert_eq!(of(&hud, &m.button_on).len(), usize::from(aiming), "{what}");
+                assert_eq!(of(&hud, &m.button).len(), 4 - usize::from(aiming), "{what}");
+                let said = |hud: &Hud| slot_words(hud).iter().any(|w| w == "rally point set");
+                if size == (1920, 1080) {
+                    assert_eq!(said(&hud), set, "{what}: {:?}", slot_words(&hud));
+                }
+                let look = if aiming { &m.button_on } else { &m.button };
+                let input = UiInput {
+                    cursor: Some(of(&hud, look)[0].center()),
+                    ..UiInput::default()
+                };
+                run(&mut hud, size, scale, input, stats());
+                let above = |(t, r): (&str, Rect)| t == "Rally point set" && r.bottom() <= slot.y;
+                assert_eq!(hud.ui.texts().any(above), set, "{what}: the tooltip");
+            }
+        }
     }
 
     /// The queue as tiles: the front one large with its percent, the others small, and a last place that says how
@@ -3177,6 +3603,7 @@ mod tests {
             let def = defs.units().iter().find(|d| d.kind == k.0);
             def.map_or(String::new(), |d| d.id.replace('_', " "))
         };
+        let bindings = sf_engine::Bindings::builtin();
         let made = || {
             let panel = crate::selection_panel::build(&snap, &selection, words, &name, &livery);
             let Some(Panel::One(one)) = &panel else {
@@ -3210,8 +3637,8 @@ mod tests {
             let words_us = mean(&mut || {
                 std::hint::black_box(made());
             });
-            let mut frame = |selected: bool| {
-                mean(&mut || {
+            let mut frame = |selected: bool, buttons: bool| {
+                let us = mean(&mut || {
                     let (panel, production) = match selected {
                         true => made(),
                         false => (None, Vec::new()),
@@ -3220,13 +3647,23 @@ mod tests {
                         selected: u32::from(selected),
                         panel,
                         production,
+                        commands: buttons
+                            .then(|| {
+                                crate::command_bar::build(&snap, &selection, 3, None, &bindings)
+                            })
+                            .flatten(),
                         ..base.clone()
                     };
                     let (input, size) = (UiInput::default(), (1920, 1080));
                     hud.frame_from(input, size, 1.0, &mut camera, &snap, &ghosts, stats, None);
-                })
+                });
+                (us, hud.ui.draw_list().quad_count())
             };
-            let (without, with) = (frame(false), frame(true));
+            let ((without, q0), (with, q1)) = (frame(false, false), frame(true, false));
+            let (full, q2) = frame(true, true);
+            println!(
+                "round {round}: with the command buttons {full:.1} us; quads {q0}, {q1}, {q2}"
+            );
             println!(
                 "round {round}: HUD frame without a selection {without:.1} us, with {with:.1} us, \
                  panel {:.1} us of which its words {words_us:.1} us",

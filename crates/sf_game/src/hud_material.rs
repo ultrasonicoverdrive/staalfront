@@ -7,7 +7,7 @@
 
 use serde::Deserialize;
 use sf_data::units::Faction;
-use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Ui};
+use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Sign, Ui};
 
 /// The shipped file, compiled in, like the other tables.
 pub const EMBEDDED_HUD_MATERIAL: &str = include_str!("../../../assets/config/hud_material.ron");
@@ -362,6 +362,15 @@ pub fn write_flat(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color
     ui.text_face_at(FACE, at, text, px, color, 0.0);
 }
 
+/// `sign` over `rect`, stamped in the steel: over the same dark line as a text ([`write`]).
+pub fn stamp(ui: &mut Ui, sign: Sign, rect: Rect, color: Color) {
+    let ink = &shipped().ink;
+    let down = (f32::from(ink.shade_down_px) * ui.scale()).round().max(1.0);
+    let under = Rect::new(rect.x, rect.y + down, rect.w, rect.h);
+    ui.sign(sign, under, ink.shade);
+    ui.sign(sign, rect, color);
+}
+
 /// The top left of a text of `size` that stands in the middle of the height of `rect`, `x` from the left
 /// edge of the window. On whole pixels.
 pub fn middle(rect: Rect, x: f32, size: (f32, f32)) -> (f32, f32) {
@@ -445,7 +454,7 @@ mod tests {
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "6e5d4f1de3e2f4bd");
+        assert_eq!(sf_data::pictures::hash_text(all), "345b49ca8655e412");
     }
 
     /// The steel of a block's frame, by literal, and the paint of each side's rim.
@@ -579,6 +588,12 @@ mod tests {
             ("rust on a block", ink.rust, &m.block),
             ("bone on the plate at the top", ink.bone, &m.centre),
             ("bone on a button", ink.bone, &m.button),
+            (
+                "bone on a button under the pointer",
+                ink.bone,
+                &m.button_hover,
+            ),
+            ("bone on a button that is on", ink.bone, &m.button_on),
             ("brass on a button that is on", ink.brass, &m.button_on),
             ("bone on the shown tab", ink.bone, &m.tab_on),
             ("dim on a tab", ink.dim, &m.tab),
