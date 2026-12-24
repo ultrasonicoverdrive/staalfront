@@ -5,7 +5,7 @@ use super::*;
 use crate::commands::{LOCAL_PLAYER, right_click};
 use crate::cursor::tests::Scene;
 use crate::sandbox::{MERIDIAN, VEYRAN};
-use sf_sim::{Cell, Order};
+use sf_sim::{Cell, Command, Order};
 
 fn bar(world: &SimSnapshot, sel: &Selection, kinds: usize) -> Option<CommandBar> {
     build(world, sel, kinds, None, &Bindings::builtin())
@@ -203,7 +203,8 @@ fn an_aimed_click_is_the_order_of_its_key_or_nothing() {
                     attack_move: aim == Aim::Attack,
                     force_fire: aim == Aim::Fire,
                 };
-                let got = aim.click(&snap, &sel, hover, held);
+                let click = aim.click(&snap, &sel, hover, held);
+                let got = click.and_then(|m| right_click(&snap, &sel, hover, m));
                 let cursor = aim.cursor(&snap, &sel, hover, held);
                 assert_eq!(got.is_none(), cursor == CursorKind::NoGo, "{aim:?} {i}");
                 let Some(got) = got else { continue };
@@ -294,6 +295,22 @@ fn an_aim_ends_with_another_selection_and_not_with_a_loss() {
     let snap = s.snap();
     both.forget_the_dead(&snap);
     assert!(!aim.holds(&snap, &both), "nobody left");
+}
+
+/// When the last one with a weapon dies the attack goes off and its aim ends with it; the guard of the harvester that is
+/// left goes on.
+#[test]
+fn an_aim_ends_when_its_button_goes_off() {
+    let mut s = Scene::new();
+    let tank = s.unit("light_tank", MERIDIAN, 10, 10);
+    let harvester = s.unit("harvester", MERIDIAN, 12, 10);
+    let sel = s.drag(&[tank, harvester]);
+    let aims = [Aim::Attack, Aim::Fire, Aim::Guard].map(|a| Aiming::new(a, &sel));
+    assert_eq!(aims.each_ref().map(|a| a.holds(&s.snap(), &sel)), [true; 3]);
+    gone(&mut s, tank);
+    let snap = s.snap();
+    let still = aims.each_ref().map(|a| a.holds(&snap, &sel));
+    assert_eq!(still, [false, false, true]);
 }
 
 /// The tooltip says the name, the player's own key and why a button is off; the corner of the button has the key

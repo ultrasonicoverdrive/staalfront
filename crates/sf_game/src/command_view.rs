@@ -116,14 +116,16 @@ fn draw_button(
     let label = name.map(|n| (n, measure(ui, n, label_px)));
     let block = sign + label.map_or(0.0, |(_, (_, h))| gap + h);
     let key = item.key.as_deref().map(short_key);
-    let (key_w, key_h) = key.map_or((0.0, 0.0), |k| measure(ui, k, key_px));
+    let key_w = key.map_or(0.0, |k| measure(ui, k, key_px).0);
+    // One without a key keeps the height of one, so the signs and names of a row are level.
+    let key_h = measure(ui, "0", key_px).1;
     let top = ((rect.h - block) * 0.5)
         .max(key_h.min(rect.h - block - inset))
         .max(0.0);
     let key_x = rect.right() - inset - key_w;
     let mut x = rect.x + (rect.w - sign) * 0.5;
     let mut key_fits = key_x >= rect.x + inset;
-    if top + 1.0 < key_h {
+    if key.is_some() && top + 1.0 < key_h {
         let aside = x.min(key_x - sign - (inset * 0.5).round());
         key_fits &= aside >= rect.x + 1.0;
         x = if key_fits { aside } else { x };
@@ -141,7 +143,9 @@ fn draw_button(
         write_flat(ui, middle(row, x, size), name, label_px, ink);
     }
     if let Some(key) = key.filter(|_| key_fits) {
-        let ink = if item.live { m.ink.dim } else { m.ink.off };
+        // In the lightest corner of the button: the second ink would not read there. It is less than the name by its
+        // size and place.
+        let ink = if item.live { m.ink.bone } else { m.ink.off };
         let row = Rect::new(key_x, rect.y + (inset * 0.5).round(), key_w, key_h);
         write_flat(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
     }

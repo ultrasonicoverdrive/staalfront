@@ -7,7 +7,7 @@ use sf_engine::Bindings;
 use sf_engine::winit::event::ElementState;
 use sf_engine::winit::event::MouseButton as Button;
 use sf_engine::winit::keyboard::KeyCode;
-use sf_sim::{Command, PlayerId};
+use sf_sim::{Command, PlayerId, Tick};
 
 use super::save_tests::{runner, scratch, step_to};
 use super::*;
@@ -285,6 +285,67 @@ fn an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send() {
     }
 }
 
+/// With a factory selected among the units the right click also sets its rally point, and so does the click for a
+/// button: attack on the ground and guard on one of ours, once and queued. Over an enemy neither moves the point.
+#[test]
+fn units_with_a_factory_get_from_a_button_what_the_key_gives_them() {
+    let mut r = small_match();
+    let kind = sf_data::units::UnitDefs::embedded().kind_of("barracks");
+    let place = Command::PlaceStructure {
+        kind: sf_sim::Kind(kind.unwrap()),
+        cell: sf_sim::Cell::new(20, 66),
+        owner: commands::LOCAL_PLAYER,
+    };
+    let now = r.sim.latest().tick().0;
+    r.sim.send_at(Tick(now + 1), commands::LOCAL_PLAYER, place);
+    step_to(&mut r, now + 3);
+    r.pull_snapshot(Instant::now());
+    let (snap, unit) = (r.snap.clone(), man(&r, commands::LOCAL_PLAYER));
+    let ours = |v: &&EntityView| v.owner == commands::LOCAL_PLAYER && v.id != unit;
+    let (mut factory, mut base) = (None, None);
+    for v in snap.views().iter().filter(ours) {
+        r.selection.click(&snap, Some(v.id), false);
+        match crate::production_view::selected_factory(&snap, &r.selection) {
+            Some(_) => factory = Some(v.id),
+            None => base = Some(v.id),
+        }
+    }
+    let (factory, base) = (factory.expect("a barracks"), base.expect("a centre"));
+    r.selection.click(&snap, Some(factory), false);
+    r.selection.click(&snap, Some(unit), true);
+    assert_eq!(r.selection.ids().len(), 2);
+    let ground = Hover::ground(sf_sim::Cell::new(60, 40));
+    let on = |id| Hover {
+        entity: Some(id),
+        ..ground
+    };
+    let foe = man(&r, PlayerId(1));
+    let shift = [KeyCode::ShiftLeft];
+    for (button, key, hover, rally) in [
+        (CommandButton::Attack, Some(KeyCode::KeyF), ground, true),
+        (CommandButton::Guard, None, on(base), true),
+        (CommandButton::Attack, Some(KeyCode::KeyF), on(foe), false),
+    ] {
+        for held in [&[][..], &shift[..]] {
+            r.hover = hover;
+            let keys: Vec<_> = held.iter().copied().chain(key).collect();
+            let by_key = sends(&mut r, |r| frame(r, &keys, Some(Button::Right)));
+            assert!(sends(&mut r, |r| click(r, button, held)).is_empty());
+            let by_button = sends(&mut r, |r| frame(r, held, Some(Button::Left)));
+            assert_eq!(by_button, by_key, "{button:?} {held:?}");
+            assert!(matches!(by_key[0], Command::Order { .. }), "{by_key:?}");
+            let set = |c: &Command| matches!(c, Command::SetRally { factory: f, cell: Some(_) } if *f == factory);
+            assert_eq!(
+                by_key[1..].iter().filter(|c| set(c)).count(),
+                usize::from(rally)
+            );
+            assert_eq!(by_key.len(), 1 + usize::from(rally), "{by_key:?}");
+            frame(&mut r, &[], None);
+            assert!(r.aim.is_none(), "{button:?}");
+        }
+    }
+}
+
 /// With the queue key held an order does not end the aim: each click sends one more, queued, as the key with
 /// queued right clicks does. The release of the key ends it; the right click does too. Letting go before any order
 /// was given ends nothing.
@@ -322,7 +383,12 @@ fn the_queue_key_keeps_the_aim_until_it_is_let_go() {
 fn an_aim_is_left_in_every_way_without_an_order() {
     use crate::sidebar::Action as Side;
     type Way = (&'static str, fn(&mut Runner));
-    let ways: [Way; 5] = [
+    let ways: [Way; 6] = [
+        ("Esc", |r| {
+            r.end_mode();
+            let next = EscKey::for_frame(false, r.mode_is_on());
+            assert_eq!(next, EscKey::OpenPause, "the next one");
+        }),
         ("right click", |r| frame(r, &[], Some(Button::Right))),
         ("the button again", |r| click(r, CommandButton::Attack, &[])),
         ("another selection", |r| {

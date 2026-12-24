@@ -2038,6 +2038,12 @@ mod tests {
         }
     }
 
+    /// The guard on a full HUD with the deck at rest: 987 measured, a factory with units and a tooltip.
+    const MOST_QUADS: usize = 1000;
+
+    /// The guard on the dearest HUD: that selection beside a deck in which every structure waits for credits.
+    const MOST_QUADS_DEAREST: usize = 1;
+
     /// Guard on the quads of the whole HUD (WP11.17m-2, the first one): a full frame at the two pinned sizes.
     /// A quad more for each of many parts is seen here before it is a cost.
     #[test]
@@ -2047,7 +2053,7 @@ mod tests {
             run(&mut hud, size, 1.0, UiInput::default(), full_stats());
             let quads = hud.ui.draw_list().quad_count();
             println!("{size:?}: {quads} quads");
-            assert!(quads < 1000, "{size:?}: {quads}");
+            assert!(quads < MOST_QUADS, "{size:?}: {quads}");
             assert!(quads > 500, "{size:?}: {quads}");
             // With the command buttons, live and off, the pointer on one (its tooltip).
             for (name, panel) in [
@@ -2090,10 +2096,64 @@ mod tests {
                     run(&mut hud, size, 1.0, input, stats());
                     let quads = hud.ui.draw_list().quad_count();
                     println!("{size:?}: {quads} quads, {name}, live {live}");
-                    assert!(quads < 1000, "{size:?} {name}: {quads}");
+                    assert!(quads < MOST_QUADS, "{size:?} {name}: {quads}");
                 }
             }
         }
+    }
+
+    /// The dearest HUD there is: a factory with a full queue selected with units, and the deck of
+    /// `sidebar_cost::dearest` (the credits have run out while every structure goes up), with the pointer on each tile
+    /// and each command button in turn. Only a guard: the buffers grow, nothing is left out above it.
+    #[test]
+    fn the_dearest_hud_stays_under_its_quads() {
+        let look = crate::sidebar_view::shipped_look();
+        let stats = || {
+            let Panel::One(mut f) = factory(5) else {
+                unreachable!()
+            };
+            f.tag = Some("first of 3 selected".to_owned());
+            let mut stats = with_buttons(Panel::One(f), true);
+            let deck = stats.sidebar.as_mut().unwrap();
+            for (item, words) in deck.items.iter_mut().zip(&mut deck.waiting_words) {
+                (item.count, item.affordable, item.progress) = (9, false, Some(420));
+                item.waiting = Some(crate::sidebar::Waiting::Credits);
+                *words = Some(look.words.waiting_credits.clone());
+            }
+            (deck.credits, deck.waiting_for_credits) = (Some(0), true);
+            deck.chosen = Some(deck.items[1].kind);
+            stats
+        };
+        let mut most = 0;
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), stats());
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            let buttons = hud.ui.boxes_of(&material().button).into_iter();
+            let mut at: Vec<_> = buttons
+                .map(|b| b.center())
+                .filter(|c| slot.contains(c.0, c.1))
+                .collect();
+            assert_eq!(at.len(), 6);
+            let screen = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+            let deck = crate::sidebar_layout::layout(screen, 1.0, 4.0, true);
+            let tiles = stats().sidebar.unwrap().items.len();
+            assert_eq!(tiles, 10);
+            at.extend((0..tiles).map(|n| deck.slot(n).center()));
+            for cursor in at {
+                let input = UiInput {
+                    cursor: Some(cursor),
+                    ..UiInput::default()
+                };
+                run(&mut hud, size, 1.0, input, stats());
+                let quads = hud.ui.draw_list().quad_count();
+                println!("{size:?} {cursor:?}: {quads} quads");
+                most = most.max(quads);
+            }
+        }
+        println!("the dearest: {most} quads");
+        assert!(most > MOST_QUADS, "{most}: the deck is not the dearest");
+        assert!(most < MOST_QUADS_DEAREST, "{most}");
     }
 
     /// A press on the cell of a group asks for that group and for nothing else, and the runner gives it to the
@@ -2725,6 +2785,22 @@ mod tests {
                 let places = of(&hud, &m.button);
                 let bar = with_buttons(panel(), true).commands.unwrap();
                 assert_eq!(places.len(), bar.items.len(), "{what}: all of them");
+                // The names stand at one height in their buttons, the one without a key too.
+                let tops: Vec<f32> = bar
+                    .items
+                    .iter()
+                    .zip(&places)
+                    .filter_map(|(item, at)| {
+                        let name = &item.what.word(words).name;
+                        let mut texts = hud.ui.texts();
+                        let mine = |(t, r): &(&str, Rect)| {
+                            *t == name && at.contains(r.center().0, r.center().1)
+                        };
+                        texts.find(mine).map(|(_, r)| r.y - at.y)
+                    })
+                    .collect();
+                assert_eq!(tops.len(), places.len(), "{what}: the names");
+                assert!(tops.iter().all(|t| *t == tops[0]), "{what}: {tops:?}");
                 for (i, a) in places.iter().enumerate() {
                     assert!(
                         a.x >= slot.x && a.right() <= slot.right() && a.bottom() <= slot.bottom(),

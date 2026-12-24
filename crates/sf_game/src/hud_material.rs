@@ -588,6 +588,12 @@ mod tests {
             ("rust on a block", ink.rust, &m.block),
             ("bone on the plate at the top", ink.bone, &m.centre),
             ("bone on a button", ink.bone, &m.button),
+            (
+                "bone on a button under the pointer",
+                ink.bone,
+                &m.button_hover,
+            ),
+            ("bone on a button that is on", ink.bone, &m.button_on),
             ("brass on a button that is on", ink.brass, &m.button_on),
             ("bone on the shown tab", ink.bone, &m.tab_on),
             ("dim on a tab", ink.dim, &m.tab),

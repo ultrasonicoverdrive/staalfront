@@ -4,19 +4,18 @@
 //!
 //! **No order is made here that the keys do not make.** A button without a target is given to the handler of
 //! its key (`Runner::handle_orders`, `Runner::handle_production`). A button with a target holds the key's
-//! modifier for one click: the cursor is [`cursor_context`] and the order [`commands::right_click`], the same
-//! two functions a right click goes through. The aim adds one thing, a refusal: a click that would give an
-//! order of another name (a guard while the player aims an attack) does nothing.
+//! modifier for one click: the cursor is [`cursor_context`] and the click goes through `Runner::order_click`, as
+//! a right click does, the rally point of a factory selected with the units included. The aim adds one thing, a
+//! refusal: a click that would give an order of another name (a guard while the player aims an attack) does nothing.
 //!
 //! Presentation only: nothing here is in the simulation, a save or a replay; the orders are.
 
 use sf_data::hud_look::{CommandWord, CommandWords};
 use sf_engine::Action;
 use sf_engine::input::Bindings;
-use sf_sim::{Command, EntityId};
+use sf_sim::EntityId;
 use sf_ui::Sign;
 
-use crate::commands;
 use crate::cursor::{CursorKind, Hover, Modifiers, cursor_context};
 use crate::production_view::selected_factory;
 use crate::selection::Selection;
@@ -175,20 +174,18 @@ impl Aim {
         }
     }
 
-    /// The order of a click for units: what a right click with the order's key held gives, `None` where that
-    /// is another order. The rally point is the factory's ([`Aim::Rally`] gives no order here).
+    /// The modifiers with which a click counts as a right click, those of the order's key; `None` where that right
+    /// click is another order. The rally point has a handler of its own.
     pub fn click(
         self,
         world: &SimSnapshot,
         selection: &Selection,
         hover: &Hover,
         held: Modifiers,
-    ) -> Option<Command> {
+    ) -> Option<Modifiers> {
         let modifiers = self.modifiers(held);
-        if !self.takes(cursor_context(world, selection, hover, modifiers)) {
-            return None;
-        }
-        commands::right_click(world, selection, hover, modifiers)
+        self.takes(cursor_context(world, selection, hover, modifiers))
+            .then_some(modifiers)
     }
 }
 
@@ -222,7 +219,8 @@ impl Aiming {
     }
 
     /// Whether what is selected is still what the aim began with. One that died since does not count: a loss
-    /// in a fight must not take the aim out of the player's hand.
+    /// in a fight must not take the aim out of the player's hand. The last one that could take the order does: its
+    /// button is off then, or not there any more.
     pub fn holds(&self, world: &SimSnapshot, selection: &Selection) -> bool {
         let alive = |id: &&EntityId| world.is_alive(**id);
         !selection.is_empty()
@@ -231,6 +229,10 @@ impl Aiming {
                 .iter()
                 .filter(alive)
                 .eq(selection.ids().iter().filter(alive))
+            && offers(world, selection, 0).is_some_and(|(_, all)| {
+                all.iter()
+                    .any(|o| o.live && o.what.aim() == Some(self.what))
+            })
     }
 }
 
@@ -256,26 +258,19 @@ pub struct CommandBar {
     pub factory: bool,
 }
 
-/// The buttons for the selection: the units' when one of them can take an order, a factory selected with them or
+/// What a selection has of one button.
+struct Offer {
+    what: CommandButton,
+    live: bool,
+    set: bool,
+}
+
+/// The buttons for the selection and whether they are a factory's: the units' when one of them can take an order, a factory selected with them or
 /// not (its queue stays in the panel and its keys work); else the factory's; `None` for anything else (a
 /// structure, something of someone else's, nothing). `kinds`: how many kinds of units the factory offers now. A
 /// button that the selection cannot use stands in its place, off: the places never change.
-pub fn build(
-    world: &SimSnapshot,
-    selection: &Selection,
-    kinds: usize,
-    aiming: Option<Aim>,
-    bindings: &Bindings,
-) -> Option<CommandBar> {
-    let item = |what: CommandButton, live: bool, set: bool| CommandItem {
-        what,
-        live,
-        aiming: aiming.is_some() && what.aim() == aiming,
-        set,
-        key: what
-            .action()
-            .and_then(|a| crate::settings::primary_key_name(bindings, a)),
-    };
+fn offers(world: &SimSnapshot, selection: &Selection, kinds: usize) -> Option<(bool, Vec<Offer>)> {
+    let item = |what: CommandButton, live: bool, set: bool| Offer { what, live, set };
     let (mut any, mut armed) = (false, false);
     for id in selection.orderable_iter(world) {
         any = true;
@@ -284,12 +279,8 @@ pub fn build(
             .is_some_and(|s| s.weapon_range > sf_math::Fx::ZERO);
     }
     if any {
-        return Some(CommandBar {
-            items: CommandButton::UNITS
-                .map(|what| item(what, armed || !what.needs_weapon(), false))
-                .to_vec(),
-            factory: false,
-        });
+        let all = CommandButton::UNITS.map(|b| item(b, armed || !b.needs_weapon(), false));
+        return Some((false, all.into()));
     }
     let (id, _) = selected_factory(world, selection)?;
     let works = crate::rally::selected_factories(world, selection).any(|(f, _)| f == id);
@@ -305,9 +296,30 @@ pub fn build(
         };
         item(what, live, rally && what == CommandButton::Rally)
     });
+    Some((true, items.into()))
+}
+
+/// The buttons of this frame ([`offers`]), with the player's keys and the aim that is on.
+pub fn build(
+    world: &SimSnapshot,
+    selection: &Selection,
+    kinds: usize,
+    aiming: Option<Aim>,
+    bindings: &Bindings,
+) -> Option<CommandBar> {
+    let (factory, all) = offers(world, selection, kinds)?;
+    let item = |Offer { what, live, set }: Offer| CommandItem {
+        what,
+        live,
+        aiming: aiming.is_some() && what.aim() == aiming,
+        set,
+        key: what
+            .action()
+            .and_then(|a| crate::settings::primary_key_name(bindings, a)),
+    };
     Some(CommandBar {
-        items: items.to_vec(),
-        factory: true,
+        items: all.into_iter().map(item).collect(),
+        factory,
     })
 }
 
@@ -319,8 +331,9 @@ pub fn short_key(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-/// The lines of the tooltip: the name and the key that does the same, or, when it is off, why (its key does
-/// nothing then either); and what is set.
+/// The lines of the tooltip: the name and the key that does the same, or, when it is off, why (the order it
+/// stands for cannot be given with the key either; a right click with that key held may still be a plain move); and
+/// what is set.
 pub fn tooltip_lines(item: &CommandItem, words: &CommandWords) -> Vec<String> {
     let word = item.what.word(words);
     let key = item.key.as_deref().unwrap_or(&words.no_key);

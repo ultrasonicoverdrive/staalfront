@@ -1049,9 +1049,7 @@ impl Runner {
                     EscKey::ToMenu => events.push(Event::Escape),
                     EscKey::EndMode => {
                         // A mode that is on ends first; the next Esc opens the menu (WP6.6).
-                        self.tool = None;
-                        self.aim = None;
-                        println!("sidebar: mode off");
+                        self.end_mode();
                     }
                     EscKey::OpenPause => {
                         let out = self.menu.open_pause();
@@ -2101,18 +2099,7 @@ impl Runner {
         // nothing is ordered.
         if actions.pressed(Action::OrderMove) && !ui_busy && right_click == RightClick::Order {
             let modifiers = Modifiers::from_actions(actions);
-            // The units get the order of the cursor; the selected factories (WP6.9) set or clear
-            // their rally point from the same cursor kind. Only the unit order has a voice: a
-            // rally click on its own says nothing, a mixed selection speaks as for a plain order.
-            let unit_order =
-                commands::right_click(&self.snap, &self.selection, &self.hover, modifiers);
-            let rally = commands::rally_clicks(&self.snap, &self.selection, &self.hover, modifiers);
-            if let Some(command) = unit_order {
-                self.give_order(command);
-            }
-            for command in rally {
-                commands::issue(&self.sim, command);
-            }
+            self.order_click(modifiers);
         }
         if asked(Action::OrderStop) {
             let ids = self.selection.orderable(&self.snap);
@@ -2155,6 +2142,23 @@ impl Runner {
         (cx < self.cells.0 && cy < self.cells.1).then(|| sf_sim::Cell::new(cx, cy))
     }
 
+    /// The order of a click on the field with `modifiers`: the right click's, and that of a command button's aim
+    /// (WP11.17m-5). The units get the order of the cursor; the selected factories (WP6.9) set or clear their rally
+    /// point from the same cursor kind. Only the unit order has a voice: a rally click on its own says nothing, a
+    /// mixed selection speaks as for a plain order. Whether the units got one.
+    fn order_click(&mut self, modifiers: Modifiers) -> bool {
+        let order = commands::right_click(&self.snap, &self.selection, &self.hover, modifiers);
+        let rally = commands::rally_clicks(&self.snap, &self.selection, &self.hover, modifiers);
+        let given = order.is_some();
+        if let Some(command) = order {
+            self.give_order(command);
+        }
+        for command in rally {
+            commands::issue(&self.sim, command);
+        }
+        given
+    }
+
     /// Sends an order of a click on the field, with the units' answer.
     fn give_order(&mut self, command: sf_sim::Command) {
         let voice = order_voice(&command);
@@ -2163,6 +2167,13 @@ impl Runner {
         if let Some(voice) = voice {
             self.say(voice, &units);
         }
+    }
+
+    /// Esc with a mode on: the mode ends and nothing is ordered (`handle_menu`).
+    fn end_mode(&mut self) {
+        self.tool = None;
+        self.aim = None;
+        println!("sidebar: mode off");
     }
 
     /// Whether a mode has the clicks on the field: Repair, Sell, or the aim of a command button.
@@ -2205,7 +2216,7 @@ impl Runner {
     /// The click on the field a command button waits for (WP11.17m-5), after the selection's handler, so the
     /// click that ends the aim selects nothing. The order button leaves; a click that is not the order does
     /// nothing and the aim stays; the order ends it, or with the queue key held the release of that key.
-    /// Another selection ends it too.
+    /// Another selection ends it too, and the loss of the last unit that could take the order.
     fn handle_aim(&mut self, keys: &Keys) {
         let Some(aiming) = &self.aim else { return };
         let what = aiming.what;
@@ -2225,12 +2236,8 @@ impl Runner {
                 Aim::Rally => self.set_rally(keys),
                 _ => {
                     let held = Modifiers::from_actions(actions);
-                    let order = what.click(&self.snap, &self.selection, &self.hover, held);
-                    let given = order.is_some();
-                    if let Some(command) = order {
-                        self.give_order(command);
-                    }
-                    given
+                    let click = what.click(&self.snap, &self.selection, &self.hover, held);
+                    click.is_some_and(|modifiers| self.order_click(modifiers))
                 }
             };
             if given && !self.aim.as_mut().is_some_and(|a| a.after_order(queue)) {
