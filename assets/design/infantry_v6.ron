@@ -40,6 +40,9 @@
         // second is behind in idle, walk, fire and die, ms: they never move as one.
         (stem: "veyran_demolition_team", kit: "veyran", role: "demolition_team", at: (150, 0, -375),
             mate: Some((role: "demolition_carrier", at: (-150, 0, 375), late: (1300, 100, 100, 300)))),
+        // The gun hangs on the bones of the gunner; the loader stands on the other side of the trail.
+        (stem: "veyran_heavy_gun_team", kit: "veyran", role: "heavy_gun_team", at: (-560, 0, -380), palette: { "steel": (120, 124, 128) },
+            mate: Some((role: "heavy_gun_loader", at: (-540, 0, 330), late: (1700, 300, 0, 400)))),
         (stem: "neutral_civilian", kit: "neutral", role: "civilian"),
         (stem: "neutral_technician", kit: "neutral", role: "technician", palette: {
             "cloth": (92, 124, 128), "trousers": (84, 112, 118), "hat": (236, 214, 142), "leather": (96, 72, 56),
@@ -144,6 +147,27 @@
             hand_l: Some((at: (260, 940, -320), elbow: (-600, 0, -150))),
             hand_r: Some((at: (385, 1322, 255), elbow: (0, -300, 300))),
             hold: "pole",
+        ),
+        // The gunner and the gun. `stands`: what he holds is on the ground and not on his chest, so his hands stay on the
+        // bar behind the shield while he sways, and it is still there when he has fallen. `gear` are more bones on the
+        // bone `rifle`: one that Slides goes back along with the pose (`slide`), one that Rolls turns with the walk.
+        "heavy_gun_team": (
+            wears: ["helmet", "webbing", "straps", "gun"],
+            joints: {
+                "grip": (560, 880, 380), "tip": (1460, 880, 380), "breech": (480, 880, 380), "axle": (690, 306, 380),
+            },
+            gear: [(name: "barrel", at: "breech", does: Slides), (name: "wheels", at: "axle", does: Rolls)],
+            hand_l: Some((at: (500, 1046, 0), elbow: (0, -300, -300))),
+            hand_r: Some((at: (500, 1046, 230), elbow: (0, -300, 100))),
+            muzzle: Some("tip"), hold: "gun",
+        ),
+        // The left hand on the bar, a round in the right one.
+        "heavy_gun_loader": (
+            wears: ["helmet", "webbing", "straps", "shell"],
+            joints: { "grip": (270, 960, 300), "tip": (470, 960, 300) },
+            hand_l: Some((at: (480, 1046, -170), elbow: (0, -300, -200))),
+            hand_r: Some((at: (262, 950, 304), elbow: (-300, 0, 300))),
+            hold: "shell",
         ),
         // A long dark coat, a flat cap, a suitcase.
         "civilian": (
@@ -651,6 +675,101 @@
             (j: "grip", d: (-730, 274, 0), r: (100, 88), lod: 0, mat: "leather"),
             (j: "grip", d: (-770, 289, 0), r: (100, 88), lod: 0, mat: "roll"),
             (j: "grip", d: (-900, 338, 0), r: (96, 84), lod: 2, mat: "roll"),
+        ]),
+        // ---- The heavy gun: shield, cradle, trail and bar stand, the barrel slides, the wheels roll ----
+        (name: "shield", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+            (j: "axle", d: (-20, 190, 0), r: (18, 400), lod: 2, mat: "tube"),
+            (j: "axle", d: (-40, 640, 0), r: (18, 430), lod: 1, mat: "tube"),
+            (j: "axle", d: (-74, 830, 0), r: (18, 400), lod: 1, mat: "team"),
+            (j: "axle", d: (-88, 900, 0), r: (18, 380), lod: 2, mat: "team"),
+        ]),
+        (name: "cradle", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-60, -84, 0), r: (52, 82), lod: 1, mat: "tube"),
+            (j: "grip", d: (400, -84, 0), r: (44, 66), lod: 1, mat: "tube"),
+        ]),
+        (name: "mount", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "axle", d: (0, -40, 0), r: (90, 150), lod: 0, mat: "tube"),
+            (j: "axle", d: (-10, 450, 0), r: (90, 100), lod: 0, mat: "tube"),
+        ]),
+        (name: "trail", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 0), up: (0, 0, 1), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "axle", d: (0, 120, 0), r: (62, 56), lod: 1, mat: "tube"),
+            (j: "axle", d: (-600, -130, 0), r: (46, 44), lod: 0, mat: "tube"),
+            (j: "axle", d: (-880, -246, 0), r: (46, 44), lod: 1, mat: "tube"),
+        ]),
+        (name: "trail_spade", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "axle", d: (-890, -296, 0), r: (16, 110), lod: 0, mat: "steel"),
+            (j: "axle", d: (-870, -150, 0), r: (16, 120), lod: 0, mat: "steel"),
+        ]),
+        (name: "bar", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 4, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-60, 170, -400), r: (20, 20), lod: 1, mat: "steel"),
+            (j: "grip", d: (-60, 170, 280), r: (20, 20), lod: 1, mat: "steel"),
+        ]),
+        (name: "bar_stay", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, rings: [
+            (j: "grip", d: (-60, 170, -290), r: (16, 16), lod: 0, mat: "steel"),
+            (j: "grip", d: (70, 150, -290), r: (16, 16), lod: 0, mat: "steel"),
+        ]),
+        (name: "bar_stay_r", node: "arm_r", group: "gun", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, rings: [
+            (j: "grip", d: (-60, 170, 230), r: (16, 16), lod: 0, mat: "steel"),
+            (j: "grip", d: (70, 150, 230), r: (16, 16), lod: 0, mat: "steel"),
+        ]),
+        (name: "gun_barrel", node: "arm_r", group: "gun", bones: ["barrel"], sides: (10, 5, 3), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+            (j: "breech", d: (0, 0, 0), r: (80, 80), lod: 2, mat: "gun"),
+            (j: "breech", d: (170, 0, 0), r: (80, 80), lod: 0, mat: "gun"),
+            (j: "breech", d: (182, 0, 0), r: (58, 58), lod: 1, mat: "tube"),
+            (j: "tip", d: (-150, 0, 0), r: (42, 42), lod: 0, mat: "tube"),
+            (j: "tip", d: (-140, 0, 0), r: (66, 66), lod: 0, mat: "gun"),
+            (j: "tip", d: (0, 0, 0), r: (60, 60), lod: 2, mat: "bore"),
+        ]),
+        (name: "wheel_l", node: "arm_r", group: "gun", bones: ["wheels"], sides: (16, 8, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "axle", d: (0, 0, -505), r: (306, 306), lod: 1, mat: "boots"),
+            (j: "axle", d: (0, 0, -440), r: (306, 306), lod: 1, mat: "boots"),
+        ]),
+        (name: "wheel_r", node: "arm_r", group: "gun", bones: ["wheels"], sides: (16, 8, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "axle", d: (0, 0, 440), r: (306, 306), lod: 1, mat: "boots"),
+            (j: "axle", d: (0, 0, 505), r: (306, 306), lod: 1, mat: "boots"),
+        ]),
+        // Four bars across each wheel: eight spokes, so an eighth of a turn looks the same.
+        (name: "spoke_l0", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-250, 0, -508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (250, 0, -508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_l1", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (0, -250, -508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (0, 250, -508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_l2", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-177, -177, -508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (177, 177, -508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_l3", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-177, 177, -508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (177, -177, -508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_r0", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-250, 0, 508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (250, 0, 508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_r1", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (0, -250, 508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (0, 250, 508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_r2", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-177, -177, 508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (177, 177, 508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        (name: "spoke_r3", node: "arm_r", group: "gun", bones: ["wheels"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "axle", d: (-177, 177, 508), r: (9, 24), lod: 0, mat: "wood"),
+            (j: "axle", d: (177, -177, 508), r: (9, 24), lod: 0, mat: "wood"),
+        ]),
+        // Far away the wheels and the axle are one dark block below the shield.
+        (name: "carriage_far", node: "arm_r", group: "gun", bones: ["rifle"], sides: (0, 0, 4), up: (1, 0, 0), boxy: 1000, far_caps: (false, true), rings: [
+            (j: "axle", d: (0, -300, 0), r: (240, 480), lod: 2, mat: "boots"),
+            (j: "axle", d: (0, 200, 0), r: (200, 480), lod: 2, mat: "boots"),
+        ]),
+        (name: "shell", node: "arm_r", group: "shell", bones: ["rifle"], sides: (8, 4, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-190, 0, 0), r: (46, 46), lod: 1, mat: "cable"),
+            (j: "grip", d: (90, 0, 0), r: (46, 46), lod: 0, mat: "warhead"),
+            (j: "tip", d: (30, 0, 0), r: (16, 16), lod: 1, mat: "warhead"),
         ]),
     ],
     paint: (

@@ -173,6 +173,64 @@
                 (at: 600, pose: ()),
             ])),
         ),
+        // The gun: he stands to it and leans into the bar when it is pushed. `roll` is how far the wheels turn in one walk
+        // cycle, thousandths of a turn: 1440 mm of ground on a wheel of 306 mm radius. A gear that rolls looks the same
+        // every eighth of a turn, so it is a whole number of eighths.
+        "gun": (
+            stands: true,
+            carry: (rifle: (0, 0, 0), rifle_aim: (0, 0, 0), roll: 750),
+            idle: Some((ms: 4000, keys: [
+                (at: 0, pose: ()),
+                (at: 1000, pose: (pelvis: (0, -16, -24), chest_turn: (20, 60, -30), head_turn: (0, 260, 0))),
+                (at: 2200, pose: (pelvis: (10, -30, 10), chest_turn: (0, -40, -70), head_turn: (0, -120, -60))),
+                (at: 3100, pose: (pelvis: (4, -14, 22), chest_turn: (-20, -60, -20), head_turn: (0, -320, 0))),
+                (at: 4000, pose: ()),
+            ])),
+            fire: Some((ms: 1800, keys: [
+                (at: 0, pose: ()),
+                (at: 133, ease: Out, pose: (head_turn: (0, 0, -30))),
+                (at: 200, ease: Out, pose: (pelvis: (-46, -40, 0), chest_turn: (0, 40, 90), head_turn: (0, 160, 60), rifle: (-34, 0, 0), slide: (-250, 0, 0))),
+                (at: 500, pose: (pelvis: (-20, -30, 0), chest_turn: (0, 20, -20), slide: (-190, 0, 0))),
+                (at: 1000, pose: (pelvis: (6, -30, 0), chest_turn: (0, 0, -60), head_turn: (0, -160, -60))),
+                (at: 1800, pose: ()),
+            ])),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 60,
+                hip_lean: 90, lean: 230, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 60, chest_roll: 40,
+            )),
+        ),
+        // The round of the loader: up to the breech, in, down for the next one.
+        "shell": (
+            loose_l: true,
+            carry: (rifle: (-40, 40, 20), rifle_aim: (0, 60, 0), bob_mm: 10, hand_l: (-60, 150, 0)),
+            lie: (at: (120, 45, 60), aim: (0, 0, 60)),
+            idle: Some((ms: 4000, keys: [
+                (at: 0, pose: ()),
+                (at: 1200, pose: (pelvis: (0, -18, 26), chest_turn: (-20, -70, -20), head_turn: (0, -380, 0))),
+                (at: 2600, pose: (pelvis: (0, -10, -20), chest_turn: (10, 40, -20), head_turn: (0, 300, -20))),
+                (at: 4000, pose: ()),
+            ])),
+            fire: Some((ms: 1800, keys: [
+                (at: 0, pose: ()),
+                (at: 133, pose: (head_turn: (0, -200, 0))),
+                (at: 240, ease: Out, pose: (pelvis: (-40, -50, 0), chest_turn: (0, -120, 60), head_turn: (0, -420, 0))),
+                (at: 700, pose: (pelvis: (0, -40, -30), chest_turn: (0, 200, -120), rifle: (-100, 70, -330), swing_l: (-40, 60, 0))),
+                (at: 900, pose: (pelvis: (30, -40, -40), chest_turn: (0, 260, -160), rifle: (-60, 20, -500), swing_l: (-40, 60, 0))),
+                (at: 1050, ease: In, pose: (pelvis: (50, -40, -40), chest_turn: (0, 260, -200), rifle: (0, 10, -500), swing_l: (-40, 60, 0))),
+                (at: 1400, pose: (pelvis: (0, -100, 0), chest_turn: (0, -60, -340), head_turn: (0, 0, -300), rifle: (60, 130, 60), swing_l: (-60, 130, 0))),
+                (at: 1800, pose: ()),
+            ])),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 60,
+                hip_lean: 90, lean: 230, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 60, chest_roll: 40,
+            )),
+        ),
         // The suitcase of a civilian and the toolbox of a technician: heavy, so they hardly swing.
         "suitcase": (
             loose_l: true,
