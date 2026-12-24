@@ -7,7 +7,7 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 7);
+    assert_eq!(r.version, 8);
     assert_eq!(r.light, "day");
     assert_eq!(r.sun_direction_pct, (-80, -66, -14));
     assert_eq!((r.exposure_pct, r.ambient_pct), (190, 62));
