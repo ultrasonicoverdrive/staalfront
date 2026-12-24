@@ -33,10 +33,17 @@
         // How far the border wanders, in metres, so a staircase of cells does
         // not look like a chessboard. 0 = straight borders.
         wobble_m: 0.7,
-        // Colour (linear 0..1) and strength of the light band along a shore,
-        // where a `liquid` type meets another type.
+        // Colour (linear 0..1) and strength of the foam along a shore, where a
+        // `liquid` type meets another type.
         shore: (0.34, 0.42, 0.40),
-        shore_amount: 0.30,
+        shore_amount: 0.58,
+        // The two sides of a shore (WP11.18c4): wet dark earth on the land, the bed showing through the water at its edge, and
+        // the foam as a thin line over part of the length. No light rim: nothing there is lighter than the foam.
+        bank: (
+            color: (0.036, 0.027, 0.017), amount: 0.80, roughness: 0.38,
+            shallow: (0.060, 0.088, 0.066), shallow_amount: 0.55,
+            foam_share: 0.58, foam_m: 0.21, foam_off_m: 0.22, ragged_m: 0.45,
+        ),
     ),
     // How much ore a cell holds (WP7.1, docs/rules/economy.md): a cell of the `terrain` type
     // below is drawn from the first level whose `up_to_percent` is at least its fill (percent
@@ -91,7 +98,7 @@
         ),
         (
             // Drawn flat (no hill shading, the river bed's slope does not show)
-            // with a light line along the shore.
+            // with a wet bank and broken foam along the shore.
             terrain: "water",
             color: (48, 92, 90),
             contrast: 0.12,
@@ -153,7 +160,7 @@
             lift: 1.03,
             soaked_until: 0.25, dry_from: 0.40, water_from: 0.50, water_full: 0.62,
             wet_tint: (0.42, 0.37, 0.32), wet_rough: 0.24, wet_sheen: 0.30, wet_stones: 0.9,
-            rut_dark: 0.70, rut_until: 0.60, rut_gone: 0.95, rut_rough: 0.55,
+            rut_dark: 0.58, rut_until: 0.60, rut_gone: 0.95, rut_rough: 0.55,
             mud_m: 2.2, mud_tint: (0.58, 0.52, 0.46), mud_amount: 0.90,
         ),
     ),
@@ -174,6 +181,18 @@
             half: 0.03, soft: 0.28, piece_m: 7.0, gone: 0.80, lift: 1.11, dark: 0.70, roughness: 0.45,
             moss_tint: (0.66, 0.78, 0.45), moss_amount: 0.40, moss_reach: 0.34,
         ),
+    ),
+    // The deck of a bridge (WP11.18c4): with the splat tiles it is planks (assets/terrain/splat/deck_*.png) across the
+    // bridge, a worn beam with posts, hardly lighter than the planks, along each side over water, and wheel lanes over the planks that run on from the road,
+    // a little paler and dirty. The beam and the posts are drawn flat, with the shadow of the beam (`foot`) on the planks and that of
+    // the deck (`shade`) on the water: nothing stands in front of a unit. The first plank of the tile, the beam, is a dark one.
+    deck: (
+        terrain: "bridge",
+        beam_m: 0.33, beam_tint: (1.35, 1.33, 1.30), post_m: 2.0, post_side_m: 0.40,
+        worn_tint: (1.12, 1.105, 1.075), worn_rough: 0.9, lift: 1.0,
+        damp: 0.30, damp_m: 0.9, plank_tone: 0.35, foot: 0.65, foot_m: 0.22, dirt: 0.38,
+        shade: 0.72, shade_m: 1.2, spill_m: 0.90,
+        relief: 1.0, min_roughness: 0.45,
     ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
     splat: (
@@ -213,9 +232,14 @@
         // Puddles on trodden ground (WP11.18c2): one or none in every cell of a turned grid, from this wear on; never on
         // more than 4 % of 16 x 16 m. No rain falls: they are what is left of it.
         puddles: (
-            cell_m: 6.0, share: 0.6, wear_from: 0.18, wear_full: 0.32,
+            cell_m: 6.0, share: 0.54, wear_from: 0.18, wear_full: 0.32,
             half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.35,
-            tint: (0.32, 0.30, 0.30), roughness: 0.10, sheen: (4.60, 4.60, 4.70), rim: 0.80,
+            tint: (0.35, 0.31, 0.30), roughness: 0.10, sheen: (4.90, 4.60, 4.10), rim: 0.80,
+        ),
+        // Ruts in the open ground where vehicles really drove (WP11.18c4): the gauge of the roads, so that a track runs
+        // on from one. How deep they are is in the wear map (decal_look.ron `wear.rut`).
+        ruts: (
+            gauge_m: 2.1, band_m: 0.48, rim_m: 0.42, slope: 0.50, dark: 0.40, roughness: 0.60, broken: 0.6, water: 0.55,
         ),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per

@@ -21,6 +21,7 @@ mod destruction_screenshot;
 mod faction_models_screenshot;
 mod force_fire_screenshot;
 mod gizmo_pictures;
+mod ground_places;
 mod harvest_screenshot;
 mod harvester_load_pictures;
 mod hud_draw_calls;

@@ -297,6 +297,8 @@ pub struct Selection {
     pub level: Vec<u8>,
     /// Index ranges to draw, in draw order.
     pub draws: Vec<Range<u32>>,
+    /// Where in `draws` the ranges of the chunks at the waterside begin ([`LodPlanner::set_waterside`]).
+    pub waterside_from: usize,
     pub stats: TerrainStats,
 }
 
@@ -318,6 +320,8 @@ pub struct LodPlanner {
     /// `ranges[level][chunk]` of the packed index buffer.
     ranges: Vec<Vec<Range<u32>>>,
     current: Vec<u8>,
+    /// Chunks that are drawn with the dearer shader, for a shore or a bridge (WP11.18c4).
+    waterside: Vec<bool>,
     selection: Selection,
     scratch: MergeScratch,
 }
@@ -338,12 +342,20 @@ impl LodPlanner {
             chunks,
             ranges,
             current: vec![NOT_DRAWN; n],
+            waterside: vec![false; n],
             selection: Selection {
                 level: vec![NOT_DRAWN; n],
                 ..Selection::default()
             },
             scratch: MergeScratch::default(),
         }
+    }
+
+    /// Says which chunks have a shore or a bridge in them, one for each chunk: their ranges come last in the draw list and are
+    /// never joined with those of the others.
+    pub fn set_waterside(&mut self, chunks: Vec<bool>) {
+        assert_eq!(chunks.len(), self.chunks.len());
+        self.waterside = chunks;
     }
 
     pub fn chunk_count(&self) -> usize {
@@ -461,24 +473,31 @@ impl LodPlanner {
             stats.triangles += self.chunks[id].triangles[usize::from(level)];
         }
         self.selection.draws.clear();
-        for (level, ranges) in self.ranges.iter().enumerate() {
-            let mut run: Option<Range<u32>> = None;
-            for (id, range) in ranges.iter().enumerate() {
-                if usize::from(self.selection.level[id]) != level {
-                    continue;
-                }
-                match &mut run {
-                    Some(r) if r.end == range.start => r.end = range.end,
-                    _ => {
-                        if let Some(done) = run.take() {
-                            self.selection.draws.push(done);
+        for waterside in [false, true] {
+            if waterside {
+                self.selection.waterside_from = self.selection.draws.len();
+            }
+            for (level, ranges) in self.ranges.iter().enumerate() {
+                let mut run: Option<Range<u32>> = None;
+                for (id, range) in ranges.iter().enumerate() {
+                    if usize::from(self.selection.level[id]) != level
+                        || self.waterside[id] != waterside
+                    {
+                        continue;
+                    }
+                    match &mut run {
+                        Some(r) if r.end == range.start => r.end = range.end,
+                        _ => {
+                            if let Some(done) = run.take() {
+                                self.selection.draws.push(done);
+                            }
+                            run = Some(range.clone());
                         }
-                        run = Some(range.clone());
                     }
                 }
-            }
-            if let Some(done) = run {
-                self.selection.draws.push(done);
+                if let Some(done) = run {
+                    self.selection.draws.push(done);
+                }
             }
         }
         stats.draw_calls = self.selection.draws.len() as u32;
