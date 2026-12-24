@@ -31,6 +31,8 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
         notes: _,
         // Derived from the rules (WP10.3a).
         destroys: _,
+        // Empty here: `check_unsaved_sections` refuses a world with teams (WP12.8-2).
+        teams: _,
         // Test only, not state.
         #[cfg(test)]
             probe: _,

@@ -54,7 +54,7 @@ pub struct Layout {
 pub fn fit(screen: Rect, scale: f32, look: &MenuLook) -> Fit {
     let p = &look.panel;
     // The key list is on the settings screen: the wide panel.
-    let panel_w = panel_width(screen, scale, look, None);
+    let panel_w = panel_width(screen, scale, look, None, None);
     let inner_w = panel_w - 2.0 * px(p.pad_px, scale);
     let gap = px(p.gap_px, scale);
     let min_col = px(look.keys.column_min_px, scale);
@@ -82,15 +82,21 @@ pub fn fit(screen: Rect, scale: f32, look: &MenuLook) -> Fit {
 }
 
 /// The width of the panel: the settings' own, the narrow one of a list of buttons or the wider one of the list of saved games, and never more
-/// than the window less its margins.
-fn panel_width(screen: Rect, scale: f32, look: &MenuLook, kind: Option<Kind>) -> f32 {
+/// than the window less its margins. `own` is the width a screen asks for itself.
+fn panel_width(
+    screen: Rect,
+    scale: f32,
+    look: &MenuLook,
+    kind: Option<Kind>,
+    own: Option<u16>,
+) -> f32 {
     let p = &look.panel;
-    let want = match kind {
+    let want = own.unwrap_or(match kind {
         Some(Kind::Buttons) => p.compact_width_px,
         // The list of saved games has five columns: its own, wider panel (WP13.2c).
         Some(Kind::List) => look.saves.list.width_px,
         _ => p.width_px,
-    };
+    });
     px(want, scale).min((screen.w - 2.0 * px(p.margin_px, scale)).max(0.0))
 }
 
@@ -139,7 +145,7 @@ pub fn layout(
 ) -> Layout {
     let p = &look.panel;
     let (pad, gap) = (px(p.pad_px, scale), px(p.gap_px, scale));
-    let panel_w = panel_width(screen, scale, look, Some(model.kind));
+    let panel_w = panel_width(screen, scale, look, Some(model.kind), model.width_px);
     let inner_w = (panel_w - 2.0 * pad).max(0.0);
     let title_h = title_height(look, scale);
     let row_h = px(look.row.height_px, scale);

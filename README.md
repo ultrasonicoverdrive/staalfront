@@ -10,8 +10,8 @@ buildings and power, economy, vision, computer opponent), apart from WP8.2b, whi
 elevation in the sim, and the parked or conditional AI items; phase 13 (saving) is done too.
 Phases 10 (missions and editor), 11 (presentation and UI), 12 (cartoon cutscenes) and 15 (content
 and balance) are under way; phase 14 (multiplayer) is parked and phase 16 has not started.
-`cargo run --release -p sf_game` opens the start menu (match, match against the computer,
-sandbox); see [docs/progress.md](docs/progress.md) for the state per phase and [PLAN.md](PLAN.md)
+`cargo run --release -p sf_game` opens the start menu (campaign, match, match against the
+computer, sandbox); see [docs/progress.md](docs/progress.md) for the state per phase and [PLAN.md](PLAN.md)
 §3 for what comes next.
 
 ## Build and test
@@ -27,8 +27,8 @@ scripts/check-sim-determinism.sh   # rejects f32/f64/HashMap/HashSet in sf_sim
 
 ## Controls (`sf_game`)
 
-`cargo run -p sf_game` opens the start menu (Match, Match against the computer, Computer level,
-Sandbox, Settings, Quit; WP11.5a and WP9.4c, `docs/rules/menus.md`). To play against the computer at a
+`cargo run -p sf_game` opens the start menu (Campaign, Match, Match against the computer, Computer
+level, Sandbox, Load game, Watch last game, Settings, Quit; `docs/rules/menus.md`). To play against the computer at a
 level from the command line: `cargo run -p sf_game -- --match m1_ai --ai easy` (levels `easy`, `normal`,
 `hard`, `unfair`, from `assets/config/ai_levels.ron`; `docs/rules/ai.md`); any flag that names a run (`--sandbox`, `--match`, `--shots`, ...)
 skips it. The sandbox is units and structures of three sides on a generated map. Every key

@@ -17,14 +17,15 @@ Back a plain one; every row of a list has a band behind it. No screen has a styl
 
 ## What the player gets
 
-* **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
+* **The start menu** when `sf_game` starts with no flag that names what to run: **Campaign** (WP12.8-6, "The campaign" below), **Match** (the M1 match,
   `assets/matches/m1.ron`, a static opponent), **Match against the computer** (WP9.4c; since WP15.1b-2 it opens the setup screen, "The map choice" below), **Computer level: Normal**
-  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (eight buttons). Behind it stands the sandbox,
+  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (nine buttons). Behind it stands the sandbox,
   held at its first tick.
 * **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load game** (the list of saved games; WP13.3b-1 replaced
   WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
-  **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner.
+  **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner. A mission of the
+  campaign has a result screen instead ("The campaign").
 * **HUD position** (WP11.17i part two): a row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
   On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
 * **Reduce motion** (WP11.17m-3): the last row of the Accessibility page, "Off" or "On", saved as `reduce_motion` (default off; a file without it loads off, `reduce_motion_is_saved_and_an_old_file_loads_with_it_off`).
@@ -44,7 +45,7 @@ Only for the plain `sf_game`. Every existing flag keeps its old behaviour and **
 (`the_start_menu_is_for_the_plain_game_and_every_flag_that_names_a_run_skips_it`.) Window flags (`--windowed`, `--present`,
 `--ra-audio`, `--debug-ui`, ...) are not about what to run and leave the menu in place.
 
-For screenshots and checks: `--menu start|pause|keys|graphics|accessibility|sound` opens that menu. `start` opens at the start
+For screenshots and checks: `--menu start|pause|saves|skirmish|campaign|keys|graphics|accessibility|sound` opens that menu. `start` opens at the start
 (also with `--exit-after`); the others open over the scene **once the sim has reached `--shots-tick`** (so the picture shows
 the game at a tick) and hold it there. In a scene without menus (`--crowd`, a benchmark, the demo) the flag does nothing and
 **Esc still ends the program**, as it always did.
@@ -69,6 +70,8 @@ fixed row "Menu / back: Esc", and Esc can never be given to another action). Wit
 | a key is awaited in the key list | ends the wait, nothing else |
 | a settings page | goes back to the menu it was opened from |
 | the pause menu | closes it and lets the game go on |
+| the load list, the setup screen, the campaign screen | goes back one screen |
+| the result of a mission | nothing (the mission is over; one of its buttons leaves it) |
 | the start menu | nothing (there is nothing under it) |
 | no menu open, but a Repair or Sell mode of the sidebar (WP6.6) or the aim of a command button (WP11.17m-5) is on | ends the mode; the next Esc opens the pause menu (`esc_ends_a_repair_or_sell_mode_before_it_opens_the_pause_menu`) |
 
@@ -184,6 +187,67 @@ appears by its listing only; sort order; a broken listing or match is a row that
 
 **Not done, on purpose:** credits, keyboard focus, the backdrop, motion and sound of the menu plan's package 3 (`11.17c-menu-flow`); a faction choice; the number of
 players or start places chosen by the player; a map picture that shows ore amounts or props; scrolling with a wheel.
+
+## The campaign (WP12.8-6)
+
+The first half of WP10.5b; the briefing is a later package. The tests named below run in CI (the unit tests on Linux). The mutations were reasoned from the code, not run.
+
+**What the player gets.** **Campaign**, the first button of the start menu, opens the missions of `assets/campaigns/f1.ron` in order
+(`Screen::Campaign`, a `Kind::List` screen like the setup screen): of each its number and title, its place, how it stands and a **Choose** button; under
+them the name of the chosen mission (where the window has room for it) and the line it is about; **Start** (the lit plate, so it stands out) and **Back**. Every mission can
+be chosen, to read about it; Start is greyed out on one that cannot be played. The screen opens with the first open mission chosen, else the last that was
+won, else the first. Esc and Back go to the start menu. In a low window the missions go on pages, as the maps of the setup screen do.
+
+| It says | When |
+|---|---|
+| Open | the first mission, or the one before it was won; not won yet |
+| Done | won; it can be played again, and stays open whatever happens to the one before it |
+| Locked | it has a mission file, but the one before it was not won |
+| Not built yet | the campaign file names no mission file for it (`mission: None`), whatever was won |
+| Cannot be played | its turn has come, but its file or its map fails the checks the game makes at the start (`campaign_list::check_mission`); the reason is on stderr, never on the screen |
+
+(`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.) Today only F1-M01 has a mission file ([`mission_f1_m01.md`](mission_f1_m01.md)); the
+other nine say "Not built yet".
+
+**Start** plays the mission file as `--match <file>` would, with no computer level (`Runner::start_mission`, then `Runner::play_mission`, then `begin_with`). A mission that
+does not start after all brings the list back, which says "This mission cannot be played". **The place of the briefing is `Runner::start_mission`**: a later
+package plays the script there and calls `play_mission` at its end. Start and Continue go through it, Try again does not.
+
+**The end of a mission.** The runner looks once per frame (`Runner::poll_mission_end`). The first frame with a result writes a win to the progress file and takes the
+losses; the HUD's banner and its two buttons do not show for a mission (`Runner::banner_result`). `delay_ticks` ticks after the end (2 s) the
+result opens and holds the game (`Screen::MissionResult`); a menu that is open then is waited for. It says "Mission accomplished" or "Mission failed" (a draw is a failure), the mission's
+name, its closing line, the game time and the losses of the player and of the other players of the match (units and structures, `World::tally_of`). The closing line is the
+mission's newest `Message`, if it came at most `closing_ticks` ticks before the end, or after the end and before the screen opens (`MissionView::last_message`), else a sentence of `menu_look.ron`. In a window with fewer than six rows of
+room the three facts share a line. After a win: **Continue** (the next mission if it can be played, else the list), **Try again**, **Main menu**. After a loss:
+**Try again**, **Missions** (the list), **Main menu**. The first one has the lit plate.
+
+**Which match is a mission** is told by the name of its match file (the save's identity), so a mission that was saved and loaded, or started with
+`--match`, is that mission too. A replay, a game that was loaded with its result and every other match keep the banner.
+
+**The progress** is `campaign.ron` beside the settings file (`campaign_progress`, the name is `campaign.file` of `menu_look.ron`): `(format: 1, done: {"f1": ["F1-M01"]})`.
+
+* It is written once, when a mission is won that is not in it: never for a replay, a game that was loaded with its result or a second win. A mission that is won after a load of an earlier
+  moment counts.
+* The file is read again when the list opens and before each write, and a write keeps the wins that are in it: with two games open, a win that one wrote before the other
+  writes is kept. There is no lock, so of two wins written in the same moment one can be lost. Ids the game does not know stay in the file.
+* It is written as the saved games are (`write_atomic`): a temporary file with the process id in its name, flushed to the disk, then renamed. A write that fails leaves the
+  old file whole and no temporary file.
+* **A broken file, or one of a higher format number**: a line on the campaign screen; nothing is written by looking. The next win copies it to `campaign.old-1.ron` (the first free
+  number up to 99) and then writes a new one. Without that copy nothing is written.
+* **A file that is there and cannot be read** (another program holds it, no permission) is never written over or copied: nobody knows what it says. The campaign screen says so, and the
+  next win tries again.
+* Wins this session has read or made stay known in all these cases, also when the file is gone, and are written with the next win that can be. A good file is
+  the truth. A win that could not be stored counts until the game is left; the result and the list say so. Opening the list does not try to write.
+* A run without a settings file (screenshots, a benchmark), or with settings that are kept in a file of that very name, keeps the progress for the session only.
+
+**All words and numbers** are the `campaign` block of `menu_look.ron`, checked when it parses (`check_campaign`) and pinned by `the_campaign_block_is_pinned_and_checked`.
+
+**Tests**: `campaign_progress.rs`, `campaign_list.rs` (the rule of what is open, the file check), `menu/tests.rs` and `menu_view/tests.rs` ("WP12.8-6": the screens, ten missions at six windows
+from 800x480 to 3440x1440 at every offered scale), `runner/campaign_tests.rs` (the real F1-M01 started from the list; its win with one test trigger in front that gives the base and removes the camp; the whole way by clicks with two short test missions, a draw, saves, a replay, another match, a run without menus, a mission that does not start), `mission_notes.rs`
+(the closing line), `sf_data/tests/campaign.rs`; `gpu::menu_screenshot` draws both screens at five windows.
+
+**Known gaps.** The roster of a mission (`roster_for`) is not applied: what can be built is what the mission file and the unit definitions give. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
+At 800x480 and UI scale 2.0 the panel is higher than the window, as with the other lists.
 
 ## Restart and the choice of a scene
 

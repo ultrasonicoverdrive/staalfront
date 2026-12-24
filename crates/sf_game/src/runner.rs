@@ -20,6 +20,9 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 mod anim_tests;
+mod campaign;
+#[cfg(test)]
+mod campaign_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
@@ -503,6 +506,10 @@ pub struct Runner {
     list_reads: usize,
     /// The first frame that showed this match's result has asked for `last_match.sfsg` (WP13.2c); once per match.
     last_match_asked: bool,
+    /// How far the end of a campaign mission is (WP12.8-6); of the scene, like the flag above.
+    mission_end: campaign::EndStage,
+    /// The campaign and the player's progress in it (WP12.8-6). Of the program.
+    campaign: campaign::CampaignHost,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -1006,6 +1013,13 @@ impl Runner {
             list_reads: 0,
             // A game loaded already finished (the last match's file) has had its result before: no second file.
             last_match_asked: loaded && snap_over,
+            // Nor a second result of its mission: the banner says how it ended.
+            mission_end: if loaded && snap_over {
+                campaign::EndStage::Other
+            } else {
+                campaign::EndStage::Playing
+            },
+            campaign: campaign::CampaignHost::shipped(),
             notice: None,
             failed,
         };
@@ -1024,6 +1038,14 @@ impl Runner {
         self.saves = store
             .path()
             .and_then(|p| crate::quick_save::SaveFiles::beside(p, &MenuLook::embedded().saves));
+        // And so does the progress of the campaign (WP12.8-6).
+        self.campaign.progress = crate::campaign_progress::ProgressStore::new(None);
+        if let Some(p) = store.path() {
+            self.campaign.progress = crate::campaign_progress::ProgressStore::beside(
+                p,
+                &MenuLook::embedded().campaign.file,
+            );
+        }
         self.store = store;
         self.refresh_last_match();
     }
@@ -1124,6 +1146,8 @@ impl Runner {
                 Outcome::ListSaves => self.refresh_saves(),
                 Outcome::ListMaps => self.refresh_maps(),
                 Outcome::StartSkirmish { map, level } => self.start_skirmish(map, level),
+                Outcome::ListCampaign => self.refresh_campaign(),
+                Outcome::StartMission { mission } => self.start_mission(mission),
                 Outcome::LoadSave(index) => self.load_from_list(index),
                 Outcome::DeleteSave(index) => self.delete_from_list(index),
                 Outcome::WatchSave(index) => self.watch_from_list(index),
@@ -1147,25 +1171,31 @@ impl Runner {
         self.begin_with(scene, ai, None);
     }
 
-    /// [`Runner::begin`] with the match file the match against the computer plays: `file` (a name as `--match` takes
-    /// it, the setup screen's map, WP15.1b-2), or `m1_ai` of `ai_levels.ron` when `None`.
+    /// [`Runner::begin`] with the match file to play: `file` (a name or a path as `--match` takes it: the setup screen's
+    /// map, WP15.1b-2, or a mission of the campaign, WP12.8-6, which has no `ai`). With `None` it is `m1_ai` of
+    /// `ai_levels.ron` for the match against the computer and the default match otherwise. Whether the scene plays;
+    /// if not, the start menu is open and says so.
     fn begin_with(
         &mut self,
         scene: Option<Scene>,
         ai: Option<&'static str>,
         file: Option<PathBuf>,
-    ) {
-        let ai_file = file.unwrap_or_else(|| crate::ai_level::AiLevels::embedded().ai_match_path());
+    ) -> bool {
+        // The match file asked for; `None` = the default one, which has no computer.
+        let file = match (ai, file) {
+            (Some(_), None) => Some(crate::ai_level::AiLevels::embedded().ai_match_path()),
+            (_, file) => file,
+        };
         // The scene under the start menu has not run a tick: playing it needs no new world. That is so
         // only for the scene as it is: a match against the computer is the one the options hold already,
         // at the level asked for, or it is built.
         let same_ai = match ai {
             // The plain match is the default match file: a pristine named file (`--match m1_ai`) is not it.
             None => {
-                self.options.ai_level.is_none() && !matches!(self.options.match_file, Some(Some(_)))
+                self.options.ai_level.is_none() && self.options.match_file.clone().flatten() == file
             }
             Some(level) => {
-                self.options.match_file == Some(Some(ai_file.clone()))
+                self.options.match_file == Some(file.clone())
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
@@ -1177,16 +1207,12 @@ impl Runner {
         {
             self.sim.start();
             self.pristine = false;
-            return;
+            return true;
         }
         let mut options = self.options.clone();
         if let Some(scene) = scene {
             options.scene = scene;
-            options.match_file = match (scene == Scene::Match, ai) {
-                (false, _) => None,
-                (true, None) => Some(None),
-                (true, Some(_)) => Some(Some(ai_file)),
-            };
+            options.match_file = (scene == Scene::Match).then_some(file);
             options.ai_level = ai.map(str::to_owned);
             // A match or sandbox started from a menu is a game that is played, not the replay the session began with
             // (a restart, with no scene, stays what it is).
@@ -1227,6 +1253,7 @@ impl Runner {
                 if let Some(replay) = self.replay.as_mut() {
                     replay.from_menu = from_menu;
                 }
+                true
             }
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
@@ -1235,6 +1262,7 @@ impl Runner {
                 let words = &MenuLook::embedded().skirmish;
                 self.menu.say(words.broken.as_str(), true);
                 self.sim.set_paused(true);
+                false
             }
         }
     }
@@ -1297,6 +1325,8 @@ impl Runner {
             pending_files,
             replay,
             last_match_asked,
+            mission_end,
+            campaign: _,
             saves: _,
             autosave: _,
             notice: _,
@@ -1460,6 +1490,7 @@ impl Runner {
         self.pending_files = pending_files;
         self.replay = replay;
         self.last_match_asked = last_match_asked;
+        self.mission_end = mission_end;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -2419,7 +2450,7 @@ impl Runner {
             money: self.money_hud(),
             production: self.production_lines(panel.as_ref()),
             panel,
-            result: self.snap.match_result(),
+            result: self.banner_result(),
             sidebar: self.sidebar_model(),
             replay: self.replay_hud(),
             mission_lines,
@@ -4442,6 +4473,8 @@ impl App for Runner {
             ra: self.ra_load(),
         });
         self.open_pending_menu(ctx);
+        // The end of a mission of the campaign (WP12.8-6): its win is written, its result opens.
+        self.poll_mission_end();
         let menu_was_open = self.menu.is_open();
         self.update_debug_ui(ctx);
         self.shots_before_render();

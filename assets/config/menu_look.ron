@@ -145,6 +145,56 @@
             you_pad_px: 3,
         ),
     ),
+    // The campaign (WP12.8-6, docs/rules/menus.md "The campaign"): the button of the start menu, the screen with the
+    // missions and the screen after a mission. `file` is the progress file beside the settings file. A row shares its
+    // width between the mission's name in pixels, then its place, how it stands and its button, as weights.
+    campaign: (
+        file: "campaign.ron",
+        open: "Campaign",
+        title: "Campaign: {campaign}",
+        mission: "{n}. {title}",
+        done: "Done",
+        available: "Open",
+        locked: "Locked",
+        not_built: "Not built yet",
+        broken: "Cannot be played",
+        choose: "Choose",
+        chosen: "Chosen",
+        start: "Start",
+        prev: "Previous",
+        next: "Next",
+        page: "Page {page} of {pages}",
+        none_playable: "No mission can be played yet",
+        cannot_start: "This mission cannot be played",
+        progress_broken: "Progress file is broken; a win starts a new one and keeps a copy",
+        progress_newer: "Progress is from a newer game; a win starts a new file, copy kept",
+        progress_unreadable: "Progress file cannot be read now; it stays as it is",
+        progress_unsaved: "Progress could not be saved; it counts until you quit",
+        label_px: 200,
+        place_weight: 7,
+        state_weight: 3,
+        choose_weight: 3,
+        // After a mission. The screen comes `delay_ticks` ticks of 20 a second after the end, so the last shot is seen. The
+        // mission's last message is its closing line when it came at most `closing_ticks` ticks before the end; else the
+        // line of `won_line` or `lost_line`.
+        result: (
+            won: "Mission accomplished",
+            lost: "Mission failed",
+            won_line: "The objectives of this mission are met.",
+            lost_line: "The mission is lost. The front will need another way.",
+            time: "Time",
+            own_losses: "Own losses",
+            enemy_losses: "Enemy losses",
+            short: "Time {time} · Own losses {own} · Enemy losses {enemy}",
+            forward: "Continue",
+            again: "Try again",
+            missions: "Missions",
+            width_px: 640,
+            label_px: 170,
+            delay_ticks: 40,
+            closing_ticks: 40,
+        ),
+    ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line in the notice strip says
     // `{speed}` (asked), `{measured}` (what the sim really reaches: ticks seen per second over the 20 of 1x, with an x

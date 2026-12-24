@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 
 use sf_data::mission::MissionDef;
 use sf_data::mission_look::MissionLook;
-use sf_sim::PlayerId;
 use sf_sim::triggers::TriggerNote;
+use sf_sim::{PlayerId, Tick};
 use sf_ui::{Rect, Ui};
 
 use crate::hud_material::{FACE, measure};
@@ -129,6 +129,8 @@ pub struct MissionView {
     host: MissionHost,
     board: NoteBoard,
     scratch: Vec<TriggerNote>,
+    /// The newest message and the tick it came in: the closing line of the result (WP12.8-6).
+    last: Option<(Tick, u16)>,
 }
 
 impl MissionView {
@@ -138,7 +140,18 @@ impl MissionView {
             host,
             board: NoteBoard::new(),
             scratch: Vec::new(),
+            last: None,
         }
+    }
+
+    /// The text of the newest message when it came at most `within` ticks before `end`, or after it: what the mission
+    /// says about its end. An older one is about something else.
+    pub fn last_message(&self, end: Tick, within: u32) -> Option<&str> {
+        let (tick, text) = self.last?;
+        (tick.0 + u64::from(within) >= end.0)
+            .then(|| self.host.messages.get(usize::from(text)))
+            .flatten()
+            .map(String::as_str)
     }
 
     /// Once per frame: takes the notes the sim thread queued, puts the messages on the panel and returns
@@ -154,6 +167,11 @@ impl MissionView {
         self.board.hold(cut, now_ms);
         self.scratch.clear();
         sim.drain_notes(&mut self.scratch);
+        for note in &self.scratch {
+            if let TriggerNote::Message { tick, text } = *note {
+                self.last = Some((tick, text));
+            }
+        }
         let camera = self
             .board
             .apply(&self.scratch, &self.host, local, now_ms, shipped_look());
@@ -267,7 +285,6 @@ pub fn draw_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_sim::Tick;
 
     fn host() -> MissionHost {
         MissionHost {
@@ -281,6 +298,28 @@ mod tests {
             tick: Tick(5),
             text,
         }
+    }
+
+    /// The closing line of a mission's result (WP12.8-6): the newest message, and only one that came with the end.
+    #[test]
+    fn the_last_message_counts_only_near_the_end() {
+        let mut view = MissionView::new(host());
+        assert_eq!(view.last_message(Tick(0), 40), None, "no message yet");
+        view.last = Some((Tick(100), 1));
+        assert_eq!(view.last_message(Tick(100), 40), Some("two"));
+        assert_eq!(view.last_message(Tick(140), 40), Some("two"));
+        assert_eq!(
+            view.last_message(Tick(141), 40),
+            None,
+            "about something else"
+        );
+        assert_eq!(
+            view.last_message(Tick(90), 40),
+            Some("two"),
+            "after the end"
+        );
+        view.last = Some((Tick(100), 9));
+        assert_eq!(view.last_message(Tick(100), 40), None, "no such text");
     }
 
     #[test]

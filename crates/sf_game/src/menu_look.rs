@@ -524,6 +524,71 @@ pub struct SkirmishLook {
     pub preview: MapPreviewLook,
 }
 
+/// The campaign screen, the screen after a mission and the progress file (WP12.8-6).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CampaignLook {
+    /// The name of the progress file, beside the settings file.
+    pub file: String,
+    /// The button of the start menu.
+    pub open: String,
+    /// `{campaign}`.
+    pub title: String,
+    /// The name of a row: `{n}` and `{title}`.
+    pub mission: String,
+    pub done: String,
+    pub available: String,
+    pub locked: String,
+    pub not_built: String,
+    /// A mission whose file cannot be played. No reason, no path: the reason goes to the log.
+    pub broken: String,
+    pub choose: String,
+    pub chosen: String,
+    pub start: String,
+    pub prev: String,
+    pub next: String,
+    /// `{page}` and `{pages}`.
+    pub page: String,
+    /// The notice line when nothing can be started.
+    pub none_playable: String,
+    /// The notice line when a mission did not start after all.
+    pub cannot_start: String,
+    pub progress_broken: String,
+    pub progress_newer: String,
+    pub progress_unreadable: String,
+    pub progress_unsaved: String,
+    pub label_px: u16,
+    pub place_weight: u8,
+    pub state_weight: u8,
+    pub choose_weight: u8,
+    pub result: MissionResultLook,
+}
+
+/// The screen after a mission (WP12.8-6).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MissionResultLook {
+    pub won: String,
+    pub lost: String,
+    /// What the screen says when the mission has no closing message of its own.
+    pub won_line: String,
+    pub lost_line: String,
+    pub time: String,
+    pub own_losses: String,
+    pub enemy_losses: String,
+    /// The three facts on one line, for a low window: `{time}`, `{own}` and `{enemy}`.
+    pub short: String,
+    pub forward: String,
+    pub again: String,
+    pub missions: String,
+    pub width_px: u16,
+    pub label_px: u16,
+    /// Ticks between the end of the mission and the screen.
+    pub delay_ticks: u32,
+    /// The last message counts as the closing one when it is at most this many ticks older than the end.
+    pub closing_ticks: u32,
+}
+
 /// The whole of `menu_look.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -543,6 +608,7 @@ pub struct MenuLook {
     pub defaults: Defaults,
     pub saves: SavesLook,
     pub skirmish: SkirmishLook,
+    pub campaign: CampaignLook,
     pub replay: ReplayLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
@@ -668,6 +734,7 @@ impl MenuLook {
         }
         self.check_save_list()?;
         self.check_skirmish()?;
+        self.check_campaign()?;
         for place in [
             &self.words.save_failed,
             &self.words.load_failed,
@@ -748,6 +815,72 @@ impl MenuLook {
         }
         if seen.is_empty() {
             return Err("the key list is empty".into());
+        }
+        Ok(())
+    }
+
+    /// The campaign (WP12.8-6): sizes above zero, a plain file name that is not a saved game's, every word with the
+    /// places the code fills in.
+    fn check_campaign(&self) -> Result<(), String> {
+        let k = &self.campaign;
+        let e = &k.result;
+        let plain = k.file.strip_suffix(".ron").is_some_and(|stem| {
+            !stem.is_empty()
+                && stem
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        });
+        if !plain || k.file == crate::settings::FILE_NAME {
+            return Err("campaign.file must be a plain name.ron, not the settings file".into());
+        }
+        if k.label_px == 0 || k.place_weight == 0 || k.state_weight == 0 || k.choose_weight == 0 {
+            return Err("campaign.label_px and the weights must be above 0".into());
+        }
+        if e.width_px == 0 || e.label_px == 0 {
+            return Err("campaign.result: width_px and label_px must be above 0".into());
+        }
+        let texts = [
+            &k.open,
+            &k.done,
+            &k.available,
+            &k.locked,
+            &k.not_built,
+            &k.broken,
+            &k.choose,
+            &k.chosen,
+            &k.start,
+            &k.prev,
+            &k.next,
+            &k.none_playable,
+            &k.cannot_start,
+            &k.progress_broken,
+            &k.progress_newer,
+            &k.progress_unreadable,
+            &k.progress_unsaved,
+            &e.won,
+            &e.lost,
+            &e.won_line,
+            &e.lost_line,
+            &e.time,
+            &e.own_losses,
+            &e.enemy_losses,
+            &e.forward,
+            &e.again,
+            &e.missions,
+        ];
+        if texts.iter().any(|t| t.is_empty()) {
+            return Err("campaign: a word is empty".into());
+        }
+        let places: [(&str, &str, &[&str]); 4] = [
+            ("title", &k.title, &["{campaign}"]),
+            ("mission", &k.mission, &["{n}", "{title}"]),
+            ("page", &k.page, &["{page}", "{pages}"]),
+            ("result.short", &e.short, &["{time}", "{own}", "{enemy}"]),
+        ];
+        for (name, text, need) in places {
+            if let Some(missing) = need.iter().find(|n| !text.contains(**n)) {
+                return Err(format!("campaign.{name} must have a {missing} place"));
+            }
         }
         Ok(())
     }
@@ -1150,6 +1283,109 @@ mod tests {
             ("size: \"{w} x {h}\"", "size: \"{w}\""),
             ("broken: \"This map cannot be played\"", "broken: \"\""),
             ("start: \"Start\",", "start: \"\","),
+        ] {
+            assert!(broken(from, to).is_err(), "{from} -> {to}");
+        }
+    }
+
+    /// The campaign's block (WP12.8-6), pinned against literals, and the checks that refuse one that cannot work.
+    #[test]
+    fn the_campaign_block_is_pinned_and_checked() {
+        let k = &MenuLook::embedded().campaign;
+        assert_eq!(
+            [&*k.file, &*k.open, &*k.title, &*k.mission, &*k.page],
+            [
+                "campaign.ron",
+                "Campaign",
+                "Campaign: {campaign}",
+                "{n}. {title}",
+                "Page {page} of {pages}"
+            ]
+        );
+        assert_eq!(
+            [
+                &*k.done,
+                &*k.available,
+                &*k.locked,
+                &*k.not_built,
+                &*k.broken
+            ],
+            [
+                "Done",
+                "Open",
+                "Locked",
+                "Not built yet",
+                "Cannot be played"
+            ]
+        );
+        assert_eq!(
+            [&*k.choose, &*k.chosen, &*k.start, &*k.prev, &*k.next],
+            ["Choose", "Chosen", "Start", "Previous", "Next"]
+        );
+        assert_eq!(
+            [&*k.none_playable, &*k.cannot_start],
+            [
+                "No mission can be played yet",
+                "This mission cannot be played"
+            ]
+        );
+        assert_eq!(
+            [
+                &*k.progress_broken,
+                &*k.progress_newer,
+                &*k.progress_unreadable,
+                &*k.progress_unsaved
+            ],
+            [
+                "Progress file is broken; a win starts a new one and keeps a copy",
+                "Progress is from a newer game; a win starts a new file, copy kept",
+                "Progress file cannot be read now; it stays as it is",
+                "Progress could not be saved; it counts until you quit"
+            ]
+        );
+        assert_eq!(
+            (k.label_px, k.place_weight, k.state_weight, k.choose_weight),
+            (200, 7, 3, 3)
+        );
+        let e = &k.result;
+        assert_eq!(
+            [&*e.won, &*e.lost, &*e.won_line, &*e.lost_line],
+            [
+                "Mission accomplished",
+                "Mission failed",
+                "The objectives of this mission are met.",
+                "The mission is lost. The front will need another way."
+            ]
+        );
+        assert_eq!(
+            [&*e.time, &*e.own_losses, &*e.enemy_losses, &*e.short],
+            [
+                "Time",
+                "Own losses",
+                "Enemy losses",
+                "Time {time} · Own losses {own} · Enemy losses {enemy}"
+            ]
+        );
+        assert_eq!(
+            [&*e.forward, &*e.again, &*e.missions],
+            ["Continue", "Try again", "Missions"]
+        );
+        assert_eq!(
+            (e.width_px, e.label_px, e.delay_ticks, e.closing_ticks),
+            (640, 170, 40, 40)
+        );
+        for (from, to) in [
+            ("file: \"campaign.ron\"", "file: \"settings.ron\""),
+            ("file: \"campaign.ron\"", "file: \"../campaign.ron\""),
+            ("file: \"campaign.ron\"", "file: \"campaign\""),
+            ("open: \"Campaign\"", "open: \"\""),
+            ("title: \"Campaign: {campaign}\"", "title: \"Campaign\""),
+            ("mission: \"{n}. {title}\"", "mission: \"{title}\""),
+            ("not_built: \"Not built yet\"", "not_built: \"\""),
+            ("place_weight: 7", "place_weight: 0"),
+            ("width_px: 640", "width_px: 0"),
+            ("short: \"Time {time} · ", "short: \""),
+            ("own_losses: \"Own losses\"", "own_losses: \"\""),
         ] {
             assert!(broken(from, to).is_err(), "{from} -> {to}");
         }
