@@ -8,13 +8,16 @@
 //! of the room it is given, or returns `None` when the parts do not fit: the caller then draws the plain
 //! text readout ([`crate::production_view::rows`]), which counts what it leaves out, so nothing goes
 //! without a word. Things give way in this order: the picture gets narrower, the lines take their short
-//! form (which keeps the price of the next unit), the picture goes. No text is ever cut beside a picture.
+//! form (which keeps the price of the next unit), the picture goes, then the command buttons
+//! ([`crate::command_view`]). No text is ever cut beside a picture.
 
 use sf_data::hud_look::{Deck, Panel as Sizes};
 use sf_data::production_look::ProductionLook;
 use sf_sim::Kind;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 
+use crate::command_bar::CommandBar;
+use crate::command_view::{self, Grid};
 use crate::hud_material::{
     FACE, bar, fill_bar, framed_block, measure, middle, segments, shipped as material, write,
     write_flat, write_in,
@@ -40,6 +43,16 @@ pub struct Draw<'a> {
     pub lines: &'a [Line],
     /// The words of the group's header ("3 selected").
     pub selected_word: &'a str,
+    /// The command buttons, and the pointer over them.
+    pub commands: Option<&'a CommandBar>,
+    pub cursor: Option<(f32, f32)>,
+}
+
+/// What [`draw`] drew: the plate and the places of the command buttons, in the order of their bar; none
+/// when they had no room.
+pub struct Drawn {
+    pub plate: Rect,
+    pub commands: Vec<Rect>,
 }
 
 impl Draw<'_> {
@@ -75,8 +88,8 @@ impl Draw<'_> {
 }
 
 /// Draws `panel` in `area`, on its lower left corner; `None` when it does not fit (nothing is drawn
-/// then), else the plate.
-pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw) -> Option<Rect> {
+/// then), else what was drawn.
+pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw) -> Option<Drawn> {
     match panel {
         Panel::One(one) => draw_one(ui, one, area, d),
         Panel::Group(group) => draw_group(ui, group, area, d),
@@ -95,7 +108,11 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
 }
 
 /// The lines of a single thing: what stands over its queue, and what stands under it.
-fn one_lines(one: &One, d: &Draw) -> [Vec<Line>; 2] {
+///
+/// Over a factory's command buttons there is one place for both: the unit on offer and that a rally point is
+/// set stand beside the status. Where there is no room for the last it is in its button's tooltip (`Ask::rally`).
+/// The narrowest plate with buttons leaves the foot out (`Ask::foot`).
+fn one_lines(one: &One, d: &Draw, ask: Ask) -> [Vec<Line>; 2] {
     let mut head = Vec::new();
     let mut say = |text: &String, tone| head.push(Line::new(Part::Status, text.clone(), tone));
     if let Some(tag) = &one.tag {
@@ -113,6 +130,14 @@ fn one_lines(one: &One, d: &Draw) -> [Vec<Line>; 2] {
     }
     head.extend(one.queue.iter().map(|q| q.status.clone()));
     let foot = d.lines.iter().filter(|l| l.part == Part::Foot);
+    if !ask.foot {
+        return [head, Vec::new()];
+    }
+    if ask.buttons && !units_at_factory(one, d) {
+        let rally = &crate::hud_layout::shipped_look().words.factory.rally_set;
+        head.extend(foot.filter(|l| ask.rally || l.text != *rally).cloned());
+        return [head, Vec::new()];
+    }
     [head, foot.cloned().collect()]
 }
 
@@ -155,7 +180,11 @@ struct OnePlan {
     rows: [Vec<Row>; 2],
     /// The width of the words, and of the whole plate.
     words_w: f32,
+    /// The width of the name and the bar, which stand over buttons right of the words.
+    name_w: f32,
     plate_w: f32,
+    /// The command buttons: at the foot of the words, or with [`units_at_factory`] right of them.
+    buttons: Option<Grid>,
 }
 
 fn health_text(one: &One) -> Option<(String, String)> {
@@ -185,17 +214,23 @@ fn queue_places(n: usize, room: f32, d: &Draw) -> usize {
     n.min(1 + ((room - front) / (next + gap)).floor() as usize)
 }
 
-/// The plate with a picture `picture` wide (or without one), its lines short with `brief`; `None` when
-/// the parts do not fit.
-fn fit_one(
-    ui: &Ui,
-    one: &One,
-    lines: &[Vec<Line>; 2],
-    area: Rect,
-    d: &Draw,
+/// How [`fit_one`] is asked to lay a plate out: with a picture this wide (or without one), its lines short,
+/// with the command buttons.
+#[derive(Clone, Copy)]
+struct Ask {
     picture: Option<f32>,
     brief: bool,
-) -> Option<OnePlan> {
+    buttons: bool,
+    /// With the unit on offer and the rally point.
+    foot: bool,
+    /// Over a factory's buttons with the words that a rally point is set.
+    rally: bool,
+}
+
+/// The plate as `ask` has it; `None` when the parts do not fit.
+fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan> {
+    let Ask { picture, brief, .. } = ask;
+    let lines = &one_lines(one, d, ask);
     let s = d.sizes;
     let pad = d.px(s.pad_px);
     let queue = one.queue.as_ref().map_or(0, |q| q.tiles.len());
@@ -206,18 +241,56 @@ fn fit_one(
         None => area.w.min(d.px(s.unit_px.1)),
     };
     let beside = 2.0 * pad + d.px(s.side_px);
-    let room = most - beside - side;
+    let whole = most - beside - side;
+    // The units' buttons in a factory's plate stand right of the words, as beside a group's cards; they take
+    // no more than two fifths of the room, or their least width.
+    let c = &s.commands;
+    let aside = match d
+        .commands
+        .filter(|_| ask.buttons && units_at_factory(one, d))
+    {
+        Some(bar) => {
+            let columns = f32::from(sf_data::hud_look::Commands::COLUMNS);
+            let least = columns * (d.px(c.min_width_px) + d.px(c.gap_px));
+            let grid = Grid::new(bar, c.group_px, (whole * 0.4).max(least), c, d.scale)?;
+            if d.px(s.card_at_px) + grid.height() + pad > d.height.min(area.h) {
+                return None;
+            }
+            Some(grid)
+        }
+        None => None,
+    };
+    let room = whole - aside.map_or(0.0, |g| g.width() + d.px(c.beside_px));
     let name_w = measure(ui, &sentence(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
-    if room <= 0.0 || (picture.is_some() && name_w > room) {
+    if room <= 0.0 || (picture.is_some() && name_w > whole) {
         return None;
     }
     let rows = [
         flow(ui, &lines[0], brief, room, d)?,
         flow(ui, &lines[1], brief, room, d)?,
     ];
+    let grid = |room: f32| {
+        let size = if queue_shown(one) {
+            c.factory_px
+        } else {
+            c.unit_px
+        };
+        Grid::new(d.commands?, size, room, c, d.scale)
+    };
+    let widest = match ask.buttons && aside.is_none() {
+        true => Some(grid(room)?),
+        false => None,
+    };
     let row = d.px(s.row_px);
     let gap = d.px(s.queue_gap_px);
     let mut h = d.px(s.row_at_px) + (rows[0].len() + rows[1].len()) as f32 * row + pad;
+    // Under the words, or in a factory's plate under the place of its queue, which is kept without one.
+    if let Some(grid) = &widest {
+        h += grid.height();
+        if queue_shown(one) && queue == 0 {
+            h += d.px(s.front_px.1) + 2.0 * gap;
+        }
+    }
     if queue > 0 {
         h += d.px(s.front_px.1) + 2.0 * gap;
         // The picture gives way before the queue is no more than its front and a number; and there is
@@ -235,26 +308,44 @@ fn fit_one(
         let texts: f32 = row.iter().map(|(t, _)| measure(ui, t, text_px).0).sum();
         texts + (row.len() - 1) as f32 * d.word_gap()
     };
-    let longest = rows.iter().flatten().map(wide).fold(name_w, f32::max);
+    let buttons_w = widest.map_or(0.0, |g| g.width());
+    let longest = rows
+        .iter()
+        .flatten()
+        .map(wide)
+        .fold(name_w.max(buttons_w), f32::max);
     let plate_w = match one.queue {
         Some(_) => most,
         None => (longest + side + beside)
             .ceil()
             .clamp(d.px(s.unit_px.0).min(most), most),
     };
+    let words_w = plate_w - beside - side - (whole - room);
     Some(OnePlan {
         picture,
         rows,
-        words_w: plate_w - beside - side,
+        words_w,
+        name_w: plate_w - beside - side,
         plate_w,
+        buttons: aside.or_else(|| widest.and_then(|_| grid(words_w))),
     })
 }
 
+/// Whether the buttons in a factory's plate are those of units that are selected with it.
+fn units_at_factory(one: &One, d: &Draw) -> bool {
+    queue_shown(one) && d.commands.is_some_and(|bar| !bar.factory)
+}
+
+/// Whether the plate is a factory's, with a place for a queue.
+fn queue_shown(one: &One) -> bool {
+    one.queue.is_some()
+}
+
 /// How a single thing's plate is laid out: with the widest picture everything stands beside; then with
-/// the short lines; then without a picture.
+/// the short lines; then without the words of the rally point; then without a picture; then without the unit on
+/// offer; then all of that again without the command buttons, whose keys work as ever.
 fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<OnePlan> {
     let s = d.sizes;
-    let lines = one_lines(one, d);
     let widths: Vec<f32> = match pictured {
         true => (s.portrait_min_px..=s.portrait_px.0)
             .rev()
@@ -263,14 +354,37 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<
             .collect(),
         false => Vec::new(),
     };
-    [false, true]
-        .into_iter()
-        .flat_map(|brief| widths.iter().map(move |&w| (Some(w), brief)))
-        .chain([(None, false), (None, true)])
-        .find_map(|(picture, brief)| fit_one(ui, one, &lines, area, d, picture, brief))
+    let widths = &widths;
+    // The words of the rally point go before the picture does.
+    let forms = [(false, true), (true, true), (false, false), (true, false)];
+    let ways = |buttons: bool| {
+        let pictured = forms
+            .into_iter()
+            .flat_map(move |form| widths.iter().map(move |&w| (Some(w), form)));
+        let ask = move |(picture, (brief, rally))| Ask {
+            picture,
+            brief,
+            buttons,
+            foot: true,
+            rally,
+        };
+        pictured.chain(forms.map(|form| (None, form))).map(ask)
+    };
+    let with = ways(true).filter(|_| d.commands.is_some());
+    let bare = Ask {
+        picture: None,
+        brief: true,
+        buttons: true,
+        foot: false,
+        rally: false,
+    };
+    let bare = d.commands.map(|_| bare);
+    with.chain(bare)
+        .chain(ways(false))
+        .find_map(|ask| fit_one(ui, one, area, d, ask))
 }
 
-fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Rect> {
+fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let (m, s) = (material(), d.sizes);
     let portrait = one.livery.and_then(|l| d.picture(one.kind, Some(l)));
     let plan = plan_one(ui, one, area, d, portrait.is_some())?;
@@ -289,10 +403,11 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Rect> {
 
     // The name left, the health figures right, on one line; the bar under them.
     let (name_px, text_px) = (d.text(s.name_px), d.text(s.text_px));
-    let room = (w - health_room(ui, one, d)).max(0.0);
+    let head_w = plan.name_w;
+    let room = (head_w - health_room(ui, one, d)).max(0.0);
     let name = ui.shorten_in(FACE, &sentence(&one.name), name_px, room);
     let (_, name_h) = measure(ui, &name, name_px);
-    let line = Rect::new(x, at.y + d.px(s.name_at_px), w, name_h);
+    let line = Rect::new(x, at.y + d.px(s.name_at_px), head_w, name_h);
     let colour = match &one.other {
         Some(other) if other.hostile => m.ink.rust,
         _ => m.ink.bone,
@@ -304,7 +419,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Rect> {
         let to = middle(line, line.right() - max_w - hp_w, (hp_w, h));
         write(ui, to, &hp, text_px, m.ink.bone);
         write(ui, (to.0 + hp_w, to.1), &max, text_px, m.ink.dim);
-        let rect = Rect::new(x, at.y + d.px(s.bar_at_px), w, d.px(s.bar_px).max(1.0));
+        let rect = Rect::new(x, at.y + d.px(s.bar_at_px), head_w, d.px(s.bar_px).max(1.0));
         let permille = selection_panel::permille(u64::from(v.0), u64::from(v.1));
         let parts = segments(v.1, s.segment_hp, s.segments_max);
         bar(ui, rect, permille, d.health(permille), parts);
@@ -318,7 +433,23 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Rect> {
         y += d.px(s.front_px.1) + d.px(s.queue_gap_px);
     }
     draw_flow(ui, &plan.rows[1], (x, y), d);
-    Some(at)
+    let commands = match (&plan.buttons, d.commands) {
+        (Some(grid), Some(bar)) => {
+            let to = match units_at_factory(one, d) {
+                true => (
+                    at.right() - pad - d.px(s.side_px) - grid.width(),
+                    at.y + d.px(s.card_at_px),
+                ),
+                false => (x, at.bottom() - pad - grid.height()),
+            };
+            command_view::draw(ui, bar, grid, to, &s.commands, d.scale, d.cursor)
+        }
+        _ => Vec::new(),
+    };
+    Some(Drawn {
+        plate: at,
+        commands,
+    })
 }
 
 /// The rows of [`flow`] from `at` down; the place under them.
@@ -419,12 +550,37 @@ fn rest(ui: &mut Ui, rect: Rect, left: usize, d: &Draw) {
     write_in(ui, rect, &format!("+{left}"), px, material().ink.dim);
 }
 
-fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Rect> {
+/// The width of a card and how many have a place in `room`: at their largest, or, beside the command
+/// buttons (`narrow`), as narrow as all the kinds need, down to the least.
+fn cards_in(room: f32, kinds: usize, narrow: bool, d: &Draw) -> (f32, usize) {
+    let s = d.sizes;
+    let (card, gap) = (d.px(s.card_px.0), d.px(s.card_gap_px));
+    let of = |n: usize| ((room + gap) / n.max(1) as f32 - gap).floor();
+    let fit = |w: f32| ((room + gap) / (w + gap)).floor().max(0.0) as usize;
+    if !narrow {
+        return (card, fit(card));
+    }
+    let places = fit(d.px(s.card_min_px)).min(kinds);
+    (card.min(of(places)), places)
+}
+
+/// A group: a card for each kind and, right of them, the command buttons. The buttons get narrower and then go
+/// before a group of several kinds shows fewer than two cards.
+fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn> {
     let (m, s) = (material(), d.sizes);
-    let (card, gap) = (d.size(s.card_px), d.px(s.card_gap_px));
+    let gap = d.px(s.card_gap_px);
     let pad = d.px(s.pad_px) + d.px(s.side_px);
     let n = group.entries.len();
-    let fit = ((area.w - 2.0 * pad + gap) / (card.0 + gap)).floor() as usize;
+    let c = &s.commands;
+    let beside = d.px(c.beside_px);
+    let least = n.min(2) as f32 * (d.px(s.card_min_px) + gap) - gap;
+    let room = area.w - 2.0 * pad;
+    let grid = d
+        .commands
+        .and_then(|bar| Grid::new(bar, c.group_px, room - least - beside, c, d.scale));
+    let taken = grid.map_or(0.0, |g| g.width() + beside);
+    let (card_w, fit) = cards_in(room - taken, n, grid.is_some(), d);
+    let card = (card_w, d.px(s.card_px.1));
     if fit == 0 || fit < n.min(2) || d.px(s.card_at_px) + card.1 > area.h.min(d.height) {
         return None;
     }
@@ -433,8 +589,10 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Rect> 
     let header = sentence(&format!("{} {}", group.total, d.selected_word));
     let header = ui.shorten_in(FACE, &header, header_px, area.w - 2.0 * pad);
     let cards = places as f32 * (card.0 + gap) - gap;
-    let w = cards.max(measure(ui, &header, header_px).0) + 2.0 * pad;
-    let at = plate(ui, area, w.max(d.px(s.unit_px.0)), d);
+    let w = (cards + taken).max(measure(ui, &header, header_px).0) + 2.0 * pad;
+    // Beside the buttons the plate is no wider than its content, so no gap opens before them.
+    let least = grid.map_or(d.px(s.unit_px.0), |_| 0.0);
+    let at = plate(ui, area, w.max(least), d);
     let line = (at.x + pad, at.y + d.px(s.name_at_px));
     write(ui, line, &header, header_px, m.ink.bone);
     let place = |i: usize| {
@@ -450,7 +608,18 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Rect> 
         let left: u32 = group.entries[shown..].iter().map(|e| e.count).sum();
         rest(ui, place(shown), left as usize, d);
     }
-    Some(at)
+    let commands = match (&grid, d.commands) {
+        (Some(grid), Some(bar)) => {
+            let x = at.right() - pad - grid.width();
+            let to = (x, at.y + d.px(s.card_at_px));
+            command_view::draw(ui, bar, grid, to, c, d.scale, d.cursor)
+        }
+        _ => Vec::new(),
+    };
+    Some(Drawn {
+        plate: at,
+        commands,
+    })
 }
 
 /// One kind of a group: its picture, how many, the name where it fits whole, and the health of all of
@@ -550,6 +719,8 @@ mod tests {
                 pictures: None,
                 lines: &[],
                 selected_word: "selected",
+                commands: None,
+                cursor: None,
             };
             assert_eq!(set.len(), 47);
             for (waits, ink) in [(false, m.ink.figure), (true, m.ink.rust)] {
