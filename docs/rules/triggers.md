@@ -317,7 +317,7 @@ ends in an `AttackMove` ends with the team at the target, idle, and an idle unit
 **Arrival.** The team has arrived when **no living member is on its way**, looked at from the tick after the
 order. A member is on its way while its order is the `Move` or `AttackMove`, also while it follows an enemy and
 will resume it. So these are not: one that arrived, also in the crowd round the goal; one that the engine's
-give-up rule let stop (`orders.md`); one that stands at the end of a route to a place nobody can reach
+give-up rule let stop (`collision.md`); one that stands at the end of a route to a place nobody can reach
 (`a_zone_nobody_can_reach_does_not_hold_the_list`). **The limit**: after 6000 ticks (five minutes) in one step the
 list goes on whatever the members do, so one stuck member never hangs it
 (`a_member_that_never_comes_holds_the_list_no_longer_than_the_limit`). A fight on the way counts in those five
