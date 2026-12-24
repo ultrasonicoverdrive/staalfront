@@ -661,7 +661,7 @@ fn every_measured_model_is_measured_by_its_paint() {
         }
     }
     assert_eq!(
-        textured, 22,
+        textured, 27,
         "the painted vehicles, vessels and soldiers of set v6"
     );
 }
@@ -1451,7 +1451,7 @@ fn toned_men() -> Vec<String> {
                 .any(|p| p.mesh.skin.iter().any(|s| s.joints[3] == TONED))
         })
         .collect();
-    assert_eq!(men.len(), 8, "{men:?}");
+    assert_eq!(men.len(), 13, "{men:?}");
     men
 }
 
@@ -1506,14 +1506,15 @@ fn every_tone_of_a_man_keeps_the_body_limit() {
 const MEN_IN_SHADE_DE: f64 = 8.90;
 
 /// WP11.13b-1: a squad in a structure's shadow, on ground in the same shadow: the measurement of
-/// `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases` for the eight painted men with
+/// `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases` for the thirteen painted men of a side with
 /// each of the three tones. That test sees them as painted, and two men in three are not. The cases under the body limit
 /// and over the close share are pinned per light and ground: how many for the dark, the plain and the light man (of 48
 /// each) and the worst value.
 #[test]
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
     // Measured with the dark (-0.12), plain (0) and light (+0.08) tone; the untoned list above is the middle column's
-    // subset of the eight men, so a plain-tone count here may be higher than a count there.
+    // subset of these men, so a plain-tone count here may be higher than a count there.
+    // MEASURE(phase 2): these are the counts of the eight men of WP11.13b-1; five more are in it now.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
         ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
         ("day", "body mean on water", [0, 0, 2], 11.93),

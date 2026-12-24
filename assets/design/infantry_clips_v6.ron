@@ -13,6 +13,7 @@
 //   rifle         how far the grip moves, mm; rifle_aim: how far the barrel tip moves relative to the grip (the barrel only
 //                 turns); rifle_roll: about its own length. The rifle goes with the chest; `dropped` 1000 lets it go: it is
 //                 then where the numbers say in the figure's frame.
+//   slide         how far a gear that slides goes, mm: the barrel of a gun.
 //   free_l, _r    a hand is on the rifle (0) or at its own place (1000), hand_*: how far that is from the stance, mm.
 // `at` is in ms; `ease` is how the pose before it goes over into this one: Smooth (default), In (speeds up: a fall), Out
 // (slows down: a blow), Linear. A clip is baked at 30 frames a second, so `ms` is a multiple of 100.

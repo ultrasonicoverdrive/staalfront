@@ -1832,18 +1832,31 @@ mod tests {
         assert_eq!(crate::looks::first_wreck_slot(&snap), 0, "an empty world");
     }
 
-    /// WP11.13a: the shipped rifleman of both factions, as `unit_defs.ron` names it, has its `muzzle` at the barrel tip,
-    /// and a rifle flash starts there, not at the rule of `effects.ron` (every level: `fast::infantry` of `sf_model_gen`).
+    /// WP11.13a and b: every shipped armed soldier, as `unit_defs.ron` names him, has his `muzzle` where his weapon ends,
+    /// and the flash of a shot starts there, not at the rule of `effects.ron` (every level: `fast::infantry` of `sf_model_gen`).
     #[test]
-    fn a_rifleman_flash_starts_at_the_barrel() {
+    fn an_infantry_flash_starts_at_the_weapon() {
         use sf_data::units::{Faction, Model};
         use sf_render::glb::{AxisConvention, DEFAULT_SWITCH_PX, load_glb_file, model_set};
         use sf_render::{Instancer, Motion, Style, UnitId};
         let ground = FlatGround::default();
         let defs = UnitDefs::embedded();
-        for faction in [Faction::Meridian, Faction::Veyran] {
-            let Model::Glb(file) = defs.unit("rifleman").unwrap().model_for(Some(faction)) else {
-                panic!("{faction:?}: no file");
+        let (m, v) = (Faction::Meridian, Faction::Veyran);
+        // Metres ahead, up and to the right: the numbers of `infantry_v6.ron`.
+        for (role, faction, tip) in [
+            ("rifleman", m, [0.98, 1.165, 0.045]),
+            ("rifleman", v, [0.98, 1.165, 0.045]),
+            ("rocket_trooper", m, [0.69, 1.505, 0.25]),
+            ("rocket_trooper", v, [0.958, 1.505, 0.25]),
+            ("scout", m, [0.85, 1.372, 0.092]),
+            ("scout", v, [0.85, 1.372, 0.092]),
+            ("sniper", m, [1.29, 1.15, 0.024]),
+            ("combat_engineer", v, [0.73, 1.196, 0.076]),
+            ("demolition_team", v, [0.62, 1.04, -0.375]),
+            ("heavy_gun_team", v, [0.9, 0.88, 0.0]),
+        ] {
+            let Model::Glb(file) = defs.unit(role).unwrap().model_for(Some(faction)) else {
+                panic!("{role} {faction:?}: no file");
             };
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../assets")
@@ -1867,12 +1880,12 @@ mod tests {
             p.frame_with(&snapshot_at(1), &ground, &anchors, &frame(1.0, 200.0));
             let c = p.counters();
             assert_eq!((c.flashes_at_anchor, c.flashes_by_rule), (1, 0), "{file}");
-            // 5 cells is 20 m; the barrel tip is 0.98 m ahead, 1.165 m up and 0.045 m to the right.
+            // 5 cells is 20 m. Every one fires a rifle here: the place is asked, not the weapon.
             let f = p.pool.positions().next().expect("a flash");
             assert!(
-                (f[0] - 20.98).abs() < 2e-2
-                    && (f[1] - 1.165).abs() < 0.1
-                    && (f[2] - 20.045).abs() < 2e-2,
+                (f[0] - 20.0 - tip[0]).abs() < 2e-2
+                    && (f[1] - tip[1]).abs() < 0.1
+                    && (f[2] - 20.0 - tip[2]).abs() < 2e-2,
                 "{file}: {f:?}"
             );
         }

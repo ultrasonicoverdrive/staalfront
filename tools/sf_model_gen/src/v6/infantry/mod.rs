@@ -1,6 +1,6 @@
-//! Set v6, category `infantry` (WP11.13a, `docs/rules/infantry_v6.md`): the painted rifleman of both factions in one
-//! ready stance, three levels of detail, with a `muzzle` anchor at the barrel tip, on a skeleton ([`rig`]) with the clips
-//! `idle`, `walk`, `fire` and `die` ([`clips`], WP11.13c).
+//! Set v6, category `infantry` (WP11.13a, `docs/rules/infantry_v6.md`): every painted soldier (WP11.13b-1
+//! and b-2: a role is data), three levels of detail, with a `muzzle` anchor where his weapon ends, on a skeleton ([`rig`])
+//! with the clips `idle`, `walk`, `fire` and `die` ([`clips`], WP11.13c). A file may hold two men and a gun ([`crew`]).
 //!
 //! Everything is a [`loft`]: a closed skin over rings along a part, so a limb is one bent tube with mitred joints and
 //! not a string of sausages. All shapes and colours are in `assets/design/infantry_v6.ron` ([`config`]).

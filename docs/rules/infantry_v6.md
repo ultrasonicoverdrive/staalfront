@@ -1,17 +1,16 @@
 # Infantry of art set v6
 
-WP11.13a, WP11.13c, WP11.13b-1. The rifleman, rocket trooper, engineer and scout of both factions, painted, on a skeleton with clips (stand,
-jog, fire, fall): `assets/set_v6/<faction>_<role>.glb`, eight files. Presentation only: size, footprint, speed and every checksum are those
-of before. The other infantry roles still use set v3.
+WP11.13a, WP11.13c, WP11.13b-1, WP11.13b-2. Every soldier of the game, painted, on a skeleton with clips (stand, jog, fire, fall):
+`assets/set_v6/<faction>_<role>.glb`, fifteen files. Presentation only: size, footprint, speed and every checksum are those of before.
 
 ## Which roles move
 
-Every infantry role is to stand, jog, fire (if armed) and fall on a skeleton (owner, 23-12-2026). A package that gives a
-role its skeleton moves the role in this list.
+Every infantry role stands, jogs, fires (if armed) and falls on a skeleton (owner, 23-12-2026;
+`anim_trial_look::every_soldier_of_the_game_moves`).
 
 | Moves | Does not move yet |
 |---|---|
-| `rifleman` (WP11.13c); `rocket_trooper`, `engineer`, `scout` (WP11.13b-1) | `sniper`, `medic`, `demolition_team`, `combat_engineer`, `civilian`, `technician` (WP11.13b); `heavy_gun_team` (a package of its own after it) |
+| `rifleman` (WP11.13c); `rocket_trooper`, `engineer`, `scout` (WP11.13b-1); `sniper`, `medic`, `combat_engineer`, `demolition_team`, `heavy_gun_team`, `civilian`, `technician` (WP11.13b-2) | none |
 
 ## A role is data
 
@@ -26,10 +25,39 @@ have an `idle`, `walk` or `fire` of its own. A new role is a row in `roles`, its
 | `rocket_trooper` | the tube on the right shoulder (Meridian: a shield at its mouth; Veyran: a warhead), two rounds over the pack | jog with the tube level; `fire`: the tube climbs, the shoulder goes back 13 cm, he settles in 0.4 s |
 | `engineer` | the cable drum on his back, the case in his right hand, the spade | jog with the case swinging, the left arm free; no weapon, so no `muzzle` and no `fire` |
 | `scout` | no pack: a brimmed hat (Meridian) or a flat cap (Veyran), scarf, satchel, a pistol in one hand | runs at 5.2 m/s, his own `walk`; `fire` with one arm |
+| `sniper` (Meridian) | a hood and a wide cape to the knees, a rifle a third longer than the others' | `fire` 0.7 s: a slow kick, back on the target |
+| `medic` (Veyran) | a wide pale pack and bag with the emblem, a rolled stretcher across his back; both hands free | no weapon |
+| `combat_engineer` (Veyran) | a reel of wire wider than his back, a pale spade over his shoulder, a carbine half as long as the rifle | as the rifleman |
+| `demolition_team` (Veyran) | two men: a charge in both hands, a charge on a pole | the first holds the charge out, the second waits; see "Two men in a file" |
+| `heavy_gun_team` (Veyran) | a gun on two wheels behind a shield, a gunner at its bar, a loader with a round | see "The gun team" |
+| `civilian` (neutral) | a long dark coat, a flat cap, a suitcase | walks at 2.4 m/s; no weapon |
+| `technician` (neutral) | a pale hard hat, a teal overall, a pale tube of drawings across his back, a long pale toolbox | as the civilian |
 
 The Veyran scout has a `palette` of his own over that of his kit: cap, scarf and roll are pale, so he stands apart from the blue men at the
 start zoom. `fast::infantry::every_role_has_an_outline_of_his_own` holds the outlines of any two roles of a faction, at level 1 from the
-game's angle, to at least 20 % of their common cells apart.
+game's angle, to at least 20 % of their common cells apart. `fast::infantry::nothing_a_role_is_told_by_is_under_two_pixels` holds the things in
+the table to 100 mm, two pixels at the start zoom.
+
+**The emblem** of the medic is two level bars in dark teal on pale cloth, never a cross (`fast::infantry::the_medic_emblem_is_two_bars_and_no_cross`).
+**No side.** The civilian and the technician wear no team paint: `swap` of their role makes the team material of the shared parts cloth
+(`fast::infantry::a_neutral_figure_has_no_team_paint`).
+
+## Two men in a file
+
+The game draws one model per unit, so a pair is one file with two skeletons in one skin. A figure with a `mate` gives his role, the place of
+both (`at`) and how `late` the second is in each clip. The bones of the second come after those of the first (`j2_<bone>`), his nodes end in
+`_2`. They walk out of step and one is down 0.3 s (pair) or 0.4 s (gun team) before the other; both clips must be equally long. The budget of
+triangles is per man, so these files have twice that of one: 2538 / 562 / 111 and 2794 / 618 / 116.
+`fast::infantry_crew` asks the second man what `fast::infantry_rig` asks the first.
+
+## The gun team
+
+The gun is part of the skin: it is what the gunner "holds". `stands` in his hold says that it is on the ground, so it does not sway with him and
+stays when he falls; his hands stay on the bar behind the shield. A role may have more bones on the bone `rifle` (`gear`): the barrel `Slides`
+(`slide` of a pose: 25 cm back once the flash is over, home in the second that follows), the wheels `Rolls` with the walk (`roll` of the hold,
+whole eighths of a turn, for the wheel has eight-fold symmetry, and as much as the ground goes by). `fire` is 1.8 s: the shot, then
+the loader brings the next round over his thigh to the breech. No engine code knows any of this. Not there: the team has no wreck (its size is
+under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of the unit has no look of its own; the gunner turns with the whole unit.
 ## The rules
 
 - **Data.** `assets/design/infantry_v6.ron` holds the figure: the named joints of the stance, the skeleton, the parts, the palettes and
@@ -49,7 +77,7 @@ game's angle, to at least 20 % of their common cells apart.
   with two bones in one place, `blend_mm` outside 1 to 200, a part on no bone, on one that is none or on a chain that does
   not hang together. WP11.13b-1 added the roles (a group nobody
   wears or no part has, a role nobody is, a joint or muzzle that is none, a figure with a muzzle whose role has no weapon, a hand over 2 m away), a figure's own palette, and the numbers of the
-  folds, marks, fingers and texels. The test has 75 cases and asserts that number.
+  folds, marks, fingers and texels. WP11.13b-2 added `swap`, `gear` and the second man (a place off the ground or over 1 m away, a delay that is no multiple of 100 ms). The test has 81 cases and asserts that number.
 - **No skin crosses itself.** `up` is the direction the first half size of a ring is measured along, made square to
   the path at each ring. Where the path bends in the plane of `up`, that direction passes through the path and the
   skin turns through itself (the pack straps of the first files, 160 degrees on the shoulder): give such a part an
@@ -80,7 +108,8 @@ game's angle, to at least 20 % of their common cells apart.
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
 - **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have, Meridian and Veyran: rifleman 1307 / 274 / 58 and
-  1277 / 272 / 58, rocket trooper 1483 / 309 / 59 and 1493 / 318 / 59, engineer 1439 / 292 / 59 and 1409 / 298 / 59, scout 1259 / 305 / 60 and 1249 / 292 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
+  1277 / 272 / 58, rocket trooper 1483 / 309 / 59 and 1493 / 318 / 59, engineer 1439 / 292 / 59 and 1409 / 298 / 59, scout 1259 / 305 / 60 and 1249 / 292 / 60,
+  sniper 1231 / 272 / 58, medic 1261 / 309 / 58, combat engineer 1429 / 316 / 58, civilian 1195 / 262 / 52, technician 1155 / 275 / 52, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
   legs, the helmet or hat, the pack or satchel and what he holds; the arms, the cable drum and the warhead are gone, and the checker warns of
   that by size (`lod-size`, named in the test).
@@ -184,5 +213,5 @@ game's angle, to at least 20 % of their common cells apart.
   length, keys out of order, a loop that ends on another pose than it starts with, a place over 2 m, a turn over 20 000, a
   share outside 0 to 1000, a number of the jog outside its range, and a field that is missing or unknown.
 - **Not there yet.** A fall for a man who dies in a frame that covers more than one tick (a stall over 50 ms, a fast
-  replay): `SimSnapshot::deaths` holds the last tick only, so he is gone at once. The roles of the right column above, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
+  replay): `SimSnapshot::deaths` holds the last tick only, so he is gone at once. A kneeling or prone man, a blend between two clips, a barrel that follows the target up and
   down, an anchor that moves with its bone.
