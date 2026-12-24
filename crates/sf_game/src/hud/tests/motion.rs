@@ -30,23 +30,9 @@ fn pointer(at: (f32, f32)) -> UiInput {
     }
 }
 
-/// All that is drawn but the map with its beam: every quad, and the box of those that have one.
+/// All that is drawn but the map with its beam.
 fn drawn(hud: &Hud) -> Vec<(Vec<Vertex>, Option<sf_ui::BoxParams>)> {
-    let list = hud.ui.draw_list();
-    let quads = list.vertices.chunks_exact(4);
-    quads
-        .filter(|q| q[0].texture() != Texture::Radar)
-        .map(|q| {
-            let boxed = matches!(q[0].texture(), Texture::Box | Texture::Sweep);
-            let own = boxed.then(|| list.boxes[q[0].index()]);
-            // The number of the box is not of the picture.
-            let plain = q.iter().map(|v| Vertex {
-                mode: [v.mode[0], 0, 0, 0],
-                ..*v
-            });
-            (plain.collect(), own)
-        })
-        .collect()
+    hud.drawn_for_test()
 }
 
 fn slot(hud: &Hud) -> Rect {
@@ -101,6 +87,35 @@ fn at_rest_the_hud_is_the_one_without_motion() {
     assert!(drawn(&hud) == begin, "it moves without a clock");
 }
 
+/// A new scene begins as the first one did: in the middle of the old one's movements (a plate that is there, the foot
+/// on its way to another tab, the credits counting) the first frame after [`Hud::reset_sidebar`] is the one without a
+/// clock, and so are the next ones. Without the reset the old plate, the foot and the credits move on.
+#[test]
+fn nothing_of_the_old_match_moves_on_into_the_next() {
+    let mut old = unit(80);
+    old.sidebar.as_mut().unwrap().credits = Some(4000);
+    let new = with_credits(10_000);
+    for cleared in [false, true] {
+        let mut hud = hud_with_minimap();
+        // The letters of both, so that the atlas is the same from here on.
+        play(&mut hud, None, UiInput::default(), &old);
+        play(&mut hud, None, UiInput::default(), &new);
+        let rest = drawn(&hud);
+        quiet(&mut hud, START, &sidebar_stats());
+        hud.show_sidebar_tab(crate::sidebar::Tab::Vehicles);
+        quiet(&mut hud, START + 20, &old);
+        quiet(&mut hud, START + 120, &old);
+        match cleared {
+            true => hud.reset_sidebar(),
+            false => hud.set_sidebar_state(Default::default()),
+        }
+        for ms in [140, 160, 200] {
+            quiet(&mut hud, START + ms, &new);
+            assert_eq!(drawn(&hud) == rest, cleared, "{ms}, cleared: {cleared}");
+        }
+    }
+}
+
 /// The same clocks and the same input give the same frames.
 #[test]
 fn the_same_film_is_the_same_twice() {
@@ -151,23 +166,25 @@ fn the_plate_of_the_selection_comes_and_goes() {
     assert_eq!(plate(&hud), None);
 }
 
+/// The alpha of the name on the plate of the selection.
+fn name_alpha(hud: &Hud) -> u8 {
+    let slot = slot(hud);
+    let list = hud.ui.draw_list();
+    let ink = material().ink.bone.to_array();
+    let quads = list.vertices.chunks_exact(4);
+    let own = quads.filter(|q| {
+        q[0].texture() == Texture::Atlas
+            && slot.contains(q[0].pos[0], q[0].pos[1])
+            && q[0].color[..3] == ink[..3]
+    });
+    own.map(|q| q[0].color[3]).max().unwrap()
+}
+
 /// Another thing on the plate: the plate stands, its content comes up in 100 ms. A change of the same thing's
 /// health is no other thing.
 #[test]
 fn another_things_content_comes_up_on_the_standing_plate() {
     let mut hud = hud_with_minimap();
-    let name_alpha = |hud: &Hud| {
-        let slot = slot(hud);
-        let list = hud.ui.draw_list();
-        let ink = material().ink.bone.to_array();
-        let quads = list.vertices.chunks_exact(4);
-        let own = quads.filter(|q| {
-            q[0].texture() == Texture::Atlas
-                && slot.contains(q[0].pos[0], q[0].pos[1])
-                && q[0].color[..3] == ink[..3]
-        });
-        own.map(|q| q[0].color[3]).max().unwrap()
-    };
     quiet(&mut hud, START, &unit(80));
     quiet(&mut hud, START + 10, &unit(60));
     assert_eq!(name_alpha(&hud), 255);
@@ -179,6 +196,27 @@ fn another_things_content_comes_up_on_the_standing_plate() {
         quiet(&mut hud, START + ms, &other);
         assert_eq!(name_alpha(&hud), want, "{ms}");
         assert_eq!(plate(&hud).unwrap().1, 255, "the plate stands");
+    }
+}
+
+/// Two kinds of a group that change places as units die leave the content as it stands, in that frame and in the
+/// middle of the time a new content takes. A kind that is really gone brings new content.
+#[test]
+fn a_group_whose_kinds_change_places_does_not_blink() {
+    let mut hud = hud_with_minimap();
+    let (tank, man) = ("heavy_tank", "rifleman");
+    quiet(&mut hud, START, &group_of(&[(tank, 5), (man, 4)]));
+    for (ms, group) in [
+        (100, [(man, 4), (tank, 3)]),
+        (150, [(man, 4), (tank, 3)]),
+        (200, [(tank, 3), (man, 2)]),
+    ] {
+        quiet(&mut hud, START + ms, &group_of(&group));
+        assert_eq!(name_alpha(&hud), 255, "{ms}");
+    }
+    for (ms, want) in [(300, 0), (350, 128), (400, 255)] {
+        quiet(&mut hud, START + ms, &group_of(&[(tank, 3)]));
+        assert_eq!(name_alpha(&hud), want, "{ms}");
     }
 }
 

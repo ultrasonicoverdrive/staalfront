@@ -44,6 +44,8 @@ pub struct Draw<'a> {
     /// The command buttons, and the pointer over them.
     pub commands: Option<&'a CommandBar>,
     pub cursor: Option<(f32, f32)>,
+    /// The kind whose portrait stands for a group ([`Group::leader`]).
+    pub leader: Option<Kind>,
 }
 
 /// What [`draw`] drew: the plate and the places of the command buttons, in the order of their bar; none
@@ -637,7 +639,7 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
         return None;
     }
     let places = n.min(fit);
-    let of = group.entries.first().and_then(|e| d.picture(e.kind, None));
+    let of = d.leader.and_then(|kind| d.picture(kind, None));
     let beside_portrait = of
         .filter(|_| places == n)
         .and_then(|_| group_portrait(room - taken, n, card.0, d));
@@ -832,6 +834,7 @@ mod tests {
                 selected_word: "selected",
                 commands: None,
                 cursor: None,
+                leader: None,
             };
             assert_eq!(set.len(), 47);
             for (waits, ink) in [(false, m.ink.figure), (true, m.ink.rust)] {

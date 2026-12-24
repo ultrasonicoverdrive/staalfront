@@ -115,6 +115,17 @@ pub struct Group {
     pub entries: Vec<Entry>,
 }
 
+impl Group {
+    /// The kind whose portrait stands for the group, when that of `shown` stood there last: the most numerous one;
+    /// of equal ones the one that is shown, else the first.
+    pub fn leader(&self, shown: Option<Kind>) -> Option<Kind> {
+        let first = self.entries.first()?;
+        let mut most = self.entries.iter().filter(|e| e.count == first.count);
+        let kept = most.find(|e| Some(e.kind) == shown);
+        Some(kept.unwrap_or(first).kind)
+    }
+}
+
 /// One kind of a group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -130,12 +141,16 @@ pub struct Entry {
 
 impl Panel {
     /// The same number while the same thing is shown, or a group of the same kinds: its health, orders and queue
-    /// may change.
+    /// may change, and so may the counts of a group and with them the order of its kinds.
     pub fn face(&self) -> u64 {
         let id = |i: &EntityId| (i.index(), i.generation());
         crate::hud_motion::version(match self {
             Panel::One(one) => (one.id.as_ref().map(id), vec![one.kind]),
-            Panel::Group(g) => (None, g.entries.iter().map(|e| e.kind).collect()),
+            Panel::Group(g) => {
+                let mut kinds: Vec<Kind> = g.entries.iter().map(|e| e.kind).collect();
+                kinds.sort();
+                (None, kinds)
+            }
         })
     }
 }
@@ -517,6 +532,36 @@ mod tests {
         // The health of each, the best first.
         let of = |hp: u64| permille(hp, g.entries[0].max_hp / 3);
         assert_eq!(g.entries[0].units, [30, 20, 10].map(of));
+    }
+
+    /// The group of `units` (role and how many) as the snapshot gives it.
+    fn group_of(units: &[(&'static str, usize)]) -> Panel {
+        let each = units.iter().flat_map(|&(role, n)| vec![role; n]);
+        let items: Vec<_> = each
+            .enumerate()
+            .map(|(i, role)| (role, 0, i as i32 + 3, 3, 10))
+            .collect();
+        let (views, table) = SimSnapshot::test_views(&items);
+        let snap = SimSnapshot::of_views(views, table);
+        let ids: Vec<EntityId> = snap.views().iter().map(|v| v.id).collect();
+        build(&snap, &select(&snap, &ids), &words(), &name, &livery).expect("a group")
+    }
+
+    /// Two kinds that change places by their counts are the same group; one without a kind it had, or with
+    /// another one, is not.
+    #[test]
+    fn the_face_of_a_group_is_its_kinds_and_not_their_order() {
+        let order = |p: &Panel| match p {
+            Panel::Group(g) => g.entries.iter().map(|e| e.kind).collect::<Vec<_>>(),
+            Panel::One(_) => panic!("a group"),
+        };
+        let tanks = group_of(&[("light_tank", 3), ("rifleman", 2)]);
+        let men = group_of(&[("light_tank", 2), ("rifleman", 3)]);
+        assert_ne!(order(&tanks), order(&men), "they change places");
+        assert_eq!(tanks.face(), men.face());
+        assert_ne!(tanks.face(), group_of(&[("light_tank", 3)]).face());
+        let other = group_of(&[("light_tank", 3), ("harvester", 2)]);
+        assert_ne!(tanks.face(), other.face());
     }
 
     /// A factory: its queue as tiles with the front one's progress, its status without the name, and the

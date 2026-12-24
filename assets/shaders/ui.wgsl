@@ -254,19 +254,27 @@ fn box_colour(b: BoxParams, p: vec2<f32>) -> vec4<f32> {
     return lay(out, c);
 }
 
+// The mip level at which a texel of a picture of `size` is as large as a pixel, from how far `uv` goes over one
+// pixel to the right and one down: what the hardware takes by itself where every pixel samples.
+fn mip_of(size: vec2<u32>, right: vec2<f32>, down: vec2<f32>) -> f32 {
+    let a = right * vec2<f32>(size);
+    let b = down * vec2<f32>(size);
+    return 0.5 * log2(max(max(dot(a, a), dot(b, b)), 1.0e-12));
+}
+
+// Half a mip level finer than the size asks for: a tile shows a picture at a little under half its size, and the
+// even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
+const FINER: f32 = -0.5;
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    // Every view is sampled (uniform control flow), one is kept.
-    let coverage = textureSample(tex, samp, in.uv);
-    let colour = textureSample(tex_colour, samp, in.uv);
-    let layer = select(0u, in.index, in.mode == 3u);
-    // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
-    // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
-    let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
-    let upright = textureSampleBias(portrait, samp_mip, in.uv, -0.5);
-    let map = textureSample(map_picture, samp_mip, in.uv);
+    // Each mode samples its own texture inside its branch, so a letter or a plate does not pay for the pictures. There
+    // the level must be given: derivatives are taken here, where every pixel comes. The atlas has one level.
+    let right = dpdx(in.uv);
+    let down = dpdy(in.uv);
     if (in.mode == 6u) {
-        return vec4<f32>(map.rgb, in.color.a);
+        let level = mip_of(textureDimensions(map_picture), right, down);
+        return vec4<f32>(textureSampleLevel(map_picture, samp_mip, in.uv, level).rgb, in.color.a);
     }
     if (in.mode == 4u) {
         // The radar map with its beam. Of the box: `shape` = the reach in pixels, where the beam stands (a
@@ -281,6 +289,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // The beam itself, a pixel wide on both sides of the angle.
         let off = min(behind, 1.0 - behind) * 6.2831853 * r;
         let light = max(k * k, 1.6 * clamp(1.1 - off, 0.0, 1.0)) * clamp(b.shape.x - r, 0.0, 1.0);
+        let colour = textureSampleLevel(tex_colour, samp, in.uv, 0.0);
         let a = min(in.color.a * light * mix(b.shape.w, 1.0, colour.a), 1.0);
         // Light on glass: it never darkens.
         return vec4<f32>(colour.rgb + in.color.rgb * a * (1.0 - colour.rgb), 1.0);
@@ -319,8 +328,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     if (in.mode == 3u || in.mode == 7u) {
         // The team area holds the light on white paint: the player's colour goes over it.
-        let p = select(picture, upright, in.mode == 7u);
+        var p: vec4<f32>;
+        if (in.mode == 7u) {
+            let level = mip_of(textureDimensions(portrait), right, down) + FINER;
+            p = textureSampleLevel(portrait, samp_mip, in.uv, level);
+        } else {
+            let level = mip_of(textureDimensions(pictures), right, down) + FINER;
+            p = textureSampleLevel(pictures, samp_mip, in.uv, in.index, level);
+        }
         return vec4<f32>(p.rgb * mix(vec3<f32>(1.0), in.color.rgb, p.a), in.color.a);
     }
-    return in.color * select(coverage, colour, in.mode == 1u);
+    if (in.mode == 1u) {
+        return in.color * textureSampleLevel(tex_colour, samp, in.uv, 0.0);
+    }
+    return in.color * textureSampleLevel(tex, samp, in.uv, 0.0);
 }

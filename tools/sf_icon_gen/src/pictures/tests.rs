@@ -656,7 +656,7 @@ fn a_soldiers_face_has_a_light_side_and_a_dark_one() {
 
 /// Anything but a soldier fills its frame. Its front stands whole at the left and it loses at most its rear; the first
 /// column stands inside the picture and it never leaves it at the top or the foot. The longer of the two sides of a
-/// structure that the camera sees is as wide as nine tenths of the picture or more, or the structure is as high as
+/// structure that the camera sees is as wide as four fifths of the picture or more, or the structure is as high as
 /// the picture lets it; a low one stands low, with the sky over it.
 #[test]
 fn a_portrait_of_a_vehicle_or_a_structure_fills_its_frame() {

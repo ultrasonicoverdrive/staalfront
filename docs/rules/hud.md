@@ -146,8 +146,8 @@ as every block and only as wide as its content.
 * **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
-  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. Its well is as high as the plate has room at every width: the picture covers it and loses its sides, not its head (`the_portrait_of_a_group_covers_its_well`, `focus_pct` of `pictures.ron`). The plate of 1280 x 720 (also 2560 x 1440 at scale 1.5) is 264 px wide, 21 too narrow for it beside one card and the narrowest buttons: a group has none there. It goes before a card or a button does
-  (`a_group_has_the_portrait_of_its_largest_kind`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
+  Left of the cards stands the **portrait of the most numerous kind**, in the room they leave: with one or two kinds the cards keep their size, with three they are narrower, with more there is none. Its well is as high as the plate has room at every width: the picture covers it and loses its sides, not its head (`the_portrait_of_a_group_covers_its_well`, `focus_pct` of `pictures.ron`). In the small set of sizes a portrait, one card and the buttons need 303 px (the buttons are not made narrower for it), and 52 more for each further card. The plate of 1280 x 720 (also 2560 x 1440 at scale 1.5) is 264 px wide: a group has none there. At 1366 x 768 a group of one kind has it, one of two or more kinds has none. It goes before a card or a button does
+  (`a_group_has_the_portrait_of_its_largest_kind`). Of kinds that are as many it stays with the one it showed (`the_portrait_of_a_group_stays_while_the_counts_are_equal`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
   have one bar for all of them (`a_card_has_a_pip_for_each_unit`).
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
 * **What gives way**, in this order: the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
@@ -244,7 +244,7 @@ What changes goes to its new state in a moment instead of jumping (`hud_motion.r
 | a button, tile or cell that is held | 1 px down in 40 ms, back in 120 |
 | a tooltip | rises 4 px in 120 ms, fades in 80; from one tile to the next it stands (`the_tooltip_and_the_light_follow_the_pointer`) |
 | the plate of the selection | rises 12 px in 160 ms, fades in 100 (`the_plate_of_the_selection_comes_and_goes`) |
-| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`) |
+| another thing on it | the plate stands, the content comes up in 100 ms (`another_things_content_comes_up_on_the_standing_plate`); a group whose kinds change places is the same thing (`a_group_whose_kinds_change_places_does_not_blink`) |
 | the bright foot of the tabs | goes to the new tab in 160 ms (`the_foot_goes_to_the_tab_that_is_shown`) |
 | what is being built | the hand and the bar follow over one tick (50 ms) and never run back |
 | an item that is done | a light on its tile, 220 ms; not for one that is cancelled before 95 % (`a_tile_follows_its_progress_and_lights_up_when_it_is_done`) |
@@ -255,7 +255,8 @@ What changes goes to its new state in a moment instead of jumping (`hud_motion.r
 | an alert | comes in from the left in 160 ms (`an_alert_slides_in_within_160_ms`) |
 
 * **"Reduce motion"** (Accessibility page) takes all of it away with the beam of the map: everything stands at its end in the same frame (`at_rest_the_hud_is_the_one_without_motion`).
-* **The first frame stands still**: nothing flies in when a match begins. The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
+* **The first frame stands still**: nothing flies in when a match begins, and after a restart or a load nothing of the old one moves on
+  (`nothing_of_the_old_match_moves_on_into_the_next`, `the_first_frame_after_a_restart_or_a_load_stands_still`). The same clocks give the same frames (`the_same_film_is_the_same_twice`), so a picture made at a fixed time is always the same.
 * Times that would keep the player waiting, or a light that flickers faster than once a second, are refused when the file is read (`a_motion_that_is_too_slow_or_flickers_is_refused`).
 * It is at most a few quads more: the second box of a light that comes or goes. A part that fades is drawn in place of itself (`motion_stays_under_the_quads_of_the_dearest_hud`).
 
