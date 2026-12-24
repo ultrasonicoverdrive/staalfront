@@ -158,6 +158,8 @@ pub struct HudLayout {
     pub mission: Rect,
     /// The first row of the notices, under the plate in the middle; further rows go down from it.
     pub notice: Rect,
+    /// How far left and right a notice may reach that is wider than its row: clear of the mission text.
+    pub notice_room: (f32, f32),
     /// The part of the window the player plays in: the window less the deck's height at the bottom
     /// (the whole window when no deck is drawn, [`HudLayout::with_deck`]).
     pub play: Rect,
@@ -285,8 +287,9 @@ pub fn layout(
         Rect::new(x, y, w, r(metrics.mission.line_px))
     };
     // The notices are centred under it, but clear of the mission text.
+    let notice_room = (mission.right() + gutter, frame.right() - margin);
     let notice = {
-        let (lo, most) = (mission.right() + gutter, frame.right() - margin);
+        let (lo, most) = notice_room;
         let w = r(metrics.notice.width_px).min((most - lo).max(0.0));
         let x = (frame.x + (frame.w - w) * 0.5).round();
         let y = centre.bottom() + r(metrics.notice.gap_px);
@@ -328,6 +331,7 @@ pub fn layout(
         centre,
         mission,
         notice,
+        notice_room,
         play,
     }
 }

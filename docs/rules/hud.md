@@ -155,7 +155,6 @@ as every block and only as wide as its content.
 
 ## The commands
 
-
 `command_bar::build` (pure, from the snapshot, the selection and the player's keys) says which buttons stand in the selection plate and which can be used; `command_view` draws them. A button is a sign, its name where
 there is room, and its present key in the corner; sizes and words are in `hud.ron` (`panel.commands`, `words.commands`).
 
@@ -166,15 +165,18 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 | another structure, something not ours, a replay | none | |
 
 * **No order is made here that the keys do not make.** A button that acts at once goes to the handler of its key (`a_button_that_acts_at_once_sends_what_its_key_sends`, `the_buttons_of_a_factory_send_what_their_keys_send`), the queue key
-  (Shift) included. Nothing of it is in the simulation, a save or a replay but the order itself.
-* **The aim.** Attack, Guard, Fire at and Rally need a target: the button is lit, the notice strip says what the next click must be, and the next left click on the field gives the order that a right click with the key
+  (Shift) included. Nothing of it is in the simulation, a save or a replay but the order itself: a match played by the buttons has the log and
+  the checksums of the same match by the keys (`a_match_by_the_buttons_is_the_match_by_the_keys`).
+* **The aim.** Attack, Guard, Fire at and Rally need a target: the button is lit, the notice strip says what the next click must be (whole at every size, `no_hint_of_a_waiting_button_is_cut`; a notice grows over its
+  usual width with its text, as far as the window has room beside the mission text), and the next left click on the field gives the order that a right click with the key
   held gives (`an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send`). The cursor shows that order, or the forbidden sign where the click would be another one; such a click does nothing and the aim stays
   (`an_aimed_click_is_the_order_of_its_key_or_nothing`): Attack refuses one of ours, for the hint asks for an enemy or the ground. One order ends it. **With Shift held** it stays for the next click, each order queued behind the last, and ends when
   Shift is let go (`the_queue_key_keeps_the_aim_until_it_is_let_go`).
 * **Ways out** (`an_aim_is_left_in_every_way_without_an_order`): a right click, which orders nothing, Esc, the same button, another selection, a mode of the rail, a structure to build. A loss among the selected does not end it, the last one does
   (`an_aim_ends_with_another_selection_and_not_with_a_loss`).
-* **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`).
-* **Off** is a flat plate with a dark sign in the same place, without the dark line under it, and the tooltip says why. That a rally point is set is a bright foot under its button.
+* **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`), and with an aim on it orders nothing (`a_press_on_the_plate_never_reaches_the_field`).
+* **Off** is a flat plate with a dark sign in the same place, without the dark line under it, and the tooltip says why. **The bright line** under a button, with the lit sign, says that the next click is for it and nothing else (`the_bright_line_is_the_waiting_button_alone`).
+  That a rally point is set is said in words beside the status, and in the button's tooltip; the words give way before the picture does.
 * **The tooltip** has the name, how the same is done without the button (with the player's own key) and the reason when it is off. It stands over the plate and covers no button.
 * **Where they stand.** Beside a group's cards and under one unit's words three by two, under a factory's queue four in a row; the unit on offer stands beside the factory's status then. Beside a group the cards get narrower, so
   that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the row with the unit on offer, then the buttons; the keys work as ever.
@@ -185,7 +187,7 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 ## The signs
 
 Signs are shapes in `sf_ui::signs`, on a grid of 24 units, drawn at the exact size into the atlas; there is no picture file. All of the HUD's are full shapes with cuts, as from a stamp, over a dark line one pixel lower
-(`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair without colour at 11, 14 and 24 pixels. The tabs have the signs that the control groups use for the same things.
+(`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair by its cover, without colour, at 11, 14 and 24 pixels: a quarter of the ink of the two is not shared, or more. The tabs have the signs that the control groups use for the same things.
 
 ## The text readout
 

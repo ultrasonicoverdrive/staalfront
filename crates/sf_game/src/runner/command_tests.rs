@@ -104,6 +104,132 @@ fn a_button_that_acts_at_once_sends_what_its_key_sends() {
     }
 }
 
+/// The same orders at the same ticks, once by the keys and once by the buttons: the logs (what a save, a replay and
+/// another player's machine get) are equal to the tick and the player, and so is the world after them.
+#[test]
+fn a_match_by_the_buttons_is_the_match_by_the_keys() {
+    let play = |by_button: bool| {
+        let mut r = small_match();
+        let ground = |x, y| Hover::ground(sf_sim::Cell::new(x, y));
+        let on = |id| Hover {
+            entity: Some(id),
+            ..ground(12, 12)
+        };
+        let foe = man(&r, PlayerId(1));
+        let base = r
+            .snap
+            .views()
+            .iter()
+            .find(|v| v.owner == commands::LOCAL_PLAYER && !r.selection.ids().contains(&v.id));
+        let base = base.expect("our construction centre").id;
+        let shift = [KeyCode::ShiftLeft];
+        let orders = [
+            (
+                CommandButton::Attack,
+                Some(KeyCode::KeyF),
+                ground(60, 40),
+                &[][..],
+            ),
+            (CommandButton::Guard, None, on(base), &shift[..]),
+            (
+                CommandButton::Scatter,
+                Some(KeyCode::KeyX),
+                ground(1, 1),
+                &[],
+            ),
+            (CommandButton::Hold, Some(KeyCode::KeyH), ground(1, 1), &[]),
+            (
+                CommandButton::Fire,
+                Some(KeyCode::ControlLeft),
+                ground(50, 44),
+                &[],
+            ),
+            (CommandButton::Attack, Some(KeyCode::KeyF), on(foe), &[]),
+            (CommandButton::Stop, Some(KeyCode::KeyC), ground(1, 1), &[]),
+        ];
+        let mut sums = Vec::new();
+        for (i, (button, key, hover, held)) in orders.into_iter().enumerate() {
+            r.hover = hover;
+            let aimed = button.aim().is_some();
+            if by_button {
+                click(&mut r, button, held);
+                if aimed {
+                    frame(&mut r, held, Some(Button::Left));
+                }
+            } else {
+                let keys: Vec<_> = held.iter().copied().chain(key).collect();
+                frame(&mut r, &keys, aimed.then_some(Button::Right));
+            }
+            frame(&mut r, &[], None);
+            assert!(r.aim.is_none(), "{button:?}");
+            step_to(&mut r, 20 * (i as u64 + 1));
+            sums.push(r.sim.latest().checksum());
+        }
+        let log = r.sim.save(std::time::Duration::from_secs(120)).unwrap().log;
+        let ours = log.iter().filter(|c| c.player == PlayerId(0)).count();
+        assert_eq!(ours, orders.len(), "one command for each");
+        (format!("{log:?}"), sums)
+    };
+    let (by_key, by_button) = (play(false), play(true));
+    assert_eq!(by_button.0, by_key.0);
+    assert_eq!(by_button.1, by_key.1);
+}
+
+/// A press on a button of the drawn HUD is the button's: it starts no selection, and with an aim on it is no order on
+/// the ground behind the plate, on a button and between two. The same press beside
+/// the plate is the order.
+#[test]
+fn a_press_on_the_plate_never_reaches_the_field() {
+    let mut r = small_match();
+    let map = r.map.clone();
+    r.hud.bake_minimap_for_test(&map);
+    over_ground(&mut r);
+    let draw = |r: &mut Runner, at: (f32, f32), down: bool| {
+        let mut stats = r.frame_stats(Instant::now(), 1.0);
+        stats.commands = r.command_bar(&Bindings::builtin());
+        let mut input = sf_ui::UiInput {
+            cursor: Some(at),
+            ..sf_ui::UiInput::default()
+        };
+        (input.pressed[0], input.down[0]) = (down, down);
+        let ghosts = crate::fog_view::GhostBook::new();
+        let (camera, snap) = (&mut r.camera, r.snap.clone());
+        r.hud.frame_from(
+            input,
+            (1920, 1080),
+            1.0,
+            camera,
+            &snap,
+            &ghosts,
+            stats,
+            None,
+        );
+    };
+    draw(&mut r, (960.0, 400.0), false);
+    let slot = r.hud.layout().unwrap().selection_slot.unwrap();
+    let look = &crate::hud_material::shipped().button;
+    let places = r.hud.boxes_of(look).into_iter();
+    let places: Vec<_> = places
+        .filter(|b| slot.contains(b.center().0, b.center().1))
+        .collect();
+    assert_eq!(places.len(), 6);
+    let between = (places[0].right() + 1.0, places[0].center().1);
+    draw(&mut r, places[0].center(), true);
+    assert!(r.hud.pointer_over_ui());
+    let got = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+    assert!(got.is_empty(), "{got:?}");
+    assert_eq!(r.aim.as_ref().map(|a| a.what), Some(Aim::Attack));
+    draw(&mut r, between, true);
+    assert!(r.hud.pointer_over_ui());
+    let got = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+    assert!(got.is_empty() && r.aim.is_some(), "{got:?}");
+    let ui_busy = r.hud.pointer_over_ui();
+    assert!(!select_press_starts_selection(ui_busy, false, false));
+    draw(&mut r, (960.0, 400.0), true);
+    let got = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+    assert!(matches!(got[..], [Command::Order { .. }]), "{got:?}");
+}
+
 /// Attack, guard and fire: the button sends nothing, the next left click sends what the key held with a right
 /// click sends, and the aim is over; a click that is not the order sends nothing and the aim stays.
 #[test]

@@ -310,12 +310,14 @@ fn a_tooltip_says_the_name_the_key_and_the_reason() {
     };
     let lines = tooltip_lines(&item, words);
     assert_eq!(lines, ["Fire at", "Hold Left Ctrl and right click"]);
+    item.set = true;
+    assert_eq!(tooltip_lines(&item, words)[2], "Rally point set");
     item.live = false;
     assert_eq!(
         tooltip_lines(&item, words)[2],
         "Nothing selected has a weapon"
     );
-    (item.what, item.key) = (CommandButton::Stop, None);
+    (item.what, item.key, item.set) = (CommandButton::Stop, None, false);
     assert_eq!(tooltip_lines(&item, words), ["Stop", "Key: none set"]);
     assert_eq!(
         ["Left Ctrl", "Right Shift", "C", "Left"].map(short_key),

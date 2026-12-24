@@ -237,7 +237,7 @@ pub struct CommandItem {
     pub live: bool,
     /// The next click is for it.
     pub aiming: bool,
-    /// What it sets is set: the factory has a rally point.
+    /// What it sets is set: the factory has a rally point. The tooltip says so; the button looks the same.
     pub set: bool,
     /// The key that does the same, as the player reads it; `None` without one.
     pub key: Option<String>,
@@ -317,13 +317,16 @@ pub fn short_key(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-/// The lines of the tooltip: the name, the key that does the same, and why it is off.
+/// The lines of the tooltip: the name, the key that does the same, and why it is off or what is set.
 pub fn tooltip_lines(item: &CommandItem, words: &CommandWords) -> Vec<String> {
     let word = item.what.word(words);
     let key = item.key.as_deref().unwrap_or(&words.no_key);
     let mut lines = vec![word.name.clone(), word.key.replace("{key}", key)];
     if !item.live && !word.off.is_empty() {
         lines.push(word.off.clone());
+    } else if item.set {
+        let set = &crate::hud_layout::shipped_look().words.factory.rally_set;
+        lines.push(crate::production_view::sentence(set));
     }
     lines
 }

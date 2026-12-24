@@ -145,7 +145,8 @@ fn draw_button(
         let row = Rect::new(key_x, rect.y + (inset * 0.5).round(), key_w, key_h);
         put(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
     }
-    if item.aiming || item.set {
+    // The one bright line: the next click is for this button.
+    if item.aiming {
         draw_foot(ui, rect.inset(scale.round().max(1.0)), scale);
     }
 }
@@ -162,7 +163,11 @@ pub fn tooltip(ui: &mut Ui, item: &CommandItem, button: Rect, plate: Rect, scale
         .zip([
             (look.tip_title_px, m.ink.bone),
             (look.tip_text_px, m.ink.dim),
-            (look.tip_text_px, m.ink.rust),
+            // A reason why it is off, or what is set.
+            (
+                look.tip_text_px,
+                if item.live { m.ink.dim } else { m.ink.rust },
+            ),
         ])
         .map(|(text, (size, ink))| {
             let (w, h) = measure(ui, &text, px(size));

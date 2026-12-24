@@ -104,7 +104,7 @@ fn the_shipped_look_is_pinned() {
             [
                 "Attack",
                 "Hold {key} and right click",
-                "Attack: click an enemy, or the ground to advance and fight (right click or Esc to leave)",
+                "Attack: click an enemy or the ground (Esc to leave)",
                 weapon
             ],
             ["Stop", "Key: {key}", "", ""],
@@ -112,20 +112,20 @@ fn the_shipped_look_is_pinned() {
             [
                 "Guard",
                 "Right click on one of yours",
-                "Guard: click one of your units or structures (right click or Esc to leave)",
+                "Guard: click one of yours (Esc to leave)",
                 ""
             ],
             ["Scatter", "Key: {key}", "", ""],
             [
                 "Fire at",
                 "Hold {key} and right click",
-                "Fire at: click a spot, a prop or an enemy (right click or Esc to leave)",
+                "Fire at: click a spot, prop or enemy (Esc to leave)",
                 weapon
             ],
             [
                 "Rally",
                 "Key: {key}, with the pointer on the ground",
-                "Rally: click where new units must go (right click or Esc to leave)",
+                "Rally: click where new units go (Esc to leave)",
                 "The factory is not working"
             ],
             ["Add", "Key: {key}", "", "Nothing to add now"],

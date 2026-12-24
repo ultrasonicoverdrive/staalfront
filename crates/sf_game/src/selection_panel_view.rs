@@ -109,8 +109,8 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
 
 /// The lines of a single thing: what stands over its queue, and what stands under it.
 ///
-/// Over a factory's command buttons there is one place for both: the unit on offer stands beside the status,
-/// and that a rally point is set is said by its button.
+/// Over a factory's command buttons there is one place for both: the unit on offer and that a rally point is
+/// set stand beside the status. Where there is no room for the last it is in its button's tooltip (`Ask::rally`).
 /// The narrowest plate with buttons leaves the foot out (`Ask::foot`).
 fn one_lines(one: &One, d: &Draw, ask: Ask) -> [Vec<Line>; 2] {
     let mut head = Vec::new();
@@ -135,7 +135,7 @@ fn one_lines(one: &One, d: &Draw, ask: Ask) -> [Vec<Line>; 2] {
     }
     if ask.buttons && !units_at_factory(one, d) {
         let rally = &crate::hud_layout::shipped_look().words.factory.rally_set;
-        head.extend(foot.filter(|l| l.text != *rally).cloned());
+        head.extend(foot.filter(|l| ask.rally || l.text != *rally).cloned());
         return [head, Vec::new()];
     }
     [head, foot.cloned().collect()]
@@ -223,6 +223,8 @@ struct Ask {
     buttons: bool,
     /// With the unit on offer and the rally point.
     foot: bool,
+    /// Over a factory's buttons with the words that a rally point is set.
+    rally: bool,
 }
 
 /// The plate as `ask` has it; `None` when the parts do not fit.
@@ -340,8 +342,8 @@ fn queue_shown(one: &One) -> bool {
 }
 
 /// How a single thing's plate is laid out: with the widest picture everything stands beside; then with
-/// the short lines; then without a picture; then without the unit on offer; then all of that again without the command buttons, whose keys work
-/// as ever.
+/// the short lines; then without the words of the rally point; then without a picture; then without the unit on
+/// offer; then all of that again without the command buttons, whose keys work as ever.
 fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<OnePlan> {
     let s = d.sizes;
     let widths: Vec<f32> = match pictured {
@@ -353,17 +355,20 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<
         false => Vec::new(),
     };
     let widths = &widths;
+    // The words of the rally point go before the picture does.
+    let forms = [(false, true), (true, true), (false, false), (true, false)];
     let ways = |buttons: bool| {
-        [false, true]
+        let pictured = forms
             .into_iter()
-            .flat_map(move |brief| widths.iter().map(move |&w| (Some(w), brief)))
-            .chain([(None, false), (None, true)])
-            .map(move |(picture, brief)| Ask {
-                picture,
-                brief,
-                buttons,
-                foot: true,
-            })
+            .flat_map(move |form| widths.iter().map(move |&w| (Some(w), form)));
+        let ask = move |(picture, (brief, rally))| Ask {
+            picture,
+            brief,
+            buttons,
+            foot: true,
+            rally,
+        };
+        pictured.chain(forms.map(|form| (None, form))).map(ask)
     };
     let with = ways(true).filter(|_| d.commands.is_some());
     let bare = Ask {
@@ -371,6 +376,7 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<
         brief: true,
         buttons: true,
         foot: false,
+        rally: false,
     };
     let bare = d.commands.map(|_| bare);
     with.chain(bare)

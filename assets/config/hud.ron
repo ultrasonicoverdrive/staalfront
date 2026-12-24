@@ -100,24 +100,24 @@
         commands: (
             attack: (
                 name: "Attack", key: "Hold {key} and right click",
-                hint: "Attack: click an enemy, or the ground to advance and fight (right click or Esc to leave)",
+                hint: "Attack: click an enemy or the ground (Esc to leave)",
                 off: "Nothing selected has a weapon",
             ),
             stop: (name: "Stop", key: "Key: {key}"),
             hold: (name: "Hold", key: "Key: {key}"),
             guard: (
                 name: "Guard", key: "Right click on one of yours",
-                hint: "Guard: click one of your units or structures (right click or Esc to leave)",
+                hint: "Guard: click one of yours (Esc to leave)",
             ),
             scatter: (name: "Scatter", key: "Key: {key}"),
             fire: (
                 name: "Fire at", key: "Hold {key} and right click",
-                hint: "Fire at: click a spot, a prop or an enemy (right click or Esc to leave)",
+                hint: "Fire at: click a spot, prop or enemy (Esc to leave)",
                 off: "Nothing selected has a weapon",
             ),
             rally: (
                 name: "Rally", key: "Key: {key}, with the pointer on the ground",
-                hint: "Rally: click where new units must go (right click or Esc to leave)",
+                hint: "Rally: click where new units go (Esc to leave)",
                 off: "The factory is not working",
             ),
             add: (name: "Add", key: "Key: {key}", off: "Nothing to add now"),
@@ -230,7 +230,8 @@
             why_px: 13,
         ),
         // The alert and the mission text: the most a plate is wide, the height of a row and the size of its
-        // text, the space between two plates and beside a text. The notices are the same plates.
+        // text, the space between two plates and beside a text. The notices are the same plates, but one whose
+        // text is wider grows with it, as far as the window has room.
         mission: (width_px: 480, line_px: 30, text_px: 17, gap_px: 6, pad_px: 11),
         notice: (width_px: 480, line_px: 30, text_px: 17, gap_px: 8, pad_px: 11),
     ),
@@ -337,7 +338,8 @@
             why_px: 12,
         ),
         // The alert and the mission text: the most a plate is wide, the height of a row and the size of its
-        // text, the space between two plates and beside a text. The notices are the same plates.
+        // text, the space between two plates and beside a text. The notices are the same plates, but one whose
+        // text is wider grows with it, as far as the window has room.
         mission: (width_px: 300, line_px: 26, text_px: 14, gap_px: 4, pad_px: 9),
         notice: (width_px: 480, line_px: 26, text_px: 14, gap_px: 6, pad_px: 9),
     ),

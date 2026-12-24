@@ -719,14 +719,22 @@ mod tests {
             }
         }
         for (i, a) in ALL.into_iter().enumerate() {
+            // By their cover alone, so without colour: of the ink of the two a quarter at least is not shared.
             for b in &ALL[i + 1..] {
-                let (x, y) = (raster(a, 14, 14), raster(*b, 14, 14));
-                let apart: u32 = x
-                    .iter()
-                    .zip(&y)
-                    .map(|(p, q)| u32::from(p.abs_diff(*q)))
-                    .sum();
-                assert!(apart > 255 * 14, "{a:?} and {b:?}: {apart}");
+                for side in [11, 14, 24] {
+                    let (x, y) = (raster(a, side, side), raster(*b, side, side));
+                    let cover = |t: &[u8]| t.iter().skip(3).step_by(4).copied().collect::<Vec<_>>();
+                    let pairs = cover(&x).into_iter().zip(cover(&y));
+                    let (apart, ink) = pairs.fold((0, 0), |(d, s), (p, q)| {
+                        (
+                            d + u32::from(p.abs_diff(q)),
+                            s + u32::from(p) + u32::from(q),
+                        )
+                    });
+                    let part = apart as f32 / ink as f32;
+                    println!("{part:.3} {a:?} {b:?} at {side}");
+                    assert!(part > 0.25, "{a:?} and {b:?} at {side}: {part}");
+                }
             }
         }
     }
