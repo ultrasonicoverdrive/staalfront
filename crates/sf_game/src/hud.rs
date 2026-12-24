@@ -1,4 +1,4 @@
-//! The in-game HUD (WP1.12, the low deck of WP11.17i, in riveted steel since WP11.17m-2,
+//! The in-game HUD (WP1.12, the low deck of WP11.17i, in dark steel since WP11.17n,
 //! `docs/rules/hud.md`): the map block with the power gauge and the control groups bottom left, the
 //! selection beside it and the build deck with the credits bottom right, all of one height; at the top the
 //! plate with the time and the units, the alert and the mission text, and the notices. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
@@ -27,7 +27,7 @@ use sf_ui::{
 };
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
-use crate::hud_material::{FACE, framed_block, measure, shipped as material};
+use crate::hud_material::{FACE, measure, shipped as material};
 use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
@@ -170,7 +170,7 @@ pub struct Hud {
     pictures_failed: bool,
     /// The faction whose pictures the deck shows and the tint of its team area.
     active_pictures: Option<(sf_data::units::Faction, Color)>,
-    /// The player's side: its colour is on the frames.
+    /// The player's side: its colour is the line along the blocks.
     side: Option<sf_data::units::Faction>,
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
@@ -504,7 +504,12 @@ impl Hud {
         // menu over it keeps the scale of the settings.
         let ui_scale = self.ui.set_frame_scale(hud.scale);
         if let Some(side) = self.side {
-            self.ui.set_side(material().sides.of(side));
+            // The colour-blind set has a pair of its own.
+            let sides = match &self.dots {
+                Some(_) => &material().sides_safe,
+                None => &material().sides,
+            };
+            self.ui.set_side(sides.of(side));
         }
         if let Some(clock) = &stats.clock {
             crate::hud_mounts::centre(&mut self.ui, &hud, clock, stats.units, self.edge_band);
@@ -563,14 +568,7 @@ impl Hud {
                 self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
             }
             ui.block_rect(block.block);
-            framed_block(
-                ui,
-                block.block,
-                &m.block,
-                Cut::BottomLeft,
-                &m.fittings.map,
-                hud.compact,
-            );
+            ui.painted(block.block, &m.block, Cut::None);
             ui.painted(block.map, &m.well, Cut::None);
             // The toggle takes the pointer before the map under it does.
             let toggle = ui.area("toggle-dots", block.toggle);
@@ -1075,7 +1073,6 @@ fn selection_slot(
             deck: &hud.metrics.deck,
             scale: hud.scale,
             height: hud.deck.h,
-            compact: hud.compact,
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
@@ -1117,9 +1114,7 @@ fn selection_slot(
     let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
     ui.block_rect(plate);
-    let fitting = &material().fittings.selection;
-    let block = &material().block;
-    framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
+    ui.painted(plate, &material().block, Cut::None);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
     come(ui);
     None
@@ -1254,6 +1249,34 @@ mod tests {
     /// The whole window of the last frame.
     fn window(hud: &Hud) -> Rect {
         hud.ui.screen()
+    }
+
+    /// Every block of the HUD has the line of the player's side along its top, and with the colour-blind set of
+    /// player colours that of the other pair; the mounts and the top plate have none.
+    #[test]
+    fn the_blocks_wear_the_line_of_the_players_side() {
+        use sf_data::units::Faction;
+        let m = material();
+        let safe = crate::palette::minimap_dots(crate::settings::PaletteChoice::ColourBlind);
+        assert!(safe.is_some());
+        for (dots, sides) in [(None, &m.sides), (safe, &m.sides_safe)] {
+            for faction in [Faction::Meridian, Faction::Veyran] {
+                let mut hud = hud_with_minimap();
+                hud.side = Some(faction);
+                hud.set_owner_dots(dots.clone());
+                let input = UiInput::default();
+                run(&mut hud, (1920, 1080), 1.0, input, sidebar_stats());
+                let want = u32::from_le_bytes(sides.of(faction).to_array());
+                let boxes = &hud.ui.draw_list().boxes;
+                let blocks: Vec<_> = boxes.iter().filter(|b| b.is(&m.block)).collect();
+                assert!(blocks.len() >= 2, "{}", blocks.len());
+                for b in blocks {
+                    assert!(b.shape[1] >= 1.0 && b.c_under[1] == want, "{faction:?}");
+                }
+                let lined = boxes.iter().filter(|b| b.shape[1] > 0.0);
+                assert!(lined.into_iter().all(|b| b.is(&m.block)));
+            }
+        }
     }
 
     /// WP11.17g: the game's UI atlas is 1024 x 1024 from the start, with the minimap's slot taken
@@ -1409,14 +1432,17 @@ mod tests {
             );
             most = most.max(hud.ui.atlas().used_rows());
         }
-        assert_eq!(
-            hud.ui.atlas().height(),
-            ATLAS_ROWS,
-            "its texture is made once"
-        );
         println!(
             "most rows of the atlas in use: {most} of {}",
             hud.ui.atlas().height()
+        );
+        // The credits and the headings are glyphs now (before: lamp figures and sentence case), so this
+        // sweep over many windows and scales needs more than the 1024 rows at its peak (measured on CI: 1630
+        // of 2048). The atlas may grow once, to 2048 rows; no glyph or sign is dropped.
+        let height = hud.ui.atlas().height();
+        assert!(
+            height == ATLAS_ROWS || (most > ATLAS_ROWS && height <= 2 * ATLAS_ROWS),
+            "its texture is made once, or grows once: {height}, most {most}"
         );
     }
 
@@ -2097,6 +2123,7 @@ mod tests {
         let of = |count, sign| crate::hud_mounts::GroupCell {
             count,
             sign: Some(sign),
+            in_use: false,
         };
         let mut groups = crate::hud_mounts::GroupCells::default();
         groups[0] = of(12, sf_ui::Sign::Soldier);
@@ -2711,7 +2738,7 @@ mod tests {
         (shown, left)
     }
 
-    /// The words are capitals as a player reads them ("Rifleman", "Idle"), in the display face, and
+    /// The heading is in capitals and the other words begin with one ("RIFLEMAN", "Idle"), in the display face, and
     /// the last tile of a queue too long for the panel says how many items it stands for.
     #[test]
     fn the_panel_says_names_in_capitals_and_counts_the_items_behind_the_last_tile() {
@@ -2731,7 +2758,7 @@ mod tests {
         let slot = hud.layout().unwrap().selection_slot.unwrap();
         let raw: Vec<String> = texts_in(&hud, slot).into_iter().map(|(t, _)| t).collect();
         assert!(
-            raw.iter().any(|t| t == "Rifleman") && raw.iter().any(|t| t == "Idle"),
+            raw.iter().any(|t| t == "RIFLEMAN") && raw.iter().any(|t| t == "Idle"),
             "{raw:?}"
         );
         // Twelve queued items do not all get a tile at 1280 x 720: the last tile counts the rest.
@@ -3603,7 +3630,7 @@ mod tests {
                 }
                 let (_, header) = texts_in(&hud, slot)
                     .into_iter()
-                    .find(|(t, _)| t.ends_with("selected"))
+                    .find(|(t, _)| t.ends_with("SELECTED"))
                     .expect("the header");
                 assert!(header.x > at.right() && header.right() <= slot.right());
                 let set = hud.pictures.as_ref().unwrap();
@@ -3994,9 +4021,9 @@ mod tests {
         }
         hud.ui.record_texts();
         for (stats, name) in [
-            (stats, "Construction_center"),
-            (neutral, "Rifleman"),
-            (nobodys, "Rifleman"),
+            (stats, "CONSTRUCTION_CENTER"),
+            (neutral, "RIFLEMAN"),
+            (nobodys, "RIFLEMAN"),
         ] {
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
             assert!(portrait(&hud).is_none());

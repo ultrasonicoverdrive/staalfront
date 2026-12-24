@@ -1,86 +1,62 @@
-//! The shared look of the menus and the HUD (WP11.17a): `assets/config/ui_theme.ron`.
+//! The shared look of the menus (WP11.17a, WP11.17n): `assets/config/ui_theme.ron`.
 //!
-//! The theme names four materials (painted steel, canvas, map-table paper, instrument recess) that
-//! [`crate::skin`] generates into the atlas, the text colours, the faction accents, the type rules
-//! (upper-case spaced labels, the floor of every text size) and the marks of the button states.
-//! Everything that tunes what the player sees is here (PLAN.md section 5 rule 6); the code only
-//! knows the recipes. [`Theme::from_ron_str`] checks the numbers and the contrast of every text
-//! colour against the lightest (or, for dark ink, the darkest) texel of the generated material it
-//! sits on, so a theme that would make text hard to read does not load.
+//! The theme names the plates of the panels, the rows and the buttons in each of their states (one painted
+//! box each, [`crate::plate`]), the text colours, the accents, the type rules (upper-case spaced labels, the
+//! floor of every text size) and the marks of the button states. Everything that tunes what the player sees
+//! is here (PLAN.md section 5 rule 6). [`Theme::from_ron_str`] checks the numbers and the contrast of every
+//! text colour against the lightest (for dark ink, the darkest) paint of the plate it stands on, so a theme
+//! that would make text hard to read does not load.
 
 use serde::Deserialize;
 
 use crate::color::Color;
+use crate::plate::BoxLook;
 
-/// One generated material (see [`crate::skin::material`] for the recipe).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Material {
-    /// The face colour; its alpha is the alpha of the whole material.
-    pub base: Color,
-    /// Wear on the edges, the stitched line, the lower lip.
-    pub light: Color,
-    /// The seam round the edge.
-    pub dark: Color,
-    /// Largest mottling step, sRGB levels plus and minus.
-    pub noise: u8,
-    pub seed: u32,
-    /// Side of the square image.
-    pub size_texels: u32,
-    /// Nine-slice corner in texels, and how wide it is drawn (logical px).
-    pub border_texels: u32,
-    pub border_px: u16,
-    pub seam_texels: u32,
-    /// The clipped top-right corner (0 = square).
-    pub clip_texels: u32,
-    /// How much of the edge band shows wear, percent at the very edge.
-    pub wear_pct: u8,
-    /// Inset of a dashed stitched line (0 = none).
-    pub stitch_texels: u32,
-    /// A lighter lower edge and a darker upper edge: a recess.
-    pub lip: bool,
-    /// Fold lines through the middle: paper.
-    pub folds: bool,
-    /// A band inside the seam lit from above: top and left lighter, bottom and right darker by
-    /// `bevel_levels` sRGB levels (0 texels = flat).
-    pub bevel_texels: u32,
-    pub bevel_levels: u8,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Materials {
-    pub steel: Material,
-    pub canvas: Material,
-    pub paper: Material,
-    pub recess: Material,
-}
-
-/// Which material a plate is made of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MaterialKind {
-    Steel,
-    Canvas,
-    Paper,
-    Recess,
-}
-
-impl MaterialKind {
-    pub const ALL: [MaterialKind; 4] = [
-        MaterialKind::Steel,
-        MaterialKind::Canvas,
-        MaterialKind::Paper,
-        MaterialKind::Recess,
-    ];
-}
-
-impl Materials {
-    pub fn get(&self, kind: MaterialKind) -> &Material {
-        match kind {
-            MaterialKind::Steel => &self.steel,
-            MaterialKind::Canvas => &self.canvas,
-            MaterialKind::Paper => &self.paper,
-            MaterialKind::Recess => &self.recess,
+macro_rules! plates {
+    ($($(#[$doc:meta])* $field:ident $kind:ident),* $(,)?) => {
+        /// The plates of the theme.
+        #[derive(Clone, Debug, PartialEq, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct Plates {
+            $($(#[$doc])* pub $field: BoxLook,)*
         }
-    }
+
+        /// Which plate of the theme.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum PlateKind {
+            $($kind,)*
+        }
+
+        impl PlateKind {
+            pub const ALL: &'static [PlateKind] = &[$(PlateKind::$kind,)*];
+        }
+
+        impl Plates {
+            pub fn get(&self, kind: PlateKind) -> &BoxLook {
+                match kind {
+                    $(PlateKind::$kind => &self.$field,)*
+                }
+            }
+        }
+    };
+}
+
+plates! {
+    /// Behind lists, settings and notes.
+    panel Panel,
+    /// The band behind a row of a list.
+    row Row,
+    button Button,
+    hover Hover,
+    pressed Pressed,
+    /// A disabled button.
+    off Off,
+    /// The current choice: the open tab, the chosen map.
+    chosen Chosen,
+    /// The button of a screen that goes on, and that button under the pointer and held down.
+    primary Primary,
+    primary_hover PrimaryHover,
+    primary_pressed PrimaryPressed,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -90,11 +66,12 @@ pub struct TextColors {
     pub body: Color,
     pub heading: Color,
     pub hint: Color,
+    /// The dark label of a primary button.
     pub ink: Color,
+    /// The name of the chosen row.
+    pub chosen: Color,
     pub disabled: Color,
     pub warning: Color,
-    /// A softer label on a live plate (a sidebar tab with nothing to build; still 4.5:1).
-    pub dim: Color,
 }
 
 /// The faction accents (chrome only).
@@ -126,6 +103,8 @@ pub struct TypeRules {
     pub label_upper: bool,
     pub label_tracking_pct: u8,
     pub heading_tracking_pct: u8,
+    /// A heading row of a menu (the condensed face looks small at the body's size): this many percent of the body's size.
+    pub heading_text_pct: u16,
     pub label_pad_px: u16,
     /// The floor of every text size, physical pixels.
     pub min_text_px: u16,
@@ -139,11 +118,8 @@ pub struct TypeRules {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct States {
-    /// The plate is multiplied by these (vertex colour): idle, hover, pressed, disabled.
-    pub idle_shade: Color,
-    pub hover_shade: Color,
-    pub pressed_shade: Color,
-    pub disabled_shade: Color,
+    /// The bar at the left edge of a hovered or pressed button.
+    pub bar: Color,
     pub bar_px: u16,
     pub pressed_bar_px: u16,
     pub bracket_px: u16,
@@ -165,7 +141,9 @@ pub struct Contrast {
 /// `assets/config/ui_theme.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Theme {
-    pub materials: Materials,
+    pub plates: Plates,
+    /// How far the band of a row stands out beside and above its row, logical pixels.
+    pub row_out_px: (u16, u16),
     pub text: TextColors,
     pub accents: Accents,
     pub type_: TypeRules,
@@ -197,41 +175,17 @@ impl Theme {
     /// readable on the material it is drawn on.
     pub fn check(&self) -> Vec<String> {
         let mut out = Vec::new();
-        for kind in MaterialKind::ALL {
-            let m = self.materials.get(kind);
+        for &kind in PlateKind::ALL {
+            let look = self.plates.get(kind);
             let name = format!("{kind:?}");
-            if !(8..=128).contains(&m.size_texels) {
+            out.extend(look.check(&name).err());
+            if look.glow.3 > 0 || look.light.3 > 0 {
                 out.push(format!(
-                    "{name}: size_texels {} not in 8..=128",
-                    m.size_texels
+                    "{name}: a plate under text has no glow and no light"
                 ));
             }
-            if m.border_texels == 0 || 2 * m.border_texels >= m.size_texels {
-                out.push(format!(
-                    "{name}: border_texels {} must be above 0 and under half the size",
-                    m.border_texels
-                ));
-            }
-            if m.seam_texels >= m.border_texels || m.clip_texels >= m.border_texels {
-                out.push(format!(
-                    "{name}: the seam and the clipped corner must lie inside the border"
-                ));
-            }
-            if m.seam_texels + m.bevel_texels >= m.border_texels || m.bevel_levels > 64 {
-                out.push(format!(
-                    "{name}: the bevel must lie inside the border and be up to 64 levels"
-                ));
-            }
-            if m.stitch_texels >= m.border_texels {
-                out.push(format!(
-                    "{name}: the stitched line must lie inside the border"
-                ));
-            }
-            if m.wear_pct > 100 || m.noise > 32 {
-                out.push(format!("{name}: wear_pct up to 100 and noise up to 32"));
-            }
-            if m.border_px == 0 {
-                out.push(format!("{name}: border_px must be above 0"));
+            if look.paint.iter().any(|(_, c)| c.3 != 255) {
+                out.push(format!("{name}: the paint under text is opaque"));
             }
         }
         if self.text.label_idle_pct == 0 || self.text.label_idle_pct > 100 {
@@ -243,6 +197,9 @@ impl Theme {
                 "type_.min_text_px {} not in 12..=24 (12 px is the text floor)",
                 t.min_text_px
             ));
+        }
+        if !(100..=150).contains(&t.heading_text_pct) {
+            out.push("type_.heading_text_pct must be 100 to 150".into());
         }
         if t.label_tracking_pct > 30 || t.heading_tracking_pct > 30 {
             out.push("type_: tracking up to 30 percent of the em".into());
@@ -270,10 +227,9 @@ impl Theme {
             let got = self.worst_contrast_x100(&rule);
             if got < u32::from(rule.min_x100) {
                 out.push(format!(
-                    "{:?} text on {:?} ({:?}): contrast {}.{:02}:1 under {}.{:02}:1",
+                    "{:?} text on {:?}: contrast {}.{:02}:1 under {}.{:02}:1",
                     rule.text,
-                    rule.material,
-                    rule.region,
+                    rule.plate,
                     got / 100,
                     got % 100,
                     rule.min_x100 / 100,
@@ -284,27 +240,32 @@ impl Theme {
         out
     }
 
-    /// Which text is drawn on which material, and the contrast it needs.
+    /// Which text is drawn on which plate, and the contrast it needs. A disabled label is exempt.
     pub fn contrast_rules(&self) -> Vec<ContrastRule> {
-        use MaterialKind::*;
-        use Region::*;
+        use PlateKind::*;
         use TextRole::*;
         let (l, b) = (self.contrast.label_x100, self.contrast.body_x100);
+        let rule = |text, plate, min_x100| ContrastRule {
+            text,
+            plate,
+            min_x100,
+        };
         vec![
-            // Button labels sit anywhere on a plate inside its seam and bevel (small plates put
-            // text over the rest of the edge band, the worn part).
-            rule(Label, Steel, Inner, l),
-            // The softer label of a live plate (an empty sidebar tab): body contrast.
-            rule(Dim, Steel, Inner, b),
-            // Titles and body text inside a panel; the edge band holds the stitched line.
-            rule(Label, Canvas, Face, l),
-            rule(Body, Canvas, All, b),
-            rule(Heading, Canvas, Face, b),
-            rule(Hint, Canvas, Face, b),
-            rule(Warning, Canvas, Face, b),
-            rule(Body, Recess, All, b),
-            // Paper's seam and fold lines are darker than its face; text keeps inside the border.
-            rule(Ink, Paper, Face, b),
+            rule(Label, Button, l),
+            rule(Label, Hover, l),
+            rule(Label, Pressed, l),
+            rule(Label, PlateKind::Chosen, l),
+            rule(Ink, Primary, l),
+            rule(Ink, PrimaryHover, l),
+            // Held down for a moment: body contrast.
+            rule(Ink, PrimaryPressed, b),
+            rule(Label, Panel, l),
+            rule(Body, Panel, b),
+            rule(Heading, Panel, b),
+            rule(Hint, Panel, b),
+            rule(Warning, Panel, b),
+            rule(Body, Row, b),
+            rule(TextRole::Chosen, Row, b),
         ]
     }
 
@@ -316,42 +277,27 @@ impl Theme {
             TextRole::Hint => self.text.hint,
             TextRole::Ink => self.text.ink,
             TextRole::Warning => self.text.warning,
-            TextRole::Dim => self.text.dim,
+            TextRole::Chosen => self.text.chosen,
         }
     }
 
-    /// The lowest contrast (times 100) of the rule's text against any texel of its material in
-    /// the rule's region, with the plate at its brightest state (hover is the full material).
+    /// The lowest contrast (times 100) of the rule's text against any paint of its plate. An idle label is
+    /// drawn at `label_idle_pct` of its alpha: it is taken as the mix of the two.
     pub fn worst_contrast_x100(&self, rule: &ContrastRule) -> u32 {
-        let m = self.materials.get(rule.material);
-        let img = crate::skin::material(m);
-        let text = luminance_srgb(self.text_color(rule.text));
-        let s = m.size_texels;
-        let inner = match rule.region {
-            Region::All => 0,
-            Region::Inner => m.seam_texels + m.bevel_texels,
-            Region::Face => m.border_texels,
+        let ink = self.text_color(rule.text);
+        let part = if rule.text == TextRole::Label
+            && matches!(rule.plate, PlateKind::Button | PlateKind::Chosen)
+        {
+            f32::from(self.text.label_idle_pct) / 100.0
+        } else {
+            1.0
         };
-        let mut worst = u32::MAX;
-        for y in inner..s - inner {
-            for x in inner..s - inner {
-                let i = ((y * s + x) * 4) as usize;
-                if img[i + 3] == 0 {
-                    continue;
-                }
-                // The texels are linear light (see `skin::material`); a translucent texel is taken
-                // over white, the worst case for light text, and over black for dark ink.
-                let a = f32::from(img[i + 3]) / 255.0;
-                let lum = luminance_linear([img[i], img[i + 1], img[i + 2]]);
-                let back = if text > 0.5 {
-                    lum * a + (1.0 - a)
-                } else {
-                    lum * a
-                };
-                worst = worst.min(contrast_x100(text, back));
-            }
-        }
-        worst
+        let paint = &self.plates.get(rule.plate).paint;
+        let worst = paint.iter().map(|&(_, c)| {
+            let back = luminance_srgb(c);
+            contrast_x100(luminance_srgb(ink) * part + back * (1.0 - part), back)
+        });
+        worst.min().unwrap_or(0)
     }
 }
 
@@ -364,33 +310,14 @@ pub enum TextRole {
     Hint,
     Ink,
     Warning,
-    Dim,
-}
-
-/// Where on a material text may stand: anywhere, inside the seam and the bevel, or only inside the
-/// nine-slice border.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Region {
-    All,
-    Inner,
-    Face,
+    Chosen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContrastRule {
     pub text: TextRole,
-    pub material: MaterialKind,
-    pub region: Region,
+    pub plate: PlateKind,
     pub min_x100: u16,
-}
-
-fn rule(text: TextRole, material: MaterialKind, region: Region, min: u16) -> ContrastRule {
-    ContrastRule {
-        text,
-        material,
-        region,
-        min_x100: min,
-    }
 }
 
 /// sRGB level to linear light (0..1).
@@ -417,11 +344,6 @@ pub fn linear_to_srgb(l: f32) -> u8 {
 /// WCAG relative luminance of an sRGB colour.
 pub fn luminance_srgb(c: Color) -> f32 {
     0.2126 * srgb_to_linear(c.0) + 0.7152 * srgb_to_linear(c.1) + 0.0722 * srgb_to_linear(c.2)
-}
-
-/// Relative luminance of a texel that holds linear light.
-pub fn luminance_linear(c: [u8; 3]) -> f32 {
-    (0.2126 * f32::from(c[0]) + 0.7152 * f32::from(c[1]) + 0.0722 * f32::from(c[2])) / 255.0
 }
 
 /// WCAG contrast ratio of two luminances, times 100, rounded to the nearest.
