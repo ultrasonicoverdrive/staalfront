@@ -263,7 +263,9 @@ and a list of orders. Where it comes is in the action, as in the mission file: `
 **Limits** (`the_limits_of_a_team_are_checked`): 64 teams; per team 1 to 32 lines with a count of at least 1,
 256 units in all, 32 orders; a guard or a wait of 1 to 1,000,000 ticks. Every zone, variable and team named has
 to exist, and a `Loop` names its own step or an earlier one. `World::with_triggers` refuses a member that is not
-a mobile unit of the unit table (`ConfigError::TriggerTeam`).
+a mobile unit of the unit table (`ConfigError::TriggerTeam`), and in a world with match rules an owner that does
+not take part (`ConfigError::TriggerTeamOwner`, `the_owner_of_a_team_takes_part_in_the_match`). Without match rules
+the simulation knows no players and the owner is not checked. A team of a player who is already defeated still comes.
 
 **Order of work in a tick.** The dead leave the member lists at the start of the trigger stage. Then the pass,
 in which events and conditions read the teams as they are. After the pass: the `Destroy`s, the `RevealZone`s, then
@@ -283,15 +285,19 @@ member to a cell, in its middle; the ring may reach past the zone. It is **not**
 those cells: that is the map maker's to see to.
 
 **Too little room.** Members that find no cell are left out for good, and the team is what came. If **nobody**
-finds one, the team waits and tries again every 20 ticks after its `SpawnTeam`; until then it is neither alive nor
-destroyed (`who_finds_no_room_is_left_out`, `a_team_without_room_waits_for_it`).
+finds one, the team waits and tries again every 20 ticks; until then it is neither alive nor destroyed
+(`who_finds_no_room_is_left_out`, `a_team_without_room_waits_for_it`). The teams take turns: the team with index `k`
+tries in the ticks where `tick + k` is a multiple of 20, so the first new try is 1 to 20 ticks after the `SpawnTeam`
+and at most four of the 64 teams try again in one tick (`waiting_teams_take_turns`).
 
 **One life at a time.** A `SpawnTeam` for a team that has living members or waits for room does nothing. For a team
 that was destroyed or disbanded it starts a new life, with its list from the start.
 
 **`TeamDestroyed(team)`** is true while the team has been on the map and has no living member, so it can never be
 true before the team came: a persistent trigger fires once at the end of each life, in the tick of the last death
-(`a_team_has_one_life_at_a_time_and_is_destroyed_at_each_end`). **`TeamAlive(team)`** holds while it has a living
+(`a_team_has_one_life_at_a_time_and_is_destroyed_at_each_end`). That holds for a life shorter than a tick too: a
+team that comes again in the tick it was destroyed and loses everybody before the next pass is destroyed again there,
+so a chain of follow-up groups goes on (`a_group_that_dies_within_a_tick_does_not_break_the_chain`). **`TeamAlive(team)`** holds while it has a living
 member. Wrong use is still possible: "not `TeamAlive`" does not exist, on purpose; a mission that waits for the end
 of a team uses `TeamDestroyed`.
 
@@ -316,16 +322,22 @@ ends in an `AttackMove` ends with the team at the target, idle, and an idle unit
 
 **Arrival.** The team has arrived when **no living member is on its way**, looked at from the tick after the
 order. A member is on its way while its order is the `Move` or `AttackMove`, also while it follows an enemy and
-will resume it. So these are not: one that arrived, also in the crowd round the goal; one that the engine's
+will resume it (`a_member_that_still_fights_is_on_its_way`, `who_is_on_its_way`). So these are not: one that arrived, also in the crowd round the goal; one that the engine's
 give-up rule let stop (`collision.md`); one that stands at the end of a route to a place nobody can reach
 (`a_zone_nobody_can_reach_does_not_hold_the_list`). **The limit**: after 6000 ticks (five minutes) in one step the
 list goes on whatever the members do, so one stuck member never hangs it
 (`a_member_that_never_comes_holds_the_list_no_longer_than_the_limit`). A fight on the way counts in those five
-minutes.
+minutes. A member that **has arrived and still fights** there is idle for this rule: it does not hold the list, and a
+`MoveTo` that follows takes it out of its fight, for a move does not fire back (`targeting.md`).
+
+**A new member and the shots of the tick.** The members come before the units that were hurt fire back, and may take
+the slot of one that died in the same tick. The return fire knows its victims by id, so the new member does not answer
+for the dead one (`a_member_in_the_slot_of_a_dead_one_does_not_fire_back_for_it`).
 
 **`AllDestroyed` and teams.** The members come after the pass, where the scratch flag `changed` must stay false; so
 the stage looks in the tick after a team came (its state says when) and an owner who had nothing before has
-something again (`all_destroyed_sees_a_team_come_and_go`).
+something again (`all_destroyed_sees_a_team_come_and_go`). Not so when the whole team is dead before that look: then the
+owner had nothing at both looks and `AllDestroyed` does not fire again. Use `TeamDestroyed` for the end of a team.
 
 **Checksum.** Rules hash tags: event 8, condition 5, actions 9 (team and zone) and 10 (team); the teams themselves
 at the end of the rules hash behind the tag `teams/v1`, and their state at the end of section `t` behind
@@ -333,7 +345,9 @@ at the end of the rules hash behind the tag `teams/v1`, and their state at the e
 have teams refuses to save, `Unsupported("teams")` (`save.md`); a later package saves them.
 
 **Cost.** Without teams: one look at an empty list per use in the stage. With teams, per tick: each member is looked
-at a few times (alive, on its way); a team that waits for room looks at up to 1089 cells per line, once in 20 ticks.
+at a few times (alive, on its way, in the checksum). A search for room that fails tries at most 1089 cells per movement
+class among its members (a class that ran out of cells is not tried again,
+`a_class_without_room_does_not_take_the_room_of_another`), and at most four such new tries fall in one tick.
 
 **Known gaps.** The units belong to their owner like any other: a computer player that owns the team commands them
 too, and a player can. A harvester as a member is not tried.
@@ -414,6 +428,11 @@ mean tick without triggers 162 to 175 µs; the mean stage cost per tick 17.3, 20
 15.1 µs (mean of the six 17.5 µs), the median of the per-tick differences 15.0 to 16.5 µs. The stage now
 stands out of the noise; four of the six means are under the 20 µs budget and two are just over it, on a
 loaded machine. The PLAN §13 laptop benchmark is the final word.
+
+**Teams** (WP12.8-2, the same test file). Three cases; both worlds have the same trigger rules and the same units and
+orders, one gets them from teams and the other by command, so the difference is what the teams cost:
+four patrols of five units; the most the rules allow (64 teams of 256 units that take their whole list of 32 orders in
+every tick); 64 teams of 32 lines in five movement classes that never find room.
 
 ## The test probe
 

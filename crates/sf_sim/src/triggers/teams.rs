@@ -10,8 +10,10 @@
 //!
 //! **Bounded.** At most [`MAX_TEAMS`] teams of at most [`MAX_TEAM_SIZE`] members; per tick a team looks at
 //! each member at most once per step and takes at most one [`TeamOrder::Loop`], so it runs at most two
-//! lists of [`MAX_TEAM_ORDERS`] steps. A search for room looks at the cells within [`SPAWN_RADIUS`] once
-//! per line of members, and a team without room searches again only every [`SPAWN_RETRY_TICKS`].
+//! lists of [`MAX_TEAM_ORDERS`] steps. A search that finds room for nobody tries the cells within
+//! [`SPAWN_RADIUS`] once per movement class. A team without room searches again only every
+//! [`SPAWN_RETRY_TICKS`], each at its own turn, so at most four of the [`MAX_TEAMS`] search
+//! again in one tick.
 
 use sf_math::hash::Fnv1a64;
 use sf_math::{Fx, Vec2};
@@ -39,7 +41,8 @@ pub const MAX_TEAM_ORDERS: usize = 32;
 pub const MAX_TEAM_TICKS: u32 = 1_000_000;
 /// How far from the middle of the zone a team looks for free cells, in cells (chessboard distance).
 pub const SPAWN_RADIUS: u32 = 16;
-/// Ticks between two tries of a team that found room for nobody.
+/// Ticks between two tries of a team that found room for nobody. Team `k` tries in the ticks where
+/// `tick + k` is a multiple of it, so the teams that wait do not all search in the same tick.
 pub const SPAWN_RETRY_TICKS: u64 = 20;
 /// The most ticks a team spends on one `MoveTo` or `AttackMove` before it goes on with its list,
 /// arrived or not: five minutes.
@@ -310,11 +313,18 @@ impl World {
         })
     }
 
-    /// Takes the dead off the lists of the teams (the start of the stage).
-    pub(super) fn prune_teams(&self, teams: &mut [TeamState]) {
-        for s in teams {
+    /// Takes the dead off the lists of the teams (the start of the stage). Returns the teams that lost
+    /// their last member since the last run, one bit each ([`MAX_TEAMS`] is 64).
+    pub(super) fn prune_teams(&self, teams: &mut [TeamState]) -> u64 {
+        let mut ended = 0;
+        for (k, s) in teams.iter_mut().enumerate() {
+            let before = s.members.len();
             s.members.retain(|&id| self.live_index(id).is_some());
+            if before > 0 && s.members.is_empty() {
+                ended |= 1u64 << k;
+            }
         }
+        ended
     }
 
     /// What the teams do in a tick, after the trigger pass: the actions of the pass, then every team in
@@ -356,9 +366,12 @@ impl World {
                 }
             }
         }
-        for (team, s) in rules.teams.iter().zip(teams.iter_mut()) {
-            let waited = tick.0.saturating_sub(s.since.0);
-            if s.waiting.is_some() && waited > 0 && waited.is_multiple_of(SPAWN_RETRY_TICKS) {
+        for (k, (team, s)) in rules.teams.iter().zip(teams.iter_mut()).enumerate() {
+            // Not again in the tick of its `SpawnTeam`.
+            if s.waiting.is_some()
+                && tick > s.since
+                && (tick.0 + len64(k)).is_multiple_of(SPAWN_RETRY_TICKS)
+            {
                 self.bring_in(tick, team, &rules.zones, s);
             }
             if !s.members.is_empty() {
@@ -398,7 +411,8 @@ impl World {
     /// order is that of a factory's exit: rings of growing chessboard distance out to [`SPAWN_RADIUS`],
     /// each ring row by row from the north-west. The lines go in file order and each takes the first
     /// cells its kind may stand on ([`World::spawn_unit`]: no structure, ground its movement class can
-    /// enter, no prop in its way) where no unit stands.
+    /// enter, no prop in its way) where no unit stands. What a cell refuses a kind for is its movement class
+    /// only, so once a line ran out of cells the later lines of its class are not tried.
     fn spawn_members(&mut self, team: &Team, middle: Cell) -> Vec<EntityId> {
         let r = i64::from(SPAWN_RADIUS);
         let (mx, my) = (i64::from(middle.x), i64::from(middle.y));
@@ -434,7 +448,12 @@ impl World {
             }
         }
         let mut made = Vec::new();
+        let mut no_room: Vec<Option<u16>> = Vec::new();
         for &(kind, count) in &team.members {
+            let class = self.units.get(kind).and_then(|s| s.movement_class);
+            if no_room.contains(&class) {
+                continue;
+            }
             let mut left = count;
             for slot in &mut free {
                 if left == 0 {
@@ -448,6 +467,9 @@ impl World {
                     *slot = None;
                     left -= 1;
                 }
+            }
+            if left > 0 {
+                no_room.push(class);
             }
         }
         made

@@ -206,6 +206,8 @@ pub enum ConfigError {
     TriggerVerdictPlayer(PlayerId),
     /// A member of the team with this index is not a mobile unit of the unit table (WP12.8-2).
     TriggerTeam(usize),
+    /// The owner of the team with this index does not take part in the match (WP12.8-2).
+    TriggerTeamOwner(usize),
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -229,6 +231,12 @@ impl fmt::Display for ConfigError {
             return write!(
                 f,
                 "team {team} of the trigger rules has a member that is not a mobile unit of the unit table"
+            );
+        }
+        if let ConfigError::TriggerTeamOwner(team) = self {
+            return write!(
+                f,
+                "team {team} of the trigger rules belongs to a player that does not take part in the match"
             );
         }
         if let ConfigError::TriggerVerdictPlayer(p) = self {
@@ -322,7 +330,9 @@ impl fmt::Display for ConfigError {
                 "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
             }
             // Written with the player above.
-            ConfigError::TriggerVerdictPlayer(_) | ConfigError::TriggerTeam(_) => "",
+            ConfigError::TriggerVerdictPlayer(_)
+            | ConfigError::TriggerTeam(_)
+            | ConfigError::TriggerTeamOwner(_) => "",
             // Written with the reason above.
             ConfigError::Props(_) => "",
             ConfigError::Harvest => {

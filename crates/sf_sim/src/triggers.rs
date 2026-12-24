@@ -134,6 +134,7 @@ pub enum Event {
     },
     /// True while the team has been on the map and has no living member (WP12.8-2). Never true for a
     /// team that has not come yet, waits for room or was disbanded; false again when it is spawned anew.
+    /// It happens once at the end of every life, also of one that lasted less than a tick.
     TeamDestroyed(u16),
 }
 
@@ -1086,7 +1087,8 @@ impl World {
     /// rules, [`ConfigError::TriggerVerdictNoMatch`]; for a player that does not take part,
     /// [`ConfigError::TriggerVerdictPlayer`]. So are the members of the teams (WP12.8-2):
     /// [`ConfigError::TriggerTeam`] for a kind that is not a mobile unit of the unit table, which
-    /// therefore has to be given before.
+    /// therefore has to be given before, and [`ConfigError::TriggerTeamOwner`] for an owner that does not take
+    /// part in the match. A world without match rules knows no players, so there the owner is not checked.
     pub fn with_triggers(mut self, rules: TriggerRules) -> Result<World, ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0
@@ -1111,6 +1113,14 @@ impl World {
         // Here and not in the rules, which do not know the unit table.
         if let Some(team) = rules.teams.iter().position(|t| !self.team_kinds_known(t)) {
             return Err(ConfigError::TriggerTeam(team));
+        }
+        if let Some(o) = self.outcome.as_deref()
+            && let Some(team) = rules
+                .teams
+                .iter()
+                .position(|t| !o.rules.players().contains(&t.owner))
+        {
+            return Err(ConfigError::TriggerTeamOwner(team));
         }
         self.triggers = Some(Box::new(Triggers::new(
             rules,
@@ -1288,7 +1298,7 @@ impl World {
             walks,
         } = &mut *t;
         notes.clear();
-        self.prune_teams(teams);
+        let ended = self.prune_teams(teams);
         // `AllDestroyed` asks the world only when `note_loss`/`note_gain` set `changed`, and at the
         // first evaluation. A `Destroy` runs after the pass, where it cannot set `changed` for the
         // next one (the flag is scratch, false between steps); so a look is also made in the tick
@@ -1396,6 +1406,10 @@ impl World {
                         level
                     }
                     Event::TeamDestroyed(team) => {
+                        // The end of a life happens also without an edge: a team that came again in the
+                        // tick it was destroyed may lose everybody before the next pass, and then the
+                        // level is true in both.
+                        happened |= (ended >> team) & 1 != 0;
                         let s = &teams[usize::from(team)];
                         s.spawned && s.members.is_empty()
                     }

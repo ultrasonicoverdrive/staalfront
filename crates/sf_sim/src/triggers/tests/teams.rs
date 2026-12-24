@@ -156,7 +156,11 @@ fn the_limits_of_a_team_are_checked() {
         (TeamOrder::Loop(0), true),
         (TeamOrder::Loop(1), true),
         (TeamOrder::Loop(2), false),
+        (TeamOrder::Guard(1), true),
+        (TeamOrder::Wait(1_000_000), true),
         (set(0, MAX_VALUE), true),
+        (set(0, MAX_VALUE + 1), false),
+        (set(0, -MAX_VALUE), true),
         (set(0, -MAX_VALUE - 1), false),
         (set(1, 0), false),
     ] {
@@ -212,6 +216,33 @@ fn the_members_are_mobile_units_of_the_unit_table() {
         w.with_units(ot::units()).map(|_| ()),
         Err(ConfigError::Triggers)
     );
+}
+
+/// Mutations: no check of the owner; only the first team looked at.
+#[test]
+fn the_owner_of_a_team_takes_part_in_the_match() {
+    let owned_by = |p| {
+        with(
+            vec![],
+            vec![],
+            vec![
+                team(P1, &[(RIFLEMAN, 1)], &[]),
+                team(p, &[(RIFLEMAN, 1)], &[]),
+            ],
+        )
+    };
+    let build = |players: Option<&[PlayerId]>, p| {
+        ot::fresh_for(players, ot::RULES)
+            .with_triggers(owned_by(p))
+            .map(|_| ())
+    };
+    let stranger = PlayerId(2);
+    let refused = ConfigError::TriggerTeamOwner(1);
+    assert_eq!(build(Some(&[P0, P1]), P0), Ok(()));
+    assert_eq!(build(Some(&[P0, P1]), stranger), Err(refused));
+    assert!(refused.to_string().contains("team 1"));
+    // Without a match nobody is known, so nobody is refused.
+    assert_eq!(build(None, stranger), Ok(()));
 }
 
 /// The tags of the team vocabulary and the bytes of a team at the end of the rules hash, as literals.
@@ -366,6 +397,22 @@ fn the_members_come_round_the_middle_of_the_zone_in_a_fixed_order() {
     assert_eq!(cells(&w), [(0, 0), (1, 0), (0, 1), (1, 1)]);
 }
 
+/// The middle of a zone that reaches past the edge of the map (40 by 40) is put on the map: the nearest
+/// cell, in either direction. Mutation: one of the two clamps in `zone_middle` left out (the nearest ring
+/// round the middle outside would then begin nine rows or columns to the north-west).
+#[test]
+fn the_middle_of_a_zone_past_the_edge_is_on_the_map() {
+    for (z, want) in [
+        (zone(36, 10, 60, 10), (39, 10)),
+        (zone(10, 36, 10, 60), (10, 39)),
+        (zone(200, 300, 220, 310), (39, 39)),
+    ] {
+        let mut w = squad(vec![z], 1, &[]);
+        w.step();
+        assert_eq!(cells(&w), [want]);
+    }
+}
+
 const SOLDIER: Kind = Kind(12);
 const TANK: Kind = Kind(19);
 const HUT: Kind = Kind(40);
@@ -468,6 +515,24 @@ fn every_member_stands_on_ground_its_class_can_enter() {
     assert_eq!(cells(&w), [(7, 7), (10, 10), (9, 9)]);
 }
 
+/// One cell a tank can stand on: the second tank and the tank of the next line find none, the soldier after
+/// them does. Mutation: a line that ran out of cells ends the search for every class.
+#[test]
+fn a_class_without_room_does_not_take_the_room_of_another() {
+    let r = with(
+        vec![spot(10, 10)],
+        vec![once(0, &[SPAWN])],
+        vec![team(P1, &[(TANK, 2), (TANK, 1), (SOLDIER, 1)], &[])],
+    );
+    let mut w = ground(|x, y| u8::from((x, y) != (12, 12)), r);
+    w.step();
+    assert_eq!(cells(&w), [(12, 12), (10, 10)]);
+    assert_eq!(
+        w.entities.kind[w.live_index(members(&w)[1]).unwrap()],
+        SOLDIER
+    );
+}
+
 /// Two free cells within reach for five soldiers: two come, the other three never do, not even when one of
 /// the two has gone and left its cell free; the team is a team of two, then of one.
 /// Mutations: the radius one larger (the third cell is 17 away); the rest tried again later.
@@ -497,9 +562,9 @@ fn who_finds_no_room_is_left_out() {
     assert_eq!(w.trigger_fired(1), Some(1));
 }
 
-/// Room for nobody: the team waits, is neither alive nor destroyed, and tries again every 20 ticks from
-/// its `SpawnTeam` (tick 0): the hut goes before tick 25, they come at 40, not before. A second `SpawnTeam` at tick 15
-/// changes nothing. Mutations: a try every tick (25); the second `SpawnTeam` restarts the wait (55);
+/// Room for nobody: the team waits, is neither alive nor destroyed, and team 0 tries again in every
+/// twentieth tick: the hut goes before tick 25, they come at 40, not before. A second `SpawnTeam` at tick
+/// 30 changes nothing. Mutations: a try every tick (25); the second `SpawnTeam` tries at once (30);
 /// `TeamDestroyed` without `spawned`.
 #[test]
 fn a_team_without_room_waits_for_it() {
@@ -507,7 +572,7 @@ fn a_team_without_room_waits_for_it() {
         vec![spot(10, 10)],
         vec![
             once(0, &[SPAWN]),
-            once(15, &[SPAWN]),
+            once(30, &[SPAWN]),
             trig(
                 Lifetime::Persistent,
                 &[Event::TeamDestroyed(0)],
@@ -531,6 +596,47 @@ fn a_team_without_room_waits_for_it() {
     let t = w.trigger_team(0).unwrap();
     assert!(!t.waiting && t.spawned);
     assert_eq!(w.trigger_variables()[0], 0);
+}
+
+/// Three teams wait since tick 0, each for a cell under a hut of its own; the huts go before tick 5; team
+/// `k` tries where `tick + k` is a multiple of 20: they come in the ticks 20, 19 and 18, in that order of index.
+/// Mutation: all waiting teams try in the same tick.
+#[test]
+fn waiting_teams_take_turns() {
+    let spots = [(5, 5), (30, 5), (5, 30)];
+    let spawn = |k| Action::SpawnTeam { team: k, zone: k };
+    let r = with(
+        spots.iter().map(|&(x, y)| spot(x, y)).collect(),
+        vec![once(0, &[spawn(0), spawn(1), spawn(2)])],
+        vec![team(P1, &[(SOLDIER, 1)], &[]); 3],
+    );
+    let land = |x, y| {
+        if spots.contains(&(x, y)) {
+            GRASS
+        } else {
+            WATER
+        }
+    };
+    let mut w = ground(land, r);
+    for (x, y) in spots {
+        ot::place(&mut w, 0, HUT, P0, x, y);
+    }
+    run_to(&mut w, 5);
+    for (x, y) in spots {
+        let hut = w.occupant_at(Cell::new(x, y)).unwrap();
+        assert!(w.despawn(hut));
+    }
+    let mut came = [0; 3];
+    while w.tick().0 <= 20 {
+        let t = w.tick().0;
+        w.step();
+        for (k, at) in came.iter_mut().enumerate() {
+            if *at == 0 && w.trigger_team(k).unwrap().spawned {
+                *at = t;
+            }
+        }
+    }
+    assert_eq!(came, [20, 19, 18]);
 }
 
 /// A `Destroy` of the same pass frees its cell before the team comes, whichever action stands first.
@@ -596,6 +702,34 @@ fn a_team_has_one_life_at_a_time_and_is_destroyed_at_each_end() {
     let mut w = field(r());
     firings(&mut w, 0, 24, kill);
     assert_eq!((w.len(), members(&w).len()), (1, 1));
+}
+
+/// Follow-up groups: the end of the team brings it back in the same tick, and each new group is dead before
+/// the next tick. Every end is seen, so the chain goes on; the group of tick 7 lives and nothing fires.
+/// Mutation: only the edge of the level counts (it stays true from tick 5 on: fires in 5 only).
+#[test]
+fn a_group_that_dies_within_a_tick_does_not_break_the_chain() {
+    let r = with(
+        vec![spot(10, 10)],
+        vec![
+            once(0, &[SPAWN]),
+            trig(
+                Lifetime::Persistent,
+                &[Event::TeamDestroyed(0)],
+                &[],
+                &[SPAWN],
+            ),
+        ],
+        vec![team(P1, &[(RIFLEMAN, 2)], &[])],
+    );
+    let mut w = field(r);
+    let fired = firings(&mut w, 1, 20, |w, t| {
+        if (5..=7).contains(&t) {
+            kill_all(w);
+        }
+    });
+    assert_eq!(fired, [5, 6, 7]);
+    assert_eq!(members(&w).len(), 2);
 }
 
 /// `DisbandTeam` at tick 10: the units stay and go on, the list stops, the team is neither alive nor
@@ -707,8 +841,8 @@ fn waits_and_guards_last_their_ticks_and_variables_are_seen_a_tick_later() {
 }
 
 /// A tank and two soldiers go twenty cells and one soldier dies on the way. The tank (two cells per second)
-/// is there after about 200 ticks; the step is over when the other soldier (0.7) has come too, after about
-/// 570. Mutation: over when the first member has come (`any` for `all`). That the dead do not hold it needs
+/// is there after about 200 ticks; the step is over when the other, much slower soldier has come too, after
+/// about 570 ticks. Mutation: over when the first member has come (`any` for `all`). That the dead do not hold it needs
 /// no rule of its own: they have left the list before it runs.
 #[test]
 fn a_march_is_over_when_every_living_member_has_come() {
@@ -805,6 +939,30 @@ fn a_guard_holds_the_place_the_team_went_to() {
     run_to(&mut w, end);
     assert_eq!(w.trigger_team(0).unwrap().step, 3);
     assert_eq!(w.order_of(left), guard(there));
+}
+
+/// Both stop before they get there, one exactly 8 cells from the middle of the zone, the other the smallest
+/// step farther: the first guards where it stands, the second the middle.
+/// Mutations: `HOLD_NEAR` changed; `>=` for `>`.
+#[test]
+fn eight_cells_from_the_place_is_near() {
+    let zones = vec![spot(10, 10), spot(20, 10)];
+    let mut w = squad(zones, 2, &[TeamOrder::MoveTo(1), TeamOrder::Guard(50)]);
+    w.step();
+    let ids = members(&w);
+    let there = Vec2::from_ints(20, 10) + Vec2::new(Fx::HALF, Fx::HALF);
+    let near = there - Vec2::new(Fx::from_int(8), Fx::ZERO);
+    let far = there + Vec2::new(Fx::from_int(8) + Fx::EPSILON, Fx::ZERO);
+    for (&id, at) in ids.iter().zip([near, far]) {
+        let i = w.live_index(id).unwrap();
+        w.entities.pos[i] = at;
+    }
+    ot::send(&mut w, 1, Command::Stop { ids: ids.clone() });
+    w.step();
+    let guard = |at| Some(Order::Guard(GuardTarget::Point(at)));
+    assert_eq!(pos(&w, ids[0]), near);
+    assert_eq!(w.order_of(ids[0]), guard(near));
+    assert_eq!(w.order_of(ids[1]), guard(there));
 }
 
 /// A list that only loops ends its tick at the second `Loop` and stays there; with a wait in it the wait
@@ -918,7 +1076,7 @@ fn patrol_weapons() -> WeaponTable {
     .unwrap()
 }
 
-/// 64 by 64 open cells with the patrol's units, weapons and buildings and a match between players 0 and 1.
+/// 64 by 64 open cells with the patrol's units, weapons and buildings and a match between two players.
 fn front(r: TriggerRules) -> World {
     let building = |kind, side, function| BuildingStats {
         kind,
@@ -974,7 +1132,7 @@ fn quiet_front(r: TriggerRules) -> World {
 
 /// An attack-move with a hut on the way: while a member shoots at it (it follows the order `Pursue` and
 /// will resume the march) the step goes on, and it ends on arrival. The fight lasts hundreds of ticks:
-/// two rifles do 1 damage each per 20 ticks to a hut of 100.
+/// two rifles do 1 damage each per 20 ticks to a hut of 100 hit points.
 /// Mutation: `Pursue` does not count as on its way.
 #[test]
 fn a_member_that_still_fights_is_on_its_way() {
@@ -1001,7 +1159,7 @@ fn a_member_that_still_fights_is_on_its_way() {
     assert!(all_fought > 200, "{all_fought}");
     let fallen = w.tick().0;
     let t = tick_set(&mut w, 0, MARCH_LIMIT_TICKS - 1);
-    // About fourteen cells to go at 0.7 per second.
+    // About fourteen cells to go, at less than one per second.
     assert!(t > fallen + 200, "{t}, the hut fell in {fallen}");
     let there = Vec2::from_ints(40, 10) + Vec2::new(Fx::HALF, Fx::HALF);
     for id in members(&w) {
@@ -1141,7 +1299,7 @@ fn patrol() -> World {
 }
 
 /// The whole of it, ended by the loss of the centre of player 0 (the match rules' default defeat).
-/// Mutations: the last `AttackMove` given as a `Move` (it does not stop for the hut); `TeamOrder::Guard`
+/// Mutations: the last `AttackMove` given as a `Move` (the order is read in the tick it is given); `TeamOrder::Guard`
 /// over at once; arrival never true (the first step then ends at the limit).
 #[test]
 fn the_patrol_takes_the_junction_guards_it_and_destroys_the_base() {
@@ -1170,6 +1328,19 @@ fn the_patrol_takes_the_junction_guards_it_and_destroys_the_base() {
         }
         if team.step > steps.len() {
             steps.push(t);
+        }
+        // An attack-move, not a move, in the tick the first and the last step begin.
+        let march = |x, y| Order::AttackMove(Vec2::from_ints(x, y) + Vec2::splat(Fx::HALF));
+        for (begins, order) in [
+            (t == 100, march(32, 32)),
+            (steps.get(1) == Some(&t), march(8, 56)),
+        ] {
+            if begins {
+                assert_eq!(team.members.len(), 5);
+                for &id in team.members {
+                    assert_eq!(w.order_of(id), Some(order), "tick {t}");
+                }
+            }
         }
         if steps.len() == 1 {
             // Nobody is about, so nobody leaves the junction.
