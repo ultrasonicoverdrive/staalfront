@@ -79,8 +79,14 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 * The gunboat's hull is a pale cool grey for it: camo base (186, 190, 218) in `assets/design/model_paint_vehicle.ron`, was (158, 162, 170), which was 9.0 from the water at the least. Now 13.3; the amphibious
   transport has 13.9 (limit 12) with its paint as it was. A lighter hull ((214, 222, 240)) reads on water too but comes too near to rock and pebbles; one with more blue comes under a stripe's distance from the blue player colour. It stays a
   body limit from the other vessels and a stripe's distance from the player colours (`the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours`).
-* These tests take the water from `water::open_water`, the copy of the shader's colour on the CPU. The shader draws the same mean, within 6 % a channel in three lights
+* These tests take the water from `water::open_water`, the copy of the shader's colour on the CPU. The shader draws the same mean, within 6 % a channel, and the same spread of light, within 8 %, in three lights
   (`the_shader_draws_the_colour_of_the_copy_on_the_processor`).
+
+## What it costs
+
+Measured on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`): +0.52 to +0.57 ms with the river and its bridge in view, **+0.97 ms when a lake fills the picture**, nothing without
+water in view. Of the lake's part about 0.30 ms is laying a second surface over the bed with its shore line, 0.31 ms the twelve shadow taps the ground takes too, and the rest the waves, the depth, the sky and the glint
+together. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
 
 ## Gaps
 

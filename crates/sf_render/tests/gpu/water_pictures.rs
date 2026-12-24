@@ -6,6 +6,8 @@
 //! writes per colour (A, B, C), place (the south bridge of `m2`, the lake of `m1`), light (`clear_day`, `low_dusk`) and zoom (0.12, 0.30,
 //! 0.55) one picture, a sheet of three colours side by side for each, and `moments_*.png`: four moments half a second apart.
 //!
+//! `shipped_water` and `vessels_on_the_water` are run in the same way: the water of the game as it is, and the vessels on it.
+//!
 //! `cargo test --release -p sf_render --test gpu water_pictures::what_a_screen_of_water_costs -- --ignored --nocapture`
 
 use std::path::{Path, PathBuf};
@@ -14,7 +16,10 @@ use sf_data::grade_look::GradeLook;
 use sf_data::haze_look::HazeLook;
 use sf_data::light_look::LightLook;
 use sf_data::map::Map;
+use sf_math::render_bridge::metres_to_cells;
+use sf_math::{Facing, Vec2};
 use sf_render::camera::DVec2;
+use sf_render::glb::{self, AxisConvention};
 use sf_render::image::{Rgba8, write_png};
 use sf_render::scene::Lighting;
 use sf_render::sun_shadow::SunShadow;
@@ -22,7 +27,9 @@ use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::tufts::TuftSet;
 use sf_render::water::WaterLook;
-use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
+use sf_render::{
+    Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
+};
 
 /// The colours to choose from: name, deep, shallow. A is the shipped one.
 const WATERS: [(&str, [u8; 3], [u8; 3]); 2] = [
@@ -53,7 +60,7 @@ fn light(r: &mut Renderer, name: &str) {
     r.set_haze_light(p.haze);
 }
 
-fn look_at(r: &mut Renderer, map: &Map, zoom: f64, at: [f64; 2], [w, h]: [u32; 2]) {
+fn look_at(r: &mut Renderer, map: &Map, zoom: f64, at: [f64; 2], [w, h]: [u32; 2]) -> glam::Mat4 {
     let cfg = CameraConfig {
         map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
         ..CameraConfig::default()
@@ -62,6 +69,7 @@ fn look_at(r: &mut Renderer, map: &Map, zoom: f64, at: [f64; 2], [w, h]: [u32; 2
     cam.set_zoom(zoom);
     cam.set_focus(DVec2::new(at[0], at[1]));
     r.set_view_proj(cam.view_proj());
+    cam.view_proj()
 }
 
 fn ground(r: &mut Renderer) {
@@ -272,6 +280,58 @@ fn shipped_water() {
                     println!("DEEP_BOX_MEAN {:?}", deep_box_mean(&img));
                 }
             }
+        }
+    }
+}
+
+/// Two gunboats and an amphibious transport on the river of `m2` by the south bridge, at zoom 0.12 and 0.30.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn vessels_on_the_water() {
+    let dir = PathBuf::from(
+        std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    // Model, player, place in metres, heading.
+    let vessels = [
+        ("veyran_gunboat", 1u8, [231.0f32, 311.0], 40u8),
+        ("veyran_gunboat", 1, [218.0, 345.0], 200),
+        ("meridian_amphibious_transport", 0, [231.0, 341.0], 230),
+    ];
+    let models: Vec<_> = vessels
+        .iter()
+        .map(|(stem, ..)| {
+            let path = assets().join(format!("set_v6/{stem}.glb"));
+            glb::load_glb_file(&path, &AxisConvention::ENGINE).unwrap()
+        })
+        .collect();
+    let size = [1280, 720];
+    let mut r = Renderer::headless(size[0], size[1], &GpuOptions::software())
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    ground(&mut r);
+    r.set_terrain_water(Some(shipped()));
+    r.set_water_time(10.0);
+    let map = Map::load(&assets().join("maps/m2")).unwrap();
+    r.set_terrain(&map);
+    let mut inst = Instancer::new(Style::embedded(), (map.width() as f32, map.height() as f32));
+    inst.set_models(glb::model_set(&models, &[60.0, 30.0]).unwrap());
+    let motions = vessels.iter().enumerate().map(|(i, (_, player, at, way))| {
+        let p = Vec2::new(metres_to_cells(at[0]), metres_to_cells(at[1]));
+        let way = Facing::new(*way);
+        Motion::from_fixed(i as u8, *player, p, p, way, way)
+            .with_id(UnitId::from_parts(i as u32 + 1, 0))
+    });
+    inst.update_tick(motions);
+    for lit in ["clear_day", "low_dusk"] {
+        light(&mut r, lit);
+        for zoom in [0.12, 0.30] {
+            let seen = look_at(&mut r, &map, zoom, [224.0, 326.0], size);
+            inst.build(&Frustum::from_view_proj(seen), 0.0, |x, z| {
+                map.height_at(x, z)
+            });
+            r.upload_units(&inst);
+            let img = r.render_to_image().expect("render");
+            save(&dir, &format!("vessels_{lit}_{:03.0}", zoom * 100.0), &img);
         }
     }
 }

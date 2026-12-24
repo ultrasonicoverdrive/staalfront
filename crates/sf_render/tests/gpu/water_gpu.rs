@@ -358,9 +358,11 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     look.edge.wet = 0.0;
     let dry = picture(&mut r, &map, Some(look.clone()), 0.0);
     look.edge.soft_m *= 2.0;
-    let softer = picture(&mut r, &map, Some(look), 0.0);
+    let softer = picture(&mut r, &map, Some(look.clone()), 0.0);
+    look.edge.light = 0.5;
+    let dim = picture(&mut r, &map, Some(look), 0.0);
     let full = luma(px(&dry, (SIZE * SIZE / 2 + SIZE / 2) as usize));
-    let (mut line, mut edge, mut wider) = (0u32, 0u32, 0u32);
+    let (mut line, mut edge, mut wider, mut dimmed) = (0u32, 0u32, 0u32, 0u32);
     for (i, x, z) in places() {
         let (a, b) = (luma(px(&wet, i)), luma(px(&dry, i)));
         assert!(a <= b + 1.0, "lighter at {x:.2}, {z:.2}: {b} to {a}");
@@ -371,11 +373,22 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
         let part = |l: f32| u32::from((0.35 * full..0.95 * full).contains(&l));
         edge += part(b);
         wider += part(luma(px(&softer, i)));
+        // The water keeps less of its light at the edge, and all of it further out.
+        let d = luma(px(&dim, i));
+        dimmed += u32::from(d < 0.9 * full && b > 0.98 * full);
+        assert!(
+            z.abs() > 4.0 || (d - b).abs() <= 1.0,
+            "dim at {x:.2}, {z:.2}"
+        );
     }
     // Two banks, SIZE columns each.
     let metres = |n: u32| n as f32 / (2 * SIZE) as f32 / PX_PER_M;
-    let (line, edge, wider) = (metres(line), metres(edge), metres(wider));
-    println!("the wet line is {line:.2} m wide, the edge {edge:.2} m, twice as soft {wider:.2} m");
+    let (line, edge) = (metres(line), metres(edge));
+    let (wider, dimmed) = (metres(wider), metres(dimmed));
+    println!(
+        "the wet line is {line:.2} m wide, the edge {edge:.2} m, twice as soft {wider:.2} m, dimmed over {dimmed:.2} m"
+    );
+    assert!(dimmed > 0.3, "{dimmed}");
     assert!((0.6..1.4).contains(&line), "{line}");
     assert!(edge < 0.85 && wider > 1.0, "{edge}, {wider}");
 }
@@ -430,8 +443,18 @@ fn look_at_the_middle(r: &mut Renderer, light: &Lighting, back: f32) -> Vec3 {
     to_eye
 }
 
-/// The tests of what reads against water take its colour from `water::open_water`, a copy on the processor: it is the mean that the
-/// shader draws, in a high and in a low sun, with the sky and the sun mirrored in it.
+/// The mean of these colours (linear) and how far their light spreads round its own mean.
+fn mean_and_spread(colours: &[Vec3]) -> (Vec3, f32) {
+    let n = colours.len() as f32;
+    let mean = colours.iter().sum::<Vec3>() / n;
+    let light = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let square = |c: &Vec3| (light(*c) - light(mean)).powi(2);
+    (mean, (colours.iter().map(square).sum::<f32>() / n).sqrt())
+}
+
+/// The tests of what reads against water take its colour from `water::open_water`, a copy on the processor: it has the mean and
+/// the spread of what the shader draws, in a high and in a low sun, with one stretch of ripples and with two that blend, and
+/// with the most light of a glint far down, and with the light on the slopes alone.
 #[test]
 fn the_shader_draws_the_colour_of_the_copy_on_the_processor() {
     let mut r = renderer();
@@ -442,23 +465,48 @@ fn the_shader_draws_the_colour_of_the_copy_on_the_processor() {
     look.shallow = look.deep;
     (look.murk, look.swell.slope, look.fronts.amount) = (0.0, 0.0, 0.0);
     look.ripple.tile_m = 5.0;
-    let mid = f64::from(look.flow.period_s) / 2.0;
-    for name in ["clear_day", "low_dusk", "overcast"] {
+    let period = f64::from(look.flow.period_s);
+    let most = look.glint.max;
+    let sky = look.sky.clone();
+    for (name, part, max) in [
+        ("clear_day", 0.5, 0.0),
+        ("clear_day", 0.5, most),
+        ("clear_day", 0.5, 0.05),
+        ("clear_day", 0.25, most),
+        ("low_dusk", 0.5, most),
+        ("overcast", 0.5, most),
+    ] {
+        look.glint.max = max;
+        // Without a glint without a sky too: what is left is the light on the slopes of the waves.
+        look.sky = sky.clone();
+        if max == 0.0 {
+            (look.sky.base, look.sky.gain) = (0.0, 0.0);
+        }
         let light = Lighting::from_params(&lights.preset(name).unwrap().light);
         r.set_lighting(light);
         let to_eye = look_at_the_middle(&mut r, &light, 60.0);
-        let img = picture(&mut r, &map, Some(look.clone()), mid);
-        let n = (SIZE * SIZE) as f32;
-        let drawn: [f32; 3] = std::array::from_fn(|k| {
-            let bytes = img.pixels.iter().skip(k).step_by(4);
-            bytes.map(|b| sf_render::grade::srgb8_to_linear(*b)).sum::<f32>() / n
-        });
-        let copy = sf_render::water::open_water(&look, &light, to_eye, 12.0, 2);
-        let told: Vec3 = copy.iter().map(|c| c.min(Vec3::ONE)).sum::<Vec3>() / copy.len() as f32;
-        println!("{name}: drawn {drawn:.4?}, told {told:.4}");
-        for (k, d) in drawn.into_iter().enumerate() {
-            assert!((d / told[k] - 1.0).abs() < 0.06, "{name}: {drawn:?}, told {told}");
-        }
+        let img = picture(&mut r, &map, Some(look.clone()), part * period);
+        let linear = |p: &[u8]| {
+            Vec3::from_array(std::array::from_fn(|k| {
+                sf_render::grade::srgb8_to_linear(p[k])
+            }))
+        };
+        let drawn: Vec<Vec3> = img.pixels.chunks_exact(4).map(linear).collect();
+        let told: Vec<Vec3> = sf_render::water::open_water(&look, &light, to_eye, 12.0, 2)
+            .into_iter()
+            .map(|c| c.min(Vec3::ONE))
+            .collect();
+        let ((drawn, wide), (told, told_wide)) = (mean_and_spread(&drawn), mean_and_spread(&told));
+        println!(
+            "{name} {part} {max}: drawn {drawn:.4} spread {wide:.4}, told {told:.4} spread {told_wide:.4}"
+        );
+        let off = (drawn / told - Vec3::ONE).abs().max_element();
+        assert!(off < 0.06, "{name}: {drawn}, told {told}");
+        let off = (wide / told_wide - 1.0).abs();
+        assert!(
+            off < 0.08,
+            "{name} {part} {max}: spread {wide}, told {told_wide}"
+        );
     }
 }
 
@@ -551,8 +599,10 @@ fn the_shroud_and_the_fog_lie_over_the_water() {
         .filter(|(i, ..)| !same(&fogged, &clear, *i))
         .count();
     assert!(changed > 100_000, "{changed}");
-    // Fully seen is the clear picture; the filtered fog texture may be one ulp short of 1, which moves a
-    // handful of pixels by one level (measured: 4 of 230400 on both adapters).
+    // Fully seen is the clear picture, up to the rounding of one level in a few bytes. The fog mixes twice with a weight of 1,
+    // and `mix(a, b, 1)` may be worked out as `a + (b - a)`, which is not always `b` to the last bit. On the land that never
+    // reaches a byte, but the water is laid over the bed after it, and there a colour can lie right between two levels
+    // (measured: 6 bytes of 921600, all on water).
     let seen = fog(&mut r, [255, 255]);
     let off = seen
         .pixels
@@ -560,6 +610,10 @@ fn the_shroud_and_the_fog_lie_over_the_water() {
         .zip(&clear.pixels)
         .filter(|(a, b)| a != b)
         .count();
+    let on_land = places()
+        .filter(|(i, _, z)| z.abs() > 10.0 && !same(&seen, &clear, *i))
+        .count();
+    assert_eq!(on_land, 0, "the ground itself is the clear picture");
     let worst = seen
         .pixels
         .iter()
@@ -568,7 +622,7 @@ fn the_shroud_and_the_fog_lie_over_the_water() {
         .max()
         .unwrap();
     assert!(
-        off <= 64 && worst <= 1,
+        off <= 16 && worst <= 1,
         "seen: {off} bytes off by up to {worst}"
     );
 }
