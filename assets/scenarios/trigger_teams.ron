@@ -1,0 +1,24 @@
+// Mission teams (WP12.8-4, docs/rules/triggers.md, *Teams*): a patrol of player 1 comes at tick 40, walks its
+// route, attacks the post of player 0 and falls; `TeamDestroyed` brings the reserve the same way; when that has
+// fallen too player 0 wins. A scout walks a loop meanwhile. No command is given: the triggers and the post's own
+// targeting do everything. The mission, its triggers and the slots are described in `trigger_teams_defs/mission.ron`.
+//
+// The first world of the comparison between Linux and Windows that has teams: their rules and their state are in
+// section `t` of the checksum. The units walk with the movement classes and costs of the shipped game:
+// `trigger_teams_defs` holds FROZEN copies of unit_defs, weapon_defs and unit_classes (the movement table is made
+// from them), copied from `f1_m01_win_defs`, which are the shipped files of WP12.8-1.
+Scenario(
+    name: "trigger_teams",
+    seed: 1284,
+    map: (width: 64, height: 64),
+    map_name: Some("f1_m01"),
+    unit_defs: Some("trigger_teams_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    targeting: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
+    ticks: 2000,
+    commands: [],
+)

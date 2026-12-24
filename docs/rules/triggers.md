@@ -338,16 +338,22 @@ for the dead one (`a_member_in_the_slot_of_a_dead_one_does_not_fire_back_for_it`
 the stage looks in the tick after a team came (its state says when) and an owner who had nothing before has
 something again (`all_destroyed_sees_a_team_come_and_go`). Not so when the whole team is dead before that look: then the
 owner had nothing at both looks and `AllDestroyed` does not fire again. Use `TeamDestroyed` for the end of a team.
+**If the last thing an owner has is a team, its death makes `TeamDestroyed` and `AllDestroyed` true in the same pass**,
+before the follow-up of that pass is on the map: "`TeamDestroyed`: `SpawnTeam`" next to "`AllDestroyed`: `Win`" wins in
+the tick the follow-up comes, and it wins too while a team waits for room; the way out is a variable that the last
+group sets, as a condition of the win (`trigger_teams` does it so).
 
 **Checksum.** Rules hash tags: event 8, condition 5, actions 9 (team and zone) and 10 (team); the teams themselves
 at the end of the rules hash behind the tag `teams/v1`, and their state at the end of section `t` behind
-`team-state/v1`. Both only when there are teams: no pin of a world without teams moved. **Save**: a world whose rules
-have teams refuses to save, `Unsupported("teams")` (`save.md`); a later package saves them.
+`team-state/v1`. Both only when there are teams: no pin of a world without teams moved. **Save**: the state of the
+teams stands at the end of section `T` since format 9 (`save.md`, *WP12.8-4: teams*).
 
 **Cost.** Without teams: one look at an empty list per use in the stage. With teams, per tick: each member is looked
 at a few times (alive, on its way, in the checksum). A search for room that fails tries at most 1089 cells per movement
 class among its members (a class that ran out of cells is not tried again,
-`a_class_without_room_does_not_take_the_room_of_another`), and at most four such new tries fall in one tick.
+`a_class_without_room_does_not_take_the_room_of_another`), and at most four such new tries fall in one tick. The
+**first** search of a team falls in the tick of its `SpawnTeam` and is not spread, so very large groups are better brought
+in over several ticks (one trigger per team, their `Time`s some ticks apart).
 
 **Known gaps.** The units belong to their owner like any other: a computer player that owns the team commands them
 too, and a player can. A harvester as a member is not tried.
@@ -403,7 +409,7 @@ comes back. Worlds without trigger rules were not touched.
 A world without trigger rules hashes exactly as before (`worlds_without_triggers_hash_as_before` pins two
 literals that are the same on the code before WP10.2a).
 
-A world with trigger rules and without teams saves (WP10.2c, save section `T`; the trigger rules enter the save rules digest
+A world with trigger rules saves (WP10.2c, save section `T`, the teams since WP12.8-4; the trigger rules enter the save rules digest
 only when the world has them, so a world without triggers keeps its digest; `docs/rules/save.md`,
 *WP10.2c: triggers*).
 
@@ -457,24 +463,27 @@ section too (it names them as `probe: _`, `scans: _` and `walks: _` in its destr
 ## From the mission file (WP10.2e)
 
 `sf_bridge::mission_triggers(def, defs) -> Result<Option<TriggerRules>, String>` compiles the file's zones,
-variables, named objects and triggers; the world gets them with `World::with_triggers` after its match rules
+variables, named objects, teams (WP12.8-4) and triggers; the world gets them with `World::with_triggers` after its match rules
 (`sf_headless`: `Scenario::match_triggers`, applied after `with_match`). The vocabulary of the file is that of the
 simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLeast` (event and condition, `>=`),
-`VariableAtMost`, `AddVariable { amount }` (clamps), no `owner` on a trigger.
+`VariableAtMost`, `AddVariable { amount }` (clamps), no `owner` on a trigger, and since WP12.8-4 `TeamDestroyed` and
+`Wait`: every word of the simulation is a word of the file.
 
-* Names become indices **in file order**: zones, variables, triggers and named objects (player after player,
+* Names become indices **in file order**: zones, variables, teams, triggers and named objects (player after player,
   object after object). A role becomes its `Kind`. A named object records `is_structure` as `match_commands`
   decides it (a structure role is placed, every other role is spawned).
-* A mission without zones, variables, triggers and named objects gives `Ok(None)`: no section `t`, no pin moves.
+* A mission without zones, variables, teams, triggers and named objects gives `Ok(None)`: no section `t`, no pin moves.
   A mission with only a named object or a zone does give rules (and so a world with section `t`).
-* **Refused at world build**, naming the trigger (`triggers[i] "name"`) and the part: teams (any), the condition
-  `TeamAlive`, and the actions `SpawnTeam` and `DisbandTeam`. They are WP10.3b; a trigger must never be silently
-  dead. (Until WP10.3a `Message`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` were refused here too; they
-  now compile: a message to its number, `ForceTrigger` to the trigger's index in the file, `RevealZone` and
-  `CameraTo` with the player the file names since WP10.3a.) A player that the mission does
-  not list is refused with its number (the file check refuses it too; a hand-built `MissionDef` goes through the
-  bridge).
-* `mission_rules` (the goals) no longer refuses triggers or teams; `mission_triggers` does.
+* A message becomes its number, `ForceTrigger` the trigger's index in the file, `RevealZone` and `CameraTo` carry the
+  player the file names (WP10.3a). A team becomes its owner, its members as kinds and its orders; a `Loop` keeps the
+  step it names (`the_example_mission_compiles_with_its_team`, `team_names_become_their_index_in_the_file`).
+* **Nothing in the file is without a runtime any more** (until WP12.8-4 the team parts were refused at world build).
+  What is refused, with the trigger (`triggers[i] "name"`) or the team (`teams[i] "name"`), the part and the wrong name:
+  a zone, variable, object, team, trigger or role that does not exist, a member that is not infantry or a vehicle, and a
+  player the mission does not list, the **owner of a team** too, so an owner who does not take part in the match is named
+  before the world sees it. The file check (`MissionDef::from_ron`, `check`) says so first; a hand-built `MissionDef` gets it
+  from the bridge (`a_wrong_name_in_a_team_is_refused_with_the_name`). The game shows it as a load error
+  (`a_mission_with_a_wrong_team_is_refused_by_the_game_naming_it`).
 * **Unbound objects.** A named object the start commands did not make (a placement the world refuses) counts as
   destroyed from the first tick. Every path that builds a world with trigger rules refuses it after the first
   step, naming the object, through one helper (`sf_bridge::refuse_unbound_objects`): `run::drive`,
@@ -483,9 +492,10 @@ simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLea
   `with_triggers` after `with_match` (`playfield::with_match`), in `scenario/game.rs` too; the tests are
   listed in `mission.md`, *The game reads a mission*.
 * The data caps named objects at 256, the limit of the simulation (`MAX_NAMED_OBJECTS`); variables at 64 (the
-  simulation allows 256), zones at 64, triggers at 256.
+  simulation allows 256), zones at 64, triggers at 256. The team limits are the simulation's
+  (`the_team_limits_of_the_file_are_the_simulations`), but for the count of one member line: 64 in the file.
 
-Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/tests/trigger_missions.rs`):
+Pinned scenarios (`trigger_hold`, `trigger_ford`, `trigger_teams`; tests `tools/sf_headless/tests/trigger_missions.rs`):
 
 * `trigger_hold`: `Once Time(600) -> Win(0)` and `Once Destroyed("hq") -> Win(0)`, nothing attacks ("hq" is
   player 1's construction centre: if it fell, player 0 would win; until WP10.1c the second action was
@@ -502,11 +512,16 @@ Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/t
   `crossings` stays 1); `Once Always + crossings >= 2 + MoneyAtLeast(0, 500) -> Win(0)` is written before it in
   the file, so it wins in tick **532**, one tick after the second count.
 
+A third, `trigger_teams` (WP12.8-4), has teams, on frozen copies of the shipped definitions and so with the shipped
+movement table, and no command at all: at tick **40** a patrol of three riflemen and a light tank comes on the road, walks to the
+corner (there at tick **312**), waits, attacks a post of five light tanks and is destroyed at tick **858**; in that tick
+`TeamDestroyed` brings the reserve, which goes the same way and is destroyed at tick **1937**, where player 0 wins by the
+variable the last group's trigger sets. A scout walks a `Loop` meanwhile and is let go at the end
+(`teams_a_patrol_comes_walks_fights_and_a_follow_up_comes`). Its mission also runs through the game's runner: played, saved,
+loaded and replayed to `Proven` (`a_mission_with_teams_plays_saves_loads_and_replays_through_the_runner`).
+
 ## Still missing
 
-* **WP10.3b**: the simulation has teams (*Teams* above, WP12.8-2), but the save does not hold them and
-  `sf_bridge` still refuses them at world build, naming the trigger and the part. The mission file has no word yet for
-  `TeamDestroyed` and `Wait`, and allows teams of up to 2048 units where the simulation takes 256.
 * The start cutscene and the victory/defeat screens of the PLAN line of WP10.3 are not in 10.3a (PLAN.md,
   phase 10, note of 15-12-2026).
 * (WP10.1c paid its three debts: the game and `scenario/game.rs` give the world its trigger rules, and every path refuses an unbound named object.)
