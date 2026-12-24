@@ -69,10 +69,10 @@ the F1 button's cycle of the older ones are unchanged.
 |---|---|---|---|
 | `clear_day` | 15.1 | 14.3 | 32.5 / 30.3 |
 | `low_dusk` | 15.3 | 14.4 | 32.6 / 31.7 |
-| `grey_day` | 13.5 | 12.6 | 32.3 / 30.5 |
+| `grey_day` | 14.0 | 12.8 | 34.6 / 32.7 |
 
 The team colours on structures (`structures_v6.rs`, `TEAM_DE`) lie further apart than in the look each follows, but for the upright faces of
-`low_dusk` (4.23 against 4.53). The grass keeps more colour than the older looks allow (saturation 0.556, 0.644, 0.636; the rule of at most 85 %
+`low_dusk` (4.23 against 4.53). The grass keeps more colour than the older looks allow (saturation 0.556, 0.644, 0.553; the rule of at most 85 %
 of the neutral grass is for the older looks, the new ones are pinned): the grass texture is a fresh green, and less
 colour on the grass alone costs cases in the shade.
 

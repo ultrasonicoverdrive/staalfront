@@ -362,9 +362,9 @@ mod tests {
         assert_eq!(l.shadow_tint, [-0.025, 0.0, 0.045]);
         assert_eq!(l.highlight_tint, [0.045, 0.018, -0.035]);
         let g = look.preset("grey_day").unwrap();
-        assert_eq!(curve(g), [0.0, -0.14, 0.03, 1.08, 0.6, 0.3, 1.16, 0.98]);
-        assert_eq!(band(g), [115.0, 100.0, -5.0, 0.85]);
-        assert_eq!(film(g), [0.06, 0.0, 0.12, 0.5, 0.02]);
+        assert_eq!(curve(g), [0.1, -0.14, 0.03, 1.10, 0.8, 0.3, 1.18, 0.98]);
+        assert_eq!(band(g), [105.0, 100.0, -5.0, 0.75]);
+        assert_eq!(film(g), [0.15, 0.0, 0.12, 0.5, 0.02]);
         assert_eq!((g.shadow_tint, g.highlight_tint), ([0.0; 3], [0.0; 3]));
         let tone = ToneParams {
             pre_exposure: 0.0,

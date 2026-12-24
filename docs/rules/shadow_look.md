@@ -118,7 +118,7 @@ The ground's filter is a disc of 12 comparison taps, `softness` texels in radius
 | `grey_day` | 0.50, 14 | 0.40, 2.5 | 0.714 / 0.771 |
 
 Cases under a limit in a structure's shadow (body + close share + stripe): `clear_day` 85 + 3 + 10 (`day` 73 + 4 + 11), `low_dusk` 23 + 2 + 1 (`dusk`
-27 + 2 + 0), `grey_day` 9 + 0 + 0 (`overcast` 13 + 0 + 1). How the numbers were chosen (`probe_the_shade`, `SF_SHADE_PROBE`):
+27 + 2 + 0), `grey_day` 11 + 0 + 0 (`overcast` 13 + 0 + 1). How the numbers were chosen (`probe_the_shade`, `SF_SHADE_PROBE`):
 
 * **Day.** The plan's 0.78 gave 97 + 0 + 0 with the plan's grade and 0.85 gave 158 + 96 + 0. With the muted grass that ships, 0.78 gives about 146 + 68 + 9
   and 0.72 gives 85 + 3 + 10, so it is 0.72. In a picture at zoom 0.30 steps of this size are hard to tell apart.
@@ -139,8 +139,8 @@ A texel of the map grows with the zoom (0.016 m at 0.00, 0.070 m at 0.30, 0.188 
 | `shadow_map.caster_height` | metres above the highest ground a caster may stand (1 to 200) | `40.0` |
 | `shadow_map.extent_step` | the map's side is a multiple of this, metres (1 to 64) | `16.0` |
 | `shadow_map.blob_factor` | contact blob opacity factor while the sun shadow is on (0 to 1) | `0.5` |
-| `shadow.strength` per preset | share of the sun lost in full shadow (0 to 1) | neutral 0.6, day 0.6, overcast 0.35, dusk 0.6 |
-| `shadow.softness` per preset | filter tap spacing in texels (0.5 to 4) | neutral 1.0, day 1.0, overcast 3.0, dusk 1.5 |
+| `shadow.strength` per preset | share of the sun lost in full shadow (0 to 1) | neutral 0.6, day 0.6, overcast 0.35, dusk 0.6, clear_day 0.66, low_dusk 0.52, grey_day 0.40 |
+| `shadow.softness` per preset | filter tap spacing in texels (0.5 to 4) | neutral 1.0, day 1.0, overcast 3.0, dusk 1.5, clear_day 1.0, low_dusk 1.5, grey_day 2.5 |
 | `shadow.ground` per preset, optional | strength (0 to 1) and disc radius in texels (0.5 to 16) of the ground's own shadow | the three looks of WP11.18a, above |
 
 Overcast has the weak, soft shadow; day the crisp one. Every value is pinned by `the_shipped_sun_shadows_are_pinned`; a value out of

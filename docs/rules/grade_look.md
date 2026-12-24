@@ -50,7 +50,7 @@ Tests: `the_tone_curve_is_the_identity_up_to_the_knee_bit_for_bit`, `the_tone_cu
 
 ## Presets
 
-`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). The three looks were re-tuned in
+`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). The three older looks (`bleach`, `overcast`, `dusk`; those of WP11.18a are below) were re-tuned in
 WP11.11b because the first numbers (bleach: saturation 0.75, bleach 0.4, slope 1.2) broke the readability
 limits (176 of 3060 cases): `bleach` now has global saturation 0.9, bleach 0.2, slope 1.1 (white point 1.18)
 and a greens band of -5 degrees and x0.75 (softer, so that the LUT stays within 2/255); `overcast`:
@@ -60,6 +60,19 @@ a good part of the separation between units and ground; the grade alone does not
 the tints of `dusk` are unchanged. The price is a milder decolourisation: the mean grass saturation (HSV, as
 the readability test measures it with the light) is 0.684 neutral, 0.573 `day`/`bleach`, 0.538 `overcast`,
 0.579 `dusk` (11.11a `bleach`: 0.446, which was unreadable).
+
+The looks of WP11.18a (`clear_day`, `low_dusk`, `grey_day`) have a tone curve and less or no bleach. In `clear_day` the greens band is centred
+on 95, so that the grass (hue 73) lies in its full-strength core. `grey_day` has its centre at 105, saturation x0.75, bleach 0.15 and the curve of
+`overcast`: its grass in the game's picture (map m1) is (84, 94, 52), HSV saturation 0.45, against (83, 93, 53), 0.43, in `overcast` (first round of
+WP11.18a: (80, 93, 43), 0.54). With the centre at 95, or with `overcast`'s own numbers, bodies fall under the readability limit of 12 at the
+occlusion's floor (11.0 and 11.6). `saturation_drops_in_every_graded_picture`
+(`tools/sf_look_preview`) holds every look to less than 0.9 of the plain grass saturation of 0.681: `clear_day` 0.545, `low_dusk` 0.592,
+`grey_day` 0.584 (was 0.654).
+
+**Open: the navy shade of `low_dusk`.** Rock turned away from the low sun is (52, 62, 87). Two skies with less blue at the same brightness were
+tried: (0.16, 0.172, 0.20) gives (58, 63, 72), a slate grey, but under the occlusion's floor the blue stripe on water falls to 28.3 (limit 30) and a
+close share on grass rises to 0.53 (limit 0.5); (0.145, 0.171, 0.255) still misses the close share. Less blue in `shadow_tint` breaks the 0.9 above
+(0.91 at (-0.02, 0, 0.035)). So the look is unchanged; no mission uses it.
 
 ## Guarantees (tests in `sf_render::grade`)
 
@@ -128,5 +141,8 @@ are the same bytes with the grade on and off; a resize makes the HDR target agai
 * The LUT error reaches exactly 2/255 on some colours of `bleach`, `overcast` and `dusk` (measured, the
   limit of the test), so there is no margin; a finer LUT was not tried. With the first WP11.11b numbers
   (greens band -10 degrees, x0.55) it was 3/255 at a saturated light green, which is why the band is softer.
+* The looks of WP11.18a, on 1.9 million random colours with a copy of the grade and the table outside the repository: worst error 2.2/255
+  (`clear_day`), 2.7 (`low_dusk`), 2.0 (`grey_day`). The test's grid stays within 2. An overall saturation over 1 makes a kink the table cannot follow
+  (16.8 at 1.12).
 * The hot reload of `grade_look.ron` (debug builds, routed through `sf_game::look_reload`; see `docs/rules/hot_reload.md`)
   re-reads the presets, and the preset in force stays if the new file has it.

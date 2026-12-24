@@ -1056,7 +1056,7 @@ fn graded_readability_report() {
 const GRASS_SATURATION: [(&str, f64); 3] = [
     ("clear_day", 0.556),
     ("low_dusk", 0.644),
-    ("grey_day", 0.636),
+    ("grey_day", 0.553),
 ];
 
 /// WP11.11b: the three limits of the ungraded test (body mean dE 12, close share 0.5, team stripe dE
@@ -1206,6 +1206,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "body mean on bridge_photo", 33),
         ("clear_day", "body mean on grass", 8),
         ("clear_day", "body mean on grass_photo", 8),
+        // All Meridian infantry in the shade on empty ore ground: rifleman 6 (worst dE 8.90), engineer 6, rocket trooper 5,
+        // sniper 4, scout 2. `day` has 9: rifleman 6 (9.02), rocket trooper 2, engineer 1.
         ("clear_day", "body mean on ore0_tile", 23),
         ("clear_day", "body mean on water", 13),
         ("clear_day", "close share on grass", 1),
@@ -1229,6 +1231,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("low_dusk", "close share on grass", 1),
         ("low_dusk", "close share on grass_photo", 1),
         ("low_dusk", "stripe [0, 114, 178] on water", 1),
+        // Under the muted grass the engineer comes just below the limit in the shade (11.90); in the sun every body keeps 14.0.
+        ("grey_day", "body mean on grass", 1),
+        ("grey_day", "body mean on grass_photo", 1),
         ("grey_day", "body mean on ore0_tile", 9),
     ];
     let look = LightLook::embedded();
@@ -1760,7 +1765,7 @@ const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     // The looks of WP11.18a.
     ("clear_day", 6.53),
     ("low_dusk", 8.12),
-    ("grey_day", 4.75),
+    ("grey_day", 4.12),
 ];
 
 // ---------------------------------------------------------------------------------------------
