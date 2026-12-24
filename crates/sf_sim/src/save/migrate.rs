@@ -13,7 +13,11 @@
 //!   world without props did not change, so the step appends the empty section `p` (last), raises the
 //!   version word 7 -> 8 and the section count 16 -> 17; nothing else changes
 //!
-//! A v6 save goes through both steps, one after the other.
+//! * v8 -> v9 (WP12.8-4): a world with teams could not be saved before format 9, the rules digest of a world
+//!   without teams did not change and section `T` of such a world has the same bytes, so the step only raises
+//!   the version word 8 -> 9
+//!
+//! A v6 save goes through all three steps, one after the other.
 //!
 //! Pure byte work: no I/O, no clock, no float, never a panic, whatever the bytes.
 
@@ -43,8 +47,9 @@ pub fn migrate(bytes: &[u8]) -> Result<Cow<'_, [u8]>, SaveError> {
     // still refuses that format here (it never falls into another format's step).
     match version_of(bytes)? {
         FORMAT_VERSION => Ok(Cow::Borrowed(bytes)),
-        7 => Ok(Cow::Owned(v7_to_v8(bytes)?)),
-        6 => Ok(Cow::Owned(v7_to_v8(&v6_to_v7(bytes)?)?)),
+        8 => Ok(Cow::Owned(v8_to_v9(bytes)?)),
+        7 => Ok(Cow::Owned(v8_to_v9(&v7_to_v8(bytes)?)?)),
+        6 => Ok(Cow::Owned(v8_to_v9(&v7_to_v8(&v6_to_v7(bytes)?)?)?)),
         other => Err(SaveError::Version(other)),
     }
 }
@@ -107,6 +112,28 @@ fn v7_to_v8(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
     w.usize(V7_SECTIONS + 1)?;
     w.raw(&bytes[COUNT_AT + 4..]);
     w.section(SECTION_PROPS, |_| Ok::<(), SaveError>(()))?;
+    Ok(w.finish())
+}
+
+/// The sections of format 8, the same as those of format 9.
+const V8_SECTIONS: usize = 17;
+
+/// v8 -> v9: the 17 sections of format 8 in their order, untouched.
+fn v8_to_v9(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
+    let mut r = ByteReader::new(bytes);
+    r.take(COUNT_AT)?;
+    if r.usize()? != V8_SECTIONS {
+        return Err(SaveError::Corrupt("wrong number of sections"));
+    }
+    for &tag in &SECTIONS[..V8_SECTIONS] {
+        r.section(tag)?;
+    }
+    r.end()?;
+    let mut w = ByteWriter::new();
+    w.raw(&bytes[..VERSION_AT]);
+    // The target of this step (9), not `FORMAT_VERSION`: a later format adds its own step after this.
+    w.u32(9);
+    w.raw(&bytes[VERSION_AT + 4..]);
     Ok(w.finish())
 }
 

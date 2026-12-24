@@ -1,15 +1,17 @@
 //! Section `T`: the trigger state (WP10.2c, `docs/rules/save.md`). The variables, the bound named
-//! objects, the state of every trigger in file order and whether the stage has evaluated. Empty in a
+//! objects, the state of every trigger in file order, whether the stage has evaluated and, only when the
+//! rules have teams, the state of every team (WP12.8-4). Empty in a
 //! world without trigger rules. The rules are rules (in the rules digest, as the digest
 //! `Triggers::new` made of them); what is derived is named in [`save`].
 
 use sf_math::bytes::{ByteReader, ByteWriter};
 
-use super::{SaveError, SaveResult, ensure};
+use super::{SaveError, SaveResult, ensure, get_ids, get_opt_tick, put_ids, put_opt_tick};
 use crate::entities::Entities;
 use crate::ids::{EntityId, Tick};
 use crate::terrain::NO_CELL;
-use crate::triggers::{Lifetime, MAX_VALUE, TriggerState, Triggers};
+use crate::triggers::teams::{Team, TeamOrder, TeamState};
+use crate::triggers::{Lifetime, MAX_VALUE, TriggerState, Triggers, Zone};
 
 /// Every saved field; destructured without `..`.
 pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
@@ -31,8 +33,7 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
         notes: _,
         // Derived from the rules (WP10.3a).
         destroys: _,
-        // Empty here: `check_unsaved_sections` refuses a world with teams (WP12.8-2).
-        teams: _,
+        teams,
         // Test only, not state.
         #[cfg(test)]
             probe: _,
@@ -75,7 +76,59 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
         w.u32(fired);
     }
     w.bool(*evaluated);
+    // Nothing at all without teams, not even a count: the reader knows it from the rules, and the bytes
+    // of every world without teams are those of format 8.
+    for t in teams {
+        save_team(w, t)?;
+    }
     Ok(())
+}
+
+/// One team, every field; destructured without `..`.
+fn save_team(w: &mut ByteWriter, t: &TeamState) -> SaveResult<()> {
+    let TeamState {
+        spawned,
+        waiting,
+        members,
+        step,
+        begun,
+        since,
+        place,
+        came,
+    } = t;
+    w.bool(*spawned);
+    put_opt_zone(w, *waiting);
+    put_ids(w, members)?;
+    w.u16(*step);
+    w.bool(*begun);
+    w.u64(since.0);
+    put_opt_zone(w, *place);
+    put_opt_tick(w, *came);
+    Ok(())
+}
+
+fn read_team(r: &mut ByteReader<'_>) -> SaveResult<TeamState> {
+    Ok(TeamState {
+        spawned: r.bool()?,
+        waiting: get_opt_zone(r)?,
+        members: get_ids(r)?,
+        step: r.u16()?,
+        begun: r.bool()?,
+        since: Tick(r.u64()?),
+        place: get_opt_zone(r)?,
+        came: get_opt_tick(r)?,
+    })
+}
+
+fn put_opt_zone(w: &mut ByteWriter, zone: Option<u16>) {
+    w.bool(zone.is_some());
+    if let Some(z) = zone {
+        w.u16(z);
+    }
+}
+
+fn get_opt_zone(r: &mut ByteReader<'_>) -> SaveResult<Option<u16>> {
+    Ok(if r.bool()? { Some(r.u16()?) } else { None })
 }
 
 /// The trigger state of a world at tick `now` whose entities are restored. Refused when it is not one
@@ -112,6 +165,9 @@ pub(crate) fn restore(
         });
     }
     let evaluated = r.bool()?;
+    let teams = (0..t.rules.teams().len())
+        .map(|_| read_team(r))
+        .collect::<SaveResult<Vec<TeamState>>>()?;
 
     let rules = &t.rules;
     ensure(
@@ -212,11 +268,23 @@ pub(crate) fn restore(
     // stage evaluates in a step, so a world that has run no step has not evaluated. (A bound object
     // at tick 0 is refused by the slot check above: there are no slots yet.)
     let rest = variables.as_slice() == rules.variables()
-        && state.iter().all(|s| *s == TriggerState::default());
+        && state.iter().all(|s| *s == TriggerState::default())
+        && teams.iter().all(|s| *s == TeamState::default());
     ensure(
         (evaluated || rest) && (now > Tick::ZERO || !evaluated),
         "a trigger state before the first step or evaluation",
     )?;
+    for (s, team) in teams.iter().zip(rules.teams()) {
+        check_team(s, team, rules.zones(), now, entities)?;
+    }
+    // A unit is a member once: every life makes its own units.
+    let mut ids: Vec<EntityId> = teams.iter().flat_map(|s| &s.members).copied().collect();
+    ids.sort_unstable();
+    ensure(
+        ids.windows(2).all(|p| p[0] != p[1]),
+        "a unit twice in the teams",
+    )?;
+    t.teams = teams;
     t.variables = variables;
     t.bound = bound;
     t.state = state;
@@ -224,6 +292,112 @@ pub(crate) fn restore(
     // Scratch, not saved; the fresh world's is already false (`Triggers::new`), so this only says so.
     t.changed = false;
     Ok(())
+}
+
+/// The checks of one team's state at tick `now` (WP12.8-4, `docs/rules/save.md`): it is one
+/// `World::run_teams` leaves. Everything that is an index later (a zone, a step, a slot) is checked here.
+fn check_team(
+    s: &TeamState,
+    team: &Team,
+    zones: &[Zone],
+    now: Tick,
+    entities: &Entities,
+) -> SaveResult<()> {
+    ensure(
+        s.waiting.is_none_or(|z| usize::from(z) < zones.len()),
+        "a team waits for a zone that does not exist",
+    )?;
+    // `Disband` and a `SpawnTeam` without room leave everything but `came` (and, waiting, `since`) at rest;
+    // who finds room does not wait any more.
+    let at_rest = TeamState {
+        waiting: s.waiting,
+        since: if s.waiting.is_some() {
+            s.since
+        } else {
+            Tick::ZERO
+        },
+        came: s.came,
+        ..TeamState::default()
+    };
+    ensure(
+        if s.spawned {
+            s.waiting.is_none()
+        } else {
+            *s == at_rest
+        },
+        "a team that is not on the map and not at rest",
+    )?;
+    // A team on the map came, and nothing happened in a tick that did not run.
+    ensure(
+        (!s.spawned || s.came.is_some()) && s.came.is_none_or(|c| c < now),
+        "a team that came at a tick that did not run",
+    )?;
+    // The step or the wait began in a tick that ran, not before the team last came. Nothing began yet in a
+    // list without a step to begin (empty, or only a `Loop`).
+    let nothing_began = !s.begun && s.waiting.is_none() && s.since == Tick::ZERO;
+    ensure(
+        nothing_began || (s.since < now && s.came.is_none_or(|c| c <= s.since)),
+        "a team whose step began at a tick that does not fit",
+    )?;
+    // Between ticks the list stands at a step that lasts and has begun, at the second `Loop` of a tick, or
+    // at its end.
+    let order = team.orders.get(usize::from(s.step));
+    let fits = match order {
+        Some(
+            TeamOrder::MoveTo(_)
+            | TeamOrder::AttackMove(_)
+            | TeamOrder::Guard(_)
+            | TeamOrder::Wait(_),
+        ) => s.begun,
+        Some(TeamOrder::Loop(_)) => !s.begun,
+        Some(TeamOrder::SetVariable { .. }) => false,
+        None => !s.begun && usize::from(s.step) == team.orders.len(),
+    };
+    ensure(
+        !s.spawned || fits,
+        "a team at a step its list cannot stand at",
+    )?;
+    // The place is the zone of a march of the list; at a march that began, of that one.
+    ensure(
+        match (order, s.place) {
+            (Some(TeamOrder::MoveTo(z) | TeamOrder::AttackMove(z)), place) if s.begun => {
+                place == Some(*z)
+            }
+            (_, None) => true,
+            (_, Some(z)) => team.orders.iter().any(
+                |o| matches!(*o, TeamOrder::MoveTo(to) | TeamOrder::AttackMove(to) if to == z),
+            ),
+        },
+        "a team at a place its list does not go to",
+    )?;
+    let size: u32 = team.members.iter().map(|m| m.1).sum();
+    ensure(
+        s.members.len() <= size as usize,
+        "a team with more members than its rules have",
+    )?;
+    let slots = entities.len();
+    ensure(
+        s.members.iter().all(|id| (id.index() as usize) < slots),
+        "a team member outside the entity slots",
+    )?;
+    // A member was alive when it came; its slot's generation only grows after that.
+    ensure(
+        s.members
+            .iter()
+            .all(|id| id.generation() <= entities.generation[id.index() as usize]),
+        "a team member newer than its slot",
+    )?;
+    // One that is dead stays on the list until the next stage; one that lives is what the team brought.
+    ensure(
+        s.members.iter().all(|id| {
+            let i = id.index() as usize;
+            entities.generation[i] != id.generation()
+                || !entities.alive[i]
+                || (entities.owner[i] == team.owner
+                    && team.members.iter().any(|m| m.0 == entities.kind[i]))
+        }),
+        "a team member that is not one of the team's units",
+    )
 }
 
 /// The coverage record of the section (`World::save_coverage`).
@@ -244,4 +418,15 @@ pub(crate) fn coverage(t: &Triggers, out: &mut Vec<&'static str>) {
     );
     add("triggers.fired", t.state.iter().any(|s| s.fired > 0));
     add("triggers.evaluated", t.evaluated);
+    let mut team = |name: &'static str, on: &dyn Fn(&TeamState) -> bool| {
+        add(name, t.teams.iter().any(on));
+    };
+    team("teams.spawned", &|s| s.spawned);
+    team("teams.waiting", &|s| s.waiting.is_some());
+    team("teams.members", &|s| !s.members.is_empty());
+    team("teams.step", &|s| s.step > 0);
+    team("teams.begun", &|s| s.begun);
+    team("teams.since", &|s| s.since != Tick::ZERO);
+    team("teams.place", &|s| s.place.is_some());
+    team("teams.came", &|s| s.came.is_some());
 }
