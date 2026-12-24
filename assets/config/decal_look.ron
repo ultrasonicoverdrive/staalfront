@@ -57,7 +57,7 @@
         // more on the way out: through its door or dock, else towards a road within `road_m`, else towards the owner's
         // nearest structure. That side has the whole reach, the back about `back` of it, the others something between by a
         // hash of the place; round a corner `corner` of it is gone, and it swells and shrinks by `slow` every `slow_m`.
-        skirt: (wear: 0.42, reach_m: 3.8, noise_m: 2.0, exit_m: 5.0, road_m: 24.0, back: 0.22, corner: 0.55, slow: 0.45, slow_m: 9.0),
+        skirt: (wear: 0.42, reach_m: 3.4, noise_m: 1.8, exit_m: 4.0, road_m: 24.0, back: 0.22, corner: 0.55, slow: 0.45, slow_m: 9.0),
         // Between the structures of one owner, by the shortest net, and from a refinery to the nearest ore.
         path: (wear: 0.30, width_m: 2.5, bend_m: 1.5, max_m: 48.0),
         // Under units on the move: a soft disc of `radius_m` every `step_m`. What hovers, floats or flies leaves none.
