@@ -93,8 +93,8 @@ type Script = (fn() -> World, fn(&mut World, u64), u64);
 const ACTION: Script = (action, action_commands, ACTION_TICKS);
 const QUEUE: Script = (queue_for_room, queue_commands, 60);
 
-/// The one cell of [`queue_for_room`], free at first: the soldier comes in tick 0 and falls in tick 5. A hut goes up
-/// on the cell in tick 12, so the second life, asked for in tick 20, waits; the hut goes in tick 44 and the soldier
+/// The one cell of [`queue_for_room`] without its hut: the soldier comes in tick 0, is removed in tick 5, and a hut
+/// goes up on the cell in tick 12, so the second life, asked for in tick 20, waits; the hut goes in tick 44 and the soldier
 /// comes again at the team's next turn (tick 60).
 fn second_life() -> World {
     let r = with(

@@ -236,6 +236,7 @@ room the three facts share a line. After a win: **Continue** (the next mission i
   next win tries again.
 * Wins this session has read or made stay known in all these cases, also when the file is gone, and are written with the next win that can be. A good file is
   the truth. A win that could not be stored counts until the game is left; the result and the list say so. Opening the list does not try to write.
+* Who wants to start the campaign over deletes `campaign.ron` while the game is closed; there is no button for it.
 * A run without a settings file (screenshots, a benchmark), or with settings that are kept in a file of that very name, keeps the progress for the session only.
 
 **All words and numbers** are the `campaign` block of `menu_look.ron`, checked when it parses (`check_campaign`) and pinned by `the_campaign_block_is_pinned_and_checked`.
