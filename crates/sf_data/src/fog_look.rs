@@ -34,12 +34,6 @@ pub struct FogLook {
     pub softness: u8,
     /// The team colour a ghost's model gets.
     pub ghost_colour: Rgb,
-    /// A ghost's dot on the minimap.
-    pub ghost_dot: Rgb,
-    /// The minimap's colour for shroud.
-    pub minimap_shroud: Rgb,
-    /// How far fog pulls a minimap cell towards `minimap_shroud`, `0.0..=1.0`.
-    pub minimap_fog_dim: f32,
 }
 
 impl FogLook {
@@ -54,7 +48,6 @@ impl FogLook {
             }
         };
         unit("fog_dim", look.fog_dim)?;
-        unit("minimap_fog_dim", look.minimap_fog_dim)?;
         if look.softness > MAX_SOFTNESS {
             return Err(format!(
                 "softness must be 0 to {MAX_SOFTNESS}, not {}",
@@ -83,9 +76,6 @@ mod tests {
         assert_eq!(look.fog_dim, 0.55);
         assert_eq!(look.softness, 2);
         assert_eq!(look.ghost_colour, (88, 96, 112));
-        assert_eq!(look.ghost_dot, (150, 156, 170));
-        assert_eq!(look.minimap_shroud, (0, 0, 0));
-        assert_eq!(look.minimap_fog_dim, 0.5);
     }
 
     #[test]
@@ -100,10 +90,6 @@ mod tests {
             FogLook::parse(&good.replacen("softness: 2", "softness: 5", 1))
                 .unwrap_err()
                 .contains("softness")
-        );
-        assert!(
-            FogLook::parse(&good.replacen("minimap_fog_dim: 0.5", "minimap_fog_dim: -0.1", 1))
-                .is_err()
         );
         assert!(FogLook::parse(&good.replacen("shroud:", "shrouds:", 1)).is_err());
     }

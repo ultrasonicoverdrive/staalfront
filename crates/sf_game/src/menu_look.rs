@@ -198,11 +198,6 @@ pub struct ReplayLook {
     pub verdict_px: u16,
     /// The fastest speed at which the announcer still speaks (above it no line is raised).
     pub announcer_max_speed: crate::sim_thread::Speed,
-    /// The height of each line in the notice strip and the gap between two of them, logical pixels; the verdict's
-    /// strip is as wide as its text needs (at least the notice strip) and `verdict_pad` wider on each side.
-    pub strip_height: u16,
-    pub strip_gap: u16,
-    pub verdict_pad: u16,
     pub verdict_proven: Rgba,
     pub verdict_diverged: Rgba,
     pub verdict_unverified: Rgba,
@@ -383,6 +378,7 @@ words! {
         pub hud_position: String,
         pub hud_centred: String,
         pub hud_edges: String,
+        pub reduce_motion: String,
         pub sound_volumes: String,
         pub sound_master: String,
         pub sound_music: String,
@@ -649,8 +645,8 @@ impl MenuLook {
                 crate::sim_thread::Speed::ALL.len()
             ));
         }
-        if r.verdict_px == 0 || r.strip_height == 0 {
-            return Err("replay.verdict_px and replay.strip_height must be above 0".into());
+        if r.verdict_px == 0 {
+            return Err("replay.verdict_px must be above 0".into());
         }
         for (name, line, places) in [
             (
@@ -921,7 +917,6 @@ mod tests {
         assert_eq!(r.speed_labels, ["0.5x", "1x", "2x", "4x", "8x", "max"]);
         assert_eq!(r.verdict_px, 22);
         assert_eq!(r.announcer_max_speed, crate::sim_thread::Speed::Two);
-        assert_eq!((r.strip_height, r.strip_gap, r.verdict_pad), (26, 4, 12));
         assert_eq!(r.verdict_proven, (140, 220, 150, 255));
         assert_eq!(r.verdict_diverged, (255, 110, 100, 255));
         assert_eq!(r.verdict_unverified, (255, 200, 110, 255));
@@ -1078,7 +1073,6 @@ mod tests {
         assert!(broken("\"8x\", \"max\"]", "\"8x\", \"max\", \"16x\"]").is_err());
         assert!(broken("\"0.5x\", \"1x\"", "\"\", \"1x\"").is_err());
         assert!(broken("verdict_px: 22", "verdict_px: 0").is_err());
-        assert!(broken("strip_height: 26", "strip_height: 0").is_err());
         assert!(broken("announcer_max_speed: Two", "announcer_max_speed: Fast").is_err());
         assert!(broken("view: player {n}", "view: player").is_err());
         assert!(broken("({measured}) · {at}", "{at}").is_err());
@@ -1197,7 +1191,7 @@ mod tests {
     #[test]
     fn every_word_lands_in_its_own_field() {
         let texts = &Words::FIELDS[1..];
-        assert_eq!((Words::FIELDS[0], texts.len()), ("ai_level_names", 99));
+        assert_eq!((Words::FIELDS[0], texts.len()), ("ai_level_names", 100));
         let mut fields: Vec<String> = texts.iter().map(|f| format!("{f}: \"<{f}>\"")).collect();
         fields.push("ai_level_names: [(\"a\", \"A\")]".into());
         fields.reverse();

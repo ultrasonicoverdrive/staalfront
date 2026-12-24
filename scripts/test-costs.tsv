@@ -357,9 +357,7 @@ sf_thread_cpu	doc	0.0	0.0
 sf_thread_cpu	lib	0.0	0.0
 sf_ui	doc	0.0	0.0
 sf_ui	lib	1.7	1.7
-sf_ui	minimap_fog	0.0	0.0
 sf_ui	minimap_input	0.0	0.0
-sf_ui	minimap_paint	0.0	0.0
 sf_ui	minimap_textures	0.4	3.1
 sf_ui	ui_screenshot	2.7	14.8
 sf_voice_gen	bins	0.0	0.0

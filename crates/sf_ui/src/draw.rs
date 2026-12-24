@@ -33,6 +33,23 @@ pub enum Texture {
     Box,
     /// A layer of the picture array (WP11.17m-1, [`crate::picture`]); the vertex names the layer.
     Picture,
+    /// The radar map (WP11.17m-3): its picture in the atlas with the light of the beam over it; the vertex
+    /// names the box that says where the beam stands ([`DrawList::radar`]).
+    Radar,
+}
+
+/// The beam of the radar map; a light without alpha is no beam.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// How far it reaches, in parts of half the shorter side.
+    pub reach: f32,
+    /// Where it stands, in turns from north, clockwise.
+    pub turn: f32,
+    /// The part of a turn the light trails behind it.
+    pub trail: f32,
+    /// How much of its light is left where the map was never seen.
+    pub unseen: f32,
+    pub light: Color,
 }
 
 impl Texture {
@@ -43,6 +60,7 @@ impl Texture {
             Texture::Sprites => 1,
             Texture::Box => 2,
             Texture::Picture => 3,
+            Texture::Radar => 4,
         }
     }
 }
@@ -66,6 +84,7 @@ impl Vertex {
             1 => Texture::Sprites,
             2 => Texture::Box,
             3 => Texture::Picture,
+            4 => Texture::Radar,
             _ => Texture::Atlas,
         }
     }
@@ -206,6 +225,22 @@ impl DrawList {
         }
         self.indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// The radar map on `rect`: `uv` is its picture in the atlas, `beam` the light that goes round over it.
+    pub fn radar(&mut self, rect: Rect, uv: [f32; 4], beam: &Beam) {
+        let index = self.boxes.len() as u32;
+        self.boxes.push(BoxParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            shape: [
+                rect.w.min(rect.h) * 0.5 * beam.reach,
+                beam.turn,
+                beam.trail,
+                beam.unseen,
+            ],
+            ..bytemuck::Zeroable::zeroed()
+        });
+        self.push(Texture::Radar, index, corners(rect), uv, beam.light);
     }
 
     /// A solid rectangle (samples the white texel at `white`).

@@ -2,7 +2,7 @@
 
 WP8.1 worked out what the local player sees (`vision.md`). This page is what the **picture** does with it. It is presentation
 only: nothing in `crates/sf_sim/` changed, no checksum depends on any of it, and a world without vision rules is drawn exactly as
-before. Code: `crates/sf_game/src/fog_view.rs` (ghosts, the upload bookkeeping, the minimap's dots), `crates/sf_render/src/fog.rs`
+before. Code: `crates/sf_game/src/fog_view.rs` (ghosts, the upload bookkeeping, the marks of the map), `crates/sf_render/src/fog.rs`
 (the fog texture), `terrain.wgsl` (the shading), `crates/sf_ui/src/minimap.rs` (the fogged minimap), and a few one-line gates named
 below. Data: `assets/config/fog_look.ron` (read by `sf_data::fog_look`, pinned in its tests). Screenshots: `docs/screenshots/wp8.3/`.
 
@@ -45,8 +45,8 @@ called by `attach_scene` and `on_start`) because the terrain and the minimap are
 | `fog_dim` | how far fog pulls towards the tint, 0 to 1 |
 | `softness` | blur passes, 0 to 4 |
 | `ghost_colour` | the team colour a ghost's model gets (palette entry 5, after the wreck colour) |
-| `ghost_dot` | a ghost's dot on the minimap |
-| `minimap_shroud`, `minimap_fog_dim` | the minimap's shroud colour and how far fog pulls its cells towards it |
+
+The map of the HUD has its own colours for shroud, fog and a ghost's mark: `radar_look.ron` (`unseen`, `marks.ghost`; `hud.md`, "The map").
 
 The debug view of WP8.1 (`--debug-fog`, the F1 checkbox, `vision_look.ron`) is unchanged and stays behind its flag; with the flag the
 real look is also on (the flag gives the sandbox vision rules), and the film lies over it.
@@ -69,7 +69,7 @@ A structure destroyed while nobody looks keeps its ghost: the player does not kn
 slot after every entity and every wreck (`runner::scene_motions`), with the generation `u32::MAX - 1`, so a pick of it names no entity
 (the same device the wrecks use): hovering or clicking a ghost behaves like the bare ground (a move order is given, nothing is selected or
 inspected). It is dimmed by its palette colour only; a model keeps its own materials, so the ghost reads as "grey-blue" rather than
-"desaturated". The minimap shows a ghost as a dot in `ghost_dot`.
+"desaturated". The map shows a ghost as the mark of an enemy's structure in the ghost's own colour.
 
 ## What is hidden (WP8.4)
 
@@ -87,7 +87,7 @@ The decision is made once in the snapshot (`view_shown`, `wreck_shown`, `project
 | wrecks and rubble | not given to the instancer, and no wreck smoke, when no cell of them is visible and the owner is not the local player |
 | tracers (projectiles) | skipped when the ground cell under them is not visible and the shooter is not the local player |
 | damage smoke and fire | `damage_smoke` skips a view that is not shown |
-| the minimap | the dots are `fog_view::minimap_dots`: the shown views, then the ghosts; the image carries shroud and fog (`Minimap::set_fog`, `fog_states`, `fogged_color`); ore painted under shroud is kept and shows when the fog goes |
+| the minimap | the marks are `fog_view::map_marks`: the shown views, then the ghosts; the picture carries shroud and fog (`Minimap::set_fog`, `fog_states`, `sf_ui::radar`); ore painted under shroud is kept and shows when the fog goes |
 | scenery | the development landmarks (`world_markers`) are not put in a world with vision rules: they would stand out of the shroud |
 
 A **move order** onto a shroud or fog cell is fine (the ground point is not hidden information); an **attack cursor** over a hidden
@@ -137,11 +137,11 @@ Tests (all call production code):
 * `crates/sf_render/src/fog/tests.rs`: the texels are the bits (red explored, green visible: a swap fails), the row stride, the blur is
   monotone and keeps the sides, visible never exceeds explored at any softness, short bitsets read as clear.
 * `crates/sf_data/src/fog_look.rs`: every number of the shipped look, a broken file refused.
-* `crates/sf_ui/tests/minimap_fog.rs`: each state's colour, the visible columns bit for bit the bake, taking the fog off gives the bake
-  back, the same fog twice changes nothing (no upload), a wrong size refused, ore under shroud.
+* `crates/sf_ui/src/radar/tests.rs`: a cell never seen shows the shroud alone, whatever its ground and ore; fog dims; one cell of fog changes no texel outside the part that is
+  painted anew. `crates/sf_ui/tests/minimap_textures.rs`: only what changed is uploaded, the same fog twice uploads nothing.
 * `crates/sf_game/src/fog_view/tests.rs`: the lists the instancer gets (own always, enemy in sight, enemy out of sight, own legacy structure in
   fog), icon list and model lists counted, picking, selection facts and the inspected enemy, the ghost life (seen, left, destroyed
-  unseen, seen empty, seen again, never for units or own structures, cleared by a new game), the minimap's states and dots, the upload
+  unseen, seen empty, seen again, never for units or own structures, cleared by a new game), the minimap's states and marks, the upload
   table, the version, effects by cell (including the 4 m cell boundary and the map edge), projectiles, wrecks, the bars' front edge.
   `fx::tests::effects_on_cells_out_of_sight_are_not_drawn_but_still_reach_the_audio_list`.
 * `crates/sf_game/tests/fog_screenshot.rs` (real renderer on a software adapter): shroud is the look's colour, fog is the clean terrain
@@ -167,7 +167,7 @@ cannot measure the frame-rate requirement (PLAN section 13); the laptop benchmar
 | `SimSnapshot::fill`, 5,000 views (the size of `wander_5000`), vision off / on | 134 / 199 us (+65 us: the `seen` pass and the footprints) |
 | `motions_of` (main thread), 200 views, off / on | 3.4 / 3.4 us |
 | `motions_of`, 5,000 views of which 438 are seen, off / on | 84 / 10 us (hidden views are skipped before the motion is built) |
-| `GhostBook::update`, 5,000 views / `minimap_dots` | 3.9 us / 10 us |
+| `GhostBook::update`, 5,000 views / `minimap_dots` (now `map_marks`) | 3.9 us / 10 us |
 
 The texture is rebuilt only when the version changes, which is when the visible or explored set of the local player changes: with units
 moving that is most ticks, so the 96 x 96 map pays about 80 us a tick for the blur and one 18 KB upload; the 256 x 256 map about 0.6 ms. The

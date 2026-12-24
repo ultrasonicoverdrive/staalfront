@@ -1,10 +1,10 @@
 // Player-facing UI settings (sf_ui, WP1.12). Colors are sRGB (r, g, b, a).
 // Every field is optional; a missing field keeps the built-in default. The colours of panels,
-// buttons, text and the minimap bed are the shared theme since WP11.17a (`ui_theme.ron`).
+// buttons, text and the minimap bed are the shared theme since WP11.17a (`ui_theme.ron`), the frame of the
+// camera on the map is `radar_look.ron` since WP11.17m-3.
 (
     // UI scale. The window's DPI scale factor is applied on top of this.
     scale: 1.0,
     // Default text size in logical pixels.
     font_size: 14.0,
-    fov_frame: Color(255, 255, 255, 235),
 )

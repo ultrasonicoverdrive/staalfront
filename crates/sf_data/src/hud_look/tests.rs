@@ -13,11 +13,17 @@ fn the_shipped_look_is_pinned() {
     assert_eq!(l.alert_ms, 5000);
     assert_eq!(
         (
-            l.words.dots.as_str(),
+            l.words.marks_hide.as_str(),
+            l.words.marks_show.as_str(),
             l.words.selected.as_str(),
             l.words.inspecting.as_str()
         ),
-        ("Dots", "selected", "inspecting")
+        (
+            "Hide units and structures",
+            "Show units and structures",
+            "selected",
+            "inspecting"
+        )
     );
     let w = &l.words;
     assert_eq!(
@@ -92,7 +98,7 @@ fn the_shipped_look_is_pinned() {
             map_px: 202,
             toggle_px: (26, 26),
             toggle_at_px: 4,
-            toggle_text_px: 12,
+            toggle_sign_px: 18,
             gauge_gap_px: 7,
             gauge_px: 37,
             bolt_px: 18,
@@ -225,7 +231,7 @@ fn the_shipped_look_is_pinned() {
             map_px: 150,
             toggle_px: (24, 24),
             toggle_at_px: 3,
-            toggle_text_px: 12,
+            toggle_sign_px: 16,
             gauge_gap_px: 4,
             gauge_px: 26,
             bolt_px: 14,

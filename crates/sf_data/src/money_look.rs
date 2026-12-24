@@ -1,4 +1,4 @@
-//! How money is shown (WP7.4), in `assets/config/money_look.ron`: the words of the credits and
+//! How money is shown (WP7.4), in `assets/config/money_look.ron`: what is said when they run short and
 //! the colours of the progress bar of a structure that waits for money. Presentation only; the
 //! money itself is the simulation's (`docs/rules/economy.md`, "Money").
 //!
@@ -6,7 +6,7 @@
 //! use sf_data::money_look::MoneyLook;
 //!
 //! let look = MoneyLook::embedded();
-//! assert!(!look.label.is_empty());
+//! assert!(!look.waiting.is_empty());
 //! ```
 
 use serde::Deserialize;
@@ -34,8 +34,6 @@ pub struct PausedLook {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MoneyLook {
-    /// The word in front of the number.
-    pub label: String,
     /// Fewer credits than this count as few.
     pub low_below: u64,
     /// What the panel says while a structure waits for money.
@@ -51,8 +49,8 @@ impl MoneyLook {
         if look.paused.stroke_width_px == 0 {
             return Err("paused.stroke_width_px must be above 0".into());
         }
-        if look.label.is_empty() || look.waiting.is_empty() {
-            return Err("label and waiting must not be empty".into());
+        if look.waiting.is_empty() {
+            return Err("waiting must not be empty".into());
         }
         Ok(look)
     }
@@ -71,7 +69,6 @@ mod tests {
     #[test]
     fn the_shipped_look_is_pinned() {
         let look = MoneyLook::embedded();
-        assert_eq!(look.label, "Credits");
         assert_eq!(look.low_below, 100);
         assert_eq!(look.waiting, "build paused: no credits");
         assert_eq!(
@@ -92,7 +89,12 @@ mod tests {
         assert!(
             MoneyLook::parse(&text.replace("stroke_width_px: 3", "stroke_width_px: 0")).is_err()
         );
-        assert!(MoneyLook::parse(&text.replace("label: \"Credits\"", "label: \"\"")).is_err());
+        assert!(
+            MoneyLook::parse(
+                &text.replace("waiting: \"build paused: no credits\"", "waiting: \"\"")
+            )
+            .is_err()
+        );
         assert!(MoneyLook::parse(&text.replace("low_below: 100", "low_below: -100")).is_err());
     }
 }

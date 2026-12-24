@@ -165,6 +165,38 @@ impl Atlas {
         self.packer.height()
     }
 
+    /// What is in the image now, for [`Atlas::back_to`].
+    pub(crate) fn kept(&self) -> ShelfPacker {
+        self.packer.clone()
+    }
+
+    /// Everything packed since `kept` goes, and its texels are transparent again; what was there before stays
+    /// in its place. The next upload is a whole one.
+    pub(crate) fn back_to(&mut self, kept: &ShelfPacker) {
+        let height = self.packer.height();
+        self.packer = kept.clone();
+        self.packer.grow_to(height);
+        let mut clear = |x: u32, y: u32, h: u32| {
+            for row in y..y + h {
+                let from = ((row * WIDTH + x) * 4) as usize;
+                self.pixels[from..((row + 1) * WIDTH * 4) as usize].fill(0);
+            }
+        };
+        for s in &kept.shelves {
+            clear(s.used, s.y, s.height);
+        }
+        let end = kept.shelves.last().map_or(0, |s| s.y + s.height);
+        clear(0, end, height - end);
+        self.revision += 1;
+        self.grown_at = self.revision;
+        self.log.clear();
+    }
+
+    /// The rows taken by its shelves: what is left of [`Atlas::height`] is free for new ones.
+    pub fn used_rows(&self) -> u32 {
+        self.packer.shelves.last().map_or(0, |s| s.y + s.height)
+    }
+
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }

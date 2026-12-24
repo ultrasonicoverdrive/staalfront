@@ -5,7 +5,7 @@
 //!
 //! Everything goes through the production functions the runner calls: `SimSnapshot::capture`,
 //! `GhostBook::update`, `runner::scene_motions`, `fog_view::sync_terrain` (the fog texture of the
-//! terrain), `Minimap::set_fog` with `fog_states` and `minimap_dots`. The checks look at pixels: the
+//! terrain), `Minimap::set_fog` with `fog_states` and `map_marks`. The checks look at pixels: the
 //! shroud is the colour of `fog_look.ron`, a fog cell is the terrain pulled towards the tint by `fog_dim`
 //! (worked out here from the picture without fog), the edge between visible and fog goes through
 //! in-between values (a soft edge, not a staircase), and a world without vision rules draws the same
@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use sf_data::map::Map;
 use sf_data::units::UnitDefs;
-use sf_game::fog_view::{self, Dot, GhostBook, minimap_dots, shipped_look};
+use sf_game::fog_view::{self, GhostBook, map_marks, shipped_look};
 use sf_game::looks::{GHOST_COLOUR, Looks};
 use sf_game::matchplay;
 use sf_game::population::Population;
@@ -552,40 +552,41 @@ fn the_ghost_of_the_refinery_the_scout_left_behind_is_drawn_and_goes_when_the_pl
     let (visible, explored) = snap.fog_words();
     let (w, h) = snap.map_size();
     let states = sf_ui::fog_states(w, h, visible, explored);
-    let mut minimap = Minimap::bake(&scene.map, 256);
-    let clean = minimap.clean_rgba().to_vec();
-    assert!(minimap.set_fog(
-        &scene.map,
-        Some((&states, fog_view::minimap_fog_of(shipped_look())))
-    ));
-    assert_ne!(minimap.image().rgba, clean, "the fog changed the image");
-    let dots: Vec<_> = minimap_dots(&snap, &scene.ghosts).collect();
+    let look = sf_game::radar_look::shipped();
+    let mut minimap = Minimap::new(&scene.map, look);
+    assert!(minimap.set_fog(Some(&states)));
+    let marks: Vec<_> = map_marks(&snap, &scene.ghosts, look.marks.large_cells).collect();
     assert_eq!(
-        dots.iter().filter(|d| d.1 == Dot::Ghost).count(),
+        marks.iter().filter(|m| m.owner.is_none()).count(),
         ghosts.len()
     );
     assert!(
-        dots.iter()
-            .all(|d| matches!(d.1, Dot::Ghost | Dot::Owner(0))),
-        "no dot of the other side except ghosts: {dots:?}"
+        marks.iter().all(|m| matches!(m.owner, None | Some(0))),
+        "no mark of the other side except ghosts: {marks:?}"
     );
     let mut ui = Ui::new(UiConfig::default());
-    assert!(ui.set_minimap_image(minimap.image()));
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let frame = Rect::new(W as f32 - 296.0, H as f32 - 296.0, 280.0, 280.0);
     let geom_map = minimap.map_size();
-    let dot_color = |d: Dot| match d {
-        Dot::Owner(_) => sf_ui::Color(60, 200, 90, 255),
-        Dot::Ghost => {
-            let g = shipped_look().ghost_dot;
-            sf_ui::Color(g.0, g.1, g.2, 255)
+    let marks = marks.iter().map(|m| {
+        let [x, z] = sf_math::render_bridge::vec2_cells_to_metres(m.pos);
+        sf_ui::Mark {
+            at: (x, z),
+            kind: m.kind,
+            side: m.side,
+            color: match m.owner {
+                Some(_) => sf_ui::Color(60, 200, 90, 255),
+                None => look.marks.ghost,
+            },
         }
-    };
-    let units = dots.iter().map(|&(p, d)| {
-        let [x, z] = sf_math::render_bridge::vec2_cells_to_metres(p);
-        ((x, z), dot_color(d))
     });
-    ui.minimap(&minimap, "minimap", frame, None, units);
+    let show = sf_ui::MapShow {
+        fov: &[],
+        marks,
+        sweep: None,
+        compact: false,
+    };
+    ui.minimap_in(&mut minimap, look, "minimap", frame, frame, show);
     ui.end_frame();
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
     let with_map = r

@@ -903,6 +903,26 @@ fn the_hud_position_is_saved_and_an_old_file_loads_with_the_default() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// WP11.17m-3: "Reduce motion" is saved, is off by default, and a file from before it loads with it off.
+#[test]
+fn reduce_motion_is_saved_and_an_old_file_loads_with_it_off() {
+    let dir = scratch("reduce_motion");
+    let path = dir.join("settings.ron");
+    let s = Settings {
+        reduce_motion: true,
+        ..Settings::default()
+    };
+    save_to(&path, &s).unwrap();
+    let loaded = load_from(&path, &shipped());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(loaded.settings.reduce_motion);
+    std::fs::write(&path, "(window: Borderless, keys: {})").unwrap();
+    let loaded = load_from(&path, &shipped());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(!loaded.settings.reduce_motion);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A `hud_edges` of the wrong type makes the file unusable, as any other field that does not read: the
 /// defaults, and one warning that names the file and says it is replaced on the next change.
 #[test]

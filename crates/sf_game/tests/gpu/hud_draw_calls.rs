@@ -27,7 +27,7 @@ use sf_render::camera::DVec2;
 use sf_render::image::{self, Rgba8};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 use sf_sim::{Cell, Command, Kind, PlayerId, Tick, WorldConfig};
-use sf_ui::{Color, FOG, MinimapFog, Rect, UiInput, VISIBLE};
+use sf_ui::{Color, FOG, Rect, UiInput, VISIBLE};
 
 const W: u32 = 1280;
 const H: u32 = 720;
@@ -168,10 +168,6 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
     let mut menu = Menu::new(Settings::default(), Bindings::builtin());
     let _ = menu.open_pause();
     let (cw, ch) = map.size_in_cells();
-    let fog_look = MinimapFog {
-        shroud: [4, 8, 12],
-        fog_dim: 0.5,
-    };
 
     // One frame as the game makes it, `with_menu` or not; returns the picture.
     let mut frame = |hud: &mut Hud, r: &mut Renderer, step: u32, with_menu: bool| {
@@ -202,7 +198,7 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
         let states: Vec<u8> = (0..cw * ch)
             .map(|i| if (i + step) % 7 < 3 { FOG } else { VISIBLE })
             .collect();
-        hud.set_minimap_fog(r, &map, Some((&states, fog_look)));
+        hud.set_minimap_fog(Some(&states));
         hud.draw_to_image(r).expect("render")
     };
 
@@ -234,13 +230,15 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
     let atlas = hud.ui_atlas();
     let size = (atlas.width(), atlas.height());
     assert_eq!(size, (1024, 1024));
+    // The map stands a pixel inside its well.
+    let map_side = hud.layout().unwrap().minimap.unwrap().map.w as u64 - 2;
     for step in 2..202 {
         let _ = frame(&mut hud, &mut r, step, step % 2 == 0);
         assert_eq!(hud.ui_draw_calls(), 1, "frame {step}");
         assert_eq!(
             hud.ui_uploaded_texels(),
-            258 * 258,
-            "frame {step}: only the minimap's slot"
+            (map_side + 2) * (map_side + 2),
+            "frame {step}: only the minimap's picture"
         );
     }
     let atlas = hud.ui_atlas();

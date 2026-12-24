@@ -1873,7 +1873,7 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   * *Timing tests* no longer count ticks in a short wall-clock window: `a_speed_change_owes_no_ticks` uses a 4 s base (the old tick is 8 s away, the limit 6 s)
     and bounds a burst by three times the ticks that fit; `a_normal_match_ignores_speed_messages` waits for ticks and bounds them by 400 (Max is thousands a
     second); the held test waits for the first picture before it asserts that nothing runs.
-  * *Tunables.* The sizes of the strips (`strip_height`, `strip_gap`, `verdict_pad`) and the speed up to which the announcer speaks (`announcer_max_speed`) are in the
+  * *Tunables.* The sizes of the strips (in `hud.ron`, `notice`, since WP11.17m-2) and the speed up to which the announcer speaks (`announcer_max_speed`) is in the
     `replay` block of `menu_look.ron`, checked at load and pinned. **Kept in code as engine constants** (they follow the clock and the display, not a look):
     `MAX_PASS_BUDGET` 12 ms (one picture per pass at about the display rate; the thread hears a message between ticks), the picture delay of 3/5 of the period (the
     picture shows a moment three fifths of a tick back, so that it lies between two real ticks at the fast speeds), and the speed factors 2, 1, 1/2, 1/4, 1/8
