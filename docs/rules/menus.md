@@ -10,9 +10,10 @@ game runs), `sf_ui` (`Ui::set_input`, `Ui::block_rect`) and `sf_render` (`Style:
 `Renderer::set_present`). Data: `assets/config/menu_look.ron`, `assets/config/palette_colour_blind.ron`. Pictures:
 `docs/screenshots/wp11.5a/`. Rules in our own words (clean-room, B5); no Red Alert material or look (B11).
 
-**Look since WP11.17a** (`docs/rules/ui_theme.md`): the panels are canvas, the buttons steel plates with a mark per
-state, labels upper case and spaced, the colours of `menu_look.ron` retuned to the theme. No button moved, no hit
-rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
+**Look** (WP11.17a, since WP11.17n in the dark steel of the HUD; `docs/rules/ui_theme.md`): panels and buttons are plates of the
+theme with a mark per state, labels upper case and spaced, headings upper case, the colours of `menu_look.ron` those of the theme
+(`the_menu_colours_are_the_theme_s`). What is chosen is gold; the button that goes on (Start) is the light primary plate and
+Back a plain one; every row of a list has a band behind it. No screen has a style of its own.
 
 ## What the player gets
 
@@ -168,13 +169,14 @@ rows (`ten_maps_are_all_reachable_by_pages_at_any_height`, `ten_maps_fit_every_w
 **Known gap (expected, not drawn or measured):** like the load list, the screen cannot make the window higher than it is: at 800x480 and UI scale 2.0 the panel
 (title, level, one map, page row, footer) is expected to be higher than the window; the test allows that case as the other menus' tests do (scale 2.0 below 1080 px high) and checks only
 that nothing sticks out sideways and every map is still on a page. A size line that is wider than its cell is cut short with "..."; it does not run
-under the button.
+under the button. What a map says of itself and its button share the row half and half, so there is no empty middle between them
+(`the_columns_of_the_map_list_leave_no_empty_middle`).
 
 **All words and numbers** are the `skirmish` block of `menu_look.ron` (words, the row's label width and weights, the picture's
 size, minimum rows, marks, word, colours), checked when it parses (`check_skirmish`) and pinned by `the_setup_screen_block_is_pinned_and_checked`.
 The one engine constant in code: the folder name `skirmish` under assets.
 
-**Tests** (run, filtered `sf_game` lib: 314 passed; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
+**Tests** (run, filtered `sf_game` lib; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
 appears by its listing only; sort order; a broken listing or match is a row that cannot start, nine cases; empty folder; a broken props file; the picture of each shipped map is its own ground with its start places);
 `menu/tests.rs` (the screen's model, the default choice, a remembered map gone or broken, a broken row has no button, an empty list, Start only on the screen, Back and Esc, the level, ten maps by pages, the picture only where it fits);
 `menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, covering no ore cell on the five shipped maps, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
