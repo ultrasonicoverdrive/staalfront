@@ -1,5 +1,5 @@
 // WP10.1a test fixture, not a shipped mission: every part of the format once (docs/rules/mission.md).
-// It is read by crates/sf_data/tests/mission_files.rs; the triggers and teams are format only (WP10.2).
+// It is read by crates/sf_data/tests/mission_files.rs; sf_bridge compiles it to trigger rules in its tests.
 (
     name: "example",
     map: "m1",
@@ -49,6 +49,7 @@
                 Guard(ticks: 300),
                 AttackMove(zone: "hill"),
                 SetVariable(variable: "alarm", value: 1),
+                Wait(ticks: 40),
                 Loop(to: 0),
             ],
         ),
@@ -77,7 +78,7 @@
         (
             name: "give_up",
             lifetime: Once,
-            events: [AllDestroyed(player: 0), Built(player: 1, role: "light_tank"), PowerShortage(player: 1), Always],
+            events: [AllDestroyed(player: 0), Built(player: 1, role: "light_tank"), PowerShortage(player: 1), TeamDestroyed(team: "raid"), Always],
             actions: [Win(player: 1), Lose(player: 0)],
         ),
     ],
