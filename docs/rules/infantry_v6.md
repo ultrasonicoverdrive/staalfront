@@ -177,6 +177,10 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   default he keeps 12 in both. The teal overall of the technician is under 12 only on water, where he cannot go: in the sun in `low_dusk` (11.79), under the floor in five
   lights (11.42 at the worst). In a structure's shadow the floor is 8.90 for them too: the civilian has 11.16 on `bridge` and 9.13 on `bridge_photo` (`day`), the technician
   9.71 on `rock` and 9.16 on water (`clear_day`).
+  **One exception (WP11.18c4): the technician on the planks of a bridge (`bridge_tile`) in a structure's shadow**, 8.16 at the worst (`clear_day`, 7 of his 18 cases;
+  `day` 8.70), with a floor of its own of 8.0 (`TECHNICIAN_ON_DECK_IN_SHADE_DE`). He is a neutral man without a weapon, and it is so only where a building's shadow falls on
+  a bridge; in the sun and under the occlusion's floor he keeps 12 there. No deck colour within 8 units a channel that keeps the other limits lifts him to 8.90 without
+  turning visibly green. Every other man and every other ground keeps 8.90.
   No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
