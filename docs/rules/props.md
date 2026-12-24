@@ -191,7 +191,8 @@ its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`. Test
 
 **A new map** is an entry in `maps`: the map, the file, a seed, `symmetry`, the match files whose starting objects stay clear, `seeded` (per
 mille of the usual number of groups; 0 = none) and `by_hand`, a list of groups with a chosen place (`Wood`, `Copse`, `Field`, `Farm`), put
-down before the seeded ones. Symmetry is a property of the map in that entry, not of the tool: a campaign map says `None` and names its places.
+down before the seeded ones. Symmetry is a property of the map in that entry, not of the tool: `None`, `HalfTurn`, `MirrorNorthSouth` (the
+north half is the south half in a mirror) or `MirrorWestEast`. A campaign map says `None` and names its places.
 
 **Groups.** Woods with a dense heart broken by clearings and a loose, lumpy rim of mostly saplings (one kind of tree leads per wood); farms (two houses, a wall, a fence with openings, a few
 trees); fields near the farms with a hedge or fence and a gate on two opposite sides; hedges along roads and the line a road would follow
@@ -231,8 +232,21 @@ wall anything in, on any map, and a wood can still have a closed heart: a unit g
 radius. An empty build area would mean an empty first picture. So up to four copses of at most five small props stand in the corners of the yard:
 13 to 18 cells of about 380 within the build radius. Nothing can be built on them until they are shot or crushed.
 
-**Symmetry.** On a map with `HalfTurn` a prop is placed together with its half turn (cell and facing) or not at all; the tool refuses the word for a
-map whose terrain is not symmetric. m1 is not: both sides get the same rules, not the same picture.
+**Symmetry.** On a map with `HalfTurn` or a mirror a prop is placed together with its image (cells and facing) or not at all; the tool refuses
+the word for a map whose terrain does not have that symmetry. m1 has none: both sides get the same rules, not the same picture.
+
+* **Cells.** A footprint is not turned with the facing, so its image is the mirrored rectangle: the anchor (lowest x and y) of a `w x h`
+  footprint at (x, y) on a `W x H` map is (W-w-x, H-h-y) under `HalfTurn`, (x, H-h-y) under `MirrorNorthSouth` and (W-w-x, y) under
+  `MirrorWestEast`.
+* **Facing.** Facing 0 looks along +x and 64 along +y, which is south (`sf_math::Facing`). So the image of facing f is f + 128 under
+  `HalfTurn`, -f under `MirrorNorthSouth` and 128 - f under `MirrorWestEast` (all modulo 256). Only the direction is mirrored; a model that
+  is not mirror-shaped itself is turned, not mirrored.
+* **On the axis.** A prop whose image would lie on it is left out. On a mirrored map a field, or a seeded farm, whose image would lie
+  across it without being the same plot is left out too (a half turn keeps its old behaviour, so that m2 does not change). A ploughed
+  plot that is its own image is listed once.
+
+No map with props is mirrored yet: `tests/map_props.rs` runs both mirrors on small made-up maps and `MirrorNorthSouth` on the terrain of `m4`
+in memory (nothing is written).
 
 | Map | Props | Trees | Hedge, fence, wall | Houses | Rock | Cells taken |
 |---|---|---|---|---|---|---|
