@@ -528,14 +528,14 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   | scene pass, mean / p99 | 3.71 / 7.23 | 3.21 / 5.79 |
   | frame p99 | 14.1 (12.2 to 15.6) | 12.1 (11.1 to 13.7) |
 
-  A screen full of one ground (`gpu::ground_cost`, zoom 0.30, `day` / `clear_day`, scene pass, lowest of three alternating runs of seven rounds):
+  A screen full of one ground (`gpu::ground_cost`, zoom 0.30, `day` / `clear_day`, scene pass, lowest of three alternating runs of seven rounds; mud two):
 
   | ground | main | here |
   |---|---|---|
   | grass of `m1` | 1.90 / 2.13 | 1.86 / 2.10 |
   | grass | 1.61 / 1.86 | 1.63 / 1.89 |
   | soil | 1.71 / 1.91 | 1.73 / 1.94 |
-  | mud | @@MUDM@@ | @@MUDH@@ |
+  | mud | 1.69 / 1.89 | 1.72 / 1.93 |
   | road | 1.82 / 2.00 | 2.00 / 2.19 |
   | rock | 1.64 / 1.85 | 1.90 / 2.11 |
   | ore | 1.47 / 1.71 | 1.62 / 1.80 |
