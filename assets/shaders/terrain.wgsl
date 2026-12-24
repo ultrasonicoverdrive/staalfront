@@ -132,6 +132,12 @@ struct TerrainParams {
     // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
     // pixel) where that starts and 1 / the footprints it takes.
     ore_far: vec4<f32>,
+    // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
+    // of the warm end (w: its share).
+    splat_cool: vec4<f32>,
+    splat_warm: vec4<f32>,
+    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    splat_fray: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -432,6 +438,28 @@ fn eval_splat(
 
     let detail_fade = splat_detail_fade(world);
 
+    // Torn borders: a layer that weighs about half gains or loses by the noise. The bare layers (earth, mud, stones)
+    // go one way and dry grass the other half as far; green grass is what is left.
+    let mixed = 1.0 - max(max(max(w5[0], w5[1]), max(w5[2], w5[3])), w5[4]);
+    if (params.splat_fray.z > 0.0 && mixed > 0.0 && detail_fade < 1.0) {
+        let ragged = 0.55 * value_noise(world_xz * params.splat_fray.x + vec2<f32>(5.0, 19.0))
+            + 0.45 * value_noise(world_xz * params.splat_fray.y + vec2<f32>(23.7, 11.3)) - 0.5;
+        let push = params.splat_fray.z * ragged * (1.0 - detail_fade);
+        var sum = 0.0;
+        for (var i = 0; i < 5; i = i + 1) {
+            let way = select(select(1.0, -0.5, i == 1), 0.0, i == 0);
+            w5[i] = clamp(w5[i] + push * way * w5[i] * (1.0 - w5[i]), 0.0, 1.0);
+            if (i > 0) {
+                sum = sum + w5[i];
+            }
+        }
+        let over = max(sum, 1.0);
+        for (var i = 1; i < 5; i = i + 1) {
+            w5[i] = w5[i] / over;
+        }
+        w5[0] = max(1.0 - sum, 0.0);
+    }
+
     var far_alb = vec3<f32>(0.0);
     var fh = 0.0;
     for (var i = 0; i < 5; i = i + 1) {
@@ -534,8 +562,14 @@ fn eval_splat(
     }
 
     if (params.splat_vary_amount > 0.0) {
-        let v = value_noise(world_xz * params.splat_vary_freq) * 2.0 - 1.0;
-        det_alb = det_alb * (1.0 + params.splat_vary_amount * v);
+        let v = mix(
+            value_noise(world_xz * params.splat_vary_freq),
+            value_noise(world_xz * params.splat_cool.w + vec2<f32>(41.0, 3.0)),
+            params.splat_warm.w,
+        );
+        let field = mix(params.splat_cool.rgb, params.splat_warm.rgb, v)
+            * (1.0 + params.splat_vary_amount * (v * 2.0 - 1.0));
+        det_alb = det_alb * field;
     }
 
     out.albedo = mix(det_alb, far_alb, detail_fade);
