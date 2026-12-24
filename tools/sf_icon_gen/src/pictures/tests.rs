@@ -718,6 +718,33 @@ fn a_portrait_of_a_vehicle_or_a_structure_fills_its_frame() {
     assert!(cut * 2 > structures + others, "{seen:?}");
 }
 
+/// A model that is turned shows the camera of the portraits what one that far round it towards +Z would see: a quarter
+/// turn brings what lay at +Z to +X. All of its parts turn.
+#[test]
+fn a_turned_model_shows_its_other_side() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let path = path.join("set_v6/meridian_radar.glb");
+    let model =
+        sf_render::glb::load_glb_file(&path, &sf_render::glb::AxisConvention::ENGINE).unwrap();
+    // The highest corner is that of the mast, off the middle on both axes.
+    let top = |m: &LoadedModel| {
+        let at = |(i, w): (usize, Mat4)| {
+            let mesh = m.levels[0].parts[i].mesh.clone();
+            let own = mesh.vertices.iter().map(|v| Vec3::from_array(v.position));
+            own.map(|p| w.transform_point3(p)).collect::<Vec<_>>()
+        };
+        let all = rest_parts(m).into_iter().flat_map(at);
+        all.max_by(|a, b| a.y.total_cmp(&b.y)).unwrap()
+    };
+    let was = top(&model);
+    assert!(was.x.abs() > 1.0 && was.z.abs() > 1.0, "{was}");
+    let now = top(&turned(model, 90));
+    assert!(
+        now.distance(Vec3::new(was.z, was.y, -was.x)) < 1e-3,
+        "{was} {now}"
+    );
+}
+
 /// The engine's shadow map lies over the whole of every model as [`draw`] shows it, so that no part of one is without
 /// its shadow; the cards have none.
 #[test]

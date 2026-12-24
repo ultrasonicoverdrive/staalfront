@@ -3591,7 +3591,8 @@ mod tests {
                     let inside = |r: &Rect| slot.contains(r.center().0, r.center().1);
                     assert_eq!(of(&material().button).filter(inside).count(), 6, "{what}");
                     let cards = of(&material().tile).filter(inside).count();
-                    assert!(cards >= n.min(2), "{what}: {cards} cards");
+                    // Of three kinds on the narrowest plate one card and what stands for the rest.
+                    assert!(cards >= [1, 2, 1][n - 1], "{what}: {cards} cards");
                     continue;
                 };
                 here += 1;

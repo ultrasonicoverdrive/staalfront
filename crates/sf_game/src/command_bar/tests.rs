@@ -13,9 +13,9 @@ fn bar(world: &SimSnapshot, sel: &Selection, kinds: usize) -> Option<CommandBar>
 
 /// The scene with the rules under which a barracks is a factory.
 fn with_factories() -> Scene {
-    use crate::playfield::{with_buildings, with_production};
+    use crate::playfield::{with_buildings, with_production, with_repair};
     let Scene { world, defs } = Scene::new();
-    let world = with_production(with_buildings(world, &defs), &defs);
+    let world = with_repair(with_production(with_buildings(world, &defs), &defs));
     Scene { world, defs }
 }
 
