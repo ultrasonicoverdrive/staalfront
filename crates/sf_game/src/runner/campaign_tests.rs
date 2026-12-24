@@ -1,7 +1,8 @@
 //! The campaign through the real runner (WP12.8-6, docs/rules/menus.md "The campaign"). Runners are built as in
 //! `save_tests.rs` (no window, the sim stepped by hand); the frame's own calls (`poll_mission_end`, the mission's
-//! notes) are made by hand. The missions are test missions: short ones written here, and `trigger_hold` of the
-//! repository where a save must follow its file under the assets.
+//! notes) are made by hand. Most missions are test missions: short ones written here, and `trigger_hold` of the
+//! repository where a save must follow its file under the assets. The shipped F1-M01 is started from the list as it
+//! is, and won with test triggers in front of its own. (Its patrol, saved and replayed: `trigger_tests.rs`.)
 
 use std::path::Path;
 
@@ -216,8 +217,9 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_eq!(r.mission_end, EndStage::Playing);
 }
 
-/// The first mission won: its file with one trigger in front that gives the base and removes the camp, so the real
-/// mission's own triggers end it. The result says the mission's own last words, and Continue opens the list.
+/// The first mission won: its file with triggers in front that give the base, take the patrol and the later group for
+/// beaten and remove the camp (sixteen; one trigger takes sixteen actions), so the real mission's own triggers end
+/// it. The result says the mission's own last words, and Continue opens the list.
 #[test]
 fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
     let dir = scratch("campaign_m01_won");
@@ -227,13 +229,18 @@ fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
     let text = std::fs::read_to_string(real).unwrap();
     let head = "    triggers: [\n";
     assert_eq!(text.matches(head).count(), 1);
-    let camp: String = (1..=7)
+    let camp: String = (2..=16)
         .map(|n| format!("Destroy(object: \"camp_{n}\"), "))
         .collect();
     let short = format!(
         "{head}(name: \"test_short\", lifetime: Once, events: [Time(ticks: 20)], actions: [\
          SetVariable(variable: \"has_power\", value: 1), \
-         SetVariable(variable: \"has_barracks\", value: 1), {camp}]),\n"
+         SetVariable(variable: \"has_barracks\", value: 1), \
+         SetVariable(variable: \"patrol_down\", value: 1), \
+         SetVariable(variable: \"raids_begun\", value: 1), \
+         SetVariable(variable: \"raid_down\", value: 1), \
+         Destroy(object: \"camp_1\")]),\n\
+         (name: \"test_camp\", lifetime: Once, events: [Time(ticks: 20)], actions: [{camp}]),\n"
     );
     let path = dir.join("m01.ron");
     std::fs::write(&path, text.replace(head, &short)).unwrap();
@@ -254,7 +261,7 @@ fn the_win_of_the_first_mission_is_kept_and_says_its_own_last_words() {
     let lines = says(&shown);
     assert_eq!(lines[0], "Ashes at First Light");
     assert!(lines[1].starts_with("MIRA: Junction clear."), "{lines:?}");
-    assert_eq!(lines[3..], ["Own losses: 0", "Enemy losses: 7"]);
+    assert_eq!(lines[3..], ["Own losses: 0", "Enemy losses: 16"]);
     click(&mut r, Item::NextMission);
     assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
     assert_eq!(
