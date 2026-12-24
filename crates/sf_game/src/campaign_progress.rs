@@ -339,13 +339,13 @@ mod tests {
                 &b"(format: 1, done: {\"f1\": ["[..],
                 Trouble::Broken,
             ),
-            ("no_number", b"(done: {})", Trouble::Broken),
-            ("zero", b"(format: 0, done: {})", Trouble::Broken),
-            ("not_text", b"\xff\xfe\x00", Trouble::Broken),
-            ("empty", b"", Trouble::Broken),
+            ("no_number", &b"(done: {})"[..], Trouble::Broken),
+            ("zero", &b"(format: 0, done: {})"[..], Trouble::Broken),
+            ("not_text", &b"\xff\xfe\x00"[..], Trouble::Broken),
+            ("empty", &b""[..], Trouble::Broken),
             (
                 "newer",
-                b"(format: 2, done: [\"another shape\"], stars: 3)",
+                &b"(format: 2, done: [\"another shape\"], stars: 3)"[..],
                 Trouble::Newer,
             ),
         ] {

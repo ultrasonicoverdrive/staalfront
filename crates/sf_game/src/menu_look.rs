@@ -831,7 +831,7 @@ impl MenuLook {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         });
-        if !plain || k.file == "settings.ron" {
+        if !plain || k.file == crate::settings::FILE_NAME {
             return Err("campaign.file must be a plain name.ron, not the settings file".into());
         }
         if k.label_px == 0 || k.place_weight == 0 || k.state_weight == 0 || k.choose_weight == 0 {
