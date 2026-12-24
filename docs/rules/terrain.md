@@ -508,6 +508,8 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   grounds share one path of the shader; it is still under grass there (1.75 -> 1.63).
 * **Cost of the ground in use (WP11.18c2)**, same test and card, zoom 0.30, `day` / `clear_day`, scene pass, lowest of seven rounds, before -> here: ore 1.67 -> 1.46 / 1.83 -> 1.71 ms (the grass under the heart of a patch is not worked
   out; it was 1.29 before WP11.18c3), road 1.74 -> 1.82 / 1.90 -> 1.99, rock 1.61 -> 1.63 / 1.78 -> 1.84, grass 1.55 -> 1.61 / 1.79 -> 1.86, soil 1.66 -> 1.70 / 1.86 -> 1.91, grass of `m1` 1.77 -> 1.90 / 1.99 -> 2.13. At zoom 0.12 road +0.12 to 0.13, rock +0.08 to 0.11.
+  In the fight bench it is dearer than the full screens say: GPU p99 7.9 -> 8.9 ms, scene pass mean 3.2 -> 3.7 (three alternating runs; the frame p99 did not rise). Every new piece of the shader costs there, also where
+  it does not run: without the seams, the lanes and the wet and muddy places it was 8.05. Branches round the noises gave nothing; the noises of the seams and the lanes replaced by a value that is read anyway gave back 0.4 to 0.6, so baking them is the next saving.
 * **Trodden soil (WP11.18c3)** took the place of the plates of cracked earth: clods, crumbs, a few stones and boot marks, no lines. Same mean, so
   no body margin moved. Its light is evened out per metre in the generator, because the layers of the family are laid without another offset and a dark
   metre would come back every 4 m (`no_tile_sized_blotch`).
