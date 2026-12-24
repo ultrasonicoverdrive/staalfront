@@ -1354,6 +1354,10 @@ mod photo_tests {
                 "ore_dust: vec4<f32>,",
                 "ore_f0: vec4<f32>,",
                 "ore_far: vec4<f32>,",
+                "splat_cool: vec4<f32>,",
+                "splat_warm: vec4<f32>,",
+                "splat_fray: vec4<f32>,",
+                "splat_mud_sheen: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

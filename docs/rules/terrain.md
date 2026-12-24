@@ -433,8 +433,8 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   is not within 6**: its patches move a window by 12 to 16.7 dE, held to 18 (`the_terrain_types_tell_each_other_apart`).
 * **The far mean stops more brown.** The mean of the generated map is just over 40 RGB from the minimap colour of empty ore; a larger
   share of earth goes under it.
-* **Empty ore** has redder dust: `dust_tint` (1.24, 0.90, 0.70), `dust_amount` 0.45. In a structure's shadow 60 body cases and one close share
-  on `ore0_tile` became 37 and none. An empty field may now be dE 7 from the cracked earth (4 before). (1.28, 0.90, 0.76) at 0.60, the plan's
+* **Empty ore** has redder dust: `dust_tint` (1.24, 0.90, 0.73), `dust_amount` 0.45. In a structure's shadow 60 body cases and one close share
+  on `ore0_tile` became 39 and none. The field stays within dE 4 of the cracked earth. (1.28, 0.90, 0.76) at 0.60, the plan's
   end, takes the vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`.
 
 ## Grass tufts (WP11.11j2, WP11.11j2b)

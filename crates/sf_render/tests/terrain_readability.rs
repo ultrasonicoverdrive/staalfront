@@ -1452,15 +1452,15 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
     // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
     // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65), `low_dusk` 17 -> 20 (11.40). No line of a ground the game draws by default moved.
-    // Re-pinned in WP11.18c1, only on the empty ore field: redder dust (`dust_tint` (1.19, 0.92, 0.84) to (1.24, 0.90, 0.70))
-    // takes it from the drab men: 60 body cases and 1 close share to 37 and none (neutral 12 -> 6, day 9 -> 8, overcast 5 -> 4,
-    // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 4). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
+    // Re-pinned in WP11.18c1, only on the empty ore field: redder dust (`dust_tint` (1.19, 0.92, 0.84) to (1.24, 0.90, 0.73))
+    // takes it from the drab men: 60 body cases and 1 close share to 39 and none (neutral 12 -> 7, day 9 -> 8, overcast 5 -> 4,
+    // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
         // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
-        ("neutral", "body mean on ore0_tile", 6),
+        ("neutral", "body mean on ore0_tile", 7),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 8),
         ("day", "body mean on grass_photo", 9),
@@ -1528,7 +1528,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // Under the muted grass the engineer comes just below the limit in the shade (11.90); in the sun every body keeps 14.0.
         ("grey_day", "body mean on grass", 1),
         ("grey_day", "body mean on grass_photo", 1),
-        ("grey_day", "body mean on ore0_tile", 4),
+        ("grey_day", "body mean on ore0_tile", 5),
     ];
     let look = LightLook::embedded();
     let mut found = Vec::new();

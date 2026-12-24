@@ -120,7 +120,7 @@ fn the_shipped_levels_are_pinned() {
             far_relief: 1.0,
             far_from_lod: 1.4,
             far_until_lod: 2.0,
-            dust_tint: [1.24, 0.90, 0.70],
+            dust_tint: [1.24, 0.90, 0.73],
             dust_amount: 0.45,
             specular: [0.06, 0.042, 0.026],
         }
@@ -265,7 +265,7 @@ fn the_stones_are_the_ore_colour_and_no_light() {
 }
 
 /// An empty field is the cracked earth round it with a little ore dust, so a worked-out field does not end in an edge:
-/// its mean is within dE 7 (4 until WP11.18c1 made the dust redder) of the `far_mean` of the layer `earth_cracked` (sRGB, CIE76).
+/// its mean is within dE 4 of the `far_mean` of the layer `earth_cracked` (sRGB, CIE76).
 #[test]
 fn empty_ore_is_close_to_cracked_earth() {
     let earth = SPLAT.layers[2].far_mean_srgb;
@@ -276,7 +276,7 @@ fn empty_ore_is_close_to_cracked_earth() {
     let d = lab_distance(level_means()[0], earth.map(f32::from));
     println!("empty ore against the cracked earth: dE {d:.2}");
     assert!(
-        d <= 7.0,
+        d <= 4.0,
         "an empty field is dE {d:.1} from the cracked earth"
     );
 }
