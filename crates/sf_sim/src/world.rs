@@ -204,6 +204,8 @@ pub enum ConfigError {
     TriggerVerdictNoMatch,
     /// A `Win` or `Lose` action names a player that does not take part in the match (WP10.2d).
     TriggerVerdictPlayer(PlayerId),
+    /// A member of the team with this index is not a mobile unit of the unit table (WP12.8-2).
+    TriggerTeam(usize),
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -222,6 +224,12 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let ConfigError::Props(e) = self {
             return write!(f, "the props were refused: {e}");
+        }
+        if let ConfigError::TriggerTeam(team) = self {
+            return write!(
+                f,
+                "team {team} of the trigger rules has a member that is not a mobile unit of the unit table"
+            );
         }
         if let ConfigError::TriggerVerdictPlayer(p) = self {
             return write!(
@@ -314,7 +322,7 @@ impl fmt::Display for ConfigError {
                 "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
             }
             // Written with the player above.
-            ConfigError::TriggerVerdictPlayer(_) => "",
+            ConfigError::TriggerVerdictPlayer(_) | ConfigError::TriggerTeam(_) => "",
             // Written with the reason above.
             ConfigError::Props(_) => "",
             ConfigError::Harvest => {
@@ -536,6 +544,14 @@ impl World {
         // The vision rules froze the sight of each table position (WP8.1).
         if self.vision.is_some() {
             return Err(ConfigError::Vision);
+        }
+        // The kinds of the team members were checked against the table the world had (WP12.8-2).
+        if self
+            .triggers
+            .as_deref()
+            .is_some_and(|t| !t.rules.teams().is_empty())
+        {
+            return Err(ConfigError::Triggers);
         }
         self.units = units;
         self.crowd
