@@ -211,7 +211,8 @@ fn every_painted_role_walks_at_its_own_speed() {
     let book = new_book(Some(&roster), 0.05);
     for role in ["rifleman", "rocket_trooper", "engineer", "scout"] {
         let kind = defs.kind_of(role).expect("the role exists");
-        let unit = *defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+        let units = defs.sim_units();
+        let unit = units.iter().find(|u| u.kind == kind).unwrap();
         let speed = sf_math::render_bridge::cells_to_metres(unit.speed_per_tick) / 0.05;
         for faction in FACTIONS {
             let shape = roster
@@ -228,6 +229,7 @@ fn every_painted_role_walks_at_its_own_speed() {
 #[test]
 fn the_book_gives_each_man_his_tone() {
     use sf_game::anim_book::new_book;
+    use sf_render::AnimSource;
     let look = AnimLook::embedded();
     let defs = UnitDefs::embedded();
     let (roster, mut instancer) = scene(&defs);
