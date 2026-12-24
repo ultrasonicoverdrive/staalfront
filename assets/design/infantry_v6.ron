@@ -31,14 +31,14 @@
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
         "meridian": {
-            "cloth": (182, 174, 138), "trousers": (174, 180, 140), "web": (232, 216, 174), "pack": (158, 128, 82),
-            "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
-            "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
+            "cloth": (168, 157, 138), "trousers": (128, 118, 102), "web": (226, 210, 168), "pack": (141, 108, 88),
+            "roll": (198, 190, 156), "helmet": (126, 136, 90), "boots": (104, 76, 54), "leather": (120, 80, 52),
+            "skin": (214, 162, 127), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
             "tube": (138, 132, 92), "bore": (30, 28, 26), "warhead": (92, 98, 66), "steel": (150, 150, 146),
-            "cable": (206, 180, 128), "tin": (196, 184, 148), "hat": (168, 152, 104), "scarf": (232, 216, 174),
+            "cable": (202, 178, 142), "tin": (188, 174, 156), "hat": (153, 130, 106), "scarf": (222, 208, 170),
         },
         "veyran": {
-            "cloth": (146, 158, 174), "trousers": (108, 116, 130), "web": (66, 58, 54), "pack": (116, 104, 92),
+            "cloth": (139, 142, 166), "trousers": (100, 103, 122), "web": (66, 58, 54), "pack": (117, 102, 93),
             "roll": (130, 126, 120), "helmet": (84, 92, 108), "boots": (52, 48, 50), "leather": (82, 64, 54),
             "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (232, 226, 212),
             "tube": (74, 80, 84), "bore": (26, 26, 28), "warhead": (120, 116, 104), "steel": (142, 146, 150),
@@ -448,10 +448,10 @@
             (mat: "skin", j: "head", d: (105, 14, 44), r: (60, 8, 30), gain: 330, soft: 700, both: true),
             // An eye: its socket, the white, the dark of it.
             (mat: "skin", j: "head", d: (105, -10, 42), r: (60, 18, 30), gain: 780, soft: 400, both: true),
-            (mat: "skin", j: "head", d: (105, -11, 43), r: (60, 9, 19), gain: 1550, soft: 750, both: true),
+            (mat: "skin", j: "head", d: (105, -11, 43), r: (60, 9, 19), gain: 1300, soft: 750, both: true),
             (mat: "skin", j: "head", d: (105, -11, 41), r: (60, 10, 8), gain: 160, soft: 700, both: true),
             // The nose: light down its ridge, dark under it.
-            (mat: "skin", j: "head", d: (134, -20, 0), r: (18, 44, 9), gain: 1160, soft: 300),
+            (mat: "skin", j: "head", d: (134, -20, 0), r: (18, 44, 9), gain: 1090, soft: 300),
             (mat: "skin", j: "head", d: (112, -56, 0), r: (50, 9, 28), gain: 640, soft: 300),
             (mat: "skin", j: "head", d: (95, -44, 58), r: (50, 24, 24), gain: 1100, soft: 200, both: true),
             // The mouth: the line, the light on the lower lip.
@@ -468,7 +468,7 @@
             (mat: "cloth", j: "chest", d: (140, 30, 90), r: (70, 7, 60), gain: 600, soft: 500, both: true),
             (mat: "cloth", j: "neck", d: (0, 0, 0), r: (130, 26, 130), gain: 760, soft: 200),
             // The belt: its buckle.
-            (mat: "web", j: "waist", d: (130, 0, 0), r: (50, 34, 28), gain: 1350, soft: 700),
+            (mat: "web", j: "waist", d: (130, 0, 0), r: (50, 34, 28), gain: 1150, soft: 700),
             // The trousers: worn knees, the seam down the side, the pocket on the thigh.
             (mat: "trousers", j: "knee_l", d: (80, 10, 0), r: (60, 70, 60), gain: 1140, soft: 100),
             (mat: "trousers", j: "knee_r", d: (80, 10, 0), r: (60, 70, 60), gain: 1140, soft: 100),

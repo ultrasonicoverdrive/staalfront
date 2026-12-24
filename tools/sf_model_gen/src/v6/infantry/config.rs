@@ -299,6 +299,15 @@ impl Config {
             if c.parts[..i].iter().any(|o| o.name == p.name) {
                 return Err(format!("parts: `{}` twice", p.name));
             }
+            // A part nobody wears would never be checked.
+            if let Some(k) = &p.only
+                && !c.figures.iter().any(|f| f.kit == *k)
+            {
+                return Err(format!(
+                    "parts.{}.only: no figure has the kit `{k}`",
+                    p.name
+                ));
+            }
             if !p.group.is_empty() && !c.roles.values().any(|r| r.wears.contains(&p.group)) {
                 return Err(format!(
                     "parts.{}.group: no role wears `{}`",
@@ -312,7 +321,7 @@ impl Config {
         for f in &c.figures {
             let own = c.resolved(f)?;
             for p in &own.parts {
-                own.check_part(p, &c)
+                own.check_part(p)
                     .map_err(|e| format!("parts.{}.{e} (on {})", p.name, f.stem))?;
             }
         }
@@ -321,6 +330,9 @@ impl Config {
 
     fn check_roles(&self) -> Result<(), String> {
         for (name, r) in &self.roles {
+            if !self.figures.iter().any(|f| f.role == *name) {
+                return Err(format!("roles.{name}: no figure has it"));
+            }
             for g in &r.wears {
                 if !self.parts.iter().any(|p| p.group == *g) {
                     return Err(format!("roles.{name}.wears: no part is of `{g}`"));
@@ -542,14 +554,9 @@ impl Config {
         pt.team.check()
     }
 
-    fn check_part(&self, p: &Part, all: &Config) -> Result<(), String> {
+    fn check_part(&self, p: &Part) -> Result<(), String> {
         if !NODES.contains(&p.node.as_str()) {
             return Err(format!("node: `{}` is no node of a figure", p.node));
-        }
-        if let Some(k) = &p.only
-            && !all.figures.iter().any(|f| f.kit == *k)
-        {
-            return Err(format!("only: no figure has the kit `{k}`"));
         }
         for (lod, s) in [p.sides.0, p.sides.1, p.sides.2].into_iter().enumerate() {
             if s != 0 && !(3..=24).contains(&s) {

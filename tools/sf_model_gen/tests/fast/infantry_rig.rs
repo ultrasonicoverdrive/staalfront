@@ -1,4 +1,4 @@
-//! WP11.13c: the skeleton, the weights and the clips of the riflemen of set v6 (`src/v6/infantry/{rig,clips}.rs`,
+//! WP11.13c: the skeleton, the weights and the clips of the soldiers of set v6 (`src/v6/infantry/{rig,clips}.rs`,
 //! `assets/design/infantry_clips_v6.ron`, `docs/rules/infantry_v6.md`). What the engine plays is judged on what the engine
 //! makes of the files: the written bytes go through its loader, which bakes the clips, and the tests move the vertices
 //! with its own `skin_point`. The rest pose and the image are those of the figure without a skeleton. CPU only.
@@ -9,23 +9,25 @@ use std::sync::LazyLock;
 use sf_model_gen::kit::{Lod, Mat, P, PLAIN, Tri};
 use sf_model_gen::paint::charts::{Atlas, FlatLevel};
 use sf_model_gen::paint::out::{Skin, glb_bytes_skinned};
-use sf_model_gen::v6::infantry::clips::{CLIPS_RON, Clips, FPS, LIMBS, NAMES};
+use sf_model_gen::v6::infantry::clips::{CLIPS_RON, Clips, FPS, LIMBS, Moves, NAMES};
 use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
 use sf_model_gen::v6::infantry::rig::{BONES, Skeleton, bone, corners, hang, influence, skeleton};
 use sf_model_gen::v6::infantry::{loft, model, paint_static, ring_corners};
 use sf_render::glam::Vec3;
 use sf_render::glb::{AxisConvention, LoadedModel, bounds_of, load_glb};
 use sf_render::mesh::MeshData;
-use sf_render::skin::{AnimInstance, BAKE_FPS, BakedAnimation, SkinVertex, skin_point};
+use sf_render::skin::{
+    AnimInstance, BAKE_FPS, BakedAnimation, BakedClip, SkinVertex, skin_point,
+};
 
-use crate::infantry::{MADE, nearest};
+use crate::infantry::{MADE, men, nearest};
 
 const IDLE: usize = 0;
 const WALK: usize = 1;
 const FIRE: usize = 2;
 const DIE: usize = 3;
 
-/// Both files as the engine loads them.
+/// The files as the engine loads them, in the order of [`men`].
 static LOADED: LazyLock<Vec<LoadedModel>> = LazyLock::new(|| {
     MADE.iter()
         .map(|(name, bytes)| load_glb(bytes, &AxisConvention::ENGINE).expect(name))
@@ -48,22 +50,63 @@ fn baked(m: &LoadedModel) -> &BakedAnimation {
     skin(m, 0).animation.as_deref().expect("clips")
 }
 
+/// The clips a man has, as numbers of [`NAMES`]: all of them, but one without a weapon does not fire.
+fn clips_of(b: &BakedAnimation) -> Vec<usize> {
+    let has = |n: &str| b.clips.iter().any(|c| c.name == n);
+    (0..NAMES.len()).filter(|i| has(NAMES[*i])).collect()
+}
+
+/// A clip of [`NAMES`] in the bake.
+fn clip_at(b: &BakedAnimation, clip: usize) -> &BakedClip {
+    let mut found = b.clips.iter().filter(|c| c.name == NAMES[clip]);
+    found.next().expect(NAMES[clip])
+}
+
+/// A man, the file as his role needs it, his skeleton and clips, and what the engine loaded of him.
+struct Man {
+    f: Figure,
+    c: Config,
+    s: Skeleton,
+    moves: Moves,
+    m: &'static LoadedModel,
+}
+
+fn squad() -> Vec<Man> {
+    let clips = Clips::shipped();
+    let own = |((f, c), m): ((Figure, Config), &'static LoadedModel)| Man {
+        s: skeleton(&c),
+        moves: clips.of(&c.roles[&f.role].hold).expect("a hold"),
+        f,
+        c,
+        m,
+    };
+    men().into_iter().zip(LOADED.iter()).map(own).collect()
+}
+
+/// Every man with every clip he has.
+fn each_clip(squad: &[Man]) -> impl Iterator<Item = (&Man, usize)> {
+    squad.iter().flat_map(|man| {
+        clips_of(baked(man.m))
+            .into_iter()
+            .map(move |clip| (man, clip))
+    })
+}
+
 /// The baked frame `i` of a clip.
 fn row(b: &BakedAnimation, clip: usize, i: u32) -> AnimInstance {
-    let c = &b.clips[clip];
-    assert_eq!(c.name, NAMES[clip]);
+    let c = clip_at(b, clip);
     assert!(i <= c.frames);
     AnimInstance {
         start: c.start,
         frames: c.frames,
         pos: i as f32,
-        _pad: 0,
+        tone: 0.0,
     }
 }
 
 /// Where a point of the stance fixed to a bone is in a frame, metres.
 fn carried(b: &BakedAnimation, clip: usize, i: u32, on: &str, p: P) -> Vec3 {
-    let at = b.clips[clip].start + i;
+    let at = clip_at(b, clip).start + i;
     b.joint_matrix(at, bone(on) as u32)
         .transform_point3(Vec3::from(p.map(|v| v as f32 / 1000.0)))
 }
@@ -77,15 +120,15 @@ fn posed(mesh: &MeshData, at: AnimInstance) -> Vec<Vec3> {
         .collect()
 }
 
-fn shipped() -> (Config, Clips, Skeleton) {
+fn shipped() -> (Config, Skeleton) {
     let c = Config::shipped();
     let s = skeleton(&c);
-    (c, Clips::shipped(), s)
+    (c, s)
 }
 
 #[test]
 fn the_skeleton_is_these_joints() {
-    let (c, _, s) = shipped();
+    let (c, s) = shipped();
     let found: Vec<(&str, &str, &str)> = c
         .bones
         .iter()
@@ -126,11 +169,14 @@ fn the_skeleton_is_these_joints() {
 
 #[test]
 fn every_vertex_has_at_most_two_joints_and_weights_that_sum_to_one() {
-    let (c, ..) = shipped();
+    let men = men();
     let mut shared = 0;
-    for p in &c.parts {
+    for (c, p) in men
+        .iter()
+        .flat_map(|(_, c)| c.parts.iter().map(move |p| (c, p)))
+    {
         for lod in 0..3 {
-            for (at, (_, weights)) in corners(&c, p, Lod(lod)).expect("checked") {
+            for (at, (_, weights)) in corners(c, p, Lod(lod)).expect("checked") {
                 let sum: f32 = weights.iter().sum();
                 assert!((sum - 1.0).abs() < 1e-6, "{} {at:?}: {sum}", p.name);
                 shared += usize::from(weights.iter().filter(|w| **w > 0.0).count() == 2);
@@ -154,9 +200,6 @@ fn every_vertex_has_at_most_two_joints_and_weights_that_sum_to_one() {
 /// then agree with one of them.
 #[test]
 fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
-    let (c, ..) = shipped();
-    let mut figures: Vec<&Figure> = c.figures.iter().collect();
-    figures.sort_by(|a, b| a.stem.cmp(&b.stem));
     let per_joint = |pairs: &mut dyn Iterator<Item = (u8, f32)>| {
         let mut out = [0.0f32; BONES.len()];
         for (j, w) in pairs {
@@ -164,15 +207,13 @@ fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
         }
         out
     };
-    for (m, f) in LOADED.iter().zip(figures) {
+    for Man { c, m, .. } in squad() {
         for lod in 0..3u8 {
             let mut want = std::collections::BTreeMap::<P, Vec<[f32; BONES.len()]>>::new();
             for p in &c.parts {
-                if p.only.as_ref().is_none_or(|k| *k == f.kit) {
-                    for (at, (j, w)) in corners(&c, p, Lod(lod)).expect("checked") {
-                        let one = per_joint(&mut j.into_iter().zip(w));
-                        want.entry(at).or_default().push(one);
-                    }
+                for (at, (j, w)) in corners(&c, p, Lod(lod)).expect("checked") {
+                    let one = per_joint(&mut j.into_iter().zip(w));
+                    want.entry(at).or_default().push(one);
                 }
             }
             let mesh = skin(m, usize::from(lod));
@@ -202,7 +243,7 @@ fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
 /// part share one (the wrong weights would go unseen).
 #[test]
 fn a_corner_that_cannot_be_told_is_refused() {
-    let (c, ..) = shipped();
+    let (c, _) = shipped();
     let part = |name: &str| c.parts.iter().find(|p| p.name == name).expect(name);
     let of = corners(&c, part("leg_l"), Lod(1)).expect("checked");
     assert!(hang(&of, &loft(&c, part("leg_l"), Lod(1))).is_ok());
@@ -218,7 +259,7 @@ fn a_corner_that_cannot_be_told_is_refused() {
             format!("(j: \"waist\", d: ({x}, {y}, 0), r: (50, 50), lod: 0, mat: \"leather\"),")
         };
         let part = format!(
-            "(name: \"canteen\", node: \"torso\", bones: [\"pelvis\"], sides: (4, 0, 0), up: (0, 0, 1), rings: [{}{}{}]),\n",
+            "(name: \"canteen\", node: \"torso\", group: \"webbing\", bones: [\"pelvis\"], sides: (4, 0, 0), up: (0, 0, 1), rings: [{}{}{}]),\n",
             ring(0, 0),
             ring(0, up),
             ring(200, up)
@@ -264,10 +305,11 @@ fn no_open_end_shows_in_any_clip() {
     for m in LOADED.iter() {
         for lod in 0..3 {
             let mesh = skin(m, lod);
-            for (clip, name) in NAMES.iter().enumerate() {
+            for clip in clips_of(baked(m)) {
+                let name = NAMES[clip];
                 let mut worst = (0.0f64, 0);
                 for i in
-                    (0..=baked(m).clips[clip].frames).step_by(if clip == IDLE { 15 } else { 3 })
+                    (0..=clip_at(baked(m), clip).frames).step_by(if clip == IDLE { 15 } else { 3 })
                 {
                     let at = posed(mesh, row(baked(m), clip, i));
                     let tris: Vec<Tri> = mesh
@@ -315,18 +357,18 @@ fn no_open_end_shows_in_any_clip() {
 
 #[test]
 fn a_ring_at_a_joint_is_shared_and_one_inside_a_bone_is_rigid() {
-    let (c, _, s) = shipped();
+    let (c, s) = shipped();
     let part = |name: &str| c.parts.iter().find(|p| p.name == name).expect(name);
     let leg = part("leg_l");
     let (hip, knee) = (s.at[bone("hip_l")], s.at[bone("knee_l")]);
     let (h, k) = (bone("hip_l") as u8, bone("knee_l") as u8);
     assert_eq!(
-        influence(&c, leg, knee),
+        influence(&c, &leg.bones, knee),
         ([h, k, 0, 0], [0.5, 0.5, 0.0, 0.0])
     );
     let middle: P = [0, 1, 2].map(|q| (hip[q] + knee[q]) / 2);
     assert_eq!(
-        influence(&c, leg, middle),
+        influence(&c, &leg.bones, middle),
         ([h, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
     );
     // Half the blend down the shin: three quarters of the knee.
@@ -335,13 +377,13 @@ fn a_ring_at_a_joint_is_shared_and_one_inside_a_bone_is_rigid() {
     let len = shin.iter().map(|v| v * v).sum::<f64>().sqrt();
     let down: P =
         [0, 1, 2].map(|q| knee[q] + (shin[q] / len * f64::from(c.blend_mm) / 2.0).round() as i32);
-    let (joints, w) = influence(&c, leg, down);
+    let (joints, w) = influence(&c, &leg.bones, down);
     assert_eq!(joints, [h, k, 0, 0]);
     assert!((w[1] - 0.75).abs() < 0.02, "{w:?}");
     // A part on one bone rides on that bone wherever a ring is.
     let head = bone("head") as u8;
     assert_eq!(
-        influence(&c, part("nose"), knee),
+        influence(&c, &part("nose").bones, knee),
         ([head, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
     );
     // All corners of a ring hang on the same.
@@ -399,41 +441,52 @@ fn the_rest_pose_and_the_image_are_those_of_the_static_figure() {
 /// that is on the ground stays on its spot there while the man goes on.
 #[test]
 fn the_walk_is_planted_at_the_units_speed() {
-    let (_, clips, s) = shipped();
     let defs = sf_data::units::UnitDefs::embedded();
-    let kind = defs.kind_of("rifleman").expect("the role");
     let units = defs.sim_units();
-    let unit = units.iter().find(|u| u.kind == kind).expect("the unit");
-    // Cells a tick in 16.16 fixed point; a cell is 4 m and a tick 50 ms.
-    let speed = unit.speed_per_tick.raw() as f64 / 65_536.0 * 4.0 * 20.0;
-    assert!((2.79..2.81).contains(&speed), "{speed}");
-    assert!((clips.walk.speed() - speed).abs() < 0.01, "{speed}");
     let look = sf_data::anim_look::AnimLook::embedded();
-    for (name, _) in MADE.iter() {
-        let own = f64::from(look.stride_speed_of(&format!("set_v6/{name}")));
-        assert!((clips.walk.speed() - own).abs() < 1e-3, "{name}: {own}");
-    }
-    let frames = clips.frames(WALK) as u32;
-    for m in LOADED.iter() {
+    for Man {
+        f, s, moves, m, ..
+    } in squad()
+    {
+        let kind = defs.kind_of(&f.role).expect("the role");
+        let unit = units.iter().find(|u| u.kind == kind).expect("the unit");
+        // Cells a tick in 16.16 fixed point; a cell is 4 m and a tick 50 ms.
+        let speed = unit.speed_per_tick.raw() as f64 / 65_536.0 * 4.0 * 20.0;
+        let (want, planted) = if f.role == "scout" {
+            (5.2, 5)
+        } else {
+            (2.8, 9)
+        };
+        assert!((speed - want).abs() < 0.01, "{}: {speed}", f.stem);
+        let walk = &moves.walk;
+        assert!((walk.speed() - speed).abs() < 0.01, "{}: {speed}", f.stem);
+        let own = f64::from(look.stride_speed_of(&format!("set_v6/{}.glb", f.stem)));
+        assert!((walk.speed() - own).abs() < 1e-3, "{}: {own}", f.stem);
+        let frames = moves.frames(WALK) as u32;
         let b = baked(m);
-        for (ankle, lands) in [("ankle_r", 0), ("ankle_l", frames / 2)] {
+        // The left foot lands half a cycle later. In a cycle of an odd number of frames that is between two of them: its
+        // slide is that of the right one, and only its lift is looked at.
+        let even = frames.is_multiple_of(2);
+        for (ankle, lands, whole) in [("ankle_r", 0, true), ("ankle_l", frames / 2, even)] {
             let at = s.at[bone(ankle)];
-            let tip = [at[0] + clips.walk.toe_mm, 0, at[2]];
+            let tip = [at[0] + walk.toe_mm, 0, at[2]];
             let mut first: Option<Vec3> = None;
             let mut on_ground = 0;
             for i in 0..frames {
-                if f64::from(i) / f64::from(frames) > f64::from(clips.walk.stance) / 1000.0 {
+                if !whole || f64::from(i) / f64::from(frames) > f64::from(walk.stance) / 1000.0 {
                     break;
                 }
                 let t = i as f32 / FPS as f32;
                 let p = carried(b, WALK, (lands + i) % frames, ankle, tip)
-                    + Vec3::X * clips.walk.speed() as f32 * t;
+                    + Vec3::X * walk.speed() as f32 * t;
                 let slide = p.distance(*first.get_or_insert(p));
                 assert!(slide < 0.001, "{} {ankle} frame {i}: {slide}", m.name);
                 assert!(p.y.abs() < 0.001, "{} {ankle} frame {i}: {p}", m.name);
                 on_ground += 1;
             }
-            assert_eq!(on_ground, 9, "frames on the ground");
+            if whole {
+                assert_eq!(on_ground, planted, "{}: frames on the ground", f.stem);
+            }
             // And in the air it is lifted.
             let top = (0..frames)
                 .map(|i| carried(b, WALK, i, ankle, at).y)
@@ -445,10 +498,10 @@ fn the_walk_is_planted_at_the_units_speed() {
 
 #[test]
 fn the_loops_close() {
-    for m in LOADED.iter() {
+    for Man { c: own, m, .. } in squad() {
         let b = baked(m);
         for clip in [IDLE, WALK] {
-            let c = &b.clips[clip];
+            let c = clip_at(b, clip);
             for j in 0..b.joints {
                 let (first, last) = (
                     b.joint_matrix(c.start, j),
@@ -464,9 +517,9 @@ fn the_loops_close() {
             }
         }
         // They move: the idle man too, by more than a pixel of the start zoom at the barrel.
-        let tip = Config::shipped().muzzle_at();
+        let tip = own.tip();
         for clip in [IDLE, WALK] {
-            let far = (0..=b.clips[clip].frames)
+            let far = (0..=clip_at(b, clip).frames)
                 .map(|i| {
                     carried(b, clip, i, "rifle", tip).distance(carried(b, clip, 0, "rifle", tip))
                 })
@@ -478,14 +531,16 @@ fn the_loops_close() {
 
 #[test]
 fn no_leg_or_arm_is_stretched_in_any_frame() {
-    let (c, clips, s) = shipped();
-    for (clip, name) in NAMES.iter().enumerate() {
-        for i in 0..=clips.frames(clip) {
-            let p = clips.solve(&s, c.muzzle_at(), clip, i);
+    let squad = squad();
+    for (Man { f, c, s, moves, .. }, clip) in each_clip(&squad) {
+        let name = NAMES[clip];
+        for i in 0..=moves.frames(clip) {
+            let p = moves.solve(s, c.tip(), clip, i);
             for (limb, miss) in LIMBS.iter().zip(p.miss) {
                 assert!(
                     miss < 0.1,
-                    "{name} frame {i}: {} misses by {miss:.1} mm",
+                    "{} {name} frame {i}: {} misses by {miss:.1} mm",
+                    f.stem,
                     limb[2]
                 );
             }
@@ -495,12 +550,13 @@ fn no_leg_or_arm_is_stretched_in_any_frame() {
 
 #[test]
 fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
-    for m in LOADED.iter() {
+    for Man { c, m, .. } in squad() {
         let mesh = skin(m, 0);
         let b = baked(m);
         let mut lowest = [f32::MAX; 4];
-        for (clip, low) in lowest.iter_mut().enumerate() {
-            for i in 0..=b.clips[clip].frames {
+        for clip in clips_of(b) {
+            let low = &mut lowest[clip];
+            for i in 0..=clip_at(b, clip).frames {
                 for p in posed(mesh, row(b, clip, i)) {
                     *low = low.min(p.y);
                 }
@@ -512,7 +568,7 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
         for clip in [IDLE, WALK, FIRE] {
             assert!(lowest[clip] > -0.012, "{}: {lowest:?}", NAMES[clip]);
         }
-        let end = posed(mesh, row(b, DIE, b.clips[DIE].frames));
+        let end = posed(mesh, row(b, DIE, clip_at(b, DIE).frames));
         let top = end.iter().map(|p| p.y).fold(0.0, f32::max);
         let flat = end.iter().filter(|p| p.y < 0.3).count() * 100 / end.len();
         let touching = end.iter().filter(|p| p.y.abs() < 0.03).count();
@@ -524,11 +580,13 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
         let rifle = carried(
             b,
             DIE,
-            b.clips[DIE].frames,
+            clip_at(b, DIE).frames,
             "rifle",
-            Config::shipped().muzzle_at(),
+            c.tip(),
         );
-        assert!(rifle.y < 0.12, "{rifle}");
+        // The tube and the case are as thick as they are: 0.15 m from the middle to the ground at most.
+        println!("{}: what he held lies at {rifle}", m.name);
+        assert!(rifle.y < 0.15, "{}: {rifle}", m.name);
     }
 }
 
@@ -537,11 +595,15 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
 /// between the frames as the shader mixes them. A pixel at the start zoom is about 50 mm.
 #[test]
 fn the_barrel_tip_is_at_the_muzzle_while_the_flash_shows() {
-    let tip = Config::shipped().muzzle_at();
-    let muzzle = Vec3::from(tip.map(|v| v as f32 / 1000.0));
-    for m in LOADED.iter() {
+    for Man { c, m, .. } in squad() {
         let b = baked(m);
-        let off: Vec<f32> = (0..=b.clips[FIRE].frames)
+        // An engineer has no weapon: no flash, and no clip to play with it.
+        let Some(tip) = c.muzzle_at() else {
+            assert_eq!(clips_of(b), [IDLE, WALK, DIE], "{}", m.name);
+            continue;
+        };
+        let muzzle = Vec3::from(tip.map(|v| v as f32 / 1000.0));
+        let off: Vec<f32> = (0..=clip_at(b, FIRE).frames)
             .map(|i| carried(b, FIRE, i, "rifle", tip).distance(muzzle))
             .collect();
         println!("{}: tip off the muzzle {off:.3?}", m.name);
@@ -557,19 +619,29 @@ fn the_barrel_tip_is_at_the_muzzle_while_the_flash_shows() {
             assert!(d < 0.05, "{} at frame {:.1}: {d:.3} m", m.name, at.pos);
         }
         // It is a shot, and it ends on the stance.
-        assert!(off.iter().any(|d| *d > 0.1), "no recoil: {off:?}");
+        assert!(off.iter().any(|d| *d > 0.1), "{}: no recoil: {off:?}", m.name);
         assert!(off[off.len() - 1] < 1e-3, "{off:?}");
     }
 }
 
 #[test]
 fn the_hands_stay_on_the_rifle() {
-    let (_, _, s) = shipped();
-    for m in LOADED.iter() {
+    for Man {
+        f, s, moves, m, ..
+    } in squad()
+    {
         let b = baked(m);
-        for clip in [IDLE, WALK, FIRE] {
-            for i in 0..=b.clips[clip].frames {
-                for hand in ["hand_l", "hand_r"] {
+        // A case and a pistol are held in one hand; the left one goes free.
+        let one = matches!(f.role.as_str(), "engineer" | "scout");
+        assert_eq!(moves.loose_l, one, "{}", f.stem);
+        let hands: &[&str] = if one {
+            &["hand_r"]
+        } else {
+            &["hand_l", "hand_r"]
+        };
+        for clip in clips_of(b).into_iter().filter(|c| *c != DIE) {
+            for i in 0..=clip_at(b, clip).frames {
+                for hand in hands {
                     let p = s.at[bone(hand)];
                     let off =
                         carried(b, clip, i, hand, p).distance(carried(b, clip, i, "rifle", p));
@@ -589,7 +661,7 @@ fn the_hands_stay_on_the_rifle() {
 fn the_clips_fit_the_engine_and_checker_limits() {
     assert_eq!(FPS, BAKE_FPS as i32);
     assert_eq!(NAMES, sf_render::anim::CLIP_NAMES);
-    for m in LOADED.iter() {
+    for Man { f, m, .. } in squad() {
         let b = baked(m);
         assert_eq!(b.joints as usize, BONES.len());
         let clips: Vec<(&str, u32)> = b
@@ -597,13 +669,24 @@ fn the_clips_fit_the_engine_and_checker_limits() {
             .iter()
             .map(|c| (c.name.as_str(), c.frames))
             .collect();
-        assert_eq!(
-            clips,
-            [("idle", 120), ("walk", 18), ("fire", 12), ("die", 36)]
-        );
-        // The rest pose and a row more than frames per clip.
-        assert_eq!((b.width(), b.height()), (51, 191));
-        assert_eq!(b.gpu_bytes(), 155_856);
+        // The scout runs at a pace of his own; an engineer has no weapon to fire. The rows are the rest pose and one more
+        // than frames per clip.
+        let (want, rows, bytes) = match f.role.as_str() {
+            "engineer" => (vec![("idle", 120), ("walk", 18), ("die", 36)], 178, 145_248),
+            "scout" => (
+                vec![("idle", 120), ("walk", 15), ("fire", 12), ("die", 36)],
+                188,
+                153_408,
+            ),
+            _ => (
+                vec![("idle", 120), ("walk", 18), ("fire", 12), ("die", 36)],
+                191,
+                155_856,
+            ),
+        };
+        assert_eq!(clips, want, "{}", f.stem);
+        assert_eq!((b.width(), b.height()), (51, rows));
+        assert_eq!(b.gpu_bytes(), bytes);
         // All levels play the same bake.
         for lod in 1..3 {
             assert!(skin(m, lod).animation.as_deref() == Some(b));
@@ -616,12 +699,13 @@ fn the_clips_fit_the_engine_and_checker_limits() {
 /// 90 degrees in 33 ms is a limb that flips.
 #[test]
 fn every_clip_is_finite_and_no_bone_flips() {
-    let (c, clips, s) = shipped();
-    for (clip, most) in [(IDLE, 5.0), (WALK, 45.0), (FIRE, 15.0), (DIE, 60.0)] {
+    let squad = squad();
+    for (Man { f, c, s, moves, .. }, clip) in each_clip(&squad) {
+        let most = [5.0, 45.0, 15.0, 60.0][clip];
         let mut worst = (0.0f64, String::new());
         let mut before: Option<Vec<[f64; 4]>> = None;
-        for i in 0..=clips.frames(clip) {
-            let p = clips.solve(&s, c.muzzle_at(), clip, i);
+        for i in 0..=moves.frames(clip) {
+            let p = moves.solve(s, c.tip(), clip, i);
             for (b, name) in BONES.iter().enumerate() {
                 assert!(
                     p.at[b].iter().chain(&p.turn[b]).all(|v| v.is_finite()),
@@ -640,8 +724,9 @@ fn every_clip_is_finite_and_no_bone_flips() {
             }
             before = Some(p.turn);
         }
-        println!("{}: {:.1} degrees, {}", NAMES[clip], worst.0, worst.1);
-        assert!(worst.0 < most, "{}: {worst:?}", NAMES[clip]);
+        let name = format!("{} {}", f.stem, NAMES[clip]);
+        println!("{name}: {:.1} degrees, {}", worst.0, worst.1);
+        assert!(worst.0 < most, "{name}: {worst:?}");
     }
 }
 
@@ -665,8 +750,8 @@ fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
         assert!(bounds.rest_diameter() < 2.6, "{}", bounds.rest_diameter());
         assert!(lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < 0.8);
         // And it holds what it should: every vertex of every frame.
-        for clip in 0..NAMES.len() {
-            for i in 0..=baked(m).clips[clip].frames {
+        for clip in clips_of(baked(m)) {
+            for i in 0..=clip_at(baked(m), clip).frames {
                 for p in posed(mesh, row(baked(m), clip, i)) {
                     assert!(p.cmpge(lo - 1e-3).all() && p.cmple(hi + 1e-3).all(), "{p}");
                 }
@@ -692,7 +777,7 @@ fn a_bad_clip_file_is_refused_with_the_field_named() {
         (
             "rifle: (-60, -40, -20)",
             "rifle: (-6000, -40, -20)",
-            "walk.rifle: [",
+            "holds.rifle.carry.rifle: [",
         ),
         ("ms: 1200", "ms: 1300", "].at: 1200 must be the end, 1300"),
         ("lift_mm: 170, ", "", "lift_mm"),
@@ -703,6 +788,28 @@ fn a_bad_clip_file_is_refused_with_the_field_named() {
             "die.keys[1].at: 0 does not come after 0",
         ),
         ("dropped: 1000", "dropped: 1001", "dropped: 1001"),
+        // How a role holds what it carries (WP11.13b).
+        (
+            "rifle_aim: (0, 46, 0), bob_mm: 8",
+            "rifle_aim: (0, 46, 0), bob_mm: 800",
+            "holds.launcher.carry.bob_mm: 800",
+        ),
+        (
+            "swing_l: (190, 70, 40)",
+            "swing_l: (2190, 70, 40)",
+            "holds.case.carry.swing_l: [",
+        ),
+        (
+            "lie: (at: (30, -20, 40)",
+            "lie: (at: (30, -2020, 40)",
+            "holds.pistol.lie.at: [",
+        ),
+        (
+            "ms: 500, stance: 300",
+            "ms: 500, stance: 30",
+            "holds.pistol.walk.stance: 30",
+        ),
+        ("loose_l: true", "loose: true", "loose"),
     ];
     let mut names = BTreeSet::new();
     for (from, to, says) in rows {

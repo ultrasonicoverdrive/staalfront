@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sf_data::grade_look::{GradeLook, GradeParams};
 use sf_data::light_look::LightLook;
+use sf_render::skin::TONED;
 use sf_render::glam::Vec3;
 use sf_render::glb::{self, AxisConvention, LoadedModel};
 use sf_render::scene::Lighting;
@@ -376,10 +377,24 @@ fn body_with(
     pitch: f64,
     cargo: bool,
 ) -> Vec<Face> {
+    body_toned(light, model, level, pitch, cargo, 0.0)
+}
+
+/// [`body_with`], of a man whose cloth and pack have this tone (WP11.13b-1), as `scene.wgsl` draws it: the linear colour of
+/// the marked triangles times `1 + tone`.
+fn body_toned(
+    light: &Lighting,
+    model: &'static LoadedModel,
+    level: usize,
+    pitch: f64,
+    cargo: bool,
+    tone: f64,
+) -> Vec<Face> {
     let eye = [0.0, pitch.sin(), pitch.cos()];
     let mut out = Vec::new();
     for tri in triangles(model, level, cargo).iter() {
         let n0 = tri.normal;
+        let toned = tri.colour.map(|c| c * (1.0 + tone));
         for h in 0..HEADINGS {
             let (s, c) = (std::f64::consts::TAU * h as f64 / HEADINGS as f64).sin_cos();
             let n = [c * n0[0] + s * n0[2], n0[1], -s * n0[0] + c * n0[2]];
@@ -388,7 +403,7 @@ fn body_with(
                 continue;
             }
             out.push(Face {
-                colour: shown(light, tri.colour, n),
+                colour: shown(light, if tri.toned { toned } else { tri.colour }, n),
                 area: 0.5 * tri.len * facing * tri.share,
             });
         }
@@ -405,6 +420,8 @@ struct Triangle {
     len: f64,
     /// The share of it that is not team colour.
     share: f64,
+    /// Whether the tone of a man works on it.
+    toned: bool,
 }
 
 /// The body triangles of a level, read once per program: no light, heading or pitch changes them.
@@ -476,6 +493,9 @@ fn read_triangles(model: &LoadedModel, level: usize, cargo: bool) -> Vec<Triangl
                 normal,
                 len,
                 share,
+                toned: t
+                    .iter()
+                    .all(|i| m.skin.get(*i as usize).is_some_and(|s| s.joints[3] == TONED)),
             });
         }
     }
@@ -628,8 +648,8 @@ fn every_measured_model_is_measured_by_its_paint() {
         }
     }
     assert_eq!(
-        textured, 16,
-        "the painted vehicles, vessels and riflemen of set v6"
+        textured, 22,
+        "the painted vehicles, vessels and soldiers of set v6"
     );
 }
 
@@ -1404,6 +1424,56 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     }
 }
 
+/// WP11.13b-1: the lightest and the darkest man of a squad keep the body limit too, on every ground, in every shipped light
+/// with its grade, plain and under the occlusion's floor. The tests above measure the man as painted (tone 0).
+#[test]
+fn every_tone_of_a_man_keeps_the_body_limit() {
+    let men: Vec<String> = units()
+        .into_iter()
+        .filter(|f| {
+            load(f).levels[0]
+                .parts
+                .iter()
+                .any(|p| p.mesh.skin.iter().any(|s| s.joints[3] == TONED))
+        })
+        .collect();
+    assert_eq!(men.len(), 8, "{men:?}");
+    let tones = sf_data::anim_look::AnimLook::embedded().tones;
+    let mut worst = (f64::MAX, String::new());
+    for (name, light, look) in shipped_pairs() {
+        for light in [light, dimmed(&light, AO_MEAN_FLOOR)] {
+            let grounds: Vec<(String, [f64; 3])> =
+                graded_grounds(&light, &look, Veil::CLEAR, |_| true)
+                    .into_iter()
+                    .map(|(n, c)| (n, lab(c)))
+                    .collect();
+            let cases: Vec<(&String, usize, f64, f32)> = men
+                .iter()
+                .flat_map(|f| (0..3).map(move |l| (f, l)))
+                .flat_map(|(f, l)| pitches().map(|p| (f, l, p)))
+                .flat_map(|(f, l, p)| tones.map(|t| (f, l, p, t)))
+                .collect();
+            let least = par_map(&cases, |(file, level, pitch, tone)| {
+                let faces = body_toned(&light, load(file), *level, *pitch, false, f64::from(*tone));
+                let mean = lab(GradedBody::of(&faces, &look, Veil::CLEAR).mean);
+                grounds
+                    .iter()
+                    .map(|(n, g)| (lab_distance(mean, *g), n))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(d, n)| (d, format!("{name}: {file} L{level} tone {tone} on {n}")))
+                    .expect("grounds")
+            });
+            for l in least {
+                if l.0 < worst.0 {
+                    worst = l;
+                }
+            }
+        }
+    }
+    println!("a man with a tone: worst {:.2}, {}", worst.0, worst.1);
+    assert!(worst.0 >= MIN_MEAN_DE, "{worst:?}");
+}
+
 /// The measurement above includes the mute of the team colour: every shipped preset except `neutral`
 /// has one (so the stripes are measured muted, not at full strength).
 #[test]
@@ -1457,19 +1527,17 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
-        ("neutral", "body mean on grass", 2),
-        ("neutral", "body mean on grass_photo", 2),
-        // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
-        ("neutral", "body mean on ore0_tile", 7),
+        // WP11.13b-1: the painted soldiers of three more roles and a greyer brown for the Meridian cloth and trousers. The
+        // engineers, scouts and rocket troopers of set v3 are gone from every list on grass; on the brown cracked earth the
+        // four Meridian men are the cases left, 38 in all, and the worst is 10.06 where it was 8.90.
+        ("neutral", "body mean on ore0_tile", 1),
         ("day", "body mean on bridge_photo", 39),
-        ("day", "body mean on grass", 8),
-        ("day", "body mean on grass_photo", 9),
-        // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
-        ("day", "body mean on ore0_tile", 8),
-        ("day", "body mean on water", 8),
+        ("day", "body mean on grass", 2),
+        ("day", "body mean on grass_photo", 2),
+        // Engineer 5 (worst 10.06), rocket trooper 5, scout 6, rifleman 3.
+        ("day", "body mean on ore0_tile", 19),
+        ("day", "body mean on water", 9),
         ("day", "close share on bridge_photo", 2),
-        ("day", "close share on grass", 1),
-        ("day", "close share on grass_photo", 1),
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
@@ -1485,29 +1553,21 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 4),
-        ("overcast", "body mean on grass", 1),
-        ("overcast", "body mean on grass_photo", 1),
-        // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
-        ("overcast", "body mean on ore0_tile", 4),
+        // The Meridian engineer, 11.96.
+        ("overcast", "body mean on ore0_tile", 1),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 21),
-        ("dusk", "body mean on grass", 3),
-        ("dusk", "body mean on grass_photo", 3),
-        ("dusk", "close share on grass", 1),
-        ("dusk", "close share on grass_photo", 1),
         // WP11.18a: the ground keeps 0.28 of the sun and a unit 0.34. 85 + 3 + 10 cases against 73 + 4 + 11 in `day`: drab
         // men and hulls on dark ground, and the two colour-blind stripes of `day`. The grass is as muted as in `day`.
         ("clear_day", "body mean on bridge_photo", 33),
-        ("clear_day", "body mean on grass", 8),
-        ("clear_day", "body mean on grass_photo", 8),
-        // All Meridian infantry in the shade on empty ore ground: rifleman 6 (worst dE 8.90), engineer 6, rocket trooper 5,
-        // sniper 4, scout 2. `day` has 9: rifleman 6 (9.02), rocket trooper 2, engineer 1.
-        ("clear_day", "body mean on ore0_tile", 15),
-        ("clear_day", "body mean on water", 13),
-        ("clear_day", "close share on grass", 1),
-        ("clear_day", "close share on grass_photo", 1),
+        ("clear_day", "body mean on grass", 2),
+        ("clear_day", "body mean on grass_photo", 2),
+        // The four Meridian men in the shade on empty ore ground: rifleman 6 (worst 10.78), engineer 5 (10.34), rocket
+        // trooper 6, scout 6.
+        ("clear_day", "body mean on ore0_tile", 23),
+        ("clear_day", "body mean on water", 10),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
@@ -1522,13 +1582,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
         ("low_dusk", "body mean on bridge_photo", 20),
         ("low_dusk", "body mean on water", 1),
-        ("low_dusk", "close share on grass", 1),
-        ("low_dusk", "close share on grass_photo", 1),
         ("low_dusk", "stripe [0, 114, 178] on water", 1),
-        // Under the muted grass the engineer comes just below the limit in the shade (11.90); in the sun every body keeps 14.0.
-        ("grey_day", "body mean on grass", 1),
-        ("grey_day", "body mean on grass_photo", 1),
-        ("grey_day", "body mean on ore0_tile", 5),
     ];
     let look = LightLook::embedded();
     let mut found = Vec::new();
@@ -2036,18 +2090,17 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 /// eight amounts and both screen ratios of `tier_amounts` (WP11.11t; was 7.26 / 7.38 / 6.74 / 10.68 at the worst
 /// haze of 16:9 alone: dE is not monotone in the amount). Reported, not a tier: no silhouette lies on that ground
 /// (`the_readability_tiers_hold_behind_the_silhouette`).
+/// WP11.13b-1: mostly the Meridian scout on the bridge now, whose hat and drab cloth lie near its planks; the grey day alone
+/// rose (4.12).
 const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
-    ("neutral", 6.24),
-    ("day", 6.10),
-    // Was 6.10 (the set v3 rifleman); the painted Meridian rifleman of WP11.13a is still the lowest, at level 2 on
-    // grass: 6.41 with the first files, 6.12 since a ring of four corners is the rectangle of its half sizes (the
-    // jacket and the legs of level 2 are wider, so more of the mean is cloth; the files of before give 6.41 again).
-    ("overcast", 6.12),
-    ("dusk", 10.24),
+    ("neutral", 4.86),
+    ("day", 4.89),
+    ("overcast", 5.75),
+    ("dusk", 7.23),
     // The looks of WP11.18a.
-    ("clear_day", 6.53),
-    ("low_dusk", 8.12),
-    ("grey_day", 4.12),
+    ("clear_day", 5.40),
+    ("low_dusk", 5.32),
+    ("grey_day", 6.08),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -2887,11 +2940,6 @@ const DUST_MISSES: &[(&str, f64)] = &[
         "dusk, opacity 1: stripe [240, 228, 66] on road_photo",
         28.21,
     ),
-    // WP11.18a: thin dust on the grass at the low dusk brings it nearer the drab men.
-    ("low_dusk, opacity 0.1: close share on grass", 0.53),
-    ("low_dusk, opacity 0.1: close share on grass_photo", 0.53),
-    ("low_dusk, opacity 0.25: close share on grass", 0.53),
-    ("low_dusk, opacity 0.25: close share on grass_photo", 0.53),
 ];
 
 /// The measurement with the ground of `terrain` under its own dust at opacity `g` (the unit clear): the smallest
