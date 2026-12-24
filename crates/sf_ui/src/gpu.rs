@@ -637,3 +637,22 @@ impl UiRenderer {
         self.draw_calls = 1;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::EMBEDDED_SHADER;
+
+    /// WP11.17m-6: a pixel samples the texture of its own mode alone. No sample takes its level by itself (those may
+    /// not stand in a branch), and none stands before the first branch of the fragment shader.
+    #[test]
+    fn a_pixel_samples_only_the_texture_of_its_mode() {
+        for own_level in ["textureSample(", "textureSampleBias("] {
+            assert!(!EMBEDDED_SHADER.contains(own_level), "{own_level}");
+        }
+        let (_, main) = EMBEDDED_SHADER.split_once("fn fs_main(").unwrap();
+        let (before, branches) = main.split_once("if (in.mode ==").unwrap();
+        assert!(!before.contains("textureSample"), "{before}");
+        // The map, the radar, the portrait, the build pictures, a colour picture, a letter.
+        assert_eq!(branches.matches("textureSampleLevel(").count(), 6);
+    }
+}
