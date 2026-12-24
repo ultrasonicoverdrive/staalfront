@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe};
 use sf_data::units::{Category, UnitDefs};
-use sf_icon_gen::pictures::{Picture, alpha_box, generate};
+use sf_icon_gen::pictures::{Picture, alpha_box, generate, glyph_at};
 use sf_render::GpuOptions;
 
 /// The largest difference of the mean of one channel between a picture drawn
@@ -77,14 +77,18 @@ fn a_model_is_drawn_on_its_ground_where_the_committed_picture_has_it() {
             let (x0, y0, x1, y1) = made[0].boxes[i];
             let fill = ((x1 - x0) * 100 / w).max((y1 - y0) * 100 / h);
             assert!((70..=94).contains(&fill), "{stem} {size:?}: fill {fill} %");
-            assert!(
-                (x0 + x1).abs_diff(w) <= 2 + w / 60,
-                "{stem} {size:?}: {x0}..{x1} is not in the middle"
-            );
             let infantry = UnitDefs::embedded()
                 .units()
                 .iter()
                 .any(|d| stem.starts_with(&d.id) && d.category == Category::Infantry);
+            // A soldier stands in the middle, or to the right of it by just what the sign of his role takes.
+            let side = h * u32::from(recipe.glyph_pct) / 100;
+            let sign = glyph_at(h, side, recipe.glyph_up_pct).0 + side;
+            assert!(
+                (x0 + x1).abs_diff(w) <= 2 + w / 60
+                    || infantry && x0 + x1 > w && x0.abs_diff(sign + 1) <= 1,
+                "{stem} {size:?}: {x0}..{x1} is not in the middle, the sign ends at {sign}"
+            );
             if infantry {
                 assert_eq!(y1, h, "{stem} {size:?}: does not stand on the lower edge");
             } else {

@@ -109,12 +109,12 @@ fn no_second_man_is_stretched_or_flips() {
                 }
             }
             for (i, two) in poses.windows(2).enumerate() {
-                for b in 0..BONES.len() {
+                for (b, name_of) in BONES.iter().enumerate() {
                     let (a, z) = (two[0].turn[b], two[1].turn[b]);
                     let same: f64 = (0..4).map(|k| a[k] * z[k]).sum();
                     let turn = 2.0 * same.abs().min(1.0).acos().to_degrees();
                     let stem = &f.stem;
-                    assert!(turn < most, "{stem} {name} {i}: {} {turn:.1}", BONES[b]);
+                    assert!(turn < most, "{stem} {name} {i}: {name_of} {turn:.1}");
                 }
             }
         }
