@@ -375,9 +375,11 @@ fn deck_at(
     return out;
 }
 
-fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>) -> vec4<f32> {
+fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>, liquid4: vec4<bool>) -> vec4<f32> {
+    let own = select(select(deck4.x, deck4.y, b.x >= 0.5), select(deck4.z, deck4.w, b.x >= 0.5), b.y >= 0.5);
+    let dry = own && !all(deck4 | liquid4);
     let wide = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
-    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4);
+    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4 | (liquid4 & vec4<bool>(dry)));
     return left / max(left.x + left.y + left.z + left.w, 1e-7);
 }
 
@@ -432,7 +434,7 @@ fn shore_line(p: vec2<f32>, q: vec2<f32>, footprint: f32, px: f32, liquid4: vec4
     let w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
     var w4 = vec4<f32>((1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y), (1.0 - w.x) * w.y, w.x * w.y);
     if (any(deck4)) {
-        w4 = without_deck(w4, fract(q), deck4);
+        w4 = without_deck(w4, fract(q), deck4, liquid4 > vec4<f32>(0.0));
     }
     let liquid = dot(w4, liquid4);
     let along = 0.5 - sin(asin(clamp(1.0 - 2.0 * liquid, -1.0, 1.0)) / 3.0);
