@@ -5927,5 +5927,5 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **The marks on ore, dry earth and grass**: the line is 7 to 12 times as light as the ground, so it got no extra dark edge. Nobody can stand on the concrete of a lot, so that is checked on the colour only (30 dE).
 * **Gives way**: at 1280 x 720 the selection's slot is 264 px and the picture may go before the price of the next unit. In a compact tile that repeats, the count can take the room of the struck coins; the price
   is then in rust and the tile dimmed, without a sign.
-* **Tests.** 21 mutations, each caught (one, a shader rim a pixel too wide, only after the test was made stricter). List in the pull request.
+* **Tests.** 25 mutations, each caught (one, a shader rim a pixel too wide, only after the test was made stricter). List in the pull request.
 * **Not done.** Icons for the tabs and the rail, commands and tooltips, keys on the tiles, the smooth map, upright pictures, motion, glass (later packages of the plan).
