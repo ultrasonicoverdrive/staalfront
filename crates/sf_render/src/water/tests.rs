@@ -84,7 +84,7 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("strength: 1.0", "strength: 11.0", "glint.strength"),
         ("max: 0.6", "max: 1.3", "glint.max"),
         ("gone_px_m: 0.25", "gone_px_m: 0.0", "glint.gone_px_m"),
-        ("color: (0.34", "color: (1.34", "fronts.color"),
+        ("color: (0.46", "color: (1.46", "fronts.color"),
         ("amount: 0.30", "amount: 1.1", "fronts.amount"),
         ("spacing_m: 1.5", "spacing_m: 0.1", "fronts.spacing_m"),
         ("speed: 0.22", "speed: 4.0", "fronts.speed"),

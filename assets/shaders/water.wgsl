@@ -319,8 +319,6 @@ struct Deck {
 };
 const FAR_OFF: f32 = 2.0;
 const EARTH_RIM_M: f32 = 0.25;
-// How much of its colour the sky in the water loses (0 = the ambient colour, 1 = grey). An engine constant of the look.
-const SKY_GREY: f32 = 0.8;
 // The style bits of a cell: the same as in sf_render::terrain_look and sf_render::terrain_gpu (a test compares).
 const STYLE_LIQUID: u32 = 2u;
 const DECK_ALONG_X: u32 = 4u;
@@ -409,6 +407,9 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.world_y = in.position.y;
     return out;
 }
+
+// How much of its colour the sky in the water loses (0 = the ambient colour, 1 = grey). An engine constant of the look.
+const SKY_GREY: f32 = 0.8;
 
 // The slope of a layer of waves from its texel.
 fn slope_of(texel: vec4<f32>, full: f32) -> vec2<f32> {

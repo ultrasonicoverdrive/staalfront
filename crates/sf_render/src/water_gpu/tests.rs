@@ -72,11 +72,13 @@ fn the_water_ends_on_the_line_of_the_terrain() {
         "let out_m = (along * 2.0 - 1.0) * reach;",
         "let room = 1.0 - (out_m / reach) * (out_m / reach);",
         "out_m + 2.0 * params.shore_foam.w * tear * room",
-        "smoothstep(-0.08 - px, 0.08 + px, ",
     ] {
         assert!(terrain.contains(formula), "terrain: {formula}");
         assert!(water.contains(formula), "water: {formula}");
     }
+    // The edge of the water is softer than the one of the bed (look round 2), on purpose.
+    assert!(terrain.contains("smoothstep(-0.08 - px, 0.08 + px, "));
+    assert!(water.contains("smoothstep(-0.25 - px, 0.25 + px, out_m)"));
 }
 
 #[test]
