@@ -840,35 +840,46 @@ fn the_team_stripes_read_against_every_terrain() {
     }
 }
 
-/// WP11.18c4: the deck of a bridge as drawn is weathered timber. It is at least 15 dE from every other ground the game draws, as
-/// each ground is from the others, and as far as a stripe from the red of the standard palette and the vermilion of the
-/// colour-blind one: the red-brown deck of before had their hue. That is a chroma of 12 at most here.
+/// How far the deck of a bridge must stay from rock. The other grounds are 15 dE apart. This is the one exception, for this pair
+/// only: rock lies under no bridge and nobody crosses it, and a bridge is told by its planks, its beams and its place over water,
+/// not by its colour. With 15 from rock as well as from the road a deck is nearly white, dark as the hulls, or red.
+const DECK_FROM_ROCK_DE: f64 = 8.0;
+
+/// WP11.18c4: the deck of a bridge as drawn is old timber: no lighter than the road that runs over it, so that a bridge is not the
+/// brightest thing on the map, and no redder than it. It is at least 15 dE from the other grounds the game draws
+/// (rock: [`DECK_FROM_ROCK_DE`]), and as far as a stripe from the red of the standard palette and the vermilion of the
+/// colour-blind one: the red-brown deck of before had their hue.
 #[test]
 fn the_deck_keeps_away_from_the_team_reds_and_the_other_grounds() {
     let light = Lighting::default();
     let grounds = terrains(&light);
     let of = |name: &str| mean_px(&grounds.iter().find(|g| g.0 == name).unwrap().1);
     let deck = of("bridge_tile");
-    for name in [
-        "grass",
-        "road_tile",
-        "rock_tile",
-        "water",
-        "ore0_tile",
-        "ore1_tile",
-        "ore2_tile",
-        "ore3_tile",
+    for (name, least) in [
+        ("grass", 15.0),
+        ("road_tile", 15.0),
+        ("rock_tile", DECK_FROM_ROCK_DE),
+        ("water", 15.0),
+        ("ore0_tile", 15.0),
+        ("ore1_tile", 15.0),
+        ("ore2_tile", 15.0),
+        ("ore3_tile", 15.0),
     ] {
         let d = de(deck, of(name));
         println!("deck to {name}: {d:.1}");
-        assert!(d >= 15.0, "{name}: {d:.1}");
+        assert!(d >= least, "{name}: {d:.1}");
     }
     for red in [[214u8, 40, 40], [213, 94, 0]] {
         let d = de(deck, render_srgb8(&light, red));
         assert!(d >= MIN_STRIPE_DE, "{red:?}: {d:.1}");
     }
-    let [_, a, b] = lab(deck);
-    assert!(a.hypot(b) <= 12.0, "a deck with a hue: a {a:.1}, b {b:.1}");
+    let ([l, a, _], [road_l, road_a, _]) = (lab(deck), lab(of("road_tile")));
+    println!("deck L {l:.1}, a {a:.1}; road L {road_l:.1}, a {road_a:.1}");
+    assert!(
+        l <= road_l,
+        "a deck lighter than the road: {l:.1}, {road_l:.1}"
+    );
+    assert!(a <= road_a + 1.0, "a red deck: {a:.1}, {road_a:.1}");
 }
 
 /// What the palette file says: the stored slot colours of the factions.

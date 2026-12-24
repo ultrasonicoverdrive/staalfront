@@ -66,11 +66,11 @@
         // refinery (`dock_m` round it) and on the way of its harvesters (`route_m` wide, and under a harvester, whose
         // load wears by `harvester`). It is broken up: only where a noise of `patch_m` is over `from` (whole `soft` over
         // it), with a dry spot of `dry_m` every `dry_every_m`, so that no vehicle stands wholly on it.
-        mud: (cap: 0.54, patch_m: 1.9, from: 0.40, soft: 0.15, dry_every_m: 3.4, dry_m: 1.3, wall_m: 1.7, dock_m: 3.4, route_m: 2.2, harvester: 0.09),
+        mud: (cap: 0.54, patch_m: 1.9, from: 0.40, soft: 0.15, dry_every_m: 3.4, dry_m: 1.3, wall_m: 1.7, dock_m: 3.4, route_m: 2.2, harvester: 0.08),
         // The ruts vehicles press in where they really drove (terrain_look.ron `splat.ruts` says how they look): each pass adds this
         // share of what is missing. A pass within `same_m` of the track that lies there deepens it, any other wears it away by
         // `fade` of its share, so that much-used ground keeps the ruts of its commonest way and not a tangle.
-        rut: (tracked: 0.05, wheeled: 0.03, harvester: 0.14, same_m: 0.7, fade: 0.5),
+        rut: (tracked: 0.05, wheeled: 0.03, harvester: 0.11, same_m: 0.7, fade: 0.5),
         // The most that goes to the graphics card in one frame.
         upload_kib: 16,
     ),

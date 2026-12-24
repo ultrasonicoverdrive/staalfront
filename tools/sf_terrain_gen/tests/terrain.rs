@@ -1357,17 +1357,16 @@ fn the_shipped_deck_is_pinned() {
     assert_eq!((d.grey, d.grey_pct), ([142, 146, 148], 70));
     assert_eq!((d.damp_pct, d.stain_pct, d.gap_floor_pct), (35, 45, 8));
     assert_eq!((d.nail_mm, d.nail_color), (11, [44, 36, 32]));
-    assert_eq!((d.grade.mean, d.grade.contrast), ([192, 182, 167], 20));
+    assert_eq!((d.grade.mean, d.grade.contrast), ([145, 121, 103], 14));
 }
 
-/// The deck is weathered timber, grey with a little brown in it: no plank of it has the hue of the red or the vermilion
-/// player. (How far it stays from them and from the other grounds as drawn: `terrain_readability.rs`.) It repeats without a
+/// The deck is old timber, a warm grey-brown: no plank of it has the hue of the red or the vermilion player. (How far it stays from them and from the other grounds as drawn: `terrain_readability.rs`.) It repeats without a
 /// seam, its normals are no needles, and the alpha of `nr` holds the middle of each plank.
 #[test]
 fn the_deck_is_weathered_timber() {
     let t = deck();
     let (mean, _) = means(&t.albedo);
-    for (got, want) in mean.into_iter().zip([192u8, 182, 167]) {
+    for (got, want) in mean.into_iter().zip([145u8, 121, 103]) {
         assert!(got.abs_diff(want) <= 1, "{mean:?}");
     }
     let (n, mut middles) = (t.nr.w, Vec::new());
@@ -1376,8 +1375,8 @@ fn the_deck_is_weathered_timber() {
             let p = t.albedo.get(x, y);
             std::array::from_fn(|k| s[k] + u32::from(p[k]))
         });
-        // Red over blue by a fifth of the light at most; the player's red is 214 to 40.
-        assert!(sum[0] * 4 <= sum[2] * 5, "row {y}: {sum:?}");
+        // Red is at most 1.6 times blue, as the road's is 1.8 and the red player's 5.3.
+        assert!(sum[0] * 5 <= sum[2] * 8, "row {y}: {sum:?}");
         let a = t.nr.get(0, y)[3];
         assert!((0..n).all(|x| t.nr.get(x, y)[3] == a), "row {y}");
         if middles.last() != Some(&a) {

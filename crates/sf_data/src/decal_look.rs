@@ -400,12 +400,12 @@ mod tests {
                     wall_m: 1.7,
                     dock_m: 3.4,
                     route_m: 2.2,
-                    harvester: 0.09
+                    harvester: 0.08
                 },
                 rut: Rut {
                     tracked: 0.05,
                     wheeled: 0.03,
-                    harvester: 0.14,
+                    harvester: 0.11,
                     same_m: 0.7,
                     fade: 0.5
                 },
@@ -495,7 +495,7 @@ mod tests {
             ("wall_m: 1.7", "wall_m: 9.0", "wear.mud.wall_m"),
             ("dock_m: 3.4", "dock_m: 9.0", "wear.mud.dock_m"),
             ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
-            ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
+            ("harvester: 0.08", "harvester: 1.1", "wear.mud.harvester"),
             ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
             (
                 "rut: (tracked: 0.05",
@@ -507,7 +507,7 @@ mod tests {
                 "0.05, wheeled: 1.1",
                 "wear.rut.wheeled",
             ),
-            ("harvester: 0.14", "harvester: 1.1", "wear.rut.harvester"),
+            ("harvester: 0.11", "harvester: 1.1", "wear.rut.harvester"),
             ("same_m: 0.7", "same_m: 0.0", "wear.rut.same_m"),
             ("fade: 0.5", "fade: 1.1", "wear.rut.fade"),
             ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),

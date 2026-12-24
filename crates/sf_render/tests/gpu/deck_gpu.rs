@@ -162,8 +162,8 @@ fn the_deck_ends_on_the_line_of_its_cells() {
     assert!(n > 10_000 && wrong * 200 <= n, "{wrong} of {n}");
 }
 
-/// The beam lies along water only: on a bridge over dry ground its width changes nothing. Over water it is pale, with a dark line
-/// of shadow behind it.
+/// The beam lies along water only: on a bridge over dry ground its width changes nothing. Over water it is a little
+/// lighter than the planks, no white line, with a dark line of shadow behind it.
 #[test]
 fn the_beam_lies_along_water() {
     let without = || Some(looks("beam_m: 0.33", "beam_m: 0.0"));
@@ -189,6 +189,8 @@ fn the_beam_lies_along_water() {
     let (foot, deck) = (mean(&with, 0.36, 0.5), mean(&with, 0.05, 2.0));
     assert!(foot <= 0.7 * beam, "beam {beam:.1}, its foot {foot:.1}");
     assert!(beam >= 1.05 * deck, "beam {beam:.1}, deck {deck:.1}");
+    let middle = mean(&with, 1.2, 4.0);
+    assert!(beam <= 1.12 * middle, "beam {beam:.1}, middle {middle:.1}");
 }
 
 /// Four metres of planks do not come back: along the bridge no shift by a tile or two gives the same planks again.
@@ -225,7 +227,7 @@ fn the_lanes_run_over_the_deck() {
         &map,
         SPLAT.clone(),
         Some(looks(
-            "worn_tint: (1.24, 1.21, 1.15)",
+            "worn_tint: (1.12, 1.105, 1.075)",
             "worn_tint: (1.0, 1.0, 1.0)",
         )),
     );

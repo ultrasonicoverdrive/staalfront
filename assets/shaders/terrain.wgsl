@@ -849,7 +849,7 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let pool = value_noise(askew * 0.4 + vec2<f32>(19.0, 83.0));
     let grain = value_noise(askew * 1.7 + vec2<f32>(7.0, 29.0));
     let soaked = (1.0 - smoothstep(params.lane_soak.x, params.lane_soak.y, slow))
-        * smoothstep(0.5, 0.64, pool + 0.35 * (grain - 0.5));
+        * smoothstep(0.47, 0.61, pool + 0.35 * (grain - 0.5));
     let lower = smoothstep(-0.2, 0.2, dot(away, vec2<f32>(0.6, 0.8)));
     let moist = 1.0 - smoothstep(params.lane_rut.y, params.lane_rut.z, slow);
     // Stones and clods of the tile stand out of mud and water. The ruts are deeper and shallower over long stretches only: a
@@ -1109,7 +1109,7 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
         let near = 1.0 - smoothstep(0.10, 0.25, px);
         let head = 1.0 - smoothstep(-0.07, -0.03, to_post - params.deck_post.y);
         let rim = 1.0 - smoothstep(0.0, 0.03 + px, abs(to_post - params.deck_post.y));
-        c = c * (1.0 + 0.25 * head * near) * (1.0 - 0.6 * rim * near);
+        c = c * (1.0 + 0.10 * head * near) * (1.0 - 0.6 * rim * near);
     } else {
         slope.y = slope.y * order;
         // Every plank has a tone of its own by its place in the world, not in the tile: the alpha holds its middle.
