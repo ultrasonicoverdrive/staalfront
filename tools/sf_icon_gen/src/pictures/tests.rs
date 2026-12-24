@@ -592,7 +592,8 @@ fn a_portrait_has_the_whole_head_of_every_soldier_role() {
         }
         roles.insert(s.role);
     }
-    assert_eq!(roles.len(), 11, "{roles:?}");
+    // Nine roles have a picture; civilian and technician (Neutral) have none.
+    assert_eq!(roles.len(), 9, "{roles:?}");
 }
 
 /// The mean light (linear luminance) of the pixels of `p` that `marked` shows, and how many they are.

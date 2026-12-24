@@ -72,7 +72,7 @@ The same steps with the numbers of `portrait` in the recipe: a camera lower and 
 is drawn**, not by a number for each role (`Recipe::portrait_cut`):
 
 * **a soldier** is cropped to the top `infantry_top_pct` (66 %) of the figure, so that his head is about a quarter of the picture high; a crew of two (`whole`) to `crew_top_pct` (84 %). If it is wider than the picture it may be at most `wider_pct` larger, and what is cut is beside the crown: the columns of the top `crown_pct` of
-  the figure stay inside, so the head does (`a_portrait_has_the_whole_head_of_every_soldier_role`: every head of all eleven roles, both of a pair, clear of the edges and 22 to 30 % of the height, 16 to 22 % for a crew; the head is what hangs on the joint `head` of the model, its helmet with it);
+  the figure stay inside, so the head does (`a_portrait_has_the_whole_head_of_every_soldier_role`: every head of all nine roles with a picture, both of a pair, clear of the edges and 22 to 30 % of the height, 16 to 22 % for a crew; the head is what hangs on the joint `head` of the model, its helmet with it);
 * **a vehicle, a vessel or a structure** that is wider than the picture is at most `wider_pct` (30 %), a structure `structure_wider_pct` (50 %) larger than it would be whole, and what is cut is its rear: the front stands at the left edge's margin
   (`a_portrait_of_a_vehicle_or_a_structure_fills_its_frame`). The longer side of a structure is then about as wide as the picture. Its lowest row stands at `foot_pct` (88 %) of the height or lower, so that a low one has sky over it and no empty
   ground before it.
