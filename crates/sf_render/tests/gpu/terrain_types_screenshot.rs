@@ -311,20 +311,50 @@ fn water_and_a_bridge_are_level_where_the_ground_slopes() {
     }
 }
 
+/// WP11.18c4: the shore has no light rim any more. On the land side lies a dark wet bank, darker than the grass and the water,
+/// and on the water side foam over a part of the length: neither nowhere nor all along.
 #[test]
-fn a_shore_has_a_light_line_and_open_water_does_not() {
-    // Water in the middle column of three, grass either side.
-    let ids: Vec<u8> = (0..3).flat_map(|_| [GRASS, WATER, GRASS]).collect();
-    let m = map(&ids, 3, 3, 0.0, 1);
-    let c = camera(&m, 0.05, (6.0, 6.0));
-    let img = shot(&m, &c);
-    let at = |x: f32| lum(patch(&img, project(&c, Vec3::new(x, 0.0, 6.0)), 1));
-    let (grass, open, shore) = (at(1.5), at(6.0), at(4.0));
-    println!("grass {grass:.1}, open water {open:.1}, shore {shore:.1}");
-    // The border of two ground colours would lie between them; the light line
-    // makes it brighter than both.
+fn a_shore_has_a_dark_bank_and_broken_foam() {
+    // Grass to x = 12 m, water past it.
+    let ids: Vec<u8> = (0..24)
+        .flat_map(|_| [GRASS, GRASS, GRASS, WATER, WATER, WATER])
+        .collect();
+    let m = map(&ids, 6, 24, 0.0, 1);
+    // Four stretches of 6 m: the foam lies in pieces of metres, so one stretch may have next to none.
+    let shots = [16.0f32, 32.0, 48.0, 64.0].map(|z| {
+        let c = camera(&m, 0.05, (12.0, f64::from(z)));
+        (z, shot(&m, &c), c)
+    });
+    let at = |x: f32, z: f32| {
+        let near = shots
+            .iter()
+            .min_by(|a, b| (a.0 - z).abs().total_cmp(&(b.0 - z).abs()));
+        let (_, img, c) = near.unwrap();
+        lum(patch(img, project(c, Vec3::new(x, 0.0, z)), 0))
+    };
+    let rows: Vec<f32> = shots
+        .iter()
+        .flat_map(|s| (0..60).map(|i| s.0 - 3.0 + 0.1 * i as f32))
+        .collect();
+    let mean = |x: f32| rows.iter().map(|&z| at(x, z)).sum::<f32>() / rows.len() as f32;
+    let (grass, open) = (mean(9.0), mean(15.0));
+    let across: Vec<f32> = (0..=20).map(|i| mean(11.0 + 0.1 * i as f32)).collect();
+    let bank = across[..10].iter().copied().fold(f32::MAX, f32::min);
+    let brightest = across.iter().copied().fold(0.0f32, f32::max);
+    println!("grass {grass:.1}, open water {open:.1}, shore {across:.0?}");
+    assert!(bank < 0.85 * grass.min(open), "no dark bank: {bank:.1}");
     assert!(
-        shore > grass.max(open) + 8.0,
-        "no light line on the shore: {shore:.1} (grass {grass:.1}, water {open:.1})"
+        brightest <= 1.15 * grass.max(open),
+        "a light rim: {brightest:.1}"
     );
+    // Where the brightest place just off the border is well over open water there is foam.
+    let foam = rows.iter().filter(|&&z| {
+        let best = (0..12)
+            .map(|i| at(11.8 + 0.08 * i as f32, z))
+            .fold(0.0f32, f32::max);
+        best > open + 12.0
+    });
+    let share = foam.count() as f32 / rows.len() as f32;
+    println!("foam over {share:.2}");
+    assert!((0.15..=0.80).contains(&share), "foam over {share:.2}");
 }

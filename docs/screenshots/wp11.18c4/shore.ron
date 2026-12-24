@@ -1,0 +1,19 @@
+// The shore pictures of WP11.18c4 (m2): tanks and a scout on the west bank of the river, so that the bank, the foam and the water
+// lie in sight and not under the fog.
+(
+    name: "c4_shore",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (id: 0, faction: Meridian, credits: 0, objects: [
+            (role: "scout", cell: (51, 41)),
+            (role: "light_tank", cell: (50, 38)),
+            (role: "light_tank", cell: (49, 44)),
+            (role: "rifleman", cell: (51, 43)),
+            (role: "construction_center", cell: (12, 10)),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+            (role: "construction_center", cell: (96, 98)),
+        ]),
+    ],
+)

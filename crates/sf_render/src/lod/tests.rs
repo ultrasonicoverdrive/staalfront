@@ -430,14 +430,30 @@ fn the_draw_list_covers_exactly_the_drawn_chunks() {
     let ranges = packed.ranges.clone();
     let mut p = LodPlanner::new(&mesh, packed.ranges);
     let cfg = config(2.0, 0.25);
-    for (zoom, focus) in [
-        (0.3, (100.0, 90.0)),
-        (0.7, (128.0, 128.0)),
-        (1.0, (128.0, 128.0)),
+    // A river of chunks at the waterside (WP11.18c4).
+    let waterside: Vec<bool> = (0..p.chunk_count()).map(|id| id % 8 / 2 == 1).collect();
+    for (zoom, focus, river) in [
+        (0.3, (100.0, 90.0), false),
+        (0.7, (128.0, 128.0), false),
+        (1.0, (128.0, 128.0), false),
+        (0.3, (100.0, 90.0), true),
+        (1.0, (128.0, 128.0), true),
     ] {
+        p.set_waterside(waterside.iter().map(|w| *w && river).collect());
         let cam = camera(&map, zoom, focus);
         let (view, fr) = view_of(&cam);
         let sel = p.select(&view, &fr, &cfg, None).clone();
+        // Those come last, and no call has chunks of both kinds.
+        assert_eq!(sel.waterside_from < sel.draws.len(), river);
+        for (n, r) in sel.draws.iter().enumerate() {
+            for per_chunk in &ranges {
+                for (id, c) in per_chunk.iter().enumerate() {
+                    if r.start <= c.start && c.end <= r.end && !c.is_empty() {
+                        assert_eq!(river && waterside[id], n >= sel.waterside_from, "{id}");
+                    }
+                }
+            }
+        }
         // Index positions covered by the draws.
         let mut covered = vec![false; packed.indices.len()];
         for r in &sel.draws {

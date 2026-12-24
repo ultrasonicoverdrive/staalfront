@@ -77,6 +77,18 @@ pub struct ManifestGround {
     pub relief_mm: u32,
 }
 
+/// The deck of a bridge in `splat_manifest.ron` (WP11.18c4): packed like a layer, but A of `nr` is the middle of the plank across the tile.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestDeck {
+    pub name: String,
+    pub albedo: String,
+    pub nr: String,
+    pub mean: [u8; 3],
+    pub far_mean: [u8; 3],
+    pub height_mean: u8,
+}
+
 /// The names of the grounds that lie over the grass family, in the order of their numbers in `terrain.wgsl`: the ore
 /// (WP11.11j4a), the road and the rock (WP11.18c3).
 pub const GROUND_NAMES: [&str; GROUNDS] = ["ore", "road", "rock"];
@@ -99,6 +111,9 @@ pub struct SplatManifest {
     pub road: Option<ManifestGround>,
     #[serde(default)]
     pub rock: Option<ManifestGround>,
+    /// Without it a bridge is drawn from its painted look.
+    #[serde(default)]
+    pub deck: Option<ManifestDeck>,
 }
 
 impl SplatManifest {
@@ -144,6 +159,16 @@ impl SplatManifest {
             }
             check_rel_path(&g.albedo, &format!("{want} albedo"))?;
             check_rel_path(&g.nr, &format!("{want} nr"))?;
+        }
+        if let Some(d) = &self.deck {
+            if d.name != "deck" {
+                return Err(format!(
+                    "splat manifest: the deck must be named 'deck', got '{}'",
+                    d.name
+                ));
+            }
+            check_rel_path(&d.albedo, "deck albedo")?;
+            check_rel_path(&d.nr, "deck nr")?;
         }
         if !self.side.is_power_of_two() || !(2..=MAX_TEXTURE_SIDE).contains(&self.side) {
             return Err(format!(
@@ -194,6 +219,8 @@ pub struct SplatSet {
     /// The packed earth of a road and the slabs of rock (WP11.18c3), the layers after it.
     pub road: Option<SplatLayer>,
     pub rock: Option<SplatLayer>,
+    /// The planks of a bridge (WP11.18c4), the last layer.
+    pub deck: Option<SplatLayer>,
 }
 
 impl SplatSet {
@@ -276,6 +303,19 @@ impl SplatSet {
                 None => None,
             });
         }
+        let deck = match &manifest.deck {
+            Some(d) => {
+                let (albedo, nr) = images(&d.albedo, &d.nr)?;
+                Some(SplatLayer {
+                    name: d.name.clone(),
+                    albedo,
+                    nr,
+                    far_mean_srgb: d.far_mean,
+                    height_mean: d.height_mean,
+                })
+            }
+            None => None,
+        };
         let [ore, road, rock]: [Option<SplatLayer>; GROUNDS] = grounds
             .try_into()
             .map_err(|_| "splat set: wrong ground count".to_owned())?;
@@ -290,6 +330,7 @@ impl SplatSet {
             ore,
             road,
             rock,
+            deck,
         })
     }
 
@@ -323,6 +364,7 @@ impl SplatSet {
             ore: None,
             road: None,
             rock: None,
+            deck: None,
         })
     }
 
@@ -331,11 +373,47 @@ impl SplatSet {
         [&self.ore, &self.road, &self.rock].map(Option::as_ref)
     }
 
-    /// The layers of the texture arrays in order: the grass family, then the grounds there are.
+    /// The layers of the texture arrays in order: the grass family, then the grounds there are, then the deck.
     pub fn array_layers(&self) -> impl Iterator<Item = &SplatLayer> {
         self.layers
             .iter()
             .chain(self.grounds().into_iter().flatten())
+            .chain(&self.deck)
+    }
+
+    /// The layer of the texture arrays that holds the deck.
+    pub fn deck_layer(&self) -> Option<usize> {
+        self.deck.as_ref()?;
+        Some(SPLAT_LAYERS + self.grounds().iter().flatten().count())
+    }
+
+    /// What the deck of a bridge shows close by between its side beams, in linear light and before any light: the tile with
+    /// one lane laid over its width, the wheel bands at their full strength with half of the most dirt in them, the mean of its
+    /// noise (`lay_deck` of `terrain.wgsl`, away from the damp of its sides and from its ends; the tone of the planks has the
+    /// mean 1). The planks lie across the bridge, so a lane runs down the rows.
+    pub fn deck_texels(
+        &self,
+        deck: &crate::terrain_look::DeckLook,
+        lanes: &crate::terrain_look::Lanes,
+    ) -> Option<Vec<[f32; 3]>> {
+        let tile = self.deck.as_ref()?;
+        let side = self.side as usize;
+        let texels = tile.albedo.rgba().chunks_exact(4).enumerate();
+        Some(
+            texels
+                .map(|(i, t)| {
+                    let lane = (((i % side) as f32 + 0.5) / side as f32 - 0.5).abs() * lanes.lane_m;
+                    let off = (lane - lanes.gauge_m / 2.0).abs() - lanes.band_m / 2.0;
+                    let rim = (off / lanes.rim_m).clamp(0.0, 1.0);
+                    let band = 1.0 - rim * rim * (3.0 - 2.0 * rim);
+                    std::array::from_fn(|k| {
+                        let dirt = 1.0 + (lanes.mud_tint[k] - 1.0) * 0.5 * deck.dirt * band;
+                        let worn = 1.0 + (deck.worn_tint[k] - 1.0) * band;
+                        srgb_to_linear(t[k]) * deck.lift * worn * dirt
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// The layer of the texture arrays that holds the ground `g`.

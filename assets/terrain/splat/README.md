@@ -7,7 +7,7 @@ photo, download or AI image. The terrain shader blends them on grass cells (WP11
 
 ## Files
 
-Five layers and three grounds (ore, road, rock), two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
+Five layers, three grounds (ore, road, rock) and the deck of a bridge, two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
 check mix shares).
 
 | Layer | Albedo mean (sRGB) | Luma std | Roughness | What it shows |
@@ -20,10 +20,12 @@ check mix shares).
 | `ore` (WP11.11j4a) | (130, 75, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 1.2 m across in heaps, 57 % of the tile, open dark earth between |
 | `road` (WP11.18c3) | (166, 134, 90) | 13 | 0.38-0.91 | packed earth with small stones pressed in, calm |
 | `rock` (WP11.18c3) | (144, 134, 117) | 17 | 0.33-0.91 | a few slabs of 1.4-2.1 m across among stones and rubble, earth in the gaps |
+| `deck` (WP11.18c4) | (131, 123, 96) | 14 | 0.55-0.82 | old grey-brown planks of 18-40 cm along the texel rows, open gaps, two nails on each of the four joists |
 
 `ore`, `road` and `rock` are not layers of the grass family: each has its own entry in the manifest and lies on `earth_cracked` in the
 cells of its type. The **A of their `_nr.png` is the rank of the stone** (0 = the last to go, 255 = the first; every value has the
 same share of the tile): the shader shows a texel while its rank is under the fill of the cell.
+`deck` lies on nothing; **A of its `_nr.png` is where the middle of the plank lies across the tile** (0 to 255 for 0 to 4 m), by which the shader gives each plank a tone of its own. It begins and ends in a gap and its joists are 1 m apart, so it may be moved along the planks by whole metres.
 
 ## Packing
 
@@ -37,7 +39,7 @@ same share of the tile): the shader shows a texel while its rank is under the fi
 * **`<layer>_nr.png`**: RGBA8, **linear**, no sRGB tag. R = normal component along world **+X** (texel
   columns to the right), G = normal component along world **+Z** (texel rows downward), both as
   `128 + 127 * n`; z is implied (`sqrt(1 - x² - y²)`, at least 0.2 everywhere). B = roughness, 0..255 for
-  0..1. A = metal, 0 (reserved). The normal is the Sobel slope of the same height as the albedo alpha, scaled
+  0..1. A = metal, 0 (reserved), except in the grounds and the deck (see above). The normal is the Sobel slope of the same height as the albedo alpha, scaled
   by the layer's `relief_mm`.
 
 ## Decoding for the engine (11.11j1, 11.11j3)
