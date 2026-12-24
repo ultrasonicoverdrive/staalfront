@@ -70,7 +70,7 @@
             // about 2.2 of these footprints, zoom 0.1 about 1.2).
             far_blur: 0.36, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             // Ore dust on the cracked earth under the stones and where they lay.
-            dust_tint: (1.19, 0.92, 0.84), dust_amount: 0.45,
+            dust_tint: (1.28, 0.90, 0.76), dust_amount: 0.60,
             // Linear, at normal incidence: a warm mineral sheen, no metal.
             specular: (0.06, 0.042, 0.026),
         ),
@@ -156,6 +156,8 @@
         ),
         // The border between two layers is torn by two noises, most where a layer weighs half.
         fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0),
+        // What mud leaves of the light it reflects: with all of it the wet mud mirrors the blue sky and reads as slate.
+        mud_sheen: (0.55, 0.36, 0.22),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
     // map from the weight mask, drawn only while the splat above is active. Lengths are metres.

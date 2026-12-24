@@ -113,6 +113,8 @@ struct TerrainParams {
     splat_warm: [f32; 4],
     /// ... and the ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
     splat_fray: [f32; 4],
+    /// What mud leaves of the light it reflects.
+    splat_mud_sheen: [f32; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -1054,6 +1056,10 @@ pub fn build(
             let f = sl.fray;
             [1.0 / f.coarse_m, 1.0 / f.fine_m, f.amount, 0.0]
         }),
+        splat_mud_sheen: splat_active.map_or([1.0; 4], |(_, sl)| {
+            let [r, g, b] = sl.mud_sheen;
+            [r, g, b, 0.0]
+        }),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1307,7 +1313,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 608);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 624);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);

@@ -283,6 +283,8 @@ pub struct SplatLook {
     pub repeat: SplatRepeat,
     /// The ragged border between two layers.
     pub fray: SplatFray,
+    /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
+    pub mud_sheen: [f32; 3],
 }
 
 /// How many tufts stand on a square metre of each leading ground, as a share of
@@ -897,6 +899,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
                 "splat.fray.{key} must be finite and > 0"
             )));
         }
+    }
+    if !s.mud_sheen.iter().all(|c| in_range(*c, 0.0, 1.0)) {
+        return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
     }
     if !in_range(f.amount, 0.0, 4.0) {
         return Err(LookError("splat.fray.amount must be 0.0..=4.0".into()));

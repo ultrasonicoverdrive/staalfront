@@ -138,6 +138,8 @@ struct TerrainParams {
     splat_warm: vec4<f32>,
     // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
     splat_fray: vec4<f32>,
+    // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
+    splat_mud_sheen: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -399,6 +401,8 @@ struct SplatEval {
     rough: f32,
     height: f32,
     detail_fade: f32,
+    // The share of mud in what is seen.
+    mud: f32,
 };
 
 // How far the detail of the ground has faded to its mean colour with the distance: 0 near, 1 far.
@@ -446,8 +450,12 @@ fn eval_splat(
     // Torn borders, one split at a time, so that a tear shows the neighbour and never a third layer: bare ground
     // against grass, then mud against the other bare ground, then dry grass against green.
     if (params.splat_fray.z > 0.0 && detail_fade < 1.0 && w5[0] < 1.0) {
-        let ragged = 0.55 * value_noise(world_xz * params.splat_fray.x + vec2<f32>(5.0, 19.0))
-            + 0.45 * value_noise(world_xz * params.splat_fray.y + vec2<f32>(23.7, 11.3)) - 0.5;
+        // Both noises stand askew to the metres of the mask and to each other: on one grid the tears line up into
+        // small square steps.
+        let askew = vec2<f32>(dot(world_xz, vec2<f32>(0.848, 0.530)), dot(world_xz, vec2<f32>(-0.530, 0.848)));
+        let across = vec2<f32>(dot(world_xz, vec2<f32>(0.454, 0.891)), dot(world_xz, vec2<f32>(-0.891, 0.454)));
+        let ragged = 0.55 * value_noise(askew * params.splat_fray.x + vec2<f32>(5.0, 19.0))
+            + 0.45 * value_noise(across * params.splat_fray.y + vec2<f32>(23.7, 11.3)) - 0.5;
         let push = params.splat_fray.z * ragged * (1.0 - detail_fade);
         let bare = min(w5[2] + w5[3] + w5[4], 1.0);
         let grass = w5[0] + w5[1];
@@ -481,6 +489,7 @@ fn eval_splat(
         out.nxz = vec2<f32>(0.0, 0.0);
         out.rough = 1.0;
         out.height = fh;
+        out.mud = 0.0;
         return out;
     }
 
@@ -546,9 +555,11 @@ fn eval_splat(
     var det_h = 0.0;
     // The share of green grass in what is seen.
     var det_green = 0.0;
+    out.mud = 0.0;
     if (bsum > 0.0) {
         let inv_b = 1.0 / bsum;
         det_green = bw[0] * inv_b;
+        out.mud = bw[3] * inv_b;
         for (var i = 0; i < 5; i = i + 1) {
             if (bw[i] > 0.0) {
                 let k = bw[i] * inv_b;
@@ -702,6 +713,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var splat_rough = 1.0;
     var splat_fade = 1.0;
     var splat_f0 = vec3<f32>(0.04);
+    var splat_mud = 0.0;
     if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
         // Inside a uniform stretch: one sample, no weights.
         if (params.ore_on != 0u && ore_fill_of(c00.x) >= ORE_COVERS_ALL) {
@@ -715,6 +727,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             splat_weight = 1.0;
             splat_nxz = s.nxz;
             splat_rough = s.rough;
+            splat_mud = s.mud;
             splat_fade = s.detail_fade;
         } else {
             albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
@@ -818,6 +831,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             splat_weight = dot(bw4_eff, fam_vec);
             splat_nxz = s_eval.nxz * splat_weight;
             splat_rough = mix(1.0, s_eval.rough, splat_weight);
+            splat_mud = s_eval.mud;
             splat_fade = s_eval.detail_fade;
         } else {
             let t00 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
@@ -857,6 +871,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 splat_nxz = mix(splat_nxz, ore.nxz * (1.0 - splat_fade), k);
                 splat_rough = mix(splat_rough, ore.rough, k);
                 splat_f0 = mix(splat_f0, params.ore_f0.rgb, k);
+                splat_mud = splat_mud * (1.0 - k);
             }
         }
     }
@@ -913,7 +928,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let spec_sun = sun_specular(n, v, globals.light_dir.xyz, a2, f0)
             * globals.light_color.rgb * sun_vis * params.splat_specular;
         let spec_env = env_specular(n, v, rough, f0, params.splat_ambient_specular);
-        color = color + (spec_sun + spec_env) * (1.0 - splat_fade) * splat_weight;
+        let sheen = mix(vec3<f32>(1.0), params.splat_mud_sheen.rgb, splat_mud);
+        color = color + (spec_sun + spec_env) * sheen * ((1.0 - splat_fade) * splat_weight);
     }
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;

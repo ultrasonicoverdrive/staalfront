@@ -134,6 +134,8 @@ struct TerrainParams {
     splat_warm: vec4<f32>,
     // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
     splat_fray: vec4<f32>,
+    // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
+    splat_mud_sheen: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).
