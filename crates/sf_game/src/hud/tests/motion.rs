@@ -151,23 +151,25 @@ fn the_plate_of_the_selection_comes_and_goes() {
     assert_eq!(plate(&hud), None);
 }
 
+/// The alpha of the name on the plate of the selection.
+fn name_alpha(hud: &Hud) -> u8 {
+    let slot = slot(hud);
+    let list = hud.ui.draw_list();
+    let ink = material().ink.bone.to_array();
+    let quads = list.vertices.chunks_exact(4);
+    let own = quads.filter(|q| {
+        q[0].texture() == Texture::Atlas
+            && slot.contains(q[0].pos[0], q[0].pos[1])
+            && q[0].color[..3] == ink[..3]
+    });
+    own.map(|q| q[0].color[3]).max().unwrap()
+}
+
 /// Another thing on the plate: the plate stands, its content comes up in 100 ms. A change of the same thing's
 /// health is no other thing.
 #[test]
 fn another_things_content_comes_up_on_the_standing_plate() {
     let mut hud = hud_with_minimap();
-    let name_alpha = |hud: &Hud| {
-        let slot = slot(hud);
-        let list = hud.ui.draw_list();
-        let ink = material().ink.bone.to_array();
-        let quads = list.vertices.chunks_exact(4);
-        let own = quads.filter(|q| {
-            q[0].texture() == Texture::Atlas
-                && slot.contains(q[0].pos[0], q[0].pos[1])
-                && q[0].color[..3] == ink[..3]
-        });
-        own.map(|q| q[0].color[3]).max().unwrap()
-    };
     quiet(&mut hud, START, &unit(80));
     quiet(&mut hud, START + 10, &unit(60));
     assert_eq!(name_alpha(&hud), 255);
@@ -179,6 +181,27 @@ fn another_things_content_comes_up_on_the_standing_plate() {
         quiet(&mut hud, START + ms, &other);
         assert_eq!(name_alpha(&hud), want, "{ms}");
         assert_eq!(plate(&hud).unwrap().1, 255, "the plate stands");
+    }
+}
+
+/// Two kinds of a group that change places as units die leave the content as it stands, in that frame and in the
+/// middle of the time a new content takes. A kind that is really gone brings new content.
+#[test]
+fn a_group_whose_kinds_change_places_does_not_blink() {
+    let mut hud = hud_with_minimap();
+    let (tank, man) = ("heavy_tank", "rifleman");
+    quiet(&mut hud, START, &group_of(&[(tank, 5), (man, 4)]));
+    for (ms, group) in [
+        (100, [(man, 4), (tank, 3)]),
+        (150, [(man, 4), (tank, 3)]),
+        (200, [(tank, 3), (man, 2)]),
+    ] {
+        quiet(&mut hud, START + ms, &group_of(&group));
+        assert_eq!(name_alpha(&hud), 255, "{ms}");
+    }
+    for (ms, want) in [(300, 0), (350, 128), (400, 255)] {
+        quiet(&mut hud, START + ms, &group_of(&[(tank, 3)]));
+        assert_eq!(name_alpha(&hud), want, "{ms}");
     }
 }
 
