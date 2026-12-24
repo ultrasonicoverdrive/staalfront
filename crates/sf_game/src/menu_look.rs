@@ -557,6 +557,7 @@ pub struct CampaignLook {
     pub cannot_start: String,
     pub progress_broken: String,
     pub progress_newer: String,
+    pub progress_unreadable: String,
     pub progress_unsaved: String,
     pub label_px: u16,
     pub place_weight: u8,
@@ -856,6 +857,7 @@ impl MenuLook {
             &k.cannot_start,
             &k.progress_broken,
             &k.progress_newer,
+            &k.progress_unreadable,
             &k.progress_unsaved,
             &e.won,
             &e.lost,
@@ -1338,11 +1340,13 @@ mod tests {
             [
                 &*k.progress_broken,
                 &*k.progress_newer,
+                &*k.progress_unreadable,
                 &*k.progress_unsaved
             ],
             [
-                "Progress file unreadable; a win starts a new one and keeps a copy",
+                "Progress file is broken; a win starts a new one and keeps a copy",
                 "Progress is from a newer game; a win starts a new file, copy kept",
+                "Progress file cannot be read now; it stays as it is",
                 "Progress could not be saved; it counts until you quit"
             ]
         );

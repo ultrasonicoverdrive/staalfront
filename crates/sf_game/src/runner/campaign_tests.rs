@@ -403,7 +403,7 @@ fn the_progress_lies_beside_the_settings_and_its_trouble_is_said() {
     assert!(notice.warn && notice.text.contains("newer"), "{notice:?}");
     assert_eq!(r.campaign.progress.trouble(), Some(Trouble::Newer));
 
-    // A folder in the place of the file: no copy, no write.
+    // A folder in the place of the file: it cannot be read, so it is not written over.
     std::fs::remove_file(progress_file(&dir)).unwrap();
     std::fs::create_dir(progress_file(&dir)).unwrap();
     let [won, _] = short_missions(&dir);
@@ -418,4 +418,51 @@ fn the_progress_lies_beside_the_settings_and_its_trouble_is_said() {
         "Progress could not be saved; it counts until you quit"
     );
     assert!(progress_file(&dir).is_dir());
+    // The place is free again: the list still says it, and the next win writes both.
+    std::fs::remove_dir(progress_file(&dir)).unwrap();
+    click(&mut r, Item::NextMission);
+    assert_eq!(states(&r)[0], MissionState::Done, "it counts until then");
+    assert_eq!(r.campaign.progress.trouble(), Some(Trouble::Unsaved));
+    r.campaign.progress.win("f1", "F1-M02");
+    let text = progress_text(&dir).expect("written");
+    assert!(text.contains("F1-M01") && text.contains("F1-M02"), "{text}");
+}
+
+/// A draw (`Win` and `Lose` of the player in one tick, docs/rules/triggers.md) is a mission that was not won.
+#[test]
+fn a_draw_is_a_failed_mission_and_writes_no_progress() {
+    let dir = scratch("campaign_draw");
+    let path = dir.join("draw.ron");
+    std::fs::write(&path, short_mission("Win(player: 0), Lose")).unwrap();
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut r = runner("--menu start");
+    set_missions(&mut r, &[&path], &dir);
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    r.menu.close_over_load();
+    frame_at(&mut r, 110);
+    assert_eq!(
+        r.snap.match_result().map(|m| m.verdict),
+        Some(sf_sim::Verdict::Draw)
+    );
+    frame_at(&mut r, 150);
+    assert_eq!(model(&r).title, "Mission failed");
+    assert_eq!(progress_text(&dir), None);
+}
+
+/// A run without menus (a benchmark of a mission) writes no progress and opens no result.
+#[test]
+fn a_run_without_menus_writes_no_progress() {
+    let dir = scratch("campaign_no_menus");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    set_missions(&mut r, &[&won], &dir);
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    r.menu.close_over_load();
+    r.menus = false;
+    frame_at(&mut r, 110);
+    frame_at(&mut r, 150);
+    assert!(r.snap.match_result().is_some());
+    assert_eq!(r.mission_end, EndStage::Other);
+    assert!(!r.menu.is_open());
+    assert_eq!(progress_text(&dir), None);
 }

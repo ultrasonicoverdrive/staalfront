@@ -1413,6 +1413,7 @@ impl Menu {
         let notice = match self.progress_trouble {
             Some(Trouble::Broken) => Some(warn(&k.progress_broken)),
             Some(Trouble::Newer) => Some(warn(&k.progress_newer)),
+            Some(Trouble::Unreadable) => Some(warn(&k.progress_unreadable)),
             Some(Trouble::Unsaved) => Some(warn(&k.progress_unsaved)),
             None => (!self.missions.iter().any(MissionRow::startable)).then(|| Notice {
                 text: k.none_playable.clone(),

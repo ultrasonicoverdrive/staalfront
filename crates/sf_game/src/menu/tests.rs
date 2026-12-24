@@ -1979,8 +1979,9 @@ fn the_campaign_opens_on_the_first_open_mission_and_back_and_esc_return() {
 #[test]
 fn the_campaign_screen_says_what_is_wrong_with_the_progress() {
     for (trouble, says) in [
-        (Trouble::Broken, "unreadable"),
+        (Trouble::Broken, "is broken"),
         (Trouble::Newer, "newer game"),
+        (Trouble::Unreadable, "cannot be read now"),
         (Trouble::Unsaved, "could not be saved"),
     ] {
         let mut m = campaign(&[]);
@@ -2004,6 +2005,13 @@ fn ten_missions_are_all_reachable_by_pages_at_any_height() {
         assert!(mission_picks(&first).contains(&7), "{rows} rows");
         assert!(first.rows.len() <= first.rows_per_column, "{rows} rows");
         assert!(first.rows_per_column <= rows, "{rows} rows");
+        // The line about the chosen mission wraps: a second row is kept free for it, but in a very low window.
+        let free = usize::from(rows >= 5);
+        assert_eq!(
+            first.rows_per_column,
+            first.rows.len() + free,
+            "{rows} rows"
+        );
         let mut seen = Vec::new();
         for page in 0..10 {
             click(&mut m, Item::MissionsPage(page));
