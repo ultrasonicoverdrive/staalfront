@@ -8,7 +8,7 @@
 //!   crossings three routes, six cells wide: a bridge in the west (x 30..35), its half turn in the east
 //!             (x 76..81), and the island route (x 53..58) over two bridges
 //!   bases     A in the south-west, construction centre on (20, 88); B in the north-east on (88, 20)
-//!   ore       each base: two fields of radius 4 round (41, 88) and (24, 73); neutral: radius 3 round
+//!   ore       each base: two fields of radius 4 round (41, 88) and (23, 73); neutral: radius 3 round
 //!             (22, 26) and (89, 85); contested: the middle of the island
 //! ```
 //!
@@ -35,7 +35,10 @@ const ISLAND_ROAD: Rect = Rect::new(53, 38, 58, 73);
 const ROCKS: [Rect; 2] = [Rect::new(26, 66, 29, 68), Rect::new(46, 82, 49, 86)];
 /// The neutral field of one half.
 const SIDE_ORE: Disc = Disc::new(22, 26, 3);
-/// One of the two middle cells of the island's ore field (the other is its half turn).
+/// The island's ore lies within this squared distance of the middle of the map, in doubled cells (the middle
+/// of an even-sized map falls between cells).
+const ISLAND_ORE_REACH: i64 = 50;
+/// A field of the layout that holds the island's ore (the other is its half turn).
 const ISLAND_ORE: Disc = Disc::new(55, 55, 4);
 
 pub fn layout() -> Layout {
@@ -49,7 +52,7 @@ pub fn layout() -> Layout {
         base_a: Rect::new(8, 70, 37, 103),
         centre_a,
         centre_b: Layout::centre_image(symmetry, W, H, centre_a),
-        own_ore: vec![Disc::new(41, 88, 4), Disc::new(24, 73, 4)],
+        own_ore: vec![Disc::new(41, 88, 4), Disc::new(23, 73, 4)],
         contested_ore: vec![
             ISLAND_ORE,
             ISLAND_ORE.image(symmetry, W, H),
@@ -113,7 +116,9 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout) {
     for y in 0..H {
         for x in 0..W {
             let over = canvas.get(x, y);
-            if ISLAND_ORE.contains(x, y) && (over == grass || over == road) {
+            let dx = 2 * i64::from(x) - i64::from(W - 1);
+            let dy = 2 * i64::from(y) - i64::from(H - 1);
+            if dx * dx + dy * dy <= ISLAND_ORE_REACH && (over == grass || over == road) {
                 canvas.put(x, y, ore);
             }
         }

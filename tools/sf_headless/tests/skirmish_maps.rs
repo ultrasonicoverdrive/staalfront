@@ -55,7 +55,7 @@ const PINS: &[Pins] = &[
         name: "m5",
         size: (112, 112),
         symmetry: Symmetry::Rot,
-        counts: [9394, 156, 2436, 64, 314, 180],
+        counts: [9402, 164, 2436, 64, 298, 180],
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
     },
