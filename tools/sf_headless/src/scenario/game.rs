@@ -46,6 +46,27 @@ pub struct GameSpec {
     /// the match file names (a file without the key reads as `None`, so every older record is unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_level: Option<String>,
+    /// The props of the match (trees, hedges, rocks, houses) as one number, `sf_sim::props::PropRules::digest`: they are
+    /// part of the world and lie in a file of the map, so a record says which ones it was played with (WP11.14g).
+    /// `render_recording` fills it in. [`load_game`] refuses a record whose number is not that of the props it reads.
+    /// `None`: a match without props, which is what every record of before the maps had any says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub props: Option<u64>,
+}
+
+impl GameSpec {
+    /// This spec with the number of the match's props, read from its files. A number that is there stays. One that
+    /// cannot be read (no such file, or `assets` relative to a scenario file that is not written yet) is left out.
+    pub(crate) fn with_props_of_match(&self) -> GameSpec {
+        let assets = Path::new(&self.assets);
+        let mut spec = self.clone();
+        if spec.props.is_none() && assets.is_absolute() {
+            spec.props = load_match_file(assets, &resolve(assets, &self.match_path))
+                .ok()
+                .and_then(|(loaded, _)| loaded.props_digest());
+        }
+        spec
+    }
 }
 
 /// What [`load_game`] reads for [`build_game_world`].
@@ -104,6 +125,11 @@ pub(crate) fn load_match_file(
 }
 
 impl LoadedGame {
+    /// The props of the match as one number, `None` when it has none.
+    fn props_digest(&self) -> Option<u64> {
+        self.props.as_ref().map(sf_sim::props::PropRules::digest)
+    }
+
     /// The same match with the players given other factions (`factions[i]` for the i-th player of the file)
     /// and the starting commands made again for them: the seat swap of the tournament. The objects stay
     /// where the file puts them (a faction sits on a start site), so the roles must exist for the new
@@ -168,9 +194,20 @@ pub fn load_game(
             }
         }
     }
-    load_parts(&assets, def, Some(cells))
-        .map(|(loaded, _)| loaded)
-        .map_err(invalid)
+    let (loaded, _) = load_parts(&assets, def, Some(cells)).map_err(invalid)?;
+    if game.props != loaded.props_digest() {
+        return Err(invalid(format!(
+            "the props of {} (trees, hedges, rocks, houses) are not the ones this record was played with{}: \
+             it would play another game",
+            match_path.display(),
+            if game.props.is_none() {
+                " (it was made without any)"
+            } else {
+                ""
+            }
+        )));
+    }
+    Ok(loaded)
 }
 
 /// The one loader behind [`load_game`] and [`load_match_file`]: the unit definitions of `assets`, the map of

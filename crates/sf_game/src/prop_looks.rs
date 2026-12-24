@@ -72,7 +72,8 @@ pub struct Loose {
 }
 
 impl Loose {
-    /// The most `offset` may be: the foot stays well inside the cell.
+    /// The most `offset` may be: with it the trunk of a tree is still inside its cell. The roots of a broadleaf may reach
+    /// 1.6 m into the next one (`the_rocks_and_the_trunk_stay_inside_the_cell`).
     pub const MAX_OFFSET: u32 = 400;
 
     /// Where the prop whose cell is `(x, y)` stands, in per mille of a cell off the middle, and its size in per mille.
@@ -397,8 +398,8 @@ mod tests {
                 ("sapling", 350, (750, 1150)),
                 ("pine", 350, (850, 1150)),
                 ("broadleaf", 350, (850, 1150)),
-                ("rock_small", 350, (850, 1150)),
-                ("rock_large", 200, (900, 1100)),
+                ("rock_small", 125, (700, 1000)),
+                ("rock_large", 0, (900, 1050)),
             ]
         );
         // Every model the file names is on disk.
@@ -410,6 +411,45 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What is solid stays inside the ground the simulation says is taken: half of a rock along its own axes, at its largest
+    /// and at its farthest off the middle, is at most half its footprint, and so is the trunk of a broadleaf; its roots
+    /// reach 1.6 m over the line, and no more.
+    #[test]
+    fn the_rocks_and_the_trunk_stay_inside_the_cell() {
+        const CELL_M: f32 = 4.0;
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let defs = PropDefs::embedded();
+        // The farthest the part of half extent `half` of the model of `id` comes from the middle of its footprint, and
+        // half that footprint, in metres.
+        let reach = |id: &str, half: f32| {
+            let loose = PropLooks::shipped().look_of(id).unwrap().loose.unwrap();
+            let side = defs.get(id).unwrap().footprint;
+            assert_eq!(side.0, side.1, "{id}");
+            (
+                half * loose.size.1 as f32 / 1000.0 + CELL_M * loose.offset as f32 / 1000.0,
+                CELL_M * f32::from(side.0) / 2.0,
+            )
+        };
+        for (id, wide) in [("rock_small", 1.486), ("rock_large", 3.765)] {
+            let file = PropLooks::shipped().look_of(id).unwrap();
+            let file = assets.join(file.standing.model.as_ref().unwrap());
+            let axes = sf_render::glb::AxisConvention::ENGINE;
+            let model = sf_render::glb::load_glb_file(&file, &axes).unwrap();
+            let b = sf_render::glb::bounds_of(&model);
+            let half = [b.min.x, b.max.x, b.min.z, b.max.z]
+                .iter()
+                .fold(0.0_f32, |m, v| m.max(v.abs()));
+            assert!((half - wide).abs() < 0.005, "{id}: {half}");
+            let (far, room) = reach(id, half);
+            assert!(far <= room, "{id}: {far} m of {room} m");
+        }
+        // Of the oak as it is modelled (art set v6): the trunk 0.46 m and the roots 1.90 m from the middle.
+        let (trunk, room) = reach("broadleaf", 0.46);
+        assert!(trunk <= room, "the trunk: {trunk} m of {room} m");
+        let (roots, room) = reach("broadleaf", 1.90);
+        assert!(roots - room <= 1.6, "the roots: {roots} m of {room} m");
     }
 
     /// Over a whole map: every value inside its range and up to both ends of it, no drift to a side, neighbours differ.

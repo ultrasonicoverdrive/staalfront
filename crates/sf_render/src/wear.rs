@@ -35,10 +35,12 @@ pub fn value_noise(x: f32, y: f32) -> f32 {
     )
 }
 
+/// Where the damp rim of a puddle ends, in half lengths of the puddle: `PUDDLE_RIM` of `terrain.wgsl`. A test keeps the two equal.
+pub const PUDDLE_RIM: f32 = 1.86;
+
 /// Whether `puddle` of `terrain.wgsl` can put water or its damp rim within `margin_m` of `p` on much-used ground: the same turned
 /// grid, middles and lengths. Ground that is worn but dry (a ploughed field) keeps its wear under `wear_from` there.
 pub fn puddle_near(p: [f32; 2], puddles: &crate::terrain_look::Puddles, margin_m: f32) -> bool {
-    const RIM: f32 = 1.86;
     let q = [0.891 * p[0] + 0.454 * p[1], 0.891 * p[1] - 0.454 * p[0]].map(|v| v / puddles.cell_m);
     let [i, k] = q.map(|v| v.floor() as i32);
     if hash_cell(i + 101, k + 7) >= puddles.share {
@@ -47,12 +49,12 @@ pub fn puddle_near(p: [f32; 2], puddles: &crate::terrain_look::Puddles, margin_m
     let (a, b) = (hash_cell(i + 13, k + 211), hash_cell(i + 57, k - 90));
     let long =
         puddles.half_min_m + (puddles.half_max_m - puddles.half_min_m) * hash_cell(i - 31, k + 44);
-    let room = (0.5 - RIM * puddles.half_max_m / puddles.cell_m).max(0.0);
+    let room = (0.5 - PUDDLE_RIM * puddles.half_max_m / puddles.cell_m).max(0.0);
     let at = [(q[0], a), (q[1], b)]
         .map(|(v, h)| (v - v.floor() - 0.5 - (h * 2.0 - 1.0) * room) * puddles.cell_m);
     let (sin, cos) = (std::f32::consts::TAU * (a * 7.0 + b * 3.0).fract()).sin_cos();
-    let along = (at[0] * cos + at[1] * sin) / (RIM * long + margin_m);
-    let across = (at[1] * cos - at[0] * sin) / (RIM * long * puddles.width + margin_m);
+    let along = (at[0] * cos + at[1] * sin) / (PUDDLE_RIM * long + margin_m);
+    let across = (at[1] * cos - at[0] * sin) / (PUDDLE_RIM * long * puddles.width + margin_m);
     along.hypot(across) < 1.0
 }
 
@@ -252,6 +254,16 @@ fn write_rect_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `puddle_near` looks for the water where the shader puts it: one number in two files.
+    #[test]
+    fn the_rim_of_a_puddle_is_the_one_of_the_shader() {
+        let line = format!("const PUDDLE_RIM: f32 = {PUDDLE_RIM};");
+        assert!(
+            crate::terrain_gpu::EMBEDDED_TERRAIN_SHADER.contains(&line),
+            "terrain.wgsl has no `{line}`"
+        );
+    }
 
     /// The wear goes to its own texels and the slow noise beside it stays; what is uploaded has both.
     #[test]

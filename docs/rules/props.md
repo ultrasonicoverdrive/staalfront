@@ -218,6 +218,8 @@ there on the first m1 (pine wood at (34, 51)): of 100 games between two computer
 Without that one wood it was 55, 42 and 3, as on the bare map (55, 43, 2). So that ground stays open on every map. It is not the only place that counts: with another seed one
 broadleaf wood 17 cells south of the other base made it 92 against 8. **A new layout is therefore played** (`sf_headless tournament`, 100 games, a duel file with the
 `props` line) before it is kept: 40 to 60 of 100 for each site, at most 10 without a winner.
+**m2 does not meet that rule**: 71 against 24 and 5 without a winner. The bare map is one-sided too (64, 26, 10) although it is point symmetric, so the props are not what
+makes it so. It is an exception until its own investigation, which is open, has said what does.
 
 **Ploughed ground.** Seven in ten fields (`field.ploughed`) are ploughed: the props file lists the plot under `ploughed` (cell, size, way of the furrows). Picture only: the terrain
 type stays grass, the simulation is not told, no checksum counts it. The game writes the furrows into the wear map of the ground (`terrain.md` "Ground in use").
@@ -238,8 +240,10 @@ map whose terrain is not symmetric. m1 is not: both sides get the same rules, no
 | m2 (112 x 112) | 1,012 | 640 | 172 | 4 | 196 | 1,076 of 12,544 |
 
 **The other loader.** `sf_headless` builds the world of a recorded game or a tournament itself (`scenario/game.rs`); it reads the props file of the match in
-the same place of the order as the game (last). A record, a save or a replay of these three matches from before this package does not fit any more:
-the rules of the world changed.
+the same place of the order as the game (last). The rules of the world of these three
+matches changed with their props, so what was made before does not fit any more, and the game says so. A save, and the replay of a save, is refused by its
+rules digest ("the save is of another game: other rules or assets"). A record (`--record`) has no digest of the rules; it has a number for its props since this
+package (`game.props`, `hitch_log.md` "The command record") and is refused when that is missing or another one. A change of any other rule is still not noticed in a record.
 
 **The AI does not know props yet (WP11.14h).** It reads terrain only. A building cell on a prop is refused by the simulation's own check and the search goes on, so
 it costs tries (32 per search). A gathering place or a scouting goal can fall on a tree; the units then stop at the nearest cell they can reach.

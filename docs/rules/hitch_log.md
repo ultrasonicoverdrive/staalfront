@@ -11,6 +11,7 @@ measurement shows. The laptop run of 11-11-2026 showed nothing to fix and Tijmen
 | Flag | What it does |
 |---|---|
 | `--hitch-log FILE` | writes the hitch log (JSON, below) when the game ends. Works in every scene. |
+| `--gpu-times` | the exit summary also has `summary: GPU frame ms` (mean, p99, longest) of the play. With `--focus`, `--zoom` and `--exit-after` it says what one place on a map costs (WP11.14g). |
 | `--record FILE` | with `--match`: writes every command of the play as an `sf_headless` scenario when the game ends. |
 | `--replay FILE` | with `--match`: plays a record (or a save file, `save.md` "WP13.2") from the match's start, tick-exact: the sim thread feeds the commands at the tick each arrived at, and holds at the record's last tick. |
 
@@ -68,7 +69,7 @@ and the number of ticks the world had run when it got it (`arrived`). `record::w
 ```
 Scenario(
     name: "recorded_match", seed: 1, map: (width: 96, height: 96),
-    game: Some((assets: "/abs/path/assets", match_path: "matches/m1.ron", speed_raw: 98304)),
+    game: Some((assets: "/abs/path/assets", match_path: "matches/m1.ron", speed_raw: 98304, props: Some(1234567890))),
     ticks: 8710,
     recorded: [
         (arrived:12,tick:13,player:0,command:BuildStructure(kind:1,cell:(8,62))),
@@ -82,6 +83,9 @@ Scenario(
   the same rules), in the order of `matchplay::configure`, the starting objects scheduled and one tick run (as `match_scene` does before the
   sim thread starts). `ticks` is the world tick the run ends at. With `game` the rule fields of the scenario (`unit_defs`, `combat`, ...,
   `spawns`, `commands`) must be left out (a problem is reported if not).
+* `game.props` (WP11.14g) is the match's props (trees, hedges, rocks, houses) as one number (`PropRules::digest`), written by `render_recording`. They are part of the world, so a record whose
+  number is not that of the props now on the map is refused by `sf_headless` and by `--replay` with a message that says so; also a record from before the map had props, which has no number.
+  A match without props writes no key. Nothing else of the rules is checked (`Unverified`, below): a record still needs a build with the same rules.
 * `recorded` holds the commands in the order the world got them. Values are exact: positions are raw fixed-point numbers (`Fx::raw`, 16
   fractional bits), ids are `(index, generation)`. `ExactCommand` has one variant per `sf_sim::Command` (the conversion is exhaustive, so a new
   command does not compile until it is covered) and `every_command_round_trips` writes and reads one of each, fixed-point bits included.

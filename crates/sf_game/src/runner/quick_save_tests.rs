@@ -230,18 +230,8 @@ fn a_refused_quick_load_leaves_the_running_match_alone_and_says_why() {
 #[test]
 fn the_sandbox_the_crowd_and_a_replay_refuse_saving_and_loading() {
     let d = dir("refusals");
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     let cases = [
         ("--sandbox", words().save_not_match.clone()),
         ("--crowd", words().save_not_match.clone()),
@@ -1369,18 +1359,8 @@ fn list_open_cost() {
 
 /// Writes a match record that a `--replay` can start from.
 fn replay_record(d: &Dir) -> PathBuf {
-    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
     let record = d.0.join("empty.ron");
-    std::fs::write(
-        &record,
-        format!(
-            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
-             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 100, recorded: [])",
-            assets.replace('\\', "/")
-        ),
-    )
-    .unwrap();
+    std::fs::write(&record, crate::record::without_commands(100)).unwrap();
     record
 }
 

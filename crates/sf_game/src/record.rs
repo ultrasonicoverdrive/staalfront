@@ -69,6 +69,7 @@ pub fn render_at_level(
         match_path: match_path_text(match_file, assets),
         speed_raw: config.speed.raw(),
         ai_level: ai_level.map(str::to_owned),
+        props: None,
     };
     // A command handed over after the last tick ran changes no checksum of the record.
     let commands: Vec<RecordedCommand> = exit
@@ -87,6 +88,19 @@ pub fn render_at_level(
     )
     .map_err(|e| e.to_string())?;
     Ok((text, commands.len()))
+}
+
+/// For tests: the record of `ticks` ticks of the shipped match `m1_ai` in which nobody gave a command.
+#[cfg(test)]
+pub(crate) fn without_commands(ticks: u64) -> String {
+    let game = GameSpec {
+        assets: sf_engine::AssetRoot::resolve().root().display().to_string(),
+        match_path: "matches/m1_ai.ron".into(),
+        speed_raw: 98304,
+        ai_level: None,
+        props: None,
+    };
+    render_recording("recorded_match", 1, (96, 96), &game, ticks, &[]).unwrap()
 }
 
 /// Writes the record to `path`; the number of commands in it.
