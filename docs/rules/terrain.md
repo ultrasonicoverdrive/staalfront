@@ -506,6 +506,8 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   0.69 -> 1.75, rock 0.70 -> 1.61; under `clear_day` road 1.10 -> 1.91 and rock 1.10 -> 1.79. So no ground is dearer than grass with its patches on `m1` (1.77). Road and rock were one painted tile a cell; now the grass family is worked out under
   them at their rim only (inside, where all four cells are of one ground, it is not), with 2 samples of their own tile in the heart of a patch and 4 at its rim, and 1 of the map of the roads. A screen full of ore went from 1.29 to 1.56 ms (four samples, zoom 0.30), because the three
   grounds share one path of the shader; it is still under grass there (1.75 -> 1.63).
+* **Cost of the ground in use (WP11.18c2)**, same test and card, zoom 0.30, `day` / `clear_day`, scene pass, lowest of seven rounds, before -> here: ore 1.67 -> 1.46 / 1.83 -> 1.71 ms (the grass under the heart of a patch is not worked
+  out; it was 1.29 before WP11.18c3), road 1.74 -> 1.82 / 1.90 -> 1.99, rock 1.61 -> 1.63 / 1.78 -> 1.84, grass 1.55 -> 1.61 / 1.79 -> 1.86, soil 1.66 -> 1.70 / 1.86 -> 1.91, grass of `m1` 1.77 -> 1.90 / 1.99 -> 2.13. At zoom 0.12 road +0.12 to 0.13, rock +0.08 to 0.11.
 * **Trodden soil (WP11.18c3)** took the place of the plates of cracked earth: clods, crumbs, a few stones and boot marks, no lines. Same mean, so
   no body margin moved. Its light is evened out per metre in the generator, because the layers of the family are laid without another offset and a dark
   metre would come back every 4 m (`no_tile_sized_blotch`).
