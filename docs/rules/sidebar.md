@@ -239,7 +239,7 @@ the entities of the snapshot (`Situation::read`), builds the items of one tab an
 `crates/sf_game/tests/sidebar_cost.rs` bounds the quads (`the_number_of_quads_is_bounded_and_does_not_grow_with_the_world`:
 the same quad count with 0 and with 5,000 extra entities) and has an `--ignored` timing; the numbers are in
 `docs/progress.md`. The sidebar's quads go into the one draw call of the whole UI (WP11.17g); the vertex is 24 bytes
-(was 20: the colour mode), and a nine-slice plate builds its quads without allocating.
+(was 20: the colour mode).
 
 ## Not done, on purpose
 

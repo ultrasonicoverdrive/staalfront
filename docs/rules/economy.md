@@ -735,7 +735,7 @@ bay with 100 for 50 ticks before tick 4650, and ore goes in within 20 ticks of t
 
 ### The picture
 
-* **Readout.** Lamp figures on the build deck, without a word (since WP11.17m-2, `docs/rules/hud.md`), with or without a deck. Below `low_below`, or while a build waits, they are in the
+* **Readout.** Plain figures with dim leading zeros on the build deck, without a word (since WP11.17m-2, `docs/rules/hud.md`), with or without a deck. Below `low_below`, or while a build waits, they are in the
   warning colour with a sign that is struck out. (Before: `Credits 1000` in the sidebar, WP11.1.) The
   strip `build paused: no credits` is gone, and the warning colour of the figure plus "no credits" on
   the waiting item say it instead. They are drawn by the HUD (`Hud::frame`) from the snapshot (`SimSnapshot::credits_of`,

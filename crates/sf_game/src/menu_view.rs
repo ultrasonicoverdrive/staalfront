@@ -226,6 +226,14 @@ pub fn layout(
             };
             let col_w = ((list_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();
             let rows_top = y;
+            // A list has a band behind each row: its text keeps off the band's edge.
+            let inset = match model.kind {
+                Kind::List if model.row_pad => {
+                    px(look.row.pad_px, scale).min((col_w / 20.0).floor())
+                }
+                _ => 0.0,
+            };
+            let inner = |r: Rect| Rect::new(r.x + inset, r.y, (r.w - 2.0 * inset).max(0.0), r.h);
             let per_column = if model.rows_per_column > 0 {
                 model.rows_per_column
             } else {
@@ -242,19 +250,19 @@ pub fn layout(
                         used[col] += pitch;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines: Vec::new(),
                         }
                     }
                     Row::Note(text) => {
-                        let lines = wrap(text, col_w, measure);
+                        let lines = wrap(text, col_w - 2.0 * inset, measure);
                         let h = (row_h * 0.8).round() * lines.len() as f32;
                         let rect = Rect::new(left, top, col_w, h);
                         used[col] += h + row_gap;
                         RowLayout {
                             rect,
-                            label: rect,
+                            label: inner(rect),
                             controls: Vec::new(),
                             lines,
                         }
@@ -264,15 +272,19 @@ pub fn layout(
                         used[col] += pitch;
                         let label_w = px(model.label_px.unwrap_or(look.row.label_px), scale)
                             .min((col_w * 0.5).floor());
-                        let label = Rect::new(left, top, label_w, row_h);
+                        let label = Rect::new(left + inset, top, label_w, row_h);
                         let weights: Vec<u8> = controls.iter().map(|c| c.weight).collect();
-                        let space = (col_w - label_w - row_gap).max(1.0);
+                        let space = (col_w - inset - label_w - row_gap - inset).max(1.0);
                         let widths = split(space, &weights, row_gap);
-                        let mut x = left + label_w + row_gap;
+                        let mut x = left + inset + label_w + row_gap;
                         let mut rects = Vec::new();
                         for w in widths {
                             rects.push(Rect::new(x, top, w, row_h));
                             x += w + row_gap;
+                        }
+                        // In a list the last button ends exactly `inset` from the band's edge (the split rounds down).
+                        if let (true, Some(last)) = (inset > 0.0, rects.last_mut()) {
+                            last.w = (left + col_w - inset - last.x).max(last.w);
                         }
                         RowLayout {
                             rect,
@@ -401,7 +413,8 @@ pub fn hit(model: &Model, layout: &Layout, x: f32, y: f32) -> Option<Item> {
 /// Draws one control: a button (a current choice carries the theme's accent underline in every state
 /// but disabled) and, for a colour choice, its swatches before the text. The square ring round a
 /// current choice went in the fix round of WP11.17a: it showed an accent triangle at the plate's
-/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c).
+/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c). A lit
+/// control that is no choice is the button that goes on (Start): the theme's primary plate.
 fn control(
     ui: &mut Ui,
     look: &MenuLook,
@@ -427,12 +440,17 @@ fn control(
     }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
-    let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
+    let how = sf_ui::PlateLabel {
+        selected: c.selected,
+        primary: c.lit && !c.selected,
+        ..sf_ui::PlateLabel::default()
+    };
+    let response = ui.button_how(id, rect, label, c.enabled, how);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
     }
-    if c.lit && c.enabled {
-        // The chosen map: the lit plate of the HUD's active tab, over the button.
+    if c.lit && c.selected && c.enabled {
+        // The chosen map keeps the plate of a choice under the pointer too.
         ui.button_look_ex(
             rect,
             &c.text,
@@ -549,19 +567,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     // The window behind: dimmed, and nothing in it is the game's.
     ui.fill(screen, color(look.dim));
     ui.block_rect(screen);
-    // The panel with a frame round it.
-    let border = px(look.panel.border_px, scale).max(1.0);
-    let p = lay.panel;
-    ui.fill(
-        Rect::new(
-            p.x - border,
-            p.y - border,
-            p.w + 2.0 * border,
-            p.h + 2.0 * border,
-        ),
-        color(look.panel.border),
-    );
-    ui.panel_rect(p);
+    ui.panel_rect(lay.panel);
 
     // The title in upper case with the theme's heading spacing (WP11.17a), in the theme's title
     // face (the condensed display face since the fix round); as written when that does not fit the
@@ -602,11 +608,16 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         control(ui, look, &next_id(), *rect, c, &mut clicked);
     }
     let text_px = ui.text_px();
+    let heading_px = ui.text_size(text_px * f32::from(ui.theme().type_.heading_text_pct) / 100.0);
     for (placed, row) in lay.rows.iter().zip(&model.rows) {
         match row {
             Row::Spacer => {}
             Row::Heading(text) => {
-                let (_, th) = ui.measure_face(heading_face, text, text_px, 0.0);
+                // Capitals where they fit, as written where they do not.
+                let upper = text.to_uppercase();
+                let (w, _) = ui.measure_face(heading_face, &upper, heading_px, 0.0);
+                let text = if w <= placed.label.w { &upper } else { text };
+                let (_, th) = ui.measure_face(heading_face, text, heading_px, 0.0);
                 ui.text_face_at(
                     heading_face,
                     (
@@ -614,7 +625,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                         placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     ),
                     text,
-                    text_px,
+                    heading_px,
                     color(look.row.heading),
                     0.0,
                 );
@@ -623,7 +634,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 let line_h = (px(look.row.height_px, scale) * 0.8).round();
                 for (i, line) in placed.lines.iter().enumerate() {
                     ui.text_px_at(
-                        placed.rect.x,
+                        placed.label.x,
                         placed.rect.y + i as f32 * line_h,
                         line,
                         text_px,
@@ -632,6 +643,10 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
             Row::Setting { label, controls } => {
+                // The rows of a list have a band, which ties the name to the button at the other end.
+                if model.kind == Kind::List {
+                    ui.row_band(placed.rect);
+                }
                 let (_, th) = ui.measure(label);
                 ui.text_px_at(
                     placed.label.x,
@@ -639,7 +654,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                     label,
                     text_px,
                     if controls.iter().any(|c| c.lit) {
-                        ui.theme().text.heading
+                        ui.theme().text.chosen
                     } else {
                         ui.theme().text.body
                     },

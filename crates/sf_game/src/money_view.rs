@@ -2,7 +2,7 @@
 //! wait for them are the simulation's (`World::credits`, `World::stalled`), copied into every
 //! snapshot ([`SimSnapshot::credits_of`], [`SimSnapshot::stalled`]); nothing here decides anything.
 //!
-//! Two things are shown. The **credits** as lamp figures ([`crate::hud_mounts::credits`]), in another colour
+//! Two things are shown. The **credits** as plain figures ([`crate::hud_mounts::credits`]), in another colour
 //! and with struck coins when they are few or a structure of the player waits ([`is_short`]). And the
 //! **progress bar** of a structure that
 //! waits for money: another fill and back colour and two pause strokes at its right end

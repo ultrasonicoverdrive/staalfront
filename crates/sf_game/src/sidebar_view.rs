@@ -17,8 +17,7 @@ use sf_ui::{BoxLook, Color, Cut, Rect, Sign, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
 use crate::hud_material::{
-    fill_bar, framed_block, measure, middle, shipped as material, stamp, write, write_flat,
-    write_in,
+    fill_bar, measure, middle, shipped as material, stamp, write, write_flat, write_in,
 };
 use crate::hud_motion;
 use crate::money_view;
@@ -198,9 +197,7 @@ pub fn frame_in(
         crate::hud_mounts::credits(ui, hud, credits, short);
     }
     ui.block_rect(lay.deck);
-    let fitting = &material().fittings.deck;
-    let block = &material().block;
-    framed_block(ui, lay.deck, block, Cut::Diagonal, fitting, hud.compact);
+    ui.painted(lay.deck, &material().block, Cut::None);
     draw_tools(ui, &pen, model);
     draw_tabs(ui, &pen, model, state.tab);
     draw_items(ui, &pen, model, state.scroll, pictures);
@@ -255,14 +252,14 @@ pub fn frame_in(
     actions
 }
 
-/// The look and the ink of a rail button: dead without its rules, pressed in with a brass foot while its
+/// The look and the ink of a rail button: dead without its rules, warm with a gold edge and foot while its
 /// mode is on, lighter under the pointer, else at rest.
 pub(crate) fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxLook, Color) {
     let m = material();
     if !live {
         (&m.button_dead, m.ink.off)
     } else if on {
-        (&m.button_on, m.ink.brass)
+        (&m.button_on, m.ink.gold)
     } else if hovered {
         (&m.button_hover, m.ink.bone)
     } else {
@@ -288,7 +285,7 @@ pub(crate) fn button_plate(
     ink
 }
 
-/// The brass foot along the lower edge of `rect`: this one is on.
+/// The gold foot along the lower edge of `rect`: this one is on.
 pub(crate) fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
     let m = material();
     let h = (f32::from(m.foot_px) * scale).round().max(1.0);
@@ -343,7 +340,7 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
 const TAB_SIGNS: (Sign, Sign, Sign, Sign) =
     (Sign::Structure, Sign::Soldier, Sign::Vehicle, Sign::Vessel);
 
-/// The four tabs: plates in a row; the shown one is brass with a bright foot, a tab with nothing to build
+/// The four tabs: plates in a row; the shown one is gold with a bright foot, a tab with nothing to build
 /// that is not shown is flat.
 fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
     let (m, lay) = (material(), pen.lay);
@@ -527,7 +524,7 @@ fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) -> Option<Rect> {
     let chip = Rect::new(tile.x + edge, tile.y + edge, w, h);
     ui.painted(chip, &m.chip, Cut::None);
     let at = middle(chip, chip.x + pad, (sw, sh));
-    write_flat(ui, at, &sign, sign_px, m.ink.brass);
+    write_flat(ui, at, &sign, sign_px, m.ink.gold);
     let at = middle(chip, chip.right() - pad - cw, (cw, ch));
     write_flat(ui, at, &count, count_px, m.ink.figure);
     Some(chip)
@@ -553,7 +550,7 @@ fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
     let ground = Rect::new(inner.right() - wide, inner.y, wide, h.round());
     ui.painted(ground, &m.tile_price, Cut::None);
     let ink = if item.affordable {
-        m.ink.brass
+        m.ink.price
     } else {
         m.ink.rust
     };
@@ -628,13 +625,7 @@ fn draw_place(ui: &mut Ui, pen: &Pen, tile: Rect) {
     let y = bar_rect(pen.lay, tile).y - edge - h;
     let chip = Rect::new(tile.x + edge, y.round(), (w + 2.0 * pad).round(), h.round());
     ui.painted(chip, &m.tile_place, Cut::None);
-    write_flat(
-        ui,
-        middle(chip, chip.x + pad, (w, h)),
-        word,
-        px,
-        m.ink.brass,
-    );
+    write_flat(ui, middle(chip, chip.x + pad, (w, h)), word, px, m.ink.gold);
 }
 
 /// One tile: its picture (or the colour and the short name of a role without one), the strip with the

@@ -376,7 +376,7 @@ pub fn ink(tone: Tone) -> Color {
     let ink = &crate::hud_material::shipped().ink;
     match tone {
         Tone::Plain => ink.bone,
-        Tone::Accent => ink.brass,
+        Tone::Accent => ink.gold,
         Tone::Warn => ink.rust,
     }
 }
@@ -392,6 +392,11 @@ pub fn sentence(text: &str) -> String {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
+}
+
+/// `text` as the heading of a plate: in capitals.
+pub fn heading(text: &str) -> String {
+    text.to_uppercase()
 }
 
 fn measure(ui: &Ui, text: &str, px: f32) -> (f32, f32) {
