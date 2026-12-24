@@ -61,10 +61,10 @@ pub struct ManifestLayer {
     pub check_mix_pct: Option<u32>,
 }
 
-/// The ore ground of `splat_manifest.ron` (WP11.11j4a): packed like a layer, but A of `nr` is the rank of a stone.
+/// A ground of `splat_manifest.ron` (the ore of WP11.11j4a, the road and the rock of WP11.18c3): packed like a layer, but A of `nr` is the rank of a stone.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ManifestOre {
+pub struct ManifestGround {
     pub name: String,
     pub albedo: String,
     pub nr: String,
@@ -77,8 +77,12 @@ pub struct ManifestOre {
     pub relief_mm: u32,
 }
 
-/// The name of the ore ground in the manifest.
-pub const ORE_NAME: &str = "ore";
+/// The names of the grounds that lie over the grass family, in the order of their numbers in `terrain.wgsl`: the ore
+/// (WP11.11j4a), the road and the rock (WP11.18c3).
+pub const GROUND_NAMES: [&str; GROUNDS] = ["ore", "road", "rock"];
+
+/// How many of those grounds there are.
+pub const GROUNDS: usize = 3;
 
 /// Parsed `assets/terrain/splat/splat_manifest.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -89,10 +93,20 @@ pub struct SplatManifest {
     pub layers: Vec<ManifestLayer>,
     /// Without it the ore is drawn from its painted look.
     #[serde(default)]
-    pub ore: Option<ManifestOre>,
+    pub ore: Option<ManifestGround>,
+    /// Without them road and rock are drawn from their painted looks.
+    #[serde(default)]
+    pub road: Option<ManifestGround>,
+    #[serde(default)]
+    pub rock: Option<ManifestGround>,
 }
 
 impl SplatManifest {
+    /// The grounds in the order of [`GROUND_NAMES`].
+    fn grounds(&self) -> [Option<&ManifestGround>; GROUNDS] {
+        [&self.ore, &self.road, &self.rock].map(Option::as_ref)
+    }
+
     /// Parse and validate a manifest RON string.
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let m: Self = ron::Options::default()
@@ -120,15 +134,16 @@ impl SplatManifest {
             check_rel_path(&layer.albedo, &format!("layer {i} albedo"))?;
             check_rel_path(&layer.nr, &format!("layer {i} nr"))?;
         }
-        if let Some(o) = &self.ore {
-            if o.name != ORE_NAME {
+        for (g, want) in self.grounds().into_iter().zip(GROUND_NAMES) {
+            let Some(g) = g else { continue };
+            if g.name != want {
                 return Err(format!(
-                    "splat manifest: the ore ground must be named '{ORE_NAME}', got '{}'",
-                    o.name
+                    "splat manifest: the {want} ground must be named '{want}', got '{}'",
+                    g.name
                 ));
             }
-            check_rel_path(&o.albedo, "ore albedo")?;
-            check_rel_path(&o.nr, "ore nr")?;
+            check_rel_path(&g.albedo, &format!("{want} albedo"))?;
+            check_rel_path(&g.nr, &format!("{want} nr"))?;
         }
         if !self.side.is_power_of_two() || !(2..=MAX_TEXTURE_SIDE).contains(&self.side) {
             return Err(format!(
@@ -176,6 +191,9 @@ pub struct SplatSet {
     pub far_mean_linear: [[f32; 4]; SPLAT_LAYERS],
     /// The ore ground (WP11.11j4a), layer [`SPLAT_LAYERS`] of the arrays; `nr` holds the rank in A.
     pub ore: Option<SplatLayer>,
+    /// The packed earth of a road and the slabs of rock (WP11.18c3), the layers after it.
+    pub road: Option<SplatLayer>,
+    pub rock: Option<SplatLayer>,
 }
 
 impl SplatSet {
@@ -242,19 +260,25 @@ impl SplatSet {
             });
         }
 
-        let ore = match &manifest.ore {
-            Some(o) => {
-                let (albedo, nr) = images(&o.albedo, &o.nr)?;
-                Some(SplatLayer {
-                    name: o.name.clone(),
-                    albedo,
-                    nr,
-                    far_mean_srgb: o.far_mean,
-                    height_mean: o.height_mean,
-                })
-            }
-            None => None,
-        };
+        let mut grounds = Vec::with_capacity(GROUNDS);
+        for g in manifest.grounds() {
+            grounds.push(match g {
+                Some(g) => {
+                    let (albedo, nr) = images(&g.albedo, &g.nr)?;
+                    Some(SplatLayer {
+                        name: g.name.clone(),
+                        albedo,
+                        nr,
+                        far_mean_srgb: g.far_mean,
+                        height_mean: g.height_mean,
+                    })
+                }
+                None => None,
+            });
+        }
+        let [ore, road, rock]: [Option<SplatLayer>; GROUNDS] = grounds
+            .try_into()
+            .map_err(|_| "splat set: wrong ground count".to_owned())?;
         let layers: [SplatLayer; SPLAT_LAYERS] = layers_vec
             .try_into()
             .map_err(|_| "splat set: wrong layer count".to_owned())?;
@@ -264,6 +288,8 @@ impl SplatSet {
             layers,
             far_mean_linear,
             ore,
+            road,
+            rock,
         })
     }
 
@@ -295,23 +321,63 @@ impl SplatSet {
             layers,
             far_mean_linear,
             ore: None,
+            road: None,
+            rock: None,
         })
     }
 
-    /// The layers of the texture arrays in order: the grass family, then the ore ground if there is one.
-    pub fn array_layers(&self) -> impl Iterator<Item = &SplatLayer> {
-        self.layers.iter().chain(&self.ore)
+    /// The grounds in the order of [`GROUND_NAMES`].
+    pub fn grounds(&self) -> [Option<&SplatLayer>; GROUNDS] {
+        [&self.ore, &self.road, &self.rock].map(Option::as_ref)
     }
 
-    /// What the middle of a cell of ore shows close by, texel for texel in linear light and before any light: the
-    /// stones of the ore tile under `fill` on the dusty cracked earth (the CPU copy of the ore part of
-    /// `terrain.wgsl` without its repeat break). `None` without an ore tile.
-    pub fn ore_texels(
+    /// The layers of the texture arrays in order: the grass family, then the grounds there are.
+    pub fn array_layers(&self) -> impl Iterator<Item = &SplatLayer> {
+        self.layers
+            .iter()
+            .chain(self.grounds().into_iter().flatten())
+    }
+
+    /// The layer of the texture arrays that holds the ground `g`.
+    pub fn ground_layer(&self, g: usize) -> Option<usize> {
+        let grounds = self.grounds();
+        grounds[g]?;
+        Some(SPLAT_LAYERS + grounds[..g].iter().flatten().count())
+    }
+
+    /// What the middle of a road shows close by: [`SplatSet::ground_texels`] with one lane laid over the width of the
+    /// tile, its wheel bands and damp middle at their full strength (`wear_lanes` of `terrain.wgsl` without noises).
+    pub fn road_texels(&self, road: &crate::terrain_look::RoadGround) -> Option<Vec<[f32; 3]>> {
+        let mut px = self.ground_texels(1, &road.ground, 1.15)?;
+        let l = &road.lanes;
+        let smooth = |x: f32| {
+            let t = x.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let side = self.side as usize;
+        for (i, c) in px.iter_mut().enumerate() {
+            let lane = (((i % side) as f32 + 0.5) / side as f32 - 0.5).abs() * l.lane_m;
+            let off = (lane - l.gauge_m / 2.0).abs() - l.band_m / 2.0;
+            let band = 1.0 - smooth(off / l.rim_m);
+            let half = l.damp_m / 2.0;
+            let damp = 1.0 - smooth((lane - 0.3 * half) / (0.7 * half));
+            for (k, v) in c.iter_mut().enumerate() {
+                *v *= (1.0 + (l.worn_tint[k] - 1.0) * band) * (1.0 + (l.damp_tint[k] - 1.0) * damp);
+            }
+        }
+        Some(px)
+    }
+
+    /// What the middle of a cell of the ground `g` ([`GROUND_NAMES`]) shows close by, texel for texel in linear light
+    /// and before any light: the stones of its tile under `fill` on the dusty earth (the CPU copy of that part of
+    /// `terrain.wgsl` without its repeat break). `None` without that tile.
+    pub fn ground_texels(
         &self,
-        ground: &crate::terrain_look::OreGround,
+        g: usize,
+        ground: &crate::terrain_look::GroundLay,
         fill: f32,
     ) -> Option<Vec<[f32; 3]>> {
-        let ore = self.ore.as_ref()?;
+        let tile = self.grounds()[g]?;
         let earth = &self.layers[EARTH_LAYER];
         let smooth = |a: f32, b: f32, x: f32| {
             let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -319,10 +385,10 @@ impl SplatSet {
         };
         let g = ground;
         let lies = smooth(0.0, 0.06, fill);
-        let texels = ore.albedo.rgba().chunks_exact(4);
+        let texels = tile.albedo.rgba().chunks_exact(4);
         Some(
             texels
-                .zip(ore.nr.rgba().chunks_exact(4))
+                .zip(tile.nr.rgba().chunks_exact(4))
                 .zip(earth.albedo.rgba().chunks_exact(4))
                 .map(|((o, nr), e)| {
                     let [rank, height] = [nr[3], o[3]].map(|v| f32::from(v) / 255.0);
@@ -331,7 +397,8 @@ impl SplatSet {
                             -g.soft_near,
                             g.soft_near,
                             fill - rank + g.height_pull * (height - 0.45),
-                        );
+                        )
+                        .max(smooth(1.0, 1.1, fill));
                     std::array::from_fn(|k| {
                         let dusty = 1.0 + (g.dust_tint[k] - 1.0) * g.dust_amount;
                         let e = srgb_to_linear(e[k]) * dusty;

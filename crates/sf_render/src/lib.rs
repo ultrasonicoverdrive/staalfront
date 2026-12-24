@@ -80,6 +80,7 @@ pub mod model;
 pub mod overlay;
 pub mod pick;
 pub mod renderer;
+pub mod road_map;
 pub mod scene;
 #[cfg(debug_assertions)]
 mod shader_watch;

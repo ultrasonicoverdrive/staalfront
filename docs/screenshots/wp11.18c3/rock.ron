@@ -1,0 +1,28 @@
+// The rock scene of the pictures of WP11.18c3 (m1): a tank and riflemen beside the long rock.
+(
+    name: "c3_rock",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "heavy_tank", cell: (40, 26)),
+                (role: "rifleman", cell: (39, 23)),
+                (role: "rifleman", cell: (32, 28)),
+                (role: "rifleman", cell: (39, 30)),
+                (role: "construction_center", cell: (12, 60)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+            ],
+        ),
+    ],
+)

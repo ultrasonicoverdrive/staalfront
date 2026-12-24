@@ -102,7 +102,7 @@ fn the_shipped_rules_are_these_numbers() {
             max: 255,
         }
     );
-    let patch = |layer, period_m, (from_permille, to_permille, max), salt| PatchRule {
+    let patch = |layer, period_m, (from_permille, to_permille, max), salt, turn_deg| PatchRule {
         layer,
         period_m,
         from_permille,
@@ -111,17 +111,18 @@ fn the_shipped_rules_are_these_numbers() {
         salt,
         warp_m: 9,
         octaves: 3,
+        turn_deg,
     };
     assert_eq!(
         rules.patches,
         [
-            patch(Layer::GrassDry, 28, (590, 770, 220), 1),
+            patch(Layer::GrassDry, 28, (590, 770, 220), 1, 23),
             // The same noise as the earth of 19 m: a ring of dry grass round it.
-            patch(Layer::GrassDry, 19, (560, 705, 225), 2),
-            patch(Layer::EarthCracked, 19, (660, 815, 235), 2),
+            patch(Layer::GrassDry, 19, (560, 705, 225), 2, 38),
+            patch(Layer::EarthCracked, 19, (660, 815, 235), 2, 38),
             // The same noise as the mud: a ring of earth round it.
-            patch(Layer::EarthCracked, 23, (710, 810, 200), 3),
-            patch(Layer::Mud, 23, (760, 890, 200), 3),
+            patch(Layer::EarthCracked, 23, (710, 810, 200), 3, 42),
+            patch(Layer::Mud, 23, (760, 890, 200), 3, 42),
         ]
     );
     assert_eq!(
@@ -148,7 +149,8 @@ fn the_new_keys_are_off_when_left_out_and_checked_when_given() {
         )
     };
     let plain = parse(&patch("Mud", 7, ""), "").unwrap();
-    assert_eq!((plain.patches[0].warp_m, plain.patches[0].octaves), (0, 2));
+    let p = plain.patches[0];
+    assert_eq!((p.warp_m, p.octaves, p.turn_deg), (0, 2, 0));
     assert_eq!(plain.fields, FieldRule::default());
     assert_eq!(plain.fields.shift_permille, 0);
 
@@ -162,6 +164,28 @@ fn the_new_keys_are_off_when_left_out_and_checked_when_given() {
         (mud(", warp_m: 33"), "", "warp_m"),
         (mud(", octaves: 1"), "", "octaves"),
         (mud(", octaves: 4"), "", "octaves"),
+        (mud(", turn_deg: 90"), "", "turn_deg"),
+        // WP11.18c3: a ring needs the very same noise, so a shared salt with other numbers is a mistake.
+        (
+            mud("") + &patch("GrassDry", 7, ", warp_m: 9"),
+            "",
+            "shares salt 7",
+        ),
+        (
+            mud("") + &patch("GrassDry", 7, ", octaves: 3"),
+            "",
+            "shares salt 7",
+        ),
+        (
+            mud("") + &patch("GrassDry", 7, ", turn_deg: 5"),
+            "",
+            "shares salt 7",
+        ),
+        (
+            mud("") + &patch("GrassDry", 7, "").replace("period_m: 16", "period_m: 17"),
+            "",
+            "shares salt 7",
+        ),
         (
             mud(""),
             ", fields: (period_m: 80, shift_permille: 501, salt: 4)",
@@ -479,6 +503,7 @@ fn a_patch_is_smooth() {
             salt: 1,
             warp_m: 0,
             octaves: 2,
+            turn_deg: 0,
         }],
         fields: FieldRule::default(),
     };
@@ -496,6 +521,59 @@ fn a_patch_is_smooth() {
             }
         }
     }
+}
+
+/// WP11.18c3: a turned lattice is a turn and nothing else: distances stay, and no place of the map falls outside the
+/// lattice, whatever the angle and the shape of the map.
+#[test]
+fn a_turned_lattice_keeps_distances_and_covers_the_map() {
+    for size in [(64, 64), (384, 128), (100, 448)] {
+        for deg in [0, 1, 23, 38, 45, 61, 89] {
+            let turn = Turn::new(deg, size);
+            let (w, h) = turn.size(size);
+            let (x1, z1) = (
+                i64::from(size.0) * STEPS_PER_M,
+                i64::from(size.1) * STEPS_PER_M,
+            );
+            let corners = [(0, 0), (x1, 0), (0, z1), (x1, z1)].map(|(x, z)| turn.at(x, z));
+            for (x, z) in corners {
+                assert!(x >= 0 && z >= 0, "{size:?} by {deg}: ({x}, {z})");
+                assert!(
+                    x <= i64::from(w) * STEPS_PER_M && z <= i64::from(h) * STEPS_PER_M,
+                    "{size:?} by {deg}: ({x}, {z}) outside {w} x {h} m"
+                );
+            }
+            for (a, b, long) in [(0, 1, x1), (0, 2, z1)] {
+                let (dx, dz) = (corners[a].0 - corners[b].0, corners[a].1 - corners[b].1);
+                let got = (dx * dx + dz * dz).isqrt();
+                assert!(
+                    (got - long).abs() * 100 <= long,
+                    "{size:?} by {deg}: {got} for {long}"
+                );
+                if deg == 0 {
+                    assert_eq!(dx * dz, 0);
+                }
+            }
+            // The axis x goes the way of the angle: at 45 degrees as far down as along.
+            let (dx, dz) = (corners[1].0 - corners[0].0, corners[1].1 - corners[0].1);
+            assert!(dx > 0 && dz >= 0);
+            assert_eq!(dz > dx, deg > 45, "{deg}: ({dx}, {dz})");
+        }
+    }
+}
+
+/// WP11.18c3: the rows are shared out over threads; the mask is the same bit for bit for any number of them, more threads
+/// than rows included.
+#[test]
+fn the_mask_is_the_same_for_any_number_of_workers() {
+    let map = generate_cells(24, 17, 1);
+    let (types, rules) = (TerrainTypes::embedded(), TerrainWeights::embedded());
+    let one = generate_with_workers(&map, &types, &rules, 1);
+    for workers in [0, 2, 3, 7, 8, 500] {
+        let many = generate_with_workers(&map, &types, &rules, workers);
+        assert!(one == many, "{workers} workers");
+    }
+    assert!(one == generate(&map, &types, &rules));
 }
 
 /// How much longer the outline of the patches is than that of a disc of the same area, over all patches of some size on

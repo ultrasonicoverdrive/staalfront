@@ -108,45 +108,6 @@ fn grass(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     }
 }
 
-/// Distance of a texel from the nearest crack of a Voronoi plate pattern, Q8 of a cell, with the
-/// crack line wobbled by noise.
-fn crack_distance(g: &Grid, l: &LayerCfg, seed: u32, mm: u32, x: u32, y: u32) -> (i32, u32) {
-    let c = g.voronoi(seed, x, y, mm, 75);
-    let wobble = (g.fbm(seed ^ 0x99, x, y, mm / 6, 2) - 2048) * q8_of(l.line_mm, mm) / 2048;
-    (((c.f2 - c.f1) / 2 + wobble).max(0), c.id)
-}
-
-fn cracked(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
-    let patch = patches(g, l, x, y);
-    let half = q8_of(l.line_mm, l.feature_mm) / 2;
-    let (e, id) = crack_distance(g, l, l.seed, l.feature_mm, x, y);
-    // 1 in the crack, 0 on the plate, over a soft edge of one crack half-width.
-    let crack = 4096 - smoothstep((e - half) * 4096 / half.max(1));
-    let half2 = q8_of(l.line_mm, l.feature2_mm) * 3 / 10;
-    let (e2, _) = crack_distance(g, l, l.seed ^ 0x1F, l.feature2_mm, x, y);
-    let sub = (4096 - smoothstep((e2 - half2) * 4096 / half2.max(1))) / 2;
-    let fine = g.fbm(l.seed ^ 0x44, x, y, l.feature2_mm / 4, 3);
-    let grain = g.grain(l.seed, x, y);
-    // Plates curl up a little toward their edge; each plate has a shade of its own.
-    let curl = smoothstep(4096 - e * 4096 / 96);
-    let plate = 2600 + curl / 6 + (fine - 2048) / 3;
-    let shade = (((id >> 8) & 1023) as i32 - 512) / 2;
-    let cut = crack.max(sub);
-    let height = mul(plate, 4096 - cut).clamp(0, 4096);
-    let tone = (mul(
-        2600 + shade + (fine - 2048) / 2 + (grain - 2048) / 6,
-        4096 - cut,
-    ) + mul(300, cut))
-    .clamp(0, 4096);
-    Sample {
-        height,
-        tone,
-        patch,
-        rough: (fine + (grain - 2048) / 4).clamp(0, 4096),
-        tint: 0,
-    }
-}
-
 fn mud(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     let patch = patches(g, l, x, y);
     let base = g.fbm(l.seed, x, y, l.patch_mm, 3);
@@ -289,7 +250,8 @@ fn pebbles(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
 pub fn sample(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     match l.kind {
         Kind::Grass => grass(g, l, x, y),
-        Kind::Cracked => cracked(g, l, x, y),
+        // Drawn as a whole by `ore::build_soil`, not texel by texel.
+        Kind::Soil => Sample::default(),
         Kind::Mud => mud(g, l, x, y),
         Kind::Pebbles => pebbles(g, l, x, y),
     }

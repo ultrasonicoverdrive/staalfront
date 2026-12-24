@@ -8,7 +8,8 @@ use wgpu::util::DeviceExt;
 
 use crate::lod::{LodPlanner, TerrainConfig};
 use crate::terrain::{self, MeshOptions, TEXTURE_SIZE, TILE_METERS, TerrainVertex};
-use crate::terrain_look::{TerrainLooks, terrain_surface};
+use crate::terrain_look::{GroundLay, TerrainLooks, terrain_surface};
+use crate::terrain_splat::GROUNDS;
 
 /// The terrain shader, embedded at build time (no hot-reload yet).
 pub const EMBEDDED_TERRAIN_SHADER: &str = include_str!("../../../assets/shaders/terrain.wgsl");
@@ -60,10 +61,10 @@ struct TerrainParams {
     vary_amount: f32,
     /// Step 3: lattice points per metre of the patch noise; 0 = off.
     patch_freq: f32,
-    /// The ore ground (WP11.11j4a): 0 = off (ore is then drawn as any other type, exactly as before), 1 = on;
-    /// lattice points per metre of the noise that picks the offset of its tile.
-    ore_on: u32,
-    ore_patch_freq: f32,
+    /// The grounds over the grass family (ore, road, rock): 0 = off (each is then drawn as any other type), 1 = on;
+    /// how far the wheel bands of a road wander, metres.
+    ground_on: u32,
+    lane_wobble: f32,
     /// Per terrain layer (four to a vector): the layer of the photo array, or -1 for the generated look.
     photo_layer: [[i32; 4]; 4],
     /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
@@ -91,23 +92,17 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    /// The slow light and dark of the ore ground: lattice points per metre and strength.
-    ore_vary_freq: f32,
-    ore_vary_amount: f32,
+    /// How much of the wheel bands is worn away in places, and the strength of the streaks along them.
+    lane_broken: f32,
+    lane_streak: f32,
     /// Per splat sublayer: linear `far_mean` in `.xyz` and `height_mean / 255.0` in `.w`. Offset 336.
     splat_far_mean: [[f32; 4]; 5],
-    /// The ore ground, offset 416: the fill per terrain layer (-1 = no ore) ...
-    ore_fill: [[f32; 4]; 4],
-    /// ... its ragged edge (lattice points per metre, coarse and fine; how far it moves; where stones begin) ...
-    ore_edge: [f32; 4],
-    /// ... the softness of an outline near and far, the pull of the height, 1 / width of the edge ...
-    ore_soft: [f32; 4],
-    /// ... the dust on the earth (colour factor, amount) and the specular colour (w: texels per metre).
-    ore_dust: [f32; 4],
-    ore_f0: [f32; 4],
-    /// ... and what makes it calmer far away: coarser sampling, the relief left, where that starts and 1 / its reach.
-    ore_far: [f32; 4],
-    /// The fields of the splat, offset 560: colour factor of the cool end (w: lattice points per metre of the finer
+    /// Per terrain layer, offset 416: -1 = no ground of its own, else twice its number (0 ore, 1 road, 2 rock) plus how
+    /// full of stones it is drawn.
+    ground_fill: [[f32; 4]; 4],
+    /// The numbers of the grounds, offset 480: see [`lay_numbers`].
+    grounds: [[[f32; 4]; 6]; GROUNDS],
+    /// The fields of the splat, offset 768: colour factor of the cool end (w: lattice points per metre of the finer
     /// noise) and of the warm end (w: its share) ...
     splat_cool: [f32; 4],
     splat_warm: [f32; 4],
@@ -115,6 +110,11 @@ struct TerrainParams {
     splat_fray: [f32; 4],
     /// What mud leaves of the light it reflects.
     splat_mud_sheen: [f32; 4],
+    /// The wheel bands of a road: half the gauge, half the width, the rim and its slope; colour and roughness factor of
+    /// a band; colour factor and half the width of the damp middle.
+    lane_band: [f32; 4],
+    lane_worn: [f32; 4],
+    lane_damp: [f32; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -359,7 +359,7 @@ pub struct TerrainSource<'a> {
     /// Optional override for `looks.splat()` (used by GPU tests).
     pub splat_look: Option<&'a crate::terrain_look::SplatLook>,
     /// Optional override for the `ground` of the looks' resource (used by GPU tests).
-    pub ore_ground: Option<crate::terrain_look::OreGround>,
+    pub ore_ground: Option<GroundLay>,
     /// Optional override for j0's generated weight mask (used by GPU tests).
     pub splat_weights: Option<&'a sf_data::terrain_weights::WeightMask>,
 }
@@ -412,26 +412,69 @@ fn photo_mapping(
     (layer, inv_tile, on)
 }
 
-/// How full of stones each terrain layer is drawn (WP11.11j4a), four to a vector as the shader reads it: the layers
-/// of the resource type's fill levels as the looks say, its plain layer (a map drawn without ore state) as the full
-/// level, every other layer -1 (no ore).
-fn ore_fills(
+/// The fill a road and rock are drawn with: over 1, so that nothing of the earth shows inside their edge.
+const COVERS_ALL: f32 = 1.15;
+
+/// Which ground each terrain layer is and how full of stones (WP11.11j4a, WP11.18c3), four to a vector as the shader
+/// reads it: the layers of the resource type's fill levels as the looks say, its plain layer (a map drawn without ore
+/// state) as the full level, the types of the road and the rock covered; every other layer -1.
+fn ground_fills(
     ore: Option<(
         &crate::terrain_look::ResourceLooks,
         crate::terrain_look::ResourceLayers,
     )>,
+    road: Option<u8>,
+    rock: Option<u8>,
 ) -> [[f32; 4]; 4] {
     let mut fill = [[-1.0_f32; 4]; 4];
+    let mut put = |layer: u8, ground: usize, f: f32| {
+        if let Some(v) = fill.get_mut(usize::from(layer) / 4) {
+            v[usize::from(layer) % 4] = 2.0 * ground as f32 + f;
+        }
+    };
     if let Some((looks, layers)) = ore {
         let full = looks.levels.last().map(|l| (layers.plain_layer, l.fill));
         let levels = (layers.first_layer..).zip(looks.levels.iter().map(|l| l.fill));
         for (layer, f) in levels.chain(full) {
-            if let Some(v) = fill.get_mut(usize::from(layer) / 4) {
-                v[usize::from(layer) % 4] = f;
-            }
+            put(layer, 0, f);
+        }
+    }
+    for (ground, id) in [(1, road), (2, rock)] {
+        if let Some(id) = id {
+            put(id, ground, COVERS_ALL);
         }
     }
     fill
+}
+
+/// How a ground is laid, as the shader reads it: edge, softness, dust, specular colour, what the distance does, and the
+/// noises with the layer of the texture arrays (`grounds` in `terrain.wgsl`).
+fn lay_numbers(o: &GroundLay, texels_per_m: f32, layer: usize) -> [[f32; 4]; 6] {
+    let [dr, dg, db] = o.dust_tint;
+    let [sr, sg, sb] = o.specular;
+    let patches = if o.patch_cell_m > 0.0 {
+        1.0 / o.patch_cell_m
+    } else {
+        0.0
+    };
+    [
+        [
+            1.0 / o.edge_coarse_m,
+            1.0 / o.edge_fine_m,
+            o.edge_noise,
+            o.edge_from,
+        ],
+        [o.soft_near, o.soft_far, o.height_pull, 1.0 / o.edge_width],
+        [dr, dg, db, o.dust_amount],
+        [sr, sg, sb, texels_per_m],
+        [
+            o.far_blur,
+            o.far_relief,
+            o.far_from_lod,
+            1.0 / (o.far_until_lod - o.far_from_lod),
+        ],
+        [patches, 1.0 / o.vary_cell_m, o.vary_amount, layer as f32],
+    ]
 }
 
 /// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
@@ -739,18 +782,73 @@ pub fn build(
     let splat_active = splat
         .filter(|_| !photo_on && map.terrain().is_some() && grass_family_mask != 0)
         .zip(eff_splat_look);
-    // The ore ground (WP11.11j4a) lies on the earth of the grass family, so with it the ore layers join the family.
+    // Ore (WP11.11j4a), road and rock (WP11.18c3) lie on the earth of the grass family, so with their tiles they join it.
     let ore_ground = splat_active
         .filter(|(set, _)| set.ore.is_some())
         .and_then(|_| Some((looks.resource()?, surface.resource?)));
-    let ore_fill = ore_fills(ore_ground);
-    let ore_mask = ore_fill
+    let road_ground = splat_active
+        .filter(|(set, _)| set.road.is_some())
+        .and_then(|_| Some((looks.road()?, types.id_of(&looks.road()?.terrain)?)));
+    let rock_ground = splat_active
+        .filter(|(set, _)| set.rock.is_some())
+        .and_then(|_| Some((looks.rock()?, types.id_of(&looks.rock()?.terrain)?)));
+    let ground_fill = ground_fills(
+        ore_ground,
+        road_ground.map(|(_, id)| id),
+        rock_ground.map(|(_, id)| id),
+    );
+    let ground_mask = ground_fill
         .iter()
         .flatten()
         .enumerate()
         .filter(|&(_, &f)| f >= 0.0)
         .fold(0u32, |m, (i, _)| m | 1 << i);
-    let splat_family_mask = grass_family_mask | ore_mask;
+    let mut grounds = [[[0.0f32; 4]; 6]; GROUNDS];
+    if let Some((set, _)) = splat_active {
+        let lays = [
+            ore_ground.map(|(r, _)| ground_override.unwrap_or(r.ground)),
+            road_ground.map(|(r, _)| r.ground),
+            rock_ground.map(|(r, _)| r.ground),
+        ];
+        for (g, lay) in lays.iter().enumerate() {
+            if let Some((lay, layer)) = lay.as_ref().zip(set.ground_layer(g)) {
+                grounds[g] = lay_numbers(lay, set.side as f32 / set.tile_m, layer);
+            }
+        }
+    }
+    let lanes = road_ground.map(|(r, _)| r.lanes);
+    let road_map = road_ground.zip(map.terrain()).and_then(|((r, id), layer)| {
+        let joins: Vec<u8> = r.joins.iter().filter_map(|n| types.id_of(n)).collect();
+        crate::road_map::build(layer, id, &joins, r.lanes.lane_m)
+    });
+    // Without a road one texel far outside any edge stands in.
+    let road_map = road_map.unwrap_or(crate::road_map::RoadMap {
+        width: 1,
+        height: 1,
+        rgba: vec![0; 4],
+    });
+    let road_view = device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("terrain road map"),
+                size: wgpu::Extent3d {
+                    width: road_map.width,
+                    height: road_map.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &road_map.rgba,
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let splat_family_mask = grass_family_mask | ground_mask;
 
     let mut weights = None;
     let (splat_albedo_tex, splat_nr_tex, splat_weights_tex, wear_map, splat_bytes, splat_mask_size) =
@@ -947,7 +1045,6 @@ pub fn build(
         ..Default::default()
     });
 
-    let ore = ore_ground.map(|(r, _)| ground_override.unwrap_or(r.ground));
     let base_params = TerrainParams {
         index_size: [surface.size.0 as i32, surface.size.1 as i32],
         tile_meters: TILE_METERS,
@@ -977,14 +1074,8 @@ pub fn build(
                 0.0
             }
         }),
-        ore_on: u32::from(ore_ground.is_some()),
-        ore_patch_freq: ore.map_or(0.0, |o| {
-            if o.patch_cell_m > 0.0 {
-                1.0 / o.patch_cell_m
-            } else {
-                0.0
-            }
-        }),
+        ground_on: u32::from(ground_mask != 0),
+        lane_wobble: lanes.map_or(0.0, |l| l.wobble_m),
         photo_layer,
         photo_inv_tile,
         splat_on: u32::from(splat_active.is_some()),
@@ -1009,41 +1100,11 @@ pub fn build(
         splat_far_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.far_amount),
         splat_vary_freq: splat_active.map_or(0.0, |(_, sl)| 1.0 / sl.repeat.vary_cell_m),
         splat_vary_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.vary_amount),
-        ore_vary_freq: ore.map_or(0.0, |o| 1.0 / o.vary_cell_m),
-        ore_vary_amount: ore.map_or(0.0, |o| o.vary_amount),
+        lane_broken: lanes.map_or(0.0, |l| l.broken),
+        lane_streak: lanes.map_or(0.0, |l| l.streak),
         splat_far_mean: splat_active.map_or([[0.0; 4]; 5], |(set, _)| set.far_mean_linear),
-        ore_fill,
-        ore_edge: ore.map_or([0.0; 4], |o| {
-            [
-                1.0 / o.edge_coarse_m,
-                1.0 / o.edge_fine_m,
-                o.edge_noise,
-                o.edge_from,
-            ]
-        }),
-        ore_soft: ore.map_or([0.0; 4], |o| {
-            [o.soft_near, o.soft_far, o.height_pull, 1.0 / o.edge_width]
-        }),
-        ore_dust: ore.map_or([0.0; 4], |o| {
-            [
-                o.dust_tint[0],
-                o.dust_tint[1],
-                o.dust_tint[2],
-                o.dust_amount,
-            ]
-        }),
-        ore_f0: ore.zip(splat_active).map_or([0.0; 4], |(o, (set, _))| {
-            [
-                o.specular[0],
-                o.specular[1],
-                o.specular[2],
-                set.side as f32 / set.tile_m,
-            ]
-        }),
-        ore_far: ore.map_or([0.0; 4], |o| {
-            let reach = o.far_until_lod - o.far_from_lod;
-            [o.far_blur, o.far_relief, o.far_from_lod, 1.0 / reach]
-        }),
+        ground_fill,
+        grounds,
         splat_cool: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
             let [r, g, b] = sl.repeat.vary_cool;
             [r, g, b, 1.0 / sl.repeat.vary_fine_m]
@@ -1059,6 +1120,17 @@ pub fn build(
         splat_mud_sheen: splat_active.map_or([1.0; 4], |(_, sl)| {
             let [r, g, b] = sl.mud_sheen;
             [r, g, b, 0.0]
+        }),
+        lane_band: lanes.map_or([0.0, 0.0, 1.0, 0.0], |l| {
+            [l.gauge_m / 2.0, l.band_m / 2.0, l.rim_m, l.depth]
+        }),
+        lane_worn: lanes.map_or([1.0; 4], |l| {
+            let [r, g, b] = l.worn_tint;
+            [r, g, b, l.worn_rough]
+        }),
+        lane_damp: lanes.map_or([1.0; 4], |l| {
+            let [r, g, b] = l.damp_tint;
+            [r, g, b, l.damp_m / 2.0]
         }),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1164,6 +1236,14 @@ pub fn build(
                 11,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
+            entry(
+                12,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1217,6 +1297,10 @@ pub fn build(
             wgpu::BindGroupEntry {
                 binding: 11,
                 resource: wgpu::BindingResource::Sampler(&splat_mask_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 12,
+                resource: wgpu::BindingResource::TextureView(&road_view),
             },
         ],
     });
@@ -1313,19 +1397,21 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 624);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 880);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
         assert_eq!(offset_of!(TerrainParams, splat_far_mean), 336);
-        // The ore ground (WP11.11j4a): four numbers sit where padding was, the vectors behind everything else.
-        assert_eq!(offset_of!(TerrainParams, ore_on), 120);
-        assert_eq!(offset_of!(TerrainParams, ore_patch_freq), 124);
-        assert_eq!(offset_of!(TerrainParams, ore_vary_freq), 328);
-        assert_eq!(offset_of!(TerrainParams, ore_vary_amount), 332);
-        assert_eq!(offset_of!(TerrainParams, ore_fill), 416);
-        assert_eq!(offset_of!(TerrainParams, ore_edge), 480);
-        assert_eq!(offset_of!(TerrainParams, ore_far), 544);
+        // The grounds over the grass family (WP11.11j4a, WP11.18c3): four numbers sit where padding was, the vectors
+        // behind everything else.
+        assert_eq!(offset_of!(TerrainParams, ground_on), 120);
+        assert_eq!(offset_of!(TerrainParams, lane_wobble), 124);
+        assert_eq!(offset_of!(TerrainParams, lane_broken), 328);
+        assert_eq!(offset_of!(TerrainParams, lane_streak), 332);
+        assert_eq!(offset_of!(TerrainParams, ground_fill), 416);
+        assert_eq!(offset_of!(TerrainParams, grounds), 480);
+        assert_eq!(offset_of!(TerrainParams, splat_cool), 768);
+        assert_eq!(offset_of!(TerrainParams, lane_band), 832);
         // The three shaders that bind the block say the same members in the same order.
         let members = |wgsl: &str| -> Vec<String> {
             let start = wgsl.find("struct TerrainParams").unwrap();
@@ -1340,24 +1426,23 @@ mod photo_tests {
         let at = |name: &str| terrain.iter().position(|m| m.starts_with(name)).unwrap();
         assert_eq!(
             terrain[at("photo_layer") - 2..at("photo_layer")],
-            ["ore_on: u32,", "ore_patch_freq: f32,"]
+            ["ground_on: u32,", "lane_wobble: f32,"]
         );
         assert_eq!(
             terrain[at("splat_far_mean") - 2..],
             [
-                "ore_vary_freq: f32,",
-                "ore_vary_amount: f32,",
+                "lane_broken: f32,",
+                "lane_streak: f32,",
                 "splat_far_mean: array<vec4<f32>, 5>,",
-                "ore_fill: array<vec4<f32>, 4>,",
-                "ore_edge: vec4<f32>,",
-                "ore_soft: vec4<f32>,",
-                "ore_dust: vec4<f32>,",
-                "ore_f0: vec4<f32>,",
-                "ore_far: vec4<f32>,",
+                "ground_fill: array<vec4<f32>, 4>,",
+                "grounds: array<vec4<f32>, 18>,",
                 "splat_cool: vec4<f32>,",
                 "splat_warm: vec4<f32>,",
                 "splat_fray: vec4<f32>,",
                 "splat_mud_sheen: vec4<f32>,",
+                "lane_band: vec4<f32>,",
+                "lane_worn: vec4<f32>,",
+                "lane_damp: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {
@@ -1389,16 +1474,20 @@ mod photo_tests {
             plain_layer: 4,
         };
         assert_eq!(types.len(), 6);
-        let fill: Vec<f32> = ore_fills(Some((res, layers)))
-            .into_iter()
-            .flatten()
-            .collect();
+        let flat = |f: [[f32; 4]; 4]| f.into_iter().flatten().collect::<Vec<f32>>();
+        let fill = flat(ground_fills(Some((res, layers)), None, None));
         let l: Vec<f32> = res.levels.iter().map(|l| l.fill).collect();
         let mut want = [-1.0_f32; 16];
         want[4] = l[3];
         want[6..10].copy_from_slice(&l);
         assert_eq!(fill, want);
-        assert_eq!(ore_fills(None), [[-1.0; 4]; 4]);
+        assert_eq!(ground_fills(None, None, None), [[-1.0; 4]; 4]);
+        // The road and the rock (WP11.18c3): the whole part of the number, halved, is the ground; both lie full.
+        let all = flat(ground_fills(Some((res, layers)), Some(1), Some(3)));
+        assert_eq!(COVERS_ALL, 1.15);
+        want[1] = 2.0 + COVERS_ALL;
+        want[3] = 4.0 + COVERS_ALL;
+        assert_eq!(all, want);
     }
 
     #[test]

@@ -34,6 +34,7 @@ mod light_gpu;
 mod msaa_gpu;
 mod ore_ground_gpu;
 mod painted_tank_pictures;
+mod road_rock_gpu;
 mod screenshot;
 mod set_v5_load;
 mod smoke_gpu;

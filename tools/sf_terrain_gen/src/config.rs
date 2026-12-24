@@ -17,8 +17,8 @@ pub const SIDES: [u32; 4] = [128, 256, 512, 1024];
 pub enum Kind {
     /// Blade clumps on soil, in patches.
     Grass,
-    /// Voronoi plates with dark cracks and finer sub-cracks.
-    Cracked,
+    /// Trodden, crumbly soil: drawn by the `soil` ground of the config (ore.rs), graded onto this layer's numbers.
+    Soil,
     /// Puddles with a crisp shore between clods (no ruts: those are the track decal's).
     Mud,
     /// Pebbles on a gravel bed with a few larger stones.
@@ -161,16 +161,68 @@ pub struct StoneClass {
     pub bed_pct: u32,
     /// Shift along the ore's colour ramp, percent (small stones darker).
     pub tone_pct: i32,
+    /// The range of ranks its stones draw from, percent: a class with low ranks is the last to go at an edge.
+    #[serde(default = "all_ranks")]
+    pub rank_pct: (u32, u32),
+    /// How far the top may lean, percent of the height over the radius.
+    #[serde(default = "ore_tilt")]
+    pub tilt_pct: u32,
+    /// Share of its stones in the colours of `grey_ramp`, percent.
+    #[serde(default)]
+    pub grey_pct: u32,
 }
 
-/// The ore ground (WP11.11j4a, `ore.rs`): not one of the grass-family layers, a tile of its own.
+fn all_ranks() -> (u32, u32) {
+    (0, 100)
+}
+
+fn ore_tilt() -> u32 {
+    38
+}
+
+fn ore_sink() -> u32 {
+    16
+}
+
+fn ore_floor() -> (u32, u32) {
+    (30, 12)
+}
+
+/// Pressed spots in a ground: the hint of a boot (a sole and a heel), at any place and turn.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PrintsCfg {
+    pub count: u32,
+    pub depth_mm: u32,
+}
+
+/// Thin roots lying on a ground.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RootsCfg {
+    pub count: u32,
+    pub length_mm: u32,
+    pub width_mm: u32,
+    pub color: [u8; 3],
+}
+
+/// What a ground is graded onto after it is drawn, like a layer: mean colour and luma standard deviation.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct OreCfg {
+pub struct GradeCfg {
+    pub mean: [u8; 3],
+    pub contrast: u32,
+}
+
+/// A ground of stones on a crust (WP11.11j4a, `ore.rs`): the ore, and since WP11.18c3 the road, the rock and the
+/// trodden soil.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundCfg {
     pub name: String,
     pub seed: u32,
     /// Orange stone from rust to a fresh face, and the crust from dark to light (sRGB, mixed in linear light).
-    pub ore_ramp: Vec<[u8; 3]>,
+    pub stone_ramp: Vec<[u8; 3]>,
     pub crust_ramp: Vec<[u8; 3]>,
     /// Ore dust on the bare crust, and its largest share, percent.
     pub dust: [u8; 3],
@@ -201,6 +253,26 @@ pub struct OreCfg {
     pub edge_pct: u32,
     /// The least light left in a deep gap, percent.
     pub gap_floor_pct: u32,
+    /// The keys below came with WP11.18c3; left out they draw the ore as before.
+    ///
+    /// How deep a stone stands in what it lies on, percent of its radius.
+    #[serde(default = "ore_sink")]
+    pub sink_pct: u32,
+    /// Height of the lumps and of the fine grain of the crust, mm.
+    #[serde(default = "ore_floor")]
+    pub floor_mm: (u32, u32),
+    /// How much darker and smoother the damp hollows are, percent.
+    #[serde(default)]
+    pub damp_pct: u32,
+    /// Stones that are not of the ground itself.
+    #[serde(default)]
+    pub grey_ramp: Vec<[u8; 3]>,
+    #[serde(default)]
+    pub prints: PrintsCfg,
+    #[serde(default)]
+    pub roots: RootsCfg,
+    #[serde(default)]
+    pub grade: Option<GradeCfg>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -211,7 +283,11 @@ pub struct Config {
     /// Ground covered by one tile, millimetres per side.
     pub tile_mm: u32,
     pub layers: Vec<LayerCfg>,
-    pub ore: OreCfg,
+    pub ore: GroundCfg,
+    /// The packed earth of a road, the slabs of rock, and what the `Soil` layer is drawn from.
+    pub road: GroundCfg,
+    pub rock: GroundCfg,
+    pub soil: GroundCfg,
     pub tufts: TuftsCfg,
     pub preview: PreviewCfg,
 }
@@ -291,10 +367,22 @@ impl Config {
         if self.layers.is_empty() || mix != 100 {
             return Err(format!("mix_pct of the layers adds to {mix}, not 100"));
         }
-        if names.contains(&self.ore.name) {
-            return Err(format!("ore: {} is also a layer", self.ore.name));
+        for o in [&self.ore, &self.road, &self.rock] {
+            if !names.insert(o.name.clone()) {
+                return Err(format!("{0}: {0} is also a layer", o.name));
+            }
         }
-        self.validate_ore()?;
+        for o in [&self.ore, &self.road, &self.rock, &self.soil] {
+            self.validate_ground(o)
+                .map_err(|e| format!("{}: {e}", o.name))?;
+        }
+        if !self
+            .layers
+            .iter()
+            .any(|l| l.kind == Kind::Soil && l.name == self.soil.name)
+        {
+            return Err(format!("soil: no Soil layer named {}", self.soil.name));
+        }
         self.validate_tufts()?;
         let p = &self.preview;
         if p.ambient_pct > 100 || p.light.2 <= 0 {
@@ -312,20 +400,19 @@ impl Config {
         Ok(())
     }
 
-    fn validate_ore(&self) -> Result<(), String> {
-        let o = &self.ore;
+    fn validate_ground(&self, o: &GroundCfg) -> Result<(), String> {
         if o.name.is_empty() || !o.name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
-            return Err(format!("ore {:?}: name must be lower case and _", o.name));
+            return Err("name must be lower case and _".into());
         }
-        if o.ore_ramp.len() < 2 || o.crust_ramp.len() < 2 {
-            return Err("ore: a ramp needs two colours".into());
+        if o.stone_ramp.len() < 2 || o.crust_ramp.len() < 2 {
+            return Err("a ramp needs two colours".into());
         }
         let (a, b) = o.strand_cells;
         if !(2..=32).contains(&a) || !(2..=32).contains(&b) {
-            return Err("ore: strand_cells not in 2..=32".into());
+            return Err("strand_cells not in 2..=32".into());
         }
         if !(5..=95).contains(&o.strand_pct) || o.strand_bend_pct > 25 || o.ridge_mm > 200 {
-            return Err("ore: strand_pct, strand_bend_pct or ridge_mm out of range".into());
+            return Err("strand_pct, strand_bend_pct or ridge_mm out of range".into());
         }
         for p in [
             o.dust_pct,
@@ -340,27 +427,52 @@ impl Config {
             o.rind_pct,
             o.edge_pct,
             o.gap_floor_pct,
+            o.sink_pct,
+            o.damp_pct,
         ] {
             if p > 100 {
-                return Err("ore: a percent over 100".into());
+                return Err("a percent over 100".into());
             }
         }
+        if o.floor_mm.0 > 100 || o.floor_mm.1 > 100 {
+            return Err("floor_mm out of range".into());
+        }
+        if o.stones.iter().any(|s| s.grey_pct > 0) && o.grey_ramp.len() < 2 {
+            return Err("grey_pct needs a grey_ramp of two colours".into());
+        }
+        if o.prints.count > 200 || o.prints.depth_mm > 60 {
+            return Err("prints out of range".into());
+        }
+        let r = &o.roots;
+        if r.count > 200 || r.length_mm > self.tile_mm / 2 || r.width_mm > 60 {
+            return Err("roots out of range".into());
+        }
+        if o.grade
+            .as_ref()
+            .is_some_and(|g| !(1..=60).contains(&g.contrast))
+        {
+            return Err("grade: contrast not in 1..=60".into());
+        }
         if o.stones.is_empty() {
-            return Err("ore: no stones".into());
+            return Err("no stones".into());
         }
         for (i, s) in o.stones.iter().enumerate() {
             let (r0, r1) = s.radius_mm;
-            // Under two texels a stone is noise; over a fifth of the tile it wraps onto its own rim.
-            if r0 < 2 * self.tile_mm / self.side || r0 > r1 || r1 > self.tile_mm / 5 {
-                return Err(format!("ore: stones {i}: radius_mm out of range"));
+            // Under two texels a stone is noise; over a third of the tile it meets itself round the seam.
+            if r0 < 2 * self.tile_mm / self.side || r0 > r1 || r1 > self.tile_mm / 3 {
+                return Err(format!("stones {i}: radius_mm out of range"));
             }
             if s.count > 4000
                 || !(10..=150).contains(&s.height_pct)
                 || s.heart_pct > 30
                 || s.bed_pct > 100
                 || s.tone_pct.abs() > 60
+                || s.rank_pct.0 >= s.rank_pct.1
+                || s.rank_pct.1 > 100
+                || s.tilt_pct > 60
+                || s.grey_pct > 100
             {
-                return Err(format!("ore: stones {i}: a value is out of range"));
+                return Err(format!("stones {i}: a value is out of range"));
             }
         }
         Ok(())
