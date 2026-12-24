@@ -222,7 +222,10 @@ pub fn paint(map: &Map, starts: &[(u8, u32, u32)], grid: u16) -> MapPreview {
     let look = crate::radar_look::shipped();
     let mut minimap = sf_ui::Minimap::new(map, look);
     let side = f32::from(grid) * OVERSAMPLE as f32;
-    let shown = (side * cw as f32 / longer as f32, side * ch as f32 / longer as f32);
+    let shown = (
+        side * cw as f32 / longer as f32,
+        side * ch as f32 / longer as f32,
+    );
     minimap.fit(look, shown, 1.0);
     let image = minimap.image();
     let (gw, gh) = squares(cw, ch, u32::from(grid));
@@ -242,7 +245,12 @@ pub fn paint(map: &Map, starts: &[(u8, u32, u32)], grid: u16) -> MapPreview {
 /// The squares of a preview of a `cw` by `ch` map with `grid` on the longer side: at least 1 each way.
 pub fn squares(cw: u32, ch: u32, grid: u32) -> (u32, u32) {
     let longer = cw.max(ch).max(1);
-    let one = |c: u32| (c * grid + longer / 2).checked_div(longer).unwrap_or(1).max(1);
+    let one = |c: u32| {
+        (c * grid + longer / 2)
+            .checked_div(longer)
+            .unwrap_or(1)
+            .max(1)
+    };
     (one(cw), one(ch))
 }
 

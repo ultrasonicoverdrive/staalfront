@@ -666,7 +666,14 @@ fn ten_maps() -> Menu {
     m.open_start();
     m.handle(Event::Click(Item::StartAiMatch));
     let mut rows: Vec<_> = (0..9)
-        .map(|i| fake_row(&format!("m{i}"), &format!("Map number {i}"), (96 + i, 96), 2))
+        .map(|i| {
+            fake_row(
+                &format!("m{i}"),
+                &format!("Map number {i}"),
+                (96 + i, 96),
+                2,
+            )
+        })
         .collect();
     rows.push(broken_row("m9", "A broken one", "match file: cannot read"));
     m.set_map_rows(rows);
@@ -716,7 +723,10 @@ fn ten_maps_fit_every_window_and_scale_with_a_button_for_each() {
                         assert!(!overlap(p, *r), "{what}: picture over {item:?}");
                     }
                     for r in &lay.rows {
-                        assert!(!overlap(p, r.rect) || r.rect.w <= 0.0, "{what}: picture over a row");
+                        assert!(
+                            !overlap(p, r.rect) || r.rect.w <= 0.0,
+                            "{what}: picture over a row"
+                        );
                     }
                 }
                 picked.extend(items.iter().filter_map(|i| match i {
@@ -765,7 +775,11 @@ fn the_picture_stands_beside_the_rows_on_a_big_window_and_is_left_out_on_a_small
     let small = screen(800, 480);
     let model = m.model(fit(small, 1.0, l)).unwrap();
     assert!(model.preview.is_none());
-    assert!(layout(&model, l, small, 1.0, &measure(1.0)).preview.is_none());
+    assert!(
+        layout(&model, l, small, 1.0, &measure(1.0))
+            .preview
+            .is_none()
+    );
 }
 
 /// The squares of the picture tile its area: edges shared, no gap, no overlap, whatever the size.
@@ -794,7 +808,10 @@ fn the_squares_of_the_picture_tile_without_gaps() {
             }
         }
         // Inside the frame, centred on the shorter side.
-        assert!(first.x >= frame.x - 0.5 && first.y >= frame.y - 0.5, "{fw}x{fh}");
+        assert!(
+            first.x >= frame.x - 0.5 && first.y >= frame.y - 0.5,
+            "{fw}x{fh}"
+        );
         assert!(last.right() <= frame.right() + 0.5 && last.bottom() <= frame.bottom() + 0.5);
     }
 }
@@ -812,7 +829,9 @@ fn the_setup_screen_draws_and_a_click_on_choose_gives_its_item() {
     assert!(model.preview.is_some());
     assert!(!ui.text_boxes().is_empty());
     // A press and release on the first Choose button.
-    let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| ui.measure(t).0);
+    let lay = layout(&model, look(), ui.screen(), ui.scale(), &|t: &str| {
+        ui.measure(t).0
+    });
     let (rect, _) = controls(&model, &lay)
         .into_iter()
         .find(|(_, i)| *i == Item::PickMap(0))

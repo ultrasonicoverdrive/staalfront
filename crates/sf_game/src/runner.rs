@@ -1145,7 +1145,12 @@ impl Runner {
 
     /// [`Runner::begin`] with the match file the match against the computer plays: `file` (a name as `--match` takes
     /// it, the setup screen's map, WP15.1b-2), or `m1_ai` of `ai_levels.ron` when `None`.
-    fn begin_with(&mut self, scene: Option<Scene>, ai: Option<&'static str>, file: Option<PathBuf>) {
+    fn begin_with(
+        &mut self,
+        scene: Option<Scene>,
+        ai: Option<&'static str>,
+        file: Option<PathBuf>,
+    ) {
         let ai_file = file.unwrap_or_else(|| crate::ai_level::AiLevels::embedded().ai_match_path());
         // The scene under the start menu has not run a tick: playing it needs no new world. That is so
         // only for the scene as it is: a match against the computer is the one the options hold already,

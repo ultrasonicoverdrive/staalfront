@@ -1099,6 +1099,73 @@ mod tests {
         MenuLook::from_ron(&EMBEDDED_MENU_LOOK.replacen(from, to, 1))
     }
 
+    /// The setup screen's block (WP15.1b-2), pinned against literals: a changed word or size fails here, and the
+    /// checks refuse the blocks that cannot work.
+    #[test]
+    fn the_setup_screen_block_is_pinned_and_checked() {
+        let k = &MenuLook::embedded().skirmish;
+        assert_eq!(
+            (
+                k.title.as_str(),
+                k.level_label.as_str(),
+                k.start.as_str(),
+                k.choose.as_str(),
+                k.empty.as_str(),
+                k.prev.as_str(),
+                k.next.as_str(),
+                k.page.as_str(),
+                k.info.as_str(),
+                k.size.as_str(),
+                k.broken.as_str(),
+                k.none_playable.as_str(),
+            ),
+            (
+                "Match against the computer",
+                "Computer level",
+                "Start",
+                "Choose",
+                "No maps are listed",
+                "Previous",
+                "Next",
+                "Page {page} of {pages}",
+                "{size}, {players} players",
+                "{w} x {h}",
+                "cannot be played: {why}",
+                "No map that can be played is listed",
+            )
+        );
+        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 5, 3));
+        let v = &k.preview;
+        assert_eq!(
+            (v.grid, v.side_px, v.min_rows, v.start_squares),
+            (48, 220, 9, 3)
+        );
+        assert_eq!(v.start_colours.len(), 4);
+        // The start menu's own button still says what it did.
+        assert_eq!(MenuLook::embedded().words.start_ai_match, k.title);
+        for (from, to) in [
+            ("grid: 48", "grid: 4"),
+            ("grid: 48", "grid: 200"),
+            ("side_px: 220", "side_px: 0"),
+            ("side_px: 220", "side_px: 900"),
+            ("min_rows: 9", "min_rows: 0"),
+            ("choose_weight: 3", "choose_weight: 0"),
+            ("page: \"Page {page} of {pages}\"", "page: \"Page {page}\""),
+            ("info: \"{size}, {players} players\"", "info: \"{size}\""),
+            ("size: \"{w} x {h}\"", "size: \"{w}\""),
+            (
+                "broken: \"cannot be played: {why}\"",
+                "broken: \"cannot be played\"",
+            ),
+            ("start: \"Start\",", "start: \"\","),
+        ] {
+            assert!(broken(from, to).is_err(), "{from} -> {to}");
+        }
+        assert!(
+            broken("start_colours: [(90, 170, 255, 255), (255, 90, 80, 255), (250, 210, 80, 255), (120, 220, 120, 255)]", "start_colours: []").is_err()
+        );
+    }
+
     /// The times of the load list are UTC and the list must say so; the busy-delete text needs the name.
     #[test]
     fn the_list_texts_keep_utc_and_their_placeholders() {

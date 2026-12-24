@@ -126,10 +126,18 @@ fn no_unlisted_match_shows() {
         .collect();
     let mut on_disk: Vec<String> = std::fs::read_dir(assets.join("matches"))
         .unwrap()
-        .filter_map(|e| e.ok()?.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .filter_map(|e| {
+            e.ok()?
+                .path()
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+        })
         .collect();
     on_disk.sort();
-    assert!(on_disk.len() > listed.len(), "there are matches that are not maps");
+    assert!(
+        on_disk.len() > listed.len(),
+        "there are matches that are not maps"
+    );
     for file in &on_disk {
         let shown = listed.contains(file);
         // A name that looks like a map is not enough, and a name that looks like a test is not enough to hide:
@@ -148,10 +156,16 @@ fn a_match_appears_by_adding_its_listing_and_not_before() {
     list(&root, "a.ron", &entry("m1_ai", "Alpha", 1));
     assert_eq!(read_list(&root.0, look()).len(), 1);
     // The duel and the plain match are in the matches folder and not listed.
-    let ids: Vec<_> = read_list(&root.0, look()).into_iter().map(|r| r.match_file).collect();
+    let ids: Vec<_> = read_list(&root.0, look())
+        .into_iter()
+        .map(|r| r.match_file)
+        .collect();
     assert_eq!(ids, ["m1_ai"]);
     list(&root, "b.ron", &entry("m2_ai", "Beta", 2));
-    let ids: Vec<_> = read_list(&root.0, look()).into_iter().map(|r| r.match_file).collect();
+    let ids: Vec<_> = read_list(&root.0, look())
+        .into_iter()
+        .map(|r| r.match_file)
+        .collect();
     assert_eq!(ids, ["m1_ai", "m2_ai"]);
 }
 
@@ -162,7 +176,10 @@ fn the_list_is_sorted_by_order_then_file_name() {
     list(&root, "z.ron", &entry("m1_ai", "Zulu", 5));
     list(&root, "b.ron", &entry("m2_ai", "Bravo", 5));
     list(&root, "c.ron", &entry("m1_ai", "Charlie", 1));
-    let names: Vec<_> = read_list(&root.0, look()).into_iter().map(|r| r.name).collect();
+    let names: Vec<_> = read_list(&root.0, look())
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
     assert_eq!(names, ["Charlie", "Bravo", "Zulu"]);
 }
 
@@ -176,8 +193,16 @@ fn a_broken_listing_or_match_is_a_row_that_cannot_start() {
     list(&root, "03_missing_match.ron", &entry("nowhere", "Lost", 3));
     list(&root, "04_no_computer.ron", &entry("m1", "Alone", 4));
     list(&root, "05_duel.ron", &entry("m1_duel", "Two computers", 5));
-    list(&root, "06_path.ron", &entry("../matches/m1_ai", "Sneaky", 6));
-    list(&root, "07_unknown_field.ron", "(match_file: \"m1_ai\", name: \"X\", order: 1, extra: 1)");
+    list(
+        &root,
+        "06_path.ron",
+        &entry("../matches/m1_ai", "Sneaky", 6),
+    );
+    list(
+        &root,
+        "07_unknown_field.ron",
+        "(match_file: \"m1_ai\", name: \"X\", order: 1, extra: 1)",
+    );
     list(&root, "08_empty_name.ron", &entry("m1_ai", "  ", 8));
     // Not a listing at all: ignored.
     list(&root, "notes.txt", "hello");
@@ -185,9 +210,21 @@ fn a_broken_listing_or_match_is_a_row_that_cannot_start() {
     std::fs::remove_dir_all(root.0.join("maps/m2")).unwrap();
     list(&root, "09_no_map.ron", &entry("m2_ai", "No ground", 9));
     let rows = read_list(&root.0, look());
-    let by_id = |id: &str| rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id}"));
+    let by_id = |id: &str| {
+        rows.iter()
+            .find(|r| r.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    };
     assert!(by_id("01_ok").is_ready());
-    for id in ["02_garbage", "03_missing_match", "04_no_computer", "06_path", "07_unknown_field", "08_empty_name", "09_no_map"] {
+    for id in [
+        "02_garbage",
+        "03_missing_match",
+        "04_no_computer",
+        "06_path",
+        "07_unknown_field",
+        "08_empty_name",
+        "09_no_map",
+    ] {
         assert!(!by_id(id).is_ready(), "{id}");
     }
     match &by_id("04_no_computer").state {
@@ -236,10 +273,7 @@ fn cut_down_averages_the_pixels_under_a_square() {
         rgba.extend(px([100, 50, 0]));
         rgba.extend(px([100, 50, 0]));
     }
-    assert_eq!(
-        cut_down(&rgba, 4, 2, 2, 1),
-        [[128, 128, 128], [100, 50, 0]]
-    );
+    assert_eq!(cut_down(&rgba, 4, 2, 2, 1), [[128, 128, 128], [100, 50, 0]]);
     // As many squares as pixels: the picture itself.
     let same = cut_down(&rgba, 4, 2, 4, 2);
     assert_eq!(same.len(), 8);

@@ -1690,7 +1690,11 @@ fn ten_maps_are_all_reachable_by_pages_at_any_height() {
         let mut pages = 0;
         loop {
             let md = m.model(fit).unwrap();
-            assert!(md.rows.len() <= rows.max(3), "{rows}: {} rows", md.rows.len());
+            assert!(
+                md.rows.len() <= rows.max(3),
+                "{rows}: {} rows",
+                md.rows.len()
+            );
             seen.extend(picks(&md));
             pages += 1;
             let next = md.rows.iter().find_map(|r| match r {
@@ -1723,7 +1727,12 @@ fn ten_maps_are_all_reachable_by_pages_at_any_height() {
     m.open_start();
     click(&mut m, Item::StartAiMatch);
     m.set_map_rows(maps);
-    let md = m.model(Fit { rows: 5, columns: 2 }).unwrap();
+    let md = m
+        .model(Fit {
+            rows: 5,
+            columns: 2,
+        })
+        .unwrap();
     assert!(picks(&md).contains(&9));
     // The page row says where it is and greys out the ends.
     let page_row = md
@@ -1746,16 +1755,28 @@ fn ten_maps_are_all_reachable_by_pages_at_any_height() {
 #[test]
 fn the_picture_shows_the_chosen_map_on_a_big_enough_window_only() {
     let mut m = setup(two_maps());
-    let wide = Fit { rows: 12, columns: 2 };
+    let wide = Fit {
+        rows: 12,
+        columns: 2,
+    };
     let first = m.model(wide).unwrap().preview.expect("a picture");
     click(&mut m, Item::PickMap(1));
     let second = m.model(wide).unwrap().preview.expect("a picture");
     assert_eq!(*first, *two_maps()[0].info().unwrap().preview);
     assert_eq!(*second, *two_maps()[1].info().unwrap().preview);
     for fit in [
-        Fit { rows: 12, columns: 1 },
-        Fit { rows: 8, columns: 2 },
-        Fit { rows: 3, columns: 1 },
+        Fit {
+            rows: 12,
+            columns: 1,
+        },
+        Fit {
+            rows: 8,
+            columns: 2,
+        },
+        Fit {
+            rows: 3,
+            columns: 1,
+        },
     ] {
         assert!(m.model(fit).unwrap().preview.is_none(), "{fit:?}");
     }

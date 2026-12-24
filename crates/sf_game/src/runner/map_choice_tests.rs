@@ -82,10 +82,7 @@ fn a_pristine_scene_is_reused_only_for_the_map_and_level_asked_for() {
         map: first,
         level: "easy",
     }]);
-    assert_eq!(
-        other.options.match_file,
-        Some(Some(PathBuf::from("m1_ai")))
-    );
+    assert_eq!(other.options.match_file, Some(Some(PathBuf::from("m1_ai"))));
     assert_eq!(
         checksum_after_40(&other),
         checksum_after_40(&runner("--match m1_ai --ai easy"))
@@ -133,13 +130,7 @@ fn the_setup_screen_by_clicks_starts_the_chosen_map() {
     assert!(text.contains("m2"), "{text}");
     let level = r.menu.ai_level();
     let outs = r.menu.handle(Event::Click(Item::StartSkirmish));
-    assert_eq!(
-        outs,
-        [Outcome::StartSkirmish {
-            map: second,
-            level
-        }]
-    );
+    assert_eq!(outs, [Outcome::StartSkirmish { map: second, level }]);
     assert!(!r.menu.is_open());
     r.apply_to_game(outs);
     assert_eq!(r.options.match_file, Some(Some(PathBuf::from("m2_ai"))));
