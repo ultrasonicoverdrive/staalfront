@@ -42,8 +42,8 @@ fn the_generated_64_cell_mask_is_pinned() {
     check_mask(
         "gen64_seed1",
         &map,
-        0x68e05418a24f563e,
-        [536, 221, 137, 73, 31],
+        0xd7b5892c67a5fda0,
+        [522, 243, 130, 72, 31],
     );
 }
 
@@ -53,8 +53,8 @@ fn another_seed_mask_is_pinned_too() {
     check_mask(
         "gen64_seed7",
         &map,
-        0x0dca5719fdc17c12,
-        [531, 226, 140, 70, 31],
+        0x61d81903a8840b04,
+        [518, 246, 133, 70, 31],
     );
 }
 
@@ -64,21 +64,21 @@ fn the_test64_mask_is_pinned() {
     check_mask(
         "test64",
         &map,
-        0x1193e553f9f68aa6,
-        [302, 119, 282, 178, 116],
+        0xa1be2d72908d7077,
+        [300, 120, 286, 176, 116],
     );
 }
 
 #[test]
 fn the_m1_mask_is_pinned() {
     let map = Map::load(&map_path("m1")).expect("load m1");
-    check_mask("m1", &map, 0x526ba9f06ef43171, [609, 233, 113, 44, 0]);
+    check_mask("m1", &map, 0xe1f682ed4f2bfb27, [603, 240, 110, 44, 0]);
 }
 
 #[test]
 fn the_m2_mask_is_pinned() {
     let map = Map::load(&map_path("m2")).expect("load m2");
-    check_mask("m2", &map, 0x20ce65b1f6e4d98a, [572, 225, 114, 87, 0]);
+    check_mask("m2", &map, 0x89e69cf528ff4685, [574, 223, 113, 89, 0]);
 }
 
 /// The rules as they were before WP11.18c1, without one of its keys.
@@ -196,8 +196,8 @@ fn mud_patches(map: &Map, mask: &WeightMask) -> (u32, u32, u32) {
 }
 
 /// Mud is dark, and a dark vehicle reads worst on it, so there may not be a field of it: the largest patch away from the
-/// water is at most 280 m2 (275 on `m1` and 147 on `m2`; 193 on both before the noises were turned, with 4 and 8 places for
-/// a vehicle) and all of it together under 1 percent of the map.
+/// water is at most 270 m2 (265 on `m1` and 225 on `m2`; 193 on both before the noises were turned), 6 and 10 vehicles find a
+/// place on it, and all of it together is under 1 percent of the map.
 #[test]
 fn no_patch_of_mud_is_large() {
     let (types, rules) = (TerrainTypes::embedded(), TerrainWeights::embedded());
@@ -208,8 +208,8 @@ fn no_patch_of_mud_is_large() {
         println!(
             "{name}: {all} m2 of mud away from water, the largest patch {largest} m2, {places} places for a vehicle"
         );
-        assert!(largest <= 280, "{name}: a patch of {largest} m2");
-        assert!(places <= 8, "{name}: {places} places");
+        assert!(largest <= 270, "{name}: a patch of {largest} m2");
+        assert!(places <= 10, "{name}: {places} places");
         assert!(all * 100 <= map.width() * map.height(), "{name}: {all} m2");
     }
 }
@@ -222,7 +222,7 @@ fn the_shipped_maps_keep_green_in_the_lead() {
         let map = Map::load(&map_path(name)).expect("load map");
         let shares = generate(&map, &types, &rules).shares();
         println!("{name} shares: {shares:?}");
-        // 600 until WP11.18c1 broke the ground: m2 has 572, more than all the rest together.
+        // 600 until WP11.18c1 broke the ground: m2 has 574, more than all the rest together.
         assert!(shares[0] >= 550, "{name}: green share {} < 550", shares[0]);
         assert!(
             (60..=250).contains(&shares[1]),

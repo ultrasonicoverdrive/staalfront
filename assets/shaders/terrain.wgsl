@@ -561,12 +561,14 @@ fn eval_splat(
     var det_nxz = vec2<f32>(0.0);
     var det_rough = 0.0;
     var det_h = 0.0;
-    // The share of green grass in what is seen.
+    // The share of green grass in what is seen, and of green and dry grass.
     var det_green = 0.0;
+    var det_grass = 0.0;
     out.mud = 0.0;
     if (bsum > 0.0) {
         let inv_b = 1.0 / bsum;
         det_green = bw[0] * inv_b;
+        det_grass = (bw[0] + bw[1]) * inv_b;
         out.mud = bw[3] * inv_b;
         for (var i = 0; i < 5; i = i + 1) {
             if (bw[i] > 0.0) {
@@ -597,10 +599,11 @@ fn eval_splat(
             params.splat_warm.w,
         );
         // Nothing in the middle of the noise. Only green grass goes to the cool, dark end: dark earth or dry grass
-        // would come too near the uniforms (tests/terrain_readability.rs).
+        // would come too near the uniforms (tests/terrain_readability.rs). Bare ground takes no warm end
+        // either: earth would come near the colour of a road.
         let one = vec3<f32>(1.0);
         let cool = mix(one, params.splat_cool.rgb, clamp(1.0 - 2.0 * v, 0.0, 1.0) * det_green);
-        let warm = mix(one, params.splat_warm.rgb, clamp(2.0 * v - 1.0, 0.0, 1.0));
+        let warm = mix(one, params.splat_warm.rgb, clamp(2.0 * v - 1.0, 0.0, 1.0) * det_grass);
         det_alb = det_alb * mix(one, cool * warm, params.splat_vary_amount);
     }
 

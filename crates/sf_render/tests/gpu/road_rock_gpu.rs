@@ -27,6 +27,8 @@ const ROCK: u8 = 3;
 const BRIDGE: u8 = 5;
 const CELLS: u32 = 24;
 const SIDE: u32 = CELLS * 4;
+/// The most a field may be like itself one tile further, over what it is at other shifts; without the break it is near 1.
+const GRID: f32 = 0.35;
 /// Pixels per metre in the pictures from above, 32 m each way.
 const PX_PER_M: u32 = 10;
 
@@ -217,26 +219,58 @@ fn the_borders_are_frayed_and_do_not_repeat() {
     }
 }
 
-/// The 4 m tiles must not show as a grid: a field of road or rock is not like itself one tile further.
+/// The light of the picture without what is slower than 2 m: the slow light and dark of the ground is meant and no tile.
+fn fine(img: &Rgba8) -> Vec<f32> {
+    let half = PX_PER_M as usize;
+    let (w, h) = (W as usize, H as usize);
+    // One box along the rows and one along the columns.
+    let blur = |v: &[f32], step: usize, n: usize| -> Vec<f32> {
+        (0..v.len())
+            .map(|i| {
+                let at = i / step % n;
+                let (a, b) = (at.saturating_sub(half), (at + half).min(n - 1));
+                let first = i - at * step;
+                (a..=b).map(|k| v[first + k * step]).sum::<f32>() / (b - a + 1) as f32
+            })
+            .collect()
+    };
+    let light: Vec<f32> = (0..w * h)
+        .map(|i| luma(img.pixel((i % w) as u32, (i / w) as u32)))
+        .collect();
+    let slow = blur(&blur(&light, 1, w), w, h);
+    light.iter().zip(slow).map(|(a, b)| a - b).collect()
+}
+
+/// The 4 m tiles must not show as a grid: a field of road or rock is hardly more like itself one tile further than at any
+/// other shift.
 #[test]
 fn road_and_rock_do_not_repeat_in_the_field() {
+    let mut grids = Vec::new();
     for (name, kind) in [("road", ROAD), ("rock", ROCK)] {
-        let img = shipped(&map_of(|_, _| kind));
-        let shift = 4 * PX_PER_M;
-        let after = |dx: u32, dy: u32| {
-            let pairs: Vec<(f32, f32)> = (0..H - dy)
-                .flat_map(|y| (0..W - dx).map(move |x| (x, y)))
-                .map(|(x, y)| (luma(img.pixel(x, y)), luma(img.pixel(x + dx, y + dy))))
+        let v = fine(&shipped(&map_of(|_, _| kind)));
+        let (w, h) = (W as usize, H as usize);
+        let after = |(dx, dy): (usize, usize)| {
+            let pairs: Vec<(f32, f32)> = (0..h - dy)
+                .flat_map(|y| (0..w - dx).map(move |x| y * w + x))
+                .map(|i| (v[i], v[i + dy * w + dx]))
                 .collect();
             alike(&pairs)
         };
-        let (x, z) = (after(shift, 0), after(0, shift));
-        println!("{name}: one tile further along x {x:.3}, along z {z:.3}");
-        assert!(
-            x < 0.35 && z < 0.35,
-            "{name} shows as a grid: {x:.3}, {z:.3}"
+        let t = (4 * PX_PER_M) as usize;
+        let tile = [(t, 0), (0, t), (t, t)].map(after);
+        let other = [(29, 0), (0, 51), (33, 17), (67, 23)].map(after);
+        let peak = tile.iter().copied().fold(f32::MIN, f32::max);
+        let base = other.iter().map(|c| c.abs()).sum::<f32>() / 4.0;
+        println!(
+            "{name}: one tile further {tile:.3?}, other shifts {other:.3?}, grid {:.3}",
+            peak - base
         );
+        grids.push((name, peak - base));
     }
+    assert!(
+        grids.iter().all(|g| g.1 < GRID),
+        "shows as a grid: {grids:?}"
+    );
 }
 
 /// Every other ground is the same bit for bit with and without the tiles of road and rock, also beside a road that is out

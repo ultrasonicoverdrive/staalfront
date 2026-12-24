@@ -1392,7 +1392,7 @@ fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
     for (name, light, look) in &pairs {
         let m = graded_margins(light, look);
         print_margins(name, &m);
-        // 27 unit models x 3 levels x 2 pitches x 22 grounds, plus 8 stripe colours x 22 grounds.
+        // 27 unit models x 3 levels x 2 pitches x 24 grounds, plus 8 stripe colours x 24 grounds.
         assert_eq!(m.checked, 27 * 3 * 2 * 24 + 8 * 24, "{name}");
         assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
         assert!(
@@ -3340,11 +3340,12 @@ fn the_rifleman_has_room_on_cracked_earth() {
 }
 
 /// The colour factors of the slow fields of the splat (WP11.18c1, `terrain.wgsl` `eval_splat`): none, and the two ends
-/// of the noise, which the ground comes near in few places.
-fn field_ends() -> [(&'static str, [f64; 3]); 3] {
+/// of the noise, which the ground comes near in few places. Only grass takes them (WP11.18c3).
+fn field_ends(layer: &str) -> [(&'static str, [f64; 3]); 3] {
     let looks = TerrainLooks::embedded();
     let r = looks.splat().expect("splat settings").repeat;
-    let amount = f64::from(r.vary_amount);
+    let grass = layer.starts_with("grass");
+    let amount = if grass { f64::from(r.vary_amount) } else { 0.0 };
     let end = |tint: [f32; 3]| tint.map(|c| 1.0 + amount * (f64::from(c) - 1.0));
     [
         ("plain", [1.0; 3]),
@@ -3391,7 +3392,7 @@ fn layer_margins() -> Vec<LayerMargin> {
             }
         }
         for layer in &splat.layers {
-            for (end, field) in field_ends() {
+            for (end, field) in field_ends(&layer.name) {
                 let mut far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
                 for (c, f) in far.iter_mut().zip(field) {
                     *c *= f;

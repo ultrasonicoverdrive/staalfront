@@ -432,6 +432,7 @@ fn the_terrain_types_tell_each_other_apart() {
     r.set_terrain_ore_ground(Some(TerrainLooks::embedded().resource().unwrap().ground));
     r.set_terrain(&map);
     let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
+    let mut all_wrong = Vec::new();
     for p in &lights.presets {
         r.set_lighting(Lighting::from_params(&p.light));
         r.set_grade(*grades.preset(&p.grade).unwrap());
@@ -472,6 +473,7 @@ fn the_terrain_types_tell_each_other_apart() {
             }
         }
         println!("{}{line}", p.name);
-        assert!(wrong.is_empty(), "{}: {wrong:?}", p.name);
+        all_wrong.extend(wrong.iter().map(|w| format!("{}: {w}", p.name)));
     }
+    assert!(all_wrong.is_empty(), "{all_wrong:?}");
 }

@@ -1145,11 +1145,11 @@ fn the_shipped_road_rock_and_soil_are_pinned() {
         |g: &sf_terrain_gen::config::GroundCfg| g.grade.as_ref().map(|g| (g.mean, g.contrast));
     assert_eq!(
         (c.road.seed, grade(&c.road)),
-        (1701, Some(([150, 118, 78], 13)))
+        (1701, Some(([167, 131, 82], 13)))
     );
     assert_eq!(
         (c.rock.seed, grade(&c.rock)),
-        (1803, Some(([144, 133, 115], 20)))
+        (1803, Some(([144, 134, 117], 20)))
     );
     // The soil takes the mean and the contrast of its layer.
     assert_eq!((c.soil.seed, grade(&c.soil)), (1311, None));

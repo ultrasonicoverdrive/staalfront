@@ -118,11 +118,11 @@ fn the_shipped_rules_are_these_numbers() {
         [
             patch(Layer::GrassDry, 28, (590, 770, 220), 1, 23),
             // The same noise as the earth of 19 m: a ring of dry grass round it.
-            patch(Layer::GrassDry, 19, (560, 705, 225), 2, 61),
-            patch(Layer::EarthCracked, 19, (660, 815, 235), 2, 61),
+            patch(Layer::GrassDry, 19, (560, 705, 225), 2, 38),
+            patch(Layer::EarthCracked, 19, (660, 815, 235), 2, 38),
             // The same noise as the mud: a ring of earth round it.
-            patch(Layer::EarthCracked, 23, (710, 810, 200), 3, 36),
-            patch(Layer::Mud, 23, (760, 890, 200), 3, 36),
+            patch(Layer::EarthCracked, 23, (710, 810, 200), 3, 42),
+            patch(Layer::Mud, 23, (760, 890, 200), 3, 42),
         ]
     );
     assert_eq!(
