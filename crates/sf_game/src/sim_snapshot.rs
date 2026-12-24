@@ -230,6 +230,8 @@ pub struct SimSnapshot {
     builds: Vec<(EntityId, Construction)>,
     /// The decided result of the match (WP7.6); `None` before, and in a world without match rules.
     result: Option<sf_sim::MatchResult>,
+    /// What the local player and the other players of a decided match lost so far (WP12.8-6); zero before.
+    losses: (u64, u64),
     /// Whether the world has repair and sale rules (WP6.6).
     has_repair: bool,
     /// The structures that are being repaired and what the repair is doing (WP6.6), ascending by
@@ -299,6 +301,7 @@ impl SimSnapshot {
             ghost: None,
             builds: Vec::new(),
             result: None,
+            losses: (0, 0),
             has_repair: false,
             repairs: Vec::new(),
             sales: Vec::new(),
@@ -589,6 +592,17 @@ impl SimSnapshot {
         }
         // The match (WP7.6): the result once it is decided.
         self.result = world.match_result();
+        self.losses = (0, 0);
+        if self.result.is_some() {
+            for &player in world.match_players() {
+                let lost = u64::from(world.tally_of(player).losses);
+                if player == crate::commands::LOCAL_PLAYER {
+                    self.losses.0 += lost;
+                } else {
+                    self.losses.1 += lost;
+                }
+            }
+        }
         // The queues (WP6.5): the simulation's state of this tick, a handful of records.
         self.factories.clear();
         self.factories.extend(
@@ -960,6 +974,12 @@ impl SimSnapshot {
     /// The result of the match, once decided (WP7.6); straight from [`World::match_result`].
     pub fn match_result(&self) -> Option<sf_sim::MatchResult> {
         self.result
+    }
+
+    /// The units and structures lost by the local player and by the other players of the match together (WP5.5's tally),
+    /// for the result of a mission (WP12.8-6). Zero until the match is decided.
+    pub fn match_losses(&self) -> (u64, u64) {
+        self.losses
     }
 
     /// The structures under construction that wait for money (WP7.4), ascending by slot.

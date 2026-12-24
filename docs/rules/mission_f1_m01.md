@@ -4,8 +4,8 @@
 document leads). Version 0 is playable from start to win: build a base, take the camp at the junction. **There is
 no patrol yet**: its teams need WP10.3b.
 
-* The mission: `assets/missions/f1_m01.ron`. Play it with `sf_game --match assets/missions/f1_m01.ron`; the
-  campaign menu does not start it yet.
+* The mission: `assets/missions/f1_m01.ron`. Play it from **Campaign** in the start menu (WP12.8-6,
+  [`menus.md`](menus.md) "The campaign") or with `sf_game --match assets/missions/f1_m01.ron`.
 * The map: `assets/maps/f1_m01`, drawn by
   `cargo run -p sf_headless --example gen_campaign_maps -- f1_m01 assets/maps/f1_m01`, props included.
 * Tests: `tools/sf_headless/tests/mission_f1_m01.rs`; the pinned game `assets/scenarios/f1_m01_win.ron`.
