@@ -535,7 +535,7 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   | grass of `m1` | 1.90 / 2.13 | 1.86 / 2.10 |
   | grass | 1.61 / 1.86 | 1.63 / 1.89 |
   | soil | 1.71 / 1.91 | 1.73 / 1.94 |
-  | mud | 1.69 / 1.89 | 1.72 / 1.93 |
+  | mud | 1.69 / 1.89 | 1.71 / 1.93 |
   | road | 1.82 / 2.00 | 2.00 / 2.19 |
   | rock | 1.64 / 1.85 | 1.90 / 2.11 |
   | ore | 1.47 / 1.71 | 1.62 / 1.80 |
