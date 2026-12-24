@@ -225,6 +225,7 @@ ci_scenario_tests! {
     trigger_hold_through_save_files => "trigger_hold",
     trigger_ford_through_save_files => "trigger_ford",
     trigger_actions_through_save_files => "trigger_actions",
+    trigger_teams_through_save_files => "trigger_teams",
     props_shelling_through_save_files => "props_shelling",
     props_order_through_save_files => "props_order",
     props_crush_through_save_files => "props_crush",
