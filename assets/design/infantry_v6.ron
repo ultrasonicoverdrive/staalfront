@@ -484,7 +484,7 @@
             (j: "chest", d: (176, 60, 34), r: (26, 26), lod: 0, mat: "gun"),
         ]),
         // It lies on the thigh and goes with it, so the thigh never comes through it.
-        (name: "satchel", node: "torso", group: "satchel", bones: ["hip_l"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
+        (name: "satchel", node: "torso", group: "satchel", bones: ["hip_l"], sides: (4, 4, 3), up: (1, 0, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
             (j: "waist", d: (-50, -230, -268), r: (112, 50), lod: 2, mat: "leather"),
             (j: "waist", d: (-50, -110, -268), r: (112, 56), lod: 0, mat: "team"),
             (j: "waist", d: (-50, -10, -266), r: (108, 52), lod: 2, mat: "team"),
@@ -493,7 +493,7 @@
             (j: "waist", d: (-190, -20, -170), r: (62, 62), lod: 1, mat: "roll"),
             (j: "waist", d: (-190, -20, 170), r: (62, 62), lod: 1, mat: "roll"),
         ]),
-        (name: "pistol", node: "arm_r", group: "pistol", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (true, true), rings: [
+        (name: "pistol", node: "arm_r", group: "pistol", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
             (j: "grip", d: (-60, 44, 6), r: (30, 24), lod: 2, mat: "gun"),
             (j: "grip", d: (110, 44, -6), r: (30, 24), lod: 0, mat: "gun"),
             (j: "tip", d: (0, 0, 0), r: (22, 22), lod: 2, mat: "gun"),

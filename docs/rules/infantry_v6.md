@@ -97,7 +97,7 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   are at most 2 per mille of the figure (measured: 0.93 at the worst, a Veyran man at level 1 from 45 degrees; 43 before
   the ends were closed), and no part has more than 5 of them. Named exceptions, each for one level with its own
   limit (`OPEN_BY_NAME`): the hip tops of the legs at level 1, the rims behind the jaw of the Meridian helmet and of the Veyran neck skirt
-  (a sheet with one skin), the crown of the head inside a scout's hat, the shoulder under a tube, and the pistol at level 2 (full at 60 triangles). The
+  (a sheet with one skin), the crown of the head inside a scout's hat, and the shoulder under a tube. The
   rifle, the case and the tube are closed at every level: the pack has three sides at level 2, its flat one to the back, which pays for the lids. Do not close the hip tops: the lids are hidden, but
   `terrain_readability` does not know what hides what and counts them as body (12.34 instead of 12.85 on cracked earth).
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes

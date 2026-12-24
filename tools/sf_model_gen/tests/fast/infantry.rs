@@ -478,17 +478,16 @@ pub(crate) fn nearest(
 /// the jacket; none at levels 0 and 2), the Veyran neck skirt, a sheet with one skin, up to 13 at level 0 and 11 at level
 /// 1, the lower rim of the Meridian helmet behind the jaw up to 13 at level 0, the crown of the head in the scout's hat up
 /// to 21 at level 1, and the right shoulder of the man who holds up a tube, 9 at level 1. The muzzle of the rifle, open at
-/// level 2 before WP11.13b-1, is closed: the pack has three sides there, the flat one to the back. The pistol
-/// is open at level 2 (29): the two triangles are in the scout's satchel, whose lid is his team colour there.
+/// level 2 before WP11.13b-1, is closed: the pack has three sides there, the flat one to the back. So is
+/// the pistol since WP11.13b-2: the satchel has three sides there.
 /// The hip tops are open on purpose: lids there are hidden but for these cells, and the readability test, which does not
 /// know what hides what, would count them as body (12.34 instead of 12.85 on cracked earth).
-const OPEN_BY_NAME: [(&str, u8, usize); 8] = [
+const OPEN_BY_NAME: [(&str, u8, usize); 7] = [
     ("leg_l", 1, 30),
     ("leg_r", 1, 30),
     ("helmet_m", 0, 16),
     ("head", 1, 24),
     ("arm_r", 1, 11),
-    ("pistol", 2, 32),
     ("skirt_v", 0, 16),
     ("skirt_v", 1, 14),
 ];
