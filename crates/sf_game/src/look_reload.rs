@@ -38,6 +38,8 @@ pub enum Target {
     /// `debug_look.ron` (WP1.18): the gizmo lines' CPU limits and colours; read fresh every frame by
     /// `debug_gizmos::fill`, nothing to push to the renderer here.
     Gizmos,
+    /// `hud_material.ron` (WP11.17m-2): the HUD reads it anew every frame ([`crate::hud_material`]).
+    HudMaterial,
     /// Handled by the existing `reload_style` path.
     Units,
     /// Handled by the existing `hud.reload_config` path.
@@ -70,6 +72,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     // Other reloaded config files
     ("effects.ron", Route::Reload(Target::EffectsDust)),
     ("units.ron", Route::Reload(Target::Units)),
+    ("hud_material.ron", Route::Reload(Target::HudMaterial)),
     ("ui.ron", Route::Reload(Target::Ui)),
     ("input.ron", Route::Reload(Target::Input)),
     // Restart-needed look files (12)
@@ -104,6 +107,10 @@ pub const ROUTES: &[(&str, Route)] = &[
     (
         "repair_look.ron",
         Route::Restart("repair overlay settings are built once at start"),
+    ),
+    (
+        "selection_look.ron",
+        Route::Restart("the selection's rings are painted into the UI atlas once at start"),
     ),
     (
         "storage_look.ron",
@@ -227,9 +234,12 @@ impl Looks {
                 self.gizmos = look;
                 Ok(Change::Gizmos(look))
             }
-            Target::Grade | Target::Light | Target::Units | Target::Ui | Target::Input => {
-                Err(format!("{target:?} is handled by its own reload path"))
-            }
+            Target::Grade
+            | Target::Light
+            | Target::HudMaterial
+            | Target::Units
+            | Target::Ui
+            | Target::Input => Err(format!("{target:?} is handled by its own reload path")),
         }
     }
 }
@@ -351,6 +361,7 @@ mod tests {
             "foliage_look.ron",
             "grade_look.ron",
             "haze_look.ron",
+            "hud_material.ron",
             "input.ron",
             "light_look.ron",
             "shadow_look.ron",

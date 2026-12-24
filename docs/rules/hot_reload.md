@@ -10,7 +10,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 
 ## Route table
 
-### Reloaded files (11 look files + 4 config files)
+### Reloaded files (12 look files + 4 config files)
 
 | File | Action |
 |---|---|
@@ -26,11 +26,12 @@ A refused file (parse or validation error) keeps the previous look in memory and
 | `shadow_look.ron` | Reloads shadow look via `Renderer::set_shadow_look` |
 | `debug_look.ron` | Reloads the debug gizmo lines' limits and colours (WP1.18, `debug_gizmos.md`); read fresh every frame by `debug_gizmos::fill`, nothing pushed to the renderer on reload itself |
 | `effects.ron` | Parses the whole file and reloads **only the `dust` block** via `FxPlayer::set_dust`; `limits` and the particle pool are untouched |
+| `hud_material.ron` | Reloads the paint, frames and inks of the HUD via `hud_material::reload` (WP11.17m-2); the HUD reads them anew every frame |
 | `units.ron` | Existing `reload_style` path |
 | `ui.ron` | Existing `hud.reload_config` path |
 | `input.ron` | Existing `sf_engine` bindings reload + `reload_shipped_keys` path |
 
-### Restart needed (12 look files)
+### Restart needed (13 look files)
 
 Editing one of these prints `restart needed: <path> (<reason>)`:
 
@@ -44,6 +45,7 @@ Editing one of these prints `restart needed: <path> (<reason>)`:
 | `money_look.ron` | Economy HUD settings are built once at start |
 | `production_look.ron` | Production sidebar settings are built once at start |
 | `repair_look.ron` | Repair overlay settings are built once at start |
+| `selection_look.ron` | The rings of the selection are painted into the UI atlas once at start |
 | `storage_look.ron` | Storage indicator settings are built once at start |
 | `terrain_look.ron` | Terrain look is baked into the terrain pipeline and textures at start |
 | `vehicle_look.ron` | Vehicle tuning is baked into the instancer and model setup at start |

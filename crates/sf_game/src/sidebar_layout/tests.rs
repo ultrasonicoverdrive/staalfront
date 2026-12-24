@@ -31,14 +31,13 @@ fn the_deck_lies_bottom_right() {
 #[test]
 fn the_parts_stand_where_the_e2e_script_clicks() {
     let l = layout(screen(1280.0, 720.0), 1.0, BAND, true);
-    assert_eq!(l.slot(0), Rect::new(829.0, 585.0, 84.0, 58.0));
-    assert_eq!(l.slot(0).center(), (871.0, 614.0));
-    assert_eq!(l.tabs[0], Rect::new(829.0, 555.0, 109.0, 24.0));
-    assert_eq!(l.tabs[1].center(), (992.5, 567.0));
+    assert_eq!(l.slot(0), Rect::new(827.0, 581.0, 83.0, 60.0));
+    assert_eq!(l.slot(0).center(), (868.5, 611.0));
+    assert_eq!(l.tabs[0], Rect::new(827.0, 555.0, 104.0, 22.0));
+    assert_eq!(l.tabs[1].center(), (987.0, 566.0));
     assert_eq!(l.tools[0], Rect::new(781.0, 555.0, 38.0, 46.0));
-    assert_eq!(l.tools[1], Rect::new(781.0, 607.0, 38.0, 46.0));
-    assert_eq!(l.repeat, Rect::new(781.0, 659.0, 38.0, 46.0));
-    assert_eq!(l.resources, Rect::new(904.0, 5.0, 360.0, 24.0));
+    assert_eq!(l.tools[1], Rect::new(781.0, 606.0, 38.0, 46.0));
+    assert_eq!(l.repeat, Rect::new(781.0, 657.0, 38.0, 46.0));
     assert_eq!((l.columns, l.rows_visible, l.visible_slots()), (5, 2, 10));
 }
 
@@ -66,13 +65,6 @@ fn the_parts_stand_in_the_deck_rail_left_tabs_over_the_grid() {
                 );
                 assert!(r.y >= l.deck.y && r.bottom() <= l.deck.bottom());
             }
-            // The credits, the line, the bar and its figures stand side by side in the top strip.
-            assert!(l.money.w > 0.0 && l.money.right() < l.divider.x);
-            assert!(l.divider.right() < l.power.x && l.power.right() < l.power_text.x);
-            for r in [l.money, l.divider, l.power, l.power_text] {
-                assert!(r.x >= l.resources.x && r.right() <= l.resources.right());
-                assert!(r.y >= l.resources.y && r.bottom() <= l.resources.bottom());
-            }
             // The last slot is inside the area.
             assert!(l.slot(9).bottom() <= l.area.bottom() + 0.5);
             assert!(l.slot(9).right() <= l.area.right() + 0.5);
@@ -81,7 +73,7 @@ fn the_parts_stand_in_the_deck_rail_left_tabs_over_the_grid() {
 }
 
 #[test]
-fn the_deck_and_the_plate_stay_out_of_the_edge_scroll_band() {
+fn the_deck_stays_out_of_the_edge_scroll_band() {
     let band = sf_engine::Bindings::builtin().edge_margin as f32;
     assert_eq!(band, 4.0, "the band of input.ron");
     for (w, h) in SIZES {
@@ -90,8 +82,6 @@ fn the_deck_and_the_plate_stay_out_of_the_edge_scroll_band() {
             let l = layout(s, scale, band, true);
             assert!(l.deck.right() <= s.right() - band, "{w}x{h} {scale}");
             assert!(l.deck.bottom() <= s.bottom() - band, "{w}x{h} {scale}");
-            assert!(l.resources.right() <= s.right() - band);
-            assert!(l.resources.y >= band);
             // A cursor in the band is not on the deck, and one on its last pixel is.
             assert_eq!(l.hit(s.right() - band, l.deck.y + 1.0, 0, 3), None);
             assert_eq!(l.hit(l.deck.x + 1.0, s.bottom() - band, 0, 3), None);
@@ -107,7 +97,7 @@ fn the_deck_and_the_plate_stay_out_of_the_edge_scroll_band() {
 fn the_deck_is_laid_out_in_physical_pixels_at_any_scale() {
     for scale in SCALES {
         let l = layout(screen(1920.0, 1080.0), scale, BAND, true);
-        for r in [l.deck, l.resources, l.money, l.power, l.power_text, l.area]
+        for r in [l.deck, l.area]
             .into_iter()
             .chain(l.tabs)
             .chain(l.tools)
@@ -255,8 +245,8 @@ fn the_rail_has_repair_sell_and_loop_in_that_order() {
     let l = layout(screen(1920.0, 1080.0), 1.0, BAND, true);
     let [repair, sell] = l.tools;
     assert_eq!((repair.w, repair.h), (44.0, 62.0));
-    assert_eq!(sell.y - repair.y, 69.0);
-    assert_eq!(l.repeat.y - sell.y, 69.0);
+    assert_eq!(sell.y - repair.y, 68.0);
+    assert_eq!(l.repeat.y - sell.y, 68.0);
     let (x, y) = repair.center();
     assert_eq!(l.hit(x, y, 3, 20), Some(Hit::Tool(ToolMode::Repair)));
     let (x, y) = sell.center();

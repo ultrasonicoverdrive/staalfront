@@ -109,6 +109,7 @@
 //! CI runs on the software adapters. See the README, "Benchmark (M0)".
 
 pub mod ai_level;
+pub mod alerts;
 pub mod anim_book;
 pub mod announce;
 pub mod args;
@@ -133,6 +134,7 @@ pub mod hitch;
 pub mod hud;
 pub mod hud_layout;
 pub mod hud_material;
+pub mod hud_mounts;
 pub mod light_state;
 pub mod look_reload;
 pub mod looks;

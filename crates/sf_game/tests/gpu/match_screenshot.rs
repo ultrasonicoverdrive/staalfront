@@ -3,7 +3,7 @@
 //!
 //! The world is the headless scenario `match` (`assets/scenarios/match.ron`: the human builds, harvests,
 //! makes units and attacks; its checksum is pinned in `tools/sf_headless/tests/match_m1.rs`), drawn the way
-//! the runner draws a snapshot: the models of the roster, the credits readout (`money_view::draw_panel`) and,
+//! the runner draws a snapshot: the models of the roster, the credits (`hud_mounts::credits`) and,
 //! once the match is decided, the banner (`match_view::banner_of` and `draw_banner`, the functions the HUD
 //! calls). The states are *found* in the simulation, not assumed: the start is tick 2, the fight the tick
 //! the first unit dies, the victory the tick the result is decided.
@@ -20,7 +20,6 @@ use sf_data::map::Map;
 use sf_data::units::UnitDefs;
 use sf_game::looks::Looks;
 use sf_game::match_view;
-use sf_game::money_view::{self, MoneyHud};
 use sf_game::population::Population;
 use sf_game::roster::{MODELS_FILE, Roster};
 use sf_headless::scenario::Scenario;
@@ -200,17 +199,7 @@ impl Scene {
         r.upload_units(&self.instancer);
         let mut ui = Ui::new(UiConfig::default());
         ui.begin_frame(UiInput::default(), (W, H), 1.0);
-        money_view::draw_in(
-            &mut ui,
-            &MoneyHud {
-                credits: self.world.credits(P0),
-                waiting: false,
-            },
-            money_view::shipped_look(),
-            hud().resources,
-            &hud().metrics.top,
-            1.0,
-        );
+        sf_game::hud_mounts::credits(&mut ui, &hud(), self.world.credits(P0), false);
         let drawn = match_view::draw_result(&mut ui, self.world.match_result(), local);
         assert_eq!(drawn, self.world.match_result().is_some());
         ui.end_frame();
