@@ -27,6 +27,10 @@
         (stem: "veyran_scout", kit: "veyran", role: "scout", palette: {
             "hat": (186, 184, 172), "scarf": (206, 200, 184), "roll": (204, 198, 180),
         }),
+        // His hood and cape are the olive of dry grass: pale against his own drab.
+        (stem: "meridian_sniper", kit: "meridian", role: "sniper", palette: {
+            "hat": (160, 156, 108), "scarf": (132, 126, 84),
+        }),
     ],
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
@@ -36,6 +40,7 @@
             "skin": (214, 162, 127), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
             "tube": (138, 132, 92), "bore": (30, 28, 26), "warhead": (92, 98, 66), "steel": (150, 150, 146),
             "cable": (202, 178, 142), "tin": (188, 174, 156), "hat": (153, 130, 106), "scarf": (222, 208, 170),
+            "emblem": (30, 92, 88),
         },
         "veyran": {
             "cloth": (139, 142, 166), "trousers": (100, 103, 122), "web": (66, 58, 54), "pack": (117, 102, 93),
@@ -43,12 +48,24 @@
             "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (232, 226, 212),
             "tube": (74, 80, 84), "bore": (26, 26, 28), "warhead": (120, 116, 104), "steel": (142, 146, 150),
             "cable": (188, 168, 128), "tin": (166, 168, 166), "hat": (96, 104, 122), "scarf": (66, 58, 54),
+            "emblem": (30, 92, 88),
+        },
+        // Of no side: no material of theirs is `team` (a role swaps it), so the colour here is on nobody.
+        "neutral": {
+            "cloth": (98, 84, 76), "trousers": (84, 76, 72), "web": (74, 58, 48), "pack": (141, 108, 88),
+            "roll": (190, 180, 156), "helmet": (150, 150, 146), "boots": (62, 48, 42), "leather": (158, 104, 62),
+            "skin": (220, 168, 132), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (232, 226, 212),
+            "tube": (138, 132, 92), "bore": (30, 28, 26), "warhead": (92, 98, 66), "steel": (150, 150, 146),
+            "cable": (202, 178, 142), "tin": (196, 192, 180), "hat": (134, 122, 108), "scarf": (214, 196, 158),
+            "emblem": (30, 92, 88),
         },
     },
     // What makes a role of the man they all are: the groups of parts he `wears`, the `joints` that stand elsewhere for
     // him (`grip` carries the bone `rifle`, whatever he holds; `tip` with it gives the direction it points), where his
     // hands are (`at`, and a push for the elbow; the arm bends to it with the lengths it has), the joint his shot leaves
     // from, and the hold of infantry_clips_v6.ron he moves with.
+    // `swap` paints a material of the shared parts as another one: a man of no side wears cloth where the others have
+    // their team colour.
     roles: {
         "rifleman": (
             wears: ["helmet", "pack", "flap", "roll", "webbing", "straps", "rifle"], muzzle: Some("tip"), hold: "rifle",
@@ -79,6 +96,12 @@
             hand_r: Some((at: (592, 1322, 114), elbow: (0, -300, 200))),
             muzzle: Some("tip"), hold: "pistol",
         ),
+        // A hood and a cape down his back, a rifle a third longer than the others'. No pack.
+        "sniper": (
+            wears: ["hood", "webbing", "long_rifle"],
+            joints: { "butt": (45, 1270, 185), "front": (820, 1196, 88), "tip": (1290, 1150, 24) },
+            muzzle: Some("tip"), hold: "long_rifle",
+        ),
     },
     // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
     materials: [
@@ -86,6 +109,7 @@
         ("helmet", "metal"), ("boots", "plain"), ("leather", "plain"), ("skin", "plain"), ("gun", "metal"),
         ("wood", "wood"), ("team", "team"), ("tube", "metal"), ("bore", "plain"), ("warhead", "metal"), ("steel", "metal"),
         ("cable", "sandbag"), ("tin", "metal"), ("hat", "sandbag"), ("scarf", "sandbag"),
+        ("emblem", "plain"),
     ],
     // The stance: knees bent, the left foot forward, leaning in, the rifle in the right shoulder and a little down.
     joints: {
@@ -391,6 +415,48 @@
         (name: "pistol_grip", node: "arm_r", group: "pistol", bones: ["rifle"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "grip", d: (-6, 30, 2), r: (30, 20), lod: 0, mat: "wood"),
             (j: "grip", d: (-34, -78, 4), r: (28, 20), lod: 0, mat: "wood"),
+        ]),
+        // ---- The sniper: a hood, a cape from the shoulders to the thigh, a long rifle with a scope and a folded bipod ----
+        (name: "hood", node: "head", group: "hood", bones: ["head"], sides: (14, 6, 4), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+            (j: "head", d: (-58, -120, 0), r: (150, 172), lod: 2, mat: "hat"),
+            (j: "head", d: (-46, -20, 0), r: (142, 150), lod: 0, mat: "hat"),
+            (j: "head", d: (-22, 92, 0), r: (160, 146), lod: 1, mat: "hat"),
+            (j: "head", d: (-46, 168, 0), r: (112, 100), lod: 1, mat: "hat"),
+            (j: "head", d: (-62, 196, 0), r: (56, 50), lod: 2, mat: "hat"),
+        ]),
+        (name: "cape", node: "torso", group: "hood", bones: ["pelvis", "chest"], sides: (8, 4, 0), up: (1, 0, 0), boxy: 600, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "pelvis", d: (-210, -260, 0), r: (46, 300), lod: 2, mat: "hat"),
+            (j: "pelvis", d: (-176, -40, 0), r: (58, 286), lod: 0, mat: "scarf"),
+            (j: "waist", d: (-150, 60, 0), r: (66, 268), lod: 0, mat: "hat"),
+            (j: "chest", d: (-118, 162, 0), r: (72, 226), lod: 1, mat: "team"),
+            (j: "neck", d: (-108, -36, 0), r: (70, 210), lod: 2, mat: "team"),
+        ]),
+        // The cape far away: its top end is wider, so the team colour on it still shows there.
+        (name: "cape_far", node: "torso", group: "hood", bones: ["pelvis", "chest"], sides: (0, 0, 3), up: (1, 0, 0), far_caps: (false, true), rings: [
+            (j: "pelvis", d: (-210, -260, 0), r: (46, 300), lod: 2, mat: "hat"),
+            (j: "neck", d: (-150, -36, 0), r: (110, 236), lod: 2, mat: "team"),
+        ]),
+        (name: "long_rifle", node: "arm_r", group: "long_rifle", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "butt", d: (0, -15, 0), r: (68, 28), lod: 2, mat: "wood"),
+            (j: "grip", d: (-60, 0, 10), r: (42, 28), lod: 0, mat: "wood"),
+            (j: "guard", d: (0, 0, 0), r: (44, 31), lod: 0, mat: "wood"),
+            (j: "front", d: (0, 0, 0), r: (34, 28), lod: 1, mat: "gun"),
+            (j: "tip", d: (-110, 11, 15), r: (24, 24), lod: 0, mat: "gun"),
+            (j: "tip", d: (-105, 10, 14), r: (34, 34), lod: 0, mat: "gun"),
+            (j: "tip", d: (0, 0, 0), r: (30, 30), lod: 2, mat: "gun"),
+        ]),
+        (name: "scope", node: "arm_r", group: "long_rifle", bones: ["rifle"], sides: (8, 4, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-60, 92, 10), r: (36, 36), lod: 1, mat: "gun"),
+            (j: "grip", d: (60, 80, -9), r: (30, 30), lod: 0, mat: "gun"),
+            (j: "grip", d: (240, 62, -38), r: (42, 42), lod: 1, mat: "gun"),
+        ]),
+        (name: "bipod_l", node: "arm_r", group: "long_rifle", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "front", d: (-190, -34, 0), r: (13, 13), lod: 0, mat: "steel"),
+            (j: "front", d: (90, -50, -46), r: (13, 13), lod: 0, mat: "steel"),
+        ]),
+        (name: "bipod_r", node: "arm_r", group: "long_rifle", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "front", d: (-184, -34, 34), r: (13, 13), lod: 0, mat: "steel"),
+            (j: "front", d: (96, -50, 20), r: (13, 13), lod: 0, mat: "steel"),
         ]),
     ],
     paint: (

@@ -130,5 +130,17 @@
                 hip_lean: 110, lean: 270, head_lean: 60, nod: 30, chest_twist: 0, chest_yaw: 260, chest_roll: 30,
             )),
         ),
+        // The rifle of the sniper is long: held closer to level across the chest. The kick is slow and heavy.
+        "long_rifle": (
+            carry: (rifle: (-110, -30, -10), rifle_aim: (-420, 330, -560), bob_mm: 22),
+            lie: (at: (0, 0, 220), aim: (0, 20, -60)),
+            fire: Some((ms: 700, keys: [
+                (at: 0, pose: ()),
+                (at: 100, ease: Out, pose: (pelvis: (-8, -4, 0), head_turn: (0, 0, 20), rifle: (-20, 0, 0))),
+                (at: 200, ease: Out, pose: (pelvis: (-60, -44, 0), pelvis_turn: (0, -40, 60), chest_turn: (0, -150, 210), head_turn: (0, 20, 60), rifle: (-60, 0, 0), rifle_aim: (0, 120, 0))),
+                (at: 400, pose: (pelvis: (-36, -28, 0), pelvis_turn: (0, -20, 30), chest_turn: (0, -70, 90), rifle: (-30, 0, 0), rifle_aim: (0, 10, 0))),
+                (at: 700, pose: ()),
+            ])),
+        ),
     },
 )
