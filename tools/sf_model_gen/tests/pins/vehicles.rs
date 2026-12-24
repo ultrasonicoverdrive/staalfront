@@ -30,8 +30,8 @@ const PINS: [(&str, usize, u64); 16] = [
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
     ("neutral_ferry", 1_078_704, 0xa2d9_c948_9dae_af24),
     ("neutral_supply_truck", 612_924, 0xbcb9_7bfa_571b_e3cc),
-    // Join J3c: the gunboat's camo base moved to (158, 162, 170) (body dE on water, terrain_readability).
-    ("veyran_gunboat", 1_189_428, 0x1180_d32b_eaa0_33fa),
+    // WP11.19a: the gunboat's camo base moved to (214, 222, 240) (body dE on moving water, terrain_readability).
+    ("veyran_gunboat", 1_243_184, 0x2747_15d8_9bad_d82f),
     // WP11.12h: the load, as at the Meridian harvester.
     ("veyran_harvester", 777_724, 0x4447_d6a7_b417_cff5),
     ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),

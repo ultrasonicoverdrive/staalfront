@@ -643,11 +643,11 @@ fn the_painter_takes_the_look_of_the_stem_for_all_eight() {
     for stem in ALL {
         assert!(k.paint.looks.iter().any(|l| l.stem == stem), "{stem}");
         let cfg = base.for_model(stem).with_vehicle_look(stem, kit().paint);
-        // Join J3c: the gunboat alone is a warmer grey, so its body reads on the water (terrain_readability).
+        // WP11.19a: the gunboat alone is a pale cool grey, so its body reads on the moving water (terrain_readability).
         let want = if stem.starts_with("meridian") {
             [172, 154, 116]
         } else if stem == "veyran_gunboat" {
-            [158, 162, 170]
+            [214, 222, 240]
         } else if stem.starts_with("veyran") {
             [150, 162, 176]
         } else {

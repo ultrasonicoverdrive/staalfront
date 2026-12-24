@@ -111,21 +111,37 @@ fn still() -> WaterLook {
     w
 }
 
-/// The shipped looks with a shore that is a straight line: neither the border nor its torn edge wanders.
-fn straight_shore() -> TerrainLooks {
+/// The shipped looks with these pieces of the file replaced.
+fn changed(pieces: &[(&str, &str)]) -> TerrainLooks {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../assets/config/terrain_look.ron"
     );
     let mut text = std::fs::read_to_string(path).unwrap();
-    for (from, to) in [
-        ("wobble_m: 0.7,", "wobble_m: 0.0,"),
-        ("ragged_m: 0.45,", "ragged_m: 0.0,"),
-    ] {
+    for (from, to) in pieces {
         assert_eq!(text.matches(from).count(), 1, "{from}");
         text = text.replace(from, to);
     }
     TerrainLooks::from_ron(&text).unwrap()
+}
+
+/// A shore that is a straight line: neither the border nor its torn edge wanders.
+fn straight_shore() -> TerrainLooks {
+    changed(&[
+        ("wobble_m: 0.7,", "wobble_m: 0.0,"),
+        ("ragged_m: 0.45,", "ragged_m: 0.0,"),
+    ])
+}
+
+/// A bed whose water, deep and by the shore, is a loud pink.
+fn other_bed() -> TerrainLooks {
+    changed(&[
+        ("color: (48, 92, 90),", "color: (230, 40, 180),"),
+        (
+            "shallow: (0.060, 0.088, 0.066),",
+            "shallow: (0.80, 0.02, 0.50),",
+        ),
+    ])
 }
 
 /// Every pixel with its place in metres from the middle of the map, x and z.
@@ -325,6 +341,96 @@ fn the_foam_runs_in_to_both_shores() {
         assert!((a - 1.5 * spacing).abs() < 0.12, "{a}");
         assert!((a - b - 2.0 * speed).abs() < 0.12, "{a} to {b}");
     }
+}
+
+/// Outside the edge a dark line runs along the bank, `wet_m` wide and nowhere else; the edge itself is over in a few pixels.
+#[test]
+fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
+    let mut r = renderer();
+    r.set_terrain_looks(Some(straight_shore()));
+    let map = river(false);
+    // White water, so that every pixel in between the bank and the water is a pixel of the edge.
+    let mut look = still();
+    (look.deep, look.shallow, look.edge.light) = ([255; 3], [255; 3], 1.0);
+    let wet = picture(&mut r, &map, Some(look.clone()), 0.0);
+    look.edge.wet = 0.0;
+    let dry = picture(&mut r, &map, Some(look.clone()), 0.0);
+    let full = luma(px(&dry, (SIZE * SIZE / 2 + SIZE / 2) as usize));
+    let (mut line, mut edge) = (0u32, 0u32);
+    for (i, x, z) in places() {
+        let (a, b) = (luma(px(&wet, i)), luma(px(&dry, i)));
+        assert!(a <= b + 1.0, "lighter at {x:.2}, {z:.2}: {b} to {a}");
+        if a < b - 2.0 {
+            assert!((7.0..10.0).contains(&z.abs()), "wet at {x:.2}, {z:.2}");
+            line += 1;
+        }
+        edge += u32::from((0.35 * full..0.95 * full).contains(&b));
+    }
+    // Two banks, SIZE columns each.
+    let metres = |n: u32| n as f32 / (2 * SIZE) as f32 / PX_PER_M;
+    let (line, edge) = (metres(line), metres(edge));
+    println!("the wet line is {line:.2} m wide, the edge {edge:.2} m");
+    assert!((0.25..0.75).contains(&line), "{line}");
+    assert!((0.05..0.3).contains(&edge), "{edge}");
+}
+
+/// In the light of a low sun no wave turns blue: its far side keeps a share of the sun. The control has the waves take all of it.
+#[test]
+fn a_low_sun_makes_no_dents_in_the_water() {
+    let mut r = renderer();
+    let lights = sf_data::light_look::LightLook::embedded();
+    let light = |name: &str| sf_render::scene::Lighting::from_params(&lights.preset(name).unwrap().light);
+    let map = river(false);
+    let mut look = shipped();
+    (look.sky.base, look.sky.gain, look.glint.max, look.fronts.amount) = (0.0, 0.0, 0.0, 0.0);
+    let mut blue = |light, full_sun| {
+        look.full_sun = full_sun;
+        r.set_lighting(light);
+        let img = picture(&mut r, &map, Some(look.clone()), 1.0);
+        let open = places().filter(|(_, _, z)| z.abs() < 6.0);
+        open.filter(|(i, ..)| {
+            let [red, _, blue] = px(&img, *i);
+            blue > red
+        })
+        .count()
+    };
+    let dusk = light("low_dusk");
+    let (now, all) = (blue(dusk, shipped().full_sun), blue(dusk, 0.05));
+    println!("blue pixels at low dusk: {now}, with all of the slope {all}");
+    assert!(all > 500, "the control has no blue: {all}");
+    assert_eq!(now, 0);
+}
+
+/// By day the waves take the sun with all of their slope: the number for a low sun changes nothing there.
+#[test]
+fn the_light_of_the_day_keeps_all_of_the_waves() {
+    let mut r = renderer();
+    let lights = sf_data::light_look::LightLook::embedded();
+    let day = &lights.preset("clear_day").unwrap().light;
+    r.set_lighting(sf_render::scene::Lighting::from_params(day));
+    let map = river(false);
+    let now = picture(&mut r, &map, Some(shipped()), 1.0);
+    let mut look = shipped();
+    look.full_sun = 0.05;
+    assert!(now == picture(&mut r, &map, Some(look), 1.0));
+}
+
+/// The bed's own water shows nowhere beside the moving one: with a bed of another colour it is the same picture.
+#[test]
+fn nothing_of_the_water_of_the_bed_shows() {
+    let mut r = renderer();
+    let map = river(true);
+    let first = picture(&mut r, &map, Some(shipped()), 0.0);
+    r.set_terrain_looks(Some(other_bed()));
+    let other = picture(&mut r, &map, Some(shipped()), 0.0);
+    let far = places()
+        .filter(|(i, ..)| {
+            let (a, b) = (px(&first, *i), px(&other, *i));
+            (0..3).any(|k| (a[k] - b[k]).abs() > 8.0)
+        })
+        .count();
+    println!("{far} pixels show the bed");
+    assert_eq!(far, 0);
 }
 
 /// Where nothing was explored the water is shroud, as the ground is; where it is seen it is the picture without fog.

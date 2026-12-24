@@ -183,7 +183,8 @@ fn measure(r: &mut Renderer, tag: &mut u64) -> f64 {
     median(scene)
 }
 
-/// 1920 x 1080, 4 samples, the middle of the lake and the river with its bridge, with the flat look and with moving water, in turns.
+/// 1920 x 1080, 4 samples, the middle of the lake, the river with its bridge and a view without water, with the flat look and with
+/// moving water, in turns.
 #[test]
 #[ignore = "a measurement, run by hand"]
 fn what_a_screen_of_water_costs() {
@@ -201,11 +202,12 @@ fn what_a_screen_of_water_costs() {
     let cases = [
         ("lake", "m1", [186.0, 178.0], 0.12),
         ("lake", "m1", [186.0, 178.0], 0.30),
-        ("river", "m2", [224.0, 330.0], 0.12),
-        ("river", "m2", [224.0, 330.0], 0.55),
+        ("bridge", "m2", [224.0, 330.0], 0.12),
+        ("bridge", "m2", [224.0, 330.0], 0.30),
+        ("dry", "m2", [60.0, 200.0], 0.30),
     ];
     let mut tag = 0;
-    println!("place zoom | scene ms, lowest median: flat, moving, the difference");
+    println!("place  zoom | scene ms, lowest median: flat, moving, the difference");
     for (place, map, at, zoom) in cases {
         let map = Map::load(&assets().join("maps").join(map)).unwrap();
         let mut best = [f64::MAX; 2];
@@ -219,8 +221,9 @@ fn what_a_screen_of_water_costs() {
         }
         let [flat, moving] = best;
         println!(
-            "{place:5} {zoom:.2} | {flat:.3} {moving:.3} {:+.3}",
-            moving - flat
+            "{place:6} {zoom:.2} | {flat:.3} {moving:.3} {:+.3} | {} water bytes",
+            moving - flat,
+            r.terrain_water_bytes()
         );
     }
 }

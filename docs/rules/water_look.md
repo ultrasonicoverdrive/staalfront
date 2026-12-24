@@ -15,9 +15,12 @@ picture is the one of before.
    terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. It uses the
    terrain's own mesh at the level the terrain chose, so it lies on the bed at every zoom (`the_draw_list_of_some_chunks_covers_those_and_no_other`), writes no depth and leaves the haze
    mask alone. It is **not lower than the land yet**: see the gaps.
-3. **Its edge** is the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_terrain`). At a bridge it stops at the crisp
-   edge of the deck and is dark beside it. The first `cover_m` let the bed through.
-4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). On top of its own colour come the sky,
+3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_terrain`). From there it
+   reaches 0.05 to 1.15 m further over the bank, by noise on two scales that lie crossways to the cells, so that nothing of the bed's own water shows beside it. The edge is soft over `edge.soft_m`
+   to each side, and outside it a dark wet line runs along the bank (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
+4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). When the sun stands lower than `full_sun` the
+   waves take less of their slope from its light, by the square of the share: else their far sides, lit by the blue sky alone, are dark blue dots
+   (`a_low_sun_makes_no_dents_in_the_water`). On top of its own colour come the sky, greyed by `sky.grey`,
    more where a ripple mirrors the low sky, and the sun on the ripples. The sun's part is capped at `glint.max` (never over 1.2, so the water stays under every threshold of the scene's bloom,
    `no_glint_is_bright_enough_to_bloom`) and fades out where a pixel is as large as a ripple, so that it does not flicker.
 5. The debug views (level tint, cell grid) show the bed.
@@ -51,11 +54,13 @@ Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused
 | `deep`, `shallow` | (60, 67, 38), (104, 98, 60) | sRGB | colour far out and by the shore |
 | `deep_m` | 9.0 | 0.5..=12 | metres from the shore where it is deep |
 | `edge_cover`, `cover_m` | 1.0, 1.6 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
+| `edge` | (0.125, 0.6, 1.2, 0.35, 0.45) | 0..=1, 0..=1, 0.1..=12, 0..=0.5, 0..=1 | half its softness (m); light left at it, and the metres over which that comes back; width (m) and darkness of the wet line |
+| `full_sun` | 0.6 | 0.05..=1 | height of the sun (sine) from which the waves take its light with all of their slope |
 | `murk`, `murk_m` | 0.20, 53 | 0..=0.8, 8..=400 | slow light and dark, and its size |
 | `ripple`, `swell` | (9, 0.15), (23, 0.09) | 2..=100, 0..=0.5 | metres of one repeat of the wave tile; slope of the waves (root mean square) |
 | `flow` | 0.8, 5.0 | 0..=5, 1..=30 | speed of the current (m/s); seconds of a stretch of ripples |
 | `drift` | 0.35, 28 | 0..=5, 0..=360 | speed (m/s) and way of the swell, degrees from +X towards +Z |
-| `sky` | 0.03, 0.45 | 0..=1, 0..=2 | share of the sky light everywhere, and by how low the mirrored ray points, squared |
+| `sky` | 0.03, 0.45, 0.6 | 0..=1, 0..=2, 0..=1 | share of the sky light everywhere, and by how low the mirrored ray points, squared; how much of its colour it loses |
 | `glint` | 0.32, 1.0, 0.6, 0.25 | 0.1..=1, 0..=10, 0..=1.2, 0.02..=2 | roughness, strength, most light, metres a pixel at which it is gone |
 | `fronts` | see the file | | foam: colour, amount, distance between lines, speed, width (at most half that distance), reach, share of the length |
 
@@ -63,7 +68,11 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 
 ## What is held
 
-* Water is no ground: 15 dE from every type the game draws, 12 from the mud and the wet bank, in the open and by the shore, in every shipped light (`moving_water_is_no_ground`).
+* Water is no ground, in the open and by the shore, in every shipped light, plain and under the mean occlusion (`moving_water_is_no_ground`):
+  * 10 dE from every type the game draws (`WATER_FROM_GROUND_DE`). Two types of ground are held to 15 because their mean colour is all that tells them apart. Water is also told by its motion, its glints
+    and its dark bank, which the mean colour does not hold.
+  * 6 from the deck of a bridge (`WATER_FROM_DECK_DE`), which is told by its planks, its beams and its place over the water: the same reason as `DECK_FROM_ROCK_DE` in [`terrain.md`](terrain.md).
+  * 10 from mud and the wet bank (`WATER_FROM_BANK_DE`).
 * `every_unit_reads_against_moving_water` judges only what can move on water, by the movement class in the unit data (a land unit is never
   asked to read against water).
 * Every unit keeps the limits it has on flat water, the gunboat its 12.5 (`every_unit_reads_against_moving_water`). Both tests use `water::open_water`, the copy of the
@@ -75,14 +84,3 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 * The CPU copy is compared with the shader by its constants and by eye, not pixel by pixel.
 * Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.
 * A map cannot say which way its river runs.
-
-## Look round 2 (written without a build, NOT yet drawn or tested)
-
-* Colour: brown-olive deep and shallow, the sky in the water is the ambient light with 80 % of its colour taken out
-  (`SKY_GREY` in water.wgsl, an engine constant of the look).
-* Edge: wanders on two scales crossways to the cell grid, is soft (0.25 m), and ends in a darker wet band.
-* Foam: pieces cut by noise finer than a metre; no line longer than about 1 m is wanted. Unmeasured.
-* Depth: the map is averaged over a ring of 0.9 cells and moved by slow noise, so that the change does not follow the cells.
-* Open: the contrast of units on this water is not measured; `the_foam_runs_in_to_both_shores` may need the pieces change
-  looked at.
-

@@ -3940,8 +3940,16 @@ fn lights_with_ao() -> Vec<(String, Lighting, GradeParams)> {
         .collect()
 }
 
-/// WP11.19a: open water and the shallows by the shore are at least 15 dE from every type of ground the game draws, and 12 from the
-/// mud and the wet bank, in every shipped light.
+/// WP11.19a: the least distance of moving water from a type of ground. Under the 15 dE of two types of ground, because the mean
+/// colour does not carry it alone: water moves, glints and has a dark bank (`docs/rules/water_look.md`).
+const WATER_FROM_GROUND_DE: f64 = 10.0;
+/// From the deck of a bridge: it is told by its planks, its beams and its place over the water, as for [`DECK_FROM_ROCK_DE`].
+const WATER_FROM_DECK_DE: f64 = 6.0;
+/// From mud and the wet bank, which lie beside it.
+const WATER_FROM_BANK_DE: f64 = 10.0;
+
+/// WP11.19a: open water and the shallows by the shore are [`WATER_FROM_GROUND_DE`] from every type of ground the game draws,
+/// [`WATER_FROM_DECK_DE`] from the deck and [`WATER_FROM_BANK_DE`] from mud and the wet bank, in every shipped light.
 #[test]
 fn moving_water_is_no_ground() {
     let looks = TerrainLooks::embedded();
@@ -3965,7 +3973,14 @@ fn moving_water_is_no_ground() {
                 n == "grass" || n.ends_with("_tile")
             })
             .into_iter()
-            .map(|(n, mean)| (n, mean, 15.0))
+            .map(|(n, mean)| {
+                let least = if n == "bridge_tile" {
+                    WATER_FROM_DECK_DE
+                } else {
+                    WATER_FROM_GROUND_DE
+                };
+                (n, mean, least)
+            })
             .collect();
         assert!(grounds.len() >= 8, "{}", grounds.len());
         for (n, c) in [("mud", mud), ("wet bank", bank)] {
@@ -3973,7 +3988,7 @@ fn moving_water_is_no_ground() {
             grounds.push((
                 n.into(),
                 graded(&look, &mut ColourMap::default(), shown),
-                12.0,
+                WATER_FROM_BANK_DE,
             ));
         }
         for (pitch, out) in pitches().into_iter().flat_map(|p| [(p, 1.5), (p, 12.0)]) {
@@ -4026,6 +4041,18 @@ fn water_going_models() -> Vec<String> {
     out
 }
 
+/// The four player colours of `units.ron` and those of the colour-blind palette.
+const PLAYER_COLOURS: [[u8; 3]; 8] = [
+    [214, 40, 40],
+    [40, 100, 235],
+    [245, 205, 40],
+    [200, 60, 210],
+    [213, 94, 0],
+    [0, 114, 178],
+    [240, 228, 66],
+    [204, 121, 167],
+];
+
 /// WP11.19a: every unit keeps the body limit against moving water, and the gunboat its half a unit over it, in every shipped light, plain
 /// and under the mean occlusion. The limits are those of the flat water; the stripes keep theirs too.
 #[test]
@@ -4067,17 +4094,7 @@ fn every_unit_reads_against_moving_water() {
                 }
             }
         }
-        // The four player colours of `units.ron` and those of the colour-blind palette.
-        for c in [
-            [214u8, 40, 40],
-            [40, 100, 235],
-            [245, 205, 40],
-            [200, 60, 210],
-            [213, 94, 0],
-            [0, 114, 178],
-            [240, 228, 66],
-            [204, 121, 167],
-        ] {
+        for c in PLAYER_COLOURS {
             let stripe = lab(graded_step(&look, in_steps(team_shown(&light, c), 255.0)));
             for (out, _, water) in &waters {
                 let d = lab_distance(stripe, *water);
@@ -4089,4 +4106,41 @@ fn every_unit_reads_against_moving_water() {
     }
     println!("smallest dE to moving water: {worst:#?}");
     assert!(low.is_empty(), "{} cases: {low:#?}", low.len());
+}
+
+/// WP11.19a: the pale gunboat stays a ship of its own: a body limit from the two other vessels and a stripe's distance from the
+/// player colours, its own stripes among them, in every shipped light, plain and under the mean occlusion.
+#[test]
+fn the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours() {
+    let mut low = Vec::new();
+    let mut least = [f64::MAX; 2];
+    for (name, light, look) in lights_with_ao() {
+        for (level, pitch) in (0..3).flat_map(|v| pitches().map(|p| (v, p))) {
+            let body = |file: &str| {
+                let faces = body_with(&light, load(file), level, pitch, true);
+                lab(GradedBody::of(&faces, &look, Veil::CLEAR).mean)
+            };
+            let gunboat = body("set_v6/veyran_gunboat.glb");
+            for other in [
+                "set_v6/neutral_ferry.glb",
+                "set_v6/meridian_amphibious_transport.glb",
+            ] {
+                let d = lab_distance(gunboat, body(other));
+                least[0] = least[0].min(d);
+                if d < MIN_MEAN_DE {
+                    low.push(format!("{name} L{level} {other}: {d:.1}"));
+                }
+            }
+            for c in PLAYER_COLOURS {
+                let stripe = lab(graded_step(&look, in_steps(team_shown(&light, c), 255.0)));
+                let d = lab_distance(gunboat, stripe);
+                least[1] = least[1].min(d);
+                if d < MIN_STRIPE_DE {
+                    low.push(format!("{name} L{level} stripe {c:?}: {d:.1}"));
+                }
+            }
+        }
+    }
+    println!("least dE to a vessel and to a player colour: {least:.1?}");
+    assert!(low.is_empty(), "{low:#?}");
 }
