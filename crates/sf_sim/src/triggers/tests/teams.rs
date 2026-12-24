@@ -899,10 +899,8 @@ fn patrol_weapons() -> WeaponTable {
     .unwrap()
 }
 
-/// Four riflemen and a light tank come at the east edge at tick 100, attack-move to the junction in the
-/// middle, guard it for 90 seconds and attack-move on to the base of player 0 in the south-west: a
-/// construction centre, a hut on the way and one rifleman.
-fn patrol() -> World {
+/// 64 by 64 open cells with the patrol's units, weapons and buildings and a match between players 0 and 1.
+fn front(r: TriggerRules) -> World {
     let building = |kind, side, function| BuildingStats {
         kind,
         footprint: Footprint {
@@ -922,6 +920,89 @@ fn patrol() -> World {
             0
         },
     };
+    let buildings = BuildingTable::new(vec![
+        building(HUT, 1, BuildingFunction::None),
+        building(CENTRE, 4, BuildingFunction::Anchor),
+    ])
+    .unwrap();
+    World::new(WorldConfig::new(7).with_map_size(64, 64))
+        .unwrap()
+        .with_units(patrol_units())
+        .unwrap()
+        .with_weapons(patrol_weapons())
+        .unwrap()
+        .with_targeting(TargetingConfig::DEFAULT)
+        .unwrap()
+        .with_destruction(crate::destruction::DestructionConfig::DEFAULT)
+        .unwrap()
+        .with_buildings(buildings)
+        .unwrap()
+        .with_player_factions(&[(P0, 1), (P1, 1)])
+        .unwrap()
+        .with_match(MatchRules::new(&[P0, P1]).unwrap())
+        .unwrap()
+        .with_triggers(r)
+        .unwrap()
+}
+
+/// [`front`] with a construction centre of each player in the south, out of everybody's way.
+fn quiet_front(r: TriggerRules) -> World {
+    let mut w = front(r);
+    ot::place(&mut w, 0, CENTRE, P0, 4, 56);
+    ot::place(&mut w, 0, CENTRE, P1, 56, 56);
+    w
+}
+
+/// The last member is shot by a tank and the team comes again in that same tick, in the slot of the dead
+/// one: it knows nothing of the shot, so it stands idle and does not go for the tank.
+/// Mutation: `return_fire` looks at the slot only, not at the generation.
+#[test]
+fn a_member_in_the_slot_of_a_dead_one_does_not_fire_back_for_it() {
+    let r = with(
+        vec![spot(20, 10)],
+        vec![
+            once(0, &[SPAWN]),
+            trig(
+                Lifetime::Persistent,
+                &[Event::TeamDestroyed(0)],
+                &[],
+                &[SPAWN],
+            ),
+        ],
+        vec![team(P1, &[(SOLDIER, 1)], &[])],
+    );
+    let mut w = quiet_front(r);
+    ot::send(
+        &mut w,
+        0,
+        Command::SpawnUnit {
+            kind: TANK,
+            pos: Vec2::from_ints(23, 10) + Vec2::new(Fx::HALF, Fx::HALF),
+            owner: P0,
+        },
+    );
+    w.step();
+    let mut old = members(&w)[0];
+    let mut again = 0;
+    while again < 3 {
+        assert!(w.tick().0 < 2000, "the tank shot {again} of them");
+        w.step();
+        let new = members(&w)[0];
+        if new != old {
+            // The same slot, and somebody was shot in it in this very tick.
+            assert_eq!(new.index(), old.index());
+            assert!(w.arsenal.attacks.iter().any(|&(victim, _)| victim == old));
+            assert_eq!(w.order_of(new), Some(Order::Idle));
+            old = new;
+            again += 1;
+        }
+    }
+}
+
+/// Four riflemen and a light tank come at the east edge at tick 100, attack-move to the junction in the
+/// middle, guard it for 90 seconds and attack-move on to the base of player 0 in the south-west: a
+/// construction centre, a hut on the way and one rifleman.
+fn patrol() -> World {
     let r = TriggerRules::with_teams(
         vec![
             zone(60, 30, 63, 34), // the east edge
@@ -945,29 +1026,7 @@ fn patrol() -> World {
         )],
     )
     .unwrap();
-    let buildings = BuildingTable::new(vec![
-        building(HUT, 1, BuildingFunction::None),
-        building(CENTRE, 4, BuildingFunction::Anchor),
-    ])
-    .unwrap();
-    let mut w = World::new(WorldConfig::new(7).with_map_size(64, 64))
-        .unwrap()
-        .with_units(patrol_units())
-        .unwrap()
-        .with_weapons(patrol_weapons())
-        .unwrap()
-        .with_targeting(TargetingConfig::DEFAULT)
-        .unwrap()
-        .with_destruction(crate::destruction::DestructionConfig::DEFAULT)
-        .unwrap()
-        .with_buildings(buildings)
-        .unwrap()
-        .with_player_factions(&[(P0, 1), (P1, 1)])
-        .unwrap()
-        .with_match(MatchRules::new(&[P0, P1]).unwrap())
-        .unwrap()
-        .with_triggers(r)
-        .unwrap();
+    let mut w = front(r);
     ot::place(&mut w, 0, CENTRE, P0, 6, 54);
     ot::place(&mut w, 0, HUT, P0, 16, 48);
     ot::place(&mut w, 0, CENTRE, P1, 56, 4);
