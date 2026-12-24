@@ -875,17 +875,17 @@ fn the_setup_screen_draws_the_map_with_the_players_marks_and_a_click_chooses() {
         });
         assert_eq!(marks, want, "{choice:?}");
         colours.extend(marks.iter().map(|m| m.1));
-        // The own start is named: right beside its square.
+        // The own start is named: centred just below its square (the map's own start is at the bottom left).
         let you: Vec<Rect> = ui
             .texts()
             .filter(|(t, _)| *t == v.you)
             .map(|(_, r)| r)
             .collect();
         assert_eq!(you.len(), 1);
-        let gap = you[0].x - want[0].0.right();
+        let gap = you[0].y - want[0].0.bottom();
         assert!((0.0..12.0).contains(&gap), "{:?} {:?}", you[0], want[0].0);
-        let middle = you[0].center().1 - want[0].0.center().1;
-        assert!(middle.abs() < mark, "{:?} {:?}", you[0], want[0].0);
+        let middle = you[0].center().0 - want[0].0.center().0;
+        assert!(middle.abs() < 2.0, "{:?} {:?}", you[0], want[0].0);
         assert!(inside(inner, you[0]));
 
         // A press on Choose of the second map is no click yet; the release is.
@@ -929,7 +929,8 @@ fn the_setup_screen_draws_the_map_with_the_players_marks_and_a_click_chooses() {
     assert_ne!(colours[..2], colours[2..]);
 }
 
-/// The word goes to the left of the square of a player who starts at the east edge, and stays on the picture.
+/// The word is centred just below the square of the player's own start, above it where there is no room below, and
+/// stays on the picture in the four corners.
 #[test]
 fn the_word_at_the_own_start_stays_on_the_picture() {
     let v = &look().skirmish.preview;
@@ -944,8 +945,71 @@ fn the_word_at_the_own_start_stays_on_the_picture() {
         ui.end_frame();
         let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
         assert!(inside(frame, at), "({x}, {y}): {at:?}");
-        let start = frame.x + 1.0 + (x as f32 + 0.5) * 218.0 / 24.0;
-        assert_eq!(at.x < start, x == 23, "({x}, {y}): {at:?}");
+        let cell = 218.0 / 24.0;
+        let (mx, my) = (
+            frame.x + 1.0 + (x as f32 + 0.5) * cell,
+            frame.y + 1.0 + (y as f32 + 0.5) * cell,
+        );
+        let mid = at.x + at.w * 0.5;
+        if x == 0 || x == 23 {
+            // Pushed back inside the picture at the sides.
+            assert!(mid > frame.x && mid < frame.right(), "({x}, {y})");
+        } else {
+            assert!((mid - mx).abs() <= 1.0, "({x}, {y}): centred, {at:?}");
+        }
+        assert_eq!(
+            at.y < my,
+            y == 23,
+            "({x}, {y}): below, above at the bottom edge"
+        );
+    }
+}
+
+/// On the five shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
+/// nearest ore field is what the player looks for there.
+#[test]
+fn the_word_covers_no_ore_on_the_shipped_maps() {
+    let v = &look().skirmish.preview;
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    let rows = crate::map_list::read_list(&assets);
+    assert_eq!(rows.len(), 5);
+    for row in &rows {
+        let info = row.info().unwrap();
+        let map = sf_data::map::Map::load(&assets.join("maps").join(&row.id)).unwrap();
+        let layer = map.terrain().expect("a terrain layer");
+        let (cw, ch) = info.cells;
+        assert_eq!((cw, ch), (layer.width(), layer.height()), "{}", row.id);
+        let mut ui = Ui::new(UiConfig::default());
+        ui.record_texts();
+        ui.begin_frame(UiInput::default(), (800, 800), 1.0);
+        let frame = Rect::new(50.0, 50.0, 402.0, 402.0);
+        draw_preview(&mut ui, look(), frame, &info.preview, None);
+        ui.end_frame();
+        let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
+        let pad = f32::from(v.you_pad_px);
+        let plate = Rect::new(at.x - pad, at.y, at.w + 2.0 * pad, at.h);
+        let inner = frame.inset(1.0);
+        assert!(inside(inner, plate), "{}: {plate:?} in {inner:?}", row.id);
+        let (sx, sy) = (inner.w / cw as f32, inner.h / ch as f32);
+        for cy in 0..ch {
+            for cx in 0..cw {
+                if layer.get(cx, cy) != Some(4) {
+                    continue;
+                }
+                // The radar draws an ore field as a mark of about four cells; keep two cells clear all round.
+                let cell = Rect::new(
+                    inner.x + (cx as f32 - 2.0) * sx,
+                    inner.y + (cy as f32 - 2.0) * sy,
+                    5.0 * sx,
+                    5.0 * sy,
+                );
+                let apart = cell.right() <= plate.x
+                    || cell.x >= plate.right()
+                    || cell.bottom() <= plate.y
+                    || cell.y >= plate.bottom();
+                assert!(apart, "{}: the word covers the ore at ({cx}, {cy})", row.id);
+            }
+        }
     }
 }
 

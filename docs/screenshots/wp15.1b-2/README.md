@@ -1,7 +1,7 @@
 # WP15.1b-2 screenshots (the map choice)
 
 * `five_maps_sheet.jpg`: the picture of each of the five maps with that map chosen (`gpu::menu_screenshot`, software adapter,
-  1920x1080), side by side. The human's start is red with "You" beside it, the computer's start is blue: the colours of
+  1920x1080), side by side. The human's start is red with "You" centred just below it, the computer's start is blue: the colours of
   the HUD's radar dots.
 * `game_1600x900_s1.0.jpg`: `sf_game --menu skirmish --resolution 1600x900`, the real game on the hardware adapter, UI scale 1.0 (the
   screenshot step without a world behind it). Five maps, the chosen one lit and saying "Chosen", the radar's own picture of the

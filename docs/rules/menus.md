@@ -156,7 +156,7 @@ map, no fog, no ore amounts), a texel a pixel, drawn as one quad from a texture 
 size or the scale changes, not per frame, and the texture is freed by the first frame that does not draw it
 (`a_map_picture_is_painted_once_and_freed_when_it_is_not_drawn`). No image file. On it stands a square at the first object of each
 player, in the colour of that player's dots on the radar (`hud::dot_color`, so the colour-blind set of the settings counts here too), and
-the word **You** beside the player's own, so that the colour is not the only sign. Below the picture stands the map's name when the window is high enough for the
+the word **You** centred just below the player's own (above it at the bottom edge), so that the colour is not the only sign. Below the picture stands the map's name when the window is high enough for the
 panel with that line (`Layout::preview_caption`; the panel grows by one line, else the line is left out:
 `the_map_name_stands_under_the_picture_only_where_there_is_room`). The picture is shown only where the window has `preview.min_rows` rows of
 room and two columns of the key list (`menu_view::fit`), because the panel is otherwise too narrow; there the rows keep the whole width.
@@ -177,7 +177,7 @@ The one engine constant in code: the folder name `skirmish` under assets.
 **Tests** (run, filtered `sf_game` lib: 314 passed; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
 appears by its listing only; sort order; a broken listing or match is a row that cannot start, nine cases; empty folder; a broken props file; the picture of each shipped map is its own ground with its start places);
 `menu/tests.rs` (the screen's model, the default choice, a remembered map gone or broken, a broken row has no button, an empty list, Start only on the screen, Back and Esc, the level, ten maps by pages, the picture only where it fits);
-`menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
+`menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, covering no ore cell on the five shipped maps, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
 `runner/map_choice_tests.rs` (**Start equals `--match <file> --ai <level>`: options and checksum at tick 40, every listed map at easy and unfair**; the pristine scene; the whole way by clicks with the setting saved at once; a start for a row that is gone starts nothing).
 
 **Not done, on purpose:** credits, keyboard focus, the backdrop, motion and sound of the menu plan's package 3 (`11.17c-menu-flow`); a faction choice; the number of

@@ -505,21 +505,25 @@ fn draw_preview(
         ui.fill(at.inset(-line), color(v.mark_outline));
         ui.fill(at, crate::hud::dot_color(dots, player));
     }
-    // The word last, over every mark: right of the player's square, left of it where the picture ends.
+    // The word last, over every mark: centred just below the player's square (the nearest ore field is usually at
+    // the side), above it where the picture ends, and kept inside the picture.
     if let Some(&(_, x, y)) = picture.starts.iter().find(|s| s.0 == own) {
         let at = place((x, y));
         let pad = px(v.you_pad_px, ui.scale());
         let (tw, th) = ui.measure(&v.you);
         let (w, h) = (tw.ceil() + 2.0 * pad, th.ceil());
-        let right = at.right() + 2.0 * line;
-        let left = if right + w <= inner.right() {
-            right
+        let below = at.bottom() + 2.0 * line;
+        let top = if below + h <= inner.bottom() {
+            below
         } else {
-            at.x - 2.0 * line - w
-        };
-        let top = (at.y + ((at.h - h) * 0.5).round())
-            .min(inner.bottom() - h)
-            .max(inner.y);
+            at.y - 2.0 * line - h
+        }
+        .min(inner.bottom() - h)
+        .max(inner.y);
+        let left = (at.x + (at.w - w) * 0.5)
+            .round()
+            .min(inner.right() - w)
+            .max(inner.x);
         let plate = Rect::new(left, top, w, h);
         ui.fill(plate, color(v.backdrop));
         let (px, ink) = (ui.text_px(), ui.theme().text.heading);
