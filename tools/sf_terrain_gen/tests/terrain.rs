@@ -281,7 +281,7 @@ const PINS: [(&str, usize, u64); 37] = [
     ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
     ("deck_albedo.png", 192345, 0x885acdc7e99f3cff),
     ("deck_nr.png", 261966, 0x6c73ffb70eadea2e),
-    ("splat_manifest.ron", 2529, 0x2efb8f9517e8dc15),
+    ("splat_manifest.ron", 2584, 0xd4367c6097fc1775),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -1442,6 +1442,9 @@ fn a_tile_of_planks_may_be_moved_by_a_joist() {
             "no gap at {s}"
         );
     }
+    // The shader counts the same joists.
+    let joists = format!("DECK_JOISTS: f32 = {}.0;", sf_terrain_gen::deck::JOISTS);
+    assert!(shader.contains(&joists), "{joists}");
     // The dark, smooth heads of the nails stand at the joists, 500 mm and every 1000 mm on, and nowhere else.
     let nr = &deck().nr;
     let mut at_joist = [0u32; 2];

@@ -1017,7 +1017,7 @@ fn reduce_motion_stops_the_beam_of_the_map() {
             ..r.menu.settings().clone()
         };
         r.menu.set_settings(settings);
-        r.frame_stats(Instant::now(), 1.0).sweep_ms
+        r.frame_stats(Instant::now(), 1.0).motion_ms
     };
     assert!(with(false).is_some());
     assert_eq!(with(true), None);

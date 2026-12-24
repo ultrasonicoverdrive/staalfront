@@ -191,6 +191,7 @@ sf_game	gpu::gizmo_pictures	gpu	-	-
 sf_game	logic::formation_base	fast	-	-
 sf_game	fx_events	fast	timing	-
 sf_game	harvest_minimap_cost	gpu	timing	-
+sf_game	gpu::ground_places	gpu	-	-
 sf_game	gpu::harvest_screenshot	gpu	-	-
 sf_game	gpu::harvester_load_pictures	gpu	-	-
 sf_game	gpu::hud_draw_calls	gpu	-	-
@@ -263,6 +264,7 @@ sf_headless	harvest	fast	timing	-
 sf_headless	map_m2	fast	-	-
 sf_headless	map_props	fast	timing	-
 sf_headless	match_m1	fast	timing	-
+sf_headless	mission_f1_m01	fast	-	-
 sf_headless	money	fast	-	-
 sf_headless	orders	fast	-	-
 sf_headless	ore	fast	-	-

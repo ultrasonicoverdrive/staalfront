@@ -98,7 +98,7 @@
         ),
         (
             // Drawn flat (no hill shading, the river bed's slope does not show)
-            // with a light line along the shore.
+            // with a wet bank and broken foam along the shore.
             terrain: "water",
             color: (48, 92, 90),
             contrast: 0.12,

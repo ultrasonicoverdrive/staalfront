@@ -14,6 +14,9 @@ const CELL: u32 = sf_math::render_bridge::METRES_PER_CELL as u32;
 /// The distance to the middle of a track that a full blue channel stands for, metres (`LANE_M` in `terrain.wgsl`).
 pub const RUT_REACH_M: f32 = crate::road_map::LANE_M;
 
+/// How far to its sides the game writes a track, metres: the ruts of a look must end within it.
+pub const RUT_M: f32 = 2.4;
+
 /// Bytes of a texel.
 pub const TEXEL_BYTES: u32 = 4;
 const TEXEL: usize = TEXEL_BYTES as usize;

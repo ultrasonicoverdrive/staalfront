@@ -31,7 +31,7 @@ pub const EMBEDDED_TERRAIN_LOOK: &str = include_str!("../../../assets/config/ter
 
 /// Style bit: drawn flat, without hill shading (water, a bridge deck).
 pub const STYLE_FLAT: u8 = 1;
-/// Style bit: a liquid; the shader draws a light line along its shore.
+/// Style bit: a liquid; the shader draws a wet bank and broken foam along its shore.
 pub const STYLE_LIQUID: u8 = 2;
 
 /// The procedural pattern of a look.
@@ -613,11 +613,12 @@ impl Ruts {
                 return Err(format!("ruts.{name} must be {lo}..={hi}"));
             }
         }
-        // The game keeps the track up to 2.4 m to its sides (`sf_game::wear_feed`).
-        if (self.gauge_m + self.band_m) / 2.0 + self.rim_m > 2.4 {
-            return Err(
-                "ruts.gauge_m, band_m and rim_m must end within 2.4 m of the middle".into(),
-            );
+        // The game keeps the track up to `RUT_M` to its sides (`sf_game::wear_feed`).
+        if (self.gauge_m + self.band_m) / 2.0 + self.rim_m > crate::wear::RUT_M {
+            return Err(format!(
+                "ruts.gauge_m, band_m and rim_m must end within {} m of the middle",
+                crate::wear::RUT_M
+            ));
         }
         Ok(())
     }

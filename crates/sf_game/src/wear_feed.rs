@@ -22,7 +22,7 @@ use sf_data::props::Ploughed;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
-use sf_render::wear::{RUT_REACH_M, hash_cell, puddle_near, value_noise};
+use sf_render::wear::{RUT_M, RUT_REACH_M, hash_cell, puddle_near, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
 use crate::sim_snapshot::SimSnapshot;
@@ -31,8 +31,6 @@ use crate::sim_snapshot::SimSnapshot;
 const TILE: u32 = 32;
 /// What a texel costs on its way to the GPU: the wear, the slow noise beside it and the ruts.
 const TEXEL_BYTES: u32 = sf_render::wear::TEXEL_BYTES;
-/// How far to the sides of a track its ruts are kept, metres.
-const RUT_M: f32 = 2.4;
 /// What the filter carries of the wear of one texel into the next, metres.
 const PUDDLE_MARGIN_M: f32 = 0.2;
 

@@ -220,6 +220,8 @@ fn the_shipped_look_is_pinned() {
             card_min_px: 62,
             card_at_px: 56,
             card_gap_px: 5,
+            pip_px: 8,
+            pips_max: 8,
             commands: Commands {
                 unit_px: (64, 48),
                 group_px: (48, 72),
@@ -349,7 +351,7 @@ fn the_shipped_look_is_pinned() {
         Panel {
             pad_px: 7,
             side_px: 4,
-            portrait_px: (98, 150),
+            portrait_px: (110, 150),
             portrait_min_px: 72,
             portrait_gap_px: 9,
             unit_px: (280, 340),
@@ -370,6 +372,8 @@ fn the_shipped_look_is_pinned() {
             card_min_px: 48,
             card_at_px: 44,
             card_gap_px: 4,
+            pip_px: 6,
+            pips_max: 8,
             commands: Commands {
                 unit_px: (54, 38),
                 group_px: (46, 53),
@@ -506,6 +510,7 @@ fn command_buttons_that_do_not_fit_or_say_too_little_are_refused() {
     }
     assert!(broken("min_width_px: 44", "min_width_px: 49").contains("narrowest"));
     assert!(broken("card_min_px: 62", "card_min_px: 97").contains("narrowest"));
+    assert!(broken("card_min_px: 62", "card_min_px: 39").contains("more pips"));
     assert!(broken("sign_px: 22", "sign_px: 37").contains("wider than a button"));
     assert!(broken("rail_sign_px: 24", "rail_sign_px: 45").contains("does not fit its button"));
     assert!(broken("label_px: 13, key", "label_px: 11, key").contains("12 px"));

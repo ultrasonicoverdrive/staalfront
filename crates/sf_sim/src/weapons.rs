@@ -672,9 +672,10 @@ pub(crate) struct Arsenal {
     pub shots: Vec<Shot>,
     /// The detonations of the last tick. Derived; not hashed.
     pub impacts: Vec<Impact>,
-    /// Who hurt whom in the last tick, as (victim slot, attacker), for the return fire of
-    /// [`crate::targeting`] (WP5.4). Filled only in a world with targeting; derived, not hashed.
-    pub attacks: Vec<(u32, EntityId)>,
+    /// Who hurt whom in the last tick, as (victim, attacker), for the return fire of
+    /// [`crate::targeting`] (WP5.4). The victim by its id: a mission team may take the slot of a dead one
+    /// before the return fire (WP12.8-2). Filled only in a world with targeting; derived, not hashed.
+    pub attacks: Vec<(EntityId, EntityId)>,
     /// Every piece of damage of the last tick with its shooter, for the kill credit of
     /// [`crate::destruction`] (WP5.5). Filled only in a world with destruction; derived, not hashed.
     pub hurt: Vec<crate::destruction::Hurt>,
@@ -1339,7 +1340,8 @@ pub(crate) fn update_all(
                 for &(victim, hurt) in &damage[from..] {
                     let own_side = blast.e.owner[victim as usize] == hit.player;
                     if hurt > 0 && victim != hit.owner.index() && !own_side {
-                        attacks.push((victim, hit.owner));
+                        let generation = blast.e.generation[victim as usize];
+                        attacks.push((EntityId::new(victim, generation), hit.owner));
                     }
                 }
             }

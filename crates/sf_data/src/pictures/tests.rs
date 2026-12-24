@@ -7,7 +7,7 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 6);
+    assert_eq!(r.version, 9);
     assert_eq!(r.light, "day");
     assert_eq!(r.sun_direction_pct, (-80, -66, -14));
     assert_eq!((r.exposure_pct, r.ambient_pct), (190, 62));
@@ -114,7 +114,99 @@ fn the_shipped_recipe_is_pinned() {
     );
     assert_eq!((t.contact_px, t.contact_pct), (12, 80));
     let g = r.grade;
-    assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
+    assert_eq!(
+        (g.key_pct, g.key_far_pct, g.sharpen_pct, g.grain),
+        (112, 82, 60, 0)
+    );
+    assert_eq!(
+        (r.self_shadow_pct, r.smooth_deg, r.foot_pct, r.crew_top_pct),
+        (0, 0, 0, 100)
+    );
+    let portrait = Portrait {
+        size: (225, 303),
+        yaw_deg: -28,
+        pitch_deg: 8,
+        turned: vec![
+            ("radar_meridian".into(), 100),
+            ("refinery_meridian".into(), 145),
+        ],
+        fill_pct: 94,
+        infantry_top_pct: 73,
+        crew_top_pct: 84,
+        foot_pct: 88,
+        wider_pct: 30,
+        structure_wider_pct: 35,
+        crown_pct: 15,
+        horizons_pct: [52, 57, 61],
+        draft_pct: 120,
+        front_focus_pct: 34,
+        sun_direction_pct: (-45, -55, -72),
+        exposure_pct: 300,
+        ambient_pct: 32,
+        back_light: BackLight {
+            direction_pct: (85, -35, 20),
+            color_pct: (110, 140, 190),
+        },
+        self_shadow_pct: 95,
+        smooth_deg: 60,
+        grain: 2,
+    };
+    assert_eq!(r.portrait, portrait);
+    // What is turned is a picture that is made.
+    let made = wanted(&UnitDefs::embedded());
+    for (file, _) in &r.portrait.turned {
+        assert!(made.iter().any(|w| w.file == *file), "{file}");
+    }
+    assert_eq!(r.portrait.turn_of("radar_meridian"), 100);
+    assert_eq!(r.portrait.turn_of("radar_veyran"), 0);
+}
+
+/// The portraits have the recipe of the cards but for the size, the camera, the framing, the light and the horizon; and what
+/// may be cut off is a rule over the category: no role is named but the crew that is shown whole.
+#[test]
+fn the_portraits_have_a_recipe_of_their_own() {
+    let r = Recipe::embedded();
+    let p = r.for_portrait();
+    assert_eq!(r.all_sizes().collect::<Vec<_>>(), [(240, 176), (225, 303)]);
+    assert_eq!(p.largest(), (225, 303));
+    assert!(p.pitch_deg < r.pitch_deg && p.yaw_deg.abs() < r.yaw_deg.abs());
+    assert_eq!((p.glyph_pct, p.raise_pct, p.infantry_top_pct), (0, 0, 73));
+    assert_eq!(p.crop_pct("heavy_gun_team", Category::Infantry), 84);
+    assert_eq!(r.crop_pct("heavy_gun_team", Category::Infantry), 100);
+    assert_eq!(p.crop_pct("barracks", Category::Structure), 100);
+    assert_eq!(p.scene.horizons_pct, [52, 57, 61]);
+    assert_eq!(p.scene.draft_of("light_transport"), Some(21));
+    let mut same = p.clone();
+    same.sizes.clone_from(&r.sizes);
+    (same.yaw_deg, same.pitch_deg) = (r.yaw_deg, r.pitch_deg);
+    (same.fill_pct, same.raise_pct) = (r.fill_pct, r.raise_pct);
+    (same.glyph_pct, same.glyph_up_pct) = (r.glyph_pct, r.glyph_up_pct);
+    (same.infantry_top_pct, same.crew_top_pct) = (r.infantry_top_pct, r.crew_top_pct);
+    same.foot_pct = r.foot_pct;
+    same.sun_direction_pct = r.sun_direction_pct;
+    (same.exposure_pct, same.ambient_pct) = (r.exposure_pct, r.ambient_pct);
+    same.back_light = r.back_light;
+    (same.self_shadow_pct, same.smooth_deg) = (r.self_shadow_pct, r.smooth_deg);
+    same.grade.grain = r.grade.grain;
+    same.scene.horizons_pct = r.scene.horizons_pct;
+    same.scene.afloat.clone_from(&r.scene.afloat);
+    assert_eq!(same, r, "nothing else is different");
+    for d in UnitDefs::embedded().units() {
+        let want = match d.category {
+            Category::Infantry
+                if ["heavy_gun_team", "demolition_team"].contains(&d.id.as_str()) =>
+            {
+                Cut::Nothing
+            }
+            Category::Infantry => Cut::BesideTheCrown {
+                wider_pct: 30,
+                crown_pct: 15,
+            },
+            Category::Structure => Cut::Rear { wider_pct: 35 },
+            _ => Cut::Rear { wider_pct: 30 },
+        };
+        assert_eq!(r.portrait_cut(&d.id, d.category), want, "{}", d.id);
+    }
 }
 
 /// Every role that lies on the sea has a picture, and every vessel with a picture lies on it.
@@ -175,6 +267,31 @@ fn a_broken_recipe_is_refused() {
         ("pool_low_pct: 84", "pool_low_pct: 146", "pool_low_pct"),
         ("blur_px: 2", "blur_px: 0", "thrown"),
         ("key_far_pct: 82", "key_far_pct: 113", "grade"),
+        ("size: (225, 303)", "size: (303, 225)", "portrait.size"),
+        ("size: (225, 303)", "size: (225, 803)", "portrait.size"),
+        ("pitch_deg: 8", "pitch_deg: 0", "portrait"),
+        (
+            "(\"radar_meridian\", 100)",
+            "(\"radar_meridian\", 190)",
+            "portrait.turned",
+        ),
+        ("fill_pct: 94", "fill_pct: 40", "portrait"),
+        ("wider_pct: 30", "wider_pct: 101", "wider_pct"),
+        ("crown_pct: 15", "crown_pct: 4", "crown_pct"),
+        ("horizons_pct: (52,", "horizons_pct: (81,", "horizons_pct"),
+        ("draft_pct: 120", "draft_pct: 40", "draft_pct"),
+        ("crew_top_pct: 84", "crew_top_pct: 60", "crew_top_pct"),
+        ("foot_pct: 88", "foot_pct: 40", "foot_pct"),
+        (
+            "structure_wider_pct: 35",
+            "structure_wider_pct: 20",
+            "structure_wider_pct",
+        ),
+        ("(-45, -55, -72)", "(-45, 55, -72)", "sun_direction_pct"),
+        ("exposure_pct: 300", "exposure_pct: 30", "exposure_pct"),
+        ("self_shadow_pct: 95", "self_shadow_pct: 101", "portrait"),
+        ("smooth_deg: 60", "smooth_deg: 90", "portrait"),
+        ("grain: 2,", "grain: 17,", "portrait"),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");
@@ -185,7 +302,7 @@ fn a_broken_recipe_is_refused() {
 
 fn entry(role: &str, file: &str, inputs: &str) -> String {
     format!(
-        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\", pngs: [\"{inputs}\"])"
+        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\", pngs: [\"{inputs}\"], focus_pct: 50)"
     )
 }
 
@@ -342,7 +459,7 @@ fn a_stale_or_missing_picture_is_found() {
     let lost = gone.pictures.remove(0);
     let p = stale_pictures(&assets(), &defs, &gone, EMBEDDED_RECIPE, &lights());
     // Its entry is missing, and its files lie in the folder without one (one per size).
-    let sizes = Recipe::embedded().sizes.len();
+    let sizes = Recipe::embedded().all_sizes().count();
     assert_eq!(p.len(), 1 + sizes, "{p:#?}");
     assert!(p[0].contains("no picture") && p[0].contains(&lost.role));
     assert!(
@@ -413,13 +530,13 @@ fn an_orphan_file_is_found() {
     let recipe = Recipe::embedded();
     let m = Manifest::parse(
         "(pictures: [(role: \"a\", faction: Meridian, model: \"m.glb\", file: \"a_meridian\", \
-         inputs: \"0123456789abcdef\", pngs: [])])",
+         inputs: \"0123456789abcdef\", pngs: [], focus_pct: 50)])",
     )
     .unwrap();
     for name in ["recipe.ron", "pictures.ron"] {
         std::fs::write(dir.join(name), b"x").unwrap();
     }
-    for &size in &recipe.sizes {
+    for size in recipe.all_sizes() {
         std::fs::write(dir.join(m.pictures[0].file_of(size)), b"x").unwrap();
     }
     assert!(orphans(&dir, &m, &recipe).is_empty());

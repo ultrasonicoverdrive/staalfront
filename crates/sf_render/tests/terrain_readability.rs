@@ -1576,7 +1576,7 @@ fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // On the empty ore field the sniper is the fifth Meridian man; the worst is as it was. On painted `ore0_photo` (the dev
     // switch) the combat engineer is a hair under.
     // WP11.18c4: the three lines on `bridge_tile` are new, the deck of old timber: 76 body cases and 2 close shares
-    // in all, the worst 9.65. The deck of before had none, but it was redder than the road and near the team reds. No other line moved.
+    // in all, the worst 9.67. The deck of before had none, but it was redder than the road and near the team reds. No other line moved.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
         ("neutral", "body mean on water", [4, 4, 4], 11.37),
         ("neutral", "body mean on bridge_tile", [4, 15, 22], 9.67),

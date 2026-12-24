@@ -455,7 +455,7 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
 }
 
 /// WP13.2c: the start menu drawn as the HUD draws it. "Watch last game" is greyed out (the disabled colour) while the
-/// last match's file is not there and a live button (the button colour) when it is; the other seven are live. With
+/// last match's file is not there and a live button (the button colour) when it is; the other eight are live. With
 /// `SF_SAVE_SHOTS` the two pictures are written (`start_menu_no_last_match.png`, `start_menu_last_match.png`).
 #[test]
 fn the_start_menu_greys_out_watch_last_game_without_the_file() {
@@ -474,7 +474,7 @@ fn the_start_menu_greys_out_watch_last_game_without_the_file() {
         let win = Rect::new(0.0, 0.0, W as f32, H as f32);
         let model = m.model(menu_view::fit(win, 1.0, look)).unwrap();
         let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
-        assert_eq!(lay.buttons.len(), 8);
+        assert_eq!(lay.buttons.len(), 9);
         for (b, shown) in lay.buttons.iter().zip(&model.buttons) {
             let p = shot.pixel(b.x as u32 + 8, (b.y + b.h * 0.5) as u32);
             let want = if shown.item == Item::WatchLast && !present {
@@ -518,4 +518,190 @@ fn the_start_menu_shows_the_unfair_level() {
         .expect("the level button");
     assert_eq!(level.text, "Computer level: Unfair");
     assert_eq!(m.ai_level(), "unfair");
+}
+
+/// WP15.1b-2: the setup screen of "Match against the computer" with the shipped list, at several windows and UI
+/// scales, drawn through the HUD's own frame path. With `SF_SAVE_SHOTS` the pictures are written
+/// (`skirmish_<w>x<h>_s<scale>.png`, and `skirmish_map_<id>.png` with each map chosen in turn). Checked: the panel
+/// stays inside the window sideways; the map's picture is there at every one of the windows but 800 x 480; and
+/// where it is, the screen shows the radar's texels of the chosen map at their places.
+#[test]
+fn the_setup_screen_draws_the_shipped_maps_at_several_windows_and_scales() {
+    use sf_game::menu::{Event, Outcome};
+    let look = MenuLook::embedded();
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    for (w, h, scale, with_picture) in [
+        (1920u32, 1080u32, 1.0f32, true),
+        (1366, 768, 1.0, true),
+        (800, 480, 1.0, false),
+        (3440, 1440, 1.0, true),
+        (1920, 1080, 2.0, true),
+    ] {
+        let mut r = Renderer::headless(w, h, &GpuOptions::software())
+            .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
+            .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+        r.set_scene(&[]);
+        r.set_background(BACKGROUND);
+        let mut m = menu();
+        m.open_start();
+        assert_eq!(
+            m.handle(Event::Click(Item::StartAiMatch)),
+            [Outcome::ListMaps]
+        );
+        m.set_map_rows(sf_game::map_list::read_list(&assets));
+        let mut ui = Ui::new(UiConfig {
+            scale,
+            ..UiConfig::default()
+        });
+        let real = UiInput::default();
+        menu_view::begin_frame(&mut ui, real, (w, h), 1.0, true);
+        menu_view::finish_frame(&mut ui, real, Some(&m));
+        let shot = draw(&mut r, &mut ui);
+        save(&format!("skirmish_{w}x{h}_s{scale}.png"), &shot);
+        let win = Rect::new(0.0, 0.0, w as f32, h as f32);
+        let model = m.model(menu_view::fit(win, scale, look)).unwrap();
+        let lay = menu_view::layout(&model, look, win, scale, &|t: &str| {
+            t.len() as f32 * 7.0 * scale
+        });
+        assert!(
+            lay.panel.x >= 0.0 && lay.panel.right() <= w as f32,
+            "{w}x{h} s{scale}: {:?}",
+            lay.panel
+        );
+        assert_eq!(lay.preview.is_some(), with_picture, "{w}x{h} s{scale}");
+        assert_eq!(ui.map_texels().len(), usize::from(with_picture));
+        let Some(frame) = lay.preview else { continue };
+        the_picture_is_on_the_screen(&ui, &shot, frame, &format!("{w}x{h} s{scale}"));
+        if (w, scale) == (1920, 1.0) {
+            for i in 0..m.map_rows().len() {
+                m.handle(Event::Click(Item::PickMap(i)));
+                menu_view::begin_frame(&mut ui, real, (w, h), 1.0, true);
+                menu_view::finish_frame(&mut ui, real, Some(&m));
+                let shot = draw(&mut r, &mut ui);
+                let id = &m.map_rows()[i].id;
+                save(&format!("skirmish_map_{id}.png"), &shot);
+                the_picture_is_on_the_screen(&ui, &shot, frame, id);
+            }
+        }
+    }
+}
+
+/// WP12.8-6: the campaign screen and the result of a mission at several windows and UI scales, drawn through the HUD's
+/// own frame path. The shipped campaign as it is today, and with its first four missions as if they were built (done,
+/// done, open, locked). With `SF_SAVE_SHOTS` the pictures are written (`campaign_today_*`, `campaign_*`,
+/// `mission_won_*`, `mission_lost_*`). Checked: the panel stays inside the window, and the button that goes on looks
+/// other than the button beside it.
+#[test]
+fn the_campaign_and_the_result_of_a_mission_are_drawn_at_several_windows() {
+    use sf_game::campaign_list::{self, MissionEnd};
+    use sf_game::menu::Event;
+    let look = MenuLook::embedded();
+    let shipped = sf_data::campaign::Campaign::embedded_f1();
+    let mut built = shipped.clone();
+    for m in &mut built.missions[..4] {
+        m.mission = Some("assets/missions/test.ron".to_owned());
+    }
+    let list = |campaign: &sf_data::campaign::Campaign, done: &[&str]| {
+        let done = done.iter().map(|s| (*s).to_owned()).collect();
+        let mut m = menu();
+        m.open_start();
+        m.handle(Event::Click(Item::OpenCampaign));
+        let rows = campaign_list::rows(campaign, &done, &|_| Ok(()));
+        m.set_campaign(&campaign.title, rows, None);
+        m
+    };
+    let result = |won: bool| {
+        let mut m = menu();
+        m.open_mission_result(MissionEnd {
+            title: shipped.missions[0].title.clone(),
+            won,
+            closing: won.then(|| {
+                "MIRA: Junction clear. Both groups were ordered here two days ago, with our arrival time on it."
+                    .to_owned()
+            }),
+            time: "11:42".to_owned(),
+            own_losses: 6,
+            enemy_losses: 14,
+            next: None,
+            unsaved: false,
+        });
+        m
+    };
+    let menus = [
+        ("campaign_today", list(&shipped, &[])),
+        ("campaign", list(&built, &["F1-M01", "F1-M02"])),
+        ("mission_won", result(true)),
+        ("mission_lost", result(false)),
+    ];
+    for (w, h, scale) in [
+        (1920u32, 1080u32, 1.0f32),
+        (1366, 768, 1.0),
+        (800, 480, 1.0),
+        (3440, 1440, 1.0),
+        (1920, 1080, 2.0),
+    ] {
+        let mut r = Renderer::headless(w, h, &GpuOptions::software())
+            .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
+            .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+        r.set_scene(&[]);
+        r.set_background(BACKGROUND);
+        for (name, m) in &menus {
+            let what = format!("{name}_{w}x{h}_s{scale}");
+            let mut ui = Ui::new(UiConfig {
+                scale,
+                ..UiConfig::default()
+            });
+            let real = UiInput::default();
+            menu_view::begin_frame(&mut ui, real, (w, h), 1.0, true);
+            menu_view::finish_frame(&mut ui, real, Some(m));
+            let shot = draw(&mut r, &mut ui);
+            save(&format!("{what}.png"), &shot);
+            let win = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let model = m.model(menu_view::fit(win, scale, look)).unwrap();
+            let lay = menu_view::layout(&model, look, win, scale, &|t: &str| ui.measure(t).0);
+            let p = lay.panel;
+            assert!(
+                p.x >= 0.0 && p.y >= 0.0 && p.right() <= w as f32 && p.bottom() <= h as f32,
+                "{what}: {p:?}"
+            );
+            // The lower edge of the first and the second button, below their words: the lit plate has its
+            // underline and brackets there. Greyed out (nothing to start) it is another plate too.
+            let (a, b) = (lay.footer[0], lay.footer[1]);
+            let edge = |r: Rect, dx: u32, dy: u32| {
+                shot.pixel(r.x as u32 + dx, (r.y + r.h) as u32 - 1 - dy)
+            };
+            let other = (0..a.w as u32)
+                .flat_map(|dx| (0..(a.h * 0.2) as u32).map(move |dy| (dx, dy)))
+                .filter(|&(dx, dy)| {
+                    let q = edge(b, dx, dy);
+                    off(edge(a, dx, dy), [q[0], q[1], q[2]]) > 20
+                })
+                .count();
+            assert!(other > 20, "{what}: {other} pixels differ");
+        }
+    }
+}
+
+/// The screen inside `frame` (the frame line taken off) shows the texels of the map's picture, but for the marks and
+/// the word on it: nine places in ten of a grid of 40 x 40 have the colour of their texel.
+fn the_picture_is_on_the_screen(ui: &Ui, shot: &Rgba8, frame: Rect, what: &str) {
+    let inner = frame.inset(ui.scale().round().max(1.0));
+    let texels = ui.map_texels();
+    let (tw, th) = texels.size();
+    let layer = texels.layer(0).expect("a picture");
+    let mut same = 0;
+    for i in 0..1600u32 {
+        let (u, v) = (
+            ((i % 40) as f32 + 0.5) / 40.0,
+            ((i / 40) as f32 + 0.5) / 40.0,
+        );
+        let (tx, ty) = ((u * tw as f32) as u32, (v * th as f32) as u32);
+        let at = ((ty * tw + tx) * 4) as usize;
+        // The middle of the pixel that shows this texel.
+        let x = inner.x + (tx as f32 + 0.5) * inner.w / tw as f32;
+        let y = inner.y + (ty as f32 + 0.5) * inner.h / th as f32;
+        let got = shot.pixel(x as u32, y as u32);
+        same += u32::from(off(got, [layer[at], layer[at + 1], layer[at + 2]]) <= 24);
+    }
+    assert!(same >= 1440, "{what}: {same} of 1600 places");
 }

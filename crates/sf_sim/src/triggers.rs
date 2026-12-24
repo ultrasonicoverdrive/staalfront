@@ -35,6 +35,10 @@
 //! right after in the same step and decides on them with the goal checks. The list lives within one
 //! step only (it is scratch of the outcome, emptied by every check), so it is not hashed or saved.
 //!
+//! **Teams (WP12.8-2).** `SpawnTeam` and `DisbandTeam`, the event `TeamDestroyed` and the condition
+//! `TeamAlive` are about the teams of the rules ([`teams`]): groups of units with a list of orders, which
+//! they carry out after the pass.
+//!
 //! **When.** Not before the match has begun ([`World::match_begun`]) and not after its result is
 //! decided; in a world without match rules from the first tick on.
 //!
@@ -50,6 +54,11 @@ use crate::ids::{EntityId, Kind, PlayerId, Tick};
 use crate::outcome::Ruling;
 use crate::terrain::{Cell, NO_CELL};
 use crate::world::{ConfigError, MAX_MAP_SIDE, World};
+
+pub mod teams;
+
+pub use teams::{Team, TeamOrder, TeamView};
+use teams::{TeamAction, TeamState};
 
 /// The most triggers a world can have.
 pub const MAX_TRIGGERS: usize = 256;
@@ -123,6 +132,10 @@ pub enum Event {
         /// The kind of the structure or the unit.
         kind: Kind,
     },
+    /// True while the team has been on the map and has no living member (WP12.8-2). Never true for a
+    /// team that has not come yet, waits for room or was disbanded; false again when it is spawned anew.
+    /// It happens once at the end of every life, also of one that lasted less than a tick.
+    TeamDestroyed(u16),
 }
 
 /// Something that must hold for a pending trigger to fire.
@@ -159,6 +172,8 @@ pub enum Condition {
     /// The named object stands: a structure that is complete with hit points left (the meaning the
     /// goals use, [`World::stands`]), a unit that is alive. An object that is not bound never does.
     ObjectStanding(u16),
+    /// The team has a living member (WP12.8-2).
+    TeamAlive(u16),
 }
 
 /// What a trigger does when it fires. `Win` and `Lose` (WP10.2d) are verdicts for the outcome, see
@@ -220,6 +235,17 @@ pub enum Action {
         /// Whose camera.
         player: PlayerId,
     },
+    /// Brings the team onto the map round the middle of the zone and starts its list of orders, after the
+    /// pass (WP12.8-2, [`teams`]). Nothing for a team that has living members or waits for room.
+    SpawnTeam {
+        /// The index of the team.
+        team: u16,
+        /// The index of the zone.
+        zone: u16,
+    },
+    /// Ends the team, after the pass (WP12.8-2): its units stay on the map with the order they have, and
+    /// nothing leads them any more. It is not destroyed by that.
+    DisbandTeam(u16),
 }
 
 /// What a trigger told the host in a tick (WP10.3a): read with [`World::trigger_notes`] after the
@@ -353,6 +379,32 @@ pub enum TriggerError {
         /// The trigger.
         trigger: usize,
     },
+    /// An event, condition or action names a team the rules do not have (WP12.8-2).
+    UnknownTeam {
+        /// The trigger.
+        trigger: usize,
+    },
+    /// More than [`teams::MAX_TEAMS`] teams.
+    TooManyTeams,
+    /// A team without members, with more than [`teams::MAX_TEAM_LINES`] lines, with a count of zero or with
+    /// more than [`teams::MAX_TEAM_SIZE`] units.
+    TeamMembers {
+        /// The team.
+        team: usize,
+    },
+    /// A team with more than [`teams::MAX_TEAM_ORDERS`] orders.
+    TooManyTeamOrders {
+        /// The team.
+        team: usize,
+    },
+    /// An order that names a zone or a variable the rules do not have, a value or a number of ticks out of
+    /// range, or a `Loop` to a later step.
+    TeamOrder {
+        /// The team.
+        team: usize,
+        /// The order's place in the list.
+        step: usize,
+    },
 }
 
 /// The compiled trigger rules: the variables with their start values and the triggers in file
@@ -363,6 +415,7 @@ pub struct TriggerRules {
     objects: Vec<NamedObject>,
     variables: Vec<i32>,
     triggers: Vec<Trigger>,
+    teams: Vec<Team>,
 }
 
 fn in_range(v: i32) -> bool {
@@ -370,12 +423,23 @@ fn in_range(v: i32) -> bool {
 }
 
 impl TriggerRules {
-    /// Checks and keeps the rules.
+    /// Checks and keeps the rules of a world without teams.
     pub fn new(
         zones: Vec<Zone>,
         objects: Vec<NamedObject>,
         variables: Vec<i32>,
         triggers: Vec<Trigger>,
+    ) -> Result<TriggerRules, TriggerError> {
+        TriggerRules::with_teams(zones, objects, variables, triggers, Vec::new())
+    }
+
+    /// Checks and keeps the rules, teams included (WP12.8-2).
+    pub fn with_teams(
+        zones: Vec<Zone>,
+        objects: Vec<NamedObject>,
+        variables: Vec<i32>,
+        triggers: Vec<Trigger>,
+        teams: Vec<Team>,
     ) -> Result<TriggerRules, TriggerError> {
         if zones.len() > MAX_ZONES {
             return Err(TriggerError::TooManyZones);
@@ -406,7 +470,9 @@ impl TriggerRules {
         if triggers.len() > MAX_TRIGGERS {
             return Err(TriggerError::TooManyTriggers);
         }
+        teams::check(&teams, zones.len(), variables.len())?;
         let known = |v: u16| usize::from(v) < variables.len();
+        let known_team = |t: u16| usize::from(t) < teams.len();
         let known_zone = |z: u16| usize::from(z) < zones.len();
         let known_object = |o: u16| usize::from(o) < objects.len();
         for (trigger, t) in triggers.iter().enumerate() {
@@ -427,6 +493,9 @@ impl TriggerRules {
                     Event::Destroyed(object) if !known_object(object) => {
                         return Err(TriggerError::UnknownObject { trigger });
                     }
+                    Event::TeamDestroyed(team) if !known_team(team) => {
+                        return Err(TriggerError::UnknownTeam { trigger });
+                    }
                     _ => {}
                 }
             }
@@ -445,6 +514,11 @@ impl TriggerRules {
                     Condition::ObjectStanding(object) => {
                         if !known_object(object) {
                             return Err(TriggerError::UnknownObject { trigger });
+                        }
+                    }
+                    Condition::TeamAlive(team) => {
+                        if !known_team(team) {
+                            return Err(TriggerError::UnknownTeam { trigger });
                         }
                     }
                     Condition::MoneyAtLeast { .. } => {}
@@ -476,6 +550,21 @@ impl TriggerRules {
                         }
                         continue;
                     }
+                    Action::SpawnTeam { team, zone } => {
+                        if !known_team(team) {
+                            return Err(TriggerError::UnknownTeam { trigger });
+                        }
+                        if !known_zone(zone) {
+                            return Err(TriggerError::UnknownZone { trigger });
+                        }
+                        continue;
+                    }
+                    Action::DisbandTeam(team) => {
+                        if !known_team(team) {
+                            return Err(TriggerError::UnknownTeam { trigger });
+                        }
+                        continue;
+                    }
                 };
                 if !known(variable) {
                     return Err(TriggerError::UnknownVariable { trigger });
@@ -490,6 +579,7 @@ impl TriggerRules {
             objects,
             variables,
             triggers,
+            teams,
         })
     }
 
@@ -513,6 +603,11 @@ impl TriggerRules {
         &self.triggers
     }
 
+    /// The teams, in file order.
+    pub fn teams(&self) -> &[Team] {
+        &self.teams
+    }
+
     /// The rules as hash input. Destructured without `..`: a new rule fails to compile until it is
     /// hashed.
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
@@ -521,6 +616,7 @@ impl TriggerRules {
             objects,
             variables,
             triggers,
+            teams,
         } = self;
         h.write_u64(len64(zones.len()));
         for z in zones {
@@ -595,6 +691,11 @@ impl TriggerRules {
                         h.write_u8(player.0);
                         h.write_u32(u32::from(kind.0));
                     }
+                    // WP12.8-2, as condition tag 5 and the action tags 9 and 10 below.
+                    Event::TeamDestroyed(team) => {
+                        h.write_u8(8);
+                        h.write_u32(u32::from(team));
+                    }
                 }
             }
             h.write_u64(len64(conditions.len()));
@@ -623,6 +724,10 @@ impl TriggerRules {
                     Condition::ObjectStanding(object) => {
                         h.write_u8(4);
                         h.write_u32(u32::from(object));
+                    }
+                    Condition::TeamAlive(team) => {
+                        h.write_u8(5);
+                        h.write_u32(u32::from(team));
                     }
                 }
             }
@@ -672,9 +777,20 @@ impl TriggerRules {
                         h.write_u32(u32::from(zone));
                         h.write_u8(player.0);
                     }
+                    Action::SpawnTeam { team, zone } => {
+                        h.write_u8(9);
+                        h.write_u32(u32::from(team));
+                        h.write_u32(u32::from(zone));
+                    }
+                    Action::DisbandTeam(team) => {
+                        h.write_u8(10);
+                        h.write_u32(u32::from(team));
+                    }
                 }
             }
         }
+        // Last, and nothing at all without teams: the digest of every earlier set of rules stays.
+        teams::write_rules_hash(teams, h);
     }
 }
 
@@ -726,6 +842,8 @@ pub(crate) struct Triggers {
     pub(crate) notes: Vec<TriggerNote>,
     /// Derived from the rules (WP10.3a): per trigger, whether it has a `Destroy` action.
     pub(crate) destroys: Vec<bool>,
+    /// One per team, in file order (WP12.8-2).
+    pub(crate) teams: Vec<TeamState>,
     /// Test only: the tick and the number of live entities at each run of the stage, to show
     /// where the stage sits in the step. Not state, not hashed.
     #[cfg(test)]
@@ -757,6 +875,7 @@ impl PartialEq for Triggers {
             notes: _,
             // Derived from the rules: which triggers have a `Destroy`.
             destroys: _,
+            teams,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -770,6 +889,7 @@ impl PartialEq for Triggers {
             && *state == other.state
             && *bound == other.bound
             && *evaluated == other.evaluated
+            && *teams == other.teams
     }
 }
 
@@ -793,6 +913,7 @@ impl Triggers {
                 .iter()
                 .map(|t| t.actions.iter().any(|a| matches!(a, Action::Destroy(_))))
                 .collect(),
+            teams: vec![TeamState::default(); rules.teams.len()],
             rules,
             #[cfg(test)]
             probe: Vec::new(),
@@ -804,7 +925,7 @@ impl Triggers {
     }
 
     /// Section `t`: the digest of the rules, then the variables, the state of every trigger in
-    /// file order, the bound objects and whether the stage has evaluated. The state is
+    /// file order, the bound objects, whether the stage has evaluated, and the teams. The state is
     /// destructured without `..`: a new field fails to compile until it is hashed.
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
         let Triggers {
@@ -822,6 +943,7 @@ impl Triggers {
             notes: _,
             // Derived from the rules: which triggers have a `Destroy`.
             destroys: _,
+            teams,
             // Test only, not state.
             #[cfg(test)]
                 probe: _,
@@ -862,6 +984,8 @@ impl Triggers {
             }
         }
         h.write_u8(u8::from(*evaluated));
+        // Nothing at all without teams (WP12.8-2).
+        teams::write_state_hash(teams, h);
     }
 }
 
@@ -961,7 +1085,10 @@ impl World {
     /// `Win` and `Lose` (WP10.2d) are checked here, not in [`TriggerRules::new`], because this is where
     /// the trigger rules meet the match rules (the rules do not know the players): without match
     /// rules, [`ConfigError::TriggerVerdictNoMatch`]; for a player that does not take part,
-    /// [`ConfigError::TriggerVerdictPlayer`].
+    /// [`ConfigError::TriggerVerdictPlayer`]. So are the members of the teams (WP12.8-2):
+    /// [`ConfigError::TriggerTeam`] for a kind that is not a mobile unit of the unit table, which
+    /// therefore has to be given before, and [`ConfigError::TriggerTeamOwner`] for an owner that does not take
+    /// part in the match. A world without match rules knows no players, so there the owner is not checked.
     pub fn with_triggers(mut self, rules: TriggerRules) -> Result<World, ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0
@@ -982,6 +1109,18 @@ impl World {
                     }
                 }
             }
+        }
+        // Here and not in the rules, which do not know the unit table.
+        if let Some(team) = rules.teams.iter().position(|t| !self.team_kinds_known(t)) {
+            return Err(ConfigError::TriggerTeam(team));
+        }
+        if let Some(o) = self.outcome.as_deref()
+            && let Some(team) = rules
+                .teams
+                .iter()
+                .position(|t| !o.rules.players().contains(&t.owner))
+        {
+            return Err(ConfigError::TriggerTeamOwner(team));
         }
         self.triggers = Some(Box::new(Triggers::new(
             rules,
@@ -1150,6 +1289,7 @@ impl World {
             changed,
             notes,
             destroys,
+            teams,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -1158,6 +1298,7 @@ impl World {
             walks,
         } = &mut *t;
         notes.clear();
+        let ended = self.prune_teams(teams);
         // `AllDestroyed` asks the world only when `note_loss`/`note_gain` set `changed`, and at the
         // first evaluation. A `Destroy` runs after the pass, where it cannot set `changed` for the
         // next one (the flag is scratch, false between steps); so a look is also made in the tick
@@ -1167,7 +1308,11 @@ impl World {
                 .iter()
                 .zip(destroys.iter())
                 .any(|(s, &d)| d && s.fired > 0 && s.since.0 == tick.0 - 1);
-        let look = *changed || !*evaluated || after_destroy;
+        // The members of a team come after the pass too (WP12.8-2); `came` tells it.
+        let after_spawn = teams
+            .iter()
+            .any(|s| s.came.is_some_and(|came| came.next() == tick));
+        let look = *changed || !*evaluated || after_destroy || after_spawn;
         let mut asked = PlayerSet::default();
         let mut nothing_left = PlayerSet::default();
         // The zones some armed trigger watches. Only then are the units walked, once.
@@ -1260,6 +1405,14 @@ impl World {
                         happened |= level;
                         level
                     }
+                    Event::TeamDestroyed(team) => {
+                        // The end of a life happens also without an edge: a team that came again in the
+                        // tick it was destroyed may lose everybody before the next pass, and then the
+                        // level is true in both.
+                        happened |= (ended >> team) & 1 != 0;
+                        let s = &teams[usize::from(team)];
+                        s.spawned && s.members.is_empty()
+                    }
                 };
                 if level {
                     levels |= bit;
@@ -1299,6 +1452,7 @@ impl World {
                         None => false,
                     }
                 }
+                Condition::TeamAlive(team) => !teams[usize::from(team)].members.is_empty(),
             });
             if !holds {
                 continue;
@@ -1332,6 +1486,8 @@ impl World {
         // What changes the world, after the pass, in the order the actions ran.
         let mut destroy: Vec<EntityId> = Vec::new();
         let mut reveal: Vec<(Zone, PlayerId)> = Vec::new();
+        let mut team_actions: Vec<TeamAction> = Vec::new();
+        let has_teams = !rules.teams.is_empty();
         for e in effects {
             match e {
                 Effect::Destroy(object) => {
@@ -1342,6 +1498,7 @@ impl World {
                 Effect::Reveal { zone, player } => {
                     reveal.push((rules.zones[usize::from(zone)], player));
                 }
+                Effect::Team(action) => team_actions.push(action),
             }
         }
         self.triggers = Some(t);
@@ -1366,6 +1523,10 @@ impl World {
             // between steps (`dirty` is not saved).
             self.finish_reveals();
         }
+        // The teams last: a cell a `Destroy` freed is free for them (WP12.8-2).
+        if has_teams {
+            self.run_teams(tick, &team_actions);
+        }
     }
 }
 
@@ -1382,6 +1543,7 @@ struct Fired {
 enum Effect {
     Destroy(u16),
     Reveal { zone: u16, player: PlayerId },
+    Team(TeamAction),
 }
 
 /// A set of trigger indices (at most [`MAX_TRIGGERS`]).
@@ -1427,6 +1589,13 @@ fn fire(
             }
             Action::CameraTo { zone, player } => {
                 out.notes.push(TriggerNote::Camera { tick, zone, player });
+            }
+            Action::SpawnTeam { team, zone } => {
+                out.effects
+                    .push(Effect::Team(TeamAction::Spawn { team, zone }));
+            }
+            Action::DisbandTeam(team) => {
+                out.effects.push(Effect::Team(TeamAction::Disband(team)));
             }
         }
     }

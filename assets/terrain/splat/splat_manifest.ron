@@ -7,7 +7,7 @@
 // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is
 // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.
 // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.
-// deck: the planks of a bridge, packed like a layer.
+// deck: the planks of a bridge, packed like a layer, but A of nr = the middle of the plank across the tile.
 (
     side: 512,
     tile_mm: 4000,

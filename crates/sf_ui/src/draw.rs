@@ -38,6 +38,11 @@ pub enum Texture {
     Radar,
     /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
     Sweep,
+    /// The picture of a map that is not played, in a texture of its own (WP15.1b-2, [`crate::Ui::map_picture`]).
+    Map,
+    /// The one upright picture of what is selected (WP11.17m-6, [`crate::Ui::set_portrait`]), drawn as
+    /// [`Texture::Picture`] from a texture of its own.
+    Portrait,
 }
 
 /// The beam of the radar map; a light without alpha is no beam.
@@ -64,6 +69,8 @@ impl Texture {
             Texture::Picture => 3,
             Texture::Radar => 4,
             Texture::Sweep => 5,
+            Texture::Map => 6,
+            Texture::Portrait => 7,
         }
     }
 }
@@ -89,6 +96,8 @@ impl Vertex {
             3 => Texture::Picture,
             4 => Texture::Radar,
             5 => Texture::Sweep,
+            6 => Texture::Map,
+            7 => Texture::Portrait,
             _ => Texture::Atlas,
         }
     }
@@ -188,6 +197,52 @@ impl DrawList {
             return;
         }
         self.push(Texture::Picture, u32::from(layer), corners(rect), uv, tint);
+    }
+
+    /// The portrait over `rect`: the texels `uv` of it, `tint` over its team area.
+    pub fn portrait(&mut self, rect: Rect, uv: Uv, tint: Color) {
+        if rect.w <= 0.0 || rect.h <= 0.0 || tint.3 == 0 {
+            return;
+        }
+        self.push(Texture::Portrait, 0, corners(rect), uv, tint);
+    }
+
+    /// The quads from number `first` on moved by `(dx, dy)` pixels and faded to `alpha` (0 to 1) of what they
+    /// are, their boxes with them: a part of the HUD that is on its way (WP11.17m-6). Hit tests are the caller's
+    /// and stay where the part comes to rest.
+    pub fn carry(&mut self, first: usize, (dx, dy): (f32, f32), alpha: f32) {
+        let mut moved = usize::MAX;
+        for v in &mut self.vertices[4 * first..] {
+            v.pos = [v.pos[0] + dx, v.pos[1] + dy];
+            v.color[3] = (f32::from(v.color[3]) * alpha.clamp(0.0, 1.0)).round() as u8;
+            let boxed = matches!(v.texture(), Texture::Box | Texture::Radar | Texture::Sweep);
+            // The four corners of a quad name the same box.
+            if boxed && v.index() != moved {
+                moved = v.index();
+                let rect = &mut self.boxes[moved].rect;
+                (rect[0], rect[1]) = (rect[0] + dx, rect[1] + dy);
+            }
+        }
+    }
+
+    /// The quads of `other` from number `first` on after these, with their boxes.
+    pub fn append(&mut self, other: &DrawList, first: usize) {
+        for q in other.vertices[4 * first..].chunks_exact(4) {
+            let mut mode = q[0].mode;
+            if matches!(
+                q[0].texture(),
+                Texture::Box | Texture::Radar | Texture::Sweep
+            ) {
+                let [low, middle, high, _] = (self.boxes.len() as u32).to_le_bytes();
+                self.boxes.push(other.boxes[q[0].index()]);
+                mode = [mode[0], low, middle, high];
+            }
+            let base = self.vertices.len() as u32;
+            self.vertices
+                .extend(q.iter().map(|v| Vertex { mode, ..*v }));
+            self.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
     }
 
     /// The quads from number `first` on once more, `dy` pixels lower, in `color`.
@@ -800,6 +855,7 @@ mod tests {
     fn a_box_and_a_picture_name_themselves_in_the_vertex() {
         use crate::plate::{BoxLook, Cut};
         assert_eq!((Texture::Box.mode(), Texture::Picture.mode()), (2, 3));
+        assert_eq!((Texture::Map.mode(), Texture::Portrait.mode()), (6, 7));
         let mut d = DrawList::default();
         let r = Rect::new(10.0, 10.0, 40.0, 20.0);
         let look = BoxLook::flat(Color(1, 2, 3, 255));
@@ -821,6 +877,45 @@ mod tests {
         d.painted(on(Rect::new(0.0, 0.0, 0.0, 5.0)), 255);
         d.painted(on(r), 0);
         d.picture(r, 0, [0.0; 4], Color::TRANSPARENT);
+        d.portrait(r, [0.0; 4], Color::TRANSPARENT);
         assert!(d.is_empty() && d.boxes.is_empty());
+        d.portrait(r, [0.0, 0.0, 9.0, 12.0], Color(1, 2, 3, 255));
+        assert_eq!(d.quad_vertices(0)[0].texture(), Texture::Portrait);
+        assert_eq!(d.quad_vertices(0)[2].uv, [9.0, 12.0]);
+    }
+
+    /// What is carried moves with its boxes and fades; what was drawn before it stays.
+    #[test]
+    fn a_part_that_is_carried_moves_with_its_boxes_and_fades() {
+        use crate::plate::{BoxLook, Cut};
+        let look = BoxLook::flat(Color(1, 2, 3, 255));
+        let r = Rect::new(10.0, 10.0, 40.0, 20.0);
+        let on = |r: Rect| BoxParams::new(&look, r, Cut::None, 0.0, 1.0, None);
+        let mut d = DrawList::default();
+        d.painted(on(r), 255);
+        let first = d.quad_count();
+        d.painted(on(r), 200);
+        d.painted(on(r), 255);
+        d.rect(WHITE, r, Color(9, 9, 9, 100));
+        let still = d.clone();
+        d.carry(first, (3.0, -4.0), 0.5);
+        assert_eq!(d.boxes[0], still.boxes[0]);
+        assert_eq!(d.vertices[..4], still.vertices[..4]);
+        for i in [1, 2] {
+            assert_eq!(d.boxes[i].rect, [13.0, 6.0, 40.0, 20.0], "moved once");
+        }
+        let alpha = |q: usize| d.quad_vertices(q)[2].color[3];
+        assert_eq!([alpha(1), alpha(2), alpha(3)], [100, 128, 50]);
+        assert_eq!(d.quad_vertices(3)[0].pos, [13.0, 6.0]);
+        assert_eq!(d.indices, still.indices);
+        // Taken over into another list each keeps its own box.
+        let mut e = DrawList::default();
+        e.painted(on(Rect::new(0.0, 0.0, 5.0, 5.0)), 255);
+        e.append(&d, first);
+        assert_eq!((e.quad_count(), e.boxes.len()), (4, 3));
+        assert_eq!(e.quad_vertices(2)[3].index(), 2);
+        assert_eq!(e.boxes[1..], d.boxes[1..]);
+        assert_eq!(e.quad_vertices(3)[0].pos, [13.0, 6.0]);
+        assert_eq!(e.indices[18..], [12, 13, 14, 12, 14, 15]);
     }
 }

@@ -986,6 +986,60 @@ fn a_restart_after_a_load_plays_the_match_from_its_start() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// One frame of the runner's HUD at the clock `ms` or without one, as the window's frame builds it.
+fn hud_frame(r: &mut Runner, ms: Option<u64>) {
+    let stats = crate::hud::HudStats {
+        motion_ms: ms,
+        ..r.frame_stats(Instant::now(), 1.0)
+    };
+    r.hud.frame_from(
+        sf_ui::UiInput::default(),
+        (1920, 1080),
+        1.0,
+        &mut r.camera,
+        &r.snap,
+        &r.ghosts,
+        stats,
+        None,
+    );
+}
+
+/// WP11.17m-6: after a restart and after a load the HUD's first frame stands still. The plate of what was selected
+/// and the foot of the tab that was open do not move on over the new game.
+#[test]
+fn the_first_frame_after_a_restart_or_a_load_stands_still() {
+    let dir = scratch("stands_still");
+    let file = dir.join("game.sfsave");
+    for load in [false, true] {
+        let mut r = runner("--match m1_ai");
+        r.pristine = false;
+        step_to(&mut r, 60);
+        if load {
+            save_now(&mut r, &file).unwrap();
+        }
+        r.hud.bake_minimap_for_test(&r.map);
+        let snap = r.snap.clone();
+        let mut own = snap.views().iter();
+        let own = own.find(|v| v.owner == commands::LOCAL_PLAYER).unwrap().id;
+        r.selection.click(&snap, Some(own), false);
+        r.hud.show_sidebar_tab(crate::sidebar::Tab::Vehicles);
+        hud_frame(&mut r, Some(1000));
+        hud_frame(&mut r, Some(1500));
+        let old = r.hud.drawn_for_test();
+        match load {
+            true => r.load(&file).unwrap(),
+            false => assert!(r.apply_to_game(vec![Outcome::Restart]).is_empty()),
+        }
+        assert!(r.selection.is_empty());
+        hud_frame(&mut r, Some(1520));
+        let first = r.hud.drawn_for_test();
+        hud_frame(&mut r, None);
+        assert!(first == r.hud.drawn_for_test(), "load {load}: it moves");
+        assert!(first != old, "load {load}: the old frame");
+    }
+    std::fs::remove_dir_all(&*dir).ok();
+}
+
 /// A rename that fails (a directory stands at the target) leaves no temporary file and the directory as it was;
 /// a write that works replaces the directory entry and does not write into the old file (a hard link to the old
 /// file keeps the old bytes: a copy over the target would change them). That the bytes reached the disk

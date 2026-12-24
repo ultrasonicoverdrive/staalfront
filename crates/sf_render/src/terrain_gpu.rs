@@ -148,7 +148,10 @@ const FLAG_LOD_TINT: u32 = 1;
 
 /// Everything `Renderer::set_terrain` creates.
 pub struct TerrainGpu {
+    /// Draws the chunks without a shore or a bridge.
     pub pipeline: wgpu::RenderPipeline,
+    /// Draws the others ([`waterside`]); `None` on a map that has none.
+    pub waterside_pipeline: Option<wgpu::RenderPipeline>,
     /// Kept so the pipeline can be made again for another sample count.
     pipeline_layout: wgpu::PipelineLayout,
     /// The layout of `bind_group` (group 1 of the terrain pipeline), which the decal pipeline (WP11.11e)
@@ -196,14 +199,33 @@ impl TerrainGpu {
         depth_format: wgpu::TextureFormat,
         samples: u32,
     ) {
-        self.pipeline = build_pipeline(
-            device,
-            &self.pipeline_layout,
-            format,
-            depth_format,
-            samples,
-            self.base_params.photo_on != 0,
+        let pipeline = |code: ShaderCode| {
+            build_pipeline(
+                device,
+                &self.pipeline_layout,
+                format,
+                depth_format,
+                samples,
+                code,
+            )
+        };
+        let photo = self.base_params.photo_on != 0;
+        (self.pipeline, self.waterside_pipeline) =
+            build_both(photo, self.waterside_pipeline.is_some(), pipeline);
+    }
+
+    /// Draws every chunk with the code for shores and bridges (`all`), or only those that have one. The picture is the same.
+    /// Needs a map with one of them.
+    pub fn draw_all_as_waterside(&mut self, all: bool) {
+        let own = waterside(
+            &self.index,
+            self.index_width,
+            self.base_params.index_meters,
+            self.base_params.deck[0][0],
         );
+        assert!(own.contains(&true), "no shore or bridge on this map");
+        self.planner
+            .set_waterside(own.into_iter().map(|w| w || all).collect());
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -604,15 +626,67 @@ const NO_DECK: [[f32; 4]; 6] = [
 /// The style bit of a deck cell whose bridge runs along x (`DECK_ALONG_X` in `terrain.wgsl`).
 const DECK_ALONG_X: u8 = 4;
 
-/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`). `photo`: with the code of
-/// the photo tiles, which costs in every pixel and so is left out while they are off.
+/// Which chunks (row by row) need the code for shores and bridges (WP11.18c4): those with a bridge cell, or with both water and
+/// land, among their cells and the ring of one cell round them, because a pixel blends the four nearest cells. `index` is the
+/// layer and the style of every cell, `width` cells wide, `deck` the layer of the deck.
+fn waterside(index: &[u8], width: u32, cell_m: f32, deck: f32) -> Vec<bool> {
+    let side = (terrain::CHUNK_CELLS as f32 / cell_m) as i32;
+    let width = width as i32;
+    let height = index.len() as i32 / 2 / width;
+    let chunks = |cells: i32| (cells + side - 1) / side;
+    let needs = |cx: i32, cz: i32| {
+        let ring = |c: i32, end: i32| (c * side - 1).max(0)..((c + 1) * side + 1).min(end);
+        let (mut water, mut land) = (false, false);
+        for z in ring(cz, height) {
+            for x in ring(cx, width) {
+                let at = 2 * (z * width + x) as usize;
+                if f32::from(index[at]) == deck {
+                    return true;
+                }
+                let liquid = index[at + 1] & crate::terrain_look::STYLE_LIQUID != 0;
+                water |= liquid;
+                land |= !liquid;
+            }
+        }
+        water && land
+    };
+    (0..chunks(height))
+        .flat_map(|cz| (0..chunks(width)).map(move |cx| (cx, cz)))
+        .map(|(cx, cz)| needs(cx, cz))
+        .collect()
+}
+
+/// Which parts of the shader a pipeline has: each costs in every pixel, also where it does not run.
+#[derive(Clone, Copy)]
+struct ShaderCode {
+    /// The photo tiles of the dev switch.
+    photo: bool,
+    /// Shores and bridges.
+    waterside: bool,
+}
+
+/// The pipeline of the plain chunks and, on a map `with_water` or a bridge, the one of the others. A driver takes seconds over
+/// this shader, so the two are made at the same time.
+fn build_both(
+    photo: bool,
+    with_water: bool,
+    build: impl Fn(ShaderCode) -> wgpu::RenderPipeline + Sync,
+) -> (wgpu::RenderPipeline, Option<wgpu::RenderPipeline>) {
+    let of = |waterside: bool| build(ShaderCode { photo, waterside });
+    std::thread::scope(|s| {
+        let other = with_water.then(|| s.spawn(|| of(true)));
+        (of(false), other.map(|t| t.join().expect("the pipeline")))
+    })
+}
+
+/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
 fn build_pipeline(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     samples: u32,
-    photo: bool,
+    code: ShaderCode,
 ) -> wgpu::RenderPipeline {
     let _lap = crate::gpu::Lap::new("terrain build_pipeline");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -657,7 +731,10 @@ fn build_pipeline(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("PHOTO", f64::from(u8::from(photo)))],
+                constants: &[
+                    ("PHOTO", f64::from(u8::from(code.photo))),
+                    ("WATERSIDE", f64::from(u8::from(code.waterside))),
+                ],
                 ..Default::default()
             },
             targets: &[
@@ -714,7 +791,7 @@ pub fn build(
         contents: bytemuck::cast_slice(&packed.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
-    let planner = LodPlanner::new(&mesh, packed.ranges);
+    let mut planner = LodPlanner::new(&mesh, packed.ranges);
 
     // Material texture array with a full mip chain: one layer per terrain
     // type (WP2.2), or per map material without a terrain layer.
@@ -1489,16 +1566,27 @@ pub fn build(
         bind_group_layouts: &[Some(globals_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = build_pipeline(
-        device,
-        &pipeline_layout,
-        format,
-        depth_format,
-        samples,
-        photo_on,
+    let by_water = waterside(
+        &surface.index,
+        surface.size.0,
+        surface.index_meters,
+        base_params.deck[0][0],
     );
+    let (pipeline, waterside_pipeline) =
+        build_both(photo_on, by_water.contains(&true), |code: ShaderCode| {
+            build_pipeline(
+                device,
+                &pipeline_layout,
+                format,
+                depth_format,
+                samples,
+                code,
+            )
+        });
+    planner.set_waterside(by_water);
     TerrainGpu {
         pipeline,
+        waterside_pipeline,
         pipeline_layout,
         layout,
         bind_group,
@@ -1582,6 +1670,56 @@ mod photo_tests {
         assert_eq!(photo_mapping(None, true, &types, None), none);
         let set = shipped_set();
         assert_eq!(photo_mapping(Some(&set), false, &types, None), none);
+    }
+
+    /// Wherever the four cells a pixel blends have a bridge, or water and land, its chunk is drawn with the code for them; and a
+    /// chunk where no pixel does, is not.
+    #[test]
+    fn no_pixel_of_a_shore_or_bridge_is_drawn_without_its_code() {
+        const DECK: u8 = 5;
+        let (w, h) = (44u32, 25u32);
+        // Ponds, bridges and dry land by a fixed rule, some of them ending on the border of a chunk (8 cells).
+        for seed in 0..40u32 {
+            let index: Vec<u8> = (0..w * h)
+                .flat_map(|i| {
+                    let (x, z) = (i % w, i / w);
+                    let lot = (x / 4 + 31 * (z / 4) + 97 * seed).wrapping_mul(2_654_435_761) >> 24;
+                    match lot {
+                        0..20 => [2, crate::terrain_look::STYLE_LIQUID],
+                        20..26 => [DECK, 1],
+                        _ => [(lot % 2) as u8, 0],
+                    }
+                })
+                .collect();
+            let chunks = waterside(&index, w, 4.0, f32::from(DECK));
+            assert_eq!(chunks.len(), 6 * 4);
+            let mut needed = vec![false; chunks.len()];
+            // Every half metre, from a quarter.
+            for i in 0..w * h * 64 {
+                let (x, z) = (
+                    (i % (w * 8)) as f32 / 2.0 + 0.25,
+                    (i / (w * 8)) as f32 / 2.0 + 0.25,
+                );
+                let four = [0.0, 1.0].map(|dz| {
+                    [0.0, 1.0].map(|dx| {
+                        let at = |v: f32, d: f32, end: u32| {
+                            ((v / 4.0 - 0.5).floor() + d).clamp(0.0, end as f32 - 1.0) as usize
+                        };
+                        let k = 2 * (at(z, dz, h) * w as usize + at(x, dx, w));
+                        [index[k], index[k + 1]]
+                    })
+                });
+                let four = four.concat();
+                let wet = four
+                    .iter()
+                    .filter(|c| c[1] == crate::terrain_look::STYLE_LIQUID)
+                    .count();
+                if four.iter().any(|c| c[0] == DECK) || (wet > 0 && wet < 4) {
+                    needed[(z / 32.0) as usize * 6 + (x / 32.0) as usize] = true;
+                }
+            }
+            assert_eq!(chunks, needed, "seed {seed}");
+        }
     }
 
     fn shipped_resource() -> crate::terrain_look::ResourceLayers {
