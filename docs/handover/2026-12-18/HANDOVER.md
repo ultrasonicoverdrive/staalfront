@@ -26,13 +26,19 @@ Where a note and the code differ, the code wins.
   harvester load (#313); WP11.13c riflemen that jog, fire and fall (#315);
   WP11.18a and b light and haze (#316); WP0.117 faster builds of `sf_game`
   (#317); WP0.114g `terrain_readability` in seconds (#318); WP11.17m-2 the HUD
-  in steel, G1 and G2 (#319); WP11.18c1 broken ground (#320).
-- **Open PRs:** `gh pr list --state open`. On 24-12-2026 two are being
-  built: HUD G5, the radar map (`wp/11.17m-3-radar-map`, taken before G3 and
-  G4 because the old map dated the HUD most) and 11.18c3 soil, road and rock
-  (`wp/11.18c3-soil-road-rock`, with the points of the review of #320; soil
-  was added to the plan's c3, and c3 goes before c2). Ask the running session
-  before starting one of them again.
+  in steel, G1 and G2 (#319); WP11.18c1 broken ground (#320); WP11.17m-3 the
+  radar map (#321); WP11.17m-4 painted cards and tile states (#322); WP11.18c3
+  soil, road and rock (#323).
+- **Open PRs:** `gh pr list --state open`. On 24-12-2026 three are being
+  built: 11.13b-1 rocket trooper, engineer and scout (`wp/11.13b-1-roles`);
+  11.18c2 ground that shows it is used (`wp/11.18c2-ground-in-use`); HUD G6,
+  icons and command buttons (`wp/11.17m-5-commands`, written, not built yet).
+  Ask the running session before starting one of them again.
+- **`docs/progress.md`:** builders leave it alone and put a "Progress note" in
+  the PR text; the orchestrator adds the notes in one docs PR. Two PRs at once
+  always conflict there, and each conflict costs a round of CI.
+- **Write first, build later:** when both laptop slots are taken, a builder
+  writes and commits without cargo and builds when a slot comes free.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #312, Windows included. The tests of the Windows `game-gpu` group take
   between 436 s and 1360 s from run to run: the runners differ that much. #312
@@ -67,7 +73,7 @@ plan says otherwise, this list counts:
 1. Orange ore (#305) and the 2026 HUD, first part (#311): done. The rest of
    the HUD goes on in worn steel, with a radar map, icons and command buttons:
    `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8; G1 and G2
-   done (#319), then G5, G3 with G4, G6, G7 with G8. The split of
+   done (#319), G5 (#321), G3 with G4 (#322); then G6, G7 with G8. The split of
    `sf_game` in `notes/buildplan-0.117-split-sf-game.md` was measured and
    dropped: one derived function was the cost, and #317 took it out (an edit
    of `hud.rs` builds in 26 s, was 96).
@@ -100,8 +106,8 @@ plan says otherwise, this list counts:
    - For j4b: middle-sized stones fewer and larger, and a test that holds
      `SplatSet::ore_texels` to the picture of the shader.
 6. 11.18c ground dressing, plan `notes/buildplan-11.18c-ground.md`, packages
-   one after the other: c1 done (#320), then c3 with a new soil tile, c2, c4,
-   c5. A full screen of grass costs 1.9 ms now: the rest may add little. Roads, ragged aprons, no flat sheets, no round
+   one after the other: c1 done (#320), c3 with a new soil tile done (#323),
+   then c2, c4, c5. A full screen of grass costs 1.9 ms now: the rest may add little. Roads, ragged aprons, no flat sheets, no round
    brown and yellow patches (they show more once 11.18b is in), and mud,
    tyre tracks, puddles as wet ground, rubble. Then the ore crystals j4b, with
    a light warm glow on the big crystals only (owner).
