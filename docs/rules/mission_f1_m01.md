@@ -85,3 +85,8 @@ Where version 0 differs from the document:
 (`assets/scenarios/f1_m01_win_defs`): plant, barracks, fifteen riflemen, one attack through the south-west gap. When
 the mission or its props change, copy them to that directory and pin the game again. The other tests play the
 shipped data by state and pin no tick except the 3600 of the reminder.
+
+**How long it takes.** The scripted win ends at tick 2929, about 2.5 minutes of play, and the player loses 4 units
+on the way (counted as entities that leave the player's snapshot; pinned by `the_script_wins_in_the_pinned_tick`).
+That is far under the 10 to 15 minutes of the document: the patrol at 5:00 and a stronger camp (package 5) are what
+bring it there. Doing nothing for twelve minutes decides nothing (`doing_nothing_for_twelve_minutes_leaves_the_mission_open`).

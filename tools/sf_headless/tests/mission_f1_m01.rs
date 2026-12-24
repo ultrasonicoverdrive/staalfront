@@ -756,6 +756,8 @@ fn a_standing_barracks_keeps_the_mission_going() {
 
 /// The tick `f1_m01_win` is won in. PHASE 2 fills this in.
 const WON: u64 = 2929;
+/// The player's units lost in the scripted win.
+const LOST: usize = 4;
 
 fn pinned_scenario() -> Scenario {
     Scenario::load(&scenario_path("f1_m01_win.ron")).unwrap()
@@ -784,11 +786,26 @@ fn the_script_wins_in_the_pinned_tick() {
     let mut w = s.build_world().unwrap();
     let mut arrivals = s.arrivals();
     let mut last = w.checksum();
+    let mut seen: std::collections::BTreeSet<EntityId> = std::collections::BTreeSet::new();
+    let mut lost = 0;
     for _ in 0..s.ticks {
         arrivals.schedule_due(&mut w).unwrap();
         last = w.step().checksum;
+        // A player's entity that was in the snapshot and is not any more is a loss.
+        let now: std::collections::BTreeSet<EntityId> = w
+            .snapshot()
+            .iter()
+            .filter(|v| v.owner == P0)
+            .map(|v| v.id)
+            .collect();
+        lost += seen.difference(&now).count();
+        seen = now;
     }
-    println!("f1_m01_win: {:?}, checksum {last:#018x}", w.match_result());
+    println!(
+        "f1_m01_win: {:?}, checksum {last:#018x}, losses of the player {lost}",
+        w.match_result()
+    );
+    assert_eq!(lost, LOST, "the script's losses");
     assert_eq!(camp_left(&w), 0);
     assert_eq!(
         w.match_result(),
