@@ -1,0 +1,72 @@
+// Map props (WP11.14a): trees, hedges, fences, walls, sandbags, civilian houses, rocks, cliffs, tank traps.
+// Read by sf_data::props; a mission names a props file that refers to these by id. The simulation reads it through
+// sf_bridge::prop_rules (WP11.14b). Every field and the reasons: docs/rules/props.md.
+//
+//   kind            the permanent number: never changed, never reused. A removed kind goes in `retired`.
+//   id              the name a props file uses
+//   durability      Indestructible, or Hp(n): hit points before it is destroyed
+//   footprint       (width, height) in cells (1 cell = 4 m), anchored at the top-left cell; every cell of
+//                   it is blocked as `blocks` says, so a forest blocks per tree
+//   blocks          None, Vehicles (infantry can enter) or All
+//   crushable_by    movement classes (unit_classes.ron) that drive over it and crush it; the decision of
+//                   16-12-2026: tanks crush fences, hedges, small trees and sandbags
+//   crush_speed_permille  (WP11.14c, only with crushable_by) the speed, in thousandths of its own, of a vehicle that
+//                   stands on the prop while it crushes it; 1..=1000, left out = 1000
+//   crush_damage    (WP11.14c, only with crushable_by) the hit points the vehicles on it take off per tick;
+//                   left out = destroyed on the first tick. Crushing a prop and being slowed by it is therefore
+//                   hp / crush_damage ticks at crush_speed_permille.
+//   damage_percent  per damage type (unit_classes.ron), the percent of a hit that goes through; kept here
+//                   and not in the armor table so the weapon digest does not move. A destructible prop
+//                   lists every damage type; an indestructible one none.
+//   leaves          what the destroyed prop leaves: Stump, Broken or Rubble. It blocks nothing (a fallen
+//                   trunk does not block).
+//
+// infantry_classes (WP11.14b): the movement classes that walk through a prop that blocks `Vehicles`; every
+// other ground class is kept out of such a cell.
+//
+// All hit points and percentages are placeholders for the balance rounds (invented, like the armor table).
+(
+    props: [
+        // Trees. Standing trees block per cell; a sapling is small enough to crush.
+        (kind: 0, id: "sapling", durability: Hp(40), footprint: (1, 1), blocks: All, crushable_by: ["tracked"],
+            crush_speed_permille: Some(700), crush_damage: Some(20),
+            damage_percent: [("bullet", 20), ("precision", 20), ("rocket", 100), ("cannon", 100), ("shell", 150), ("demolition", 300)],
+            leaves: Stump),
+        (kind: 1, id: "pine", durability: Hp(120), footprint: (1, 1), blocks: All,
+            damage_percent: [("bullet", 10), ("precision", 10), ("rocket", 80), ("cannon", 80), ("shell", 150), ("demolition", 300)],
+            leaves: Stump),
+        (kind: 2, id: "broadleaf", durability: Hp(150), footprint: (1, 1), blocks: All,
+            damage_percent: [("bullet", 10), ("precision", 10), ("rocket", 80), ("cannon", 80), ("shell", 150), ("demolition", 300)],
+            leaves: Stump),
+        // Field boundaries and defences of the lightest kind: vehicles stop, infantry walk through.
+        (kind: 3, id: "hedge", durability: Hp(60), footprint: (1, 1), blocks: Vehicles, crushable_by: ["tracked"],
+            crush_speed_permille: Some(800), crush_damage: Some(20),
+            damage_percent: [("bullet", 30), ("precision", 10), ("rocket", 100), ("cannon", 100), ("shell", 150), ("demolition", 300)],
+            leaves: Broken),
+        (kind: 4, id: "fence", durability: Hp(30), footprint: (1, 1), blocks: Vehicles, crushable_by: ["tracked", "wheeled"],
+            crush_speed_permille: Some(900), crush_damage: Some(15),
+            damage_percent: [("bullet", 40), ("precision", 20), ("rocket", 100), ("cannon", 100), ("shell", 150), ("demolition", 300)],
+            leaves: Broken),
+        (kind: 5, id: "sandbag_wall", durability: Hp(100), footprint: (1, 1), blocks: Vehicles, crushable_by: ["tracked"],
+            crush_speed_permille: Some(600), crush_damage: Some(25),
+            damage_percent: [("bullet", 10), ("precision", 5), ("rocket", 80), ("cannon", 80), ("shell", 150), ("demolition", 300)],
+            leaves: Broken),
+        (kind: 6, id: "stone_wall", durability: Hp(400), footprint: (1, 1), blocks: All,
+            damage_percent: [("bullet", 5), ("precision", 0), ("rocket", 60), ("cannon", 60), ("shell", 200), ("demolition", 400)],
+            leaves: Rubble),
+        // Civilian houses.
+        (kind: 7, id: "house_small", durability: Hp(600), footprint: (2, 2), blocks: All,
+            damage_percent: [("bullet", 5), ("precision", 0), ("rocket", 70), ("cannon", 60), ("shell", 150), ("demolition", 400)],
+            leaves: Rubble),
+        (kind: 8, id: "house_large", durability: Hp(1200), footprint: (3, 2), blocks: All,
+            damage_percent: [("bullet", 5), ("precision", 0), ("rocket", 70), ("cannon", 60), ("shell", 150), ("demolition", 400)],
+            leaves: Rubble),
+        // Indestructible: rocks, cliffs, tank traps.
+        (kind: 9, id: "rock_small", durability: Indestructible, footprint: (1, 1), blocks: All, leaves: Nothing),
+        (kind: 10, id: "rock_large", durability: Indestructible, footprint: (2, 2), blocks: All, leaves: Nothing),
+        (kind: 11, id: "cliff", durability: Indestructible, footprint: (2, 1), blocks: All, leaves: Nothing),
+        (kind: 12, id: "tank_trap", durability: Indestructible, footprint: (1, 1), blocks: Vehicles, leaves: Nothing),
+    ],
+    retired: [],
+    infantry_classes: ["foot"],
+)
