@@ -355,6 +355,8 @@ struct SkinIn {
     // last one its last key).
     @location(11) clip: vec2<u32>,
     @location(12) pos: f32,
+    // The tone of the man (WP11.13b-1): the texture's colour times 1 + tone.
+    @location(13) tone: f32,
 };
 
 struct Rows {
@@ -414,11 +416,14 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     out.world = (model * vec4<f32>(position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
-    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    // The team mask multiplies `player` by the brightness of `color`: divided out, so a dark man has no darker team
+    // colour. A tone of 0 leaves every bit.
+    let gain = 1.0 + skin.tone;
+    out.color = mix(in.material.rgb * gain, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
-    out.player = team_colour;
+    out.player = team_colour / gain;
     return out;
 }
 

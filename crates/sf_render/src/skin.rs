@@ -52,13 +52,16 @@ pub struct SkinVertex {
 /// row) by the fraction: a looping clip keeps `pos` below `frames` and wraps, a one-shot clip
 /// holds `pos = frames`, its last key exactly. All zero (`frames == 0`) is the rest pose, row 0:
 /// what an instance without an animation draws.
+///
+/// `tone` is the light or dark of the man's own things (WP11.13b-1): the texture's colour times `1 + tone`, the team
+/// colour left as it is. 0 changes no bit.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct AnimInstance {
     pub start: u32,
     pub frames: u32,
     pub pos: f32,
-    pub _pad: u32,
+    pub tone: f32,
 }
 
 impl AnimInstance {
@@ -67,7 +70,7 @@ impl AnimInstance {
         start: 0,
         frames: 0,
         pos: 0.0,
-        _pad: 0,
+        tone: 0.0,
     };
 }
 
@@ -535,7 +538,7 @@ impl Animator {
             start: c.start,
             frames: c.frames,
             pos: pos.max(0.0),
-            _pad: 0,
+            tone: 0.0,
         }
     }
 }

@@ -8,6 +8,8 @@
 //! Only `+ - * /` and `sqrt` on `f64` (no `sin`, `cos`, `powi`, no fused multiply), so the bytes are the same on every
 //! platform. A turn is written as twice the tangent of half its angle, which needs none of them.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::rig::{BONES, Skeleton, bone};
@@ -120,7 +122,7 @@ macro_rules! pose {
 }
 
 pose! {
-    places: pelvis, foot_l, foot_r, knee_l, knee_r, rifle, rifle_aim, hand_l, hand_r, elbow_l, elbow_r;
+    places: pelvis, foot_l, foot_r, knee_l, knee_r, rifle, rifle_aim, hand_l, hand_r, elbow_l, elbow_r, swing_l;
     turns: pelvis_turn, chest_turn, head_turn, foot_l_turn, foot_r_turn;
     shares: dropped, free_l, free_r;
     roll: rifle_roll
@@ -171,9 +173,50 @@ pub struct Walk {
     pub chest_twist: i32,
     pub chest_yaw: i32,
     pub chest_roll: i32,
+}
+
+/// What the arms and the thing they hold do in the jog. The fields are explained in the file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Carry {
     pub rifle: P,
     pub rifle_aim: P,
-    pub rifle_bob_mm: i32,
+    #[serde(default)]
+    pub bob_mm: i32,
+    #[serde(default)]
+    pub rifle_swing: P,
+    #[serde(default)]
+    pub hand_l: P,
+    #[serde(default)]
+    pub swing_l: P,
+}
+
+/// Where what he held comes to lie when he has let go, beside where the rifle does.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Lie {
+    pub at: P,
+    pub aim: P,
+    pub roll: i32,
+}
+
+/// How a role moves what it carries. The fields are explained in the file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// The left hand holds nothing: it goes with the chest and swings in the jog.
+    #[serde(default)]
+    pub loose_l: bool,
+    pub carry: Carry,
+    #[serde(default)]
+    pub lie: Lie,
+    /// Clips of his own in place of the shared ones.
+    #[serde(default)]
+    pub idle: Option<Keyed>,
+    #[serde(default)]
+    pub walk: Option<Walk>,
+    #[serde(default)]
+    pub fire: Option<Keyed>,
 }
 
 impl Walk {
@@ -191,9 +234,42 @@ pub struct Clips {
     pub walk: Walk,
     pub fire: Keyed,
     pub die: Keyed,
+    pub holds: BTreeMap<String, Hold>,
+}
+
+/// The clips of one hold ([`Clips::of`]).
+#[derive(Clone, Debug)]
+pub struct Moves {
+    pub idle: Keyed,
+    pub walk: Walk,
+    pub fire: Keyed,
+    pub die: Keyed,
+    pub loose_l: bool,
+    pub carry: Carry,
+    pub lie: Lie,
 }
 
 impl Clips {
+    /// The clips of a man with this hold.
+    ///
+    /// # Errors
+    /// A hold that is none.
+    pub fn of(&self, hold: &str) -> Result<Moves, String> {
+        let h = self
+            .holds
+            .get(hold)
+            .ok_or_else(|| format!("holds: no `{hold}`"))?;
+        Ok(Moves {
+            idle: h.idle.clone().unwrap_or_else(|| self.idle.clone()),
+            walk: h.walk.clone().unwrap_or_else(|| self.walk.clone()),
+            fire: h.fire.clone().unwrap_or_else(|| self.fire.clone()),
+            die: self.die.clone(),
+            loose_l: h.loose_l,
+            carry: h.carry.clone(),
+            lie: h.lie,
+        })
+    }
+
     /// Parse and check a file.
     ///
     /// # Errors
@@ -208,6 +284,9 @@ impl Clips {
             check_keyed(k, loops).map_err(|e| format!("{name}.{e}"))?;
         }
         check_walk(&c.walk).map_err(|e| format!("walk.{e}"))?;
+        for (name, h) in &c.holds {
+            check_hold(h).map_err(|e| format!("holds.{name}.{e}"))?;
+        }
         Ok(c)
     }
 
@@ -220,6 +299,9 @@ impl Clips {
             .unwrap_or_else(|e| panic!("assets/design/infantry_clips_v6.ron: {e}"))
     }
 
+}
+
+impl Moves {
     /// The frames of a clip of [`NAMES`]; it has one key more.
     pub fn frames(&self, clip: usize) -> i32 {
         [self.idle.ms, self.walk.ms, self.fire.ms, self.die.ms][clip] * FPS / 1000
@@ -232,14 +314,14 @@ impl Clips {
             0 => keyed(&self.idle, ms),
             // The last frame of the loop is the first one, not nearly.
             1 => walk(
-                &self.walk,
+                self,
                 s,
                 f64::from(frame % self.frames(1)) / f64::from(self.frames(1)),
             ),
             2 => keyed(&self.fire, ms),
             _ => keyed(&self.die, ms),
         };
-        solve(s, tip, &t)
+        solve(s, tip, &t, self)
     }
 
     /// The four clips as the writer wants them: a turn of every bone and the place of the root and the rifle, each in the
@@ -353,13 +435,39 @@ fn check_walk(w: &Walk) -> Result<(), String> {
         ("chest_twist", w.chest_twist, -1000, 1000),
         ("chest_yaw", w.chest_yaw, -1000, 1000),
         ("chest_roll", w.chest_roll, -1000, 1000),
-        ("rifle_bob_mm", w.rifle_bob_mm, 0, 200),
     ] {
         if !(lo..=hi).contains(&v) {
             return Err(format!("{name}: {v} must be {lo} to {hi}"));
         }
     }
-    for (name, v) in [("rifle", w.rifle), ("rifle_aim", w.rifle_aim)] {
+    Ok(())
+}
+
+fn check_hold(h: &Hold) -> Result<(), String> {
+    for (name, k, loops) in [("idle", &h.idle, true), ("fire", &h.fire, false)] {
+        if let Some(k) = k {
+            check_keyed(k, loops).map_err(|e| format!("{name}.{e}"))?;
+        }
+    }
+    if let Some(w) = &h.walk {
+        check_walk(w).map_err(|e| format!("walk.{e}"))?;
+    }
+    let c = &h.carry;
+    if !(0..=200).contains(&c.bob_mm) {
+        return Err(format!("carry.bob_mm: {} must be 0 to 200", c.bob_mm));
+    }
+    if !(-20_000..=20_000).contains(&h.lie.roll) {
+        return Err(format!("lie.roll: {} must be within 20000", h.lie.roll));
+    }
+    for (name, v) in [
+        ("carry.rifle", c.rifle),
+        ("carry.rifle_aim", c.rifle_aim),
+        ("carry.rifle_swing", c.rifle_swing),
+        ("carry.hand_l", c.hand_l),
+        ("carry.swing_l", c.swing_l),
+        ("lie.at", h.lie.at),
+        ("lie.aim", h.lie.aim),
+    ] {
         if v.iter().any(|v| !(-2000..=2000).contains(v)) {
             return Err(format!("{name}: {v:?} is over 2 m"));
         }
@@ -516,7 +624,8 @@ fn foot(w: &Walk, ankle: f64, u: f64) -> (f64, f64, f64) {
 }
 
 /// The jog at the phase `p`: the right foot lands at 0, the left half a cycle later.
-fn walk(w: &Walk, s: &Skeleton, p: f64) -> Targets {
+fn walk(m: &Moves, s: &Skeleton, p: f64) -> Targets {
+    let (w, c) = (&m.walk, &m.carry);
     let n = |v: i32| f64::from(v);
     let middle = n(w.stance) / 2000.0;
     // 1 in the middle of a step, when the weight is on the bent leg; 1 over the right foot; 1 with the right foot ahead.
@@ -542,8 +651,16 @@ fn walk(w: &Walk, s: &Skeleton, p: f64) -> Targets {
             -n(w.lean) - n(w.nod) * low,
         ],
         head_turn: [0.0, 0.0, -n(w.head_lean)],
-        rifle: plus(w.rifle.map(f64::from), [0.0, -n(w.rifle_bob_mm) * low, 0.0]),
-        rifle_aim: w.rifle_aim.map(f64::from),
+        // What he carries in the right hand goes with the left foot, a loose left hand with the right one.
+        rifle: plus(
+            plus(c.rifle.map(f64::from), [0.0, -n(c.bob_mm) * low, 0.0]),
+            by(c.rifle_swing.map(f64::from), -ahead),
+        ),
+        rifle_aim: c.rifle_aim.map(f64::from),
+        swing_l: plus(
+            c.hand_l.map(f64::from),
+            by(c.swing_l.map(f64::from), ahead),
+        ),
         foot_l,
         foot_l_turn,
         foot_r,
@@ -569,6 +686,11 @@ impl Solved {
             self.at[bone],
             turned(self.turn[bone], minus(p, s.point(bone))),
         )
+    }
+
+    /// A direction of the stance as this pose turns it on `bone`.
+    pub(super) fn turn_of(&self, bone: usize, v: V) -> V {
+        turned(self.turn[bone], v)
     }
 
     /// Place a limb: its top at `root` on a body turned by `body`, its end at `target`, the bend where the stance has it
@@ -605,13 +727,26 @@ impl Solved {
     }
 }
 
-fn solve(s: &Skeleton, tip: P, t: &Targets) -> Solved {
+fn still(s: &Skeleton) -> Solved {
     let n = BONES.len();
-    let mut o = Solved {
+    Solved {
         at: (0..n).map(|b| s.point(b)).collect(),
         turn: vec![STILL; n],
         miss: [0.0; 4],
-    };
+    }
+}
+
+/// The stance with one arm reaching for `hand` instead, the hand in line with the forearm.
+pub(super) fn reach(s: &Skeleton, limb: [usize; 3], hand: P, elbow: P) -> Solved {
+    let mut o = still(s);
+    let from = (s.point(limb[0]), STILL);
+    o.limb(s, limb, from, hand.map(f64::from), elbow.map(f64::from));
+    o.turn[limb[2]] = o.turn[limb[1]];
+    o
+}
+
+fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
+    let mut o = still(s);
     let [root, pelvis, chest, head, rifle] = ["root", "pelvis", "chest", "head", "rifle"].map(bone);
     o.at[root] = plus(s.point(root), t.pelvis);
     o.at[pelvis] = plus(s.point(pelvis), t.pelvis);
@@ -624,25 +759,36 @@ fn solve(s: &Skeleton, tip: P, t: &Targets) -> Solved {
     // The rifle goes with the chest, or lies where the pose says.
     let grip = s.point(rifle);
     let barrel = minus(tip.map(f64::from), grip);
+    let lie = |v: P| by(v.map(f64::from), t.dropped);
     let aim = times(
-        arc(barrel, plus(barrel, t.rifle_aim)),
-        about(unit(barrel), t.rifle_roll),
+        arc(
+            barrel,
+            plus(barrel, plus(t.rifle_aim, lie(m.lie.aim))),
+        ),
+        about(
+            unit(barrel),
+            t.rifle_roll + f64::from(m.lie.roll) * t.dropped,
+        ),
     );
-    let place = plus(grip, t.rifle);
-    o.at[rifle] = mix(o.carry(s, chest, place), place, t.dropped);
+    let [base, base_l, base_r] = s.base.map(|p| p.map(f64::from));
+    let ground = plus(plus(base, t.rifle), m.lie.at.map(f64::from));
+    o.at[rifle] = mix(o.carry(s, chest, plus(grip, t.rifle)), ground, t.dropped);
     o.turn[rifle] = between(times(o.turn[chest], aim), aim, t.dropped);
 
     let limbs = LIMBS.map(|l| l.map(bone));
-    for (i, hand, free, elbow) in [
-        (0, t.hand_l, t.free_l, t.elbow_l),
-        (1, t.hand_r, t.free_r, t.elbow_r),
+    for (i, down, free, elbow, loose, swing) in [
+        (0, plus(base_l, t.hand_l), t.free_l, t.elbow_l, m.loose_l, t.swing_l),
+        (1, plus(base_r, t.hand_r), t.free_r, t.elbow_r, false, [0.0; 3]),
     ] {
         let [top, mid, end] = limbs[i];
-        let held = o.carry(s, rifle, s.point(end));
-        let target = mix(held, plus(s.point(end), hand), free);
+        // A loose hand goes with the chest, one that holds with what it holds.
+        let on = if loose { chest } else { rifle };
+        let held = o.carry(s, on, plus(s.point(end), swing));
+        let target = mix(held, down, free);
         let from = (o.carry(s, chest, s.point(top)), o.turn[chest]);
         o.miss[i] = o.limb(s, limbs[i], from, target, elbow);
-        o.turn[end] = between(o.turn[rifle], o.turn[mid], free);
+        let own = if loose { 1.0 } else { free };
+        o.turn[end] = between(o.turn[rifle], o.turn[mid], own);
     }
     for (i, ankle, boot, knee) in [
         (2, t.foot_l, t.foot_l_turn, t.knee_l),

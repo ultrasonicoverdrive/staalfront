@@ -47,6 +47,8 @@ enum Clip {
 #[derive(Clone, Copy, PartialEq)]
 enum From {
     Side,
+    /// As on a build card, but whole and large: turned this many degrees from his front, 32 degrees down.
+    Card(f32),
     /// The game's camera on 1280 x 720 at this zoom, and how many times a pixel is enlarged.
     Game(f64, u32),
 }
@@ -61,8 +63,9 @@ const VIEWS: [(From, u8); 3] = [
 /// The window every view is drawn in; a moment is cut from the middle.
 const WINDOW: (u32, u32) = (1280, 720);
 
-/// The side of the picture of one moment, pixels.
+/// The side of the picture of one moment, pixels, and that of a man seen as on a card.
 const CELL: u32 = 200;
+const CARD: u32 = 480;
 
 const CLIPS: [(Clip, &str, &[f64]); 4] = [
     (
@@ -234,11 +237,26 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     let (last, alpha) = play(s, clip, after);
     let x = x_at(clip, s.step, last as f32 - 1.0 + alpha);
     let (size, scale) = (WINDOW, if let From::Game(_, n) = from { n } else { 1 });
-    let (vp, eye) = if from == From::Side {
+    let near = match from {
         // From his right side, a little from above, 80 pixels a metre.
-        let px = 80.0;
+        From::Side => Some((80.0, Vec3::new(0.0, 12.0, 60.0))),
+        From::Card(yaw) => {
+            let (y, p) = (yaw.to_radians(), 32.0_f32.to_radians());
+            Some((
+                225.0,
+                Vec3::new(p.cos() * y.cos(), p.sin(), p.cos() * y.sin()) * 60.0,
+            ))
+        }
+        From::Game(..) => None,
+    };
+    let cell = if matches!(from, From::Card(_)) {
+        CARD
+    } else {
+        CELL
+    };
+    let (vp, eye) = if let Some((px, way)) = near {
         let to = Vec3::new(x, 0.95, START.1);
-        let from = to + Vec3::new(0.0, 12.0, 60.0);
+        let from = to + way;
         let (hw, hh) = (size.0 as f32 / px / 2.0, size.1 as f32 / px / 2.0);
         let view = glam::camera::rh::view::look_at_mat4(from, to, Vec3::Y);
         let proj = glam::camera::rh::proj::directx::orthographic(-hw, hw, -hh, hh, 0.1, 200.0);
@@ -266,9 +284,11 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     s.renderer.set_view_proj(vp);
     s.renderer.upload_units(&s.inst);
     let mut img = s.renderer.render_to_image().expect("renders");
-    mark(&mut img, vp, x);
+    if !matches!(from, From::Card(_)) {
+        mark(&mut img, vp, x);
+    }
     // The middle of the picture, enlarged; from the game's camera the man stands on the middle, so a little higher.
-    let (w, h) = (CELL / scale, CELL / scale);
+    let (w, h) = (cell / scale, cell / scale);
     let (x0, y0) = (
         (size.0 - w) / 2,
         (size.1 - h) / 2 - if scale > 1 { h / 8 } else { 0 },
@@ -338,6 +358,68 @@ fn the_clips_of_both_riflemen_as_strips() {
                 .expect("save shot");
             }
         }
+    }
+}
+
+/// The roles of [`the_roles_large_and_moving`] (WP11.13b-1), the rifleman beside them.
+const ROLES: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
+
+/// Rows of pictures under each other.
+fn save(name: &str, rows: Vec<Rgba8>) {
+    let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("shot directory");
+    let (w, h) = (rows[0].width, rows.iter().map(|r| r.height).sum());
+    let px = rows.into_iter().flat_map(|r| r.pixels).collect();
+    image::write_png(&dir.join(format!("{name}.png")), &Rgba8::new(w, h, px)).expect("save shot");
+}
+
+/// Per faction the roles side by side, large, from the front and from behind; per role and faction the moments of every
+/// clip from the side, at zoom 0.12 and at zoom 0.30. `SF_ROLE_MOVES=0` leaves the moments out.
+#[test]
+#[ignore = "writes the pictures of docs/screenshots/wp11.13b-1, run by hand"]
+fn the_roles_large_and_moving() {
+    let mut s = scene();
+    let defs = UnitDefs::embedded();
+    let moves = std::env::var("SF_ROLE_MOVES").map_or(true, |v| v != "0");
+    for (faction, who) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+        let mut large = [Vec::new(), Vec::new()];
+        for role in ROLES {
+            let kind = defs.kind_of(role).unwrap();
+            let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+            s.kind = Kind(kind);
+            s.step = cells_to_metres(sim.speed_per_tick);
+            s.shape = s.roster.shape_for(s.kind, Some(faction)).unwrap();
+            for (row, yaw) in large.iter_mut().zip([-40.0, 140.0]) {
+                row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw)).0);
+            }
+            if !moves {
+                continue;
+            }
+            for (from, name) in [
+                (From::Side, "side"),
+                (From::Game(0.12, 2), "zoom_012"),
+                (From::Game(0.30, 4), "zoom_030"),
+            ] {
+                let rows = CLIPS
+                    .iter()
+                    .map(|(clip, _, times)| {
+                        let shots: Vec<Rgba8> = (0..8)
+                            .map(|i| times[i.min(times.len() - 1)])
+                            .map(|t| moment(&mut s, *clip, t, from).0)
+                            .collect();
+                        strip(&shots)
+                    })
+                    .collect();
+                save(&format!("{who}_{role}_{name}"), rows);
+            }
+        }
+        save(
+            &format!("{who}_large"),
+            large.iter().map(|r| strip(r)).collect(),
+        );
     }
 }
 

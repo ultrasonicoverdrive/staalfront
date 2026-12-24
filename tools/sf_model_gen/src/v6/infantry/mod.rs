@@ -7,6 +7,7 @@
 
 pub mod clips;
 pub mod config;
+mod marks;
 pub mod rig;
 
 use std::collections::BTreeMap;
@@ -147,6 +148,7 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
             ));
         }
         let d = unit(sum);
+        let up = kept[i].1.up.unwrap_or(up);
         let square: V = [0, 1, 2].map(|k| up[k] - d[k] * dot(up, d));
         if dot(square, square).sqrt() < UP_SQUARE {
             return Err(format!(
@@ -323,13 +325,12 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
     if part.smooth { m.lathed() } else { m }
 }
 
-/// Whether a figure wears a part.
-fn worn(p: &Part, f: &Figure) -> bool {
-    p.only.as_ref().is_none_or(|k| *k == f.kit)
-}
-
 /// The unpainted model of a figure.
+///
+/// # Panics
+/// For a figure whose role is none (refused when the file loads).
 pub fn model(c: &Config, f: &Figure) -> Model {
+    let c = &c.resolved(f).unwrap_or_else(|e| panic!("{e}"));
     let materials = c
         .materials
         .iter()
@@ -343,12 +344,12 @@ pub fn model(c: &Config, f: &Figure) -> Model {
             .iter()
             .map(|node| {
                 let mut m = Mesh::new();
-                for p in c.parts.iter().filter(|p| p.node == *node && worn(p, f)) {
+                for p in c.parts.iter().filter(|p| p.node == *node) {
                     m.add(loft(c, p, lod));
                 }
                 Node::part(node, [0, 0, 0], m)
             })
-            .chain([Node::empty("muzzle", c.muzzle_at())])
+            .chain(c.muzzle_at().map(|at| Node::empty("muzzle", at)))
             .collect()
     })
 }
@@ -389,16 +390,16 @@ pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
 type HungNodes = BTreeMap<String, Vec<[Influence; 3]>>;
 
 /// The bones of every corner of a figure: per level and node, per triangle of the node's mesh in the order [`model`]
-/// lofts them.
+/// lofts them. `c` is the resolved file of the figure.
 ///
 /// # Errors
 /// A corner no ring of its part has, naming the part.
-fn influences(c: &Config, f: &Figure) -> Result<Vec<HungNodes>, String> {
+fn influences(c: &Config) -> Result<Vec<HungNodes>, String> {
     Lod::ALL
         .iter()
         .map(|&lod| {
             let mut nodes = HungNodes::new();
-            for p in c.parts.iter().filter(|p| worn(p, f)) {
+            for p in &c.parts {
                 let named = |e: String| format!("parts.{} at level {}: {e}", p.name, lod.0);
                 let of = rig::corners(c, p, lod).map_err(named)?;
                 let hung = rig::hang(&of, &loft(c, p, lod)).map_err(named)?;
@@ -422,6 +423,7 @@ pub fn paint_static(c: &Config, f: &Figure) -> Vec<u8> {
 
 fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     let model = model(c, f);
+    let own = &c.resolved(f).expect("checked when the file loads");
     let cfg = c.paint_cfg();
     let mut pc = paint::Config::shipped();
     pc.side = c.paint.side;
@@ -444,8 +446,14 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
             .collect(),
     };
     let low = c.paint.low;
-    let shade = |_: usize, _: usize, p: P| {
-        low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000
+    let mats: Vec<Vec<u8>> = levels
+        .iter()
+        .map(|l| l.tris.iter().map(|t| t.mat.0).collect())
+        .collect();
+    let drawn = marks::Marks::new(own, cfg.seed);
+    let shade = |lod: usize, tri: usize, p: P| {
+        let low = low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000;
+        low * drawn.gain(mats[lod][tri], p) / 1000
     };
     let Baked {
         atlas,
@@ -470,8 +478,11 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     let Some(clips) = clips else {
         return out::glb_bytes_crease(&model.stem, &levels, &atlas, &png, crease);
     };
-    let skeleton = rig::skeleton(c);
-    let hung = influences(c, f).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
+    let skeleton = rig::skeleton(own);
+    let hung = influences(own).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
+    let moves = clips
+        .of(&c.roles[&f.role].hold)
+        .unwrap_or_else(|e| panic!("{}: {e}", f.stem));
     let skin = out::Skin {
         // `j_`: the mesh nodes have a `head` too.
         joints: rig::BONES
@@ -484,7 +495,7 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
             })
             .collect(),
         influence: &|lod, _, t| hung[lod][&levels[lod].nodes[t.node].name][t.local],
-        clips: clips.baked(&skeleton, c.muzzle_at()),
+        clips: moves.baked(&skeleton, own.tip()),
     };
     out::glb_bytes_skinned(&model.stem, &levels, &atlas, &png, crease, &skin)
 }

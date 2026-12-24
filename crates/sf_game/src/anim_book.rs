@@ -265,7 +265,10 @@ impl AnimBook {
             other => other.insert(Entry {
                 id: m.id,
                 motion: m,
-                pose: AnimPose::idle(clock, phase_fraction(m.id) * idle_seconds),
+                pose: AnimPose {
+                    tone: look.tone_of(m.id.index()),
+                    ..AnimPose::idle(clock, phase_fraction(m.id) * idle_seconds)
+                },
                 idle_ticks: u32::MAX,
                 seen: false,
             }),

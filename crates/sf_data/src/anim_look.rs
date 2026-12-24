@@ -46,6 +46,9 @@ pub struct AnimLook {
     /// Seconds a corpse holds its last frame, `0.0..=60.0`.
     pub die_hold_seconds: f32,
     pub trial: Trial,
+    /// How much lighter or darker the clothes and kit of a man are than painted, `-0.3..=0.3` each; a unit has one of
+    /// them for life ([`AnimLook::tone_of`]).
+    pub tones: [f32; 3],
 }
 
 impl AnimLook {
@@ -67,6 +70,9 @@ impl AnimLook {
         range("walk_rate_max", look.walk_rate_max, 1.0, 8.0)?;
         range("fire_hold_seconds", look.fire_hold_seconds, 0.0, 10.0)?;
         range("die_hold_seconds", look.die_hold_seconds, 0.0, 60.0)?;
+        for v in look.tones {
+            range("tones", v, -0.3, 0.3)?;
+        }
         if look.walk_hold_ticks > 40 {
             return Err(format!(
                 "walk_hold_ticks must be 0 to 40, not {}",
@@ -97,6 +103,11 @@ impl AnimLook {
             .get(model)
             .copied()
             .unwrap_or(self.stride_speed)
+    }
+
+    /// The tone of the unit in this slot: a fixed hash, so neighbours in a squad differ and nobody changes.
+    pub fn tone_of(&self, slot: u32) -> f32 {
+        self.tones[(slot.wrapping_mul(0x9e37_79b1) >> 16) as usize % self.tones.len()]
     }
 
     /// [`AnimLook::walk_rate`] for a model whose walk is planted at `stride` metres per second.

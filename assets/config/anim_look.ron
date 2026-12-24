@@ -21,6 +21,12 @@
         "dev_anim_v1/meridian_rifleman_anim.glb": 2.8,
         "set_v6/meridian_rifleman.glb": 2.8,
         "set_v6/veyran_rifleman.glb": 2.8,
+        "set_v6/meridian_rocket_trooper.glb": 2.8,
+        "set_v6/veyran_rocket_trooper.glb": 2.8,
+        "set_v6/meridian_engineer.glb": 2.8,
+        "set_v6/veyran_engineer.glb": 2.8,
+        "set_v6/meridian_scout.glb": 5.2,
+        "set_v6/veyran_scout.glb": 5.2,
     },
     walk_rate_min: 0.5,
     walk_rate_max: 2.0,
@@ -34,6 +40,9 @@
     // Seconds a destroyed unit holds the last frame of its `die` clip before it is taken away (a unit
     // that leaves a wreck has none of this: the wreck takes over at once).
     die_hold_seconds: 4.0,
+    // How much lighter or darker a man is than his painted image, but for the team colour, one of three by his id
+    // (WP11.13b-1), so a squad is not one man twelve times.
+    tones: (-0.12, 0.0, 0.11),
     // Dev look entry: `sf_game --anim-trial` draws the role `trial.role` with the skinned trial rig
     // `trial.model` (a file under assets/, in a pack of models.ron) instead of its set model, for every
     // faction. Off unless the flag is given; the shipped look of every role is not touched. WP11.7f-0: the

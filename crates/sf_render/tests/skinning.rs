@@ -49,7 +49,7 @@ fn at(clip: &sf_render::skin::BakedClip, pos: f32) -> AnimInstance {
         start: clip.start,
         frames: clip.frames,
         pos,
-        _pad: 0,
+        tone: 0.0,
     }
 }
 
