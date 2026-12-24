@@ -2066,7 +2066,15 @@ mod tests {
                 }),
             ] {
                 for live in [true, false] {
-                    let stats = || with_buttons(panel.clone(), live);
+                    // Off, of the units' only the two that need a weapon can be.
+                    let stats = || {
+                        let mut stats = with_buttons(panel.clone(), live);
+                        let bar = stats.commands.as_mut().unwrap();
+                        for item in bar.items.iter_mut().filter(|_| !bar.factory) {
+                            item.live |= !item.what.needs_weapon();
+                        }
+                        stats
+                    };
                     run(&mut hud, size, 1.0, UiInput::default(), stats());
                     let slot = hud.layout().unwrap().selection_slot.unwrap();
                     let look = match live {

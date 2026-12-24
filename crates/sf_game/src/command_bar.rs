@@ -71,6 +71,11 @@ impl CommandButton {
         })
     }
 
+    /// Whether it is off for units that have no weapon.
+    pub const fn needs_weapon(self) -> bool {
+        matches!(self, CommandButton::Attack | CommandButton::Fire)
+    }
+
     /// What the next click is aimed for; `None` for a button that acts at once.
     pub const fn aim(self) -> Option<Aim> {
         match self {
@@ -281,10 +286,7 @@ pub fn build(
     if any {
         return Some(CommandBar {
             items: CommandButton::UNITS
-                .map(|what| {
-                    let needs_weapon = matches!(what, CommandButton::Attack | CommandButton::Fire);
-                    item(what, armed || !needs_weapon, false)
-                })
+                .map(|what| item(what, armed || !what.needs_weapon(), false))
                 .to_vec(),
             factory: false,
         });
@@ -317,14 +319,17 @@ pub fn short_key(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-/// The lines of the tooltip: the name, the key that does the same, and why it is off or what is set.
+/// The lines of the tooltip: the name and the key that does the same, or, when it is off, why (its key does
+/// nothing then either); and what is set.
 pub fn tooltip_lines(item: &CommandItem, words: &CommandWords) -> Vec<String> {
     let word = item.what.word(words);
     let key = item.key.as_deref().unwrap_or(&words.no_key);
-    let mut lines = vec![word.name.clone(), word.key.replace("{key}", key)];
-    if !item.live && !word.off.is_empty() {
-        lines.push(word.off.clone());
-    } else if item.set {
+    let second = match item.live || word.off.is_empty() {
+        true => word.key.replace("{key}", key),
+        false => word.off.clone(),
+    };
+    let mut lines = vec![word.name.clone(), second];
+    if item.set {
         let set = &crate::hud_layout::shipped_look().words.factory.rally_set;
         lines.push(crate::production_view::sentence(set));
     }

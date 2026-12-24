@@ -6,7 +6,7 @@ use sf_data::hud_look::Commands as Sizes;
 use sf_ui::{Cut, Rect, Ui};
 
 use crate::command_bar::{CommandBar, CommandButton, CommandItem, short_key, tooltip_lines};
-use crate::hud_material::{measure, middle, shipped as material, stamp, write, write_flat};
+use crate::hud_material::{measure, middle, shipped as material, stamp, write_flat};
 use crate::sidebar_view::{button_look, draw_foot, shipped_look as sidebar_look};
 
 /// Where the buttons of a plate stand: rows of equal cells.
@@ -129,21 +129,21 @@ fn draw_button(
         x = if key_fits { aside } else { x };
     }
     let at = Rect::new(x.round(), (rect.y + top).round(), sign, sign);
-    // One that is off lies flat: no dark line under its sign and its texts.
+    // One that is off lies flat: no dark line under its sign.
     match item.live {
         true => stamp(ui, item.what.sign(), at, ink),
         false => ui.sign(item.what.sign(), at, ink),
     }
-    let put = if item.live { write } else { write_flat };
+    // The words stand on the button's own dark ground: written once.
     if let Some((name, size)) = label {
         let row = Rect::new(rect.x, at.bottom() + gap, rect.w, size.1);
         let x = rect.x + (rect.w - size.0) * 0.5;
-        put(ui, middle(row, x, size), name, label_px, ink);
+        write_flat(ui, middle(row, x, size), name, label_px, ink);
     }
     if let Some(key) = key.filter(|_| key_fits) {
         let ink = if item.live { m.ink.dim } else { m.ink.off };
         let row = Rect::new(key_x, rect.y + (inset * 0.5).round(), key_w, key_h);
-        put(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
+        write_flat(ui, middle(row, key_x, (key_w, key_h)), key, key_px, ink);
     }
     // The one bright line: the next click is for this button.
     if item.aiming {
@@ -162,12 +162,12 @@ pub fn tooltip(ui: &mut Ui, item: &CommandItem, button: Rect, plate: Rect, scale
         .into_iter()
         .zip([
             (look.tip_title_px, m.ink.bone),
-            (look.tip_text_px, m.ink.dim),
-            // A reason why it is off, or what is set.
+            // How the same is done, or why it is off; then what is set.
             (
                 look.tip_text_px,
                 if item.live { m.ink.dim } else { m.ink.rust },
             ),
+            (look.tip_text_px, m.ink.dim),
         ])
         .map(|(text, (size, ink))| {
             let (w, h) = measure(ui, &text, px(size));

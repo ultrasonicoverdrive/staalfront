@@ -177,7 +177,7 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 * **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`), and with an aim on it orders nothing (`a_press_on_the_plate_never_reaches_the_field`).
 * **Off** is a flat plate with a dark sign in the same place, without the dark line under it, and the tooltip says why. **The bright line** under a button, with the lit sign, says that the next click is for it and nothing else (`the_bright_line_is_the_waiting_button_alone`).
   That a rally point is set is said in words beside the status, and in the button's tooltip; the words give way before the picture does.
-* **The tooltip** has the name, how the same is done without the button (with the player's own key) and the reason when it is off. It stands over the plate and covers no button.
+* **The tooltip** has the name, how the same is done without the button (with the player's own key), or when it is off the reason, and that a rally point is set. It stands over the plate and covers no button.
 * **Where they stand.** Beside a group's cards and under one unit's words three by two, under a factory's queue four in a row; the unit on offer stands beside the factory's status then. Beside a group the cards get narrower, so
   that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the row with the unit on offer, then the buttons; the keys work as ever.
 * **Units with a factory**: the panel is the factory's with its queue, the buttons are the units' and stand right of the queue (`units_selected_with_a_factory_have_their_buttons`); the factory's keys work.
@@ -187,7 +187,7 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 ## The signs
 
 Signs are shapes in `sf_ui::signs`, on a grid of 24 units, drawn at the exact size into the atlas; there is no picture file. All of the HUD's are full shapes with cuts, as from a stamp, over a dark line one pixel lower
-(`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair by its cover, without colour, at 11, 14 and 24 pixels: a quarter of the ink of the two is not shared, or more. The tabs have the signs that the control groups use for the same things.
+(`hud_material::stamp`). `every_sign_is_a_shape_of_its_own` compares each pair by its cover, without colour, at 11, 14 and 24 pixels: a fifth of the ink of the two is not shared, or more (an eighth for the struck coins beside the coins). The tabs have the signs that the control groups use for the same things.
 
 ## The text readout
 
