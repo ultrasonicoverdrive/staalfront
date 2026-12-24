@@ -162,6 +162,19 @@ fn the_deck_ends_on_the_line_of_its_cells() {
     assert!(n > 10_000 && wrong * 200 <= n, "{wrong} of {n}");
 }
 
+/// Under the torn ends on land lies the ground of the cells beside, all over: no black hole where their narrow blend has ended.
+#[test]
+fn no_hole_shows_at_the_torn_ends() {
+    for (along_x, ends) in [(true, ROAD), (false, ROAD), (true, GRASS), (false, GRASS)] {
+        let img = shipped(&bridge(along_x, WATER, ends));
+        let dark = places(along_x)
+            .filter(|(_, t, a)| (10.6..12.0).contains(&t.abs()) && a.abs() < 3.0)
+            .filter(|(i, ..)| luma(px(&img, *i)) < 8.0)
+            .count();
+        assert!(dark == 0, "along x {along_x}, ends {ends}: {dark} black pixels");
+    }
+}
+
 /// The beam lies along water only: on a bridge over dry ground its width changes nothing. Over water it is a little
 /// lighter than the planks, no white line, with a dark line of shadow behind it.
 #[test]

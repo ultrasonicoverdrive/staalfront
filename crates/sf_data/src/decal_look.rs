@@ -391,7 +391,7 @@ mod tests {
                     max_gap_m: 6.0
                 },
                 mud: WornMud {
-                    cap: 0.54,
+                    cap: 0.52,
                     patch_m: 1.9,
                     from: 0.40,
                     soft: 0.15,
@@ -482,7 +482,7 @@ mod tests {
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
         for (from, to, key) in [
             ("cap: 0.42", "cap: 1.1", "wear.cap"),
-            ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
+            ("mud: (cap: 0.52", "mud: (cap: 0.41", "wear.mud.cap"),
             ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
             ("from: 0.40", "from: 1.1", "wear.mud.from"),
             ("soft: 0.15", "soft: 0.0", "wear.mud.soft"),

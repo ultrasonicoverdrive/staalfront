@@ -1407,7 +1407,7 @@ fn row_height(img: &Image, y: u32) -> u32 {
     (0..img.w).map(|x| u32::from(img.get(x, y)[3])).sum::<u32>() / img.w
 }
 
-/// The engine moves every next tile along the planks by whole joists and turns its rows about. That cuts no board, because the tile
+/// The engine moves every next tile along the planks by whole joists, begins it at another gap and turns its rows about. That cuts no board, because the tile
 /// begins and ends in a gap, and the nails of all rows stay in line: moved by a joist, the places of the nails are nail places again.
 #[test]
 fn a_tile_of_planks_may_be_moved_by_a_joist() {
@@ -1423,6 +1423,19 @@ fn a_tile_of_planks_may_be_moved_by_a_joist() {
         .filter(|&y| low[y] && !low[(y + 1) % low.len()])
         .count();
     assert_eq!(gaps, 14);
+    // The tile begins at one of four of these gaps.
+    let shader = include_str!("../../../assets/shaders/terrain.wgsl");
+    let starts = shader
+        .split_once("DECK_STARTS: vec4<f32> = vec4<f32>(")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .unwrap()
+        .0;
+    let starts: Vec<f32> = starts.split(',').map(|v| v.trim().parse().unwrap()).collect();
+    assert_eq!(starts.len(), 4);
+    for s in starts {
+        let y = (s * img.h as f32).round() as usize;
+        assert!(low[y] && low[(y + low.len() - 1) % low.len()], "no gap at {s}");
+    }
     // The dark, smooth heads of the nails stand at the joists, 500 mm and every 1000 mm on, and nowhere else.
     let nr = &deck().nr;
     let mut at_joist = [0u32; 2];

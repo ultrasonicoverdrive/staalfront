@@ -201,7 +201,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   is the painted look whatever these numbers say, and from two metres off the deck every pixel is what it is beside a painted one (`nothing_beside_the_deck_changes`).
   * **Its outline** is that of its cells, crisp and straight over water (`the_deck_ends_on_the_line_of_its_cells`); where it ends on land torn earth lies over it.
   * **The tile** (`sf_terrain_gen` `deck.rs`, `terrain_gen.ron` `deck`) begins and ends in a gap and has its joists at the same places in every row. So the engine moves every next
-    tile along the planks by whole joists and turns its order about, and no board is cut (`a_tile_of_planks_may_be_moved_by_a_joist`). Each plank has a tone by its place in
+    tile along the planks by whole joists, begins it at one of four gaps and turns its order about, and no board is cut (`a_tile_of_planks_may_be_moved_by_a_joist`). Each plank has a tone by its place in
     the world, and four metres of planks do not come back (`the_planks_do_not_repeat`).
   * **A beam** with posts lies along water only, a little lighter than the planks and no white line, with its shadow on them; the water beside the deck is
     dark (`the_beam_lies_along_water`). All of it is drawn flat: nothing stands in front of a unit.
@@ -286,7 +286,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.055 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
     (`ten_passes_of_a_tank_wear_the_ground_to_the_cap`).
   * **Mud only where use is heaviest**: everything stops at `cap` 0.42, under `wear_mud_start` 0.45, but for the block `wear.mud`: within 1.7 m of the walls,
-    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.54 (`only_the_heaviest_use_makes_mud`). It does so in torn patches
+    3.4 m of the dock of a refinery and on the way of its harvesters, and under their wheels, wear goes on to 0.52 (0.54 before the ruts of WP11.18c4 took it further from grass) (`only_the_heaviest_use_makes_mud`). It does so in torn patches
     of a noise, between dry spots on a turned grid of 3.4 m. These keep it off at least 4 of any 36 m2, so nowhere, also not at the dock, does a vehicle of 6 x 6 m stand wholly on mud
     from use (`no_vehicle_stands_wholly_on_mud_from_use`: every place of a map of 1024 m, as if trodden to the end). It is a picture: the simulation knows no mud. The mud of the map has its own limit (`no_patch_of_mud_is_large`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.

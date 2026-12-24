@@ -2,7 +2,7 @@
 //! in the tile, always on a joist. Open gaps, worn grain, damp blotches and two nails a joist.
 //!
 //! The rows of planks begin at the edge of the tile and the joists stand at the same places in every row, so the engine may
-//! move every next tile along the planks by whole joists and turn its rows about: no board is cut and the tile does not show
+//! move every next tile along the planks by whole joists, begin it at another gap and turn its rows about: no board is cut and the tile does not show
 //! as a grid. The alpha of `nr` says where the middle of the plank lies across the tile (0 to 1), so that the engine can give
 //! each plank a tone by its place in the world.
 //!

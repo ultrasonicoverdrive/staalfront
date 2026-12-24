@@ -1088,10 +1088,12 @@ fn deck_at(
     return out;
 }
 
-// The weights of the four cells without those of the deck: the ground runs on under its edge.
-fn without_deck(w: vec4<f32>, deck4: vec4<bool>) -> vec4<f32> {
-    let left = select(w, vec4<f32>(0.0), deck4);
-    return left / max(left.x + left.y + left.z + left.w, 1e-4);
+// The weights of the four cells without those of the deck: the ground runs on under its edge. The torn earth over its ends reaches
+// further in than the narrow blend `w` of the cells, so what lies there is told by the wide one, `b` (it was black without).
+fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>) -> vec4<f32> {
+    let wide = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4);
+    return left / max(left.x + left.y + left.z + left.w, 1e-7);
 }
 
 // Lays the deck over the ground `under` of the pixel. `fade` is how far its detail has gone with the distance.
@@ -1099,13 +1101,17 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
     let one = vec3<f32>(1.0);
     let layer = i32(params.deck_tile.y);
     // The rows of the tile, its planks, lie across the bridge: x is across it, y along it. Every next tile is moved over by
-    // whole joists and, by the same hash, the order of its planks is turned about, so that four metres do not repeat.
+    // whole joists and, by the same hash, begins at another of its gaps and has the order of its planks turned about, so that
+    // four metres do not repeat.
     let place = turned_uv(p, deck.along_x);
     let block = floor(place.y * params.splat_inv_tile);
     let lot = DECK_JOISTS * hash_cell(vec2<i32>(i32(block), 77));
     let about = fract(lot) >= 0.5;
     let order = select(1.0, -1.0, about);
-    var uv = vec2<f32>(place.x * params.splat_inv_tile + floor(lot) / DECK_JOISTS, order * place.y * params.splat_inv_tile);
+    let which = fract(lot * 2.0) * 4.0;
+    let first = select(select(DECK_STARTS.w, DECK_STARTS.z, which < 3.0),
+        select(DECK_STARTS.y, DECK_STARTS.x, which < 1.0), which < 2.0);
+    var uv = vec2<f32>(place.x * params.splat_inv_tile + floor(lot) / DECK_JOISTS, order * place.y * params.splat_inv_tile + first);
     var turned = deck.along_x;
     // The beam is the first plank of the tile, laid along the side.
     let beam = deck.side < params.deck_beam.w;
@@ -1135,7 +1141,8 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
     } else {
         slope.y = slope.y * order;
         // Every plank has a tone of its own by its place in the world, not in the tile: the alpha holds its middle.
-        let middle = (block + select(nr.a, 1.0 - nr.a, about)) / params.splat_inv_tile;
+        let from_first = fract(nr.a - first);
+        let middle = (block + select(from_first, 1.0 - from_first, about)) / params.splat_inv_tile;
         let tone = value_noise(vec2<f32>(middle * 2.3 + 11.0, place.x * 0.11 + 5.0)) - 0.5;
         c = c * (1.0 + params.deck_wear.x * tone);
         // The lanes run on from the road (sf_render::road_map).
@@ -1173,6 +1180,8 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
 }
 // The joists under one tile (tools/sf_terrain_gen/src/deck.rs).
 const DECK_JOISTS: f32 = 4.0;
+// Gaps between its planks at which a tile may begin, as shares of the tile (`a_tile_of_planks_may_be_moved_by_a_joist`).
+const DECK_STARTS: vec4<f32> = vec4<f32>(0.0, 0.2168, 0.4805, 0.7129);
 
 // The two sides of a shore (WP11.18c4). `liquid` is the share of water in the blend of the cells: 0.5 on the border, `px` the
 // metres under a pixel. Called only where water and land meet.
@@ -1266,7 +1275,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let b = fract(q);
         b4 = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
         if (by_deck) {
-            b4 = without_deck(b4, deck4);
+            b4 = without_deck(b4, b, deck4);
         }
     }
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
@@ -1305,7 +1314,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
         (1.0 - w.x) * w.y, w.x * w.y);
     if (by_deck) {
-        w4 = without_deck(w4, deck4);
+        w4 = without_deck(w4, fract(q), deck4);
     }
     // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
     var flat_weight = dot(w4, flat4);
