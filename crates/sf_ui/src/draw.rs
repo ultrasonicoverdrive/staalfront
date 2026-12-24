@@ -36,6 +36,8 @@ pub enum Texture {
     /// The radar map (WP11.17m-3): its picture in the atlas with the light of the beam over it; the vertex
     /// names the box that says where the beam stands ([`DrawList::radar`]).
     Radar,
+    /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
+    Sweep,
 }
 
 /// The beam of the radar map; a light without alpha is no beam.
@@ -61,6 +63,7 @@ impl Texture {
             Texture::Box => 2,
             Texture::Picture => 3,
             Texture::Radar => 4,
+            Texture::Sweep => 5,
         }
     }
 }
@@ -85,6 +88,7 @@ impl Vertex {
             2 => Texture::Box,
             3 => Texture::Picture,
             4 => Texture::Radar,
+            5 => Texture::Sweep,
             _ => Texture::Atlas,
         }
     }
@@ -241,6 +245,22 @@ impl DrawList {
             ..bytemuck::Zeroable::zeroed()
         });
         self.push(Texture::Radar, index, corners(rect), uv, beam.light);
+    }
+
+    /// A veil in the colour `veil` over the part of `rect` a hand has not passed yet, which turns from the
+    /// top clockwise and stands at `done` (0 to 1). `hand` is its light, `wide` pixels to a side of its edge.
+    pub fn sweep(&mut self, rect: Rect, done: f32, veil: Color, hand: Color, wide: f32) {
+        if rect.w <= 0.0 || rect.h <= 0.0 || done >= 1.0 {
+            return;
+        }
+        let index = self.boxes.len() as u32;
+        self.boxes.push(BoxParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            shape: [done.max(0.0), wide, 0.0, 0.0],
+            c_edge: [u32::from_le_bytes(hand.to_array()), 0, 0, 0],
+            ..bytemuck::Zeroable::zeroed()
+        });
+        self.push(Texture::Sweep, index, corners(rect), [0.0; 4], veil);
     }
 
     /// A solid rectangle (samples the white texel at `white`).

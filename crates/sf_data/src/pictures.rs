@@ -82,39 +82,108 @@ pub struct Badge {
     pub sign: (u8, u8, u8),
 }
 
-/// The ground a model stands on (WP11.17m-1). Colours sRGB, places in percent of the picture's height or
-/// width.
+/// The colours of a scene (WP11.17m-4), sRGB: each side has its own weather and its own earth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Ground {
-    /// At the top, over `to_pct` and lower, and at the lower edge.
-    pub haze: (u8, u8, u8),
+pub struct Air {
+    /// The sky at the top and at the horizon, and what the low sun adds round it.
+    pub top: (u8, u8, u8),
+    pub low: (u8, u8, u8),
+    pub glow: (u8, u8, u8),
+    /// The hills behind and before.
+    pub far: (u8, u8, u8),
+    pub near: (u8, u8, u8),
+    /// The ground at the horizon and at the lower edge.
     pub earth: (u8, u8, u8),
     pub foot: (u8, u8, u8),
-    /// The haze turns into earth between these heights.
-    pub from_pct: u8,
-    pub to_pct: u8,
-    /// The pool of light: its middle, its radii, and the brightness outside and in the middle.
+    /// The same two of the sea.
+    pub sea: (u8, u8, u8),
+    pub deep: (u8, u8, u8),
+    /// The colour of the light on the model: times this, per channel.
+    pub gain_pct: (u8, u8, u8),
+}
+
+/// A line of hills: its foot over the horizon and its height, percent of the picture's height, and how wide
+/// a hill is, pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hills {
+    pub over_pct: u8,
+    pub rise_pct: u8,
+    pub cell_px: u8,
+}
+
+/// What stands behind and under a model (WP11.17m-4). Places in percent of the picture's height or width.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub meridian: Air,
+    pub veyran: Air,
+    /// Where sky and ground meet, from the top.
+    pub horizon_pct: u8,
+    /// The low sun: its middle and its radii.
+    pub glow_at_pct: (u8, u8),
+    pub glow_radius_pct: (u8, u8),
+    /// Two layers of cloud: width and height of a spot in pixels, and how many grey levels it moves the sky.
+    pub clouds: ((u8, u8, u8), (u8, u8, u8)),
+    pub far: Hills,
+    pub near: Hills,
+    /// The trees on the near hills: the width of one and the most it stands over them, pixels.
+    pub trees_px: (u8, u8),
+    /// How much of the hills' feet the mist takes, percent.
+    pub mist_pct: u8,
+    /// Two layers of soft spots on the ground, lying in perspective: their size and the levels they move it.
+    pub grain: ((u8, u8), (u8, u8)),
+    /// The tracks in the ground: the levels they darken it.
+    pub tracks: u8,
+    /// The roles that lie on the sea, and the levels of its waves.
+    pub afloat: Vec<String>,
+    pub waves: u8,
+    /// The pool of light on the ground: its middle, its radii, and the brightness outside and in the middle.
     pub pool_at_pct: (u8, u8),
     pub pool_radius_pct: (u8, u8),
     pub pool_low_pct: u8,
     pub pool_high_pct: u8,
-    /// Two layers of soft spots: their size in pixels and how many grey levels they move the ground.
-    pub grain: ((u8, u8), (u8, u8)),
-    /// The grain fades in from this height down.
-    pub grain_from_pct: u8,
+    /// How much darker the corners are, percent.
+    pub vignette_pct: u8,
     pub seed: u32,
 }
 
-/// The shadow a model throws on the ground: its own outline.
+impl Scene {
+    /// The colours of `faction`'s scene.
+    pub fn air(&self, faction: Faction) -> &Air {
+        match faction {
+            Faction::Veyran => &self.veyran,
+            Faction::Meridian | Faction::Neutral => &self.meridian,
+        }
+    }
+}
+
+/// The shadow a model throws on the ground: its own outline, laid down away from the sun.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Thrown {
     /// The reach of one of the three passes that soften it, pixels.
     pub blur_px: u8,
-    pub right_px: u8,
-    pub down_px: u8,
+    /// The height of the shadow against the model's, percent.
+    pub flat_pct: u8,
+    /// How far its top leans to the right, percent of the model's height.
+    pub lean_pct: u8,
     pub alpha_pct: u8,
+    /// Right under the model's own lower line: how far down it is dark, pixels, and how dark. On the sea the
+    /// same line is foam.
+    pub contact_px: u8,
+    pub contact_pct: u8,
+}
+
+/// The cool light from behind that draws the model's edge (WP11.17m-4): a drawing of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackLight {
+    /// The way it travels, hundredths, as [`Recipe::sun_direction_pct`].
+    pub direction_pct: (i16, i16, i16),
+    /// Its linear strength per channel, percent.
+    pub color_pct: (u16, u16, u16),
 }
 
 /// The light of the finished picture.
@@ -124,8 +193,6 @@ pub struct Grade {
     /// The brightness of the model in the upper left corner and in the lower right one.
     pub key_pct: u8,
     pub key_far_pct: u8,
-    /// Times this, per channel.
-    pub gain_pct: (u8, u8, u8),
     /// How much of the local contrast is added.
     pub sharpen_pct: u8,
 }
@@ -146,6 +213,8 @@ pub struct Recipe {
     /// The preset's sun and sky times this, percent: the pictures sit on dark wells, so the model is
     /// lit brighter than on the field (an exposure, before the sRGB encode).
     pub exposure_pct: u16,
+    /// The light of sky and ground times this on top of it: less makes the shaded sides darker.
+    pub ambient_pct: u8,
     /// The camera's turn round the model, degrees from the model's front (+X) towards +Z.
     pub yaw_deg: i16,
     /// How far the camera looks down, degrees above the horizon (1..=89).
@@ -187,8 +256,10 @@ pub struct Recipe {
     pub rim: Rim,
     /// The ground shadow.
     pub shadow: GroundShadow,
-    /// The ground, the thrown shadow and the light of the finished picture.
-    pub ground: Ground,
+    /// The light from behind.
+    pub back_light: BackLight,
+    /// The scene, the thrown shadow and the light of the finished picture.
+    pub scene: Scene,
     pub thrown: Thrown,
     pub grade: Grade,
 }
@@ -269,23 +340,33 @@ impl Recipe {
         if r.raise_pct > 20 {
             return Err(format!("raise_pct {} is above 20", r.raise_pct));
         }
-        let g = &r.ground;
-        if g.from_pct >= g.to_pct || g.to_pct > 100 || g.grain_from_pct > 100 {
-            return Err(
-                "ground: from_pct under to_pct, both and grain_from_pct at most 100".into(),
-            );
+        let g = &r.scene;
+        if !(10..=80).contains(&g.horizon_pct) || g.mist_pct > 100 || g.vignette_pct > 100 {
+            return Err("scene: horizon_pct 10..=80, mist_pct and vignette_pct at most 100".into());
         }
-        if g.pool_radius_pct.0 == 0 || g.pool_radius_pct.1 == 0 {
-            return Err("ground.pool_radius_pct must be above 0".into());
+        let radii = [g.glow_radius_pct, g.pool_radius_pct];
+        if radii.iter().any(|r| r.0 == 0 || r.1 == 0) {
+            return Err("scene: glow_radius_pct and pool_radius_pct must be above 0".into());
         }
         if g.pool_low_pct > g.pool_high_pct {
-            return Err("ground: pool_low_pct at most pool_high_pct".into());
+            return Err("scene: pool_low_pct at most pool_high_pct".into());
         }
-        if g.grain.0.0 == 0 || g.grain.1.0 == 0 {
-            return Err("ground.grain: spots of at least 1 pixel".into());
+        let cells = [g.grain.0.0, g.grain.1.0, g.far.cell_px, g.near.cell_px];
+        let clouds = [g.clouds.0.0, g.clouds.0.1, g.clouds.1.0, g.clouds.1.1];
+        if cells.iter().chain(&clouds).any(|&c| c == 0) || g.trees_px.0 < 2 {
+            return Err("scene: spots and hills of at least 1 pixel, trees of 2".into());
         }
-        if !(1..=32).contains(&r.thrown.blur_px) || r.thrown.alpha_pct > 100 {
-            return Err("thrown: blur_px 1..=32, alpha_pct at most 100".into());
+        if !(1..=32).contains(&r.thrown.blur_px)
+            || r.thrown.alpha_pct > 100
+            || r.thrown.contact_pct > 100
+            || r.thrown.contact_px == 0
+            || !(1..=100).contains(&r.thrown.flat_pct)
+        {
+            return Err("thrown: blur_px 1..=32, flat_pct 1..=100, alpha_pct at most 100".into());
+        }
+        let (bx, by, bz) = r.back_light.direction_pct;
+        if [bx, by, bz].iter().any(|v| !(-100..=100).contains(v)) || (bx, by, bz) == (0, 0, 0) {
+            return Err("back_light.direction_pct: each part -100..=100, not all 0".into());
         }
         if r.grade.key_far_pct > r.grade.key_pct || r.grade.sharpen_pct > 200 {
             return Err("grade: key_far_pct at most key_pct, sharpen_pct at most 200".into());

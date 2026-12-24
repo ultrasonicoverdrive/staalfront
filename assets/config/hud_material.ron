@@ -176,11 +176,16 @@
     tile_chosen: (
         radius_px: 3,
         line_px: 2, line: (240, 207, 134, 255),
-        inset_px: 14, inset: (240, 207, 134, 110),
+        inset_px: 9, inset: (240, 207, 134, 90),
     ),
-    tile_busy: (
-        radius_px: 3,
-        paint: ((0, (12, 13, 9, 96)), (0, (12, 13, 9, 96)), (0, (12, 13, 9, 96)), (1000, (12, 13, 9, 96))),
+    // Over what is still to be built of a tile, a hand turning from the top; the light of the hand while it
+    // turns and while it stands still.
+    tile_sweep: (veil: (10, 11, 8, 122), hand: (255, 236, 190, 200), held: (248, 171, 134, 150), hand_px: 1),
+    // Behind the word on the structure that is chosen to be placed.
+    tile_place: (
+        radius_px: 2,
+        paint: ((0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (1000, (36, 28, 12, 240))),
+        line_px: 1, line: (240, 207, 134, 255),
     ),
     // The chip behind the count and the loop sign.
     chip: (

@@ -381,7 +381,8 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
         let rect = Rect::new(at.0, at.1, front.0, front.1);
         picture(ui, rect, tile.kind, &tile.name, d);
         if let Some(permille) = tile.permille {
-            ui.painted(rect.inset(line), &m.tile_busy, Cut::None);
+            m.tile_sweep
+                .draw(ui, rect.inset(line), permille, tile.waits);
             let px = d.text(d.deck.percent_px);
             let ink = if tile.waits { m.ink.rust } else { m.ink.figure };
             write_in(ui, rect, &format!("{}%", permille / 10), px, ink);

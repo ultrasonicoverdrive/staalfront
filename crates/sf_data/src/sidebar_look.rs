@@ -36,6 +36,8 @@ pub struct Words {
     pub low_power: String,
     /// Before the name of the structure an item waits for.
     pub needs: String,
+    /// On the structure that is chosen: the next click on the field places it.
+    pub place: String,
     /// What an empty tab says when nothing is missing, there is just nothing to build.
     pub nothing: String,
     /// The label of the repeat button (WP6.10).
@@ -200,6 +202,7 @@ mod tests {
                 stopped: "stopped".into(),
                 low_power: "low power".into(),
                 needs: "needs".into(),
+                place: "Place".into(),
                 nothing: "Nothing to build".into(),
                 repeat: "Loop".into(),
                 repeating: "loop".into(),

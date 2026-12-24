@@ -94,6 +94,27 @@ pub struct Fittings {
     pub centre: Fitting,
 }
 
+/// The veil over what is still to be built, and the hand at its edge (WP11.17m-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sweep {
+    pub veil: Color,
+    /// The light of the hand while it turns, and while it stands still.
+    pub hand: Color,
+    pub held: Color,
+    /// Half its width, logical pixels.
+    pub hand_px: u8,
+}
+
+impl Sweep {
+    /// Over `rect`, `permille` along; `held` = it does not advance.
+    pub fn draw(&self, ui: &mut Ui, rect: Rect, permille: u16, held: bool) {
+        let hand = if held { self.held } else { self.hand };
+        let wide = f32::from(self.hand_px) * ui.scale();
+        ui.sweep(rect, f32::from(permille) / 1000.0, self.veil, hand, wide);
+    }
+}
+
 /// The materials of the HUD, by what they are for.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,7 +148,10 @@ pub struct HudMaterial {
     pub tile_hover: BoxLook,
     pub tile_unpaid: BoxLook,
     pub tile_chosen: BoxLook,
-    pub tile_busy: BoxLook,
+    /// Over a tile that is being built.
+    pub tile_sweep: Sweep,
+    /// Behind the word on the chosen structure.
+    pub tile_place: BoxLook,
     pub chip: BoxLook,
     pub button: BoxLook,
     pub button_hover: BoxLook,
@@ -180,7 +204,7 @@ impl HudMaterial {
             ("tile_hover", &self.tile_hover),
             ("tile_unpaid", &self.tile_unpaid),
             ("tile_chosen", &self.tile_chosen),
-            ("tile_busy", &self.tile_busy),
+            ("tile_place", &self.tile_place),
             ("chip", &self.chip),
             ("button", &self.button),
             ("button_hover", &self.button_hover),
@@ -210,6 +234,9 @@ impl HudMaterial {
         m.grain.check()?;
         for (name, look) in m.boxes() {
             look.check(name)?;
+        }
+        if m.tile_sweep.hand_px > 8 || m.tile_sweep.veil.3 == 255 {
+            return Err("tile_sweep: hand_px at most 8, a veil that shows the picture".into());
         }
         if !(50..=100).contains(&m.frame_compact_pct) {
             return Err("frame_compact_pct must be 50 to 100".into());

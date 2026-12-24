@@ -339,6 +339,17 @@ impl Scene {
             model.items[4].low_power = true;
             model.waiting_words[4] = Some(self.look.words.low_power.clone());
             model.items[7].affordable = false;
+            // One that waits its turn, a locked one, a stopped one, and the structure chosen to be placed.
+            model.items[6].count = 2;
+            let needs = Waiting::Needs(model.items[0].kind);
+            for (i, why, words) in [
+                (3, needs, "needs power plant"),
+                (5, Waiting::Stopped, "stopped"),
+            ] {
+                model.items[i].waiting = Some(why);
+                model.waiting_words[i] = Some(words.to_owned());
+            }
+            model.chosen = Some(model.items[8].kind);
         }
         if state == State::LongTab {
             let (items, words) = (model.items.clone(), model.waiting_words.clone());
@@ -687,6 +698,11 @@ fn the_hud_wears_the_colour_of_each_side() {
     win.wear(scene, Faction::Meridian);
     win.shoot(scene, State::FullQueue, "steel_meridian");
     win.shoot(scene, State::Units, "steel_meridian_group");
+    if saving() {
+        win.wear(scene, Faction::Veyran);
+        win.shoot(scene, State::FullQueue, "steel_veyran");
+        win.shoot(scene, State::Units, "steel_veyran_group");
+    }
 }
 
 /// WP11.17m-2: the marks of a selection over the match: men on ore, on dry earth and on grass, a tank and
