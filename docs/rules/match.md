@@ -138,7 +138,7 @@ in the example's doc comment; `the_committed_map_is_what_the_generator_draws` dr
 Played with `sf_game --match m2_ai` (human Meridian in the north-west on (12, 10) against the `normal` AI in
 the south-east on (96, 98), 4000 credits each as in `m1_ai`) and measured with
 `sf_headless tournament assets/matches/m2_duel.ron` (both seats `normal`). No unit, weapon, building or profile
-number differs from `m1`; the start menu has no map choice yet (WP15.1b).
+number differs from `m1`; the player chooses it in the menu (`menus.md`, "The map choice").
 
 **Character.** A river eight cells wide (x 52..59) cuts the whole height of the map in two; nothing on foot or on
 wheels crosses it except on two bridges (a three-cell road, y 28..30 in the north and y 81..83 in the south, bridge
@@ -223,7 +223,7 @@ checksums equal on Linux and Windows"; the shared scenario list is being changed
 not touched here. What the tests pin is determinism on one machine (the same checksum twice); equality of the
 checksum between Linux and Windows for `m2` is not checked yet.
 
-**Not done.** No map choice in the menu (WP15.1b); no minimap or screenshot of play, only the overview of the
+**Not done.** No minimap or screenshot of play, only the overview of the
 terrain (`docs/screenshots/wp15.1a/m2_overview_t00000.png`, `crates/sf_game/tests/map_m2_screenshot.rs`, tick 0, no
 unit drawn); the AI on `m2` is the AI of `m1` with nothing tuned.
 
