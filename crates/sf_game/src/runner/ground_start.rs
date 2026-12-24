@@ -6,6 +6,9 @@
 //! game that is started before that waits, unstepped, behind the loading screen. Everything that is measured or pictured
 //! (`--shots`, `--bench`, `--gpu-times`, any start without a menu) does all of it at once and waits for both pipelines first.
 
+use std::thread::JoinHandle;
+
+use super::boot::{Sound, joined};
 use super::*;
 use crate::menu::Screen;
 use sf_render::{GroundState, trace_start};
@@ -53,6 +56,10 @@ pub(super) struct Start {
     pub(super) error: Option<String>,
     /// Which first frames the trace has told: the menu, the scene behind it, the match.
     told: [bool; 3],
+    /// The ground, being made on its thread ([`Step::Ground`]).
+    pub(super) ground: Option<JoinHandle<sf_render::MadeGround>>,
+    /// The sound, being opened on its thread.
+    pub(super) sound: Option<JoinHandle<Sound>>,
 }
 
 impl Start {
@@ -61,6 +68,8 @@ impl Start {
             step: Step::Done,
             error: None,
             told: [false; 3],
+            ground: None,
+            sound: None,
         }
     }
 
@@ -75,6 +84,8 @@ impl Start {
         let under_way = self.step < Step::Pipelines;
         if under_way {
             self.step = self.step.min(Step::Ground);
+            // Of the scene that was left.
+            self.ground = None;
         }
         under_way
     }
@@ -99,16 +110,26 @@ impl Start {
 }
 
 /// Whether the start goes on behind the menu, instead of all at once before the first frame.
-pub(super) fn behind_the_menu(options: &Options, menu_open: bool) -> bool {
+pub(crate) fn behind_the_menu(options: &Options, menu_open: bool) -> bool {
     let counted = options.shots.is_some() || options.bench.is_some() || options.gpu_times;
     !counted && (menu_open || options.loading_screen)
+}
+
+/// Whether the menus belong to the scene of `options` (WP11.5a): to those a player plays.
+pub(super) fn has_menus(options: &Options) -> bool {
+    matches!(options.scene, Scene::Sandbox | Scene::Match) && options.bench.is_none()
+}
+
+/// Whether the game of `options` opens on its start menu.
+pub(crate) fn opens_on_menu(options: &Options) -> bool {
+    has_menus(options) && options.menu
 }
 
 impl Runner {
     /// Everything the start still has to do, now, and both pipelines of the ground.
     pub(super) fn start_at_once(&mut self, root: &std::path::Path) -> Result<(), String> {
         while self.start.step < Step::Pipelines {
-            self.start_step(root);
+            self.start_step(root, true);
         }
         if let Some(renderer) = &mut self.renderer {
             renderer.finish_ground_pipelines()?;
@@ -119,11 +140,20 @@ impl Runner {
 
     /// After a frame: the next step of the start, or a look whether the ground is there.
     pub(super) fn go_on_starting(&mut self, root: &std::path::Path) {
+        self.take_sound(false);
         if self.start.step < Step::Pipelines {
-            self.start_step(root);
+            self.start_step(root, false);
         } else if !self.start.ready() && self.start.error.is_none() {
             self.look_at_ground();
             self.ground_was_seen();
+        }
+    }
+
+    /// Takes the sound from its thread when it is there; with `wait` it stays until it is.
+    pub(super) fn take_sound(&mut self, wait: bool) {
+        let sound = self.start.sound.take_if(|s| wait || s.is_finished());
+        if let Some(sound) = sound {
+            self.use_sound(joined(sound));
         }
     }
 

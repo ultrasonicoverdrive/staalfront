@@ -232,6 +232,19 @@ fn ui_input(ctx: &Context) -> UiInput {
     out
 }
 
+/// Makes the GPU side of a [`Hud`] for `renderer`, on any thread: the driver compiles its shader for a second, so the
+/// start does it beside the rest (WP11.11t).
+pub fn ui_renderer(renderer: &Renderer) -> impl FnOnce() -> UiRenderer + Send + use<> {
+    let (device, format) = (renderer.gpu().device.clone(), renderer.color_format());
+    move || {
+        let lap = sf_render::StartLap::new("UI pipeline");
+        let ui = UiRenderer::new(&device, format);
+        drop(lap);
+        sf_render::trace_start("the UI pipeline is made");
+        ui
+    }
+}
+
 impl Hud {
     pub fn new(assets: &Path) -> Self {
         let base_config = load_config(assets);
@@ -395,11 +408,12 @@ impl Hud {
 
     /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
-        let gpu = &renderer.gpu();
-        let lap = sf_render::StartLap::new("UI pipeline");
-        self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
-        drop(lap);
-        sf_render::trace_start("the UI pipeline is made");
+        self.attach_ui(ui_renderer(renderer)(), map);
+    }
+
+    /// [`Hud::attach`] with the GPU side made before.
+    pub fn attach_ui(&mut self, ui: UiRenderer, map: &Map) {
+        self.gpu = Some(ui);
         let _lap = sf_render::StartLap::new("minimap picture");
         self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }

@@ -318,22 +318,8 @@ pub struct Renderer {
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
     /// What draws the ground, made on threads of their own and kept from map to map (WP11.11t).
     terrain_pipelines: crate::terrain_pipelines::TerrainPipelines,
-    /// Photo tiles for the next `set_terrain` (WP11.10-0, a dev switch); `None` = the generated look.
-    terrain_photo: Option<crate::terrain_photo::PhotoSet>,
-    /// Grass-family splat tiles for the next `set_terrain` (WP11.11j1); `None` = off (test default).
-    terrain_splat: Option<crate::terrain_splat::SplatSet>,
-    /// Optional override for `TerrainLooks::splat()` (GPU tests).
-    terrain_splat_look: Option<crate::terrain_look::SplatLook>,
-    /// Optional override for how the ore ground is laid (GPU tests).
-    terrain_ore_ground: Option<crate::terrain_look::GroundLay>,
-    /// Optional other looks of the terrain (GPU tests).
-    terrain_looks: Option<crate::terrain_look::TerrainLooks>,
-    /// Optional override for j0's weight mask (GPU tests).
-    terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
-    /// Grass tuft atlas for the next `set_terrain` (WP11.11j2); `None` = off (test default).
-    terrain_tufts: Option<crate::tufts::TuftSet>,
-    /// Optional override for `TerrainLooks::tufts()` (GPU tests).
-    terrain_tuft_look: Option<crate::terrain_look::TuftLook>,
+    /// What the next `set_terrain` makes the ground from; by default no tiles and no tufts.
+    ground_sources: crate::GroundSources,
     /// Where no tuft is drawn (structures), kept over a new terrain.
     tuft_blockers: Vec<crate::tufts::TuftBlocker>,
     /// The tufts of the terrain in force; `None` without a set, without the splat, or with no tuft.
@@ -1030,14 +1016,7 @@ impl Renderer {
             globals_layout: bind_group_layout,
             terrain: None,
             terrain_pipelines,
-            terrain_photo: None,
-            terrain_splat: None,
-            terrain_splat_look: None,
-            terrain_ore_ground: None,
-            terrain_looks: None,
-            terrain_splat_weights: None,
-            terrain_tufts: None,
-            terrain_tuft_look: None,
+            ground_sources: crate::GroundSources::default(),
             tuft_blockers: Vec::new(),
             tufts: None,
             meshes,
@@ -2867,32 +2846,32 @@ impl Renderer {
     /// Photo tiles for the terrain that the next [`Renderer::set_terrain`] builds (WP11.10-0, behind a
     /// dev switch); `None` draws the generated look, as before.
     pub fn set_terrain_photo(&mut self, photo: Option<crate::terrain_photo::PhotoSet>) {
-        self.terrain_photo = photo;
+        self.ground_sources.photo = photo;
     }
 
     /// Grass-family splat tiles for the terrain that the next [`Renderer::set_terrain`] builds
     /// (WP11.11j1); `None` disables splatting and leaves existing GPU tests bit-identical.
     /// If photo tiles are also active, photo mode wins (`splat_on = 0`).
     pub fn set_terrain_splat(&mut self, splat: Option<crate::terrain_splat::SplatSet>) {
-        self.terrain_splat = splat;
+        self.ground_sources.splat = splat;
     }
 
     /// Override `terrain_look.ron`'s `splat` settings for the next [`Renderer::set_terrain`] (tests).
     #[doc(hidden)]
     pub fn set_terrain_splat_look(&mut self, look: Option<crate::terrain_look::SplatLook>) {
-        self.terrain_splat_look = look;
+        self.ground_sources.splat_look = look;
     }
 
     /// Other looks than `terrain_look.ron` for the next [`Renderer::set_terrain`] (tests).
     #[doc(hidden)]
     pub fn set_terrain_looks(&mut self, looks: Option<crate::terrain_look::TerrainLooks>) {
-        self.terrain_looks = looks;
+        self.ground_sources.looks = looks;
     }
 
     /// Override how the ore ground of the next [`Renderer::set_terrain`] is laid (tests).
     #[doc(hidden)]
     pub fn set_terrain_ore_ground(&mut self, ground: Option<crate::terrain_look::GroundLay>) {
-        self.terrain_ore_ground = ground;
+        self.ground_sources.ore_ground = ground;
     }
 
     /// Override j0's generated weight mask for the next [`Renderer::set_terrain`] (tests).
@@ -2901,20 +2880,20 @@ impl Renderer {
         &mut self,
         mask: Option<sf_data::terrain_weights::WeightMask>,
     ) {
-        self.terrain_splat_weights = mask;
+        self.ground_sources.splat_weights = mask;
     }
 
     /// The grass tuft atlas for the terrain that the next [`Renderer::set_terrain`] builds (WP11.11j2);
     /// `None`, the default, draws no tufts. They need the splat's weight mask: without an active splat
     /// ([`Renderer::set_terrain_splat`]) there are none either.
     pub fn set_terrain_tufts(&mut self, tufts: Option<crate::tufts::TuftSet>) {
-        self.terrain_tufts = tufts;
+        self.ground_sources.tufts = tufts;
     }
 
     /// Override `terrain_look.ron`'s `tufts` settings for the next [`Renderer::set_terrain`] (tests).
     #[doc(hidden)]
     pub fn set_terrain_tuft_look(&mut self, look: Option<crate::terrain_look::TuftLook>) {
-        self.terrain_tuft_look = look;
+        self.ground_sources.tuft_look = look;
     }
 
     /// Draw no tuft whose root stands in one of these rectangles (the structures the player sees). The
@@ -2938,38 +2917,6 @@ impl Renderer {
     /// Tufts on the map in force, hidden ones included; 0 without tufts.
     pub fn terrain_tuft_count(&self) -> usize {
         self.tufts.as_ref().map_or(0, |t| t.count())
-    }
-
-    /// Scatter and upload the tufts of the terrain just built.
-    fn build_tufts(
-        &mut self,
-        map: &sf_data::map::Map,
-        types: &sf_data::terrain::TerrainTypes,
-        looks: &crate::terrain_look::TerrainLooks,
-    ) {
-        self.tufts = None;
-        let look = self.terrain_tuft_look.as_ref().or_else(|| looks.tufts());
-        let splat = self.terrain_splat_look.as_ref().or_else(|| looks.splat());
-        let mask = self.terrain.as_ref().and_then(|t| t.weights.as_ref());
-        let (Some(set), Some(look), Some(splat), Some(mask)) =
-            (&self.terrain_tufts, look, splat, mask)
-        else {
-            return;
-        };
-        let mut field =
-            crate::tufts::TuftField::scatter(map, types, &splat.family, mask, look, set);
-        if field.instances().is_empty() {
-            return;
-        }
-        field.set_blockers(&self.tuft_blockers);
-        self.tufts = Some(crate::tufts_gpu::TuftsGpu::new(
-            &self.gpu.device,
-            &self.gpu.queue,
-            field,
-            look,
-            set,
-        ));
-        self.rebuild_tuft_pipeline();
     }
 
     /// Make the tuft pipeline again (a new terrain, a new sample count, alpha to coverage switched).
@@ -3025,41 +2972,42 @@ impl Renderer {
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
         let _lap = crate::gpu::Lap::new("set_terrain_with");
-        // The map was checked against the shipped table when it was loaded
-        // (an unknown id is refused there), and a test checks the shipped
-        // looks against the same table.
-        let types = sf_data::terrain::TerrainTypes::embedded();
-        let looks = self.terrain_looks.clone();
-        let looks = looks.unwrap_or_else(crate::terrain_look::TerrainLooks::embedded);
-        debug_assert!(looks.check_names(&types).is_ok());
-        self.terrain = Some(crate::terrain_gpu::build(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &self.terrain_pipelines.layout,
-            &crate::terrain_gpu::TerrainSource {
-                map,
-                types: &types,
-                looks: &looks,
-                photo: self.terrain_photo.as_ref(),
-                splat: self.terrain_splat.as_ref(),
-                splat_look: self.terrain_splat_look.as_ref(),
-                ore_ground: self.terrain_ore_ground,
-                splat_weights: self.terrain_splat_weights.as_ref(),
-            },
-            config,
-        ));
+        let mut job = self.ground_job();
+        // Moved and not copied: it comes back with the ground.
+        job.sources = std::mem::take(&mut self.ground_sources);
+        let made = job.make(map, config);
+        self.take_ground(made);
+    }
+
+    /// What makes the ground of a map on another thread, from what the renderer was given so far; the result goes into
+    /// [`Renderer::take_ground`] (WP11.11t).
+    pub fn ground_job(&self) -> crate::GroundJob {
+        crate::GroundJob {
+            device: self.gpu.device.clone(),
+            queue: self.gpu.queue.clone(),
+            layout: self.terrain_pipelines.layout.clone(),
+            blockers: self.tuft_blockers.clone(),
+            sources: self.ground_sources.clone(),
+        }
+    }
+
+    /// Draws `made` from now on, and makes what depends on the ground again: its pipelines, the decals', the tufts', the
+    /// haze and the occlusion.
+    pub fn take_ground(&mut self, made: crate::MadeGround) {
+        let _lap = crate::gpu::Lap::new("take_ground");
+        self.ground_sources = made.sources;
+        self.terrain = Some(made.terrain);
         if let Some(t) = &mut self.terrain {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
         self.make_ground_pipelines();
-        self.ground_range = ground_range(map);
-        self.lowest_ground = lowest_ground(map);
+        self.ground_range = made.range;
+        self.lowest_ground = made.lowest;
         self.rebuild_decal_pipeline();
-        let lap = crate::gpu::Lap::new("build_tufts");
-        self.build_tufts(map, &types, &looks);
-        drop(lap);
+        self.tufts = made.tufts;
+        self.rebuild_tuft_pipeline();
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
-        self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
+        self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, made.size_in_cells);
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
@@ -3083,7 +3031,7 @@ impl Renderer {
         };
         let key = crate::terrain_pipelines::Key {
             samples,
-            photo: self.terrain_photo.is_some(),
+            photo: self.ground_sources.photo.is_some(),
         };
         self.terrain_pipelines
             .start(&self.gpu.device, key, true, gates);
@@ -4529,14 +4477,14 @@ fn globals_bind_group(
 }
 
 /// The height of the lowest vertex of `map`, metres. No triangle of any level of detail lies under it.
-fn lowest_ground(map: &sf_data::map::Map) -> f32 {
+pub(crate) fn lowest_ground(map: &sf_data::map::Map) -> f32 {
     let raw = map.heights().iter().min().copied().unwrap_or(0);
     f32::from(raw) / 65535.0 * map.height_scale()
 }
 
 /// The lowest and highest ground of a map in metres (every second vertex), for fitting the sun's
 /// shadow map (WP11.11c).
-fn ground_range(map: &sf_data::map::Map) -> (f32, f32) {
+pub(crate) fn ground_range(map: &sf_data::map::Map) -> (f32, f32) {
     let (mut lo, mut hi) = (f64::MAX, f64::MIN);
     for z in (0..=map.height()).step_by(2) {
         for x in (0..=map.width()).step_by(2) {

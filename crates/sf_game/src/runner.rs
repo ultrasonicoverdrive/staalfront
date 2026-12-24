@@ -20,12 +20,13 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 mod anim_tests;
+pub(crate) mod boot;
 mod campaign;
 #[cfg(test)]
 mod campaign_tests;
 #[cfg(test)]
 mod command_tests;
-mod ground_start;
+pub(crate) mod ground_start;
 #[cfg(test)]
 mod ground_start_tests;
 #[cfg(test)]
@@ -87,7 +88,7 @@ use crate::construction_view;
 use crate::cursor::{self, CursorArt, CursorKind, Hover, Modifiers};
 use crate::debug_ui::{DebugUi, HoveredUnit, PanelData, SimPanel, UnitDisplay, UnitView};
 use crate::fx::{DrawnAnchors, FxFrame, FxPlayer};
-use crate::fx_sound::{FxSound, apply_mix, play_test_sound, start_audio_with};
+use crate::fx_sound::{FxSound, apply_mix, play_test_sound};
 use crate::hitch::{HitchLog, Lap, SimTotals};
 use crate::hud::{Hud, HudStats};
 use crate::looks::Looks;
@@ -890,12 +891,11 @@ impl Runner {
         lap("cursors", loading);
         // The menus (WP11.5a) belong to the scenes a player plays. The start menu stands over the
         // scene it was started with, which is held until a choice is made.
-        let menus =
-            matches!(options.scene, Scene::Sandbox | Scene::Match) && options.bench.is_none();
+        let menus = ground_start::has_menus(&options);
         let shipped = sf_engine::Bindings::load(&assets_root.join("config/input.ron"))
             .unwrap_or_else(|_| sf_engine::Bindings::builtin());
         let mut menu = Menu::new(Settings::default(), shipped);
-        if menus && options.menu {
+        if ground_start::opens_on_menu(&options) {
             menu.open_start();
         }
         let pending_menu = options.open_menu.filter(|p| menus && *p != Preset::Start);
@@ -1599,18 +1599,25 @@ impl Runner {
         })
     }
 
-    /// `--terrain-photo` (WP11.10-0, dev switch): hands the renderer the photo tiles of
-    /// `config/terrain_photo.ron` before the terrain is built, and keeps what it handed in
-    /// `self.terrain_photo`. Without the flag nothing is handed; a set that fails to load is reported
-    /// and the generated look stays.
-    fn apply_terrain_photo(&mut self, renderer: &mut sf_render::renderer::Renderer) {
-        self.decide_terrain_photo();
-        renderer.set_terrain_photo(self.terrain_photo.clone());
-        renderer.set_terrain_splat(self.terrain_splat.clone());
-        renderer.set_terrain_tufts(self.terrain_tufts.clone());
+    /// Starts making the ground of the map on a thread (WP11.11t), from the photo tiles, the splat and the tufts the options
+    /// ask for ([`terrain_sets`]). A set that fails to load is reported there and the generated look stays.
+    fn ground_job(
+        &self,
+        renderer: &sf_render::renderer::Renderer,
+    ) -> std::thread::JoinHandle<sf_render::MadeGround> {
+        let mut job = renderer.ground_job();
+        let (map, options) = (self.map.clone(), self.options.clone());
+        boot::job("sf_game ground", move || {
+            let began = Instant::now();
+            let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+            let s = &mut job.sources;
+            (s.photo, s.splat, s.tufts) = terrain_sets(&options, &root);
+            lap("the tiles of the ground read", began);
+            job.make(&map, &sf_render::TerrainConfig::embedded())
+        })
     }
 
-    /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
+    /// Decides which tiles the ground of this scene is made from, and reads them.
     fn decide_terrain_photo(&mut self) {
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         (self.terrain_photo, self.terrain_splat, self.terrain_tufts) =
@@ -1620,12 +1627,13 @@ impl Runner {
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
     /// `on_start` takes for the first one).
     fn attach_scene(&mut self) {
-        // Decided before the renderer is looked at, so a scene without one (the runner tests) still
-        // records what it would hand over.
-        self.decide_terrain_photo();
+        // The steps of the start make its ground.
         if self.start.takes_new_scene() {
             return;
         }
+        // Decided before the renderer is looked at, so a scene without one (the runner tests) still
+        // records what it would hand over.
+        self.decide_terrain_photo();
         let Some(mut renderer) = self.renderer.take() else {
             return;
         };
@@ -4263,120 +4271,7 @@ impl Runner {
 
 impl App for Runner {
     fn on_start(&mut self, ctx: &mut Context) {
-        let now = Instant::now();
-        sf_render::trace_start("the window is open");
-        self.started = Some(now);
-        self.report_at = now + Duration::from_secs(1);
-        let s = ctx.size();
-        let screen = ctx.screen_report();
-        println!(
-            "window {}x{} px ({}{}), scale factor {}, assets {}",
-            s.width,
-            s.height,
-            screen.mode,
-            screen
-                .note
-                .as_ref()
-                .map_or(String::new(), |n| format!(", {n}")),
-            ctx.scale_factor(),
-            ctx.assets().root().display()
-        );
-        let began = Instant::now();
-        let mut audio = AudioSystem::new(ctx.assets().root());
-        // audio.ron (`--ra-audio` wins over its ra_audio): original audio, spatial numbers, volume, the
-        // fight-sound rules. Tested in fx_sound.rs (`start_audio_follows_the_file_on_disk`).
-        // The player's saved volumes and Red Alert setting are applied the same way (WP11.5b); the menu
-        // gets the numbers of the file to show where the player has chosen nothing.
-        let (fx_sound, warning, base) = start_audio_with(
-            ctx.assets().root(),
-            self.options.ra_audio.clone(),
-            &self.menu.settings().sound,
-            &mut audio,
-        );
-        self.menu
-            .set_sound_base(base, self.options.ra_audio.clone());
-        if let Some(w) = warning {
-            eprintln!("sf_audio: {w}");
-        }
-        self.unit_voices = UnitVoices::new(fx_sound.voice_config());
-        self.new_announcer(fx_sound.announce_config());
-        self.fx_sound = fx_sound;
-        audio.set_music_trace(true);
-        lap("sound: device, bank and rules", began);
-        println!(
-            "audio: {}",
-            if audio.is_silent() {
-                "silent (no device)"
-            } else {
-                "device open"
-            }
-        );
-        self.audio = Some(audio);
-        // The player's keys over input.ron, the UI scale and the colours (WP11.5a). The window mode,
-        // the frame cap and the present mode were decided before the window was made
-        // (`settings::startup`).
-        self.reload_shipped_keys(ctx);
-        self.apply_look_settings();
-        let behind = ground_start::behind_the_menu(&self.options, self.menu.is_open());
-        let gpu_options = GpuOptions {
-            present: self.options.present,
-            // Screenshots copy the window frame out; nothing else needs it.
-            capture: self.options.shots.is_some(),
-            first_fill: Some(MenuLook::embedded().dimmed_fill()),
-            ..GpuOptions::window()
-        };
-        println!(
-            "renderer: starting ({:?}, {:?})",
-            gpu_options.backends, gpu_options.power_preference
-        );
-        match Renderer::for_window(ctx.window().clone(), s.width, s.height, &gpu_options) {
-            Ok(mut renderer) => {
-                let present = renderer.present_info();
-                println!(
-                    "renderer: {} ({:?}, present {}{})",
-                    renderer.adapter_summary(),
-                    renderer.color_format(),
-                    present.mode,
-                    present
-                        .note
-                        .as_ref()
-                        .map_or(String::new(), |n| format!(", NOTE: {n}"))
-                );
-                // The surface shading (WP11.11h) before any model is uploaded: off keeps the detail
-                // images out of video memory.
-                let mut surface = self.reload_looks.surface;
-                surface.enabled &= self.options.surface;
-                renderer.set_surface_look(surface);
-                // The driver starts on the ground at once, on threads of its own (WP11.11t).
-                renderer.start_ground_pipelines(self.msaa);
-                self.camera.set_viewport(s.width, s.height);
-                self.viewport = (s.width, s.height);
-                self.start.step = ground_start::Step::Samples;
-                if behind {
-                    // The menu first; the rest a step after each frame (`go_on_starting`).
-                    self.hud.attach(&renderer, &self.map);
-                    self.hud.set_hidden(true);
-                    self.renderer = Some(renderer);
-                } else {
-                    self.renderer = Some(renderer);
-                    if let Err(e) = self.start_at_once(ctx.assets().root()) {
-                        eprintln!("sf_game: cannot start the renderer: {e}");
-                        self.failed.store(true, Ordering::Relaxed);
-                        ctx.request_exit();
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("sf_game: cannot start the renderer: {e}");
-                self.failed.store(true, Ordering::Relaxed);
-                ctx.request_exit();
-            }
-        }
-        // The window and the renderer exist: the sim's clock may run, unless the start menu is
-        // open: then it runs when a game is chosen.
-        if !self.menu.is_open() {
-            self.play();
-        }
+        self.open(ctx, None);
     }
 
     /// Nothing: the simulation steps on its own thread, with its own 20 Hz
@@ -5006,8 +4901,113 @@ impl App for Runner {
 
 /// The set-up of the renderer in steps (WP11.11t, [`ground_start`]).
 impl Runner {
-    /// Does the step the start is at and goes to the next.
-    fn start_step(&mut self, root: &std::path::Path) {
+    /// The window is there: the sound, the keys and the renderer, from `opened` if the window came before the scene
+    /// ([`boot`]) and otherwise now.
+    fn open(&mut self, ctx: &mut Context, opened: Option<boot::Opened>) {
+        let now = Instant::now();
+        if opened.is_none() {
+            sf_render::trace_start("the window is open");
+        }
+        self.started = Some(opened.as_ref().map_or(now, |o| o.at));
+        self.report_at = now + Duration::from_secs(1);
+        let s = ctx.size();
+        let screen = ctx.screen_report();
+        println!(
+            "window {}x{} px ({}{}), scale factor {}, assets {}",
+            s.width,
+            s.height,
+            screen.mode,
+            screen
+                .note
+                .as_ref()
+                .map_or(String::new(), |n| format!(", {n}")),
+            ctx.scale_factor(),
+            ctx.assets().root().display()
+        );
+        // The player's own keys go over the ones of `input.ron` (WP11.5a). The window mode,
+        // the frame cap and the present mode were decided before the window was made
+        // (`settings::startup`).
+        self.reload_shipped_keys(ctx);
+        self.apply_look_settings();
+        let behind = ground_start::behind_the_menu(&self.options, self.menu.is_open());
+        let (renderer, ui) = match opened {
+            Some(o) => {
+                self.start.sound = Some(o.sound);
+                (Ok(o.renderer), Some(o.ui))
+            }
+            None => {
+                let ra = self.options.ra_audio.clone();
+                let saved = self.menu.settings().sound.clone();
+                self.use_sound(boot::Sound::open(ctx.assets().root(), ra, saved));
+                (boot::open_renderer(ctx, &self.options), None)
+            }
+        };
+        let started = renderer.and_then(|renderer| {
+            self.camera.set_viewport(s.width, s.height);
+            self.viewport = (s.width, s.height);
+            self.start.step = ground_start::Step::Samples;
+            match ui {
+                Some(ui) => self.hud.attach_ui(ui, &self.map),
+                None if behind => self.hud.attach(&renderer, &self.map),
+                None => {}
+            }
+            self.renderer = Some(renderer);
+            if behind {
+                // The menu first; the rest a step after each frame (`go_on_starting`).
+                self.hud.set_hidden(true);
+                return Ok(());
+            }
+            self.start_at_once(ctx.assets().root())
+        });
+        if let Err(e) = started {
+            eprintln!("sf_game: cannot start the renderer: {e}");
+            self.failed.store(true, Ordering::Relaxed);
+            ctx.request_exit();
+        }
+        // The window and the renderer exist: the sim's clock may run, unless the start menu is
+        // open: then it runs when a game is chosen.
+        if !self.menu.is_open() {
+            self.play();
+        }
+    }
+
+    /// The sound that was opened becomes the game's. The menu gets the numbers of the file, to show where the player has
+    /// chosen nothing, and what the player chose while the sound was being opened is applied now.
+    fn use_sound(&mut self, sound: boot::Sound) {
+        let boot::Sound {
+            mut audio,
+            fx,
+            warning,
+            base,
+            saved,
+        } = sound;
+        self.menu
+            .set_sound_base(base, self.options.ra_audio.clone());
+        if self.menu.settings().sound != saved {
+            let now = self.menu.sound_now();
+            apply_mix(&mut audio, &now.mix);
+            audio.enable_original_audio(&now.ra);
+        }
+        if let Some(w) = warning {
+            eprintln!("sf_audio: {w}");
+        }
+        self.unit_voices = UnitVoices::new(fx.voice_config());
+        self.new_announcer(fx.announce_config());
+        self.fx_sound = fx;
+        println!(
+            "audio: {}",
+            if audio.is_silent() {
+                "silent (no device)"
+            } else {
+                "device open"
+            }
+        );
+        self.audio = Some(audio);
+    }
+
+    /// Does the step the start is at and goes to the next. The ground is made on a thread: without `wait` the start stays
+    /// at that step until it is there.
+    fn start_step(&mut self, root: &std::path::Path, wait: bool) {
         use ground_start::Step;
         let Some(mut renderer) = self.renderer.take() else {
             return;
@@ -5023,8 +5023,18 @@ impl Runner {
                 renderer.set_icon_atlas(&self.icons);
             }
             Step::Ground => {
-                self.apply_terrain_photo(&mut renderer);
-                renderer.set_terrain(&self.map);
+                let job = self.start.ground.take();
+                let job = job.unwrap_or_else(|| self.ground_job(&renderer));
+                if !wait && !job.is_finished() {
+                    self.start.ground = Some(job);
+                    self.renderer = Some(renderer);
+                    return;
+                }
+                let made = boot::joined(job);
+                self.terrain_photo = made.sources.photo.clone();
+                self.terrain_splat = made.sources.splat.clone();
+                self.terrain_tufts = made.sources.tufts.clone();
+                renderer.take_ground(made);
                 self.wear.resend();
                 renderer.set_terrain_lod(self.lod);
             }
@@ -5073,6 +5083,8 @@ impl Runner {
                 }
             }
             Step::Scene => {
+                // No game before its sound is there.
+                self.take_sound(true);
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());

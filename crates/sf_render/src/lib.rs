@@ -66,6 +66,7 @@ pub mod gpu_timer;
 pub mod grade;
 pub mod grade_gpu;
 pub mod ground;
+mod ground_make;
 pub mod haze;
 pub mod haze_mask;
 pub mod icon_atlas;
@@ -117,6 +118,7 @@ pub use gpu::{
 };
 pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
+pub use ground_make::{GroundJob, GroundSources, MadeGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};
 pub use image::{Rgba8, Tolerance};

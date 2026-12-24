@@ -287,13 +287,6 @@ pub fn run(preset: Preset) -> i32 {
         return 1;
     }
     drop(lap);
-    let map = match runner::make_map(&options) {
-        Ok(map) => map,
-        Err(e) => {
-            eprintln!("{name}: {e}");
-            return 1;
-        }
-    };
     let mut lod = TerrainConfig::embedded().lod;
     if let Some(px) = options.lod_px {
         lod.error_px = px;
@@ -308,15 +301,33 @@ pub fn run(preset: Preset) -> i32 {
         ..EngineConfig::default()
     };
     let failed = Arc::new(AtomicBool::new(false));
-    let mut app = match runner::Runner::new(options, map, lod, pack, failed.clone()) {
-        Ok(app) => app,
-        Err(e) => {
-            eprintln!("{name}: {e}");
-            return 1;
+    let opens_on_menu = runner::ground_start::opens_on_menu(&options);
+    let behind = runner::ground_start::behind_the_menu(&options, opens_on_menu);
+    let (window_options, saved_sound) = (options.clone(), loaded.settings.sound.clone());
+    let scene = {
+        let failed = failed.clone();
+        move || {
+            let map = runner::make_map(&options)?;
+            let mut app = runner::Runner::new(options, map, lod, pack, failed)?;
+            app.set_settings(loaded.settings, settings::Store::new(settings_path));
+            Ok(app)
         }
     };
-    app.set_settings(loaded.settings, settings::Store::new(settings_path));
-    if let Err(e) = sf_engine::run(config, app) {
+    let ran = if behind {
+        // The window first, the scene and the sound behind it (WP11.11t).
+        let boot =
+            runner::boot::Boot::new(name, window_options, saved_sound, failed.clone(), scene);
+        sf_engine::run(config, boot)
+    } else {
+        match scene() {
+            Ok(app) => sf_engine::run(config, app),
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                return 1;
+            }
+        }
+    };
+    if let Err(e) = ran {
         eprintln!("{name}: {e}");
         return 1;
     }

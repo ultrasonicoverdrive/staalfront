@@ -37,7 +37,7 @@ pub(crate) enum Outcome {
 }
 
 /// What [`crate::AudioSystem`] needs from an output.
-pub(crate) trait Player {
+pub(crate) trait Player: Send {
     fn play(&mut self, play: &Play) -> Outcome;
     fn play_music(&mut self, play: &Play, crossfade: Duration) -> Outcome;
     fn stop_music(&mut self, fade_out: Duration);
@@ -160,7 +160,7 @@ impl<B: Backend> Live<B> {
     }
 }
 
-impl<B: Backend> Player for Live<B> {
+impl<B: Backend + Send> Player for Live<B> {
     fn play(&mut self, p: &Play) -> Outcome {
         self.voices.prune(|h| h.state() != PlaybackState::Stopped);
         match self.voices.check(p.name, p.max_instances) {

@@ -1,0 +1,115 @@
+//! Making the ground of a map: the meshes, the textures and the grass tufts (WP11.11t). It takes a second or more, nearly
+//! all of it on the processor, and needs nothing of the renderer but its device, so the start of the game does it on a thread
+//! ([`crate::Renderer::ground_job`]) and gives the renderer what came out ([`crate::Renderer::take_ground`]);
+//! [`crate::Renderer::set_terrain`] does the same two steps in one call.
+
+use sf_data::map::Map;
+use sf_data::terrain::TerrainTypes;
+use sf_data::terrain_weights::WeightMask;
+
+use crate::lod::TerrainConfig;
+use crate::terrain_gpu::{TerrainGpu, TerrainSource};
+use crate::terrain_look::{GroundLay, SplatLook, TerrainLooks, TuftLook};
+use crate::tufts::{TuftBlocker, TuftField};
+use crate::tufts_gpu::TuftsGpu;
+
+/// What a ground is made from beside its map. The default is the generated look without splat and tufts.
+#[derive(Clone, Default)]
+pub struct GroundSources {
+    /// Photo tiles (WP11.10-0, a dev switch).
+    pub photo: Option<crate::terrain_photo::PhotoSet>,
+    /// Grass-family splat tiles (WP11.11j1).
+    pub splat: Option<crate::terrain_splat::SplatSet>,
+    /// The grass tuft atlas (WP11.11j2).
+    pub tufts: Option<crate::tufts::TuftSet>,
+    /// The rest stands in for the shipped looks, for GPU tests: `TerrainLooks::splat()`,
+    pub(crate) splat_look: Option<SplatLook>,
+    /// how the ore ground is laid,
+    pub(crate) ore_ground: Option<GroundLay>,
+    /// all looks of the terrain,
+    pub(crate) looks: Option<TerrainLooks>,
+    /// j0's weight mask,
+    pub(crate) splat_weights: Option<WeightMask>,
+    /// and `TerrainLooks::tufts()`.
+    pub(crate) tuft_look: Option<TuftLook>,
+}
+
+/// All that making a ground needs of a renderer, for any thread.
+pub struct GroundJob {
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) layout: wgpu::BindGroupLayout,
+    pub(crate) blockers: Vec<TuftBlocker>,
+    /// What the renderer was given so far; the tiles may be put in later, on the thread.
+    pub sources: GroundSources,
+}
+
+/// A ground that is made, for [`crate::Renderer::take_ground`] of the renderer the job came from.
+pub struct MadeGround {
+    pub(crate) terrain: TerrainGpu,
+    pub(crate) tufts: Option<TuftsGpu>,
+    pub(crate) size_in_cells: (u32, u32),
+    pub(crate) range: (f32, f32),
+    pub(crate) lowest: f32,
+    pub sources: GroundSources,
+}
+
+impl GroundJob {
+    pub fn make(self, map: &Map, config: &TerrainConfig) -> MadeGround {
+        let _lap = crate::gpu::Lap::new("GroundJob::make");
+        // The map was checked against the shipped table when it was loaded
+        // (an unknown id is refused there), and a test checks the shipped
+        // looks against the same table.
+        let types = TerrainTypes::embedded();
+        let s = &self.sources;
+        let shipped = s.looks.is_none().then(TerrainLooks::embedded);
+        let looks = s
+            .looks
+            .as_ref()
+            .or(shipped.as_ref())
+            .expect("one of the two");
+        debug_assert!(looks.check_names(&types).is_ok());
+        let source = TerrainSource {
+            map,
+            types: &types,
+            looks,
+            photo: s.photo.as_ref(),
+            splat: s.splat.as_ref(),
+            splat_look: s.splat_look.as_ref(),
+            ore_ground: s.ore_ground,
+            splat_weights: s.splat_weights.as_ref(),
+        };
+        let terrain =
+            crate::terrain_gpu::build(&self.device, &self.queue, &self.layout, &source, config);
+        let tufts = self.tufts(map, &types, looks, terrain.weights.as_ref());
+        MadeGround {
+            terrain,
+            tufts,
+            size_in_cells: map.size_in_cells(),
+            range: crate::renderer::ground_range(map),
+            lowest: crate::renderer::lowest_ground(map),
+            sources: self.sources,
+        }
+    }
+
+    /// The tufts scattered from the weight mask of the terrain; `None` without a set, without the splat, or with no tuft.
+    fn tufts(
+        &self,
+        map: &Map,
+        types: &TerrainTypes,
+        looks: &TerrainLooks,
+        mask: Option<&WeightMask>,
+    ) -> Option<TuftsGpu> {
+        let _lap = crate::gpu::Lap::new("tufts scattered");
+        let s = &self.sources;
+        let (set, mask) = (s.tufts.as_ref()?, mask?);
+        let look = s.tuft_look.as_ref().or_else(|| looks.tufts())?;
+        let splat = s.splat_look.as_ref().or_else(|| looks.splat())?;
+        let mut field = TuftField::scatter(map, types, &splat.family, mask, look, set);
+        if field.instances().is_empty() {
+            return None;
+        }
+        field.set_blockers(&self.blockers);
+        Some(TuftsGpu::new(&self.device, &self.queue, field, look, set))
+    }
+}
