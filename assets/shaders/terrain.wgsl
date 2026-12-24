@@ -910,7 +910,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let b = fract(q);
             let b4 = vec4<f32>(
                 (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
-            for (var g = 0u; g < 3u; g = g + 1u) {
+            // Only the grounds that are here: inside a field that is one. A cell with none has the kind -1.
+            let last = u32(max(max(kind4.x, kind4.y), max(kind4.z, kind4.w)));
+            let some4 = select(kind4, vec4<f32>(3.0), kind4 < vec4<f32>(0.0));
+            let first = u32(min(min(some4.x, some4.y), min(some4.z, some4.w)));
+            for (var g = first; g <= last; g = g + 1u) {
                 // No ground has the number -1, so its cells weigh nothing here.
                 let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(f32(g)));
                 let inside = k4.x + k4.y + k4.z + k4.w;
