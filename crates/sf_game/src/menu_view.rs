@@ -395,7 +395,8 @@ pub fn hit(model: &Model, layout: &Layout, x: f32, y: f32) -> Option<Item> {
 /// Draws one control: a button (a current choice carries the theme's accent underline in every state
 /// but disabled) and, for a colour choice, its swatches before the text. The square ring round a
 /// current choice went in the fix round of WP11.17a: it showed an accent triangle at the plate's
-/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c).
+/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c). A lit
+/// control that is no choice is the button that goes on (Start): the theme's primary plate.
 fn control(
     ui: &mut Ui,
     look: &MenuLook,
@@ -421,12 +422,17 @@ fn control(
     }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
-    let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
+    let how = sf_ui::PlateLabel {
+        selected: c.selected,
+        primary: c.lit && !c.selected,
+        ..sf_ui::PlateLabel::default()
+    };
+    let response = ui.button_how(id, rect, label, c.enabled, how);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
     }
-    if c.lit && c.enabled {
-        // The chosen map: the lit plate of the HUD's active tab, over the button.
+    if c.lit && c.selected && c.enabled {
+        // The chosen map keeps the plate of a choice under the pointer too.
         ui.button_look_ex(
             rect,
             &c.text,
@@ -543,19 +549,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     // The window behind: dimmed, and nothing in it is the game's.
     ui.fill(screen, color(look.dim));
     ui.block_rect(screen);
-    // The panel with a frame round it.
-    let border = px(look.panel.border_px, scale).max(1.0);
-    let p = lay.panel;
-    ui.fill(
-        Rect::new(
-            p.x - border,
-            p.y - border,
-            p.w + 2.0 * border,
-            p.h + 2.0 * border,
-        ),
-        color(look.panel.border),
-    );
-    ui.panel_rect(p);
+    ui.panel_rect(lay.panel);
 
     // The title in upper case with the theme's heading spacing (WP11.17a), in the theme's title
     // face (the condensed display face since the fix round); as written when that does not fit the
@@ -600,6 +594,10 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         match row {
             Row::Spacer => {}
             Row::Heading(text) => {
+                // Capitals where they fit, as written where they do not.
+                let upper = text.to_uppercase();
+                let (w, _) = ui.measure_face(heading_face, &upper, text_px, 0.0);
+                let text = if w <= placed.label.w { &upper } else { text };
                 let (_, th) = ui.measure_face(heading_face, text, text_px, 0.0);
                 ui.text_face_at(
                     heading_face,
@@ -626,6 +624,10 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                 }
             }
             Row::Setting { label, controls } => {
+                // The rows of a list have a band, which ties the name to the button at the other end.
+                if model.kind == Kind::List {
+                    ui.row_band(placed.rect);
+                }
                 let (_, th) = ui.measure(label);
                 ui.text_px_at(
                     placed.label.x,
@@ -633,7 +635,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                     label,
                     text_px,
                     if controls.iter().any(|c| c.lit) {
-                        ui.theme().text.heading
+                        ui.theme().text.chosen
                     } else {
                         ui.theme().text.body
                     },

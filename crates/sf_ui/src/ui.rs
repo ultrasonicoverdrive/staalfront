@@ -33,7 +33,7 @@ use crate::picture::PictureArray;
 use crate::plate::{BoxLook, BoxParams, Cut, GrainLook};
 use crate::skin::Skin;
 use crate::text::{Face, Font, GlyphCache};
-use crate::theme::{Accent, MaterialKind, Theme};
+use crate::theme::{Accent, PlateKind, Theme};
 
 /// The look of a button (WP11.17a). Every state has a mark besides its colour
 /// (`docs/rules/ui_theme.md`), so no state is told by colour alone.
@@ -41,7 +41,7 @@ use crate::theme::{Accent, MaterialKind, Theme};
 pub enum ButtonState {
     /// No mark.
     Idle,
-    /// The accent bar at the left edge.
+    /// The light bar at the left edge.
     Hover,
     /// A wider bar, the label one pixel down.
     Pressed,
@@ -51,8 +51,8 @@ pub enum ButtonState {
     Disabled,
     /// An underline in the accent (a current choice, a selected tab).
     Selected,
-    /// A mode that is on (the sidebar's Repair, Sell and Loop): the pressed plate and the four
-    /// corner brackets, no bar (fix round of WP11.17a; the accent is never the fill of a control).
+    /// The chosen one of a list (the chosen map): the plate of a current choice, its underline and four
+    /// corner brackets, no bar.
     Lit,
 }
 
@@ -80,6 +80,8 @@ pub struct PlateLabel {
     pub selected: bool,
     /// The face of the label (`None`: the body face).
     pub face: Option<Face>,
+    /// The button of a screen that goes on: the light plate with the dark label.
+    pub primary: bool,
 }
 
 /// The mouse buttons the UI tracks.
@@ -222,7 +224,7 @@ impl Ui {
     pub fn new(cfg: UiConfig) -> Self {
         let mut atlas = Atlas::default();
         let theme = Theme::embedded();
-        let skin = Skin::build(&mut atlas, &theme);
+        let skin = Skin::build(&mut atlas);
         Self {
             cfg,
             theme,
@@ -618,20 +620,25 @@ impl Ui {
         self.block(rect);
     }
 
-    /// A panel (canvas, WP11.17a) that blocks input.
+    /// A panel of the theme that blocks input.
     pub fn panel_rect(&mut self, rect: Rect) {
         self.block(rect);
-        self.plate(rect, MaterialKind::Canvas, Color::WHITE);
+        self.plate(rect, PlateKind::Panel);
     }
 
-    /// A plate of `kind` stretched over `rect` by nine-slice, multiplied by `shade` (white shows
-    /// the material as it is). Does not block input.
-    pub fn plate(&mut self, rect: Rect, kind: MaterialKind, shade: Color) {
-        let border = (f32::from(self.theme.materials.get(kind).border_px) * self.scale)
-            .round()
-            .max(1.0);
-        let skin = self.skin.material(kind);
-        self.list.nine_slice(&skin, rect, border, shade);
+    /// A plate of the theme over `rect`. Does not block input.
+    pub fn plate(&mut self, rect: Rect, kind: PlateKind) {
+        let look = *self.theme.plates.get(kind);
+        self.painted(rect, &look, Cut::None);
+    }
+
+    /// The band behind a row of a list, a little larger than the row. Does not block input.
+    pub fn row_band(&mut self, row: Rect) {
+        let out = |v: u16| (f32::from(v) * self.scale).round();
+        let (x, y) = self.theme.row_out_px;
+        let (x, y) = (out(x), out(y));
+        let band = Rect::new(row.x - x, row.y - y, row.w + 2.0 * x, row.h + 2.0 * y);
+        self.plate(band, PlateKind::Row);
     }
 
     /// A box painted as `look` over `rect` (WP11.17m-1, [`crate::plate`]), its corner cut as `cut` says.
@@ -870,6 +877,22 @@ impl Ui {
         enabled: bool,
         selected: bool,
     ) -> Response {
+        let how = PlateLabel {
+            selected,
+            ..PlateLabel::default()
+        };
+        self.button_how(id, rect, label, enabled, how)
+    }
+
+    /// [`Ui::button_ex`] drawn as `how` says.
+    pub fn button_how(
+        &mut self,
+        id: &str,
+        rect: Rect,
+        label: &str,
+        enabled: bool,
+        how: PlateLabel,
+    ) -> Response {
         let key = widget_id(id);
         self.block(rect);
         let over = self.input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
@@ -897,25 +920,17 @@ impl Ui {
             ButtonState::Pressed
         } else if resp.hovered {
             ButtonState::Hover
-        } else if selected {
+        } else if how.selected {
             ButtonState::Selected
         } else {
             ButtonState::Idle
         };
-        self.button_look_ex(
-            rect,
-            label,
-            state,
-            PlateLabel {
-                selected,
-                ..PlateLabel::default()
-            },
-        );
+        self.button_look_ex(rect, label, state, how);
         resp
     }
 
-    /// Draws a button in `state` (WP11.17a): the steel plate at the state's shade, the state's
-    /// mark, and the label. Does not block input; [`Ui::button_ex`] is the widget.
+    /// Draws a button in `state` (WP11.17a): the plate of the state, the state's mark, and the label.
+    /// Does not block input; [`Ui::button_ex`] is the widget.
     pub fn button_look(&mut self, rect: Rect, label: &str, state: ButtonState) {
         self.button_look_ex(rect, label, state, PlateLabel::default());
     }
@@ -923,13 +938,17 @@ impl Ui {
     /// [`Ui::button_look`] with a label size, a label colour or the underline of a current choice.
     pub fn button_look_ex(&mut self, rect: Rect, label: &str, state: ButtonState, how: PlateLabel) {
         let st = self.theme.states.clone();
-        let shade = match state {
-            ButtonState::Idle | ButtonState::Selected => st.idle_shade,
-            ButtonState::Hover | ButtonState::Focus => st.hover_shade,
-            ButtonState::Pressed | ButtonState::Lit => st.pressed_shade,
-            ButtonState::Disabled => st.disabled_shade,
+        let kind = match (state, how.primary) {
+            (ButtonState::Disabled, _) => PlateKind::Off,
+            (ButtonState::Pressed, true) => PlateKind::PrimaryPressed,
+            (ButtonState::Hover | ButtonState::Focus, true) => PlateKind::PrimaryHover,
+            (_, true) => PlateKind::Primary,
+            (ButtonState::Idle, _) => PlateKind::Button,
+            (ButtonState::Hover | ButtonState::Focus, _) => PlateKind::Hover,
+            (ButtonState::Pressed, _) => PlateKind::Pressed,
+            (ButtonState::Selected | ButtonState::Lit, _) => PlateKind::Chosen,
         };
-        self.plate(rect, MaterialKind::Steel, shade);
+        self.plate(rect, kind);
         let px1 = |v: u16| (f32::from(v) * self.scale).round().max(1.0);
         let white = self.skin.white;
         let accent = self.accent_color();
@@ -965,7 +984,11 @@ impl Ui {
                 self.list.rect(
                     white,
                     Rect::new(rect.x + seam, rect.y + seam, w, rect.h - 2.0 * seam),
-                    accent,
+                    if how.primary {
+                        self.theme.text.ink
+                    } else {
+                        st.bar
+                    },
                 );
             }
             ButtonState::Disabled => {
@@ -1024,6 +1047,8 @@ impl Ui {
             c
         } else if state == ButtonState::Disabled {
             colors.disabled
+        } else if how.primary {
+            colors.ink
         } else if state == ButtonState::Idle || state == ButtonState::Selected {
             let a = u16::from(colors.label.3) * u16::from(colors.label_idle_pct) / 100;
             colors.label.with_alpha(a as u8)
@@ -1610,8 +1635,8 @@ mod tests {
         assert_eq!(ui.shorten("Go", 14.0, 4.0), "", "not even the dots fit");
     }
 
-    /// WP11.17a: the atlas is 1024 texels wide; a fresh UI (white texel and the four materials)
-    /// starts at 1024 x 128, 512 KiB.
+    /// WP11.17a: the atlas is 1024 texels wide; a fresh UI (a white texel) starts
+    /// at 1024 x 128, 512 KiB.
     #[test]
     fn the_atlas_is_1024_wide_and_a_fresh_ui_takes_512_kib() {
         let ui = Ui::new(UiConfig::default());

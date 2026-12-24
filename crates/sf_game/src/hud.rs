@@ -1,4 +1,4 @@
-//! The in-game HUD (WP1.12, the low deck of WP11.17i, in riveted steel since WP11.17m-2,
+//! The in-game HUD (WP1.12, the low deck of WP11.17i, in dark steel since WP11.17n,
 //! `docs/rules/hud.md`): the map block with the power gauge and the control groups bottom left, the
 //! selection beside it and the build deck with the credits bottom right, all of one height; at the top the
 //! plate with the time and the units, the alert and the mission text, and the notices. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
@@ -170,7 +170,7 @@ pub struct Hud {
     pictures_failed: bool,
     /// The faction whose pictures the deck shows and the tint of its team area.
     active_pictures: Option<(sf_data::units::Faction, Color)>,
-    /// The player's side: its colour is on the frames.
+    /// The player's side: its colour is the line along the blocks.
     side: Option<sf_data::units::Faction>,
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
@@ -1176,6 +1176,34 @@ mod tests {
     /// The whole window of the last frame.
     fn window(hud: &Hud) -> Rect {
         hud.ui.screen()
+    }
+
+    /// Every block of the HUD has the line of the player's side along its top, and with the colour-blind set of
+    /// player colours that of the other pair; the mounts and the top plate have none.
+    #[test]
+    fn the_blocks_wear_the_line_of_the_players_side() {
+        use sf_data::units::Faction;
+        let m = material();
+        let safe = crate::palette::minimap_dots(crate::settings::PaletteChoice::ColourBlind);
+        assert!(safe.is_some());
+        for (dots, sides) in [(None, &m.sides), (safe, &m.sides_safe)] {
+            for faction in [Faction::Meridian, Faction::Veyran] {
+                let mut hud = hud_with_minimap();
+                hud.side = Some(faction);
+                hud.set_owner_dots(dots.clone());
+                let input = UiInput::default();
+                run(&mut hud, (1920, 1080), 1.0, input, sidebar_stats());
+                let want = u32::from_le_bytes(sides.of(faction).to_array());
+                let boxes = &hud.ui.draw_list().boxes;
+                let blocks: Vec<_> = boxes.iter().filter(|b| b.is(&m.block)).collect();
+                assert!(blocks.len() >= 2, "{}", blocks.len());
+                for b in blocks {
+                    assert!(b.shape[1] >= 1.0 && b.c_under[1] == want, "{faction:?}");
+                }
+                let lined = boxes.iter().filter(|b| b.shape[1] > 0.0);
+                assert!(lined.into_iter().all(|b| b.is(&m.block)));
+            }
+        }
     }
 
     /// WP11.17g: the game's UI atlas is 1024 x 1024 from the start, with the minimap's slot taken

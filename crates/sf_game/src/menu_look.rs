@@ -27,8 +27,6 @@ pub struct PanelLook {
     pub margin_px: u16,
     pub pad_px: u16,
     pub gap_px: u16,
-    pub border_px: u16,
-    pub border: Rgba,
     pub title_px: u16,
     pub title: Rgba,
     pub notice_height_px: u16,
@@ -929,11 +927,6 @@ mod tests {
             rgba(t.accents.ochre),
             "selected.ring = accents.ochre"
         );
-        assert_eq!(
-            l.panel.border,
-            rgba(t.materials.canvas.dark),
-            "panel.border = the canvas seam"
-        );
     }
 
     #[test]
@@ -942,17 +935,17 @@ mod tests {
         assert_eq!(l.dim, (0, 0, 0, 170));
         let p = &l.panel;
         assert_eq!(
-            (p.width_px, p.margin_px, p.pad_px, p.gap_px, p.border_px),
-            (760, 12, 18, 8, 2)
+            (p.width_px, p.margin_px, p.pad_px, p.gap_px),
+            (760, 12, 18, 8)
         );
         assert_eq!(p.compact_width_px, 360);
         assert_eq!((p.title_px, p.notice_height_px), (28, 22));
         assert_eq!(
             (p.title, p.notice, p.hint),
             (
-                (232, 228, 214, 255),
-                (220, 170, 70, 255),
-                (196, 192, 176, 255)
+                (228, 233, 236, 255),
+                (236, 180, 84, 255),
+                (176, 184, 190, 255)
             )
         );
         assert_eq!((l.button.width_px, l.button.height_px), (300, 38));
@@ -970,7 +963,7 @@ mod tests {
         assert_eq!(k.fixed_key, "Esc");
         assert_eq!(
             (l.selected.ring_px, l.selected.ring),
-            (2, (198, 150, 62, 255))
+            (2, (222, 172, 92, 255))
         );
         assert_eq!(l.swatch.size_px, 14);
         let r = &l.result_buttons;
@@ -1135,7 +1128,7 @@ mod tests {
             )
         );
         assert_eq!(k.chosen, "Chosen");
-        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 5, 3));
+        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 1, 1));
         let v = &k.preview;
         assert_eq!(
             (v.side_px, v.min_rows, v.mark_px, v.you_pad_px),
@@ -1151,7 +1144,7 @@ mod tests {
             ("side_px: 220", "side_px: 0"),
             ("side_px: 220", "side_px: 900"),
             ("min_rows: 9", "min_rows: 0"),
-            ("choose_weight: 3", "choose_weight: 0"),
+            ("choose_weight: 1", "choose_weight: 0"),
             ("page: \"Page {page} of {pages}\"", "page: \"Page {page}\""),
             ("info: \"{size}, {players} players\"", "info: \"{size}\""),
             ("size: \"{w} x {h}\"", "size: \"{w}\""),

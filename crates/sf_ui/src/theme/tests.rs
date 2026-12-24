@@ -1,109 +1,101 @@
 use super::*;
 use crate::color::Color;
-use crate::skin::{material, material_srgb};
 
 #[test]
 fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
     let t = Theme::from_ron_str(EMBEDDED).unwrap_or_else(|e| panic!("{e}"));
     // Every number that tunes the look, as a literal (a changed value fails here).
-    let s = &t.materials.steel;
-    assert_eq!(
-        (s.base, s.light, s.dark),
+    // Of the plates: the paint from top to foot, the outer line, the bevel from top to foot.
+    let grey = |r, g, b| Color(r, g, b, 255);
+    let none = Color::TRANSPARENT;
+    for (kind, paint, line, rim) in [
         (
-            Color(62, 66, 52, 255),
-            Color(78, 64, 48, 255),
-            Color(22, 24, 20, 255)
-        )
-    );
-    assert_eq!(
-        (s.noise, s.seed, s.size_texels, s.border_texels, s.border_px),
-        (5, 1701, 64, 12, 10)
-    );
-    assert_eq!(
-        (s.seam_texels, s.clip_texels, s.wear_pct, s.stitch_texels),
-        (2, 8, 22, 0)
-    );
-    assert!(!s.lip && !s.folds);
-    assert_eq!((s.bevel_texels, s.bevel_levels), (2, 24));
-    let c = &t.materials.canvas;
-    assert_eq!(
-        (c.base, c.light, c.dark),
-        (
-            Color(58, 60, 50, 255),
-            Color(96, 98, 84, 255),
-            Color(22, 24, 20, 255)
-        )
-    );
-    assert_eq!(
-        (c.noise, c.seed, c.size_texels, c.border_texels, c.border_px),
-        (4, 2203, 64, 12, 12)
-    );
-    assert_eq!(
-        (c.seam_texels, c.clip_texels, c.wear_pct, c.stitch_texels),
-        (2, 0, 0, 6)
-    );
-    let p = &t.materials.paper;
-    assert_eq!(
-        (p.base, p.light, p.dark),
-        (
-            Color(196, 186, 160, 255),
-            Color(214, 206, 184, 255),
-            Color(120, 110, 90, 255)
-        )
-    );
-    assert_eq!(
-        (
-            p.noise,
-            p.seed,
-            p.size_texels,
-            p.border_texels,
-            p.border_px,
-            p.seam_texels
+            PlateKind::Panel,
+            [grey(43, 48, 53), grey(25, 28, 30)],
+            grey(9, 11, 13),
+            [grey(131, 138, 144), grey(60, 65, 69)],
         ),
-        (5, 3307, 64, 12, 12, 1)
-    );
-    assert!(p.folds && !p.lip);
-    assert_eq!((p.bevel_texels, p.bevel_levels), (0, 0));
-    let r = &t.materials.recess;
-    assert_eq!(
-        (r.base, r.light, r.dark),
         (
-            Color(22, 24, 20, 255),
-            Color(96, 98, 84, 255),
-            Color(10, 11, 9, 255)
-        )
-    );
-    assert_eq!(
-        (
-            r.noise,
-            r.seed,
-            r.size_texels,
-            r.border_texels,
-            r.border_px,
-            r.seam_texels
+            PlateKind::Row,
+            [grey(46, 51, 56), grey(40, 45, 49)],
+            grey(18, 21, 24),
+            [none, none],
         ),
-        (2, 4409, 32, 6, 4, 1)
-    );
-    assert!(r.lip && !r.folds);
-    assert_eq!((r.bevel_texels, r.bevel_levels), (0, 0));
-    assert_eq!(
         (
-            t.materials.canvas.bevel_texels,
-            t.materials.canvas.bevel_levels
+            PlateKind::Button,
+            [grey(60, 66, 71), grey(45, 50, 54)],
+            grey(9, 11, 13),
+            [grey(98, 105, 111), grey(66, 72, 77)],
         ),
-        (0, 0)
+        (
+            PlateKind::Hover,
+            [grey(68, 74, 79), grey(56, 62, 67)],
+            grey(9, 11, 13),
+            [grey(136, 144, 151), grey(92, 99, 105)],
+        ),
+        (
+            PlateKind::Pressed,
+            [grey(34, 38, 42), grey(42, 47, 51)],
+            grey(9, 11, 13),
+            [none, none],
+        ),
+        (
+            PlateKind::Off,
+            [grey(30, 34, 37), grey(30, 34, 37)],
+            grey(52, 57, 61),
+            [none, none],
+        ),
+        (
+            PlateKind::Chosen,
+            [grey(84, 65, 38), grey(54, 44, 30)],
+            grey(222, 172, 92),
+            [none, none],
+        ),
+        (
+            PlateKind::Primary,
+            [grey(206, 213, 218), grey(166, 175, 182)],
+            grey(9, 11, 13),
+            [grey(244, 248, 250), grey(190, 198, 204)],
+        ),
+        (
+            PlateKind::PrimaryHover,
+            [grey(230, 235, 239), grey(194, 203, 210)],
+            grey(9, 11, 13),
+            [grey(255, 255, 255), grey(214, 221, 226)],
+        ),
+        (
+            PlateKind::PrimaryPressed,
+            [grey(150, 159, 166), grey(170, 179, 186)],
+            grey(9, 11, 13),
+            [none, none],
+        ),
+    ] {
+        let l = t.plates.get(kind);
+        assert_eq!([l.paint[0].1, l.paint[3].1], paint, "{kind:?}");
+        assert_eq!((l.line_px, l.line), (1, line), "{kind:?}");
+        assert_eq!([l.rim.top, l.rim.foot], rim, "{kind:?}");
+        assert_eq!((l.cut_px, l.side_px), (0, 0), "{kind:?}: no side line");
+    }
+    assert_eq!(PlateKind::ALL.len(), 10);
+    let p = &t.plates.panel;
+    assert_eq!((p.radius_px, p.rim.width_px, p.inset_px), (6, 3, 5));
+    assert_eq!((p.shadow_blur_px, p.grain_pct), (13, 100));
+    assert_eq!(
+        (t.plates.button.radius_px, t.plates.button.grain_pct),
+        (3, 60)
     );
+    assert_eq!(t.row_out_px, (6, 2));
     let x = &t.text;
-    assert_eq!(x.label, Color(232, 228, 214, 255));
+    assert_eq!(x.label, Color(228, 233, 236, 255));
     assert_eq!(x.label_idle_pct, 92);
-    assert_eq!(x.body, Color(232, 228, 214, 255));
-    assert_eq!(x.heading, Color(222, 206, 160, 255));
-    assert_eq!(x.hint, Color(196, 192, 176, 255));
-    assert_eq!(x.ink, Color(40, 38, 34, 255));
-    assert_eq!(x.disabled, Color(150, 148, 136, 255));
-    assert_eq!(x.dim, Color(182, 180, 166, 255));
-    assert_eq!(x.warning, Color(220, 170, 70, 255));
-    assert_eq!(t.accents.ochre, Color(198, 150, 62, 255));
+    assert_eq!(x.body, Color(214, 220, 224, 255));
+    assert_eq!(x.heading, Color(178, 190, 200, 255));
+    assert_eq!(x.hint, Color(176, 184, 190, 255));
+    assert_eq!(x.ink, Color(20, 24, 27, 255));
+    assert_eq!(x.disabled, Color(128, 135, 140, 255));
+    assert_eq!(x.chosen, Color(246, 206, 132, 255));
+    assert_eq!(x.warning, Color(236, 180, 84, 255));
+    assert_eq!(t.accents.ochre, Color(222, 172, 92, 255));
     assert_eq!(t.accents.crimson, Color(150, 52, 44, 255));
     assert_eq!(
         t.accents.get(Accent::default()),
@@ -130,10 +122,7 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
         )
     );
     let st = &t.states;
-    assert_eq!(st.idle_shade, Color(236, 236, 236, 255));
-    assert_eq!(st.hover_shade, Color(255, 255, 255, 255));
-    assert_eq!(st.pressed_shade, Color(205, 205, 205, 255));
-    assert_eq!(st.disabled_shade, Color(175, 175, 175, 170));
+    assert_eq!(st.bar, Color(186, 197, 206, 255));
     assert_eq!(
         (
             st.bar_px,
@@ -143,9 +132,9 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
         ),
         (4, 6, 2, 8)
     );
-    assert_eq!(st.bracket, Color(232, 228, 214, 255));
+    assert_eq!(st.bracket, Color(246, 206, 132, 255));
     assert_eq!((st.hatch_px, st.hatch_gap_px, st.hatch_strokes), (2, 6, 3));
-    assert_eq!(st.hatch, Color(150, 148, 136, 200));
+    assert_eq!(st.hatch, Color(124, 132, 138, 200));
     assert_eq!(st.underline_px, 3);
     assert_eq!((t.contrast.label_x100, t.contrast.body_x100), (700, 450));
 }
@@ -167,49 +156,80 @@ fn the_contrast_function_gives_the_known_wcag_ratios() {
         contrast_x100(white, luminance_srgb(Color(89, 89, 89, 255))),
         700
     );
-    // Linear texels: a white texel is luminance 1.
-    assert!((luminance_linear([255, 255, 255]) - 1.0).abs() < 1e-6);
     assert_eq!(linear_to_srgb(srgb_to_linear(74)), 74);
 }
 
 #[test]
-fn every_text_meets_its_contrast_on_its_material() {
+fn every_text_meets_its_contrast_on_its_plate() {
     let t = Theme::embedded();
     let rules = t.contrast_rules();
-    assert_eq!(rules.len(), 9);
-    for rule in rules {
-        let got = t.worst_contrast_x100(&rule);
+    assert_eq!(rules.len(), 14);
+    for rule in &rules {
+        let got = t.worst_contrast_x100(rule);
         println!("{rule:?}: {}.{:02}:1", got / 100, got % 100);
         assert!(got >= u32::from(rule.min_x100), "{rule:?}: {got}");
     }
-    // The labels on steel and titles on canvas: 7:1; the rule list names them.
-    let label_on_steel = ContrastRule {
+    // Every plate but the disabled one carries a text that is checked.
+    for &kind in PlateKind::ALL {
+        let checked = rules.iter().any(|r| r.plate == kind);
+        assert_eq!(checked, kind != PlateKind::Off, "{kind:?}");
+    }
+    let label = ContrastRule {
         text: TextRole::Label,
-        material: MaterialKind::Steel,
-        region: Region::Inner,
+        plate: PlateKind::Button,
         min_x100: 700,
     };
-    assert!(t.contrast_rules().contains(&label_on_steel));
+    assert!(rules.contains(&label));
+    // The label at 92 % over the lightest paint of a button, worked out by hand.
+    assert!((760..=790).contains(&t.worst_contrast_x100(&label)));
 }
 
-/// Mutation of the contrast rule: a mid-grey label does not load.
+/// Mutation of the contrast rule: a mid-grey label does not load, and neither does a light plate under the
+/// shipped label or a dark one under the ink of the primary button.
 #[test]
-fn a_theme_with_a_mid_grey_label_is_refused() {
-    let grey = EMBEDDED.replacen(
-        "label: (232, 228, 214, 255)",
-        "label: (128, 128, 128, 255)",
-        1,
-    );
-    assert_ne!(grey, EMBEDDED);
-    let err = Theme::from_ron_str(&grey).unwrap_err();
-    assert!(err.contains("Label text on Steel"), "{err}");
-    // A light steel plate under the shipped label fails as well.
-    let light = EMBEDDED.replacen("base: (62, 66, 52, 255)", "base: (120, 124, 110, 255)", 1);
-    assert!(
-        Theme::from_ron_str(&light)
-            .unwrap_err()
-            .contains("on Steel")
-    );
+fn a_theme_that_is_hard_to_read_is_refused() {
+    for (from, to, says) in [
+        (
+            "label: (228, 233, 236, 255)",
+            "label: (128, 128, 128, 255)",
+            "Label text on Button",
+        ),
+        ("(60, 66, 71, 255)", "(120, 126, 132, 255)", "on Button"),
+        (
+            "(1000, (166, 175, 182, 255))",
+            "(1000, (96, 105, 112, 255))",
+            "Ink text on Primary",
+        ),
+    ] {
+        let text = EMBEDDED.replace(from, to);
+        assert_ne!(text, EMBEDDED, "{from}");
+        let err = Theme::from_ron_str(&text).unwrap_err();
+        assert!(err.contains(says), "{from}: {err}");
+    }
+}
+
+/// Gold marks what is chosen and nothing else: every other plate is a cool grey.
+#[test]
+fn only_the_chosen_plate_is_warm() {
+    let t = Theme::embedded();
+    for &kind in PlateKind::ALL {
+        let look = t.plates.get(kind);
+        let warm = |c: Color| c.3 > 0 && c.0 > c.2;
+        let mut colours = vec![look.line, look.rim.top, look.rim.foot];
+        colours.extend(look.paint.iter().map(|p| p.1));
+        let any = colours.into_iter().any(warm);
+        assert_eq!(any, kind == PlateKind::Chosen, "{kind:?}");
+    }
+}
+
+/// The primary button stands out from a plain one: 4.5:1 at least between the two plates.
+#[test]
+fn the_primary_button_stands_out_from_a_plain_one() {
+    let t = Theme::embedded();
+    let least = |k: PlateKind| t.plates.get(k).paint.map(|p| luminance_srgb(p.1));
+    let dark = least(PlateKind::Button).into_iter().fold(0.0, f32::max);
+    let light = least(PlateKind::Primary).into_iter().fold(1.0, f32::min);
+    assert!(contrast_x100(light, dark) >= 450, "{light} on {dark}");
 }
 
 #[test]
@@ -220,85 +240,19 @@ fn bad_numbers_are_refused() {
         ("hatch_strokes: 3", "hatch_strokes: 0", "hatch_strokes"),
         ("underline_px: 3", "underline_px: 0", "underline_px"),
         ("label_x100: 700", "label_x100: 600", "7:1"),
-        ("clip_texels: 8", "clip_texels: 12", "inside the border"),
+        (
+            "grain_pct: 60",
+            "grain_pct: 60, light_px: 4, light: (255, 255, 255, 40)",
+            "no light",
+        ),
+        ("(30, 34, 37, 255)", "(30, 34, 37, 90)", "opaque"),
+        ("radius_px: 6", "radius_px: 6, side_px: 9", "side_px"),
     ] {
         let text = EMBEDDED.replacen(from, to, 1);
         assert_ne!(text, EMBEDDED, "{from}");
         let err = Theme::from_ron_str(&text).unwrap_err();
         assert!(err.contains(says), "{from}: {err}");
     }
-}
-
-#[test]
-fn a_material_is_the_same_bytes_for_the_same_seed_and_others_for_another() {
-    let t = Theme::embedded();
-    for kind in MaterialKind::ALL {
-        let m = t.materials.get(kind);
-        let a = material(m);
-        assert_eq!(a.len(), (m.size_texels * m.size_texels * 4) as usize);
-        assert_eq!(a, material(m), "{kind:?}: same seed, same bytes");
-        let other = Material {
-            seed: m.seed + 1,
-            ..m.clone()
-        };
-        assert_ne!(a, material(&other), "{kind:?}: another seed, other bytes");
-    }
-}
-
-/// Pins a hash of every material's sRGB bytes (integer arithmetic only, the same on every machine):
-/// a changed recipe or number shows here.
-#[test]
-fn the_material_bytes_are_pinned() {
-    let t = Theme::embedded();
-    let fnv = |b: &[u8]| {
-        b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| {
-            (h ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
-        })
-    };
-    let got: Vec<u64> = MaterialKind::ALL
-        .iter()
-        .map(|&k| fnv(&material_srgb(t.materials.get(k))))
-        .collect();
-    println!("{got:#x?}");
-    assert_eq!(got, MATERIAL_HASHES.to_vec());
-}
-
-const MATERIAL_HASHES: [u64; 4] = [
-    0xce60_306d_c2a0_7263,
-    0xda71_3cf1_fe60_10e1,
-    0x0aa8_ec40_5364_9af3,
-    0xcc5d_b333_8a83_0e9c,
-];
-
-#[test]
-fn the_steel_plate_has_its_clipped_corner_seam_and_wear() {
-    let t = Theme::embedded();
-    let m = &t.materials.steel;
-    let img = material(m);
-    let s = m.size_texels;
-    let at = |x: u32, y: u32| {
-        let i = ((y * s + x) * 4) as usize;
-        [img[i], img[i + 1], img[i + 2], img[i + 3]]
-    };
-    assert_eq!(at(s - 1, 0)[3], 0, "the top-right corner is clipped off");
-    assert_eq!(at(0, 0)[3], 255, "the other corners are square");
-    assert_eq!(at(0, s - 1)[3], 255);
-    let lin = |c: u8| (srgb_to_linear(c) * 255.0).round() as u8;
-    assert_eq!(&at(0, s / 2)[..3], &[lin(22), lin(24), lin(20)], "the seam");
-    // Some wear in the edge band, none in the face.
-    let light = [lin(78), lin(64), lin(48)];
-    let worn = |x0: u32, x1: u32, y0: u32, y1: u32| {
-        (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let p = at(x, y);
-                // Wear is the light colour shifted by the mottling.
-                (0..3).all(|i| (i32::from(p[i]) - i32::from(light[i])).abs() <= 3) && p[0] > p[1]
-            })
-            .count()
-    };
-    assert!(worn(2, s - 2, 2, 12) > 0, "wear along the top edge band");
-    assert_eq!(worn(12, s - 12, 12, s - 12), 0, "no wear in the face");
 }
 
 #[test]

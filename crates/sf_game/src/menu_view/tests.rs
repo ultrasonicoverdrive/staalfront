@@ -982,7 +982,9 @@ fn the_word_covers_no_ore_on_the_shipped_maps() {
         let mut ui = Ui::new(UiConfig::default());
         ui.record_texts();
         ui.begin_frame(UiInput::default(), (800, 800), 1.0);
-        let frame = Rect::new(50.0, 50.0, 402.0, 402.0);
+        // As large as the screen shows it at UI scale 1.
+        let side = f32::from(v.side_px);
+        let frame = Rect::new(50.0, 50.0, side, side);
         draw_preview(&mut ui, look(), frame, &info.preview, None);
         ui.end_frame();
         let (_, at) = ui.texts().find(|(t, _)| *t == v.you).expect("the word");
@@ -1116,4 +1118,67 @@ fn the_map_name_stands_under_the_picture_only_where_there_is_room() {
             .preview_caption
             .is_none()
     );
+}
+
+/// The setup screen's plates: Start is the primary button and Back a plain one, Start is an ordinary disabled button
+/// while no map can be played, the chosen map has the plate of a choice, and every row has its band, inside the panel
+/// and clear of the next one.
+#[test]
+fn start_stands_out_from_back_and_every_row_has_its_band() {
+    let win = screen(1920, 1080);
+    for playable in [true, false] {
+        let mut m = ten_maps();
+        if !playable {
+            m.set_map_rows(vec![broken_row("a", "A", "x")]);
+        }
+        let mut ui = Ui::new(UiConfig::default());
+        begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+        finish_frame(&mut ui, UiInput::default(), Some(&m));
+        let model = m.model(fit(win, 1.0, look())).unwrap();
+        let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+        let plates = ui.theme().plates.clone();
+        let (start, back) = (lay.footer[0], lay.footer[1]);
+        let want = if playable { vec![start] } else { Vec::new() };
+        assert_eq!(ui.boxes_of(&plates.primary), want);
+        assert_eq!(ui.boxes_of(&plates.off).contains(&start), !playable);
+        assert!(ui.boxes_of(&plates.button).contains(&back));
+        let chosen = ui.boxes_of(&plates.chosen);
+        assert_eq!(!chosen.is_empty(), playable);
+        assert!(chosen.iter().all(|c| *c == chosen[0]), "one chosen map");
+        let bands = ui.boxes_of(&plates.row);
+        assert_eq!(bands.len(), lay.rows.len());
+        for (band, row) in bands.iter().zip(&lay.rows) {
+            assert!(inside(lay.panel, *band) && inside(*band, row.rect));
+        }
+        assert!(bands.windows(2).all(|b| b[0].bottom() <= b[1].y));
+        if let Some(picture) = lay.preview {
+            assert!(bands.iter().all(|b| b.right() <= picture.x));
+        }
+    }
+}
+
+/// No empty middle: what a map says of itself reaches to near its button, on a window with the picture.
+#[test]
+fn the_columns_of_the_map_list_leave_no_empty_middle() {
+    let win = screen(1920, 1080);
+    let m = ten_maps();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let mut ui = Ui::new(UiConfig::default());
+    ui.begin_frame(UiInput::default(), (1920, 1080), 1.0);
+    let lay = layout(&model, look(), win, 1.0, &|t: &str| ui.measure(t).0);
+    let mut rows = 0;
+    for (placed, row) in lay.rows.iter().zip(&model.rows) {
+        let Row::Setting { controls, .. } = row else {
+            continue;
+        };
+        if let ([info, _], [at, button]) = (&controls[..], &placed.controls[..])
+            && info.plain
+        {
+            let w = ui.measure(&info.text).0;
+            assert!(w <= at.w, "{}: cut short", info.text);
+            assert!(button.x - (at.x + w) <= 60.0, "{}", info.text);
+            rows += 1;
+        }
+    }
+    assert!(rows > 0);
 }

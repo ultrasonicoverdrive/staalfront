@@ -87,14 +87,14 @@ fn button_scene(
 }
 
 /// WP11.17a: each state of a button shows its mark in the rendered pixels (not only its colour):
-/// hover the accent bar at the left edge, pressed a wider bar, disabled the hatch strokes at the
+/// hover the light bar at the left edge, pressed a wider bar, disabled the hatch strokes at the
 /// right end; idle none of them. The plate is lighter on hover and darker when pressed.
 #[test]
 fn button_states_show_their_marks_in_the_pixels() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
     let theme = sf_ui::Theme::embedded();
-    let accent = theme.accents.ochre;
+    let bar = theme.states.bar;
     let mut shot = |ui: &mut Ui, enabled, cursor, pressed| {
         let (_, b) = button_scene(ui, "Build", enabled, cursor, pressed);
         (shoot(&mut r, ui), b)
@@ -116,17 +116,17 @@ fn button_states_show_their_marks_in_the_pixels() {
     };
     let y = b.y + b.h * 0.5;
     // The bar: 4 px wide from the seam on hover, 6 px when pressed, absent at rest and disabled.
-    assert!(near(px(&hover, b.x + 2.0, y), accent, 12), "hover bar");
+    assert!(near(px(&hover, b.x + 2.0, y), bar, 12), "hover bar");
     assert!(
-        !near(px(&hover, b.x + 6.0, y), accent, 40),
+        !near(px(&hover, b.x + 6.0, y), bar, 40),
         "hover bar is 4 px"
     );
     assert!(
-        near(px(&pressed, b.x + 6.0, y), accent, 12),
+        near(px(&pressed, b.x + 6.0, y), bar, 12),
         "pressed bar is 6 px"
     );
     for img in [&idle, &disabled] {
-        assert!(!near(px(img, b.x + 2.0, y), accent, 40), "no bar");
+        assert!(!near(px(img, b.x + 2.0, y), bar, 40), "no bar");
     }
     // The hatch: light strokes in the right end of a disabled button only (the plate there is
     // dark; the strokes are the theme's `hatch` colour over it).
@@ -192,10 +192,10 @@ fn lightest(img: &Rgba8, area: Rect, skip: Option<Rect>) -> [u8; 4] {
 }
 
 /// WP11.17a: contrast measured on the rendered frame. A button label (idle and hover) against the
-/// lightest pixel of its steel plate outside the label, inside the seam and bevel: at least 7:1. A title in the label colour
-/// and body text on a canvas panel against the lightest canvas pixel: 7:1 and 4.5:1.
+/// lightest pixel of its plate outside the label, inside the line and bevel: at least 7:1. A title in the label colour
+/// and body text on a panel against the lightest pixel of the panel: 7:1 and 4.5:1.
 #[test]
-fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
+fn rendered_text_meets_its_contrast_on_a_button_and_a_panel() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
     let theme = sf_ui::Theme::embedded();
@@ -214,13 +214,13 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
             th + 3.0,
         );
         let ink = lightest(&img, label, None);
-        // The plate outside the label, clear of the bar of the hover mark, inside the seam and the
-        // bevel (the theme's `Inner` region: 4 of 12 border texels drawn 10 px wide, under 4 px).
+        // The plate outside the label, clear of the bar of the hover mark, inside the line and the
+        // bevel (two pixels).
         let plate = Rect::new(b.x + 8.0, b.y + 4.0, b.w - 12.0, b.h - 8.0);
         let back = lightest(&img, plate, Some(label));
         let c = contrast(ink, back);
         println!(
-            "{name}: label {ink:?} on steel {back:?}: {}.{:02}:1",
+            "{name}: label {ink:?} on the plate {back:?}: {}.{:02}:1",
             c / 100,
             c % 100
         );
@@ -244,7 +244,7 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
     );
     ui.end_frame();
     let img = shoot(&mut r, &mut ui);
-    save("text_on_canvas.png", &img);
+    save("text_on_panel.png", &img);
     let face = Rect::new(
         panel.x + 14.0,
         panel.y + 14.0,
@@ -266,7 +266,7 @@ fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
         );
         let c = contrast(ink, back);
         println!(
-            "{name}: {ink:?} on canvas {back:?}: {}.{:02}:1",
+            "{name}: {ink:?} on the panel {back:?}: {}.{:02}:1",
             c / 100,
             c % 100
         );
@@ -362,17 +362,16 @@ fn diacritics_add_ink_above_the_letter() {
     );
 }
 
-/// How far two points of the canvas's tiled middle may differ per channel (the mottle), and the
-/// small panel's middle from the big one's. Measured once in WP11.17g on WARP: 1 and 2 levels
-/// (the test prints both, so a lavapipe run shows its own); the bounds are those plus 2. They were
-/// 10 and 12 before, not measured.
-const MOTTLE_ALONG_X: u8 = 3;
-const MOTTLE_SMALL_BIG: u8 = 4;
+/// How far two points of a panel at one height may differ per channel: the grain of the paint is not on without
+/// [`Ui::set_grain`], so only the rounding is left.
+const ALONG_X: u8 = 1;
 
+/// A panel keeps its round corner, its dark line and its bevel at every size, and one height has one colour.
 #[test]
-fn nine_slice_panel_stretches_without_distorting_the_corners() {
+fn a_panel_has_the_same_edge_at_every_size() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
+    let look = sf_ui::Theme::embedded().plates.panel;
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let big = ui.panel(Anchor::TopLeft, (20.0, 20.0), (400.0, 200.0));
     let small = ui.panel(Anchor::BottomRight, (20.0, 20.0), (60.0, 40.0));
@@ -380,30 +379,23 @@ fn nine_slice_panel_stretches_without_distorting_the_corners() {
     let img = shoot(&mut r, &mut ui);
     save("panels.png", &img);
 
-    // The corner keeps its size: the dark seam of the canvas (WP11.17a) at the very corner.
-    let clear = px(&img, 2.0, 2.0);
-    let corner = px(&img, big.x, big.y);
-    assert!(lum(corner) < 40, "the seam at the corner {corner:?}");
-    assert_ne!(corner, clear);
-    // The stretched middle is near uniform along x at a fixed y (the canvas mottles a little).
-    let y = big.y + 100.0;
-    let a = px(&img, big.x + 40.0, y);
-    let b = px(&img, big.x + 360.0, y);
-    let m = px(&img, small.x + small.w / 2.0, small.y + small.h / 2.0);
     let most = |p: [u8; 4], q: [u8; 4]| (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap_or(0);
-    println!(
-        "nine-slice middles: along x {} levels, small against big {} levels",
-        most(a, b),
-        most(m, a)
-    );
-    for c in 0..3 {
-        assert!(a[c].abs_diff(b[c]) <= MOTTLE_ALONG_X, "{a:?} vs {b:?}");
+    let of = |c: Color| [c.0, c.1, c.2, 255];
+    for panel in [big, small] {
+        let mid = panel.x + panel.w * 0.5;
+        let line = px(&img, mid, panel.y);
+        let rim = px(&img, mid, panel.y + 1.0);
+        println!("{panel:?}: line {line:?}, rim {rim:?}");
+        assert!(most(line, of(look.line)) <= 8, "the dark line {line:?}");
+        assert!(most(rim, of(look.rim.top)) <= 16, "the bevel {rim:?}");
+        // The corner is round: its pixel is not the line.
+        let corner = px(&img, panel.x, panel.y);
+        assert_ne!(corner, line, "a square corner");
     }
-    assert_ne!(a, clear, "the panel covers the clear color");
-    // The small panel is made of the same pieces: its middle matches the big one's.
-    for c in 0..3 {
-        assert!(m[c].abs_diff(a[c]) <= MOTTLE_SMALL_BIG, "{m:?} vs {a:?}");
-    }
+    let y = big.y + 100.0;
+    let (a, b) = (px(&img, big.x + 40.0, y), px(&img, big.x + 360.0, y));
+    assert!(most(a, b) <= ALONG_X, "{a:?} vs {b:?}");
+    assert_ne!(a, px(&img, 2.0, 2.0), "the panel covers the clear color");
 }
 
 #[test]

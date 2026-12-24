@@ -117,7 +117,7 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
     );
     assert!(panel.contains(20.0, 20.0));
 
-    // The buttons are where the layout puts them, idle steel plates of the theme (WP11.17a).
+    // The buttons are where the layout puts them, idle plates of the theme (WP11.17a).
     let win = Rect::new(0.0, 0.0, W as f32, H as f32);
     let model = open.model(menu_view::fit(win, 1.0, look)).unwrap();
     let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
@@ -128,71 +128,46 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
             off(p, idle_steel()) <= BUTTON_TOLERANCE,
             "button {i}: {p:?}"
         );
-        // And not hovered: no accent bar at its left edge (the mark of hover, WP11.17a).
-        let edge = shot.pixel(b.x as u32 + 2, (b.y + b.h * 0.5) as u32);
-        assert!(off(edge, accent()) > 60, "button {i}: {edge:?}");
+        // And not hovered: no bar at its left edge (the mark of hover, WP11.17a).
+        let edge = shot.pixel(b.x as u32 + 3, (b.y + b.h * 0.5) as u32);
+        assert!(off(edge, bar()) > 60, "button {i}: {edge:?}");
     }
-    // Inside the panel, in its corner: the canvas of the theme, not the dimmed window.
+    // Inside the panel, in its corner: the steel of the theme, not the dimmed window.
     let inside = shot.pixel(lay.panel.x as u32 + 14, lay.panel.y as u32 + 14);
     assert!(off(inside, dimmed) > 30, "{inside:?} is still the window");
     assert!(
-        off(inside, canvas()) <= BUTTON_TOLERANCE,
-        "{inside:?} is not the canvas {:?}",
-        canvas()
+        off(inside, panel_top()) <= BUTTON_TOLERANCE,
+        "{inside:?} is not the panel {:?}",
+        panel_top()
     );
 }
 
-/// The material of a plate varies a little (mottling and wear): a plate's pixel is near its colour, not
-/// exactly it.
-const BUTTON_TOLERANCE: i32 = 32;
+/// A plate has a little grain and a soft shade: its pixel is near its colour, not exactly it. Less than half the
+/// step from an idle plate to a disabled one (about 70).
+const BUTTON_TOLERANCE: i32 = 24;
 
-fn lin(c: u8) -> f32 {
-    let c = f32::from(c) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+/// The paint of a plate halfway down its height.
+fn middle(look: &sf_ui::BoxLook) -> [u8; 3] {
+    let (top, foot) = (rgb(look.paint[0].1), rgb(look.paint[3].1));
+    [0, 1, 2].map(|i| ((u16::from(top[i]) + u16::from(foot[i])) / 2) as u8)
 }
 
-fn srgb(l: f32) -> u8 {
-    let v = if l <= 0.0031308 {
-        12.92 * l
-    } else {
-        1.055 * l.powf(1.0 / 2.4) - 0.055
-    };
-    (v * 255.0).round() as u8
-}
-
-/// A material colour multiplied by a shade, as the UI shader does (in linear light).
-fn shaded(base: Color, shade: Color) -> [u8; 3] {
-    [
-        srgb(lin(base.0) * lin(shade.0)),
-        srgb(lin(base.1) * lin(shade.1)),
-        srgb(lin(base.2) * lin(shade.2)),
-    ]
-}
-
-/// An idle button: the steel of the theme at the idle shade.
 fn idle_steel() -> [u8; 3] {
-    let t = sf_ui::Theme::embedded();
-    shaded(t.materials.steel.base, t.states.idle_shade)
+    middle(&sf_ui::Theme::embedded().plates.button)
 }
 
-/// A disabled button over the canvas of a panel: the steel at the disabled shade and alpha.
 fn disabled_steel() -> [u8; 3] {
-    let t = sf_ui::Theme::embedded();
-    let d = t.states.disabled_shade;
-    let plate = shaded(t.materials.steel.base, d);
-    blend(canvas(), Color(plate[0], plate[1], plate[2], d.3))
+    middle(&sf_ui::Theme::embedded().plates.off)
 }
 
-fn canvas() -> [u8; 3] {
-    rgb(sf_ui::Theme::embedded().materials.canvas.base)
+/// The paint at the top of a panel.
+fn panel_top() -> [u8; 3] {
+    rgb(sf_ui::Theme::embedded().plates.panel.paint[0].1)
 }
 
-fn accent() -> [u8; 3] {
-    rgb(sf_ui::Theme::embedded().accents.ochre)
+/// The bar of a hovered button.
+fn bar() -> [u8; 3] {
+    rgb(sf_ui::Theme::embedded().states.bar)
 }
 
 /// `over` (straight alpha) drawn over `under` on an sRGB surface: the blend is done in linear light.

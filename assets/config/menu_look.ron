@@ -15,16 +15,14 @@
         margin_px: 12,
         pad_px: 18,
         gap_px: 8,
-        border_px: 2,
-        // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a): a dark seam
-        // round the canvas panel, off-white title, amber notice.
-        border: (22, 24, 20, 255),
+        // The colours are those of the shared theme (`ui_theme.ron`), which also paints the panel and the
+        // buttons: off-white title, amber notice.
         title_px: 28,
-        title: (232, 228, 214, 255),
+        title: (228, 233, 236, 255),
         // The line under the key list (a refused key, or what to press) and under the sound page.
         notice_height_px: 22,
-        notice: (220, 170, 70, 255),
-        hint: (196, 192, 176, 255),
+        notice: (236, 180, 84, 255),
+        hint: (176, 184, 190, 255),
     ),
     // The buttons of the start menu and the pause menu.
     button: (
@@ -40,7 +38,7 @@
         height_px: 28,
         label_px: 170,
         gap_px: 6,
-        heading: (222, 206, 160, 255),
+        heading: (178, 190, 200, 255),
     ),
     // The line of buttons under the settings.
     footer: (
@@ -60,12 +58,12 @@
     // The button that is the current choice has a ring in this colour.
     selected: (
         ring_px: 2,
-        ring: (198, 150, 62, 255),
+        ring: (222, 172, 92, 255),
     ),
     // A small square of a player colour in the palette choice.
     swatch: (
         size_px: 14,
-        outline: (22, 24, 20, 255),
+        outline: (9, 11, 13, 255),
     ),
     // After the match is decided: Restart and Main menu under the banner.
     result_buttons: (
@@ -130,15 +128,16 @@
         broken: "This map cannot be played",
         none_playable: "No map that can be played is listed",
         label_px: 170,
-        info_weight: 5,
-        choose_weight: 3,
+        // Half and half: what a map says of itself fills its half, so no gap opens before its button.
+        info_weight: 1,
+        choose_weight: 1,
         // side_px is the picture's largest side; mark_px the square on a start place, in the player's colour of the
         // radar's dots, with an outline of a pixel. The player's own start has the word `you` beside it, on a plate
         // of the backdrop's colour with you_pad_px round it.
         preview: (
             side_px: 220,
             min_rows: 9,
-            frame: (150, 160, 150, 255),
+            frame: (131, 138, 144, 255),
             backdrop: (14, 18, 18, 255),
             mark_px: 9,
             mark_outline: (0, 0, 0, 255),

@@ -1796,7 +1796,7 @@ fn the_picture_shows_the_chosen_map_on_a_big_enough_window_only() {
     assert!(none.model(wide).unwrap().preview.is_none());
 }
 
-/// The chosen map is a lit plate that says "Chosen", its name is drawn bright; the others say "Choose"; the size line
+/// The chosen map is a lit plate that says "Chosen", its name is drawn gold; the others say "Choose"; the size line
 /// is plain text (no plate, no hatching) and answers no click.
 #[test]
 fn the_chosen_map_is_lit_and_says_chosen_and_the_size_line_is_plain_text() {

@@ -273,7 +273,8 @@ pub struct Control {
     /// keeps a row that has one control fewer than its neighbours (the music has no test button)
     /// lined up with them.
     pub blank: bool,
-    /// The lit plate of a chosen map (the look of the HUD's active tab); its row's name is drawn bright.
+    /// With `selected`, the plate of a chosen map, whose row's name is drawn gold. Without it, the primary
+    /// plate: the button of the screen that goes on (Start), so it is not one of two equal buttons.
     pub lit: bool,
     /// Plain text in its row: no plate, no hatching, left-aligned, in the body colour.
     pub plain: bool,
@@ -1145,7 +1146,9 @@ impl Menu {
                 warn: true,
             }),
             footer: vec![
-                Control::new(&k.start, Item::StartSkirmish).disabled_if(chosen.is_none()),
+                Control::new(&k.start, Item::StartSkirmish)
+                    .lit(chosen.is_some())
+                    .disabled_if(chosen.is_none()),
                 Control::new(&w.back, Item::Back),
             ],
             preview,
