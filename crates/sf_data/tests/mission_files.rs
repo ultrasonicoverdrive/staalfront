@@ -33,11 +33,11 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn the_files_to_compare_are_all_there() {
-    // 8 shipped match files (m1, m1_ai, m1_duel, the props demo of WP11.14i, m1_props of WP11.14e, m2_ai, m2_duel from WP15.1a, and test_m1_ai_bare of WP11.14g, for tests) and 15 frozen copies (11 at the time of WP10.1a, plus ai_bounce and ai_harvest_raid from WP9.3a-1, plus ai_vs_passive_easy and _hard from WP9.4a); a vanished file must not make the
+    // 14 shipped match files (m1, m1_ai, m1_duel, the props demo of WP11.14i, m1_props of WP11.14e, m2_ai, m2_duel from WP15.1a, m3_ai, m3_duel, m4_ai, m4_duel, m5_ai, m5_duel from WP15.1b-1, and test_m1_ai_bare of WP11.14g, for tests) and 15 frozen copies (11 at the time of WP10.1a, plus ai_bounce and ai_harvest_raid from WP9.3a-1, plus ai_vs_passive_easy and _hard from WP9.4a); a vanished file must not make the
     // equality test below pass on nothing.
     let files = match_files();
     let frozen = files.iter().filter(|p| p.ends_with("match.ron")).count();
-    assert_eq!(files.len() - frozen, 8, "assets/matches/*.ron");
+    assert_eq!(files.len() - frozen, 14, "assets/matches/*.ron");
     assert_eq!(frozen, 15, "assets/scenarios/*_defs/match.ron");
 }
 
@@ -76,6 +76,12 @@ fn the_shipped_match_files_pass_the_mission_check() {
         "m1_duel",
         "m2_ai",
         "m2_duel",
+        "m3_ai",
+        "m3_duel",
+        "m4_ai",
+        "m4_duel",
+        "m5_ai",
+        "m5_duel",
         "props_demo",
         "m1_props",
         "test_m1_ai_bare",

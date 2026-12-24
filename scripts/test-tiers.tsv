@@ -289,6 +289,7 @@ sf_headless	save_vision	fast	timing	-
 sf_headless	shipped_roles	fast	-	-
 sf_headless	silo	fast	-	-
 sf_headless	sim_crowd	fast	-	-
+sf_headless	skirmish_maps	fast	-	-
 sf_headless	small_stack	fast	-	-
 sf_headless	storage	fast	-	-
 sf_headless	tanks_vs_infantry	fast	-	-
