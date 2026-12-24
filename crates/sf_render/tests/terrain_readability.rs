@@ -1512,8 +1512,17 @@ const MEN_IN_SHADE_DE: f64 = 8.90;
 /// each) and the worst value.
 #[test]
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
-    // MEASURE(phase 2): fill from the printed lines.
-    let pinned: &[(&str, &str, [usize; 3], f64)] = &[];
+    // Measured with the dark (-0.12), plain (0) and light (+0.08) tone; the untoned list above is the middle column's
+    // subset of the eight men, so a plain-tone count here may be higher than a count there.
+    let pinned: &[(&str, &str, [usize; 3], f64)] = &[
+        ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
+        ("day", "body mean on water", [0, 0, 2], 11.93),
+        ("day", "body mean on ore0_tile", [10, 18, 22], 9.95),
+        ("overcast", "body mean on ore0_tile", [0, 0, 2], 11.88),
+        ("clear_day", "body mean on water", [0, 2, 3], 11.89),
+        ("clear_day", "body mean on ore0_tile", [13, 20, 23], 10.43),
+        ("clear_day", "body mean on rock_tile", [0, 0, 1], 11.85),
+    ];
     let men = toned_men();
     let cases = toned_cases(&men);
     let tones = sf_data::anim_look::AnimLook::embedded().tones;
@@ -1524,8 +1533,12 @@ fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         let preset = look.preset(&name).unwrap();
         let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
         let shade = sun.in_full_shadow(&light);
-        let grounds =
-            graded_grounds(&sun.ground_in_full_shadow(&light), &grade, Veil::CLEAR, |_| true);
+        let grounds = graded_grounds(
+            &sun.ground_in_full_shadow(&light),
+            &grade,
+            Veil::CLEAR,
+            |_| true,
+        );
         let bodies = par_map(&cases, |(file, level, pitch, tone)| {
             let tone = f64::from(tones[*tone]);
             let faces = body_toned(&shade, load(file), *level, *pitch, false, tone);
@@ -1559,7 +1572,10 @@ fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
                 }
             }
             for ((file, tone), (n, d)) in by_man {
-                println!("    {name}: {file} tone {} on {ground}: {n}, worst {d:.2}", tones[tone]);
+                println!(
+                    "    {name}: {file} tone {} on {ground}: {n}, worst {d:.2}",
+                    tones[tone]
+                );
             }
             for (what, (n, worst)) in [("body mean", body), ("close share", close)] {
                 if n != [0; 3] {
@@ -1670,8 +1686,8 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "body mean on bridge_photo", 33),
         ("clear_day", "body mean on grass", 2),
         ("clear_day", "body mean on grass_photo", 2),
-        // MEASURE(phase 2): the sum. The four Meridian men in the shade on empty ore ground: rifleman 5 (worst 11.08), engineer 4 (10.55), rocket
-        // trooper 6, scout 6. Was 15; why the longer line is accepted stands at that of `day`.
+        // The four Meridian men in the shade on empty ore ground: rifleman 4 (worst 11.08), engineer 4 (10.55), rocket
+        // trooper 6, scout 6: 20 in all. Was 15; why the longer line is accepted stands at that of `day`.
         ("clear_day", "body mean on ore0_tile", 20),
         ("clear_day", "body mean on water", 10),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
@@ -2202,8 +2218,8 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     ("neutral", 4.87),
     ("day", 4.93),
-    ("overcast", 5.77),
-    ("dusk", 7.18),
+    ("overcast", 5.76),
+    ("dusk", 7.23),
     // The looks of WP11.18a.
     ("clear_day", 5.44),
     ("low_dusk", 5.48),

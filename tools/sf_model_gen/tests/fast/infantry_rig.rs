@@ -105,11 +105,15 @@ fn room(stem: &str) -> Room {
         right: 0.8,
     };
     match stem {
-        // MEASURE(phase 2): every number below, from the printed lines.
-        "meridian_rocket_trooper" => (r.fire_turn, r.lowest, r.held) = (23.0, -0.042, 0.15),
-        "veyran_rocket_trooper" => (r.fire_turn, r.held) = (23.0, 0.15),
-        "meridian_engineer" | "veyran_engineer" => r.held = 0.15,
-        "meridian_scout" | "veyran_scout" => r.fire_turn = 24.0,
+        // Measured (the tests print it); each a little over.
+        "meridian_rocket_trooper" => {
+            (r.fire_turn, r.lowest, r.open, r.right) = (23.0, -0.042, 1.3, 0.85)
+        }
+        "veyran_rocket_trooper" => (r.fire_turn, r.open, r.right) = (23.0, 1.8, 0.9),
+        "meridian_engineer" | "meridian_rifleman" => r.open = 1.3,
+        "veyran_engineer" | "veyran_rifleman" => r.open = 1.8,
+        "meridian_scout" => (r.fire_turn, r.open) = (24.0, 1.3),
+        "veyran_scout" => (r.fire_turn, r.open) = (24.0, 1.8),
         _ => {}
     }
     r

@@ -128,7 +128,7 @@ game's angle, to at least 20 % of their common cells apart.
   pack and kit. The Meridian cloth lies between three grounds: greener or yellower comes too close to dusty grass, lighter to the tufts on pebbles, redder to
   the cracked earth. So the kit is a drab brown-grey and not the ochre of before: on cracked earth the rifleman keeps 14.97 (12.85 before, limit 12.7), and
   the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the four Meridian men are still under 12 on the empty ore
-  field (`ore0_tile`), 10.2 at the worst (8.9 before); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
+  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
   `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift
