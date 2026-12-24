@@ -398,8 +398,8 @@ mod tests {
                 ("sapling", 350, (750, 1150)),
                 ("pine", 350, (850, 1150)),
                 ("broadleaf", 350, (850, 1150)),
-                ("rock_small", 125, (700, 1000)),
-                ("rock_large", 0, (900, 1050)),
+                ("rock_small", 100, (700, 1000)),
+                ("rock_large", 0, (900, 1020)),
             ]
         );
         // Every model the file names is on disk.
@@ -413,8 +413,8 @@ mod tests {
         }
     }
 
-    /// What is solid stays inside the ground the simulation says is taken: half of a rock along its own axes, at its largest
-    /// and at its farthest off the middle, is at most half its footprint, and so is the trunk of a broadleaf; its roots
+    /// What is solid stays inside the ground the simulation says is taken: the farthest point of a rock from its middle, at its largest
+    /// and at its farthest off the middle, so at every turn, is at most half its footprint, and so is the trunk of a broadleaf; its roots
     /// reach 1.6 m over the line, and no more.
     #[test]
     fn the_rocks_and_the_trunk_stay_inside_the_cell() {
@@ -432,15 +432,22 @@ mod tests {
                 CELL_M * f32::from(side.0) / 2.0,
             )
         };
-        for (id, wide) in [("rock_small", 1.486), ("rock_large", 3.765)] {
+        for (id, wide) in [("rock_small", 1.585), ("rock_large", 3.904)] {
             let file = PropLooks::shipped().look_of(id).unwrap();
             let file = assets.join(file.standing.model.as_ref().unwrap());
             let axes = sf_render::glb::AxisConvention::ENGINE;
             let model = sf_render::glb::load_glb_file(&file, &axes).unwrap();
-            let b = sf_render::glb::bounds_of(&model);
-            let half = [b.min.x, b.max.x, b.min.z, b.max.z]
-                .iter()
-                .fold(0.0_f32, |m, v| m.max(v.abs()));
+            // The farthest any point of the rock is from its middle on the ground: turned so that point lies along an axis,
+            // that is how far the rock reaches at the worst turn.
+            let mut half = 0.0_f32;
+            for part in &model.levels[0].parts {
+                assert!(part.parent.is_none(), "{id}: one part expected");
+                for v in &part.mesh.vertices {
+                    let p = part.rest.transform_point3(sf_render::glam::Vec3::from(v.position));
+                    half = half.max(p.x.hypot(p.z));
+                }
+            }
+            println!("{id}: farthest point {half} m");
             assert!((half - wide).abs() < 0.005, "{id}: {half}");
             let (far, room) = reach(id, half);
             assert!(far <= room, "{id}: {far} m of {room} m");

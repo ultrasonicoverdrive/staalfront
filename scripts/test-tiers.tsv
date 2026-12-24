@@ -258,7 +258,7 @@ sf_headless	formation_sweep	fast	-	-
 sf_headless	goal_roles	fast	-	-
 sf_headless	harvest	fast	timing	-
 sf_headless	map_m2	fast	-	-
-sf_headless	map_props	fast	-	-
+sf_headless	map_props	fast	timing	-
 sf_headless	match_m1	fast	timing	-
 sf_headless	money	fast	-	-
 sf_headless	orders	fast	-	-

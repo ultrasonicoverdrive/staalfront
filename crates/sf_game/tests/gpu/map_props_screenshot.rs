@@ -1,7 +1,8 @@
 //! The props of the maps (WP11.14g) through the real renderer on a software adapter: the first view of both start
 //! positions of m1 and m2, and a wood, a farm, a field with hedges and a road with hedges close up. Each picture is
 //! compared with the same picture without the props. Set `SF_SAVE_SHOTS=<dir>` to write the images
-//! (`docs/screenshots/wp11.14g/`). The scene and the adapter rules are those of `props_screenshot.rs`.
+//! (`docs/screenshots/wp11.14g/`). The scene and the adapter rules are those of `props_screenshot.rs`, whose `renderer` opens
+//! `Renderer::headless` with `GpuOptions::software` (hardware only through `GpuOptions::test_hardware`).
 
 use super::props_screenshot::{H, Scene, W, changed_in, renderer, save};
 
