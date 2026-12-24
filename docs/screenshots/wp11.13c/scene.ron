@@ -1,0 +1,24 @@
+(
+    name: "look", map: "m1", seed: 458758,
+    players: [
+        (id: 0, faction: Meridian, credits: 4000, objects: [
+                (role: "rifleman", cell: (50, 30)),
+                (role: "rifleman", cell: (51, 30)),
+                (role: "rifleman", cell: (50, 31)),
+                (role: "rifleman", cell: (51, 32)),
+                (role: "rifleman", cell: (49, 31)),
+                (role: "rifleman", cell: (52, 31)),
+                (role: "light_tank", cell: (47, 29)),
+                (role: "construction_center", cell: (12, 68)),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+                (role: "rifleman", cell: (54, 30)),
+                (role: "rifleman", cell: (55, 30)),
+                (role: "rifleman", cell: (54, 31)),
+                (role: "rifleman", cell: (55, 32)),
+                (role: "rifleman", cell: (56, 31)),
+                (role: "rifleman", cell: (53, 32)),
+                (role: "construction_center", cell: (72, 14)),
+        ]),
+    ],
+)

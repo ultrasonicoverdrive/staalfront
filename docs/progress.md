@@ -5843,3 +5843,49 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Measured** (`main` run 51408067712, the job logs through `scripts/ci_times.py`; per-module seconds are the gaps between libtest result lines, so an indication). Windows `game-gpu`: 28 min = setup 53 s + compile 268 s + tests 1348 s (72 passed, 4 ignored) of 1618 s for the step. Linux: 344 s = compile 139 s + tests 205 s. So the tests are the cost (83 %), and Windows is 6.6 times slower than Linux on the test part and 1.9 times on the compile part. The adapter on Windows is `Microsoft Basic Render Driver [Cpu, Dx12]` (WARP, software). Windows seconds per module: `damage_screenshot` 188, `hud_draw_calls` 160 (one test), `props_screenshot` 102, `rifleman_screenshot` 102, `defences_screenshot` 84, `faction_models_screenshot` 84, `selection_screenshot` 68, `ai_screenshot` 60, `build_screenshot` 59, `sidebar_screenshot` 47, the other 20 modules 15 to 32 each (together 395). The Linux order is the same; no one test explains the time, so it is not a regression of one test.
 * **Done.** (1) `game-gpu` is cut by module in three groups: `game-gpu-a` (`damage_screenshot`, `hud_draw_calls`, `rifleman_screenshot`; 450 s of tests on Windows), `game-gpu-b` (`props`, `defences`, `faction_models`, `selection`, `ai`, `sidebar`; 444 s) and `game-gpu` (`--skip` of the nine, so a new module lands there; 455 s). Expected Windows job on a slow run: about 53 + 268 + 450 = 12.9 min each (from 28). The Windows time differs a lot per run: the tests took 1348 s in this run and 486 s in `main` run 51419313577 (whole job 13.7 min), so an ordinary run should be well below 12. Two extra jobs, so `main` has 32 and a pull request 15 (Linux only, each part about 2.5 min). (2) A step prints the processor and the graphics adapters of the runner at the start of every test job on both systems. (3) `scripts/check_ci_groups.py` reads the `mod x;` lines of `tests/<name>/main.rs` and proves that each module is selected by exactly one group (filters `x::`, `--skip x::`; a filter that matches no module, a module in none or in two, and a program run whole and by module are offences); it also pins the `os` line of the job `test` and no longer takes `shell: bash {0}` for `shell: bash`. Tests in `scripts/tests/test_check_ci_groups.py`. (4) `save_economy`: each scenario runs once (`run_of`, a `OnceLock` per name); the claims, the pin and the coverage come from that run; coverage is now recorded only at the saves every 97 ticks, not at claim saves, so the pinned set is the old one.
 * **Not done.** `terrain_readability` (step 7, other builders). The Windows group runs on `main` only, so its new time shows after the merge. 12 minutes is not reached with three parts (compile 268 s is paid in each); four would give about 10.5 min for one more job.
+
+### WP11.13c note: the riflemen jog, fire and fall (`wp/11.13c-infantry-rig`, 23-12-2026)
+
+* **What.** The two painted riflemen get a skeleton of 17 bones and the clips `idle`, `walk`, `fire` and `die`, made by the
+  generator from poses in `assets/design/infantry_clips_v6.ron`. The game plants the walk of every model at the speed of its own file
+  (`Roster::model_file_of`, `anim_book::model_strides`), so the default game now animates its riflemen. `sf_sim`, `sim.ron` and
+  `unit_defs.ron` are untouched.
+* **Built in two phases**: sources, poses and documents first, without a compiler; then a sweep with 13 points, the repairs and the
+  measurements below. The rule is `docs/rules/infantry_v6.md`, the pictures are in `docs/screenshots/wp11.13c`.
+* **Numbers of the files.** 445 136 and 437 344 bytes (263 328 and 257 492 without clips), 1312 / 274 / 60 and 1282 / 272 / 60
+  triangles, 191 baked rows. Planted boot: slides under 1 mm at 2.8 m/s. Barrel tip off the muzzle while the flash shows (0.08 s):
+  39 mm at most. Lowest point: 28 mm under the ground, a boot in the fall. Dead man: 0.54 m high. Largest turn of a bone from one frame
+  to the next: idle 2, walk 21, fire 11, die 29 degrees. Box of all poses 2.98 and 2.97 m, box of the stance 2.27 and 2.26 m. Team
+  share 11.3 / 11.0 / 4.8 % and 10.5 / 11.3 / 4.8 %. Cracked earth 12.85 (limit 12), as before.
+* **The level of detail goes by the stance** (`ModelBounds::rest_diameter`, new): with the box of all poses the lower part of a
+  720p screen and all of a 1080p one drew level 0. Culling keeps the box of all poses; click box, ring, health bar and contact shadow
+  go by the stance too since the first review (`rest_min`, `rest_max`). This holds for
+  every skinned model: the MakeHuman trial figure is 2.38 m for the levels instead of 4.32 m.
+* **Ends closed at level 1** (`mid_caps`: jacket, pack, flap, muzzle; 10 triangles a man), because the lying man shows them. Lids on the
+  hips were tried and dropped: they are hidden, but the contrast test counts them (12.34 on cracked earth).
+* **Checks that are new**: weights in the file against the rig, corner by corner; two rings with one corner refused with the part
+  named; a skinned node off the origin refused; finite and calm bones in every clip; open ends in every clip; the flash through its
+  whole 0.08 s; the level at the bottom edge of the screen at 720p and 1080p.
+* **Cost** (release, laptop almost quiet: 5 to 39 % load before a run). `anim_bench`, 200 units, five rounds, processor, painted rifleman
+  against the rigid one of set v3: `build_frame` 34.7 against 28.5 us, upload 46.4 against 22.6 us a frame, tick 8.2 against 3.9 us: **about
+  0.03 ms a frame**. The bench first showed 3.3 ms a frame: it counted the loading of all models of set v6 (3.9 s on the software
+  adapter, once) as frame time; that is now outside the clock. `sf_game --sandbox --bench --crowd --fight` (1080p, GTX 1650, 15 s, three
+  runs each in turn, the static files of `main` against these): mean frame 5.54 -> 5.62 ms, p99 9.67 -> 9.46 ms, graphics card
+  3.33 -> 3.36 ms; the runs differ as much among themselves.
+* **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13c-infantry-rig.md`).
+  (1) The plan needs no change of the engine; `BakedAnimation::pose_bounds` is changed: it carries the box of a bone's vertices
+  as a box, not as a sphere round it. With the sphere the standing man alone is 2.80 m and this fall 3.42 m.
+  Every skinned model gets a smaller box: the MakeHuman rifleman in `rifleman_screenshot` was measured again. (2) The limit of the box is 3.10 m, where the start zoom draws level 1 at once, not 2.70 m,
+  where it also does so coming from level 0: a man seen first close up keeps level 0 until 51 px, a little further out than the start zoom.
+  (3) The chest turns about the waist, not at the chest joint. (4) `idle` is 4 s, not 2: a look to both sides in 2 s is
+  nervous. (5) The planted boot rolls off over its tip; the plan has the ankle at one height. (6) A part has one field `bones` instead of
+  `bone` or `chain`, and no weights of its own per ring.
+* **Gaps.** One fall for every direction (the engine has one `die`). No blend between two clips, the muzzle does not move with
+  the rifle, the other infantry roles stand still on set v3. **A man who dies in a frame that covers more than one tick (a stall over 50 ms,
+  a fast replay) is gone without a fall**: `SimSnapshot::deaths` holds the last tick only (follow-up 31 solved this for the effects,
+  not for the animations of WP11.7e-2); the repair is a queue like `drain_fx`, a package of its own. The kick of a shot is small at the start zoom.
+* **First fix round** (review of #315). Marks, click box and shadow by the stance (above); a standing man keeps his aim for 1.2 s after a
+  shot (`fire_hold_seconds`) instead of looking around between two shots; `main` merged with the test of #313 repaired.
+* **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
+  (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
+  8 minutes on a strip test that made a renderer for every moment (now one: 44 s).

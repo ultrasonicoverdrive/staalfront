@@ -1,0 +1,753 @@
+//! WP11.13c: the skeleton, the weights and the clips of the riflemen of set v6 (`src/v6/infantry/{rig,clips}.rs`,
+//! `assets/design/infantry_clips_v6.ron`, `docs/rules/infantry_v6.md`). What the engine plays is judged on what the engine
+//! makes of the files: the written bytes go through its loader, which bakes the clips, and the tests move the vertices
+//! with its own `skin_point`. The rest pose and the image are those of the figure without a skeleton. CPU only.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use sf_model_gen::kit::{Lod, Mat, P, PLAIN, Tri};
+use sf_model_gen::paint::charts::{Atlas, FlatLevel};
+use sf_model_gen::paint::out::{Skin, glb_bytes_skinned};
+use sf_model_gen::v6::infantry::clips::{CLIPS_RON, Clips, FPS, LIMBS, NAMES};
+use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
+use sf_model_gen::v6::infantry::rig::{BONES, Skeleton, bone, corners, hang, influence, skeleton};
+use sf_model_gen::v6::infantry::{loft, model, paint_static, ring_corners};
+use sf_render::glam::Vec3;
+use sf_render::glb::{AxisConvention, LoadedModel, bounds_of, load_glb};
+use sf_render::mesh::MeshData;
+use sf_render::skin::{AnimInstance, BAKE_FPS, BakedAnimation, SkinVertex, skin_point};
+
+use crate::infantry::{MADE, nearest};
+
+const IDLE: usize = 0;
+const WALK: usize = 1;
+const FIRE: usize = 2;
+const DIE: usize = 3;
+
+/// Both files as the engine loads them.
+static LOADED: LazyLock<Vec<LoadedModel>> = LazyLock::new(|| {
+    MADE.iter()
+        .map(|(name, bytes)| load_glb(bytes, &AxisConvention::ENGINE).expect(name))
+        .collect()
+});
+
+/// The skinned mesh of a level.
+fn skin(m: &LoadedModel, lod: usize) -> &MeshData {
+    let mut parts = m.levels[lod]
+        .parts
+        .iter()
+        .filter(|p| !p.mesh.vertices.is_empty());
+    let one = parts.next().expect("a mesh");
+    assert!(parts.next().is_none(), "{} L{lod}: a second mesh", m.name);
+    assert_eq!(one.mesh.skin.len(), one.mesh.vertices.len());
+    &one.mesh
+}
+
+fn baked(m: &LoadedModel) -> &BakedAnimation {
+    skin(m, 0).animation.as_deref().expect("clips")
+}
+
+/// The baked frame `i` of a clip.
+fn row(b: &BakedAnimation, clip: usize, i: u32) -> AnimInstance {
+    let c = &b.clips[clip];
+    assert_eq!(c.name, NAMES[clip]);
+    assert!(i <= c.frames);
+    AnimInstance {
+        start: c.start,
+        frames: c.frames,
+        pos: i as f32,
+        _pad: 0,
+    }
+}
+
+/// Where a point of the stance fixed to a bone is in a frame, metres.
+fn carried(b: &BakedAnimation, clip: usize, i: u32, on: &str, p: P) -> Vec3 {
+    let at = b.clips[clip].start + i;
+    b.joint_matrix(at, bone(on) as u32)
+        .transform_point3(Vec3::from(p.map(|v| v as f32 / 1000.0)))
+}
+
+fn posed(mesh: &MeshData, at: AnimInstance) -> Vec<Vec3> {
+    let b = mesh.animation.as_deref().expect("clips");
+    mesh.vertices
+        .iter()
+        .zip(&mesh.skin)
+        .map(|(v, s)| skin_point(b, s, v.position, at))
+        .collect()
+}
+
+fn shipped() -> (Config, Clips, Skeleton) {
+    let c = Config::shipped();
+    let s = skeleton(&c);
+    (c, Clips::shipped(), s)
+}
+
+#[test]
+fn the_skeleton_is_these_joints() {
+    let (c, _, s) = shipped();
+    let found: Vec<(&str, &str, &str)> = c
+        .bones
+        .iter()
+        .map(|b| (b.name.as_str(), b.at.as_str(), b.on.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("root", "pelvis", ""),
+            ("pelvis", "pelvis", "root"),
+            ("chest", "waist", "pelvis"),
+            ("head", "neck", "chest"),
+            ("shoulder_l", "shoulder_l", "chest"),
+            ("elbow_l", "elbow_l", "shoulder_l"),
+            ("hand_l", "hand_l", "elbow_l"),
+            ("shoulder_r", "shoulder_r", "chest"),
+            ("elbow_r", "elbow_r", "shoulder_r"),
+            ("hand_r", "hand_r", "elbow_r"),
+            ("hip_l", "hip_l", "pelvis"),
+            ("knee_l", "knee_l", "hip_l"),
+            ("ankle_l", "ankle_l", "knee_l"),
+            ("hip_r", "hip_r", "pelvis"),
+            ("knee_r", "knee_r", "hip_r"),
+            ("ankle_r", "ankle_r", "knee_r"),
+            ("rifle", "grip", "root"),
+        ]
+    );
+    assert_eq!(s.at[bone("root")][1], 0, "the root is on the ground");
+    // In the file the bones are called `j_<bone>`: the mesh nodes have a `head` too.
+    for (name, bytes) in MADE.iter() {
+        let text = String::from_utf8_lossy(bytes);
+        for b in BONES {
+            let node = format!("\"name\":\"j_{b}\"");
+            assert_eq!(text.matches(&node).count(), 1, "{name}: {b}");
+        }
+    }
+}
+
+#[test]
+fn every_vertex_has_at_most_two_joints_and_weights_that_sum_to_one() {
+    let (c, ..) = shipped();
+    let mut shared = 0;
+    for p in &c.parts {
+        for lod in 0..3 {
+            for (at, (_, weights)) in corners(&c, p, Lod(lod)).expect("checked") {
+                let sum: f32 = weights.iter().sum();
+                assert!((sum - 1.0).abs() < 1e-6, "{} {at:?}: {sum}", p.name);
+                shared += usize::from(weights.iter().filter(|w| **w > 0.0).count() == 2);
+            }
+        }
+    }
+    assert!(shared > 0, "nothing bends");
+    // What the engine reads from the files, at every level. (That the weights sum to 255 is the loader's own rule.)
+    for m in LOADED.iter() {
+        for lod in 0..3 {
+            for s in &skin(m, lod).skin {
+                assert!(s.weights.iter().filter(|w| **w > 0).count() <= 2);
+            }
+        }
+    }
+}
+
+/// Every vertex of the written files hangs on what the rig says for its place: the file goes through the engine's loader,
+/// each vertex is looked up by its place among the corners of the parts the figure wears, and joint for joint the
+/// weights agree within a step of the byte they are stored in. Two parts may have a corner in one place; the vertex must
+/// then agree with one of them.
+#[test]
+fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
+    let (c, ..) = shipped();
+    let mut figures: Vec<&Figure> = c.figures.iter().collect();
+    figures.sort_by(|a, b| a.stem.cmp(&b.stem));
+    let per_joint = |pairs: &mut dyn Iterator<Item = (u8, f32)>| {
+        let mut out = [0.0f32; BONES.len()];
+        for (j, w) in pairs {
+            out[usize::from(j)] += w;
+        }
+        out
+    };
+    for (m, f) in LOADED.iter().zip(figures) {
+        for lod in 0..3u8 {
+            let mut want = std::collections::BTreeMap::<P, Vec<[f32; BONES.len()]>>::new();
+            for p in &c.parts {
+                if p.only.as_ref().is_none_or(|k| *k == f.kit) {
+                    for (at, (j, w)) in corners(&c, p, Lod(lod)).expect("checked") {
+                        let one = per_joint(&mut j.into_iter().zip(w));
+                        want.entry(at).or_default().push(one);
+                    }
+                }
+            }
+            let mesh = skin(m, usize::from(lod));
+            for (v, s) in mesh.vertices.iter().zip(&mesh.skin) {
+                let at: P = v.position.map(|x| (x * 1000.0).round() as i32);
+                let has = per_joint(
+                    &mut s
+                        .joints
+                        .into_iter()
+                        .zip(s.weights.map(|w| f32::from(w) / 255.0)),
+                );
+                let rig = want
+                    .get(&at)
+                    .unwrap_or_else(|| panic!("{} L{lod}: {at:?} is on no ring", m.name));
+                assert!(
+                    rig.iter()
+                        .any(|r| r.iter().zip(&has).all(|(a, b)| (a - b).abs() < 1.1 / 255.0)),
+                    "{} L{lod} {at:?}: {has:?}, the rig says {rig:?}",
+                    m.name
+                );
+            }
+        }
+    }
+}
+
+/// A corner is found by its place. A mesh with a corner no ring has is refused, and so is a file in which two rings of a
+/// part share one (the wrong weights would go unseen).
+#[test]
+fn a_corner_that_cannot_be_told_is_refused() {
+    let (c, ..) = shipped();
+    let part = |name: &str| c.parts.iter().find(|p| p.name == name).expect(name);
+    let of = corners(&c, part("leg_l"), Lod(1)).expect("checked");
+    assert!(hang(&of, &loft(&c, part("leg_l"), Lod(1))).is_ok());
+    let e = hang(&of, &loft(&c, part("arm_l"), Lod(1))).expect_err("another part");
+    assert!(e.contains("is on no ring"), "{e}");
+    // A square tube that turns a right angle as far from its end as it is thick inside: the inner corner of the bend is
+    // the corner of the end. A millimetre longer and it is not.
+    let text = INFANTRY_RON.replace("\r\n", "\n");
+    let from = text.find("(name: \"canteen\"").expect("the canteen");
+    let until = from + text[from..].find("        ]),\n").expect("its end") + "        ]),\n".len();
+    let bent = |up: i32| {
+        let ring = |x: i32, y: i32| {
+            format!("(j: \"waist\", d: ({x}, {y}, 0), r: (50, 50), lod: 0, mat: \"leather\"),")
+        };
+        let part = format!(
+            "(name: \"canteen\", node: \"torso\", bones: [\"pelvis\"], sides: (4, 0, 0), up: (0, 0, 1), rings: [{}{}{}]),\n",
+            ring(0, 0),
+            ring(0, up),
+            ring(200, up)
+        );
+        Config::parse(&format!("{}{part}{}", &text[..from], &text[until..]))
+    };
+    let e = bent(50).expect_err("two rings share a corner");
+    assert!(
+        e.starts_with("parts.canteen.rings: kept ring 1 has a corner on one of a ring before it"),
+        "{e}"
+    );
+    assert!(bent(52).is_ok());
+}
+
+/// A reader ignores the node of a skinned mesh, so a node off the origin would move the skin unseen: the writer refuses it.
+#[test]
+#[should_panic(expected = "the node `torso` of a skinned mesh stands at [0, 10, 0]")]
+fn a_skinned_mesh_on_a_node_off_the_origin_is_refused() {
+    let c = Config::shipped();
+    let figure = model(&c, &c.figures[0]);
+    let mut levels: Vec<FlatLevel> = figure.lods.iter().map(FlatLevel::new).collect();
+    let atlas = Atlas::build(&levels, &sf_model_gen::paint::Config::shipped());
+    let torso = levels[0].nodes.iter_mut().find(|n| n.name == "torso");
+    torso.expect("the torso").origin = [0, 10, 0];
+    let skin = Skin {
+        joints: Vec::new(),
+        influence: &|_, _, _| [([0; 4], [1.0, 0.0, 0.0, 0.0]); 3],
+        clips: Vec::new(),
+    };
+    glb_bytes_skinned("off", &levels, &atlas, &[], 0.5, &skin);
+}
+
+/// No open end shows in a clip either: a limb that swings or a man who lies turns ends to the camera that the stance
+/// hides. The posed triangles of every third frame, at the three levels, from the pitch of the game and eight headings;
+/// the share of cells whose nearest surface is a back face (the measure of
+/// `infantry::no_open_end_shows_to_the_game_camera`). Standing, jogging and firing the limit is 1 per mille at level 0, 2 at level 1 (the hip tops), 3 at level 2.
+/// The dead man shows the neck skirt of the Veyran helmet from inside at level 1 (6.5 per mille), and at level 2 the open
+/// foot of the jacket, the pack and the legs (63): there is no triangle left to close them, and a man is under 12 pixels
+/// tall there.
+#[test]
+fn no_open_end_shows_in_any_clip() {
+    let mut bad = Vec::new();
+    for m in LOADED.iter() {
+        for lod in 0..3 {
+            let mesh = skin(m, lod);
+            for (clip, name) in NAMES.iter().enumerate() {
+                let mut worst = (0.0f64, 0);
+                for i in
+                    (0..=baked(m).clips[clip].frames).step_by(if clip == IDLE { 15 } else { 3 })
+                {
+                    let at = posed(mesh, row(baked(m), clip, i));
+                    let tris: Vec<Tri> = mesh
+                        .indices
+                        .chunks_exact(3)
+                        .map(|t| Tri {
+                            v: [t[0], t[1], t[2]]
+                                .map(|k| (at[k as usize] * 1000.0).round().as_ivec3().to_array()),
+                            mat: Mat(0),
+                            tone: PLAIN,
+                            lathed: false,
+                        })
+                        .collect();
+                    let parts = [(0, tris)];
+                    let (mut all, mut back) = (0usize, 0usize);
+                    for heading in 0..8 {
+                        let near = nearest(&parts, 52.6, f64::from(heading) * 45.0 + 20.0);
+                        all += near.len();
+                        back += near.values().filter(|c| !c.1).count();
+                    }
+                    let share = back as f64 * 1000.0 / all as f64;
+                    if share > worst.0 {
+                        worst = (share, i);
+                    }
+                }
+                println!(
+                    "{} L{lod} {name}: {:.2} per mille at frame {}",
+                    m.name, worst.0, worst.1
+                );
+                let most = match (lod, clip == DIE) {
+                    (0, _) => 1.0,
+                    (1, false) => 2.0,
+                    (1, true) => 8.0,
+                    (_, false) => 3.0,
+                    (_, true) => 70.0,
+                };
+                if worst.0 > most {
+                    bad.push(format!("{} L{lod} {name}: {worst:?}", m.name));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
+fn a_ring_at_a_joint_is_shared_and_one_inside_a_bone_is_rigid() {
+    let (c, _, s) = shipped();
+    let part = |name: &str| c.parts.iter().find(|p| p.name == name).expect(name);
+    let leg = part("leg_l");
+    let (hip, knee) = (s.at[bone("hip_l")], s.at[bone("knee_l")]);
+    let (h, k) = (bone("hip_l") as u8, bone("knee_l") as u8);
+    assert_eq!(
+        influence(&c, leg, knee),
+        ([h, k, 0, 0], [0.5, 0.5, 0.0, 0.0])
+    );
+    let middle: P = [0, 1, 2].map(|q| (hip[q] + knee[q]) / 2);
+    assert_eq!(
+        influence(&c, leg, middle),
+        ([h, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    );
+    // Half the blend down the shin: three quarters of the knee.
+    let ankle = s.at[bone("ankle_l")];
+    let shin = [0, 1, 2].map(|q| f64::from(ankle[q] - knee[q]));
+    let len = shin.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let down: P =
+        [0, 1, 2].map(|q| knee[q] + (shin[q] / len * f64::from(c.blend_mm) / 2.0).round() as i32);
+    let (joints, w) = influence(&c, leg, down);
+    assert_eq!(joints, [h, k, 0, 0]);
+    assert!((w[1] - 0.75).abs() < 0.02, "{w:?}");
+    // A part on one bone rides on that bone wherever a ring is.
+    let head = bone("head") as u8;
+    assert_eq!(
+        influence(&c, part("nose"), knee),
+        ([head, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    );
+    // All corners of a ring hang on the same.
+    for ring in ring_corners(&c, leg, Lod(0)) {
+        let of = corners(&c, leg, Lod(0)).expect("checked");
+        assert!(ring.iter().all(|p| of[p] == of[&ring[0]]));
+    }
+}
+
+/// The skeleton adds nothing to what stands there: the same vertices with the same place in the same image as the figure
+/// written without one, and the rest row of the bake leaves them where they are.
+#[test]
+fn the_rest_pose_and_the_image_are_those_of_the_static_figure() {
+    let c = Config::shipped();
+    let mut figures: Vec<&Figure> = c.figures.iter().collect();
+    figures.sort_by(|a, b| a.stem.cmp(&b.stem));
+    for (m, f) in LOADED.iter().zip(figures) {
+        let still = load_glb(&paint_static(&c, f), &AxisConvention::ENGINE).expect("loads");
+        for lod in 0..3 {
+            // Tenths of a millimetre, and 1/4096 of the image.
+            let key = |p: Vec3, uv: [f32; 2]| {
+                (
+                    (p * 10_000.0).round().as_ivec3().to_array(),
+                    uv.map(|v| (v * 4096.0).round() as i32),
+                )
+            };
+            let mesh = skin(m, lod);
+            let mut a: Vec<_> = posed(mesh, AnimInstance::REST)
+                .into_iter()
+                .zip(&mesh.uvs)
+                .map(|(p, uv)| key(p, *uv))
+                .collect();
+            let mut b = Vec::new();
+            for p in &still.levels[lod].parts {
+                assert!(p.parent.is_none(), "the parts stand side by side");
+                for (v, uv) in p.mesh.vertices.iter().zip(&p.mesh.uvs) {
+                    b.push(key(p.rest.transform_point3(Vec3::from(v.position)), *uv));
+                }
+            }
+            a.sort_unstable();
+            b.sort_unstable();
+            assert_eq!(a.len(), b.len(), "{} L{lod}", m.name);
+            assert!(a == b, "{} L{lod}: a vertex moved", m.name);
+            let image = still.levels[lod]
+                .parts
+                .iter()
+                .find_map(|p| p.mesh.texture.clone())
+                .expect("an image");
+            assert!(mesh.texture.as_ref() == Some(&image), "{} L{lod}", m.name);
+        }
+    }
+}
+
+/// The jog fits the ground: the numbers of the clip, of the look file and of the unit are one speed, and the tip of a boot
+/// that is on the ground stays on its spot there while the man goes on.
+#[test]
+fn the_walk_is_planted_at_the_units_speed() {
+    let (_, clips, s) = shipped();
+    let defs = sf_data::units::UnitDefs::embedded();
+    let kind = defs.kind_of("rifleman").expect("the role");
+    let units = defs.sim_units();
+    let unit = units.iter().find(|u| u.kind == kind).expect("the unit");
+    // Cells a tick in 16.16 fixed point; a cell is 4 m and a tick 50 ms.
+    let speed = unit.speed_per_tick.raw() as f64 / 65_536.0 * 4.0 * 20.0;
+    assert!((2.79..2.81).contains(&speed), "{speed}");
+    assert!((clips.walk.speed() - speed).abs() < 0.01, "{speed}");
+    let look = sf_data::anim_look::AnimLook::embedded();
+    for (name, _) in MADE.iter() {
+        let own = f64::from(look.stride_speed_of(&format!("set_v6/{name}")));
+        assert!((clips.walk.speed() - own).abs() < 1e-3, "{name}: {own}");
+    }
+    let frames = clips.frames(WALK) as u32;
+    for m in LOADED.iter() {
+        let b = baked(m);
+        for (ankle, lands) in [("ankle_r", 0), ("ankle_l", frames / 2)] {
+            let at = s.at[bone(ankle)];
+            let tip = [at[0] + clips.walk.toe_mm, 0, at[2]];
+            let mut first: Option<Vec3> = None;
+            let mut on_ground = 0;
+            for i in 0..frames {
+                if f64::from(i) / f64::from(frames) > f64::from(clips.walk.stance) / 1000.0 {
+                    break;
+                }
+                let t = i as f32 / FPS as f32;
+                let p = carried(b, WALK, (lands + i) % frames, ankle, tip)
+                    + Vec3::X * clips.walk.speed() as f32 * t;
+                let slide = p.distance(*first.get_or_insert(p));
+                assert!(slide < 0.001, "{} {ankle} frame {i}: {slide}", m.name);
+                assert!(p.y.abs() < 0.001, "{} {ankle} frame {i}: {p}", m.name);
+                on_ground += 1;
+            }
+            assert_eq!(on_ground, 9, "frames on the ground");
+            // And in the air it is lifted.
+            let top = (0..frames)
+                .map(|i| carried(b, WALK, i, ankle, at).y)
+                .fold(0.0, f32::max);
+            assert!(top > 0.25, "{} {ankle}: {top}", m.name);
+        }
+    }
+}
+
+#[test]
+fn the_loops_close() {
+    for m in LOADED.iter() {
+        let b = baked(m);
+        for clip in [IDLE, WALK] {
+            let c = &b.clips[clip];
+            for j in 0..b.joints {
+                let (first, last) = (
+                    b.joint_matrix(c.start, j),
+                    b.joint_matrix(c.start + c.frames, j),
+                );
+                assert!(
+                    first.abs_diff_eq(last, 1e-5),
+                    "{} {}: {}",
+                    m.name,
+                    c.name,
+                    BONES[j as usize]
+                );
+            }
+        }
+        // They move: the idle man too, by more than a pixel of the start zoom at the barrel.
+        let tip = Config::shipped().muzzle_at();
+        for clip in [IDLE, WALK] {
+            let far = (0..=b.clips[clip].frames)
+                .map(|i| {
+                    carried(b, clip, i, "rifle", tip).distance(carried(b, clip, 0, "rifle", tip))
+                })
+                .fold(0.0, f32::max);
+            assert!(far > 0.05, "{} {}: {far}", m.name, NAMES[clip]);
+        }
+    }
+}
+
+#[test]
+fn no_leg_or_arm_is_stretched_in_any_frame() {
+    let (c, clips, s) = shipped();
+    for (clip, name) in NAMES.iter().enumerate() {
+        for i in 0..=clips.frames(clip) {
+            let p = clips.solve(&s, c.muzzle_at(), clip, i);
+            for (limb, miss) in LIMBS.iter().zip(p.miss) {
+                assert!(
+                    miss < 0.1,
+                    "{name} frame {i}: {} misses by {miss:.1} mm",
+                    limb[2]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
+    for m in LOADED.iter() {
+        let mesh = skin(m, 0);
+        let b = baked(m);
+        let mut lowest = [f32::MAX; 4];
+        for (clip, low) in lowest.iter_mut().enumerate() {
+            for i in 0..=b.clips[clip].frames {
+                for p in posed(mesh, row(b, clip, i)) {
+                    *low = low.min(p.y);
+                }
+            }
+        }
+        println!("{}: lowest point per clip {lowest:?}", m.name);
+        // Half a pixel of the start zoom, in the fall only; the man who stands does not sink.
+        assert!(lowest[DIE] > -0.035, "{lowest:?}");
+        for clip in [IDLE, WALK, FIRE] {
+            assert!(lowest[clip] > -0.012, "{}: {lowest:?}", NAMES[clip]);
+        }
+        let end = posed(mesh, row(b, DIE, b.clips[DIE].frames));
+        let top = end.iter().map(|p| p.y).fold(0.0, f32::max);
+        let flat = end.iter().filter(|p| p.y < 0.3).count() * 100 / end.len();
+        let touching = end.iter().filter(|p| p.y.abs() < 0.03).count();
+        println!("{}: lies {top:.2} m high, {flat} % under 0.3 m", m.name);
+        assert!(top < 0.6, "{top}");
+        assert!(flat >= 75, "{flat} %");
+        assert!(touching > 50, "{touching} vertices on the ground");
+        // The rifle lies too.
+        let rifle = carried(
+            b,
+            DIE,
+            b.clips[DIE].frames,
+            "rifle",
+            Config::shipped().muzzle_at(),
+        );
+        assert!(rifle.y < 0.12, "{rifle}");
+    }
+}
+
+/// The engine does not move an anchor with a bone, so the flash is drawn at the `muzzle` of the stance. It shows for
+/// 0.08 s (`flash_bullet` of `effects.ron`), 2.4 frames of the bake: the tip is followed that long in tenths of a frame,
+/// between the frames as the shader mixes them. A pixel at the start zoom is about 50 mm.
+#[test]
+fn the_barrel_tip_is_at_the_muzzle_while_the_flash_shows() {
+    let tip = Config::shipped().muzzle_at();
+    let muzzle = Vec3::from(tip.map(|v| v as f32 / 1000.0));
+    for m in LOADED.iter() {
+        let b = baked(m);
+        let off: Vec<f32> = (0..=b.clips[FIRE].frames)
+            .map(|i| carried(b, FIRE, i, "rifle", tip).distance(muzzle))
+            .collect();
+        println!("{}: tip off the muzzle {off:.3?}", m.name);
+        // The rifle is rigid on its bone, so a vertex of the bone alone stands for it at the tip.
+        let rifle = SkinVertex {
+            joints: [bone("rifle") as u8, 0, 0, 0],
+            weights: [255, 0, 0, 0],
+        };
+        for tenth in 0..=(0.08 * FPS as f32 * 10.0).round() as u32 {
+            let mut at = row(b, FIRE, 0);
+            at.pos = tenth as f32 / 10.0;
+            let d = skin_point(b, &rifle, muzzle.to_array(), at).distance(muzzle);
+            assert!(d < 0.05, "{} at frame {:.1}: {d:.3} m", m.name, at.pos);
+        }
+        // It is a shot, and it ends on the stance.
+        assert!(off.iter().any(|d| *d > 0.1), "no recoil: {off:?}");
+        assert!(off[off.len() - 1] < 1e-3, "{off:?}");
+    }
+}
+
+#[test]
+fn the_hands_stay_on_the_rifle() {
+    let (_, _, s) = shipped();
+    for m in LOADED.iter() {
+        let b = baked(m);
+        for clip in [IDLE, WALK, FIRE] {
+            for i in 0..=b.clips[clip].frames {
+                for hand in ["hand_l", "hand_r"] {
+                    let p = s.at[bone(hand)];
+                    let off =
+                        carried(b, clip, i, hand, p).distance(carried(b, clip, i, "rifle", p));
+                    assert!(
+                        off < 0.002,
+                        "{} {} frame {i}: {hand} {off}",
+                        m.name,
+                        NAMES[clip]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_clips_fit_the_engine_and_checker_limits() {
+    assert_eq!(FPS, BAKE_FPS as i32);
+    assert_eq!(NAMES, sf_render::anim::CLIP_NAMES);
+    for m in LOADED.iter() {
+        let b = baked(m);
+        assert_eq!(b.joints as usize, BONES.len());
+        let clips: Vec<(&str, u32)> = b
+            .clips
+            .iter()
+            .map(|c| (c.name.as_str(), c.frames))
+            .collect();
+        assert_eq!(
+            clips,
+            [("idle", 120), ("walk", 18), ("fire", 12), ("die", 36)]
+        );
+        // The rest pose and a row more than frames per clip.
+        assert_eq!((b.width(), b.height()), (51, 191));
+        assert_eq!(b.gpu_bytes(), 155_856);
+        // All levels play the same bake.
+        for lod in 1..3 {
+            assert!(skin(m, lod).animation.as_deref() == Some(b));
+        }
+    }
+}
+
+/// No clip has a place or a turn that is no number (the arc between two opposite directions is none), and nothing whips
+/// round: from one frame to the next no bone turns more than its clip allows. The limits are the measured turns with some room;
+/// 90 degrees in 33 ms is a limb that flips.
+#[test]
+fn every_clip_is_finite_and_no_bone_flips() {
+    let (c, clips, s) = shipped();
+    for (clip, most) in [(IDLE, 5.0), (WALK, 45.0), (FIRE, 15.0), (DIE, 60.0)] {
+        let mut worst = (0.0f64, String::new());
+        let mut before: Option<Vec<[f64; 4]>> = None;
+        for i in 0..=clips.frames(clip) {
+            let p = clips.solve(&s, c.muzzle_at(), clip, i);
+            for (b, name) in BONES.iter().enumerate() {
+                assert!(
+                    p.at[b].iter().chain(&p.turn[b]).all(|v| v.is_finite()),
+                    "{} frame {i}: {name} {:?} {:?}",
+                    NAMES[clip],
+                    p.at[b],
+                    p.turn[b]
+                );
+                if let Some(old) = &before {
+                    let same: f64 = (0..4).map(|k| old[b][k] * p.turn[b][k]).sum();
+                    let turn = 2.0 * same.abs().min(1.0).acos().to_degrees();
+                    if turn > worst.0 {
+                        worst = (turn, format!("{name} into frame {i}"));
+                    }
+                }
+            }
+            before = Some(p.turn);
+        }
+        println!("{}: {:.1} degrees, {}", NAMES[clip], worst.0, worst.1);
+        assert!(worst.0 < most, "{}: {worst:?}", NAMES[clip]);
+    }
+}
+
+/// The box of all poses is what a click, the culling and the contact shadow go by; the level of detail goes by the box
+/// of the stance alone. The dead man lies over his own origin, so the wide box stays within a metre or so of it.
+#[test]
+fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
+    for m in LOADED.iter() {
+        let mesh = skin(m, 0);
+        let at: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| v.position).collect();
+        let (lo, hi) = baked(m).pose_bounds(&at, &mesh.skin).expect("a box");
+        println!("{}: box {lo} to {hi}, {:.3} m", m.name, lo.distance(hi));
+        let bounds = bounds_of(m);
+        assert!((bounds.diameter() - lo.distance(hi)).abs() < 1e-4);
+        let rest = posed(mesh, AnimInstance::REST);
+        let (a, b) = rest
+            .iter()
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+        println!("{}: the stance alone {:.3} m", m.name, a.distance(b));
+        assert!((bounds.rest_min - a).length() < 1e-4 && (bounds.rest_max - b).length() < 1e-4);
+        assert!(bounds.rest_diameter() < 2.6, "{}", bounds.rest_diameter());
+        assert!(lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < 0.8);
+        // And it holds what it should: every vertex of every frame.
+        for clip in 0..NAMES.len() {
+            for i in 0..=baked(m).clips[clip].frames {
+                for p in posed(mesh, row(baked(m), clip, i)) {
+                    assert!(p.cmpge(lo - 1e-3).all() && p.cmple(hi + 1e-3).all(), "{p}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bad_clip_file_is_refused_with_the_field_named() {
+    let rows = [
+        ("stance: 450", "stance: 0", "walk.stance: 0"),
+        ("travel_mm: 756", "travel_mm: 0", "walk.travel_mm: 0"),
+        (
+            "swing_peak: 300",
+            "swing_peak: 1000",
+            "walk.swing_peak: 1000",
+        ),
+        ("heel_from: 550", "heel_from: 1000", "walk.heel_from: 1000"),
+        ("lift_mm: 170", "lift_mm: 1700", "walk.lift_mm: 1700"),
+        ("ms: 600", "ms: 610", "walk.ms: 610"),
+        ("ms: 4000", "ms: 80000", "idle.ms: 80000"),
+        (
+            "rifle: (-60, -40, -20)",
+            "rifle: (-6000, -40, -20)",
+            "walk.rifle: [",
+        ),
+        ("ms: 1200", "ms: 1300", "].at: 1200 must be the end, 1300"),
+        ("lift_mm: 170, ", "", "lift_mm"),
+        ("lift_mm: 170", "lift: 1, lift_mm: 170", "lift"),
+        (
+            "at: 130",
+            "at: 0",
+            "die.keys[1].at: 0 does not come after 0",
+        ),
+        ("dropped: 1000", "dropped: 1001", "dropped: 1001"),
+    ];
+    let mut names = BTreeSet::new();
+    for (from, to, says) in rows {
+        assert!(CLIPS_RON.contains(from), "{from}");
+        let e = Clips::parse(&CLIPS_RON.replacen(from, to, 1)).expect_err(from);
+        assert!(e.contains(says), "{from}: {e}");
+        names.insert(says);
+    }
+    assert_eq!(names.len(), rows.len(), "a row twice");
+    // A loop that does not end where it starts, a clip that starts late, one of a single pose, a pose out of range.
+    let idle = |keys: &str| {
+        let a = CLIPS_RON.find("    idle: (").expect("idle");
+        // The two lines of comment and the clip after it stay.
+        let b = CLIPS_RON.find("    // A jog at the speed").expect("walk");
+        Clips::parse(&format!(
+            "{}    idle: (ms: 1000, keys: [{keys}]),\n{}",
+            &CLIPS_RON[..a],
+            &CLIPS_RON[b..]
+        ))
+    };
+    assert!(idle("(at: 0, pose: ()), (at: 1000, pose: ())").is_ok());
+    for (keys, says) in [
+        (
+            "(at: 0, pose: ()), (at: 1000, pose: (pelvis: (0, 1, 0)))",
+            "idle.keys[1].pose: a loop ends on the pose it starts with",
+        ),
+        (
+            "(at: 10, pose: ()), (at: 1000, pose: ())",
+            "idle.keys[0].at: 10 must be 0",
+        ),
+        ("(at: 0, pose: ())", "idle.keys: 1"),
+        (
+            "(at: 0, pose: ()), (at: 500, pose: (pelvis: (0, 2001, 0))), (at: 1000, pose: ())",
+            "idle.keys[1].pose.pelvis",
+        ),
+        (
+            "(at: 0, pose: ()), (at: 500, pose: (head_turn: (0, 20001, 0))), (at: 1000, pose: ())",
+            "idle.keys[1].pose.head_turn",
+        ),
+        (
+            "(at: 0, pose: ()), (at: 500, pose: (hat: (0, 0, 0))), (at: 1000, pose: ())",
+            "hat",
+        ),
+    ] {
+        let e = idle(keys).expect_err(keys);
+        assert!(e.contains(says), "{keys}: {e}");
+    }
+}
