@@ -333,10 +333,6 @@ fn front_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
     draw_with(r, model, Vec3::new(0.0, 1.0, 10.0), Mat4::IDENTITY)
 }
 
-fn back_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
-    draw_with(r, model, Vec3::new(0.0, 1.0, -10.0), Mat4::IDENTITY)
-}
-
 fn rgb(img: &Rgba8, x: u32, y: u32) -> [u8; 3] {
     let p = img.pixel(x, y);
     [p[0], p[1], p[2]]

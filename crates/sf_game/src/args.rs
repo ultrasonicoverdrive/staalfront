@@ -853,11 +853,22 @@ mod tests {
 
     #[test]
     fn the_whole_map_is_shown_only_to_a_picture_or_a_measurement() {
-        for line in ["--match --reveal --shots out", "--gpu-times --match --reveal"] {
+        for line in [
+            "--match --reveal --shots out",
+            "--gpu-times --match --reveal",
+        ] {
             let o = parse(Preset::Game, line);
-            assert!(o.reveal && o.warnings.is_empty(), "{line}: {:?}", o.warnings);
+            assert!(
+                o.reveal && o.warnings.is_empty(),
+                "{line}: {:?}",
+                o.warnings
+            );
         }
-        for line in ["--match --reveal", "--reveal", "--match --reveal --exit-after 5"] {
+        for line in [
+            "--match --reveal",
+            "--reveal",
+            "--match --reveal --exit-after 5",
+        ] {
             let o = parse(Preset::Game, line);
             assert!(!o.reveal, "{line}");
             assert_eq!(o.warnings.len(), 1, "{line}: {:?}", o.warnings);

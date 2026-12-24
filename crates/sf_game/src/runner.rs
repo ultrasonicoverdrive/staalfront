@@ -4826,7 +4826,13 @@ impl App for Runner {
         if let Some(limit) = self.exit_after
             && self
                 .started
-                .map(|s| if self.options.gpu_times { first_frame } else { s })
+                .map(|s| {
+                    if self.options.gpu_times {
+                        first_frame
+                    } else {
+                        s
+                    }
+                })
                 .is_some_and(|s| now.duration_since(s) >= limit)
         {
             println!("--exit-after reached");
