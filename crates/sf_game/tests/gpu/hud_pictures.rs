@@ -16,6 +16,7 @@ use std::sync::Arc;
 use sf_data::map::Map;
 use sf_data::sidebar_look::SidebarLook;
 use sf_data::units::{Faction, UnitDefs};
+use sf_game::command_bar::{self, Aim};
 use sf_game::fog_view::GhostBook;
 use sf_game::hud::{Hud, HudStats};
 use sf_game::hud_mounts::{self, GroupCell};
@@ -262,16 +263,32 @@ impl Scene {
             .collect()
     }
 
+    fn select(snap: &SimSnapshot, ids: &[EntityId]) -> sf_game::selection::Selection {
+        let mut selection = sf_game::selection::Selection::new(P0);
+        for (i, &id) in ids.iter().enumerate() {
+            selection.click(snap, Some(id), i > 0);
+        }
+        selection
+    }
+
+    /// The command buttons of `ids`, of a factory with several kinds to build.
+    fn commands(
+        &self,
+        snap: &SimSnapshot,
+        ids: &[EntityId],
+        aim: Option<Aim>,
+    ) -> Option<command_bar::CommandBar> {
+        let bindings = sf_engine::Bindings::builtin();
+        command_bar::build(snap, &Self::select(snap, ids), 3, aim, &bindings)
+    }
+
     /// The selection panel the game builds for `ids` ([`sf_game::selection_panel::build`]).
     fn panel(
         &self,
         snap: &SimSnapshot,
         ids: &[EntityId],
     ) -> Option<sf_game::selection_panel::Panel> {
-        let mut selection = sf_game::selection::Selection::new(P0);
-        for (i, &id) in ids.iter().enumerate() {
-            selection.click(snap, Some(id), i > 0);
-        }
+        let selection = Self::select(snap, ids);
         let words = &sf_game::hud_layout::shipped_look().words;
         let livery = |owner| self.livery(owner);
         let name = |k| self.catalog.name_of(k);
@@ -421,8 +438,15 @@ impl Scene {
             }
             _ => None,
         };
+        let commands = match state {
+            State::Nothing | State::LongTab | State::Enemy => None,
+            State::Units => self.commands(snap, &units, None),
+            State::OneUnit => self.commands(snap, &units[..1], None),
+            _ => self.commands(snap, &[barracks], None),
+        };
         HudStats {
             panel,
+            commands,
             selected: match state {
                 State::Nothing | State::LongTab | State::Enemy => 0,
                 State::Units => units.len() as u32,
@@ -557,6 +581,29 @@ impl Window {
         assert_eq!(img, self.world, "{name}: no HUD, the world as it is");
     }
 
+    /// One frame of `stats` with the pointer at `cursor`, saved under `name`.
+    fn shoot_stats(
+        &mut self,
+        snap: &SimSnapshot,
+        stats: HudStats,
+        cursor: Option<(f32, f32)>,
+        name: &str,
+    ) {
+        let pointer = UiInput {
+            cursor,
+            ..UiInput::default()
+        };
+        let ghosts = GhostBook::new();
+        let (size, camera) = (self.size, &mut self.camera);
+        self.hud.frame_from(
+            pointer, size, self.scale, camera, snap, &ghosts, stats, None,
+        );
+        let img = self.hud.draw_to_image(&mut self.r).expect("render");
+        assert_eq!(self.hud.ui_draw_calls(), 1, "{name}: one draw call");
+        assert_eq!(self.hud.ui_dropped_glyphs(), 0, "{name}");
+        save(&format!("cmd_{name}_{}x{}.png", size.0, size.1), &img);
+    }
+
     /// The HUD in `state` over the match, checked and saved under `name`.
     fn shoot(&mut self, scene: &Scene, state: State, name: &str) -> Rgba8 {
         let snap = SimSnapshot::capture(&scene.world);
@@ -663,6 +710,94 @@ fn the_hud_in_four_states_at_two_sizes() {
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
+    }
+}
+
+/// WP11.17m-5: the command buttons of a squad, tanks, a harvester, a mixed group and a factory, one with its aim
+/// on, one with the pointer on a button (the tooltip) and one that is off. Each window is one draw call and
+/// drops no glyph; the pictures are for the eye.
+#[test]
+fn the_command_buttons_of_each_selection() {
+    use sf_sim::Command;
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut squads = Vec::new();
+    for (role, n) in [("rifleman", 5), ("light_tank", 3), ("harvester", 1)] {
+        let old: Vec<EntityId> = scene.world.snapshot().iter().map(|v| v.id).collect();
+        for i in 0..n {
+            let command = Command::SpawnUnit {
+                kind: Kind(scene.defs.kind_of(role).unwrap()),
+                pos: sf_math::Vec2::from_ints(24 + 2 * i, 60 + 2 * squads.len() as i32),
+                owner: P0,
+            };
+            let tick = scene.world.tick();
+            scene.world.schedule(tick, P0, command).expect("a spawn");
+        }
+        scene.world.step();
+        let new = scene.world.snapshot().iter().map(|v| v.id);
+        squads.push(new.filter(|id| !old.contains(id)).collect::<Vec<_>>());
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let mixed = squads.concat();
+    let hint = &sf_game::hud_layout::shipped_look().words.commands;
+    let stats = |scene: &Scene, ids: &[EntityId], aim: Option<Aim>| HudStats {
+        panel: scene.panel(&snap, ids),
+        commands: scene.commands(&snap, ids, aim),
+        selected: ids.len() as u32,
+        build_line: aim.map(|_| hint.attack.hint.clone()),
+        ..scene.stats(&snap, State::Nothing)
+    };
+    let mut sizes = vec![((1366, 768), 1.0)];
+    if saving() {
+        sizes.extend([((1920, 1080), 1.0), ((2560, 1440), 2.0)]);
+    }
+    for (size, scale) in sizes {
+        let mut win = Window::new(scene, size, scale);
+        for side in [Faction::Meridian, Faction::Veyran] {
+            win.wear(scene, side);
+            let own = match side {
+                Faction::Meridian => "meridian",
+                _ => "veyran",
+            };
+            for (name, ids) in [
+                ("soldier", &squads[0][..1]),
+                ("squad", &squads[0]),
+                ("tank", &squads[1][..1]),
+                ("tanks", &squads[1]),
+                ("harvester", &squads[2]),
+                ("mixed", &mixed),
+            ] {
+                let s = stats(scene, ids, None);
+                win.shoot_stats(&snap, s, None, &format!("{own}_{name}"));
+            }
+            let s = stats(scene, &mixed, Some(Aim::Attack));
+            win.shoot_stats(&snap, s, None, &format!("{own}_aim"));
+            // The pointer over the third button of the first row, and over the first of the harvester's (off).
+            let slot = win.hud.layout().unwrap().selection_slot.unwrap();
+            for (name, ids) in [("tip", &mixed[..]), ("tip_off", &squads[2])] {
+                let looks = sf_game::hud_material::shipped();
+                let look = match name {
+                    "tip" => &looks.button,
+                    _ => &looks.button_dead,
+                };
+                win.shoot_stats(
+                    &snap,
+                    stats(scene, ids, None),
+                    None,
+                    &format!("{own}_{name}_away"),
+                );
+                let inside = |r: &sf_ui::Rect| slot.contains(r.center().0, r.center().1);
+                let at = win.hud.boxes_of(look).into_iter().find(inside);
+                let at = at.expect("a button").center();
+                let s = stats(scene, ids, None);
+                win.shoot_stats(&snap, s, Some(at), &format!("{own}_{name}"));
+            }
+            for state in [State::Factory, State::FullQueue] {
+                let s = scene.stats(&snap, state);
+                win.shoot_stats(&snap, s, None, &format!("{own}_{state:?}"));
+            }
+        }
     }
 }
 

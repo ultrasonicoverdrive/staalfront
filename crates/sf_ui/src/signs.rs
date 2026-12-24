@@ -152,7 +152,10 @@ fn turn(from: f32, to: f32) -> [Part; 2] {
         let r = 7.5 + out;
         [c[0] + r * cos - on * sin, c[1] + r * sin + on * cos]
     };
-    [add(&band), add(&[at(4.4, 0.0), at(0.0, 6.2), at(-4.4, 0.0)])]
+    [
+        add(&band),
+        add(&[at(4.4, 0.0), at(0.0, 6.2), at(-4.4, 0.0)]),
+    ]
 }
 
 /// The outline of a shield, `inset` inside the outermost.
@@ -335,7 +338,13 @@ fn parts_of(sign: Sign) -> Vec<Part> {
             add(&shield(0.0)),
             cut(add(&shield(2.5))),
             // The left half is whole, as on a painted shield.
-            add(&[[4.6, 4.2], [12.0, 2.4], [12.0, 21.8], [5.6, 16.0], [4.6, 11.6]]),
+            add(&[
+                [4.6, 4.2],
+                [12.0, 2.4],
+                [12.0, 21.8],
+                [5.6, 16.0],
+                [4.6, 11.6],
+            ]),
         ],
         Sign::Scatter => vec![
             add(&[[12.0, 0.6], [16.8, 6.8], [7.2, 6.8]]),
@@ -362,7 +371,13 @@ fn parts_of(sign: Sign) -> Vec<Part> {
                 [19.0, 18.6],
                 [5.0, 18.6],
             ]),
-            cut(add(&[[8.6, 18.6], [9.8, 14.4], [12.0, 12.6], [14.2, 14.4], [15.4, 18.6]])),
+            cut(add(&[
+                [8.6, 18.6],
+                [9.8, 14.4],
+                [12.0, 12.6],
+                [14.2, 14.4],
+                [15.4, 18.6],
+            ])),
             bar(1.4, 20.2, 22.6, 22.8),
         ],
         Sign::Rally => vec![

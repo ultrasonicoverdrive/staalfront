@@ -1,0 +1,247 @@
+//! The command buttons without a window (WP11.17m-5): which a selection has and which are off, and that an aimed
+//! click is the order of its key or nothing.
+
+use super::*;
+use crate::commands::{LOCAL_PLAYER, right_click};
+use crate::cursor::tests::Scene;
+use crate::sandbox::{MERIDIAN, VEYRAN};
+use sf_sim::{Cell, Order};
+
+fn bar(world: &SimSnapshot, sel: &Selection, kinds: usize) -> Option<CommandBar> {
+    build(world, sel, kinds, None, &Bindings::builtin())
+}
+
+fn live(bar: &CommandBar) -> Vec<CommandButton> {
+    let on = bar.items.iter().filter(|i| i.live);
+    on.map(|i| i.what).collect()
+}
+
+/// Units have the six orders of units, a harvester and an engineer (without a weapon) with the attack and the fire
+/// off, in their places; a structure, an enemy and nothing have none.
+#[test]
+fn the_buttons_are_those_the_selection_can_use() {
+    use CommandButton as B;
+    let mut s = Scene::new();
+    let tank = s.unit("light_tank", MERIDIAN, 10, 10);
+    let harvester = s.unit("harvester", MERIDIAN, 12, 10);
+    let foe = s.unit("light_tank", VEYRAN, 14, 10);
+    let plant = s.structure("power_plant", MERIDIAN, 5, 20);
+    let snap = s.snap();
+    let what = |b: &CommandBar| b.items.iter().map(|i| i.what).collect::<Vec<_>>();
+    for ids in [vec![tank], vec![tank, harvester]] {
+        let b = bar(&snap, &s.drag(&ids), 0).unwrap();
+        assert!(!b.factory);
+        assert_eq!(what(&b), B::UNITS);
+        assert_eq!(live(&b), B::UNITS);
+    }
+    let b = bar(&snap, &s.drag(&[harvester]), 0).unwrap();
+    assert_eq!(what(&b), B::UNITS, "the places do not change");
+    assert_eq!(live(&b), [B::Stop, B::Hold, B::Guard, B::Scatter]);
+    for id in [plant, foe] {
+        assert_eq!(bar(&snap, &s.click(id), 0), None);
+    }
+    assert_eq!(bar(&snap, &Selection::new(LOCAL_PLAYER), 0), None);
+}
+
+/// A factory has its four: nothing to take out of an empty queue, no next kind with one, none to add with
+/// none; the rally button says that a point is set.
+#[test]
+fn the_buttons_of_a_factory_follow_its_queue_and_its_menu() {
+    use CommandButton as B;
+    let mut s = Scene::new();
+    s.structure("power_plant", MERIDIAN, 5, 30);
+    let barracks = s.structure("barracks", MERIDIAN, 5, 20);
+    let sel = s.click(barracks);
+    for (kinds, want) in [
+        (0, vec![B::Rally]),
+        (1, vec![B::Rally, B::Add]),
+        (2, vec![B::Rally, B::Add, B::Next]),
+    ] {
+        let b = bar(&s.snap(), &sel, kinds).unwrap();
+        assert!(b.factory);
+        assert_eq!(live(&b), want, "{kinds}");
+        assert!(b.items.iter().all(|i| !i.set));
+    }
+    let tick = s.world.tick();
+    let set = Command::SetRally {
+        factory: barracks,
+        cell: Some(Cell::new(12, 25)),
+    };
+    s.world.schedule(tick, LOCAL_PLAYER, set).unwrap();
+    s.world.step();
+    let b = bar(&s.snap(), &sel, 1).unwrap();
+    let set: Vec<_> = b.items.iter().filter(|i| i.set).map(|i| i.what).collect();
+    assert_eq!(set, [B::Rally]);
+}
+
+/// Over the ground, an enemy, one of ours, a selected one and off the map, with every key held or not: an aimed
+/// click is the order the same right click gives with the button's own key held, or nothing; and the cursor
+/// says which.
+#[test]
+fn an_aimed_click_is_the_order_of_its_key_or_nothing() {
+    let mut s = Scene::new();
+    let tank = s.unit("light_tank", MERIDIAN, 10, 10);
+    let friend = s.unit("rifleman", MERIDIAN, 12, 10);
+    let foe = s.unit("light_tank", VEYRAN, 14, 10);
+    let snap = s.snap();
+    let sel = s.drag(&[tank]);
+    let on = |id| Hover {
+        entity: Some(id),
+        ..Hover::ground(Cell::new(12, 12))
+    };
+    let ground = Hover::ground(Cell::new(15, 15));
+    let nowhere = Hover::default();
+    let hovers = [ground, on(foe), on(friend), on(tank), nowhere];
+    let mut given = Vec::new();
+    for aim in [Aim::Attack, Aim::Guard, Aim::Fire] {
+        for bits in 0..8 {
+            let held = Modifiers {
+                queue: bits & 1 != 0,
+                attack_move: bits & 2 != 0,
+                force_fire: bits & 4 != 0,
+            };
+            for (i, hover) in hovers.iter().enumerate() {
+                let key = Modifiers {
+                    queue: held.queue,
+                    attack_move: aim == Aim::Attack,
+                    force_fire: aim == Aim::Fire,
+                };
+                let got = aim.click(&snap, &sel, hover, held);
+                let cursor = aim.cursor(&snap, &sel, hover, held);
+                assert_eq!(got.is_none(), cursor == CursorKind::NoGo, "{aim:?} {i}");
+                let Some(got) = got else { continue };
+                assert_eq!(Some(&got), right_click(&snap, &sel, hover, key).as_ref());
+                let Command::Order { ids, order, queued } = got else {
+                    panic!("{got:?}")
+                };
+                assert_eq!(ids, [tank]);
+                assert_eq!(queued, held.queue, "{aim:?} {i}");
+                if bits == 0 {
+                    given.push((aim, i, order));
+                }
+            }
+        }
+    }
+    let kind = |o: &Order| match o {
+        Order::AttackMove(_) => "attack move",
+        Order::Attack(id) if *id == foe => "attack",
+        Order::Guard(id) if *id == friend => "guard",
+        Order::AttackGround(_) => "fire",
+        _ => "other",
+    };
+    let given: Vec<_> = given.iter().map(|(a, i, o)| (*a, *i, kind(o))).collect();
+    // What a forced shot at one of ours is, is the cursor's decision (`cursor.md`).
+    let fire: Vec<_> = given.iter().filter(|g| g.0 == Aim::Fire).collect();
+    assert!(fire.contains(&&(Aim::Fire, 0, "fire")) && fire.contains(&&(Aim::Fire, 1, "attack")));
+    let rest: Vec<_> = given.iter().filter(|g| g.0 != Aim::Fire).collect();
+    assert_eq!(
+        rest,
+        [
+            &(Aim::Attack, 0, "attack move"),
+            &(Aim::Attack, 1, "attack"),
+            &(Aim::Guard, 2, "guard"),
+        ]
+    );
+}
+
+/// The edge arrows win while aiming; the rally cursor stands on the map alone.
+#[test]
+fn the_cursor_of_an_aim_keeps_the_scroll_arrows() {
+    let mut s = Scene::new();
+    let barracks = s.structure("barracks", MERIDIAN, 5, 20);
+    let (snap, sel) = (s.snap(), s.click(barracks));
+    let mut hover = Hover::ground(Cell::new(15, 15));
+    let held = Modifiers::default();
+    assert_eq!(
+        Aim::Rally.cursor(&snap, &sel, &hover, held),
+        CursorKind::Rally
+    );
+    hover.edges.left = true;
+    for aim in [Aim::Rally, Aim::Attack] {
+        assert_eq!(aim.cursor(&snap, &sel, &hover, held), CursorKind::ScrollW);
+    }
+    let off = Hover {
+        point: Some(sf_math::Vec2::from_ints(500, 500)),
+        ..Hover::default()
+    };
+    assert_eq!(Aim::Rally.cursor(&snap, &sel, &off, held), CursorKind::NoGo);
+}
+
+fn gone(s: &mut Scene, id: EntityId) {
+    let tick = s.world.tick();
+    let command = Command::Despawn { id };
+    s.world.schedule(tick, LOCAL_PLAYER, command).unwrap();
+    s.world.step();
+}
+
+/// An aim lasts as long as what it was begun for is selected; a loss does not end it, the last one does.
+#[test]
+fn an_aim_ends_with_another_selection_and_not_with_a_loss() {
+    let mut s = Scene::new();
+    let a = s.unit("light_tank", MERIDIAN, 10, 10);
+    let b = s.unit("rifleman", MERIDIAN, 12, 10);
+    let mut both = s.drag(&[a, b]);
+    let aim = Aiming::new(Aim::Attack, &both);
+    assert!(aim.holds(&s.snap(), &both));
+    assert!(!aim.holds(&s.snap(), &s.drag(&[a])), "another selection");
+    assert!(!aim.holds(&s.snap(), &Selection::new(LOCAL_PLAYER)));
+    gone(&mut s, b);
+    let snap = s.snap();
+    assert!(!snap.is_alive(b));
+    both.forget_the_dead(&snap);
+    assert_eq!(both.ids(), [a]);
+    assert!(aim.holds(&snap, &both), "a loss");
+    gone(&mut s, a);
+    let snap = s.snap();
+    both.forget_the_dead(&snap);
+    assert!(!aim.holds(&snap, &both), "nobody left");
+}
+
+/// The tooltip says the name, the player's own key and why a button is off; the corner of the button has the key
+/// without its side.
+#[test]
+fn a_tooltip_says_the_name_the_key_and_the_reason() {
+    let words = &crate::hud_layout::shipped_look().words.commands;
+    let mut item = CommandItem {
+        what: CommandButton::Fire,
+        live: true,
+        aiming: false,
+        set: false,
+        key: Some("Left Ctrl".to_owned()),
+    };
+    let lines = tooltip_lines(&item, words);
+    assert_eq!(lines, ["Fire at", "Hold Left Ctrl and right click"]);
+    item.live = false;
+    assert_eq!(
+        tooltip_lines(&item, words)[2],
+        "Nothing selected has a weapon"
+    );
+    (item.what, item.key) = (CommandButton::Stop, None);
+    assert_eq!(tooltip_lines(&item, words), ["Stop", "Key: none set"]);
+    assert_eq!(
+        ["Left Ctrl", "Right Shift", "C", "Left"].map(short_key),
+        ["Ctrl", "Shift", "C", "Left"]
+    );
+}
+
+/// Each button has a sign, a word and, but for the guard, a key of its own.
+#[test]
+fn no_two_buttons_share_a_sign_a_name_or_a_key() {
+    let words = &crate::hud_layout::shipped_look().words.commands;
+    let all: Vec<_> = CommandButton::UNITS
+        .into_iter()
+        .chain(CommandButton::FACTORY)
+        .collect();
+    let bindings = Bindings::builtin();
+    for (i, a) in all.iter().enumerate() {
+        let key = a
+            .action()
+            .and_then(|k| crate::settings::primary_key_name(&bindings, k));
+        assert_eq!(key.is_none(), *a == CommandButton::Guard, "{a:?}");
+        for b in &all[i + 1..] {
+            assert_ne!(a.sign(), b.sign());
+            assert_ne!(a.word(words).name, b.word(words).name);
+            assert_ne!(a.action(), b.action());
+        }
+    }
+}

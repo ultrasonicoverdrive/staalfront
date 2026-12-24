@@ -13,11 +13,12 @@
 use sf_data::hud_look::Metrics;
 use sf_data::money_look::MoneyLook;
 use sf_data::sidebar_look::SidebarLook;
-use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
+use sf_ui::{BoxLook, Color, Cut, Rect, Sign, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
 use crate::hud_material::{
-    fill_bar, framed_block, measure, middle, shipped as material, write, write_flat, write_in,
+    fill_bar, framed_block, measure, middle, shipped as material, stamp, write, write_flat,
+    write_in,
 };
 use crate::money_view;
 use crate::production_view::sentence;
@@ -248,7 +249,7 @@ pub fn frame_in(
 
 /// The look and the ink of a rail button: dead without its rules, pressed in with a brass foot while its
 /// mode is on, lighter under the pointer, else at rest.
-fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxLook, Color) {
+pub(crate) fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxLook, Color) {
     let m = material();
     if !live {
         (&m.button_dead, m.ink.off)
@@ -262,7 +263,7 @@ fn button_look(live: bool, on: bool, hovered: bool) -> (&'static BoxLook, Color)
 }
 
 /// The brass foot along the lower edge of `rect`: this one is on.
-fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
+pub(crate) fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
     let m = material();
     let h = (f32::from(m.foot_px) * scale).round().max(1.0);
     let at = Rect::new(rect.x, rect.bottom() - h, rect.w, h);
@@ -274,10 +275,12 @@ fn draw_foot(ui: &mut Ui, rect: Rect, scale: f32) {
 fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     let lay = pen.lay;
     let labels = [&pen.look.tool_labels.0, &pen.look.tool_labels.1];
+    let signs = [Sign::Spanner, Sign::Tag];
     let mode = |m: ToolMode| {
         let on = model.tools.is_some_and(|t| t.mode == Some(m));
         (
             lay.tools[m.index()],
+            signs[m.index()],
             labels[m.index()],
             model.tools.is_some(),
             on,
@@ -286,12 +289,20 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     let [repair, sell] = ToolMode::ALL.map(mode);
     let on = model.repeat.is_some_and(|r| r.on);
     let live = model.repeat.is_some();
-    let repeat = (lay.repeat, &pen.look.words.repeat, live, on);
-    let px = pen.px(pen.metrics.deck.rail_px);
-    for (rect, label, live, on) in [repair, sell, repeat] {
+    let repeat = (lay.repeat, Sign::Loop, &pen.look.words.repeat, live, on);
+    let deck = &pen.metrics.deck;
+    let (px, side) = (pen.px(deck.rail_px), pen.px(deck.rail_sign_px).round());
+    let gap = pen.px(deck.sign_gap_px).round();
+    for (rect, sign, label, live, on) in [repair, sell, repeat] {
         let (look, ink) = button_look(live, on, pen.over(rect));
         ui.painted(rect, look, Cut::None);
-        write_in(ui, rect, label, px, ink);
+        // The sign over the word, the two together in the middle of the button.
+        let h = measure(ui, label, px).1;
+        let top = (rect.y + (rect.h - side - gap - h) * 0.5).round();
+        let x = (rect.x + (rect.w - side) * 0.5).round();
+        stamp(ui, sign, Rect::new(x, top, side, side), ink);
+        let word = Rect::new(rect.x, top + side + gap, rect.w, h);
+        write_in(ui, word, label, px, ink);
         if on {
             let line = lay.scale.round().max(1.0);
             draw_foot(ui, rect.inset(line), lay.scale);
@@ -299,11 +310,17 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     }
 }
 
+/// The signs of the tabs: those a control group has for the same things.
+const TAB_SIGNS: (Sign, Sign, Sign, Sign) =
+    (Sign::Structure, Sign::Soldier, Sign::Vehicle, Sign::Vessel);
+
 /// The four tabs: plates in a row; the shown one is brass with a bright foot, a tab with nothing to build
 /// that is not shown is flat.
 fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
     let (m, lay) = (material(), pen.lay);
-    let px = pen.px(pen.metrics.deck.tab_px);
+    let deck = &pen.metrics.deck;
+    let (px, side) = (pen.px(deck.tab_px), pen.px(deck.tab_sign_px).round());
+    let gap = pen.px(deck.sign_gap_px).round();
     let line = lay.scale.round().max(1.0);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
@@ -321,7 +338,13 @@ fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
             ui.painted(rect, &m.tab, Cut::None);
             m.ink.dim
         };
-        write_in(ui, rect, tab.pick(&pen.look.tab_labels), px, ink);
+        // The sign of what the tab builds and its word, the two together in the middle.
+        let label = tab.pick(&pen.look.tab_labels);
+        let size = measure(ui, label, px);
+        let x = (rect.x + (rect.w - side - gap - size.0) * 0.5).round();
+        let y = (rect.y + (rect.h - side) * 0.5).round();
+        stamp(ui, *tab.pick(&TAB_SIGNS), Rect::new(x, y, side, side), ink);
+        write(ui, middle(rect, x + side + gap, size), label, px, ink);
     }
 }
 

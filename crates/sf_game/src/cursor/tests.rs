@@ -28,18 +28,18 @@ const LAND: Cell = Cell::new(10, 10);
 const RIVER: Cell = Cell::new(25, 10);
 const CLIFF: Cell = Cell::new(42, 10);
 
-struct Scene {
-    world: World,
-    defs: UnitDefs,
+pub(crate) struct Scene {
+    pub(crate) world: World,
+    pub(crate) defs: UnitDefs,
 }
 
 impl Scene {
     /// The world as the presentation reads it.
-    fn snap(&self) -> SimSnapshot {
+    pub(crate) fn snap(&self) -> SimSnapshot {
         SimSnapshot::capture(&self.world)
     }
 
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let defs = UnitDefs::embedded();
         let types = TerrainTypes::embedded();
         let costs = MovementCosts::embedded();
@@ -78,7 +78,7 @@ impl Scene {
             .expect("the command made an entity")
     }
 
-    fn unit(&mut self, role: &str, owner: u8, x: i32, y: i32) -> EntityId {
+    pub(crate) fn unit(&mut self, role: &str, owner: u8, x: i32, y: i32) -> EntityId {
         let kind = Kind(self.defs.kind_of(role).unwrap());
         let pos = sf_math::Vec2::from_ints(x, y);
         let command = Command::SpawnUnit {
@@ -89,7 +89,7 @@ impl Scene {
         self.made(command, owner)
     }
 
-    fn structure(&mut self, role: &str, owner: u8, x: u32, y: u32) -> EntityId {
+    pub(crate) fn structure(&mut self, role: &str, owner: u8, x: u32, y: u32) -> EntityId {
         let kind = Kind(self.defs.kind_of(role).unwrap());
         let command = Command::PlaceStructure {
             kind,
@@ -109,14 +109,14 @@ impl Scene {
     }
 
     /// Selects `ids` as a drag would: own mobile units.
-    fn drag(&self, ids: &[EntityId]) -> Selection {
+    pub(crate) fn drag(&self, ids: &[EntityId]) -> Selection {
         let mut sel = Selection::new(LOCAL_PLAYER);
         sel.drag(&self.snap(), ids, false);
         sel
     }
 
     /// Selects one entity as a click would (own structures too).
-    fn click(&self, id: EntityId) -> Selection {
+    pub(crate) fn click(&self, id: EntityId) -> Selection {
         let mut sel = Selection::new(LOCAL_PLAYER);
         sel.click(&self.snap(), Some(id), false);
         sel

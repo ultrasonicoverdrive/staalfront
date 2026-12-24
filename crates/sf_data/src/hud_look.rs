@@ -368,7 +368,9 @@ impl CommandWords {
                 return Err(format!("words.commands.{field} must have a name and a key"));
             }
             if word.key.contains("{key}") != keyed {
-                return Err(format!("words.commands.{field}.key: {{key}} where there is one"));
+                return Err(format!(
+                    "words.commands.{field}.key: {{key}} where there is one"
+                ));
             }
             if word.hint.is_empty() == aimed || word.off.is_empty() == can_be_off {
                 return Err(format!(
@@ -686,14 +688,20 @@ impl Metrics {
             || words + c.rows_px(c.unit_px.1) > height
             || c.rows_px(c.group_px.1) > u32::from(p.card_px.1)
         {
-            return Err(format!("{which}.panel.commands: the buttons do not fit the block"));
+            return Err(format!(
+                "{which}.panel.commands: the buttons do not fit the block"
+            ));
         }
         let narrow = c.unit_px.0.min(c.group_px.0).min(c.factory_px.0);
         if c.min_width_px > narrow || p.card_min_px > p.card_px.0 {
-            return Err(format!("{which}.panel: a narrowest is wider than the widest"));
+            return Err(format!(
+                "{which}.panel: a narrowest is wider than the widest"
+            ));
         }
         if c.sign_px + 2 * c.inset_px > c.min_width_px {
-            return Err(format!("{which}.panel.commands.sign_px is wider than a button"));
+            return Err(format!(
+                "{which}.panel.commands.sign_px is wider than a button"
+            ));
         }
         if d.rail_sign_px + d.sign_gap_px + d.rail_px > d.rail_plate_px.1
             || d.tab_sign_px > d.tab_height_px

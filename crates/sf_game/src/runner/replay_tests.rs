@@ -726,7 +726,7 @@ fn a_view_switch_on_a_held_tick_feeds_no_deaths_again() {
 
 /// The human's opening of the pinned scenario as far as a barracks: the power plant at tick 1, and the barracks
 /// asked for every 100 ticks from tick 300 until it can be placed (it needs the plant first), played to `to`.
-fn play_to_a_barracks(r: &mut Runner, to: u64) {
+pub(super) fn play_to_a_barracks(r: &mut Runner, to: u64) {
     let script = human_script();
     let (plant, barracks) = (script[0].1.clone(), script[2].1.clone());
     r.sim.send_at(Tick(1), PlayerId(0), plant);

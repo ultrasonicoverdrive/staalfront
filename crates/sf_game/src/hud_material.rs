@@ -7,7 +7,7 @@
 
 use serde::Deserialize;
 use sf_data::units::Faction;
-use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Ui};
+use sf_ui::{BoxLook, Color, Cut, Face, Fitting, GrainLook, Rect, Sign, Ui};
 
 /// The shipped file, compiled in, like the other tables.
 pub const EMBEDDED_HUD_MATERIAL: &str = include_str!("../../../assets/config/hud_material.ron");
@@ -360,6 +360,15 @@ pub fn write(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
 /// line cannot be seen and every letter would be drawn twice.
 pub fn write_flat(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
     ui.text_face_at(FACE, at, text, px, color, 0.0);
+}
+
+/// `sign` over `rect`, stamped in the steel: over the same dark line as a text ([`write`]).
+pub fn stamp(ui: &mut Ui, sign: Sign, rect: Rect, color: Color) {
+    let ink = &shipped().ink;
+    let down = (f32::from(ink.shade_down_px) * ui.scale()).round().max(1.0);
+    let under = Rect::new(rect.x, rect.y + down, rect.w, rect.h);
+    ui.sign(sign, under, ink.shade);
+    ui.sign(sign, rect, color);
 }
 
 /// The top left of a text of `size` that stands in the middle of the height of `rect`, `x` from the left

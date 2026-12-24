@@ -1,0 +1,284 @@
+//! The command buttons in the runner (WP11.17m-5): a button sends the commands its key sends, no more and no less;
+//! the aim takes the next click and ends as it says; nothing leaves a replay.
+
+use std::path::Path;
+
+use sf_engine::Bindings;
+use sf_engine::winit::event::ElementState;
+use sf_engine::winit::event::MouseButton as Button;
+use sf_engine::winit::keyboard::KeyCode;
+use sf_sim::{Command, PlayerId};
+
+use super::save_tests::{runner, scratch, step_to};
+use super::*;
+
+/// The input of a frame with `keys` down and `button` pressed at `at`.
+fn frame_of(keys: &[KeyCode], button: Option<Button>, at: (f64, f64)) -> (InputState, ActionState) {
+    let mut input = InputState::new();
+    input.set_window_size(1280, 720);
+    input.cursor_moved(at.0, at.1);
+    for &k in keys {
+        input.key_event(k, ElementState::Pressed, false);
+    }
+    if let Some(b) = button {
+        input.mouse_button(b, ElementState::Pressed);
+    }
+    let mut actions = ActionState::default();
+    actions.update(&input, &Bindings::builtin());
+    (input, actions)
+}
+
+/// One frame of the handlers, as the runner calls them; the selection's own is left out (it needs a window).
+fn frame(r: &mut Runner, keys: &[KeyCode], button: Option<Button>) {
+    let (input, actions) = frame_of(keys, button, (640.0, 300.0));
+    let keys = Keys::new(&input, &actions);
+    let right_click = RightClick::for_frame(r.build.is_active(), r.mode_is_on());
+    r.handle_play_before_selection(&keys, Instant::now());
+    r.handle_play_after_selection(&keys, right_click);
+}
+
+fn click(r: &mut Runner, button: CommandButton, keys: &[KeyCode]) {
+    r.hud.push_command_click_for_test(button);
+    frame(r, keys, None);
+}
+
+/// The commands of the human so far.
+fn sent(r: &Runner) -> Vec<Command> {
+    let saved = r.sim.save(std::time::Duration::from_secs(120)).unwrap();
+    let ours = saved.log.into_iter().filter(|c| c.player == PlayerId(0));
+    ours.map(|c| c.command).collect()
+}
+
+/// What `act` sent.
+fn sends(r: &mut Runner, act: impl FnOnce(&mut Runner)) -> Vec<Command> {
+    let before = sent(r).len();
+    act(r);
+    sent(r).split_off(before)
+}
+
+/// A match with a rifleman and a construction centre of ours and a rifleman of theirs; ours selected.
+fn small_match() -> Runner {
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    r.camera.set_viewport(1280, 720);
+    r.viewport = (1280, 720);
+    let (snap, id) = (r.snap.clone(), man(&r, commands::LOCAL_PLAYER));
+    r.selection.click(&snap, Some(id), false);
+    r
+}
+
+fn man(r: &Runner, owner: PlayerId) -> sf_sim::EntityId {
+    let mobile = |v: &&EntityView| {
+        v.owner == owner
+            && crate::selection::facts(&r.snap, v.id)
+                .is_some_and(|f| f.class == sf_sim::UnitClass::Mobile)
+    };
+    r.snap.views().iter().find(mobile).expect("a man").id
+}
+
+fn over_ground(r: &mut Runner) {
+    r.hover = Hover::ground(sf_sim::Cell::new(60, 40));
+}
+
+/// Stop, hold and scatter: the button sends what the key sends, with the queue key too.
+#[test]
+fn a_button_that_acts_at_once_sends_what_its_key_sends() {
+    let mut r = small_match();
+    for (button, key) in [
+        (CommandButton::Stop, KeyCode::KeyC),
+        (CommandButton::Hold, KeyCode::KeyH),
+        (CommandButton::Scatter, KeyCode::KeyX),
+    ] {
+        for shift in [vec![], vec![KeyCode::ShiftLeft]] {
+            let with_key = [shift.clone(), vec![key]].concat();
+            let by_key = sends(&mut r, |r| frame(r, &with_key, None));
+            let by_button = sends(&mut r, |r| click(r, button, &shift));
+            assert_eq!(by_key.len(), 1, "{button:?}");
+            assert_eq!(by_button, by_key, "{button:?} {shift:?}");
+            assert!(r.aim.is_none());
+            assert!(sends(&mut r, |r| frame(r, &[], None)).is_empty(), "once");
+        }
+    }
+}
+
+/// Attack, guard and fire: the button sends nothing, the next left click sends what the key held with a right
+/// click sends, and the aim is over; a click that is not the order sends nothing and the aim stays.
+#[test]
+fn an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send() {
+    let mut r = small_match();
+    let foe = man(&r, PlayerId(1));
+    let base = r.snap.views().iter().map(|v| (v.id, v.owner));
+    let base = base
+        .filter(|v| v.1 == commands::LOCAL_PLAYER && !r.selection.ids().contains(&v.0))
+        .map(|v| v.0)
+        .next()
+        .expect("our construction centre");
+    let ground = Hover::ground(sf_sim::Cell::new(60, 40));
+    let on = |id| Hover {
+        entity: Some(id),
+        ..ground
+    };
+    for (button, key, good, bad) in [
+        (CommandButton::Attack, Some(KeyCode::KeyF), ground, on(base)),
+        (
+            CommandButton::Attack,
+            Some(KeyCode::KeyF),
+            on(foe),
+            on(base),
+        ),
+        (CommandButton::Guard, None, on(base), ground),
+        (
+            CommandButton::Fire,
+            Some(KeyCode::ControlLeft),
+            ground,
+            Hover::default(),
+        ),
+    ] {
+        r.hover = good;
+        let keys: Vec<_> = key.into_iter().collect();
+        let by_key = sends(&mut r, |r| frame(r, &keys, Some(Button::Right)));
+        assert_eq!(by_key.len(), 1, "{button:?}");
+        assert!(sends(&mut r, |r| click(r, button, &[])).is_empty());
+        assert_eq!(r.aim.as_ref().map(|a| Some(a.what)), Some(button.aim()));
+        assert!(
+            r.build_line(Instant::now()).is_some(),
+            "it says what it waits for"
+        );
+        r.hover = bad;
+        assert!(sends(&mut r, |r| frame(r, &[], Some(Button::Left))).is_empty());
+        assert!(r.aim.is_some(), "{button:?} still waits");
+        r.hover = good;
+        let by_button = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+        assert_eq!(by_button, by_key, "{button:?}");
+        assert!(r.aim.is_none(), "{button:?} is over");
+        let more = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+        assert!(more.is_empty(), "a left click is no order any more");
+    }
+}
+
+/// The ways out: a right click (which orders nothing), Esc, the button again, another selection, a tool of the
+/// rail, a structure to build. While it is on a left click begins no selection.
+#[test]
+fn an_aim_is_left_in_every_way_without_an_order() {
+    use crate::sidebar::Action as Side;
+    type Way = (&'static str, fn(&mut Runner));
+    let ways: [Way; 5] = [
+        ("right click", |r| frame(r, &[], Some(Button::Right))),
+        ("the button again", |r| click(r, CommandButton::Attack, &[])),
+        ("another selection", |r| {
+            r.selection = Selection::new(commands::LOCAL_PLAYER);
+            frame(r, &[], Some(Button::Left));
+        }),
+        ("a mode of the rail", |r| {
+            let repair = Side::ToggleMode(crate::repair_mode::ToolMode::Repair);
+            r.hud.push_sidebar_action_for_test(repair);
+            frame(r, &[], None);
+            assert!(r.tool.is_some());
+            r.tool = None;
+        }),
+        ("a structure to build", |r| {
+            r.build.cycle();
+            assert!(r.build.is_active());
+            frame(r, &[], None);
+            r.build.cancel();
+        }),
+    ];
+    for (name, leave) in ways {
+        let mut r = small_match();
+        over_ground(&mut r);
+        click(&mut r, CommandButton::Attack, &[]);
+        assert_eq!(r.aim.as_ref().map(|a| a.what), Some(Aim::Attack));
+        assert!(!select_press_starts_selection(
+            false,
+            r.build.is_active(),
+            r.mode_is_on()
+        ));
+        assert_eq!(EscKey::for_frame(false, r.mode_is_on()), EscKey::EndMode);
+        assert!(sends(&mut r, leave).is_empty(), "{name}");
+        assert!(r.aim.is_none(), "{name}");
+    }
+    // The button puts away a tool and a structure that are on.
+    let mut r = small_match();
+    r.build.cycle();
+    click(&mut r, CommandButton::Guard, &[]);
+    assert!(!r.build.is_active() && r.aim.is_some());
+}
+
+/// The four buttons of a factory against their keys, in one match; and in a replay of it none sends anything.
+#[test]
+fn the_buttons_of_a_factory_send_what_their_keys_send() {
+    let at = 2_500;
+    let dir = scratch("commands");
+    let file = dir.join("game.sfsave");
+    let mut r = runner(&format!("--match m1_ai --save-at {at} {}", file.display()));
+    super::replay_tests::play_to_a_barracks(&mut r, at + 30);
+    let ready = |r: &mut Runner| {
+        r.pull_snapshot(Instant::now());
+        r.camera.set_viewport(1280, 720);
+        r.viewport = (1280, 720);
+        let snap = r.snap.clone();
+        for v in snap.views() {
+            if v.owner == commands::LOCAL_PLAYER {
+                r.selection.click(&snap, Some(v.id), false);
+                if crate::production_view::selected_factory(&snap, &r.selection).is_some() {
+                    return;
+                }
+            }
+        }
+        panic!("an own factory stands");
+    };
+    ready(&mut r);
+    let mut picks = Vec::new();
+    for by_button in [false, true] {
+        r.produce_pick = 0;
+        match by_button {
+            true => click(&mut r, CommandButton::Next, &[]),
+            false => frame(&mut r, &[KeyCode::KeyI], None),
+        }
+        picks.push(r.produce_pick);
+    }
+    assert_eq!(picks[0], picks[1], "the next kind");
+    let by_key = sends(&mut r, |r| frame(r, &[KeyCode::KeyU], None));
+    let by_button = sends(&mut r, |r| click(r, CommandButton::Add, &[]));
+    assert!(
+        matches!(by_key[..], [Command::QueueUnit { .. }]),
+        "{by_key:?}"
+    );
+    assert_eq!(by_button, by_key);
+    let by_key = sends(&mut r, |r| frame(r, &[KeyCode::KeyG], None));
+    let nothing = sends(&mut r, |r| click(r, CommandButton::Rally, &[]));
+    assert!(nothing.is_empty() && r.aim.is_some());
+    let by_button = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+    assert!(
+        matches!(by_key[..], [Command::SetRally { cell: Some(_), .. }]),
+        "{by_key:?}"
+    );
+    assert_eq!(by_button, by_key);
+    assert!(r.aim.is_none());
+    // The queue has something once the world has run the two commands.
+    let now = r.sim.latest().tick().0;
+    step_to(&mut r, now + 3);
+    ready(&mut r);
+    let by_key = sends(&mut r, |r| frame(r, &[KeyCode::KeyO], None));
+    let by_button = sends(&mut r, |r| click(r, CommandButton::Cancel, &[]));
+    assert!(
+        matches!(by_key[..], [Command::CancelUnit { .. }]),
+        "{by_key:?}"
+    );
+    assert_eq!(by_button, by_key);
+
+    let mut r = runner(&format!("--match --replay {}", file.display()));
+    step_to(&mut r, at);
+    ready(&mut r);
+    assert_eq!(r.command_bar(&Bindings::builtin()), None, "no buttons");
+    for button in CommandButton::FACTORY {
+        click(&mut r, button, &[]);
+        frame(&mut r, &[], Some(Button::Left));
+        assert!(r.aim.is_none(), "{button:?}");
+    }
+    let _ = r.sim.save(std::time::Duration::from_secs(120));
+    assert_eq!(r.sim.counters().refused_in_replay, 0, "not even sent");
+}
