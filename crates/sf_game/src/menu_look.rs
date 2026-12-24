@@ -476,6 +476,53 @@ impl Words {
     }
 }
 
+/// The picture of the chosen map on the setup screen (WP15.1b-2).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MapPreviewLook {
+    /// Squares on the longer side of the picture; the shorter side follows the map's shape.
+    pub grid: u16,
+    /// The picture's own largest side at UI scale 1, in pixels.
+    pub side_px: u16,
+    /// The setup screen shows the picture only with this many rows of room (`menu_view::fit`) and room for two columns.
+    pub min_rows: u16,
+    /// The frame round the picture and the colour behind a map that is not square.
+    pub frame: Rgba,
+    pub backdrop: Rgba,
+    /// A start place, in squares of the picture, and the colour of each player's mark (by player number, wrapping).
+    pub start_squares: u16,
+    pub start_outline: Rgba,
+    pub start_colours: Vec<Rgba>,
+}
+
+/// The setup screen of "Match against the computer" (WP15.1b-2): its words and sizes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SkirmishLook {
+    pub title: String,
+    /// The label of the line with the computer level button.
+    pub level_label: String,
+    pub start: String,
+    pub choose: String,
+    pub empty: String,
+    pub prev: String,
+    pub next: String,
+    /// `{page}` and `{pages}`.
+    pub page: String,
+    /// What a row says of its map: `{size}` and `{players}`.
+    pub info: String,
+    /// `{w}` and `{h}` cells.
+    pub size: String,
+    /// What a row says of a map that cannot be played: `{why}`.
+    pub broken: String,
+    /// What the notice line says when the list is empty or the chosen map cannot be played.
+    pub none_playable: String,
+    pub label_px: u16,
+    pub info_weight: u8,
+    pub choose_weight: u8,
+    pub preview: MapPreviewLook,
+}
+
 /// The whole of `menu_look.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -494,6 +541,7 @@ pub struct MenuLook {
     pub frame_caps: Vec<Option<u32>>,
     pub defaults: Defaults,
     pub saves: SavesLook,
+    pub skirmish: SkirmishLook,
     pub replay: ReplayLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
@@ -618,6 +666,7 @@ impl MenuLook {
             );
         }
         self.check_save_list()?;
+        self.check_skirmish()?;
         for place in [
             &self.words.save_failed,
             &self.words.load_failed,
@@ -698,6 +747,51 @@ impl MenuLook {
         }
         if seen.is_empty() {
             return Err("the key list is empty".into());
+        }
+        Ok(())
+    }
+
+    /// The setup screen (WP15.1b-2): sizes above zero, a picture that has room for something, every word with the
+    /// places the code fills in.
+    fn check_skirmish(&self) -> Result<(), String> {
+        let k = &self.skirmish;
+        let v = &k.preview;
+        if k.label_px == 0 || k.info_weight == 0 || k.choose_weight == 0 {
+            return Err("skirmish.label_px and the weights must be above 0".into());
+        }
+        if !(8..=96).contains(&v.grid) || v.side_px == 0 || v.min_rows == 0 || v.start_squares == 0
+        {
+            return Err(
+                "skirmish.preview: grid must be 8 to 96, side_px, min_rows and start_squares above 0"
+                    .into(),
+            );
+        }
+        if v.start_colours.is_empty() || v.start_colours.len() > 16 {
+            return Err("skirmish.preview.start_colours needs 1 to 16 colours".into());
+        }
+        let texts = [
+            &k.title,
+            &k.level_label,
+            &k.start,
+            &k.choose,
+            &k.empty,
+            &k.prev,
+            &k.next,
+            &k.none_playable,
+        ];
+        if texts.iter().any(|t| t.is_empty()) {
+            return Err("skirmish: a word is empty".into());
+        }
+        let places: [(&str, &str, &[&str]); 4] = [
+            ("page", &k.page, &["{page}", "{pages}"]),
+            ("info", &k.info, &["{size}", "{players}"]),
+            ("size", &k.size, &["{w}", "{h}"]),
+            ("broken", &k.broken, &["{why}"]),
+        ];
+        for (name, text, need) in places {
+            if let Some(missing) = need.iter().find(|n| !text.contains(**n)) {
+                return Err(format!("skirmish.{name} must have a {missing} place"));
+            }
         }
         Ok(())
     }

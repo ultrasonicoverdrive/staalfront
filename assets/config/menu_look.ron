@@ -111,6 +111,37 @@
         // How a row shares its width: the label in pixels, then the match, the date, Load (or a status), Watch from start (empty for a row that cannot be watched) and Delete as weights. width_px is the list's own panel width: five columns need more than the settings' 760.
         list: (width_px: 900, label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
     ),
+    // The setup screen of "Match against the computer" (WP15.1b-2, docs/rules/menus.md "The map choice"): its
+    // words, how a row shares its width (the map's name in pixels, then the line about its size and players and the
+    // button, as weights) and the picture of the chosen map. The picture is painted by the radar's own painter and
+    // cut down to `grid` squares; it shows only on a window with `min_rows` rows of room and two columns of keys.
+    skirmish: (
+        title: "Match against the computer",
+        level_label: "Computer level",
+        start: "Start",
+        choose: "Choose",
+        empty: "No maps are listed",
+        prev: "Previous",
+        next: "Next",
+        page: "Page {page} of {pages}",
+        info: "{size}, {players} players",
+        size: "{w} x {h}",
+        broken: "cannot be played: {why}",
+        none_playable: "No map that can be played is listed",
+        label_px: 170,
+        info_weight: 5,
+        choose_weight: 3,
+        preview: (
+            grid: 48,
+            side_px: 220,
+            min_rows: 9,
+            frame: (150, 160, 150, 255),
+            backdrop: (14, 18, 18, 255),
+            start_squares: 3,
+            start_outline: (0, 0, 0, 255),
+            start_colours: [(90, 170, 255, 255), (255, 90, 80, 255), (250, 210, 80, 255), (120, 220, 120, 255)],
+        ),
+    ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line in the notice strip says
     // `{speed}` (asked), `{measured}` (what the sim really reaches: ticks seen per second over the 20 of 1x, with an x

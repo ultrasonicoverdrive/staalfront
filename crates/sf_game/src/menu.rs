@@ -7,10 +7,13 @@
 //! `docs/rules/menus.md`; every word and number is `assets/config/menu_look.ron`
 //! ([`crate::menu_look`]).
 
+use std::sync::Arc;
+
 use sf_engine::winit::keyboard::KeyCode;
 use sf_engine::{Action, Bindings};
 
 use crate::ai_level::AiLevels;
+use crate::map_list::{MapPreview, MapRow};
 use crate::menu_look::{FileKind, MenuLook, fill};
 use crate::palette::Palette;
 use crate::quick_save::{RowAction, RowStatus, SaveRow, game_time, row_actions, utc_date_time};
@@ -45,6 +48,9 @@ pub enum Screen {
     Settings(Page),
     /// The list of saved games (WP13.3b-1), opened from the start or the pause menu.
     Saves,
+    /// The setup of the match against the computer (WP15.1b-2): the maps, the level, Start and Back; opened from the
+    /// start menu.
+    Skirmish,
 }
 
 /// What a click can mean: the identity of every button.
@@ -53,8 +59,15 @@ pub enum Item {
     /// A label that does nothing (a page counter, the fixed menu key).
     Noop,
     StartMatch,
-    /// The match against the computer opponent, at the level the menu shows (WP9.4c).
+    /// "Match against the computer": opens the setup screen with the map list (WP15.1b-2; before it started the
+    /// match `m1_ai` at once, WP9.4c).
     StartAiMatch,
+    /// "Start" of the setup screen: the chosen map at the level the screen shows.
+    StartSkirmish,
+    /// Choose the map of this row (an index into [`Menu::map_rows`]) on the setup screen.
+    PickMap(usize),
+    /// Show this page of the map list.
+    MapsPage(usize),
     /// The next level of the computer opponent, wrapping round (WP9.4c).
     CycleAiLevel,
     StartSandbox,
@@ -128,6 +141,8 @@ pub enum Change {
     RaAudio,
     /// The level of the computer opponent (WP9.4c): only saved, nothing is applied until a match starts.
     AiLevel,
+    /// The map chosen on the setup screen (WP15.1b-2): only saved, like the level.
+    SkirmishMap,
 }
 
 /// What the game has to do.
@@ -158,6 +173,15 @@ pub enum Outcome {
     /// Play the match against the computer opponent from the start, at this level, a profile name of
     /// `ai_levels.ron` (WP9.4c).
     StartAiMatch {
+        level: &'static str,
+    },
+    /// The setup screen opened (WP15.1b-2): the game reads the listing folder and hands the rows over
+    /// ([`Menu::set_map_rows`]).
+    ListMaps,
+    /// Play the map of this row ([`Menu::map_row`]) against the computer at this level from the start: the same
+    /// match as `--match <the row's match file> --ai <level>` (WP15.1b-2).
+    StartSkirmish {
+        map: usize,
         level: &'static str,
     },
     /// Play the sandbox from the start.
@@ -209,6 +233,8 @@ pub enum Preset {
     Sound,
     /// The list of saved games over the pause menu (WP13.3b-1).
     Saves,
+    /// The setup screen of the match against the computer, over the start menu (WP15.1b-2).
+    Skirmish,
 }
 
 impl Preset {
@@ -222,6 +248,7 @@ impl Preset {
             "accessibility" => Preset::Accessibility,
             "sound" => Preset::Sound,
             "saves" => Preset::Saves,
+            "skirmish" => Preset::Skirmish,
             _ => return None,
         })
     }
@@ -369,6 +396,8 @@ pub struct Model {
     pub label_px: Option<u16>,
     pub notice: Option<Notice>,
     pub footer: Vec<Control>,
+    /// The small picture of the chosen map, beside the rows of the setup screen (WP15.1b-2).
+    pub preview: Option<Arc<MapPreview>>,
 }
 
 /// The menu state.
@@ -385,6 +414,10 @@ pub struct Menu {
     message: Option<Notice>,
     /// The rows of the list of saved games, as the game read them when the list opened (WP13.3b-1).
     saves: Vec<SaveRow>,
+    /// The rows of the map list of the setup screen, as the game read them when it opened (WP15.1b-2).
+    maps: Vec<MapRow>,
+    /// The page of the map list the player turned to; `None` = the page of the chosen map.
+    maps_page: Option<usize>,
     /// The game has no folder for saved games (no settings folder): the empty list says so.
     no_saves_folder: bool,
     /// The last match's file is in the saves folder (WP13.2c): set by the game, which reads the folder; the menu
@@ -417,6 +450,8 @@ impl Menu {
             notice: None,
             message: None,
             saves: Vec::new(),
+            maps: Vec::new(),
+            maps_page: None,
             no_saves_folder: false,
             last_match: false,
             delete_ask: None,
@@ -534,6 +569,10 @@ impl Menu {
                 out.extend(self.open_saves());
                 out
             }
+            Preset::Skirmish => {
+                self.open_start();
+                self.open_skirmish()
+            }
         }
     }
 
@@ -579,6 +618,39 @@ impl Menu {
     }
 
     /// Opens the list of saved games on the screen that is open (the start or the pause menu).
+    /// The setup screen of the match against the computer opens: the game reads the listing folder
+    /// ([`Outcome::ListMaps`]) and hands the rows over.
+    fn open_skirmish(&mut self) -> Vec<Outcome> {
+        self.stack.push(Screen::Skirmish);
+        self.reset_transients();
+        self.maps.clear();
+        self.maps_page = None;
+        vec![Outcome::ListMaps]
+    }
+
+    /// The rows of the map list, read by the game when the setup screen opened; the menu never reads a folder.
+    pub fn set_map_rows(&mut self, rows: Vec<MapRow>) {
+        self.maps = rows;
+    }
+
+    pub fn map_rows(&self) -> &[MapRow] {
+        &self.maps
+    }
+
+    pub fn map_row(&self, index: usize) -> Option<&MapRow> {
+        self.maps.get(index)
+    }
+
+    /// The row the setup screen will start: the map the settings remember if it is listed and can be played, else
+    /// the first row that can be played; `None` when there is none.
+    pub fn chosen_map(&self) -> Option<usize> {
+        self.settings
+            .skirmish_map
+            .as_deref()
+            .and_then(|id| self.maps.iter().position(|r| r.id == id && r.is_ready()))
+            .or_else(|| self.maps.iter().position(MapRow::is_ready))
+    }
+
     fn open_saves(&mut self) -> Vec<Outcome> {
         self.stack.push(Screen::Saves);
         self.reset_transients();
@@ -624,7 +696,7 @@ impl Menu {
             return Vec::new();
         }
         match self.screen() {
-            Some(Screen::Settings(_) | Screen::Saves) => {
+            Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish) => {
                 self.stack.pop();
                 self.reset_transients();
                 Vec::new()
@@ -688,11 +760,26 @@ impl Menu {
                 self.close();
                 vec![Outcome::StartMatch]
             }
-            Item::StartAiMatch => {
-                self.close();
-                vec![Outcome::StartAiMatch {
-                    level: self.ai_level(),
-                }]
+            Item::StartAiMatch => self.open_skirmish(),
+            Item::StartSkirmish => match self.chosen_map() {
+                // Only on the setup screen, and only a map that can be played, whatever was clicked.
+                Some(map) if self.screen() == Some(Screen::Skirmish) => {
+                    let level = self.ai_level();
+                    self.close();
+                    vec![Outcome::StartSkirmish { map, level }]
+                }
+                _ => Vec::new(),
+            },
+            Item::PickMap(i) => match self.maps.get(i) {
+                Some(row) if row.is_ready() => {
+                    self.settings.skirmish_map = Some(row.id.clone());
+                    vec![Outcome::Changed(Change::SkirmishMap)]
+                }
+                _ => Vec::new(),
+            },
+            Item::MapsPage(n) => {
+                self.maps_page = Some(n);
+                Vec::new()
             }
             Item::CycleAiLevel => {
                 let next = AiLevels::embedded().next_after(self.ai_level()).to_owned();
@@ -755,7 +842,10 @@ impl Menu {
             }
             Item::Back => {
                 // Back always leaves the page, also while a key is awaited.
-                if matches!(self.screen(), Some(Screen::Settings(_) | Screen::Saves)) {
+                if matches!(
+                    self.screen(),
+                    Some(Screen::Settings(_) | Screen::Saves | Screen::Skirmish)
+                ) {
                     self.stack.pop();
                 }
                 self.reset_transients();
@@ -898,6 +988,7 @@ impl Menu {
             ),
             Screen::Settings(page) => self.settings_model(page, fit),
             Screen::Saves => self.saves_model(fit),
+            Screen::Skirmish => self.skirmish_model(fit),
         };
         if matches!(model.kind, Kind::Buttons | Kind::List) {
             model.notice = self.message.clone();
@@ -921,6 +1012,7 @@ impl Menu {
             label_px: Some(self.look.saves.list.label_px),
             notice: None,
             footer: vec![Control::new(&w.back, Item::Back)],
+            preview: None,
         };
         if self.saves.is_empty() {
             model.rows.push(Row::Note(if self.no_saves_folder {
@@ -947,6 +1039,125 @@ impl Menu {
             )));
         }
         model
+    }
+
+    /// The setup screen (WP15.1b-2): the computer level, the maps (a page of them when the window holds fewer rows
+    /// than there are maps), Start and Back, and the picture of the chosen map when the window is wide and high
+    /// enough. A map that cannot be played shows its reason and has no button.
+    fn skirmish_model(&self, fit: Fit) -> Model {
+        let w = &self.look.words;
+        let k = &self.look.skirmish;
+        let chosen = self.chosen_map();
+        let level = Row::Setting {
+            label: k.level_label.clone(),
+            controls: vec![Control::new(
+                w.ai_level_name(self.ai_level()),
+                Item::CycleAiLevel,
+            )],
+        };
+        let mut rows = vec![level];
+        let n = self.maps.len();
+        // The level takes a row. If the maps do not all fit, the page buttons take one too.
+        let room = fit.rows.max(3);
+        let (per_page, pages) = if n < room {
+            (n.max(1), 1)
+        } else {
+            let per_page = (room - 2).max(1);
+            (per_page, n.div_ceil(per_page))
+        };
+        let page = self
+            .maps_page
+            .unwrap_or_else(|| chosen.map_or(0, |c| c / per_page))
+            .min(pages - 1);
+        if n == 0 {
+            rows.push(Row::Note(k.empty.clone()));
+        }
+        for (i, row) in self.maps.iter().enumerate().skip(page * per_page).take(per_page) {
+            rows.push(self.map_row_model(i, row, chosen == Some(i)));
+        }
+        if pages > 1 {
+            rows.push(Row::Setting {
+                label: fill(
+                    &k.page,
+                    &[("page", &(page + 1).to_string()), ("pages", &pages.to_string())],
+                ),
+                controls: vec![
+                    Control::new(&k.prev, Item::MapsPage(page.saturating_sub(1)))
+                        .disabled_if(page == 0),
+                    Control::new(&k.next, Item::MapsPage(page + 1)).disabled_if(page + 1 >= pages),
+                ],
+            });
+        }
+        let wide = fit.columns >= 2 && fit.rows >= usize::from(k.preview.min_rows);
+        let preview = chosen
+            .filter(|_| wide)
+            .and_then(|c| self.maps[c].info())
+            .map(|info| Arc::clone(&info.preview));
+        Model {
+            kind: Kind::List,
+            title: k.title.clone(),
+            buttons: Vec::new(),
+            tabs: Vec::new(),
+            // The panel keeps its height from page to page: the level, a full page of maps and the page row.
+            rows_per_column: if pages > 1 { per_page + 2 } else { 0 },
+            rows,
+            columns: 1,
+            rows_reserved: 0,
+            label_px: Some(k.label_px),
+            notice: chosen.is_none().then(|| Notice {
+                text: k.none_playable.clone(),
+                warn: true,
+            }),
+            footer: vec![
+                Control::new(&k.start, Item::StartSkirmish).disabled_if(chosen.is_none()),
+                Control::new(&w.back, Item::Back),
+            ],
+            preview,
+        }
+    }
+
+    /// One map of the setup screen: its name, what it says of itself and the button that chooses it, or why it
+    /// cannot be played.
+    fn map_row_model(&self, index: usize, row: &MapRow, chosen: bool) -> Row {
+        let k = &self.look.skirmish;
+        let controls = match row.info() {
+            Some(info) => {
+                let size = fill(
+                    &k.size,
+                    &[
+                        ("w", &info.cells.0.to_string()),
+                        ("h", &info.cells.1.to_string()),
+                    ],
+                );
+                let text = fill(
+                    &k.info,
+                    &[("size", &size), ("players", &info.players.to_string())],
+                );
+                vec![
+                    Control::new(text, Item::Noop)
+                        .disabled()
+                        .weighted(k.info_weight),
+                    Control::new(&k.choose, Item::PickMap(index))
+                        .chosen(chosen)
+                        .weighted(k.choose_weight),
+                ]
+            }
+            None => {
+                let why = match &row.state {
+                    crate::map_list::MapState::Broken(why) => why.as_str(),
+                    crate::map_list::MapState::Ready(_) => "",
+                };
+                vec![
+                    Control::new(fill(&k.broken, &[("why", why)]), Item::Noop)
+                        .disabled()
+                        .weighted(k.info_weight + k.choose_weight),
+                ]
+            }
+        };
+        Row::Setting {
+            label: row.name.clone(),
+            controls,
+        }
     }
 
     /// One row of the list: label, match, date, and the buttons.
@@ -1072,6 +1283,7 @@ impl Menu {
             label_px: None,
             notice: None,
             footer: vec![back],
+            preview: None,
         };
         match page {
             Page::Keys => self.keys_page_model(&mut model, fit),
@@ -1406,6 +1618,7 @@ impl Model {
             label_px: None,
             notice: None,
             footer: Vec::new(),
+            preview: None,
         }
     }
 }
