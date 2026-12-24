@@ -15,7 +15,12 @@ pub const INFANTRY_RON: &str = include_str!("../../../../../assets/design/infant
 /// The nodes of a figure (`sf_asset_check::check::FIGURE_NODES`): every part hangs in one of them.
 pub const NODES: [&str; 6] = ["leg_l", "leg_r", "torso", "head", "arm_l", "arm_r"];
 
-/// One figure: its file, the kit only it wears and its sRGB palette.
+/// The nodes of the second man of a file, in the same order.
+pub const NODES_2: [&str; 6] = [
+    "leg_l_2", "leg_r_2", "torso_2", "head_2", "arm_l_2", "arm_r_2",
+];
+
+/// One figure: its file, the kit only it wears and its sRGB palette. A file has one man or two.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Figure {
@@ -30,6 +35,43 @@ pub struct Figure {
     /// The joint his shot leaves from, when his weapon ends elsewhere than that of his role ([`Role::muzzle`]).
     #[serde(default)]
     pub muzzle: Option<String>,
+    /// The colour of the faces that look at the ground, which have no paint of their own; none: that of the props.
+    #[serde(default)]
+    pub under: Option<[u8; 3]>,
+    /// Where he stands in the file, mm.
+    #[serde(default)]
+    pub at: P,
+    /// The second man of the file.
+    #[serde(default)]
+    pub mate: Option<Mate>,
+}
+
+/// The second man of a file, on a skeleton of his own in the same skin.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mate {
+    pub role: String,
+    pub at: P,
+    /// How far he is behind the first man in `idle`, `walk`, `fire` and `die`, ms.
+    pub late: (i32, i32, i32, i32),
+}
+
+/// What a bone does that hangs on the bone `rifle` beside the seventeen of a man ([`Role::gear`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Does {
+    /// Goes along with `slide` of a pose: the barrel of a gun that recoils.
+    Slides,
+    /// Turns about +Z with the walk, by `roll` of the hold: the wheels.
+    Rolls,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gear {
+    pub name: String,
+    /// The joint it stands on.
+    pub at: String,
+    pub does: Does,
 }
 
 /// Where a role holds a hand: the place of the hand, mm, and the push that turns the elbow (as `elbow_l` of a clip).
@@ -60,6 +102,12 @@ pub struct Role {
     pub muzzle: Option<String>,
     /// How he moves what he carries: a hold of `infantry_clips_v6.ron`.
     pub hold: String,
+    /// Materials of the shared parts that are another one on him: a man of no side has `team` as cloth.
+    #[serde(default)]
+    pub swap: BTreeMap<String, String>,
+    /// More bones, on the bone `rifle`.
+    #[serde(default)]
+    pub gear: Vec<Gear>,
 }
 
 /// A painted mark: an ellipsoid of half sizes `r` round the joint `j` plus `d` in which the paint of the material `mat`
@@ -205,6 +253,12 @@ pub struct Part {
     /// Ends closed at level 1 beside those of `far_caps` (level 2 has no triangle to spare for them).
     #[serde(default)]
     pub mid_caps: (bool, bool),
+    /// Pleats of cloth that hangs, at level 0 alone: every other corner of a ring stands this much further in, per mille.
+    #[serde(default)]
+    pub pleats: i32,
+    /// A ragged hem, at level 0 alone: every other corner of the first ring stands this far up the part, mm.
+    #[serde(default)]
+    pub ragged_mm: i32,
     pub rings: Vec<Ring>,
 }
 
@@ -261,6 +315,12 @@ pub struct Config {
     /// [`super::rig::Skeleton::base`] of the file this was resolved from.
     #[serde(skip)]
     pub base: Option<[P; 3]>,
+    /// Where the man stands in his file ([`Figure::at`], [`Mate::at`]).
+    #[serde(skip)]
+    pub origin: P,
+    /// The bones beside those of [`Config::bones`], from the role.
+    #[serde(skip)]
+    pub gear: Vec<Gear>,
     /// Half sizes of the round parts per level, per mille: a ring of few corners is drawn wider to keep its outline.
     pub grow: (i32, i32, i32),
     pub parts: Vec<Part>,
@@ -322,10 +382,11 @@ impl Config {
         c.check_roles()?;
         // A part is checked on every man that wears it, where his role has it.
         for f in &c.figures {
-            let own = c.resolved(f)?;
-            for p in &own.parts {
-                own.check_part(p)
-                    .map_err(|e| format!("parts.{}.{e} (on {})", p.name, f.stem))?;
+            for own in c.crew(f)? {
+                for p in &own.parts {
+                    own.check_part(p)
+                        .map_err(|e| format!("parts.{}.{e} (on {})", p.name, f.stem))?;
+                }
             }
         }
         Ok(c)
@@ -333,7 +394,9 @@ impl Config {
 
     fn check_roles(&self) -> Result<(), String> {
         for (name, r) in &self.roles {
-            if !self.figures.iter().any(|f| f.role == *name) {
+            let of =
+                |f: &Figure| f.role == *name || f.mate.as_ref().is_some_and(|m| m.role == *name);
+            if !self.figures.iter().any(of) {
                 return Err(format!("roles.{name}: no figure has it"));
             }
             for g in &r.wears {
@@ -359,6 +422,24 @@ impl Config {
             {
                 return Err(format!("roles.{name}.muzzle: no joint `{m}`"));
             }
+            for m in r.swap.iter().flat_map(|(from, to)| [from, to]) {
+                if !self.materials.iter().any(|(n, _)| n == m) {
+                    return Err(format!("roles.{name}.swap: no material `{m}`"));
+                }
+            }
+            for (i, g) in r.gear.iter().enumerate() {
+                let taken = super::rig::BONES.contains(&g.name.as_str())
+                    || r.gear[..i].iter().any(|o| o.name == g.name);
+                if taken {
+                    return Err(format!("roles.{name}.gear: the bone `{}` twice", g.name));
+                }
+                if !r.joints.contains_key(&g.at) && !self.joints.contains_key(&g.at) {
+                    return Err(format!(
+                        "roles.{name}.gear.{}.at: no joint `{}`",
+                        g.name, g.at
+                    ));
+                }
+            }
         }
         for f in &self.figures {
             let (Some(m), Some(r)) = (&f.muzzle, self.roles.get(&f.role)) else {
@@ -377,26 +458,60 @@ impl Config {
         Ok(())
     }
 
-    /// The file as one figure needs it: the parts he wears, the joints of his role, and his arms bent to what he holds.
-    /// Everything that lofts, paints or moves a man takes this, so a role is data and nothing else.
+    /// The file as the first man of a figure needs it ([`Config::crew`]).
     ///
     /// # Errors
     /// A role that is none.
     pub fn resolved(&self, f: &Figure) -> Result<Config, String> {
+        self.man(f, &f.role, f.at)
+    }
+
+    /// The file as every man of a figure needs it, the second one after the first.
+    ///
+    /// # Errors
+    /// A role that is none.
+    pub fn crew(&self, f: &Figure) -> Result<Vec<Config>, String> {
+        let mut men = vec![self.resolved(f)?];
+        if let Some(m) = &f.mate {
+            men.push(self.man(f, &m.role, m.at)?);
+        }
+        Ok(men)
+    }
+
+    /// The file as one man needs it: the parts he wears in the materials he has them in, the joints of his role, his
+    /// arms bent to what he holds, and all of it where he stands. Everything that lofts, paints or moves a man takes
+    /// this, so a role is data and nothing else.
+    fn man(&self, f: &Figure, role: &str, origin: P) -> Result<Config, String> {
         let role = self
             .roles
-            .get(&f.role)
-            .ok_or_else(|| format!("figures.{}.role: no role `{}`", f.stem, f.role))?;
+            .get(role)
+            .ok_or_else(|| format!("figures.{}.role: no role `{role}`", f.stem))?;
         let mut c = self.clone();
         c.figures = vec![f.clone()];
         c.parts.retain(|p| {
             p.only.as_ref().is_none_or(|k| *k == f.kit)
                 && (p.group.is_empty() || role.wears.contains(&p.group))
         });
+        for r in c.parts.iter_mut().flat_map(|p| &mut p.rings) {
+            if let Some(to) = role.swap.get(&r.mat) {
+                r.mat.clone_from(to);
+            }
+        }
         c.joints
             .extend(role.joints.iter().map(|(k, v)| (k.clone(), *v)));
-        c.muzzle = f.muzzle.clone().or_else(|| role.muzzle.clone());
+        // The figure's own is that of his weapon: a mate without one has none.
+        c.muzzle = role
+            .muzzle
+            .as_ref()
+            .map(|own| f.muzzle.as_ref().unwrap_or(own).clone());
+        c.gear.clone_from(&role.gear);
         super::rig::hold(&mut c, self, role);
+        let there = |p: P| [0, 1, 2].map(|k| p[k] + origin[k]);
+        for p in c.joints.values_mut() {
+            *p = there(*p);
+        }
+        c.base = c.base.map(|b| b.map(there));
+        c.origin = origin;
         Ok(c)
     }
 
@@ -433,6 +548,27 @@ impl Config {
             let before = &self.figures[..i];
             if before.iter().any(|o| o.stem == f.stem) {
                 return Err(format!("figures: the stem `{}` twice", f.stem));
+            }
+            let mate = f.mate.iter().map(|m| ("mate.at", m.at));
+            for (field, at) in std::iter::once(("at", f.at)).chain(mate) {
+                if at[1] != 0 || at.iter().any(|v| !(-1000..=1000).contains(v)) {
+                    return Err(format!(
+                        "figures.{}.{field}: {at:?} must be on the ground and within 1 m",
+                        f.stem
+                    ));
+                }
+            }
+            if let Some(m) = &f.mate {
+                let (idle, walk, fire, die) = m.late;
+                for ms in [idle, walk, fire, die] {
+                    // A whole number of frames.
+                    if !(0..=4000).contains(&ms) || ms % 100 != 0 {
+                        return Err(format!(
+                            "figures.{}.mate.late: {ms} must be 0 to 4000 in steps of 100",
+                            f.stem
+                        ));
+                    }
+                }
             }
             if before.iter().any(|o| o.kit == f.kit && o.role == f.role) {
                 return Err(format!("figures: the {} of `{}` twice", f.role, f.kit));
@@ -586,6 +722,16 @@ impl Config {
         }
         if !(0..=1000).contains(&p.boxy) {
             return Err(format!("boxy: {} must be 0 to 1000", p.boxy));
+        }
+        for (name, v, most) in [("pleats", p.pleats, 400), ("ragged_mm", p.ragged_mm, 200)] {
+            if !(0..=most).contains(&v) {
+                return Err(format!("{name}: {v} must be 0 to {most}"));
+            }
+            if v > 0 && p.sides.0 % 2 == 1 {
+                return Err(format!(
+                    "{name}: every other corner, so `sides` must be even"
+                ));
+            }
         }
         if p.up == [0, 0, 0] {
             return Err("up: no direction".into());

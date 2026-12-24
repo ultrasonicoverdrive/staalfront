@@ -1,0 +1,38 @@
+// Every soldier of both sides, two of each (WP11.13b-2). See README.md for the command.
+(
+    name: "look", map: "m1", seed: 458758,
+    players: [
+        (id: 0, faction: Meridian, credits: 4000, objects: [
+        (role: "rifleman", cell: (48, 28)),
+        (role: "rifleman", cell: (48, 29)),
+        (role: "rocket_trooper", cell: (48, 30)),
+        (role: "rocket_trooper", cell: (48, 31)),
+        (role: "engineer", cell: (49, 28)),
+        (role: "engineer", cell: (49, 29)),
+        (role: "scout", cell: (49, 30)),
+        (role: "scout", cell: (49, 31)),
+        (role: "sniper", cell: (50, 28)),
+        (role: "sniper", cell: (50, 29)),
+        (role: "construction_center", cell: (12, 68)),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+        (role: "rifleman", cell: (53, 28)),
+        (role: "rifleman", cell: (53, 29)),
+        (role: "rocket_trooper", cell: (53, 30)),
+        (role: "rocket_trooper", cell: (53, 31)),
+        (role: "engineer", cell: (54, 28)),
+        (role: "engineer", cell: (54, 29)),
+        (role: "scout", cell: (54, 30)),
+        (role: "scout", cell: (54, 31)),
+        (role: "medic", cell: (55, 28)),
+        (role: "medic", cell: (55, 29)),
+        (role: "combat_engineer", cell: (55, 30)),
+        (role: "combat_engineer", cell: (55, 31)),
+        (role: "demolition_team", cell: (56, 28)),
+        (role: "demolition_team", cell: (56, 29)),
+        (role: "heavy_gun_team", cell: (56, 30)),
+        (role: "heavy_gun_team", cell: (56, 31)),
+        (role: "construction_center", cell: (72, 14)),
+        ]),
+    ],
+)

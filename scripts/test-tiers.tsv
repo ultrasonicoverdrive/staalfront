@@ -326,6 +326,7 @@ sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named ab
 sf_model_gen	pins::far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::generator	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::infantry	fast	pin	-
+sf_model_gen	fast::infantry_crew	fast	-	-
 sf_model_gen	fast::infantry_rig	fast	-	-
 sf_model_gen	pins::models	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::paint	fast	-	-

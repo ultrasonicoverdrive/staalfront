@@ -48,7 +48,7 @@ enum Clip {
 enum From {
     Side,
     /// As on a build card, but whole and large: turned this many degrees from his front, 32 degrees down.
-    Card(f32),
+    Card(f32, f32),
     /// The game's camera on 1280 x 720 at this zoom, and how many times a pixel is enlarged.
     Game(f64, u32),
 }
@@ -240,16 +240,16 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     let near = match from {
         // From his right side, a little from above, 80 pixels a metre.
         From::Side => Some((80.0, Vec3::new(0.0, 12.0, 60.0))),
-        From::Card(yaw) => {
+        From::Card(yaw, px) => {
             let (y, p) = (yaw.to_radians(), 32.0_f32.to_radians());
             Some((
-                225.0,
+                px,
                 Vec3::new(p.cos() * y.cos(), p.sin(), p.cos() * y.sin()) * 60.0,
             ))
         }
         From::Game(..) => None,
     };
-    let cell = if matches!(from, From::Card(_)) {
+    let cell = if matches!(from, From::Card(..)) {
         CARD
     } else {
         CELL
@@ -284,7 +284,7 @@ fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
     s.renderer.set_view_proj(vp);
     s.renderer.upload_units(&s.inst);
     let mut img = s.renderer.render_to_image().expect("renders");
-    if !matches!(from, From::Card(_)) {
+    if !matches!(from, From::Card(..)) {
         mark(&mut img, vp, x);
     }
     // The middle of the picture, enlarged; from the game's camera the man stands on the middle, so a little higher.
@@ -361,8 +361,41 @@ fn the_clips_of_both_riflemen_as_strips() {
     }
 }
 
-/// The roles of [`the_roles_large_and_moving`] (WP11.13b-1), the rifleman beside them.
-const ROLES: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
+/// The soldiers of a side and those of no side, as [`the_roles_large_and_moving`] shows them (WP11.13b-1 and b-2). `None`:
+/// the neutral ones.
+const SIDES: [(Option<Faction>, &str, &[&str]); 3] = [
+    (
+        Some(Faction::Meridian),
+        "meridian",
+        &["rifleman", "rocket_trooper", "engineer", "scout", "sniper"],
+    ),
+    (
+        Some(Faction::Veyran),
+        "veyran",
+        &[
+            "rifleman",
+            "rocket_trooper",
+            "engineer",
+            "scout",
+            "medic",
+            "combat_engineer",
+            "demolition_team",
+            "heavy_gun_team",
+        ],
+    ),
+    (None, "neutral", &["civilian", "technician"]),
+];
+
+/// The moments of a `fire` that lasts longer than the rifle's, as eighths of the clip.
+fn fire_times(role: &str) -> Vec<f64> {
+    match role {
+        // 1.8 s: the shot, the barrel back and home, the next round in.
+        "heavy_gun_team" => vec![0.0, 0.1, 0.2, 0.45, 0.7, 0.9, 1.05, 1.4],
+        // 0.7 s.
+        "sniper" | "demolition_team" => vec![0.0, 0.07, 0.14, 0.2, 0.3, 0.4, 0.5, 0.69],
+        _ => CLIPS[2].2.to_vec(),
+    }
+}
 
 /// Rows of pictures under each other.
 fn save(name: &str, rows: Vec<Rgba8>) {
@@ -377,23 +410,35 @@ fn save(name: &str, rows: Vec<Rgba8>) {
 }
 
 /// Per faction the roles side by side, large, from the front and from behind; per role and faction the moments of every
-/// clip from the side, at zoom 0.12 and at zoom 0.30. `SF_ROLE_MOVES=0` leaves the moments out.
+/// clip from the side, at zoom 0.12 and at zoom 0.30. `SF_ROLE_MOVES=0` leaves the moments out, `SF_ROLES=sniper,medic`
+/// takes only these.
 #[test]
-#[ignore = "writes the pictures of docs/screenshots/wp11.13b-1, run by hand"]
+#[ignore = "writes the pictures of docs/screenshots/wp11.13b-1 and b-2, run by hand"]
 fn the_roles_large_and_moving() {
     let mut s = scene();
     let defs = UnitDefs::embedded();
     let moves = std::env::var("SF_ROLE_MOVES").map_or(true, |v| v != "0");
-    for (faction, who) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+    let only = std::env::var("SF_ROLES").ok();
+    let wanted = |role: &str| {
+        only.as_ref()
+            .is_none_or(|o| o.split(',').any(|r| r == role))
+    };
+    for (faction, who, roles) in SIDES {
         let mut large = [Vec::new(), Vec::new()];
-        for role in ROLES {
+        for role in roles.iter().filter(|r| wanted(r)) {
             let kind = defs.kind_of(role).unwrap();
             let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
             s.kind = Kind(kind);
             s.step = cells_to_metres(sim.speed_per_tick);
-            s.shape = s.roster.shape_for(s.kind, Some(faction)).unwrap();
+            s.shape = s.roster.shape_for(s.kind, faction).unwrap();
+            // Two men take more room than one.
+            let px = if role.ends_with("_team") {
+                165.0
+            } else {
+                225.0
+            };
             for (row, yaw) in large.iter_mut().zip([-40.0, 140.0]) {
-                row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw)).0);
+                row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw, px)).0);
             }
             if !moves {
                 continue;
@@ -406,6 +451,12 @@ fn the_roles_large_and_moving() {
                 let rows = CLIPS
                     .iter()
                     .map(|(clip, _, times)| {
+                        let fire = fire_times(role);
+                        let times = if *clip == Clip::Fire {
+                            &fire[..]
+                        } else {
+                            *times
+                        };
                         let shots: Vec<Rgba8> = (0..8)
                             .map(|i| times[i.min(times.len() - 1)])
                             .map(|t| moment(&mut s, *clip, t, from).0)
@@ -415,6 +466,9 @@ fn the_roles_large_and_moving() {
                     .collect();
                 save(&format!("{who}_{role}_{name}"), rows);
             }
+        }
+        if large[0].is_empty() {
+            continue;
         }
         save(
             &format!("{who}_large"),
@@ -466,21 +520,60 @@ fn by_day(s: &mut Scene, map: &sf_data::map::Map) -> std::sync::Arc<sf_render::T
     ground
 }
 
-/// The four roles of both factions beside each other on the grass by day, seen from the game's camera: a row that
+/// The roles of [`the_roles_on_the_field`]: eight columns a picture, each its own two men.
+const FIELDS: [(&str, [(Faction, &str); 8]); 2] = {
+    use Faction::{Meridian as M, Veyran as V};
+    [
+        (
+            "field",
+            [
+                (M, "rifleman"),
+                (M, "rocket_trooper"),
+                (M, "engineer"),
+                (M, "scout"),
+                (V, "rifleman"),
+                (V, "rocket_trooper"),
+                (V, "engineer"),
+                (V, "scout"),
+            ],
+        ),
+        // WP11.13b-2. A civilian and a technician are the same model whoever asks.
+        (
+            "field_new",
+            [
+                (M, "sniper"),
+                (M, "rifleman"),
+                (M, "civilian"),
+                (M, "technician"),
+                (V, "medic"),
+                (V, "combat_engineer"),
+                (V, "demolition_team"),
+                (V, "heavy_gun_team"),
+            ],
+        ),
+    ]
+};
+
+/// The roles of both factions beside each other on the grass by day, seen from the game's camera: a row that
 /// stands, one that jogs, one that fires and one that falls, each man at another moment. 1280 x 720, zoom 0.30 and 0.12.
 #[test]
-#[ignore = "writes field_* of docs/screenshots/wp11.13b-1, run by hand"]
+#[ignore = "writes field_* of docs/screenshots/wp11.13b-1 and b-2, run by hand"]
 fn the_roles_on_the_field() {
+    for (name, columns) in FIELDS {
+        field(name, &columns);
+    }
+}
+
+fn field(name: &str, columns: &[(Faction, &str); 8]) {
     use sf_render::Ground;
     let mut s = scene();
     let defs = UnitDefs::embedded();
     let map = meadow();
     let ground = by_day(&mut s, &map);
-    let shapes: Vec<(u8, u8, f32)> = [Faction::Meridian, Faction::Veyran]
-        .into_iter()
-        .enumerate()
-        .flat_map(|(owner, f)| ROLES.map(|r| (owner as u8, f, r)))
-        .map(|(owner, f, r)| {
+    let shapes: Vec<(u8, u8, f32)> = columns
+        .iter()
+        .map(|&(f, r)| {
+            let owner = u8::from(f == Faction::Veyran);
             let kind = defs.kind_of(r).unwrap();
             let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
             let shape = s.roster.shape_for(Kind(kind), Some(f)).unwrap();
@@ -570,7 +663,7 @@ fn the_roles_on_the_field() {
             s.renderer.set_view_proj(vp);
             s.renderer.upload_units(&s.inst);
             let img = s.renderer.render_to_image().expect("renders");
-            save(&format!("field_{side}_{zoom:.2}"), vec![img]);
+            save(&format!("{name}_{side}_{zoom:.2}"), vec![img]);
         }
     }
 }
