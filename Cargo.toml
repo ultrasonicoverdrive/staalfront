@@ -57,6 +57,12 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
+# WP0.117: no line tables for sf_game. With them an edit that shifts the lines of one file also rebuilds
+# code of other files that has its functions inlined (hud.rs: 42 s with, 26 s without). Panics still name
+# their file and line; a backtrace shows the functions of sf_game without line numbers.
+[profile.dev.package.sf_game]
+debug = false
+
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
 [profile.dev.package.sf_model_gen]
