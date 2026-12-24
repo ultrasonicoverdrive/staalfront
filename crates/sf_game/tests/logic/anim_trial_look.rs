@@ -1,6 +1,6 @@
 //! The skinned looks of the game. The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is
 //! drawn with the skinned trial model, and the definitions the simulation is built from are the same either way.
-//! Without it the riflemen of both factions are skinned and nothing else (WP11.13c): every skinned file has a stride
+//! Without it the painted soldiers of both factions are skinned and nothing else (WP11.13c, WP11.13b-1): every skinned file has a stride
 //! speed of its own, the rifleman walks at rate one, and one that is killed falls, lies and goes. CPU only.
 
 use std::path::PathBuf;
@@ -34,8 +34,11 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
     (roster, instancer)
 }
 
+/// The roles of the infantry that move (docs/rules/infantry_v6.md, "Which roles move").
+const PAINTED: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
+
 #[test]
-fn without_the_flag_only_the_riflemen_of_the_factions_are_skinned() {
+fn without_the_flag_only_the_painted_soldiers_of_the_factions_are_skinned() {
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
     for def in defs.units() {
@@ -43,10 +46,10 @@ fn without_the_flag_only_the_riflemen_of_the_factions_are_skinned() {
             let shape = roster
                 .shape_for(Kind(def.kind), faction)
                 .unwrap_or_else(|| panic!("{} has a look", def.id));
-            // The generic look of the rifleman is a primitive.
+            // The generic look of a painted role is a primitive.
             assert_eq!(
                 instancer.skin_clips_of_shape(shape).is_some(),
-                def.id == "rifleman" && faction.is_some(),
+                PAINTED.contains(&def.id.as_str()) && faction.is_some(),
                 "{} ({faction:?})",
                 def.id
             );
@@ -114,10 +117,16 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     let trial = with_trial(&defs);
     let (roster, instancer) = scene(&trial);
     let strides = model_strides(&roster, &look);
-    // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
-    assert_eq!(strides.len(), 1, "{strides:?}");
+    // One skinned shape for the trial role (all factions share the trial model), at the speed of `trial.model`; beside it
+    // the six files of the other painted roles.
+    assert_eq!(strides.len(), 1 + 6, "{strides:?}");
+    let trial_shape = rifleman(&trial, &roster, Some(Faction::Meridian));
+    assert_eq!(
+        trial_shape,
+        rifleman(&trial, &roster, Some(Faction::Veyran))
+    );
     for (shape, v) in &strides {
-        assert_eq!(*v, 2.8);
+        assert!(*shape != trial_shape || *v == 2.8, "{v}");
         assert!(instancer.skin_clips_of_shape(*shape).is_some());
     }
     assert_eq!(
@@ -128,7 +137,7 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     // The book walks those shapes at that speed.
     let mut book = sf_game::anim_book::AnimBook::new(look.clone(), 0.05);
     book.set_strides(strides.clone());
-    assert_eq!(book.stride_of(strides[0].0), 2.8);
+    assert_eq!(book.stride_of(trial_shape), 2.8);
 }
 
 /// The kind and the shape of the rifleman of a faction in the shipped look.
@@ -209,7 +218,7 @@ fn every_painted_role_walks_at_its_own_speed() {
     let defs = UnitDefs::embedded();
     let (roster, _) = scene(&defs);
     let book = new_book(Some(&roster), 0.05);
-    for role in ["rifleman", "rocket_trooper", "engineer", "scout"] {
+    for role in PAINTED {
         let kind = defs.kind_of(role).expect("the role exists");
         let units = defs.sim_units();
         let unit = units.iter().find(|u| u.kind == kind).unwrap();
