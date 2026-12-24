@@ -41,8 +41,8 @@ const PINS: &[Pins] = &[
         name: "m3",
         size: (96, 96),
         symmetry: Symmetry::Rot,
-        counts: [8480, 370, 0, 96, 270, 0],
-        digest: 0x7ce4_4bb0_8503_549b,
+        counts: [8484, 370, 0, 96, 266, 0],
+        digest: 0x0774_6b58_804c_a7cf,
         centres: [(18, 80), (74, 12)],
         crossings: &[],
     },
@@ -50,8 +50,8 @@ const PINS: &[Pins] = &[
         name: "m4",
         size: (96, 96),
         symmetry: Symmetry::MirrorY,
-        counts: [8142, 128, 0, 656, 290, 0],
-        digest: 0x18cd_5b3b_a6f9_b98d,
+        counts: [8102, 128, 0, 696, 290, 0],
+        digest: 0x8ed8_d879_e789_cdc5,
         centres: [(46, 80), (46, 12)],
         crossings: &["west", "centre", "east"],
     },
@@ -59,8 +59,8 @@ const PINS: &[Pins] = &[
         name: "m5",
         size: (112, 112),
         symmetry: Symmetry::Rot,
-        counts: [9402, 164, 2436, 64, 298, 180],
-        digest: 0xb364_d9da_eb21_7c05,
+        counts: [9368, 164, 2470, 64, 298, 180],
+        digest: 0x6591_adfd_55ed_7cc9,
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
     },
@@ -196,6 +196,48 @@ impl Ground {
         }
         out
     }
+}
+
+/// The ragged mass of `draw.rs` that no map of this generator uses yet: it is symmetric, keeps its core, reaches no
+/// farther than its roughness allows, has a ragged edge and is the same on every run.
+#[test]
+fn a_ragged_mass_is_symmetric_ragged_and_repeatable() {
+    let rough = maps::Rough {
+        lobes: 2,
+        period: 5,
+        grain: 150,
+    };
+    let draw = |seed| {
+        let mut canvas = maps::Canvas::new(64, 64, Symmetry::Rot);
+        canvas.ragged(Rect::new(10, 10, 33, 21), 3, canvas.rock, seed, rough);
+        let rock = canvas.rock;
+        (0..64 * 64)
+            .map(|i| canvas.get(i % 64, i / 64) == rock)
+            .collect::<Vec<bool>>()
+    };
+    let mass = draw(7);
+    assert_eq!(mass, draw(7));
+    assert_ne!(mass, draw(8));
+    let at = |x: u32, y: u32| mass[(y * 64 + x) as usize];
+    for y in 0..64 {
+        for x in 0..64 {
+            assert_eq!(at(x, y), at(63 - x, 63 - y), "({x}, {y})");
+            let near = |r: Rect| r.contains(x, y);
+            let (core, reach) = (Rect::new(14, 13, 29, 18), Rect::new(7, 7, 36, 24));
+            let image = |r: Rect| r.image(Symmetry::Rot, 64, 64);
+            if near(core) || near(image(core)) {
+                assert!(at(x, y), "core ({x}, {y})");
+            }
+            if at(x, y) {
+                assert!(near(reach) || near(image(reach)), "far ({x}, {y})");
+            }
+        }
+    }
+    // The northern edge is not one straight line.
+    let tops: std::collections::BTreeSet<u32> = (13..31)
+        .map(|x| (0..32).find(|&y| at(x, y)).unwrap())
+        .collect();
+    assert!(tops.len() >= 3, "{tops:?}");
 }
 
 #[test]

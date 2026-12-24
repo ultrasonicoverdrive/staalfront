@@ -12,6 +12,9 @@
 //!             (22, 26) and (89, 85); contested: the middle of the island
 //! ```
 //!
+//! The banks, coasts, island, rocks and ore rims are drawn with noise from [`SEED`]; the crossings with their
+//! heads, the starts and a quay by each base ([`PROTECTED`]) are as straight as before the outlines.
+//!
 //! The vessels pass under the bridges. A shipyard can stand by the sea next to each base.
 
 use super::draw::{hash, noise, wander};
@@ -80,7 +83,7 @@ pub fn layout() -> Layout {
 }
 
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 1;
+pub const SEED: u32 = 5;
 
 /// What is as before the outlines: the crossings and their heads (each bridge road with 3 cells round it), the
 /// starts (the construction centre with 3 cells round it) and a quay by each base where a shipyard can stand
@@ -203,7 +206,7 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
         canvas.patch(centre, cells, rock, seed ^ (20 + n as u32), 120);
     }
     for (n, d) in layout.own_ore.iter().chain([&SIDE_ORE]).enumerate() {
-        canvas.ore_patch(*d, 1000, seed ^ (30 + n as u32));
+        canvas.ore_patch(*d, 1000, 80, seed ^ (30 + n as u32));
     }
     // The island's field also lies over the road, all of it in the protected cells.
     for y in 0..H {

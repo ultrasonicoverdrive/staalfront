@@ -7,11 +7,12 @@
 //!                two cells wide) and a road from the ring to each base
 //!   corners      a contested field (radius 3) in the south-east, round (76, 74), and its half turn in the
 //!                north-west
-//!   rocks        six small blocks of 4 x 4 cells; the rest is open grass
+//!   rocks        six irregular lumps of 16 cells; the rest is open grass
 //! ```
 //!
-//! The roads and rocks below are one half; the canvas writes the other. The numbers were found by a search
-//! over start cells, ore offsets and rocks for even results of the computer against itself (maps.md).
+//! The roads, rocks and ore below are one half; the canvas writes the other. The roads bend lightly, and rocks and
+//! ore are grown with noise from [`SEED`]. The places were found by a search over start cells, ore offsets and rocks
+//! and the seed by a second one over outlines, both for even results of the computer against itself (maps.md).
 
 use super::{Canvas, Disc, Layout, Rect, Symmetry};
 
@@ -51,7 +52,7 @@ pub fn layout() -> Layout {
 }
 
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 1;
+pub const SEED: u32 = 5;
 
 /// The cells round each start that are as before the outlines: the construction centre with 3 cells round it.
 const START: Rect = Rect::new(
@@ -60,6 +61,11 @@ const START: Rect = Rect::new(
     CENTRE_A.0 + 6,
     CENTRE_A.1 + 6,
 );
+
+/// How far the rims of the ore fields are bent. The computer player leaves more games undecided on fields with
+/// a ragged rim (maps.md), so these are bent less than on the other maps.
+const ORE_ROUGH: i64 = 30;
+const MIDDLE_ROUGH: i64 = 60;
 
 /// The middles of the rocks (in doubled cells) and their size.
 const ROCK_CELLS: usize = 16;
@@ -80,11 +86,11 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
     for (n, d) in OWN_ORE.iter().chain(&CONTESTED_ORE).enumerate() {
         if d.x == W / 2 {
             // The middle field is its own image.
-            let cells = 96;
+            let cells = 92;
             let centre = (i64::from(W - 1), i64::from(H - 1));
-            canvas.patch(centre, cells, canvas.ore, seed ^ 30, 120);
+            canvas.patch(centre, cells, canvas.ore, seed ^ 30, MIDDLE_ROUGH);
         } else {
-            canvas.ore_patch(*d, 1000, seed ^ (31 + n as u32));
+            canvas.ore_patch(*d, 1000, ORE_ROUGH, seed ^ (31 + n as u32));
         }
     }
     canvas.fill_slivers();

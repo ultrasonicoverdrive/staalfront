@@ -3,14 +3,16 @@
 //! ```text
 //!   south        base A: construction centre on (46, 80), own ore fields r 3 round (64, 84) and (34, 73)
 //!   north        base B, the mirror of A: centre on (46, 12)
-//!   middle       a line of rock ridges, eight cells thick (rows 44..51), with three passes: west
+//!   middle       a line of rock ridges with ragged sides round rows 44..51, with three passes: west
 //!                (x 16..22, 7 cells), centre (x 44..51, 8) and east (x 73..79, 7), a road through each
 //!   each side    three contested fields r 3 before the passes, round (45, 33), (79, 34), (10, 35) and
 //!                their mirrors, and two small rock blocks
 //! ```
 //!
-//! The rocks and roads below are one half; the canvas writes the other. The numbers were found by a search
-//! over start cells, ore offsets, pass places and rocks for even results of the computer against itself.
+//! The rocks and roads below are one half; the canvas writes the other. The ridge edge, the rocks and the ore are
+//! drawn with noise from [`SEED`]; the passes are as straight as their crossing rectangles. The places were found
+//! by a search over start cells, ore offsets, pass places and rocks and the seed by a second one over outlines, both
+//! for even results of the computer against itself (maps.md).
 
 use super::draw::{hash, wander};
 use super::{Canvas, Crossing, Disc, Layout, Rect, Symmetry};
@@ -73,7 +75,7 @@ pub fn layout() -> Layout {
 }
 
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 1;
+pub const SEED: u32 = 49;
 
 /// The cells round a start that are as before the outlines: the construction centre with 3 cells round it.
 const START: Rect = Rect::new(
@@ -137,7 +139,7 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
         canvas.patch(centre, ROCK_CELLS, canvas.rock, seed ^ (20 + n as u32), 160);
     }
     for (n, d) in OWN_ORE.iter().chain(&CONTESTED_ORE).enumerate() {
-        canvas.ore_patch(*d, 1000, seed ^ (30 + n as u32));
+        canvas.ore_patch(*d, 1000, 80, seed ^ (30 + n as u32));
     }
     canvas.fill_slivers();
 }

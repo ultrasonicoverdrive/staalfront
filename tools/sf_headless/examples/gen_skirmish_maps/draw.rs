@@ -1,5 +1,6 @@
-//! What the skirmish maps share: the layout record, and a canvas that writes every cell together with its
-//! image under the map's symmetry, so that a map is symmetric by construction.
+//! What the skirmish maps share: the layout record, a canvas that writes every cell together with its image under
+//! the map's symmetry, so that a map is symmetric by construction, and the drawing of natural outlines from
+//! integer noise (ragged masses, wandering edges, grown patches and bent roads).
 
 // Not every map uses every drawing function.
 #![allow(dead_code)]
@@ -353,17 +354,39 @@ impl Canvas {
             }
             self.put(x, y, terrain);
         }
+        self.cut_square(&taken, terrain);
+    }
+
+    /// A patch that came out as a full rectangle loses a corner and gets the cell below another one instead, so
+    /// that no rock is a square.
+    fn cut_square(&mut self, taken: &[(u32, u32)], terrain: u8) {
+        let Some(&(x0, y0)) = taken.first() else {
+            return;
+        };
+        let (mut low, mut high) = ((x0, y0), (x0, y0));
+        for &(x, y) in taken {
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
+        }
+        let area = ((high.0 - low.0 + 1) * (high.1 - low.1 + 1)) as usize;
+        if area != taken.len() || high.1 + 1 >= self.h {
+            return;
+        }
+        if self.get(high.0 - 1, high.1 + 1) == self.grass {
+            self.put(low.0, low.1, self.grass);
+            self.put(high.0 - 1, high.1 + 1, terrain);
+        }
     }
 
     /// An ore field grown with [`Canvas::patch`] round the middle of a cell, with as many cells as the round
-    /// field `d` has (and, per thousand, `size` of that).
-    pub fn ore_patch(&mut self, d: Disc, size: usize, seed: u32) {
+    /// field `d` has (and, per thousand, `size` of that). `rough` bends its rim: 0 is nearly round.
+    pub fn ore_patch(&mut self, d: Disc, size: usize, rough: i64, seed: u32) {
         let cells = (0..=2 * d.r)
             .flat_map(|y| (0..=2 * d.r).map(move |x| (x, y)))
             .filter(|&(x, y)| Disc::new(d.r, d.r, d.r).contains(x, y))
             .count();
         let centre = (2 * i64::from(d.x), 2 * i64::from(d.y));
-        self.patch(centre, cells * size / 1000, self.ore, seed, 80);
+        self.patch(centre, cells * size / 1000, self.ore, seed, rough);
     }
 
     /// A road of `width` cells along x (`along_x`) or y from step `from` to `to`, `across` cells from the edge,
@@ -399,6 +422,8 @@ impl Canvas {
 
     /// Turns ground that is narrower than 3 x 3 into what stands beside it, so that no ground is a sliver.
     pub fn fill_slivers(&mut self) {
+        // Ground opened beside a protected cell is not filled again, so this ends.
+        let mut kept = self.frozen.clone();
         loop {
             let ground =
                 |c: &Canvas, x: u32, y: u32| c.get(x, y) != c.rock && c.get(x, y) != c.water;
@@ -412,7 +437,7 @@ impl Canvas {
             let mut fill = Vec::new();
             for y in 0..self.h {
                 for x in 0..self.w {
-                    if !ground(self, x, y) || self.is_frozen(x, y) {
+                    if !ground(self, x, y) || kept[(y * self.w + x) as usize] {
                         continue;
                     }
                     let near = (y.saturating_sub(1)..=(y + 1).min(self.h - 1)).flat_map(|j| {
@@ -433,7 +458,7 @@ impl Canvas {
             let mut open = Vec::new();
             for y in 1..self.h - 1 {
                 for x in 1..self.w - 1 {
-                    if !self.is_frozen(x, y) || !ground(self, x, y) {
+                    if !kept[(y * self.w + x) as usize] || !ground(self, x, y) {
                         continue;
                     }
                     let held = (y - 1..=y + 1).any(|j| (x - 1..=x + 1).any(|i| block(self, i, j)));
@@ -462,6 +487,9 @@ impl Canvas {
             }
             for (x, y) in open {
                 self.put(x, y, self.grass);
+                let (mx, my) = self.symmetry.image(self.w, self.h, (x, y));
+                kept[(y * self.w + x) as usize] = true;
+                kept[(my * self.w + mx) as usize] = true;
             }
             for (x, y, what) in fill {
                 self.put(x, y, what);
