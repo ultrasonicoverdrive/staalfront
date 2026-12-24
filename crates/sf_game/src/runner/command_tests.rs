@@ -159,6 +159,37 @@ fn an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send() {
     }
 }
 
+/// With the queue key held an order does not end the aim: each click sends one more, queued, as the key with
+/// queued right clicks does. The release of the key ends it; the right click does too. Letting go before any order
+/// was given ends nothing.
+#[test]
+fn the_queue_key_keeps_the_aim_until_it_is_let_go() {
+    let shift = [KeyCode::ShiftLeft];
+    let mut r = small_match();
+    over_ground(&mut r);
+    let keys = [KeyCode::ShiftLeft, KeyCode::KeyF];
+    let by_key = sends(&mut r, |r| frame(r, &keys, Some(Button::Right)));
+    assert!(matches!(by_key[..], [Command::Order { queued: true, .. }]));
+    click(&mut r, CommandButton::Attack, &shift);
+    frame(&mut r, &[], None);
+    assert!(r.aim.is_some(), "no order yet: letting go ends nothing");
+    for n in 0..3 {
+        let got = sends(&mut r, |r| frame(r, &shift, Some(Button::Left)));
+        assert_eq!(got, by_key, "click {n}");
+        assert!(r.aim.is_some(), "click {n}");
+    }
+    frame(&mut r, &shift, None);
+    assert!(r.aim.is_some());
+    // Let go in the same frame as a click: the click is no order any more.
+    let got = sends(&mut r, |r| frame(r, &[], Some(Button::Left)));
+    assert!(got.is_empty() && r.aim.is_none());
+    // The right click leaves with the key still held.
+    click(&mut r, CommandButton::Attack, &shift);
+    frame(&mut r, &shift, Some(Button::Left));
+    let got = sends(&mut r, |r| frame(r, &shift, Some(Button::Right)));
+    assert!(got.is_empty() && r.aim.is_none());
+}
+
 /// The ways out: a right click (which orders nothing), Esc, the button again, another selection, a tool of the
 /// rail, a structure to build. While it is on a left click begins no selection.
 #[test]

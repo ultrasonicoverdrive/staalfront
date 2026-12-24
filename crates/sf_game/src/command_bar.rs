@@ -192,6 +192,8 @@ impl Aim {
 pub struct Aiming {
     pub what: Aim,
     ids: Vec<EntityId>,
+    /// An order was given with the queue key held: the aim stays until the key is let go.
+    kept: bool,
 }
 
 impl Aiming {
@@ -199,7 +201,19 @@ impl Aiming {
         Aiming {
             what,
             ids: selection.ids().to_vec(),
+            kept: false,
         }
+    }
+
+    /// Whether the aim goes on after its order was given: with the queue key held it takes the next click too.
+    pub fn after_order(&mut self, queue: bool) -> bool {
+        self.kept = queue;
+        queue
+    }
+
+    /// Whether the aim was kept by the queue key and that key is up now.
+    pub const fn let_go(&self, queue: bool) -> bool {
+        self.kept && !queue
     }
 
     /// Whether what is selected is still what the aim began with. One that died since does not count: a loss
@@ -237,10 +251,10 @@ pub struct CommandBar {
     pub factory: bool,
 }
 
-/// The buttons for the selection. A factory in it has the panel, so the buttons are the factory's; else the
-/// units' when one can take an order; `None` for anything else (a structure, something of someone else's,
-/// nothing). `kinds`: how many kinds of units the factory offers now. A button that the selection cannot use
-/// stands in its place, off: the places never change.
+/// The buttons for the selection: the units' when one of them can take an order, a factory selected with them or
+/// not (its queue stays in the panel and its keys work); else the factory's; `None` for anything else (a
+/// structure, something of someone else's, nothing). `kinds`: how many kinds of units the factory offers now. A
+/// button that the selection cannot use stands in its place, off: the places never change.
 pub fn build(
     world: &SimSnapshot,
     selection: &Selection,
@@ -257,25 +271,6 @@ pub fn build(
             .action()
             .and_then(|a| crate::settings::primary_key_name(bindings, a)),
     };
-    if let Some((id, _)) = selected_factory(world, selection) {
-        let works = crate::rally::selected_factories(world, selection).any(|(f, _)| f == id);
-        let view = world.factory_of(id);
-        let queued = view.map_or(0, |v| v.queue.len());
-        let rally = view.is_some_and(|v| v.rally.is_some());
-        let items = CommandButton::FACTORY.map(|what| {
-            let live = match what {
-                CommandButton::Rally => works,
-                CommandButton::Add => works && kinds > 0,
-                CommandButton::Next => kinds > 1,
-                _ => queued > 0,
-            };
-            item(what, live, rally && what == CommandButton::Rally)
-        });
-        return Some(CommandBar {
-            items: items.to_vec(),
-            factory: true,
-        });
-    }
     let (mut any, mut armed) = (false, false);
     for id in selection.orderable_iter(world) {
         any = true;
@@ -283,14 +278,34 @@ pub fn build(
             .stats_of(id)
             .is_some_and(|s| s.weapon_range > sf_math::Fx::ZERO);
     }
-    any.then(|| CommandBar {
-        items: CommandButton::UNITS
-            .map(|what| {
-                let needs_weapon = matches!(what, CommandButton::Attack | CommandButton::Fire);
-                item(what, armed || !needs_weapon, false)
-            })
-            .to_vec(),
-        factory: false,
+    if any {
+        return Some(CommandBar {
+            items: CommandButton::UNITS
+                .map(|what| {
+                    let needs_weapon = matches!(what, CommandButton::Attack | CommandButton::Fire);
+                    item(what, armed || !needs_weapon, false)
+                })
+                .to_vec(),
+            factory: false,
+        });
+    }
+    let (id, _) = selected_factory(world, selection)?;
+    let works = crate::rally::selected_factories(world, selection).any(|(f, _)| f == id);
+    let view = world.factory_of(id);
+    let queued = view.map_or(0, |v| v.queue.len());
+    let rally = view.is_some_and(|v| v.rally.is_some());
+    let items = CommandButton::FACTORY.map(|what| {
+        let live = match what {
+            CommandButton::Rally => works,
+            CommandButton::Add => works && kinds > 0,
+            CommandButton::Next => kinds > 1,
+            _ => queued > 0,
+        };
+        item(what, live, rally && what == CommandButton::Rally)
+    });
+    Some(CommandBar {
+        items: items.to_vec(),
+        factory: true,
     })
 }
 

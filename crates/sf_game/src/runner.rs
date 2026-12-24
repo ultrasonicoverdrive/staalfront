@@ -2204,11 +2204,13 @@ impl Runner {
 
     /// The click on the field a command button waits for (WP11.17m-5), after the selection's handler, so the
     /// click that ends the aim selects nothing. The order button leaves; a click that is not the order does
-    /// nothing and the aim stays; the order ends it. So does another selection.
+    /// nothing and the aim stays; the order ends it, or with the queue key held the release of that key.
+    /// Another selection ends it too.
     fn handle_aim(&mut self, keys: &Keys) {
         let Some(aiming) = &self.aim else { return };
         let what = aiming.what;
-        if !aiming.holds(&self.snap, &self.selection) {
+        let queue = keys.actions().held(Action::OrderQueue);
+        if aiming.let_go(queue) || !aiming.holds(&self.snap, &self.selection) {
             self.aim = None;
             return;
         }
@@ -2231,7 +2233,7 @@ impl Runner {
                     given
                 }
             };
-            if given {
+            if given && !self.aim.as_mut().is_some_and(|a| a.after_order(queue)) {
                 self.aim = None;
             }
         }

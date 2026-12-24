@@ -713,6 +713,111 @@ fn the_hud_in_four_states_at_two_sizes() {
     }
 }
 
+/// WP11.17m-5: the signs of the HUD on one sheet, stamped by the game's own painter: large, at the sizes they have at
+/// UI scale 2 and at scale 1 in both layouts, each as it can be used and off. Every one has ink in every cell.
+#[test]
+fn the_sheet_of_signs() {
+    use sf_game::hud_material;
+    use sf_ui::{Color, Cut, Rect, Ui, UiConfig, UiRenderer};
+    let hud = sf_game::hud_layout::shipped_look();
+    let signs = [
+        Sign::Structure,
+        Sign::Soldier,
+        Sign::Vehicle,
+        Sign::Vessel,
+        Sign::Spanner,
+        Sign::Tag,
+        Sign::Loop,
+        Sign::Attack,
+        Sign::Stop,
+        Sign::Hold,
+        Sign::Guard,
+        Sign::Scatter,
+        Sign::Fire,
+        Sign::Rally,
+        Sign::Add,
+        Sign::Next,
+        Sign::Cancel,
+    ];
+    let mut real = Vec::new();
+    for m in [&hud.full, &hud.compact] {
+        for px in [
+            m.deck.rail_sign_px,
+            m.deck.tab_sign_px,
+            m.panel.commands.sign_px,
+        ] {
+            real.push(f32::from(px));
+        }
+    }
+    let twice = real.iter().map(|px| px * 2.0);
+    let sizes: Vec<f32> = [72.0]
+        .into_iter()
+        .chain(twice)
+        .chain(real.clone())
+        .collect();
+    let (half, gap) = (56.0_f32, 6.0_f32);
+    let rows: Vec<f32> = sizes.iter().map(|s| s + 14.0).collect();
+    let size = (
+        (signs.len() as f32 * (2.0 * half + gap) + gap) as u32,
+        (rows.iter().sum::<f32>() + (rows.len() as f32 + 1.0) * gap) as u32,
+    );
+    let mut r = Renderer::headless(size.0, size.1, &GpuOptions::software())
+        .or_else(|e| match std::env::var_os("CI") {
+            Some(_) => Err(e),
+            None => Renderer::headless(size.0, size.1, &GpuOptions::test_hardware()),
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    r.set_scene(&[]);
+    let mut ui = Ui::new(UiConfig::default());
+    let m = hud_material::shipped();
+    assert!(ui.set_grain(&m.grain));
+    ui.begin_frame(UiInput::default(), size, 1.0);
+    let mut live = Vec::new();
+    for (column, &sign) in signs.iter().enumerate() {
+        let x = gap + column as f32 * (2.0 * half + gap);
+        let mut y = gap;
+        for (&side, &h) in sizes.iter().zip(&rows) {
+            let on = (&m.button, m.ink.bone);
+            let off = (&m.button_dead, m.ink.off);
+            // The large one has the whole width to itself.
+            let halves: Vec<(&sf_ui::BoxLook, Color)> = match side > half {
+                true => vec![on],
+                false => vec![on, off],
+            };
+            let w = 2.0 * half / halves.len() as f32;
+            for (i, (look, ink)) in halves.into_iter().enumerate() {
+                let rect = Rect::new(x + i as f32 * w, y, w, h);
+                ui.painted(rect, look, Cut::None);
+                let left = (rect.x + (w - side) * 0.5).round();
+                let at = Rect::new(left, y + 7.0, side, side);
+                hud_material::stamp(&mut ui, sign, at, ink);
+                if i == 0 {
+                    live.push((sign, at));
+                }
+            }
+            y += h + gap;
+        }
+    }
+    ui.end_frame();
+    let mut painter = UiRenderer::new(&r.gpu().device, r.color_format());
+    let img = r
+        .render_to_image_with(|t| painter.render(t, &mut ui))
+        .expect("render");
+    save("signs.png", &img);
+    for (sign, at) in live {
+        let light = (0..(at.w * at.h) as u32)
+            .map(|i| (i % at.w as u32, i / at.w as u32))
+            .filter(|&(x, y)| img.pixel(at.x as u32 + x, at.y as u32 + y)[1] > 150)
+            .count();
+        let share = light as f32 / (at.w * at.h);
+        assert!(
+            (0.08..0.9).contains(&share),
+            "{sign:?} at {}: {share}",
+            at.w
+        );
+    }
+}
+
 /// WP11.17m-5: the command buttons of a squad, tanks, a harvester, a mixed group and a factory, one with its aim
 /// on, one with the pointer on a button (the tooltip) and one that is off. Each window is one draw call and
 /// drops no glyph; the pictures are for the eye.
@@ -793,6 +898,13 @@ fn the_command_buttons_of_each_selection() {
                 let s = stats(scene, ids, None);
                 win.shoot_stats(&snap, s, Some(at), &format!("{own}_{name}"));
             }
+            // A factory with units: its queue and their buttons.
+            let mut s = scene.stats(&snap, State::FullQueue);
+            if let Some(sf_game::selection_panel::Panel::One(one)) = &mut s.panel {
+                one.tag = Some("first of 4 selected".to_owned());
+            }
+            s.commands = scene.commands(&snap, &squads[1], None);
+            win.shoot_stats(&snap, s, None, &format!("{own}_factory_and_units"));
             for state in [State::Factory, State::FullQueue] {
                 let s = scene.stats(&snap, state);
                 win.shoot_stats(&snap, s, None, &format!("{own}_{state:?}"));

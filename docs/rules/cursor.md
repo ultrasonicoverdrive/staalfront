@@ -163,7 +163,7 @@ right click gives no order (`the_right_click_that_leaves_a_repair_or_sell_mode_o
 **The aim of a command button** (WP11.17m-5, `hud.md` "The commands"; `command_bar::Aim`): the cursor is the row of the
 table above for the modifiers of the button's key (attack move, none, force fire), whatever keys are held, and
 **no_go** where that row is an order of another name. Aiming a rally point it is **rally** on every cell of the map.
-The scroll arrows still come first (`the_cursor_of_an_aim_keeps_the_scroll_arrows`).
+The scroll arrows still come first (`the_cursor_of_an_aim_keeps_the_scroll_arrows`, written, not passed yet).
 
 The pictures are drawn by `tools/sf_icon_gen` (`cargo run -p sf_icon_gen -- --cursors`, the
 approach of the strategic icons: signed distance shapes, integer-exact arithmetic, the same

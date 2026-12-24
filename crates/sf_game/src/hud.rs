@@ -2551,8 +2551,9 @@ mod tests {
     }
 
     /// What the panel shows in the tests of the buttons: a unit, a group of `kinds`, a factory.
+    /// A factory that is tagged as the first of several has units with it, whose buttons these are.
     fn with_buttons(panel: Panel, live: bool) -> HudStats {
-        let factory = matches!(&panel, Panel::One(o) if o.queue.is_some());
+        let factory = matches!(&panel, Panel::One(o) if o.queue.is_some() && o.tag.is_none());
         HudStats {
             selected: 1,
             panel: Some(panel),
@@ -2582,7 +2583,14 @@ mod tests {
     #[test]
     fn every_command_button_has_its_place_and_its_press() {
         type Case = (&'static str, fn() -> Panel);
-        let cases: [Case; 6] = [
+        let cases: [Case; 7] = [
+            ("factory and units", || {
+                let Panel::One(mut f) = factory(5) else {
+                    unreachable!()
+                };
+                f.tag = Some("first of 3 selected".to_owned());
+                Panel::One(f)
+            }),
             ("unit", || {
                 Panel::One(one("light tank", Some((90, 100)), Some("moving")))
             }),
@@ -2628,6 +2636,10 @@ mod tests {
                     for b in &places[i + 1..] {
                         assert!(a.right() <= b.x || a.bottom() <= b.y, "{what}: {a:?} {b:?}");
                     }
+                }
+                if name == "factory and units" {
+                    let (shown, more) = queue_tiles(&hud);
+                    assert_eq!(shown + more, 5, "{what}: the queue stays");
                 }
                 if name == "six kinds" {
                     let cards = slot_words(&hud).iter().filter(|w| w.ends_with('x')).count();

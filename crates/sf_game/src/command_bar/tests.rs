@@ -43,6 +43,95 @@ fn the_buttons_are_those_the_selection_can_use() {
     assert_eq!(bar(&snap, &Selection::new(LOCAL_PLAYER), 0), None);
 }
 
+/// Units selected with a factory keep their buttons: a right click orders them as well as the factory.
+#[test]
+fn units_selected_with_a_factory_have_their_buttons() {
+    let mut s = Scene::new();
+    let tank = s.unit("light_tank", MERIDIAN, 10, 10);
+    let barracks = s.structure("barracks", MERIDIAN, 5, 20);
+    let snap = s.snap();
+    let mut sel = s.click(barracks);
+    sel.click(&snap, Some(tank), true);
+    assert_eq!(sel.len(), 2);
+    assert!(selected_factory(&snap, &sel).is_some(), "the panel is its");
+    let b = bar(&snap, &sel, 2).unwrap();
+    assert!(!b.factory);
+    assert_eq!(live(&b), CommandButton::UNITS);
+}
+
+/// Every order a player can give, with the key it has, and its button or why it has none. A new action of the
+/// orders or a new order of the simulation that is not here fails.
+#[test]
+fn every_order_has_a_button_or_a_reason_for_none() {
+    use Action as A;
+    use CommandButton as B;
+    type Row = (
+        &'static str,
+        Option<Action>,
+        Result<CommandButton, &'static str>,
+    );
+    let rail = Err("on the rail, for structures of any selection");
+    let table: [Row; 17] = [
+        ("move", Some(A::OrderMove), Err("the plain right click")),
+        (
+            "queue",
+            Some(A::OrderQueue),
+            Err("held with any of the others, a button too"),
+        ),
+        ("attack", Some(A::OrderAttackMove), Ok(B::Attack)),
+        ("fire", Some(A::OrderForceFire), Ok(B::Fire)),
+        ("guard", None, Ok(B::Guard)),
+        ("stop", Some(A::OrderStop), Ok(B::Stop)),
+        ("hold", Some(A::OrderHold), Ok(B::Hold)),
+        ("scatter", Some(A::OrderScatter), Ok(B::Scatter)),
+        ("rally", Some(A::RallySet), Ok(B::Rally)),
+        ("add a unit", Some(A::ProduceQueue), Ok(B::Add)),
+        ("next kind", Some(A::ProduceCycle), Ok(B::Next)),
+        ("cancel a unit", Some(A::ProduceCancel), Ok(B::Cancel)),
+        (
+            "clear the rally point",
+            None,
+            Err("a right click on the factory itself"),
+        ),
+        ("repair", None, rail),
+        ("sell", None, rail),
+        ("loop", None, rail),
+        (
+            "pursue",
+            None,
+            Err("the simulation gives it, never the player"),
+        ),
+    ];
+    assert!(table.iter().all(|r| r.2.err() != Some("")));
+    for action in Action::ALL {
+        let name = format!("{action:?}");
+        let order = ["Order", "Produce", "Rally"]
+            .iter()
+            .any(|p| name.starts_with(p));
+        let rows = table.iter().filter(|r| r.1 == Some(action)).count();
+        assert_eq!(rows, usize::from(order), "{name}");
+    }
+    for button in B::UNITS.into_iter().chain(B::FACTORY) {
+        let rows: Vec<_> = table.iter().filter(|r| r.2 == Ok(button)).collect();
+        assert_eq!(rows.len(), 1, "{button:?}");
+        assert_eq!(rows[0].1, button.action(), "{button:?}");
+    }
+    // No wildcard: a new order does not compile until it is given a row.
+    let row = |order: &Order| match order {
+        Order::Idle => "stop",
+        Order::HoldPosition => "hold",
+        Order::Move(_) => "move",
+        Order::Attack(_) | Order::AttackMove(_) => "attack",
+        Order::Guard(_) => "guard",
+        Order::Scatter => "scatter",
+        Order::Pursue(_) => "pursue",
+        Order::AttackGround(_) | Order::AttackProp { .. } => "fire",
+    };
+    for order in [Order::Idle, Order::HoldPosition, Order::Scatter] {
+        assert!(table.iter().any(|r| r.0 == row(&order) && r.2.is_ok()));
+    }
+}
+
 /// A factory has its four: nothing to take out of an empty queue, no next kind with one, none to add with
 /// none; the rally button says that a point is set.
 #[test]
@@ -125,7 +214,7 @@ fn an_aimed_click_is_the_order_of_its_key_or_nothing() {
     let kind = |o: &Order| match o {
         Order::AttackMove(_) => "attack move",
         Order::Attack(id) if *id == foe => "attack",
-        Order::Guard(id) if *id == friend => "guard",
+        Order::Guard(sf_sim::GuardTarget::Entity(id)) if *id == friend => "guard",
         Order::AttackGround(_) => "fire",
         _ => "other",
     };

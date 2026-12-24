@@ -16,6 +16,8 @@ use sf_data::production_look::ProductionLook;
 use sf_sim::Kind;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 
+use sf_data::hud_look::Commands as Sizes;
+
 use crate::command_bar::CommandBar;
 use crate::command_view::{self, Grid};
 use crate::hud_material::{
@@ -109,8 +111,8 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
 
 /// The lines of a single thing: what stands over its queue, and what stands under it.
 ///
-/// Over the command buttons there is one place for both: the unit on offer stands beside the status, and
-/// that a rally point is set is said by its button.
+/// Over a factory's command buttons there is one place for both: the unit on offer stands beside the status,
+/// and that a rally point is set is said by its button.
 fn one_lines(one: &One, d: &Draw, buttons: bool) -> [Vec<Line>; 2] {
     let mut head = Vec::new();
     let mut say = |text: &String, tone| head.push(Line::new(Part::Status, text.clone(), tone));
@@ -129,7 +131,7 @@ fn one_lines(one: &One, d: &Draw, buttons: bool) -> [Vec<Line>; 2] {
     }
     head.extend(one.queue.iter().map(|q| q.status.clone()));
     let foot = d.lines.iter().filter(|l| l.part == Part::Foot);
-    if buttons {
+    if buttons && !units_at_factory(one, d) {
         let rally = &crate::hud_layout::shipped_look().words.factory.rally_set;
         head.extend(foot.filter(|l| l.text != *rally).cloned());
         return [head, Vec::new()];
@@ -177,7 +179,7 @@ struct OnePlan {
     /// The width of the words, and of the whole plate.
     words_w: f32,
     plate_w: f32,
-    /// The command buttons at the foot of the words.
+    /// The command buttons: at the foot of the words, or with [`units_at_factory`] right of them.
     buttons: Option<Grid>,
 }
 
@@ -231,7 +233,26 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         None => area.w.min(d.px(s.unit_px.1)),
     };
     let beside = 2.0 * pad + d.px(s.side_px);
-    let room = most - beside - side;
+    let whole = most - beside - side;
+    // The units' buttons in a factory's plate stand right of the words, as beside a group's cards; they take
+    // no more than two fifths of the room, or their least width.
+    let c = &s.commands;
+    let aside = match d
+        .commands
+        .filter(|_| ask.buttons && units_at_factory(one, d))
+    {
+        Some(bar) => {
+            let columns = f32::from(Sizes::COLUMNS);
+            let least = columns * (d.px(c.min_width_px) + d.px(c.gap_px));
+            let grid = Grid::new(bar, c.group_px, (whole * 0.4).max(least), c, d.scale)?;
+            if d.px(s.card_at_px) + grid.height() + pad > d.height.min(area.h) {
+                return None;
+            }
+            Some(grid)
+        }
+        None => None,
+    };
+    let room = whole - aside.map_or(0.0, |g| g.width() + d.px(c.beside_px));
     let name_w = measure(ui, &sentence(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
     if room <= 0.0 || (picture.is_some() && name_w > room) {
         return None;
@@ -240,7 +261,6 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         flow(ui, &lines[0], brief, room, d)?,
         flow(ui, &lines[1], brief, room, d)?,
     ];
-    let c = &s.commands;
     let grid = |room: f32| {
         let size = if queue_shown(one) {
             c.factory_px
@@ -249,7 +269,7 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         };
         Grid::new(d.commands?, size, room, c, d.scale)
     };
-    let widest = match ask.buttons {
+    let widest = match ask.buttons && aside.is_none() {
         true => Some(grid(room)?),
         false => None,
     };
@@ -292,14 +312,19 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
             .ceil()
             .clamp(d.px(s.unit_px.0).min(most), most),
     };
-    let words_w = plate_w - beside - side;
+    let words_w = plate_w - beside - side - (whole - room);
     Some(OnePlan {
         picture,
         rows,
         words_w,
         plate_w,
-        buttons: widest.and_then(|_| grid(words_w)),
+        buttons: aside.or_else(|| widest.and_then(|_| grid(words_w))),
     })
+}
+
+/// Whether the buttons in a factory's plate are those of units that are selected with it.
+fn units_at_factory(one: &One, d: &Draw) -> bool {
+    queue_shown(one) && d.commands.is_some_and(|bar| !bar.factory)
 }
 
 /// Whether the plate is a factory's, with a place for a queue.
@@ -387,7 +412,13 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     draw_flow(ui, &plan.rows[1], (x, y), d);
     let commands = match (&plan.buttons, d.commands) {
         (Some(grid), Some(bar)) => {
-            let to = (x, at.bottom() - pad - grid.height());
+            let to = match units_at_factory(one, d) {
+                true => (
+                    at.right() - pad - d.px(s.side_px) - grid.width(),
+                    at.y + d.px(s.card_at_px),
+                ),
+                false => (x, at.bottom() - pad - grid.height()),
+            };
             command_view::draw(ui, bar, grid, to, &s.commands, d.scale, d.cursor)
         }
         _ => Vec::new(),
