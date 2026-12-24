@@ -145,6 +145,8 @@ pub struct AnimPose {
     pub fire_hold: f32,
     /// The clock time the unit was destroyed.
     pub die_since: Option<f64>,
+    /// The tone of the man ([`crate::skin::AnimInstance::tone`]).
+    pub tone: f32,
 }
 
 impl AnimPose {
@@ -158,6 +160,7 @@ impl AnimPose {
             fire_since: None,
             fire_hold: 0.0,
             die_since: None,
+            tone: 0.0,
         }
     }
 
@@ -206,6 +209,7 @@ mod tests {
             fire_since: None,
             fire_hold: 0.0,
             die_since: None,
+            tone: 0.0,
         }
     }
 

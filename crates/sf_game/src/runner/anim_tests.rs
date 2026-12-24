@@ -35,14 +35,15 @@ fn the_default_game_tracks_the_skinned_roles_and_no_other() {
     }
     assert!(with > 0 && without > 0, "{with} skinned, {without} rigid");
     assert_eq!(r.anims.tracked_count(), with);
-    // And of the roles only the rifleman's faction looks are skinned.
+    // And of the roles only the faction looks of the painted soldiers are skinned (WP11.13b-1).
+    let painted = ["rifleman", "rocket_trooper", "engineer", "scout"];
     let roster = r.looks.roster().unwrap();
     for def in sf_data::units::UnitDefs::embedded().units() {
         for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
             let shape = roster.shape_for(sf_sim::Kind(def.kind), faction).unwrap();
             assert_eq!(
                 skinned(shape),
-                def.id == "rifleman" && faction.is_some(),
+                painted.contains(&def.id.as_str()) && faction.is_some(),
                 "{} {faction:?}",
                 def.id
             );
@@ -217,7 +218,7 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 51] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 57] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -227,6 +228,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 51] = [
     "meridian_construction_center",
     "meridian_construction_center_damaged",
     "meridian_construction_center_heavily_damaged",
+    "meridian_engineer",
     "meridian_harvester",
     "meridian_heavy_tank",
     "meridian_light_tank",
@@ -253,6 +255,8 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 51] = [
     "meridian_refinery_scaffolding",
     "meridian_repair_truck",
     "meridian_rifleman",
+    "meridian_rocket_trooper",
+    "meridian_scout",
     "meridian_siege_artillery",
     "meridian_vehicle_factory",
     "meridian_vehicle_factory_damaged",
@@ -261,12 +265,15 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 51] = [
     "meridian_vehicle_factory_scaffolding",
     "neutral_ferry",
     "neutral_supply_truck",
+    "veyran_engineer",
     "veyran_gunboat",
     "veyran_harvester",
     "veyran_heavy_tank",
     "veyran_light_tank",
     "veyran_repair_truck",
     "veyran_rifleman",
+    "veyran_rocket_trooper",
+    "veyran_scout",
     "veyran_siege_artillery",
     "veyran_transport_truck",
 ];

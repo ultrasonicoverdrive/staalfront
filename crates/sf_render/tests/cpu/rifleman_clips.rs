@@ -53,7 +53,7 @@ fn instance(b: &BakedAnimation, clip: &str, frame: u32) -> AnimInstance {
         start: c.start,
         frames: c.frames,
         pos: frame as f32,
-        _pad: 0,
+        tone: 0.0,
     }
 }
 
@@ -497,7 +497,7 @@ fn the_walk_plants_both_feet_at_the_speed_of_the_unit() {
                 start: c.start,
                 frames: c.frames,
                 pos: (start_frame + q).rem_euclid(frames as f32),
-                _pad: 0,
+                tone: 0.0,
             };
             let x = skin_point(b, &mesh.skin[heel], mesh.vertices[heel].position, inst).x
                 + configured * (first_k + q) / 30.0;

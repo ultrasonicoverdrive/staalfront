@@ -355,7 +355,12 @@ struct SkinIn {
     // last one its last key).
     @location(11) clip: vec2<u32>,
     @location(12) pos: f32,
+    // The tone of the man (WP11.13b-1): the colour of his TONED vertices times 1 + tone.
+    @location(13) tone: f32,
 };
+
+// The fourth joint, with weight 0, of a vertex the tone works on (sf_render::skin::TONED): cloth and pack.
+const TONED: u32 = 1u;
 
 struct Rows {
     r0: vec4<f32>,
@@ -414,7 +419,10 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     out.world = (model * vec4<f32>(position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
-    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    // A tone of 0 leaves every bit.
+    let toned = skin.joints.w == TONED && skin.weights.w == 0.0;
+    let gain = select(1.0, 1.0 + skin.tone, toned);
+    out.color = mix(in.material.rgb * gain, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;

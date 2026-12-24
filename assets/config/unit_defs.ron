@@ -272,8 +272,8 @@
             weapons: ["rocket"],
             model: Shape(Cone), strategic_icon: Circle,
             models: {
-                Meridian: Glb("set_v3/meridian_rocket_trooper.glb"),
-                Veyran: Glb("set_v3/veyran_rocket_trooper.glb"),
+                Meridian: Glb("set_v6/meridian_rocket_trooper.glb"),
+                Veyran: Glb("set_v6/veyran_rocket_trooper.glb"),
             },
             icon: "rocket_trooper",
             build_picture: (color: (70, 150, 120), label: "ROCKT", order: 20),
@@ -286,8 +286,8 @@
             flags: (can_capture: true, repairs_structures: true, places_charges: true),
             model: Shape(Cone), strategic_icon: Circle,
             models: {
-                Meridian: Glb("set_v3/meridian_engineer.glb"),
-                Veyran: Glb("set_v3/veyran_engineer.glb"),
+                Meridian: Glb("set_v6/meridian_engineer.glb"),
+                Veyran: Glb("set_v6/veyran_engineer.glb"),
             },
             icon: "engineer",
             build_picture: (color: (200, 180, 90), label: "ENG", order: 30),
@@ -301,8 +301,8 @@
             flags: (stealth_in_cover: true),
             model: Shape(Cone), strategic_icon: Circle,
             models: {
-                Meridian: Glb("set_v3/meridian_scout.glb"),
-                Veyran: Glb("set_v3/veyran_scout.glb"),
+                Meridian: Glb("set_v6/meridian_scout.glb"),
+                Veyran: Glb("set_v6/veyran_scout.glb"),
             },
             icon: "scout",
             build_picture: (color: (120, 190, 140), label: "SCOUT", order: 40),

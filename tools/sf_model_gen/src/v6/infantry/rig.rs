@@ -85,7 +85,13 @@ pub struct Skeleton {
     /// Where each bone of [`BONES`] stands in the stance, mm.
     pub at: Vec<P>,
     pub parent: Vec<Option<usize>>,
+    /// Where the rifleman has the bone `rifle` and his hands ([`BASE`]): a man who lets go drops what he held to the
+    /// same spot of the ground and lands on the same hands, whatever his role is.
+    pub base: [P; 3],
 }
+
+/// The bones of [`Skeleton::base`].
+const BASE: [&str; 3] = ["rifle", "hand_l", "hand_r"];
 
 impl Skeleton {
     pub(super) fn point(&self, bone: usize) -> V {
@@ -162,8 +168,55 @@ pub fn skeleton(c: &Config) -> Skeleton {
     let mut at: Vec<P> = c.bones.iter().map(|b| c.joints[&b.at]).collect();
     at[0][1] = 0;
     Skeleton {
+        base: c.base.unwrap_or_else(|| BASE.map(|b| at[bone(b)])),
         at,
         parent: PARENTS.to_vec(),
+    }
+}
+
+/// Bend the arms of `c` (the parts and joints of one figure) from the stance of `base` to the hands of `role`: the limb
+/// is solved as in a clip, every ring goes along with the bones it hangs on, and the skin is lofted anew over the new
+/// path. A hand the role does not name stays where it is.
+pub(super) fn hold(c: &mut Config, base: &Config, role: &super::config::Role) {
+    let s = skeleton(base);
+    c.base = Some(s.base);
+    for (names, hand) in [
+        (super::clips::LIMBS[0], &role.hand_l),
+        (super::clips::LIMBS[1], &role.hand_r),
+    ] {
+        let Some(h) = hand else { continue };
+        let limb = names.map(bone);
+        let posed = super::clips::reach(&s, limb, h.at, h.elbow);
+        for p in &mut c.parts {
+            if !p.bones.iter().all(|b| names.contains(&b.as_str())) {
+                continue;
+            }
+            for r in &mut p.rings {
+                let j = base.joints[&r.j];
+                let centre = [0, 1, 2].map(|k| j[k] + r.d[k]);
+                let (on, w) = influence(base, &p.bones, centre);
+                let (mut to, mut up) = ([0.0; 3], [0.0; 3]);
+                for (b, w) in on.iter().zip(w).filter(|(_, w)| *w > 0.0) {
+                    let at = posed.carry(&s, usize::from(*b), centre.map(f64::from));
+                    let u = posed.turn_of(usize::from(*b), unit(p.up.map(f64::from)));
+                    for k in 0..3 {
+                        to[k] += at[k] * f64::from(w);
+                        up[k] += u[k] * f64::from(w);
+                    }
+                }
+                // Measured from the joint where it stands now.
+                let at = names
+                    .iter()
+                    .position(|n| base.bones[bone(n)].at == r.j)
+                    .map_or(j, |i| posed.at[limb[i]].map(|v| v.round() as i32));
+                r.d = [0, 1, 2].map(|k| to[k].round() as i32 - at[k]);
+                r.up = Some(up);
+            }
+        }
+        for b in limb {
+            let at = posed.at[b].map(|v| v.round() as i32);
+            c.joints.insert(base.bones[b].at.clone(), at);
+        }
     }
 }
 
@@ -198,8 +251,8 @@ fn along(points: &[V], centre: V) -> (f64, Vec<f64>) {
 
 /// What the ring with this centre hangs on: the bone whose stretch of the chain it stands on, and within `blend_mm` of a
 /// joint that bone and its neighbour, half and half at the joint itself.
-pub fn influence(c: &Config, part: &Part, centre: P) -> Influence {
-    let chain: Vec<usize> = part.bones.iter().map(|b| bone(b)).collect();
+pub fn influence(c: &Config, bones: &[String], centre: P) -> Influence {
+    let chain: Vec<usize> = bones.iter().map(|b| bone(b)).collect();
     let one = |b: usize| -> Influence { ([b as u8, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
     if chain.len() == 1 {
         return one(chain[0]);
@@ -235,7 +288,7 @@ pub fn corners(c: &Config, part: &Part, lod: Lod) -> Result<BTreeMap<P, Influenc
     }
     let path = path(c, part, lod.0)?;
     for (i, (ring, centre)) in rings.iter().zip(&path.centre).enumerate() {
-        let w = influence(c, part, *centre);
+        let w = influence(c, &part.bones, *centre);
         let own: BTreeSet<P> = ring.iter().copied().collect();
         for at in own {
             if of.insert(at, w).is_some() {

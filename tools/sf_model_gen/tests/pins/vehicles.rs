@@ -500,7 +500,11 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the refinery (WP11.12l-4).
     // and the power plant, radar and ore silo (WP11.12l-5).
     // and the rifleman of both factions (WP11.13a).
-    assert_eq!(pack.set.models().len(), 16 + 40 + 5 + 5 + 5 + 5 + 15 + 2);
+    // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
+    assert_eq!(
+        pack.set.models().len(),
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6
+    );
 }
 
 #[test]
@@ -517,13 +521,16 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     // (and the Meridian construction center of WP11.12l-2, the 17th name, the vehicle factory and barracks of
     // WP11.12l-3)
     // and the rifleman of both factions (WP11.13a).
-    assert_eq!(defs.matches("set_v6/").count(), 25);
+    assert_eq!(defs.matches("set_v6/").count(), 25 + 6);
+    // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     for f in ["meridian", "veyran"] {
-        assert!(
-            defs.contains(&format!("Glb(\"set_v6/{f}_rifleman.glb\")")),
-            "{f}"
-        );
-        assert!(!defs.contains(&format!("set_v3/{f}_rifleman.glb")), "{f}");
+        for r in SOLDIERS {
+            assert!(
+                defs.contains(&format!("Glb(\"set_v6/{f}_{r}.glb\")")),
+                "{f} {r}"
+            );
+            assert!(!defs.contains(&format!("set_v3/{f}_{r}.glb")), "{f} {r}");
+        }
     }
     for s in ["power_plant", "radar", "ore_silo"] {
         assert!(
@@ -540,13 +547,14 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     assert!(defs.contains("set_v5/veyran_barracks.glb"));
 }
 
+/// The painted soldiers of each faction (WP11.13a, WP11.13b-1).
+const SOLDIERS: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
+
 /// The map props, the v6 structures and the infantry (WP11.13a, tests/fast/infantry.rs) share the folder with the
 /// vehicles.
 fn is_no_vehicle(name: &str) -> bool {
     [
         "neutral_prop_",
-        "meridian_rifleman",
-        "veyran_rifleman",
         "meridian_construction_center",
         "meridian_vehicle_factory",
         "meridian_barracks",
@@ -557,4 +565,9 @@ fn is_no_vehicle(name: &str) -> bool {
     ]
     .iter()
     .any(|p| name.starts_with(p))
+        || SOLDIERS.iter().any(|r| {
+            ["meridian", "veyran"]
+                .iter()
+                .any(|f| name == format!("{f}_{r}.glb"))
+        })
 }

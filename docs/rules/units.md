@@ -349,9 +349,9 @@ What is wired (the structures from art set v4, `assets/set_v4`, which replaced s
   WP11.6c generates them.
 * **Infantry is set v3 (Tijmen's figures, `assets/set_v3`)**, back from set v4 since WP11.6b
   because the v3 figures (about 1,100 triangles in LOD0) are far better than the v4 ones (about
-  130): rocket_trooper, engineer and scout (a model per faction), sniper, medic,
-  combat_engineer, civilian, technician and demolition_team (one file in `model`). The rifleman of both
-  factions left set v3 in WP11.13a: it is the painted figure of set v6 (`docs/rules/infantry_v6.md`). The v3 sniper
+  130): sniper, medic,
+  combat_engineer, civilian, technician and demolition_team (one file in `model`). The rifleman (WP11.13a) and
+  the rocket trooper, engineer and scout (WP11.13b-1) of both factions left set v3: they are the painted figures of set v6 (`docs/rules/infantry_v6.md`). The v3 sniper
   has 19.0 % team colour in LOD0 where the checker asks 20 %: a finding, not a load error
   (`sf_asset_check` set v3 test), and the figure stays.
 * **Not on set v5 or v3:** nothing; every vehicle, vessel and infantry role has a real model.
