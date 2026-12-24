@@ -1566,12 +1566,17 @@ fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // figure, these eight men among them, so a plain count here is never higher than the count there.
     // WP11.18c2: the two lines on `rock_tile` (`neutral` 3, `clear_day` 1) are gone: between its seams the rock is drawn a
     // tenth lighter (`seams.lift`), further from the men. No other line moved.
+    // WP11.18c4: the three lines on `bridge_tile` are new, the deck of old timber: 72 body cases and 3 close shares
+    // in all, the worst 9.65. The deck of before had none, but it was redder than the road and near the team reds. No other line moved.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
+        ("neutral", "body mean on bridge_tile", [3, 15, 20], 9.65),
+        ("neutral", "close share on bridge_tile", [0, 0, 3], 0.54),
         ("day", "body mean on water", [0, 0, 2], 11.93),
         ("day", "body mean on ore0_tile", [10, 18, 22], 9.95),
         ("overcast", "body mean on ore0_tile", [0, 0, 2], 11.88),
         ("clear_day", "body mean on water", [0, 2, 3], 11.89),
         ("clear_day", "body mean on ore0_tile", [13, 20, 23], 10.43),
+        ("clear_day", "body mean on bridge_tile", [2, 12, 20], 9.78),
     ];
     let men = toned_men();
     let cases = toned_cases(&men);
@@ -1697,6 +1702,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
+        // WP11.18c4: the deck of old timber, no lighter and no redder than the road: soldiers of set v6, the worst the
+        // Meridian engineer (10.24 here, 10.44 in `clear_day`). None in the other lights, and no other line moved.
+        ("neutral", "body mean on bridge_tile", 15),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 2),
         ("day", "body mean on grass_photo", 2),
@@ -1734,6 +1742,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // WP11.18a: the ground keeps 0.28 of the sun and a unit 0.34. 85 + 3 + 10 cases against 73 + 4 + 11 in `day`: drab
         // men and hulls on dark ground, and the two colour-blind stripes of `day`. The grass is as muted as in `day`.
         ("clear_day", "body mean on bridge_photo", 33),
+        ("clear_day", "body mean on bridge_tile", 12),
         ("clear_day", "body mean on grass", 2),
         ("clear_day", "body mean on grass_photo", 2),
         // The four Meridian men in the shade on empty ore ground: rifleman 4 (worst 11.08), engineer 4 (10.55), rocket
