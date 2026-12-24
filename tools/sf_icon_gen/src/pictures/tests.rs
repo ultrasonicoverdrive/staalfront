@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (7, "0000000000000000");
+const SOURCE_PIN: (u32, &str) = (7, "f747bebc4e93c69c");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -379,7 +379,12 @@ fn the_glyph_lies_in_the_bottom_left_corner_over_the_team_area() {
 
 /// The outline of `model` as the generator's camera of `recipe` sees it, without a GPU: every triangle of
 /// level 0 filled. The pixels of the part `head` are team area, also where something stands before them.
-fn silhouette(model: &LoadedModel, recipe: &Recipe, head: Option<usize>) -> Drawn {
+fn silhouette(
+    model: &LoadedModel,
+    recipe: &Recipe,
+    head: Option<usize>,
+    crown_pct: Option<u32>,
+) -> Drawn {
     let (w, h) = recipe.largest();
     let (w, h) = (u32::from(w), u32::from(h));
     let view = camera(model, recipe, w as f32 / h as f32).expect("a model with vertices");
@@ -411,6 +416,21 @@ fn silhouette(model: &LoadedModel, recipe: &Recipe, head: Option<usize>) -> Draw
                         body[k] = true;
                         team[k] |= head == Some(i);
                     }
+                }
+            }
+        }
+    }
+    // A skinned figure has no part of a head: its top `crown_pct` of the rows stand for it.
+    if let Some(pct) = crown_pct {
+        let rows: Vec<u32> = (0..h)
+            .filter(|&y| (0..w).any(|x| body[(y * w + x) as usize]))
+            .collect();
+        if let (Some(&top), Some(&foot)) = (rows.first(), rows.last()) {
+            let crown = top + (foot - top + 1) * pct / 100;
+            for y in top..crown {
+                for x in 0..w {
+                    let k = (y * w + x) as usize;
+                    team[k] = body[k];
                 }
             }
         }
@@ -471,17 +491,46 @@ fn a_portrait_has_the_whole_head_of_every_soldier_role() {
     let mut roles = std::collections::BTreeSet::new();
     for (role, file, model) in models_of(&|c| c == Category::Infantry) {
         let parts = &model.levels[0].parts;
-        let heads: Vec<usize> = (0..parts.len())
+        // A skinned figure is one part (`skin`) with no head of its own: the top rows of the figure (the rule's
+        // crown) stand for it.
+        let named: Vec<usize> = (0..parts.len())
             .filter(|&i| parts[i].name.starts_with("head"))
             .collect();
-        assert!(!heads.is_empty(), "{file}: no head");
+        let crown = named
+            .is_empty()
+            .then_some(u32::from(recipe.portrait.crown_pct));
+        let heads: Vec<Option<usize>> = if named.is_empty() {
+            vec![None]
+        } else {
+            named.into_iter().map(Some).collect()
+        };
         for head in heads {
-            let what = format!("{file}, {}", parts[head].name);
-            let drawn = silhouette(&model, &r, Some(head));
+            let what = format!(
+                "{file}, {}",
+                head.map_or("crown", |i| parts[i].name.as_str())
+            );
+            let drawn = silhouette(&model, &r, head, crown);
             let top = r.crop_pct(&role, Category::Infantry);
             let cut = recipe.portrait_cut(&role, Category::Infantry);
             let p = finish_cut(&drawn, &r, (w, h), top, cut).unwrap();
-            let (x0, y0, x1, y1) = alpha_box(w, h, &p.mask).unwrap_or_else(|| panic!("{what}"));
+            // The head is what the mask paints: its own rgb, where the picture is.
+            let team: Vec<u8> = p
+                .mask
+                .chunks_exact(4)
+                .flat_map(|m| {
+                    [
+                        m[0],
+                        m[1],
+                        m[2],
+                        if m[0].max(m[1]).max(m[2]) > 100 {
+                            255
+                        } else {
+                            0
+                        },
+                    ]
+                })
+                .collect();
+            let (x0, y0, x1, y1) = alpha_box(w, h, &team).unwrap_or_else(|| panic!("{what}"));
             println!("{what}: {x0}..{x1} x {y0}..{y1}");
             assert!(x0 >= 2 && x1 + 2 <= w, "{what}: {x0}..{x1} of {w}");
             assert!(y0 >= 2 && y1 + 2 <= h, "{what}: {y0}..{y1} of {h}");
@@ -503,7 +552,7 @@ fn a_portrait_of_a_vehicle_or_a_structure_shows_its_front() {
     let (w, h) = (u32::from(w), u32::from(h));
     let (mut seen, mut cut_off) = (0, 0);
     for (role, file, model) in models_of(&|c| !matches!(c, Category::Infantry | Category::Object)) {
-        let drawn = silhouette(&model, &r, None);
+        let drawn = silhouette(&model, &r, None, None);
         let at = |cut| {
             let p = finish_cut(&drawn, &r, (w, h), 100, cut).unwrap();
             alpha_box(w, h, &p.color).unwrap()
