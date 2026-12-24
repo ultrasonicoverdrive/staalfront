@@ -116,6 +116,8 @@ pub mod args;
 pub mod bench;
 pub mod bench_scene;
 pub mod build_mode;
+pub mod campaign_list;
+pub mod campaign_progress;
 pub mod cargo_view;
 pub mod cell_overlay;
 pub mod command_bar;

@@ -1,0 +1,339 @@
+//! The campaign through the real runner (WP12.8-6, docs/rules/menus.md "The campaign"). Runners are built as in
+//! `save_tests.rs` (no window, the sim stepped by hand); the frame's own calls (`poll_mission_end`, the mission's
+//! notes) are made by hand. The missions are test missions: short ones written here, and `trigger_hold` of the
+//! repository where a save must follow its file under the assets.
+
+use std::path::Path;
+
+use sf_sim::Tick;
+
+use super::campaign::EndStage;
+use super::quick_save_tests::click;
+use super::save_tests::{Scratch, runner, save_now, scratch, step_to};
+use super::*;
+use crate::campaign_list::MissionState;
+use crate::campaign_progress::{ProgressStore, Trouble};
+use crate::menu::{Fit, Item, Model, Outcome, Row, Screen};
+
+/// Won by its clock in the step of tick 600 (docs/rules/triggers.md).
+const HOLD: &str = "assets/scenarios/trigger_hold_defs/mission.ron";
+
+/// A mission that destroys one object of the player and two of the opponent in its first ticks and ends at tick 100
+/// with a message and `end` (`Win` or `Lose` of player 0). The message of tick 3 is not about the end.
+fn short_mission(end: &str) -> String {
+    format!(
+        r#"(
+    name: "short",
+    map: "m1",
+    seed: 7,
+    players: [
+        (id: 0, faction: Meridian, credits: 0, objects: [
+            (role: "construction_center", cell: (12, 68)),
+            (role: "power_plant", cell: (20, 68), name: Some("mine")),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+            (role: "construction_center", cell: (72, 14)),
+            (role: "power_plant", cell: (67, 36), name: Some("theirs_1")),
+            (role: "rifleman", cell: (65, 40), name: Some("theirs_2")),
+        ]),
+    ],
+    triggers: [
+        (name: "losses", lifetime: Once, events: [Time(ticks: 3)], actions: [
+            Message(text: "The first shots."),
+            Destroy(object: "mine"), Destroy(object: "theirs_1"), Destroy(object: "theirs_2"),
+        ]),
+        (name: "end", lifetime: Once, events: [Time(ticks: 100)], actions: [
+            Message(text: "MIRA: That is the end of it."), {end}(player: 0),
+        ]),
+    ],
+)"#
+    )
+}
+
+/// Makes `files` the missions of the runner's campaign, the first ones in order; the rest is not built. The progress
+/// is kept in `dir`.
+fn set_missions(r: &mut Runner, files: &[&str], dir: &Path) {
+    for (i, m) in r.campaign.campaign.missions.iter_mut().enumerate() {
+        m.mission = files.get(i).map(|f| (*f).to_owned());
+    }
+    r.campaign.progress = ProgressStore::new(Some(progress_file(dir)));
+}
+
+fn progress_file(dir: &Path) -> PathBuf {
+    dir.join("campaign.ron")
+}
+
+fn progress_text(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(progress_file(dir)).ok()
+}
+
+/// Two short missions in `dir`, the first one won and the second one lost, as paths of a campaign.
+fn short_missions(dir: &Scratch) -> [String; 2] {
+    ["Win", "Lose"].map(|end| {
+        let path = dir.join(format!("{end}.ron"));
+        std::fs::write(&path, short_mission(end)).unwrap();
+        path.to_string_lossy().replace('\\', "/")
+    })
+}
+
+/// What a frame does at the sim's `tick`: the snapshot, the end of the mission, the notes.
+fn frame_at(r: &mut Runner, tick: u64) {
+    step_to(r, tick);
+    r.poll_mission_end();
+    let _ = r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 0, 0);
+}
+
+fn model(r: &Runner) -> Model {
+    let fit = Fit {
+        rows: 14,
+        columns: 2,
+    };
+    r.menu.model(fit).expect("a menu is open")
+}
+
+/// The plain texts of the model: notes, and the first control of a row with its label.
+fn says(m: &Model) -> Vec<String> {
+    m.rows
+        .iter()
+        .map(|row| match row {
+            Row::Heading(t) | Row::Note(t) => t.clone(),
+            Row::Setting { label, controls } => format!("{label}: {}", controls[0].text),
+            Row::Spacer => String::new(),
+        })
+        .collect()
+}
+
+fn states(r: &Runner) -> Vec<MissionState> {
+    r.menu.mission_rows().iter().map(|m| m.state).collect()
+}
+
+/// The whole way by clicks: the list, Start, the win with its result, Continue to the next mission, the loss, Try
+/// again, and back to the list where the first mission is done. The progress is written once, at the win.
+#[test]
+fn a_campaign_by_clicks_from_the_list_to_the_next_mission_and_back() {
+    use MissionState::{Done, Locked, NotBuilt, Open};
+    let dir = scratch("campaign_clicks");
+    let [won, lost] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    set_missions(&mut r, &[&won, &lost], &dir);
+
+    assert_eq!(click(&mut r, Item::OpenCampaign), []);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
+    assert_eq!(states(&r)[..3], [Open, Locked, NotBuilt]);
+    assert_eq!(model(&r).title, "Campaign: The Meridian Compact");
+    // A mission that is locked can be read about, not started.
+    click(&mut r, Item::PickMission(1));
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    assert!(r.menu.is_open() && r.pristine);
+    click(&mut r, Item::PickMission(0));
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    assert!(!r.menu.is_open() && !r.pristine);
+    assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&won))));
+    assert_eq!(r.options.ai_level, None);
+
+    frame_at(&mut r, 99);
+    assert_eq!(r.mission_end, EndStage::Playing);
+    // The end is seen: the win is written, the banner of a skirmish does not show, the screen waits.
+    frame_at(&mut r, 110);
+    assert_eq!(r.snap.match_result().map(|m| m.tick), Some(Tick(100)));
+    assert!(matches!(r.mission_end, EndStage::Ending { mission: 0, .. }));
+    assert_eq!(r.banner_result(), None);
+    let written = progress_text(&dir).expect("the win is written at once");
+    assert!(written.contains("F1-M01"), "{written}");
+    frame_at(&mut r, 139);
+    assert!(!r.menu.is_open(), "the delay is 40 ticks");
+    frame_at(&mut r, 140);
+    assert_eq!(r.menu.stack(), [Screen::MissionResult]);
+    assert_eq!(r.banner_result(), None);
+    let shown = model(&r);
+    assert_eq!(shown.title, "Mission accomplished");
+    assert_eq!(
+        says(&shown),
+        [
+            "Ashes at First Light",
+            "MIRA: That is the end of it.",
+            "Time: 0:05",
+            "Own losses: 1",
+            "Enemy losses: 2"
+        ]
+    );
+
+    // Continue is the next mission, which the win has opened. It is lost: nothing is written.
+    assert_eq!(click(&mut r, Item::NextMission), []);
+    assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&lost))));
+    assert_eq!(r.mission_end, EndStage::Playing, "a new game, a new end");
+    frame_at(&mut r, 105);
+    frame_at(&mut r, 150);
+    assert_eq!(model(&r).title, "Mission failed");
+    assert_eq!(progress_text(&dir).as_ref(), Some(&written));
+    // Try again is the same mission from its start.
+    assert_eq!(click(&mut r, Item::Restart), []);
+    assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&lost))));
+    assert_eq!(r.sim.latest().tick(), Tick(0));
+    assert_eq!(r.mission_end, EndStage::Playing);
+    frame_at(&mut r, 105);
+    frame_at(&mut r, 150);
+    // To the list: the start menu lies under it.
+    assert_eq!(click(&mut r, Item::OpenCampaign), []);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
+    assert_eq!(states(&r)[..3], [Done, Open, NotBuilt]);
+    assert_eq!(r.menu.chosen_mission(), Some(1), "the open one is chosen");
+}
+
+/// Continue with no mission to play next opens the list; the result waits for a menu that is open at the end.
+#[test]
+fn continue_without_a_next_mission_opens_the_list_and_an_open_menu_is_waited_for() {
+    let dir = scratch("campaign_last");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    set_missions(&mut r, &[&won], &dir);
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    r.menu.close_over_load();
+    frame_at(&mut r, 110);
+    step_to(&mut r, 150);
+    let out = r.menu.open_pause();
+    r.apply_to_game(out);
+    r.poll_mission_end();
+    assert_eq!(r.menu.stack(), [Screen::Pause], "the pause menu stays");
+    click(&mut r, Item::Resume);
+    r.poll_mission_end();
+    assert_eq!(r.menu.stack(), [Screen::MissionResult]);
+    click(&mut r, Item::NextMission);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
+    assert_eq!(
+        states(&r)[..2],
+        [MissionState::Done, MissionState::NotBuilt]
+    );
+}
+
+/// The progress is written for a mission that is won after a load, but not for a game that was loaded with its result,
+/// not for a replay, and a second win changes nothing in the file.
+#[test]
+fn a_replay_and_a_game_loaded_as_won_write_no_progress() {
+    let dir = scratch("campaign_saves");
+    let (early, late) = (dir.join("early.sfsave"), dir.join("late.sfsave"));
+    let mut r = runner("--menu start");
+    set_missions(&mut r, &[HOLD], &dir);
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    r.menu.close_over_load();
+    step_to(&mut r, 300);
+    save_now(&mut r, &early).unwrap();
+    step_to(&mut r, 620);
+    save_now(&mut r, &late).unwrap();
+    assert_eq!(progress_text(&dir), None, "no frame has seen the result");
+
+    // Loaded with its result: the banner says it, nothing is written.
+    let mut decided = runner(&format!("--load {}", late.display()));
+    set_missions(&mut decided, &[HOLD], &dir);
+    frame_at(&mut decided, 700);
+    frame_at(&mut decided, 760);
+    assert_eq!(decided.mission_end, EndStage::Other);
+    assert!(decided.banner_result().is_some() && !decided.menu.is_open());
+    assert_eq!(progress_text(&dir), None);
+
+    // Watched from its start.
+    let mut watch = runner(&format!("--match --replay {}", late.display()));
+    set_missions(&mut watch, &[HOLD], &dir);
+    step_to(&mut watch, 610);
+    assert!(watch.snap.match_result().is_some());
+    watch.poll_mission_end();
+    assert_eq!(watch.mission_end, EndStage::Other);
+    assert_eq!(progress_text(&dir), None);
+
+    // Loaded before the end and won: that is a win.
+    let mut loaded = runner(&format!("--load {}", early.display()));
+    set_missions(&mut loaded, &[HOLD], &dir);
+    frame_at(&mut loaded, 610);
+    assert!(progress_text(&dir).expect("written").contains("F1-M01"));
+
+    // Won again: the file keeps every byte, also one the game would not write.
+    let own = "/* kept */ (format: 1, done: {\"f1\": [\"F1-M01\"]})";
+    std::fs::write(progress_file(&dir), own).unwrap();
+    let mut again = runner(&format!("--load {}", early.display()));
+    set_missions(&mut again, &[HOLD], &dir);
+    frame_at(&mut again, 610);
+    assert!(matches!(again.mission_end, EndStage::Ending { .. }));
+    assert_eq!(progress_text(&dir).as_deref(), Some(own));
+}
+
+/// A match that is not a mission of the campaign keeps its banner and writes nothing.
+#[test]
+fn another_match_keeps_its_banner_and_writes_no_progress() {
+    let dir = scratch("campaign_other");
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(HOLD)
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    set_missions(&mut r, &[], &dir);
+    frame_at(&mut r, 610);
+    frame_at(&mut r, 700);
+    assert_eq!(r.mission_end, EndStage::Other);
+    assert_eq!(r.banner_result(), r.snap.match_result());
+    assert!(!r.menu.is_open() && progress_text(&dir).is_none());
+}
+
+/// A mission that does not start after all (its file went bad since the list was read) brings the list back and says
+/// so, without a path; a broken one cannot be started at all.
+#[test]
+fn a_mission_that_cannot_start_brings_the_list_back() {
+    let dir = scratch("campaign_broken");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    set_missions(&mut r, &[&won], &dir);
+    click(&mut r, Item::OpenCampaign);
+    std::fs::write(&won, "not a mission").unwrap();
+    click(&mut r, Item::StartMission);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Campaign]);
+    let shown = model(&r);
+    let notice = shown.notice.as_ref().expect("a line");
+    assert_eq!(
+        (notice.text.as_str(), notice.warn),
+        ("This mission cannot be played", true)
+    );
+    assert_eq!(states(&r)[0], MissionState::Broken);
+    assert!(shown.footer[0].item == Item::StartMission && !shown.footer[0].enabled);
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    assert!(r.menu.is_open());
+}
+
+/// The progress lies beside the settings file, and the list says when it cannot be read; a win that cannot be written
+/// is said on the result.
+#[test]
+fn the_progress_lies_beside_the_settings_and_its_trouble_is_said() {
+    let dir = scratch("campaign_trouble");
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    r.set_settings(
+        Settings::default(),
+        Store::new(Some(dir.join("settings.ron"))),
+    );
+    assert_eq!(
+        r.campaign.progress.path(),
+        Some(progress_file(&dir).as_path())
+    );
+    std::fs::write(progress_file(&dir), "(format: 9, done: 1)").unwrap();
+    click(&mut r, Item::OpenCampaign);
+    let notice = model(&r).notice.expect("a line");
+    assert!(notice.warn && notice.text.contains("newer"), "{notice:?}");
+    assert_eq!(r.campaign.progress.trouble(), Some(Trouble::Newer));
+
+    // A folder in the place of the file: no copy, no write.
+    std::fs::remove_file(progress_file(&dir)).unwrap();
+    std::fs::create_dir(progress_file(&dir)).unwrap();
+    let [won, _] = short_missions(&dir);
+    set_missions(&mut r, &[&won], &dir);
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    r.menu.close_over_load();
+    frame_at(&mut r, 110);
+    frame_at(&mut r, 150);
+    let notice = model(&r).notice.expect("a line");
+    assert_eq!(
+        notice.text,
+        "Progress could not be saved; it counts until you quit"
+    );
+    assert!(progress_file(&dir).is_dir());
+}
