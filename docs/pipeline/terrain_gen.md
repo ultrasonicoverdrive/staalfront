@@ -1,6 +1,6 @@
 # Terrain splat tile generator (WP11.12r)
 
-`tools/sf_terrain_gen` writes the five splat tile sets the terrain splat package (11.11j1) will sample:
+`tools/sf_terrain_gen` writes the splat tile sets: five layers and three grounds. The layers the terrain splat package (11.11j1) will sample:
 `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, each as an albedo (height in alpha) and a
 normal/roughness tile; and (part r2) the tuft card atlas 11.11j2 will scatter (`assets/terrain/tufts/`,
 packing in its README). Same build as `sf_fx_gen` (WP11.12f), whose integer noise, image type and PNG writer
@@ -54,6 +54,14 @@ A tile of its own, not a layer of the grass family; drawn at twice the size and 
    share of the tile.
 
 Tests: seam, share per rank, dark gaps, config and bytes pinned.
+
+## Road, rock and soil (`src/ore.rs`, WP11.18c3)
+
+The same builder with other numbers makes the tiles `road`, `rock` and, as the layer `earth_cracked` (`kind: Soil`), the trodden soil. Keys the ore does not use:
+`grade` (mean and contrast, as for a layer), `sink_pct` (stones pressed into the ground), `floor_mm` (the slow swell of the ground), `damp_pct` (darker, smoother
+hollows), `grey_ramp` (a share of grey stones), `prints` (boot marks), `roots`, and per class of stones `tilt_pct` and `rank_pct` (when it goes at the edge: the slabs
+of the rock first, its rubble last). The soil has no rank; its normals are held to 60 degrees and its light is evened out per metre (`even_out`), because a layer of the
+family is laid without another offset.
 
 ## Tufts (`src/tufts.rs`, part r2)
 

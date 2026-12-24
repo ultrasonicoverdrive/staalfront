@@ -5997,3 +5997,17 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   measured on a cheaper deck). Marks: only units that are really near push each other, however many stand between them in the order; a mark at the edge stays on the map. Fog that changes all over is painted in bands too:
   at 202 pixels 3.16 -> 1.16 ms, at 404 pixels 7.69 -> 2.41 ms (release, one run). The cards have three horizons and three places of the sun; the two that swim lie deeper, in softer foam. Masters 3,358,591 bytes.
 * **Known.** The older infantry and structure models look plain beside the painted scene; that is the models, not the cards.
+
+### WP11.18c3 note: soil, road and rock (24-12-2026, `wp/11.18c3-soil-road-rock`)
+
+* **Done.** Trodden soil in place of the plates of cracked earth, a road of packed earth with soft wheel bands that follow it whichever way it runs, and rock of
+  warm grey-brown slabs and rubble with earth in the gaps. Road and rock lie over the grass family by the shader path of the ore, with frayed edges. The noises of the
+  dry grass, earth and mud are turned against the map, so no row of patches runs along its axes. Without the splat tiles everything is as before, bit for bit.
+* **Margins.** The five ground types are at least 15.7 dE apart in every shipped light (held to 15). For that the road became lighter than the first accepted picture
+  (tile mean (150, 118, 78) -> (166, 134, 90)) and bare earth no longer takes the warm end of the slow fields. The two pink-stripe cases on the first rock tile are gone; the list of cases
+  under a limit in a structure's shadow is that of `main`. The rock cannot go darker: the Meridian rifleman is at 12.3 of 12 there.
+* **Mud.** The largest patch away from the water is 265 m² on `m1` and 225 m² on `m2` (193 before the turn), now held to 270.
+* **Cost.** Scene pass, a screen full of one ground, 1080p, 4 samples, GTX 1650, `day`, zoom 0.30: grass 1.65 -> 1.55 ms, soil 1.75 -> 1.66, road 0.69 -> 1.75, rock 0.70 -> 1.61. Ore, in its own test, 1.29 -> 1.56. Grass on `m1` with its patches is
+  1.87 -> 1.77 ms, so nothing is dearer than that. The mask of a 1024 m map takes 173 ms on up to 8 threads. Tile memory 17.2 -> 22.4 MB.
+* **Gaps, the next small package.** The slow fields do not fade out under ore yet; they are not baked into the wear map; the ore has no `min_roughness` of its own. The vermilion
+  stripe on `ore1_tile` in the shade of `clear_day` is at 30.05 of 30. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c3/`.

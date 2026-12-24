@@ -292,20 +292,22 @@ fn splat_normals_brighten_the_sun_side_in_both_x_and_z() {
     );
 }
 
-/// M3: non-grass terrain types (road, water, rock, bridge) are untouched by splat, and so is ore when the set has no
-/// ore ground (since WP11.11j4a the shipped set has one and draws ore with it: `ore_ground_gpu.rs`).
+/// M3: non-grass terrain types are untouched by the splat: water and bridge always, and ore, road and rock when the set has
+/// no tile for them (since WP11.11j4a and WP11.18c3 the shipped set has: `ore_ground_gpu.rs`, `road_rock_gpu.rs`).
 #[test]
 fn non_grass_terrain_types_are_untouched_by_the_splat() {
     let shipped = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
-    assert!(shipped.ore.is_some());
+    assert!(shipped.grounds().iter().all(Option::is_some));
     let without = SplatSet {
         ore: None,
+        road: None,
+        rock: None,
         ..shipped.clone()
     };
-    let with_ore = vec![1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1];
-    untouched_by_the_splat(with_ore, without);
-    let no_ore = vec![1, 2, 3, 5, 1, 2, 3, 5, 2, 1, 5, 3, 3, 2, 5, 1];
-    untouched_by_the_splat(no_ore, shipped);
+    let every_type = vec![1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1];
+    untouched_by_the_splat(every_type, without);
+    let no_tile = vec![5, 2, 2, 5, 2, 2, 5, 5, 2, 5, 5, 2, 5, 2, 5, 2];
+    untouched_by_the_splat(no_tile, shipped);
 }
 
 fn untouched_by_the_splat(ids: Vec<u8>, set: SplatSet) {
@@ -633,8 +635,9 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
         r_on.set_scene(&[]);
         r_on.set_terrain_splat(Some(set));
         r_on.set_terrain(&map);
-        // 14,396,060 before the ore ground of WP11.11j4a: two more 512 px layers with mips (2 x 1,398,100 B).
-        assert_eq!(r_on.terrain_splat_bytes(), 17_192_260);
+        // 14,396,060 before the ore ground of WP11.11j4a: two more 512 px layers with mips (2 x 1,398,100 B); 17,192,260
+        // before the road and the rock of WP11.18c3: four more.
+        assert_eq!(r_on.terrain_splat_bytes(), 22_784_660);
     }
 }
 
@@ -643,7 +646,8 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
 /// Note: dummy splat textures are 13 B total (1x1 placeholders), not 0 B.
 #[test]
 fn splat_off_is_bit_identical_and_uses_zero_vram() {
-    let ids = vec![0; 16];
+    // Grass in the middle, where its colour is read, and every other type round it (WP11.18c3).
+    let ids = vec![1, 2, 3, 4, 5, 0, 0, 1, 3, 0, 0, 4, 1, 3, 5, 2];
     let map = flat_map(4, 4, ids);
     let vp = top_down_persp(W, H, 8.0, 8.0, 12.0);
     let set = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
@@ -657,7 +661,7 @@ fn splat_off_is_bit_identical_and_uses_zero_vram() {
         assert_eq!(r_base.terrain_splat_bytes(), 13);
         img
     };
-    let gm = mean_rgb(&base, 40, 30, 120, 90);
+    let gm = mean_rgb(&base, 72, 52, 88, 68);
     assert!(
         gm[1] > 50.0 && gm[0] > 40.0,
         "splat_off must draw procedural grass, not dummy black: {gm:?}"

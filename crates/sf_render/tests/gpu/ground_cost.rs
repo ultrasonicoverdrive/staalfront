@@ -1,6 +1,6 @@
-//! What a full screen of grass costs the GPU (WP11.18c1, a measurement, not a test that can fail): map `m1` with the
-//! shipped ground, no tufts, 1920 x 1080, 4 samples, the game's camera at zoom 0.12 and 0.30 over the widest stretch of
-//! grass, in the lights `day` and `clear_day` with their grade, sun shadow and haze. Prints the lowest and the median of
+//! What a full screen of one ground costs the GPU (WP11.18c1, WP11.18c3, a measurement, not a test that can fail): the
+//! widest stretch of grass of map `m1`, and flat fields of green grass, bare earth, road and rock, with the
+//! shipped ground, no tufts, 1920 x 1080, 4 samples, the game's camera at zoom 0.12 and 0.30, in the lights `day` and `clear_day` with their grade, sun shadow and haze. Prints the lowest and the median of
 //! the medians of the rounds of the scene pass and of the frame: another program on the GPU can only make a round slower.
 //!
 //! Needs a real GPU with timestamp queries (`GpuOptions::test_hardware`); without, it says so and returns:
@@ -13,7 +13,8 @@ use sf_data::grade_look::GradeLook;
 use sf_data::haze_look::HazeLook;
 use sf_data::light_look::LightLook;
 use sf_data::map::Map;
-use sf_data::terrain::TerrainTypes;
+use sf_data::terrain::{TerrainLayer, TerrainTypes};
+use sf_data::terrain_weights::WeightMask;
 use sf_render::camera::DVec2;
 use sf_render::scene::Lighting;
 use sf_render::sun_shadow::SunShadow;
@@ -75,11 +76,42 @@ fn widest_grass(map: &Map) -> DVec2 {
     DVec2::new(f64::from(x) * 4.0 + 2.0, f64::from(z) * 4.0 + 2.0)
 }
 
+/// Cells of a flat field on a side; at zoom 0.12 the camera sees less than half of it.
+const FIELD: u32 = 48;
+
+/// A flat field of one terrain type.
+fn field(kind: &str) -> Map {
+    let types = TerrainTypes::embedded();
+    let side = FIELD * 4;
+    let ids = vec![types.id_of(kind).unwrap(); (FIELD * FIELD) as usize];
+    Map::from_parts(
+        side,
+        side,
+        64.0,
+        vec!["grass".into()],
+        vec![0; ((side + 1) * (side + 1)) as usize],
+        vec![0; (side * side) as usize],
+    )
+    .unwrap()
+    .with_terrain(TerrainLayer::new(FIELD, FIELD, ids).unwrap(), &types)
+    .unwrap()
+}
+
+/// The weights of a field of one layer: green grass, or all of one channel.
+fn all_of(channel: Option<usize>) -> WeightMask {
+    let side = FIELD * 4;
+    let mut rgba = vec![0; (side * side * 4) as usize];
+    if let Some(c) = channel {
+        rgba.chunks_exact_mut(4).for_each(|t| t[c] = 255);
+    }
+    WeightMask::from_raw(side, side, rgba)
+}
+
 #[test]
 #[ignore = "a measurement, run by hand"]
-fn what_a_screen_of_grass_costs() {
+fn what_a_screen_of_ground_costs() {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let map = Map::load(&assets.join("maps/m1")).unwrap();
+    let m1 = Map::load(&assets.join("maps/m1")).unwrap();
     let Ok(mut r) = Renderer::headless(1920, 1080, &GpuOptions::test_hardware()) else {
         println!("no hardware adapter: nothing measured");
         return;
@@ -90,44 +122,57 @@ fn what_a_screen_of_grass_costs() {
     }
     r.set_scene(&[]);
     r.set_msaa(4);
-    r.set_terrain_splat(Some(SplatSet::load(&assets, SPLAT_MANIFEST_PATH).unwrap()));
-    r.set_terrain(&map);
     r.set_haze(Some(HazeLook::embedded())).unwrap();
     let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
-    let cfg = CameraConfig {
-        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
-        ..CameraConfig::default()
-    };
-    let focus = widest_grass(&map);
-    println!("focus {focus:?}");
-    let cases: Vec<(f64, &str)> = [0.12, 0.3]
+    let set = SplatSet::load(&assets, SPLAT_MANIFEST_PATH).unwrap();
+    let middle = DVec2::splat(f64::from(FIELD) * 2.0);
+    let grounds = [
+        ("m1 grass", widest_grass(&m1), m1, None),
+        ("grass", middle, field("grass"), Some(all_of(None))),
+        ("earth", middle, field("grass"), Some(all_of(Some(1)))),
+        ("road", middle, field("road"), Some(all_of(None))),
+        ("rock", middle, field("rock"), Some(all_of(None))),
+    ];
+    let views: Vec<(f64, &str)> = [0.12, 0.3]
         .into_iter()
         .flat_map(|z| ["day", "clear_day"].map(|l| (z, l)))
         .collect();
-    let mut times = vec![Vec::new(); cases.len()];
+    let mut times = vec![Vec::new(); grounds.len() * views.len()];
     let mut tag = 0;
     for _ in 0..ROUNDS {
-        for ((zoom, light), t) in cases.iter().zip(&mut times) {
-            let p = lights.preset(light).unwrap();
-            r.set_lighting(Lighting::from_params(&p.light));
-            r.set_grade(*grades.preset(&p.grade).unwrap());
-            r.set_sun_shadow(Some(SunShadow::from_params(&p.shadow, &lights.shadow_map)));
-            r.set_haze_light(p.haze);
-            let mut cam = Camera::new(cfg, 1920, 1080);
-            cam.set_zoom(*zoom);
-            cam.set_focus(focus);
-            r.set_view_proj(cam.view_proj());
-            t.push(measure(&mut r, &mut tag));
+        for ((_, focus, map, weights), times) in
+            grounds.iter().zip(times.chunks_exact_mut(views.len()))
+        {
+            r.set_terrain_splat_weights(weights.clone());
+            r.set_terrain_splat(Some(set.clone()));
+            r.set_terrain(map);
+            let cfg = CameraConfig {
+                map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+                ..CameraConfig::default()
+            };
+            for ((zoom, light), t) in views.iter().zip(times) {
+                let p = lights.preset(light).unwrap();
+                r.set_lighting(Lighting::from_params(&p.light));
+                r.set_grade(*grades.preset(&p.grade).unwrap());
+                r.set_sun_shadow(Some(SunShadow::from_params(&p.shadow, &lights.shadow_map)));
+                r.set_haze_light(p.haze);
+                let mut cam = Camera::new(cfg, 1920, 1080);
+                cam.set_zoom(*zoom);
+                cam.set_focus(*focus);
+                r.set_view_proj(cam.view_proj());
+                t.push(measure(&mut r, &mut tag));
+            }
         }
     }
-    println!("zoom light      | scene ms: lowest median | frame ms: lowest median");
-    for ((zoom, light), t) in cases.iter().zip(times) {
+    println!("ground   zoom light      | scene ms: lowest median | frame ms: lowest median");
+    let cases = grounds.iter().flat_map(|g| views.iter().map(|v| (g.0, v)));
+    for ((name, (zoom, light)), t) in cases.zip(times) {
         let [s, f] = [0, 1].map(|k| {
             let v: Vec<f64> = t.iter().map(|x| x[k]).collect();
             (v.iter().copied().fold(f64::MAX, f64::min), median(v))
         });
         println!(
-            "{zoom:.2} {light:10} | {:>16.3} {:>6.3} | {:>16.3} {:>6.3}",
+            "{name:8} {zoom:.2} {light:10} | {:>16.3} {:>6.3} | {:>16.3} {:>6.3}",
             s.0, s.1, f.0, f.1
         );
     }

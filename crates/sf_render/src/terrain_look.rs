@@ -118,14 +118,15 @@ pub struct ResourceLooks {
     /// The colour of the ore's stones, sRGB: the one source for all else that shows this ore (a harvester's load,
     /// a crystal). A test holds it on the measured colour of the tile.
     pub stone_color: [u8; 3],
-    pub ground: OreGround,
+    pub ground: GroundLay,
 }
 
-/// How the ore tile of the splat set is laid (WP11.11j4a, `terrain.wgsl` `eval_ore`). Not used while the splat is
-/// off: ore is then drawn from its painted `Flecks` look.
+/// How the tile of a ground of the splat set is laid: the ore (WP11.11j4a), the road and the rock (WP11.18c3,
+/// `terrain.wgsl` `eval_ground`). Not used while the splat is
+/// off: the type is then drawn from its painted look.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OreGround {
+pub struct GroundLay {
     /// The 4 m tile must not show as a grid: patches of about this size take it at another offset (0 = off).
     pub patch_cell_m: f32,
     /// A slow light and dark: lattice spacing in metres and strength.
@@ -157,7 +158,7 @@ pub struct OreGround {
     pub specular: [f32; 3],
 }
 
-impl OreGround {
+impl GroundLay {
     /// Range checks, each refusal naming its key.
     fn validate(&self) -> Result<(), String> {
         let check = |name: &str, v: f32, lo: f32, hi: f32| {
@@ -217,6 +218,76 @@ impl ResourceLooks {
             .position(|l| u32::from(l.up_to_percent) >= percent)
             .unwrap_or(self.levels.len() - 1)
     }
+}
+
+/// What wheels make of a road (WP11.18c3, `terrain.wgsl` `wear_lanes`): two bands in every lane, along the road.
+/// Lengths are metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lanes {
+    /// A road about this wide gets one more lane.
+    pub lane_m: f32,
+    /// From the middle of one wheel band to that of the other, the width of a band and the softness of its rim.
+    pub gauge_m: f32,
+    pub band_m: f32,
+    pub rim_m: f32,
+    /// The steepest slope of the rim, as the sideways part of the normal.
+    pub depth: f32,
+    /// How far the bands wander, how much of them is gone in places, and the strength of the streaks along them.
+    pub wobble_m: f32,
+    pub broken: f32,
+    pub streak: f32,
+    /// Factors on colour and roughness in a band.
+    pub worn_tint: [f32; 3],
+    pub worn_rough: f32,
+    /// The damp strip between the bands: colour factor and width.
+    pub damp_tint: [f32; 3],
+    pub damp_m: f32,
+}
+
+impl Lanes {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("lane_m", self.lane_m, 2.0, 16.0),
+            ("gauge_m", self.gauge_m, 0.5, 4.0),
+            ("band_m", self.band_m, 0.1, 2.0),
+            ("rim_m", self.rim_m, 0.05, 1.0),
+            ("depth", self.depth, 0.0, 0.8),
+            ("wobble_m", self.wobble_m, 0.0, 1.0),
+            ("broken", self.broken, 0.0, 1.0),
+            ("streak", self.streak, 0.0, 1.0),
+            ("worn_rough", self.worn_rough, 0.2, 2.0),
+            ("damp_m", self.damp_m, 0.1, 4.0),
+        ];
+        let tints = self.worn_tint.into_iter().chain(self.damp_tint);
+        let tints = tints.map(|t| ("worn_tint or damp_tint", t, 0.3, 2.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(tints) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("lanes.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The road drawn as packed earth over the grass family (WP11.18c3).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoadGround {
+    /// The terrain type (by name), and the types its line runs on over (a bridge).
+    pub terrain: String,
+    pub joins: Vec<String>,
+    pub ground: GroundLay,
+    pub lanes: Lanes,
+}
+
+/// Rock drawn as slabs over the grass family (WP11.18c3).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RockGround {
+    /// The terrain type (by name).
+    pub terrain: String,
+    pub ground: GroundLay,
 }
 
 /// Repeat break-up settings for the terrain splat shader (WP11.11j1).
@@ -366,6 +437,10 @@ struct LookFile {
     #[serde(default)]
     resource: Option<ResourceLooks>,
     #[serde(default)]
+    road: Option<RoadGround>,
+    #[serde(default)]
+    rock: Option<RockGround>,
+    #[serde(default)]
     splat: Option<SplatLook>,
     #[serde(default)]
     tufts: Option<TuftLook>,
@@ -389,6 +464,8 @@ pub struct TerrainLooks {
     pub edge: Edge,
     looks: Vec<TerrainLook>,
     resource: Option<ResourceLooks>,
+    road: Option<RoadGround>,
+    rock: Option<RockGround>,
     splat: Option<SplatLook>,
     tufts: Option<TuftLook>,
 }
@@ -471,6 +548,17 @@ impl TerrainLooks {
                 )));
             }
         }
+        if let Some(r) = &file.road {
+            r.ground
+                .validate()
+                .and_then(|()| r.lanes.validate())
+                .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
+        }
+        if let Some(r) = &file.rock {
+            r.ground
+                .validate()
+                .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
+        }
         if let Some(s) = &file.splat {
             validate_splat(s)?;
         }
@@ -481,9 +569,20 @@ impl TerrainLooks {
             edge: e,
             looks: file.looks,
             resource: file.resource,
+            road: file.road,
+            rock: file.rock,
             splat: file.splat,
             tufts: file.tufts,
         })
+    }
+
+    /// How the road and the rock are laid over the grass family, if the file says so.
+    pub fn road(&self) -> Option<&RoadGround> {
+        self.road.as_ref()
+    }
+
+    pub fn rock(&self) -> Option<&RockGround> {
+        self.rock.as_ref()
     }
 
     /// The fill levels of the resource terrain type, if the file has them.
@@ -529,6 +628,14 @@ impl TerrainLooks {
             && types.id_of(&r.terrain).is_none()
         {
             return Err(LookError(format!("{}: no such terrain type", r.terrain)));
+        }
+        let road = self
+            .road
+            .iter()
+            .flat_map(|r| r.joins.iter().chain([&r.terrain]));
+        let rock = self.rock.iter().map(|r| &r.terrain);
+        if let Some(bad) = road.chain(rock).find(|n| types.id_of(n).is_none()) {
+            return Err(LookError(format!("{bad}: no such terrain type")));
         }
         if let Some(s) = &self.splat
             && let Some(bad) = s.family.iter().find(|n| types.id_of(n).is_none())

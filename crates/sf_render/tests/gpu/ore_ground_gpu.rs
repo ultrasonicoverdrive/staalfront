@@ -1,5 +1,5 @@
 //! The ore ground (WP11.11j4a) in the picture: orange stones of the tile `ore_*.png` on the cracked earth, drawn by
-//! `terrain.wgsl` `eval_ore` when the splat tiles are loaded. Whole stones go as a field empties, the edge is ragged,
+//! `terrain.wgsl` `eval_ground` when the splat tiles are loaded. Whole stones go as a field empties, the edge is ragged,
 //! the 4 m tile does not show as a grid, it shimmers no more than the painted ore it replaced, and every other ground
 //! is the same bit for bit. Without the splat tiles ore is the painted `Flecks` look as before.
 //!
@@ -14,7 +14,7 @@ use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_render::camera::DVec2;
 use sf_render::image::Rgba8;
-use sf_render::terrain_look::{OreGround, TerrainLooks};
+use sf_render::terrain_look::{GroundLay, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
@@ -44,7 +44,7 @@ enum Ore {
     TilesOnly,
 }
 
-fn ground() -> OreGround {
+fn ground() -> GroundLay {
     TerrainLooks::embedded().resource().unwrap().ground
 }
 
@@ -204,7 +204,7 @@ fn the_ore_tile_does_not_repeat_in_the_field() {
     let map = field();
     let alike = |patch_cell_m: f32| {
         let mut r = renderer(&map, Ore::Shipped);
-        r.set_terrain_ore_ground(Some(OreGround {
+        r.set_terrain_ore_ground(Some(GroundLay {
             patch_cell_m,
             ..ground()
         }));
@@ -217,8 +217,9 @@ fn the_ore_tile_does_not_repeat_in_the_field() {
     assert!(broken < 0.35, "the tile shows as a grid: {broken}");
 }
 
+/// Ore is orange: its red is 1.5 times its green and more. The crumbs of trodden soil beside it stop at 1.3.
 fn is_ore(p: [u8; 4]) -> bool {
-    i32::from(p[0]) > i32::from(p[2]) + 60 && i32::from(p[0]) > i32::from(p[1]) + 25
+    i32::from(p[0]) > i32::from(p[2]) + 60 && i32::from(p[0]) * 10 > i32::from(p[1]) * 14
 }
 
 /// The edge of a field is ragged, not the edge of its cells: along a straight border the last stone lies now nearer
