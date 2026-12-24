@@ -104,6 +104,7 @@ sf_render	gpu::camera_screenshot	gpu	-	-
 sf_render	gpu::concept_views	gpu	-	-
 sf_render	gpu::debug_overlay	gpu	-	-
 sf_render	gpu::decal_gpu	gpu	-	-
+sf_render	gpu::deck_gpu	gpu	-	-
 sf_render	cpu::detail_asset	fast	-	-
 sf_render	gpu::dust_cost	gpu	-	-
 sf_render	gpu::foliage_cost	gpu	-	-
