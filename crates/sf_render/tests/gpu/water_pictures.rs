@@ -191,6 +191,63 @@ fn measure(r: &mut Renderer, tag: &mut u64) -> f64 {
     median(scene)
 }
 
+/// The lowest median of the flat and of the moving water in one view, in turns.
+fn flat_and_moving(
+    r: &mut Renderer,
+    map: &Map,
+    zoom: f64,
+    at: [f64; 2],
+    tag: &mut u64,
+) -> [f64; 2] {
+    let mut best = [f64::MAX; 2];
+    for _ in 0..ROUNDS {
+        for (k, water) in [None, Some(shipped())].into_iter().enumerate() {
+            r.set_terrain_water(water);
+            r.set_terrain(map);
+            look_at(r, map, zoom, at, [1920, 1080]);
+            best[k] = best[k].min(measure(r, tag));
+        }
+    }
+    best
+}
+
+/// Views on the way of the bench of `sf_demo` (`sf_game::bench::SEGMENTS`) over the map it generates: the ground and the water
+/// alone, for where no window can be opened to fly it.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn what_the_water_costs_on_the_way_of_the_bench() {
+    let Ok(mut r) = Renderer::headless(1920, 1080, &GpuOptions::test_hardware()) else {
+        println!("no hardware adapter: nothing measured");
+        return;
+    };
+    if !r.enable_gpu_timing() {
+        println!("the adapter has no timestamp queries: nothing measured");
+        return;
+    }
+    ground(&mut r);
+    light(&mut r, "clear_day");
+    let map = sf_data::map::generate::generate_cells(256, 256, 1);
+    let mut tag = 0;
+    for (zoom, x, z) in [
+        (0.0, 515.0, 510.0),
+        (0.25, 526.0, 518.0),
+        (0.5, 521.0, 516.0),
+        (1.0, 512.0, 512.0),
+        (0.58, 606.0, 446.0),
+        (0.15, 695.0, 390.0),
+        (0.5, 406.0, 581.0),
+        (0.0, 300.0, 650.0),
+        (0.0, 430.0, 667.0),
+        (0.01, 560.0, 685.0),
+        (0.015, 690.0, 702.0),
+        (0.02, 820.0, 720.0),
+    ] {
+        let [flat, moving] = flat_and_moving(&mut r, &map, zoom, [x, z], &mut tag);
+        let more = moving - flat;
+        println!("zoom {zoom:.3} at {x} {z} | {flat:.3} {moving:.3} {more:+.3}");
+    }
+}
+
 /// 1920 x 1080, 4 samples, the middle of the lake, the river with its bridge and a view without water, with the flat look and with
 /// moving water, in turns.
 #[test]
@@ -218,16 +275,7 @@ fn what_a_screen_of_water_costs() {
     println!("place  zoom | scene ms, lowest median: flat, moving, the difference");
     for (place, map, at, zoom) in cases {
         let map = Map::load(&assets().join("maps").join(map)).unwrap();
-        let mut best = [f64::MAX; 2];
-        for _ in 0..ROUNDS {
-            for (k, water) in [None, Some(shipped())].into_iter().enumerate() {
-                r.set_terrain_water(water);
-                r.set_terrain(&map);
-                look_at(&mut r, &map, zoom, at, size);
-                best[k] = best[k].min(measure(&mut r, &mut tag));
-            }
-        }
-        let [flat, moving] = best;
+        let [flat, moving] = flat_and_moving(&mut r, &map, zoom, at, &mut tag);
         println!(
             "{place:6} {zoom:.2} | {flat:.3} {moving:.3} {:+.3} | {} water bytes",
             moving - flat,

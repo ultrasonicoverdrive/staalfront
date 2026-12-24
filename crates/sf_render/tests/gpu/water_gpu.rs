@@ -252,17 +252,20 @@ fn the_same_time_is_the_same_picture_and_a_later_one_is_not() {
     assert!(moved > 50_000, "{moved} pixels moved in half a second");
 }
 
-/// The bed's own foam lies still, so it is not drawn under moving water: the picture is the one of a bed that never had any.
+/// The bed's own foam lies still, so it is not drawn under moving water: the picture is the one of a bed that never had any. The
+/// shipped water hides its bed; here its edge is clear, so that the bed shows.
 #[test]
 fn no_foam_lies_still_under_the_moving_water() {
     let mut r = renderer();
     let map = river(false);
-    let with = picture(&mut r, &map, Some(still()), 0.0);
+    let mut clear = still();
+    clear.edge_cover = 0.0;
+    let with = picture(&mut r, &map, Some(clear.clone()), 0.0);
     let text = include_str!("../../../../assets/config/terrain_look.ron");
     assert_eq!(text.matches("shore_amount: 0.58,").count(), 1);
     let bare = text.replace("shore_amount: 0.58,", "shore_amount: 0.0,");
     r.set_terrain_looks(Some(TerrainLooks::from_ron(&bare).unwrap()));
-    let never = picture(&mut r, &map, Some(still()), 0.0);
+    let never = picture(&mut r, &map, Some(clear), 0.0);
     assert!(with == never);
 }
 
