@@ -219,17 +219,17 @@ pub fn with_income_bonus_for(world: World, bonus: &[(PlayerId, u32)]) -> World {
 
 /// `world` with the match rules of the mission `def` (WP7.6, goals WP10.1b): the players that take part and
 /// their goals, so that the world decides who is defeated and who wins (`sf_sim::outcome`), and, WP10.1c,
-/// the trigger rules of the mission (zones, variables, named objects and triggers,
+/// the trigger rules of the mission (zones, variables, named objects, teams and triggers,
 /// `sf_bridge::mission_triggers`), given to the world right after its match rules. Call it last, after
 /// [`with_combat`] (a match is decided by what is destroyed).
 ///
-/// A mission with teams or with a part of WP10.3 is refused with the bridge's message, which names the
-/// trigger and the part; the caller shows it as any other load error.
+/// A mission that names something it does not have is refused with the bridge's message, which names the
+/// trigger or team, the part and the name; the caller shows it as any other load error.
 ///
 /// # Errors
 ///
-/// If the world refuses the rules: no weapons or no destruction, or it has started; or the mission has a
-/// part nothing runs yet.
+/// If the world refuses the rules: no weapons or no destruction, or it has started; or the mission names
+/// something it does not have.
 pub fn with_match(
     world: World,
     def: &sf_data::mission::MissionDef,

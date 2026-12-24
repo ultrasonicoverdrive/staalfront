@@ -633,8 +633,7 @@ pub fn mission_goals(
 }
 
 /// The match rules of a mission: every player takes part, with its goals. What a mission has on top of
-/// that (zones, variables, named objects, triggers, teams) is [`mission_triggers`], which also refuses
-/// what no WP runs yet.
+/// that (zones, variables, named objects, triggers, teams) is [`mission_triggers`].
 pub fn mission_rules(
     def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
@@ -660,22 +659,21 @@ pub fn mission_object_names(def: &sf_data::mission::MissionDef) -> Vec<String> {
         .collect()
 }
 
-/// The trigger rules of a mission (WP10.2e, `docs/rules/triggers.md`): zones, variables, named objects
-/// and triggers as the simulation's [`sf_sim::triggers::TriggerRules`], to be given to the world after
+/// The trigger rules of a mission (WP10.2e, `docs/rules/triggers.md`): zones, variables, named objects,
+/// teams (WP12.8-4) and triggers as the simulation's [`sf_sim::triggers::TriggerRules`], to be given to the world after
 /// its match rules ([`sf_sim::World::with_triggers`]). Names become indices in file order, a role becomes
 /// its kind, a named object records whether it is a structure as [`match_commands`] decides it.
 ///
-/// `Ok(None)` for a mission without zones, variables, triggers and named objects: such a world has no
+/// `Ok(None)` for a mission without zones, variables, triggers, teams and named objects: such a world has no
 /// trigger section and every pin stays as it was.
 ///
 /// `Message` texts become indices as [`mission_messages`] numbers them; `ForceTrigger` names a trigger
 /// by its index in the file (WP10.3a).
 ///
-/// **Refused**, naming the trigger and the part, because nothing runs it yet (WP10.3b) and a trigger
-/// must never be silently dead: teams, the condition `TeamAlive`, and the actions `SpawnTeam` and
-/// `DisbandTeam`. Also refused: a
-/// player the mission does not list, a role or name the mission does not have (a checked mission has
-/// none of these), and rules the simulation refuses.
+/// **Refused**, naming the trigger or the team, the part and the name: a player the mission does not list
+/// (the owner of a team too), a role, zone, variable, object, team or trigger the mission does not have, a
+/// team member that is not infantry or a vehicle (a checked mission has none of these), and rules the
+/// simulation refuses.
 pub fn mission_triggers(
     def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
@@ -683,19 +681,11 @@ pub fn mission_triggers(
     use sf_data::mission as m;
     use sf_sim::triggers as t;
 
-    if let Some(team) = def.teams.first() {
-        return Err(format!(
-            "mission \"{}\": teams[0] \"{}\" (and {} team(s) in all): teams are not run before WP10.3b, \
-             so a mission with them is refused at world build",
-            def.name,
-            team.name,
-            def.teams.len()
-        ));
-    }
     let object_names = mission_object_names(def);
     if def.zones.is_empty()
         && def.variables.is_empty()
         && def.triggers.is_empty()
+        && def.teams.is_empty()
         && object_names.is_empty()
     {
         return Ok(None);
@@ -712,6 +702,21 @@ pub fn mission_triggers(
         defs.unit(role)
             .map(|u| Kind(u.kind))
             .ok_or_else(|| format!("{at}: no role \"{role}\""))
+    };
+
+    let zone = |name: &str, at: &str| {
+        index_of(def.zones.iter().map(|z| z.name.as_str()), "zone", name, at)
+    };
+    let variable = |name: &str, at: &str| {
+        index_of(
+            def.variables.iter().map(|v| v.name.as_str()),
+            "variable",
+            name,
+            at,
+        )
+    };
+    let team = |name: &str, at: &str| {
+        index_of(def.teams.iter().map(|t| t.name.as_str()), "team", name, at)
     };
 
     let zones: Vec<t::Zone> = def
@@ -742,22 +747,55 @@ pub fn mission_triggers(
     }
     let variables: Vec<i32> = def.variables.iter().map(|v| v.start).collect();
 
+    let mut teams = Vec::new();
+    for (i, tm) in def.teams.iter().enumerate() {
+        let here = format!("teams[{i}] \"{}\"", tm.name);
+        let owner = player(tm.owner, &format!("{here} owner"))?;
+        let mut members = Vec::new();
+        for (k, (role, count)) in tm.members.iter().enumerate() {
+            let at = format!("{here} members[{k}]");
+            let kind = kind_of(role, &at)?;
+            if !defs.unit(role).is_some_and(|u| {
+                matches!(
+                    u.category,
+                    sf_data::units::Category::Infantry | sf_data::units::Category::Vehicle
+                )
+            }) {
+                return Err(format!(
+                    "{at}: role \"{role}\" is not infantry or a vehicle"
+                ));
+            }
+            members.push((kind, *count));
+        }
+        let mut orders = Vec::new();
+        for (k, o) in tm.orders.iter().enumerate() {
+            let at = format!("{here} orders[{k}]");
+            orders.push(match o {
+                m::TeamOrder::MoveTo { zone: z } => t::TeamOrder::MoveTo(zone(z, &at)?),
+                m::TeamOrder::AttackMove { zone: z } => t::TeamOrder::AttackMove(zone(z, &at)?),
+                m::TeamOrder::Guard { ticks } => t::TeamOrder::Guard(*ticks),
+                m::TeamOrder::Wait { ticks } => t::TeamOrder::Wait(*ticks),
+                m::TeamOrder::Loop { to } => t::TeamOrder::Loop(
+                    u16::try_from(*to).map_err(|_| format!("{at}: no step {to} to go back to"))?,
+                ),
+                m::TeamOrder::SetVariable { variable: v, value } => t::TeamOrder::SetVariable {
+                    variable: variable(v, &at)?,
+                    value: *value,
+                },
+            });
+        }
+        teams.push(t::Team {
+            owner,
+            members,
+            orders,
+        });
+    }
+
     let mut triggers = Vec::new();
     // The index of the next `Message` text, as `mission_messages` numbers them.
     let mut messages = 0usize;
     for (i, tr) in def.triggers.iter().enumerate() {
         let here = format!("triggers[{i}] \"{}\"", tr.name);
-        let zone = |name: &str, at: &str| {
-            index_of(def.zones.iter().map(|z| z.name.as_str()), "zone", name, at)
-        };
-        let variable = |name: &str, at: &str| {
-            index_of(
-                def.variables.iter().map(|v| v.name.as_str()),
-                "variable",
-                name,
-                at,
-            )
-        };
         let object = |name: &str, at: &str| {
             index_of(
                 object_names.iter().map(String::as_str),
@@ -782,6 +820,7 @@ pub fn mission_triggers(
                     player: player(*p, &at)?,
                 },
                 m::Event::Destroyed { object: o } => t::Event::Destroyed(object(o, &at)?),
+                m::Event::TeamDestroyed { team: g } => t::Event::TeamDestroyed(team(g, &at)?),
                 m::Event::AllDestroyed { player: p } => t::Event::AllDestroyed(player(*p, &at)?),
                 m::Event::Built { player: p, role } => t::Event::Built {
                     player: player(*p, &at)?,
@@ -816,9 +855,7 @@ pub fn mission_triggers(
                 m::Condition::ObjectStanding { object: o } => {
                     t::Condition::ObjectStanding(object(o, &at)?)
                 }
-                m::Condition::TeamAlive { .. } => {
-                    return Err(not_run(&def.name, &at, "TeamAlive"));
-                }
+                m::Condition::TeamAlive { team: g } => t::Condition::TeamAlive(team(g, &at)?),
             });
         }
         let mut actions = Vec::new();
@@ -844,10 +881,11 @@ pub fn mission_triggers(
                     messages += 1;
                     t::Action::Message(text)
                 }
-                m::Action::SpawnTeam { .. } => return Err(not_run(&def.name, &at, "SpawnTeam")),
-                m::Action::DisbandTeam { .. } => {
-                    return Err(not_run(&def.name, &at, "DisbandTeam"));
-                }
+                m::Action::SpawnTeam { team: g, zone: z } => t::Action::SpawnTeam {
+                    team: team(g, &at)?,
+                    zone: zone(z, &at)?,
+                },
+                m::Action::DisbandTeam { team: g } => t::Action::DisbandTeam(team(g, &at)?),
                 m::Action::RevealZone { zone: z, player: p } => t::Action::RevealZone {
                     zone: zone(z, &at)?,
                     player: player(*p, &at)?,
@@ -875,7 +913,7 @@ pub fn mission_triggers(
             actions,
         });
     }
-    t::TriggerRules::new(zones, objects, variables, triggers)
+    t::TriggerRules::with_teams(zones, objects, variables, triggers, teams)
         .map(Some)
         .map_err(|e| format!("mission \"{}\": trigger rules refused: {e:?}", def.name))
 }
@@ -918,14 +956,6 @@ pub fn refuse_unbound_objects(world: &sf_sim::World, names: &[String]) -> Result
          would see them as destroyed from the first tick",
         list.join(", ")
     ))
-}
-
-/// The refusal of a part nothing runs yet.
-fn not_run(mission: &str, at: &str, part: &str) -> String {
-    format!(
-        "mission \"{mission}\": {at}: {part} is not run before WP10.3b, so a mission with it is refused \
-         at world build (a trigger must never be silently dead)"
-    )
 }
 
 /// The texts of a mission's `Message` actions (WP10.3a), in the order [`mission_triggers`] numbers
@@ -1633,106 +1663,205 @@ mod tests {
         assert_eq!(mission_triggers(&m, &defs), Ok(None));
     }
 
+    /// The example mission has every part of the format once (`mission_example.ron`), so every part has a
+    /// runtime: it compiles, and a world takes the rules.
     #[test]
-    fn what_no_wp_runs_is_refused_naming_the_trigger_and_the_part() {
-        use sf_data::mission::{Action as A, Condition as C, Trigger};
+    fn the_example_mission_compiles_with_its_team() {
+        use sf_sim::triggers::{Action as A, Condition as C, Event as E, Team, TeamOrder as O};
         let defs = UnitDefs::embedded();
-        let base = |m: &mut sf_data::mission::MissionDef| {
-            m.triggers.clear();
-            m.teams.clear();
-        };
-        let with_trigger = |condition: Option<C>, action: A| {
-            let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
-            base(&mut m);
-            m.triggers.push(Trigger {
-                name: "the_one".into(),
-                lifetime: sf_data::mission::Lifetime::Once,
-                events: vec![sf_data::mission::Event::Always],
-                conditions: condition.into_iter().collect(),
-                actions: vec![action],
-            });
-            m
-        };
-        let ok = |a: A| mission_triggers(&with_trigger(None, a), &defs);
-        // The parts that run build.
-        assert!(ok(A::Win { player: 0 }).unwrap().is_some());
-        assert!(
-            ok(A::AddVariable {
-                variable: "alarm".into(),
-                amount: 1
-            })
-            .unwrap()
-            .is_some()
+        let m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        // Zones 0 "ford" and 1 "hill", variables 0 "alarm" and 1 "wave", in file order.
+        assert_eq!(
+            r.teams(),
+            [Team {
+                owner: sf_sim::PlayerId(1),
+                members: vec![
+                    (Kind(defs.kind_of("light_tank").unwrap()), 2),
+                    (Kind(defs.kind_of("rifleman").unwrap()), 4),
+                ],
+                orders: vec![
+                    O::MoveTo(0),
+                    O::Guard(300),
+                    O::AttackMove(1),
+                    O::SetVariable {
+                        variable: 0,
+                        value: 1
+                    },
+                    O::Wait(40),
+                    O::Loop(0),
+                ],
+            }]
         );
-        // The parts of WP10.3a build (`hq` is player 0's named object in the example).
-        for a in [
-            A::Message {
-                text: "hello".into(),
-            },
-            A::RevealZone {
-                zone: "ford".into(),
-                player: 1,
-            },
-            A::CameraTo {
-                zone: "ford".into(),
-                player: 0,
-            },
-            A::Destroy {
-                object: "hq".into(),
-            },
-            A::ForceTrigger {
-                trigger: "the_one".into(),
-            },
-        ] {
-            assert!(ok(a.clone()).unwrap().is_some(), "{a:?}");
-        }
-        // Each part that does not run is refused, by name.
-        let refused: Vec<(&str, Result<_, String>)> = vec![
-            (
-                "TeamAlive",
-                mission_triggers(
-                    &with_trigger(
-                        Some(C::TeamAlive {
-                            team: "raid".into(),
-                        }),
-                        A::Win { player: 0 },
-                    ),
-                    &defs,
-                ),
-            ),
-            (
-                "SpawnTeam",
-                ok(A::SpawnTeam {
-                    team: "raid".into(),
-                    zone: "ford".into(),
-                }),
-            ),
-            (
-                "DisbandTeam",
-                ok(A::DisbandTeam {
-                    team: "raid".into(),
-                }),
-            ),
-        ];
-        for (part, result) in refused {
-            let e = result.unwrap_err();
-            assert!(
-                e.contains("the_one") && e.contains(part) && e.contains("WP10.3"),
-                "{part}: {e}"
-            );
-        }
-        // Teams are refused even without any trigger.
-        let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
-        m.triggers.clear();
-        let e = mission_triggers(&m, &defs).unwrap_err();
-        assert!(e.contains("teams[0]") && e.contains("raid"), "{e}");
-        // And the example as it is names the first part it finds in file order (teams first).
-        let e = mission_triggers(
-            &sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap(),
-            &defs,
+        assert_eq!(
+            r.triggers()[0].actions[1],
+            A::SpawnTeam { team: 0, zone: 1 }
+        );
+        assert_eq!(r.triggers()[1].conditions[1], C::TeamAlive(0));
+        assert_eq!(r.triggers()[1].actions[1], A::DisbandTeam(0));
+        assert_eq!(r.triggers()[2].events[3], E::TeamDestroyed(0));
+        let world = World::new(WorldConfig::new(1))
+            .unwrap()
+            .with_units(unit_table(&defs).unwrap())
+            .unwrap();
+        // A world without match rules takes no Win and Lose, so only the teams are given to it here.
+        let teams = sf_sim::triggers::TriggerRules::with_teams(
+            r.zones().to_vec(),
+            Vec::new(),
+            r.variables().to_vec(),
+            Vec::new(),
+            r.teams().to_vec(),
         )
-        .unwrap_err();
-        assert!(e.contains("teams[0]"), "{e}");
+        .unwrap();
+        assert!(world.with_triggers(teams).is_ok());
+    }
+
+    /// The second team is index 1, and a team name means that team wherever it stands. A mission with a
+    /// team and nothing else has rules.
+    #[test]
+    fn team_names_become_their_index_in_the_file() {
+        use sf_sim::triggers::{Action as A, Condition as C, Event as E, TeamOrder as O};
+        let defs = UnitDefs::embedded();
+        let m = small(
+            "teams: [\
+             (name: \"first\", owner: 1, members: [(\"rifleman\", 1)]), \
+             (name: \"second\", owner: 0, members: [(\"rifleman\", 2)], orders: [\
+                AttackMove(zone: \"b\"), SetVariable(variable: \"w\", value: 7), Loop(to: 1)])], \
+             triggers: [(name: \"t\", lifetime: Once, events: [TeamDestroyed(team: \"second\")], \
+                conditions: [TeamAlive(team: \"second\")], actions: [\
+                SpawnTeam(team: \"second\", zone: \"b\"), DisbandTeam(team: \"second\"), \
+                SpawnTeam(team: \"first\", zone: \"a\")])],",
+        );
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        assert!(r.teams()[0].orders.is_empty());
+        assert_eq!(r.teams()[1].owner, sf_sim::PlayerId(0));
+        assert_eq!(
+            r.teams()[1].orders,
+            [
+                O::AttackMove(1),
+                O::SetVariable {
+                    variable: 1,
+                    value: 7
+                },
+                O::Loop(1)
+            ]
+        );
+        let tr = &r.triggers()[0];
+        assert_eq!(tr.events, [E::TeamDestroyed(1)]);
+        assert_eq!(tr.conditions, [C::TeamAlive(1)]);
+        assert_eq!(
+            tr.actions,
+            [
+                A::SpawnTeam { team: 1, zone: 1 },
+                A::DisbandTeam(1),
+                A::SpawnTeam { team: 0, zone: 0 },
+            ]
+        );
+        // Only teams: not `None`, or a team would be silently lost.
+        let mut m = sf_data::mission::MissionDef::from_ron(M1).unwrap();
+        m.teams = vec![sf_data::mission::Team {
+            name: "alone".into(),
+            owner: 1,
+            members: vec![("rifleman".into(), 1)],
+            orders: Vec::new(),
+        }];
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        assert_eq!(r.teams().len(), 1);
+    }
+
+    /// Every name a team or a trigger can get wrong is refused with the name and the place in the file. The
+    /// file check (`MissionDef::from_ron`, `check`) refuses these first; this is the bridge on its own.
+    #[test]
+    fn a_wrong_name_in_a_team_is_refused_with_the_name() {
+        use sf_data::mission::{Action as A, Condition as C, Event as E, TeamOrder as O};
+        type Mission = sf_data::mission::MissionDef;
+        let defs = UnitDefs::embedded();
+        let cases: [(&[&str], fn(&mut Mission)); 12] = [
+            (&["teams[0] \"raid\" owner", "player 6"], |m| {
+                m.teams[0].owner = 6;
+            }),
+            (
+                &["teams[0] \"raid\" members[1]", "no role \"ghost_tank\""],
+                |m| m.teams[0].members[1].0 = "ghost_tank".into(),
+            ),
+            (
+                &["members[0]", "\"power_plant\" is not infantry or a vehicle"],
+                |m| m.teams[0].members[0].0 = "power_plant".into(),
+            ),
+            (
+                &["teams[0] \"raid\" orders[0]", "no zone \"nowhere\""],
+                |m| {
+                    m.teams[0].orders[0] = O::MoveTo {
+                        zone: "nowhere".into(),
+                    }
+                },
+            ),
+            (&["orders[2]", "no zone \"nowhere\""], |m| {
+                m.teams[0].orders[2] = O::AttackMove {
+                    zone: "nowhere".into(),
+                }
+            }),
+            (&["orders[3]", "no variable \"nope\""], |m| {
+                m.teams[0].orders[3] = O::SetVariable {
+                    variable: "nope".into(),
+                    value: 0,
+                }
+            }),
+            (&["orders[5]", "no step 70000"], |m| {
+                m.teams[0].orders[5] = O::Loop { to: 70_000 }
+            }),
+            (
+                &["triggers[2] \"give_up\" events[0]", "no team \"ghost\""],
+                |m| {
+                    m.triggers[2].events[0] = E::TeamDestroyed {
+                        team: "ghost".into(),
+                    }
+                },
+            ),
+            (&["conditions[0]", "no team \"ghost\""], |m| {
+                m.triggers[1].conditions[0] = C::TeamAlive {
+                    team: "ghost".into(),
+                }
+            }),
+            (&["actions[0]", "no team \"ghost\""], |m| {
+                m.triggers[0].actions[0] = A::SpawnTeam {
+                    team: "ghost".into(),
+                    zone: "ford".into(),
+                }
+            }),
+            (&["actions[0]", "no zone \"nowhere\""], |m| {
+                m.triggers[0].actions[0] = A::SpawnTeam {
+                    team: "raid".into(),
+                    zone: "nowhere".into(),
+                }
+            }),
+            (&["actions[0]", "no team \"ghost\""], |m| {
+                m.triggers[0].actions[0] = A::DisbandTeam {
+                    team: "ghost".into(),
+                }
+            }),
+        ];
+        for (words, change) in cases {
+            let mut m = Mission::from_ron(EXAMPLE).unwrap();
+            change(&mut m);
+            let e = mission_triggers(&m, &defs).unwrap_err();
+            for w in words {
+                assert!(e.contains(w), "{w}: {e}");
+            }
+        }
+    }
+
+    /// The limits of the file are those of the simulation, so what the file check lets through the rules
+    /// take.
+    #[test]
+    fn the_team_limits_of_the_file_are_the_simulations() {
+        use sf_data::mission as d;
+        use sf_sim::triggers::teams as s;
+        assert_eq!(d::MAX_TEAMS, s::MAX_TEAMS);
+        assert_eq!(d::MAX_TEAM_MEMBER_LINES, s::MAX_TEAM_LINES);
+        assert_eq!(d::MAX_TEAM_SIZE, s::MAX_TEAM_SIZE);
+        assert_eq!(d::MAX_TEAM_ORDERS, s::MAX_TEAM_ORDERS);
+        assert_eq!(d::MAX_TICKS, s::MAX_TEAM_TICKS);
     }
 
     /// WP10.3a: the messages are numbered trigger after trigger, action after action (the same text
@@ -2089,8 +2218,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mission_with_a_dead_part_still_builds_its_goal_rules() {
-        // mission_rules no longer refuses triggers or teams: mission_triggers does.
+    fn the_example_mission_builds_its_goal_rules() {
         let defs = UnitDefs::embedded();
         let m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
         assert!(mission_rules(&m, &defs).is_ok());

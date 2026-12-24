@@ -141,11 +141,15 @@ fn a_mission_with_a_trigger_that_runs_builds_and_its_trigger_decides() {
 }
 
 #[test]
-fn a_mission_with_teams_is_refused_when_the_world_is_built() {
+fn a_mission_with_teams_builds_and_a_team_without_an_action_never_comes() {
+    // WP12.8-4: `mission_teams.ron` (the same mission with a team nothing brings in) was refused until the
+    // teams had a runtime and a place in the save.
     let s = with_mission("mission_teams.ron");
-    let Err(e) = s.build_world() else {
-        panic!("refused")
-    };
-    let e = e.to_string();
-    assert!(e.contains("teams[0]") && e.contains("WP10.3"), "{e}");
+    let mut w = s.build_world().unwrap();
+    for _ in 0..20 {
+        w.step();
+    }
+    let team = w.trigger_team(0).unwrap();
+    assert!(!team.spawned && !team.waiting && team.members.is_empty());
+    assert!(w.trigger_team(1).is_none());
 }

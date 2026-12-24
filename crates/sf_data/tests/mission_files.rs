@@ -140,8 +140,9 @@ fn the_example_mission_parses_and_passes_check() {
         m.teams[0].members,
         vec![("light_tank".to_string(), 2), ("rifleman".to_string(), 4)]
     );
-    assert_eq!(m.teams[0].orders.len(), 5);
-    assert_eq!(m.teams[0].orders[4], TeamOrder::Loop { to: 0 });
+    assert_eq!(m.teams[0].orders.len(), 6);
+    assert_eq!(m.teams[0].orders[4], TeamOrder::Wait { ticks: 40 });
+    assert_eq!(m.teams[0].orders[5], TeamOrder::Loop { to: 0 });
     // Triggers keep the order of the file (it is the order they are evaluated in).
     let names: Vec<&str> = m.triggers.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["first_alarm", "time_up", "give_up"]);
@@ -170,6 +171,12 @@ fn the_example_mission_parses_and_passes_check() {
     assert_eq!(
         m.triggers[2].actions,
         vec![Action::Win { player: 1 }, Action::Lose { player: 0 }]
+    );
+    assert_eq!(
+        m.triggers[2].events[3],
+        Event::TeamDestroyed {
+            team: "raid".to_string()
+        }
     );
     assert!(m.triggers[2].conditions.is_empty());
     assert_eq!(m.players[1].objects.len(), 3);
