@@ -26,6 +26,9 @@ use maps::{Layout, MAPS, Rect, Symmetry};
 struct Pins {
     name: &'static str,
     size: (u32, u32),
+    /// The smallest and largest side this kind of map may have: m3 to m5 are the small ones, m6 and m7 the
+    /// large ones (WP15.1d).
+    sides: (u32, u32),
     symmetry: Symmetry,
     /// Cells of grass, road, water, rock, ore and bridge.
     counts: [usize; 6],
@@ -36,10 +39,17 @@ struct Pins {
     crossings: &'static [&'static str],
 }
 
+/// The sides of the maps of WP15.1b-1.
+const SMALL: (u32, u32) = (96, 144);
+
+/// The sides of the large maps of WP15.1d.
+const LARGE: (u32, u32) = (224, 256);
+
 const PINS: &[Pins] = &[
     Pins {
         name: "m3",
         size: (96, 96),
+        sides: SMALL,
         symmetry: Symmetry::Rot,
         counts: [8484, 370, 0, 96, 266, 0],
         digest: 0x0774_6b58_804c_a7cf,
@@ -49,6 +59,7 @@ const PINS: &[Pins] = &[
     Pins {
         name: "m4",
         size: (96, 96),
+        sides: SMALL,
         symmetry: Symmetry::MirrorY,
         counts: [8102, 128, 0, 696, 290, 0],
         digest: 0x8ed8_d879_e789_cdc5,
@@ -58,11 +69,32 @@ const PINS: &[Pins] = &[
     Pins {
         name: "m5",
         size: (112, 112),
+        sides: SMALL,
         symmetry: Symmetry::Rot,
         counts: [9286, 164, 2552, 64, 298, 180],
         digest: 0x563f_f2cc_a770_8a41,
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
+    },
+    Pins {
+        name: "m6",
+        size: (224, 224),
+        sides: LARGE,
+        symmetry: Symmetry::Rot,
+        counts: [0, 0, 0, 0, 0, 0],
+        digest: 0,
+        centres: [(0, 0), (0, 0)],
+        crossings: &["centre", "north-west", "south-east"],
+    },
+    Pins {
+        name: "m7",
+        size: (224, 224),
+        sides: LARGE,
+        symmetry: Symmetry::Rot,
+        counts: [0, 0, 0, 0, 0, 0],
+        digest: 0,
+        centres: [(0, 0), (0, 0)],
+        crossings: &["west", "west island", "east island", "east"],
     },
 ];
 
@@ -323,8 +355,9 @@ fn the_layouts_are_pinned() {
         let g = Ground::load(name);
         let p = pins(name);
         assert_eq!((g.l.w, g.l.h), p.size, "{name}: size");
+        let sides = p.sides.0..=p.sides.1;
         assert!(
-            (96..=144).contains(&g.l.w) && (96..=144).contains(&g.l.h),
+            sides.contains(&g.l.w) && sides.contains(&g.l.h),
             "{name}: size in range"
         );
         assert_eq!((g.l.w % 8, g.l.h % 8), (0, 0), "{name}: whole chunks");
@@ -621,11 +654,16 @@ fn the_match_files_put_the_right_player_on_the_right_site() {
     }
 }
 
-/// The delta: the sea and every arm of the river are one water, and each start can have a shipyard by the game's
-/// own placement rule, with water within the exit radius where its vessels appear.
-#[test]
-fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
-    let g = Ground::load("m5");
+/// The sea and every arm of the river are one water, vessels have bridges to pass under, and each start can have a
+/// shipyard by the game's own placement rule, with water within the exit radius where its vessels appear.
+/// `buildings`: per player the anchors of the power plant, refinery and factory a shipyard needs; `keep`: per player
+/// the lowest cells that must stay shipyard places. Returns how many places each player has.
+fn one_water_and_shipyards(
+    name: &str,
+    buildings: [[(u32, u32); 3]; 2],
+    keep: [&[Rect]; 2],
+) -> [usize; 2] {
+    let g = Ground::load(name);
     let water = g.open("water", &[]);
     let first = g
         .cells()
@@ -648,15 +686,12 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
         u32::from(ProductionSettings::embedded().exit_radius),
     );
     assert_eq!(radius, 4);
-    let setup = load_setup(&assets(), &assets().join("matches/m5_duel.ron")).unwrap();
+    let setup = load_setup(&assets(), &assets().join(format!("matches/{name}_duel.ron"))).unwrap();
     let mut world = prepare(&setup, [Faction::Meridian, Faction::Veyran], 1, 2)
         .unwrap()
         .world;
-    // The buildings a shipyard needs, on grass north of centre A and south of centre B (clear of the sea).
-    for (owner, anchors) in [
-        (0u8, [(22, 78), (26, 78), (31, 78)]),
-        (1, [(80, 30), (84, 30), (89, 30)]),
-    ] {
+    // The buildings a shipyard needs.
+    for (owner, anchors) in [(0u8, buildings[0]), (1, buildings[1])] {
         for (kind, (x, y)) in [1, 2, 4].into_iter().zip(anchors) {
             let command = Command::PlaceStructure {
                 kind: Kind(kind),
@@ -669,12 +704,8 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
         }
     }
     world.step();
-    // The lowest cells of every place there was before the outlines (WP15.1b-1): none of them may go.
-    let before: [&[Rect]; 2] = [
-        &[Rect::new(8, 98, 32, 99)],
-        &[Rect::new(76, 8, 100, 9), Rect::new(96, 10, 100, 32)],
-    ];
-    for (player, before) in [PlayerId(0), PlayerId(1)].into_iter().zip(before) {
+    let mut places = [0, 0];
+    for (player, keep) in [PlayerId(0), PlayerId(1)].into_iter().zip(keep) {
         let is_site = |x: u32, y: u32| {
             let p = world.preview_placement(shipyard, Cell::new(x, y), player);
             p.verdict.is_ok()
@@ -687,7 +718,10 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
                 })
         };
         for (x, y) in g.cells() {
-            if before.iter().any(|r| r.contains(x, y)) {
+            if is_site(x, y) {
+                places[usize::from(player.0)] += 1;
+            }
+            if keep.iter().any(|r| r.contains(x, y)) {
                 assert!(
                     is_site(x, y),
                     "player {}: the shipyard site ({x}, {y}) is gone",
@@ -696,6 +730,155 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
             }
         }
     }
+    places
+}
+
+#[test]
+fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
+    // On grass north of centre A and south of centre B (clear of the sea). The kept places are the lowest cells of
+    // every place there was before the outlines (WP15.1b-1): none of them may go.
+    let places = one_water_and_shipyards(
+        "m5",
+        [
+            [(22, 78), (26, 78), (31, 78)],
+            [(80, 30), (84, 30), (89, 30)],
+        ],
+        [
+            &[Rect::new(8, 98, 32, 99)],
+            &[Rect::new(76, 8, 100, 9), Rect::new(96, 10, 100, 32)],
+        ],
+    );
+    assert!(places.iter().all(|&n| n > 0), "{places:?}");
+}
+
+/// The cells from which an `n` x `n` block of `open` cells reaches up and to the right: where a body that wide can
+/// stand (`n` may be even, unlike [`Ground::eroded`]).
+fn blocks(g: &Ground, open: &[bool], n: u32) -> Vec<bool> {
+    g.cells()
+        .map(|(x, y)| {
+            x + n <= g.l.w
+                && y + n <= g.l.h
+                && (y..y + n).all(|j| (x..x + n).all(|i| open[(j * g.l.w + i) as usize]))
+        })
+        .collect()
+}
+
+/// The block positions of `blocks` that lie wholly inside `r`.
+fn inside(r: Rect, n: u32) -> impl Iterator<Item = (u32, u32)> {
+    (r.y0..=r.y1 + 1 - n).flat_map(move |y| (r.x0..=r.x1 + 1 - n).map(move |x| (x, y)))
+}
+
+/// Whether a walk over `open` leads from the cells `from` to any of the cells `to`.
+fn reaches(g: &Ground, open: &[bool], from: Vec<(u32, u32)>, to: impl Iterator<Item = (u32, u32)>) -> bool {
+    let steps = g.steps(open, &from);
+    let mut to = to;
+    to.any(|(x, y)| steps[(y * g.l.w + x) as usize] != u32::MAX)
+}
+
+/// Each route of `m6` is broad: a body 12 cells wide gets from one base to the other over it alone. Each bridge of
+/// `m7` is at least 6 cells wide: a body 6 cells wide crosses over it alone.
+#[test]
+fn every_route_of_the_large_maps_is_broad() {
+    for (name, width, routes) in [("m6", 12, 3), ("m7", 6, 4)] {
+        let g = Ground::load(name);
+        assert_eq!(g.l.crossings.len(), routes, "{name}");
+        for (what, closed) in g.closings() {
+            let open = blocks(&g, &g.open("tracked", &closed), width);
+            let a = g.l.base_a;
+            let b = a.image(g.l.symmetry, g.l.w, g.l.h);
+            assert!(
+                reaches(&g, &open, inside(a, width).collect(), inside(b, width)),
+                "{name}: {width} cells wide, {what}"
+            );
+        }
+    }
+}
+
+/// The narrowest a channel of `m7` may be outside the bridges.
+const CHANNEL: u32 = 8;
+
+/// The river of `m7` is a ship's way: a body [`CHANNEL`] cells wide on water (bridges are passed under) gets from
+/// the western edge to the eastern one, past each island on its northern and on its southern side, and down each arm
+/// to the base it serves.
+#[test]
+fn m7_has_a_channel_past_both_sides_of_each_island_and_to_each_base() {
+    let g = Ground::load("m7");
+    let water: Vec<bool> = g
+        .cells()
+        .map(|(x, y)| matches!(g.at(x, y), WATER | BRIDGE))
+        .collect();
+    let mid = g.l.h / 2;
+    let island: Vec<Rect> = ["west island", "east island"]
+        .iter()
+        .map(|n| g.l.crossings.iter().find(|c| c.name == *n).unwrap().rect)
+        .collect();
+    let edge = |x: u32| (0..g.l.h - CHANNEL).map(move |y| (x, y));
+    // What a ship may not use: nothing, or one side of one island.
+    let mut shut: Vec<(String, Vec<Rect>)> = vec![("all open".to_string(), Vec::new())];
+    for r in &island {
+        let (x0, x1) = (r.x0 - 2, r.x1 + 2);
+        shut.push((format!("north of {x0} shut"), vec![Rect::new(x0, 0, x1, mid - 1)]));
+        shut.push((format!("south of {x0} shut"), vec![Rect::new(x0, mid, x1, g.l.h - 1)]));
+    }
+    for (what, closed) in shut {
+        let open: Vec<bool> = g
+            .cells()
+            .map(|(x, y)| {
+                water[(y * g.l.w + x) as usize] && !closed.iter().any(|r| r.contains(x, y))
+            })
+            .collect();
+        let ships = blocks(&g, &open, CHANNEL);
+        assert!(
+            reaches(&g, &ships, edge(0).collect(), edge(g.l.w - CHANNEL)),
+            "a channel from west to east, {what}"
+        );
+    }
+    // And down the arm to each base: the channel reaches within a shipyard's distance of the centre.
+    let ships = blocks(&g, &water, CHANNEL);
+    let (ax, ay) = g.l.centre_a;
+    let arm = Rect::new(ax - 26, ay - 6, ax - 10, ay + 9);
+    for (end, what) in [
+        (arm, "the arm of base A"),
+        (arm.image(g.l.symmetry, g.l.w, g.l.h), "the arm of base B"),
+    ] {
+        assert!(
+            reaches(&g, &ships, edge(0).collect(), inside(end, CHANNEL)),
+            "{what}"
+        );
+    }
+}
+
+/// The two island routes of `m7` go over an island: two bridges with land between them.
+#[test]
+fn m7_has_two_crossings_over_an_island() {
+    let g = Ground::load("m7");
+    for name in ["west island", "east island"] {
+        let r = g.l.crossings.iter().find(|c| c.name == name).unwrap().rect;
+        // Down the middle of the route: the number of bridges met.
+        let x = (r.x0 + r.x1) / 2;
+        let mut bridges = 0;
+        for y in r.y0..=r.y1 {
+            if g.at(x, y) == BRIDGE && g.at(x, y - 1) != BRIDGE {
+                bridges += 1;
+            }
+        }
+        assert_eq!(bridges, 2, "{name}");
+    }
+}
+
+#[test]
+fn m7_has_one_water_and_room_for_a_shipyard_by_each_base() {
+    let (a, b) = (maps::layout("m7").centre_a, maps::layout("m7").centre_b);
+    // On grass east of centre A and west of centre B, away from the arms.
+    let places = one_water_and_shipyards(
+        "m7",
+        [
+            [(a.0 + 5, a.1), (a.0 + 9, a.1), (a.0 + 5, a.1 - 5)],
+            [(b.0 - 3, b.1), (b.0 - 7, b.1), (b.0 - 3, b.1 + 5)],
+        ],
+        [&[], &[]],
+    );
+    assert_eq!(places, [0, 0]);
 }
 
 #[test]

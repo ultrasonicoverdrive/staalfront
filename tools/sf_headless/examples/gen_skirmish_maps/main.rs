@@ -9,6 +9,8 @@ mod draw;
 mod m3;
 mod m4;
 mod m5;
+mod m6;
+mod m7;
 
 use std::path::PathBuf;
 
@@ -19,7 +21,7 @@ use sf_data::map::Map;
 pub use draw::{Canvas, Crossing, Disc, Layout, Rect, Rough, Symmetry};
 
 /// The maps of this generator, by name.
-pub const MAPS: [&str; 3] = ["m3", "m4", "m5"];
+pub const MAPS: [&str; 5] = ["m3", "m4", "m5", "m6", "m7"];
 
 type Paint = fn(&mut Canvas, &Layout, u32);
 
@@ -29,6 +31,8 @@ fn entry(name: &str) -> (Layout, Paint, u32) {
         "m3" => (m3::layout(), m3::paint, m3::SEED),
         "m4" => (m4::layout(), m4::paint, m4::SEED),
         "m5" => (m5::layout(), m5::paint, m5::SEED),
+        "m6" => (m6::layout(), m6::paint, m6::SEED),
+        "m7" => (m7::layout(), m7::paint, m7::SEED),
         _ => panic!("no map named {name}; the maps are {MAPS:?}"),
     }
 }

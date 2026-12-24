@@ -125,6 +125,10 @@ impl Layout {
 // Integer value noise from a fixed seed, so a map is the same on every run and machine.
 
 /// A number from 0 to 999 for the lattice point (x, y) of the noise `seed`.
+pub fn lab(name: &str, default: i64) -> i64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
 pub fn hash(seed: u32, x: i64, y: i64) -> i64 {
     let mut h = u64::from(seed) ^ 0x9e37_79b9_7f4a_7c15;
     for v in [x as u64, y as u64] {
