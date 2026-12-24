@@ -2510,16 +2510,6 @@ impl PackSpec {
     }
 }
 
-impl PackFile {
-    /// Forgets the switch sizes of the models alone, so every model switches at its pack's: what the game drew
-    /// before WP11.20w-1, for a measurement against it (`--woods`).
-    pub fn drop_model_lod_px(&mut self) {
-        for m in self.packs.values_mut().flat_map(|p| &mut p.models) {
-            m.lod_px.clear();
-        }
-    }
-}
-
 /// A pack loaded: the models in kind order with their icons.
 pub struct LoadedPack {
     /// The models as loaded, each once.

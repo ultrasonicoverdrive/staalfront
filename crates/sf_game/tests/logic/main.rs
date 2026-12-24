@@ -26,3 +26,4 @@ mod storage_snapshot;
 mod trigger_match;
 mod vehicle_body_sizes;
 mod vehicle_trial_look;
+mod wood_bench;

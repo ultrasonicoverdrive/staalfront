@@ -547,6 +547,9 @@ pub struct Runner {
     gpu_passes: Option<sf_render::PassTimes>,
     /// The GPU time of every frame that came back, for the exit summary (`--gpu-times`).
     gpu_ms: Samples,
+    /// Of those, the sun shadow pass and the scene pass alone (WP11.20w-1).
+    gpu_shadow_ms: Samples,
+    gpu_scene_ms: Samples,
 }
 
 /// The light and the grade the game starts with (WP11.11b): the light is the preset `--light` names, or the
@@ -784,6 +787,13 @@ impl Runner {
         instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
         let camera_settings = sf_render::CameraSettings::embedded();
         let ground = Arc::new(TerrainGround::new(&map));
+        instancer.set_near_to_far(
+            options
+                .woods
+                .look(sf_data::foliage_look::FoliageLook::embedded())
+                .cost
+                .near_to_far,
+        );
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
         let camera_config = camera_settings
             .camera_config(DVec2::new(f64::from(map.width()), f64::from(map.height())));
@@ -928,6 +938,8 @@ impl Runner {
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             gpu_ms: Samples::default(),
+            gpu_shadow_ms: Samples::default(),
+            gpu_scene_ms: Samples::default(),
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -1355,6 +1367,8 @@ impl Runner {
             grade_pinned: _,
             gpu_passes: _,
             gpu_ms: _,
+            gpu_shadow_ms: _,
+            gpu_scene_ms: _,
             reload_looks: _,
             pending_looks: _,
             gizmos: _,
@@ -3159,6 +3173,10 @@ impl Runner {
                         println!("look reloaded: {}", path.display());
                     }
                     Ok(change) => {
+                        if let Change::Foliage(look) = &change {
+                            let cost = self.options.woods.look(*look).cost;
+                            self.instancer.set_near_to_far(cost.near_to_far);
+                        }
                         if let Some(renderer) = &mut self.renderer
                             && let Err(e) = crate::look_reload::apply_to_renderer(
                                 &change,
@@ -4266,6 +4284,8 @@ impl App for Runner {
                 let mut surface = self.reload_looks.surface;
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
+                // The cures of a wood's cost that `--woods` leaves on (WP11.20w-1).
+                renderer.set_foliage_look(self.options.woods.look(*renderer.foliage_look()));
                 // The sample count before everything that is built for it (WP0.114c): the terrain, the
                 // occlusion, the haze and the bloom are then made once, not once at one sample and again here.
                 self.msaa = renderer.set_msaa(self.msaa);
@@ -4635,6 +4655,8 @@ impl App for Runner {
                 for (_, times) in renderer.take_gpu_pass_times() {
                     if self.options.gpu_times {
                         self.gpu_ms.0.push(times.frame_ms);
+                        self.gpu_shadow_ms.0.push(times.shadow_ms);
+                        self.gpu_scene_ms.0.push(times.scene_ms);
                     }
                     self.gpu_passes = Some(times);
                 }
@@ -4908,10 +4930,16 @@ impl App for Runner {
             self.frame_ms.describe(WARMUP_FRAMES)
         );
         if self.options.gpu_times {
-            println!(
-                "summary: GPU frame ms {} (first {WARMUP_FRAMES} skipped)",
-                self.gpu_ms.describe(WARMUP_FRAMES)
-            );
+            for (what, samples) in [
+                ("frame", &self.gpu_ms),
+                ("shadow", &self.gpu_shadow_ms),
+                ("scene", &self.gpu_scene_ms),
+            ] {
+                println!(
+                    "summary: GPU {what} ms {} (first {WARMUP_FRAMES} skipped)",
+                    samples.describe(WARMUP_FRAMES)
+                );
+            }
         }
         println!(
             "summary: build+cull+LOD+icons ms {}",
@@ -5129,6 +5157,7 @@ fn load_roster(
             );
             String::new()
         });
+    let models_ron = options.woods.models_ron(models_ron);
     let use_models = options.role_models && !models_ron.is_empty();
     // `--anim-trial` (WP11.7e-2): one role is drawn with the skinned trial rig. Only the picture's copy of
     // the definitions changes; the world was built from the original.
@@ -5347,7 +5376,22 @@ fn match_scene(
     match (&options.load, &options.replay) {
         (Some(path), _) => match_restored(fresh, path, options),
         (None, Some(path)) => match_replayed(fresh, path, options),
-        (None, None) => match_start(fresh),
+        (None, None) => {
+            let waves = match &options.waves {
+                Some(path) => Some((
+                    crate::skirmish::from_file(path, &fresh.defs)?,
+                    fresh.defs.clone(),
+                )),
+                None => None,
+            };
+            let mut start = match_start(fresh)?;
+            if let Some((waves, defs)) = waves {
+                let n = crate::skirmish::schedule_waves(&mut start.world, &waves, &defs, cells);
+                println!("match: {n} units in {} waves (--waves)", waves.waves());
+                start.skirmish_units = n;
+            }
+            Ok(start)
+        }
     }
 }
 

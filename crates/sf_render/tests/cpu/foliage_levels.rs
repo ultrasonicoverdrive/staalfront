@@ -90,7 +90,7 @@ fn a_plant_is_on_its_second_level_at_the_start_zoom_and_on_its_finest_close_up()
 
 #[test]
 fn the_switch_sizes_are_pinned_and_only_the_plants_have_their_own() {
-    let mut file = pack_file();
+    let file = pack_file();
     for (kind, first) in FIRST_SWITCH {
         for (state, first) in STATES.iter().zip(first) {
             let name = format!("{kind}{state}");
@@ -112,9 +112,6 @@ fn the_switch_sizes_are_pinned_and_only_the_plants_have_their_own() {
         plant(&file, "rock_large").models()[0].switch_px(),
         [60.0, 30.0]
     );
-    // Without them (`--woods`) a plant switches where everything else does.
-    file.drop_model_lod_px();
-    assert_eq!(plant(&file, "pine").models()[0].switch_px(), [60.0, 30.0]);
 }
 
 #[test]

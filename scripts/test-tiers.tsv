@@ -228,6 +228,7 @@ sf_game	logic::storage_snapshot	fast	-	-
 sf_game	logic::trigger_match	fast	-	-
 sf_game	logic::vehicle_body_sizes	fast	-	-
 sf_game	logic::vehicle_trial_look	fast	-	-
+sf_game	logic::wood_bench	fast	-	-
 sf_headless	ai_army	fast	-	-
 sf_headless	ai_base	fast	-	-
 sf_headless	ai_bonus	fast	-	-
