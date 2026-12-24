@@ -27,7 +27,7 @@ use sf_ui::{
 };
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
-use crate::hud_material::{FACE, framed_block, measure, shipped as material};
+use crate::hud_material::{FACE, measure, shipped as material};
 use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
@@ -482,7 +482,12 @@ impl Hud {
         // menu over it keeps the scale of the settings.
         let ui_scale = self.ui.set_frame_scale(hud.scale);
         if let Some(side) = self.side {
-            self.ui.set_side(material().sides.of(side));
+            // The colour-blind set has a pair of its own.
+            let sides = match &self.dots {
+                Some(_) => &material().sides_safe,
+                None => &material().sides,
+            };
+            self.ui.set_side(sides.of(side));
         }
         if let Some(clock) = &stats.clock {
             crate::hud_mounts::centre(&mut self.ui, &hud, clock, stats.units, self.edge_band);
@@ -541,14 +546,7 @@ impl Hud {
                 self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
             }
             ui.block_rect(block.block);
-            framed_block(
-                ui,
-                block.block,
-                &m.block,
-                Cut::BottomLeft,
-                &m.fittings.map,
-                hud.compact,
-            );
+            ui.painted(block.block, &m.block, Cut::None);
             ui.painted(block.map, &m.well, Cut::None);
             // The toggle takes the pointer before the map under it does.
             let toggle = ui.area("toggle-dots", block.toggle);
@@ -1003,7 +1001,6 @@ fn selection_slot(
             deck: &hud.metrics.deck,
             scale: hud.scale,
             height: hud.deck.h,
-            compact: hud.compact,
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
@@ -1044,9 +1041,7 @@ fn selection_slot(
     let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
     ui.block_rect(plate);
-    let fitting = &material().fittings.selection;
-    let block = &material().block;
-    framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
+    ui.painted(plate, &material().block, Cut::None);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
     come(ui);
     None
@@ -2024,6 +2019,7 @@ mod tests {
         let of = |count, sign| crate::hud_mounts::GroupCell {
             count,
             sign: Some(sign),
+            in_use: false,
         };
         let mut groups = crate::hud_mounts::GroupCells::default();
         groups[0] = of(12, sf_ui::Sign::Soldier);
@@ -2638,7 +2634,7 @@ mod tests {
         (shown, left)
     }
 
-    /// The words are capitals as a player reads them ("Rifleman", "Idle"), in the display face, and
+    /// The heading is in capitals and the other words begin with one ("RIFLEMAN", "Idle"), in the display face, and
     /// the last tile of a queue too long for the panel says how many items it stands for.
     #[test]
     fn the_panel_says_names_in_capitals_and_counts_the_items_behind_the_last_tile() {
@@ -2658,7 +2654,7 @@ mod tests {
         let slot = hud.layout().unwrap().selection_slot.unwrap();
         let raw: Vec<String> = texts_in(&hud, slot).into_iter().map(|(t, _)| t).collect();
         assert!(
-            raw.iter().any(|t| t == "Rifleman") && raw.iter().any(|t| t == "Idle"),
+            raw.iter().any(|t| t == "RIFLEMAN") && raw.iter().any(|t| t == "Idle"),
             "{raw:?}"
         );
         // Twelve queued items do not all get a tile at 1280 x 720: the last tile counts the rest.
@@ -3530,7 +3526,7 @@ mod tests {
                 }
                 let (_, header) = texts_in(&hud, slot)
                     .into_iter()
-                    .find(|(t, _)| t.ends_with("selected"))
+                    .find(|(t, _)| t.ends_with("SELECTED"))
                     .expect("the header");
                 assert!(header.x > at.right() && header.right() <= slot.right());
                 let set = hud.pictures.as_ref().unwrap();
@@ -3888,9 +3884,9 @@ mod tests {
         }
         hud.ui.record_texts();
         for (stats, name) in [
-            (stats, "Construction_center"),
-            (neutral, "Rifleman"),
-            (nobodys, "Rifleman"),
+            (stats, "CONSTRUCTION_CENTER"),
+            (neutral, "RIFLEMAN"),
+            (nobodys, "RIFLEMAN"),
         ] {
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
             assert!(portrait(&hud).is_none());

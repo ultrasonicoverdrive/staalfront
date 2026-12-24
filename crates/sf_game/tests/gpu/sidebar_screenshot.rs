@@ -372,14 +372,14 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
         "the progress bar of the plant"
     );
     assert_eq!(count_in(&structures, bar_strip(0), low, 45), 0);
-    // The shown tab has the brass foot (WP11.17m-1), the others do not.
-    let brass = crate::fill_colour(&m.foot);
+    // The shown tab has the gold foot (WP11.17m-1), the others do not.
+    let gold = crate::fill_colour(&m.foot);
     let strip = |t: Rect| Rect::new(t.x, t.bottom() - 3.0, t.w, 3.0);
     let tabs = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true).tabs;
-    let shown = count_in(&structures, strip(tabs[0]), brass, 60);
+    let shown = count_in(&structures, strip(tabs[0]), gold, 60);
     assert!(shown > 100, "the foot of the shown tab: {shown} px");
     for t in &tabs[1..] {
-        assert_eq!(count_in(&structures, strip(*t), brass, 60), 0);
+        assert_eq!(count_in(&structures, strip(*t), gold, 60), 0);
     }
     // The infantry tab: both riflemen in the queue, the front one with its progress.
     let infantry = scene.shoot(&mut r, &cam, Tab::Infantry);
@@ -458,8 +458,8 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     let barracks = scene.id_of("barracks");
     let rifle = scene.kind("rifleman");
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    // The sign stands in the chip in the top left corner, before the count, in the brass ink.
-    let lit = opaque((m.ink.brass.0, m.ink.brass.1, m.ink.brass.2));
+    // The sign stands in the chip in the top left corner, before the count, in the gold ink.
+    let lit = opaque((m.ink.gold.0, m.ink.gold.1, m.ink.gold.2));
     let chip = |n: usize| {
         let slot = layout.slot(n);
         Rect::new(slot.x + 2.0, slot.y + 3.0, slot.w * 0.4, 18.0)

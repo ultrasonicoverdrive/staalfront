@@ -36,6 +36,9 @@
     // and at 1536 x 864 (docs/rules/hud.md, "One layout", the point "Coverage").
     coverage_permille: (175, 175),
 
+    // The power gauge is amber from here on: used against made, permille. Above 1000 it is short, and red.
+    power_tight_permille: 900,
+
     // How long an alert stands, in milliseconds.
     alert_ms: 5000,
 
@@ -145,7 +148,7 @@
         // The credits, on top of the deck: how much of the mount shows, its distance from the deck's right
         // side, the display inside it, the height of its figures and how many there are at least, and the
         // sign before them.
-        credits: (size_px: (212, 40), side_px: 14, pad_px: (7, 5), figure_px: 21, places: 6, sign_px: 19, inset_px: 9),
+        credits: (size_px: (212, 40), side_px: 14, pad_px: (7, 5), figure_px: 26, places: 6, sign_px: 19, inset_px: 9),
         // The plate at the top: the time of the match and the player's units.
         centre: (size_px: (286, 40), text_px: 19, sign_px: 17, gap_px: 7, sep_px: 14),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
@@ -256,7 +259,7 @@
         // The credits, on top of the deck: how much of the mount shows, its distance from the deck's right
         // side, the display inside it, the height of its figures and how many there are at least, and the
         // sign before them.
-        credits: (size_px: (160, 29), side_px: 14, pad_px: (7, 5), figure_px: 14, places: 6, sign_px: 14, inset_px: 9),
+        credits: (size_px: (160, 29), side_px: 14, pad_px: (7, 5), figure_px: 18, places: 6, sign_px: 14, inset_px: 9),
         // The plate at the top: the time of the match and the player's units.
         centre: (size_px: (216, 32), text_px: 15, sign_px: 13, gap_px: 7, sep_px: 10),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.

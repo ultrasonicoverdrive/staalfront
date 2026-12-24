@@ -496,6 +496,8 @@ pub struct HudLook {
     pub slot_min_px: u16,
     /// The coverage budget at 1920 x 1080 and at 1536 x 864, in permille.
     pub coverage_permille: (u16, u16),
+    /// From how much of the power that is made on the gauge is amber, permille; over 1000 it is red.
+    pub power_tight_permille: u16,
     /// How long an alert stands, milliseconds.
     pub alert_ms: u16,
     /// The words of the blocks.
@@ -739,6 +741,9 @@ impl HudLook {
         }
         if look.coverage_permille.0 > 1000 || look.coverage_permille.1 > 1000 {
             return Err("coverage_permille is at most 1000".into());
+        }
+        if !(1..=1000).contains(&look.power_tight_permille) {
+            return Err("power_tight_permille must be 1 to 1000".into());
         }
         if look.alert_ms == 0 {
             return Err("alert_ms must be above 0".into());

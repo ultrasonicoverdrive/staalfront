@@ -530,9 +530,9 @@ fn the_chosen_structure_gets_a_ring_and_the_others_do_not() {
     assert_eq!(chosen.ui.boxes_of(ring), [lay(&f, SIZE).slot(2)]);
 }
 
-/// The tab row: the shown tab has the light and the brass foot, the others not.
+/// The tab row: the shown tab has the light and the gold foot, the others not.
 #[test]
-fn the_shown_tab_has_the_light_and_the_brass_foot() {
+fn the_shown_tab_has_the_light_and_the_gold_foot() {
     let f = fixture();
     let m = material();
     let model = f.model(&f.situation(Some(1234)), Tab::Structures);
@@ -664,7 +664,7 @@ fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
     let mut looks = |tools: Option<ToolMode>| {
         let model = base.clone().with_tools(tools);
         let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-        // A button that is on has the brass foot too, inside its line.
+        // A button that is on has the gold foot too, inside its line.
         let mut feet = out.ui.boxes_of(&m.foot);
         feet.retain(|r| !l.tabs[0].contains(r.x, r.y));
         (
@@ -969,7 +969,7 @@ fn the_figures_read_on_the_lightest_picture() {
     let ink = m.ink;
     let got = [
         ("name", ink.bone, strip),
-        ("price", ink.brass, price),
+        ("price", ink.price, price),
         ("price that cannot be paid", ink.rust, price),
         ("count", ink.figure, count),
         ("percent in low power", ink.amber, state),
@@ -1116,7 +1116,14 @@ fn the_veil_covers_what_is_still_to_be_built_and_no_text() {
         // Every letter of the tile comes later in the list.
         let quads = ui.draw_list().vertices.chunks_exact(4).enumerate();
         let mut letters = quads.filter(|(_, q)| {
-            let ink = [m.ink.figure, m.ink.rust, m.ink.brass, m.ink.bone].map(arr);
+            let ink = [
+                m.ink.figure,
+                m.ink.rust,
+                m.ink.gold,
+                m.ink.price,
+                m.ink.bone,
+            ]
+            .map(arr);
             q[0].mode[0] == 0 && ink.contains(&q[0].color) && at.contains(q[0].pos[0], q[0].pos[1])
         });
         assert!(letters.all(|(i, _)| i > quad), "tile {n}");
@@ -1226,7 +1233,7 @@ fn what_cannot_be_paid_always_has_the_struck_coins() {
     }
 }
 
-/// The price stands in the upper right corner of its tile, in brass; more than the credits, it is in rust
+/// The price stands in the upper right corner of its tile, in the ink of a price; more than the credits, it is in rust
 /// with struck coins before it, so the colour does not stand alone.
 #[test]
 fn the_price_stands_at_the_top_right_and_says_whether_it_can_be_paid() {
@@ -1252,7 +1259,7 @@ fn the_price_stands_at_the_top_right_and_says_whether_it_can_be_paid() {
         assert!(ground.bottom() < bar_rect(&l, tile).y);
         let ink = if item.cost <= 500 {
             paid += 1;
-            m.ink.brass
+            m.ink.price
         } else {
             unpaid += 1;
             m.ink.rust

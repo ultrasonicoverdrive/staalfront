@@ -19,10 +19,10 @@ use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 use crate::command_bar::CommandBar;
 use crate::command_view::{self, Grid};
 use crate::hud_material::{
-    FACE, bar, fill_bar, framed_block, measure, middle, segments, shipped as material, write,
-    write_flat, write_in,
+    FACE, bar, fill_bar, measure, middle, segments, shipped as material, write, write_flat,
+    write_in,
 };
-use crate::production_view::{Line, Part, Tone, ink, sentence};
+use crate::production_view::{Line, Part, Tone, heading, ink, sentence};
 use crate::selection_panel::{self, Entry, Group, Livery, One, Panel, Tile};
 use crate::sidebar_pictures::{self, Pictures};
 
@@ -36,8 +36,6 @@ pub struct Draw<'a> {
     /// The HUD's scale, and the height of every block, physical pixels.
     pub scale: f32,
     pub height: f32,
-    /// The small set of sizes: a thinner frame.
-    pub compact: bool,
     pub pictures: Option<Pictures<'a>>,
     /// The readout lines of the factory besides its status and queue: the rally and the next unit.
     pub lines: &'a [Line],
@@ -142,9 +140,7 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
     let h = d.height.min(area.h);
     let at = Rect::new(area.x, area.bottom() - h, width.min(area.w), h);
     ui.block_rect(at);
-    let fitting = &material().fittings.selection;
-    let block = &material().block;
-    framed_block(ui, at, block, Cut::TopRight, fitting, d.compact);
+    ui.painted(at, &material().block, Cut::None);
     at
 }
 
@@ -302,7 +298,7 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         None => None,
     };
     let room = whole - aside.map_or(0.0, |g| g.width() + d.px(c.beside_px));
-    let name_w = measure(ui, &sentence(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
+    let name_w = measure(ui, &heading(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
     if room <= 0.0 || (picture.is_some() && name_w > whole) {
         return None;
     }
@@ -438,7 +434,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let (name_px, text_px) = (d.text(s.name_px), d.text(s.text_px));
     let head_w = plan.name_w;
     let room = (head_w - health_room(ui, one, d)).max(0.0);
-    let name = ui.shorten_in(FACE, &sentence(&one.name), name_px, room);
+    let name = ui.shorten_in(FACE, &heading(&one.name), name_px, room);
     let (_, name_h) = measure(ui, &name, name_px);
     let line = Rect::new(x, at.y + d.px(s.name_at_px), head_w, name_h);
     let colour = match &one.other {
@@ -651,7 +647,7 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     };
     let left = face.map_or(0.0, |w| w + d.px(s.portrait_gap_px));
     let header_px = d.text(s.name_px);
-    let header = sentence(&format!("{} {}", group.total, d.selected_word));
+    let header = heading(&format!("{} {}", group.total, d.selected_word));
     let header = ui.shorten_in(FACE, &header, header_px, room - left);
     let cards = places as f32 * (card.0 + gap) - gap;
     let w = (cards + taken).max(measure(ui, &header, header_px).0) + left + 2.0 * pad;
@@ -662,8 +658,18 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     if let (Some(w), Some(shown)) = (face, of) {
         portrait(ui, at, (w, Well::Filled), shown, d);
     }
-    let line = (at.x + pad + left, at.y + d.px(s.name_at_px));
-    write(ui, line, &header, header_px, m.ink.bone);
+    // The heading on a band of its own, from the picture to the plate's edge.
+    let (edge, x) = (d.px(s.pad_px), at.x + pad + left);
+    let from = x - d.px(5).min(pad);
+    let band = Rect::new(
+        from,
+        at.y + edge,
+        at.right() - edge - from,
+        d.px(s.card_at_px) - 2.0 * edge,
+    );
+    ui.painted(band, &m.head, Cut::None);
+    let size = measure(ui, &header, header_px);
+    write(ui, middle(band, x, size), &header, header_px, m.ink.bone);
     let place = |i: usize| {
         let x = at.x + pad + left + i as f32 * (card.0 + gap);
         Rect::new(x, at.y + d.px(s.card_at_px), card.0, card.1)
@@ -720,7 +726,7 @@ fn draw_pips(ui: &mut Ui, rect: Rect, units: &[u16], d: &Draw) {
     }
 }
 
-/// One kind of a group: its picture, how many, the name where it fits whole, and a pip for each unit; of
+/// One kind of a group in the gold edge of what is chosen: its picture, how many, the name where it fits whole, and a pip for each unit; of
 /// more than `pips_max` the health of all of them together.
 fn draw_card(ui: &mut Ui, rect: Rect, e: &Entry, d: &Draw) {
     let (m, s) = (material(), d.sizes);
@@ -735,7 +741,7 @@ fn draw_card(ui: &mut Ui, rect: Rect, e: &Entry, d: &Draw) {
         rect.bottom() - line - half,
     );
     ui.painted(foot, &m.tile_foot, Cut::None);
-    ui.painted(rect, &m.tile_edge, Cut::None);
+    ui.painted(rect, &m.card_edge, Cut::None);
     let count = format!("{}x", e.count);
     let px = d.text(d.deck.count_px);
     let (w, h) = measure(ui, &count, px);
@@ -821,7 +827,6 @@ mod tests {
                 deck,
                 scale: 1.0,
                 height: 220.0,
-                compact: false,
                 pictures: None,
                 lines: &[],
                 selected_word: "selected",

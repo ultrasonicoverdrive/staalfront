@@ -79,7 +79,7 @@ pub use minimap::{
 };
 pub use motion::{Curve, Glide};
 pub use picture::PictureArray;
-pub use plate::{BoxLook, BoxParams, Cut, Fitting, Frame, GrainLook};
+pub use plate::{BoxLook, BoxParams, Cut, GrainLook, Rim};
 pub use radar::{Ground, RadarLook};
 pub use radar_marks::{Mark, MarkKind, MarkSide};
 pub use signs::{RingLook, Sign};

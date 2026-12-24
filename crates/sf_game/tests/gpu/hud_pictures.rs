@@ -133,9 +133,11 @@ fn some_groups() -> hud_mounts::GroupCells {
     let of = |count, sign| GroupCell {
         count,
         sign: Some(sign),
+        in_use: false,
     };
     let mut cells = hud_mounts::GroupCells::default();
     cells[0] = of(12, Sign::Soldier);
+    cells[0].in_use = true;
     cells[1] = of(5, Sign::Vehicle);
     cells[2] = of(2, Sign::Vehicle);
     cells[4] = of(3, Sign::Vessel);
