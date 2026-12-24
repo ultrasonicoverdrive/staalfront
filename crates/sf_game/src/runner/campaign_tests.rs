@@ -170,7 +170,7 @@ fn a_campaign_by_clicks_from_the_list_to_the_next_mission_and_back() {
     // Try again is the same mission from its start.
     assert_eq!(click(&mut r, Item::Restart), []);
     assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&lost))));
-    assert_eq!(r.sim.latest().tick(), Tick(0));
+    assert_eq!(r.sim.latest().tick(), Tick(1), "a new game, one tick old");
     assert_eq!(r.mission_end, EndStage::Playing);
     frame_at(&mut r, 105);
     frame_at(&mut r, 150);
