@@ -105,12 +105,25 @@ pub fn draw(ui: &mut Ui, panel: &Panel, area: Rect, d: &Draw) -> Option<Drawn> {
     }
 }
 
+/// How high the well of a portrait is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Well {
+    /// As the picture at its width, so that nothing of it is cut off.
+    Whole,
+    /// As the plate has room, whatever its width: the picture covers it, cut at its sides.
+    Filled,
+}
+
 /// The portrait of `(layer, tint)` in its frame at the left of the plate `at`, `w` wide.
-fn portrait(ui: &mut Ui, at: Rect, w: f32, (layer, tint): (u8, Color), d: &Draw) {
+fn portrait(ui: &mut Ui, at: Rect, (w, well): (f32, Well), (layer, tint): (u8, Color), d: &Draw) {
     let Some(p) = d.pictures else { return };
     let (m, pad) = (material(), d.px(d.sizes.pad_px));
     let most = d.px(d.sizes.portrait_px.1).min(at.h - 2.0 * pad);
-    let h = p.set.portrait_height(layer, w).unwrap_or(most).min(most);
+    let own = p.set.portrait_height(layer, w);
+    let h = own
+        .filter(|_| well == Well::Whole)
+        .unwrap_or(most)
+        .min(most);
     let well = Rect::new(at.x + pad, at.y + pad, w, h);
     ui.painted(well, &m.well, Cut::None);
     sidebar_pictures::draw_portrait(ui, well, p.set, layer, tint);
@@ -416,7 +429,7 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let pad = d.px(s.pad_px);
     let mut x = at.x + pad;
     if let (Some(w), Some(shown)) = (plan.picture, picture) {
-        portrait(ui, at, w, shown, d);
+        portrait(ui, at, (w, Well::Whole), shown, d);
         x += w + d.px(s.portrait_gap_px);
     }
     let w = plan.words_w;
@@ -608,7 +621,7 @@ fn cards_in(room: f32, kinds: usize, narrow: bool, d: &Draw) -> (f32, usize) {
 
 /// A group: a card for each kind and, right of them, the command buttons. The buttons get narrower and then go
 /// before a group of several kinds shows fewer than two cards. Left of the cards stands the portrait of the most
-/// numerous kind, in the room they leave ([`group_portrait`]).
+/// numerous kind, in the room they leave ([`group_portrait`]), as high as the plate has room.
 fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn> {
     let (m, s) = (material(), d.sizes);
     let gap = d.px(s.card_gap_px);
@@ -647,7 +660,7 @@ fn draw_group(ui: &mut Ui, group: &Group, area: Rect, d: &Draw) -> Option<Drawn>
     let at = plate(ui, area, w.max(least), d);
     let content = ui.mark();
     if let (Some(w), Some(shown)) = (face, of) {
-        portrait(ui, at, w, shown, d);
+        portrait(ui, at, (w, Well::Filled), shown, d);
     }
     let line = (at.x + pad + left, at.y + d.px(s.name_at_px));
     write(ui, line, &header, header_px, m.ink.bone);

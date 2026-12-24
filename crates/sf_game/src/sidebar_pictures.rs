@@ -38,6 +38,8 @@ pub struct PictureSet {
     /// By layer: the portrait of the same picture, as [`layer_of`] makes one; `None` = it could not be read.
     portraits: Vec<Option<Vec<u8>>>,
     portrait_size: (u16, u16),
+    /// By layer: where across its portrait the head or the front stands (`Entry::focus_pct`).
+    focus_pct: Vec<u8>,
     /// Why the first portrait that is missing is.
     missing: Option<String>,
 }
@@ -118,6 +120,7 @@ impl PictureSet {
                 (faction, Kind(def.kind)),
                 e.file_of(size),
                 e.file_of(upright),
+                e.focus_pct,
             ));
         }
         found.sort();
@@ -126,13 +129,13 @@ impl PictureSet {
         }
         let pixels = found
             .iter()
-            .map(|(_, file, _)| Ok(layer_of(&read_master(assets, file, size)?, ground)))
+            .map(|(_, file, ..)| Ok(layer_of(&read_master(assets, file, size)?, ground)))
             .collect::<Result<Vec<_>, String>>()?;
         ui.set_pictures((u32::from(size.0), u32::from(size.1)), pixels)?;
         let mut missing = None;
         let portraits = found
             .iter()
-            .map(|(_, _, file)| match read_master(assets, file, upright) {
+            .map(|(_, _, file, _)| match read_master(assets, file, upright) {
                 Ok(master) => Some(layer_of(&master, ground)),
                 Err(why) => {
                     missing.get_or_insert(why);
@@ -140,6 +143,7 @@ impl PictureSet {
                 }
             })
             .collect();
+        let focus_pct = found.iter().map(|f| f.3).collect();
         let layers = (0u8..=255)
             .zip(found)
             .map(|(i, (of, ..))| (of, i))
@@ -149,6 +153,7 @@ impl PictureSet {
             size,
             portraits,
             portrait_size: upright,
+            focus_pct,
             missing,
         })
     }
@@ -156,6 +161,13 @@ impl PictureSet {
     /// The portrait of the picture in `layer`, RGBA of [`Recipe::portrait`]'s size; `None` when there is none.
     pub fn portrait(&self, layer: u8) -> Option<&[u8]> {
         self.portraits.get(usize::from(layer))?.as_deref()
+    }
+
+    /// Where across the portrait of `layer` what must be seen stands, as a part of its width: a frame narrower than the
+    /// picture shows it round there.
+    pub fn portrait_focus(&self, layer: u8) -> f32 {
+        let pct = self.focus_pct.get(usize::from(layer)).copied();
+        f32::from(pct.unwrap_or(50)) / 100.0
     }
 
     /// The height of the frame of `layer`'s portrait when it is `width` wide: all of the upright picture is in it, no
@@ -240,8 +252,8 @@ pub fn draw(ui: &mut Ui, rect: Rect, layer: u8, tint: Color, framing: &Framing) 
     ui.picture(rect, layer, tint, framing.zoom(), framing.point());
 }
 
-/// Draws what `layer` shows as a portrait over the whole of `rect`: its upright picture, or its card where there is
-/// none. Never stretched, its team area in `tint`.
+/// Draws what `layer` shows as a portrait over the whole of `rect`: its upright picture, round the head or the front
+/// where `rect` is narrower than it, or its card where there is none. Never stretched, its team area in `tint`.
 pub fn draw_portrait(ui: &mut Ui, rect: Rect, set: &PictureSet, layer: u8, tint: Color) {
     let (w, h) = set.portrait_size;
     let upright = set.portrait(layer).is_some_and(|texels| {
@@ -249,7 +261,7 @@ pub fn draw_portrait(ui: &mut Ui, rect: Rect, set: &PictureSet, layer: u8, tint:
             .is_ok()
     });
     match upright {
-        true => ui.portrait(rect, tint, 1.0, (0.5, 0.5)),
+        true => ui.portrait(rect, tint, 1.0, (set.portrait_focus(layer), 0.5)),
         false => draw(ui, rect, layer, tint, &material().portrait_framing),
     }
 }

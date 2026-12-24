@@ -3549,6 +3549,62 @@ mod tests {
         assert_eq!(with, [1, 2, 3], "the groups with a portrait at 1920 x 1080");
     }
 
+    /// The portrait of a group fills its well: as high as the plate has room at every width it may have, never
+    /// stretched, cut at its sides alone, and what must be seen of it is in what is left.
+    #[test]
+    fn the_portrait_of_a_group_covers_its_well() {
+        let kinds = [("rocket_trooper", 5), ("heavy_tank", 3), ("harvester", 1)];
+        let (mut seen, mut narrow) = (0, 0);
+        for (size, scale) in [
+            ((1366, 768), 1.0),
+            ((1920, 1080), 1.0),
+            ((2560, 1440), 1.0),
+            ((2560, 1440), 1.5),
+        ] {
+            let mut here = 0;
+            for n in 1..=kinds.len() {
+                let what = format!("{n} kinds {size:?} x{scale}");
+                let (mut hud, _) = hud_and_stats_of("rifleman");
+                hud.set_user_scale(scale);
+                run(
+                    &mut hud,
+                    size,
+                    1.0,
+                    UiInput::default(),
+                    group_of(&kinds[..n]),
+                );
+                let Some((_, at, _)) = upright(&hud) else {
+                    continue;
+                };
+                here += 1;
+                let l = hud.layout().unwrap();
+                let high = (f32::from(l.metrics.panel.portrait_px.1) * l.scale).round();
+                assert!((at.h - high).abs() <= 1.0, "{what}: {at:?} of {high}");
+                let wells = hud.ui.boxes_of(&material().well);
+                assert!(wells.contains(&at), "{what}: {at:?} in {wells:?}");
+                let (w, h) = hud.ui.portrait_texture().size();
+                let [u0, v0, u1, v1] = shown_part(&hud, at);
+                let (tw, th) = (u1 - u0, v1 - v0);
+                assert!((at.w / tw - at.h / th).abs() < 0.02, "{what}: stretched");
+                assert!(th >= h as f32 * 0.98, "{what}: {th} of {h}");
+                narrow += usize::from(tw < w as f32 * 0.9);
+                let set = hud.pictures.as_ref().unwrap();
+                let defs = sf_data::units::UnitDefs::embedded();
+                let kind = sf_sim::Kind(defs.kind_of(kinds[0].0).unwrap());
+                let layer = set.layer(sf_data::units::Faction::Meridian, kind).unwrap();
+                let focus = set.portrait_focus(layer) * w as f32;
+                // In the middle of what is shown, or as near to it as the picture's side lets it.
+                let near = (focus - (u0 + u1) * 0.5).abs() < 1.0;
+                let side = u0 == 0.0 || (u1 - w as f32).abs() < 0.01;
+                assert!(near || side, "{what}: {focus} in {u0}..{u1}");
+                assert!((u0..u1).contains(&focus), "{what}: {focus} in {u0}..{u1}");
+            }
+            assert!(here > 0, "no portrait at {size:?} x{scale}");
+            seen += here;
+        }
+        assert!(seen >= 6 && narrow >= 1, "{seen} seen, {narrow} narrow");
+    }
+
     /// A card has a pip for each unit, up to eight: as wide as the bar together, higher and in another colour for a
     /// healthier one; equal ones are one box in parts. More units have one bar for all of them.
     #[test]

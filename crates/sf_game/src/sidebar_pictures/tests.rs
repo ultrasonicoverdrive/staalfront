@@ -143,6 +143,8 @@ fn every_picture_has_its_own_portrait() {
         assert!(seen.insert(own), "{file:?} is another one's too");
         assert_eq!(set.portrait_height(layer, 150.0), Some(202.0));
         assert_eq!(set.portrait_height(layer, 72.0), Some(97.0));
+        let focus = f32::from(e.focus_pct) / 100.0;
+        assert_eq!(set.portrait_focus(layer), focus, "{file:?}");
     }
     assert_eq!(seen.len(), 47);
     assert_eq!(set.portrait(47), None);
