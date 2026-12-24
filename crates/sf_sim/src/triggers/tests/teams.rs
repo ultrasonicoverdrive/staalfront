@@ -326,7 +326,7 @@ fn every_field_of_the_team_state_is_in_the_checksum() {
     };
     let mut seen = vec![fresh(&|_| {})];
     type Change<'a> = (&'a str, &'a dyn Fn(&mut TeamState));
-    let cases: [Change; 9] = [
+    let cases: [Change; 10] = [
         ("spawned", &|s| s.spawned = false),
         ("waiting", &|s| s.waiting = Some(0)),
         ("members", &|s| {
@@ -338,6 +338,7 @@ fn every_field_of_the_team_state_is_in_the_checksum() {
         ("since", &|s| s.since = Tick(2)),
         ("place", &|s| s.place = Some(0)),
         ("came", &|s| s.came = None),
+        ("the tick of came", &|s| s.came = Some(Tick(1))),
     ];
     for (name, f) in cases {
         let c = fresh(f);
