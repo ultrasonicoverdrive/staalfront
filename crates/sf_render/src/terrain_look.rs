@@ -551,7 +551,7 @@ impl TerrainLooks {
     ///
     /// If the shipped file is invalid, which a test rules out.
     pub fn embedded() -> Self {
-        Self::from_ron(EMBEDDED_TERRAIN_LOOK).expect("the embedded terrain_look.ron is valid")
+        Self::from_ronEMBEDDED_TERRAIN_LOOK).expect("the embedded terrain_look.ron is valid")
     }
 
     /// The entry for a terrain type name, if the file has one.

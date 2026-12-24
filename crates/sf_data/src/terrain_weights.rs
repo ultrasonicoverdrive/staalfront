@@ -138,7 +138,7 @@ impl TerrainWeights {
 
     /// Returns the embedded shipped rules.
     pub fn embedded() -> TerrainWeights {
-        TerrainWeights::parse(EMBEDDED_TERRAIN_WEIGHTS)
+        TerrainWeights::parseEMBEDDED_TERRAIN_WEIGHTS)
             .expect("embedded terrain_weights.ron must be valid")
     }
 
@@ -236,8 +236,9 @@ impl TerrainWeights {
                     patch.from_permille, patch.to_permille
                 ));
             }
-            if !seen_salts.insert(patch.salt) {
-                return Err(format!("patches[{i}].salt ({}) is duplicated", patch.salt));
+            // Two layers may share a salt: the same noise with other bounds, so that one rings the other.
+            if !seen_salts.insert((patch.salt, patch.layer)) {
+                return Err(format!("patches[{i}].salt ({}) is duplicated on its layer", patch.salt));
             }
             if patch.warp_m > MAX_WARP_M {
                 return Err(format!(
@@ -265,7 +266,7 @@ impl TerrainWeights {
                     self.fields.period_m
                 ));
             }
-            if !seen_salts.insert(self.fields.salt) {
+            if self.patches.iter().any(|p| p.salt == self.fields.salt) {
                 return Err(format!(
                     "fields.salt ({}) is that of a patch",
                     self.fields.salt

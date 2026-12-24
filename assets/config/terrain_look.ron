@@ -132,11 +132,11 @@
         enabled: true,
         manifest: "terrain/splat/splat_manifest.ron",
         family: ["grass"],
-        height_sharpness: 0.07,
+        height_sharpness: 0.10,
         normal_strength: 1.0,
         specular: 1.0,
         ambient_specular: 0.5,
-        min_roughness: 0.25,
+        min_roughness: 0.45,
         specular_aa: 0.5,
         detail_from_m: 120.0,
         detail_until_m: 320.0,
@@ -146,14 +146,14 @@
             far_amount: 0.45,
             // Fields: slow light and dark, cooler where dark and warmer where light.
             vary_cell_m: 61.0,
-            vary_amount: 0.16,
+            vary_amount: 0.20,
             vary_fine_m: 13.0,
             vary_fine_share: 0.4,
-            vary_cool: (0.95, 1.0, 1.05),
-            vary_warm: (1.07, 1.0, 0.86),
+            vary_cool: (0.90, 1.0, 1.08),
+            vary_warm: (1.16, 1.0, 0.80),
         ),
         // The border between two layers is torn by two noises, most where a layer weighs half.
-        fray: (coarse_m: 2.6, fine_m: 0.7, amount: 2.5),
+        fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0),
     ),
     // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
     // map from the weight mask, drawn only while the splat above is active. Lengths are metres.

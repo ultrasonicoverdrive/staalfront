@@ -409,6 +409,11 @@ fn splat_detail_fade(world: vec3<f32>) -> f32 {
     return 0.0;
 }
 
+// A share of the ground pushed about by a noise: most where it is half, not at all where it is nothing or all.
+fn torn(share: f32, push: f32) -> f32 {
+    return clamp(share + push * share * (1.0 - share), 0.0, 1.0);
+}
+
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
@@ -438,26 +443,28 @@ fn eval_splat(
 
     let detail_fade = splat_detail_fade(world);
 
-    // Torn borders: a layer that weighs about half gains or loses by the noise. The bare layers (earth, mud, stones)
-    // go one way and dry grass the other half as far; green grass is what is left.
-    let mixed = 1.0 - max(max(max(w5[0], w5[1]), max(w5[2], w5[3])), w5[4]);
-    if (params.splat_fray.z > 0.0 && mixed > 0.0 && detail_fade < 1.0) {
+    // Torn borders, one split at a time, so that a tear shows the neighbour and never a third layer: bare ground
+    // against grass, then mud against the other bare ground, then dry grass against green.
+    if (params.splat_fray.z > 0.0 && detail_fade < 1.0 && w5[0] < 1.0) {
         let ragged = 0.55 * value_noise(world_xz * params.splat_fray.x + vec2<f32>(5.0, 19.0))
             + 0.45 * value_noise(world_xz * params.splat_fray.y + vec2<f32>(23.7, 11.3)) - 0.5;
         let push = params.splat_fray.z * ragged * (1.0 - detail_fade);
-        var sum = 0.0;
-        for (var i = 0; i < 5; i = i + 1) {
-            let way = select(select(1.0, -0.5, i == 1), 0.0, i == 0);
-            w5[i] = clamp(w5[i] + push * way * w5[i] * (1.0 - w5[i]), 0.0, 1.0);
-            if (i > 0) {
-                sum = sum + w5[i];
-            }
+        let bare = min(w5[2] + w5[3] + w5[4], 1.0);
+        let grass = w5[0] + w5[1];
+        let bare_new = torn(bare, push);
+        if (bare > 0.0) {
+            let mud = w5[3] / bare;
+            let mud_new = torn(mud, push);
+            let rest = bare_new * (1.0 - mud_new) / max(bare - w5[3], 1e-4);
+            w5[2] = w5[2] * rest;
+            w5[4] = w5[4] * rest;
+            w5[3] = bare_new * mud_new;
         }
-        let over = max(sum, 1.0);
-        for (var i = 1; i < 5; i = i + 1) {
-            w5[i] = w5[i] / over;
+        if (grass > 0.0) {
+            let dry_new = torn(w5[1] / grass, push);
+            w5[1] = (1.0 - bare_new) * dry_new;
+            w5[0] = (1.0 - bare_new) * (1.0 - dry_new);
         }
-        w5[0] = max(1.0 - sum, 0.0);
     }
 
     var far_alb = vec3<f32>(0.0);
