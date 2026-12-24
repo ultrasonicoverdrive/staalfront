@@ -232,6 +232,7 @@ impl Runner {
         let mut options = self.options.clone();
         options.match_file = None;
         options.ai_level = None;
+        options.waves = None;
         options.load = None;
         options.scene = crate::args::Scene::Match;
         options.replay = Some(path.to_path_buf());

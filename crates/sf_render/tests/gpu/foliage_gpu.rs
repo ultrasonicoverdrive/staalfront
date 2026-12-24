@@ -988,6 +988,80 @@ fn fewer_shadow_taps_keep_the_grove_and_reach_the_shader() {
     assert!((a - b).abs() < 0.5, "mean brightness {a} against {b}");
 }
 
+/// The edge of a shadow on a leaf says how often the map is asked: with the taps three texels apart (`softness` 3, as
+/// `grey_day`), nine leave two steps in it (a third and two thirds of the shadow), four one step (the half) and one
+/// tap no step at all.
+#[test]
+fn the_steps_in_the_edge_of_a_shadow_on_a_leaf_are_those_of_the_number_of_taps() {
+    let mut r = renderer_of(BIG, BIG);
+    let flat = card(|s, t| [s, 1.0, t - 1.0], [0.0, 1.0, 0.0], true);
+    let model = load(&model_scene(flat, disc_image(), Some(None))).unwrap();
+    // A roof 1 m above the leaf, up to x = -0.5; the sun comes in under it.
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(Vec3::new(-2.5, 2.05, 0.0))
+            * Mat4::from_scale(Vec3::new(4.0, 0.1, 6.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.6, -0.8, 0.0),
+        ..Lighting::default()
+    });
+    // A coarse map, texels of 6 cm (four to five pixels), so that a step is seen; the offset keeps the leaf out of
+    // its own shadow at that size.
+    let mut sun = day_shadow();
+    sun.softness = 3.0;
+    sun.map.size = 128;
+    sun.map.extent_step = 8.0;
+    sun.map.normal_offset = 4.0;
+    r.set_sun_shadow(Some(sun));
+    r.set_wind(WindFrame::CALM);
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let view =
+        glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 12.0, 0.0), Vec3::ZERO, Vec3::NEG_Z);
+    let proj =
+        glam::camera::rh::proj::directx::perspective(2.0 * (2.0f32 / 12.0).atan(), 1.0, 0.1, 30.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    // The leaf's row through its middle from beside the roof to its lit side, as the share of the shadow (1 = dark).
+    let mut edge = |taps: u8| -> Vec<f32> {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        let img = render_checked(&mut r);
+        let column = |x: f32| ((x / (2.0 * 11.0 / 12.0) * 0.5 + 0.5) * BIG as f32) as u32;
+        let light: Vec<f32> = (column(-0.4)..column(0.7))
+            .map(|x| {
+                let c = f32::from(img.pixel(x, BIG / 2)[1]) / 255.0;
+                ((c + 0.055) / 1.055).powf(2.4)
+            })
+            .collect();
+        let (dark, lit) = (light[0], light[light.len() - 1]);
+        assert!(dark < lit * 0.85, "a shadow: {dark} against {lit}");
+        light.iter().map(|l| (lit - l) / (lit - dark)).collect()
+    };
+    let near = |edge: &[f32], share: f32| -> usize {
+        edge.iter().filter(|&&e| (e - share).abs() < 0.07).count()
+    };
+    let steps = |edge: Vec<f32>| [1.0 / 3.0, 0.5, 2.0 / 3.0].map(|share| near(&edge, share));
+    let (nine, four, one) = (steps(edge(9)), steps(edge(4)), steps(edge(1)));
+    println!("pixels at a third, half and two thirds: 9 {nine:?}, 4 {four:?}, 1 {one:?}");
+    assert!(
+        nine[0] >= 6 && nine[2] >= 6 && nine[1] <= 4,
+        "nine {nine:?}"
+    );
+    assert!(
+        four[1] >= 10 && four[0] <= 4 && four[2] <= 4,
+        "four {four:?}"
+    );
+    assert!(one.iter().all(|&n| n <= 3), "one {one:?}");
+}
+
 /// A leaf in the open takes no part of the sun away at any number of taps: the four taps weigh a quarter each and
 /// the nine a ninth, so a card with nothing over it is as bright with 1, 4 and 9.
 #[test]
@@ -1053,57 +1127,61 @@ fn the_pictures() {
 // ---------------------------------------------------------------------------------------------
 // A tree changes level while the camera zooms
 
-/// Draws the shipped tree `name` (the file of `neutral_prop_<name>.glb`) at the zoom steps `zooms`, each on the level
-/// the model's own switch sizes give (coming from the finest, zooming out, with the shipped hysteresis), on black.
-/// Returns, per step, the level, the picture and the projected size of the tree's bounding diameter in pixels.
-fn zoom_steps(r: &mut Renderer, name: &str, zooms: &[f64]) -> Vec<(u8, Rgba8, f32)> {
-    use sf_render::glam::DVec2;
-    use sf_render::icons::IconShape;
-    use sf_render::model::EyeView;
-    use sf_render::zoom::CameraSettings;
-    use sf_render::{Camera, CameraConfig};
-    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
-    let file = glb::parse_pack_file(&text).unwrap();
-    let path = format!("set_v6/neutral_prop_{name}.glb");
-    let set = glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
-        .unwrap()
-        .set;
-    r.set_model_meshes(set.extra_meshes());
-    let chain = &set.models()[0];
-    let bounds = chain.bounds().copied().unwrap();
-    let (diameter, middle) = (
-        (bounds.max - bounds.min).length(),
-        0.5 * (bounds.max.y + bounds.min.y),
-    );
-    let hysteresis = Style::embedded().lod_settings().hysteresis;
-    let cfg: CameraConfig = CameraSettings::embedded().camera_config(DVec2::new(448.0, 448.0));
-    let mut camera = Camera::new(cfg, 1920, 1080);
-    camera.set_focus(DVec2::new(224.0, 224.0));
-    r.set_lighting(Lighting::default());
-    let mut level = 0u8;
-    let mut out = Vec::new();
-    for &zoom in zooms {
-        camera.set_zoom(zoom);
-        let height = camera.eye().y - f64::from(middle);
-        let distance = height / camera.pitch().sin();
-        let view = EyeView::new(camera.eye().as_vec3(), 1080.0, camera.config().fov_y as f32);
-        let px = view.projected_px(diameter, distance as f32);
-        level = chain.select(px, Some(level), hysteresis);
-        r.set_view_proj(camera.view_proj());
-        r.set_mesh_instances(
-            chain.level(level).mesh,
-            &[Instance {
-                model: Mat4::from_translation(Vec3::new(224.0, 0.0, 224.0)).to_cols_array_2d(),
-                color: [1.0; 4],
-            }],
-        );
-        let img = r.render_to_image().unwrap();
-        // Only the level drawn this step has an instance.
-        r.set_mesh_instances(chain.level(level).mesh, &[]);
-        out.push((level, img, px));
+/// A shipped tree in the middle of a map of 448 m, seen by the match camera, as the game draws it: the instancer keeps
+/// its level from frame to frame and its shadow comes from the caster of the shipped look.
+struct ZoomedTree {
+    units: Instancer,
+    camera: sf_render::Camera,
+    /// The diameter of the tree's box and the height of its middle, metres.
+    diameter: f32,
+    middle: f32,
+}
+
+const TREE_AT: f32 = 224.0;
+
+impl ZoomedTree {
+    /// The tree of `neutral_prop_<name>.glb`.
+    fn new(name: &str) -> ZoomedTree {
+        use sf_render::glam::DVec2;
+        use sf_render::icons::IconShape;
+        use sf_render::zoom::CameraSettings;
+        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
+        let file = glb::parse_pack_file(&text).unwrap();
+        let path = format!("set_v6/neutral_prop_{name}.glb");
+        let set = glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
+            .unwrap()
+            .set;
+        let bounds = set.models()[0].bounds().copied().unwrap();
+        let mut units = Instancer::new(Style::embedded(), (2.0 * TREE_AT, 2.0 * TREE_AT));
+        units.set_models(set);
+        let at = Vec2::new(metres_to_cells(TREE_AT), metres_to_cells(TREE_AT));
+        let tree = Motion::from_fixed(0, 0, at, at, Facing::new(0), Facing::new(0));
+        units.update_tick([tree.with_structure(true)]);
+        let size = DVec2::splat(f64::from(2.0 * TREE_AT));
+        let config = CameraSettings::embedded().camera_config(size);
+        ZoomedTree {
+            units,
+            camera: sf_render::Camera::new(config, 1920, 1080),
+            diameter: (bounds.max - bounds.min).length(),
+            middle: 0.5 * bounds.max.y,
+        }
     }
-    out
+
+    /// The next frame, at `zoom`: the level it is drawn at and the projected size of its diameter in pixels.
+    /// Nothing is drawn yet.
+    fn frame(&mut self, zoom: f64) -> (u8, f32) {
+        self.camera.set_zoom(zoom);
+        let view_proj = self.camera.view_proj();
+        let frustum = Frustum::from_view_proj(view_proj);
+        let eye = sf_render::EyeView::from_view_proj(view_proj, 1080.0);
+        let view = FrameView::new(&frustum, 1.0, eye, sf_render::Blend::MODELS, 1.0);
+        let stats = self.units.build_frame(&view, |_, _| 0.0);
+        let level = stats.per_lod.iter().position(|&n| n == 1).unwrap();
+        let middle = Vec3::new(TREE_AT, self.middle, TREE_AT);
+        let px = eye.projected_px(self.diameter, (middle - eye.eye).length());
+        (level as u8, px)
+    }
 }
 
 /// Pictures of the plants (pine, oak, sapling, hedge, left to right) at zoom 0.12, 0.30 and 0.60, each on the level its
@@ -1188,7 +1266,8 @@ fn the_pictures_of_the_plants_before_and_after() {
     }
 }
 
-/// The share of the tree's projected disc that is covered, and the mean colour of what covers it.
+/// The share of the square round the tree's projected disc (its side is the diameter of the tree's box) that is
+/// covered, and the mean colour of what covers it.
 fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
     let (mut n, mut sum) = (0u64, [0u64; 3]);
     for p in img.pixels.chunks_exact(4) {
@@ -1204,25 +1283,36 @@ fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
 }
 
 /// Six steps of zoom round the zoom at which a tree changes level: how much the crown's mean colour (per channel, of
-/// 255) and its cover (share of the projected disc of the tree) differ between two steps. Pictures with
-/// `SF_SAVE_SHOTS`, as a strip. Measured (software adapter): across the change the oak's mean colour moves 3.7 and
-/// its cover 0.005, the pine's 1.5 and 0.004; between steps on one level at most 0.1 and 0.003. The limits are 5 and 0.01.
+/// 255) and its cover (share of the square of the tree's diameter) differ between two steps, in the light of `day`
+/// with its sun shadow, on black. Pictures with `SF_SAVE_SHOTS`, as a strip.
 #[test]
 fn a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover() {
     let mut r = renderer_of(1920, 1080);
     r.set_msaa(4);
+    let look = LightLook::embedded();
+    r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_wind(WindFrame::CALM);
     for (name, colour_jump, cover_jump) in [("broadleaf", 5.0, 0.01), ("pine", 5.0, 0.01)] {
-        // Where the level changes: the first of the fine steps of 0.005 on level 1.
+        // Where the level changes: the first of the fine steps of 0.005 on level 1. Nothing is drawn for it.
+        let mut tree = ZoomedTree::new(name);
         let scan: Vec<f64> = (0..=60).map(|i| 0.30 + f64::from(i) * 0.005).collect();
-        let at = zoom_steps(&mut r, name, &scan);
-        let change = at.iter().position(|s| s.0 == 1).expect("a level change");
+        let change = scan
+            .iter()
+            .position(|&z| tree.frame(z).0 == 1)
+            .expect("a level change");
         assert!(change > 0, "{name}: on level 1 already at zoom 0.30");
         let z = scan[change];
-        let zooms: Vec<f64> = [-0.075, -0.045, -0.015, 0.015, 0.045, 0.075]
+        let mut tree = ZoomedTree::new(name);
+        let steps: Vec<(u8, Rgba8, f32)> = [-0.075, -0.045, -0.015, 0.015, 0.045, 0.075]
             .iter()
-            .map(|d| z + d)
+            .map(|d| {
+                let (level, px) = tree.frame(z + d);
+                r.upload_units(&tree.units);
+                r.set_view_proj(tree.camera.view_proj());
+                (level, r.render_to_image().unwrap(), px)
+            })
             .collect();
-        let steps = zoom_steps(&mut r, name, &zooms);
         assert_eq!(
             steps.iter().map(|s| s.0).collect::<Vec<_>>(),
             [0, 0, 0, 1, 1, 1],

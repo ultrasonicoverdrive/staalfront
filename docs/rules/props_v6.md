@@ -74,8 +74,9 @@ drawn two-sided by the cutout pipeline of WP11.11g; conventions in `docs/rules/f
   are fewer of them, with fuller pictures, so that a level covers what the finer one covers and is cheap to draw.
   - Standing broadleaf and sapling: nearly level cards (`<tree>.level_cards`: height, half length, half width, least
     distance from the axis), one above and one below the middle of a clump at level 1; the lower one is left out near the
-    axis, where nobody sees it. A card leans at most 10 degrees (`tree.level_lean`), so from the camera, which looks down
-    at 45 to 80 degrees, none is ever seen at less than 35: an edge-on card is a green streak.
+    axis, where nobody sees it. A card leans at most 10 degrees (`tree.level_lean`), so in the middle of the
+    picture, where the camera looks down at 45 to 80 degrees, none is seen at less than 35 (an edge-on card is a green
+    streak); the rays at the top edge are 22.5 degrees flatter, so there it can be 12.5 close up.
   - Pine: the tiers of `pine.full` with one flat card per branch, round one plain cone.
   - Hedge and the fallen plants: a spray of two cards (`<tree>.full`). Their clumps lie close together or on the ground,
     and level cards made a flat lid of them.
@@ -113,7 +114,7 @@ drawn two-sided by the cutout pipeline of WP11.11g; conventions in `docs/rules/f
   lying top's end are a new pale wood (`wood_pale`).
 * **Checker.** `sf_asset_check` no longer reads the alpha of a cutout part's texture as a team mask (`team_mask`, it is
   coverage); without that all 16 foliage files failed `team` ("a neutral object has a team mask").
-* **Triangles** (level 0 / 1 / 2): oak 1364 / 289 / 139, pine 1089 / 238 / 120, sapling 318 / 110 / 48, hedge
+* **Triangles** (level 0 / 1 / 2): oak 1374 / 277 / 139, pine 1089 / 216 / 120, sapling 318 / 110 / 48, hedge
   750 / 359 / 58; all in budget (`BOXES`). The 40 files stay under the cap of 25 MB.
 * **Tests** (`tests/props_v6.rs`): `the_engine_loads_trees_and_hedges_as_cutout_foliage_with_sway` (the engine's own
   loader: one cutout part per level, cutoff 0.45 on every vertex, lowest weight 0 and highest the stem's `card_tip`,

@@ -275,10 +275,11 @@ fn sim_config(options: &Options) -> SimConfig {
 
 /// The sim thread of the scene `options` describes, from the base `sim` (the game's [`sim_config`] or a test's
 /// manual one): a match that no `--replay` feeds can be saved, so it keeps the full command log
-/// (WP13.1e-2, [`SimConfig::saves`]); every other scene keeps what `sim` says and refuses a save.
+/// (WP13.1e-2, [`SimConfig::saves`]); every other scene keeps what `sim` says and refuses a save. So does a match
+/// with `--waves` (WP11.20w-1): its log does not hold the waves, so its file would play another match.
 fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
     SimConfig {
-        saves: options.scene == Scene::Match && options.replay.is_none(),
+        saves: options.scene == Scene::Match && options.replay.is_none() && options.waves.is_none(),
         // The viewer's controls (speed, hold, step, jump, whose fog) are for a replay alone (WP13.2b).
         speed_control: options.replay.is_some(),
         reveal: options.reveal,
@@ -1209,11 +1210,13 @@ impl Runner {
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
-        // A replay is not a scene that a menu entry may start as it stands: it is built anew below.
+        // A replay is not a scene that a menu entry may start as it stands, nor is a match with the waves of a
+        // measurement (`--waves`): it is built anew below.
         if self.pristine
             && scene == Some(self.options.scene)
             && same_ai
             && self.options.replay.is_none()
+            && self.options.waves.is_none()
         {
             self.sim.start();
             self.pristine = false;
@@ -1227,6 +1230,8 @@ impl Runner {
             // A match or sandbox started from a menu is a game that is played, not the replay the session began with
             // (a restart, with no scene, stays what it is).
             options.replay = None;
+            // The same for the waves of a measurement (WP11.20w-1).
+            options.waves = None;
         }
         options.menu = false;
         options.open_menu = None;
@@ -5453,6 +5458,9 @@ fn match_scene(
                 let n = crate::skirmish::schedule_waves(&mut start.world, &waves, &defs, cells);
                 println!("match: {n} units in {} waves (--waves)", waves.waves());
                 start.skirmish_units = n;
+                // No file can hold this match (`scene_sim_config`), so it is none that F5, the autosave or the last
+                // match may write, nor a mission of the campaign that can be won.
+                start.identity = None;
             }
             Ok(start)
         }
@@ -5961,7 +5969,12 @@ mod tests {
             !scene("--match").record_commands,
             "--record output unchanged"
         );
-        for line in ["--sandbox", "--crowd", "--match --replay play.ron"] {
+        for line in [
+            "--sandbox",
+            "--crowd",
+            "--match --replay play.ron",
+            "--match --waves waves.ron",
+        ] {
             let c = scene(line);
             assert!(!c.saves && !c.keeps_log(), "{line:?}");
         }

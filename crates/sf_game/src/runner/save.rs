@@ -334,6 +334,7 @@ impl Runner {
         options.replay = None;
         options.match_file = None;
         options.ai_level = None;
+        options.waves = None;
         options.load = Some(path.to_path_buf());
         self.load_with(options)
     }

@@ -44,8 +44,8 @@
     // apart from the others; `sf_game --woods LIST` switches them for a measurement.
     cost: (
         // The sun shadow: a leaf model casts from this level of detail, or from the level
-        // it is drawn at when that is coarser (0 = always the level it is drawn at, up to 3). Level 2 of the trees
-        // covers a third of what the tree does seen from the sun, so its shadow would be a third of a shadow.
+        // it is drawn at when that is coarser (0 = always the level it is drawn at, up to 3). Level 2 covers 0.90
+        // to 1.06 of level 1 seen from the sun, so it could cast too; that was not measured.
         shadow_level: 1,
         // How often a leaf asks the sun shadow map: 9 (as every other surface), 4 (a square that blurs as wide), or
         // 1 (a hard edge).

@@ -260,6 +260,79 @@ fn the_sandbox_the_crowd_and_a_replay_refuse_saving_and_loading() {
     }
 }
 
+/// `--match` with the waves of the wood bench (`--waves`, WP11.20w-1).
+fn waves_line() -> String {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/bench/m2_wood_fight.ron");
+    format!("--match --waves {}", file.display())
+}
+
+/// A match with `--waves` is in no file: its command log does not hold the waves, so what is saved would play
+/// another match. F5, F9 and the autosave are refused, the sim thread hands out no save, and with no identity the
+/// last match is not written either (`no_last_match_in_a_scene_without_an_identity`). A restart is that match again.
+#[test]
+fn a_match_with_waves_is_never_saved() {
+    let d = dir("waves");
+    let mut r = game(&waves_line(), &d, 1);
+    for round in ["started", "restarted"] {
+        assert!(r.options.waves.is_some() && r.skirmish_units > 0, "{round}");
+        assert_eq!(r.save_identity, None, "{round}");
+        r.autosave = Autosave::every_ticks(Some(1), 0);
+        step_to(&mut r, 20);
+        let refused = Err(words().save_not_match.clone());
+        assert_eq!(r.quick_save(), refused, "{round}");
+        assert_eq!(r.quick_load(), refused, "{round}");
+        r.tick_autosave();
+        assert!(r.pending_files.is_empty(), "{round}: nothing was asked");
+        assert_eq!(
+            r.sim.save(Duration::from_secs(60)),
+            Err(crate::sim_thread::SimSaveError::NotAMatch),
+            "{round}"
+        );
+        r.begin(None, None);
+    }
+    assert!(!files(&r).dir().exists(), "no file");
+}
+
+/// What a menu starts after a match with `--waves` has none: a new match, over the running one and over the start
+/// menu's unplayed scene, is the plain match to the checksum and can be saved; so are a load and a watched replay.
+#[test]
+fn a_scene_started_from_the_menu_has_no_waves() {
+    let d = dir("waves_menu");
+    let mut plain = game("--match", &d, 0);
+    step_to(&mut plain, 40);
+    let want = plain.sim.latest().checksum();
+    assert!(want.is_some());
+    plain.quick_save().unwrap();
+    settle(&mut plain);
+    let saved = files(&plain).quick_path();
+    let same_match = |r: &mut Runner, what: &str| {
+        assert_eq!(r.options.waves, None, "{what}");
+        assert_eq!(r.save_identity, plain.save_identity, "{what}");
+        step_to(r, 40);
+        assert_eq!(r.sim.latest().checksum(), want, "{what}");
+    };
+    // Control: with the waves it is another world.
+    let mut r = game(&waves_line(), &d, 0);
+    step_to(&mut r, 40);
+    assert_ne!(r.sim.latest().checksum(), want);
+    r.begin(Some(Scene::Match), None);
+    same_match(&mut r, "over the running match");
+    assert!(r.quick_save().is_ok());
+    settle(&mut r);
+    // The scene under the start menu has not run a tick, but it holds the waves: it is not played as it stands.
+    let mut r = runner(&waves_line());
+    assert!(r.pristine);
+    r.begin(Some(Scene::Match), None);
+    same_match(&mut r, "from the start menu");
+    let mut r = game(&waves_line(), &d, 0);
+    r.load(&saved).unwrap();
+    same_match(&mut r, "loaded");
+    let mut r = game(&waves_line(), &d, 0);
+    r.watch(&saved).unwrap();
+    same_match(&mut r, "watched");
+}
+
 /// No folder for saves (the benchmark and the demo have no settings file): both refuse with that reason.
 #[test]
 fn without_a_settings_folder_nothing_is_saved() {

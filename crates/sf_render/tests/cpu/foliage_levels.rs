@@ -1,24 +1,38 @@
 //! WP11.20w-1, where a plant changes its level of detail (`lod_px` of a model in `models.ron`), on the shipped
-//! camera and a map of 112 cells: every plant is on its second level at the zoom a match starts at and on its finest
-//! close up, and nothing but the plants left the sizes of its pack.
+//! camera and a map of 112 cells: at the zoom a match starts at every tree in the picture is on its finest level,
+//! also the smallest in the far corner and also after zooming out and back, and the hedges are on their second;
+//! nothing but the plants left the sizes of its pack.
 
 use std::path::PathBuf;
 
+use sf_math::render_bridge::metres_to_cells;
+use sf_math::{Facing, Vec2};
 use sf_render::glb::{self, PackFile};
 use sf_render::icons::IconShape;
 use sf_render::model::{EyeView, ModelSet};
-use sf_render::{Camera, CameraConfig, Style, glam::DVec2, zoom::CameraSettings};
+use sf_render::{
+    Blend, Camera, CameraConfig, FrameView, Frustum, Instancer, Motion, Style, UnitId, glam::DVec2,
+    zoom::CameraSettings,
+};
 
 const STATES: [&str; 4] = ["", "_damaged", "_heavily_damaged", "_fallen"];
 
-/// The first switch size of every kind, in the order of [`STATES`]. Trees leave level 0 at 19 px per metre of the
-/// diameter of their box, hedges at 48.
+/// The first switch size of every kind, in the order of [`STATES`]. Pine and oak leave level 0 at 9 px per metre of
+/// the diameter of their box, the sapling at 8, hedges at 48.
 const FIRST_SWITCH: [(&str, [f32; 4]); 4] = [
-    ("pine", [254.0, 254.0, 226.0, 194.0]),
-    ("broadleaf", [304.0, 298.0, 292.0, 226.0]),
-    ("sapling", [108.0, 106.0, 106.0, 82.0]),
+    ("pine", [119.0, 119.0, 105.0, 91.0]),
+    ("broadleaf", [142.0, 139.0, 136.0, 105.0]),
+    ("sapling", [44.0, 44.0, 43.0, 34.0]),
     ("hedge", [220.0, 220.0, 210.0, 210.0]),
 ];
+
+/// The smallest size a map gives a tree of each kind (`loose` in `prop_looks.ron`, per mille).
+const SMALLEST: [(&str, u32); 3] = [("pine", 850), ("broadleaf", 850), ("sapling", 750)];
+
+/// The side of the map, metres: the largest shipped one (m2, m5). The start zoom stands farther off on a larger map.
+const MAP: f32 = 448.0;
+
+const PICTURE: (u32, u32) = (1920, 1080);
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -37,69 +51,108 @@ fn plant(file: &PackFile, name: &str) -> ModelSet {
         .set
 }
 
-/// The camera of a match on a map of 448 m, 1080 pixels high.
+/// The camera of a match on [`MAP`], looking at the middle of the map.
 fn camera(zoom: f64) -> Camera {
-    let cfg: CameraConfig = CameraSettings::embedded().camera_config(DVec2::new(448.0, 448.0));
-    let mut camera = Camera::new(cfg, 1920, 1080);
+    let size = DVec2::splat(f64::from(MAP));
+    let cfg: CameraConfig = CameraSettings::embedded().camera_config(size);
+    let mut camera = Camera::new(cfg, PICTURE.0, PICTURE.1);
     camera.set_zoom(zoom);
     camera
 }
 
-/// The projected size of a model of `diameter` metres whose middle is `middle` metres up, `size` times its size, where
-/// the ray `down` radians under the centre of the picture meets that height.
-fn px(camera: &Camera, diameter: f32, middle: f32, size: f32, down: f64) -> f32 {
-    let height = camera.eye().y - f64::from(middle * size);
-    let distance = height / (camera.pitch() + down).sin();
-    let view = EyeView::new(camera.eye().as_vec3(), 1080.0, camera.config().fov_y as f32);
-    view.projected_px(diameter * size, distance as f32)
+/// Where the ground is seen in the picture, as shares of its width and height from the top left.
+const CENTRE: (f64, f64) = (0.5, 0.5);
+const TOP: (f64, f64) = (0.5, 0.0);
+const CORNER: (f64, f64) = (0.0, 0.0);
+const BOTTOM: (f64, f64) = (0.5, 1.0);
+
+fn ground_at(camera: &Camera, (x, y): (f64, f64)) -> DVec2 {
+    let px = DVec2::new(x * f64::from(PICTURE.0), y * f64::from(PICTURE.1));
+    camera.ground_point(px).unwrap()
+}
+
+/// The levels the instancer draws a plant of `size` times its size at, standing at `at` on flat ground, in one frame
+/// after another through `cameras`. The plant keeps its level between the frames as in the game.
+fn levels(set: &ModelSet, size: f32, at: DVec2, cameras: &[&Camera]) -> Vec<usize> {
+    let mut units = Instancer::new(Style::embedded(), (MAP, MAP));
+    units.set_models(set.clone());
+    let at = Vec2::new(metres_to_cells(at.x as f32), metres_to_cells(at.y as f32));
+    units.update_tick([
+        Motion::from_fixed(0, 0, at, at, Facing::new(0), Facing::new(0))
+            .with_structure(true)
+            .with_size(size)
+            .with_id(UnitId::from_parts(1, 0)),
+    ]);
+    let level = |camera: &&Camera| {
+        let view_proj = camera.view_proj();
+        let frustum = Frustum::from_view_proj(view_proj);
+        let eye = EyeView::from_view_proj(view_proj, PICTURE.1 as f32);
+        let view = FrameView::new(&frustum, 1.0, eye, Blend::MODELS, 1.0);
+        let stats = units.build_frame(&view, |_, _| 0.0);
+        assert_eq!(stats.models, 1, "the plant is in the picture");
+        stats.per_lod.iter().position(|&n| n == 1).unwrap()
+    };
+    cameras.iter().map(level).collect()
+}
+
+/// The claim "at the start zoom every tree is on its finest level", where it is hardest: the smallest tree a map
+/// places, with its foot in the far corner of the picture, on the largest map, coming from level 1.
+#[test]
+fn the_smallest_tree_in_the_far_corner_keeps_its_finest_level_at_the_start_zoom() {
+    let file = pack_file();
+    let play = camera(0.30);
+    assert_eq!(play.config().start_zoom, 0.30, "the zoom a match starts at");
+    let mut close = camera(0.12);
+    let mut far = camera(0.60);
+    for (kind, size) in SMALLEST {
+        let size = size as f32 / 1000.0;
+        for state in STATES {
+            let name = format!("{kind}{state}");
+            let set = plant(&file, &name);
+            for place in [CORNER, TOP] {
+                let at = ground_at(&play, place);
+                close.set_focus(at);
+                far.set_focus(at);
+                // Coming from close up, on level 0, and from far off, on a coarser one.
+                assert_eq!(
+                    levels(&set, size, at, &[&close, &play]),
+                    [0, 0],
+                    "{name} at {place:?}, zooming out"
+                );
+                let back = levels(&set, size, at, &[&far, &play]);
+                assert_ne!(back[0], 0, "{name}: on a coarser level at 0.60");
+                assert_eq!(back[1], 0, "{name} at {place:?}, zooming back in");
+            }
+        }
+    }
 }
 
 #[test]
-fn a_tree_keeps_its_finest_level_at_the_start_zoom_and_a_hedge_is_on_its_second() {
+fn a_tree_in_the_middle_is_on_level_1_at_060_and_a_hedge_on_its_second_level_at_the_start_zoom() {
     let file = pack_file();
-    let hysteresis = Style::embedded().lod_settings().hysteresis;
-    let (play, far, close) = (camera(0.30), camera(0.60), camera(0.12));
-    assert_eq!(play.config().start_zoom, 0.30, "the zoom a match starts at");
-    let half_fov = 0.5 * play.config().fov_y;
+    let (close, play, far) = (camera(0.12), camera(0.30), camera(0.60));
+    let middle = ground_at(&play, CENTRE);
     for (kind, _) in FIRST_SWITCH {
         for state in STATES {
             let name = format!("{kind}{state}");
             let set = plant(&file, &name);
-            let chain = &set.models()[0];
-            let b = chain.bounds().copied().unwrap();
-            let (diameter, middle) = ((b.max - b.min).length(), 0.5 * (b.max.y + b.min.y));
-            let mid = px(&play, diameter, middle, 1.0, 0.0);
-            // The largest one a map places (1.15 times), at the bottom edge of the picture.
-            let largest = px(&play, diameter, middle, 1.15, half_fov);
-            let far_px = px(&far, diameter, middle, 1.0, 0.0);
+            let out = levels(&set, 1.0, middle, &[&close, &play, &far]);
             if kind == "hedge" {
-                assert_eq!(chain.select(mid, Some(0), hysteresis), 1, "{name}: {mid}");
+                assert_eq!(out[..2], [0, 1], "{name}");
             } else {
-                assert_eq!(
-                    chain.select(mid, Some(0), hysteresis),
-                    0,
-                    "{name}: {mid} px at 0.30"
-                );
-                assert_eq!(
-                    chain.select(largest, Some(0), hysteresis),
-                    0,
-                    "{name}: {largest}"
-                );
-                assert_ne!(
-                    chain.select(far_px, Some(0), hysteresis),
-                    0,
-                    "{name}: {far_px} px at 0.60 (not the finest)"
-                );
+                assert_eq!(out[..2], [0, 0], "{name}");
+                assert_ne!(out[2], 0, "{name} at 0.60 (not the finest)");
+                // The largest one a map places, at the bottom edge, nearest to the eye.
+                let near = ground_at(&play, BOTTOM);
+                assert_eq!(levels(&set, 1.15, near, &[&play]), [0], "{name}");
             }
-            // None falls to the coarsest level in the middle of the picture, at either zoom.
-            assert!(chain.select(mid, Some(2), hysteresis) < 2, "{name}: {mid}");
-            // Close up the plant in the middle is the finest again, coming from far.
-            let near = px(&close, diameter, middle, 1.0, 0.0);
-            assert_eq!(
-                chain.select(near, Some(1), hysteresis),
-                0,
-                "{name}: {near} px at 0.12"
-            );
+            // None is on the coarsest level in the middle at the start zoom, also coming from there.
+            let distant = camera(1.0);
+            let back = levels(&set, 1.0, middle, &[&distant, &play, &close]);
+            assert_eq!(back[0], 2, "{name}");
+            assert!(back[1] < 2, "{name}: {back:?}");
+            // Close up it is the finest again.
+            assert_eq!(back[2], 0, "{name}: {back:?}");
         }
     }
 }
