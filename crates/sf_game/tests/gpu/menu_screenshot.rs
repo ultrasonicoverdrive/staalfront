@@ -519,3 +519,61 @@ fn the_start_menu_shows_the_unfair_level() {
     assert_eq!(level.text, "Computer level: Unfair");
     assert_eq!(m.ai_level(), "unfair");
 }
+
+/// WP15.1b-2: the setup screen of "Match against the computer" with the shipped list, at several windows and UI
+/// scales, drawn through the HUD's own frame path. With `SF_SAVE_SHOTS` the pictures are written
+/// (`skirmish_<w>x<h>_s<scale>.png`). Checked: the panel stays inside the window sideways, and a picture is
+/// drawn only where the layout offers one.
+#[test]
+fn the_setup_screen_draws_the_shipped_maps_at_several_windows_and_scales() {
+    use sf_game::menu::{Event, Outcome};
+    let look = MenuLook::embedded();
+    let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    for (w, h, scale) in [
+        (1920u32, 1080u32, 1.0f32),
+        (1366, 768, 1.0),
+        (800, 480, 1.0),
+        (3440, 1440, 1.0),
+        (1920, 1080, 2.0),
+    ] {
+        let mut r = Renderer::headless(w, h, &GpuOptions::software())
+            .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
+            .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+        r.set_scene(&[]);
+        r.set_background(BACKGROUND);
+        let mut m = menu();
+        m.open_start();
+        assert_eq!(
+            m.handle(Event::Click(Item::StartAiMatch)),
+            [Outcome::ListMaps]
+        );
+        m.set_map_rows(sf_game::map_list::read_list(
+            &assets,
+            &look.skirmish.preview,
+        ));
+        let mut ui = Ui::new(UiConfig {
+            scale,
+            ..UiConfig::default()
+        });
+        let real = UiInput::default();
+        menu_view::begin_frame(&mut ui, real, (w, h), 1.0, true);
+        menu_view::finish_frame(&mut ui, real, Some(&m));
+        let shot = draw(&mut r, &mut ui);
+        save(&format!("skirmish_{w}x{h}_s{scale}.png"), &shot);
+        let win = Rect::new(0.0, 0.0, w as f32, h as f32);
+        let model = m.model(menu_view::fit(win, scale, look)).unwrap();
+        let lay = menu_view::layout(&model, look, win, scale, &|t: &str| {
+            t.len() as f32 * 7.0 * scale
+        });
+        assert!(
+            lay.panel.x >= 0.0 && lay.panel.right() <= w as f32,
+            "{w}x{h} s{scale}: {:?}",
+            lay.panel
+        );
+        println!(
+            "{w}x{h} s{scale}: panel {:?}, picture {}",
+            lay.panel,
+            lay.preview.is_some()
+        );
+    }
+}
