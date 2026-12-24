@@ -95,24 +95,24 @@
         grey_ramp: [(92, 88, 82), (128, 124, 116), (160, 156, 146)],
         grade: Some((mean: (150, 118, 78), contrast: 13)),
     ),
-    // Rock: angular slabs of 0.6 to 2.5 m, tumbled over each other, with dark gaps; the small rubble has the low
-    // ranks, so at the foot of the rock the slabs go first and the rubble is left.
+    // Rock: a few large slabs of 1.4 to 2.2 m among broken pieces of every size, with earth in the gaps; the small
+    // rubble has the low ranks, so at the foot of the rock the slabs go first and the rubble is left.
     rock: (
         name: "rock", seed: 1803,
-        stone_ramp: [(112, 105, 94), (136, 131, 121), (160, 156, 147), (186, 182, 172)],
-        crust_ramp: [(38, 31, 23), (56, 46, 34), (76, 64, 48)],
-        dust: (92, 82, 66), dust_pct: 45,
-        strand_cells: (3, 7), strand_bend_pct: 7, strand_pct: 95, ridge_mm: 90,
+        stone_ramp: [(92, 80, 63), (118, 104, 84), (140, 125, 103), (163, 148, 124)],
+        crust_ramp: [(46, 34, 22), (68, 51, 33), (92, 70, 46)],
+        dust: (98, 76, 50), dust_pct: 45,
+        strand_cells: (3, 7), strand_bend_pct: 7, strand_pct: 80, ridge_mm: 90,
         stones: [
-            (count: 9, radius_mm: (800, 1250), height_pct: 34, heart_pct: 0, bed_pct: 0, tone_pct: 12, rank_pct: (62, 100), tilt_pct: 24),
-            (count: 32, radius_mm: (380, 720), height_pct: 46, heart_pct: 0, bed_pct: 40, tone_pct: 8, rank_pct: (45, 90), tilt_pct: 30),
-            (count: 84, radius_mm: (150, 330), height_pct: 62, heart_pct: 0, bed_pct: 60, tone_pct: 0, rank_pct: (22, 60)),
-            (count: 480, radius_mm: (40, 120), height_pct: 75, heart_pct: 0, bed_pct: 100, tone_pct: -8, rank_pct: (0, 36)),
+            (count: 6, radius_mm: (680, 1050), height_pct: 36, heart_pct: 0, bed_pct: 0, tone_pct: 4, rank_pct: (62, 100), tilt_pct: 18),
+            (count: 22, radius_mm: (280, 560), height_pct: 48, heart_pct: 0, bed_pct: 40, tone_pct: 6, rank_pct: (45, 90), tilt_pct: 26),
+            (count: 130, radius_mm: (110, 260), height_pct: 60, heart_pct: 0, bed_pct: 70, tone_pct: 0, rank_pct: (22, 60)),
+            (count: 620, radius_mm: (32, 100), height_pct: 70, heart_pct: 0, bed_pct: 100, tone_pct: -10, rank_pct: (0, 36)),
         ],
         crust_stone_pct: 0, bed_ore_pct: 100, stretch_pct: 45, chip_mm: 16,
-        heart_tone_pct: 8, stone_tone_pct: 45, facet_tone_pct: 40, mottle_pct: 35, rind_pct: 25, edge_pct: 45,
-        gap_floor_pct: 12,
-        grade: Some((mean: (146, 142, 136), contrast: 30)),
+        heart_tone_pct: 8, stone_tone_pct: 60, facet_tone_pct: 40, mottle_pct: 40, rind_pct: 30, edge_pct: 22,
+        gap_floor_pct: 14,
+        grade: Some((mean: (144, 133, 115), contrast: 20)),
     ),
     // Trodden soil: clods and crumbs of several sizes on a pressed crust, a few small stones and roots, damp darker
     // hollows and the marks of boots. No lines and no ruts. Everything is small and even: the tile is laid without

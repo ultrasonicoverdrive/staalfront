@@ -1487,8 +1487,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
-        // WP11.18c3: the tile the game draws now, of the same mean as the painted rock above.
-        ("day", "stripe [204, 121, 167] on rock_tile", 1),
         ("day", "stripe [213, 94, 0] on ore", 1),
         // WP11.11j4a: vermilion on a third orange stone; in the shade the sun no longer lifts the stripe over it.
         ("day", "stripe [213, 94, 0] on ore1_tile", 1),
@@ -1529,8 +1527,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on rock", 1),
         ("clear_day", "stripe [204, 121, 167] on rock_photo", 1),
-        // WP11.18c3: as in `day`.
-        ("clear_day", "stripe [204, 121, 167] on rock_tile", 1),
         ("clear_day", "stripe [213, 94, 0] on ore", 1),
         ("clear_day", "stripe [213, 94, 0] on ore2_tile", 1),
         ("clear_day", "stripe [213, 94, 0] on ore3", 1),

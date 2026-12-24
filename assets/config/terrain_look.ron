@@ -158,7 +158,7 @@
             soft_near: 0.04, soft_far: 0.35, height_pull: 0.10,
             far_blur: 0.2, far_relief: 1.0, far_from_lod: 1.4, far_until_lod: 2.0,
             dust_tint: (0.55, 0.52, 0.50), dust_amount: 0.8,
-            specular: (0.04, 0.04, 0.04),
+            specular: (0.018, 0.016, 0.013),
         ),
     ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
