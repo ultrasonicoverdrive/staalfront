@@ -20,9 +20,9 @@ use crate::paint::{self, out};
 use crate::v6::props::geo::tri;
 use crate::v6::props::paint::{AoScenes, Baked, bake};
 use clips::Clips;
-use config::NODES;
 pub use config::Part;
 pub use config::{Config, Figure};
+use config::{NODES, NODES_2};
 
 type V = [f64; 3];
 
@@ -325,12 +325,12 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
     if part.smooth { m.lathed() } else { m }
 }
 
-/// The unpainted model of a figure.
+/// The unpainted model of a figure: the nodes of its man, those of the second one, and one `muzzle`.
 ///
 /// # Panics
 /// For a figure whose role is none (refused when the file loads).
 pub fn model(c: &Config, f: &Figure) -> Model {
-    let c = &c.resolved(f).unwrap_or_else(|e| panic!("{e}"));
+    let men = c.crew(f).unwrap_or_else(|e| panic!("{e}"));
     let materials = c
         .materials
         .iter()
@@ -340,18 +340,25 @@ pub fn model(c: &Config, f: &Figure) -> Model {
         })
         .collect();
     Model::new(&f.stem, materials, |lod| {
-        NODES
-            .iter()
-            .map(|node| {
-                let mut m = Mesh::new();
-                for p in c.parts.iter().filter(|p| p.node == *node) {
-                    m.add(loft(c, p, lod));
-                }
-                Node::part(node, [0, 0, 0], m)
+        men.iter()
+            .zip([NODES, NODES_2])
+            .flat_map(|(c, own)| {
+                NODES.iter().zip(own).map(move |(node, own)| {
+                    let mut m = Mesh::new();
+                    for p in c.parts.iter().filter(|p| p.node == *node) {
+                        m.add(loft(c, p, lod));
+                    }
+                    Node::part(own, [0, 0, 0], m)
+                })
             })
-            .chain(c.muzzle_at().map(|at| Node::empty("muzzle", at)))
+            .chain(muzzle(&men).map(|at| Node::empty("muzzle", at)))
             .collect()
     })
+}
+
+/// Where the shot of a file leaves: of the first of its men who has a weapon.
+fn muzzle(men: &[Config]) -> Option<P> {
+    men.iter().find_map(Config::muzzle_at)
 }
 
 /// Every figure, sorted by stem.
@@ -390,20 +397,32 @@ pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
 type HungNodes = BTreeMap<String, Vec<[Influence; 3]>>;
 
 /// The bones of every corner of a figure: per level and node, per triangle of the node's mesh in the order [`model`]
-/// lofts them. `c` is the resolved file of the figure.
+/// lofts them. `men` are the resolved files of its men; the bones of the second come after those of the first.
 ///
 /// # Errors
 /// A corner no ring of its part has, naming the part.
-fn influences(c: &Config) -> Result<Vec<HungNodes>, String> {
+fn influences(men: &[Config]) -> Result<Vec<HungNodes>, String> {
     Lod::ALL
         .iter()
         .map(|&lod| {
             let mut nodes = HungNodes::new();
-            for p in &c.parts {
-                let named = |e: String| format!("parts.{} at level {}: {e}", p.name, lod.0);
-                let of = rig::corners(c, p, lod).map_err(named)?;
-                let hung = rig::hang(&of, &loft(c, p, lod)).map_err(named)?;
-                nodes.entry(p.node.clone()).or_default().extend(hung);
+            let mut first = 0u8;
+            for (c, names) in men.iter().zip([NODES, NODES_2]) {
+                for p in &c.parts {
+                    let named = |e: String| format!("parts.{} at level {}: {e}", p.name, lod.0);
+                    let of = rig::corners(c, p, lod).map_err(named)?;
+                    let mut hung = rig::hang(&of, &loft(c, p, lod)).map_err(named)?;
+                    for (joints, w) in hung.iter_mut().flatten() {
+                        // A joint that pulls at nothing stays 0.
+                        for (j, _) in joints.iter_mut().zip(*w).filter(|(_, w)| *w > 0.0) {
+                            *j += first;
+                        }
+                    }
+                    let at = NODES.iter().position(|n| *n == p.node);
+                    let node = names[at.expect("checked when the file loads")];
+                    nodes.entry(node.to_owned()).or_default().extend(hung);
+                }
+                first += rig::names(c).len() as u8;
             }
             Ok(nodes)
         })
@@ -423,7 +442,7 @@ pub fn paint_static(c: &Config, f: &Figure) -> Vec<u8> {
 
 fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     let model = model(c, f);
-    let own = &c.resolved(f).expect("checked when the file loads");
+    let men = c.crew(f).expect("checked when the file loads");
     let cfg = c.paint_cfg();
     let mut pc = paint::Config::shipped();
     pc.side = c.paint.side;
@@ -464,11 +483,19 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
                 .collect()
         })
         .collect();
-    let drawn = marks::Marks::new(own, cfg.seed);
+    let drawn: Vec<marks::Marks<'_>> = men
+        .iter()
+        .map(|own| marks::Marks::new(own, cfg.seed))
+        .collect();
     let shade = |lod: usize, tri: usize, p: P| {
         let low = low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000;
         let (node, mat) = &of[lod][tri];
-        low * drawn.gain(node, *mat, p) / 1000
+        // The second man's marks are where he stands.
+        let (man, node) = match node.strip_suffix("_2") {
+            Some(node) => (1, node),
+            None => (0, node.as_str()),
+        };
+        low * drawn[man].gain(node, *mat, p) / 1000
     };
     let Baked {
         atlas,
@@ -493,22 +520,27 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
     let Some(clips) = clips else {
         return out::glb_bytes_crease(&model.stem, &levels, &atlas, &png, crease);
     };
-    let skeleton = rig::skeleton(own);
-    let hung = influences(own).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
-    let moves = clips
-        .of(&c.roles[&f.role].hold)
-        .unwrap_or_else(|e| panic!("{}: {e}", f.stem));
-    let skin = out::Skin {
+    let hung = influences(&men).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
+    let crew = crew(c, clips, f).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
+    let mut joints: Vec<out::SkinJoint> = Vec::new();
+    for ((own, man), prefix) in men.iter().zip(&crew).zip(["j", "j2"]) {
+        let first = joints.len();
+        // The writer wants one root: the second man's hangs on the first one's.
+        let root = (first > 0).then_some(0);
         // `j_`: the mesh nodes have a `head` too.
-        joints: rig::BONES
-            .iter()
-            .enumerate()
-            .map(|(i, name)| out::SkinJoint {
-                name: format!("j_{name}"),
-                parent: skeleton.parent[i],
-                at: skeleton.at[i],
-            })
-            .collect(),
+        joints.extend(
+            rig::names(own)
+                .iter()
+                .enumerate()
+                .map(|(i, name)| out::SkinJoint {
+                    name: format!("{prefix}_{name}"),
+                    parent: man.skeleton.parent[i].map(|p| first + p).or(root),
+                    at: man.skeleton.at[i],
+                }),
+        );
+    }
+    let skin = out::Skin {
+        joints,
         influence: &|lod, _, t| {
             let mut on = hung[lod][&levels[lod].nodes[t.node].name][t.local];
             if toned.contains(&t.mat.0) {
@@ -518,9 +550,33 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
             }
             on
         },
-        clips: moves.baked(&skeleton, own.tip(), own.muzzle.is_some()),
+        clips: clips::baked(&crew, muzzle(&men).is_some())
+            .unwrap_or_else(|e| panic!("{}: {e}", f.stem)),
     };
     out::glb_bytes_skinned(&model.stem, &levels, &atlas, &png, crease, &skin)
+}
+
+/// The men of a figure with what moves them.
+///
+/// # Errors
+/// A role or a hold that is none.
+pub fn crew(c: &Config, clips: &Clips, f: &Figure) -> Result<Vec<clips::Man>, String> {
+    let mate = f.mate.iter().map(|m| {
+        let (idle, walk, fire, die) = m.late;
+        (&m.role, [idle, walk, fire, die])
+    });
+    c.crew(f)?
+        .iter()
+        .zip(std::iter::once((&f.role, [0; 4])).chain(mate))
+        .map(|(own, (role, late))| {
+            Ok(clips::Man {
+                skeleton: rig::skeleton(own),
+                tip: own.tip(),
+                moves: clips.of(&c.roles[role].hold)?,
+                late,
+            })
+        })
+        .collect()
 }
 
 /// The files of this category: `(file name, GLB bytes)`, sorted by name.
