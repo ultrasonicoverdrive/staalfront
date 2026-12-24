@@ -14,6 +14,7 @@ use sf_render::glb::{AxisConvention, load_glb};
 
 use crate::infantry::{MADE, everyone, men};
 
+const IDLE: usize = 0;
 const WALK: usize = 1;
 const FIRE: usize = 2;
 const DIE: usize = 3;
@@ -249,6 +250,11 @@ fn the_gun_stands_while_the_crew_moves_and_falls() {
         } else {
             assert!(most < 0.01, "{name}: the gun moves {most} mm");
         }
+    }
+    // The fall starts with his hands on the bar, where every other clip has them.
+    for hand in ["hand_l", "hand_r"] {
+        let [idle, die] = [IDLE, DIE].map(|clip| man.at(clip, 0).at[bone(hand)]);
+        assert!(far(idle, die) < 1.0, "{hand}: {idle:?} {die:?}");
     }
 }
 

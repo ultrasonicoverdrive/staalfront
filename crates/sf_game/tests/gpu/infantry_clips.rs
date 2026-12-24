@@ -432,7 +432,11 @@ fn the_roles_large_and_moving() {
             s.step = cells_to_metres(sim.speed_per_tick);
             s.shape = s.roster.shape_for(s.kind, faction).unwrap();
             // Two men take more room than one.
-            let px = if role.ends_with("_team") { 165.0 } else { 225.0 };
+            let px = if role.ends_with("_team") {
+                165.0
+            } else {
+                225.0
+            };
             for (row, yaw) in large.iter_mut().zip([-40.0, 140.0]) {
                 row.push(moment(&mut s, Clip::Idle, 0.0, From::Card(yaw, px)).0);
             }

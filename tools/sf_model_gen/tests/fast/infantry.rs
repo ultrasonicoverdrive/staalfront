@@ -45,7 +45,7 @@ const PINNED: [(&str, usize, u64); 15] = [
     ("veyran_combat_engineer.glb", 632440, 0x1abbb2769d37055e),
     ("veyran_demolition_team.glb", 1019360, 0x71539064541b7e15),
     ("veyran_engineer.glb", 615320, 0xff453fecf4c43bc8),
-    ("veyran_heavy_gun_team.glb", 1098236, 0xaac7c6adc45a8327),
+    ("veyran_heavy_gun_team.glb", 1098400, 0xd7359ca04b3eba9f),
     ("veyran_medic.glb", 579804, 0x3b73deb4c81fe36b),
     ("veyran_rifleman.glb", 597024, 0x46087ed0206e6d2f),
     ("veyran_rocket_trooper.glb", 645784, 0x466bd2d013e16ffa),
@@ -1391,7 +1391,13 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
         // One warning by name: 60 triangles leave no cable drum on an engineer, no warhead in the Veyran tube, no poles on the
         // stretcher of the medic, no arms on the neutral two and no pole charge on the pair: 0.18 to 0.31 m of their size.
         let rules: Vec<&str> = r.findings.iter().map(|f| f.rule).collect();
-        let small = ["engineer", "veyran_rocket", "medic", "demolition", "neutral"];
+        let small = [
+            "engineer",
+            "veyran_rocket",
+            "medic",
+            "demolition",
+            "neutral",
+        ];
         let want = if small.iter().any(|s| name.contains(s)) {
             (Status::Warn, vec!["lod-size"])
         } else {

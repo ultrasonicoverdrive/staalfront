@@ -21,7 +21,7 @@
         (role: "gunboat", faction: Veyran, model: "set_v6/veyran_gunboat.glb", file: "gunboat_veyran", inputs: "2c83273ce641f5aa", pngs: ["de722c7acacdfba0"]),
         (role: "harvester", faction: Meridian, model: "set_v6/meridian_harvester.glb", file: "harvester_meridian", inputs: "8ef22cbeb1b0e433", pngs: ["9b6d8f61ca1dd6ae"]),
         (role: "harvester", faction: Veyran, model: "set_v6/veyran_harvester.glb", file: "harvester_veyran", inputs: "7e2baf0ae5594b35", pngs: ["5673f75814b10130"]),
-        (role: "heavy_gun_team", faction: Veyran, model: "set_v6/veyran_heavy_gun_team.glb", file: "heavy_gun_team_veyran", inputs: "18caa985461d8db5", pngs: ["b0d6656efbcff644"]),
+        (role: "heavy_gun_team", faction: Veyran, model: "set_v6/veyran_heavy_gun_team.glb", file: "heavy_gun_team_veyran", inputs: "9d551d92089200be", pngs: ["f335c4b9593f94c8"]),
         (role: "heavy_tank", faction: Meridian, model: "set_v6/meridian_heavy_tank.glb", file: "heavy_tank_meridian", inputs: "6d0faf3b5e767985", pngs: ["6a0039c3a4ea4409"]),
         (role: "heavy_tank", faction: Veyran, model: "set_v6/veyran_heavy_tank.glb", file: "heavy_tank_veyran", inputs: "ca8ec31c7fb86af3", pngs: ["04a96103ba6e16fe"]),
         (role: "light_tank", faction: Meridian, model: "set_v6/meridian_light_tank.glb", file: "light_tank_meridian", inputs: "329b85d636927b84", pngs: ["9d1e5149838eaf58"]),

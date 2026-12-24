@@ -38,6 +38,8 @@ start zoom. `fast::infantry::every_role_has_an_outline_of_his_own` holds the out
 game's angle, to at least 20 % of their common cells apart. `fast::infantry::nothing_a_role_is_told_by_is_under_two_pixels` holds the things in
 the table to 100 mm, two pixels at the start zoom.
 
+The look of the cards is in `docs/pipeline/hud_pictures.md`: a soldier there stands clear of the sign of his role.
+
 **The emblem** of the medic is two level bars in dark teal on pale cloth, never a cross (`fast::infantry::the_medic_emblem_is_two_bars_and_no_cross`).
 **No side.** The civilian and the technician wear no team paint: `swap` of their role makes the team material of the shared parts cloth
 (`fast::infantry::a_neutral_figure_has_no_team_paint`).
@@ -54,7 +56,7 @@ both (`at`) and how `late` the second is in each clip. The bones of the second c
 ## The gun team
 
 The gun is part of the skin: it is what the gunner "holds". `stands` in his hold says that it is on the ground, so it does not sway with him and
-stays when he falls; his hands stay on the bar behind the shield. A role may have more bones on the bone `rifle` (`gear`): the barrel `Slides`
+stays when he falls; his hands stay on the bar behind the shield, and the fall starts with them there. A role may have more bones on the bone `rifle` (`gear`): the barrel `Slides`
 (`slide` of a pose: 21 cm back once the flash is over, home in the second that follows), the wheels `Rolls` with the walk (`roll` of the hold,
 whole eighths of a turn, for the wheel has eight-fold symmetry, and as much as the ground goes by). `fire` is 1.8 s: the shot, then
 the loader brings the next round from his belly to the breech. No engine code knows any of this. Not there: the team has no wreck (its size is
@@ -104,7 +106,7 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
   the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
   looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 8 at level 1
-  (measured 6.5, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
+  (measured 7.8, the gun team at frame 48; of one man 6.6, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
   52.6 degrees of the game, a single view from 45 degrees has up to 18, a third of it the butt) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
@@ -144,8 +146,8 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   level 2 the checker allows 40 %; the Meridian figure is close under it, so the top of the pack is 76 mm deep, not 80.
 - **Image.** One image of 512 x 512 per figure (256 until WP11.13b-1; the build cards show the man large). Every material has charts of its
   own (`paint.texel`), so a border between two colours is a straight edge at any size, and the skin has twice the texels of the cloth. The team
-  paint has no worn edge: the pale undercoat it let through was what made white specks round the bands. The files are 590 to 652 KB (the riflemen
-  were 445 and 437); a picture with its mips takes 1.33 MiB of video memory instead of 0.33, for the eight men 10.7 MiB.
+  paint has no worn edge: the pale undercoat it let through was what made white specks round the bands. The files are 548 to 650 KB, those of two
+  men about 1.0 and 1.1 MB; a picture with its mips takes 1.33 MiB of video memory, for the fifteen files 20 MiB (computed). Two men share one picture.
 - **Folds, marks and fingers** (`paint.folds`, `paint.marks`, `paint.fingers`, code `v6/infantry/marks.rs`) are gains on the paint, not
   triangles. Folds are few and soft: at an elbow, knee or ankle they run across the limb and fan out from the inside of the bend; under and
   over the belt they hang down. Marks are ellipsoids at a joint: hair, brow, eyes, mouth, the light and shadow of the nose, the straps and buckles of the pack, buttons,
@@ -160,7 +162,16 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   pack and kit. The Meridian cloth lies between three grounds: greener or yellower comes too close to dusty grass, lighter to the tufts on pebbles, redder to
   the cracked earth. So the kit is a drab brown-grey and not the ochre of before: on cracked earth the rifleman keeps 14.97 (12.85 before, limit 12.7), and
   the darkest and the lightest tone keep the limit of 12 on every ground too. In a structure's shadow the four Meridian men are still under 12 on the empty ore
-  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
+  field (`ore0_tile`), 10.2 at the worst as painted (8.9 before), and 9.95 at the worst of the three tones (the dark, the plain and the light man: 10, 18 and 22 of 48 cases in `day`, 13, 20 and 23 in `clear_day`; `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`); on grass none is any more. 
+  WP11.13b-2, five men more in the tests. In the sun and under the occlusion's floor every man with every tone keeps 12; the closest is the medic on water
+  in `overcast`, 12.13. In a structure's shadow the worst is 9.97 (the light Meridian engineer, `day`, `ore0_tile`; the floor is 8.90). The sniper is the fifth
+  Meridian man on empty ore ground (`day` 18 -> 20 cases, `clear_day` 20 -> 25), the combat engineer has 2 of 11.95 on `ore0_photo`, and the medic is under 12
+  on water, 10.05 at the worst, where no soldier goes. Trousers one step warmer, (134, 117, 94), were tried and put back: every Meridian man lost up to 0.4.
+  **The neutral two are not in those tests**; measured once by hand, three tones, all levels, both pitches, 24 grounds. The dark coat of the civilian is under 12 in the
+  sun on one ground he can walk on, the photo bridge of the dev switch (`bridge_photo`) in `overcast`: 11.79, and 11.11 there under the occlusion's floor (11.39 in `day`). On every
+  ground the game draws by default he keeps 12 in the sun and under that floor; in a structure's shadow he has 11.0 on `bridge` in `day` and 9.01 on `bridge_photo`. The teal overall of the
+  technician is under 12 in the sun only on water in `low_dusk` (11.79), where he cannot go; in a structure's shadow he has 9.7 on `rock` (`clear_day`; 9.9 in `neutral`).
+  No face reaches the threshold of the bloom at low dusk (2.2), so keep skin and webbing
   where they are. Measure with `terrain_readability` after every change of the palette.
 - **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
   `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift
