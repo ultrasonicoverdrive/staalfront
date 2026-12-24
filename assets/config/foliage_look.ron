@@ -50,5 +50,8 @@
         // it is drawn at when that is coarser (0 = always the level it is drawn at, up to 3). Level 2 of the trees
         // covers a third of what the tree does seen from the sun, so its shadow would be a third of a shadow.
         shadow_level: 1,
+        // How often a leaf asks the sun shadow map: 9 (as every other surface), 4 (a square that blurs as wide), or
+        // 1 (a hard edge).
+        shadow_taps: 4,
     ),
 )

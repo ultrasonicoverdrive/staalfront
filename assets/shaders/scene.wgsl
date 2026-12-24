@@ -572,6 +572,35 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
 // The cures of WP11.20w-1 (docs/rules/foliage_look.md "What a wood costs"), set by the cutout pipeline from
 // foliage_look.ron. The values here are "no cure".
 override SKIP_UNCOVERED: bool = false;
+override LEAF_SHADOW_TAPS: u32 = 9u;
+
+// `sun_visibility` for a leaf, with the number of taps of the look. Nine is that function itself. Four stand at
+// the corners of a square of 2 x sqrt(2/3) steps, which spreads the shadow's edge as wide as the nine do. The way
+// to the shadow map is the one of `sun_visibility`: keep the two in step.
+fn leaf_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (LEAF_SHADOW_TAPS >= 9u) {
+        return sun_visibility(world, n);
+    }
+    if (globals.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    if (LEAF_SHADOW_TAPS < 4u) {
+        let one = textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv, p.z);
+        return 1.0 - globals.shadow.x * (1.0 - one);
+    }
+    let o = globals.shadow.y * globals.shadow.z * 0.8165;
+    let sum = textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(-o, -o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(o, -o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(-o, o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(o, o), p.z);
+    return 1.0 - globals.shadow.x * (1.0 - sum * 0.25);
+}
 
 // The shared body of the two scene fragment entries: the alpha test is the callers' (`keep` = the
 // texel's coverage reached the cutoff), the colour is the rigid path's with the team mask off (the
@@ -590,7 +619,7 @@ fn cutout_colour(in: CutoutOut, sample: vec4<f32>, front: bool) -> vec4<f32> {
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
+    let lit = ambient + globals.light_color.rgb * (diffuse * leaf_visibility(in.world, n));
     return vec4<f32>(albedo * lit, 1.0);
 }
 

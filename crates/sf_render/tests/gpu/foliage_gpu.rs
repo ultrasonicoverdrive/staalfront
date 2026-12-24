@@ -951,6 +951,36 @@ fn a_coarser_level_casts_the_shadow_and_the_finest_is_still_the_one_you_see() {
     assert!(again.0.pixels == own.0.pixels);
 }
 
+#[test]
+fn fewer_shadow_taps_keep_the_grove_and_reach_the_shader() {
+    let mut r = renderer_of(BIG, BIG);
+    let mut with = |taps: u8| {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        grove(&mut r, 4, 0.8, true)
+    };
+    let (nine, four, one) = (with(9), with(4), with(1));
+    // Four taps: nearly the same leaves, the mean brightness kept; but not the same picture, so the number
+    // arrives. One tap is another picture again.
+    assert!(nine.pixels != four.pixels && four.pixels != one.pixels);
+    let diff = compare(&nine, &four, TOLERANCE.channel).unwrap();
+    println!(
+        "9 against 4 taps: {} of {} pixels differ, max channel {}",
+        diff.differing, diff.total, diff.max_channel
+    );
+    assert!(diff.within(TOLERANCE), "{diff:?}");
+    let mean = |img: &Rgba8| {
+        let mut sum = 0.0;
+        for y in 0..BIG {
+            for x in 0..BIG {
+                sum += rgb(img, x, y).iter().map(|&c| f64::from(c)).sum::<f64>();
+            }
+        }
+        sum / f64::from(3 * BIG * BIG)
+    };
+    let (a, b) = (mean(&nine), mean(&four));
+    assert!((a - b).abs() < 0.5, "mean brightness {a} against {b}");
+}
+
 /// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).
 #[test]
 fn the_pictures() {

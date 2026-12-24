@@ -78,6 +78,8 @@ pub struct Cost {
     pub skip_uncovered: bool,
     /// The finest level of detail a leaf model casts its sun shadow from, `0..=3`; 0 = the level it is drawn at.
     pub shadow_level: u8,
+    /// Lookups in the sun shadow map per lit leaf fragment: 1, 4 or 9.
+    pub shadow_taps: u8,
 }
 
 impl Cost {
@@ -85,6 +87,7 @@ impl Cost {
     pub const NONE: Cost = Cost {
         skip_uncovered: false,
         shadow_level: 0,
+        shadow_taps: 9,
     };
 }
 
@@ -134,6 +137,12 @@ impl FoliageLook {
             return Err(format!(
                 "cost.shadow_level must be 0 to 3, not {}",
                 look.cost.shadow_level
+            ));
+        }
+        if !matches!(look.cost.shadow_taps, 1 | 4 | 9) {
+            return Err(format!(
+                "cost.shadow_taps must be 1, 4 or 9, not {}",
+                look.cost.shadow_taps
             ));
         }
         Ok(look)
@@ -187,7 +196,8 @@ mod tests {
             look.cost,
             Cost {
                 skip_uncovered: true,
-                shadow_level: 1
+                shadow_level: 1,
+                shadow_taps: 4
             }
         );
     }
@@ -218,6 +228,13 @@ mod tests {
         assert!(bad("strength_m: 0.14", "strength_m: nan").is_err());
         assert!(bad("skip_uncovered: true", "skip_uncovered: 1").is_err());
         assert!(err(bad("shadow_level: 1", "shadow_level: 4")).contains("shadow_level"));
+        for taps in ["0", "2", "5", "16"] {
+            let text = format!("shadow_taps: {taps}");
+            assert!(
+                err(bad("shadow_taps: 4", &text)).contains("shadow_taps"),
+                "{taps}"
+            );
+        }
         assert!(
             bad(
                 "enabled: true,\n        // Where",
