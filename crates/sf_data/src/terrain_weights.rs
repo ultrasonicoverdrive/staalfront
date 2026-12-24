@@ -510,6 +510,8 @@ struct CompiledPatch {
     warp_m: u32,
     /// The noises that bend the lookup in x and in z; none without a warp.
     warp: Option<(Octaves, Octaves)>,
+    /// The noise is that of the rule before this one (a ring round it): it is not worked out again.
+    same_noise: bool,
 }
 
 impl CompiledPatch {
@@ -523,6 +525,7 @@ impl CompiledPatch {
             noise: Octaves::build(seed, p.salt, 0, size, p.period_m, p.octaves, p.warp_m),
             warp_m: p.warp_m,
             warp: (p.warp_m > 0).then(|| (bend(WARP_OCTAVE_X), bend(WARP_OCTAVE_Z))),
+            same_noise: false,
         }
     }
 
@@ -603,7 +606,15 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
     let compiled_patches: Vec<CompiledPatch> = rules
         .patches
         .iter()
-        .map(|p| CompiledPatch::new(rules.seed, (width, height), p))
+        .enumerate()
+        .map(|(i, p)| CompiledPatch {
+            same_noise: i > 0 && {
+                let q = &rules.patches[i - 1];
+                (q.salt, q.period_m, q.warp_m, q.octaves)
+                    == (p.salt, p.period_m, p.warp_m, p.octaves)
+            },
+            ..CompiledPatch::new(rules.seed, (width, height), p)
+        })
         .collect();
     let fields = rules.fields;
     let field_noise = (fields.shift_permille > 0).then(|| {
@@ -709,8 +720,12 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
                 let (sum, most) = f.sum(i64::from(x) * STEPS_PER_M, i64::from(z) * STEPS_PER_M);
                 (sum as i64 * 2 - most as i64) * i64::from(fields.shift_permille) / most as i64
             });
+            let mut noise = 0;
             for patch in &compiled_patches {
-                let n = patch.permille(x, z).saturating_add_signed(shift);
+                if !patch.same_noise {
+                    noise = patch.permille(x, z);
+                }
+                let n = noise.saturating_add_signed(shift);
                 let w = ramp(n, patch.from, patch.to, patch.max);
                 match patch.layer {
                     Layer::GrassDry => raw_dry = raw_dry.max(w),

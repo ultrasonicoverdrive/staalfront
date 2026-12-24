@@ -329,10 +329,9 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 | `assets/maps/m1` | `0x551ca5ee127e702f` | `[624, 228, 104, 41, 0]` | `[781, 126, 54, 37, 0]` |
 | `assets/maps/m2` | `0x35de28a5570c435a` | `[590, 219, 102, 86, 0]` | `[738, 123, 55, 82, 0]` |
 
-TIMING_LINE
-Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **180.40 ms** (down from 514.80 ms
-before WP11.11j1's `[bool; 256]` active-band-id skip; same FNV `0xca5f3b22b690ec31` and shares
-`[797, 114, 43, 24, 19]`).
+Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **687 ms** once per map load with the broken ground of WP11.18c1 (FNV
+`0x96da891057d792ef`, shares `[671, 195, 87, 26, 19]`), 1038 ms before two layers on one noise shared its lookup; WP11.11j1 measured
+180 ms with the three even patches, in another session. `m1` is a seventh of that area.
 
 ### Validation ranges (`crates/sf_data/src/terrain_weights.rs`)
 
@@ -417,7 +416,8 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   13 B dummies when off.
 * **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
-  FARMEAN
+  minimap and ore-level colours (`splat_far_mean_of_grass_areas_stays_within_bounds`), since WP11.18c1: `m1` `(87.1, 91.9, 36.3)`
+  (13.6 RGB from the grass, 8.4 before), `m2` `(87.0, 91.6, 36.5)` (13.6), `gen64_seed1` `(88.3, 91.3, 38.4)` (15.4).
 
 ### Broken ground: what is held, what is not (WP11.18c1)
 
@@ -425,12 +425,15 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   2.18 of 255; on green grass alone the fields give 0.78 against 0.34 without them (`no_stretch_of_grass_is_even`).
 * **No round blob.** Outline squared over area is 3.2 to 6.0 times that of a disc, 2.26 for mud (`a_patch_is_not_round`; the
   plan asked 2.5 for all).
-* **Shimmer** at zoom 0.3 and 0.6 is 1.15 and 1.18 times that of the even ground (the plan asked 1.1). Most of it is the ground
-  that lies there: cracked earth alone shimmers 1.36 times as much as green grass. On the same weights the new look is SHIMLOOK times
+* **Shimmer** at zoom 0.3 and 0.6 is 1.16 and 1.19 times that of the even ground (the plan asked 1.1). Most of it is the ground
+  that lies there: cracked earth alone shimmers 1.36 times as much as green grass. On the same weights the new look is 1.07 and 1.14 times
   the old one; held to 1.15, and the whole to 1.25 (`broken_ground_shimmers_hardly_more_than_even_ground`).
 * **Types apart.** In every shipped light the nearest two 16 m windows of open ground, road, rock, water and ore are at least
   20.8 dE apart (held to 15), and a window of road, rock, water or ore is at most 2.7 dE from the mean of its type (held to 6). **Open ground
   is not within 6**: its patches move a window by 12 to 16.7 dE, held to 18 (`the_terrain_types_tell_each_other_apart`).
+* **Cost** (`gpu::ground_cost`, GTX 1650, 1920 x 1080, 4 samples, a screen of grass on `m1` without tufts, light `day`, lowest of three alternating
+  runs of seven rounds with another build on the processor): scene pass 1.51 to 1.91 ms at zoom 0.12 and 1.47 to 1.87 at 0.30, so
+  **+0.4 ms**, where the plan guessed 0.10. Switched off one at a time at 0.30: the fields 0.13, the fray 0.12, the rest is pixels with more layers.
 * **The far mean stops more brown.** The mean of the generated map is just over 40 RGB from the minimap colour of empty ore; a larger
   share of earth goes under it.
 * **Empty ore** has redder dust: `dust_tint` (1.24, 0.90, 0.73), `dust_amount` 0.45. In a structure's shadow 60 body cases and one close share
