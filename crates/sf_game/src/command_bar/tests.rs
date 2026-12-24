@@ -11,6 +11,14 @@ fn bar(world: &SimSnapshot, sel: &Selection, kinds: usize) -> Option<CommandBar>
     build(world, sel, kinds, None, &Bindings::builtin())
 }
 
+/// The scene with the rules under which a barracks is a factory.
+fn with_factories() -> Scene {
+    use crate::playfield::{with_buildings, with_production};
+    let Scene { world, defs } = Scene::new();
+    let world = with_production(with_buildings(world, &defs), &defs);
+    Scene { world, defs }
+}
+
 fn live(bar: &CommandBar) -> Vec<CommandButton> {
     let on = bar.items.iter().filter(|i| i.live);
     on.map(|i| i.what).collect()
@@ -46,7 +54,7 @@ fn the_buttons_are_those_the_selection_can_use() {
 /// Units selected with a factory keep their buttons: a right click orders them as well as the factory.
 #[test]
 fn units_selected_with_a_factory_have_their_buttons() {
-    let mut s = Scene::new();
+    let mut s = with_factories();
     let tank = s.unit("light_tank", MERIDIAN, 10, 10);
     let barracks = s.structure("barracks", MERIDIAN, 5, 20);
     let snap = s.snap();
@@ -137,7 +145,7 @@ fn every_order_has_a_button_or_a_reason_for_none() {
 #[test]
 fn the_buttons_of_a_factory_follow_its_queue_and_its_menu() {
     use CommandButton as B;
-    let mut s = Scene::new();
+    let mut s = with_factories();
     s.structure("power_plant", MERIDIAN, 5, 30);
     let barracks = s.structure("barracks", MERIDIAN, 5, 20);
     let sel = s.click(barracks);
@@ -228,6 +236,8 @@ fn an_aimed_click_is_the_order_of_its_key_or_nothing() {
         [
             &(Aim::Attack, 0, "attack move"),
             &(Aim::Attack, 1, "attack"),
+            // The only one selected is ground to its own order (`cursor.md`).
+            &(Aim::Attack, 3, "attack move"),
             &(Aim::Guard, 2, "guard"),
         ]
     );

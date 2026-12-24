@@ -16,8 +16,6 @@ use sf_data::production_look::ProductionLook;
 use sf_sim::Kind;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 
-use sf_data::hud_look::Commands as Sizes;
-
 use crate::command_bar::CommandBar;
 use crate::command_view::{self, Grid};
 use crate::hud_material::{
@@ -113,7 +111,8 @@ fn plate(ui: &mut Ui, area: Rect, width: f32, d: &Draw) -> Rect {
 ///
 /// Over a factory's command buttons there is one place for both: the unit on offer stands beside the status,
 /// and that a rally point is set is said by its button.
-fn one_lines(one: &One, d: &Draw, buttons: bool) -> [Vec<Line>; 2] {
+/// The narrowest plate with buttons leaves the foot out (`Ask::foot`).
+fn one_lines(one: &One, d: &Draw, ask: Ask) -> [Vec<Line>; 2] {
     let mut head = Vec::new();
     let mut say = |text: &String, tone| head.push(Line::new(Part::Status, text.clone(), tone));
     if let Some(tag) = &one.tag {
@@ -131,7 +130,10 @@ fn one_lines(one: &One, d: &Draw, buttons: bool) -> [Vec<Line>; 2] {
     }
     head.extend(one.queue.iter().map(|q| q.status.clone()));
     let foot = d.lines.iter().filter(|l| l.part == Part::Foot);
-    if buttons && !units_at_factory(one, d) {
+    if !ask.foot {
+        return [head, Vec::new()];
+    }
+    if ask.buttons && !units_at_factory(one, d) {
         let rally = &crate::hud_layout::shipped_look().words.factory.rally_set;
         head.extend(foot.filter(|l| l.text != *rally).cloned());
         return [head, Vec::new()];
@@ -217,12 +219,14 @@ struct Ask {
     picture: Option<f32>,
     brief: bool,
     buttons: bool,
+    /// With the unit on offer and the rally point.
+    foot: bool,
 }
 
 /// The plate as `ask` has it; `None` when the parts do not fit.
 fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan> {
     let Ask { picture, brief, .. } = ask;
-    let lines = &one_lines(one, d, ask.buttons);
+    let lines = &one_lines(one, d, ask);
     let s = d.sizes;
     let pad = d.px(s.pad_px);
     let queue = one.queue.as_ref().map_or(0, |q| q.tiles.len());
@@ -242,7 +246,7 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         .filter(|_| ask.buttons && units_at_factory(one, d))
     {
         Some(bar) => {
-            let columns = f32::from(Sizes::COLUMNS);
+            let columns = f32::from(sf_data::hud_look::Commands::COLUMNS);
             let least = columns * (d.px(c.min_width_px) + d.px(c.gap_px));
             let grid = Grid::new(bar, c.group_px, (whole * 0.4).max(least), c, d.scale)?;
             if d.px(s.card_at_px) + grid.height() + pad > d.height.min(area.h) {
@@ -333,7 +337,7 @@ fn queue_shown(one: &One) -> bool {
 }
 
 /// How a single thing's plate is laid out: with the widest picture everything stands beside; then with
-/// the short lines; then without a picture; then all of that again without the command buttons, whose keys work
+/// the short lines; then without a picture; then without the unit on offer; then all of that again without the command buttons, whose keys work
 /// as ever.
 fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<OnePlan> {
     let s = d.sizes;
@@ -355,10 +359,19 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, pictured: bool) -> Option<
                 picture,
                 brief,
                 buttons,
+                foot: true,
             })
     };
     let with = ways(true).filter(|_| d.commands.is_some());
-    with.chain(ways(false))
+    let bare = Ask {
+        picture: None,
+        brief: true,
+        buttons: true,
+        foot: false,
+    };
+    let bare = d.commands.map(|_| bare);
+    with.chain(bare)
+        .chain(ways(false))
         .find_map(|ask| fit_one(ui, one, area, d, ask))
 }
 

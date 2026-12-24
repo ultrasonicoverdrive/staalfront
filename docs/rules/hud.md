@@ -178,7 +178,7 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
 * **Off** is a flat plate with a dark sign in the same place, and the tooltip says why. That a rally point is set is a bright foot under its button.
 * **The tooltip** has the name, how the same is done without the button (with the player's own key) and the reason when it is off. It stands over the plate and covers no button.
 * **Where they stand.** Beside a group's cards and under one unit's words three by two, under a factory's queue four in a row; the unit on offer stands beside the factory's status then. Beside a group the cards get narrower, so
-  that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the buttons go; the keys work as ever.
+  that more kinds have one. What gives way: the picture gets narrower, the rows get short, the picture goes, then the row with the unit on offer, then the buttons; the keys work as ever.
 * **Units with a factory**: the panel is the factory's with its queue, the buttons are the units' and stand right of the queue (`units_selected_with_a_factory_have_their_buttons`†); the factory's keys work.
 * **Only the text readout** (where the panel does not fit): no buttons. The keys work.
 * **Repair, Sell and Loop stay on the rail** alone. Every order has a button or a reason for none (`every_order_has_a_button_or_a_reason_for_none`†).
