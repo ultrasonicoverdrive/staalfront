@@ -1,5 +1,6 @@
 // The skirmish map m4 against the computer opponent (WP15.1b-1, docs/rules/maps.md): the map
-// `assets/maps/m4` (96 x 96 cells, the ridges: a line of rock ridges with three passes between north and south). The human (player 0, Meridian) is in the south with a
+// `assets/maps/m4` (96 x 96 cells, the ridges: a line of rock ridges with three passes between north
+// and south). The human (player 0, Meridian) is in the south with a
 // construction centre on (46, 80) and 4000 credits, the opponent (player 1, Veyran, profile `assets/ai/normal.ron`)
 // in the north on (46, 12); the footprint x 46..49, y 12..15 is the mirror image of x 46..49, y 80..83.
 // No number of any unit, building or profile differs from m1.
