@@ -342,20 +342,17 @@ What is wired (the structures from art set v4, `assets/set_v4`, which replaced s
   defence_tower, light_tank and power_plant) and, since WP11.6b, **every vehicle and vessel role**:
   heavy_tank, siege_artillery and repair_truck of both factions, the Veyran harvester,
   transport_truck and gunboat, the Meridian light_transport and amphibious_transport, the neutral
-  supply_truck and ferry, and the Veyran heavy_gun_team (an infantry role). Model paths only; no
+  supply_truck and ferry, and the Veyran heavy_gun_team (an infantry role, on set v6 since WP11.13b-2). Model paths only; no
   stat changed. The generator has made only the finished look of a structure so far: a build stage
   (`_foundation`, `_scaffolding`) or a damage stage (`_damaged`, `_heavily_damaged`) of a set v5
   structure is taken from the set v4 file of the same name (`sf_game::roster::state_file`) until
   WP11.6c generates them.
-* **Infantry is set v3 (Tijmen's figures, `assets/set_v3`)**, back from set v4 since WP11.6b
-  because the v3 figures (about 1,100 triangles in LOD0) are far better than the v4 ones (about
-  130): sniper, medic,
-  combat_engineer, civilian, technician and demolition_team (one file in `model`). The rifleman (WP11.13a) and
-  the rocket trooper, engineer and scout (WP11.13b-1) of both factions left set v3: they are the painted figures of set v6 (`docs/rules/infantry_v6.md`). The v3 sniper
+* **Infantry is set v6** (`docs/rules/infantry_v6.md`): the painted, moving figures of WP11.13a, b-1 and b-2, all eleven roles. The
+  figures of set v3 (Tijmen's, `assets/set_v3`), in the game from WP11.6b until then, stay in the repository but no unit uses them. The v3 sniper
   has 19.0 % team colour in LOD0 where the checker asks 20 %: a finding, not a load error
   (`sf_asset_check` set v3 test), and the figure stays.
-* **Not on set v5 or v3:** nothing; every vehicle, vessel and infantry role has a real model.
-* **WP11.12b (set v6):** the 16 vehicle and vessel files that set v5 had (the harvester, light tank, heavy tank, siege artillery and repair truck of both factions, the Veyran transport truck, the Meridian light and amphibious transport, the Veyran gunboat, the neutral supply truck and ferry) are now `set_v6/<same name>.glb`: the same geometry painted by the Rust painter (`docs/pipeline/rust_painter.md`). `unit_defs.ron` names them; the files in `set_v5` stay. The heavy gun team, the wrecks and every structure stay on set v5.
+* **Without a model:** nothing; every vehicle, vessel and infantry role has a real model.
+* **WP11.12b (set v6):** the 16 vehicle and vessel files that set v5 had (the harvester, light tank, heavy tank, siege artillery and repair truck of both factions, the Veyran transport truck, the Meridian light and amphibious transport, the Veyran gunboat, the neutral supply truck and ferry) are now `set_v6/<same name>.glb`: the same geometry painted by the Rust painter (`docs/pipeline/rust_painter.md`). `unit_defs.ron` names them; the files in `set_v5` stay. The wrecks and every structure stay on set v5 (the heavy gun team left it in WP11.13b-2).
 
 The file names of v4 are `<faction>_<role>.glb`, so a role of both factions has two. The
 damage and construction states of a structure (`_damaged`, `_heavily_damaged`, `_foundation`,

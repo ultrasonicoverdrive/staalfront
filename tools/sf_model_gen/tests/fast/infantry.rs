@@ -7,18 +7,26 @@
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
+use sf_asset_check::class::{Class, budget};
 use sf_asset_check::{Checker, Status};
 use sf_model_gen::kit::{Lod, Model, P, TEAM, Tri};
 use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
 use sf_model_gen::v6::infantry::{all, files, loft, model, ring_corners, spread_mask};
 use sf_render::glb::{AxisConvention, load_glb, load_glb_file};
 
-const STEMS: [&str; 8] = [
+const STEMS: [&str; 15] = [
     "meridian_engineer",
     "meridian_rifleman",
     "meridian_rocket_trooper",
     "meridian_scout",
+    "meridian_sniper",
+    "neutral_civilian",
+    "neutral_technician",
+    "veyran_combat_engineer",
+    "veyran_demolition_team",
     "veyran_engineer",
+    "veyran_heavy_gun_team",
+    "veyran_medic",
     "veyran_rifleman",
     "veyran_rocket_trooper",
     "veyran_scout",
@@ -26,15 +34,22 @@ const STEMS: [&str; 8] = [
 
 /// The files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
-const PINNED: [(&str, usize, u64); 8] = [
-    ("meridian_engineer.glb", 638752, 0x9633856e00b1f95b),
-    ("meridian_rifleman.glb", 615488, 0xa1043ee25e651bf4),
-    ("meridian_rocket_trooper.glb", 652184, 0xb6da534db0f61fab),
-    ("meridian_scout.glb", 602184, 0xae3a1dc97d368384),
-    ("veyran_engineer.glb", 620568, 0x771a7dfd3ce97816),
-    ("veyran_rifleman.glb", 599300, 0xef97d3c55fc44b3e),
-    ("veyran_rocket_trooper.glb", 643024, 0x044d0f633a498322),
-    ("veyran_scout.glb", 590472, 0x1e435be16bb8015b),
+const PINNED: [(&str, usize, u64); 15] = [
+    ("meridian_engineer.glb", 634524, 0xc77016973f7e0acc),
+    ("meridian_rifleman.glb", 621176, 0x4ec0aeaee857b3d9),
+    ("meridian_rocket_trooper.glb", 650340, 0xe6f09b6c0d45d114),
+    ("meridian_scout.glb", 602088, 0x90b742d0596e61ed),
+    ("meridian_sniper.glb", 619660, 0x0e45897284d81b4c),
+    ("neutral_civilian.glb", 547776, 0x49a2771a80455dea),
+    ("neutral_technician.glb", 550496, 0x23b5b95a550259f9),
+    ("veyran_combat_engineer.glb", 632440, 0x1abbb2769d37055e),
+    ("veyran_demolition_team.glb", 1019360, 0x71539064541b7e15),
+    ("veyran_engineer.glb", 615320, 0xff453fecf4c43bc8),
+    ("veyran_heavy_gun_team.glb", 1098400, 0xd7359ca04b3eba9f),
+    ("veyran_medic.glb", 579804, 0x3b73deb4c81fe36b),
+    ("veyran_rifleman.glb", 597024, 0x46087ed0206e6d2f),
+    ("veyran_rocket_trooper.glb", 645784, 0x466bd2d013e16ffa),
+    ("veyran_scout.glb", 590976, 0xd49818730c740658),
 ];
 
 /// One run of the generator, shared by the tests of this file and of `infantry_rig`.
@@ -67,13 +82,37 @@ pub(crate) fn men() -> Vec<(Figure, Config)> {
     out
 }
 
-/// The part a man holds, by his role.
+/// Every man of every file, in that order: a file of two gives two, the second under the name of his own role. What must
+/// hold for a man is asked of all of these.
+pub(crate) fn everyone() -> Vec<(Figure, Config)> {
+    let c = Config::shipped();
+    let mut out = Vec::new();
+    for (f, _) in men() {
+        let crew = c.crew(&f).expect("checked");
+        let mate = f.mate.as_ref().map(|m| Figure {
+            stem: format!("{} ({})", f.stem, m.role),
+            role: m.role.clone(),
+            ..f.clone()
+        });
+        out.extend(std::iter::once(f).chain(mate).zip(crew));
+    }
+    out
+}
+
+/// The part a man holds, by his role; of a medic, whose hands are empty, what tells him.
 fn held(f: &Figure) -> &'static str {
     match f.role.as_str() {
         "rifleman" => "rifle",
         "rocket_trooper" => "tube",
         "engineer" => "case",
         "scout" => "pistol",
+        "sniper" => "long_rifle",
+        "medic" => "aid_pack",
+        "combat_engineer" => "carbine",
+        "demolition_team" => "charge",
+        "heavy_gun_team" => "gun_barrel",
+        "civilian" => "suitcase",
+        "technician" => "toolbox",
         other => panic!("what does a {other} hold?"),
     }
 }
@@ -148,12 +187,14 @@ fn seen_team_share(m: &Model, lod: usize) -> f64 {
 }
 
 /// The top of each man, mm (the tube of a rocket trooper and the drum of an engineer count too).
-const HEIGHTS: [i32; 8] = [1795, 1795, 1795, 1772, 1792, 1792, 1792, 1761];
+const HEIGHTS: [i32; 15] = [
+    1795, 1795, 1795, 1772, 1768, 1754, 1783, 1792, 1792, 1792, 1792, 1792, 1792, 1792, 1761,
+];
 
 #[test]
 fn the_rifleman_has_these_measures() {
     let c = Config::shipped();
-    // The muzzle is a joint by name, not a second copy of its numbers; an engineer has none.
+    // The muzzle is a joint by name, not a second copy of its numbers; an engineer, a medic and a civilian have none.
     let muzzles: Vec<(Option<String>, Option<P>)> = men()
         .into_iter()
         .map(|(_, c)| (c.muzzle.clone(), c.muzzle_at()))
@@ -166,6 +207,15 @@ fn the_rifleman_has_these_measures() {
             at("tip", [980, 1165, 45]),
             at("tube_front", [690, 1505, 250]),
             at("tip", [850, 1372, 92]),
+            at("tip", [1290, 1150, 24]),
+            (None, None),
+            (None, None),
+            at("tip", [730, 1196, 76]),
+            // The front of the charge in the hands of the first of the pair, and the mouth of the gun: 0.88 m before the
+            // middle of the file, where the man himself stands behind it.
+            at("tip", [800, 1040, -400]),
+            (None, None),
+            at("tip", [882, 720, 0]),
             (None, None),
             at("tip", [980, 1165, 45]),
             // At the tip of the warhead, which stands 268 mm out of the tube.
@@ -236,7 +286,7 @@ fn seen_along(ring: &[P], axis: [f64; 3]) -> Vec<[f64; 3]> {
 #[test]
 fn no_limb_is_thinner_than_two_pixels_at_play_distance() {
     let mut least = f64::MAX;
-    for (f, c) in men() {
+    for (f, c) in everyone() {
         for name in ["arm_l", "arm_r", "leg_l", "leg_r"] {
             let p = c.parts.iter().find(|p| p.name == name).unwrap();
             let rings = ring_corners(&c, p, Lod(1));
@@ -303,7 +353,7 @@ fn a_ring_of_four_corners_has_the_size_it_claims() {
 fn no_triangle_of_any_part_faces_inward() {
     let mut bad = Vec::new();
     let mut walked = 0;
-    let men = men();
+    let men = everyone();
     let worn = men
         .iter()
         .flat_map(|(f, c)| c.parts.iter().map(move |p| (f, c, p)));
@@ -331,15 +381,22 @@ fn no_triangle_of_any_part_faces_inward() {
 
 /// The triangles of every man per level, pinned: a part that gains or loses a cap or a ring shows here by number.
 /// Level 1 is over the 250 of before WP11.13a because every end the camera can see into is closed there too.
-const TRIANGLES: [[usize; 3]; 8] = [
+const TRIANGLES: [[usize; 3]; 15] = [
     [1439, 292, 59],
     [1307, 274, 58],
     [1483, 309, 59],
-    [1259, 305, 60],
+    [1259, 307, 60],
+    [1343, 310, 57],
+    [1195, 266, 52],
+    [1155, 275, 52],
+    [1429, 316, 58],
+    [2562, 582, 115],
     [1409, 298, 59],
+    [2946, 638, 116],
+    [1301, 318, 59],
     [1277, 272, 58],
     [1493, 318, 59],
-    [1249, 292, 60],
+    [1249, 294, 60],
 ];
 
 #[test]
@@ -347,10 +404,16 @@ fn every_level_is_inside_the_infantry_budget() {
     let counts = models().iter().map(Model::triangles).collect::<Vec<_>>();
     println!("triangles {counts:?}");
     for (m, t) in models().iter().zip(&counts) {
-        // `sf_asset_check::class::budget`, as literals.
+        // The checker's own number: it takes a file for two figures by its `_2` nodes, so the gun team is one too.
+        let two = matches!(
+            m.stem.as_str(),
+            "veyran_demolition_team" | "veyran_heavy_gun_team"
+        );
+        assert_eq!(m.lods[0].find("head_2").is_some(), two, "{}", m.stem);
+        let most = budget(Class::Infantry, two);
         assert!(
-            t[0] <= 1500 && t[1] <= 320 && t[2] <= 60,
-            "{}: {t:?}",
+            t.iter().zip(most).all(|(t, most)| *t <= most as usize),
+            "{}: {t:?} of {most:?}",
             m.stem
         );
     }
@@ -414,17 +477,16 @@ pub(crate) fn nearest(
 /// the jacket; none at levels 0 and 2), the Veyran neck skirt, a sheet with one skin, up to 13 at level 0 and 11 at level
 /// 1, the lower rim of the Meridian helmet behind the jaw up to 13 at level 0, the crown of the head in the scout's hat up
 /// to 21 at level 1, and the right shoulder of the man who holds up a tube, 9 at level 1. The muzzle of the rifle, open at
-/// level 2 before WP11.13b-1, is closed: the pack has three sides there, the flat one to the back. The pistol
-/// is open at level 2 (29): the two triangles are in the scout's satchel, whose lid is his team colour there.
+/// level 2 before WP11.13b-1, is closed: the pack has three sides there, the flat one to the back. So is
+/// the pistol since WP11.13b-2: the satchel has three sides there.
 /// The hip tops are open on purpose: lids there are hidden but for these cells, and the readability test, which does not
 /// know what hides what, would count them as body (12.34 instead of 12.85 on cracked earth).
-const OPEN_BY_NAME: [(&str, u8, usize); 8] = [
+const OPEN_BY_NAME: [(&str, u8, usize); 7] = [
     ("leg_l", 1, 30),
     ("leg_r", 1, 30),
     ("helmet_m", 0, 16),
     ("head", 1, 24),
     ("arm_r", 1, 11),
-    ("pistol", 2, 32),
     ("skirt_v", 0, 16),
     ("skirt_v", 1, 14),
 ];
@@ -437,7 +499,7 @@ const OPEN_BY_NAME: [(&str, u8, usize); 8] = [
 #[test]
 fn no_open_end_shows_to_the_game_camera() {
     let mut bad = Vec::new();
-    for (f, c) in men() {
+    for (f, c) in everyone() {
         for lod in 0..3u8 {
             let parts = c
                 .parts
@@ -530,22 +592,28 @@ fn a_far_cap_has_the_material_of_the_end_ring() {
     }
 }
 
-/// Everything that rides on the bone `rifle` alone, at a level: the weapon with all that sticks out of it.
+/// Everything that rides on the bone `rifle` or on the gear that hangs on it, at a level: the weapon with all that sticks
+/// out of it.
 fn weapon(c: &Config, lod: u8) -> Vec<Tri> {
-    let on_it = |p: &&sf_model_gen::v6::infantry::config::Part| p.bones == ["rifle"];
+    let on_it = |p: &&sf_model_gen::v6::infantry::config::Part| {
+        let of = |b: &String| b == "rifle" || c.gear.iter().any(|g| g.name == *b);
+        p.bones.iter().all(of)
+    };
     let parts = c.parts.iter().filter(on_it);
     parts.flat_map(|p| loft(c, p, Lod(lod)).tris).collect()
 }
 
-/// Every armed man has a `muzzle` where his weapon ends, whatever part of it ends there, at every level; an engineer has
-/// none. The Veyran warhead loses its last ring at level 1 and is gone at level 2, where the man is under 12 pixels: there
-/// the anchor stands that far before what is drawn, never inside it.
+/// Every armed man has a `muzzle` where his weapon ends, whatever part of it ends there, at every level; an engineer, a
+/// medic, a civilian and a technician have none. The Veyran warhead loses its last ring at level 1 and is gone at level 2,
+/// where the man is under 12 pixels: there the anchor stands that far before what is drawn, never inside it. So it is with
+/// the fuse of the charge at level 2.
 #[test]
 fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
     for (m, (f, c)) in models().iter().zip(men()) {
         for (lod, root) in m.lods.iter().enumerate() {
             let Some(anchor) = root.find("muzzle") else {
-                assert_eq!(f.role, "engineer", "{}: no muzzle", m.stem);
+                let unarmed = ["engineer", "medic", "civilian", "technician"];
+                assert!(unarmed.contains(&f.role.as_str()), "{}: no muzzle", m.stem);
                 continue;
             };
             let at = anchor.at;
@@ -555,6 +623,7 @@ fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
             let ahead = match (m.stem.as_str(), lod) {
                 ("veyran_rocket_trooper", 1) => 28,
                 ("veyran_rocket_trooper", 2) => 268,
+                ("veyran_demolition_team", 2) => 20,
                 _ => 0,
             };
             assert!(
@@ -562,8 +631,14 @@ fn the_muzzle_is_at_the_barrel_tip_at_every_level() {
                 "{} L{lod}: {at:?}, the weapon ends at {tip}",
                 m.stem
             );
-            // The front end of the barrel lies round it: a tube is wider than a rifle.
-            let wide = if f.role == "rocket_trooper" { 90 } else { 40 };
+            // The front end of the barrel lies round it: a tube is wider than a rifle, and right behind the fuse is the
+            // whole front of the charge.
+            let wide = match f.role.as_str() {
+                "rocket_trooper" => 90,
+                "heavy_gun_team" => 75,
+                "demolition_team" => 180,
+                _ => 40,
+            };
             let near: Vec<P> = mesh
                 .iter()
                 .flat_map(|t| t.v)
@@ -588,12 +663,130 @@ fn what_he_holds_is_kept_at_level_two() {
         let far = part_of(&c, held(&f), 2);
         assert!(!far.is_empty(), "{}: empty hands at the far level", f.stem);
         let (near, far) = (bounds(&part_of(&c, held(&f), 0)), bounds(&far));
+        // Along the barrel, or across the back for the pack of the medic: with its three corners it is 41 mm less deep.
+        let i = if f.role == "medic" { 2 } else { 0 };
         assert!(
-            (near.1[0] - far.1[0]).abs() < 20 && (near.0[0] - far.0[0]).abs() < 20,
+            (near.1[i] - far.1[i]).abs() < 20 && (near.0[i] - far.0[i]).abs() < 20,
             "{}: {near:?} {far:?}",
             f.stem
         );
     }
+}
+
+/// What a role is told by shows at the start zoom: at level 1 it is at least 0.10 m, two pixels, in two directions.
+#[test]
+fn nothing_a_role_is_told_by_is_under_two_pixels() {
+    let told: [(&str, &[&str]); 13] = [
+        ("rocket_trooper", &["tube"]),
+        ("engineer", &["drum", "case"]),
+        ("scout", &["satchel"]),
+        ("sniper", &["hood", "mantle", "cape"]),
+        ("medic", &["aid_pack", "aid_lid", "stretcher"]),
+        ("combat_engineer", &["reel", "blade"]),
+        ("demolition_team", &["charge"]),
+        ("demolition_carrier", &["drum", "pole_charge"]),
+        ("heavy_gun_team", &["shield", "wheel_l", "wheel_r"]),
+        ("heavy_gun_loader", &[]),
+        ("civilian", &["coat_l", "coat_r", "flat_cap", "suitcase"]),
+        ("technician", &["hard_hat", "toolbox", "drawings"]),
+        ("rifleman", &[]),
+    ];
+    for (f, c) in everyone() {
+        let (_, parts) = told
+            .iter()
+            .find(|(r, _)| *r == f.role)
+            .unwrap_or_else(|| panic!("what is a {} told by?", f.role));
+        for name in *parts {
+            let (lo, hi) = bounds(&part_of(&c, name, 1));
+            let mut size = [0, 1, 2].map(|k| hi[k] - lo[k]);
+            size.sort_unstable();
+            println!("{} {name}: {size:?}", f.stem);
+            assert!(size[1] >= 100, "{} {name}: {size:?}", f.stem);
+        }
+    }
+}
+
+/// The emblem of the medic is two level bars, on the lid of his pack and on his bag, in mint and not in red, and nothing
+/// else on him has its colour: never a cross. Per part the triangles of the emblem fall into two pieces that touch nowhere,
+/// each much wider than high, side by side.
+#[test]
+fn the_medic_emblem_is_two_bars_and_no_cross() {
+    let (f, c) = men()
+        .into_iter()
+        .find(|(f, _)| f.role == "medic")
+        .expect("a medic");
+    let mark = c.materials.iter().position(|(n, _)| n == "emblem").unwrap() as u8;
+    let [red, green, blue] = f.palette["emblem"];
+    assert!(red < green && red < blue, "{:?}", f.palette["emblem"]);
+    // The direction the bars lie side by side in: along his back on the lid, up on the bag.
+    for (name, side, lods) in [("aid_lid", 0, 2), ("aid_bag", 1, 1)] {
+        for lod in 0..lods {
+            let mut left: Vec<Tri> = part_of(&c, name, lod)
+                .into_iter()
+                .filter(|t| t.mat.0 == mark)
+                .collect();
+            let mut pieces: Vec<Vec<Tri>> = Vec::new();
+            while let Some(t) = left.pop() {
+                let mut piece = vec![t];
+                loop {
+                    let corners: Vec<P> = piece.iter().flat_map(|t| t.v).collect();
+                    let (on, off): (Vec<Tri>, Vec<Tri>) = left
+                        .into_iter()
+                        .partition(|t| t.v.iter().any(|v| corners.contains(v)));
+                    left = off;
+                    if on.is_empty() {
+                        break;
+                    }
+                    piece.extend(on);
+                }
+                pieces.push(piece);
+            }
+            assert_eq!(pieces.len(), 2, "{name} L{lod}: two bars");
+            let mut boxes: Vec<(P, P)> = pieces.iter().map(|p| bounds(p)).collect();
+            boxes.sort_by_key(|b| b.0[side]);
+            let long = |b: &(P, P)| b.1[2] - b.0[2];
+            for b in &boxes {
+                let high = b.1[side] - b.0[side];
+                assert!(long(b) > 3 * high, "{name} L{lod}: {b:?} is no bar");
+            }
+            assert!((long(&boxes[0]) - long(&boxes[1])).abs() < 10, "{boxes:?}");
+            assert!(boxes[0].1[side] + 20 < boxes[1].0[side], "{boxes:?}");
+        }
+    }
+    for p in &c.parts {
+        let on = (0..3u8).any(|l| loft(&c, p, Lod(l)).tris.iter().any(|t| t.mat.0 == mark));
+        assert_eq!(
+            on,
+            ["aid_lid", "aid_bag"].contains(&p.name.as_str()),
+            "{}",
+            p.name
+        );
+    }
+}
+
+/// A civilian and a technician belong to nobody: no triangle of theirs is team paint, and the mask of the written image is
+/// empty.
+#[test]
+fn a_neutral_figure_has_no_team_paint() {
+    let mut seen = 0;
+    for ((name, bytes), m) in MADE.iter().zip(models()) {
+        let team = m.materials.iter().position(|x| x.name == TEAM).unwrap() as u8;
+        let worn = m
+            .lods
+            .iter()
+            .any(|l| l.world_tris().iter().any(|t| t.mat.0 == team));
+        let loaded = load_glb(bytes, &AxisConvention::ENGINE).expect("loads");
+        let image = loaded.levels[0]
+            .parts
+            .iter()
+            .find_map(|p| p.mesh.texture.clone())
+            .expect("an image");
+        let masked = image.rgba().chunks_exact(4).any(|p| p[3] != 255);
+        let neutral = name.starts_with("neutral_");
+        assert_eq!((worn, masked), (!neutral, !neutral), "{name}");
+        seen += usize::from(neutral);
+    }
+    assert_eq!(seen, 2);
 }
 
 /// The helmet band, the shoulder patches and the pack flap: 7 to 12 % of what the camera sees at the two levels shown
@@ -605,6 +798,10 @@ fn the_team_mask_shows_from_above() {
     let strength = f64::from(Config::shipped().paint.team.strength) / 1000.0;
     let mut bad = Vec::new();
     for m in models() {
+        // No side, no paint: `a_neutral_figure_has_no_team_paint`.
+        if m.stem.starts_with("neutral_") {
+            continue;
+        }
         for lod in 0..3 {
             let share = seen_team_share(&m, lod) * strength;
             println!("{} L{lod}: {share:.1} per mille", m.stem);
@@ -729,15 +926,20 @@ fn every_role_has_an_outline_of_his_own() {
 /// names carry the mark, never his face, boots, weapon or team colour.
 #[test]
 fn the_tone_marks_cloth_and_pack_and_nothing_else() {
+    let everyone = Config::shipped();
     for ((name, bytes), (f, c)) in MADE.iter().zip(men()) {
+        let crew = everyone.crew(&f).expect("checked");
         let toned = |t: &Tri| c.paint.toned.contains(&c.materials[usize::from(t.mat.0)].0);
         let m = load_glb(bytes, &AxisConvention::ENGINE).expect("loads");
         let (mut marked, mut plain) = (0, 0);
         for lod in 0..3u8 {
             // Whether a toned and an untoned material touch each place.
             let mut at = std::collections::BTreeMap::<P, (bool, bool)>::new();
-            for p in &c.parts {
-                for t in loft(&c, p, Lod(lod)).tris {
+            let worn = crew
+                .iter()
+                .flat_map(|c| c.parts.iter().map(move |p| (c, p)));
+            for (c, p) in worn {
+                for t in loft(c, p, Lod(lod)).tris {
                     for v in t.v {
                         let e = at.entry(v).or_default();
                         e.0 |= toned(&t);
@@ -818,6 +1020,37 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "figures.meridian_engineer.muzzle: the role `engineer` has no weapon",
         ),
         ("\"tip\": (980,", "\"tip\": (9800,", "joints.tip"),
+        // Another material, more bones, a second man (WP11.13b-2).
+        (
+            "swap: { \"team\": \"cloth\" }",
+            "swap: { \"team\": \"silk\" }",
+            "roles.civilian.swap: no material `silk`",
+        ),
+        (
+            "(name: \"wheels\", at: \"axle\"",
+            "(name: \"barrel\", at: \"axle\"",
+            "roles.heavy_gun_team.gear: the bone `barrel` twice",
+        ),
+        (
+            "(name: \"wheels\", at: \"axle\"",
+            "(name: \"wheels\", at: \"hub\"",
+            "roles.heavy_gun_team.gear.wheels.at: no joint `hub`",
+        ),
+        (
+            "at: (330, 0, -400)",
+            "at: (330, 10, -400)",
+            "figures.veyran_demolition_team.at: [330, 10, -400] must be on the ground",
+        ),
+        (
+            "at: (-330, 0, 400)",
+            "at: (-1330, 0, 400)",
+            "figures.veyran_demolition_team.mate.at: [-1330, 0, 400] must be on the ground and within 1 m",
+        ),
+        (
+            "late: (1300, 100, 100, 300)",
+            "late: (1300, 150, 100, 300)",
+            "figures.veyran_demolition_team.mate.late: 150",
+        ),
         // The part.
         ("boxy: 350", "boxy: 1350", "parts.boot_l.boxy: 1350"),
         (
@@ -979,6 +1212,18 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ),
         ("ground: 880", "ground: 1880", "paint.low.ground = 1880"),
         ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
+        // Cloth that hangs (WP11.13b-2).
+        ("pleats: 110", "pleats: 1100", "parts.cape.pleats: 1100"),
+        (
+            "ragged_mm: 55",
+            "ragged_mm: 550",
+            "parts.cape.ragged_mm: 550",
+        ),
+        (
+            "sides: (12, 4, 0), up: (1, 0, 0), boxy: 300",
+            "sides: (11, 4, 0), up: (1, 0, 0), boxy: 300",
+            "parts.cape.pleats: every other corner",
+        ),
         // The roles, the folds, the fingers, the texels and the tone (WP11.13b).
         (
             "kit: \"veyran\"",
@@ -1068,7 +1313,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("soft: 800", "soft: 1000", "paint.marks[0].soft = 1000"),
     ];
     // The number of cases the documents state: these rows and the three written out below.
-    assert_eq!(rows.len() + 3, 75);
+    assert_eq!(rows.len() + 3, 84);
     for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);
@@ -1098,8 +1343,8 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
     let from = "(\"wood\", \"wood\"),";
     assert!(INFANTRY_RON.contains(from));
     let e = Config::parse(&INFANTRY_RON.replacen(from, &format!("{from} {many}"), 1))
-        .expect_err("270 materials");
-    assert!(e.contains("materials: 270, at most 255"), "{e}");
+        .expect_err("271 materials");
+    assert!(e.contains("materials: 271, at most 255"), "{e}");
 }
 
 /// The mask goes out into empty texels only, one texel a step.
@@ -1134,6 +1379,7 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
     let made = &*MADE;
     assert_eq!(made.len(), STEMS.len());
     let checker = Checker::embedded();
+    let mut wrong: Vec<String> = Vec::new();
     for (((name, bytes), stem), (_, own)) in made.iter().zip(STEMS).zip(men()) {
         assert_eq!(*name, format!("{stem}.glb"));
         let path = assets().join("set_v6").join(name);
@@ -1142,16 +1388,25 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
             "{name} is out of date: run `cargo run -p sf_model_gen -- --set v6 --only infantry`"
         );
         let r = checker.check_bytes(name, bytes);
-        // One warning by name: the far level of an engineer has no cable drum and that of a scout no arms, and the
-        // Veyran tube no warhead (60 triangles): 0.18 to 0.27 m of their size.
+        // One warning by name: 60 triangles leave no cable drum on an engineer, no warhead in the Veyran tube, no poles on the
+        // stretcher of the medic, no arms on the neutral two and no pole charge on the pair: 0.18 to 0.31 m of their size.
         let rules: Vec<&str> = r.findings.iter().map(|f| f.rule).collect();
-        let small = ["engineer", "scout", "veyran_rocket"];
+        let small = [
+            "engineer",
+            "veyran_rocket",
+            "medic",
+            "demolition",
+            "neutral",
+        ];
         let want = if small.iter().any(|s| name.contains(s)) {
             (Status::Warn, vec!["lod-size"])
         } else {
             (Status::Pass, vec![])
         };
-        assert_eq!((r.status(), rules), want, "{name}: {:#?}", r.findings);
+        println!("{name}: {:?} {rules:?}", r.status());
+        if (r.status(), rules) != want {
+            wrong.push(format!("{name}: {:?} {:#?}", r.status(), r.findings));
+        }
         // The engine's loader on the written file: three levels, each with one anchor, `muzzle`, at the joint the data
         // names (millimetres there, metres and the same axes here), and none on a man without a weapon.
         let m = load_glb_file(&path, &AxisConvention::ENGINE).expect("loads");
@@ -1176,4 +1431,5 @@ fn the_engine_loads_them_and_the_checker_passes_them() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
