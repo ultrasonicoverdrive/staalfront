@@ -596,15 +596,16 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         control(ui, look, &next_id(), *rect, c, &mut clicked);
     }
     let text_px = ui.text_px();
+    let heading_px = ui.text_size(text_px * f32::from(ui.theme().type_.heading_text_pct) / 100.0);
     for (placed, row) in lay.rows.iter().zip(&model.rows) {
         match row {
             Row::Spacer => {}
             Row::Heading(text) => {
                 // Capitals where they fit, as written where they do not.
                 let upper = text.to_uppercase();
-                let (w, _) = ui.measure_face(heading_face, &upper, text_px, 0.0);
+                let (w, _) = ui.measure_face(heading_face, &upper, heading_px, 0.0);
                 let text = if w <= placed.label.w { &upper } else { text };
-                let (_, th) = ui.measure_face(heading_face, text, text_px, 0.0);
+                let (_, th) = ui.measure_face(heading_face, text, heading_px, 0.0);
                 ui.text_face_at(
                     heading_face,
                     (
@@ -612,7 +613,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                         placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     ),
                     text,
-                    text_px,
+                    heading_px,
                     color(look.row.heading),
                     0.0,
                 );

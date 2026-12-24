@@ -113,6 +113,7 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
         ),
         (6, 8, 8, 12)
     );
+    assert_eq!(ty.heading_text_pct, 125);
     assert_eq!(
         (ty.title_face, ty.heading_face, ty.compact_label_face),
         (

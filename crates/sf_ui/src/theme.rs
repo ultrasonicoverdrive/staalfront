@@ -103,6 +103,8 @@ pub struct TypeRules {
     pub label_upper: bool,
     pub label_tracking_pct: u8,
     pub heading_tracking_pct: u8,
+    /// A heading row of a menu (the condensed face looks small at the body's size): this many percent of the body's size.
+    pub heading_text_pct: u16,
     pub label_pad_px: u16,
     /// The floor of every text size, physical pixels.
     pub min_text_px: u16,
@@ -195,6 +197,9 @@ impl Theme {
                 "type_.min_text_px {} not in 12..=24 (12 px is the text floor)",
                 t.min_text_px
             ));
+        }
+        if !(100..=150).contains(&t.heading_text_pct) {
+            out.push("type_.heading_text_pct must be 100 to 150".into());
         }
         if t.label_tracking_pct > 30 || t.heading_tracking_pct > 30 {
             out.push("type_: tracking up to 30 percent of the em".into());

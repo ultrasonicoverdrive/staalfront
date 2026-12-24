@@ -112,6 +112,8 @@
         label_upper: true,
         label_tracking_pct: 6,
         heading_tracking_pct: 8,
+        // A heading row in a menu (the condensed face looks small at the body's size): this percent of the body size.
+        heading_text_pct: 125,
         label_pad_px: 8,
         min_text_px: 12,
         // The face of menu titles and of the headings in the settings: `Display` is Barlow
