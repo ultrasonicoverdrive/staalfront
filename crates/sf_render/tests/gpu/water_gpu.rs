@@ -47,6 +47,10 @@ fn river(bridge: bool) -> Map {
             }
         })
         .collect();
+    level_map(ids)
+}
+
+fn level_map(ids: Vec<u8>) -> Map {
     Map::from_parts(
         SIDE,
         SIDE,
@@ -82,13 +86,18 @@ fn renderer() -> Renderer {
         vec![0; (SIDE * SIDE * 4) as usize],
     )));
     r.set_terrain_splat(Some(SPLAT.clone()));
+    look_down(&mut r, 1.0 / PX_PER_M);
+    r
+}
+
+/// Looks at the middle of the map from straight above, a pixel `px_m` metres wide.
+fn look_down(r: &mut Renderer, px_m: f32) {
     let mid = SIDE as f32 / 2.0;
     let eye = Vec3::new(mid, 50.0, mid);
     let view = rh::view::look_at_mat4(eye, Vec3::new(mid, 0.0, mid), Vec3::NEG_Z);
-    let half = SIZE as f32 / PX_PER_M / 2.0;
+    let half = SIZE as f32 * px_m / 2.0;
     let proj = rh::proj::directx::orthographic(-half, half, -half, half, 1.0, 100.0);
     r.set_view_proj(proj * view);
-    r
 }
 
 /// The picture of `map` with this water at this time.
@@ -250,6 +259,51 @@ fn the_same_time_is_the_same_picture_and_a_later_one_is_not() {
         .filter(|(i, ..)| !same(&first, &later, *i))
         .count();
     assert!(moved > 50_000, "{moved} pixels moved in half a second");
+}
+
+/// A sea with an island of four cells across: chunks (8 cells) with a shore and chunks of nothing but water.
+fn sea() -> Map {
+    let ids = (0..CELLS * CELLS)
+        .map(|i| (i % CELLS, i / CELLS))
+        .map(|(x, z)| if x.max(z) < 4 { GRASS } else { WATER });
+    level_map(ids.collect())
+}
+
+/// The bed is not worked out where the water hides it, and nothing in the picture tells: with a bridge, over chunks of nothing
+/// but water, with an edge that shows the bed, close by and where a pixel is metres. A look that hides it only further out, and
+/// a debug view, have all of it.
+#[test]
+fn the_bed_that_is_left_out_is_hidden() {
+    let mut r = renderer();
+    let mut clear = shipped();
+    clear.edge_cover = 0.0;
+    for (name, map) in [
+        ("river", river(false)),
+        ("bridge", river(true)),
+        ("sea", sea()),
+    ] {
+        for px_m in [1.0 / PX_PER_M, 0.5, 0.95, 1.9, 6.0] {
+            look_down(&mut r, px_m);
+            for look in [shipped(), clear.clone()] {
+                let left_out = picture(&mut r, &map, Some(look), 1.0);
+                assert!(r.leaves_out_the_hidden_bed());
+                r.work_out_the_hidden_bed();
+                assert!(!r.leaves_out_the_hidden_bed());
+                let whole = r.render_to_image().unwrap();
+                assert!(left_out == whole, "{name}, {px_m} m a pixel");
+            }
+        }
+    }
+    let mut far = shipped();
+    far.cover_m = 2.5;
+    picture(&mut r, &sea(), Some(far), 1.0);
+    assert!(!r.leaves_out_the_hidden_bed());
+    picture(&mut r, &sea(), Some(shipped()), 1.0);
+    r.set_debug_view(DebugView {
+        lod_tint: true,
+        ..DebugView::default()
+    });
+    assert!(!r.leaves_out_the_hidden_bed());
 }
 
 /// The bed's own foam lies still, so it is not drawn under moving water: the picture is the one of a bed that never had any. The

@@ -595,6 +595,11 @@ pub struct DebugView {
 }
 
 impl DebugView {
+    /// The level tint and the cell grid are drawn on the bed: no moving water lies over it then (WP11.19a).
+    pub(crate) fn shows_the_bed(self) -> bool {
+        self.lod_tint || self.grid_alpha > 0.0
+    }
+
     /// Camera distance in cells up to which the grid is fully visible, and
     /// from which it is gone. They are cells, not metres, so that they follow
     /// the cell size (B12: 40 and 140 when a cell was a metre, now 160 m and
@@ -2967,7 +2972,7 @@ impl Renderer {
             return;
         };
         // The foam that lies still in the picture of the bed makes way for the one that moves.
-        terrain.drop_still_foam(&self.gpu.queue);
+        terrain.lies_under_moving_water(&self.gpu.queue, look.hides_from_m());
         self.water = Some(crate::water_gpu::WaterGpu::new(
             &self.gpu.device,
             &self.gpu.queue,
@@ -3010,6 +3015,18 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_use_rect(&self.gpu.queue, rect, wear, ruts);
         }
+    }
+
+    /// A check for tests: the terrain works out all of its bed, also where moving water hides it, until the next map.
+    pub fn work_out_the_hidden_bed(&mut self) {
+        if let Some(t) = &mut self.terrain {
+            t.work_out_the_hidden_bed(&self.gpu.queue);
+        }
+    }
+
+    /// Whether the terrain leaves its bed out where moving water hides it (WP11.19a).
+    pub fn leaves_out_the_hidden_bed(&self) -> bool {
+        (self.terrain.as_ref()).is_some_and(|t| t.leaves_out_the_hidden_bed())
     }
 
     /// A check for tests: every chunk drawn with the shader that has shores and bridges, or only those with one of them.
@@ -3373,7 +3390,7 @@ impl Renderer {
             }
             // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground. The debug views
             // of the terrain show the bed.
-            let plain = !self.debug_view.lod_tint && self.debug_view.grid_alpha <= 0.0;
+            let plain = !self.debug_view.shows_the_bed();
             if let Some(water) = self
                 .water
                 .as_ref()

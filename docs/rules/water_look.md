@@ -84,9 +84,18 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 
 ## What it costs
 
-Measured on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`): +0.52 to +0.57 ms with the river and its bridge in view, **+0.97 ms when a lake fills the picture**, nothing without
-water in view. Of the lake's part about 0.30 ms is laying a second surface over the bed with its shore line, 0.31 ms the twelve shadow taps the ground takes too, and the rest the waves, the depth, the sky and the glint
-together. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
+Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
+and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`). The chunks with nothing but water are drawn with that code for it.
+
+Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
+
+| View | zoom 0.12 | zoom 0.30 |
+|---|---|---|
+| a lake that fills the picture | +0.96 → +0.16 | +0.97 → +0.38 |
+| the river with its bridge | +0.57 → +0.42 | +0.52 → +0.34 |
+| no water in view | | 0.00 |
+
+On the way of the bench of `sf_demo` it is 0 to +0.33 (`what_the_water_costs_on_the_way_of_the_bench`): its map has a narrow river. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
 
 ## Gaps
 

@@ -43,7 +43,12 @@ impl WaterParams {
         Self {
             deep: linear(look.deep, 1.0 / look.deep_m),
             shallow: linear(look.shallow, look.edge_cover),
-            body: [1.0 / look.cover_m, look.murk, 1.0 / look.murk_m, 1.0 / look.full_sun],
+            body: [
+                1.0 / look.cover_m,
+                look.murk,
+                1.0 / look.murk_m,
+                1.0 / look.full_sun,
+            ],
             waves: [
                 1.0 / look.ripple.tile_m,
                 look.ripple.slope * SLOPE_SPAN,

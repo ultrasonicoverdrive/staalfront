@@ -358,6 +358,11 @@ impl LodPlanner {
         self.waterside = chunks;
     }
 
+    /// The chunks last given to [`LodPlanner::set_waterside`].
+    pub fn waterside(&self) -> &[bool] {
+        &self.waterside
+    }
+
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }

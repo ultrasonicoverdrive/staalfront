@@ -120,6 +120,11 @@ pub struct WaterLook {
 }
 
 impl WaterLook {
+    /// How far from the shore the water hides all of its bed, metres.
+    pub(crate) fn hides_from_m(&self) -> f32 {
+        self.cover_m
+    }
+
     /// Refuses numbers that cannot be drawn, by name.
     pub fn validate(&self) -> Result<(), LookError> {
         let within = |name: &str, v: f32, lo: f32, hi: f32| {
