@@ -7,8 +7,8 @@ use sf_headless::savefile;
 use sf_sim::Tick;
 
 use super::quick_save_tests::{
-    LINE, as_world_format, click, decide, dir, files, game, model_of, open_list, outside, saves_at,
-    settle, words,
+    BARE_LINE, LINE, as_world_format, click, decide, dir, files, game, model_of, open_list,
+    outside, saves_at, settle, words,
 };
 use super::save_tests::{rehash, step_to};
 use super::*;
@@ -583,7 +583,7 @@ fn watching_from_a_loaded_game_plays_the_replay() {
 #[test]
 fn a_world_format_6_save_can_be_watched() {
     let d = dir("watch_v6");
-    let mut r = game(LINE, &d, 0);
+    let mut r = game(BARE_LINE, &d, 0);
     let v7 = saves_at(&mut r, &[100]).remove(0);
     std::fs::write(files(&r).quick_path(), as_world_format(&v7, 6)).unwrap();
     open_list(&mut r);

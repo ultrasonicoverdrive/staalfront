@@ -130,6 +130,8 @@ nearby and each way has a neutral one.
 | 0, Meridian | a construction centre on (12, 68); 4000 credits (a power plant 300, a refinery 1200 and a barracks 400 leave 2100 for the first units). |
 | 1, Veyran (the opponent) | a power plant, a refinery, a barracks, a defence tower, a harvester, four riflemen and a light tank around (62..82, 14..31), and since WP7.7 a **construction centre on (72, 14)** (4 by 4: x 72..75, y 14..17) in the middle of the north of its base, behind the tower and the plant as seen from the human's side, clear of every other object and of ore; no credits. It is the last object of the list, so that the slots of the others (1 to 10) stay as they were and what the human builds comes one slot later. |
 
+The match has the props of the map (woods, farms, hedges, rocks; WP11.14g, `props.md` "Props on the maps"); `m1_duel` has none.
+
 ## The map m2 (WP15.1a)
 
 The second skirmish map, original (no copy of `m1` or of any commercial map). 112 by 112 cells (448 m), flat, one
@@ -146,6 +148,9 @@ cells over the water). Each bridge head is a gap of seven cells between two rock
 into the road, and each bank has loose rock blocks so that no march is a straight line. Each base is on its own
 bank in a far corner and has the bridge on its own side as the short way: A (north-west) is nearer the north
 bridge, B (south-east) the south bridge, and the way to the enemy base goes over either of the two.
+
+**Props.** `m2_ai` has the props of the map, point symmetric like the ground (WP11.14g, `props.md` "Props on the maps"); `m2_duel` has none, so the
+measurements below are of the bare map.
 
 **Point symmetry.** Every feature is drawn through one function that writes the cell and its half turn
 (180 degrees round the centre: cell (x, y) equals (W-1-x, H-1-y)), so the map is symmetric by construction;

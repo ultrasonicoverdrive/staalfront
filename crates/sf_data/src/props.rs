@@ -394,6 +394,21 @@ pub struct PlacedProp {
 pub struct PropsFile {
     /// Every prop.
     pub props: Vec<PlacedProp>,
+    /// The ploughed plots of the map (WP11.14g). For the picture only: the simulation is not told of them.
+    #[serde(default)]
+    pub ploughed: Vec<Ploughed>,
+}
+
+/// A plot of ploughed ground.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ploughed {
+    /// The north-west cell.
+    pub cell: (u32, u32),
+    /// Its cells along x and along y.
+    pub size: (u32, u32),
+    /// The furrows run along x (else along y).
+    pub along_x: bool,
 }
 
 impl PropsFile {
@@ -420,6 +435,14 @@ impl PropsFile {
     /// footprint is on the map, and no two footprints share a cell.
     pub fn check(&self, defs: &PropDefs, map_cells: (u32, u32)) -> Result<(), PropError> {
         let mut taken = BTreeSet::new();
+        for (i, p) in self.ploughed.iter().enumerate() {
+            let on = |from: u32, n: u32, side: u32| {
+                n > 0 && from.checked_add(n).is_some_and(|end| end <= side)
+            };
+            if !on(p.cell.0, p.size.0, map_cells.0) || !on(p.cell.1, p.size.1, map_cells.1) {
+                return err(format!("ploughed[{i}]: empty or not on the map"));
+            }
+        }
         for (i, p) in self.props.iter().enumerate() {
             let at = format!("props[{i}]");
             let Some(def) = defs.get(&p.def) else {
