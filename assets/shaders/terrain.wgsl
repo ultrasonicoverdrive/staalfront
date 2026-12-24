@@ -311,6 +311,10 @@ fn value_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
 }
 
+// Whether the photo tiles of the dev switch are drawn (`photo_on`), fixed when the pipeline is made: their code stands in
+// the shader four times and costs in every pixel, also where it does not run.
+override PHOTO: bool = false;
+
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
 // world position, taken before any branch.
@@ -318,7 +322,7 @@ fn sample_layer(
     p: vec2<f32>, uv: vec2<f32>, layer: i32,
     ddx: vec2<f32>, ddy: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>,
 ) -> vec3<f32> {
-    if (params.photo_on != 0u && layer >= 0 && layer < 16) {
+    if (PHOTO && layer >= 0 && layer < 16) {
         let k = u32(layer);
         let pl = params.photo_layer[k >> 2u][k & 3u];
         if (pl >= 0) {
@@ -472,9 +476,14 @@ fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
     return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.45, 0.05, t));
 }
 const PUDDLE_RIM: f32 = 1.86;
+// The share of a pixel that is rock from which bare earth comes up under it, and from which there is nothing else: before the
+// seams are there (they come from 0.4 to 0.9, `lay_ground`).
+const ROCK_ON_EARTH_FROM: f32 = 0.25;
+const ROCK_ON_EARTH: f32 = 0.5;
 
 // The grass family at `world_xz`. `wear` is how trodden the ground is, `slow` the slow noise of the fields and `keep` how
-// much of the fields shows (0 under ore, road and rock).
+// much of the fields shows (0 under ore, road and rock). `rock` is how much of the pixel is rock: under it lies bare earth, as
+// in the heart of the rock, so that a seam does not turn from earth to grass on its way out.
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
@@ -483,24 +492,27 @@ fn eval_splat(
     wear: f32,
     slow: f32,
     keep: f32,
+    rock: f32,
 ) -> SplatEval {
     let mask_size = vec2<f32>(params.splat_mask_w, params.splat_mask_h);
     let mask_uv = world_xz / mask_size;
     let mask = textureSampleGrad(splat_weights, splat_mask_sampler, mask_uv, dpx / mask_size, dpy / mask_size);
-    let green = max(1.0 - (mask.r + mask.g + mask.b + mask.a), 0.0);
-    var w5 = array<f32, 5>(green, mask.r, mask.g, mask.b, mask.a);
+    // The share of green grass, and of dry grass, earth, mud and stones (layers 1 to 4). No arrays: FXC puts an array that is
+    // indexed in a loop into memory, and every read and write of it costs, in every pixel.
+    var green = max(1.0 - (mask.r + mask.g + mask.b + mask.a), 0.0);
+    var w = mask;
 
     if (wear > 0.0) {
         // Trodden grass dries first, then the earth comes through; only wear over the mud start makes mud.
         let start = max(params.splat_wear_mud_start, 0.01);
-        let tired = w5[0] * clamp(wear / (0.4 * start), 0.0, 1.0);
-        w5[0] = w5[0] - tired;
-        w5[1] = w5[1] + tired;
+        let tired = green * clamp(wear / (0.4 * start), 0.0, 1.0);
+        green = green - tired;
+        w.x = w.x + tired;
         let earth_t = smoothstep(0.15 * start, 0.9 * start, wear);
-        let strip = (w5[0] + w5[1]) * earth_t;
-        w5[0] = w5[0] * (1.0 - earth_t);
-        w5[1] = w5[1] * (1.0 - earth_t);
-        w5[2] = w5[2] + strip;
+        let strip = (green + w.x) * earth_t;
+        green = green * (1.0 - earth_t);
+        w.x = w.x * (1.0 - earth_t);
+        w.y = w.y + strip;
         // Its border is torn finely, on the scale of clods; ground worn no further than earth stays earth.
         var soaked = wear;
         if (wear > start * 0.95) {
@@ -508,18 +520,21 @@ fn eval_splat(
                 * (0.6 * value_noise(world_xz * 2.7 + vec2<f32>(9.0, 71.0)) + 0.4 * value_noise(world_xz * 6.3) - 0.5);
         }
         let mud_t = smoothstep(start, params.splat_cool.w, soaked);
-        w5[0] = w5[0] * (1.0 - mud_t);
-        w5[1] = w5[1] * (1.0 - mud_t);
-        w5[2] = w5[2] * (1.0 - mud_t);
-        w5[3] = w5[3] * (1.0 - mud_t) + mud_t;
-        w5[4] = w5[4] * (1.0 - mud_t);
+        green = green * (1.0 - mud_t);
+        w = w * (1.0 - mud_t) + vec4<f32>(0.0, 0.0, mud_t, 0.0);
+    }
+
+    if (rock > 0.0) {
+        let bare = smoothstep(ROCK_ON_EARTH_FROM, ROCK_ON_EARTH, rock);
+        green = green * (1.0 - bare);
+        w = w * (1.0 - bare) + vec4<f32>(0.0, bare, 0.0, 0.0);
     }
 
     let detail_fade = splat_detail_fade(world);
 
     // Torn borders, one split at a time, so that a tear shows the neighbour and never a third layer: bare ground
     // against grass, then mud against the other bare ground, then dry grass against green.
-    if (params.splat_fray.z > 0.0 && detail_fade < 1.0 && w5[0] < 1.0) {
+    if (params.splat_fray.z > 0.0 && detail_fade < 1.0 && green < 1.0) {
         // Both noises stand askew to the metres of the mask and to each other: on one grid the tears line up into
         // small square steps.
         let askew = vec2<f32>(dot(world_xz, vec2<f32>(0.848, 0.530)), dot(world_xz, vec2<f32>(-0.530, 0.848)));
@@ -527,30 +542,28 @@ fn eval_splat(
         let ragged = 0.55 * value_noise(askew * params.splat_fray.x + vec2<f32>(5.0, 19.0))
             + 0.45 * value_noise(across * params.splat_fray.y + vec2<f32>(23.7, 11.3)) - 0.5;
         let push = params.splat_fray.z * ragged * (1.0 - detail_fade);
-        let bare = min(w5[2] + w5[3] + w5[4], 1.0);
-        let grass = w5[0] + w5[1];
+        let bare = min(w.y + w.z + w.w, 1.0);
+        let grass = green + w.x;
         let bare_new = torn(bare, push);
         if (bare > 0.0) {
-            let mud = w5[3] / bare;
+            let mud = w.z / bare;
             let mud_new = torn(mud, push);
-            let rest = bare_new * (1.0 - mud_new) / max(bare - w5[3], 1e-4);
-            w5[2] = w5[2] * rest;
-            w5[4] = w5[4] * rest;
-            w5[3] = bare_new * mud_new;
+            let rest = bare_new * (1.0 - mud_new) / max(bare - w.z, 1e-4);
+            w.y = w.y * rest;
+            w.w = w.w * rest;
+            w.z = bare_new * mud_new;
         }
         if (grass > 0.0) {
-            let dry_new = torn(w5[1] / grass, push);
-            w5[1] = (1.0 - bare_new) * dry_new;
-            w5[0] = (1.0 - bare_new) * (1.0 - dry_new);
+            let dry_new = torn(w.x / grass, push);
+            w.x = (1.0 - bare_new) * dry_new;
+            green = (1.0 - bare_new) * (1.0 - dry_new);
         }
     }
 
-    var far_alb = vec3<f32>(0.0);
-    var fh = 0.0;
-    for (var i = 0; i < 5; i = i + 1) {
-        far_alb = far_alb + params.splat_far_mean[i].rgb * w5[i];
-        fh = fh + params.splat_far_mean[i].w * w5[i];
-    }
+    let far_mix = params.splat_far_mean[0] * green + params.splat_far_mean[1] * w.x + params.splat_far_mean[2] * w.y
+        + params.splat_far_mean[3] * w.z + params.splat_far_mean[4] * w.w;
+    let far_alb = far_mix.rgb;
+    let fh = far_mix.w;
 
     var out: SplatEval;
     out.detail_fade = detail_fade;
@@ -568,92 +581,72 @@ fn eval_splat(
     let sddx = dpx * params.splat_inv_tile;
     let sddy = dpy * params.splat_inv_tile;
 
-    var cols: array<vec3<f32>, 5>;
-    var heights: array<f32, 5>;
-    var scores: array<f32, 5>;
-    var max_score = -1e9;
-    var dom = 0;
-    var dom_w = -1.0;
+    // A layer is sampled where it weighs something; the highest ones there win.
+    let green_on = green >= SPLAT_WEIGHT_EPS;
+    let on = w >= vec4<f32>(SPLAT_WEIGHT_EPS);
+    var c0 = vec4<f32>(0.0);
+    var c1 = vec4<f32>(0.0);
+    var c2 = vec4<f32>(0.0);
+    var c3 = vec4<f32>(0.0);
+    var c4 = vec4<f32>(0.0);
+    if (green_on) { c0 = textureSampleGrad(splat_albedo, material_sampler, suv, 0, sddx, sddy); }
+    if (on.x) { c1 = textureSampleGrad(splat_albedo, material_sampler, suv, 1, sddx, sddy); }
+    if (on.y) { c2 = textureSampleGrad(splat_albedo, material_sampler, suv, 2, sddx, sddy); }
+    if (on.z) { c3 = textureSampleGrad(splat_albedo, material_sampler, suv, 3, sddx, sddy); }
+    if (on.w) { c4 = textureSampleGrad(splat_albedo, material_sampler, suv, 4, sddx, sddy); }
+    let green_h = c0.a;
+    let heights = vec4<f32>(c1.a, c2.a, c3.a, c4.a);
+    let rise = 1.0 / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS);
+    let green_score = select(-1e9, c0.a * clamp((green - SPLAT_WEIGHT_EPS) * rise, 0.0, 1.0) + green, green_on);
+    let scores = select(vec4<f32>(-1e9),
+        heights * clamp((w - vec4<f32>(SPLAT_WEIGHT_EPS)) * rise, vec4<f32>(0.0), vec4<f32>(1.0)) + w, on);
+    let ma = max(max(max(scores.x, scores.y), max(scores.z, scores.w)), green_score) - params.splat_height_sharpness;
+    let green_b = select(0.0, max(green_score - ma, 0.0), green_on);
+    let b = select(vec4<f32>(0.0), max(scores - vec4<f32>(ma), vec4<f32>(0.0)), on);
+    // The weights add up to 1, so one of the five is always on and wins.
+    let inv_b = 1.0 / max(green_b + b.x + b.y + b.z + b.w, 1e-6);
+    let k0 = green_b * inv_b;
+    let k = b * inv_b;
 
-    for (var i = 0; i < 5; i = i + 1) {
-        cols[i] = vec3<f32>(0.0);
-        heights[i] = 0.0;
-        scores[i] = -1e9;
-        if (w5[i] >= SPLAT_WEIGHT_EPS) {
-            let a = textureSampleGrad(splat_albedo, material_sampler, suv, i, sddx, sddy);
-            cols[i] = a.rgb;
-            heights[i] = a.a;
-            let hr = clamp((w5[i] - SPLAT_WEIGHT_EPS) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), 0.0, 1.0);
-            let s = a.a * hr + w5[i];
-            scores[i] = s;
-            if (s > max_score) {
-                max_score = s;
-            }
-            if (w5[i] > dom_w) {
-                dom_w = w5[i];
-                dom = i;
-            }
-        }
-    }
-
-    if (dom_w >= 0.0 && params.splat_far_amount > 0.0) {
+    // The heaviest layer is sampled once more, larger: its light and dark break up the repeat of the tile.
+    let heaviest = max(max(max(w.x, w.y), max(w.z, w.w)), green);
+    var dom = 4;
+    if (w.z >= heaviest) { dom = 3; }
+    if (w.y >= heaviest) { dom = 2; }
+    if (w.x >= heaviest) { dom = 1; }
+    if (green >= heaviest) { dom = 0; }
+    if (params.splat_far_amount > 0.0) {
         let fs = params.splat_far_scale;
         let f = textureSampleGrad(
             splat_albedo, material_sampler, suv * fs + vec2<f32>(0.37, 0.61), dom,
             sddx * fs, sddy * fs,
         ).rgb;
-        let mean = params.splat_far_mean[dom].rgb;
         let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
-        let ratio = dot(f, lw) / max(dot(mean, lw), 0.002);
-        cols[dom] = cols[dom] * mix(1.0, ratio, params.splat_far_amount);
+        // The luminance of the mean of each layer.
+        let ratio = mix(1.0, dot(f, lw) / max(dot(params.splat_far_mean[dom].rgb, lw), 0.002), params.splat_far_amount);
+        c0 = select(c0, c0 * ratio, dom == 0);
+        c1 = select(c1, c1 * ratio, dom == 1);
+        c2 = select(c2, c2 * ratio, dom == 2);
+        c3 = select(c3, c3 * ratio, dom == 3);
+        c4 = select(c4, c4 * ratio, dom == 4);
     }
 
-    let ma = max_score - params.splat_height_sharpness;
-    var bsum = 0.0;
-    var bw: array<f32, 5>;
-    for (var i = 0; i < 5; i = i + 1) {
-        if (w5[i] >= SPLAT_WEIGHT_EPS) {
-            let b = max(scores[i] - ma, 0.0);
-            bw[i] = b;
-            bsum = bsum + b;
-        } else {
-            bw[i] = 0.0;
-        }
-    }
-    var det_alb = vec3<f32>(0.0);
-    var det_nxz = vec2<f32>(0.0);
-    var det_rough = 0.0;
-    var det_h = 0.0;
+    var det_alb = c0.rgb * k0 + c1.rgb * k.x + c2.rgb * k.y + c3.rgb * k.z + c4.rgb * k.w;
+    let det_h = green_h * k0 + dot(heights, k);
+    // The relief: only of the layers that are seen.
+    var nr = vec3<f32>(0.0);
+    if (k0 > 0.0) { nr = nr + textureSampleGrad(splat_nr, material_sampler, suv, 0, sddx, sddy).rgb * k0; }
+    if (k.x > 0.0) { nr = nr + textureSampleGrad(splat_nr, material_sampler, suv, 1, sddx, sddy).rgb * k.x; }
+    if (k.y > 0.0) { nr = nr + textureSampleGrad(splat_nr, material_sampler, suv, 2, sddx, sddy).rgb * k.y; }
+    if (k.z > 0.0) { nr = nr + textureSampleGrad(splat_nr, material_sampler, suv, 3, sddx, sddy).rgb * k.z; }
+    if (k.w > 0.0) { nr = nr + textureSampleGrad(splat_nr, material_sampler, suv, 4, sddx, sddy).rgb * k.w; }
+    // Splat _nr stores R = +X, G = +Z (rows downward) as 128 + 127 * n; the shares add up to 1.
+    var det_nxz = (nr.rg * 255.0 - vec2<f32>(128.0)) / 127.0;
+    var det_rough = nr.b;
     // The share of green grass in what is seen, and of green and dry grass.
-    var det_green = 0.0;
-    var det_grass = 0.0;
-    out.mud = 0.0;
-    if (bsum > 0.0) {
-        let inv_b = 1.0 / bsum;
-        det_green = bw[0] * inv_b;
-        det_grass = (bw[0] + bw[1]) * inv_b;
-        out.mud = bw[3] * inv_b;
-        for (var i = 0; i < 5; i = i + 1) {
-            if (bw[i] > 0.0) {
-                let k = bw[i] * inv_b;
-                det_alb = det_alb + cols[i] * k;
-                det_h = det_h + heights[i] * k;
-                // Deferred fetch: hoisted sddx/sddy keep explicit gradients valid in non-uniform flow.
-                let nr = textureSampleGrad(splat_nr, material_sampler, suv, i, sddx, sddy);
-                // Splat _nr stores R = +X, G = +Z (rows downward) as 128 + 127 * n.
-                let nxz = vec2<f32>(
-                    (nr.r * 255.0 - 128.0) / 127.0,
-                    (nr.g * 255.0 - 128.0) / 127.0,
-                );
-                det_nxz = det_nxz + nxz * k;
-                det_rough = det_rough + nr.b * k;
-            }
-        }
-    } else {
-        det_alb = far_alb;
-        det_rough = 1.0;
-        det_h = 0.5;
-    }
+    let det_green = k0;
+    let det_grass = k0 + k.x;
+    out.mud = k.z;
 
     if (params.splat_vary_amount * keep > 0.0) {
         let v = slow;
@@ -734,6 +727,11 @@ struct GroundEval {
     rough: f32,
 };
 
+// Whether a stone of this rank and height lies where `fill` of them do, 0..1.
+fn stones_lie(fill: f32, rank: f32, height: f32, soft: f32, pull: f32) -> f32 {
+    return smoothstep(-soft, soft, fill - rank + pull * (height - 0.45));
+}
+
 // The ground `g` where `fill` of its stones lie: a stone shows while its rank is under the fill. `slow` is its slow noise.
 fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> GroundEval {
     let uv = p * params.splat_inv_tile;
@@ -757,6 +755,9 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
     let odd = fract(k * 0.5) > 0.25;
     // The heart of a patch takes one offset, the wide rim where two patches meet both.
     let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
+    // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
+    // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
+    let soft = mix(soft_num.x, soft_num.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
     var c = vec4<f32>(0.0);
     var nr = vec4<f32>(0.0);
     if (t < 1.0) {
@@ -766,16 +767,19 @@ fn eval_ground(g: u32, p: vec2<f32>, fill: f32, slow: f32, dpx: vec2<f32>, dpy: 
     if (t > 0.0) {
         let cb = ground_albedo(layer, uv, gx, gy, k + 1.0, !odd);
         let nb = ground_relief(layer, uv, gx, gy, k + 1.0, !odd);
-        let lean = (t * 2.0 - 1.0) + (cb.a - c.a) * 1.5 * 4.0 * t * (1.0 - t);
+        var higher = (cb.a - c.a) * 1.5;
+        if (g == GROUND_ROCK && fill < 1.0) {
+            // In a seam a slab that lies in one patch and not in the other stays whole: without this it ends on the line where
+            // the patches meet.
+            higher = higher + 2.0 * (stones_lie(fill, nb.a, cb.a, soft, soft_num.z) - stones_lie(fill, nr.a, c.a, soft, soft_num.z));
+        }
+        let lean = (t * 2.0 - 1.0) + higher * 4.0 * t * (1.0 - t);
         let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
         c = mix(c, cb, w);
         nr = mix(nr, nb, w);
     }
-    // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
-    // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
-    let soft = mix(soft_num.x, soft_num.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
     var out: GroundEval;
-    let test_rank = smoothstep(-soft, soft, fill - nr.a + soft_num.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    let test_rank = stones_lie(fill, nr.a, c.a, soft, soft_num.z) * smoothstep(0.0, 0.06, fill);
     // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
     out.cover = max(test_rank, smoothstep(1.0, GROUND_COVERS_ALL, fill));
     out.albedo = c.rgb * (1.0 + laid.z * (slow * 2.0 - 1.0));
@@ -863,13 +867,28 @@ struct Surface {
     wet: f32,
 };
 
-// Lays the ground `g` over the grass family `under`: `inside` of the four nearest cells are of it, `full` of its stones lie
-// in them. `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
+// How much of the pixel is the ground `g` (x, 1 inside a uniform stretch) and how full of stones its cells are (y). `kind4`
+// and `fill4` are what the four nearest cells are and hold, `b4` their weights.
+fn share_of(g: f32, kind4: vec4<f32>, fill4: vec4<f32>, b4: vec4<f32>, one_kind: bool) -> vec2<f32> {
+    // No ground has the number -1, so its cells weigh nothing here.
+    let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(g));
+    let inside = k4.x + k4.y + k4.z + k4.w;
+    let mixed = vec2<f32>(inside, dot(k4, fill4) / max(inside, 1e-6));
+    return select(mixed, vec2<f32>(1.0, fill4.x), one_kind && inside > 0.0);
+}
+
+// Lays the ground `g` over the grass family `under`: `share_full` is how much of the pixel is it and how full of stones it
+// lies (`share_of`). `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
 fn lay_ground(
-    under: Surface, g: u32, p: vec2<f32>, inside: f32, full: f32, slow: f32, weight: f32, fade: f32,
+    under: Surface, g: u32, p: vec2<f32>, share_full: vec2<f32>, slow: f32, weight: f32, fade: f32,
     dpx: vec2<f32>, dpy: vec2<f32>,
 ) -> Surface {
     var out = under;
+    let inside = share_full.x;
+    let full = share_full.y;
+    if (inside <= 0.0) {
+        return out;
+    }
     let edge = ground_num(g, G_EDGE);
     // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
     var ragged = 0.0;
@@ -897,12 +916,15 @@ fn lay_ground(
         return out;
     }
     // Rock (WP11.18c2): along the middle of the slow noise run seams of dark earth where the slabs are gone.
-    // A second noise breaks them into pieces of all widths, a third tears their sides; they end before the edge of the rock.
+    // A second noise breaks them into pieces of all widths; two more tear their sides, coarse and fine and askew to the map,
+    // so that a side cuts no slab along a straight line. They end before the edge of the rock.
     var from_seam = 1.0;
     var seam = 0.0;
     if (g == GROUND_ROCK) {
         let open = smoothstep(0.45, 0.80, value_noise(p * params.seam_wet.w + vec2<f32>(61.0, 27.0)));
-        let torn_by = value_noise(p * 0.9 + vec2<f32>(17.0, 53.0)) - 0.5;
+        let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
+        let torn_by = value_noise(askew * 0.9 + vec2<f32>(17.0, 53.0)) - 0.5
+            + 0.7 * (value_noise(askew * 3.1 + vec2<f32>(5.0, 41.0)) - 0.5);
         from_seam = abs(slow * 2.0 - 1.0) + 0.35 * torn_by + 0.3 * (1.0 - open);
         seam = (1.0 - smoothstep(params.seam.x, params.seam.x + params.seam.y, from_seam)) * smoothstep(0.4, 0.9, inside);
         fill = fill * (1.0 - params.seam.z * seam);
@@ -952,14 +974,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let c11 = cell_at(base + vec2<i32>(1, 1));
 
     var albedo: vec3<f32>;
-    var flat_weight: f32;
-    var liquid_weight: f32;
     var splat_weight = 0.0;
-    var splat_nxz = vec2<f32>(0.0, 0.0);
-    var splat_rough = 1.0;
-    var splat_fade = 1.0;
-    var splat_mud = 0.0;
-    var splat_wet = 0.0;
     // How trodden the ground is and the slow noise of its colour: the fields of the grass family, in the cells of ore, road
     // and rock their own (sf_render::wear).
     var wear = 0.0;
@@ -981,36 +996,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
     // The fields fade out under ore, road and rock: their ends are too near the colours that must read there.
     let keep = 1.0 - smoothstep(0.0, params.splat_field_end, over);
+    let rock = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(2.0 * f32(GROUND_ROCK))));
     let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
-    if (one_kind) {
-        // Inside a uniform stretch: one sample, no weights.
-        let ground = of4.x;
-        if (ground >= 0.0 && ground - 2.0 * floor(ground * 0.5) >= GROUND_COVERS_ALL) {
-            // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
-            // the seams of rock something of it shows: there one sample of the earth does.
-            albedo = params.splat_far_mean[2].rgb;
-            splat_weight = 1.0;
-            splat_fade = splat_detail_fade(world);
-            if (u32(ground * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.5 && splat_fade < 1.0) {
-                let earth = textureSampleGrad(splat_albedo, material_sampler, in.world_xz * params.splat_inv_tile, 2,
-                    dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
-                albedo = mix(earth, albedo, splat_fade);
-            }
-        } else if (params.splat_on != 0u && is_splat_family(c00.x)) {
-            let s = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep);
-            albedo = s.albedo;
-            splat_weight = 1.0;
-            splat_nxz = s.nxz;
-            splat_rough = s.rough;
-            splat_mud = s.mud;
-            splat_wet = s.wet;
-            splat_fade = s.detail_fade;
-        } else {
-            albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
-        }
-        flat_weight = f32(c00.y & 1u);
-        liquid_weight = f32((c00.y >> 1u) & 1u);
-    } else {
+    let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
+    let liquid4 = vec4<f32>(
+        f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
+        f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
+    // The share of each of the four cells. Inside a uniform stretch it is all of the first: one sample, no weights.
+    var w = vec2<f32>(0.0);
+    if (!one_kind) {
         var f = fract(q);
         // The border (f = 0.5) wanders by up to `wobble` texels; far away,
         // where a pixel covers a good part of a cell, it stays put.
@@ -1029,62 +1023,74 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // Ramp of `ramp` texels either side of the border, at least as wide as
         // a pixel so the border does not alias when zoomed out.
         let r = clamp(max(params.ramp, 0.5 * footprint), 0.001, 0.5);
-        let w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
-        let w4 = vec4<f32>(
-            (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
-            (1.0 - w.x) * w.y, w.x * w.y);
-        let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
-        let liquid4 = vec4<f32>(
-            f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
-            f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
+        w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
+    }
+    let w4 = vec4<f32>(
+        (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
+        (1.0 - w.x) * w.y, w.x * w.y);
+    // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
+    let flat_weight = dot(w4, flat4);
+    let liquid_weight = dot(w4, liquid4);
 
-        let fam00 = params.splat_on != 0u && is_splat_family(c00.x);
-        let fam10 = params.splat_on != 0u && is_splat_family(c10.x);
-        let fam01 = params.splat_on != 0u && is_splat_family(c01.x);
-        let fam11 = params.splat_on != 0u && is_splat_family(c11.x);
-        if (fam00 || fam10 || fam01 || fam11) {
-            let s_eval = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep);
-            // Group matching materials (all grass-family corners together, and duplicate
-            // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
-            // uses summed weights rather than letting the lone corner outscore three splits.
-            // Unrolled pairwise merge avoids dynamic-indexed local arrays (FXC register spills).
-            let m01 = (fam00 && fam10) || (!fam00 && !fam10 && c00.x == c10.x);
-            let m02 = (fam00 && fam01) || (!fam00 && !fam01 && c00.x == c01.x);
-            let m03 = (fam00 && fam11) || (!fam00 && !fam11 && c00.x == c11.x);
-            let m12 = !m01 && ((fam10 && fam01) || (!fam10 && !fam01 && c10.x == c01.x));
-            let m13 = !m01 && ((fam10 && fam11) || (!fam10 && !fam11 && c10.x == c11.x));
-            let m23 = !m02 && !m12 && ((fam01 && fam11) || (!fam01 && !fam11 && c01.x == c11.x));
-
-            let gw = vec4<f32>(
-                w4.x + select(0.0, w4.y, m01) + select(0.0, w4.z, m02) + select(0.0, w4.w, m03),
-                select(w4.y + select(0.0, w4.z, m12) + select(0.0, w4.w, m13), 0.0, m01),
-                select(w4.z + select(0.0, w4.w, m23), 0.0, m02 || m12),
-                select(w4.w, 0.0, m03 || m13 || m23),
-            );
-
-            var t0 = vec3<f32>(0.0);
-            var t1 = vec3<f32>(0.0);
-            var t2 = vec3<f32>(0.0);
-            var t3 = vec3<f32>(0.0);
-            if (gw.x > 0.0) {
-                if (fam00) { t0 = s_eval.albedo; } else { t0 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy); }
-            }
-            if (gw.y > 0.0) {
-                if (fam10) { t1 = s_eval.albedo; } else { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
-            }
-            if (gw.z > 0.0) {
-                if (fam01) { t2 = s_eval.albedo; } else { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
-            }
-            if (gw.w > 0.0) {
-                if (fam11) { t3 = s_eval.albedo; } else { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
-            }
-
-            let hs = vec4<f32>(
-                select(0.5, s_eval.height, fam00),
-                select(0.5, s_eval.height, fam10),
-                select(0.5, s_eval.height, fam01),
-                select(0.5, s_eval.height, fam11),
-            );
+    let fam00 = params.splat_on != 0u && is_splat_family(c00.x);
+    let fam10 = params.splat_on != 0u && is_splat_family(c10.x);
+    let fam01 = params.splat_on != 0u && is_splat_family(c01.x);
+    let fam11 = params.splat_on != 0u && is_splat_family(c11.x);
+    let any_fam = fam00 || fam10 || fam01 || fam11;
+    // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
+    // the seams of rock something of it shows: there one sample of the earth does.
+    let covered = one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL;
+    // The large parts stand in the shader once: what is written out twice costs in every pixel, also where it does not run.
+    var family: SplatEval;
+    if (covered) {
+        family.albedo = params.splat_far_mean[2].rgb;
+        family.rough = 1.0;
+        family.detail_fade = splat_detail_fade(world);
+        if (u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
+            let earth = textureSampleGrad(splat_albedo, material_sampler, in.world_xz * params.splat_inv_tile, 2,
+                dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
+            family.albedo = mix(earth, family.albedo, family.detail_fade);
+        }
+    } else if (any_fam) {
+        family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
+    }
+    if (one_kind) {
+        // Inside a uniform stretch: one sample, no weights. This way out is worth a branch of its own: most pixels take it.
+        if (any_fam) {
+            albedo = family.albedo;
+            splat_weight = 1.0;
+        } else {
+            albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+        }
+    } else {
+        // Group matching materials (all grass-family corners together, and duplicate
+        // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
+        // uses summed weights rather than letting the lone corner outscore three splits.
+        // Unrolled pairwise merge avoids dynamic-indexed local arrays (FXC register spills).
+        let m01 = (fam00 && fam10) || (!fam00 && !fam10 && c00.x == c10.x);
+        let m02 = (fam00 && fam01) || (!fam00 && !fam01 && c00.x == c01.x);
+        let m03 = (fam00 && fam11) || (!fam00 && !fam11 && c00.x == c11.x);
+        let m12 = !m01 && ((fam10 && fam01) || (!fam10 && !fam01 && c10.x == c01.x));
+        let m13 = !m01 && ((fam10 && fam11) || (!fam10 && !fam11 && c10.x == c11.x));
+        let m23 = !m02 && !m12 && ((fam01 && fam11) || (!fam01 && !fam11 && c01.x == c11.x));
+        let gw = vec4<f32>(
+            w4.x + select(0.0, w4.y, m01) + select(0.0, w4.z, m02) + select(0.0, w4.w, m03),
+            select(w4.y + select(0.0, w4.z, m12) + select(0.0, w4.w, m13), 0.0, m01),
+            select(w4.z + select(0.0, w4.w, m23), 0.0, m02 || m12),
+            select(w4.w, 0.0, m03 || m13 || m23),
+        );
+        let fam4 = vec4<bool>(fam00, fam10, fam01, fam11);
+        let need = select(w4, select(gw, vec4<f32>(0.0), fam4), any_fam) > vec4<f32>(0.0);
+        var t0 = family.albedo;
+        var t1 = family.albedo;
+        var t2 = family.albedo;
+        var t3 = family.albedo;
+        if (need.x) { t0 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy); }
+        if (need.y) { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
+        if (need.z) { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
+        if (need.w) { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
+        if (any_fam) {
+            let hs = select(vec4<f32>(0.5), vec4<f32>(family.height), fam4);
             let hr = clamp((gw - vec4<f32>(SPLAT_WEIGHT_EPS)) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), vec4<f32>(0.0), vec4<f32>(1.0));
             let g_on = gw >= vec4<f32>(SPLAT_WEIGHT_EPS);
             let sc = select(vec4<f32>(-1e9), hs * hr + gw, g_on);
@@ -1098,58 +1104,30 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 bw4 = gw;
             }
             // Relax height-blended borders back to the smooth ramp as detail fades at far zoom.
-            let bw4_eff = mix(bw4, gw, s_eval.detail_fade);
+            let bw4_eff = mix(bw4, gw, family.detail_fade);
             albedo = t0 * bw4_eff.x + t1 * bw4_eff.y + t2 * bw4_eff.z + t3 * bw4_eff.w;
-            // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
-            flat_weight = dot(w4, flat4);
-            liquid_weight = dot(w4, liquid4);
-            let fam_vec = vec4<f32>(f32(fam00), f32(fam10), f32(fam01), f32(fam11));
-            splat_weight = dot(bw4_eff, fam_vec);
-            splat_nxz = s_eval.nxz * splat_weight;
-            splat_rough = mix(1.0, s_eval.rough, splat_weight);
-            splat_mud = s_eval.mud;
-            splat_wet = s_eval.wet;
-            splat_fade = s_eval.detail_fade;
+            splat_weight = dot(bw4_eff, select(vec4<f32>(0.0), vec4<f32>(1.0), fam4));
         } else {
-            let t00 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
-            let t10 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy);
-            let t01 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy);
-            let t11 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy);
-            albedo = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y);
-            flat_weight = dot(w4, flat4);
-            liquid_weight = dot(w4, liquid4);
+            albedo = mix(mix(t0, t1, w.x), mix(t2, t3, w.x), w.y);
         }
     }
     // Ore, road and rock lie on the grass family's earth (they are members of the family while they are on). Their stones
     // thin out over the edge, blended between the four cell centres and frayed by two noises.
     var s: Surface;
     s.albedo = albedo;
-    s.nxz = splat_nxz;
-    s.rough = splat_rough;
+    s.nxz = family.nxz * splat_weight;
+    s.rough = mix(1.0, family.rough, splat_weight);
     s.least_rough = params.splat_min_roughness;
     s.f0 = vec3<f32>(0.04);
-    s.mud = splat_mud;
-    s.wet = splat_wet;
+    s.mud = family.mud;
+    s.wet = family.wet;
     if (splat_weight > 0.0 && over > 0.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
-        if (one_kind) {
-            // All four are the same here. The highest and not the first: where a driver takes one gradient for 2 x 2 pixels, that
-            // of a neighbour outside this branch may count, and its first cell can be no ground at all.
-            let g = u32(max(max(kind4.x, kind4.y), max(kind4.z, kind4.w)));
-            s = lay_ground(s, g, in.world_xz, 1.0, fill4.x, slow, splat_weight, splat_fade, dpx, dpy);
-        } else {
-            // The count is fixed on purpose: a loop from the lowest to the highest ground here was dearer on every ground.
-            for (var g = 0u; g < 3u; g = g + 1u) {
-                // No ground has the number -1, so its cells weigh nothing here.
-                let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(f32(g)));
-                let inside = k4.x + k4.y + k4.z + k4.w;
-                if (inside > 0.0) {
-                    s = lay_ground(s, g, in.world_xz, inside, dot(k4, fill4) / inside, slow, splat_weight, splat_fade,
-                        dpx, dpy);
-                }
-            }
-        }
+        // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
+        s = lay_ground(s, 0u, in.world_xz, share_of(0.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
+        s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
+        s = lay_ground(s, GROUND_ROCK, in.world_xz, share_of(2.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
     albedo = s.albedo;
     // A light line where a liquid meets something else: strongest where the
@@ -1195,7 +1173,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Compute screen-space normal derivatives in uniform control flow for specular AA.
     let dnx = dpdx(n);
     let dny = dpdy(n);
-    if (params.splat_on != 0u && splat_weight > 0.0 && splat_fade < 1.0 && dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+    if (params.splat_on != 0u && splat_weight > 0.0 && family.detail_fade < 1.0 && dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
         let v = normalize(globals.eye.xyz - world);
         // Standing water is as smooth as it is; everything else keeps a floor.
         let rough = max(s.rough, mix(s.least_rough, 0.04, s.wet));
@@ -1208,7 +1186,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let spec_env = env_specular(n, v, rough, f0, params.splat_ambient_specular);
         let sheen = mix(mix(vec3<f32>(1.0), params.splat_mud_sheen.rgb, s.mud), params.wet_sheen.rgb, s.wet);
         // The sheen of water is over 1, so that it shows the pale sky; the sun in it stays as strong as it is.
-        color = color + (spec_sun * min(sheen, vec3<f32>(1.0)) + spec_env * sheen) * ((1.0 - splat_fade) * splat_weight);
+        color = color + (spec_sun * min(sheen, vec3<f32>(1.0)) + spec_env * sheen) * ((1.0 - family.detail_fade) * splat_weight);
     }
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;

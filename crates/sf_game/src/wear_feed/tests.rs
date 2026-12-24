@@ -153,10 +153,10 @@ fn no_vehicle_stands_wholly_on_mud_from_use() {
     assert!((0.25..0.55).contains(&share), "{share}");
 }
 
-/// A saved game holds no wear. After a load the first frame puts back what structures did to the ground, bit for bit; what
-/// traffic did is gone.
+/// The first frame of a fresh feed wears the ground round every structure that stands, and nothing of what traffic did
+/// before. The load itself: `runner::scene_look_tests::a_loaded_game_has_the_ground_of_its_own_structures_only`.
 #[test]
-fn after_a_load_the_structures_have_their_ground_again() {
+fn the_first_frame_wears_the_ground_of_the_structures_and_no_traffic() {
     let map = map(|_, _| false);
     let base = [
         ("refinery", 0, 6, 6, (3, 3)),
