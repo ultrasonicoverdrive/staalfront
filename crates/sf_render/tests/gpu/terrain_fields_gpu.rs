@@ -238,6 +238,34 @@ fn the_border_of_a_patch_is_torn() {
     assert!(torn >= 2.0 * smooth, "{torn:.2} against {smooth:.2} m");
 }
 
+/// The cool end of the fields is for green grass only: earth and dry grass that much darker come under the body limit of
+/// 12. With and without it bare earth and dry grass are the same picture bit for bit, and green grass is not.
+#[test]
+fn only_green_grass_takes_the_cool_end() {
+    let map = flat_map(32, 32, |_, _| 0);
+    let all = |channel: Option<usize>| {
+        let mut rgba = vec![0; 128 * 128 * 4];
+        if let Some(c) = channel {
+            rgba.chunks_exact_mut(4).for_each(|t| t[c] = 255);
+        }
+        WeightMask::from_raw(128, 128, rgba)
+    };
+    let mut warm_only = shipped();
+    warm_only.repeat.vary_cool = [1.0; 3];
+    for (name, channel, same) in [
+        ("green", None, false),
+        ("dry", Some(0), true),
+        ("earth", Some(1), true),
+    ] {
+        // One renderer at a time.
+        let [with, without] = [shipped(), warm_only.clone()].map(|look| {
+            let mut r = renderer((256, 256), &map, look, Some(all(channel)));
+            from_above(&mut r, (64.0, 64.0), (64.0, 64.0))
+        });
+        assert_eq!(with == without, same, "{name}");
+    }
+}
+
 fn game_camera(map: &Map, focus: (f64, f64), zoom: f64) -> Camera {
     let cfg = CameraConfig {
         map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
@@ -404,6 +432,7 @@ fn the_terrain_types_tell_each_other_apart() {
     r.set_terrain_ore_ground(Some(TerrainLooks::embedded().resource().unwrap().ground));
     r.set_terrain(&map);
     let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
+    let mut all_wrong = Vec::new();
     for p in &lights.presets {
         r.set_lighting(Lighting::from_params(&p.light));
         r.set_grade(*grades.preset(&p.grade).unwrap());
@@ -444,6 +473,7 @@ fn the_terrain_types_tell_each_other_apart() {
             }
         }
         println!("{}{line}", p.name);
-        assert!(wrong.is_empty(), "{}: {wrong:?}", p.name);
+        all_wrong.extend(wrong.iter().map(|w| format!("{}: {w}", p.name)));
     }
+    assert!(all_wrong.is_empty(), "{all_wrong:?}");
 }

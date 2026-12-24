@@ -1,0 +1,28 @@
+// The ore scene of the pictures of WP11.18c3 (m1): a tank and riflemen in a full field.
+(
+    name: "c3_ore",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "heavy_tank", cell: (23, 66)),
+                (role: "rifleman", cell: (33, 62)),
+                (role: "rifleman", cell: (27, 70)),
+                (role: "rifleman", cell: (24, 62)),
+                (role: "construction_center", cell: (12, 44)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+            ],
+        ),
+    ],
+)

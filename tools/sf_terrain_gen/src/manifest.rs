@@ -31,7 +31,7 @@ pub struct LayerEntry {
     pub check_mix_pct: u32,
 }
 
-/// The ore ground (WP11.11j4a): packed like a layer, but not one of the grass family.
+/// The ore ground (WP11.11j4a), the road and the rock (WP11.18c3): packed like a layer, but not one of the grass family.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct OreEntry {
@@ -58,6 +58,8 @@ pub struct Manifest {
     pub tile_mm: u32,
     pub layers: Vec<LayerEntry>,
     pub ore: OreEntry,
+    pub road: OreEntry,
+    pub rock: OreEntry,
 }
 
 /// Mean RGB and mean alpha of an image.
@@ -83,7 +85,7 @@ pub fn nr_file(name: &str) -> String {
 }
 
 /// The manifest as RON text, written by hand so the bytes are fixed.
-pub fn to_ron(config: &Config, tiles: &[Tile], ore: &OreTile) -> String {
+pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3]) -> String {
     let mut s = String::new();
     s.push_str(
         "// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.\n\
@@ -93,7 +95,8 @@ pub fn to_ron(config: &Config, tiles: &[Tile], ore: &OreTile) -> String {
          // far_mean: the mean in linear light as sRGB (the colour past the detail range). check_mix_pct:\n\
          // the generator's check mix, not an engine input (11.11j1 sets the shares per map).\n\
          // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is\n\
-         // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.\n(\n",
+         // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.\n\
+         // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.\n(\n",
     );
     let _ = writeln!(
         s,
@@ -119,28 +122,32 @@ pub fn to_ron(config: &Config, tiles: &[Tile], ore: &OreTile) -> String {
             l.mix_pct
         );
     }
-    let t = &ore.tile;
-    let (m, h) = means(&t.albedo);
-    let f = crate::light::far_mean(&t.albedo);
-    let c = ore.stone_mean;
-    let _ = writeln!(
-        s,
-        "    ],\n    ore: (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), far_mean: ({}, {}, {}), height_mean: {}, stone_mean: ({}, {}, {}), stone_pct: {}, relief_mm: {}),\n)",
-        t.name,
-        albedo_file(&t.name),
-        nr_file(&t.name),
-        m[0],
-        m[1],
-        m[2],
-        f[0],
-        f[1],
-        f[2],
-        h,
-        c[0],
-        c[1],
-        c[2],
-        ore.stone_pct,
-        ore.relief_mm
-    );
+    s.push_str("    ],\n");
+    for (key, g) in ["ore", "road", "rock"].iter().zip(grounds) {
+        let t = &g.tile;
+        let (m, h) = means(&t.albedo);
+        let f = crate::light::far_mean(&t.albedo);
+        let c = g.stone_mean;
+        let _ = writeln!(
+            s,
+            "    {key}: (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), far_mean: ({}, {}, {}), height_mean: {}, stone_mean: ({}, {}, {}), stone_pct: {}, relief_mm: {}),",
+            t.name,
+            albedo_file(&t.name),
+            nr_file(&t.name),
+            m[0],
+            m[1],
+            m[2],
+            f[0],
+            f[1],
+            f[2],
+            h,
+            c[0],
+            c[1],
+            c[2],
+            g.stone_pct,
+            g.relief_mm
+        );
+    }
+    s.push_str(")\n");
     s
 }

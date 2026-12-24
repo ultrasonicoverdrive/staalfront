@@ -4,7 +4,7 @@
 use sf_fx_gen::image::Image;
 use sf_fx_gen::noise::{isqrt, lerp};
 
-use crate::config::{Config, LayerCfg};
+use crate::config::{Config, Kind, LayerCfg};
 use crate::field::Grid;
 use crate::layers::{Sample, sample};
 
@@ -124,6 +124,9 @@ fn encode(c: i64, len: i64) -> u8 {
 
 /// The two images of one layer.
 pub fn build(config: &Config, l: &LayerCfg) -> Tile {
+    if l.kind == Kind::Soil {
+        return crate::ore::build_soil(config, l);
+    }
     let s = config.side;
     let pat = pattern(config, l);
     let mut cols: Vec<[i32; 3]> = pat
