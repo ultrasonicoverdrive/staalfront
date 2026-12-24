@@ -91,7 +91,7 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
   triangle for a vehicle, a dot for a soldier), an enemy's are turned (a diamond, a triangle on its tip, a cross). A structure is larger, one of 9 cells and more larger still, a vessel long, a soldier small. A ghost is an enemy structure's mark in the ghost's colour. Each has a dark edge, so a cluster
   stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place;
   two of one side and kind that would lie on each other are moved apart up to 3 pixels (`apart`, `marks_of_one_side_are_moved_apart`), which changes the drawing only: a click goes to the real place. Every pair that is really near
-  counts, whatever its place in the order, so no mark jumps when two change their order (`no_mark_jumps_when_two_change_their_order`); from 500 of one side and kind on they are moved less. A mark at the edge stays on the map
+  counts, whatever its place in the order, so no mark jumps when two change their order, but two that walk straight through each other change sides (`no_mark_jumps_when_two_change_their_order`); from 500 of one side and kind on they are moved less. A mark at the edge stays on the map
   (`a_mark_at_the_edge_stays_on_the_map`).
   (`a_map_with_partial_cells_draws_every_cell_in_its_own_place`).
 * **What the player does not know is not there.** A place never seen is the dark shroud alone: no ground, no ore, no lines but the grid (`the_shroud_shows_nothing_and_fog_dims`). What was seen once is dimmed, ore less than
@@ -101,7 +101,7 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
 * **The camera** is a bright line with a dark one beside it and stronger corners.
 * **The toggle** in the upper left corner is a sign (a pair of marks) and hides or shows the marks; its tooltip says which, over the block, so it covers nothing of the map (`the_toggle_says_what_it_does`). It takes the pointer there, so a click
   on it does not move the camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`). Clicks and drags on the map work as before (`minimap_input`).
-* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`); an update of 12,000 texels or more, in one part or all over the map, is painted on four threads (`fog_that_changes_all_over_is_painted_in_bands_without_a_seam`), and upload the rectangle round them
+* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`); an update of 12,000 texels or more, in one part or all over the map, is painted on four threads (`fog_that_changes_all_over_is_painted_in_bands_without_a_seam`). Only the rectangle round the changed cells is uploaded
   (`many_fog_updates_allocate_nothing_and_upload_only_what_changed`). Picture and beam are one quad of the HUD's one draw call. Cost: `docs/progress.md`, WP11.17m-3.
 
 ## The deck
