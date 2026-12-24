@@ -803,7 +803,7 @@ pub fn stage(
             if back.sea {
                 // Nothing is thrown on the sea: the hull stands in it, with foam and its mirror image.
                 left = 16 * 255 * 100;
-                if let Some((row, calm)) = line[x].filter(|_| land == 4096) {
+                if let Some((row, calm)) = line.get(x).copied().flatten().filter(|_| land == 4096) {
                     let down = y as i64 - row;
                     let laid = back.at_hull(ground, (x as i64, down), calm, |up, sway| {
                         let sx = (x as i64 + sway).clamp(0, w as i64 - 1) as usize;
