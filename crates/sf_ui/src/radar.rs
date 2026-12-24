@@ -337,8 +337,9 @@ impl Part {
     }
 }
 
-/// How far outside its cell a cell's colour, ore or fog can show, in cells.
-const SPILL: u32 = 2;
+/// How far outside its cell a cell's ore or fog can show, in cells: both are read between the middles, the
+/// fog between the corners, of neighbours.
+const SPILL: u32 = 1;
 
 /// The painter: the cells of one map and, for one size, the ground and the lines over the glass.
 #[derive(Clone, Debug)]
@@ -350,7 +351,7 @@ pub(crate) struct Painter {
     ore: Cells,
     /// 1 where a cell is ore ground.
     ore_ground: Cells,
-    /// The cells with ore ground within [`SPILL`].
+    /// The cells with ore ground within two cells.
     ore_near: Vec<bool>,
     size: (u32, u32),
     scale: f32,
@@ -466,7 +467,7 @@ impl Painter {
         let near = ore_ground.distance();
         Painter {
             ore: ore_ground.clone(),
-            ore_near: near.v.iter().map(|&d| d < SPILL as f32 + 0.9).collect(),
+            ore_near: near.v.iter().map(|&d| d < 2.9).collect(),
             ore_ground,
             grounds,
             cells,

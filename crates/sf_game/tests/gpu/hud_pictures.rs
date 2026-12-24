@@ -985,13 +985,16 @@ fn the_radar_map_over_a_fight() {
         snap.views().len(),
         ghosts.drawn(&snap).count()
     );
-    for i in 0..snap.views().len() {
-        if let Some((cell, ..)) = snap.footprint_at(i)
-            && snap.views()[i].owner == PlayerId(1)
-        {
-            println!("enemy structure at {cell}, shown {}", snap.view_shown(i));
-        }
-    }
+    let tower = (0..snap.views().len())
+        .find(|&i| {
+            snap.footprint_at(i)
+                .is_some_and(|f| f.0 == Cell::new(42, 60))
+        })
+        .expect("the tower stands");
+    assert!(
+        snap.view_shown(tower),
+        "a tank stands near enough to see it"
+    );
     let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
     scene.instancer.update_tick(motions);
     let looks = sf_render::terrain_look::TerrainLooks::embedded();

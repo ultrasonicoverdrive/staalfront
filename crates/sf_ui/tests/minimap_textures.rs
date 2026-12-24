@@ -72,12 +72,12 @@ fn many_fog_updates_allocate_nothing_and_upload_only_what_changed() {
         );
         most = most.max(frame(&mut ui, &mut minimap, 256.0));
     }
-    // 12 cells across and 11 down, 2 more on each side, 4 texels a cell.
+    // 12 cells across and 11 down, 1 more on each side, 4 texels a cell.
     println!(
         "a step of the scout uploads at most {most} texels of {}",
         258 * 258
     );
-    assert!(most > 0 && most <= 16 * 4 * 15 * 4, "{most}");
+    assert!(most > 0 && most <= 14 * 4 * 13 * 4, "{most}");
     assert!(
         !minimap.set_fog(Some(&[VISIBLE; 10])),
         "the wrong size is refused"

@@ -148,27 +148,28 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
   grows during a match and its texture is made once (`hud::tests::the_game_ui_reserves_1024_square`;
   `gpu::hud_draw_calls` runs 200 more frames with fog updates and checks 1024 x 1024 and no dropped glyph). A fresh `Ui`
   (cutscenes, unit tests) still starts at 1024 x 128 and grows by doubling up to 2048. A change of the UI scale packs
-  every glyph again at the new size and the packer never frees: after several scale changes the 1024 rows can be passed
-  (the atlas then grows, which is correct but makes the texture again). Not new; the "no growth" pin is for one scale.
+  every glyph again at the new size and the packer never frees single pictures. So since WP11.17m-3 the letters and signs **start over** when the window or the scale changes and more than three quarters of the rows are
+  taken; what was packed at the start (white, materials, cursors, rings, grain, the slots of the map and of its marks) stays in its place (`Ui::keep_atlas`). Eleven windows at four scales, twice, and a window dragged from 720 to 2160 pixels high never
+  pass 1024 rows and leave no letter or sign undrawn (`hud::tests::the_atlas_has_room_after_many_windows_and_scales`); before, the atlas grew, and a sign that found no room at its largest was silently not drawn.
 * **The mode per vertex.** A vertex carries `mode` (`Texture::mode`: 0 coverage for glyphs and skin, 1 colour for the
-  cursors and the minimap image, 2 a box the shader paints from its record in a storage buffer (`sf_ui::plate`), 3 a layer of the picture array (`sf_ui::picture`); pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
+  cursors, 2 a box the shader paints from its record in a storage buffer (`sf_ui::plate`), 3 a layer of the picture array (`sf_ui::picture`), 4 the radar map: its picture with the beam over it, from one record in the same buffer (`draw::Beam`); pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
   The atlas is bound once with two views: binding 0 plain, binding 2 the sRGB view on an sRGB target (the plain view on
   any other). The fragment shader samples both and keeps one by the mode, so the hardware decodes a colour picture
   before filtering exactly as the second bind group did before; no quad starts a batch.
 * **One range.** `UiRenderer::render` writes the world layer's vertices, then the panels', and moves the panels'
   indices past the world layer's vertices while copying: one `draw_indexed`, the world layer still under the panels
   (`ui_screenshot::the_world_layer_is_drawn_under_the_panels`).
-* **The minimap in a slot.** `Ui::reserve_minimap(side)` takes `(side + 2)` square once; `Ui::set_minimap_image` writes
-  the image into it with its edge texels repeated one texel outwards, which gives at the image's border what
+* **The minimap in a slot.** `Ui::reserve_minimap(side)` takes `(side + 2)` square once; `Ui::write_minimap` writes
+  what was painted of the picture into it with its edge texels repeated one texel outwards, which gives at the image's border what
   clamp-to-edge gave on a texture of its own (`minimap::tests::the_slot_repeats_the_image_edge`). Another image that
-  fits reuses the slot. `Ui::minimap` draws it as a colour quad with the slot's origin added to `Minimap::uv`; nothing
+  fits reuses the slot; the game takes the largest at the start (`sf_ui::MOST_SIDE`, 418 x 418 with its edge). `Ui::minimap_in` draws it as one radar quad with the slot's origin added to `Minimap::uv`; nothing
   while the image written last has another size. There is no minimap texture any more (`UiRenderer::set_minimap` and
   `minimap_textures_created` are gone).
 * **Partial upload.** `Atlas::write` overwrites a rectangle and logs it; the atlas keeps the last 32 changes
   (`atlas::CHANGE_LOG`). A renderer uploads only the rectangles after the revision it holds, or the whole image when
   the log does not reach back that far or the atlas grew; any number of renderers on one `Ui` stay right
-  (`ui_screenshot::a_small_change_uploads_only_its_rectangle`). A fog or ore update of the minimap uploads its slot,
-  258 x 258 texels (`minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`).
+  (`ui_screenshot::a_small_change_uploads_only_its_rectangle`). A fog or ore update of the map uploads the texels round the cells that changed
+  (`minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_what_changed`; the whole slot, 258 x 258 texels, before WP11.17m-3).
 * **Pins.** Exactly 1 draw call for the game's own frame with the pause menu over it, built through `Hud::frame_from`
   (the body of `Hud::frame`) and drawn by `Hud::draw_to_image` (`gpu::hud_draw_calls`); 1 for the synthetic game frame
   (`ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned`, 4 before), the minimap scene and the world-layer
@@ -190,7 +191,7 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
 | every theme number | `theme::tests::the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers`, `bad_numbers_are_refused` | any value changed |
 | atlas width and VRAM | `ui::tests::the_atlas_is_1024_wide_and_a_fresh_ui_takes_512_kib`, `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` | `atlas::WIDTH` back to 512 |
 | draw calls | `gpu::hud_draw_calls` (the game's frame, 1), `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` (1; 4 before WP11.17g) | the world layer and the panels drawn as two ranges: both `ui_screenshot` pins and `gpu::hud_draw_calls` fail; the panels' indices not moved past the world layer: `the_world_layer_is_drawn_under_the_panels` fails (the panels' last quad is missing) |
-| partial upload | `ui_screenshot::a_small_change_uploads_only_its_rectangle`, `minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`, `atlas::tests::the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old` | every change uploads the whole atlas: `a_small_change_uploads_only_its_rectangle` and `minimap_textures` fail |
+| partial upload | `ui_screenshot::a_small_change_uploads_only_its_rectangle`, `minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_what_changed`, `atlas::tests::the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old` | every change uploads the whole atlas: `a_small_change_uploads_only_its_rectangle` and `minimap_textures` fail |
 | minimap slot edge | `minimap::tests::the_slot_repeats_the_image_edge` | the left edge of the slot left transparent |
 | tiling guards | `draw::tests::a_thin_or_huge_tiled_plate_keeps_its_quads_bounded` | corners under a pixel tile again (`b > 0` instead of `b >= 1`) |
 | label and figures of a tile | `sidebar_view::tests::no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` | the label of a tile without a picture as high as the price |

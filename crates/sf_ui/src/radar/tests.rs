@@ -242,3 +242,111 @@ fn measure_the_painter() {
         );
     }
 }
+
+/// Every number of the shipped look.
+#[test]
+fn the_shipped_look_is_pinned() {
+    let c = |r, g, b, a| Color(r, g, b, a);
+    let area = |fill, second, edge, pitch, stroke| Area {
+        fill,
+        second,
+        edge,
+        pitch,
+        stroke,
+    };
+    let kinds = [
+        ("grass", Ground::Open),
+        ("road", Ground::Road),
+        ("water", Ground::Water),
+        ("rock", Ground::Rock),
+        ("ore", Ground::Ore),
+        ("bridge", Ground::Bridge),
+    ];
+    let want = RadarLook {
+        kinds: kinds.map(|(n, g)| (n.to_owned(), g)).to_vec(),
+        glass: (c(24, 74, 71, 255), c(13, 48, 49, 255)),
+        grid: Grid {
+            squares: 6,
+            line: c(90, 190, 180, 20),
+            rings: [160, 320, 480],
+            ring: c(90, 190, 180, 30),
+        },
+        contour: Contour {
+            swells: 5,
+            step: 0.42,
+            line: c(104, 196, 182, 66),
+            every: 4,
+            strong: c(104, 196, 182, 104),
+            rock: 1.1,
+            water: -1.3,
+            reach_cells: 5.0,
+        },
+        water: area(
+            c(30, 112, 168, 255),
+            c(20, 84, 140, 255),
+            c(112, 198, 232, 255),
+            4.0,
+            0.0,
+        ),
+        rock: area(
+            c(62, 84, 78, 255),
+            c(142, 166, 150, 255),
+            c(176, 198, 182, 255),
+            3.5,
+            1.0,
+        ),
+        road: area(
+            c(128, 150, 132, 70),
+            c(0, 0, 0, 0),
+            c(150, 172, 152, 60),
+            4.0,
+            0.0,
+        ),
+        bridge: area(
+            c(206, 196, 160, 255),
+            c(120, 110, 84, 255),
+            c(236, 228, 196, 255),
+            3.0,
+            1.0,
+        ),
+        ore: Ore {
+            fill: c(176, 92, 28, 235),
+            grain: c(255, 172, 72, 255),
+            grains: (120, 560),
+            edge: c(244, 160, 70, 220),
+            empty: 320,
+        },
+        unseen: Unseen {
+            shroud: c(4, 13, 15, 255),
+            fog: 500,
+            fog_ore: 260,
+        },
+        marks: crate::radar_marks::MarksLook {
+            large_structure: (90, 76),
+            structure: (66, 58),
+            vessel: (76, 66),
+            vehicle: (64, 56),
+            soldier: (42, 39),
+            large_cells: 9,
+            edge: 13,
+            edge_alpha: 245,
+            lift: 340,
+            ghost: c(150, 160, 168, 255),
+        },
+        frame: crate::radar_marks::FrameLook {
+            line: 15,
+            shade: 10,
+            line_colour: c(243, 247, 238, 255),
+            shade_colour: c(3, 16, 15, 170),
+            fill: c(240, 255, 250, 8),
+        },
+        sweep: crate::radar_marks::SweepLook {
+            turn_ms: 6000,
+            trail: 150,
+            reach: 960,
+            light: c(120, 240, 215, 21),
+            unseen: 500,
+        },
+    };
+    assert_eq!(RadarLook::embedded(), want);
+}

@@ -131,7 +131,7 @@ numbers are pinned separately.
 The terrain type of a cell never changes, so the **look** does: `terrain_look.ron` has a
 `resource` block for the type `ore` with four **fill levels** (cell fill in percent of
 `max`: 0, up to 33, up to 66, up to 100). Each level has its own ground colour, a share of
-the ore stones (`fill`; the painted look without splat tiles: 0, 30, 65, 100 percent of the flecks) and its own flat colour on the minimap. A cell
+the ore stones (`fill`; the painted look without splat tiles: 0, 30, 65, 100 percent of the flecks) and its own flat `minimap` colour (since WP11.17m-3 a bound for the ground's own colour only: the map of the HUD is painted from `radar_look.ron`, with fewer orange grains the emptier the cell is). A cell
 shows the first level whose bound is at least its fill, `amount * 100 / max` rounded
 down, and a non-empty cell shows at least the second level (never "empty"). So the
 amounts are seen as: empty cracked earth, a third of the stones, two thirds, the full field (WP11.11j4a). A
@@ -140,17 +140,16 @@ fresh cell (120 of 160, 75 percent) shows the full look.
 The terrain texture array gets one extra layer per level after the layers of the types;
 `sf_game::OreView` compares the levels of a snapshot with what was drawn and reports only
 the cells whose level changed; the renderer rewrites those texels (one write covering the
-rows that changed) and the minimap repaints those cells and is uploaded again. A cell that
+rows that changed) and the map repaints and uploads the texels round those cells. A cell that
 grows by one unit does not change the picture until it crosses a bound. Tests:
 `sf_render/tests/ore_look.rs` (levels, the ore tile at each level against the minimap colours,
-validation), `sf_ui/tests/minimap_paint.rs`, `sf_game/src/ore_view.rs`,
+validation), `sf_ui/src/radar/tests.rs`, `sf_game/src/ore_view.rs`,
 `sf_game/tests/ore_screenshot.rs` (the picture of a field full, part emptied and grown
 back; saved to `docs/screenshots/wp7.1` when `SF_SHOT_DIR` is set).
 
 Not done: the cell grid overlay (`cell_overlay.md`) does not show the amount; a renderer that
-is never given ore levels keeps the plain ore look. The minimap image is written again each time
-a cell crosses a level (since WP11.17g into its slot of the UI atlas, 258 x 258 texels uploaded, no
-texture of its own); its cost under a real harvesting load is measured in WP7.2 ("The picture",
+is never given ore levels keeps the plain ore look. The map's picture is written each time
+a cell crosses a level (since WP11.17m-3 only round that cell); its cost under a real harvesting load is measured in WP7.2 ("The picture",
 below).
 
 
@@ -428,7 +427,7 @@ delivered never falls, and rises only by the regrowth (at most 2 a tick).
 **The minimap upload under a real harvesting load** (the gap WP7.1 left): every tick in which some
 cell crossed a fill level is one upload of the minimap image (in WP7.2 `UiRenderer::set_minimap`, which
 made a new texture and bind group; since WP11.17g `Ui::set_minimap_image`, which writes the image into its
-atlas slot, and the next frame uploads that slot). `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
+atlas slot, and the next frame uploads that slot; since WP11.17m-3 `Ui::write_minimap`, which uploads the texels round the cell). `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
 (`SimSnapshot`, `OreView`) for the playfield with the shipped ore and harvest rules, three minutes
 of game time (3600 ticks), and times one upload on the software adapter (Mesa llvmpipe, a CPU):
 
@@ -736,8 +735,8 @@ bay with 100 for 50 ticks before tick 4650, and ore goes in within 20 ticks of t
 
 ### The picture
 
-* **Readout.** `Credits 1000`, in the warning colour when below `low_below` or while a build waits.
-  Since WP11.17m-2 they are lamp figures on the deck with a sign that is struck out (`docs/rules/hud.md`), with or without a deck; before, in the sidebar (WP11.1), the
+* **Readout.** Lamp figures on the build deck, without a word (since WP11.17m-2, `docs/rules/hud.md`), with or without a deck. Below `low_below`, or while a build waits, they are in the
+  warning colour with a sign that is struck out. (Before: `Credits 1000` in the sidebar, WP11.1.) The
   strip `build paused: no credits` is gone, and the warning colour of the figure plus "no credits" on
   the waiting item say it instead. They are drawn by the HUD (`Hud::frame`) from the snapshot (`SimSnapshot::credits_of`,
   `waits_for_money`); only in a world with money rules.
