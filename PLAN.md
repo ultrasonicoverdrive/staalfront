@@ -666,7 +666,8 @@ See §9 for the design.
 ### Phase 15 — Content and balance
 - Two factions with ~12 units and ~14 buildings each, own character (not a copy of Allies/Soviets).
 - 8–12 skirmish maps, campaign of 10 missions per faction.
-  - WP15.1a done (12-2026): the second map `m2` (112 x 112, point symmetric, river with two bridges) with `m2_ai` and `m2_duel`, measured in `docs/rules/match.md` "The map m2". Choosing a map in the menu is a later WP15.1b; the other maps are not drawn yet.
+  - WP15.1a done (12-2026): the second map `m2` (112 x 112, point symmetric, river with two bridges) with `m2_ai` and `m2_duel`, measured in `docs/rules/match.md` "The map m2". Choosing a map in the menu is a later WP15.1b.
+  - WP15.1b-1 (12-2026): the maps `m3` (open), `m4` (ridges, three passes) and `m5` (river delta) with their `_ai` and `_duel` matches, measured in `docs/rules/maps.md`; `m5` accepted just outside the fairness target, all three to be measured again with the props of WP11.14g.
 - Balance rounds with headless AI tournaments + own play sessions.
   - WP15.2a Refinery storage 2000 to 4000 and the defence cutoff from any shortage to 700 permille power (decisions Tijmen 18-12-2026; data edits plus re-pins). Planned, no branch yet.
   - WP15.2b Economy probe (headless) and a budget doc, run before and after WP15.2a; the ore amount is decided from its two tables. Planned, no branch yet.
