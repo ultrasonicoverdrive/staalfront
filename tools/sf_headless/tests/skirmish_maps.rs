@@ -2,7 +2,8 @@
 //! registry: the committed files are what the generator draws, every map is symmetric cell by cell, its layout is
 //! pinned, the start sites reach each other (on foot, on wheels, on tracks, over each crossing alone and with a
 //! vehicle wider than any in the game), all ore is reachable, the bases are open, there is no dead corner, the
-//! match files name the right cells, and a short AI game on each duel runs deterministically.
+//! match files name the right cells, the routes of the large maps are broad, the river of `m7` is a ship's way,
+//! and a short AI game on each duel runs deterministically.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -81,8 +82,8 @@ const PINS: &[Pins] = &[
         size: (224, 224),
         sides: LARGE,
         symmetry: Symmetry::Rot,
-        counts: [0, 0, 0, 0, 0, 0],
-        digest: 0,
+        counts: [44448, 2012, 0, 2442, 1274, 0],
+        digest: 0x10ca_853d_118e_b17b,
         centres: [(48, 172), (172, 48)],
         crossings: &["centre", "north-west", "south-east"],
     },
@@ -91,8 +92,8 @@ const PINS: &[Pins] = &[
         size: (224, 224),
         sides: LARGE,
         symmetry: Symmetry::Rot,
-        counts: [0, 0, 0, 0, 0, 0],
-        digest: 0,
+        counts: [38328, 2098, 7094, 632, 1218, 806],
+        digest: 0x8fa1_09c1_41b4_58f5,
         centres: [(56, 160), (164, 60)],
         crossings: &["west", "west island", "east island", "east"],
     },
@@ -272,6 +273,40 @@ fn a_ragged_mass_is_symmetric_ragged_and_repeatable() {
     assert!(tops.len() >= 3, "{tops:?}");
 }
 
+/// A road one cell wide, bent or along points at any angle, has no diagonal gap: it is one piece by the four
+/// neighbours.
+#[test]
+fn a_road_one_cell_wide_is_in_one_piece() {
+    let mut bent = maps::Canvas::new(64, 64, Symmetry::Rot);
+    bent.bent_road(true, (2, 60), 12, 1, 3, 2, 5);
+    let mut pointed = maps::Canvas::new(64, 64, Symmetry::Rot);
+    pointed.path_road(&[(2, 4), (30, 14), (36, 28), (60, 30)], 1, 3, 5);
+    for (what, canvas, from) in [("bent_road", bent, (2, 12)), ("path_road", pointed, (2, 4))] {
+        let road = canvas.road;
+        // The road itself, without its half turn.
+        let cells: Vec<(u32, u32)> = (0..32)
+            .flat_map(|y| (0..64).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get(x, y) == road)
+            .collect();
+        assert!(cells.len() > 58, "{what}: {} cells", cells.len());
+        assert!(cells.contains(&from), "{what}");
+        let mut seen = vec![from];
+        let mut at = 0;
+        while at < seen.len() {
+            let (x, y) = seen[at];
+            at += 1;
+            for &(nx, ny) in &cells {
+                if nx.abs_diff(x) + ny.abs_diff(y) == 1 && !seen.contains(&(nx, ny)) {
+                    seen.push((nx, ny));
+                }
+            }
+        }
+        assert_eq!(seen.len(), cells.len(), "{what}: the road breaks");
+        // It bends: the road is not one straight line.
+        assert!(cells.iter().any(|c| c.1 != from.1), "{what}");
+    }
+}
+
 #[test]
 fn every_map_of_the_registry_is_pinned() {
     let pinned: Vec<&str> = PINS.iter().map(|p| p.name).collect();
@@ -381,6 +416,8 @@ fn the_layouts_are_pinned() {
 /// `m4`, and for `m5` each bridge road with 3 cells round it and a quay by each base where a shipyard can
 /// stand, with the water in its exit radius (the image of the quay of one base is the quay of the other), and a
 /// piece of the western coast whose image serves the eastern shipyard places of base B.
+/// `m6` and `m7` (WP15.1d) had natural outlines from the start; for them these are the centres with 3 cells round
+/// them and the crossing rectangles, and the digests are those of the committed cells.
 const PROTECTED: &[(&str, &[Rect], u64)] = &[
     ("m3", &[Rect::new(15, 77, 24, 86)], 0x3702_7190_f725_c8c5),
     (
@@ -403,6 +440,24 @@ const PROTECTED: &[(&str, &[Rect], u64)] = &[
             Rect::new(5, 79, 8, 84),
         ],
         0xd656_37b1_f043_3925,
+    ),
+    (
+        "m6",
+        &[
+            Rect::new(45, 169, 54, 178),
+            Rect::new(96, 96, 127, 127),
+            Rect::new(0, 0, 46, 46),
+        ],
+        0x831e_de93_13b0_ac27,
+    ),
+    (
+        "m7",
+        &[
+            Rect::new(53, 157, 62, 166),
+            Rect::new(50, 98, 57, 125),
+            Rect::new(80, 84, 87, 139),
+        ],
+        0xb310_6fb1_f870_4cf5,
     ),
 ];
 
@@ -878,7 +933,8 @@ fn m7_has_one_water_and_room_for_a_shipyard_by_each_base() {
         ],
         [&[], &[]],
     );
-    assert_eq!(places, [0, 0]);
+    // The exit side of a shipyard is east for both players, so the half turn does not give them the same places.
+    assert_eq!(places, [22, 122]);
 }
 
 #[test]
