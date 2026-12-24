@@ -188,7 +188,7 @@ players or start places chosen by the player; a map picture that shows ore amoun
 
 ## The campaign (WP12.8-6)
 
-**Written without a compiler at hand: nothing below was run yet, no mutation either. The first half of WP10.5b; the briefing is a later package.**
+The first half of WP10.5b; the briefing is a later package. The tests named below run in CI (the unit tests on Linux). The mutations were reasoned from the code, not run.
 
 **What the player gets.** **Campaign**, the first button of the start menu, opens the missions of `assets/campaigns/f1.ron` in order
 (`Screen::Campaign`, a `Kind::List` screen like the setup screen): of each its number and title, its place, how it stands and a **Choose** button; under
@@ -204,7 +204,8 @@ won, else the first. Esc and Back go to the start menu. In a low window the miss
 | Not built yet | the campaign file names no mission file for it (`mission: None`), whatever was won |
 | Cannot be played | its turn has come, but its file or its map fails the checks the game makes at the start (`campaign_list::check_mission`); the reason is on stderr, never on the screen |
 
-(`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.)
+(`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.) Today only F1-M01 has a mission file ([`mission_f1_m01.md`](mission_f1_m01.md)); the
+other nine say "Not built yet".
 
 **Start** plays the mission file as `--match <file>` would, with no computer level (`Runner::start_mission`, then `Runner::play_mission`, then `begin_with`). A mission that
 does not start after all brings the list back, which says "This mission cannot be played". **The place of the briefing is `Runner::start_mission`**: a later
@@ -214,7 +215,7 @@ package plays the script there and calls `play_mission` at its end. Start and Co
 losses; the HUD's banner and its two buttons do not show for a mission (`Runner::banner_result`). `delay_ticks` ticks after the end (2 s) the
 result opens and holds the game (`Screen::MissionResult`); a menu that is open then is waited for. It says "Mission accomplished" or "Mission failed" (a draw is a failure), the mission's
 name, its closing line, the game time and the losses of the player and of the other players of the match (units and structures, `World::tally_of`). The closing line is the
-mission's newest `Message`, if it came at most `closing_ticks` ticks before the end (`MissionView::last_message`), else a sentence of `menu_look.ron`. In a window with fewer than six rows of
+mission's newest `Message`, if it came at most `closing_ticks` ticks before the end, or after the end and before the screen opens (`MissionView::last_message`), else a sentence of `menu_look.ron`. In a window with fewer than six rows of
 room the three facts share a line. After a win: **Continue** (the next mission if it can be played, else the list), **Try again**, **Main menu**. After a loss:
 **Try again**, **Missions** (the list), **Main menu**. The first one has the lit plate.
 
@@ -225,20 +226,25 @@ room the three facts share a line. After a win: **Continue** (the next mission i
 
 * It is written once, when a mission is won that is not in it: never for a replay, a game that was loaded with its result or a second win. A mission that is won after a load of an earlier
   moment counts.
-* The file is read again when the list opens and before each write, so two games at once lose nothing. Ids the game does not know stay in it. It is written beside
-  itself and renamed.
-* A file that cannot be read, or of a higher format number, is an empty progress and a line on the campaign screen; nothing is written by looking. The next win copies it to
-  `campaign.old-1.ron` (the first free number) and then writes a new one. Without that copy nothing is written: the win counts until the game is left, and the
-  result and the list say so.
+* The file is read again when the list opens and before each write, and a write keeps the wins that are in it: with two games open, a win that one wrote before the other
+  writes is kept. There is no lock, so of two wins written in the same moment one can be lost. Ids the game does not know stay in the file.
+* It is written as the saved games are (`write_atomic`): a temporary file with the process id in its name, flushed to the disk, then renamed. A write that fails leaves the
+  old file whole and no temporary file.
+* **A broken file, or one of a higher format number**: a line on the campaign screen; nothing is written by looking. The next win copies it to `campaign.old-1.ron` (the first free
+  number up to 99) and then writes a new one. Without that copy nothing is written.
+* **A file that is there and cannot be read** (another program holds it, no permission) is never written over or copied: nobody knows what it says. The campaign screen says so, and the
+  next win tries again.
+* Wins this session has read or made stay known in all these cases, also when the file is gone, and are written with the next win that can be. A good file is
+  the truth. A win that could not be stored counts until the game is left; the result and the list say so. Opening the list does not try to write.
 * A run without a settings file (screenshots, a benchmark), or with settings that are kept in a file of that very name, keeps the progress for the session only.
 
 **All words and numbers** are the `campaign` block of `menu_look.ron`, checked when it parses (`check_campaign`) and pinned by `the_campaign_block_is_pinned_and_checked`.
 
 **Tests**: `campaign_progress.rs`, `campaign_list.rs` (the rule of what is open, the file check), `menu/tests.rs` and `menu_view/tests.rs` ("WP12.8-6": the screens, ten missions at six windows
-from 800x480 to 3440x1440 at every offered scale), `runner/campaign_tests.rs` (the whole way by clicks with two short test missions, saves, a replay, another match, a mission that does not start), `mission_notes.rs`
+from 800x480 to 3440x1440 at every offered scale), `runner/campaign_tests.rs` (the real F1-M01 started from the list; its win with one test trigger in front that gives the base and removes the camp; the whole way by clicks with two short test missions, a draw, saves, a replay, another match, a run without menus, a mission that does not start), `mission_notes.rs`
 (the closing line), `sf_data/tests/campaign.rs`; `gpu::menu_screenshot` draws both screens at five windows.
 
-**Known gaps.** The roster of a mission (`roster_for`) is not applied: what can be built is what the mission file and the unit definitions give. The variables a mission sets (`evidence_*`) are not kept. One campaign only.
+**Known gaps.** The roster of a mission (`roster_for`) is not applied: what can be built is what the mission file and the unit definitions give. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
 At 800x480 and UI scale 2.0 the panel is higher than the window, as with the other lists.
 
 ## Restart and the choice of a scene
