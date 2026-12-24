@@ -416,8 +416,8 @@ const PATROL_COMES: u64 = 40;
 /// The tick the patrol has arrived at the corner, the tick it is destroyed (the reserve comes in that tick)
 /// and the tick the reserve is destroyed (player 0 wins in that tick).
 const PATROL_AT_CORNER: u64 = 0;
-const PATROL_DOWN: u64 = 0;
-const RESERVE_DOWN: u64 = 0;
+const PATROL_DOWN: u64 = 858;
+const RESERVE_DOWN: u64 = 1937;
 
 /// The largest distance along x or y of a member of team `k` from the middle of `cell`, in whole cells.
 fn spread(w: &World, k: usize, cell: (i64, i64)) -> i64 {

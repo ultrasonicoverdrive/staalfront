@@ -1775,8 +1775,10 @@ mod tests {
     fn a_wrong_name_in_a_team_is_refused_with_the_name() {
         use sf_data::mission::{Action as A, Condition as C, Event as E, TeamOrder as O};
         type Mission = sf_data::mission::MissionDef;
+        // What the refusal says, and what is wrong in the mission.
+        type Case = (&'static [&'static str], fn(&mut Mission));
         let defs = UnitDefs::embedded();
-        let cases: [(&[&str], fn(&mut Mission)); 12] = [
+        let cases: [Case; 12] = [
             (&["teams[0] \"raid\" owner", "player 6"], |m| {
                 m.teams[0].owner = 6;
             }),

@@ -67,7 +67,7 @@ fn a_trigger_mission_saves_loads_and_is_watched_through_the_runner() {
 #[test]
 fn a_mission_with_teams_plays_saves_loads_and_replays_through_the_runner() {
     use sf_sim::{EntityId, PlayerId, Verdict};
-    const END: u64 = 1600;
+    const END: u64 = 2600;
     let dir = scratch("trigger_teams_runner");
     let (early, late) = (dir.join("early.sfsave"), dir.join("late.sfsave"));
     let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
