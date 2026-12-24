@@ -20,6 +20,8 @@ use crate::sim_snapshot::SimSnapshot;
 
 /// The panel of one frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
+// One value per frame, made and dropped at once: boxing the one would only add a pointer to every use.
+#[allow(clippy::large_enum_variant)]
 pub enum Panel {
     One(One),
     Group(Group),

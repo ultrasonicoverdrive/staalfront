@@ -110,9 +110,9 @@ fn draw_button(
     let (label_px, key_px) = (px(sizes.label_px), px(sizes.key_px));
     let (inset, gap) = (px(sizes.inset_px).round(), px(sizes.sign_gap_px).round());
     let sign = px(sizes.sign_px).round();
-    let (mark, key) = (ui.mark(), item.what as u64);
+    let (mark, id) = (ui.mark(), item.what as u64);
     let state = (item.live, item.aiming);
-    let ink = button_plate(ui, ("command", key), rect, state, over);
+    let ink = button_plate(ui, ("command", id), rect, state, over);
 
     let label = name.map(|n| (n, measure(ui, n, label_px)));
     let block = sign + label.map_or(0.0, |(_, (_, h))| gap + h);
@@ -155,7 +155,7 @@ fn draw_button(
         draw_foot(ui, rect.inset(scale.round().max(1.0)), scale);
     }
     if item.live {
-        crate::hud_motion::press(ui, ("command press", key), rect, mark, scale);
+        crate::hud_motion::press(ui, ("command press", id), rect, mark, scale);
     }
 }
 
