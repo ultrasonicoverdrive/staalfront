@@ -123,6 +123,12 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_rocket_trooper",
         "veyran_engineer",
         "veyran_scout",
+        // The roles of one side (WP11.13b-2). The civilian and the technician have no team paint and are not here.
+        "meridian_sniper",
+        "veyran_medic",
+        "veyran_combat_engineer",
+        "veyran_demolition_team",
+        "veyran_heavy_gun_team",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }

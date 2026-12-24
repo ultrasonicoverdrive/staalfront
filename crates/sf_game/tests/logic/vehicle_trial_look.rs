@@ -125,7 +125,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
     }
     assert_eq!(props.len(), 40, "{props:?}");
     // The 16 vehicles and vessels (WP11.12b) and the rifleman of both factions (WP11.13a), and
-    // their rocket trooper, engineer and scout (WP11.13b-1).
+    // their rocket trooper, engineer and scout (WP11.13b-1), and the roles of one side (WP11.13b-2).
     assert_eq!(
         units,
         [
@@ -140,13 +140,20 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "meridian_rocket_trooper",
             "meridian_scout",
             "meridian_siege_artillery",
+            "meridian_sniper",
+            "neutral_civilian",
             "neutral_ferry",
             "neutral_supply_truck",
+            "neutral_technician",
+            "veyran_combat_engineer",
+            "veyran_demolition_team",
             "veyran_engineer",
             "veyran_gunboat",
             "veyran_harvester",
+            "veyran_heavy_gun_team",
             "veyran_heavy_tank",
             "veyran_light_tank",
+            "veyran_medic",
             "veyran_repair_truck",
             "veyran_rifleman",
             "veyran_rocket_trooper",
