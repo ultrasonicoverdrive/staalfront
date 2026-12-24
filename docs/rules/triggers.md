@@ -514,8 +514,8 @@ Pinned scenarios (`trigger_hold`, `trigger_ford`, `trigger_teams`; tests `tools/
 
 A third, `trigger_teams` (WP12.8-4), has teams, on frozen copies of the shipped definitions and so with the shipped
 movement table, and no command at all: at tick **40** a patrol of three riflemen and a light tank comes on the road, walks to the
-corner (there at tick **@A@**), waits, attacks a post of five light tanks and is destroyed at tick **@B@**; in that tick
-`TeamDestroyed` brings the reserve, which goes the same way and is destroyed at tick **@C@**, where player 0 wins by the
+corner (there at tick **312**), waits, attacks a post of five light tanks and is destroyed at tick **858**; in that tick
+`TeamDestroyed` brings the reserve, which goes the same way and is destroyed at tick **1937**, where player 0 wins by the
 variable the last group's trigger sets. A scout walks a `Loop` meanwhile and is let go at the end
 (`teams_a_patrol_comes_walks_fights_and_a_follow_up_comes`). Its mission also runs through the game's runner: played, saved,
 loaded and replayed to `Proven` (`a_mission_with_teams_plays_saves_loads_and_replays_through_the_runner`).

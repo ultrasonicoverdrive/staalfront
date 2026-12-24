@@ -544,5 +544,9 @@ fn the_bytes_of_the_team_state_in_the_checksum_are_pinned() {
 #[test]
 fn the_checksum_of_a_world_with_teams_is_pinned() {
     let got = [played(ACTION, 70).checksum(), played(QUEUE, 10).checksum()];
-    assert_eq!(got, [0, 0], "{got:#018x?}");
+    assert_eq!(
+        got,
+        [0xd38f_1f22_acd2_fcfe, 0x248e_75f8_be41_5cb1],
+        "{got:#018x?}"
+    );
 }

@@ -415,7 +415,7 @@ fn actions_destroy_force_message_reveal_and_camera_at_their_ticks() {
 const PATROL_COMES: u64 = 40;
 /// The tick the patrol has arrived at the corner, the tick it is destroyed (the reserve comes in that tick)
 /// and the tick the reserve is destroyed (player 0 wins in that tick).
-const PATROL_AT_CORNER: u64 = 0;
+const PATROL_AT_CORNER: u64 = 312;
 const PATROL_DOWN: u64 = 858;
 const RESERVE_DOWN: u64 = 1937;
 
