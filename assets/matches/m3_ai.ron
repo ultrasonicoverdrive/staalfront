@@ -1,0 +1,32 @@
+// The skirmish map m3 against the computer opponent (WP15.1b-1, docs/rules/maps.md): the map
+// `assets/maps/m3` (96 x 96 cells, the open map: a large ore field with a ring road round it, few rocks). The human (player 0, Meridian) is in the south-west with a
+// construction centre on (18, 80) and 4000 credits, the opponent (player 1, Veyran, profile `assets/ai/normal.ron`)
+// in the north-east on (74, 12); the footprint x 74..77, y 12..15 is the half turn of x 18..21, y 80..83.
+// No number of any unit, building or profile differs from m1.
+//
+// Start it with `sf_game --match m3_ai`. The start menu has no map choice yet (WP15.1b). A player is defeated
+// when it owns no standing construction centre. Objects enter the world on tick 0 in the order written here.
+(
+    name: "m3_ai",
+    map: "m3",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (18, 80)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (74, 12)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)
