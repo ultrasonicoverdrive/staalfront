@@ -397,11 +397,29 @@ fn the_cutoff_of_the_file_decides_which_texels_stay() {
     );
 }
 
+/// Draw `model` at the origin from `eye` towards `(0, 1, 0)` with a perspective camera that shows `1.3` m to the
+/// view's edge at 10 m: the shader's eye is the point the picture is taken from, as in the game.
+fn perspective_view(r: &mut Renderer, model: &LoadedModel, eye: Vec3) -> Rgba8 {
+    let set = glb::model_set(std::slice::from_ref(model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 1.0, 0.0), Vec3::Y);
+    let fov = 2.0 * (1.3f32 / 10.0).atan();
+    let proj = glam::camera::rh::proj::directx::perspective(fov, 1.0, 0.1, 40.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    r.render_to_image().unwrap()
+}
+
 #[test]
-fn both_faces_are_drawn_and_the_back_is_lit_by_its_flipped_normal() {
+fn both_faces_are_drawn_and_the_normal_of_the_crown_is_turned_to_the_viewer() {
     let mut r = renderer_of(SIZE, SIZE);
-    // The sun travels along -z: it hits the card's +z face; the back face, whose normal is flipped to -z,
-    // looks away from it and gets the ambient only (0.1 against 1.1).
+    // The sun travels along -z: it lights a normal that points to +z (1.1 against the ambient 0.1).
     r.set_lighting(Lighting {
         direction: Vec3::new(0.0, 0.0, -1.0),
         color: Vec3::ONE,
@@ -409,21 +427,28 @@ fn both_faces_are_drawn_and_the_back_is_lit_by_its_flipped_normal() {
         ambient_ground: Vec3::splat(0.1),
         ..Lighting::default()
     });
-    let model = cutout_card(None);
-    let front = front_view(&mut r, &model);
-    let back = back_view(&mut r, &model);
     let (cx, cy) = at_px(0.0, 1.0);
-    let (f, b) = (rgb(&front, cx, cy), rgb(&back, cx, cy));
-    assert!(is_leaf_green(f), "front {f:?}");
-    assert!(
-        is_leaf_green(b),
-        "the back face is drawn (no culling): {b:?}"
-    );
-    assert!(
-        f[1] > 150 && u32::from(b[1]) * 2 < u32::from(f[1]),
-        "front {f:?}, back {b:?}"
-    );
-    assert!(b[1] > 10, "the back is dim, not black: {b:?}");
+    let (front_eye, back_eye) = (Vec3::new(0.0, 1.0, 10.0), Vec3::new(0.0, 1.0, -10.0));
+    // The leaves carry the normal of the crown, not of the card: whether the normal points to the viewer says which
+    // light a leaf gets, and which face of the card is seen says nothing. `sun` is the card's normal sign.
+    let seen = |r: &mut Renderer, sign: f32, eye: Vec3| {
+        let prim = card(|s, t| [s, t, 0.0], [0.0, 0.0, sign], true);
+        let model = load(&model_scene(prim, disc_image(), Some(None))).unwrap();
+        rgb(&perspective_view(r, &model, eye), cx, cy)
+    };
+    let lit = |p: [u8; 3]| is_leaf_green(p) && p[1] > 150;
+    let dim = |p: [u8; 3]| is_leaf_green(p) && p[1] > 10 && p[1] < 80;
+    // A normal to +z (the sun side): bright from the front; from behind it points away from the viewer, is turned
+    // to -z and gets the ambient only.
+    let (a, b) = (seen(&mut r, 1.0, front_eye), seen(&mut r, 1.0, back_eye));
+    assert!(lit(a), "+z normal seen from +z: {a:?}");
+    assert!(dim(b), "+z normal seen from -z: {b:?}");
+    // A normal to -z (the crown turns its back to the sun): the face the viewer sees at +z is lit all the same,
+    // because the normal points away from the viewer and is turned to him; from -z it points at the viewer and
+    // stays, so it is dim. The flip of the back face (the old rule) says the opposite.
+    let (c, d) = (seen(&mut r, -1.0, front_eye), seen(&mut r, -1.0, back_eye));
+    assert!(dim(d), "-z normal seen from -z: {d:?}");
+    assert!(lit(c), "-z normal seen from +z: {c:?}");
 }
 
 #[test]
