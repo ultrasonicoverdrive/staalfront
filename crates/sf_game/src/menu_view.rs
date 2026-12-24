@@ -228,7 +228,9 @@ pub fn layout(
             let rows_top = y;
             // A list has a band behind each row: its text keeps off the band's edge.
             let inset = match model.kind {
-                Kind::List => px(look.row.pad_px, scale).min((col_w / 20.0).floor()),
+                Kind::List if model.row_pad => {
+                    px(look.row.pad_px, scale).min((col_w / 20.0).floor())
+                }
                 _ => 0.0,
             };
             let inner = |r: Rect| Rect::new(r.x + inset, r.y, (r.w - 2.0 * inset).max(0.0), r.h);

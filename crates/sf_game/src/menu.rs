@@ -435,6 +435,9 @@ pub struct Model {
     /// The rows in a column of the tallest page of the settings (the key list): every page of the
     /// settings stands at the top that page would have, so the tabs do not move as they are clicked.
     pub rows_reserved: usize,
+    /// The text of a row keeps `row.pad_px` off the edge of its band (the campaign, the map choice, the result of a
+    /// mission; the list of saved games has no room for it).
+    pub row_pad: bool,
     /// The width of the label column of the rows, when it is not the settings' (`row.label_px`): the list of
     /// saved games has short labels.
     pub label_px: Option<u16>,
@@ -1177,6 +1180,7 @@ impl Menu {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: 0,
+            row_pad: false,
             label_px: Some(self.look.saves.list.label_px),
             width_px: None,
             notice: None,
@@ -1286,6 +1290,7 @@ impl Menu {
             rows,
             columns: 1,
             rows_reserved: 0,
+            row_pad: true,
             label_px: Some(k.label_px),
             width_px: None,
             notice: chosen.is_none().then(|| Notice {
@@ -1433,6 +1438,7 @@ impl Menu {
             rows,
             columns: 1,
             rows_reserved: 0,
+            row_pad: true,
             label_px: Some(k.label_px),
             width_px: None,
             notice,
@@ -1496,6 +1502,7 @@ impl Menu {
             kind: Kind::List,
             width_px: Some(k.width_px),
             label_px: Some(k.label_px),
+            row_pad: true,
             ..Model::buttons("", Vec::new())
         };
         let Some(end) = &self.mission_end else {
@@ -1671,6 +1678,7 @@ impl Menu {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: self.keys_rows_per_column(fit),
+            row_pad: false,
             label_px: None,
             width_px: None,
             notice: None,
@@ -2009,6 +2017,7 @@ impl Model {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: 0,
+            row_pad: false,
             label_px: None,
             width_px: None,
             notice: None,

@@ -1381,7 +1381,9 @@ fn the_text_of_a_list_row_keeps_off_the_edge_of_its_band() {
     let model = ten_missions().model(fit(small, 0.75, l)).unwrap();
     let lay = layout(&model, l, small, 0.75, &measure(0.75));
     for placed in &lay.rows {
-        assert!(placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01);
+        assert!(
+            placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01
+        );
     }
 }
 
@@ -1405,7 +1407,10 @@ fn the_heading_rows_are_drawn_larger_than_the_body() {
     begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
     finish_frame(&mut ui, UiInput::default(), Some(&m));
     let texts: Vec<(String, Rect)> = ui.texts().map(|(t, b)| (t.to_owned(), b)).collect();
-    let head = texts.iter().find(|(t, _)| *t == heading).expect("drawn in capitals");
+    let head = texts
+        .iter()
+        .find(|(t, _)| *t == heading)
+        .expect("drawn in capitals");
     let label = model
         .rows
         .iter()
@@ -1414,9 +1419,17 @@ fn the_heading_rows_are_drawn_larger_than_the_body() {
             _ => None,
         })
         .unwrap();
-    let body = texts.iter().find(|(t, _)| *t == label).expect("a body text");
+    let body = texts
+        .iter()
+        .find(|(t, _)| *t == label)
+        .expect("a body text");
     let pct = f32::from(ui.theme().type_.heading_text_pct);
     let want = (ui.text_px() * pct / 100.0).round();
     assert!(head.1.h > body.1.h, "{:?} against {:?}", head.1, body.1);
-    assert!((head.1.h / body.1.h - want / ui.text_px()).abs() < 0.12, "{:?} {:?} {want}", head.1, body.1);
+    assert!(
+        (head.1.h / body.1.h - want / ui.text_px()).abs() < 0.12,
+        "{:?} {:?} {want}",
+        head.1,
+        body.1
+    );
 }
