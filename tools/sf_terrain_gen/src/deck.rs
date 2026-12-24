@@ -155,10 +155,9 @@ pub fn build(config: &Config) -> Tile {
         let (lo, hi) = (planks.edges[p], planks.edges[p + 1]);
         let (first, second) = planks.joints[p];
         // The edge of a plank is not planed.
-        let wander = (noise(3, x, y, 8, 2 * cfg.planks as i32, 2) - HALF)
-            * i64::from(cfg.edge_mm)
-            * 1000
-            / ONE;
+        let wander =
+            (noise(3, x, y, 8, 2 * cfg.planks as i32, 2) - HALF) * i64::from(cfg.edge_mm) * 1000
+                / ONE;
         let to_edge = (across - lo).min(hi - across) + wander;
         let to_joint = |q: i64| {
             let d = (along - q * joist - joist / 2).abs();
@@ -170,13 +169,16 @@ pub fn build(config: &Config) -> Tile {
         let own = |k| draw(cfg.seed, 100 + board, k);
         let (tone, level, hue) = (own(0), own(1), own(2));
 
-        let (gap, joint) = (
-            i64::from(cfg.gap_mm) * 500,
-            i64::from(cfg.joint_mm) * 500,
+        let (gap, joint) = (i64::from(cfg.gap_mm) * 500, i64::from(cfg.joint_mm) * 500);
+        let open = step(gap - 3_000, gap + 3_000, to_edge).min(step(
+            joint - 2_000,
+            joint + 2_000,
+            to_joint,
+        ));
+        let round = mul(
+            step(0, 30_000, to_edge - gap),
+            step(-5_000, 20_000, to_joint),
         );
-        let open = step(gap - 3_000, gap + 3_000, to_edge)
-            .min(step(joint - 2_000, joint + 2_000, to_joint));
-        let round = mul(step(0, 30_000, to_edge - gap), step(-5_000, 20_000, to_joint));
         // The grain runs along the plank, and every board was cut from another place.
         let grain = i64::from(fbm3(
             cfg.seed ^ 0x505,

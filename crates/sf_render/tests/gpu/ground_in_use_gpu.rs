@@ -236,7 +236,10 @@ fn ruts_are_two_dark_bands_along_the_track() {
     };
     let half = TerrainLooks::embedded().splat().unwrap().ruts.gauge_m / 2.0;
     let (left, middle, right) = (ratio(-half), ratio(0.0), ratio(half));
-    println!("ruts {left:.3} {right:.3}, between {middle:.3}, beside {:.3}", ratio(4.0));
+    println!(
+        "ruts {left:.3} {right:.3}, between {middle:.3}, beside {:.3}",
+        ratio(4.0)
+    );
     assert!(left <= 0.88 && right <= 0.88, "{left} {right}");
     assert!(middle >= 0.95 && ratio(4.0) >= 0.99, "{middle}");
     // In every stretch of 16 m, not here and there.
@@ -246,7 +249,11 @@ fn ruts_are_two_dark_bands_along_the_track() {
         assert!(sum(&with) <= 0.95 * sum(&without), "gone at {y0}");
     }
     let (all, worst) = shares(&darker(&picture(0.9, true), &with));
-    println!("water in and beside ruts: {:.2} %, at most {:.2} %", all * 100.0, worst * 100.0);
+    println!(
+        "water in and beside ruts: {:.2} %, at most {:.2} %",
+        all * 100.0,
+        worst * 100.0
+    );
     assert!(worst <= 0.04, "{worst}");
 }
 

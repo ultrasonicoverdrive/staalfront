@@ -186,9 +186,9 @@ fn tuft_files() -> Vec<(String, Vec<u8>)> {
         &sf_terrain_gen::deck::build(c),
         a,
     )
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("tufts/"))
-        .collect()
+    .into_iter()
+    .filter(|(n, _)| n.starts_with("tufts/"))
+    .collect()
 }
 
 /// (output, byte length, FNV-1a 64); the `.rgba` row is the raw pixels.

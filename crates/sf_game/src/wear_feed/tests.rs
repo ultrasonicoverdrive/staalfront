@@ -208,10 +208,15 @@ fn another_sight_or_an_earlier_tick_starts_anew() {
         let first = frame(&mut f, &sight(5, &mine, 0));
         assert!(first[0] > 0 && first[1] == 0, "{first:?}");
         // The same tick, held, seen by the other; or the same player at an earlier tick.
-        assert!(!f.starts_anew(&sight(6, &mine, 0)) && f.starts_anew(&sight(tick, &theirs, player)));
+        assert!(
+            !f.starts_anew(&sight(6, &mine, 0)) && f.starts_anew(&sight(tick, &theirs, player))
+        );
         let then = frame(&mut f, &sight(tick, &theirs, player));
         assert!(then[0] == 0 && then[1] > 0, "{tick} {player}: {then:?}");
-        assert!(f.ruts.iter().all(|t| *t == Track::NONE), "ruts of the other");
+        assert!(
+            f.ruts.iter().all(|t| *t == Track::NONE),
+            "ruts of the other"
+        );
     }
 }
 
@@ -247,7 +252,10 @@ fn ruts_lie_where_vehicles_drove() {
     let deep = passes.each_ref().map(|f| at(f, 162).deep);
     assert!((0.10..0.20).contains(&deep[0]), "{deep:?}");
     assert!(deep[1] > deep[0] && deep[2] >= 0.5, "{deep:?}");
-    assert!(deep[1] - deep[0] < deep[0], "the first counts most: {deep:?}");
+    assert!(
+        deep[1] - deep[0] < deep[0],
+        "the first counts most: {deep:?}"
+    );
     for z in 158..166 {
         let t = at(&passes[2], z);
         let off = (z as f32 + 0.5 - 162.0).abs();
@@ -271,7 +279,10 @@ fn ruts_lie_where_vehicles_drove() {
         at(&f, 163)
     };
     let (kept, lost) = (cross(2), cross(40));
-    assert!((kept.off - 1.5).abs() <= 0.1 && kept.deep >= 0.3, "{kept:?}");
+    assert!(
+        (kept.off - 1.5).abs() <= 0.1 && kept.deep >= 0.3,
+        "{kept:?}"
+    );
     assert!(lost.off <= 0.1 && lost.deep >= 0.5, "{lost:?}");
 }
 

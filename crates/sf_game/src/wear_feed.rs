@@ -694,7 +694,11 @@ impl WearFeed {
             for row in z..z + h {
                 let at = (row * self.width + x) as usize;
                 patch.extend(self.wear[at..at + w as usize].iter().map(|&v| byte(v)));
-                ruts.extend(self.ruts[at..at + w as usize].iter().flat_map(|t| t.bytes()));
+                ruts.extend(
+                    self.ruts[at..at + w as usize]
+                        .iter()
+                        .flat_map(|t| t.bytes()),
+                );
             }
             upload([x, z, w, h], &patch, &ruts);
         }

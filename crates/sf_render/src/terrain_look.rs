@@ -601,7 +601,9 @@ impl Ruts {
         }
         // The game keeps the track up to 2.4 m to its sides (`sf_game::wear_feed`).
         if (self.gauge_m + self.band_m) / 2.0 + self.rim_m > 2.4 {
-            return Err("ruts.gauge_m, band_m and rim_m must end within 2.4 m of the middle".into());
+            return Err(
+                "ruts.gauge_m, band_m and rim_m must end within 2.4 m of the middle".into(),
+            );
         }
         Ok(())
     }
@@ -953,7 +955,11 @@ impl TerrainLooks {
             .flat_map(|r| r.joins.iter().chain([&r.terrain]));
         let rock = self.rock.iter().map(|r| &r.terrain);
         let deck = self.deck.iter().map(|d| &d.terrain);
-        if let Some(bad) = road.chain(rock).chain(deck).find(|n| types.id_of(n).is_none()) {
+        if let Some(bad) = road
+            .chain(rock)
+            .chain(deck)
+            .find(|n| types.id_of(n).is_none())
+        {
             return Err(LookError(format!("{bad}: no such terrain type")));
         }
         if let Some(s) = &self.splat

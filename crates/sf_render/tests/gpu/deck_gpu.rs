@@ -195,7 +195,10 @@ fn the_lanes_run_over_the_deck() {
     let none = picture(
         &map,
         SPLAT.clone(),
-        Some(looks("worn_tint: (1.20, 1.26, 1.30)", "worn_tint: (1.0, 1.0, 1.0)")),
+        Some(looks(
+            "worn_tint: (1.20, 1.26, 1.30)",
+            "worn_tint: (1.0, 1.0, 1.0)",
+        )),
     );
     // Per 0.2 m across the bridge, how much lighter the bands make it.
     let mut gain = [(0.0f32, 0u32); 20];
