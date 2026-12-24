@@ -26,11 +26,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sf_data::damage::Stage;
 use sf_data::fog_look::FogLook;
+use sf_data::units::Category;
 use sf_math::{Facing, Vec2};
 use sf_render::{Motion, UnitId};
 use sf_sim::{Cell, EntityId, EntityView, Kind, PlayerId};
+use sf_ui::{MarkKind, MarkSide};
 
 use crate::looks::{GHOST_COLOUR, Looks};
+use crate::selection_view::category_of;
 use crate::sim_snapshot::SimSnapshot;
 
 /// The shipped look (`assets/config/fog_look.ron`), read once.
@@ -45,18 +48,6 @@ pub fn shading_of(look: &FogLook) -> sf_render::FogShading {
         dim: look.fog_dim,
         tint: sf_render::fog::rgb_to_linear(look.fog_tint),
         shroud: sf_render::fog::rgb_to_linear(look.shroud),
-    }
-}
-
-/// The minimap's settings for `look`.
-pub fn minimap_fog_of(look: &FogLook) -> sf_ui::MinimapFog {
-    sf_ui::MinimapFog {
-        shroud: [
-            look.minimap_shroud.0,
-            look.minimap_shroud.1,
-            look.minimap_shroud.2,
-        ],
-        fog_dim: look.minimap_fog_dim,
     }
 }
 
@@ -224,29 +215,69 @@ impl GhostBook {
     }
 }
 
-/// One dot of the minimap.
+/// One mark of the map.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Dot {
-    /// A unit or structure of a player.
-    Owner(u8),
-    /// The ghost of a structure.
-    Ghost,
+pub struct MapMark {
+    /// Where, in cells.
+    pub pos: Vec2,
+    /// Whose; `None` = the ghost of a structure.
+    pub owner: Option<u8>,
+    pub kind: MarkKind,
+    pub side: MarkSide,
 }
 
-/// The dots the minimap shows (WP8.4): every view that is shown (the local player's own, and the
-/// others that are seen), then the ghosts. `pos` is in cells.
-pub fn minimap_dots<'a>(
+fn side_of(owner: PlayerId, local: PlayerId) -> MarkSide {
+    if owner == local {
+        MarkSide::Own
+    } else if owner.0 == crate::sandbox::NEUTRAL {
+        MarkSide::Neutral
+    } else {
+        MarkSide::Foe
+    }
+}
+
+fn structure_mark(cells: u16, large: u16) -> MarkKind {
+    if cells >= large {
+        MarkKind::LargeStructure
+    } else {
+        MarkKind::Structure
+    }
+}
+
+/// The marks the map shows (WP8.4): every view that is shown (the local player's own, and the
+/// others that are seen), then the ghosts. A structure on `large` cells or more has the large mark.
+pub fn map_marks<'a>(
     snap: &'a SimSnapshot,
     ghosts: &'a GhostBook,
-) -> impl Iterator<Item = (Vec2, Dot)> + 'a {
-    let views = snap
-        .views()
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| snap.view_shown(i))
-        .map(|(_, v)| (v.pos, Dot::Owner(v.owner.0)));
-    let ghost_dots = ghosts.drawn(snap).map(|g| (g.pos, Dot::Ghost));
-    views.chain(ghost_dots)
+    large: u16,
+) -> impl Iterator<Item = MapMark> + 'a {
+    let local = snap.local_player();
+    let mut plinths = snap.plinths().iter().peekable();
+    let views = snap.views().iter().enumerate().filter_map(move |(i, v)| {
+        // Both lists are in view order.
+        while plinths.next_if(|p| (p.0 as usize) < i).is_some() {}
+        let foot = plinths.next_if(|p| p.0 as usize == i);
+        let kind = match (foot, category_of(v.kind)) {
+            (Some(&(_, _, w, h)), _) => structure_mark(u16::from(w) * u16::from(h), large),
+            (None, Some(Category::Infantry)) => MarkKind::Soldier,
+            (None, Some(Category::Vessel)) => MarkKind::Vessel,
+            (None, Some(Category::Structure)) => MarkKind::Structure,
+            (None, _) => MarkKind::Vehicle,
+        };
+        snap.view_shown(i).then_some(MapMark {
+            pos: v.pos,
+            owner: Some(v.owner.0),
+            kind,
+            side: side_of(v.owner, local),
+        })
+    });
+    let ghost_marks = ghosts.drawn(snap).map(move |g| MapMark {
+        pos: g.pos,
+        owner: None,
+        kind: structure_mark(u16::from(g.width) * u16::from(g.height), large),
+        side: side_of(g.owner, local),
+    });
+    views.chain(ghost_marks)
 }
 
 /// What the renderer has been given of the fog, so that it is uploaded only when `fog_version`

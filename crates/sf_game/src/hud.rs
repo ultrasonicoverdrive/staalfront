@@ -31,8 +31,6 @@ use crate::hud_material::{FACE, framed_block, measure, shipped as material};
 use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
-/// Longest side of the baked minimap image in pixels.
-const MINIMAP_BAKE_SIDE: u32 = 256;
 /// Rows the game's UI atlas is given up front (WP11.17g): with the fixed width 1024 a square of
 /// 4 MiB that holds the glyphs, the skin, the grain, the cursors and the minimap's slot; the build
 /// pictures have a texture array of their own. An engine constant (a texture size, not a look);
@@ -128,6 +126,8 @@ pub struct HudStats {
     pub units: Option<u32>,
     /// The alert that stands now ([`crate::alerts`]).
     pub alert: Option<String>,
+    /// The time the radar's beam goes by, in milliseconds; `None` = no beam ("reduce motion").
+    pub sweep_ms: Option<u64>,
     /// The control groups; `None` where nobody plays.
     pub groups: Option<crate::hud_mounts::GroupCells>,
 }
@@ -223,7 +223,9 @@ impl Hud {
         // One 1024 x 1024 atlas for the whole HUD from the start (WP11.17g), the minimap's slot
         // taken first: at the usual sizes it never grows, so its texture is made once (`ATLAS_ROWS`).
         ui.reserve_atlas_height(ATLAS_ROWS);
-        ui.reserve_minimap(MINIMAP_BAKE_SIDE);
+        if !ui.reserve_minimap(sf_ui::MOST_SIDE) || !ui.reserve_marks() {
+            eprintln!("sf_game: the UI atlas has no room for the map");
+        }
         if !ui.set_grain(&material().grain) {
             eprintln!("sf_game: the UI atlas has no room for the grain of the plates");
         }
@@ -355,12 +357,10 @@ impl Hud {
         Self::dot_color(&self.dots, owner)
     }
 
-    /// Bake the minimap again, for another map (a new scene, WP11.5a).
+    /// The minimap of another map (a new scene, WP11.5a). The next frame paints it.
     pub fn rebake_minimap(&mut self, renderer: &Renderer, map: &Map) {
         if self.gpu.is_some() {
-            let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-            self.set_minimap_image(&minimap);
-            self.minimap = Some(minimap);
+            self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
         } else {
             self.attach(renderer, map);
         }
@@ -371,51 +371,25 @@ impl Hud {
         std::mem::take(&mut self.menu_actions)
     }
 
-    /// Create the GPU side and bake the minimap of `map`.
+    /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
         let gpu = &renderer.gpu();
-        let ui_gpu = UiRenderer::new(&gpu.device, renderer.color_format());
-        let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-        self.set_minimap_image(&minimap);
-        self.gpu = Some(ui_gpu);
-        self.minimap = Some(minimap);
+        self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
+        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
-    /// Write the minimap image into its atlas slot (WP11.17g: the renderer uploads only that slot;
-    /// there is no minimap texture). A full atlas is said once on the error stream; the minimap
-    /// then shows only its bed, the dots and the frame.
-    fn set_minimap_image(&mut self, minimap: &Minimap) {
-        if !self.ui.set_minimap_image(minimap.image()) {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
+    /// How much ore single cells of the minimap hold (WP7.1), `(x, y, 0 to 1)`.
+    pub fn set_minimap_ore(&mut self, cells: &[(u32, u32, f32)]) {
+        if let Some(minimap) = &mut self.minimap {
+            minimap.set_ore(cells);
         }
     }
 
-    /// Repaint single cells of the minimap (the ore a cell still holds, WP7.1) and upload the
-    /// image again if any pixel changed.
-    pub fn paint_minimap(&mut self, renderer: &Renderer, map: &Map, cells: &[(u32, u32, [u8; 3])]) {
-        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
-        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
-            && minimap.paint_cells(map, cells) > 0
-            && !self.ui.set_minimap_image(minimap.image())
-        {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
-        }
-    }
-
-    /// Lays the fog of war over the minimap, or takes it off (`None`), and uploads the image when it
-    /// changed (WP8.4). Call when the snapshot's fog version changed, not every frame.
-    pub fn set_minimap_fog(
-        &mut self,
-        renderer: &Renderer,
-        map: &Map,
-        fog: Option<(&[u8], sf_ui::MinimapFog)>,
-    ) {
-        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
-        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
-            && minimap.set_fog(map, fog)
-            && !self.ui.set_minimap_image(minimap.image())
-        {
-            eprintln!("sf_game: the UI atlas has no room for the minimap image");
+    /// Lays the fog of war over the minimap, or takes it off (`None`) (WP8.4). Call when the snapshot's
+    /// fog version changed, not every frame.
+    pub fn set_minimap_fog(&mut self, states: Option<&[u8]>) {
+        if let Some(minimap) = &mut self.minimap {
+            minimap.set_fog(states);
         }
     }
 
@@ -535,7 +509,7 @@ impl Hud {
         // The map block, bottom left: the control groups mounted on it, the map in its well with the dots
         // toggle over its corner, and the power gauge.
         self.group_click = None;
-        if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
+        if let (Some(minimap), Some(block)) = (&mut self.minimap, hud.minimap) {
             let m = material();
             if let Some(cells) = &stats.groups {
                 self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
@@ -561,27 +535,36 @@ impl Hud {
             let map = minimap.map_size();
             let fov = fov_polygon(camera, (width as f32, height as f32), map);
             let palette = &self.dots;
-            let ghost_dot = crate::fog_view::shipped_look().ghost_dot;
-            let ghost_dot = Color(ghost_dot.0, ghost_dot.1, ghost_dot.2, 255);
+            let radar = crate::radar_look::shipped();
             // Only what the local player sees, and the ghosts of structures it saw (WP8.4).
-            let dots = self.show_dots.then(|| {
-                crate::fog_view::minimap_dots(snap, ghosts).map(move |(pos, dot)| {
-                    let [x, z] = vec2_cells_to_metres(pos);
-                    let color = match dot {
-                        crate::fog_view::Dot::Owner(o) => Self::dot_color(palette, o),
-                        crate::fog_view::Dot::Ghost => ghost_dot,
-                    };
-                    ((x, z), color)
+            let marks = self.show_dots.then(|| {
+                let marks = crate::fog_view::map_marks(snap, ghosts, radar.marks.large_cells);
+                marks.map(move |m| {
+                    let [x, z] = vec2_cells_to_metres(m.pos);
+                    sf_ui::Mark {
+                        at: (x, z),
+                        kind: m.kind,
+                        side: m.side,
+                        color: match m.owner {
+                            Some(owner) => Self::dot_color(palette, owner),
+                            None => radar.marks.ghost,
+                        },
+                    }
                 })
             });
             let line = hud.scale.round().max(1.0);
             let clicked = ui.minimap_in(
                 minimap,
+                radar,
                 "minimap",
                 block.map,
                 block.map.inset(line),
-                Some(&fov),
-                dots.into_iter().flatten(),
+                sf_ui::MapShow {
+                    fov: &fov,
+                    marks: marks.into_iter().flatten(),
+                    sweep: stats.sweep_ms.map(|ms| radar.sweep.turn(ms)),
+                    compact: hud.compact,
+                },
             );
             ui.painted(block.map, &m.map_edge, Cut::None);
             let power = stats.sidebar.as_ref().and_then(|s| s.power);
@@ -592,9 +575,10 @@ impl Hud {
                 (false, false) => (&m.button, m.ink.bone),
             };
             ui.painted(block.toggle, look, Cut::None);
-            let px = f32::from(hud.metrics.minimap.toggle_text_px) * hud.scale;
-            let label = &hud_layout::shipped_look().words.dots;
-            crate::hud_material::write_in(ui, block.toggle, label, px, ink);
+            let sign = f32::from(hud.metrics.minimap.toggle_sign_px) * hud.scale;
+            let (tx, ty) = block.toggle.center();
+            let at = Rect::new(tx - sign * 0.5, ty - sign * 0.5, sign, sign);
+            ui.sign(sf_ui::Sign::Marks, at, ink);
             if let Some((x, z)) = clicked {
                 // A click puts the spot in the middle of the part of the window the player plays in,
                 // not under the deck.
@@ -602,6 +586,14 @@ impl Hud {
                 camera.set_focus(hud_layout::focus_for(camera, target, hud.play, hud.window));
             }
         }
+        if let Some(block) = hud.minimap.filter(|_| self.minimap.is_some())
+            && input
+                .cursor
+                .is_some_and(|(x, y)| block.toggle.contains(x, y))
+        {
+            crate::hud_mounts::toggle_tip(&mut self.ui, &hud, &block, self.show_dots);
+        }
+        let ui = &mut self.ui;
         // The menu over everything (WP11.5a), with the real pointer.
         ui.set_frame_scale(ui_scale);
         menu_actions.extend(crate::menu_view::finish_frame(ui, real, menu));
@@ -724,10 +716,8 @@ impl Hud {
 
     /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
     #[cfg(test)]
-    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map, side: u32) {
-        let minimap = Minimap::bake(map, side);
-        self.set_minimap_image(&minimap);
-        self.minimap = Some(minimap);
+    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map) {
+        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
     /// Sets the sidebar's tab and scroll (the tests put it somewhere before a restart).
@@ -1011,7 +1001,7 @@ mod tests {
     fn hud_with_minimap() -> Hud {
         let mut hud = Hud::new(&assets());
         let map = sf_data::map::generate::generate(64, 64, 1);
-        hud.bake_minimap_for_test(&map, 64);
+        hud.bake_minimap_for_test(&map);
         hud
     }
 

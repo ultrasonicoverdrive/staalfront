@@ -175,6 +175,9 @@ pub struct Ui {
     pub(crate) minimap_size: Option<(u32, u32)>,
     /// The slot's texels being assembled (kept to spare the allocation of a fog update).
     pub(crate) minimap_scratch: Vec<u8>,
+    /// The shapes of the radar map's marks, and the marks of this frame being put in order.
+    pub(crate) marks: crate::radar_marks::MarkSheet,
+    pub(crate) mark_order: Vec<crate::radar_marks::Mark>,
     glyphs: GlyphCache,
     /// The build pictures ([`Ui::set_pictures`]).
     pictures: PictureArray,
@@ -221,6 +224,8 @@ impl Ui {
             minimap_slot: None,
             minimap_size: None,
             minimap_scratch: Vec::new(),
+            marks: crate::radar_marks::MarkSheet::default(),
+            mark_order: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
             signs: crate::signs::SignCache::default(),

@@ -26,6 +26,8 @@ pub enum Sign {
     Vehicle,
     Vessel,
     Structure,
+    /// The marks of the map: a square, a triangle, a dot and a diamond.
+    Marks,
     /// The bars of a lamp figure, bit 0 the top one, then clockwise, bit 6 the middle ([`bars_of`]).
     Lamp(u8),
     /// The light round those bars.
@@ -209,6 +211,12 @@ fn parts_of(sign: Sign) -> Vec<Part> {
             ]),
             cut(bar(5.0, 16.4, 8.0, 18.8)),
             cut(bar(10.6, 16.4, 13.6, 18.8)),
+        ],
+        Sign::Marks => vec![
+            bar(2.4, 3.4, 9.6, 10.6),
+            add(&[[17.4, 2.4], [22.4, 11.0], [12.4, 11.0]]),
+            disc(6.0, 17.6, 4.0),
+            add(&[[17.4, 12.6], [22.4, 17.6], [17.4, 22.6], [12.4, 17.6]]),
         ],
         Sign::Lamp(bars) | Sign::Glow(bars) => lamp(bars),
     }
@@ -480,7 +488,7 @@ impl Ui {
 mod tests {
     use super::*;
 
-    const ALL: [Sign; 11] = [
+    const ALL: [Sign; 12] = [
         Sign::Bolt,
         Sign::Coins,
         Sign::NoCoins,
@@ -492,6 +500,7 @@ mod tests {
         Sign::Vehicle,
         Sign::Vessel,
         Sign::Structure,
+        Sign::Marks,
     ];
 
     fn share(sign: Sign, w: usize, h: usize) -> f32 {

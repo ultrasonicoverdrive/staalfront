@@ -33,13 +33,12 @@ impl OreView {
         }
     }
 
-    /// The minimap colour of a level (sRGB), or `None` for a level that does not exist.
-    pub fn minimap_color(&self, level: u8) -> Option<[u8; 3]> {
-        self.resource
-            .as_ref()?
-            .levels
-            .get(usize::from(level))
-            .map(|l| l.minimap)
+    /// `cells` with how full their level is (0 to 1) in the place of the level, for the map of the HUD.
+    pub fn shares(&self, cells: &[(u32, u32, u8)]) -> Vec<(u32, u32, f32)> {
+        let levels = self.resource.as_ref().map_or(1, |r| r.levels.len());
+        let top = levels.saturating_sub(1).max(1) as f32;
+        let share = |&(x, y, level): &(u32, u32, u8)| (x, y, (f32::from(level) / top).min(1.0));
+        cells.iter().map(share).collect()
     }
 
     /// The cells `(x, y, level)` whose drawn level differs from the level their amount

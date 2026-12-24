@@ -40,6 +40,8 @@ pub enum Target {
     Gizmos,
     /// `hud_material.ron` (WP11.17m-2): the HUD reads it anew every frame ([`crate::hud_material`]).
     HudMaterial,
+    /// `radar_look.ron` (WP11.17m-3): the next frame paints the map with it ([`crate::radar_look`]).
+    Radar,
     /// Handled by the existing `reload_style` path.
     Units,
     /// Handled by the existing `hud.reload_config` path.
@@ -73,6 +75,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ("effects.ron", Route::Reload(Target::EffectsDust)),
     ("units.ron", Route::Reload(Target::Units)),
     ("hud_material.ron", Route::Reload(Target::HudMaterial)),
+    ("radar_look.ron", Route::Reload(Target::Radar)),
     ("ui.ron", Route::Reload(Target::Ui)),
     ("input.ron", Route::Reload(Target::Input)),
     // Restart-needed look files (12)
@@ -239,6 +242,7 @@ impl Looks {
             | Target::HudMaterial
             | Target::Units
             | Target::Ui
+            | Target::Radar
             | Target::Input => Err(format!("{target:?} is handled by its own reload path")),
         }
     }

@@ -57,6 +57,8 @@ pub mod layout;
 pub mod minimap;
 pub mod picture;
 pub mod plate;
+pub mod radar;
+pub mod radar_marks;
 pub mod signs;
 pub mod skin;
 pub mod text;
@@ -70,11 +72,13 @@ pub use draw::{DrawList, Layer, Texture};
 pub use gpu::UiRenderer;
 pub use layout::{Anchor, Rect};
 pub use minimap::{
-    FOG, Minimap, MinimapFog, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
-    fog_states, fogged_color, fov_polygon, fov_quad,
+    FOG, MOST_SIDE, MapShow, Minimap, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
+    fog_states, fov_polygon, fov_quad,
 };
 pub use picture::PictureArray;
 pub use plate::{BoxLook, BoxParams, Cut, Fitting, Frame, GrainLook};
+pub use radar::{Ground, RadarLook};
+pub use radar_marks::{Mark, MarkKind, MarkSide};
 pub use signs::{RingLook, Sign};
 pub use text::Face;
 pub use theme::{Accent, MaterialKind, TextRole, Theme};

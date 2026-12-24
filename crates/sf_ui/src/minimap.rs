@@ -1,34 +1,12 @@
-//! The minimap: a baked top-down terrain image, unit dots, the camera's
-//! field of view, and click/drag to move the camera.
+//! The minimap: the picture of the map ([`crate::radar`]), what the player knows of it, the marks on it
+//! ([`crate::radar_marks`]), the camera's field of view, and click/drag to move the camera.
 //!
-//! # Rendering to a texture
-//! The terrain image is *baked on the CPU* by [`Minimap::bake`], one gameplay
-//! cell at a time (WP2.3). A cell is drawn in the flat minimap colour of its
-//! terrain type (water, rock, road, ore, bridge, grass), so the minimap shows
-//! what the game rules see. The colour comes from the type's 3D look
-//! (`assets/config/terrain_look.ron`, [`sf_render::terrain_look::TerrainLook::minimap_color`]): the
-//! look is the one source of a type's colour, so the minimap and the main view
-//! agree. A map without a terrain layer falls back
-//! to the average colour of the cell's procedural material. The relief is
-//! shaded lightly on top (light from the north-west, one shade per cell,
-//! at most [`RELIEF_SHADE`] either way) so hills read without hiding the type.
-//!
-//! The image has a whole number of pixels per cell (nearest-neighbour), so
-//! cells stay crisp under the UI's bilinear sampler: a 64-cell map becomes
-//! 256 x 256 (4 px per cell), a 256-cell map 256 x 256 (1 px per cell, shown
-//! slightly smaller than 1 px per cell in a 200 px panel, where a one-cell
-//! road is still a visible line). A map larger than the requested side is
-//! sampled down. Baking is a few milliseconds for 256 x 256 cells and happens
-//! once, when the map is set; the result is written into a slot of the UI
-//! atlas by [`Ui::set_minimap_image`] (WP11.17g; before that it was a texture
-//! of its own), and the renderer uploads only that slot. The per-frame cost
-//! is one textured quad: call [`Minimap::bake`] and `set_minimap_image` again
-//! when the terrain, the fog or the ore changes. A GPU top-down render of the real terrain pass was rejected:
-//! it would tie the minimap to the terrain chunks and LOD of WP1.8 and cost a
-//! depth buffer and a second scene pass for an image that never changes.
-//!
-//! Everything dynamic is drawn on top as UI quads every frame: unit dots
-//! (a few pixels each) and the field-of-view frame.
+//! # The picture
+//! It is painted on the CPU at the size it is shown at, one texel a pixel (at most [`MOST_SIDE`], a larger
+//! map on the screen enlarges it), into a slot of the UI atlas. A new size, scale or look paints it anew; a
+//! change of fog or ore paints and uploads the texels round the cells that changed. Everything that moves
+//! is drawn over it as quads every frame. A top-down pass of the real terrain was rejected: it would tie the
+//! minimap to the terrain's chunks and LOD and cost a depth buffer and a second scene pass.
 //!
 //! # Coordinates
 //! The map is `map_w x map_h` metres with `x` east and `z` south; north is
@@ -36,36 +14,29 @@
 //! its aspect ratio kept ([`MinimapGeometry`]).
 //!
 //! A map side that is not a multiple of the 4 m cell ends in a partial cell:
-//! the image holds whole cells (`Map::size_in_cells` rounds up), so it covers
+//! the picture holds whole cells (`Map::size_in_cells` rounds up), so it covers
 //! a little more than the map. The panel shows the map in metres and only the
-//! part of the image that lies on it ([`Minimap::uv`]), so every cell is drawn
-//! where its metres are and the dots, the field of view and the clicks agree.
+//! part of the picture that lies on it ([`Minimap::uv`]), so every cell is drawn
+//! where its metres are and the marks, the field of view and the clicks agree.
 
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
 use sf_math::CELL_METRES;
 use sf_render::Camera;
 use sf_render::camera::DVec2;
-use sf_render::terrain_look::TerrainLooks;
 
 use crate::color::Color;
 use crate::draw::Texture;
 use crate::layout::Rect;
+use crate::radar::{Fog, Ground, Painter, Part, RadarLook};
+use crate::radar_marks::Mark;
 use crate::ui::Ui;
 
-/// How far the relief shading may brighten or darken a cell's colour (a
-/// fraction: 0.18 = at most 18 % either way). Small on purpose: the colour
-/// tells the terrain type, the shade only hints at the hills.
-pub const RELIEF_SHADE: f32 = 0.18;
-/// Brightness change per metre of height difference across a cell, measured
-/// from the north-west to the south-east side of its surroundings. A hill of
-/// 6 m over 40 m (the demo map) reaches the limit on its flanks.
-const RELIEF_GAIN: f32 = 0.2;
-/// Colour of a cell whose terrain type or material is unknown.
-const UNKNOWN: [u8; 3] = [128, 128, 128];
+/// The longest side of the picture in texels. An engine constant: the atlas has room for one of this size.
+pub const MOST_SIDE: u32 = 416;
 
-/// The baked image: sRGB RGBA8, row-major, top row = north.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The picture: sRGB RGBA8, row-major, top row = north.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MinimapImage {
     pub width: u32,
     pub height: u32,
@@ -78,35 +49,6 @@ pub const SHROUD: u8 = 0;
 pub const FOG: u8 = 1;
 /// Seen now.
 pub const VISIBLE: u8 = 2;
-
-/// How the minimap shows shroud and fog (WP8.4): `assets/config/fog_look.ron`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MinimapFog {
-    /// Shroud cells go to this colour.
-    pub shroud: [u8; 3],
-    /// Fog cells are pulled this far (`0..=1`) towards [`MinimapFog::shroud`].
-    pub fog_dim: f32,
-}
-
-/// The colour a minimap cell of terrain colour `rgb` shows in `state` ([`SHROUD`], [`FOG`], [`VISIBLE`]):
-/// shroud is `look.shroud` whatever the terrain is, fog is the terrain pulled towards `look.shroud` by
-/// `look.fog_dim`, visible is the terrain. Any other state counts as shroud (the safe side: it hides).
-pub fn fogged_color(rgb: [u8; 3], state: u8, look: &MinimapFog) -> [u8; 3] {
-    match state {
-        VISIBLE => rgb,
-        FOG => {
-            let t = look.fog_dim.clamp(0.0, 1.0);
-            let mix =
-                |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
-            [
-                mix(rgb[0], look.shroud[0]),
-                mix(rgb[1], look.shroud[1]),
-                mix(rgb[2], look.shroud[2]),
-            ]
-        }
-        _ => look.shroud,
-    }
-}
 
 /// The state of each of the `width` by `height` cells from the two bitsets of the snapshot (bit
 /// `y * width + x`): visible wins over explored, neither is shroud.
@@ -125,170 +67,137 @@ pub fn fog_states(width: u32, height: u32, visible: &[u64], explored: &[u64]) ->
         .collect()
 }
 
-/// The fog laid over a minimap: the state of each cell and the look.
-#[derive(Clone, Debug)]
-struct FogLayer {
-    states: Vec<u8>,
-    look: MinimapFog,
-}
-
-/// A baked minimap of one map.
+/// The minimap of one map.
 #[derive(Clone, Debug)]
 pub struct Minimap {
-    /// What is shown: `clean` with the fog laid over it, when there is fog.
+    painter: Painter,
     image: MinimapImage,
-    /// The terrain and ore as baked and painted, without fog (RGBA).
-    clean: Vec<u8>,
-    fog: Option<FogLayer>,
+    /// The look and the scale the picture was painted with; `None` before the first.
+    painted: Option<(&'static RadarLook, f32)>,
+    /// The state of each cell and the same, softened; `None` = no fog.
+    fog: Option<(Vec<u8>, Fog)>,
+    /// What was painted since the last upload.
+    fresh: Option<Part>,
+    cells: (u32, u32),
     map_size: (f32, f32),
-    uv: [f32; 4],
 }
 
 impl Minimap {
-    /// Bake `map` into an image whose longer side is at most `max_side`
-    /// pixels, with the shipped terrain types ([`TerrainTypes::embedded`])
-    /// and looks ([`TerrainLooks::embedded`]).
-    pub fn bake(map: &Map, max_side: u32) -> Self {
-        Self::bake_with(
-            map,
-            max_side,
-            &TerrainTypes::embedded(),
-            &TerrainLooks::embedded(),
-        )
-    }
-
-    /// [`Minimap::bake`] with an explicit table of terrain types and looks.
-    pub fn bake_with(map: &Map, max_side: u32, types: &TerrainTypes, looks: &TerrainLooks) -> Self {
-        let image = bake_terrain_with(map, max_side, types, looks);
+    /// The minimap of `map`, not painted yet ([`Minimap::fit`]).
+    pub fn new(map: &Map, look: &RadarLook) -> Self {
         let (cw, ch) = map.size_in_cells();
-        let cell = CELL_METRES as f32;
-        // The image spans whole cells; the map ends inside the last one.
-        let uv = [
-            0.0,
-            0.0,
-            image.width as f32 * map.width() as f32 / (cw.max(1) as f32 * cell),
-            image.height as f32 * map.height() as f32 / (ch.max(1) as f32 * cell),
-        ];
-        Self {
-            clean: image.rgba.clone(),
-            image,
-            fog: None,
-            map_size: (map.width() as f32, map.height() as f32),
-            uv,
+        let cells = (cw.max(1), ch.max(1));
+        let mut by_id = [Ground::Open; 256];
+        for t in TerrainTypes::embedded().iter() {
+            by_id[usize::from(t.id)] = look.ground_of(&t.name);
         }
-    }
-
-    /// Lays the fog of war over the image (WP8.4): `states` is one of [`SHROUD`], [`FOG`], [`VISIBLE`]
-    /// per gameplay cell, row-major (`map.size_in_cells()`); `None` takes the fog off. The image has to
-    /// be uploaded again afterwards. Returns whether the image changed; a `states` of the wrong length
-    /// is refused (false, nothing changed).
-    pub fn set_fog(&mut self, map: &Map, states: Option<(&[u8], MinimapFog)>) -> bool {
-        let (cw, ch) = map.size_in_cells();
-        let (cw, ch) = (cw.max(1), ch.max(1));
-        let fog = match states {
-            Some((s, look)) => {
-                if s.len() != cw as usize * ch as usize {
-                    return false;
-                }
-                Some(FogLayer {
-                    states: s.to_vec(),
-                    look,
-                })
-            }
-            None => None,
+        let ground = |i: u32| {
+            let id = map.terrain().and_then(|t| t.get(i % cells.0, i / cells.0));
+            id.map_or(Ground::Open, |id| by_id[usize::from(id)])
         };
-        let (w, h) = (self.image.width, self.image.height);
-        let mut next = self.clean.clone();
-        if let Some(f) = &fog {
-            for py in 0..h {
-                let cz = ((u64::from(py) * 2 + 1) * u64::from(ch) / (u64::from(h) * 2)) as usize;
-                for px in 0..w {
-                    let cx =
-                        ((u64::from(px) * 2 + 1) * u64::from(cw) / (u64::from(w) * 2)) as usize;
-                    let at = ((py * w + px) * 4) as usize;
-                    let state = f
-                        .states
-                        .get(cz * cw as usize + cx)
-                        .copied()
-                        .unwrap_or(SHROUD);
-                    let c = fogged_color([next[at], next[at + 1], next[at + 2]], state, &f.look);
-                    next[at..at + 3].copy_from_slice(&c);
-                }
-            }
+        let grounds = (0..cells.0 * cells.1).map(ground).collect();
+        Self {
+            painter: Painter::new(grounds, (cells.0 as usize, cells.1 as usize)),
+            image: MinimapImage::default(),
+            painted: None,
+            fog: None,
+            fresh: None,
+            cells,
+            map_size: (map.width() as f32, map.height() as f32),
         }
-        self.fog = fog;
-        let changed = next != self.image.rgba;
-        self.image.rgba = next;
-        changed
     }
 
-    /// The image without fog (for tests and the screenshots).
-    pub fn clean_rgba(&self) -> &[u8] {
-        &self.clean
+    /// Paints the picture for a map of `shown` pixels at `scale` pixels a logical one, unless it is that
+    /// already. Returns whether it painted.
+    pub fn fit(&mut self, look: &'static RadarLook, shown: (f32, f32), scale: f32) -> bool {
+        // The picture spans whole cells, the map ends inside the last one.
+        let cell = CELL_METRES as f32;
+        let w = shown.0 * self.cells.0 as f32 * cell / self.map_size.0.max(1e-3);
+        let h = shown.1 * self.cells.1 as f32 * cell / self.map_size.1.max(1e-3);
+        let less = (MOST_SIDE as f32 / w.max(h).max(1.0)).min(1.0);
+        let size = [w, h].map(|v| ((v * less).round() as u32).clamp(2, MOST_SIDE));
+        let size = (size[0], size[1]);
+        let scale = scale * less;
+        let same = |(l, s): (&RadarLook, f32)| std::ptr::eq(l, look) && s == scale;
+        if self.painter.size() == size && self.painted.is_some_and(same) {
+            return false;
+        }
+        self.painter.lay_ground(look, size, scale);
+        self.painted = Some((look, scale));
+        (self.image.width, self.image.height) = size;
+        self.image.rgba = vec![0; (size.0 * size.1 * 4) as usize];
+        self.paint(self.painter.whole());
+        true
+    }
+
+    fn paint(&mut self, part: Part) {
+        let Some((look, _)) = self.painted.filter(|_| !part.is_empty()) else {
+            return;
+        };
+        let fog = self.fog.as_ref().map(|f| &f.1);
+        self.painter.paint(look, fog, part, &mut self.image.rgba);
+        self.fresh = Some(self.fresh.map_or(part, |f| f.with(part)));
+    }
+
+    /// Lays the fog of war over the picture (WP8.4): `states` is one of [`SHROUD`], [`FOG`], [`VISIBLE`]
+    /// per gameplay cell, row-major (`map.size_in_cells()`); `None` takes the fog off. Returns whether
+    /// anything changed; a `states` of the wrong length is refused (false, nothing changed).
+    pub fn set_fog(&mut self, states: Option<&[u8]>) -> bool {
+        let (cw, ch) = self.cells;
+        if states.is_some_and(|s| s.len() != (cw * ch) as usize) {
+            return false;
+        }
+        let part = match (states, &self.fog) {
+            (None, None) => return false,
+            (Some(new), Some((old, _))) => {
+                let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
+                let parts = changed.map(|i| self.painter.part_of(i % cw, i / cw));
+                match parts.reduce(Part::with) {
+                    Some(part) => part,
+                    None => return false,
+                }
+            }
+            _ => self.painter.whole(),
+        };
+        let cells = (cw as usize, ch as usize);
+        self.fog = states.map(|s| (s.to_vec(), Fog::new(cells, s)));
+        self.paint(part);
+        true
+    }
+
+    /// Sets how much ore single cells hold (WP7.1), each `(x, y, amount)` with 0 = none and 1 = full.
+    /// Returns how many of them held something else before.
+    pub fn set_ore(&mut self, cells: &[(u32, u32, f32)]) -> usize {
+        let mut changed = 0;
+        let mut part: Option<Part> = None;
+        for &(x, y, amount) in cells {
+            if self.painter.set_ore(x, y, amount) {
+                let p = self.painter.part_of(x, y);
+                part = Some(part.map_or(p, |o| o.with(p)));
+                changed += 1;
+            }
+        }
+        if let Some(part) = part {
+            self.paint(part);
+        }
+        changed
     }
 
     pub fn image(&self) -> &MinimapImage {
         &self.image
     }
 
-    /// Repaint single cells (WP7.1: the ore a cell still holds): each `(x, y, colour)` sets the
-    /// pixels that show cell `(x, y)` to `colour` under the same relief shade the bake used.
-    /// The image has to be written again afterwards ([`Ui::set_minimap_image`]). Returns the
-    /// number of cells whose pixels changed.
-    pub fn paint_cells(&mut self, map: &Map, cells: &[(u32, u32, [u8; 3])]) -> usize {
-        let (cw, ch) = map.size_in_cells();
-        let (cw, ch) = (cw.max(1), ch.max(1));
-        let (w, h) = (self.image.width, self.image.height);
-        // The pixels whose centre samples cell `c` of `n` cells over `px` pixels (as the bake).
-        let span = |c: u32, n: u32, px: u32| -> std::ops::Range<u32> {
-            let lo = (u64::from(c) * u64::from(px) / u64::from(n)).saturating_sub(1) as u32;
-            let hi = ((u64::from(c) + 1) * u64::from(px) / u64::from(n) + 1).min(u64::from(px));
-            let of = |p: u32| ((u64::from(p) * 2 + 1) * u64::from(n) / (u64::from(px) * 2)) as u32;
-            match (lo..hi as u32).find(|&p| of(p) == c) {
-                Some(f) => f..f + (f..hi as u32).take_while(|&p| of(p) == c).count() as u32,
-                None => 0..0,
-            }
-        };
-        let mut changed = 0;
-        for &(x, y, color) in cells {
-            if x >= cw || y >= ch {
-                continue;
-            }
-            let shade = relief_shade(map, i64::from(x), i64::from(y));
-            let c = color.map(|c| (f32::from(c) * shade).clamp(0.0, 255.0).round() as u8);
-            let mut touched = false;
-            // What the cell shows: the colour, under the fog when there is one.
-            let shown = match &self.fog {
-                Some(f) => fogged_color(
-                    c,
-                    f.states
-                        .get(y as usize * cw as usize + x as usize)
-                        .copied()
-                        .unwrap_or(SHROUD),
-                    &f.look,
-                ),
-                None => c,
-            };
-            for py in span(y, ch, h) {
-                for px in span(x, cw, w) {
-                    let at = ((py * w + px) * 4) as usize;
-                    self.clean[at..at + 3].copy_from_slice(&c);
-                    if self.image.rgba[at..at + 3] != shown {
-                        self.image.rgba[at..at + 3].copy_from_slice(&shown);
-                        touched = true;
-                    }
-                }
-            }
-            changed += usize::from(touched);
-        }
-        changed
-    }
-
-    /// The part of the image that lies on the map, in image pixels
-    /// (`[u0, v0, u1, v1]`, texels): the whole image when the map is a whole number of
+    /// The part of the picture that lies on the map, in its texels
+    /// (`[u0, v0, u1, v1]`): the whole picture when the map is a whole number of
     /// cells, less when it ends in a partial cell.
     pub fn uv(&self) -> [f32; 4] {
-        self.uv
+        let cell = CELL_METRES as f32;
+        [
+            0.0,
+            0.0,
+            self.image.width as f32 * self.map_size.0 / (self.cells.0 as f32 * cell),
+            self.image.height as f32 * self.map_size.1 / (self.cells.1 as f32 * cell),
+        ]
     }
 
     pub fn map_size(&self) -> (f32, f32) {
@@ -296,127 +205,15 @@ impl Minimap {
     }
 }
 
-/// Average sRGB color of each material of the map (the colour of a cell on a
-/// map without a terrain layer).
-fn material_colors(map: &Map) -> Vec<[u8; 3]> {
-    map.materials()
-        .iter()
-        .map(|name| {
-            let tex = sf_render::terrain::material_texture(name);
-            let n = (tex.len() / 4).max(1) as u64;
-            let mut sum = [0u64; 3];
-            for px in tex.chunks_exact(4) {
-                for (s, c) in sum.iter_mut().zip(px) {
-                    *s += u64::from(*c);
-                }
-            }
-            [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
-        })
-        .collect()
-}
-
-/// The shade factor of gameplay cell `(cx, cz)`: height at the north-west of
-/// its surroundings minus the south-east, so a slope that faces the light is
-/// brighter. 1.0 on flat ground.
-fn relief_shade(map: &Map, cx: i64, cz: i64) -> f32 {
-    let cell = i64::from(CELL_METRES);
-    let (mx, mz) = (cx * cell + cell / 2, cz * cell + cell / 2);
-    let reach = cell;
-    let slope =
-        map.vertex_height(mx - reach, mz - reach) - map.vertex_height(mx + reach, mz + reach);
-    (1.0 + slope * RELIEF_GAIN).clamp(1.0 - RELIEF_SHADE, 1.0 + RELIEF_SHADE)
-}
-
-/// The colour of every gameplay cell (row-major, `cw * ch`), lightly shaded by
-/// the relief: the minimap colour of the cell's terrain type (from its look),
-/// or the average of its material when the map has no terrain layer.
-fn cell_colors(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) -> Vec<[u8; 3]> {
-    let (cw, ch) = map.size_in_cells();
-    // The procedural material textures are only generated for the fallback.
-    let materials = if map.terrain().is_some() {
-        Vec::new()
-    } else {
-        material_colors(map)
-    };
-    // The colour of every terrain id, looked up once (not per cell).
-    let mut by_id = [UNKNOWN; 256];
-    for t in types.iter() {
-        by_id[usize::from(t.id)] = looks.look_for(&t.name).minimap_color();
-    }
-    let cell = i64::from(CELL_METRES);
-    let mut out = Vec::with_capacity(cw as usize * ch as usize);
-    for cz in 0..i64::from(ch) {
-        for cx in 0..i64::from(cw) {
-            let flat = match map.terrain() {
-                Some(layer) => layer
-                    .get(cx as u32, cz as u32)
-                    .map_or(UNKNOWN, |id| by_id[usize::from(id)]),
-                None => materials
-                    .get(usize::from(
-                        map.material_at(cx * cell + cell / 2, cz * cell + cell / 2),
-                    ))
-                    .copied()
-                    .unwrap_or(UNKNOWN),
-            };
-            let shade = relief_shade(map, cx, cz);
-            out.push(flat.map(|c| (f32::from(c) * shade).clamp(0.0, 255.0).round() as u8));
-        }
-    }
-    out
-}
-
-/// See [`Minimap::bake`].
-pub fn bake_terrain(map: &Map, max_side: u32) -> MinimapImage {
-    bake_terrain_with(
-        map,
-        max_side,
-        &TerrainTypes::embedded(),
-        &TerrainLooks::embedded(),
-    )
-}
-
-/// See [`Minimap::bake_with`].
-pub fn bake_terrain_with(
-    map: &Map,
-    max_side: u32,
-    types: &TerrainTypes,
-    looks: &TerrainLooks,
-) -> MinimapImage {
-    let (cw, ch) = map.size_in_cells();
-    let (cw, ch) = (cw.max(1), ch.max(1));
-    let longest = cw.max(ch);
-    let max_side = max_side.max(1);
-    // A whole number of pixels per cell when the map fits (crisp cells under
-    // bilinear sampling); sampled down when it does not.
-    let (w, h) = if longest <= max_side {
-        let s = max_side / longest;
-        (cw * s, ch * s)
-    } else {
-        let k = f64::from(max_side) / f64::from(longest);
-        (
-            ((f64::from(cw) * k).round() as u32).max(1),
-            ((f64::from(ch) * k).round() as u32).max(1),
-        )
-    };
-    let colors = cell_colors(map, types, looks);
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for py in 0..h {
-        // The cell this row of pixels samples (nearest, centre of the pixel).
-        let cz = ((u64::from(py) * 2 + 1) * u64::from(ch) / (u64::from(h) * 2)) as usize;
-        for px in 0..w {
-            let cx = ((u64::from(px) * 2 + 1) * u64::from(cw) / (u64::from(w) * 2)) as usize;
-            let c = colors
-                .get(cz * cw as usize + cx)
-                .copied()
-                .unwrap_or(UNKNOWN);
-            rgba.extend_from_slice(&[c[0], c[1], c[2], 255]);
-        }
-    }
-    MinimapImage {
-        width: w,
-        height: h,
-        rgba,
-    }
+/// What the map shows besides its ground.
+pub struct MapShow<'a, M> {
+    /// The camera's field of view on the map from [`fov_polygon`]; fewer than 3 points draw nothing.
+    pub fov: &'a [(f32, f32)],
+    pub marks: M,
+    /// Where the beam stands, in turns from north; `None` = no beam.
+    pub sweep: Option<f32>,
+    /// The marks of the compact HUD.
+    pub compact: bool,
 }
 
 /// The map-to-panel mapping: the map centred in `frame`, aspect kept.
@@ -617,10 +414,11 @@ impl Ui {
         self.minimap_slot
     }
 
-    /// Write the minimap image into its atlas slot (reserving one first if there is none, or it is
-    /// too small), with its edge texels repeated one texel outwards. Only the slot's rectangle is
+    /// Writes what was painted of `minimap` since the last time into its atlas slot (reserving one first if
+    /// there is none, or it is too small), the edge texels repeated one texel outwards. Only that part is
     /// uploaded by the renderer. Returns `false` when the atlas has no room.
-    pub fn set_minimap_image(&mut self, image: &MinimapImage) -> bool {
+    pub fn write_minimap(&mut self, minimap: &mut Minimap) -> bool {
+        let image = &minimap.image;
         let (w, h) = (image.width, image.height);
         if !self.reserve_minimap(w.max(h)) {
             return false;
@@ -628,102 +426,83 @@ impl Ui {
         let Some(slot) = self.minimap_slot else {
             return false;
         };
-        let (ew, eh) = (w + 2, h + 2);
-        let buf = &mut self.minimap_scratch;
+        let part = match self.minimap_size == Some((w, h)) {
+            true => minimap.fresh,
+            false => Some(minimap.painter.whole()),
+        };
+        minimap.fresh = None;
+        let Some(p) = part.filter(|p| !p.is_empty()) else {
+            return true;
+        };
+        // In the slot the picture begins one texel in; a part at its border takes the border along.
+        let (x0, y0) = (p.x0 + u32::from(p.x0 > 0), p.y0 + u32::from(p.y0 > 0));
+        let (x1, y1) = (
+            p.x1 + 1 + u32::from(p.x1 == w),
+            p.y1 + 1 + u32::from(p.y1 == h),
+        );
+        let mut buf = std::mem::take(&mut self.minimap_scratch);
         buf.clear();
-        buf.reserve((ew * eh * 4) as usize);
-        for y in 0..eh {
-            let sy = y.saturating_sub(1).min(h.saturating_sub(1));
-            let row = &image.rgba[(sy * w * 4) as usize..((sy + 1) * w * 4) as usize];
-            buf.extend_from_slice(&row[0..4]);
-            buf.extend_from_slice(row);
-            buf.extend_from_slice(&row[row.len() - 4..]);
+        for y in y0..y1 {
+            let sy = y.saturating_sub(1).min(h - 1);
+            for x in x0..x1 {
+                let at = ((sy * w + x.saturating_sub(1).min(w - 1)) * 4) as usize;
+                buf.extend_from_slice(&image.rgba[at..at + 4]);
+            }
         }
         let rect = crate::atlas::AtlasRect {
-            x: slot.x,
-            y: slot.y,
-            w: ew,
-            h: eh,
+            x: slot.x + x0,
+            y: slot.y + y0,
+            w: x1 - x0,
+            h: y1 - y0,
         };
-        let pixels = std::mem::take(&mut self.minimap_scratch);
-        self.atlas.write(rect, &pixels);
-        self.minimap_scratch = pixels;
+        self.atlas.write(rect, &buf);
+        self.minimap_scratch = buf;
         self.minimap_size = Some((w, h));
         true
     }
 
-    /// Draw the minimap in `frame` (physical pixels) and handle its input.
-    ///
-    /// * `fov`: the camera's field of view on the map from [`fov_polygon`]
-    ///   (3 or more points; fewer draws nothing).
-    /// * `units`: world position `(x, z)` and color of each dot.
+    /// The map in `inner`, on whatever the caller painted there; it answers the pointer over the whole of
+    /// `frame`. Paints and uploads the picture first when it is not of this size, scale and look.
     ///
     /// Returns the world point to move the camera to while the left button is
     /// pressed or dragged on the minimap (clamped to the map), else `None`.
-    pub fn minimap(
-        &mut self,
-        minimap: &Minimap,
-        id: &str,
-        frame: Rect,
-        fov: Option<&[(f32, f32)]>,
-        units: impl IntoIterator<Item = ((f32, f32), Color)>,
-    ) -> Option<(f32, f32)> {
-        let border = (2.0 * self.scale()).round().max(1.0);
-        // The bed is the instrument recess of the theme (WP11.17a).
-        self.plate(frame, crate::theme::MaterialKind::Recess, Color::WHITE);
-        self.minimap_in(minimap, id, frame, frame.inset(border), fov, units)
-    }
-
-    /// [`Ui::minimap`] without a bed of its own (WP11.17m-1): the map stands in `inner`, on whatever the
-    /// caller painted there, and answers the pointer over the whole of `frame`.
     pub fn minimap_in(
         &mut self,
-        minimap: &Minimap,
+        minimap: &mut Minimap,
+        look: &'static RadarLook,
         id: &str,
         frame: Rect,
         inner: Rect,
-        fov: Option<&[(f32, f32)]>,
-        units: impl IntoIterator<Item = ((f32, f32), Color)>,
+        show: MapShow<'_, impl IntoIterator<Item = Mark>>,
     ) -> Option<(f32, f32)> {
         let resp = self.area(id, frame);
         let geom = MinimapGeometry::new(inner, minimap.map_size);
         let content = geom.content();
-        // The image from its atlas slot, read as colour like the cursors (WP11.17g); nothing when
-        // the image written last is not this minimap's size (not written yet).
-        if let (Some(slot), Some(size)) = (self.minimap_slot, self.minimap_size)
-            && size == (minimap.image.width, minimap.image.height)
+        minimap.fit(look, (content.w, content.h), self.scale());
+        if self.write_minimap(minimap)
+            && let Some(slot) = self.minimap_slot
         {
             let (ox, oy) = ((slot.x + 1) as f32, (slot.y + 1) as f32);
             let uv = minimap.uv();
             let uv = [uv[0] + ox, uv[1] + oy, uv[2] + ox, uv[3] + oy];
-            self.image(Texture::Sprites, content, uv, Color::WHITE);
+            // On whole pixels, so that a texel is a pixel.
+            let at = Rect::new(content.x.round(), content.y.round(), content.w, content.h);
+            self.image(Texture::Sprites, at, uv, Color::WHITE);
         }
-
-        let dot = self.scale().round().max(1.0) * 2.0;
-        for ((x, z), color) in units {
-            let (sx, sy) = geom.world_to_screen(x, z);
-            if content.contains(sx, sy) {
-                self.fill(
-                    Rect::new((sx - dot * 0.5).round(), (sy - dot * 0.5).round(), dot, dot),
-                    color,
-                );
-            }
+        if let Some(turn) = show.sweep {
+            self.sweep(content, &look.sweep, turn);
         }
-
-        if let Some(q) = fov.filter(|q| q.len() >= 3) {
-            let pts: Vec<(f32, f32)> = q.iter().map(|&(x, z)| geom.world_to_screen(x, z)).collect();
-            let thin = self.scale().round().max(1.0);
-            let white = self.skin.white;
-            let shadow = Color(0, 0, 0, 160);
-            for i in 0..pts.len() {
-                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-                self.list.line(white, a, b, thin + 2.0, shadow);
-            }
-            for i in 0..pts.len() {
-                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-                self.list.line(white, a, b, thin, self.cfg.fov_frame);
-            }
-        }
+        let place = |(x, z): (f32, f32)| geom.world_to_screen(x, z);
+        let points: Vec<(f32, f32)> = show.fov.iter().map(|&p| place(p)).collect();
+        self.camera_light(&look.frame, &points);
+        self.marks(
+            (&look.marks, &look.frame),
+            show.compact,
+            content,
+            place,
+            show.marks,
+        );
+        self.camera_frame(&look.frame, &points);
 
         if resp.pressed || resp.dragging {
             let (cx, cy) = resp.cursor?;

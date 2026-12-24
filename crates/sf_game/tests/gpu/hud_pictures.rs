@@ -146,6 +146,8 @@ impl Scene {
             // The material as it is on disk, so that a tuned number needs no build.
             let text = std::fs::read_to_string(assets().join("config/hud_material.ron")).unwrap();
             sf_game::hud_material::reload(&text).expect("hud_material.ron");
+            let text = std::fs::read_to_string(assets().join("config/radar_look.ron")).unwrap();
+            sf_game::radar_look::reload(&text).expect("radar_look.ron");
         }
         let scenario = Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
         let mut world = scenario.build_world().unwrap();
@@ -873,5 +875,143 @@ fn what_the_hud_costs_the_gpu() {
             "round {round}: frame {off:.3} ms without, {on:.3} ms with the HUD, HUD {:.3} ms",
             on - off
         );
+    }
+}
+
+/// The match of the radar pictures: far enough that the player's men fight at the other side's base, with
+/// what was seen on the way there under fog, and some of every sort of mark near the player's own base.
+const FIGHT_TICK: u64 = 5000;
+
+/// WP11.17m-3: the radar map in the HUD over a fight, with fog, ghosts and the camera's frame.
+#[test]
+fn the_radar_map_over_a_fight() {
+    use sf_math::Vec2;
+    use sf_sim::Command;
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut ghosts = GhostBook::new();
+    let spawn = [
+        ("light_tank", 40, 62, P0),
+        ("light_tank", 42, 64, P0),
+        ("heavy_tank", 40, 66, P0),
+        ("light_tank", 45, 61, PlayerId(1)),
+        ("light_tank", 46, 63, PlayerId(1)),
+        ("rifleman", 44, 66, PlayerId(1)),
+        ("rifleman", 45, 68, PlayerId(1)),
+        ("rifleman", 43, 69, PlayerId(1)),
+    ];
+    while scene.world.tick().0 < FIGHT_TICK {
+        if scene.world.tick().0 == FIGHT_TICK - 4 {
+            for (role, x, y, owner) in spawn {
+                let command = Command::SpawnUnit {
+                    kind: Kind(scene.defs.kind_of(role).unwrap()),
+                    pos: Vec2::from_ints(x, y),
+                    owner,
+                };
+                let tick = scene.world.tick();
+                scene.world.schedule(tick, owner, command).expect("a spawn");
+            }
+            let command = Command::PlaceStructure {
+                kind: Kind(scene.defs.kind_of("defence_tower").unwrap()),
+                cell: Cell::new(44, 57),
+                owner: PlayerId(1),
+            };
+            let tick = scene.world.tick();
+            scene
+                .world
+                .schedule(tick, PlayerId(1), command)
+                .expect("a tower");
+        }
+        scene.world.step();
+        if scene.world.tick().0.is_multiple_of(20) || scene.world.tick().0 > FIGHT_TICK - 4 {
+            ghosts.update(&SimSnapshot::capture(&scene.world), &scene.looks);
+        }
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    // A power plant the men passed on their way and no longer see.
+    let mut known: Vec<_> = ghosts.records().cloned().collect();
+    known.push(sf_game::fog_view::Ghost {
+        id: EntityId::new(9000, 0),
+        kind: Kind(scene.defs.kind_of("power_plant").unwrap()),
+        owner: PlayerId(1),
+        anchor: Cell::new(60, 37),
+        width: 2,
+        height: 3,
+        pos: Vec2::from_ints(61, 38),
+        facing: Default::default(),
+        stage: sf_data::damage::Stage::Intact,
+        shape: 0,
+    });
+    let ghosts = GhostBook::restored(known);
+    let shown = (0..snap.views().len()).filter(|&i| snap.view_shown(i));
+    let foes = shown.filter(|&i| snap.views()[i].owner != P0).count();
+    println!(
+        "{} views, {foes} foes seen, {} ghosts",
+        snap.views().len(),
+        ghosts.drawn(&snap).count()
+    );
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let mut ore = sf_game::ore_view::OreView::new(&looks);
+    let ore = {
+        let cells = ore.changes(&snap);
+        ore.shares(&cells)
+    };
+    let (cw, ch) = snap.map_size();
+    let (visible, explored) = snap.fog_words();
+    let states = sf_ui::fog_states(cw, ch, visible, explored);
+    for size in [(1920, 1080), (1366, 768)] {
+        let mut win = Window::new(scene, size, 1.0);
+        win.hud.set_minimap_ore(&ore);
+        for (side, name) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+            win.wear(scene, side);
+            for (fog, blind) in [(true, false), (true, true), (false, false)] {
+                win.hud.set_minimap_fog(fog.then_some(&states[..]));
+                let choice = match blind {
+                    true => sf_game::settings::PaletteChoice::ColourBlind,
+                    false => sf_game::settings::PaletteChoice::Standard,
+                };
+                win.hud
+                    .set_owner_dots(sf_game::palette::minimap_dots(choice));
+                let mut stats = scene.stats(&snap, State::FullQueue);
+                stats.sweep_ms = Some(700);
+                // In the picture without fog the pointer is on the toggle, for its tooltip.
+                let pointer = UiInput {
+                    cursor: (!fog).then_some((34.0, size.1 as f32 - 210.0 + size.1 as f32 / 40.0)),
+                    ..UiInput::default()
+                };
+                win.hud.frame_from(
+                    pointer,
+                    size,
+                    1.0,
+                    &mut win.camera,
+                    &snap,
+                    &ghosts,
+                    stats,
+                    None,
+                );
+                let img = win.hud.draw_to_image(&mut win.r).expect("render");
+                assert_eq!(win.hud.ui_draw_calls(), 1);
+                let blind = match (fog, blind) {
+                    (false, _) => "_clear",
+                    (_, true) => "_blind",
+                    _ => "",
+                };
+                save(
+                    &format!("radar_{name}{blind}_{}x{}.png", size.0, size.1),
+                    &img,
+                );
+            }
+        }
+    }
+    // The second map, which has a river, a road and bridges.
+    let map = Map::load(&assets().join("maps/m2")).unwrap();
+    let look = sf_game::radar_look::shipped();
+    for side in [200.0, 148.0] {
+        let mut minimap = sf_ui::Minimap::new(&map, look);
+        minimap.fit(look, (side, side), 1.0);
+        let m = minimap.image();
+        let img = Rgba8::new(m.width, m.height, m.rgba.clone());
+        save(&format!("radar_m2_{side}.png"), &img);
     }
 }

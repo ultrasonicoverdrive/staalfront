@@ -32,7 +32,7 @@ pub struct MinimapBlock {
     /// Its distance from the map's top left corner, both ways.
     pub toggle_at_px: u16,
     /// Size of its label.
-    pub toggle_text_px: u16,
+    pub toggle_sign_px: u16,
     /// Space between the map and the gauge, and the gauge's width.
     pub gauge_gap_px: u16,
     pub gauge_px: u16,
@@ -237,8 +237,9 @@ pub struct Metrics {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
-    /// The label of the dots toggle over the map.
-    pub dots: String,
+    /// The tooltip of the toggle over the map: while the marks show, and while they do not.
+    pub marks_hide: String,
+    pub marks_show: String,
     /// The header of the selection slot after the count: "3 selected".
     pub selected: String,
     /// The header of the selection slot while an enemy unit is inspected.
@@ -476,7 +477,7 @@ impl Metrics {
             }
         }
         for (name, v) in [
-            ("minimap.toggle_text_px", m.toggle_text_px),
+            ("minimap.toggle_sign_px", m.toggle_sign_px),
             ("panel.name_px", p.name_px),
             ("panel.text_px", p.text_px),
             ("deck.tab_px", d.tab_px),
@@ -581,7 +582,8 @@ impl HudLook {
         if look.height_base_px == 0 {
             return Err("height_base_px must be above 0".into());
         }
-        if look.words.dots.is_empty()
+        if look.words.marks_hide.is_empty()
+            || look.words.marks_show.is_empty()
             || look.words.selected.is_empty()
             || look.words.inspecting.is_empty()
             || look.words.first_of.is_empty()

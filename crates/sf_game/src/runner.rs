@@ -2285,6 +2285,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
+            sweep_ms: Some(now_ms),
             groups: self
                 .replay
                 .is_none()
@@ -2793,7 +2794,6 @@ impl Runner {
         let Some(renderer) = &mut self.renderer else {
             return;
         };
-        let look = crate::fog_view::shipped_look();
         let current = self.snap.fog_version();
         let (w, h) = self.snap.map_size();
         let (visible, explored) = self.snap.fog_words();
@@ -2803,16 +2803,12 @@ impl Runner {
             crate::fog_view::FogStep::Upload(v) => {
                 let started = Instant::now();
                 let states = sf_ui::fog_states(w, h, visible, explored);
-                self.hud.set_minimap_fog(
-                    renderer,
-                    &self.map,
-                    Some((&states, crate::fog_view::minimap_fog_of(look))),
-                );
+                self.hud.set_minimap_fog(Some(&states));
                 self.fog_applied.minimap = Some(v);
                 self.fog_ms.push(started.elapsed());
             }
             crate::fog_view::FogStep::Clear => {
-                self.hud.set_minimap_fog(renderer, &self.map, None);
+                self.hud.set_minimap_fog(None);
                 self.fog_applied.minimap = None;
             }
         }
@@ -2830,11 +2826,7 @@ impl Runner {
             return;
         }
         renderer.update_resource_levels(&changes);
-        let colors: Vec<(u32, u32, [u8; 3])> = changes
-            .iter()
-            .filter_map(|&(x, y, level)| Some((x, y, self.ore_view.minimap_color(level)?)))
-            .collect();
-        self.hud.paint_minimap(renderer, &self.map, &colors);
+        self.hud.set_minimap_ore(&self.ore_view.shares(&changes));
     }
 
     /// The sim thread's numbers for the F1 panel.
@@ -2949,6 +2941,12 @@ impl Runner {
                     Ok(()) => println!("look reloaded: {}", path.display()),
                     Err(e) => {
                         eprintln!("sf_game: hud_material.ron rejected, keeping the old one: {e}")
+                    }
+                },
+                Target::Radar => match crate::radar_look::reload(&text) {
+                    Ok(()) => println!("look reloaded: {}", path.display()),
+                    Err(e) => {
+                        eprintln!("sf_game: radar_look.ron rejected, keeping the old one: {e}")
                     }
                 },
                 other => match self.reload_looks.take(other, &text) {

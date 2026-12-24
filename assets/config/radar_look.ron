@@ -1,0 +1,54 @@
+// How the radar map of the HUD looks (WP11.17m-3, docs/rules/hud.md, "The map"). Read by sf_ui::radar,
+// compiled into the game, checked when it is parsed, read again while a debug build runs. Presentation
+// only: no checksum depends on it. Colours are sRGB with alpha; the ground is painted at the size it is
+// shown at, so a width here is that width on the screen.
+(
+    // What the terrain types of terrain_types.ron are on the map. A type without a line is open ground.
+    kinds: [
+        ("grass", Open),
+        ("road", Road),
+        ("water", Water),
+        ("rock", Rock),
+        ("ore", Ore),
+        ("bridge", Bridge),
+    ],
+    // The glass in the middle of the map and at its corners.
+    glass: ((24, 74, 71, 255), (13, 48, 49, 255)),
+    // Lines that belong to the glass, not to the ground: seen over the shroud too.
+    grid: (squares: 6, line: (90, 190, 180, 20), rings: (160, 320, 480), ring: (90, 190, 180, 30)),
+    // The faint lines on open ground. Decoration: the maps are flat, so they are of a smooth field with a
+    // seed from the map and close round rock and water. Never strong enough to look like hills.
+    contour: (
+        swells: 5, step: 0.42,
+        line: (104, 196, 182, 66), every: 4, strong: (104, 196, 182, 104),
+        rock: 1.1, water: -1.3, reach_cells: 5.0,
+    ),
+    // Areas: the fill, the second colour (the middle of water, the strokes on rock and bridge), the edge.
+    water: (fill: (30, 112, 168, 255), second: (20, 84, 140, 255), edge: (112, 198, 232, 255), pitch: 4.0, stroke: 0.0),
+    rock: (fill: (62, 84, 78, 255), second: (142, 166, 150, 255), edge: (176, 198, 182, 255), pitch: 3.5, stroke: 1.0),
+    road: (fill: (128, 150, 132, 70), second: (0, 0, 0, 0), edge: (150, 172, 152, 60), pitch: 4.0, stroke: 0.0),
+    bridge: (fill: (206, 196, 160, 255), second: (120, 110, 84, 255), edge: (236, 228, 196, 255), pitch: 3.0, stroke: 1.0),
+    // Ore is warm orange, full or empty: an empty cell grows again.
+    ore: (
+        fill: (176, 92, 28, 235), grain: (255, 172, 72, 255), grains: (120, 560),
+        edge: (244, 160, 70, 220), empty: 320,
+    ),
+    // Never seen, and how far what is not seen now goes towards that (permille); ore goes less far, it
+    // stays orange.
+    unseen: (shroud: (4, 13, 15, 255), fog: 500, fog_ore: 260),
+    // The marks, tenths of a logical pixel wide in the full and in the compact HUD.
+    marks: (
+        large_structure: (90, 76), structure: (66, 58), vessel: (76, 66), vehicle: (68, 60), soldier: (44, 40),
+        large_cells: 9,
+        edge: 11, edge_alpha: 225,
+        lift: 340,
+        ghost: (150, 160, 168, 255),
+    ),
+    // What the camera sees.
+    frame: (
+        line: 15, shade: 10,
+        line_colour: (243, 247, 238, 255), shade_colour: (3, 16, 15, 170), fill: (240, 255, 250, 8),
+    ),
+    // The beam: one turn in 6 s, light over the map and under the marks.
+    sweep: (turn_ms: 6000, trail: 160, reach: 960, light: (120, 240, 215, 26)),
+)

@@ -33,6 +33,8 @@ pub enum Texture {
     Box,
     /// A layer of the picture array (WP11.17m-1, [`crate::picture`]); the vertex names the layer.
     Picture,
+    /// The light of the radar's sweep (WP11.17m-3): the shader works it out from the place alone.
+    Sweep,
 }
 
 impl Texture {
@@ -43,6 +45,7 @@ impl Texture {
             Texture::Sprites => 1,
             Texture::Box => 2,
             Texture::Picture => 3,
+            Texture::Sweep => 4,
         }
     }
 }
@@ -206,6 +209,19 @@ impl DrawList {
         }
         self.indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// The light of a beam that goes round the middle of `rect`: it reaches `reach` of half its shorter
+    /// side, stands `turn` of a turn from north and trails `trail` of a turn behind.
+    pub fn sweep(&mut self, rect: Rect, reach: f32, turn: f32, trail: f32, light: Color) {
+        let r = rect.w.min(rect.h) * 0.5 * reach;
+        if r <= 0.0 || light.3 == 0 {
+            return;
+        }
+        let steps = |v: f32| (v.rem_euclid(1.0) * 4096.0) as u32 & 0xFFF;
+        let (x, y) = (rect.w * 0.5 / r, rect.h * 0.5 / r);
+        let index = steps(turn) | steps(trail) << 12;
+        self.push(Texture::Sweep, index, corners(rect), [-x, -y, x, y], light);
     }
 
     /// A solid rectangle (samples the white texel at `white`).
