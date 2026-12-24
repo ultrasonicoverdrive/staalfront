@@ -54,7 +54,7 @@ The numbers are range-checked and pinned with the rest of `foliage_look.ron`. A 
 
 **The bench.** `--reveal` shows the whole map, only together with `--shots` or `--gpu-times`: without it most of the wood lies in the fog and is not drawn. With `--gpu-times` the seconds of `--exit-after` count from the first frame, and the script stops with an error at a run without models or with too few samples. `assets/bench/m2_wood.ron` (the map m2, nobody plays) and `m2_wood_fight.ron` (waves on the strip south of the pine woods, `--waves`; pinned by `sf_game` `logic::wood_bench`). `python -I scripts/woods_cost.py --game target/release/sf_game --view wood|bare|fight` plays the lists of cures in alternating rounds and prints shadow, scene and frame ms; a wood costs `wood` less `bare`.
 
-Measured at 1920x1080, `--reveal`, 4 alternating rounds, mean GPU ms (shadow / scene / frame; the means of the rounds lay within 0.2 ms of each other):
+Measured at 1920x1080, `--reveal`, mean GPU ms (shadow / scene / frame). Before the merge of main (4 alternating rounds, the machine quiet, the means of the rounds within 0.1 ms of each other):
 
 | View | `none` | `all` |
 |---|---|---|
@@ -63,7 +63,11 @@ Measured at 1920x1080, `--reveal`, 4 alternating rounds, mean GPU ms (shadow / s
 | wood, zoom 0.60 | 0.59 / 2.92 / 4.65 | 0.16 / 2.17 / 3.48 |
 | fight, zoom 0.30 | 1.05 / 5.83 / 8.34 (worst p99 9.12) | 0.33 / 4.87 / 6.61 (worst p99 7.34) |
 
-So a wood costs 1.6 ms at zoom 0.30 instead of 2.9. With the trees on level 1 at 0.30 it would be 0.9 ms less, but the crowns lose their single leaves and the pines their needle edges there: the look was chosen.
+After the merge of main (bridge and ruts), 3 alternating pairs, other builders compiling on the machine: bare 0.20 / 2.76 / 4.24 and 0.07 / 2.67 / 4.02; fight 1.12 / 5.90 / 8.51 and 0.33 / 5.13 / 6.90, the frame means of the rounds within 0.2 ms, **but the worst p99 of the fight was 11.61 (`all`) and 14.12 (`none`) in that run**, against 7.34 and 9.12 before the merge. That was not repeated on a quiet machine (the display went away), so it is **not shown** that the fight stays under 8.0 ms at p99 after the merge; the mean cost of the bridge is +0.3 ms. The wood at 0.30 and 0.60 after the merge scattered by more than 0.3 ms between rounds and is not quoted.
+
+So a wood costs 1.6 ms at zoom 0.30 instead of 2.9 (aimed at 0.5). With the trees on level 1 at 0.30 it would be 0.9 ms less, but the crowns lose their single leaves and the pines their needle edges there: the look was chosen.
+
+**A tree changing level while the camera zooms.** `foliage_gpu::a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover` draws the shipped oak and pine at six zoom steps round the zoom of their change (0.395 and 0.400; three steps on each level) and compares the crown's mean colour (per channel, of 255) and its cover (share of the projected disc). Across the change: oak 3.7 and 0.005, pine 1.5 and 0.004; between two steps on one level at most 0.1 and 0.003. The limits are 5 and 0.01. The colour and the cover do not jump; the shape does: level 1 has no visible trunk and its crown is made of clumps (strip in `docs/screenshots/wp11.20w-1/`).
 
 ## Mutation checks
 

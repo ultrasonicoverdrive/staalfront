@@ -1106,6 +1106,88 @@ fn zoom_steps(r: &mut Renderer, name: &str, zooms: &[f64]) -> Vec<(u8, Rgba8, f3
     out
 }
 
+/// Pictures of the plants (pine, oak, sapling, hedge, left to right) at zoom 0.12, 0.30 and 0.60, each on the level its
+/// switch sizes give, from the assets of `SF_ASSETS_BEFORE` (a checkout of main) and from these: written to
+/// `SF_SAVE_SHOTS` as `plants_<before|after>_<zoom>.png`. Nothing to check, only for the pictures of the PR.
+#[test]
+fn the_pictures_of_the_plants_before_and_after() {
+    use sf_render::glam::DVec2;
+    use sf_render::icons::IconShape;
+    use sf_render::model::EyeView;
+    use sf_render::zoom::CameraSettings;
+    use sf_render::{Camera, CameraConfig};
+    let (Some(dir), Some(before)) = (
+        std::env::var_os("SF_SAVE_SHOTS").map(PathBuf::from),
+        std::env::var_os("SF_ASSETS_BEFORE").map(PathBuf::from),
+    ) else {
+        return;
+    };
+    let after = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let hysteresis = Style::embedded().lod_settings().hysteresis;
+    let mut r = renderer_of(1920, 1080);
+    r.set_msaa(4);
+    for (which, assets) in [("before", before), ("after", after)] {
+        let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
+        let file = glb::parse_pack_file(&text).unwrap();
+        let mut set: Option<ModelSet> = None;
+        for name in ["pine", "broadleaf", "sapling", "hedge"] {
+            let path = format!("set_v6/neutral_prop_{name}.glb");
+            let one =
+                glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
+                    .unwrap()
+                    .set;
+            set = Some(match set {
+                Some(all) => all.concat(&one).unwrap(),
+                None => one,
+            });
+        }
+        let set = set.unwrap();
+        r.set_model_meshes(set.extra_meshes());
+        let cfg: CameraConfig = CameraSettings::embedded().camera_config(DVec2::new(448.0, 448.0));
+        let mut camera = Camera::new(cfg, 1920, 1080);
+        camera.set_focus(DVec2::new(224.0, 224.0));
+        r.set_scene(&[SceneObject {
+            mesh: MeshKind::Plane,
+            transform: Mat4::from_translation(Vec3::new(224.0, 0.0, 224.0))
+                * Mat4::from_scale(Vec3::new(300.0, 1.0, 300.0)),
+            color: [0.22, 0.30, 0.14],
+        }]);
+        r.set_background([150, 175, 200]);
+        let look = LightLook::embedded();
+        r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
+        r.set_sun_shadow(Some(day_shadow()));
+        for zoom in [0.12, 0.30, 0.60] {
+            camera.set_zoom(zoom);
+            r.set_view_proj(camera.view_proj());
+            let view = EyeView::new(camera.eye().as_vec3(), 1080.0, camera.config().fov_y as f32);
+            // The spacing grows with the size of what is on the ground at that zoom: the plants stand 7 m apart.
+            for (i, chain) in set.models().iter().enumerate() {
+                let b = chain.bounds().copied().unwrap();
+                let (diameter, middle) = ((b.max - b.min).length(), 0.5 * (b.max.y + b.min.y));
+                let distance = (camera.eye().y - f64::from(middle)) / camera.pitch().sin();
+                let px = view.projected_px(diameter, distance as f32);
+                let level = chain.select(px, None, hysteresis);
+                let x = 224.0 + (i as f32 - 1.5) * 7.0;
+                r.set_mesh_instances(
+                    chain.level(level).mesh,
+                    &[Instance {
+                        model: Mat4::from_translation(Vec3::new(x, 0.0, 224.0)).to_cols_array_2d(),
+                        color: [1.0; 4],
+                    }],
+                );
+            }
+            let img = r.render_to_image().unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            image::write_png(&dir.join(format!("plants_{which}_{zoom:.2}.png")), &img).unwrap();
+            for chain in set.models() {
+                for l in 0..3u8.min(chain.len() as u8) {
+                    r.set_mesh_instances(chain.level(l).mesh, &[]);
+                }
+            }
+        }
+    }
+}
+
 /// The share of the tree's projected disc that is covered, and the mean colour of what covers it.
 fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
     let (mut n, mut sum) = (0u64, [0u64; 3]);
