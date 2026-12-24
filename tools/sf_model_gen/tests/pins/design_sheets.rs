@@ -231,7 +231,17 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
         .into_iter()
         .map(|f| f.0)
         .collect();
-    assert_eq!(inf, ["meridian_rifleman.glb", "veyran_rifleman.glb"]);
+    // WP11.13b-1: and rocket trooper, engineer and scout.
+    let want: Vec<String> = ["meridian", "veyran"]
+        .iter()
+        .flat_map(|f| {
+            ["rifleman", "rocket_trooper", "engineer", "scout"].map(|r| format!("{f}_{r}.glb"))
+        })
+        .collect();
+    let (mut inf, mut want) = (inf, want);
+    inf.sort();
+    want.sort();
+    assert_eq!(inf, want);
     // WP11.12o: the props have their files (tests/props_v6.rs pins them).
     assert_eq!(Category::Props.files().len(), 40);
 }

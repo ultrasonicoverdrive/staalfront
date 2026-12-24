@@ -1126,7 +1126,8 @@ pub struct AoScenes {
     pub group: Vec<Vec<usize>>,
 }
 
-/// A darkening of the texel at `pos` of triangle `tri` of level `lod`, per mille (1000 leaves it).
+/// A gain on the texel at `pos` of triangle `tri` of level `lod`, per mille (1000 leaves it, 2000 at most: the folds of
+/// the infantry lighten too).
 pub type Shade<'a> = &'a (dyn Fn(usize, usize, P) -> i32 + Sync);
 
 /// Chart, pack, rasterise and paint `levels` (their triangles in the slots of `materials`) into one image of
@@ -1162,9 +1163,9 @@ pub fn bake(
                             let (lod, tri) = (usize::from(t.lod), t.tri as usize);
                             let mut c = skin_ref.colour(lod, tri, t.pos);
                             if let Some(f) = shade {
-                                let k = f(lod, tri, t.pos).clamp(0, 1000);
+                                let k = f(lod, tri, t.pos).clamp(0, 2000);
                                 for ch in &mut c[..3] {
-                                    *ch = (i32::from(*ch) * k / 1000) as u8;
+                                    *ch = (i32::from(*ch) * k / 1000).min(255) as u8;
                                 }
                             }
                             c

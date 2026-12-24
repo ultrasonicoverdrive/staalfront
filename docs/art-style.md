@@ -273,7 +273,7 @@ scene does not use them yet (Phase 12).
 ## 9. Units (WP11.6b)
 
 Every vehicle and vessel role has a generated model (`tools/sf_model_gen/src/units*.rs`); the
-infantry is Tijmen's set v3, but for the rifleman (set v6, WP11.13a, `docs/rules/infantry_v6.md`; WP11.6b put set v3 back, it is far better than the set v4 figures), and
+infantry is Tijmen's set v3, but for the rifleman, rocket trooper, engineer and scout (set v6, `docs/rules/infantry_v6.md`; WP11.6b put set v3 back, it is far better than the set v4 figures), and
 only the Veyran heavy gun team, which had no good figure, is generated.
 
 - **Both factions, one recipe, two outlines.** A role of both factions is one builder with a

@@ -49,6 +49,7 @@ fn the_shipped_config_is_pinned() {
         hidden_colour: [24, 22, 20],
         seed: 11,
         noise: true,
+        split: None,
         layer: Layer {
             pad_mm: 40,
             union_permille: 1300,

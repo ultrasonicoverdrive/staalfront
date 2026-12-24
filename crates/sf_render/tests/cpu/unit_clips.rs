@@ -45,7 +45,7 @@ fn at(b: &BakedAnimation, state: AnimState, frame: f32) -> AnimInstance {
         start: c.start,
         frames: c.frames,
         pos: frame,
-        _pad: 0,
+        tone: 0.0,
     }
 }
 
