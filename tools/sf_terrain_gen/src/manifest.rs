@@ -49,7 +49,7 @@ pub struct OreEntry {
     pub relief_mm: u32,
 }
 
-/// The deck of a bridge (WP11.18c4): packed like a layer.
+/// The deck of a bridge (WP11.18c4): packed like a layer, but A of `nr` is the middle of the plank across the tile.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DeckEntry {
@@ -110,7 +110,7 @@ pub fn to_ron(config: &Config, tiles: &[Tile], grounds: &[OreTile; 3], deck: &Ti
          // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is\n\
          // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.\n\
          // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.\n\
-         // deck: the planks of a bridge, packed like a layer.\n(\n",
+         // deck: the planks of a bridge, packed like a layer, but A of nr = the middle of the plank across the tile.\n(\n",
     );
     let _ = writeln!(
         s,

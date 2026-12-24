@@ -2938,6 +2938,13 @@ impl Renderer {
         }
     }
 
+    /// A check for tests: every chunk drawn with the shader that has shores and bridges, or only those with one of them.
+    pub fn draw_all_terrain_as_waterside(&mut self, all: bool) {
+        if let Some(t) = &mut self.terrain {
+            t.draw_all_as_waterside(all);
+        }
+    }
+
     /// Fill the entire terrain wear map with a uniform byte value (`0..=255`).
     pub fn fill_terrain_wear(&mut self, value: u8) {
         if let Some(t) = &mut self.terrain {
@@ -3273,8 +3280,17 @@ impl Renderer {
             pass.set_vertex_buffer(0, t.vertices.slice(..));
             pass.set_index_buffer(t.indices.slice(..), wgpu::IndexFormat::Uint32);
             // One call per run of chunks with the same level (see `lod`).
-            for range in &t.planner.selection().draws {
+            let chosen = t.planner.selection();
+            let (dry, waterside) = chosen.draws.split_at(chosen.waterside_from);
+            for range in dry {
                 pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
+            }
+            // The chunks with a shore or a bridge: the same shader with the code for them.
+            if let (Some(pipeline), false) = (&t.waterside_pipeline, waterside.is_empty()) {
+                pass.set_pipeline(pipeline);
+                for range in waterside {
+                    pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
+                }
             }
             // The cell grid overlay over the same chunk draws, blended.
             if let (true, Some(o)) = (self.debug_view.cells, &self.cell_overlay) {

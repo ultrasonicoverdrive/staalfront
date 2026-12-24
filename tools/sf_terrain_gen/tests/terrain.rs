@@ -1442,6 +1442,9 @@ fn a_tile_of_planks_may_be_moved_by_a_joist() {
             "no gap at {s}"
         );
     }
+    // The shader counts the same joists.
+    let joists = format!("DECK_JOISTS: f32 = {}.0;", sf_terrain_gen::deck::JOISTS);
+    assert!(shader.contains(&joists), "{joists}");
     // The dark, smooth heads of the nails stand at the joists, 500 mm and every 1000 mm on, and nowhere else.
     let nr = &deck().nr;
     let mut at_joist = [0u32; 2];

@@ -203,12 +203,15 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **The tile** (`sf_terrain_gen` `deck.rs`, `terrain_gen.ron` `deck`) begins and ends in a gap and has its joists at the same places in every row. So the engine moves every next
     tile along the planks by whole joists, begins it at one of four gaps and turns its order about, and no board is cut (`a_tile_of_planks_may_be_moved_by_a_joist`). Each plank has a tone by its place in
     the world, and four metres of planks do not come back (`the_planks_do_not_repeat`).
+  * **Under its torn ends** the ground is that of the land beside, all over, also at the corners by the water (`no_hole_shows_at_the_torn_ends`).
   * **A beam** with posts lies along water only, a little lighter than the planks and no white line, with its shadow on them; the water beside the deck is
     dark (`the_beam_lies_along_water`). All of it is drawn flat: nothing stands in front of a unit.
   * **The lanes** of the road run on over it, a little paler, with mud dragged in (`the_lanes_run_over_the_deck`, `a_bridge_has_lanes_without_a_road`).
   * **Its colour** is old warm grey-brown timber, held from five sides (`the_deck_keeps_away_from_the_team_reds_and_the_other_grounds` and the body tests): no lighter than the road, so
     that a bridge is not the brightest thing on the map; no redder than the road (the first deck, red-brown, had the hue of a team); 30 dE from the red and vermilion stripes; 12 from every body in
     the sun; and no darker, because of the men in a structure's shadow (`MEN_IN_SHADE_DE`).
+    The colour the body tests take for it (`SplatSet::deck_texels`) is the one the shader draws (`the_deck_has_the_colour_the_body_tests_take_for_it`), but without the damp strip of 0.9 m along the
+    beam: that is darker, and no test measures men on it.
   * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair. A bridge is told by its planks, its beams and its place over water, not by
     its colour, and rock lies under no bridge and nobody crosses it. With 15 from both road and rock, a search over the colours up to the lightness of the road found none that keeps
     the men in a structure's shadow apart.
@@ -463,9 +466,10 @@ Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **173 ms** once 
 Presentation only (`sf_sim` and checksums untouched). Loads the 5 committed 512 px splat sets
 (`assets/terrain/splat/splat_manifest.ron`) via `sf_render::terrain_splat::SplatSet`, consumes
 j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separate
-`Rg8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip): red is the wear, zero at load and written by the game ("Ground in use" below);
+`Rgba8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip): red is the wear, zero at load and written by the game ("Ground in use" below);
 green is the slow noise of the ground's colour, made once per map (`slow_field`; the fields of the grass family, in the cells of ore, road
-and rock their own light and dark), so that no pixel works those noises out (WP11.18c2).
+and rock their own light and dark), so that no pixel works those noises out (WP11.18c2);
+blue and alpha are the ruts of vehicles in the open ground (WP11.18c4): how far off the middle of the track lies, and how deep the ruts are.
 
 * **Config (`assets/config/terrain_look.ron` `splat`):** `enabled: true`, `family: ["grass"]`,
   `height_sharpness: 0.10`, `normal_strength: 1.0`, `specular: 1.0`, `ambient_specular: 0.5`,
@@ -500,8 +504,8 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
 * **Switch & precedence:** `sf_game --splat on|off` defaults to `on` (honouring `splat.enabled`) and
   is mutually exclusive with `--terrain-photo` (photo wins, `splat_on = 0`). `Renderer` defaults to
   `terrain_splat: None` so existing GPU tests stay bit-identical and pay 0 CPU for j0.
-* **VRAM ledger:** on a 256 m map 22,850,196 B (22,784,660 before the second channel of the wear map): 22,369,600 for the eight tiles (each 2,796,200 with mips) and the rest for the weights and the wear; it was
-  17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. The wear map is 4 B a square metre since WP11.18c4 (the ruts), 2 before. 16 B dummies when off.
+* **VRAM ledger:** on a 256 m map 25,777,468 B: 25,165,800 for the nine tiles (each 2,796,200 with mips) and the rest for the weights and the wear; it was 22,850,196 before the deck and the
+  ruts (WP11.18c4) and 17,192,260 before the road and the rock (WP11.18c3). The map of the roads is 4 B a square metre more on a map with a road. The wear map is 4 B a square metre since WP11.18c4 (the ruts), 2 before. 16 B dummies when off.
 * **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
   minimap and ore-level colours (`splat_far_mean_of_grass_areas_stays_within_bounds`), since WP11.18c1: `m1` `(87.1, 91.9, 36.3)`
@@ -546,6 +550,11 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   1. A local array indexed at run time is kept in memory, not in registers: use vectors and `select`.
   2. A function is copied to every place that calls it: call a large part once, and choose its input before the call.
   3. Code behind a switch that is off still counts: the photo tiles are compiled in only when they are on (`override PHOTO`).
+     Shores and bridges have a pipeline of their own (`override WATERSIDE`, WP11.18c4): with it are drawn only the chunks of 32 m with a bridge cell, or with both water and land, among their
+     cells and the ring of one cell round them, last in the draw list (`terrain_gpu::waterside`, `LodPlanner::set_waterside`). The picture is the one of a map drawn with it everywhere
+     (`the_chunks_without_a_shore_need_no_code_for_it`, `no_pixel_of_a_shore_or_bridge_is_drawn_without_its_code`). What only water, a shore or a bridge needs goes behind it.
+     **Code that is present costs, not only code that runs**: measured by leaving parts out and by a condition that is never true (which saved nothing). A screen of grass took 2.183 ms before
+     the shores and bridges, 2.507 with them in the one shader and 2.212 with the second pipeline. The ruts still cost the fight about 0.2 ms this way.
   Two that cost more than they look: a uniform stretch leaves the blend of the four cells by its own branch (0.15 ms of a screen of grass), and one call for all three grounds is dearer in the fight than three with a fixed number.
 * **Cost after that**, GTX 1650, 1920 x 1080, 4 samples, `main` against WP11.18c6 in alternating runs, with other builds on the processor. Fight bench, four runs a side:
 

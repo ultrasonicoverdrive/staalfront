@@ -336,6 +336,9 @@ fn value_noise(p: vec2<f32>) -> f32 {
 // Whether the photo tiles of the dev switch are drawn (`photo_on`), fixed when the pipeline is made: their code stands in
 // the shader four times and costs in every pixel, also where it does not run.
 override PHOTO: bool = false;
+// Whether the shader has the code of shores and bridges (WP11.18c4). It costs in every pixel, also where it does not run, so
+// only the chunks of the map with a shore or a bridge in them are drawn with it (`terrain_gpu::waterside`).
+override WATERSIDE: bool = true;
 
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
@@ -989,15 +992,22 @@ fn lay_ground(
 }
 
 // Presses the ruts of vehicles into the open ground (WP11.18c4): `track` is how far the middle of the track lies (0..1 of
-// LANE_M), `deep` how deep the ruts are, both from the wear map (sf_game::wear_feed), and `away` the way on the ground in which
-// that distance grows. `weight` is the share of open ground in the pixel.
-fn press_ruts(ground: Surface, p: vec2<f32>, track: f32, deep: f32, away: vec2<f32>, weight: f32) -> Surface {
+// LANE_M), `deep` how deep the ruts are, both from the wear map (sf_game::wear_feed), `weight` is the share of
+// open ground in the pixel.
+fn press_ruts(ground: Surface, p: vec2<f32>, track: f32, deep: f32, weight: f32) -> Surface {
     let off = track * LANE_M - params.rut_band.x;
     let rim = clamp((abs(off) - params.rut_band.y) / params.rut_band.z, 0.0, 1.0);
     if (rim >= 1.0) {
         return ground;
     }
     var out = ground;
+    // The way on the ground in which the distance grows, from the map a tenth of a metre on.
+    let texel = 1.0 / vec2<f32>(params.splat_mask_w, params.splat_mask_h);
+    let at = p * texel;
+    let grows = vec2<f32>(
+        textureSampleLevel(wear_map, splat_mask_sampler, at + vec2<f32>(0.1 * texel.x, 0.0), 0.0).b - track,
+        textureSampleLevel(wear_map, splat_mask_sampler, at + vec2<f32>(0.0, 0.1 * texel.y), 0.0).b - track);
+    let away = grows / max(length(grows), 1e-9);
     // They are not equally deep all along, and water stands in the deepest pieces.
     let uneven = value_noise(p * 0.8 + vec2<f32>(37.0, 5.0));
     let depth = clamp(deep * (1.0 - params.rut_look.z * uneven), 0.0, 1.0) * weight;
@@ -1089,10 +1099,13 @@ fn deck_at(
 }
 
 // The weights of the four cells without those of the deck: the ground runs on under its edge. The torn earth over its ends reaches
-// further in than the narrow blend `w` of the cells, so what lies there is told by the wide one, `b` (it was black without).
-fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>) -> vec4<f32> {
+// further in than the narrow blend `w` of the cells, so what lies there is told by the wide one, `b` (it was black without). Inside
+// the deck that ground is land where there is any: no water shows in the earth at a corner.
+fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>, liquid4: vec4<bool>) -> vec4<f32> {
+    let own = select(select(deck4.x, deck4.y, b.x >= 0.5), select(deck4.z, deck4.w, b.x >= 0.5), b.y >= 0.5);
+    let dry = own && !all(deck4 | liquid4);
     let wide = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
-    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4);
+    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4 | (liquid4 & vec4<bool>(dry)));
     return left / max(left.x + left.y + left.z + left.w, 1e-7);
 }
 
@@ -1243,30 +1256,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // and rock their own (sf_render::wear).
     var wear = 0.0;
     var slow = 0.5;
-    // The track of vehicles: how far its middle lies, how deep its ruts are and the way in which that distance grows.
+    // The track of vehicles: how far its middle lies and how deep its ruts are.
     var track = vec2<f32>(1.0, 0.0);
-    var away = vec2<f32>(0.0);
     if (params.splat_on != 0u) {
         let worn = textureSampleLevel(wear_map, splat_mask_sampler,
             in.world_xz / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0);
         wear = worn.r;
         slow = worn.g;
         track = worn.ba;
-        // From its change over the screen: the ground under one pixel to the right is dpx, under one down dpy.
-        let to_x = dpdx(worn.b);
-        let to_y = dpdy(worn.b);
-        let turn = dpx.x * dpy.y - dpx.y * dpy.x;
-        away = vec2<f32>(to_x * dpy.y - to_y * dpx.y, to_y * dpx.x - to_x * dpy.x) * sign(turn);
-        away = away / max(length(away), 1e-9);
     }
-    // A bridge lies over whatever is there.
-    let px = footprint * params.index_meters + 1e-4;
+    // A bridge lies over whatever is there. What the deck looks like is worked out last (`lay_deck`), so that nothing of it has to be
+    // kept through all the rest.
     let deck4 = vec4<bool>(is_deck(c00), is_deck(c10), is_deck(c01), is_deck(c11));
-    let by_deck = any(deck4);
-    var deck = no_deck();
-    if (by_deck) {
-        deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
-    }
+    let by_deck = WATERSIDE && any(deck4);
+    let liquid4 = vec4<f32>(
+        f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
+        f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);
@@ -1275,7 +1280,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let b = fract(q);
         b4 = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
         if (by_deck) {
-            b4 = without_deck(b4, b, deck4);
+            b4 = without_deck(b4, b, deck4, liquid4 > vec4<f32>(0.0));
         }
     }
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
@@ -1284,12 +1289,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let rock = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(2.0 * f32(GROUND_ROCK))));
     let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
     let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
-    let liquid4 = vec4<f32>(
-        f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
-        f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
     // The share of each of the four cells. Inside a uniform stretch it is all of the first: one sample, no weights.
     var w = vec2<f32>(0.0);
-    if (!one_kind && deck.cover < 1.0) {
+    if (!one_kind) {
         var f = fract(q);
         // The border (f = 0.5) wanders by up to `wobble` texels; far away,
         // where a pixel covers a good part of a cell, it stays put.
@@ -1314,7 +1316,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
         (1.0 - w.x) * w.y, w.x * w.y);
     if (by_deck) {
-        w4 = without_deck(w4, fract(q), deck4);
+        w4 = without_deck(w4, fract(q), deck4, liquid4 > vec4<f32>(0.0));
     }
     // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
     var flat_weight = dot(w4, flat4);
@@ -1339,13 +1341,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
             family.albedo = mix(earth, family.albedo, family.detail_fade);
         }
-    } else if (any_fam && deck.cover < 1.0) {
+    } else if (any_fam) {
         family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
     }
-    if (deck.cover >= 1.0) {
-        // Nothing of the ground shows.
-        albedo = vec3<f32>(0.0);
-    } else if (one_kind) {
+    if (one_kind) {
         // Inside a uniform stretch: one sample, no weights. This way out is worth a branch of its own: most pixels take it.
         if (any_fam) {
             albedo = family.albedo;
@@ -1418,9 +1417,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Ruts are pressed into open ground, and go with its detail; a road has its own.
     let pressed = splat_weight * (1.0 - over) * (1.0 - family.detail_fade);
     if (track.y > 0.02 && pressed > 0.0) {
-        s = press_ruts(s, in.world_xz, track.x, track.y, away, pressed);
+        s = press_ruts(s, in.world_xz, track.x, track.y, pressed);
     }
-    if (splat_weight > 0.0 && over > 0.0 && deck.cover < 1.0) {
+    if (splat_weight > 0.0 && over > 0.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
         // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
@@ -1428,20 +1427,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
         s = lay_ground(s, GROUND_ROCK, in.world_xz, share_of(2.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
-    if (liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
+    let px = footprint * params.index_meters + 1e-4;
+    if (WATERSIDE && liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
         s = wash_shore(s, in.world_xz, liquid_weight, px);
     }
-    if (deck.outside < params.deck_post.w) {
+    if (by_deck) {
+        let deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
         // The water is dark right beside the deck.
         let dark = 1.0 - smoothstep(0.0, params.deck_post.w, deck.outside);
         s.albedo = s.albedo * (1.0 - params.deck_post.z * dark * liquid_weight);
-    }
-    if (deck.cover > 0.0) {
-        let fade = splat_detail_fade(world);
-        s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);
-        flat_weight = mix(flat_weight, 1.0, deck.cover);
-        splat_weight = mix(splat_weight, 1.0, deck.cover);
-        family.detail_fade = mix(family.detail_fade, fade, deck.cover);
+        if (deck.cover > 0.0) {
+            let fade = splat_detail_fade(world);
+            s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);
+            flat_weight = mix(flat_weight, 1.0, deck.cover);
+            splat_weight = mix(splat_weight, 1.0, deck.cover);
+            family.detail_fade = mix(family.detail_fade, fade, deck.cover);
+        }
     }
     albedo = s.albedo;
     if ((params.flags & 1u) != 0u) {

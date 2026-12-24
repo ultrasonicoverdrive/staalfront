@@ -77,7 +77,7 @@ pub struct ManifestGround {
     pub relief_mm: u32,
 }
 
-/// The deck of a bridge in `splat_manifest.ron` (WP11.18c4): packed like a layer.
+/// The deck of a bridge in `splat_manifest.ron` (WP11.18c4): packed like a layer, but A of `nr` is the middle of the plank across the tile.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManifestDeck {
