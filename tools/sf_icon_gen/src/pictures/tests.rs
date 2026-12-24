@@ -824,6 +824,34 @@ fn a_flat_ridge_is_round_and_a_corner_stays() {
     }
 }
 
+/// A smoothed soldier has other normals in level 0 on many corners, and no other place, face or level.
+#[test]
+fn a_smoothed_soldier_differs_in_his_normals_alone() {
+    let mut men = models_of(&|c| c == sf_data::units::Category::Infantry);
+    let model = men.remove(0).model;
+    let round = smoothed(&model, 60);
+    let (mut all, mut moved) = (0, 0);
+    for (a, b) in model.levels[0].parts.iter().zip(&round.levels[0].parts) {
+        assert_eq!(a.mesh.indices, b.mesh.indices);
+        for (v, w) in a.mesh.vertices.iter().zip(&b.mesh.vertices) {
+            assert_eq!(v.position, w.position);
+            all += 1;
+            moved += usize::from(v.normal != w.normal);
+        }
+    }
+    println!("{moved} of {all} normals");
+    assert!(moved * 4 > all, "{moved} of {all}");
+    for (a, b) in model.levels.iter().zip(&round.levels).skip(1) {
+        for (a, b) in a.parts.iter().zip(&b.parts) {
+            let same = |a: &MeshData, b: &MeshData| {
+                let both = a.vertices.iter().zip(&b.vertices);
+                both.into_iter().all(|(v, w)| v.normal == w.normal)
+            };
+            assert!(same(&a.mesh, &b.mesh));
+        }
+    }
+}
+
 /// The grain moves a pixel by at most its levels, all three channels alike, and the cards have none.
 #[test]
 fn the_grain_has_no_colour_and_the_cards_have_none() {
