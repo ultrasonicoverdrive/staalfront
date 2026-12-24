@@ -668,3 +668,15 @@ fn a_refused_thread_leaves_the_work_to_the_others() {
     let got = parallel_map_on(100, 8, refused, |i| i * 3);
     assert_eq!(got, (0..100).map(|i| i * 3).collect::<Vec<_>>());
 }
+
+/// WP11.18c1: broken ground costs tufts, but the grass stays grass: the map m1 keeps at least 60 percent of the
+/// 297,231 tufts it had with the even green ground.
+#[test]
+fn broken_ground_keeps_most_of_the_tufts_of_m1() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m1");
+    let map = Map::load(&dir).expect("m1");
+    let shipped = TerrainLooks::embedded().tufts().unwrap().clone();
+    let count = scatter(&map, &own_mask(&map), &shipped).instances().len();
+    println!("m1: {count} tufts");
+    assert!(count * 100 >= 297_231 * 60, "m1 has {count} tufts");
+}
