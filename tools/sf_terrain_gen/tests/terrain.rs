@@ -262,7 +262,7 @@ fn pins() -> Vec<(String, usize, u64)> {
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels. WP11.11j4a: the four `ore` rows are new and
 /// the manifest has the ore entry; no other row moved. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
 /// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte.
-const PINS: [(&str, usize, u64); 33] = [
+const PINS: [(&str, usize, u64); 37] = [
     ("grass_green_albedo.png", 747680, 0x1789889abc89a6cc),
     ("grass_green_nr.png", 704543, 0x0aaf1ec0c6d9f908),
     ("grass_dry_albedo.png", 722074, 0xf7ff5a670d93f355),
@@ -279,7 +279,9 @@ const PINS: [(&str, usize, u64); 33] = [
     ("road_nr.png", 578273, 0x447b2e69129ba26e),
     ("rock_albedo.png", 349126, 0xe6f9e4b5b22ffc5a),
     ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
-    ("splat_manifest.ron", 2337, 0x0f7f63f5c97696a0),
+    ("deck_albedo.png", 196762, 0x59a160aedbef3a4e),
+    ("deck_nr.png", 267027, 0x98fb89d38f0053f8),
+    ("splat_manifest.ron", 2525, 0xd37a39a260c34d1f),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -296,6 +298,8 @@ const PINS: [(&str, usize, u64); 33] = [
     ("road_nr.rgba", 1048576, 0x6223f2caa99be845),
     ("rock_albedo.rgba", 1048576, 0xb82f4d5bb4f218b8),
     ("rock_nr.rgba", 1048576, 0xcf18da80eefdd796),
+    ("deck_albedo.rgba", 1048576, 0x80442ff8205bb9b8),
+    ("deck_nr.rgba", 1048576, 0x4aaa94f1ec403373),
 ];
 
 #[test]
@@ -1366,8 +1370,13 @@ fn the_deck_is_the_red_brown_timber_it_was() {
         }
     }
     assert!(t.nr.rgba.chunks_exact(4).all(|p| p[3] == 0));
-    let steep = t.nr.rgba.chunks_exact(4).map(tilt_of);
-    assert!(steep.clone().all(|(x, y)| x * x + y * y <= 125 * 125));
+    // No needles: mean tilt as in `normals_are_not_needles`; the plank edges may be steeper than the other tiles' texels.
+    let n = (t.nr.rgba.len() / 4) as i64;
+    let tilts = t.nr.rgba.chunks_exact(4).map(tilt_of);
+    let (sum, min_z) = tilts.fold((0i64, 127i64), |(s, m), (tilt, z)| (s + tilt, m.min(z)));
+    println!("deck nr: mean tilt {}/1000, min z {min_z}/127", sum / n);
+    assert!(sum / n <= 450, "deck: mean tilt {}/1000", sum / n);
+    assert!(min_z * 10 >= 127 * 2, "deck: z {min_z}/127");
 }
 
 /// Mean height of a row of texels.

@@ -7,6 +7,7 @@
 // ore: the ore ground; packed the same, but A of nr = rank of the stone (a field shows it while its fill is
 // above rank / 255). stone_mean, stone_pct: colour and share of the orange stones alone.
 // road, rock: grounds packed like the ore, drawn over the grass family where the map has that type.
+// deck: the planks of a bridge, packed like a layer.
 (
     side: 512,
     tile_mm: 4000,
@@ -20,4 +21,5 @@
     ore: (name: "ore", albedo: "ore_albedo.png", nr: "ore_nr.png", mean: (130, 75, 33), far_mean: (141, 81, 34), height_mean: 79, stone_mean: (170, 97, 32), stone_pct: 57, relief_mm: 470),
     road: (name: "road", albedo: "road_albedo.png", nr: "road_nr.png", mean: (166, 134, 90), far_mean: (166, 135, 92), height_mean: 94, stone_mean: (143, 128, 107), stone_pct: 9, relief_mm: 41),
     rock: (name: "rock", albedo: "rock_albedo.png", nr: "rock_nr.png", mean: (144, 134, 117), far_mean: (145, 136, 118), height_mean: 111, stone_mean: (131, 117, 97), stone_pct: 78, relief_mm: 300),
+    deck: (name: "deck", albedo: "deck_albedo.png", nr: "deck_nr.png", mean: (88, 40, 30), far_mean: (90, 42, 32), height_mean: 170),
 )
