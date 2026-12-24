@@ -125,26 +125,30 @@ fn room(stem: &str) -> Room {
         "meridian_engineer" | "veyran_engineer" => r.lies = (0.78, 65),
         "meridian_scout" | "veyran_scout" => r.fire_turn = 24.0,
         // WP11.13b-2, from a copy of the solver in another language.
-        // His rifle lies 1.30 m ahead of him.
-        "meridian_sniper" => r.ahead = 1.33,
+        // His rifle lies 1.30 m ahead of him; the hem of the cape goes under his knees while he falls; a heavy kick.
+        "meridian_sniper" => {
+            (r.ahead, r.right) = (1.33, 0.85);
+            (r.lowest, r.fire_turn) = (-0.065, 19.0);
+        }
         // The box on his back stands up when he lies.
-        "veyran_medic" => r.lies = (0.72, 70),
+        "veyran_medic" => r.lies = (0.86, 69),
         // So do the spade and the reel.
         "veyran_combat_engineer" => {
             (r.fire_turn, r.lies) = (18.0, (0.86, 71));
         }
-        // The case and the box stand beside him.
-        "neutral_civilian" => (r.held, r.right) = (0.39, 0.92),
-        "neutral_technician" => (r.held, r.right, r.lies) = (0.26, 0.87, (0.75, 75)),
-        // Two men, 0.8 m apart; the charge lies on its side.
+        // The case and the box stand beside him; the long coat goes under his knees while he falls.
+        "neutral_civilian" => (r.lowest, r.held, r.right) = (-0.102, 0.39, 0.92),
+        "neutral_technician" => (r.held, r.right) = (0.26, 0.9),
+        // Two men, 1.0 m apart; the charge lies on its side.
         "veyran_demolition_team" => {
             (r.held, r.lies) = (0.23, (0.75, 75));
-            (r.left, r.right, r.stance) = (0.95, 1.61, 2.8);
+            (r.left, r.right, r.stance) = (1.07, 1.73, 3.01);
+            (r.ahead, r.behind) = (1.27, 1.37);
         }
         // Two men and the gun they stand behind.
         "veyran_heavy_gun_team" => {
             r.fire_turn = 23.0;
-            (r.left, r.right, r.behind, r.stance) = (0.96, 0.98, 1.45, 2.95);
+            (r.left, r.right, r.behind, r.stance) = (1.05, 1.01, 1.68, 2.94);
         }
         _ => {}
     }
@@ -971,13 +975,18 @@ fn a_bad_clip_file_is_refused_with_the_field_named() {
         ),
         ("loose_l: true", "loose: true", "loose"),
         // What stands on the ground (WP11.13b-2).
-        ("roll: 750", "roll: 760", "holds.gun.carry.roll: 760"),
+        ("roll: 875", "roll: 880", "holds.gun.carry.roll: 880"),
         (
-            "slide: (-250, 0, 0)",
-            "slide: (-2500, 0, 0)",
+            "slide: (-210, 0, 0)",
+            "slide: (-2100, 0, 0)",
             "holds.gun.fire.keys[2].pose.slide: [",
         ),
         ("stands: true", "stood: true", "stood"),
+        (
+            "thrown: (-420, 0, -120)",
+            "thrown: (-2420, 0, -120)",
+            "holds.gun.thrown: [",
+        ),
     ];
     let mut names = BTreeSet::new();
     for (from, to, says) in rows {

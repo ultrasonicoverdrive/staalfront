@@ -189,7 +189,7 @@ fn seen_team_share(m: &Model, lod: usize) -> f64 {
 
 /// The top of each man, mm (the tube of a rocket trooper and the drum of an engineer count too).
 const HEIGHTS: [i32; 15] = [
-    1795, 1795, 1795, 1772, 1804, 1754, 1809, 1832, 1792, 1792, 1792, 1819, 1792, 1792, 1761,
+    1795, 1795, 1795, 1772, 1768, 1754, 1783, 1792, 1792, 1792, 1792, 1819, 1792, 1792, 1761,
 ];
 
 #[test]
@@ -212,11 +212,11 @@ fn the_rifleman_has_these_measures() {
             (None, None),
             (None, None),
             at("tip", [730, 1196, 76]),
-            // The front of the charge in the hands of the first of the pair, and the mouth of the gun: 0.9 m before the
+            // The front of the charge in the hands of the first of the pair, and the mouth of the gun: 0.96 m before the
             // middle of the file, where the man himself stands behind it.
-            at("tip", [620, 1040, -375]),
+            at("tip", [800, 1040, -400]),
             (None, None),
-            at("tip", [900, 880, 0]),
+            at("tip", [960, 720, 0]),
             (None, None),
             at("tip", [980, 1165, 45]),
             // At the tip of the warhead, which stands 268 mm out of the tube.
@@ -387,14 +387,14 @@ const TRIANGLES: [[usize; 3]; 15] = [
     [1307, 274, 58],
     [1483, 309, 59],
     [1259, 307, 60],
-    [1231, 276, 58],
+    [1343, 310, 57],
     [1195, 266, 52],
     [1155, 275, 52],
     [1429, 316, 58],
-    [2538, 562, 111],
+    [2562, 582, 115],
     [1409, 298, 59],
-    [2794, 618, 116],
-    [1261, 311, 58],
+    [2946, 638, 116],
+    [1301, 318, 59],
     [1277, 272, 58],
     [1493, 318, 59],
     [1249, 294, 60],
@@ -679,8 +679,8 @@ fn nothing_a_role_is_told_by_is_under_two_pixels() {
         ("rocket_trooper", &["tube"]),
         ("engineer", &["drum", "case"]),
         ("scout", &["satchel"]),
-        ("sniper", &["hood", "cape"]),
-        ("medic", &["aid_pack", "aid_lid"]),
+        ("sniper", &["hood", "mantle", "cape"]),
+        ("medic", &["aid_pack", "aid_lid", "stretcher"]),
         ("combat_engineer", &["reel", "blade"]),
         ("demolition_team", &["charge"]),
         ("demolition_carrier", &["drum", "pole_charge"]),
@@ -1036,14 +1036,14 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "roles.heavy_gun_team.gear.wheels.at: no joint `hub`",
         ),
         (
-            "at: (150, 0, -375)",
-            "at: (150, 10, -375)",
-            "figures.veyran_demolition_team.at: [150, 10, -375] must be on the ground",
+            "at: (330, 0, -400)",
+            "at: (330, 10, -400)",
+            "figures.veyran_demolition_team.at: [330, 10, -400] must be on the ground",
         ),
         (
-            "at: (-150, 0, 375)",
-            "at: (-1150, 0, 375)",
-            "figures.veyran_demolition_team.mate.at: [-1150, 0, 375] must be on the ground and within 1 m",
+            "at: (-330, 0, 400)",
+            "at: (-1330, 0, 400)",
+            "figures.veyran_demolition_team.mate.at: [-1330, 0, 400] must be on the ground and within 1 m",
         ),
         (
             "late: (1300, 100, 100, 300)",
@@ -1211,6 +1211,18 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ),
         ("ground: 880", "ground: 1880", "paint.low.ground = 1880"),
         ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
+        // Cloth that hangs (WP11.13b-2).
+        ("pleats: 110", "pleats: 1100", "parts.cape.pleats: 1100"),
+        (
+            "ragged_mm: 55",
+            "ragged_mm: 550",
+            "parts.cape.ragged_mm: 550",
+        ),
+        (
+            "sides: (12, 4, 0), up: (1, 0, 0), boxy: 300",
+            "sides: (11, 4, 0), up: (1, 0, 0), boxy: 300",
+            "parts.cape.pleats: every other corner",
+        ),
         // The roles, the folds, the fingers, the texels and the tone (WP11.13b).
         (
             "kit: \"veyran\"",
@@ -1300,7 +1312,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("soft: 800", "soft: 1000", "paint.marks[0].soft = 1000"),
     ];
     // The number of cases the documents state: these rows and the three written out below.
-    assert_eq!(rows.len() + 3, 81);
+    assert_eq!(rows.len() + 3, 84);
     for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);

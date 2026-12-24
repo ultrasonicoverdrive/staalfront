@@ -250,6 +250,12 @@ pub struct Part {
     /// Ends closed at level 1 beside those of `far_caps` (level 2 has no triangle to spare for them).
     #[serde(default)]
     pub mid_caps: (bool, bool),
+    /// Pleats of cloth that hangs, at level 0 alone: every other corner of a ring stands this much further in, per mille.
+    #[serde(default)]
+    pub pleats: i32,
+    /// A ragged hem, at level 0 alone: every other corner of the first ring stands this far up the part, mm.
+    #[serde(default)]
+    pub ragged_mm: i32,
     pub rings: Vec<Ring>,
 }
 
@@ -713,6 +719,16 @@ impl Config {
         }
         if !(0..=1000).contains(&p.boxy) {
             return Err(format!("boxy: {} must be 0 to 1000", p.boxy));
+        }
+        for (name, v, most) in [("pleats", p.pleats, 400), ("ragged_mm", p.ragged_mm, 200)] {
+            if !(0..=most).contains(&v) {
+                return Err(format!("{name}: {v} must be 0 to {most}"));
+            }
+            if v > 0 && p.sides.0 % 2 == 1 {
+                return Err(format!(
+                    "{name}: every other corner, so `sides` must be even"
+                ));
+            }
         }
         if p.up == [0, 0, 0] {
             return Err("up: no direction".into());

@@ -197,6 +197,7 @@ fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Ve
     let boxy = if n == 4 { 1000 } else { part.boxy };
     // Four corners stand at the diagonals, so a box is square to its `up`.
     let turn = if n == 4 { 8 } else { 0 };
+    let odd = |k: u32| level == 0 && k % 2 == 1;
     (0..path.kept.len())
         .map(|i| {
             let d = path.along[i];
@@ -221,13 +222,25 @@ fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Ve
                     let square = 1.0 / cs.abs().max(sn.abs());
                     let f = 1.0 + (square - 1.0) * f64::from(boxy) / 1000.0;
                     let g = f * f64::from(grow) / 1000.0;
+                    let g = if odd(k) {
+                        g * f64::from(1000 - part.pleats) / 1000.0
+                    } else {
+                        g
+                    };
+                    let hem = if odd(k) && i == 0 {
+                        f64::from(part.ragged_mm)
+                    } else {
+                        0.0
+                    };
                     let (ra, rb) = (
                         f64::from(path.kept[i].r.0) * cs * g,
                         f64::from(path.kept[i].r.1) * sn * g,
                     );
                     let o: V = [0, 1, 2].map(|q| ra * u[q] + rb * w[q]);
                     let m = stretch * dot(o, bend);
-                    [0, 1, 2].map(|q| path.centre[i][q] + (o[q] + m * bend[q]).round() as i32)
+                    [0, 1, 2].map(|q| {
+                        path.centre[i][q] + (o[q] + m * bend[q] + hem * d[q]).round() as i32
+                    })
                 })
                 .collect()
         })

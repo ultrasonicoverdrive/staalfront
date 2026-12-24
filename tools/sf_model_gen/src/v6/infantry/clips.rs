@@ -217,6 +217,9 @@ pub struct Hold {
     pub carry: Carry,
     #[serde(default)]
     pub lie: Lie,
+    /// How far from where the others fall he comes down, mm: two men of a file do not fall in one pile.
+    #[serde(default)]
+    pub thrown: P,
     /// Clips of his own in place of the shared ones.
     #[serde(default)]
     pub idle: Option<Keyed>,
@@ -255,6 +258,7 @@ pub struct Moves {
     pub stands: bool,
     pub carry: Carry,
     pub lie: Lie,
+    pub thrown: P,
 }
 
 impl Clips {
@@ -276,6 +280,7 @@ impl Clips {
             stands: h.stands,
             carry: h.carry.clone(),
             lie: h.lie,
+            thrown: h.thrown,
         })
     }
 
@@ -310,6 +315,31 @@ impl Clips {
 }
 
 impl Moves {
+    /// The shared fall as this man has it: all of him goes `thrown` further while he lets go of what he holds. What
+    /// stands on the ground stays there, from the blow on.
+    fn fall(&self, mut t: Targets) -> Targets {
+        let far = by(self.thrown.map(f64::from), t.dropped);
+        let blow = t.pelvis[0];
+        for at in [
+            &mut t.pelvis,
+            &mut t.foot_l,
+            &mut t.foot_r,
+            &mut t.hand_l,
+            &mut t.hand_r,
+        ] {
+            *at = plus(*at, far);
+        }
+        if self.stands {
+            // The blow opens his hands: they go back with him, twice as far as his hips.
+            let back = 2.0 * blow * (1.0 - t.dropped);
+            (t.free_l, t.free_r) = (1.0, 1.0);
+            t.hand_l[0] += back;
+            t.hand_r[0] += back;
+            (t.rifle, t.rifle_aim, t.rifle_roll, t.dropped) = ([0.0; 3], [0.0; 3], 0.0, 0.0);
+        }
+        t
+    }
+
     /// The frames of a clip of [`NAMES`]; it has one key more.
     pub fn frames(&self, clip: usize) -> i32 {
         [self.idle.ms, self.walk.ms, self.fire.ms, self.die.ms][clip] * FPS / 1000
@@ -327,7 +357,7 @@ impl Moves {
                 f64::from(frame % self.frames(1)) / f64::from(self.frames(1)),
             ),
             2 => keyed(&self.fire, ms),
-            _ => keyed(&self.die, ms),
+            _ => self.fall(keyed(&self.die, ms)),
         };
         let mut o = solve(s, tip, &t, self);
         if clip == 1 {
@@ -561,6 +591,7 @@ fn check_hold(h: &Hold) -> Result<(), String> {
         ("carry.swing_l", c.swing_l),
         ("lie.at", h.lie.at),
         ("lie.aim", h.lie.aim),
+        ("thrown", h.thrown),
     ] {
         if v.iter().any(|v| !(-2000..=2000).contains(v)) {
             return Err(format!("{name}: {v:?} is over 2 m"));
@@ -856,19 +887,6 @@ pub(super) fn reach(s: &Skeleton, limb: [usize; 3], hand: P, elbow: P) -> Solved
 }
 
 fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
-    // What stands on the ground stays there when he lets go of it.
-    let stays = Targets {
-        rifle: [0.0; 3],
-        rifle_aim: [0.0; 3],
-        rifle_roll: 0.0,
-        dropped: 0.0,
-        ..t.clone()
-    };
-    let t = if m.stands && t.dropped > 0.0 {
-        &stays
-    } else {
-        t
-    };
     let mut o = still(s);
     let [root, pelvis, chest, head, rifle] = ["root", "pelvis", "chest", "head", "rifle"].map(bone);
     o.at[root] = plus(s.point(root), t.pelvis);
@@ -891,7 +909,8 @@ fn solve(s: &Skeleton, tip: P, t: &Targets, m: &Moves) -> Solved {
         ),
     );
     let [base, base_l, base_r] = s.base.map(|p| p.map(f64::from));
-    let ground = plus(plus(base, t.rifle), m.lie.at.map(f64::from));
+    let there = plus(m.lie.at.map(f64::from), m.thrown.map(f64::from));
+    let ground = plus(plus(base, t.rifle), there);
     let (held, turn_held) = if m.stands {
         (plus(grip, t.rifle), aim)
     } else {

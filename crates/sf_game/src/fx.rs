@@ -1852,8 +1852,8 @@ mod tests {
             ("scout", v, [0.85, 1.372, 0.092]),
             ("sniper", m, [1.29, 1.15, 0.024]),
             ("combat_engineer", v, [0.73, 1.196, 0.076]),
-            ("demolition_team", v, [0.62, 1.04, -0.375]),
-            ("heavy_gun_team", v, [0.9, 0.88, 0.0]),
+            ("demolition_team", v, [0.8, 1.04, -0.4]),
+            ("heavy_gun_team", v, [0.96, 0.72, 0.0]),
         ] {
             let Model::Glb(file) = defs.unit(role).unwrap().model_for(Some(faction)) else {
                 panic!("{role} {faction:?}: no file");

@@ -200,6 +200,31 @@ fn the_men_of_a_pair_never_move_as_one() {
     }
 }
 
+/// They do not fall in one pile: where they lie their chests are a metre apart, and the gunner lies beside his gun and
+/// not over its wheel.
+#[test]
+fn the_men_of_a_pair_lie_apart() {
+    for (f, own, moves) in pairs() {
+        let last = frames(&moves, DIE).unwrap();
+        let [a, b] = [0, 1].map(|n: usize| moves[n].at(DIE, last).at[bone("chest")]);
+        println!("{}: chests {:.0} mm apart", f.stem, far(a, b));
+        assert!(far(a, b) >= 900.0, "{}: {a:?} {b:?}", f.stem);
+        if !moves[0].moves.stands {
+            continue;
+        }
+        let wheel = own[0].parts.iter().find(|p| p.name == "wheel_l").unwrap();
+        let back = loft(&own[0], wheel, Lod(0)).tris;
+        let back = back.iter().flat_map(|t| t.v).map(|p| p[0]).min().unwrap();
+        let end = moves[0].at(DIE, last);
+        // His hands lie before his head.
+        for b in ["head", "hand_l", "hand_r"] {
+            let x = end.at[bone(b)][0];
+            println!("  {b} at {x:.0}, the wheel from {back}");
+            assert!(x < f64::from(back), "{b}: {x} {back}");
+        }
+    }
+}
+
 fn gun() -> (Config, Man) {
     let (_, mut own, mut moves) = pairs().pop().expect("the gun team");
     (own.swap_remove(0), moves.swap_remove(0))
