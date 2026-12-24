@@ -120,6 +120,7 @@ show that it is one. The search was stopped there; further tuning on 200-game sa
 From the repository root, after `cargo build --release -p sf_headless`:
 
 ```text
+target/release/sf_headless tournament assets/matches/m5_duel.ron --games 200 --profiles normal,normal --seed 1001
 target/release/sf_headless tournament assets/matches/m5_duel.ron --games 200 --profiles normal,normal --seed 999
 target/release/sf_headless tournament assets/matches/m5_duel.ron --games 200 --profiles normal,normal --seed 458758
 ```
