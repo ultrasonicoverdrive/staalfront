@@ -1,0 +1,122 @@
+// The wooden pontoon bridge kit of art set v6 (WP11.19b, docs/rules/bridge_kit.md): every number tools/sf_model_gen's
+// `--set v6 --only bridge` uses. Read by tools/sf_model_gen/src/v6/bridge (compiled in) through the same `Config` type
+// as the props (assets/design/props_v6.ron), checked when it loads, pinned by tools/sf_model_gen/tests/fast/bridge_kit.rs.
+// Presentation only: nothing here reaches the simulation.
+//
+// Lengths are millimetres. Frame of `side`, `side_corner_*` and `ramp_cheek`: x runs along the deck edge (a section is
+// 4000 long, x = -2000..2000), +z is the outward normal (away from the deck, over the water), +y is up, y = 0 is the top
+// of the deck (the ground mesh), the cell edge is the plane z = 0. Frame of `float_end`: the same, its root against the
+// fascia at z = 0 and its bow at z = 2500.
+//
+// The names of the materials are the ones of props_paint_v6.ron (that file says how each is painted); the colours are
+// the kit's own, a grey-brown near the deck of terrain_look.ron (mean about 131, 123, 96), never redder or lighter.
+(
+    materials: [
+        ("wood", (132, 122, 98)),
+        ("wood_old", (108, 99, 80)),
+        ("wood_dark", (70, 64, 54)),
+        ("wood_pale", (152, 140, 112)),
+        ("sandbag_dark", (122, 108, 80)),
+        ("rust", (124, 80, 52)),
+        ("steel", (78, 80, 82)),
+        ("soil", (92, 78, 58)),
+        ("stone", (118, 112, 98)),
+        ("stone_dark", (84, 80, 70)),
+        ("moss", (78, 88, 56)),
+    ],
+    budgets: [
+        (stem: "neutral_bridge_float_end", tris: (500, 150, 40)),
+        (stem: "neutral_bridge_*", tris: (700, 220, 60)),
+    ],
+    clump_detail: [(3, 6), (2, 5), (2, 4)],
+    dims: {
+        // Section.
+        "section_half": 2000,        // half the length of a section along the edge
+        "max_height": 750,           // nothing of the kit is higher than this above the deck top
+        // Kerb beam: two lengths that meet at `kerb.joint_x`.
+        "kerb.top": 250,
+        "kerb.z_in": -120,           // the only part of the kit over the walkable deck
+        "kerb.z_out": 400,           // overhang beyond the cell edge
+        "kerb.joint_x": 300,
+        // Fascia: `fascia.rows` planks one under the other.
+        "fascia.z_in": 20,
+        "fascia.rows": 5,
+        "fascia.row_h": 200,
+        "fascia.gap": 10,
+        "fascia.water_row": 3,       // the first row (counted from 0) that is under the water of 0.6 m below the deck
+        // Cross beams (transoms): ends that stand out of the fascia.
+        "beam.half_w": 90,
+        "beam.y_top": -220,
+        "beam.y_bot": -400,
+        "beam.out": 160,             // how far an end stands out of the fascia
+        // Iron.
+        "plate.t": 24,
+        "plate.len": 250,            // one half of a joint plate; the next section has the other half
+        "plate.y_top": -90,
+        "plate.y_bot": -420,
+        "bolt.half": 22,
+        "strap.t": 20,
+        "strap.half_w": 45,
+        "strap.x": 1000,
+        // Posts and rope.
+        "post.x": 1000,
+        "post.z": 250,
+        "post.half": 55,
+        "post.top": 700,
+        "collar.y0": 380,
+        "collar.y1": 440,
+        "collar.half": 75,
+        "rope.r": 20,
+        "rope.top": 640,             // the rope's height at a post
+        "rope.sag": 130,             // the sag at the middle of a span; also where two sections meet
+        "rope.sag_slack": 300,       // the slack variant: the span between its own two posts only
+        "rope.tie_y": 420,           // the height where a float's mooring rope is tied to a post
+        // Variants.
+        "gap.row": 2,                // the row with a missing plank
+        "gap.x0": 300,
+        "gap.len": 1000,
+        "patch.row": 1,
+        "patch.x0": -1500,
+        "patch.x1": -650,
+        "patch.t": 16,
+        // Float end.
+        "float.top": -400,
+        "float.bottom": -1150,
+        "float.waterline": -600,
+        "float.shrink_x": 780,       // per mille: the keel outline against the gunwale outline
+        "float.shrink_z": 900,
+        "float.centre_z": 1000,      // the point the hull's sides face away from
+        "float.rim_w": 70,
+        "float.rim_h": 90,
+        "float.cleat_x": -420,
+        "float.cleat_z": 1700,
+        "float.cleat_h": 190,
+        "float.strap_t": 22,
+        // Ramp cheek.
+        "cheek.sill_z": 300,
+        "cheek.sill_h": 160,
+        "cheek.apron_z": 1500,
+        "cheek.apron_h": 150,
+        "cheek.stone_max": 260,
+        "cheek.beam_h": 120,
+        // Corner pieces.
+        "corner.post": 250,          // x and z of the corner post
+        "corner.block": 400,
+    },
+    tables: {
+        // Fascia planks per row: [z_out, tone, joint_x] (the outer face; where the row's two lengths meet; per mille tone).
+        "fascia.row": [[200, 1000, -700], [185, 940, 500], [200, 1040, -300], [190, 880, 900], [200, 820, -500]],
+        // The ends of cross beams: [x].
+        "beam.x": [[-1500], [-500], [500], [1500]],
+        // Bolts of a joint plate: [dy from the plate's middle, dx from the section end].
+        "plate.bolts": [[110, 60], [110, 190], [-110, 60], [-110, 190]],
+        // Float outline at the gunwale: [x, z], root edge first.
+        "float.outline": [[-900, 0], [900, 0], [900, 1200], [650, 1900], [0, 2500], [-650, 1900], [-900, 1200]],
+        // Float strakes from the gunwale down: [y_bottom, material 0 wood_old 1 wood_dark 2 moss 3 soil, tone].
+        "float.strakes": [[-600, 0, 960], [-800, 1, 760], [-1000, 2, 700], [-1150, 3, 640]],
+        // Float iron bands: [y_top, y_bottom] of a band that runs round the hull.
+        "float.straps": [[-450, -540], [-780, -870]],
+        // Ramp cheek stones: [x, z, radius_x, radius_y, radius_z, material 0 stone 1 stone_dark].
+        "cheek.stones": [[-1650, 1300, 260, 130, 220, 0], [-1250, 1520, 200, 110, 170, 1], [1600, 1250, 280, 140, 230, 1], [1200, 1580, 190, 100, 160, 0], [-1750, 700, 180, 120, 200, 1], [1750, 640, 200, 130, 210, 0]],
+    },
+)
