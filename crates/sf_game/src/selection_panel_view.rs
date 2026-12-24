@@ -231,6 +231,20 @@ fn health_text(one: &One) -> Option<(String, String)> {
         .map(|(hp, max)| (hp.to_string(), format!(" / {max}")))
 }
 
+/// The size of a thing's heading: the full size, or smaller (down to `name_min_px`) where the capitals and the health
+/// figures would not fit `room`, so that the picture does not have to give way for a name a little too wide.
+fn name_px(ui: &Ui, one: &One, d: &Draw, room: f32) -> f32 {
+    let full = d.text(d.sizes.name_px);
+    let least = d.text(d.sizes.name_min_px).min(full);
+    let words = heading(&one.name);
+    let health = health_room(ui, one, d);
+    let mut px = full;
+    while px > least && measure(ui, &words, px).0 + health > room {
+        px = (px - 0.5).max(least);
+    }
+    px
+}
+
 /// The width of the health figures and the space before them; 0 without any.
 fn health_room(ui: &Ui, one: &One, d: &Draw) -> f32 {
     let px = d.text(d.sizes.text_px);
@@ -300,7 +314,10 @@ fn fit_one(ui: &Ui, one: &One, area: Rect, d: &Draw, ask: Ask) -> Option<OnePlan
         None => None,
     };
     let room = whole - aside.map_or(0.0, |g| g.width() + d.px(c.beside_px));
-    let name_w = measure(ui, &heading(&one.name), d.text(s.name_px)).0 + health_room(ui, one, d);
+    let name_w = {
+        let px = name_px(ui, one, d, whole);
+        measure(ui, &heading(&one.name), px).0 + health_room(ui, one, d)
+    };
     if room <= 0.0 || (picture.is_some() && name_w > whole) {
         return None;
     }
@@ -433,8 +450,9 @@ fn draw_one(ui: &mut Ui, one: &One, area: Rect, d: &Draw) -> Option<Drawn> {
     let w = plan.words_w;
 
     // The name left, the health figures right, on one line; the bar under them.
-    let (name_px, text_px) = (d.text(s.name_px), d.text(s.text_px));
+    let text_px = d.text(s.text_px);
     let head_w = plan.name_w;
+    let name_px = name_px(ui, one, d, head_w);
     let room = (head_w - health_room(ui, one, d)).max(0.0);
     let name = ui.shorten_in(FACE, &heading(&one.name), name_px, room);
     let (_, name_h) = measure(ui, &name, name_px);

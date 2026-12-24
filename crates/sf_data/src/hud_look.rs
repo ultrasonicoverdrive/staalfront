@@ -138,6 +138,8 @@ pub struct Panel {
     pub name_at_px: u16,
     /// Size of the name (and of a group's header).
     pub name_px: u16,
+    /// The name shrinks to this size before the picture gives way.
+    pub name_min_px: u16,
     pub bar_at_px: u16,
     /// Height of the health bar.
     pub bar_px: u16,
@@ -608,6 +610,7 @@ impl Metrics {
         for (name, v) in [
             ("minimap.toggle_sign_px", m.toggle_sign_px),
             ("panel.name_px", p.name_px),
+            ("panel.name_min_px", p.name_min_px),
             ("panel.text_px", p.text_px),
             ("panel.commands.label_px", p.commands.label_px),
             ("panel.commands.key_px", p.commands.key_px),
@@ -637,6 +640,9 @@ impl Metrics {
         }
         if m.toggle_px.0.max(m.toggle_px.1) + 2 * m.toggle_at_px > m.map_px {
             return Err(format!("{which}.minimap.toggle_px does not fit the map"));
+        }
+        if p.name_min_px > p.name_px {
+            return Err(format!("{which}.panel.name_min_px is above name_px"));
         }
         // One baseline and one height: the deck's parts fill the block exactly.
         if d.height_px() != height {

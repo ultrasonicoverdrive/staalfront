@@ -632,7 +632,7 @@ mod tests {
         let m = material();
         for size in SIZES {
             for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false)] {
+                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false), (4_000_000_000, false)] {
                     let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
                         credits(ui, hud, n, short);
                     });
@@ -656,6 +656,10 @@ mod tests {
                     let texts: Vec<_> = ui.texts().collect();
                     let last = texts.last().unwrap();
                     assert_eq!(last.0, number, "{what}");
+                    // No digit is cut off: the text of the figures lies whole in the display (the tenth under
+                    // a line holds no ink).
+                    let ink = Rect::new(last.1.x, last.1.y, last.1.w, last.1.h * 0.9);
+                    assert!(inside(ink, display), "{what}: {ink:?} in {display:?}");
                     if let [zeros, number] = texts[..] {
                         let gap = number.1.x - zeros.1.right();
                         assert!(gap.abs() <= 1.0, "{what}: one row of figures, {gap}");

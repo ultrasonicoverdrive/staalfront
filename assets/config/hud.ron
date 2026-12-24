@@ -167,6 +167,8 @@
             unit_px: (340, 400),
             name_at_px: 12,
             name_px: 24,
+            // The name shrinks to this before the picture gives way (the heading is in wide capitals).
+            name_min_px: 19,
             // The health bar, and how many hit points one of its segments stands for; a bar would have
             // more than `segments_max`: each stands for twice as many (and so on).
             bar_at_px: 43,
@@ -278,6 +280,7 @@
             unit_px: (280, 340),
             name_at_px: 7,
             name_px: 19,
+            name_min_px: 15,
             // The health bar, and how many hit points one of its segments stands for; a bar would have
             // more than `segments_max`: each stands for twice as many (and so on).
             bar_at_px: 31,

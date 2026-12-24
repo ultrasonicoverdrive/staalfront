@@ -844,7 +844,7 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
             for tab in Tab::ALL {
                 let mut model = f.model(&sit, tab);
                 // The credits are figures in text now, and stand on their own mount above the deck: not
-                // a text of the column.
+                // a text of the column (their own test is `hud_mounts::tests::the_credits_stand_in_their_display_at_every_offered_scale`).
                 model.credits = None;
                 if let Some(item) = model.items.get_mut(0) {
                     item.repeating = true;
