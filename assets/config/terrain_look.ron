@@ -232,7 +232,7 @@
         puddles: (
             cell_m: 6.0, share: 0.6, wear_from: 0.18, wear_full: 0.32,
             half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.35,
-            tint: (0.32, 0.30, 0.30), roughness: 0.10, sheen: (4.60, 4.60, 4.70), rim: 0.80,
+            tint: (0.35, 0.31, 0.30), roughness: 0.10, sheen: (4.90, 4.60, 4.10), rim: 0.80,
         ),
         // Ruts in the open ground where vehicles really drove (WP11.18c4): the gauge of the roads, so that a track runs
         // on from one. How deep they are is in the wear map (decal_look.ron `wear.rut`).

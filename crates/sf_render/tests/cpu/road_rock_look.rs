@@ -194,9 +194,9 @@ fn a_wrong_number_of_the_seams_or_the_puddles_is_refused() {
         ("half_max_m: 0.95", "half_max_m: 1.9", "puddles"),
         ("width: 0.6,", "width: 0.1,", "puddles"),
         ("low_pull: 0.35", "low_pull: 2.1", "puddles"),
-        ("tint: (0.32", "tint: (0.2", "puddles"),
+        ("tint: (0.35", "tint: (0.2", "puddles"),
         ("roughness: 0.10", "roughness: 0.03", "puddles"),
-        ("sheen: (4.60", "sheen: (10.1", "puddles"),
+        ("sheen: (4.90", "sheen: (10.1", "puddles"),
         ("rim: 0.80", "rim: 1.1", "puddles"),
     ] {
         assert_eq!(text.matches(from).count(), 1, "{from}");

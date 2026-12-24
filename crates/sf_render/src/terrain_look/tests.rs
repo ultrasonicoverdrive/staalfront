@@ -598,9 +598,9 @@ fn the_shipped_splat_look_is_pinned() {
             half_max_m: 0.95,
             width: 0.6,
             low_pull: 0.35,
-            tint: [0.32, 0.30, 0.30],
+            tint: [0.35, 0.31, 0.30],
             roughness: 0.10,
-            sheen: [4.60, 4.60, 4.70],
+            sheen: [4.90, 4.60, 4.10],
             rim: 0.80,
         }
     );

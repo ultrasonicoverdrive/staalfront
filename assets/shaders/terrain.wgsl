@@ -468,15 +468,16 @@ fn torn(share: f32, push: f32) -> f32 {
     return clamp(share + push * share * (1.0 - share), 0.0, 1.0);
 }
 
-// A puddle on ground worn by `wear` at `p`, where the tile lies at `height`: x the water, y the damp rim round it. Every
+// A puddle on ground worn by `wear` at `p`, where the tile lies at `height`: x the water, y the damp rim round it, z how much
+// of the light sky it shows, most on the side of the sun. Two pools that run together, with a torn outline. Every
 // cell of a turned grid holds one or none, whole inside the cell, so no stretch of ground has many
 // (`the_wet_places_stay_few`).
-fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
+fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec3<f32> {
     let q = vec2<f32>(dot(p, vec2<f32>(0.891, 0.454)), dot(p, vec2<f32>(-0.454, 0.891))) * params.wet_where.x;
     let cell = vec2<i32>(floor(q));
     let size = smoothstep(params.wet_where.z, params.wet_where.w, wear);
     if (size <= 0.01 || hash_cell(cell + vec2<i32>(101, 7)) >= params.wet_where.y) {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     let a = hash_cell(cell + vec2<i32>(13, 211));
     let b = hash_cell(cell + vec2<i32>(57, -90));
@@ -487,11 +488,21 @@ fn puddle(p: vec2<f32>, wear: f32, height: f32) -> vec2<f32> {
     let turn = 6.2831853 * fract(a * 7.0 + b * 3.0);
     let along = vec2<f32>(cos(turn), sin(turn));
     let off = vec2<f32>(dot(at, along), dot(at, vec2<f32>(-along.y, along.x)) / params.wet_shape.z);
-    let t = 1.0 - length(off) / half_long + params.wet_shape.w * (0.45 - height)
-        + 0.5 * (value_noise(q * 2.1 / params.wet_where.x + vec2<f32>(3.0, 37.0)) - 0.5);
-    return vec2<f32>(smoothstep(0.0, 0.2, t), smoothstep(-0.45, 0.05, t));
+    // The first pool is smaller than the whole, so that the two together take no more ground than one did.
+    let pools = min(length(off + vec2<f32>(0.25, 0.1) * half_long) / 0.8, length(off - vec2<f32>(0.7, 0.3) * half_long) / 0.6);
+    let away = pools / half_long;
+    if (away >= PUDDLE_RIM) {
+        return vec3<f32>(0.0);
+    }
+    let m = q / params.wet_where.x;
+    let torn = 0.5 * (value_noise(m * 2.1 + vec2<f32>(3.0, 37.0)) - 0.5) + 0.3 * (value_noise(m * 5.7 + vec2<f32>(61.0, 8.0)) - 0.5);
+    let t = 1.0 - away + params.wet_shape.w * (0.45 - height) + torn;
+    let sun = normalize(globals.light_dir.xz + vec2<f32>(1e-5, 0.0));
+    let sun_side = dot(at, vec2<f32>(dot(sun, vec2<f32>(0.891, 0.454)), dot(sun, vec2<f32>(-0.454, 0.891)))) / half_long;
+    return vec3<f32>(smoothstep(0.0, 0.12, t), smoothstep(-0.45, 0.05, t), smoothstep(-1.0, 1.0, sun_side));
 }
-const PUDDLE_RIM: f32 = 1.86;
+// 1 + 0.45 for the rim + 0.16 for low ground + 0.4 for the torn outline.
+const PUDDLE_RIM: f32 = 2.01;
 
 // The grass family at `world_xz`. `wear` is how trodden the ground is, `slow` the slow noise of the fields and `keep` how
 // much of the fields shows (0 under ore, road and rock).
@@ -692,7 +703,7 @@ fn eval_splat(
         det_alb = det_alb * mix(vec3<f32>(1.0), params.wet_look.rgb, max(w.x, w.y * params.wet_sheen.w));
         det_rough = mix(det_rough, params.wet_look.w, w.x);
         det_nxz = det_nxz * (1.0 - w.x);
-        out.wet = w.x * (1.0 - detail_fade);
+        out.wet = w.x * mix(0.4, 1.0, w.z) * (1.0 - detail_fade);
     }
 
     out.albedo = mix(det_alb, far_alb, detail_fade);

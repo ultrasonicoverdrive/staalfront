@@ -556,9 +556,9 @@ impl Puddles {
         if self.wear_full <= self.wear_from {
             return Err("puddles.wear_full must be over wear_from".into());
         }
-        // The rim ends at 1.86 times half the length (`PUDDLE_RIM`), and a puddle keeps inside its cell.
-        if self.half_max_m < self.half_min_m || 3.72 * self.half_max_m > self.cell_m {
-            return Err("puddles.half_max_m must be half_min_m up to cell_m / 3.72".into());
+        // The rim ends at 2.01 times half the length (`PUDDLE_RIM`), and a puddle keeps inside its cell.
+        if self.half_max_m < self.half_min_m || 4.02 * self.half_max_m > self.cell_m {
+            return Err("puddles.half_max_m must be half_min_m up to cell_m / 4.02".into());
         }
         Ok(())
     }
