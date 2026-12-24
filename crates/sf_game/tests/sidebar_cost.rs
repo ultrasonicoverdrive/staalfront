@@ -113,8 +113,22 @@ impl Run {
 
     /// One frame on `ui` (the HUD keeps its `Ui` between frames, so the timing does too); the quads.
     fn frame(&self, ui: &mut Ui, model: &sidebar::SidebarModel) -> usize {
-        let input = UiInput::default();
-        ui.begin_frame(input, (1920, 1080), 1.0);
+        self.frame_at(ui, model, (1920, 1080), None)
+    }
+
+    /// The same in a window of `size` with the pointer at `cursor`.
+    fn frame_at(
+        &self,
+        ui: &mut Ui,
+        model: &sidebar::SidebarModel,
+        size: (u32, u32),
+        cursor: Option<(f32, f32)>,
+    ) -> usize {
+        let input = UiInput {
+            cursor,
+            ..UiInput::default()
+        };
+        ui.begin_frame(input, size, 1.0);
         let setup = sidebar_view::Setup {
             look: &self.look,
             money: &self.money,
@@ -126,6 +140,9 @@ impl Run {
         ui.draw_list().quad_count()
     }
 }
+
+/// The guard on the dearest deck: 660 measured, the tooltip included. The guard of 600 is that of a deck at rest.
+const MOST: usize = 680;
 
 #[test]
 fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
@@ -141,11 +158,43 @@ fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
     );
     assert_eq!(qa, qb);
     // The deck with its frame, the credits as lamp figures, four tabs and three buttons with their text and
-    // ten items with a picture, a name in full, a price and a bar: 516 quads (WP11.17m-2; 500 was the limit
+    // ten items with a picture, a name in full and a price: 483 quads (516 while each price had a shadow; 500 was the limit
     // while the names were short).
-    println!("{qa} quads");
+    let most = dearest(&small);
+    println!("{qa} quads, at most {most}");
     assert!(qa < 600, "{qa} quads");
     assert!(qa > 100, "{qa} quads: the text is in it");
+    assert!(most < MOST, "{most} quads");
+}
+
+/// The quads of the dearest deck there is (WP11.17m-4): the credits have run out while every structure goes up, so every
+/// tile has its count, a price with struck coins, "No credits" with its sign and a broken bar; one is chosen, and the
+/// pointer is on the tile with the longest tooltip. Of both sides and at the two pinned sizes the most.
+fn dearest(run: &Run) -> usize {
+    let mut most = 0;
+    for side in [Faction::Meridian, Faction::Veyran] {
+        let speed = sf_game::playfield::shipped_build_speed();
+        let catalog = Catalog::build(&UnitDefs::embedded(), side, &run.look, speed);
+        let sit = Situation::read(&run.snap, ME, &catalog, &[]);
+        let mut full = sidebar::model(&catalog, &sit, Tab::Structures, None, None, &run.look);
+        for (item, words) in full.items.iter_mut().zip(&mut full.waiting_words) {
+            (item.count, item.affordable, item.progress) = (9, false, Some(420));
+            item.waiting = Some(sidebar::Waiting::Credits);
+            *words = Some(run.look.words.waiting_credits.clone());
+        }
+        (full.credits, full.waiting_for_credits) = (Some(0), true);
+        full.chosen = Some(full.items[1].kind);
+        for size in [(1920, 1080), (1366, 768)] {
+            let screen = sf_ui::Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+            let lay = sf_game::sidebar_layout::layout(screen, 1.0, 4.0, true);
+            for n in 0..full.items.len() {
+                let on = Some(lay.slot(n).center());
+                let mut ui = Ui::new(UiConfig::default());
+                most = most.max(run.frame_at(&mut ui, &full, size, on));
+            }
+        }
+    }
+    most
 }
 
 #[test]

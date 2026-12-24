@@ -589,8 +589,48 @@ fn minimap_draws_every_cell_where_it_is() {
     }
 }
 
+/// The veil of a tile that is being built, a quarter along over a light ground: from the top clockwise what is
+/// done is as light as before or lighter, the rest has lost 48 % of its level; the glow lies behind the edge only,
+/// fades from it, and is no line: no pixel is much lighter than the next.
+#[test]
+fn the_sweep_veils_what_is_left_and_glows_behind_its_edge() {
+    let mut r = renderer();
+    let shot = |r: &mut Renderer, done: Option<f32>| {
+        let mut ui = Ui::new(UiConfig::default());
+        ui.begin_frame(input(None, false), (W, H), 1.0);
+        let at = Rect::new(20.0, 20.0, 160.0, 120.0);
+        ui.fill(at, Color(120, 120, 120, 255));
+        if let Some(done) = done {
+            let (veil, glow) = (Color(0, 0, 0, 122), Color(255, 226, 170, 92));
+            ui.sweep(at, done, veil, glow, 14.0);
+        }
+        ui.end_frame();
+        shoot(r, &mut ui)
+    };
+    let bare = shot(&mut r, None);
+    let quarter = shot(&mut r, Some(0.25));
+    save("sweep.png", &quarter);
+    let ground = lum(px(&bare, 100.0, 80.0));
+    // The middle is (100, 80): the edge at a quarter lies flat to the right.
+    let at = |x: f32, y: f32| lum(px(&quarter, x, y));
+    assert_eq!(at(130.0, 40.0), ground, "done, away from the edge");
+    for (x, y) in [(130.0, 110.0), (60.0, 110.0), (60.0, 40.0)] {
+        let left = at(x, y) * 100 / ground;
+        assert!((48..=56).contains(&left), "({x}, {y}): {left} % left");
+    }
+    let glow: Vec<i32> = (0..18).map(|d| at(160.0, 79.0 - d as f32)).collect();
+    println!("{ground}: {glow:?}");
+    assert!(glow[1] > ground + 15, "the glow at the edge");
+    assert!(glow.windows(2).skip(1).all(|p| p[1] <= p[0]), "it fades");
+    assert!(glow[1..].windows(2).all(|p| p[0] - p[1] < 25), "no line");
+    assert_eq!(glow[17], ground, "it ends");
+    // Nothing at the very top, where what is done begins.
+    assert!(at(101.0, 30.0) <= ground + 4, "{}", at(101.0, 30.0));
+    assert_eq!(shot(&mut r, Some(1.0)), bare, "all done: no veil");
+}
+
 /// The picture on the screen is the painted one, texel for pixel; the beam only adds light, inside its reach,
-/// and half as much of it where nothing was ever seen; what lies under the shroud makes no difference.
+/// and a quarter of it where nothing was ever seen; what lies under the shroud makes no difference.
 #[test]
 fn the_beam_adds_light_and_shows_nothing_of_the_shroud() {
     let shoot =

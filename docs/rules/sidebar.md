@@ -104,31 +104,31 @@ needs no code change). Roles without a picture follow after those that have one,
 
 Everything is read from the snapshot of the simulation; nothing is counted in the presentation.
 
-* The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **price** in
-  credits (bottom left; since WP11.17i in the main text colour on a dark strip). The name of an item with a rendered picture is in the
-  tooltip only (WP11.17i, `hud.md`): the tile has no room for it.
-* **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
-  (`the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`), and the percentage on the right
-  of the price line.
-* **The count** in the top right corner: of a structure, how many of its kind are going up; of a unit, how many of its
+How a tile looks and which sign stands for which state is in `hud.md`, "The deck"; this is what it says and when.
+
+* The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **name** in the strip along
+  the foot, the **price** in credits in the top right corner, with struck coins when it is more than the credits.
+* **In progress:** a veil over what is still to be built, a bar on top of the strip, as long as the progress in thousandths
+  (`the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`), and the percentage at the right over it.
+* **The count** in the top left corner: of a structure, how many of its kind are going up; of a unit, how many of its
   kind are in the queue, the one being built included (`a_queued_unit_shows_its_own_progress_and_count`,
   `a_structure_going_up_shows_its_own_progress_and_count`: two different kinds with different progress, so a mix-up
   shows).
-* **Waiting:** the bar turns to the waiting colour and the right of the price line says why, in the words of
-  `production_view` (WP6.5): "no credits" (`WaitingForMoney`, or a structure under construction that is stalled),
+* **Waiting:** the bar turns to the waiting colour and is broken into dashes, and a sign with words in the place of the
+  percentage says why, in the words of `production_view` (WP6.5): "no credits" (`WaitingForMoney`, or a structure under construction that is stalled),
   "exit blocked" (`WaitingForExit`), "stopped" (the factory's speed is 0: no power at all and a shortage floor of 0, WP6.4), "needs <structure>"
   (`MissingPrerequisite`). It is shown on the item being built, the front of the queue, and not on the ones behind it
   (`a_unit_that_waits_for_credits_says_so_on_the_item_at_the_front_only`,
   `a_finished_unit_with_no_free_exit_says_the_exit_is_blocked`,
-  `a_structure_that_waits_for_credits_says_so`). Since WP11.17i a tile without room for the words shows a sign instead and
-  the bar is broken into dashes (`hud.md`, "The deck"); the tooltip has the words. Low power has a sign of its own.
+  `a_structure_that_waits_for_credits_says_so`). Want of credits, a missing structure and a
+  blocked exit or stopped factory have a sign each (`every_state_has_its_own_sign`); a tile without room for the words shows the sign alone, and the tooltip has the words.
 * **Low power (WP6.4):** an item that is being built, does not wait and goes on at less than full speed because its
-  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is amber (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the same
-  place and manner as "no credits", with a bar colour of its own because the item is advancing, only slowly
+  player is short of power keeps its percentage, in amber with a wedge before it, and its bar is amber (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the item is
+  advancing, only slowly. The words "low power" are in the tooltip
   (`an_item_that_is_being_built_in_a_shortage_says_low_power`, `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not`,
   `the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`). A structure item says it too while it goes up.
 * **The chosen structure** (the build mode is on for it) has a ring round its tile
-  (`the_chosen_structure_gets_a_ring_and_the_others_do_not`).
+  (`the_chosen_structure_gets_a_ring_and_the_others_do_not`) and the word "Place", which is left out while one of its kind is going up (`the_chosen_structure_says_place`).
 
 The values that are the data's own are checked against the simulation's tables, not against the same data read twice:
 `every_entry_has_the_price_and_time_the_simulation_will_charge` compares each entry with

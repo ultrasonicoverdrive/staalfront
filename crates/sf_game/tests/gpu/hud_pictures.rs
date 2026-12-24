@@ -96,9 +96,9 @@ fn full_queue_view(scene: &Scene) -> Option<FactoryView> {
                 free: false,
             })
             .to_vec(),
-        front_permille: 400,
-        front_ticks: 80,
-        status: FactoryStatus::WaitingForMoney,
+        front_permille: scene.front.0,
+        front_ticks: u32::from(scene.front.0) / 5,
+        status: scene.front.1,
         rally: Some(Cell::new(34, 60)),
         repeat: false,
         front_paid: 320,
@@ -118,6 +118,8 @@ struct Scene {
     /// The side whose build list, pictures and frame the HUD shows.
     side: Faction,
     looks: Looks,
+    /// How far the front of the full queue is, permille, and what its factory says.
+    front: (u16, FactoryStatus),
 }
 
 /// The build list of `side`.
@@ -198,6 +200,7 @@ impl Scene {
             look,
             side,
             looks,
+            front: (400, FactoryStatus::WaitingForMoney),
         }
     }
 
@@ -339,6 +342,17 @@ impl Scene {
             model.items[4].low_power = true;
             model.waiting_words[4] = Some(self.look.words.low_power.clone());
             model.items[7].affordable = false;
+            // One that waits its turn, a locked one, a stopped one, and the structure chosen to be placed.
+            model.items[6].count = 2;
+            let needs = Waiting::Needs(model.items[0].kind);
+            for (i, why, words) in [
+                (3, needs, "needs power plant"),
+                (5, Waiting::Stopped, "stopped"),
+            ] {
+                model.items[i].waiting = Some(why);
+                model.waiting_words[i] = Some(words.to_owned());
+            }
+            model.chosen = Some(model.items[8].kind);
         }
         if state == State::LongTab {
             let (items, words) = (model.items.clone(), model.waiting_words.clone());
@@ -687,6 +701,29 @@ fn the_hud_wears_the_colour_of_each_side() {
     win.wear(scene, Faction::Meridian);
     win.shoot(scene, State::FullQueue, "steel_meridian");
     win.shoot(scene, State::Units, "steel_meridian_group");
+    if saving() {
+        win.wear(scene, Faction::Veyran);
+        win.shoot(scene, State::FullQueue, "steel_veyran");
+        win.shoot(scene, State::Units, "steel_veyran_group");
+        // The percent of a front item that is nearly done stands on a part of the picture without a veil.
+        for (status, name) in [
+            (FactoryStatus::WaitingForMoney, "front_80_waits"),
+            (FactoryStatus::Building, "front_80"),
+        ] {
+            scene.front = (800, status);
+            win.shoot(scene, State::FullQueue, name);
+        }
+        scene.front = (400, FactoryStatus::WaitingForMoney);
+        drop(win);
+        let mut win = Window::new(scene, (1920, 1080), 2.0);
+        for (side, name) in [
+            (Faction::Meridian, "x2_meridian"),
+            (Faction::Veyran, "x2_veyran"),
+        ] {
+            win.wear(scene, side);
+            win.shoot(scene, State::FullQueue, name);
+        }
+    }
 }
 
 /// WP11.17m-2: the marks of a selection over the match: men on ore, on dry earth and on grass, a tank and

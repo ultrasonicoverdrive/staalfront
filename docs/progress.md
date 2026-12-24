@@ -5973,7 +5973,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   reloads; pictures: `docs/screenshots/wp11.17m-3/`.
 * **Measured** (`origin/main` b21ec7ea against this branch, test profile with optimisation, GTX 1650, laptop also used by another builder). One changed cell of fog with its write into the atlas: 0.82 -> 0.18 ms; texels
   uploaded for it: 66,564 -> at most 2,912. Painting the whole picture (128 x 128 cells): 1.1 -> 11.7 ms at 202 pixels, 13.4 at 269, 18.0 at 404; that happens at the start, and when the map's size, scale or look
-  changes, not in play. It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
+  changes. (Not said here at first: two units far apart had nearly the whole map painted, on one thread, in play too. WP11.17m-4 repaired that.) It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
   to 0.67 -> 0.49 to 0.51 ms, no difference that can be told from the noise. Draw calls 1 -> 1. Quads of a full HUD without units on the map: 903 at 1920 x 1080.
 * **Points of the review of #319.** A mission message gives way to the selection panel during an attack in a small window. Values nobody reads any more are gone from `menu_look.ron` and `money_look.ron`. The contrast of the
   selection ring is measured on its own line: over half of its round 3.8 to 6.3 times as light as the ground, where the old test said 7 to 12 because it took the lightest pixel of a square.
@@ -5981,6 +5981,22 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Known.** The contour lines are made from the whole map, so near the edge of the known area they can bend round rock or water not seen yet. An alert's place on the map is a later package. A window taller than 1080 pixels
   that is dragged to another height paints the picture anew at each step.
 * **Tests.** 13 mutations, each caught; the list is in the pull request.
+
+### WP11.17m-4 note: painted cards and tile states (24-12-2026, `wp/11.17m-4-cards-tiles`)
+
+* **Done.** Packages G3 and G4 of the HUD plan. The 47 build pictures are small painted scenes: sky with a low sun, hills, trees, ground with ruts, in the colours of each side; vessels and the two that swim lie in the
+  sea with foam and a mirror image. A tile that is being built has a veil that opens as a clock does, over the picture and under every text; struck coins, a padlock and two strokes say why it stands still; the
+  chosen structure says "Place". Rules: `docs/rules/hud.md`; pictures: `docs/pipeline/hud_pictures.md`, `docs/screenshots/wp11.17m-4/`.
+* **Points of the review of #321**, each a commit: contour lines bend round unseen water and rock within two or three cells only (`reach_cells` 5.0 -> 1.5); changed cells far apart are painted each on their own;
+  one test at the level of the minimap; the time of a mission message stands still while the panel cuts it; the beam a quarter as strong over the shroud; marks of one side moved apart up to 3 pixels.
+* **Measured** (`origin/main` df96998a against this branch, GTX 1650, laptop also used by another builder). Two changed cells in opposite corners of the map, release: at 202 pixels 1.5 -> 0.003 ms, at 404 pixels
+  5.9 -> 0.008 ms (before: as one part on one thread, measured with the painter of this branch). Building the HUD with a selection: 133 to 135 -> 133 to 134 us a frame, without one 104 to 110 -> 103 to 112. The deck alone: 75 to 78 -> 77 to 83 us. Graphics card at 1920 x
+  1080: 0.50 -> 0.50 ms. Masters: 2,810,892 -> 3,347,485 bytes. Quads: 516 for the deck at rest, 670 for the dearest deck there can be (guard 700), 903 for a full HUD without units on the map. The HUD covers 17.1 % of 1920 x 1080.
+* **Points of the review of #322.** The percent of a factory's queue stands on a dark chip, like that of a tile (at 80 % it lay on the bright part of the picture). Text on its own dark ground has no shadow any more:
+  the deck at rest 516 -> 483 quads, a full HUD 903 -> 868. The dearest deck is now measured as it can really be, every tile without credits, both sides, two window sizes, the tooltip included: 660, guard 680 (the 670 above was
+  measured on a cheaper deck). Marks: only units that are really near push each other, however many stand between them in the order; a mark at the edge stays on the map. Fog that changes all over is painted in bands too:
+  at 202 pixels 3.16 -> 1.16 ms, at 404 pixels 7.69 -> 2.41 ms (release, one run). The cards have three horizons and three places of the sun; the two that swim lie deeper, in softer foam. Masters 3,358,591 bytes.
+* **Known.** The older infantry and structure models look plain beside the painted scene; that is the models, not the cards.
 
 ### WP11.18c3 note: soil, road and rock (24-12-2026, `wp/11.18c3-soil-road-rock`)
 

@@ -7,12 +7,12 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 3);
+    assert_eq!(r.version, 5);
     assert_eq!(r.light, "day");
-    assert_eq!(r.sun_direction_pct, (-30, -80, 60));
-    assert_eq!(r.exposure_pct, 180);
-    assert_eq!(r.infantry_top_pct, 58);
-    assert_eq!((r.yaw_deg, r.pitch_deg, r.supersample), (-40, 32, 4));
+    assert_eq!(r.sun_direction_pct, (-80, -66, -14));
+    assert_eq!((r.exposure_pct, r.ambient_pct), (190, 62));
+    assert_eq!(r.infantry_top_pct, 50);
+    assert_eq!((r.yaw_deg, r.pitch_deg, r.supersample), (-40, 22, 4));
     assert_eq!(r.sizes, vec![(240, 176)]);
     assert_eq!(r.largest(), (240, 176));
     assert_eq!(r.whole, vec!["heavy_gun_team".to_owned()]);
@@ -40,27 +40,103 @@ fn the_shipped_recipe_is_pinned() {
     assert_eq!(r.badge.disc, (20, 23, 18));
     assert_eq!(r.badge.sign, (224, 217, 194));
     assert_eq!(
-        (r.ground.haze, r.ground.earth, r.ground.foot),
-        ((86, 90, 82), (112, 110, 92), (74, 70, 54))
+        (r.back_light.direction_pct, r.back_light.color_pct),
+        ((80, -40, 50), (70, 90, 120))
     );
-    assert_eq!(r.ground.grain, ((18, 13), (6, 9)));
-    assert_eq!((r.ground.pool_low_pct, r.ground.pool_high_pct), (78, 150));
+    let air = |a: &Air| {
+        let sky = [a.top, a.low, a.glow, a.far, a.near];
+        (sky, [a.earth, a.foot, a.sea, a.deep], a.gain_pct)
+    };
+    let s = &r.scene;
+    assert_eq!(
+        air(s.air(Faction::Meridian)),
+        (
+            [
+                (74, 84, 90),
+                (204, 172, 124),
+                (70, 48, 18),
+                (118, 110, 92),
+                (70, 68, 52)
+            ],
+            [(146, 124, 86), (76, 62, 42), (112, 122, 112), (34, 50, 52)],
+            (126, 115, 97)
+        )
+    );
+    assert_eq!(
+        air(s.air(Faction::Veyran)),
+        (
+            [
+                (62, 78, 94),
+                (182, 184, 174),
+                (60, 50, 32),
+                (98, 108, 114),
+                (52, 60, 60)
+            ],
+            [(124, 122, 106), (62, 62, 54), (106, 122, 126), (28, 46, 58)],
+            (114, 115, 114)
+        )
+    );
+    assert_eq!(
+        (s.horizons_pct, s.suns_pct, s.glow_radius_pct),
+        ([37, 43, 48], [(6, 6), (22, 6), (36, 8)], (30, 24))
+    );
+    assert_eq!(s.clouds, ((70, 14, 14), (24, 6, 8)));
+    let hills = |h: &Hills| (h.over_pct, h.rise_pct, h.cell_px);
+    assert_eq!((hills(&s.far), hills(&s.near)), ((1, 24, 86), (0, 12, 70)));
+    assert_eq!((s.trees_px, s.mist_pct), ((8, 15), 45));
+    assert_eq!((s.grain, s.tracks), (((26, 16), (7, 12)), 26));
+    let afloat: Vec<_> = s.afloat.iter().map(|(r, d)| (r.as_str(), *d)).collect();
+    assert_eq!(
+        afloat,
+        [
+            ("gunboat", 4),
+            ("light_transport", 18),
+            ("amphibious_transport", 18)
+        ]
+    );
+    assert_eq!(
+        (s.draft_of("light_transport"), s.draft_of("light_tank")),
+        (Some(18), None)
+    );
+    let k = s.hull;
+    assert_eq!(
+        (s.waves, k.foam_px, k.foam_pct, k.mirror_px, k.mirror_pct),
+        (34, 7, 64, 34, 88)
+    );
+    assert_eq!(k.tuft_px, (7, 3));
+    assert_eq!((s.pool_at_pct, s.pool_radius_pct), ((46, 70), (44, 28)));
+    assert_eq!((s.pool_low_pct, s.pool_high_pct), (84, 145));
+    assert_eq!((s.vignette_pct, s.seed), (40, 1911));
     let t = r.thrown;
     assert_eq!(
-        (t.blur_px, t.right_px, t.down_px, t.alpha_pct),
-        (6, 8, 6, 55)
+        (t.blur_px, t.flat_pct, t.lean_pct, t.alpha_pct),
+        (2, 34, 60, 62)
     );
+    assert_eq!((t.contact_px, t.contact_pct), (12, 80));
     let g = r.grade;
     assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
-    assert_eq!(g.gain_pct, (116, 113, 106));
+}
+
+/// Every role that lies on the sea has a picture, and every vessel with a picture lies on it.
+#[test]
+fn the_roles_on_the_sea_are_the_ones_that_float() {
+    let defs = UnitDefs::embedded();
+    let r = Recipe::embedded();
+    for (role, _) in &r.scene.afloat {
+        assert!(defs.units().iter().any(|d| d.id == *role), "{role}");
+    }
+    for w in wanted(&defs) {
+        let vessel = w.category == Category::Vessel;
+        assert!(!vessel || r.scene.draft_of(&w.role).is_some(), "{}", w.role);
+    }
 }
 
 #[test]
 fn a_broken_recipe_is_refused() {
     let good = EMBEDDED_RECIPE;
     for (from, to, word) in [
-        ("pitch_deg: 32", "pitch_deg: 0", "pitch_deg"),
-        ("pitch_deg: 32", "pitch_deg: 90", "pitch_deg"),
+        ("pitch_deg: 22", "pitch_deg: 0", "pitch_deg"),
+        ("pitch_deg: 22", "pitch_deg: 90", "pitch_deg"),
         ("yaw_deg: -40", "yaw_deg: 200", "yaw_deg"),
         ("supersample: 4", "supersample: 0", "supersample"),
         ("[(240, 176)]", "[(240, 176), (240, 176)]", "twice"),
@@ -73,10 +149,10 @@ fn a_broken_recipe_is_refused() {
         ),
         ("light: \"day\"", "light: \"\"", "light"),
         ("height_pct: 10", "height_pct: 0", "shadow"),
-        ("(-30, -80, 60)", "(-30, -5, 60)", "sun_direction_pct"),
-        ("exposure_pct: 180", "exposure_pct: 20", "exposure_pct"),
+        ("(-80, -66, -14)", "(-80, -5, -14)", "sun_direction_pct"),
+        ("exposure_pct: 190", "exposure_pct: 20", "exposure_pct"),
         (
-            "infantry_top_pct: 58",
+            "infantry_top_pct: 50",
             "infantry_top_pct: 10",
             "infantry_top_pct",
         ),
@@ -88,9 +164,16 @@ fn a_broken_recipe_is_refused() {
         ),
         ("glyph_up_pct: 30", "glyph_up_pct: 70", "glyph_up_pct"),
         ("raise_pct: 5", "raise_pct: 21", "raise_pct"),
-        ("from_pct: 18", "from_pct: 48", "from_pct"),
-        ("pool_low_pct: 78", "pool_low_pct: 151", "pool_low_pct"),
-        ("blur_px: 6", "blur_px: 0", "thrown"),
+        ("horizons_pct: (37,", "horizons_pct: (81,", "horizons_pct"),
+        ("suns_pct: ((6,", "suns_pct: ((60,", "suns_pct"),
+        ("tuft_px: (7,", "tuft_px: (0,", "tuft_px"),
+        ("glow_radius_pct: (30,", "glow_radius_pct: (0,", "radius"),
+        ("cell_px: 86", "cell_px: 0", "hills"),
+        ("foam_px: 7", "foam_px: 0", "hull"),
+        ("flat_pct: 34", "flat_pct: 0", "thrown"),
+        ("(80, -40, 50)", "(0, 0, 0)", "back_light"),
+        ("pool_low_pct: 84", "pool_low_pct: 146", "pool_low_pct"),
+        ("blur_px: 2", "blur_px: 0", "thrown"),
         ("key_far_pct: 82", "key_far_pct: 113", "grade"),
     ] {
         let bad = good.replacen(from, to, 1);
@@ -244,7 +327,7 @@ fn a_stale_or_missing_picture_is_found() {
     let defs = UnitDefs::embedded();
     let manifest = Manifest::embedded();
     let n = manifest.pictures.len();
-    let recipe = EMBEDDED_RECIPE.replacen("pitch_deg: 32", "pitch_deg: 33", 1);
+    let recipe = EMBEDDED_RECIPE.replacen("pitch_deg: 22", "pitch_deg: 23", 1);
     let p = stale_pictures(&assets(), &defs, &manifest, &recipe, &lights());
     assert_eq!(p.len(), n, "{p:#?}");
     assert!(p.iter().all(|l| l.contains("stale")));
