@@ -3177,7 +3177,8 @@ impl Runner {
                         }
                         println!("look reloaded: {}", path.display());
                     }
-                    Ok(Change::Decal(mut look)) => {
+                    Ok(Change::Decal(look)) => {
+                        let mut look = *look;
                         let assets = ctx.assets().root();
                         look.enabled = look.enabled && self.options.decals;
                         if self.options.decals_full {
@@ -3523,12 +3524,17 @@ impl Runner {
 
     /// This frame's wear of the ground (WP11.18c2): what the snapshot shows, into the wear map of the terrain.
     fn wear_ground(&mut self) {
-        if self.terrain_splat.is_none() {
+        // Without its tiles, or on a map without terrain types, the ground shows no wear.
+        if self.terrain_splat.is_none() || self.map.terrain().is_none() {
             return;
         }
         if let Some(renderer) = &mut self.renderer {
-            self.wear.frame(&self.snap, &mut |x, z, w, h, wear| {
-                renderer.write_terrain_wear_rect(x, z, w, h, wear);
+            if self.wear.starts_anew(&self.snap) {
+                // All at once: square by square the ground of the other sight would show for a while.
+                renderer.fill_terrain_wear(0);
+            }
+            self.wear.frame(&self.snap, &mut |rect, wear, ruts| {
+                renderer.write_terrain_use_rect(rect, wear, ruts);
             });
         }
     }
@@ -6273,21 +6279,44 @@ mod tests {
         assert_eq!(r.camera.focus(), DVec2::new(100.0, 100.0));
     }
 
-    /// WP10.1c: a mission with teams is refused by the game with the bridge's message (the trigger and the
-    /// part), as a load error and not a panic: `Runner::with_sim` returns it.
+    /// WP12.8-4: a mission with teams starts, and one whose team has a wrong name in it is refused with the
+    /// team and the name, as a load error and not a panic: `Runner::with_sim` returns it.
     #[test]
-    fn a_mission_with_teams_is_refused_by_the_game_naming_the_team() {
-        let e = match try_runner(&format!(
-            "--match {}",
-            mission_path("goal_roles_defs/mission_teams.ron")
-        )) {
-            Ok(_) => panic!("a mission with teams must not start"),
-            Err(e) => e,
-        };
-        assert!(
-            e.contains("teams[0] \"raid\"") && e.contains("teams are not run before WP10.3"),
-            "{e}"
-        );
+    fn a_mission_with_a_wrong_team_is_refused_by_the_game_naming_it() {
+        let good = mission_path("goal_roles_defs/mission_teams.ron");
+        assert!(try_runner(&format!("--match {good}")).is_ok());
+        let text = std::fs::read_to_string(&good).unwrap();
+        let dir = save_tests::scratch("wrong_teams");
+        for (i, (from, to, words)) in [
+            // The owner does not take part in the match.
+            ("owner: 0", "owner: 5", ["teams[0] \"raid\"", "owner 5"]),
+            // A unit class that does not exist.
+            (
+                "(\"light_tank\", 1)",
+                "(\"ghost_tank\", 1)",
+                ["teams[0] \"raid\" members[0]", "\"ghost_tank\""],
+            ),
+            // A place that does not exist.
+            (
+                "orders: []",
+                "orders: [MoveTo(zone: \"nowhere\")]",
+                ["teams[0] \"raid\" orders[0]", "\"nowhere\""],
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            let path = dir.join(format!("wrong_{i}.ron"));
+            std::fs::write(&path, text.replace(from, to)).unwrap();
+            let e = match try_runner(&format!("--match {}", path.display())) {
+                Ok(_) => panic!("{to} must not start"),
+                Err(e) => e,
+            };
+            for w in words {
+                assert!(e.contains(w), "{to}: {e}");
+            }
+        }
     }
 
     /// WP10.1c: after the first step the game refuses a mission whose named object the start commands did not

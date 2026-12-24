@@ -55,7 +55,7 @@ struct TerrainParams {
     ramp: f32,
     // How far borders wander, in texels; 0 = straight.
     wobble: f32,
-    // Strength of the shore line, 0 = off.
+    // Strength of the foam along a shore, 0 = none.
     shore_amount: f32,
     shore_r: f32,
     shore_g: f32,
@@ -161,6 +161,28 @@ struct TerrainParams {
     seam: vec4<f32>,
     seam_moss: vec4<f32>,
     seam_wet: vec4<f32>,
+    // The deck of a bridge (WP11.18c4): its terrain layer (-1 = drawn as any other type), its layer of the texture arrays, how far
+    // earth lies over its ends, the least roughness. The beam along its sides: colour factor and width. The posts on it: how far
+    // apart, half their side; how dark the water beside the deck is and how far. The wheel bands: colour and roughness
+    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief. How unequal in tone
+    // the planks are; the shadow of the beam on them: how dark and how wide; how much dirt lies in the wheel bands and at the ends.
+    deck_tile: vec4<f32>,
+    deck_beam: vec4<f32>,
+    deck_post: vec4<f32>,
+    deck_worn: vec4<f32>,
+    deck_damp: vec4<f32>,
+    deck_wear: vec4<f32>,
+    // The shore (WP11.18c4): the colour of the wet bank and how much of it; the bed seen through the shallows and how much of it;
+    // the foam (its share of the length, half its width, how far out it lies) and how far noise moves it all (m); the
+    // roughness of the bank and half the width of the blend between two cells (m).
+    shore_bank: vec4<f32>,
+    shore_bed: vec4<f32>,
+    shore_foam: vec4<f32>,
+    shore_ramp: vec4<f32>,
+    // The ruts of vehicles in the open ground (WP11.18c4): half the gauge, half the width of a band, the softness of its rim (m),
+    // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
+    rut_band: vec4<f32>,
+    rut_look: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).

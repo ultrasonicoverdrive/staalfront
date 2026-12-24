@@ -1,5 +1,5 @@
 //! What is mounted on the blocks of the HUD and hangs from its upper edge (WP11.17m-2,
-//! `docs/rules/hud.md`): the control groups on the map block, the credits as lamp figures on the deck, the
+//! `docs/rules/hud.md`): the control groups on the map block, the credits on the deck, the
 //! power gauge beside the map, the plate with the time and the player's units, and the text plates of the
 //! alert, the mission text and the notices. Where they stand is [`crate::hud_layout`], their sizes
 //! `hud.ron`, what they are made of `hud_material.ron`.
@@ -7,10 +7,10 @@
 use sf_data::hud_look::{Cluster, Groups};
 use sf_data::units::Category;
 use sf_sim::{EntityView, PlayerId, UnitClass};
-use sf_ui::{BoxLook, Color, Cut, Fitting, Rect, Sign, Ui, UiInput};
+use sf_ui::{BoxLook, Color, Cut, Rect, Sign, Ui, UiInput};
 
 use crate::hud_layout::{HudLayout, MinimapBlock};
-use crate::hud_material::{framed_block, measure, middle, shipped as material, write};
+use crate::hud_material::{measure, middle, shipped as material, write, write_flat};
 use crate::hud_motion;
 use crate::selection::{Selection, facts};
 use crate::selection_view::category_of;
@@ -33,6 +33,8 @@ pub struct GroupCell {
     pub count: u32,
     /// The sign of what most of them are.
     pub sign: Option<Sign>,
+    /// Its living members are what is selected now.
+    pub in_use: bool,
 }
 
 /// The cells of all control groups, the first is key 1.
@@ -64,8 +66,19 @@ pub fn group_cells(selection: &Selection, world: &SimSnapshot) -> GroupCells {
         GroupCell {
             count: sorts.len() as u32,
             sign: most.and_then(sign_of),
+            in_use: in_use(selection, world, n),
         }
     })
+}
+
+/// Whether what is selected is group `n`: all of its members that live and nothing else.
+fn in_use(selection: &Selection, world: &SimSnapshot, n: usize) -> bool {
+    let chosen = selection.ids();
+    let lives = |id: &sf_sim::EntityId| facts(world, *id).is_some();
+    let mut members = selection.group(n).iter().filter(|id| lives(id)).peekable();
+    let some = members.peek().is_some();
+    let all = members.all(|id| chosen.contains(id));
+    some && all && chosen.iter().all(|id| selection.group(n).contains(id))
 }
 
 /// How many units `player` has: everything of theirs that moves by itself.
@@ -98,14 +111,16 @@ pub fn groups(
     ui.block_rect(at.groups);
     let behind = (BEHIND * scale).round();
     let plate = Rect::new(at.groups.x, at.groups.y, at.groups.w, at.groups.h + behind);
-    let none = Fitting::default();
-    framed_block(ui, plate, &m.mount, Cut::Top, &none, hud.compact);
+    ui.painted(plate, &m.mount, Cut::Top);
     let px = f32::from(look.text_px) * scale;
     let mut pressed = None;
     for (n, (rect, cell)) in at.cells.iter().zip(cells).enumerate() {
         let over = input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
         let (mark, key) = (ui.mark(), n as u64);
-        let ink = if cell.count > 0 {
+        let ink = if cell.in_use {
+            ui.painted(*rect, &m.group_on, Cut::None);
+            m.ink.gold
+        } else if cell.count > 0 {
             let looks = (&m.group_cell, &m.group_hover);
             hud_motion::lit(ui, ("group", key), *rect, looks, over);
             m.ink.bone
@@ -128,7 +143,7 @@ pub fn groups(
         if let Some(sign) = sign {
             let to = square(*rect, x + size.0 + gap, side);
             match look.sign_px {
-                0 => ui.fill(to, m.ink.brass),
+                0 => ui.fill(to, ink),
                 _ => ui.sign(sign, to, ink),
             }
         }
@@ -140,8 +155,8 @@ pub fn groups(
     pressed
 }
 
-/// The credits on top of the deck, to be drawn before it: lamp figures in a dark display, with coins before
-/// them; `short` = few, or a build waits for them: another colour, and the coins are struck out. The figures
+/// The credits on top of the deck, to be drawn before it: figures in a dark display, the places before
+/// the number as dim zeros, with coins before them; `short` = few, or a build waits for them: another colour, and the coins are struck out. The figures
 /// count to a new number; for a moment after a click on an item that costs more ([`REFUSED`]) they are short and
 /// shake.
 pub fn credits(ui: &mut Ui, hud: &HudLayout, credits: u64, short: bool) {
@@ -150,8 +165,7 @@ pub fn credits(ui: &mut Ui, hud: &HudLayout, credits: u64, short: bool) {
     ui.block_rect(at);
     let behind = (BEHIND * scale).round();
     let plate = Rect::new(at.x, at.y, at.w, at.h + behind);
-    let none = Fitting::default();
-    framed_block(ui, plate, &m.mount, Cut::Top, &none, hud.compact);
+    ui.painted(plate, &m.mount, Cut::Top);
     let px = |v: u16| (f32::from(v) * scale).round();
     let (side, top) = (px(look.pad_px.0), px(look.pad_px.1));
     let foot = (2.0 * scale).round();
@@ -179,12 +193,19 @@ pub fn credits(ui: &mut Ui, hud: &HudLayout, credits: u64, short: bool) {
     let shown = shown.round() as u64;
     let figures = credits.max(shown).to_string().len().max(places);
     let mut h = px(look.figure_px);
-    while h > 8.0 && Ui::lamp_width(figures, h) > room {
+    let widest = "0".repeat(figures);
+    while h > 12.0 && measure(ui, &widest, h).0 > room {
         h -= 1.0;
     }
-    let y = (display.y + (display.h - Ui::lamp_height(h)) * 0.5).round();
-    let colours = [on, m.ink.lamp_off, on.with_alpha(m.ink.lamp_glow)];
-    ui.lamp_figures(shown, places, (display.right() - inset, y), h, colours);
+    let shown = shown.to_string();
+    let zeros = "0".repeat(places.saturating_sub(shown.len()));
+    let size = measure(ui, &shown, h);
+    let at = middle(display, display.right() - inset - size.0, size);
+    if !zeros.is_empty() {
+        let x = (at.0 - measure(ui, &zeros, h).0).round();
+        write_flat(ui, (x, at.1), &zeros, h, m.ink.credits_zero);
+    }
+    write_flat(ui, at, &shown, h, on);
     if let Some(t) = refused {
         // Fewer pixels at every turn, and at rest at the end.
         let turn = (t * f32::from(motion.refuse.turns) * std::f32::consts::TAU).sin();
@@ -220,8 +241,8 @@ pub fn gauge_column(ui: &Ui, hud: &HudLayout, at: Rect) -> (Rect, f32) {
 }
 
 /// The power gauge beside the map: a bolt, a column in segments as full as the power is used, and the used
-/// over the made at its foot. Used over made, the column is amber and the bolt gives its place to the sign
-/// of a slow tile. Without power rules it is dark, with a dash.
+/// over the made at its foot. It is green, amber from `power_tight_permille` on, and red with more used than
+/// made; then the bolt gives its place to the sign of a slow tile. Without power rules it is dark, with a dash.
 pub fn gauge(ui: &mut Ui, hud: &HudLayout, at: Rect, power: Option<PowerReading>) {
     let (m, look, scale) = (material(), &hud.metrics.minimap, hud.scale);
     ui.painted(at, &m.display, Cut::None);
@@ -235,18 +256,24 @@ pub fn gauge(ui: &mut Ui, hud: &HudLayout, at: Rect, power: Option<PowerReading>
         bolt,
     );
     let (permille, low) = power.map_or((0, false), power_fill);
+    let tight = permille >= crate::hud_layout::shipped_look().power_tight_permille;
+    let (fill, ink) = match (power, low, tight) {
+        (None, ..) => (&m.gauge_on, m.ink.dim),
+        (_, true, _) => (&m.gauge_low, m.ink.power_short),
+        (_, _, true) => (&m.gauge_tight, m.ink.amber),
+        _ => (&m.gauge_on, m.ink.power),
+    };
     match low {
         true => {
             let side = (bolt * 0.72).round();
             let to = square(head, at.x + (at.w - side) * 0.5, side);
             for part in StateSign::Slow.parts(to) {
-                ui.fill(part, m.ink.amber);
+                ui.fill(part, ink);
             }
         }
-        false => ui.sign(Sign::Bolt, head, m.ink.gauge),
+        false => ui.sign(Sign::Bolt, head, ink),
     }
 
-    let ink = if low { m.ink.amber } else { m.ink.gauge };
     let room = at.w - px(2.0);
     let (used, made) = match power {
         Some(p) => (
@@ -283,7 +310,6 @@ pub fn gauge(ui: &mut Ui, hud: &HudLayout, at: Rect, power: Option<PowerReading>
     ui.painted_ex(part(n), &m.gauge_off, Cut::None, -pitch, 255);
     let lit = (n * f32::from(permille) / 1000.0).round();
     let lit = if permille > 0 { lit.max(1.0) } else { 0.0 };
-    let fill = if low { &m.gauge_low } else { &m.gauge_on };
     ui.painted_ex(part(lit), fill, Cut::None, -pitch, 255);
 }
 
@@ -295,8 +321,7 @@ pub fn centre(ui: &mut Ui, hud: &HudLayout, clock: &str, units: Option<u32>, edg
     let at = hud.centre;
     let beyond = (BEHIND * scale).round();
     let plate = Rect::new(at.x, at.y - beyond, at.w, at.h + beyond);
-    let fitting = &m.fittings.centre;
-    framed_block(ui, plate, &m.centre, Cut::Bottom, fitting, hud.compact);
+    ui.painted(plate, &m.centre, Cut::Bottom);
     let px = |v: u16| (f32::from(v) * scale).round();
     let text_px = f32::from(look.text_px) * scale;
     let (sign, gap, sep) = (px(look.sign_px), px(look.gap_px), px(look.sep_px));
@@ -440,7 +465,7 @@ pub fn quiet_plate() -> PlateLook {
     let m = material();
     PlateLook {
         paint: &m.text_plate,
-        sign: Some((Sign::Star, m.ink.brass)),
+        sign: Some((Sign::Star, m.ink.dim)),
         ink: m.ink.bone,
     }
 }
@@ -460,7 +485,7 @@ pub fn notice_plate(sign: Option<Sign>) -> PlateLook {
     let m = material();
     PlateLook {
         paint: &m.notice,
-        sign: sign.map(|s| (s, m.ink.brass)),
+        sign: sign.map(|s| (s, m.ink.bone)),
         ink: m.ink.bone,
     }
 }
@@ -516,15 +541,16 @@ mod tests {
     }
 
     /// The gauge: as many whole segments lit from the foot as the share of the power that is used; over what
-    /// is made the low column with the wedge, so the colour does not stand alone; dark with a dash without
+    /// is made the red column with the wedge, amber from nine parts in ten on; over what is made the wedge, so the colour does not stand alone; dark with a dash without
     /// power rules.
     #[test]
     fn the_gauge_is_as_full_as_the_power_is_used() {
         let m = material();
-        let lit = |ui: &Ui| [&m.gauge_on, &m.gauge_low].map(|look| ui.boxes_of(look));
+        let lit =
+            |ui: &Ui| [&m.gauge_on, &m.gauge_tight, &m.gauge_low].map(|look| ui.boxes_of(look));
         let wedge = |ui: &Ui, hud: &HudLayout| {
             let head = hud.minimap.unwrap().gauge;
-            let parts = quads_in(ui, m.ink.amber);
+            let parts = quads_in(ui, m.ink.power_short);
             // The steps of the wedge get narrower downwards; a bolt is one quad.
             let steps: Vec<_> = parts
                 .iter()
@@ -539,18 +565,30 @@ mod tests {
         assert!(lit(&ui).iter().flatten().all(|r| r.h == 0.0), "dark");
         let dash = crate::sidebar_view::shipped_look();
         assert!(ui.texts().any(|(t, _)| t == dash.words.power_none));
-        for (used, segments) in [(50, 5.0), (1, 1.0), (100, 10.0), (200, 20.0)] {
+        for (used, segments, tight) in [
+            (50, 5.0, false),
+            (1, 1.0, false),
+            (100, 10.0, false),
+            (179, 18.0, false),
+            (180, 18.0, true),
+            (200, 20.0, true),
+        ] {
             let (ui, _) = gauge_of(Some(PowerReading { made: 200, used }));
-            let [on, low] = lit(&ui);
+            let [on, mid, low] = lit(&ui);
+            let (one, none) = if tight { (mid, on) } else { (on, mid) };
             let h = segments * pitch;
             let want = Rect::new(column.x, column.bottom() - h, column.w, h);
-            assert_eq!((on, low), (vec![want], vec![]), "{used} of 200");
+            assert_eq!(
+                (one, none, low),
+                (vec![want], vec![], vec![]),
+                "{used} of 200"
+            );
             assert!(!wedge(&ui, &hud), "{used} of 200");
             let texts: Vec<_> = ui.texts().map(|(t, _)| t.to_owned()).collect();
             assert_eq!(texts, [used.to_string(), "200".to_owned()]);
         }
         let (ui, hud) = gauge_of(Some(PowerReading { made: 20, used: 50 }));
-        assert_eq!(lit(&ui), [vec![], vec![column]]);
+        assert_eq!(lit(&ui), [vec![], vec![], vec![column]]);
         assert!(wedge(&ui, &hud), "the colour does not stand alone");
     }
 
@@ -586,7 +624,7 @@ mod tests {
         }
     }
 
-    /// The credits are lamp figures in the display on the deck: the places before the number are dark, a
+    /// The credits stand in the display on the deck: the places before the number are dim zeros, a
     /// number longer than the places still stands in the display, and short of money the colour and the
     /// sign change together.
     #[test]
@@ -594,7 +632,13 @@ mod tests {
         let m = material();
         for size in SIZES {
             for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false)] {
+                for (n, short) in [
+                    (0, false),
+                    (1234, false),
+                    (99, true),
+                    (123_456_789, false),
+                    (u64::MAX, false),
+                ] {
                     let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
                         credits(ui, hud, n, short);
                     });
@@ -611,8 +655,21 @@ mod tests {
                     let lit = quads_in(&ui, on);
                     assert!(lit.len() >= 2, "{what}: the coins and a figure");
                     assert!(lit.iter().all(|q| inside(*q, display)), "{what}: {lit:?}");
-                    let dark = quads_in(&ui, m.ink.lamp_off);
-                    assert!(dark.iter().all(|q| inside(*q, display)), "{what}");
+                    let dim = quads_in(&ui, m.ink.credits_zero);
+                    assert!(dim.iter().all(|q| inside(*q, display)), "{what}");
+                    let number = n.to_string();
+                    assert_eq!(dim.len(), 6_usize.saturating_sub(number.len()), "{what}");
+                    let texts: Vec<_> = ui.texts().collect();
+                    let last = texts.last().unwrap();
+                    assert_eq!(last.0, number, "{what}");
+                    // No digit is cut off: the text of the figures lies whole in the display (the tenth under
+                    // a line holds no ink).
+                    let ink = Rect::new(last.1.x, last.1.y, last.1.w, last.1.h * 0.9);
+                    assert!(inside(ink, display), "{what}: {ink:?} in {display:?}");
+                    if let [zeros, number] = texts[..] {
+                        let gap = number.1.x - zeros.1.right();
+                        assert!(gap.abs() <= 1.0, "{what}: one row of figures, {gap}");
+                    }
                     let other = if short {
                         m.ink.credits
                     } else {
@@ -670,6 +727,7 @@ mod tests {
         cells[2] = GroupCell {
             count: 4,
             sign: Some(Sign::Vehicle),
+            in_use: false,
         };
         for size in SIZES {
             let mut asked = None;
@@ -682,6 +740,13 @@ mod tests {
             let m = material();
             assert_eq!(ui.boxes_of(&m.group_cell), [at.cells[2]]);
             assert_eq!(ui.boxes_of(&m.group_empty).len(), 8);
+            assert!(ui.boxes_of(&m.group_on).is_empty());
+            let mut chosen = cells;
+            chosen[2].in_use = true;
+            let (used, _) = frame(size, 1.0, UiInput::default(), |ui, hud| {
+                groups(ui, &UiInput::default(), hud, &at, &chosen);
+            });
+            assert_eq!(used.boxes_of(&m.group_on), [at.cells[2]], "gold: in use");
             let numbers: Vec<_> = ui.texts().map(|(t, _)| t.to_owned()).collect();
             assert_eq!(numbers.concat(), "123456789");
             for (n, (_, b)) in ui.texts().enumerate() {

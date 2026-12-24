@@ -1,0 +1,19 @@
+// The bridge pictures of WP11.18c4 (m2): vehicles and men on the deck over the river.
+(
+    name: "c4_bridge",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (id: 0, faction: Meridian, credits: 0, objects: [
+            (role: "heavy_tank", cell: (55, 28)),
+            (role: "light_tank", cell: (58, 29)),
+            (role: "light_tank", cell: (46, 29)),
+            (role: "rifleman", cell: (53, 28)),
+            (role: "rifleman", cell: (62, 29)),
+            (role: "construction_center", cell: (12, 10)),
+        ]),
+        (id: 1, faction: Veyran, credits: 0, objects: [
+            (role: "construction_center", cell: (96, 98)),
+        ]),
+    ],
+)

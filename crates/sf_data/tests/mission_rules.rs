@@ -378,6 +378,18 @@ fn a_dangling_team_reference_is_refused() {
         )),
         &["conditions[0]", "team \"ghost\""],
     );
+    refused_with(
+        &mission(&trigger(
+            "events: [TeamDestroyed(team: \"ghost\")], actions: [Lose(player: 0)]",
+        )),
+        &["events[0]", "team \"ghost\""],
+    );
+    refused_with(
+        &mission(&trigger(
+            "events: [Always], actions: [DisbandTeam(team: \"ghost\")]",
+        )),
+        &["actions[0]", "team \"ghost\""],
+    );
 }
 
 #[test]
@@ -587,6 +599,23 @@ fn ranges_outside_their_bounds_are_refused() {
         ),
         &["orders[0]", "ticks 0"],
     );
+    // A wait of 0 ticks and of one more than the limit (WP12.8-4).
+    for ticks in [0, 1_000_001] {
+        refused_with(
+            &mission(&format!(
+                "teams: [(name: \"t1\", owner: 1, members: [(\"rifleman\", 1)], orders: [Wait(ticks: {ticks})])],"
+            )),
+            &["orders[0]", &format!("ticks {ticks}")],
+        );
+    }
+    // 257 units in five lines, each line within its own limit (the simulation takes 256).
+    refused_with(
+        &mission(
+            "teams: [(name: \"t1\", owner: 1, members: [(\"rifleman\", 64), (\"rifleman\", 64), \
+             (\"rifleman\", 64), (\"rifleman\", 64), (\"rifleman\", 1)])],",
+        ),
+        &["teams[0] \"t1\"", "257 units"],
+    );
     refused_with(
         &mission(
             "teams: [(name: \"t1\", owner: 1, members: [(\"rifleman\", 1)], orders: [Loop(to: 1)])],",
@@ -618,7 +647,8 @@ fn the_edges_of_every_range_are_accepted() {
     );
     MissionDef::from_ron(&mission(&format!(
         "variables: [(name: \"v\", start: -1000000)], \
-         teams: [(name: \"t1\", owner: 1, members: [(\"rifleman\", 1), (\"rifleman\", 64)], orders: [Guard(ticks: 1000000), Loop(to: 1)])], {t}"
+         teams: [(name: \"t1\", owner: 1, members: [(\"rifleman\", 1), (\"rifleman\", 64)], orders: [Guard(ticks: 1000000), Loop(to: 1)]), \
+                 (name: \"t2\", owner: 1, members: [(\"rifleman\", 64), (\"rifleman\", 64), (\"rifleman\", 64), (\"rifleman\", 64)], orders: [Wait(ticks: 1), Wait(ticks: 1000000)])], {t}"
     )))
     .unwrap();
 }

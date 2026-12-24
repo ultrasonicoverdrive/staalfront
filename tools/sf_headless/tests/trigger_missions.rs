@@ -1,5 +1,5 @@
-//! Mission triggers in the simulation (WP10.2e, `docs/rules/triggers.md`): the scenarios `trigger_hold` and
-//! `trigger_ford`, their checksums pinned, and what each shows, with literal ticks. See
+//! Mission triggers in the simulation (WP10.2e, `docs/rules/triggers.md`): the scenarios `trigger_hold`,
+//! `trigger_ford`, `trigger_actions` and `trigger_teams` (WP12.8-4), their checksums pinned, and what each shows, with literal ticks. See
 //! `assets/scenarios/trigger_hold.ron`, `trigger_ford.ron` and the missions in their `_defs` directories.
 //!
 //! A tick here is the tick of `StepReport::tick` and of `MatchResult::tick`: the one the stage ran in.
@@ -41,7 +41,12 @@ fn column(w: &World, slot: u32) -> i64 {
 
 #[test]
 fn the_final_checksums_are_the_pinned_values() {
-    for name in ["trigger_hold", "trigger_ford", "trigger_actions"] {
+    for name in [
+        "trigger_hold",
+        "trigger_ford",
+        "trigger_actions",
+        "trigger_teams",
+    ] {
         let s = scenario(name);
         let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
         assert_eq!(outcome.final_checksum, pinned(name), "{name}");
@@ -402,4 +407,119 @@ fn actions_destroy_force_message_reveal_and_camera_at_their_ticks() {
         log.contains("{\"tick\": 10, \"camera\": 0, \"player\": 0}"),
         "{log}"
     );
+}
+
+// ---- trigger_teams (WP12.8-4) ---------------------------------------------------------------------
+
+/// The tick the patrol comes: `Time(40)`.
+const PATROL_COMES: u64 = 40;
+/// The tick the patrol has arrived at the corner, the tick it is destroyed (the reserve comes in that tick)
+/// and the tick the reserve is destroyed (player 0 wins in that tick).
+const PATROL_AT_CORNER: u64 = 312;
+const PATROL_DOWN: u64 = 858;
+const RESERVE_DOWN: u64 = 1937;
+
+/// The largest distance along x or y of a member of team `k` from the middle of `cell`, in whole cells.
+fn spread(w: &World, k: usize, cell: (i64, i64)) -> i64 {
+    w.trigger_team(k)
+        .unwrap()
+        .members
+        .iter()
+        .map(|&id| {
+            let pos = w.get(id).unwrap().pos;
+            (pos.x.floor_int() - cell.0)
+                .abs()
+                .max((pos.y.floor_int() - cell.1).abs())
+        })
+        .max()
+        .unwrap()
+}
+
+/// `trigger_teams`: the patrol (team 0) comes at its time on the road, walks to the corner, attacks the post
+/// and falls in the fight; the reserve (team 1) comes in the very tick of `TeamDestroyed`, walks the same way
+/// and falls; player 0 wins in that tick. The sentry (team 2) walks its loop all the time.
+#[test]
+fn teams_a_patrol_comes_walks_fights_and_a_follow_up_comes() {
+    let s = scenario("trigger_teams");
+    let mut w = s.build_world().unwrap();
+    // The five light tanks of the post, slots 1 to 5, and what they start with.
+    let post = |w: &World| -> u32 {
+        (1..=5)
+            .map(|i| w.hp_of(EntityId::new(i, 0)).unwrap_or(0))
+            .sum()
+    };
+    let mut full = 0;
+    let (mut at_corner, mut patrol_down, mut reserve_down) = (0, 0, 0);
+    let (mut rounds, mut sentry_step) = (0, 0);
+    let mut seen_at_corner_again = false;
+    for _ in 0..s.ticks {
+        let t = w.step().tick.0;
+        let size = |k: usize| w.trigger_team(k).unwrap().members.len();
+        if t == 0 {
+            full = post(&w);
+            assert_eq!(full, 5 * 400);
+        }
+        if t < PATROL_COMES {
+            assert_eq!([size(0), size(1), size(2)], [0, 0, 0], "tick {t}");
+            continue;
+        }
+        if t == PATROL_COMES {
+            assert_eq!([size(0), size(1), size(2)], [4, 0, 1]);
+            assert!(spread(&w, 0, (59, 41)) <= 2, "round the middle of the road");
+            assert_eq!(post(&w), full, "nobody is hurt yet");
+        }
+        // The patrol: step 2 is the wait after the variable.
+        if at_corner == 0 && w.trigger_team(0).unwrap().step == 2 {
+            at_corner = t;
+            assert_eq!(w.trigger_variables(), &[1, 0]);
+            assert!(
+                spread(&w, 0, (53, 45)) <= 4,
+                "tick {t}: the patrol is there"
+            );
+            assert_eq!(size(0), 4, "nobody shot at it on the way");
+        }
+        if patrol_down == 0 && w.trigger_fired(1) == Some(1) {
+            patrol_down = t;
+            assert_eq!([size(0), size(1)], [0, 5], "the reserve comes at once");
+            assert!(spread(&w, 1, (59, 41)) <= 2);
+            assert!(post(&w) < full, "the patrol hurt the post");
+        }
+        if patrol_down == 0 {
+            assert_eq!(size(1), 0, "tick {t}: no reserve before the patrol fell");
+        }
+        // Step 1 of the reserve is the guard at the corner.
+        if !seen_at_corner_again && w.trigger_team(1).unwrap().step == 1 {
+            seen_at_corner_again = true;
+            assert!(spread(&w, 1, (53, 45)) <= 4, "tick {t}");
+        }
+        if w.match_result().is_some() {
+            reserve_down = t;
+            break;
+        }
+        let step = w.trigger_team(2).unwrap().step;
+        rounds += u32::from(step < sentry_step);
+        sentry_step = step;
+        assert_eq!(size(2), 1, "tick {t}: nobody meets the sentry");
+    }
+    assert!(seen_at_corner_again);
+    assert!(rounds >= 2, "{rounds} rounds of the sentry");
+    assert_eq!(
+        [at_corner, patrol_down, reserve_down],
+        [PATROL_AT_CORNER, PATROL_DOWN, RESERVE_DOWN]
+    );
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(RESERVE_DOWN),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    assert_eq!(w.trigger_variables(), &[1, 1]);
+    // Every trigger ran once. The sentry was let go: the team is gone, its scout stands.
+    assert!((0..4).all(|i| w.trigger_fired(i) == Some(1)));
+    let sentry = w.trigger_team(2).unwrap();
+    assert!(!sentry.spawned && sentry.members.is_empty());
+    assert!(alive(&w, 11));
+    // Nine fell: the patrol's four and the reserve's five.
+    assert_eq!(w.tally_of(P1).losses, 9);
 }

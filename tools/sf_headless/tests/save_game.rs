@@ -225,6 +225,7 @@ ci_scenario_tests! {
     trigger_hold_through_save_files => "trigger_hold",
     trigger_ford_through_save_files => "trigger_ford",
     trigger_actions_through_save_files => "trigger_actions",
+    trigger_teams_through_save_files => "trigger_teams",
     props_shelling_through_save_files => "props_shelling",
     props_order_through_save_files => "props_order",
     props_crush_through_save_files => "props_crush",
@@ -329,10 +330,12 @@ fn the_save_file_of_ai_raid_at_tick_970_is_pinned() {
 /// The length and the FNV-1a 64 hash of the whole file of
 /// [`the_save_file_of_ai_raid_at_tick_970_is_pinned`]. (55_296, 0xb055_9a31_a09b_10d1) in world format 6; WP10.2c
 /// moved it once to (55_301, 0x1a3c_ef48_9de9_23fe) ([`PINNED_V7`]), measured in
-/// [`the_v8_file_is_the_v6_file_with_the_versions_and_two_empty_sections`]; WP11.14d moved it again, measured in
+/// [`the_v9_file_is_the_v6_file_with_the_versions_and_two_empty_sections`]; WP11.14d moved it again, measured in
 /// [`the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`]: the world format 7 -> 8, the
-/// section count 16 -> 17 and the empty section `p` (5 bytes) are the whole difference.
-const PINNED: (usize, u64) = (55_306, 0xe32a_5e8b_0287_658e);
+/// section count 16 -> 17 and the empty section `p` (5 bytes) are the whole difference, to (55_306,
+/// 0xe32a_5e8b_0287_658e) ([`PINNED_V8`]). WP12.8-4 moved it once more: the world format 8 -> 9 alone, measured in
+/// [`the_v8_pin_comes_back_when_the_version_is_put_back`].
+const PINNED: (usize, u64) = (55_306, 0x51fa_a5d4_37d0_f5e0);
 
 /// Resuming from a save file (`run::resume`) ends where the run without a save ends, and the loaded game goes on
 /// with the same AI digests.
@@ -1257,12 +1260,12 @@ fn a_save_file_of_a_world_with_triggers_loads_and_plays_on() {
     );
 }
 
-/// The measured cause of the re-pin of `PINNED` in WP10.2c and, with the next test, in WP11.14d: the v6 file with
-/// only the world format 6 -> 8 (in the world header and its copy in `I`), the section count 15 -> 17 and the two
+/// The measured cause of the re-pin of `PINNED` in WP10.2c and, with the next tests, in WP11.14d and WP12.8-4: the v6 file with
+/// only the world format 6 -> 9 (in the world header and its copy in `I`), the section count 15 -> 17 and the two
 /// empty sections `T` and `p` appended to the world, hashed again, is byte for byte the file this build writes.
 /// Nothing else in the file moved.
 #[test]
-fn the_v8_file_is_the_v6_file_with_the_versions_and_two_empty_sections() {
+fn the_v9_file_is_the_v6_file_with_the_versions_and_two_empty_sections() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ai_raid_970_v6.sfsave");
     let v6 = std::fs::read(path).unwrap();
@@ -1270,39 +1273,61 @@ fn the_v8_file_is_the_v6_file_with_the_versions_and_two_empty_sections() {
     let i = &mut s.iter_mut().find(|(t, _)| *t == b'I').unwrap().1;
     let n = i.len();
     assert_eq!(i[n - 32..n - 28], 6u32.to_le_bytes());
-    i[n - 32..n - 28].copy_from_slice(&8u32.to_le_bytes());
+    i[n - 32..n - 28].copy_from_slice(&9u32.to_le_bytes());
     let w = &mut s.iter_mut().find(|(t, _)| *t == b'W').unwrap().1;
     assert_eq!(
         (&w[4..8], &w[24..28]),
         (&[6, 0, 0, 0][..], &[15, 0, 0, 0][..])
     );
-    w[4..8].copy_from_slice(&8u32.to_le_bytes());
+    w[4..8].copy_from_slice(&9u32.to_le_bytes());
     w[24..28].copy_from_slice(&17u32.to_le_bytes());
     w.extend_from_slice(&[b'T', 0, 0, 0, 0, b'p', 0, 0, 0, 0]);
-    let (_, v8) = save_at("ai_raid", 970);
-    assert!(assemble(&v6[..8], &s, &[]) == v8, "the v8 file");
+    let (_, v9) = save_at("ai_raid", 970);
+    assert!(assemble(&v6[..8], &s, &[]) == v9, "the v9 file");
+}
+
+/// The length and hash `PINNED` had in world format 8 (WP11.14d to WP12.8-2).
+const PINNED_V8: (usize, u64) = (55_306, 0xe32a_5e8b_0287_658e);
+
+/// The measured cause of the re-pin of `PINNED` in WP12.8-4: this build's file with the world format 9 -> 8 (world
+/// header and the copy in `I`), hashed again, is the old pin. A world without teams has no byte more.
+#[test]
+fn the_v8_pin_comes_back_when_the_version_is_put_back() {
+    let (_, v9) = save_at("ai_raid", 970);
+    let mut s = sections(&v9);
+    let i = &mut s.iter_mut().find(|(t, _)| *t == b'I').unwrap().1;
+    let n = i.len();
+    assert_eq!(i[n - 32..n - 28], 9u32.to_le_bytes());
+    i[n - 32..n - 28].copy_from_slice(&8u32.to_le_bytes());
+    let w = &mut s.iter_mut().find(|(t, _)| *t == b'W').unwrap().1;
+    assert_eq!(w[4..8], 9u32.to_le_bytes());
+    w[4..8].copy_from_slice(&8u32.to_le_bytes());
+    let v8 = assemble(&v9[..8], &s, &[]);
+    let mut h = Fnv1a64::new();
+    h.write_bytes(&v8);
+    assert_eq!((v8.len(), h.finish()), PINNED_V8);
 }
 
 /// The length and hash `PINNED` had in world format 7 (WP10.2c to WP13.x, before WP11.14d).
 const PINNED_V7: (usize, u64) = (55_301, 0x1a3c_ef48_9de9_23fe);
 
 /// The measured cause of the re-pin of `PINNED` in WP11.14d: this build's file with the section `p` taken off the
-/// world (its 5 bytes), the section count 17 -> 16 and the world format 8 -> 7 (world header and the copy in `I`),
+/// world (its 5 bytes), the section count 17 -> 16 and the world format 9 -> 7 (world header and the copy in `I`),
 /// hashed again, is the old pin, byte for byte in length and hash. So the world format word, the count word and the
 /// empty section `p` are the whole difference; the rules digest of a world without props did not move.
 #[test]
 fn the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off() {
-    let (_, v8) = save_at("ai_raid", 970);
-    let mut s = sections(&v8);
+    let (_, v9) = save_at("ai_raid", 970);
+    let mut s = sections(&v9);
     let i = &mut s.iter_mut().find(|(t, _)| *t == b'I').unwrap().1;
     let n = i.len();
-    assert_eq!(i[n - 32..n - 28], 8u32.to_le_bytes());
+    assert_eq!(i[n - 32..n - 28], 9u32.to_le_bytes());
     i[n - 32..n - 28].copy_from_slice(&7u32.to_le_bytes());
     let w = &mut s.iter_mut().find(|(t, _)| *t == b'W').unwrap().1;
     assert_eq!(
         (&w[4..8], &w[24..28], &w[w.len() - 5..]),
         (
-            &[8, 0, 0, 0][..],
+            &[9, 0, 0, 0][..],
             &[17, 0, 0, 0][..],
             &[b'p', 0, 0, 0, 0][..]
         )
@@ -1310,7 +1335,7 @@ fn the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off() 
     w.truncate(w.len() - 5);
     w[4..8].copy_from_slice(&7u32.to_le_bytes());
     w[24..28].copy_from_slice(&16u32.to_le_bytes());
-    let v7 = assemble(&v8[..8], &s, &[]);
+    let v7 = assemble(&v9[..8], &s, &[]);
     let mut h = Fnv1a64::new();
     h.write_bytes(&v7);
     assert_eq!((v7.len(), h.finish()), PINNED_V7);

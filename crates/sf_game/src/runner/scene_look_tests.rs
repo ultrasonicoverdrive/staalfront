@@ -48,7 +48,7 @@ fn the_game_reads_the_shipped_decal_atlas_and_smoke_flipbook() {
 
 /// This frame's wear of the ground, as `Runner::wear_ground` does without a renderer to take it.
 fn wear_a_frame(r: &mut Runner) {
-    r.wear.frame(&r.snap, &mut |_, _, _, _, _| ());
+    r.wear.frame(&r.snap, &mut |_, _, _| ());
 }
 
 /// How many square metres of the map are worn.

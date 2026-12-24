@@ -17,13 +17,11 @@
 //! reference and range ([`MissionDef::from_ron`] for what the file alone can say, [`MissionDef::check`]
 //! against the unit definitions and the map). The goal model in `sf_sim::outcome` is WP10.1b, the trigger
 //! runtime WP10.2, the game and the headless runner build their worlds from it since WP10.1c, the actions
-//! are WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and
-//! [`TeamOrder`] are **provisional**: they are the lists PLAN names for those work packages, fixed now so
-//! the editor (WP10.4) has a target, and WP10.3 may change them. WP10.2e brought the parts the trigger
-//! runtime runs (WP10.2, `docs/rules/triggers.md`) to the vocabulary of the simulation; WP10.3a did the same
-//! for `Message`, `RevealZone { zone, player }`, `CameraTo { zone, player }`, `Destroy` and `ForceTrigger`.
-//! The team parts (teams, `SpawnTeam`, `DisbandTeam`, `TeamAlive`) stay provisional (WP10.3b) and are
-//! refused where the world is built. See `docs/rules/mission.md`.
+//! are WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and [`TeamOrder`] are those of the
+//! simulation (`docs/rules/triggers.md`): WP10.2e brought the parts of WP10.2, WP10.3a `Message`,
+//! `RevealZone { zone, player }`, `CameraTo { zone, player }`, `Destroy` and `ForceTrigger`, and WP12.8-4 the
+//! teams (`TeamDestroyed`, `TeamAlive`, `SpawnTeam`, `DisbandTeam` and the team orders, `Wait` among them).
+//! Nothing in the format is without a runtime. See `docs/rules/mission.md`.
 //!
 //! The format has no floats: cells, ticks and counts are integers. Every list keeps the order of the
 //! file (players give slots, triggers are evaluated in file order), except the goal lists, whose order
@@ -63,6 +61,8 @@ pub const MAX_TRIGGERS: usize = 256;
 pub const MAX_TEAM_MEMBER_LINES: usize = 32;
 /// The most of one role in a team member line.
 pub const MAX_TEAM_COUNT: u32 = 64;
+/// The most units a team can have, all lines together (the simulation's limit).
+pub const MAX_TEAM_SIZE: u32 = 256;
 /// The most orders a team can have.
 pub const MAX_TEAM_ORDERS: usize = 32;
 /// The most events, conditions or actions a trigger can have, each.
@@ -264,7 +264,7 @@ pub struct Variable {
     pub start: i32,
 }
 
-/// One step of a team's order list (provisional).
+/// One step of a team's order list. The runtime is `sf_sim::triggers::teams` (WP12.8-2).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum TeamOrder {
@@ -280,6 +280,11 @@ pub enum TeamOrder {
     },
     /// Stay and fight what comes, for this many ticks.
     Guard {
+        /// 1 to [`MAX_TICKS`].
+        ticks: u32,
+    },
+    /// Order nothing for this many ticks: the members go on with what they were doing (WP12.8-4).
+    Wait {
         /// 1 to [`MAX_TICKS`].
         ticks: u32,
     },
@@ -306,7 +311,7 @@ pub struct Team {
     pub name: String,
     /// The player the team belongs to.
     pub owner: u8,
-    /// `(role, count)` lines, 1 to [`MAX_TEAM_COUNT`] of each.
+    /// `(role, count)` lines, 1 to [`MAX_TEAM_COUNT`] of each, at most [`MAX_TEAM_SIZE`] together.
     pub members: Vec<(String, u32)>,
     /// What the team does, step by step.
     #[serde(default)]
@@ -338,6 +343,12 @@ pub enum Event {
     Destroyed {
         /// An object name.
         object: String,
+    },
+    /// The last living member of a team fell (WP12.8-4). Never true before the team came; it happens at the
+    /// end of every life of the team.
+    TeamDestroyed {
+        /// A team.
+        team: String,
     },
     /// The player has nothing left: no standing structure and no armed unit (the rule of
     /// `Goal::NothingLeft`).
@@ -413,8 +424,7 @@ pub enum Condition {
 }
 
 /// What a trigger does. `Win`, `Lose`, `SetVariable` and `AddVariable` run (WP10.2); `Message`,
-/// `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` run since WP10.3a; the team actions are WP10.3b
-/// and still provisional.
+/// `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` run since WP10.3a, the team actions since WP12.8-4.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Action {
@@ -434,14 +444,14 @@ pub enum Action {
         /// 1 to [`MAX_MESSAGE`] characters.
         text: String,
     },
-    /// Create a team in a zone.
+    /// Bring a team onto the map in a zone (nothing while the team is alive or waits for room).
     SpawnTeam {
         /// A team.
         team: String,
         /// A zone.
         zone: String,
     },
-    /// Disband a team.
+    /// Disband a team: its units stay with the order they have, and nothing leads them any more.
     DisbandTeam {
         /// A team.
         team: String,
@@ -534,7 +544,7 @@ pub struct MissionDef {
     /// Named integers.
     #[serde(default)]
     pub variables: Vec<Variable>,
-    /// Scripted groups (format only until WP10.3).
+    /// Scripted groups.
     #[serde(default)]
     pub teams: Vec<Team>,
     /// Event, condition, action, in the order they are evaluated.
@@ -1032,6 +1042,13 @@ fn check_team(at: &str, t: &Team, names: &Names) -> Result<(), MissionError> {
         check_name(&at, "role", role)?;
         in_range(&at, "count", (*count).into(), 1, MAX_TEAM_COUNT.into())?;
     }
+    // At most 32 lines of at most 64 here, so the sum fits.
+    let size: u32 = t.members.iter().map(|(_, count)| count).sum();
+    if size > MAX_TEAM_SIZE {
+        return err(format!(
+            "{at}: members has {size} units in all, a team has at most {MAX_TEAM_SIZE}"
+        ));
+    }
     if t.orders.len() > MAX_TEAM_ORDERS {
         return err(format!(
             "{at}: orders has {} steps, at most {MAX_TEAM_ORDERS}",
@@ -1042,7 +1059,7 @@ fn check_team(at: &str, t: &Team, names: &Names) -> Result<(), MissionError> {
         let at = format!("{at} orders[{s}]");
         match o {
             TeamOrder::MoveTo { zone } | TeamOrder::AttackMove { zone } => names.zone(&at, zone)?,
-            TeamOrder::Guard { ticks } => {
+            TeamOrder::Guard { ticks } | TeamOrder::Wait { ticks } => {
                 in_range(&at, "ticks", (*ticks).into(), 1, MAX_TICKS.into())?;
             }
             TeamOrder::Loop { to } => in_range(&at, "to", (*to).into(), 0, s as i64)?,
@@ -1077,6 +1094,7 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
                 names.player(&at, "player", *player)?;
             }
             Event::Destroyed { object } => names.object(&at, object)?,
+            Event::TeamDestroyed { team } => names.team(&at, team)?,
             Event::AllDestroyed { player } | Event::PowerShortage { player } => {
                 names.player(&at, "player", *player)?;
             }
