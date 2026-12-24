@@ -54,6 +54,7 @@
                 (role: "rifleman", cell: (32, 29), name: Some("camp_14")),
                 (role: "light_tank", cell: (32, 33), name: Some("camp_15")),
                 (role: "light_tank", cell: (34, 31), name: Some("camp_16")),
+                (role: "light_tank", cell: (30, 33), name: Some("camp_17")),
             ],
             goals: (defeat: [], victory: [LastInMatch]),
         ),
@@ -180,7 +181,7 @@
             ],
             actions: [
                 SetVariable(variable: "base_built", value: 1),
-                Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, two light tanks, no entrenchments."),
+                Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, three light tanks, no entrenchments."),
                 RevealZone(zone: "junction", player: 0),
                 Message(text: "Objective: Secure the road junction and hold it against the eastern patrols."),
             ],
@@ -217,7 +218,7 @@
                 SetVariable(variable: "patrol_down", value: 1),
             ],
         ),
-        // The sixteen of the camp, counted.
+        // The seventeen of the camp, counted.
         (
             name: "camp_1_down",
             lifetime: Once,
@@ -346,6 +347,14 @@
                 AddVariable(variable: "camp_dead", amount: 1),
             ],
         ),
+        (
+            name: "camp_17_down",
+            lifetime: Once,
+            events: [Destroyed(object: "camp_17")],
+            actions: [
+                AddVariable(variable: "camp_dead", amount: 1),
+            ],
+        ),
         // TR_06. The patrol and the first of the later groups must have fallen; it does not wait for those after that,
         // so it asks for variables and not for `AllDestroyed`.
         (
@@ -354,7 +363,7 @@
             events: [Always],
             conditions: [
                 VariableIs(variable: "base_built", value: 1),
-                VariableAtLeast(variable: "camp_dead", value: 16),
+                VariableAtLeast(variable: "camp_dead", value: 17),
                 VariableIs(variable: "patrol_down", value: 1),
                 VariableIs(variable: "raid_down", value: 1),
             ],
@@ -425,7 +434,7 @@
             lifetime: Once,
             events: [Always],
             conditions: [
-                VariableAtLeast(variable: "camp_dead", value: 16),
+                VariableAtLeast(variable: "camp_dead", value: 17),
                 VariableIs(variable: "patrol_down", value: 1),
                 VariableIs(variable: "raids_begun", value: 0),
             ],

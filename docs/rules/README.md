@@ -62,7 +62,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`hitch_log.md`](hitch_log.md) | The hitch log and the command record: what a long frame is made of, measured in the game. | WP1.16a |
 | [`mission.md`](mission.md) | The mission file: the match file plus goals per player, zones, variables, teams and triggers. | WP10.1a |
 | [`triggers.md`](triggers.md) | Triggers in the simulation: the runtime of a mission's triggers in `sf_sim::triggers`. | WP10.2a, WP10.2b, WP10.2e, WP10.3a, WP12.8-2 |
-| [`mission_f1_m01.md`](mission_f1_m01.md) | Campaign mission F1-M01, version 0: its map and the generator with natural outlines, the ways into the camp, the triggers, the win and the loss, and where it differs from the mission document. | WP12.8-1 |
+| [`mission_f1_m01.md`](mission_f1_m01.md) | Campaign mission F1-M01, version 1: its map and the generator with natural outlines, the ways into the camp, the patrol and the later groups, the triggers, the win and the loss, and where it differs from the mission document. | WP12.8-1, WP12.8-5 |
 | [`light_look.md`](light_look.md) | The light of the world (`light_look.ron`), presentation only. | WP11.11b |
 | [`msaa.md`](msaa.md) | MSAA 4x on the scene pass, presentation only. | WP11.11d |
 | [`decal_look.md`](decal_look.md) | Ground decals: aprons, scorch marks, craters and tracks drawn on the terrain. | WP11.11e |

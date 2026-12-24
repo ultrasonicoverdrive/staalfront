@@ -1,15 +1,14 @@
-// Campaign mission F1-M01, version 0, won by a script (WP12.8-1, docs/rules/mission_f1_m01.md): the shipped map
-// `assets/maps/f1_m01`, the shipped mission and its props, on frozen definitions. The player builds a power plant
-// and a barracks, trains fifteen riflemen, and sends all twenty through the south-west gap into the camp.
+// Campaign mission F1-M01, version 1, won by a script (WP12.8-1, WP12.8-5, docs/rules/mission_f1_m01.md): the shipped
+// map `assets/maps/f1_m01`, the shipped mission and its props, on frozen definitions. The player builds a power plant,
+// a barracks and a refinery, holds the base against the patrol of tick 6000, takes the camp, and beats the group of
+// tick 12000.
 //
 // `f1_m01_win_defs` holds FROZEN copies of unit_defs, weapon_defs, unit_classes and prop_defs (made for WP12.8-1),
 // so a balance edit does not move this checksum. `mission.ron` and `props.ron` in it are the shipped mission's own
 // (a test compares them); the ore, harvest, storage, money, production, power and vision numbers are written out.
-// Kinds: 0 construction_center, 1 power_plant (2 x 3), 3 barracks (2 x 3, exit side +x), 12 rifleman,
-// 19 light_tank.
 //
-// Slots: 0 the construction centre, 1 .. 5 the player's riflemen, 6 .. 11 the camp's riflemen, 12 its tank, then
-// what the player builds and makes: 13 power plant, 14 barracks, 15 .. 29 riflemen.
+// The commands are those of `ORDINARY` in tools/sf_headless/tests/mission_f1_m01.rs, printed by its ignored test
+// `print_the_commands_of_the_pinned_game`; do not write them by hand.
 Scenario(
     name: "f1_m01_win",
     seed: 1201,
@@ -56,30 +55,6 @@ Scenario(
     production: Some((queue_limit: 5, exit_radius: 4, build_speed: (3, 2))),
     power: Some((shortage_floor_permille: 250, defence_cutoff_permille: 1000)),
     vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
-    ticks: 6000,
-    commands: [
-        // 15 s at build speed 3/2 is 200 ticks, the barracks' 20 s is 267; a rifleman takes 67.
-        (tick: 1, player: 0, command: BuildStructure(kind: 1, cell: (11, 49))),
-        (tick: 240, player: 0, command: BuildStructure(kind: 3, cell: (14, 49))),
-        (tick: 560, player: 0, command: SetRally(factory: (14, 0), cell: Some((19, 52)))),
-        (tick: 560, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 560, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 560, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 560, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 560, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 960, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 960, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 960, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 960, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 960, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1360, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1360, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1360, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1360, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1360, player: 0, command: QueueUnit(factory: (14, 0), kind: 12)),
-        (tick: 1900, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(15, 0), Id(16, 0), Id(17, 0), Id(18, 0), Id(19, 0), Id(20, 0), Id(21, 0), Id(22, 0), Id(23, 0), Id(24, 0), Id(25, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0)], target: (28, 36))),
-        (tick: 1900, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(15, 0), Id(16, 0), Id(17, 0), Id(18, 0), Id(19, 0), Id(20, 0), Id(21, 0), Id(22, 0), Id(23, 0), Id(24, 0), Id(25, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0)], target: (32, 32), queued: true)),
-        (tick: 1900, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(15, 0), Id(16, 0), Id(17, 0), Id(18, 0), Id(19, 0), Id(20, 0), Id(21, 0), Id(22, 0), Id(23, 0), Id(24, 0), Id(25, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0)], target: (35, 32), queued: true)),
-        (tick: 1900, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(15, 0), Id(16, 0), Id(17, 0), Id(18, 0), Id(19, 0), Id(20, 0), Id(21, 0), Id(22, 0), Id(23, 0), Id(24, 0), Id(25, 0), Id(26, 0), Id(27, 0), Id(28, 0), Id(29, 0)], target: (30, 31), queued: true)),
-    ],
+    ticks: 14000,
+    commands: [],
 )

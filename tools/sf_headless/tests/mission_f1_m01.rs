@@ -391,7 +391,7 @@ fn the_base_and_the_camp_are_level_and_the_yard_is_free() {
 
 /// The camp: riflemen and light tanks; and the same of the patrol and of the later groups.
 const CAMP_RIFLES: usize = 14;
-const CAMP_TANKS: usize = 2;
+const CAMP_TANKS: usize = 3;
 const CAMP: usize = CAMP_RIFLES + CAMP_TANKS;
 const PATROL: (u32, u32) = (4, 1);
 const RAID: (u32, u32) = (4, 2);
@@ -1105,127 +1105,26 @@ fn a_careless_player_gets_a_decision() {
     assert!(p.verdict().is_some());
 }
 
-/// For choosing the numbers: some missions by many plans. Fails, so that CI shows its lines.
+/// The whole starting money in riflemen and all of them at the camp at once: the camp falls early, the patrol too,
+/// and what is left of that one group does not beat the group of 10:00. Without that group both of these had won
+/// before 6:00.
 #[test]
-fn tuning() {
-    let text = std::fs::read_to_string(mission_path()).unwrap();
-    let more: [(&str, At); 4] = [
-        ("rifleman", (28, 32)),
-        ("rifleman", (31, 36)),
-        ("rifleman", (33, 34)),
-        ("light_tank", (30, 33)),
-    ];
-    let camp = |add: &[usize], group: (u32, u32)| -> String {
-        let last = "cell: (34, 31), name: Some(\"camp_16\")),\n";
-        assert_eq!(text.matches(last).count(), 1);
-        let mut units = String::new();
-        let mut triggers = String::new();
-        for &i in add {
-            let (role, (x, y)) = more[i];
-            units += &format!("(role: \"{role}\", cell: ({x}, {y}), name: Some(\"more_{i}\")),\n");
-            triggers += &format!(
-                "(name: \"more_{i}_down\", lifetime: Once, events: [Destroyed(object: \"more_{i}\")], \
-                 actions: [AddVariable(variable: \"camp_dead\", amount: 1)]),\n"
-            );
-        }
-        let members = "members: [(\"rifleman\", 4), (\"light_tank\", 2)]";
-        assert_eq!(text.matches(members).count(), 1);
-        text.replace(last, &format!("{last}{units}"))
-            .replace("    triggers: [\n", &format!("    triggers: [\n{triggers}"))
-            .replace("value: 16),", &format!("value: {}),", 16 + add.len()))
-            .replace(
-                members,
-                &format!(
-                    "members: [(\"rifleman\", {}), (\"light_tank\", {})]",
-                    group.0, group.1
-                ),
-            )
-    };
-    let camps: [(&str, String); 6] = [
-        ("14r2t raid 4+2", camp(&[], (4, 2))),
-        ("14r2t raid 3+3", camp(&[], (3, 3))),
-        ("14r2t raid 5+1", camp(&[], (5, 1))),
-        ("14r3t raid 4+2", camp(&[3], (4, 2))),
-        ("17r2t raid 4+2", camp(&[0, 1, 2], (4, 2))),
-        ("17r2t raid 3+3", camp(&[0, 1, 2], (3, 3))),
-    ];
-    let rush = |n: usize| Plan {
-        refinery: false,
-        most: n,
-        first: n,
-        again: 1,
-        patrol_first: false,
-        defend: false,
-    };
-    let hold = |n: usize| Plan {
-        refinery: false,
-        most: n,
-        first: 0,
-        again: 0,
-        patrol_first: false,
-        defend: true,
-    };
-    let plans: [(&str, Plan); 11] = [
-        ("rush 12", rush(12)),
-        ("rush 20", rush(20)),
-        ("rush 27", rush(27)),
-        ("ordinary", ORDINARY),
-        (
-            "ordinary early",
-            Plan {
-                patrol_first: false,
-                ..ORDINARY
-            },
-        ),
-        (
-            "ordinary early 12",
-            Plan {
-                patrol_first: false,
-                first: 12,
-                again: 12,
-                ..ORDINARY
-            },
-        ),
-        (
-            "no refinery",
-            Plan {
-                refinery: false,
-                most: usize::MAX,
-                ..ORDINARY
-            },
-        ),
-        ("careless", CARELESS),
-        ("hold 5", hold(5)),
-        ("hold 8", hold(8)),
-        ("hold 12", hold(12)),
-    ];
-    let lines: Vec<String> = std::thread::scope(|s| {
-        let runs: Vec<_> = camps
-            .iter()
-            .enumerate()
-            .map(|(k, (name, text))| {
-                let plans = &plans;
-                s.spawn(move || {
-                    let mut out = String::new();
-                    for (i, (plan_name, plan)) in plans.iter().enumerate() {
-                        // Holding has nothing to do with the camp.
-                        if i >= 8 && k > 1 {
-                            continue;
-                        }
-                        let mut p = Play::from_text(text);
-                        // Who holds only has to beat both groups.
-                        let bound = if i >= 8 { 17_000 } else { 26_000 };
-                        let c = play(&mut p, *plan, bound);
-                        out += &report(&format!("TUNE {name} / {plan_name}"), &p, &c);
-                        out.push('\n');
-                    }
-                    out
-                })
-            })
-            .collect();
-        runs.into_iter().map(|r| r.join().unwrap()).collect()
-    });
-    panic!("\n{}", lines.concat());
+fn one_early_group_does_not_win() {
+    for size in [20, 27] {
+        let mut p = Play::shipped();
+        let plan = Plan {
+            refinery: false,
+            most: size,
+            first: size,
+            again: 1,
+            patrol_first: false,
+            defend: false,
+        };
+        let c = play(&mut p, plan, BOUND);
+        println!("{}", report(&format!("early {size}"), &p, &c));
+        assert!(c.camp_down.is_some_and(|t| t < PATROL_COMES), "{size}");
+        assert_eq!(p.verdict(), Some(Verdict::Won(P1)), "{size}");
+    }
 }
 
 #[test]
@@ -1409,7 +1308,10 @@ fn the_pinned_games_play_the_shipped_mission() {
 
 /// The pinned game `name` to its end: the world, the last checksum.
 fn run_pinned(name: &str) -> (World, u64) {
-    let s = pinned_scenario(name);
+    run_scenario(name, &pinned_scenario(name))
+}
+
+fn run_scenario(name: &str, s: &Scenario) -> (World, u64) {
     let mut w = s.build_world().unwrap();
     let mut arrivals = s.arrivals();
     let mut last = w.checksum();
@@ -1503,7 +1405,8 @@ fn line(tick: u64, command: &Command) -> String {
     format!("        (tick: {tick}, player: 0, command: {text}),")
 }
 
-/// Plays [`ORDINARY`] on the world of `f1_m01_win` and prints its commands for that file, with the end it comes to.
+/// Plays [`ORDINARY`] on the world of `f1_m01_win` and prints its commands for that file, with the end the file then
+/// comes to and its checksum.
 #[test]
 fn print_the_commands_of_the_pinned_game() {
     let mut world = Box::new(pinned_scenario("f1_m01_idle").build_world().unwrap());
@@ -1517,8 +1420,12 @@ fn print_the_commands_of_the_pinned_game() {
     });
     let c = play(&mut p, ORDINARY, BOUND);
     println!("{}", report("pinned", &p, &c));
-    for (tick, command) in &c.commands {
-        println!("{}", line(*tick, command));
-    }
+    let lines: Vec<String> = c.commands.iter().map(|(t, cmd)| line(*t, cmd)).collect();
+    println!("{}", lines.join("\n"));
+    let path = scenario_path("f1_m01_win.ron");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let head = text.split("    commands: [").next().unwrap();
+    let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
+    run_scenario("with these", &Scenario::load_text(&path, &text).unwrap());
     panic!("shown");
 }

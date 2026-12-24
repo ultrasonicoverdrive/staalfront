@@ -1,14 +1,14 @@
-# Campaign mission F1-M01, version 0 (WP12.8-1)
+# Campaign mission F1-M01, version 1 (WP12.8-1, WP12.8-5)
 
 "Ashes at First Light", the first mission of the Meridian campaign, after `content/missions/F1-M01.md` (that
-document leads). Version 0 is playable from start to win: build a base, take the camp at the junction. **There is
-no patrol yet**: its teams need WP10.3b.
+document leads). Build a base, take the camp at the junction, beat the patrol of 5:00 and the group of 10:00.
 
 * The mission: `assets/missions/f1_m01.ron`. Play it from **Campaign** in the start menu (WP12.8-6,
   [`menus.md`](menus.md) "The campaign") or with `sf_game --match assets/missions/f1_m01.ron`.
 * The map: `assets/maps/f1_m01`, drawn by
   `cargo run -p sf_headless --example gen_campaign_maps -- f1_m01 assets/maps/f1_m01`, props included.
-* Tests: `tools/sf_headless/tests/mission_f1_m01.rs`; the pinned game `assets/scenarios/f1_m01_win.ron`.
+* Tests: `tools/sf_headless/tests/mission_f1_m01.rs`; the pinned games
+  `assets/scenarios/f1_m01_win.ron` and `f1_m01_idle.ron`.
 
 ## The map
 
@@ -34,7 +34,7 @@ do not, tracks crush it. With both gaps shut no vehicle gets in without crushing
 
 **First contact.** A player who follows the road reaches the south-west gap. Beside the road on the way there stand
 the walled farm (west) and a hedge from (27, 40) to (27, 47) (east), the nearest piece two cells from the mouth of
-the gap: within rifle range (4 cells), so a squad can form up beside the road there. The tank stands on (32, 33),
+the gap: within rifle range (4 cells), so a squad can form up beside the road there. The nearest tank stands on (32, 33),
 more than seven cells from the mouth of the gap. **It is cover for the eye only**: a shot is not stopped by a prop
 or a wall and there is no line of sight in the rules (`projectiles.md`), so what protects is the distance. The hedge does stop
 vehicles on wheels.
@@ -50,8 +50,20 @@ canvas always mirrors and is flat.
 
 ## The mission
 
-The player has 3000 credits, a construction centre and five riflemen. The camp has six riflemen and a light tank;
-it is a static opponent (`match.md`): it holds its ground and fires back.
+The player has 3000 credits, a construction centre and five riflemen.
+
+| enemy | what | when |
+|---|---|---|
+| camp | 14 riflemen, 3 light tanks | from the start; a static opponent (`match.md`): holds its ground and fires back |
+| patrol (team `patrol`) | 4 riflemen, 1 light tank | 5:00, from the east edge |
+| later groups (team `raid`) | 4 riflemen, 2 light tanks | 10:00, then every 5:00 unless the last one still lives |
+
+**The patrol** attack-moves down the road to the junction, stands guard there for 90 seconds beside what is left of
+the camp, and then attack-moves on to the player's base. **The later groups** go through the junction to the base
+without a stop. In the base both go round seven cells (`sweep_1` .. `sweep_7`) until they are dead. From one of the
+seven or another a rifle reaches every place a barracks can stand on
+(`the_round_through_the_base_reaches_every_place_for_a_barracks`), so no structure that keeps the player in the game
+is out of their way. Teams and their orders: [`triggers.md`](triggers.md).
 
 | trigger | when | does | document |
 |---|---|---|---|
@@ -60,41 +72,50 @@ it is a static opponent (`match.md`): it holds its ground and fires back.
 | `tutorial` | 3:00 (3600 ticks) and no power plant built | MSG_03 | TR_02 |
 | `base_ready` | both built | `base_built`, MSG_04, reveals the junction, objective B | TR_03 |
 | `early_contact` | a player unit in the junction before the base stands | reveals the junction | TR_04 |
-| `camp_1_down` .. `camp_7_down` | that one falls | counts it | TR_06 |
-| `junction_clear` | base built and seven down, in either order | MSG_07, `evidence_m01_schedule`, win | TR_06 |
+| `patrol_comes` | 5:00 (6000 ticks) | the patrol, MSG_05, MSG_06, reveals the east road | TR_05 |
+| `patrol_falls` | the last of the patrol falls | `patrol_down` | TR_06 |
+| `camp_1_down` .. `camp_17_down` | that one falls | counts it | TR_06 |
+| `junction_clear` | base built, seventeen of the camp, the patrol and the first later group down, in any order | MSG_07, `evidence_m01_schedule`, win | TR_06 |
 | `overrun` | the construction centre falls and no barracks was built | MSG_08 | TR_07, TR_08 |
+| `patrol_marches_on` | the patrol leaves the junction | MSG_09 | TR_09 |
+| `raids_begin`, `raid_comes` | 10:00 (12000 ticks), then every 6000 ticks | a later group, MSG_10 | TR_10 |
+| `raid_falls` | the last of the first later group falls | `raid_down` | TR_06 |
+| `one_more` | camp and patrol are down before 10:00 | MSG_11 | TR_11 |
+
+**Why the win waits for the group of 10:00.** A stronger camp alone does not make the mission longer. A script that
+puts all its money in 20 riflemen and attacks at once took every camp that was tried, up to 20 riflemen and 3 light
+tanks, before 3:00, met the patrol on the road and had won at about 5:30. So the last group the win waits for comes
+later. The groups after it do not hold the win up.
 
 **Lost** when neither a construction centre nor a barracks of the player stands (a goal of the mission, not a
 trigger). There is no other way to lose. The outpost has the victory goal `LastInMatch`: without it the fall of the
 player would defeat him and decide nothing (found by `without_centre_and_barracks_the_mission_is_lost_with_its_message`).
 
-**Known gap: a player can get stuck.** Without money, without a refinery and with all soldiers dead, while the
-construction centre or a barracks still stands, the mission is neither won nor lost: nothing attacks the base in
-version 0. Only selling the base or starting again ends it. The patrol that marches on to the base (package 5) closes
-this.
+**Nobody gets stuck.** A player without money, refinery and soldiers whose base still stands is ended by the patrol,
+and when the patrol was beaten before, by the later groups, which never stop coming
+(`a_player_with_nothing_left_after_the_patrol_is_not_stuck`).
 
-Where version 0 differs from the document:
+Where version 1 differs from the document:
 
-* No patrol, so no `timer_patrol`, TR_05, MSG_05 and MSG_06; the win does not wait for it. The zones `east_road` and
-  `farm_walls` are there for it. MSG_07 speaks of "both groups" already.
-* Objective B reads "Secure the road junction."; "and hold it against the eastern patrol" comes with the patrol.
+* `timer_patrol`, `timer_tutorial` and `patrol_arrived` are not variables: a trigger on the time does their work, and
+  `patrol_down` can only be set once the patrol came.
+* The camp counts as cleared when its seventeen are dead, wherever they fell; the document looks at who stands in the
+  junction.
 * Objectives are messages that start with "Objective: ". There is no list of objectives yet.
 * The speaker is written in front of the text ("MIRA: ..."). The texts are the document's, word for word.
 * The loss is simpler than TR_07 and TR_08: credits and living soldiers are not looked at.
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
   loses the centre after having lost a barracks loses without MSG_08.
-* The camp radio is a hut without a rule.
+* The camp radio is a hut without a rule, and the two barns of the farm are whole.
 * No limit on what can be built. The document allows a power plant, a barracks, a refinery, riflemen and a harvester
-  and locks the rest, the vehicle factory and the advanced defences among them; version 0 offers all that the faction
+  and locks the rest, the vehicle factory and the advanced defences among them; version 1 offers all that the faction
   has (package 8).
 * MSG_04 says "no entrenchments"; there are no sandbags; the tank traps are a road block on the east road.
 
-**The pinned game.** `f1_m01_win` plays the shipped mission on frozen definitions
-(`assets/scenarios/f1_m01_win_defs`): plant, barracks, fifteen riflemen, one attack through the south-west gap. When
-the mission or its props change, copy them to that directory and pin the game again. The other tests play the
-shipped data by state and pin no tick except the 3600 of the reminder.
+**The pinned games.** Two games play the shipped mission on frozen definitions (`assets/scenarios/f1_m01_win_defs`):
+`f1_m01_win`, by the commands of the ordinary player below, and `f1_m01_idle`, without a command. When the mission or
+its props change, copy them to that directory and pin both games again; `print_the_commands_of_the_pinned_game` (an
+ignored test) prints the commands. The other tests play the shipped data by state and pin no tick but the times of the
+triggers.
 
-**How long it takes.** The scripted win ends at tick 2929, about 2.5 minutes of play, and the player loses 4 units
-on the way (counted as entities that leave the player's snapshot; pinned by `the_script_wins_in_the_pinned_tick`).
-That is far under the 10 to 15 minutes of the document: the patrol at 5:00 and a stronger camp (package 5) are what
-bring it there. Doing nothing for twelve minutes decides nothing (`doing_nothing_for_twelve_minutes_leaves_the_mission_open`).
+@@TIMES@@
