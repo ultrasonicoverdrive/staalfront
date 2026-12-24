@@ -408,6 +408,7 @@ impl Canvas {
         seed: u32,
     ) {
         let mut off = 0i64;
+        let mut before = across;
         for t in from..=to {
             let room = i64::from((t - from).min(to - t).saturating_sub(ease));
             let want = wander(seed, t, 11, amp).clamp(-room, room);
@@ -421,6 +422,11 @@ impl Canvas {
                 Rect::new(c, t, c + width - 1, t)
             };
             self.road(r);
+            if width == 1 && c != before {
+                let (x, y) = if along_x { (t, before) } else { (before, t) };
+                self.road(Rect::new(x, y, x, y));
+            }
+            before = c;
         }
     }
 

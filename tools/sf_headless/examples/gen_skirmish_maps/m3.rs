@@ -67,7 +67,7 @@ const START: Rect = Rect::new(
 const ORE_ROUGH: i64 = 30;
 const MIDDLE_ROUGH: i64 = 60;
 
-/// The middles of the rocks (in doubled cells) and their size.
+/// The size of each rock in cells; its middle is that of its rectangle in `ROCKS`.
 const ROCK_CELLS: usize = 16;
 
 pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
