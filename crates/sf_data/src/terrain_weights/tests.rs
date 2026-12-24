@@ -26,6 +26,7 @@ fn rules_slope_only(from_permille: u32, to_permille: u32, max: u8) -> TerrainWei
         },
         bands: Vec::new(),
         patches: Vec::new(),
+        fields: FieldRule::default(),
     }
 }
 
@@ -101,40 +102,85 @@ fn the_shipped_rules_are_these_numbers() {
             max: 255,
         }
     );
-    assert_eq!(rules.patches.len(), 3);
+    let patch = |layer, period_m, (from_permille, to_permille, max), salt| PatchRule {
+        layer,
+        period_m,
+        from_permille,
+        to_permille,
+        max,
+        salt,
+        warp_m: 9,
+        octaves: 3,
+    };
     assert_eq!(
-        rules.patches[0],
-        PatchRule {
-            layer: Layer::GrassDry,
-            period_m: 28,
-            from_permille: 620,
-            to_permille: 740,
-            max: 210,
-            salt: 1,
-        }
+        rules.patches,
+        [
+            patch(Layer::GrassDry, 28, (590, 770, 220), 1),
+            // The same noise as the earth of 19 m: a ring of dry grass round it.
+            patch(Layer::GrassDry, 19, (560, 705, 225), 2),
+            patch(Layer::EarthCracked, 19, (660, 815, 235), 2),
+            // The same noise as the mud: a ring of earth round it.
+            patch(Layer::EarthCracked, 23, (710, 810, 200), 3),
+            patch(Layer::Mud, 23, (760, 890, 200), 3),
+        ]
     );
     assert_eq!(
-        rules.patches[1],
-        PatchRule {
-            layer: Layer::EarthCracked,
-            period_m: 17,
-            from_permille: 720,
-            to_permille: 800,
-            max: 170,
-            salt: 2,
+        rules.fields,
+        FieldRule {
+            period_m: 80,
+            shift_permille: 170,
+            salt: 4,
         }
     );
-    assert_eq!(
-        rules.patches[2],
-        PatchRule {
-            layer: Layer::Mud,
-            period_m: 23,
-            from_permille: 780,
-            to_permille: 860,
-            max: 120,
-            salt: 3,
-        }
-    );
+}
+
+/// WP11.18c1: a file without the new keys has none of the new shapes, and the limits of the new keys.
+#[test]
+fn the_new_keys_are_off_when_left_out_and_checked_when_given() {
+    let parse = |patches: &str, rest: &str| {
+        TerrainWeights::parse(&format!(
+            "(seed: 1, slope: (from_permille: 450, to_permille: 700, max: 255), bands: [], patches: [{patches}]{rest})"
+        ))
+    };
+    let patch = |layer: &str, salt: u32, more: &str| {
+        format!(
+            "(layer: {layer}, period_m: 16, from_permille: 500, to_permille: 600, max: 100, salt: {salt}{more}),"
+        )
+    };
+    let plain = parse(&patch("Mud", 7, ""), "").unwrap();
+    assert_eq!((plain.patches[0].warp_m, plain.patches[0].octaves), (0, 2));
+    assert_eq!(plain.fields, FieldRule::default());
+    assert_eq!(plain.fields.shift_permille, 0);
+
+    // Two layers may ring each other on one noise.
+    let ring = patch("Mud", 7, "") + &patch("GrassDry", 7, "");
+    assert!(parse(&ring, "").is_ok());
+
+    let mud = |more: &str| patch("Mud", 7, more);
+    assert!(parse(&mud(", warp_m: 32, octaves: 3"), "").is_ok());
+    for (patches, rest, word) in [
+        (mud(", warp_m: 33"), "", "warp_m"),
+        (mud(", octaves: 1"), "", "octaves"),
+        (mud(", octaves: 4"), "", "octaves"),
+        (
+            mud(""),
+            ", fields: (period_m: 80, shift_permille: 501, salt: 4)",
+            "shift_permille",
+        ),
+        (
+            mud(""),
+            ", fields: (period_m: 3, shift_permille: 10, salt: 4)",
+            "period_m",
+        ),
+        (
+            mud(""),
+            ", fields: (period_m: 80, shift_permille: 10, salt: 7)",
+            "fields.salt",
+        ),
+    ] {
+        let err = parse(&patches, rest).unwrap_err();
+        assert!(err.contains(word), "{word}: got {err}");
+    }
 }
 
 #[test]
@@ -182,7 +228,7 @@ fn the_loader_refuses_broken_rules() {
     assert!(err.contains("GrassGreen"), "got: {err}");
 
     let err = TerrainWeights::parse(
-        "(seed: 1, slope: (from_permille: 450, to_permille: 700, max: 255), bands: [], patches: [(layer: Mud, period_m: 16, from_permille: 500, to_permille: 600, max: 100, salt: 7), (layer: GrassDry, period_m: 16, from_permille: 500, to_permille: 600, max: 100, salt: 7)])",
+        "(seed: 1, slope: (from_permille: 450, to_permille: 700, max: 255), bands: [], patches: [(layer: Mud, period_m: 16, from_permille: 500, to_permille: 600, max: 100, salt: 7), (layer: Mud, period_m: 18, from_permille: 500, to_permille: 600, max: 100, salt: 7)])",
     )
     .unwrap_err();
     assert!(err.contains("salt"), "got: {err}");
@@ -306,6 +352,7 @@ fn a_band_is_full_on_its_cell_and_falls_to_nothing_at_its_reach() {
             max: 200,
         }],
         patches: Vec::new(),
+        fields: FieldRule::default(),
     };
     let mask = generate(&map, types, &rules);
     // Inside road cell (2, 1): texel (9, 5)
@@ -338,6 +385,7 @@ fn a_band_is_round_at_a_corner() {
             max: 200,
         }],
         patches: Vec::new(),
+        fields: FieldRule::default(),
     };
     let mask = generate(&map, types, &rules);
     // Texel (9, 6) is east of cell (1, 1); texel (9, 9) is east AND south of corner (8, 8).
@@ -429,7 +477,10 @@ fn a_patch_is_smooth() {
             to_permille: 740,
             max: 210,
             salt: 1,
+            warp_m: 0,
+            octaves: 2,
         }],
+        fields: FieldRule::default(),
     };
     let mask = generate(&map, types, &rules);
     for z in 0..mask.height() {
@@ -445,6 +496,102 @@ fn a_patch_is_smooth() {
             }
         }
     }
+}
+
+/// How much longer the outline of the patches is than that of a disc of the same area, over all patches of some size on
+/// a flat map: `perimeter^2 / area` against that of a disc drawn in the same square texels (its outline is `8 r`).
+fn raggedness(patch: PatchRule) -> f64 {
+    const SIDE: u32 = 1024;
+    let rules = TerrainWeights {
+        patches: vec![patch],
+        ..rules_slope_only(450, 700, 0)
+    };
+    let mask = generate(
+        &flat_map(SIDE, SIDE, 0.0),
+        &TerrainTypes::embedded(),
+        &rules,
+    );
+    let on = |x: u32, z: u32| 255 - mask.green(x, z) >= patch.max / 2;
+    let mut seen = vec![false; (SIDE * SIDE) as usize];
+    let (mut sum, mut area_sum) = (0.0, 0.0);
+    for start in 0..SIDE * SIDE {
+        let mut stack = vec![(start % SIDE, start / SIDE)];
+        let (mut area, mut outline, mut whole) = (0u32, 0u32, true);
+        while let Some((x, z)) = stack.pop() {
+            let i = (z * SIDE + x) as usize;
+            if seen[i] || !on(x, z) {
+                continue;
+            }
+            seen[i] = true;
+            area += 1;
+            if x == 0 || z == 0 || x + 1 == SIDE || z + 1 == SIDE {
+                whole = false;
+                continue;
+            }
+            for n in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                if on(n.0, n.1) {
+                    stack.push(n);
+                } else {
+                    outline += 1;
+                }
+            }
+        }
+        if whole && area >= 60 {
+            let disc = 64.0 / std::f64::consts::PI;
+            // By area: the mean of outline^2 / area over the patches, each counted for its size.
+            sum += f64::from(outline).powi(2) / disc;
+            area_sum += f64::from(area);
+        }
+    }
+    assert!(area_sum > 500.0, "too few patches to measure: {area_sum}");
+    sum / area_sum
+}
+
+/// WP11.18c1: no patch is a round blob: the outline is ragged for each shipped patch rule, and rounder without the warp.
+/// The small mud patches in the middle of the earth are the roundest (2.26 times a disc), the others 3.2 to 6.0.
+#[test]
+fn a_patch_is_not_round() {
+    for patch in TerrainWeights::embedded().patches {
+        let ragged = raggedness(patch);
+        let round = raggedness(PatchRule { warp_m: 0, ..patch });
+        println!(
+            "{:?} {} m: {ragged:.2} times a disc, without the warp {round:.2}",
+            patch.layer, patch.period_m
+        );
+        assert!(ragged >= 2.2, "{patch:?}: {ragged:.2} times a disc");
+        assert!(
+            ragged >= 1.3 * round,
+            "{patch:?}: without the warp {round:.2}"
+        );
+    }
+}
+
+/// WP11.18c1: `fields` makes calm and broken country: the share of bare and dry ground differs more from one stretch of
+/// 64 m to the next than without it.
+#[test]
+fn the_fields_make_calm_and_broken_country() {
+    let spread = |rules: &TerrainWeights| {
+        let mask = generate(&flat_map(512, 512, 0.0), &TerrainTypes::embedded(), rules);
+        let mut shares: Vec<u32> = (0..64)
+            .map(|w| {
+                let sum: u32 = (0..64 * 64)
+                    .map(|i| {
+                        let (x, z) = ((w % 8) * 64 + i % 64, (w / 8) * 64 + i / 64);
+                        255 - u32::from(mask.green(x, z))
+                    })
+                    .sum();
+                sum * 100 / (64 * 64 * 255)
+            })
+            .collect();
+        shares.sort_unstable();
+        (shares[6], shares[57])
+    };
+    let shipped = TerrainWeights::embedded();
+    let mut flat = shipped.clone();
+    flat.fields.shift_permille = 0;
+    let (with, without) = (spread(&shipped), spread(&flat));
+    println!("percent not green, 10th and 90th of 64 stretches: {with:?}, without {without:?}");
+    assert!(with.1 - with.0 > without.1 - without.0 + 10);
 }
 
 #[test]

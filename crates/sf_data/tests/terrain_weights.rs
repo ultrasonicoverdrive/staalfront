@@ -32,14 +32,16 @@ fn check_mask(label: &str, map: &Map, expected_fnv: u64, expected_shares: [u32; 
 
 // The masks were re-pinned in WP11.11j4a: the ore band of `terrain_weights.ron` went from 180 to 255, so that the ground
 // under and beside an ore field is wholly cracked earth. Every map here has ore; its earth share rose, the rest is the same rule.
+// Re-pinned in WP11.18c1 (broken ground): bent patches in three octaves, rings and fields. `rules_without_the_new_keys_give_the_old_masks`
+// holds the masks of before.
 #[test]
 fn the_generated_64_cell_mask_is_pinned() {
     let map = generate_cells(64, 64, 1);
     check_mask(
         "gen64_seed1",
         &map,
-        0x36e1430c0aac1b7b,
-        [733, 102, 64, 68, 31],
+        0xa9edfaa2164f2844,
+        [534, 229, 128, 75, 31],
     );
 }
 
@@ -49,27 +51,71 @@ fn another_seed_mask_is_pinned_too() {
     check_mask(
         "gen64_seed7",
         &map,
-        0xe9d3675925c5ab68,
-        [731, 102, 67, 66, 31],
+        0x782bd921a75d5a97,
+        [533, 231, 130, 73, 31],
     );
 }
 
 #[test]
 fn the_test64_mask_is_pinned() {
     let map = Map::load(&map_path("test64")).expect("load test64");
-    check_mask("test64", &map, 0x12f5d85e7b169ea0, [423, 65, 242, 152, 116]);
+    check_mask(
+        "test64",
+        &map,
+        0x45c7f832205b8951,
+        [316, 122, 278, 166, 116],
+    );
 }
 
 #[test]
 fn the_m1_mask_is_pinned() {
     let map = Map::load(&map_path("m1")).expect("load m1");
-    check_mask("m1", &map, 0x21e9b14a84aebbb4, [781, 126, 54, 37, 0]);
+    check_mask("m1", &map, 0x551ca5ee127e702f, [624, 228, 104, 41, 0]);
 }
 
 #[test]
 fn the_m2_mask_is_pinned() {
     let map = Map::load(&map_path("m2")).expect("load m2");
-    check_mask("m2", &map, 0x9a4642520fa4856c, [738, 123, 55, 82, 0]);
+    check_mask("m2", &map, 0x35de28a5570c435a, [590, 219, 102, 86, 0]);
+}
+
+/// The rules as they were before WP11.18c1, without one of its keys.
+const EVEN_GROUND: &str = r#"(
+  seed: 20261220,
+  slope: (from_permille: 450, to_permille: 700, max: 255),
+  bands: [
+      (near: ["road"],  layer: EarthCracked, reach_dm: 30, max: 200),
+      (near: ["road"],  layer: GrassDry,     reach_dm: 80, max: 150),
+      (near: ["water"], layer: Mud,          reach_dm: 60, max: 230),
+      (near: ["ore"],   layer: EarthCracked, reach_dm: 50, max: 255),
+  ],
+  patches: [
+      (layer: GrassDry,     period_m: 28, from_permille: 620, to_permille: 740, max: 210, salt: 1),
+      (layer: EarthCracked, period_m: 17, from_permille: 720, to_permille: 800, max: 170, salt: 2),
+      (layer: Mud,          period_m: 23, from_permille: 780, to_permille: 860, max: 120, salt: 3),
+  ],
+)"#;
+
+/// WP11.18c1: rules without the new keys (no warp, two octaves, no fields) give the masks of before bit for bit, so
+/// only the numbers of `terrain_weights.ron` moved the five pins above.
+#[test]
+fn rules_without_the_new_keys_give_the_old_masks() {
+    let types = TerrainTypes::embedded();
+    let rules = TerrainWeights::parse(EVEN_GROUND).expect("the old rules still load");
+    let load = |name: &str| Map::load(&map_path(name)).expect("load map");
+    for (label, map, fnv) in [
+        (
+            "gen64_seed1",
+            generate_cells(64, 64, 1),
+            0x36e1430c0aac1b7b_u64,
+        ),
+        ("gen64_seed7", generate_cells(64, 64, 7), 0xe9d3675925c5ab68),
+        ("test64", load("test64"), 0x12f5d85e7b169ea0),
+        ("m1", load("m1"), 0x21e9b14a84aebbb4),
+        ("m2", load("m2"), 0x9a4642520fa4856c),
+    ] {
+        assert_eq!(generate(&map, &types, &rules).fnv(), fnv, "{label}");
+    }
 }
 
 #[test]
@@ -80,7 +126,8 @@ fn the_shipped_maps_keep_green_in_the_lead() {
         let map = Map::load(&map_path(name)).expect("load map");
         let shares = generate(&map, &types, &rules).shares();
         println!("{name} shares: {shares:?}");
-        assert!(shares[0] >= 600, "{name}: green share {} < 600", shares[0]);
+        // 600 until WP11.18c1 broke the ground: m2 has 590, more than all the rest together.
+        assert!(shares[0] >= 550, "{name}: green share {} < 550", shares[0]);
         assert!(
             (60..=250).contains(&shares[1]),
             "{name}: dry share {} outside 60..=250",

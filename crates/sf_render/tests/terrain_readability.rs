@@ -87,7 +87,8 @@ impl<V> Memo<V> {
 }
 
 /// A key that tells two values apart when any bit of any field differs: `Debug` prints every field, and a float as the
-/// shortest text that reads back as the same float.
+/// shortest text that reads back as the same float. So a type in a key must derive `Debug`, and an input that is not a
+/// field of these types must be added to the key by hand.
 fn bits(v: &impl std::fmt::Debug) -> String {
     format!("{v:?}")
 }
@@ -1451,16 +1452,20 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
     // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
     // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65), `low_dusk` 17 -> 20 (11.40). No line of a ground the game draws by default moved.
+    // Re-pinned in WP11.18c1, only on the empty ore field: redder dust (`dust_tint` (1.19, 0.92, 0.84) to (1.24, 0.90, 0.70))
+    // takes it from the drab men: 60 body cases and 1 close share to 37 and none (neutral 12 -> 6, day 9 -> 8, overcast 5 -> 4,
+    // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 4). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
+    // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
         // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
-        ("neutral", "body mean on ore0_tile", 12),
+        ("neutral", "body mean on ore0_tile", 6),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 8),
         ("day", "body mean on grass_photo", 9),
         // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
-        ("day", "body mean on ore0_tile", 9),
+        ("day", "body mean on ore0_tile", 8),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1483,7 +1488,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
-        ("overcast", "body mean on ore0_tile", 5),
+        ("overcast", "body mean on ore0_tile", 4),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
@@ -1499,11 +1504,10 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("clear_day", "body mean on grass_photo", 8),
         // All Meridian infantry in the shade on empty ore ground: rifleman 6 (worst dE 8.90), engineer 6, rocket trooper 5,
         // sniper 4, scout 2. `day` has 9: rifleman 6 (9.02), rocket trooper 2, engineer 1.
-        ("clear_day", "body mean on ore0_tile", 23),
+        ("clear_day", "body mean on ore0_tile", 15),
         ("clear_day", "body mean on water", 13),
         ("clear_day", "close share on grass", 1),
         ("clear_day", "close share on grass_photo", 1),
-        ("clear_day", "close share on ore0_tile", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
@@ -1517,7 +1521,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
         ("low_dusk", "body mean on bridge_photo", 20),
-        ("low_dusk", "body mean on ore0_tile", 2),
         ("low_dusk", "body mean on water", 1),
         ("low_dusk", "close share on grass", 1),
         ("low_dusk", "close share on grass_photo", 1),
@@ -1525,7 +1528,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // Under the muted grass the engineer comes just below the limit in the shade (11.90); in the sun every body keeps 14.0.
         ("grey_day", "body mean on grass", 1),
         ("grey_day", "body mean on grass_photo", 1),
-        ("grey_day", "body mean on ore0_tile", 9),
+        ("grey_day", "body mean on ore0_tile", 4),
     ];
     let look = LightLook::embedded();
     let mut found = Vec::new();
@@ -3336,12 +3339,18 @@ fn field_ends() -> [(&'static str, [f64; 3]); 3] {
     ]
 }
 
-/// Print only (WP11.11j1b): the smallest body dE of every unit on each splat layer's `far_mean`, lit by the default
-/// light and by every shipped light with its grade (the body mean is graded as one colour, which differs from the
-/// mean of the graded faces by under a level; the report is not a limit). Run with `--ignored --nocapture`.
-#[test]
-#[ignore = "report, prints only"]
-fn splat_layer_margins_report() {
+/// The smallest body dE of every unit on one splat layer's `far_mean`, at one end of the fields.
+struct LayerMargin {
+    light: String,
+    layer: String,
+    end: &'static str,
+    de: f64,
+    who: String,
+}
+
+/// [`LayerMargin`]s under the default light and under every shipped light with its grade (the body mean is graded as one
+/// colour, which differs from the mean of the graded faces by under a level).
+fn layer_margins() -> Vec<LayerMargin> {
     use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
     let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
     let splat = SplatManifest::from_ron(&text).unwrap();
@@ -3350,50 +3359,83 @@ fn splat_layer_margins_report() {
     for (name, light, grade) in shipped_pairs() {
         cases.push((name, light, Some(grade)));
     }
-    let models: Vec<(String, &LoadedModel)> =
-        units().into_iter().map(|f| (f.clone(), load(&f))).collect();
+    let mut out = Vec::new();
     for (name, light, grade) in &cases {
-        let mut worst: Vec<(f64, String)> = Vec::new();
-        for (layer, (end, field)) in splat
-            .layers
-            .iter()
-            .flat_map(|l| field_ends().into_iter().map(move |f| (l, f)))
-        {
-            let mut far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
-            for (c, f) in far.iter_mut().zip(field) {
-                *c *= f;
-            }
-            let ground = shown(light, far, [0.0, 1.0, 0.0]);
-            let mut min = (f64::MAX, String::new());
-            for (file, model) in &models {
-                for level in 0..model.levels.len() {
-                    for (at, pitch) in pitches().into_iter().enumerate() {
-                        let mut mean = mean_of(&body(light, model, level, pitch));
-                        let mut g = ground;
-                        if let Some(look) = grade {
-                            let mut cache = ColourMap::default();
-                            mean = graded(look, &mut cache, mean);
-                            g = graded(look, &mut cache, ground);
-                        }
-                        let d = de(mean, g);
-                        if d < min.0 {
-                            min = (d, format!("{file} L{level} p{at}"));
-                        }
-                    }
+        let mut cache = ColourMap::default();
+        let mut seen = |c: [f64; 3]| match grade {
+            Some(look) => graded(look, &mut cache, c),
+            None => c,
+        };
+        let mut bodies = Vec::new();
+        for file in units() {
+            let model = load(&file);
+            for level in 0..model.levels.len() {
+                for (at, pitch) in pitches().into_iter().enumerate() {
+                    let mean = seen(mean_of(&body(light, model, level, pitch)));
+                    bodies.push((mean, format!("{file} L{level} p{at}")));
                 }
             }
-            worst.push((
-                min.0,
-                format!("{} {end} {:.2} ({})", layer.name, min.0, min.1),
-            ));
         }
+        for layer in &splat.layers {
+            for (end, field) in field_ends() {
+                let mut far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+                for (c, f) in far.iter_mut().zip(field) {
+                    *c *= f;
+                }
+                let ground = seen(shown(light, far, [0.0, 1.0, 0.0]));
+                let (de, who) = bodies
+                    .iter()
+                    .map(|(mean, who)| (de(*mean, ground), who))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .expect("units");
+                out.push(LayerMargin {
+                    light: name.clone(),
+                    layer: layer.name.clone(),
+                    end,
+                    de,
+                    who: who.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Print only (WP11.11j1b): every number of [`layer_margins`]. Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "report, prints only"]
+fn splat_layer_margins_report() {
+    for m in layer_margins() {
         println!(
-            "light {name:9}: {}",
-            worst
-                .iter()
-                .map(|w| w.1.as_str())
-                .collect::<Vec<_>>()
-                .join("; ")
+            "{:9} {:13} {:5} {:6.2} ({})",
+            m.light, m.layer, m.end, m.de, m.who
         );
     }
+}
+
+/// WP11.18c1: the slow fields take no unit under the body limit of 12, in any shipped light: green grass at both ends,
+/// every other ground at the warm one (the shader gives only green grass the cool one). Mud has no body limit, with or
+/// without the fields (its share of the maps is small, `sf_data` pins it), but the warm end is never nearer than mud is.
+#[test]
+fn the_ends_of_the_fields_keep_the_body_limit() {
+    let margins = layer_margins();
+    let mut worst = (f64::MAX, String::new());
+    for m in &margins {
+        let what = format!("{} {} {}: {:.2} ({})", m.light, m.layer, m.end, m.de, m.who);
+        if m.layer == "mud" {
+            let plain = margins
+                .iter()
+                .find(|p| (&p.light, &p.layer, p.end) == (&m.light, &m.layer, "plain"))
+                .unwrap();
+            assert!(m.end == "cool" || m.de >= plain.de, "{what}");
+            continue;
+        }
+        if m.end == "warm" || (m.end == "cool" && m.layer == "grass_green") {
+            assert!(m.de >= MIN_MEAN_DE, "{what}");
+            if m.de < worst.0 {
+                worst = (m.de, what);
+            }
+        }
+    }
+    println!("worst: {}", worst.1);
 }
