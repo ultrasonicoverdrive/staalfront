@@ -33,6 +33,12 @@ impl PictureArray {
         Ok(())
     }
 
+    /// No layers: the renderer lets go of the texture that held them.
+    pub fn clear(&mut self) {
+        self.layers.clear();
+        self.revision += 1;
+    }
+
     /// Width and height of every layer, pixels.
     pub fn size(&self) -> (u32, u32) {
         self.size
@@ -123,6 +129,8 @@ mod tests {
         assert_eq!((a.len(), a.revision()), (2, 1));
         assert_eq!(a.layer(1), Some(&[2u8; 8][..]));
         assert_eq!(a.layer(2), None);
+        a.clear();
+        assert!(a.is_empty() && a.revision() == 2);
     }
 
     #[test]
