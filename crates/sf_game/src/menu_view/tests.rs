@@ -1176,7 +1176,13 @@ fn the_columns_of_the_map_list_leave_no_empty_middle() {
         {
             let w = ui.measure(&info.text).0;
             assert!(w <= at.w, "{}: cut short", info.text);
-            assert!(button.x - (at.x + w) <= 60.0, "{}", info.text);
+            assert!(
+                button.x - (at.x + w) <= 60.0,
+                "{}: a gap of {} (text {w}, its half {})",
+                info.text,
+                button.x - (at.x + w),
+                at.w
+            );
             rows += 1;
         }
     }

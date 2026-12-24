@@ -409,7 +409,7 @@ mod tests {
         assert_eq!((m.block.radius_px, m.centre.cut_px, m.foot_px), (6, 16, 2));
         assert_eq!((m.block.shadow_blur_px, m.block.shadow_down_px), (13, 5));
         assert_eq!(m.block.shadow, Color(0, 0, 0, 165));
-        assert_eq!(m.block.line, Color(10, 9, 8, 255));
+        assert_eq!(m.block.line, Color(9, 11, 13, 255));
         assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 4));
         assert_eq!(m.ink.bone, Color(228, 233, 236, 255));
         assert_eq!(m.ink.gold, Color(246, 206, 132, 255));
@@ -418,8 +418,8 @@ mod tests {
         assert_eq!(
             (s.veil, s.hand, s.held, s.hand_px),
             (
-                Color(10, 11, 8, 122),
-                Color(255, 226, 170, 92),
+                Color(10, 12, 14, 122),
+                Color(206, 228, 244, 80),
                 Color(248, 171, 134, 70),
                 14
             )
@@ -438,7 +438,7 @@ mod tests {
         let sides = |meridian, veyran| Sides {
             meridian,
             veyran,
-            neutral: Color(150, 160, 168, 255),
+            neutral: Color(153, 159, 165, 255),
         };
         assert_eq!(
             m.sides,

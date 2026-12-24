@@ -843,6 +843,9 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
         for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
             for tab in Tab::ALL {
                 let mut model = f.model(&sit, tab);
+                // The credits are figures in text now, and stand on their own mount above the deck: not
+                // a text of the column.
+                model.credits = None;
                 if let Some(item) = model.items.get_mut(0) {
                     item.repeating = true;
                     item.count = 3;

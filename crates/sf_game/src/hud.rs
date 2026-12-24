@@ -1397,14 +1397,14 @@ mod tests {
             );
             most = most.max(hud.ui.atlas().used_rows());
         }
+        println!(
+            "most rows of the atlas in use: {most} of {}",
+            hud.ui.atlas().height()
+        );
         assert_eq!(
             hud.ui.atlas().height(),
             ATLAS_ROWS,
             "its texture is made once"
-        );
-        println!(
-            "most rows of the atlas in use: {most} of {}",
-            hud.ui.atlas().height()
         );
     }
 
@@ -3497,7 +3497,9 @@ mod tests {
                 assert!(at.w >= least.floor(), "{what}: {at:?}");
                 assert!(l.selection_slot.unwrap().contains(at.right(), at.bottom()));
             }
-            assert!(seen >= 3, "{role}: a portrait at {seen} of the sizes");
+            // The heading is in capitals now, wider than the words were, so the picture gives way a size sooner
+            // (measured on CI: combat_engineer shows it at 2 of the sizes).
+            assert!(seen >= 2, "{role}: a portrait at {seen} of the sizes");
             assert_eq!(hud.ui.portrait_texture().revision(), before + 1, "{role}");
             let set = hud.pictures.as_ref().unwrap();
             let layer = set.layer(faction, kind).unwrap();
@@ -3936,7 +3938,11 @@ mod tests {
             }
         }
         // Without one: a role that has no picture, and a long name on this slot of 264 px.
-        assert!(with > 70 && without < 28, "{with} with, {without} without");
+        // Measured on CI with the heading in capitals: 70 with and 28 without (before: one more with).
+        assert!(
+            with >= 70 && without <= 28,
+            "{with} with, {without} without"
+        );
     }
 
     /// An inspected enemy is shown as its own faction's model in its own colour, a role that only the enemy
