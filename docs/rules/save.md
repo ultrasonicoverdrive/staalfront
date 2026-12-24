@@ -43,7 +43,7 @@ Header:
 | Bytes | Field |
 |---|---|
 | 4 | magic `SFSV` |
-| 4 | `format_version`, `u32`, now **8** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`; 6 was WP13.1c-3b to WP10.2b, without `T`; 7 was WP10.2c to WP11.14c, without `p`) |
+| 4 | `format_version`, `u32`, now **9** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`; 6 was WP13.1c-3b to WP10.2b, without `T`; 7 was WP10.2c to WP11.14c, without `p`; 8 was WP11.14d to WP12.8-2, without the teams in `T`) |
 | 8 | `rules_digest`, `u64` (`World::rules_digest`) |
 | 8 | `tick`, `u64`: the number of the next tick to run |
 | 4 | the number of sections, `u32`, now 17 |
@@ -119,7 +119,9 @@ which rule sets the fresh world has, so the reader knows):
 * `T` triggers (WP10.2c), empty in a world without trigger rules: the variables (count, each `i32`),
   the bound named objects (count, each 0 for unbound or 1 and the id: index `u32`, generation `u32`),
   the triggers (count, each `done` and `pending` flags, `levels` `u16`, `since` `u64`, `fired` `u32`)
-  and the `evaluated` flag. See *WP10.2c: triggers* below.
+  and the `evaluated` flag; then (WP12.8-4, format 9), only when the rules have teams, per team in the order of the rules, without
+  a count: `spawned` (flag), `waiting` (flag + zone `u16`), the members (count + ids), `step` `u16`, `begun` (flag), `since` `u64`,
+  `place` (flag + zone `u16`) and `came` (flag + tick). See *WP10.2c: triggers* and *WP12.8-4: teams* below.
 * `p` props (WP11.14d, format 8), empty in a world without props, **the last section**: the number of props, then per prop, in the
   order of the props file, its hit points `u32`, its fall direction `u8` (255 standing, else `0..16`) and the tick it fell `u64`
   (0 while it stands). 13 bytes a prop. See *WP11.14d: props* below.
@@ -167,7 +169,8 @@ writes nothing for them, no flag byte, so its digest is byte for byte the one of
 the goals of WP10.1b; it lets WP13.3b-2 migrate a v6 save by inserting the empty section `T` only) and (WP11.14d) the props: **only when
 the world has them**, the bytes `props` and the digest of the props rules (`PropRules::digest`: every kind with its crush rule, the infantry
 classes, every placement in order); a world without props writes nothing for them, so its digest is the one of format 7 and the migration
-7 -> 8 appends the empty section `p` only. The building table enters by its
+7 -> 8 appends the empty section `p` only. The teams are part of the digest of the trigger rules, only when there are any, so the step 8 -> 9
+leaves the digest alone. The building table enters by its
 two digests as since WP13.1a; `digest_of` now destructures `BuildingStats` without `..` (the same
 bytes, no pin moves). Until WP13.1c-2 the ore entered by its fingerprint (the current amounts, so
 only an ore at its start could restore) and harvest, production and power only by their presence;
@@ -277,14 +280,10 @@ its kind, so the kind alone does not say which.
 
 ## Not saved yet: the gates
 
-**One** (WP12.8-2): a world whose trigger rules have teams is refused with `Unsupported("teams")` until section `T`
-holds their state. Every other world saves, vision included (WP13.1c-3b). The gate `triggers` of WP10.2a (a
+**None.** Every world saves, vision included (WP13.1c-3b). The gate `teams` of WP12.8-2 (a world whose trigger rules have
+teams refused with `Unsupported("teams")`) is gone since WP12.8-4 (section `T`), the gate `triggers` of WP10.2a (a
 world with trigger rules) is gone too (WP10.2c, section `T`), and so is the gate `props` of WP11.14b (a world with props refused
-with `Unsupported("props")`; WP11.14d, section `p`). The table of gates:
-
-| Section | `save` refuses when |
-|---|---|
-| `teams` | the trigger rules have a team, spawned or not (`a_world_with_teams_refuses_to_save`) |
+with `Unsupported("props")`; WP11.14d, section `p`).
 
 The gate `vision` (a world with vision rules at all) is gone (WP13.1c-3b, section `V`).
 The gates `repair` (a structure repairing or being sold) and `outcome` (a world with match rules)
@@ -979,8 +978,8 @@ load again ("Migration").
 
 `sf_sim::save::migrate(bytes) -> Result<Cow<[u8]>, SaveError>` (`crates/sf_sim/src/save/migrate.rs`) turns the
 world save of an older format into the bytes of `FORMAT_VERSION`; `OLDEST_FORMAT` (6) is the oldest it reads.
-Pure byte work with `ByteReader`/`ByteWriter`: no I/O, no clock, no float, never a panic. A format-8 world passes
-through borrowed. `World::restore` still reads format 8 only, so there is one strict path; the host calls
+Pure byte work with `ByteReader`/`ByteWriter`: no I/O, no clock, no float, never a panic. A format-9 world passes
+through borrowed. `World::restore` still reads format 9 only, so there is one strict path; the host calls
 `migrate` first.
 
 **Policy.** One step per format version, `v(n) -> v(n+1)`, chained, and only where the step is format-only: the
@@ -991,48 +990,49 @@ section.** A changed rule or asset is never migrated (other digest: `Rules`, "ru
 
 **When a later PR moves `ai_raid` with cause.** The committed v6 file is frozen: it records the sim of its
 commit. If a later PR deliberately changes `ai_raid`'s behaviour (a measured cause, its `.expected` re-pinned),
-`the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` and `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8`
+`the_migrated_older_worlds_are_the_v9_world_of_the_same_tick` and `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v9`
 fail, because today's tick 970 is another state. That PR does not edit or regenerate the v6 bytes. It changes
 those two tests to compare the migrated world with the step's own definition (the v6 `W` with version 7,
 count 16 and an empty `T` appended), keeps the load of the v6 file (refused with `Rules` if the digest moved,
 which is then the honest answer for old saves), and keeps the byte-equality to a fresh `World::save` on a v6
-save derived from a fresh run of the same commands and tick, as `a_v6_save_becomes_the_v7_save_of_the_same_world`
+save derived from a fresh run of the same commands and tick, as `a_v6_save_goes_through_three_steps_to_the_v9_save_of_the_same_world`
 (sf_sim) and `a_world_format_6_file_loads_from_the_list_and_with_f9` (sf_game) already do. The fuzz and layout
 tests keep using the committed bytes. The same holds for test (b)'s `.expected` resume assert
-(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
+(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v9`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
 still loads and cannot reach the new pin, so that PR replaces the resume-to-the-pin assert by the byte-equality to a fresh derived v6 save
 (and keeps the load); it does not re-pin the v6 file.
 
 | Step | What | Proof |
 |---|---|---|
-| 7 -> 8 (WP11.14d) | version word 7 -> 8, section count 16 -> 17, the empty section `p` appended after `T` (where `World::save` writes it). Total: a world with props could not be saved before format 8, and the digest of a world without props did not change | `the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` (the committed v6 file's world, migrated through both steps, and a v7 world made by hand from the v8 one, == the v8 `World::save` of `ai_raid` at tick 970, byte for byte; the digest sits in the header the step leaves alone), `the_v7_file_loads_resumes_to_its_pin_and_resaves_as_v8`, `a_v7_save_becomes_the_v8_save_of_the_same_world` and `the_v7_step_keeps_the_rules_digest_and_the_tick_of_the_header` (sf_sim, built worlds) |
-| 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` (since WP11.14d the committed v6 file's world goes through both steps), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8` (resumed to the `.expected` pin, resave == the v8 file), `a_v6_save_goes_through_both_steps_to_the_v8_save_of_the_same_world` (sf_sim, built worlds) |
+| 8 -> 9 (WP12.8-4) | version word 8 -> 9, nothing else. Total: a world with teams could not be saved before format 9, a world without teams writes the same section `T` as before, and its rules digest did not change | `a_v8_save_becomes_the_v9_save_of_the_same_world` (sf_sim, worlds with trigger rules), `the_v8_save_of_a_world_with_triggers_loads`, `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick`, `the_v8_file_loads_resumes_to_its_pin_and_resaves_as_v9`, `the_v8_pin_comes_back_when_the_version_is_put_back` |
+| 7 -> 8 (WP11.14d) | version word 7 -> 8, section count 16 -> 17, the empty section `p` appended after `T` (where `World::save` writes it). Total: a world with props could not be saved before format 8, and the digest of a world without props did not change | `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick` (the committed v6 file's world, migrated through every step, and a v7 and a v8 world made by hand from the v9 one, == the v9 `World::save` of `ai_raid` at tick 970, byte for byte; the digest sits in the header the step leaves alone), `the_v7_file_loads_resumes_to_its_pin_and_resaves_as_v9`, `a_v7_save_goes_through_two_steps_to_the_v9_save_of_the_same_world` and `the_v7_step_keeps_the_rules_digest_and_the_tick_of_the_header` (sf_sim, built worlds) |
+| 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_older_worlds_are_the_v9_world_of_the_same_tick` (the committed v6 file's world goes through all three steps), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v9` (resumed to the `.expected` pin, resave == the v9 file), `a_v6_save_goes_through_three_steps_to_the_v9_save_of_the_same_world` (sf_sim, built worlds) |
 
 Before the step, `migrate` reads the 15 v6 sections with their tags in order and requires the end; another
-count, a wrong tag or a byte after the last section is `Corrupt`; the step 7 -> 8 reads the 16 v7 sections the same way. A v6 save
-goes through both steps. A format below 6 or above 8 is `Version(n)`: "save format 5, this build reads 8" (the message of
-`World::restore`'s own error, which reads 8 only; the file layer below names the range).
+count, a wrong tag or a byte after the last section is `Corrupt`; the step 7 -> 8 reads the 16 v7 sections and the step 8 -> 9 the 17 v8 sections the same way. A v6 save
+goes through all three steps. A format below 6 or above 9 is `Version(n)`: "save format 5, this build reads 9" (the message of
+`World::restore`'s own error, which reads 9 only; the file layer below names the range).
 
 **The container.** `identity_section` (`read_header`, `load`, `read_log`) accepts world formats
-`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 9, this build reads 6 to 8".
+`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 10, this build reads 6 to 9".
 `Header::world_format` keeps the file's own number. `load` checks that the world header names the format the
 copy in `I` names (else `Inconsistent("the world format")`; this check comes first, so a `W` shorter than 8
 bytes, or a v7 `W` with a damaged version word, now reports `Inconsistent("the world format")` instead of
 `World(BadMagic/Truncated/Version)`: still a refusal, another kind), then migrates section `W` and restores it. The file
-is never rewritten in place: a loaded v6 or v7 game is written in format 8 at its next save. The AI format and section
+is never rewritten in place: a loaded v6, v7 or v8 game is written in format 9 at its next save. The AI format and section
 `H` have no step (they did not change; they get the same shape when they first bump).
 
 **The game.** No code change: the load list and F9 read `read_header`, which now accepts a v6 file. A v6 file
-shows as loadable (no status word); a world format below 6 shows "older version", above 7 "newer version"
+shows as loadable (no status word); a world format below 6 shows "older version", above 9 "newer version"
 (`a_world_format_6_file_loads_from_the_list_and_with_f9`, sf_game: list status, load to a running match,
-resave == the v7 file, F9 finds it).
+resave == the file of today's format, F9 finds it).
 
 **Fuzz.** `sweep_over_the_v6_file` (every build) and `full_sweep_of_the_v6_file_release` (ignored, release, every
 cut point and 64 flips per section) mutate the committed v6 file; the world mutants go through `migrate`
 and `World::restore` (not through `load`, so the format check against `I` is not on their path). Refused, stopped or ran; never a panic.
 
 **For the player.** Saves made before WP10.2c (quick saves, autosaves, `--save-at` files) load again, from the
-list and with F9; the next save of that game is format 8. Saves made before WP11.14d (format 7) load the same way.
+list and with F9; the next save of that game is format 9. Saves made before WP11.14d (format 7) and before WP12.8-4 (format 8) load the same way.
 
 ## The CI scenarios through saves
 
@@ -1390,12 +1390,12 @@ in the log would lose the second. The record of a game that was saved, loaded an
   the save points) through save files every 97 ticks, its log replayed, and resumed from tick 970 with
   `run::resume` to the recording's checksum.
 * `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: format 7 was 55,301
-  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe` in format 7 (WP10.2c to WP11.13), now 55,306 bytes, `0xe32a_5e8b_0287_658e` in format 8; in format 6 it was 55,296 bytes,
+  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe` in format 7 (WP10.2c to WP11.13), then 55,306 bytes, `0xe32a_5e8b_0287_658e` in format 8 (WP11.14d to WP12.8-2), now 55,306 bytes, `0x51fa_a5d4_37d0_f5e0` in format 9; in format 6 it was 55,296 bytes,
   `0xb055_9a31_a09b_10d1`, re-pinned in WP10.2c with the cause measured in
-  `the_v8_file_is_the_v6_file_with_the_versions_and_two_empty_sections`: the v6 file with only the world format
-  6 -> 8 (world header and the copy in `I`), the section count 15 -> 17 and the empty `T` and `p` appended, hashed
-  again, is the v8 file byte for byte; WP11.14d re-pinned it from (55,301, `0x1a3c_ef48_9de9_23fe`) to the value in
-  `PINNED` with the cause measured in `the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`;
+  `the_v9_file_is_the_v6_file_with_the_versions_and_two_empty_sections`: the v6 file with only the world format
+  6 -> 9 (world header and the copy in `I`), the section count 15 -> 17 and the empty `T` and `p` appended, hashed
+  again, is the v9 file byte for byte; WP12.8-4 re-pinned it to the value in `PINNED` (`the_v8_pin_comes_back_when_the_version_is_put_back`:
+  only the version differs), WP11.14d from (55,301, `0x1a3c_ef48_9de9_23fe`) to that of format 8 with the cause measured in `the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`;
   it moves with every world or AI format
   change, every new AI state field and every host version, and re-pinning is part of that WP). Re-pinned in
   WP13.1e-3 from `0xfac0_fae0_a97b_7248`: the only byte that changed is the host version (1 to 2) at the start of
@@ -2011,3 +2011,42 @@ queued orders and an engagement's order to resume, wherever an order is saved.
   (`projectiles::reachable`): a force-fire shell flies at a point. The other projectile checks are unchanged.
 * **Tests.** The corruption list of `crates/sf_sim/src/save/combat_tests.rs` lost the case "a straight shell with a point target" (now legal) and
   gained "an attack on a prop in a world without props"; `tools/sf_headless/tests/save_props.rs` runs `props_force_fire` through saves.
+
+## WP12.8-4: teams (format 9)
+
+Section `T` ends with the state of the mission teams (`triggers.md`, *Teams*; `TeamState`, every field, destructured without `..`), one after
+another in the order of the rules, and only when the rules have teams. There is no count and no tag for "no teams": the reader knows it from the
+rules of the fresh world, which the rules digest has compared by then. So a world without teams writes the bytes of format 8 but for the version
+word, which is what makes the step 8 -> 9 trivial. The turn on which a waiting team tries again follows from the tick and its place in the file and is not state.
+
+**Restore checks** (`save/triggers.rs`, `check_team`), after those of *WP10.2c*, each with its own message and a case in
+`every_team_restore_check_has_its_case`:
+
+| Check | Message (`SaveError::Corrupt`) |
+|---|---|
+| the zone a team waits for exists | a team waits for a zone that does not exist |
+| a team that is not on the map has nothing but its wait and the tick it last came; one on the map does not wait | a team that is not on the map and not at rest |
+| a team on the map came, and in a tick that ran | a team that came at a tick that did not run |
+| a step or a wait began in a tick that ran, not before the team came | a team whose step began at a tick that does not fit |
+| the list stands at a step that lasts and has begun, at a `Loop` (the second one of a tick), or at its end | a team at a step its list cannot stand at |
+| the place is the zone of a march of the list, at a march of that one | a team at a place its list does not go to |
+| at most as many members as the rules have | a team with more members than its rules have |
+| a member's index below the slot count | a team member outside the entity slots |
+| a member's generation at most its slot's | a team member newer than its slot |
+| a member that lives has the team's owner and one of its kinds | a team member that is not one of the team's units |
+| no unit twice, in one team or in two | a unit twice in the teams |
+| before the first evaluation every team is at rest too | a trigger state before the first step or evaluation |
+
+Every index the stage uses later (zone, step, slot) is among them, so a damaged file is an error and never a panic
+(`every_cut_and_flip_of_the_teams_is_refused_or_runs`).
+
+**Tests** (`crates/sf_sim/src/triggers/tests/teams/saving.rs`): `a_world_with_teams_round_trips_and_goes_on` (saved, restored, equal, resaved
+byte-equal and run on from the restored world, after every tick up to 80 and every fifth after that) with `the_saved_worlds_go_through_a_life_of_a_team` (those worlds hold a team that waits, marches,
+waits a time, has died, came again and was let go), `a_restored_world_with_teams_continues_like_the_original` (tick for tick),
+`the_bytes_of_section_t_with_teams_are_pinned`, `the_v8_save_of_a_world_with_triggers_loads`,
+`the_bytes_of_the_team_state_in_the_checksum_are_pinned` and `the_checksum_of_a_world_with_teams_is_pinned`. Through save files:
+`trigger_teams_through_save_files` (every 97 ticks, to the pin) and, in the game,
+`a_mission_with_teams_plays_saves_loads_and_replays_through_the_runner`.
+
+**Coverage record.** `World::save_coverage` names `teams.spawned`, `teams.waiting`, `teams.members`, `teams.step`, `teams.begun`,
+`teams.since`, `teams.place` and `teams.came`; the round trip reaches all eight.
