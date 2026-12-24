@@ -14,7 +14,7 @@
             faction: Meridian,
             credits: 4000,
             objects: [
-                (role: "construction_center", cell: (44, 81)),
+                (role: "construction_center", cell: (46, 80)),
             ],
             controller: Ai(profile: "normal"),
         ),
@@ -23,7 +23,7 @@
             faction: Veyran,
             credits: 4000,
             objects: [
-                (role: "construction_center", cell: (44, 11)),
+                (role: "construction_center", cell: (46, 12)),
             ],
             controller: Ai(profile: "normal"),
         ),

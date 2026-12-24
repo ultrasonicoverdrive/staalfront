@@ -1,8 +1,8 @@
 //! `m4`, the ridges (docs/rules/maps.md). 96 x 96 cells, mirrored north to south: (x, y) and (x, 95-y).
 //!
 //! ```text
-//!   south        base A: construction centre on (44, 81), own ore fields r 3 round (64, 84) and (34, 73)
-//!   north        base B, the mirror of A: centre on (44, 11)
+//!   south        base A: construction centre on (46, 80), own ore fields r 3 round (64, 84) and (34, 73)
+//!   north        base B, the mirror of A: centre on (46, 12)
 //!   middle       a line of rock ridges, eight cells thick (rows 44..51), with three passes: west
 //!                (x 16..22, 7 cells), centre (x 44..51, 8) and east (x 73..79, 7), a road through each
 //!   each side    three contested fields r 3 before the passes, round (45, 33), (79, 34), (10, 35) and
@@ -17,7 +17,7 @@ use super::{Canvas, Crossing, Disc, Layout, Rect, Symmetry};
 const W: u32 = 96;
 const H: u32 = 96;
 const SYMMETRY: Symmetry = Symmetry::MirrorY;
-const CENTRE_A: (u32, u32) = (44, 81);
+const CENTRE_A: (u32, u32) = (46, 80);
 
 /// The north half of the ridge (rows 44..47), then the loose blocks in the south half.
 const ROCKS: [Rect; 6] = [

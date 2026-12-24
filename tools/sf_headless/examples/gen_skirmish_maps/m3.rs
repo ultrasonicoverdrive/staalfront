@@ -5,7 +5,7 @@
 //!   north-east   base B, the half turn of A: centre on (74, 12)
 //!   middle       one large contested ore field (radius 5) with a square ring road round it (x and y 32..63,
 //!                two cells wide) and a road from the ring to each base
-//!   corners      a contested field (radius 3) in the south-east, round (78, 76), and its half turn in the
+//!   corners      a contested field (radius 3) in the south-east, round (76, 74), and its half turn in the
 //!                north-west
 //!   rocks        six small blocks of 4 x 4 cells; the rest is open grass
 //! ```
@@ -31,14 +31,14 @@ const ROADS: [Rect; 4] = [
 
 const ROCKS: [Rect; 3] = [
     Rect::new(15, 50, 18, 53),
-    Rect::new(76, 53, 79, 56),
+    Rect::new(76, 50, 79, 53),
     Rect::new(40, 27, 43, 30),
 ];
 
 const OWN_ORE: [Disc; 2] = [Disc::new(36, 80, 3), Disc::new(3, 69, 3)];
 
 /// One of each pair; `layout` adds the images.
-const CONTESTED_ORE: [Disc; 2] = [Disc::new(48, 48, 5), Disc::new(78, 76, 3)];
+const CONTESTED_ORE: [Disc; 2] = [Disc::new(48, 48, 5), Disc::new(76, 74, 3)];
 
 pub fn layout() -> Layout {
     Layout {
