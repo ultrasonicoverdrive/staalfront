@@ -713,14 +713,14 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
         c.d("pine_fallen.z0"),
         c.d("pine_fallen.turn64"),
     ];
-    let lying = lathe_x(
+    let log = lathe_x(
         &trunk,
         cx.lod.segs(8),
         &[c.mat("bark")],
         Some(c.mat("wood_pale")),
         Some(c.mat("wood_pale")),
     );
-    m.add(turned(lying, [0, 0, 0], tilt, 0).moved([tx, lift, tz]));
+    m.add(turned(log, [0, 0, 0], tilt, 0).moved([tx, lift, tz]));
     for (i, r) in c.t("pine_fallen.crown").iter().enumerate() {
         // The needles stay on the lying top: a dark core and needle cards growing sideways from it.
         let mut l = Mesh::new();
