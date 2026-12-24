@@ -186,17 +186,19 @@ fn use_keeps_the_ground_what_it_is() {
         .unwrap();
     let mud = (0..w * h).filter(|i| muddy(i % w, i / w)).count();
     println!(
-        "use moves the mean of the grass by {:.1} dE, a window of 16 m by {:.1} (median), at most {:.1}; farthest from open ground {:.1}, before {:.1}; \
+        "use moves the mean of the grass by {:.1} dE, a window of 16 m by {:.1} (median), {} of {} windows by more than 6, at most {:.1}; farthest from open ground {:.1}, before {:.1}; \
          {mud} m2 of mud, at most {most} of 36 under a vehicle",
         de(mean, mean_used),
         moved[moved.len() / 2],
+        moved.iter().filter(|d| **d > 6.0).count(),
+        moved.len(),
         moved[moved.len() - 1],
         far(&after),
         far(&before)
     );
-    // The grass as a whole hardly moves. A window beside a wall does, but not out of what open ground is anyway: 18 dE from its mean,
-    // as its own patches (`the_terrain_types_tell_each_other_apart`).
+    // The grass as a whole hardly moves. A window at the walls and the dock goes from green to earth and mud: that is more than the 6 dE a
+    // type moves by itself, and at most what the patches of open ground do (18, `the_terrain_types_tell_each_other_apart`).
     assert!(de(mean, mean_used) <= 6.0);
-    assert!(far(&after) <= 18.0);
+    assert!(moved[moved.len() - 1] <= 18.0);
     assert!(mud > 0 && most <= 32);
 }

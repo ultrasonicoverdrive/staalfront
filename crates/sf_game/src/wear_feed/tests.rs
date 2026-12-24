@@ -271,6 +271,9 @@ fn the_paths_are_the_shortest_net() {
     let long = |p: &([f32; 2], [f32; 2])| apart(p.0, p.1);
     let three = net(&[0.0, 80.0, 40.0]);
     assert_eq!(three.iter().map(long).collect::<Vec<_>>(), [40.0, 40.0]);
+    // The short way also where the long one is allowed.
+    let near = net(&[0.0, 40.0, 20.0]);
+    assert_eq!(near.iter().map(long).collect::<Vec<_>>(), [20.0, 20.0]);
     assert!(net(&[0.0, 48.5]).is_empty());
     // A structure of another player gets no path to it.
     let mut two = feed(&map);
