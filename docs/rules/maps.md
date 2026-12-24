@@ -131,6 +131,10 @@ floor of 45 %); undecided is under 10 % on all three seeds. The other two seeds 
 inside. The interval of every row covers 45 %, so these samples cannot tell this map from a fair one, nor
 show that it is one. The search was stopped there; further tuning on 200-game samples would fit noise.
 
+**Decision (24-12-2026).** `m5` is accepted as it is, at 44.5 %. All three maps are measured again once the props
+(trees, hedges, farms; WP11.14g) stand on them, because props that block ground will move the balance; a map that is
+then outside the target is adjusted at that point.
+
 ## How to repeat
 
 From the repository root, after `cargo build --release -p sf_headless`:
