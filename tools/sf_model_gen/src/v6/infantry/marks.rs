@@ -71,9 +71,12 @@ impl<'a> Marks<'a> {
             .min()
             .unwrap_or(i32::MAX);
         let depth = f.open + (1000 - f.open) * (1000 - ramp(near, 0, f.reach_mm)) / 1000;
+        // The folds run aslant, alike on both sides of him, and wander: level ones look like the rings of a hose.
+        let wander = fbm(p, [f.long_mm; 3], 1, self.seed.wrapping_add(7)) - 512;
+        let slant = (p[0] + p[2].abs()) * f.slant / 1000 + wander * f.wander_mm / 512;
         let h = |up: i32| {
             let cell = [f.long_mm, f.wide_mm, f.long_mm];
-            fbm([p[0], p[1] + up, p[2]], cell, 2, self.seed)
+            fbm([p[0], p[1] + slant + up, p[2]], cell, 3, self.seed)
         };
         let slope = h(-f.step_mm) - h(f.step_mm);
         (slope * f.depth / 1000).clamp(-f.most, f.most) * depth / 1000

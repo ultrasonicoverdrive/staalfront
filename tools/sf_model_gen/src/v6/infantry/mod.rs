@@ -495,7 +495,7 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
             })
             .collect(),
         influence: &|lod, _, t| hung[lod][&levels[lod].nodes[t.node].name][t.local],
-        clips: moves.baked(&skeleton, own.tip()),
+        clips: moves.baked(&skeleton, own.tip(), own.muzzle.is_some()),
     };
     out::glb_bytes_skinned(&model.stem, &levels, &atlas, &png, crease, &skin)
 }

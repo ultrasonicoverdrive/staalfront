@@ -86,6 +86,9 @@ pub struct Folds {
     /// How long a fold is across the body and how wide up and down, mm.
     pub long_mm: i32,
     pub wide_mm: i32,
+    /// How far a fold climbs per mille of its way across, and how far it wanders, mm.
+    pub slant: i32,
+    pub wander_mm: i32,
     /// The step the slope is measured over, mm.
     pub step_mm: i32,
     /// How strong the light and the dark are, per mille of the slope, and at most.
@@ -398,6 +401,8 @@ impl Config {
         let f = &pt.folds;
         range("folds.long_mm", f.long_mm, 5, 2000)?;
         range("folds.wide_mm", f.wide_mm, 5, 2000)?;
+        range("folds.slant", f.slant, -3000, 3000)?;
+        range("folds.wander_mm", f.wander_mm, 0, 1000)?;
         range("folds.step_mm", f.step_mm, 1, 200)?;
         range("folds.depth", f.depth, 0, 5000)?;
         range("folds.most", f.most, 0, 900)?;

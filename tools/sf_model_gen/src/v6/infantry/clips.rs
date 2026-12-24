@@ -325,9 +325,10 @@ impl Moves {
     }
 
     /// The four clips as the writer wants them: a turn of every bone and the place of the root and the rifle, each in the
-    /// frame of the bone it hangs on.
-    pub fn baked(&self, s: &Skeleton, tip: P) -> Vec<SkinClip> {
+    /// frame of the bone it hangs on. A man without a weapon has no `fire`.
+    pub fn baked(&self, s: &Skeleton, tip: P, armed: bool) -> Vec<SkinClip> {
         (0..NAMES.len())
+            .filter(|clip| armed || NAMES[*clip] != "fire")
             .map(|clip| {
                 let poses: Vec<Solved> = (0..=self.frames(clip))
                     .map(|f| self.solve(s, tip, clip, f))
