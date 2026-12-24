@@ -93,6 +93,36 @@ type Script = (fn() -> World, fn(&mut World, u64), u64);
 const ACTION: Script = (action, action_commands, ACTION_TICKS);
 const QUEUE: Script = (queue_for_room, queue_commands, 60);
 
+/// The one cell of [`queue_for_room`] without its hut: the soldier comes in tick 0, is removed in tick 5, and a hut
+/// goes up on the cell in tick 12, so the second life, asked for in tick 20, waits; the hut goes in tick 44 and the soldier
+/// comes again at the team's next turn (tick 60).
+fn second_life() -> World {
+    let r = with(
+        vec![spot(10, 10)],
+        vec![once(0, &[SPAWN]), once(20, &[SPAWN])],
+        vec![team(P1, &[(SOLDIER, 1)], &[TeamOrder::Guard(500)])],
+    );
+    ground(|x, y| if (x, y) == (10, 10) { GRASS } else { WATER }, r)
+}
+
+fn second_life_commands(w: &mut World, t: u64) {
+    match t {
+        5 => {
+            for id in members(w) {
+                ot::send(w, t, Command::Despawn { id });
+            }
+        }
+        12 => ot::place(w, t, HUT, P0, 10, 10),
+        44 => {
+            let id = w.occupant_at(Cell::new(10, 10)).unwrap();
+            ot::send(w, t, Command::Despawn { id });
+        }
+        _ => {}
+    }
+}
+
+const SECOND: Script = (second_life, second_life_commands, 80);
+
 /// The world of a script after `ticks` steps.
 fn played((fresh, commands, _): Script, ticks: u64) -> World {
     let mut w = fresh();
@@ -109,7 +139,7 @@ fn played((fresh, commands, _): Script, ticks: u64) -> World {
 #[test]
 fn a_world_with_teams_round_trips_and_goes_on() {
     let mut covered: Vec<&'static str> = Vec::new();
-    for script in [ACTION, QUEUE] {
+    for script in [ACTION, QUEUE, SECOND] {
         let (fresh, commands, ticks) = script;
         let mut w = fresh();
         for t in 0..ticks {
@@ -145,7 +175,8 @@ fn a_world_with_teams_round_trips_and_goes_on() {
 }
 
 /// The runs above go through what they claim: the fight, the whole list and its loop, the follow-up, the
-/// disbanded team; and the wait for room with its turn (tick 40).
+/// disbanded team; the wait for room with its turn (tick 40); and a second life that waits, with the tick the
+/// first one came still known, and comes (tick 60).
 #[test]
 fn the_saved_worlds_go_through_a_life_of_a_team() {
     let (fresh, commands, ticks) = ACTION;
@@ -173,6 +204,63 @@ fn the_saved_worlds_go_through_a_life_of_a_team() {
 
     assert!(team_of(&played(QUEUE, 40), 0).waiting);
     assert_eq!(cells(&played(QUEUE, 41)), [(10, 10)]);
+
+    assert_eq!(cells(&played(SECOND, 5)), [(10, 10)]);
+    let w = played(SECOND, 60);
+    let state = &w.triggers.as_ref().unwrap().teams[0];
+    assert_eq!((state.waiting, state.since), (Some(0), Tick(20)));
+    assert_eq!(state.came, Some(Tick(0)), "of the first life");
+    let w = played(SECOND, 61);
+    assert_eq!(cells(&w), [(10, 10)]);
+    assert_eq!(
+        w.triggers.as_ref().unwrap().teams[0].came,
+        Some(Tick(60)),
+        "of the second"
+    );
+}
+
+/// A save may name any tick but the very last. Seven teams wait, and the world is restored in the last tick that can
+/// run (its number ends in 14 by twenties): team 6 has its turn there and comes, nobody else does.
+/// Mutation: `(tick.0 + k)` in the turn of a waiting team, which overflows from team 2 on.
+#[test]
+fn a_waiting_team_has_its_turn_in_the_last_tick() {
+    let spots: [(u32, u32); 7] = std::array::from_fn(|k| (5 + 4 * k as u32, 5));
+    let fresh = || {
+        let spawns: Vec<Action> = (0..7)
+            .map(|k| Action::SpawnTeam { team: k, zone: k })
+            .collect();
+        let r = with(
+            spots.iter().map(|&(x, y)| spot(x, y)).collect(),
+            vec![once(0, &spawns)],
+            vec![team(P1, &[(SOLDIER, 1)], &[]); 7],
+        );
+        let land = |x, y| {
+            if spots.contains(&(x, y)) {
+                GRASS
+            } else {
+                WATER
+            }
+        };
+        ground(land, r)
+    };
+    let mut w = fresh();
+    for (x, y) in spots {
+        ot::place(&mut w, 0, HUT, P0, x, y);
+    }
+    run_to(&mut w, 2);
+    for (x, y) in spots {
+        let hut = w.occupant_at(Cell::new(x, y)).unwrap();
+        assert!(w.despawn(hut));
+    }
+    assert!((0..7).all(|k| team_of(&w, k).waiting));
+    let last = u64::MAX - 1;
+    assert_eq!(last % 20, 14);
+    let mut bytes = w.save().unwrap();
+    bytes[16..24].copy_from_slice(&last.to_le_bytes());
+    let mut back = World::restore(fresh(), &bytes).unwrap();
+    back.step();
+    let came: Vec<usize> = (0..7).filter(|&k| team_of(&back, k).spawned).collect();
+    assert_eq!(came, [6]);
 }
 
 /// A world restored in the fight, on guard, near the end and while a team waits for room goes on with the

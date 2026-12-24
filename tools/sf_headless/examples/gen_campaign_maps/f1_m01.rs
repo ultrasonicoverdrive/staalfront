@@ -68,7 +68,7 @@ pub const GAPS: [Area; 2] = [((25, 35), (29, 39)), ((36, 30), (40, 34))];
 /// No prop here: the ground round the construction centre that is built on first.
 const YARD: Area = ((3, 46), (15, 60));
 /// No prop where a unit of the mission file starts (a test holds the two lists together).
-const UNITS: [Cell; 12] = [
+const UNITS: [Cell; 22] = [
     (12, 54),
     (13, 55),
     (12, 56),
@@ -80,7 +80,17 @@ const UNITS: [Cell; 12] = [
     (34, 30),
     (35, 34),
     (36, 32),
+    (27, 35),
+    (29, 33),
+    (31, 34),
+    (30, 31),
+    (33, 31),
+    (34, 33),
+    (36, 31),
+    (32, 29),
     (32, 33),
+    (34, 31),
+    (30, 33),
 ];
 
 /// The props with a chosen place: kind, cell, facing.
