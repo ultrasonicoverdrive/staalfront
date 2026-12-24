@@ -279,9 +279,9 @@ const PINS: [(&str, usize, u64); 37] = [
     ("road_nr.png", 578273, 0x447b2e69129ba26e),
     ("rock_albedo.png", 349126, 0xe6f9e4b5b22ffc5a),
     ("rock_nr.png", 544026, 0x850c509a66ea0d7b),
-    ("deck_albedo.png", 196762, 0x59a160aedbef3a4e),
-    ("deck_nr.png", 267027, 0x98fb89d38f0053f8),
-    ("splat_manifest.ron", 2525, 0xd37a39a260c34d1f),
+    ("deck_albedo.png", 204526, 0x58a24948dba9e367),
+    ("deck_nr.png", 261966, 0x6c73ffb70eadea2e),
+    ("splat_manifest.ron", 2531, 0x6483d90826c33a42),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
@@ -298,8 +298,8 @@ const PINS: [(&str, usize, u64); 37] = [
     ("road_nr.rgba", 1048576, 0x6223f2caa99be845),
     ("rock_albedo.rgba", 1048576, 0xb82f4d5bb4f218b8),
     ("rock_nr.rgba", 1048576, 0xcf18da80eefdd796),
-    ("deck_albedo.rgba", 1048576, 0x80442ff8205bb9b8),
-    ("deck_nr.rgba", 1048576, 0x4aaa94f1ec403373),
+    ("deck_albedo.rgba", 1048576, 0x56b840e3409542ed),
+    ("deck_nr.rgba", 1048576, 0x08b76c9de15336ca),
 ];
 
 #[test]
