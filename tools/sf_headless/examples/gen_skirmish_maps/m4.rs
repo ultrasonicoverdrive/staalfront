@@ -3,15 +3,18 @@
 //! ```text
 //!   south        base A: construction centre on (46, 80), own ore fields r 3 round (64, 84) and (34, 73)
 //!   north        base B, the mirror of A: centre on (46, 12)
-//!   middle       a line of rock ridges, eight cells thick (rows 44..51), with three passes: west
+//!   middle       a line of rock ridges with ragged sides round rows 44..51, with three passes: west
 //!                (x 16..22, 7 cells), centre (x 44..51, 8) and east (x 73..79, 7), a road through each
 //!   each side    three contested fields r 3 before the passes, round (45, 33), (79, 34), (10, 35) and
 //!                their mirrors, and two small rock blocks
 //! ```
 //!
-//! The rocks and roads below are one half; the canvas writes the other. The numbers were found by a search
-//! over start cells, ore offsets, pass places and rocks for even results of the computer against itself.
+//! The rocks and roads below are one half; the canvas writes the other. The ridge edge, the rocks and the ore are
+//! drawn with noise from [`SEED`]; the passes are as straight as their crossing rectangles. The places were found
+//! by a search over start cells, ore offsets, pass places and rocks and the seed by a second one over outlines, both
+//! for even results of the computer against itself (maps.md).
 
+use super::draw::{hash, wander};
 use super::{Canvas, Crossing, Disc, Layout, Rect, Symmetry};
 
 const W: u32 = 96;
@@ -19,15 +22,8 @@ const H: u32 = 96;
 const SYMMETRY: Symmetry = Symmetry::MirrorY;
 const CENTRE_A: (u32, u32) = (46, 80);
 
-/// The north half of the ridge (rows 44..47), then the loose blocks in the south half.
-const ROCKS: [Rect; 6] = [
-    Rect::new(0, 44, 15, 47),
-    Rect::new(23, 44, 43, 47),
-    Rect::new(52, 44, 72, 47),
-    Rect::new(80, 44, 95, 47),
-    Rect::new(37, 60, 40, 63),
-    Rect::new(63, 61, 66, 64),
-];
+/// The loose rocks of one side: where the middle of each is (the rock is grown round it).
+const LOOSE_ROCKS: [Rect; 2] = [Rect::new(37, 60, 40, 63), Rect::new(63, 61, 66, 64)];
 
 /// One road through each pass.
 const ROADS: [Rect; 3] = [
@@ -78,14 +74,72 @@ pub fn layout() -> Layout {
     }
 }
 
-pub fn paint(canvas: &mut Canvas, layout: &Layout) {
+/// The noise seed of the committed outlines.
+pub const SEED: u32 = 49;
+
+/// The cells round a start that are as before the outlines: the construction centre with 3 cells round it.
+const START: Rect = Rect::new(
+    CENTRE_A.0 - 3,
+    CENTRE_A.1 - 3,
+    CENTRE_A.0 + 6,
+    CENTRE_A.1 + 6,
+);
+
+/// The northern edge of the ridge wanders between these rows; its southern half is the mirror. The ridge
+/// ends at the border may thin and thicken more.
+const EDGE: (i64, i64) = (41, 46);
+const EDGE_AT_BORDER: (i64, i64) = (40, 46);
+
+/// The loose rocks of the south half: their size.
+const ROCK_CELLS: usize = 16;
+
+fn ridge(canvas: &mut Canvas, seed: u32) {
+    for x in 0..W {
+        if PASSES.iter().any(|p| p.rect.contains(x, p.rect.y0)) {
+            continue;
+        }
+        let at_border = x.min(W - 1 - x) < 8;
+        let (top, bottom) = if at_border { EDGE_AT_BORDER } else { EDGE };
+        let lobe = wander(seed, x, 7, if at_border { 3 } else { 2 });
+        let g = hash(seed ^ 1, i64::from(x), 0);
+        let grain = if g < 150 {
+            1
+        } else if g >= 850 {
+            -1
+        } else {
+            0
+        };
+        // The corner at a pass mouth is cut.
+        let cut = i64::from(
+            PASSES
+                .iter()
+                .any(|p| x + 1 == p.rect.x0 || x == p.rect.x1 + 1),
+        );
+        let edge = (44 + lobe + grain + cut).clamp(top, bottom);
+        for y in edge as u32..=47 {
+            canvas.put(x, y, canvas.rock);
+        }
+    }
+}
+
+pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
+    let mut fixed = Canvas::new(layout.w, layout.h, layout.symmetry);
+    for r in ROADS {
+        fixed.road(r);
+    }
+    canvas.freeze_from(&fixed, &[START]);
+    canvas.freeze_from(&fixed, &PASSES.map(|p| p.rect));
+    // The roads are short and mostly in the passes: they stay straight.
     for r in ROADS {
         canvas.road(r);
     }
-    for r in ROCKS {
-        canvas.rect(r, canvas.rock);
+    ridge(canvas, seed ^ 2);
+    for (n, r) in LOOSE_ROCKS.iter().enumerate() {
+        let centre = (i64::from(r.x0 + r.x1), i64::from(r.y0 + r.y1));
+        canvas.patch(centre, ROCK_CELLS, canvas.rock, seed ^ (20 + n as u32), 160);
     }
-    for d in layout.own_ore.iter().chain(&layout.contested_ore) {
-        canvas.ore_field(*d);
+    for (n, d) in OWN_ORE.iter().chain(&CONTESTED_ORE).enumerate() {
+        canvas.ore_patch(*d, 1000, 80, seed ^ (30 + n as u32));
     }
+    canvas.fill_slivers();
 }

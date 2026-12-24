@@ -671,3 +671,148 @@ fn a_map_of_256_cells_stays_under_the_limit() {
     let file = PropsFile::from_ron(&done.render()).unwrap();
     file.check(&PropDefs::embedded(), (256, 256)).unwrap();
 }
+
+// ---- mirrored maps -------------------------------------------------------------------------------------
+
+/// The image of a prop as this file works it out, from cells and facing alone: facing 0 looks along +x and 64 along
+/// +y (south), so a mirror north to south turns f into -f, one west to east f into 128 - f, and the half turn adds 128.
+fn image_of(symmetry: Symmetry, (w, h): At, (x, y): At, (pw, ph): At, f: u8) -> (At, u8) {
+    match symmetry {
+        Symmetry::HalfTurn => ((w - pw - x, h - ph - y), f.wrapping_add(128)),
+        Symmetry::MirrorNorthSouth => ((x, h - ph - y), 0u8.wrapping_sub(f)),
+        Symmetry::MirrorWestEast => ((w - pw - x, y), 128u8.wrapping_sub(f)),
+        Symmetry::None => panic!("no image"),
+    }
+}
+
+/// Every prop has its image (kind, footprint cells, facing), no two props share a cell, and every ploughed plot
+/// has its image with the furrows running the same way.
+fn check_images(
+    symmetry: Symmetry,
+    size: At,
+    props: &[gen_map_props::Placed],
+    ploughed: &[(At, At, bool)],
+) {
+    let defs = PropDefs::embedded();
+    let footprint = |kind: &str| {
+        let (w, h) = defs.get(kind).unwrap().footprint;
+        (i32::from(w), i32::from(h))
+    };
+    let all: BTreeSet<_> = props
+        .iter()
+        .map(|p| (p.kind.clone(), (p.x, p.y), p.facing))
+        .collect();
+    let mut under = BTreeSet::new();
+    for p in props {
+        let (w, h) = footprint(&p.kind);
+        for cell in (p.y..p.y + h).flat_map(|y| (p.x..p.x + w).map(move |x| (x, y))) {
+            assert!(under.insert(cell), "two props on {cell:?}");
+        }
+        let (at, facing) = image_of(symmetry, size, (p.x, p.y), (w, h), p.facing);
+        assert!(
+            all.contains(&(p.kind.clone(), at, facing)),
+            "{symmetry:?}: {p:?} has no image {at:?} facing {facing}"
+        );
+    }
+    let plots: BTreeSet<_> = ploughed.iter().copied().collect();
+    for &(at, extent, along_x) in ploughed {
+        let (turned, _) = image_of(symmetry, size, at, extent, 0);
+        assert!(
+            plots.contains(&(turned, extent, along_x)),
+            "{symmetry:?}: the plot at {at:?} has no image"
+        );
+    }
+}
+
+/// Bare grass with a construction centre in two places that are each other's mirror.
+fn mirrored_meadow(symmetry: Symmetry, side: i32) -> (Ground, Vec<Object>) {
+    let (ground, mut objects) = meadow(side);
+    objects[1] = match symmetry {
+        Symmetry::MirrorNorthSouth => Object {
+            x: 20,
+            y: side - 24,
+            ..objects[1]
+        },
+        Symmetry::MirrorWestEast => Object {
+            x: side - 24,
+            y: 20,
+            ..objects[1]
+        },
+        _ => objects[1],
+    };
+    (ground, objects)
+}
+
+#[test]
+fn a_mirrored_map_has_mirrored_props() {
+    let rules = Rules::from_ron(&text()).unwrap();
+    for symmetry in [Symmetry::MirrorNorthSouth, Symmetry::MirrorWestEast] {
+        let (ground, objects) = mirrored_meadow(symmetry, 128);
+        let by_hand = vec![
+            ByHand::Farm((20, 46), false),
+            ByHand::Field((48, 30), (12, 9)),
+            ByHand::Wood((80, 40), 6, "pine".to_owned()),
+            // Across the axis of one of the mirrors: left out there, placed for the other.
+            ByHand::Field((58, 60), (12, 9)),
+        ];
+        let map = rule(symmetry, 1000, by_hand);
+        let done = Scatter::new(&rules, &map, ground, objects).unwrap().run();
+        let kinds: BTreeSet<&str> = done.props.iter().map(|p| p.kind.as_str()).collect();
+        for kind in ["house_large", "house_small", "fence", "hedge", "pine"] {
+            assert!(kinds.contains(kind), "{symmetry:?}: no {kind}");
+        }
+        assert!(done.props.len() > 300, "{symmetry:?}: {}", done.props.len());
+        assert!(!done.ploughed.is_empty(), "{symmetry:?}: no plot");
+        check_images(symmetry, (128, 128), &done.props, &done.ploughed);
+        // The field across the middle is skipped only where the mirror lays its image across it: the image of
+        // (58, 60), 12 x 9, is at (58, 59) north to south and at (58, 60), itself, west to east.
+        let across = done
+            .groups
+            .iter()
+            .any(|g| g.0.starts_with("field at (58, 60)"));
+        assert_eq!(across, symmetry == Symmetry::MirrorWestEast, "{symmetry:?}");
+    }
+}
+
+#[test]
+fn a_mirror_is_refused_for_terrain_that_does_not_have_it() {
+    let rules = Rules::from_ron(&text()).unwrap();
+    for symmetry in [Symmetry::MirrorNorthSouth, Symmetry::MirrorWestEast] {
+        let (mut ground, objects) = mirrored_meadow(symmetry, 64);
+        // One rock cell, off the other mirror's axis too.
+        ground.names[10 * 64 + 5] = "rock".to_owned();
+        let map = rule(symmetry, 0, Vec::new());
+        let e = Scatter::new(&rules, &map, ground, objects).err().unwrap();
+        assert!(e.contains(&format!("symmetry: {symmetry:?}")), "{e}");
+        assert!(e.contains("mirror"), "{e}");
+    }
+}
+
+/// The ridge map is mirrored north to south. Props are placed on its terrain here and nothing is written.
+#[test]
+fn m4_takes_mirrored_props() {
+    let rules = Rules::from_ron(&text()).unwrap();
+    let ground = Ground::of(&Map::load(&assets().join("maps/m4")).unwrap()).unwrap();
+    let objects = objects_of(&assets(), &["m4_duel".to_owned()]).unwrap();
+    let run = |symmetry| {
+        let map = rule(symmetry, 1000, Vec::new());
+        Scatter::new(&rules, &map, ground.clone(), objects.clone())
+            .map(Scatter::run)
+            .map(|done| (done.props, done.ploughed))
+    };
+    for refused in [Symmetry::HalfTurn, Symmetry::MirrorWestEast] {
+        assert!(run(refused).is_err(), "{refused:?}");
+    }
+    let (props, ploughed) = run(Symmetry::MirrorNorthSouth).unwrap();
+    assert!(props.len() > 500, "{}", props.len());
+    let size = (ground.w, ground.h);
+    check_images(Symmetry::MirrorNorthSouth, size, &props, &ploughed);
+    for p in &props {
+        assert_eq!(
+            ground.names[(p.y * ground.w + p.x) as usize],
+            "grass",
+            "{p:?}"
+        );
+    }
+    assert!(!assets().join("maps/m4/props.ron").exists());
+}

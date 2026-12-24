@@ -41,8 +41,8 @@ const PINS: &[Pins] = &[
         name: "m3",
         size: (96, 96),
         symmetry: Symmetry::Rot,
-        counts: [8480, 370, 0, 96, 270, 0],
-        digest: 0x7ce4_4bb0_8503_549b,
+        counts: [8484, 370, 0, 96, 266, 0],
+        digest: 0x0774_6b58_804c_a7cf,
         centres: [(18, 80), (74, 12)],
         crossings: &[],
     },
@@ -50,8 +50,8 @@ const PINS: &[Pins] = &[
         name: "m4",
         size: (96, 96),
         symmetry: Symmetry::MirrorY,
-        counts: [8142, 128, 0, 656, 290, 0],
-        digest: 0x18cd_5b3b_a6f9_b98d,
+        counts: [8102, 128, 0, 696, 290, 0],
+        digest: 0x8ed8_d879_e789_cdc5,
         centres: [(46, 80), (46, 12)],
         crossings: &["west", "centre", "east"],
     },
@@ -59,8 +59,8 @@ const PINS: &[Pins] = &[
         name: "m5",
         size: (112, 112),
         symmetry: Symmetry::Rot,
-        counts: [9402, 164, 2436, 64, 298, 180],
-        digest: 0xb364_d9da_eb21_7c05,
+        counts: [9286, 164, 2552, 64, 298, 180],
+        digest: 0x563f_f2cc_a770_8a41,
         centres: [(20, 88), (88, 20)],
         crossings: &["west", "east", "island"],
     },
@@ -83,6 +83,7 @@ const GRASS: u8 = 0;
 const WATER: u8 = 2;
 const ROCK: u8 = 3;
 const ORE: u8 = 4;
+const BRIDGE: u8 = 5;
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -197,6 +198,48 @@ impl Ground {
     }
 }
 
+/// The ragged mass of `draw.rs` that no map of this generator uses yet: it is symmetric, keeps its core, reaches no
+/// farther than its roughness allows, has a ragged edge and is the same on every run.
+#[test]
+fn a_ragged_mass_is_symmetric_ragged_and_repeatable() {
+    let rough = maps::Rough {
+        lobes: 2,
+        period: 5,
+        grain: 150,
+    };
+    let draw = |seed| {
+        let mut canvas = maps::Canvas::new(64, 64, Symmetry::Rot);
+        canvas.ragged(Rect::new(10, 10, 33, 21), 3, canvas.rock, seed, rough);
+        let rock = canvas.rock;
+        (0..64 * 64)
+            .map(|i| canvas.get(i % 64, i / 64) == rock)
+            .collect::<Vec<bool>>()
+    };
+    let mass = draw(7);
+    assert_eq!(mass, draw(7));
+    assert_ne!(mass, draw(8));
+    let at = |x: u32, y: u32| mass[(y * 64 + x) as usize];
+    for y in 0..64 {
+        for x in 0..64 {
+            assert_eq!(at(x, y), at(63 - x, 63 - y), "({x}, {y})");
+            let near = |r: Rect| r.contains(x, y);
+            let (core, reach) = (Rect::new(14, 13, 29, 18), Rect::new(7, 7, 36, 24));
+            let image = |r: Rect| r.image(Symmetry::Rot, 64, 64);
+            if near(core) || near(image(core)) {
+                assert!(at(x, y), "core ({x}, {y})");
+            }
+            if at(x, y) {
+                assert!(near(reach) || near(image(reach)), "far ({x}, {y})");
+            }
+        }
+    }
+    // The northern edge is not one straight line.
+    let tops: std::collections::BTreeSet<u32> = (13..31)
+        .map(|x| (0..32).find(|&y| at(x, y)).unwrap())
+        .collect();
+    assert!(tops.len() >= 3, "{tops:?}");
+}
+
 #[test]
 fn every_map_of_the_registry_is_pinned() {
     let pinned: Vec<&str> = PINS.iter().map(|p| p.name).collect();
@@ -296,6 +339,70 @@ fn the_layouts_are_pinned() {
         assert_eq!([g.l.centre_a, g.l.centre_b], p.centres, "{name}: centres");
         let names: Vec<&str> = g.l.crossings.iter().map(|c| c.name).collect();
         assert_eq!(names, p.crossings, "{name}: crossings");
+    }
+}
+
+/// What a change of the outlines must not touch: per map these rectangles and their images, with the digest
+/// (FNV-1a over the terrain ids of their cells in row order) of the cells as they were before the outlines
+/// were drawn (WP15.1b-1). The rectangles are the construction centres with 3 cells round them, the passes of
+/// `m4`, and for `m5` each bridge road with 3 cells round it and a quay by each base where a shipyard can
+/// stand, with the water in its exit radius (the image of the quay of one base is the quay of the other), and a
+/// piece of the western coast whose image serves the eastern shipyard places of base B.
+const PROTECTED: &[(&str, &[Rect], u64)] = &[
+    ("m3", &[Rect::new(15, 77, 24, 86)], 0x3702_7190_f725_c8c5),
+    (
+        "m4",
+        &[
+            Rect::new(43, 77, 52, 86),
+            Rect::new(16, 44, 22, 51),
+            Rect::new(44, 44, 51, 51),
+            Rect::new(73, 44, 79, 51),
+        ],
+        0xbbc2_0981_087b_39a5,
+    ),
+    (
+        "m5",
+        &[
+            Rect::new(17, 85, 26, 94),
+            Rect::new(27, 46, 38, 65),
+            Rect::new(50, 35, 61, 76),
+            Rect::new(9, 97, 32, 108),
+            Rect::new(5, 79, 8, 84),
+        ],
+        0xd656_37b1_f043_3925,
+    ),
+];
+
+#[test]
+fn the_protected_cells_are_as_before_the_outlines() {
+    assert_eq!(PROTECTED.iter().map(|p| p.0).collect::<Vec<_>>(), MAPS);
+    for &(name, rects, want) in PROTECTED {
+        let g = Ground::load(name);
+        let all: Vec<Rect> = rects
+            .iter()
+            .flat_map(|r| [*r, r.image(g.l.symmetry, g.l.w, g.l.h)])
+            .collect();
+        let held = |x, y| all.iter().any(|r| r.contains(x, y));
+        // The starts and every crossing are among them, and so is every bridge.
+        for centre in [g.l.centre_a, g.l.centre_b] {
+            for (x, y) in g.cells().filter(|&(x, y)| {
+                x + 3 >= centre.0 && x <= centre.0 + 6 && y + 3 >= centre.1 && y <= centre.1 + 6
+            }) {
+                assert!(held(x, y), "{name}: ({x}, {y}) by a start");
+            }
+        }
+        for (x, y) in g.cells() {
+            if g.at(x, y) == BRIDGE || g.l.crossings.iter().any(|c| c.rect.contains(x, y)) {
+                assert!(held(x, y), "{name}: ({x}, {y}) of a crossing");
+            }
+        }
+        let digest = g
+            .cells()
+            .filter(|&(x, y)| held(x, y))
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, (x, y)| {
+                (h ^ u64::from(g.at(x, y))).wrapping_mul(0x0100_0000_01b3)
+            });
+        assert_eq!(digest, want, "{name}: digest 0x{digest:016x}");
     }
 }
 
@@ -532,7 +639,7 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
             "water at ({x}, {y}) is cut off"
         );
     }
-    let bridges = g.ids.iter().filter(|&&i| i == 5).count();
+    let bridges = g.ids.iter().filter(|&&i| i == BRIDGE).count();
     assert!(bridges > 0, "vessels have bridges to pass under");
 
     // The kinds of `unit_defs.ron`: power plant 1, refinery 2, vehicle factory 4, shipyard 8.
@@ -562,22 +669,32 @@ fn m5_has_one_water_and_room_for_a_shipyard_by_each_base() {
         }
     }
     world.step();
-    for player in [PlayerId(0), PlayerId(1)] {
-        let sites = g
-            .cells()
-            .filter(|&(x, y)| {
-                let p = world.preview_placement(shipyard, Cell::new(x, y), player);
-                p.verdict.is_ok()
-                    && p.exit.is_some_and(|e| {
-                        g.cells().any(|(i, j)| {
-                            water[(j * g.l.w + i) as usize]
-                                && i.abs_diff(e.cell.x) <= radius
-                                && j.abs_diff(e.cell.y) <= radius
-                        })
+    // The lowest cells of every place there was before the outlines (WP15.1b-1): none of them may go.
+    let before: [&[Rect]; 2] = [
+        &[Rect::new(8, 98, 32, 99)],
+        &[Rect::new(76, 8, 100, 9), Rect::new(96, 10, 100, 32)],
+    ];
+    for (player, before) in [PlayerId(0), PlayerId(1)].into_iter().zip(before) {
+        let is_site = |x: u32, y: u32| {
+            let p = world.preview_placement(shipyard, Cell::new(x, y), player);
+            p.verdict.is_ok()
+                && p.exit.is_some_and(|e| {
+                    g.cells().any(|(i, j)| {
+                        water[(j * g.l.w + i) as usize]
+                            && i.abs_diff(e.cell.x) <= radius
+                            && j.abs_diff(e.cell.y) <= radius
                     })
-            })
-            .count();
-        assert!(sites > 0, "player {}: no shipyard site", player.0);
+                })
+        };
+        for (x, y) in g.cells() {
+            if before.iter().any(|r| r.contains(x, y)) {
+                assert!(
+                    is_site(x, y),
+                    "player {}: the shipyard site ({x}, {y}) is gone",
+                    player.0
+                );
+            }
+        }
     }
 }
 

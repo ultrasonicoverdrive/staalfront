@@ -9,7 +9,7 @@
 //! the routes that must stay open are found on the bare map, the cells that must stay clear are marked, and then the
 //! groups are placed, one prop at a time, through `Scatter::put`. That function refuses a prop that would stand on
 //! a clear cell or close a passage (the free cells beside its footprint must stay connected round it), and on a
-//! symmetric map it places the prop and its half turn or neither.
+//! symmetric map (a half turn or a mirror) it places the prop and its image or neither.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -181,11 +181,49 @@ pub struct Counts {
     pub copses: u64,
 }
 
-/// Whether one half of the map mirrors the other: a property of the map, not of the tool.
+/// Whether one half of the map is an image of the other, and which image: a property of the map, not of the tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Symmetry {
     None,
+    /// (x, y) and (w-1-x, h-1-y).
     HalfTurn,
+    /// (x, y) and (x, h-1-y): the north is the south in a mirror.
+    MirrorNorthSouth,
+    /// (x, y) and (w-1-x, y): the west is the east in a mirror.
+    MirrorWestEast,
+}
+
+impl Symmetry {
+    /// Whether x and whether y are turned round.
+    fn flips(self) -> (bool, bool) {
+        match self {
+            Symmetry::None => (false, false),
+            Symmetry::HalfTurn => (true, true),
+            Symmetry::MirrorNorthSouth => (false, true),
+            Symmetry::MirrorWestEast => (true, false),
+        }
+    }
+
+    /// The anchor (the cell with the lowest x and y) of the image of a rectangle of `size` cells anchored at
+    /// `at`, on a map of `map` cells. A single cell is a rectangle of 1 x 1.
+    pub fn image(self, map: At, at: At, size: At) -> At {
+        let (fx, fy) = self.flips();
+        (
+            if fx { map.0 - size.0 - at.0 } else { at.0 },
+            if fy { map.1 - size.1 - at.1 } else { at.1 },
+        )
+    }
+
+    /// The facing of the image of a prop with `facing` (256 steps, 0 along +x, 64 along +y, which is south).
+    pub fn facing(self, facing: u32) -> u32 {
+        let f = facing % 256;
+        match self {
+            Symmetry::None => f,
+            Symmetry::HalfTurn => (f + 128) % 256,
+            Symmetry::MirrorNorthSouth => (256 - f) % 256,
+            Symmetry::MirrorWestEast => (256 + 128 - f) % 256,
+        }
+    }
 }
 
 /// A group with a place chosen by a person.
@@ -523,11 +561,21 @@ impl<'a> Scatter<'a> {
         if ground.w < 32 || ground.h < 32 {
             return Err("a map smaller than 32 x 32 cells".into());
         }
-        if map.symmetry == Symmetry::HalfTurn
-            && let Some(i) = (0..n).find(|&i| ground.names[i] != ground.names[n - 1 - i])
+        let of = |i: usize| {
+            let at = (i as i32 % ground.w, i as i32 / ground.w);
+            let (x, y) = map.symmetry.image((ground.w, ground.h), at, (1, 1));
+            (y * ground.w + x) as usize
+        };
+        if map.symmetry != Symmetry::None
+            && let Some(i) = (0..n).find(|&i| ground.names[i] != ground.names[of(i)])
         {
+            let what = match map.symmetry {
+                Symmetry::HalfTurn => "half turn",
+                _ => "mirror",
+            };
             return Err(format!(
-                "symmetry: HalfTurn, but the terrain of cell ({}, {}) differs from that of its half turn",
+                "symmetry: {:?}, but the terrain of cell ({}, {}) differs from that of its {what}",
+                map.symmetry,
                 i as i32 % ground.w,
                 i as i32 / ground.w
             ));
@@ -570,8 +618,34 @@ impl<'a> Scatter<'a> {
         Ok(s)
     }
 
-    fn turned(&self) -> bool {
-        self.map.symmetry == Symmetry::HalfTurn
+    fn symmetric(&self) -> bool {
+        self.map.symmetry != Symmetry::None
+    }
+
+    /// The anchor of the image of a rectangle of cells.
+    fn image(&self, at: At, size: At) -> At {
+        self.map
+            .symmetry
+            .image((self.ground.w, self.ground.h), at, size)
+    }
+
+    /// The index of the image of a cell.
+    fn image_of(&self, i: usize) -> usize {
+        let (x, y) = self.image(self.at(i), (1, 1));
+        self.i(x, y)
+    }
+
+    /// Whether a mirror would lay the image of this rectangle across it without covering it: two groups there
+    /// would run through each other. A half turn keeps the old behaviour (m2 is written with it).
+    fn across_the_axis(&self, (x, y): At, (w, h): At) -> bool {
+        if !matches!(
+            self.map.symmetry,
+            Symmetry::MirrorNorthSouth | Symmetry::MirrorWestEast
+        ) {
+            return false;
+        }
+        let (a, b) = self.image((x, y), (w, h));
+        (a, b) != (x, y) && a < x + w && x < a + w && b < y + h && y < b + h
     }
 
     fn on(&self, x: i32, y: i32) -> bool {
@@ -706,8 +780,8 @@ impl<'a> Scatter<'a> {
                     let third = path.len() / 3;
                     for &i in &path[third..path.len() - third] {
                         used[i] = true;
-                        if self.turned() {
-                            used[n - 1 - i] = true;
+                        if self.symmetric() {
+                            used[self.image_of(i)] = true;
                         }
                     }
                     self.routes.push(path);
@@ -731,10 +805,12 @@ impl<'a> Scatter<'a> {
                 }
             }
         }
-        for &i in self.routes.iter().flatten() {
+        let cells: Vec<usize> = self.routes.iter().flatten().copied().collect();
+        for i in cells {
             self.lane[i] = true;
-            if self.map.symmetry == Symmetry::HalfTurn {
-                self.lane[n - 1 - i] = true;
+            if self.symmetric() {
+                let j = self.image_of(i);
+                self.lane[j] = true;
             }
         }
     }
@@ -818,9 +894,9 @@ impl<'a> Scatter<'a> {
                 }
             }
         }
-        if self.turned() {
-            for i in 0..n / 2 {
-                let j = n - 1 - i;
+        if self.symmetric() {
+            for i in 0..n {
+                let j = self.image_of(i);
                 let (k, r) = (keep[i] || keep[j], reach[i] || reach[j]);
                 (keep[i], keep[j]) = (k, k);
                 (reach[i], reach[j]) = (r, r);
@@ -912,22 +988,22 @@ impl<'a> Scatter<'a> {
         });
     }
 
-    /// Places a prop and, on a symmetric map, its half turn; both or neither.
+    /// Places a prop and, on a symmetric map, its image (cells and facing); both or neither. A prop whose image
+    /// would lie on it, on the axis of the map, is refused.
     fn put(&mut self, kind: &str, x: i32, y: i32, facing: u32, yard: bool) -> bool {
         if !self.can(kind, x, y, yard) {
             return false;
         }
         self.take(kind, x, y, true);
-        if self.turned() {
-            let (w, h) = self.size[kind];
-            let (tx, ty) = (self.ground.w - w - x, self.ground.h - h - y);
+        if self.symmetric() {
+            let (tx, ty) = self.image((x, y), self.size[kind]);
             if !self.can(kind, tx, ty, yard) {
                 self.take(kind, x, y, false);
                 return false;
             }
             self.take(kind, tx, ty, true);
             self.add(kind, x, y, facing);
-            self.add(kind, tx, ty, facing + 128);
+            self.add(kind, tx, ty, self.map.symmetry.facing(facing));
         } else {
             self.add(kind, x, y, facing);
         }
@@ -947,13 +1023,13 @@ impl<'a> Scatter<'a> {
 
     /// Keeps the cells of a farm or field free of the groups that come after it.
     fn reserve(&mut self, (x0, y0): At, (x1, y1): At) {
-        let n = self.reserved.len();
         for y in y0.max(0)..y1.min(self.ground.h) {
             for x in x0.max(0)..x1.min(self.ground.w) {
                 let i = self.i(x, y);
                 self.reserved[i] = true;
-                if self.turned() {
-                    self.reserved[n - 1 - i] = true;
+                if self.symmetric() {
+                    let j = self.image_of(i);
+                    self.reserved[j] = true;
                 }
             }
         }
@@ -1025,6 +1101,9 @@ impl<'a> Scatter<'a> {
     }
 
     fn field(&mut self, (x0, y0): At, (w, h): At) {
+        if self.across_the_axis((x0, y0), (w, h)) {
+            return;
+        }
         let rule = &self.rules.field;
         self.begin(format!("field at ({x0}, {y0}), {w} x {h}"));
         self.reserve((x0 - 1, y0 - 1), (x0 + w + 1, y0 + h + 1));
@@ -1075,10 +1154,11 @@ impl<'a> Scatter<'a> {
             // From gate to gate: a plough turns as seldom as it can, and drives in where the hedge is open.
             self.ploughed
                 .push(((x0 + 1, y0 + 1), (w - 2, h - 2), gates_west_east));
-            if self.turned() {
-                let (tx, ty) = (self.ground.w - x0 - w + 1, self.ground.h - y0 - h + 1);
-                self.ploughed
-                    .push(((tx, ty), (w - 2, h - 2), gates_west_east));
+            // The furrows of the image run the same way: a mirror and a half turn keep a line level or upright.
+            let plot = (w - 2, h - 2);
+            let turned = self.image((x0 + 1, y0 + 1), plot);
+            if self.symmetric() && turned != (x0 + 1, y0 + 1) {
+                self.ploughed.push((turned, plot, gates_west_east));
             }
         }
         self.end();
@@ -1228,7 +1308,9 @@ impl<'a> Scatter<'a> {
             } else {
                 (x, self.ground.w)
             };
-            if self.turned() {
+            // The gaps of the hedge must fall on the same cells in both halves.
+            let (flips_x, flips_y) = self.map.symmetry.flips();
+            if (along_y && flips_y) || (!along_y && flips_x) {
                 step = step.min(side - 1 - step);
             }
             if step % (rule.run + rule.gap) >= rule.run {
@@ -1303,7 +1385,7 @@ impl<'a> Scatter<'a> {
             .filter(|t| self.rules.ground.contains(t))
             .count() as u64;
         let whole = (per_10000 * area * self.map.seeded + 5_000_000) / 10_000_000;
-        whole / if self.turned() { 2 } else { 1 }
+        whole / if self.symmetric() { 2 } else { 1 }
     }
 
     fn seeded_farms(&mut self) -> Vec<At> {
@@ -1315,7 +1397,9 @@ impl<'a> Scatter<'a> {
             let place = self.best(1000, |s| {
                 let at = (s.below(w - fw), s.below(h - fh));
                 let turned = s.below(2) == 1;
-                if farms.iter().any(|&f| apart(at, f) < rule.apart) {
+                if farms.iter().any(|&f| apart(at, f) < rule.apart)
+                    || s.across_the_axis(at, (fw, fh))
+                {
                     return (0, (at, turned));
                 }
                 let cells = plot((fw, fh)).map(|(a, b)| (at.0 + a, at.1 + b));
@@ -1324,8 +1408,8 @@ impl<'a> Scatter<'a> {
             if let Some((at, turned)) = place {
                 self.farm(at, turned);
                 farms.push(at);
-                if self.turned() {
-                    farms.push((w - fw - at.0, h - fh - at.1));
+                if self.symmetric() {
+                    farms.push(self.image(at, (fw, fh)));
                 }
             }
         }
@@ -1350,7 +1434,7 @@ impl<'a> Scatter<'a> {
                     let i = s.i(at.0 + a, at.1 + b);
                     rules.ground.contains(&s.ground.names[i]) && !s.reserved[i]
                 });
-                if !whole || share < rule.least_free {
+                if !whole || share < rule.least_free || s.across_the_axis(at, (fw, fh)) {
                     return (0, place);
                 }
                 let away = farms.iter().map(|&f| apart(at, f)).fold(20, i32::min);
@@ -1387,8 +1471,8 @@ impl<'a> Scatter<'a> {
                 let kind = &rules.woods[turn as usize % rules.woods.len()].name;
                 self.wood(at, r, kind);
                 woods.push((at, r));
-                if self.turned() {
-                    woods.push(((w - 1 - at.0, h - 1 - at.1), r));
+                if self.symmetric() {
+                    woods.push((self.image(at, (1, 1)), r));
                 }
             }
         }
