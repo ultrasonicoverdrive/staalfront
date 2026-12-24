@@ -218,7 +218,6 @@ fn the_committed_maps_are_what_the_generator_draws() {
             drawn.terrain().unwrap().ids(),
             "{name}: re-run: cargo run -p sf_headless --example gen_skirmish_maps -- {name} assets/maps/{name}"
         );
-        // The whole map: heights, materials and the numbers and names of `map.ron` too.
         assert!(
             committed == drawn,
             "{name}: heights, materials or map.ron differ from the generator; re-run it"

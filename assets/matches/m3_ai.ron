@@ -1,6 +1,7 @@
 // The skirmish map m3 against the computer opponent (WP15.1b-1, docs/rules/maps.md): the map
-// `assets/maps/m3` (96 x 96 cells, the open map: a large ore field with a ring road round it,
-// few rocks). The human (player 0, Meridian) is in the south-west with a construction centre on (18, 80) and 4000 credits, the opponent (player 1, Veyran, profile `assets/ai/normal.ron`)
+// `assets/maps/m3` (96 x 96 cells, the open map: a large ore field with a ring road round it, few
+// rocks). The human (player 0, Meridian) is in the south-west with a
+// construction centre on (18, 80) and 4000 credits, the opponent (player 1, Veyran, profile `assets/ai/normal.ron`)
 // in the north-east on (74, 12); the footprint x 74..77, y 12..15 is the half turn of x 18..21, y 80..83.
 // No number of any unit, building or profile differs from m1.
 //
