@@ -275,6 +275,7 @@ fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
         saves: options.scene == Scene::Match && options.replay.is_none(),
         // The viewer's controls (speed, hold, step, jump, whose fog) are for a replay alone (WP13.2b).
         speed_control: options.replay.is_some(),
+        reveal: options.reveal,
         ..sim.clone()
     }
 }
@@ -298,6 +299,9 @@ pub struct Runner {
     ticks: u32,
     frames: u32,
     exit_after: Option<Duration>,
+    /// When the first frame was begun: with `--gpu-times`, `--exit-after` counts from here, so that the loading does
+    /// not eat the samples (WP11.20w-1).
+    first_frame: Option<Instant>,
     renderer: Option<Renderer>,
     /// The strategic icons (WP3.6), read from `assets/icons` at start and
     /// uploaded once when the renderer exists.
@@ -893,6 +897,7 @@ impl Runner {
             ticks: 0,
             frames: 0,
             exit_after: options.exit_after,
+            first_frame: None,
             renderer: None,
             icons,
             audio: None,
@@ -1307,6 +1312,7 @@ impl Runner {
             ticks: _,
             frames: _,
             exit_after: _,
+            first_frame: _,
             renderer: _,
             icons: _,
             audio: _,
@@ -4405,6 +4411,7 @@ impl App for Runner {
     fn render(&mut self, ctx: &mut Context, _engine_alpha: f32) {
         self.frames += 1;
         let now = Instant::now();
+        let first_frame = *self.first_frame.get_or_insert(now);
         // The hitch log: one comparison for a frame that was not slow (`docs/rules/hitch_log.md`).
         let sim = &self.sim;
         self.hitch.begin_frame(now, |from| {
@@ -4769,7 +4776,10 @@ impl App for Runner {
             ctx.request_exit();
         }
         if let Some(limit) = self.exit_after
-            && self.started.is_some_and(|s| now.duration_since(s) >= limit)
+            && self
+                .started
+                .map(|s| if self.options.gpu_times { first_frame } else { s })
+                .is_some_and(|s| now.duration_since(s) >= limit)
         {
             println!("--exit-after reached");
             ctx.request_exit();
@@ -5913,6 +5923,9 @@ mod tests {
         ] {
             assert!(scene(line).speed_control, "{line}");
         }
+        // The whole map (WP11.20w-1): for a measurement, never for a match that is played.
+        assert!(scene("--match --gpu-times --reveal").reveal);
+        assert!(!scene("--match --reveal").reveal && !scene("--match --gpu-times").reveal);
     }
 
     use super::*;

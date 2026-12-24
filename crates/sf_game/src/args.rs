@@ -241,6 +241,10 @@ pub struct Options {
     /// `--gpu-times` (WP11.14g): the exit summary also gives the GPU time of the frames, in every scene but the
     /// benchmark (which reports its own): what a place on a map costs, with `--focus`, `--zoom` and `--exit-after`.
     pub gpu_times: bool,
+    /// `--reveal` (WP11.20w-1, only with `--shots` or `--gpu-times`): the picture shows the whole map, as a replay does
+    /// when the viewer asks for it. In a match that is played it would be a cheat, so it is refused there. The
+    /// simulation knows nothing of it.
+    pub reveal: bool,
     /// `--woods LIST` (WP11.20w-1): which cures of a wood's cost are on (`all`, the default, `none`, or names with
     /// commas; [`crate::woods`]). For a measurement.
     pub woods: crate::woods::WoodCures,
@@ -339,6 +343,7 @@ impl Options {
             record: None,
             hitch_log: None,
             gpu_times: false,
+            reveal: false,
             woods: crate::woods::WoodCures::ALL,
             waves: None,
             replay: None,
@@ -667,6 +672,7 @@ impl Options {
                 "--record" => o.record = value(&mut o.warnings).map(PathBuf::from),
                 "--hitch-log" => o.hitch_log = value(&mut o.warnings).map(PathBuf::from),
                 "--gpu-times" => o.gpu_times = true,
+                "--reveal" => o.reveal = true,
                 "--woods" => {
                     if let Some(list) = value(&mut o.warnings) {
                         match crate::woods::WoodCures::parse(&list) {
@@ -778,6 +784,13 @@ impl Options {
             );
             o.waves = None;
         }
+        if o.reveal && o.shots.is_none() && !o.gpu_times {
+            o.warnings.push(
+                "--reveal is only for pictures and measurements (--shots, --gpu-times): the fog stays"
+                    .to_owned(),
+            );
+            o.reveal = false;
+        }
         // The viewer's crowd is the old 2,000 placeholder units.
         if !demo && o.scene == Scene::Crowd && !units_given {
             o.units = GAME_UNITS;
@@ -836,6 +849,21 @@ mod tests {
         let o = parse(Preset::Game, "--woods oak");
         assert_eq!(o.woods, WoodCures::ALL);
         assert!(o.warnings.iter().any(|w| w.contains("--woods oak")));
+    }
+
+    #[test]
+    fn the_whole_map_is_shown_only_to_a_picture_or_a_measurement() {
+        for line in ["--match --reveal --shots out", "--gpu-times --match --reveal"] {
+            let o = parse(Preset::Game, line);
+            assert!(o.reveal && o.warnings.is_empty(), "{line}: {:?}", o.warnings);
+        }
+        for line in ["--match --reveal", "--reveal", "--match --reveal --exit-after 5"] {
+            let o = parse(Preset::Game, line);
+            assert!(!o.reveal, "{line}");
+            assert_eq!(o.warnings.len(), 1, "{line}: {:?}", o.warnings);
+            assert!(o.warnings[0].contains("--reveal is only for"), "{line}");
+        }
+        assert!(!parse(Preset::Game, "--match --shots out").reveal);
     }
 
     #[test]

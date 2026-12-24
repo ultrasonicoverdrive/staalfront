@@ -9,7 +9,9 @@ warms up or a clock that drifts is spread over all of them.
 
 Views: `wood` (the two pine woods at the start zoom), `bare` (open ground on the same map, the reference a wood is
 measured against) and `fight` (the wood with the waves of `m2_wood_fight.ron` beside it). It starts nothing but the
-game it is given, one at a time, and needs a screen.
+game it is given, one at a time, and needs a screen. The whole map is shown (`--reveal`), and `--seconds` counts from the
+first frame, not from the start of the program. A run that drew no model or gave few GPU samples ends the script with an
+error: it measured the wrong thing.
 """
 
 import argparse
@@ -28,6 +30,10 @@ PARTS = ["shadow", "scene", "frame"]
 LINE = re.compile(
     r"^summary: GPU (shadow|scene|frame) ms avg ([\d.]+) p99 ([\d.]+) max ([\d.]+) \((\d+) samples\)", re.M
 )
+
+MODELS = re.compile(r"^summary: last frame (\d+) models ", re.M)
+# The fewest GPU samples a run must give (after the 30 the game skips).
+LEAST_SAMPLES = 300
 
 
 def lists(which):
@@ -49,18 +55,26 @@ def order(names, rounds):
 
 def command(game, view, woods, seconds, zoom):
     line = [str(game), "--match", MATCH, "--focus", FOCUS[view], "--zoom", str(zoom), "--woods", woods]
-    line += ["--resolution", "1920x1080", "--present", "uncapped", "--gpu-times", "--exit-after", str(seconds)]
+    line += ["--resolution", "1920x1080", "--present", "uncapped", "--gpu-times", "--reveal"]
+    line += ["--exit-after", str(seconds)]
     if view == "fight":
         line += ["--waves", WAVES]
     return line
 
 
 def parse(output):
-    """`{part: (avg, p99)}` of one run's summary. Refuses a run that did not measure all three."""
-    found = {m[0]: (float(m[1]), float(m[2])) for m in LINE.findall(output)}
+    """`{part: (avg, p99)}` of one run's summary. Refuses a run that did not measure all three, long enough, with models."""
+    lines = LINE.findall(output)
+    found = {m[0]: (float(m[1]), float(m[2])) for m in lines}
     missing = [p for p in PARTS if p not in found]
     if missing:
         raise ValueError(f"no GPU time of the {', '.join(missing)} in the summary (too short a run, or no timestamps)")
+    few = min(int(m[4]) for m in lines)
+    if few < LEAST_SAMPLES:
+        raise ValueError(f"only {few} GPU samples, at least {LEAST_SAMPLES} are needed: play longer (--seconds)")
+    models = MODELS.search(output)
+    if not models or int(models[1]) == 0:
+        raise ValueError("no model was drawn in the last frame: the view is empty or in the fog")
     return found
 
 
@@ -106,9 +120,12 @@ def main(argv=None):
         if run.returncode != 0:
             print(run.stdout[-2000:], run.stderr[-2000:], sep="\n", file=sys.stderr)
             return f"sf_game ended with {run.returncode} (--woods {woods})"
-        if "--woods" in run.stderr or "--waves" in run.stderr:
+        if any(f in run.stderr for f in ("--woods", "--waves", "--reveal")):
             return f"sf_game did not take the flags: {run.stderr[-500:]}"
-        got = parse(run.stdout)
+        try:
+            got = parse(run.stdout)
+        except ValueError as e:
+            return f"--view {a.view} --woods {woods}: {e}"
         results[woods].append(got)
         print(f"{a.view} {woods}: " + ", ".join(f"{p} {got[p][0]:.2f}" for p in PARTS), file=sys.stderr, flush=True)
     print(f"View `{a.view}`, zoom {a.zoom:.2f}, {a.rounds} alternating rounds of {a.seconds:g} s:\n")

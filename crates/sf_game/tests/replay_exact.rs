@@ -882,6 +882,37 @@ fn the_fog_follows_the_watched_player_and_none_shows_all() {
     sim.stop();
 }
 
+/// `--reveal` (WP11.20w-1): a match whose thread shows the whole map from its first snapshot on is the same match,
+/// tick for tick; and without it the fog is there.
+#[test]
+fn a_revealed_match_shows_the_whole_map_and_is_the_same_match() {
+    let file = match_file("m1_ai");
+    let thread = |reveal: bool| {
+        let config = SimConfig {
+            reveal,
+            ..SimConfig::manual()
+        };
+        SimHandle::spawn(game(&file).0, config).unwrap()
+    };
+    let (mut shown, mut fogged) = (thread(true), thread(false));
+    assert_eq!(shown.latest().watching(), None, "the first snapshot too");
+    assert_eq!(fogged.latest().watching(), Some(ME));
+    let start = fogged.latest().tick().0;
+    for t in start + 1..=start + 40 {
+        shown.advance(1);
+        fogged.advance(1);
+        let a = shown.wait_for_tick(Tick(t), WAIT).unwrap();
+        let b = fogged.wait_for_tick(Tick(t), WAIT).unwrap();
+        assert_eq!(a.checksum(), b.checksum(), "tick {t}");
+        assert_eq!((a.watching(), a.fog_version()), (None, None));
+        assert!(b.fog_version().is_some());
+        assert_eq!(a.visibility(Cell::new(1, 1)), Visibility::Visible);
+        assert_eq!(a.shown_count(), a.len());
+    }
+    shown.stop();
+    fogged.stop();
+}
+
 // --- Measurements (WP13.2b, run by hand in release, see docs/rules/save.md "WP13.2") -----------------------------
 
 /// The ticks a replay runs in `window` at `speed` on the game's own clock (50 ms a tick at 1x), counted from the

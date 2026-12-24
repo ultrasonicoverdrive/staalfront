@@ -14,6 +14,7 @@ summary: frame ms avg 5.000 p99 7.000 max 9.000 (900 samples)
 summary: GPU frame ms avg {frame} p99 {p99} max 9.000 (870 samples) (first 30 skipped)
 summary: GPU shadow ms avg {shadow} p99 0.900 max 1.000 (870 samples) (first 30 skipped)
 summary: GPU scene ms avg {scene} p99 3.500 max 4.000 (870 samples) (first 30 skipped)
+summary: last frame 212 models (levels [9, 200, 3, 0], 60000 triangles, 40 draw calls), 0 icons (0 draw call)
 """
 
 
@@ -31,6 +32,11 @@ class WoodsCost(unittest.TestCase):
     def test_a_run_that_measured_nothing_is_refused(self):
         with self.assertRaises(ValueError):
             wc.parse("summary: GPU frame ms n/a (0 samples) (first 30 skipped)\n")
+        good = SUMMARY.format(frame="6.100", shadow="0.700", scene="3.000", p99="6.500")
+        wc.parse(good)
+        for bad in (good.replace("212 models", "0 models"), good.replace("870", "299"), good.split("summary: last")[0]):
+            with self.assertRaises(ValueError):
+                wc.parse(bad)
 
     def test_the_rounds_alternate_and_play_every_list_as_often(self):
         runs = wc.order(["none", "taps", "all"], 4)
@@ -48,6 +54,7 @@ class WoodsCost(unittest.TestCase):
     def test_only_the_fight_has_waves(self):
         self.assertIn(wc.WAVES, wc.command("g", "fight", "all", 5, 0.3))
         self.assertNotIn(wc.WAVES, wc.command("g", "wood", "all", 5, 0.3))
+        self.assertIn("--reveal", wc.command("g", "bare", "all", 5, 0.3))
         for f in (wc.MATCH, wc.WAVES):
             self.assertTrue((wc.ROOT / f).is_file(), f)
 
