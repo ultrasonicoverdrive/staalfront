@@ -1420,7 +1420,8 @@ pub fn objects_of(assets: &Path, matches: &[String]) -> Result<Vec<Object>, Stri
     let mut out = Vec::new();
     for name in matches {
         let path = assets.join("matches").join(format!("{name}.ron"));
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let def = MissionDef::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         for o in def.players.iter().flat_map(|p| &p.objects) {
             let (w, h) = units
@@ -1459,9 +1460,7 @@ pub fn scatter<'a>(
     let at = |e: String| format!("map {}: {e}", map.map);
     let ground = Ground::of(&Map::load(&dir).map_err(|e| at(e.to_string()))?).map_err(at)?;
     let objects = objects_of(assets, &map.matches)?;
-    Ok(Scatter::new(rules, map, ground, objects)
-        .map_err(at)?
-        .run())
+    Ok(Scatter::new(rules, map, ground, objects).map_err(at)?.run())
 }
 
 fn main() {

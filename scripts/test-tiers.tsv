@@ -194,6 +194,8 @@ sf_game	gpu::hud_draw_calls	gpu	-	-
 sf_game	gpu::hud_pictures	gpu	-	-
 sf_game	gpu::look_reload	gpu	-	-
 sf_game	gpu::map_m2_screenshot	gpu	-	-
+sf_game	logic::map_props_view	fast	-	-
+sf_game	gpu::map_props_screenshot	gpu	-	-
 sf_game	gpu::match_screenshot	gpu	-	-
 sf_game	gpu::menu_screenshot	gpu	-	-
 sf_game	gpu::money_screenshot	gpu	-	-
@@ -256,6 +258,7 @@ sf_headless	formation_sweep	fast	-	-
 sf_headless	goal_roles	fast	-	-
 sf_headless	harvest	fast	timing	-
 sf_headless	map_m2	fast	-	-
+sf_headless	map_props	fast	-	-
 sf_headless	match_m1	fast	timing	-
 sf_headless	money	fast	-	-
 sf_headless	orders	fast	-	-

@@ -4,7 +4,8 @@
 //! not described by the scenario's rule fields; it is made the way the game makes it: the unit
 //! definitions from `<assets>/config` (the compiled-in copy when they cannot be read, as in the game),
 //! the match file and the map under `<assets>`, and every other rule from the settings compiled into
-//! this build (`sf_data::*::embedded()`), in the order of `sf_game::matchplay::configure`. Then the
+//! this build (`sf_data::*::embedded()`), in the order of `sf_game::matchplay::configure`, and last the
+//! props of the map (`matchplay::with_props`) when the match names a props file. Then the
 //! starting objects are scheduled and one tick is run, as `match_scene` does before the sim thread
 //! starts. The result is the world the game's sim thread begins with: the test
 //! `tests/record_replay.rs` of `sf_game` plays one in both and compares the checksum at every tick.
@@ -19,6 +20,7 @@ use super::then;
 use sf_data::map::Map;
 use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
+use sf_data::props::{PropDefs, PropsFile};
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::UnitDefs;
 use sf_math::Fx;
@@ -53,6 +55,8 @@ pub struct LoadedGame {
     pub(crate) defs: UnitDefs,
     pub(crate) terrain: Terrain,
     pub(crate) commands: Vec<(PlayerId, sf_sim::Command)>,
+    /// The props of the map, when the match names a props file.
+    pub(crate) props: Option<sf_sim::props::PropRules>,
 }
 
 impl PartialEq for LoadedGame {
@@ -134,6 +138,7 @@ impl LoadedGame {
             defs: self.defs.clone(),
             terrain: self.terrain.clone(),
             commands,
+            props: self.props.clone(),
         })
     }
 }
@@ -202,13 +207,36 @@ fn load_parts(
     let terrain = Terrain::from_layer(cells.0, cells.1, layer.ids(), &terrain_defs)
         .map_err(|e| e.to_string())?;
     let commands = sf_bridge::match_commands(&def, &defs)?;
+    let props = load_props(&map_dir, &def, &defs, cells)?;
     let loaded = LoadedGame {
         def,
         defs,
         terrain,
         commands,
+        props,
     };
     Ok((loaded, cells))
+}
+
+/// The props of the match (`sf_game::matchplay::with_props`): the file `def.props` in the map's directory, with the
+/// kinds of the shipped `prop_defs.ron`; `None` when the match names no file. The error names the file.
+fn load_props(
+    map_dir: &Path,
+    def: &MissionDef,
+    defs: &UnitDefs,
+    cells: (u32, u32),
+) -> Result<Option<sf_sim::props::PropRules>, String> {
+    let Some(name) = &def.props else {
+        return Ok(None);
+    };
+    let path = map_dir.join(name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read props file {}: {e}", path.display()))?;
+    let at = |e: String| format!("{}: {e}", path.display());
+    let file = PropsFile::from_ron(&text).map_err(|e| at(e.to_string()))?;
+    sf_bridge::prop_rules(&PropDefs::embedded(), &file, defs, cells)
+        .map(Some)
+        .map_err(at)
 }
 
 /// The game's world after its first tick, as the sim thread receives it.
@@ -264,7 +292,13 @@ fn configure(
     loaded: &LoadedGame,
 ) -> Result<World, ScenarioError> {
     let world = configure_tables(seed, cells, speed, loaded)?;
-    Ok(*with_match_rules(world, loaded)?)
+    let world = with_match_rules(world, loaded)?;
+    // `matchplay::with_props`, after everything else as in the game (`runner::match_fresh`).
+    let world = match &loaded.props {
+        Some(props) => then(world, |w| w.with_props(props.clone()))?,
+        None => world,
+    };
+    Ok(*world)
 }
 
 /// [`configure`] up to, not including, the match rules.

@@ -70,6 +70,7 @@ fn the_shipped_first_match_is_pinned() {
             ("construction_center".to_string(), 72, 14),
         ]
     );
+    assert_eq!(m.props.as_deref(), Some("props.ron"));
 }
 
 /// WP9.1d: a file that does not say who plays a player means what every file meant before.
@@ -123,6 +124,7 @@ fn the_shipped_match_with_an_ai_is_pinned() {
             name: None
         }]
     );
+    assert_eq!(m.props.as_deref(), Some("props.ron"));
     let map = Map::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/maps")

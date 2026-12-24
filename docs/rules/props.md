@@ -176,3 +176,60 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
   choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game
   draws the muzzle fire; the spot of an instant shot at a prop is drawn by the prop's own fall/damage later).
+
+## Props on the maps (WP11.14g)
+
+The matches a player starts (`m1`, `m1_ai`, `m2_ai`) name `props.ron` in the directory of their map. Nobody writes those files by hand: the
+example `gen_map_props` scatters them from one rules file. The duels (`m1_duel`, `m2_duel`) and every `ai_*` scenario stay without props,
+because their results are pinned.
+
+Code: `tools/sf_headless/examples/gen_map_props.rs`. Data: `assets/design/map_props.ron` (the rules, the seeds, the list of maps; every number has
+its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`. Tests: `tools/sf_headless/tests/map_props.rs`,
+`crates/sf_game/tests/logic/map_props_view.rs`, `crates/sf_game/tests/gpu/map_props_screenshot.rs` (pictures).
+
+`cargo run -p sf_headless --example gen_map_props` writes the files, `-- --check` compares them.
+
+**A new map** is an entry in `maps`: the map, the file, a seed, `symmetry`, the match files whose starting objects stay clear, `seeded` (per
+mille of the usual number of groups; 0 = none) and `by_hand`, a list of groups with a chosen place (`Wood`, `Copse`, `Field`, `Farm`), put
+down before the seeded ones. Symmetry is a property of the map in that entry, not of the tool: a campaign map says `None` and names its places.
+
+**Groups.** Woods with a closed heart and a loose, lumpy rim (one kind of tree leads per wood); farms (two houses, a wall, a fence with openings, a few
+trees); fields near the farms with a hedge or fence and a gate on two opposite sides; hedges along roads and the line a road would follow
+on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 places per group and takes the one with the most free ground.
+
+**What stays clear** (cells, a square round the cell; for groups placed by hand too: a prop that would break a rule is left out):
+
+| Where | Free |
+|---|---|
+| construction centre | 4 cells: nothing. Up to 14 cells (the build radius of 8, the longest structure, a lane): only the yard copses. |
+| other starting objects | 2 |
+| ore / road / bridge / water / border of the map | 3 / 1 / 4 / 2 / 1 |
+| the middle line of a route | 2 on both sides: five cells, two harvesters of 2.2 cells side by side |
+| south of a route, ore or a road | no tall prop (tree, house) for 2 cells: the camera looks north and it would hide the units behind it |
+
+**Routes.** The tool finds them on the bare map: two between every two start positions, the second at least 9 cells from the middle third of the first
+(so both ways round the lake of m1 and both bridges of m2), and one from a start position to every ore field that is not more than one and a half
+times as far as from the nearest start position. The test drives a vehicle that needs three cells of ground and two cells free of props on every side
+and reaches every start position and every ore cell, also with either way shut.
+
+**No pocket.** A prop is refused where the free cells beside it would no longer be connected round it, crushable props counted as walls. So the props cannot
+wall anything in, on any map, and a wood can still have a closed heart: a unit goes round it.
+
+**Yard copses.** At zoom 0.30 the first view reaches about 7 cells north of the construction centre and 10 to either side, all of it inside the build
+radius. An empty build area would mean an empty first picture. So up to four copses of at most five small props stand in the corners of the yard:
+13 to 18 cells of about 380 within the build radius. Nothing can be built on them until they are shot or crushed.
+
+**Symmetry.** On a map with `HalfTurn` a prop is placed together with its half turn (cell and facing) or not at all; the tool refuses the word for a
+map whose terrain is not symmetric. m1 is not: both sides get the same rules, not the same picture.
+
+| Map | Props | Trees | Hedge, fence, wall | Houses | Rock | Cells taken |
+|---|---|---|---|---|---|---|
+| m1 (96 x 96) | 851 | 620 | 159 | 6 | 66 | 887 of 9,216 |
+| m2 (112 x 112) | 1,202 | 830 | 174 | 4 | 194 | 1,260 of 12,544 |
+
+**The other loader.** `sf_headless` builds the world of a recorded game or a tournament itself (`scenario/game.rs`); it reads the props file of the match in
+the same place of the order as the game (last). A record, a save or a replay of these three matches from before this package does not fit any more:
+the rules of the world changed.
+
+**The AI does not know props yet (WP11.14h).** It reads terrain only. A building cell on a prop is refused by the simulation's own check and the search goes on, so
+it costs tries (32 per search). A gathering place or a scouting goal can fall on a tree; the units then stop at the nearest cell they can reach.

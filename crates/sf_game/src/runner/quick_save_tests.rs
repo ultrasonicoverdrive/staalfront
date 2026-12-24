@@ -782,6 +782,17 @@ pub(super) fn open_list(r: &mut Runner) {
 /// The match the list is read for: with a computer opponent at "normal".
 pub(super) const LINE: &str = "--match m1_ai --ai normal";
 
+/// [`LINE`] with a copy of the match without its props line, written into `dir`: a save of the world formats before
+/// props existed can only be of a match without props ([`as_world_format`]).
+pub(super) fn bare_line(dir: &Dir) -> String {
+    let shipped = sf_data::mission::EMBEDDED_M1_AI;
+    let props = "    props: Some(\"props.ron\"),\n";
+    assert_eq!(shipped.matches(props).count(), 1);
+    let file = dir.0.join("m1_ai_bare.ron");
+    std::fs::write(&file, shipped.replace(props, "")).unwrap();
+    format!("--match {} --ai normal", file.display())
+}
+
 /// Saves the running match to the quick file at each of `ticks` (the match is stepped there) and returns the
 /// bytes of each save; the file ends up holding the last one.
 pub(super) fn saves_at(r: &mut Runner, ticks: &[u64]) -> Vec<Vec<u8>> {
@@ -1694,7 +1705,7 @@ pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
 #[test]
 fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let d = dir("list_v6");
-    let mut r = game(LINE, &d, 0);
+    let mut r = game(&bare_line(&d), &d, 0);
     let v7 = saves_at(&mut r, &[100]).remove(0);
     let v6 = as_world_format(&v7, 6);
     assert_eq!(savefile::read_header(&v6).unwrap().world_format, 6);

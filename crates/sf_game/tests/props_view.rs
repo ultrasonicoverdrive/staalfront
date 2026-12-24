@@ -183,9 +183,14 @@ fn the_demo_match_gives_the_world_its_props_and_a_match_without_a_props_file_is_
     )
     .unwrap();
     assert_eq!(again.checksum(), bare.checksum());
-    // The shipped match m1 names none.
-    let m1 = matchplay::load(&matchplay::file_path(None, &assets())).unwrap();
-    assert_eq!(m1.props, None);
+    // The duel on m1 names none (its result is pinned); the match a player starts does.
+    let named = |name: &str| {
+        matchplay::load(&matchplay::file_path(Some(Path::new(name)), &assets()))
+            .unwrap()
+            .props
+    };
+    assert_eq!(named("m1_duel"), None);
+    assert_eq!(named("m1").as_deref(), Some("props.ron"));
 }
 
 #[test]

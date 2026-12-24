@@ -10,8 +10,8 @@ no `.expected` and no `golden.rs` constant moved. The sim side is `props.md`.
 world back as it was (test `the_demo_match_gives_the_world_its_props_and_a_match_without_a_props_file_is_untouched`: same checksum). A file that
 is missing or does not fit is an error naming the file (`a_props_file_that_is_missing_or_wrong_is_an_error_naming_the_file`); the game then does not
 start, like any other bad match file. `runner::match_fresh` calls it after `matchplay::configure`, so a loaded game, a replay and a restart build their
-world the same way. The demo match `assets/matches/props_demo.ron` (the match m1 plus `maps/m1/props_demo.ron`, 55 props) exists to look at them
-until the maps get their own (WP11.14g); no pinned scenario reads it.
+world the same way. The demo match `assets/matches/props_demo.ron` (the match m1 plus `maps/m1/props_demo.ron`, 55 props) exists to look at them:
+and one stands closer to the base than the props of the maps do (WP11.14g, `props.md`); no pinned scenario reads it.
 
 ## The table once, then what changed (no copy per frame)
 
@@ -108,5 +108,5 @@ and `posed_matrix`. Tests: `props_view.rs` (the last five), `props_screenshot.rs
 
 ## Not done
 
-Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the real maps (WP11.14g); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
+Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
 headless renderer was run, see the screenshots).
