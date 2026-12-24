@@ -21,7 +21,7 @@ use sf_data::props::Ploughed;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
-use sf_render::wear::{hash_cell, value_noise};
+use sf_render::wear::{hash_cell, puddle_near, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
 use crate::sim_snapshot::SimSnapshot;
@@ -30,6 +30,8 @@ use crate::sim_snapshot::SimSnapshot;
 const TILE: u32 = 32;
 /// What a texel costs on its way to the GPU: the wear and the slow noise beside it.
 const TEXEL_BYTES: u32 = 2;
+/// What the filter carries of the wear of one texel into the next, metres.
+const PUDDLE_MARGIN_M: f32 = 0.2;
 
 /// A structure the player has seen, in metres.
 #[derive(Clone, Copy, Debug)]
@@ -172,6 +174,9 @@ impl WearFeed {
     /// The furrows of every ploughed plot.
     fn plough(&mut self) {
         let f = self.look.field;
+        // Water on ploughed ground reads as a hole: a tuft of grass stands in the furrow where a puddle would lie.
+        let looks = sf_render::terrain_look::TerrainLooks::embedded();
+        let puddles = looks.splat().map(|s| s.puddles);
         for plot in self.fields.clone() {
             let lo = [plot.cell.0, plot.cell.1].map(|c| c as f32 * METRES_PER_CELL);
             let hi = [
@@ -194,7 +199,11 @@ impl WearFeed {
                 let turn = std::f32::consts::TAU * (across / f.every_m + bend);
                 let worked = 0.75 + 0.25 * value_noise(p[0] / 9.0 + 51.0, p[1] / 9.0 + 19.0);
                 let wear = f.hollow + (f.ridge - f.hollow) * (0.5 + 0.5 * turn.cos());
-                wear * worked * (rim - ragged + 0.5).clamp(0.0, 1.0)
+                let wear = wear * worked * (rim - ragged + 0.5).clamp(0.0, 1.0);
+                match puddles {
+                    Some(w) if puddle_near(p, &w, PUDDLE_MARGIN_M) => wear.min(w.wear_from),
+                    _ => wear,
+                }
             });
         }
     }

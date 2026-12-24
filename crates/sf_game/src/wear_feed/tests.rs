@@ -4,6 +4,7 @@ use super::*;
 use sf_data::decal_look::DecalLook;
 use sf_data::terrain::TerrainLayer;
 use sf_math::{Fx, Vec2};
+use sf_render::terrain_look::TerrainLooks;
 use sf_sim::Cell;
 
 const CELLS: u32 = 48;
@@ -431,6 +432,14 @@ fn a_ploughed_plot_has_furrows_from_the_start_and_keeps_them() {
         let (x, z) = (step(1, 0), step(0, 1));
         let (along, across) = if along_x { (x, z) } else { (z, x) };
         assert!(across > 3.0 * along, "{across} across, {along} along");
+        // Dry: where the shader would put a puddle the wear is too low for one (and somewhere it would).
+        let puddles = TerrainLooks::embedded().splat().unwrap().puddles;
+        let spots: Vec<_> = (80..104u32)
+            .flat_map(|z| (40..72u32).map(move |x| (x, z)))
+            .filter(|&(x, z)| puddle_near([x as f32 + 0.5, z as f32 + 0.5], &puddles, 0.0))
+            .collect();
+        assert!(spots.len() > 10, "{}", spots.len());
+        assert!(spots.iter().all(|&(x, z)| f.at(x, z) <= puddles.wear_from));
         let before = f.wear.clone();
         step_to_and_back(&mut f);
         assert_eq!(f.wear, before);
