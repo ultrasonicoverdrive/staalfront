@@ -366,10 +366,10 @@ impl SignCache {
 /// The quarters of the ring under a selected unit, small to large, in the atlas: the ring is always drawn
 /// from one near its own size, so its line is as thick on a man as on a tank.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rings(pub [(f32, AtlasRect); 4]);
+pub struct Rings(pub [(f32, AtlasRect); 5]);
 
 /// The radii the ring is kept at, texels.
-const RING_RADII: [u32; 4] = [14, 28, 56, 112];
+const RING_RADII: [u32; 5] = [7, 14, 28, 56, 112];
 
 /// What a ring is made of, in texels of its own size.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -461,7 +461,7 @@ impl Ui {
 
     /// Makes the rings [`crate::Layer::ring`] draws. `false` when the atlas has no room.
     pub fn set_rings(&mut self, look: &RingLook) -> bool {
-        let mut rings = [(0.0, AtlasRect::default()); 4];
+        let mut rings = [(0.0, AtlasRect::default()); 5];
         for (slot, radius) in rings.iter_mut().zip(RING_RADII) {
             let (side, texels) = ring_quarter(radius, look);
             match self.atlas.add(side, side, &texels) {
@@ -519,6 +519,36 @@ mod tests {
                 assert!(apart > 255 * 14, "{a:?} and {b:?}: {apart}");
             }
         }
+    }
+
+    /// The line of a ring is as wide on the screen whatever the ring's size, and grows with the UI scale: the
+    /// quarter it is drawn from is enlarged by about that scale and never by more than a third over it.
+    #[test]
+    fn the_line_of_a_ring_grows_with_the_ui_scale() {
+        let look = RingLook {
+            line: 1.4,
+            shade: 2.2,
+            shade_alpha: 0.42,
+            fill_alpha: 0.09,
+        };
+        let enlarged = |radius: f32, scale: f32| {
+            let mut ui = Ui::new(crate::UiConfig::default());
+            assert!(ui.set_rings(&look));
+            let axes = [[radius, 0.0], [0.0, radius], [-radius, 0.0], [0.0, -radius]];
+            let mut layer = ui.world_layer();
+            layer.ring([0.0, 0.0], axes, scale, Color::WHITE);
+            assert_eq!(layer.quad_count(), 4);
+            let v = &ui.underlay().vertices;
+            (v[1].pos[0] - v[0].pos[0]) / (v[1].uv[0] - v[0].uv[0])
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for radius in [16.0, 20.0, 34.0, 56.0, 90.0] {
+                let got = enlarged(radius, scale) / scale;
+                assert!((0.6..1.36).contains(&got), "{radius} at {scale}: {got}");
+            }
+        }
+        // The same ring on a larger scale has a line twice as wide.
+        assert!((enlarged(56.0, 2.0) / enlarged(56.0, 1.0) - 2.0).abs() < 0.05);
     }
 
     /// The ten figures differ, 8 has every bar and 1 only the two at the right.

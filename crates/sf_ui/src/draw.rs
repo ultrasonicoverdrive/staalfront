@@ -426,7 +426,7 @@ impl<'a> Layer<'a> {
         let long = |p: [f32; 2]| (p[0] - centre[0]).hypot(p[1] - centre[1]);
         let radius = axes.into_iter().map(long).fold(0.0, f32::max);
         let near = |(r, _): &&(f32, crate::atlas::AtlasRect)| *r * scale >= radius * 0.75;
-        let (r, at) = *rings.0.iter().find(near).unwrap_or(&rings.0[3]);
+        let (r, at) = *rings.0.iter().find(near).unwrap_or(&rings.0[4]);
         // The quarter reaches a little beyond the ring's own radius.
         let k = (at.w as f32 - 0.5) / r;
         let (x, y, end) = (at.x as f32, at.y as f32, at.w as f32);

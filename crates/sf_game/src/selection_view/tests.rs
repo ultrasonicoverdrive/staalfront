@@ -312,6 +312,37 @@ fn a_selected_unit_gets_a_ring_a_bar_and_a_selected_icon() {
     );
 }
 
+/// A man has a bar only while he is hurt or the pointer is on him; a vehicle and a structure always have
+/// theirs, whole or not.
+#[test]
+fn a_man_has_a_bar_when_he_is_hurt_or_pointed_at() {
+    let mut f = frame(0.2, Blend::MODELS);
+    let defs = UnitDefs::embedded();
+    let man = Kind(defs.kind_of("rifleman").unwrap());
+    let mut snap = f.snap();
+    let tank = f.ids.iter().copied().find(|&id| facts(&snap, id).is_some_and(|x| x.owner.0 == 0));
+    let id = tank.unwrap();
+    let mut selection = local();
+    selection.click(&snap, Some(id), false);
+    // A whole vehicle.
+    assert_eq!(quads_of(&mut f, &selection, &snap, None), RING + BAR);
+    // The same thing as a man.
+    let view = snap.views_mut_for_test().iter_mut().find(|v| v.id == id);
+    view.unwrap().kind = man;
+    let full = snap.stats_of(id).unwrap().hp;
+    snap.set_hp_for_test(id, full);
+    assert_eq!(quads_of(&mut f, &selection, &snap, None), RING, "whole");
+    let on = quads_of(&mut f, &selection, &snap, Some(id));
+    assert_eq!(on, RING + BAR, "pointed at");
+    let other = f.ids.iter().copied().find(|&o| o != id);
+    assert_eq!(quads_of(&mut f, &selection, &snap, other), RING);
+    snap.set_hp_for_test(id, full - 1);
+    assert_eq!(quads_of(&mut f, &selection, &snap, None), RING + BAR, "hurt");
+    let look = shipped_look();
+    assert!(look.infantry.bar.when_needed);
+    assert!(!look.vehicle.bar.when_needed && !look.structure.bar.when_needed);
+}
+
 #[test]
 fn a_structure_gets_four_corners_and_a_bar() {
     let mut f = frame(0.2, Blend::MODELS);

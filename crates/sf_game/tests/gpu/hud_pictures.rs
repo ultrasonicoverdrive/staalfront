@@ -117,6 +117,7 @@ struct Scene {
     look: SidebarLook,
     /// The side whose build list, pictures and frame the HUD shows.
     side: Faction,
+    looks: Looks,
 }
 
 /// The build list of `side`.
@@ -194,6 +195,7 @@ impl Scene {
             catalog,
             look,
             side,
+            looks,
         }
     }
 
@@ -683,4 +685,126 @@ fn the_hud_wears_the_colour_of_each_side() {
     win.wear(scene, Faction::Meridian);
     win.shoot(scene, State::FullQueue, "steel_meridian");
     win.shoot(scene, State::Units, "steel_meridian_group");
+}
+
+/// WP11.17m-2: the marks of a selection over the match: men on ore, on dry earth and on grass, a tank and
+/// a structure, one man with the pointer on him. The ring's light line stands off from the ground under it on
+/// each of the three. (Nobody can stand on the concrete of a structure's lot.)
+#[test]
+fn the_marks_stand_off_from_ore_earth_and_grass() {
+    use sf_game::selection::Selection;
+    use sf_game::selection_view::{FrameGeometry, SelectionView};
+    use sf_math::Vec2;
+    use sf_sim::Command;
+    let metres = |world: &World, id: EntityId| {
+        sf_math::render_bridge::vec2_cells_to_metres(world.get(id).expect("it stands").pos)
+    };
+    let scene = &mut Scene::new(Faction::Meridian);
+    let barracks = scene.own("barracks");
+    let before = SimSnapshot::capture(&scene.world);
+    let [x, y] = metres(&scene.world, barracks);
+    let (bx, by) = ((x / 4.0) as i32, (y / 4.0) as i32);
+    let far = |c: &(u32, u32, u16)| (c.0 as i32 - bx).pow(2) + (c.1 as i32 - by).pow(2);
+    let ore = *before.ore_cells().iter().min_by_key(|c| far(c)).expect("ore");
+    let (ox, oy) = (ore.0 as i32, ore.1 as i32);
+    println!("barracks {bx},{by}; ore {ox},{oy}");
+    let mut squads = Vec::new();
+    for (role, x, y, n) in [
+        ("rifleman", ox, oy, 5),
+        ("rifleman", bx - 5, by - 3, 4),
+        ("rifleman", (bx + ox) / 2, (by + oy) / 2, 4),
+        ("light_tank", (bx + ox) / 2 + 3, (by + oy) / 2 + 1, 1),
+    ] {
+        let old: Vec<EntityId> = scene.world.snapshot().iter().map(|v| v.id).collect();
+        for i in 0..n {
+            let command = Command::SpawnUnit {
+                kind: Kind(scene.defs.kind_of(role).unwrap()),
+                pos: Vec2::from_ints(x + i % 3, y + i / 3),
+                owner: P0,
+            };
+            let tick = scene.world.tick();
+            scene.world.schedule(tick, P0, command).expect("a spawn");
+        }
+        scene.world.step();
+        let new = scene.world.snapshot().iter().map(|v| v.id);
+        squads.push(new.filter(|id| !old.contains(id)).collect::<Vec<_>>());
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let size = (1920, 1080);
+    let mut win = Window::new(scene, size, 1.0);
+    let middle = DVec2::new(f64::from(bx + ox) * 2.0 - 9.0, f64::from(by + oy) * 2.0 + 3.0);
+    win.camera.set_zoom(0.22);
+    win.camera.set_focus(middle);
+    let vp = win.camera.view_proj();
+    win.r.set_view_proj(vp);
+    win.r.set_focus_distance(Some(win.camera.distance() as f32));
+    let blend = sf_render::Blend::MODELS;
+    let eye = EyeView::from_view_proj(vp, size.1 as f32);
+    let ground = scene.ground.clone();
+    scene.instancer.build_frame(
+        &FrameView::new(&Frustum::from_view_proj(vp), 0.0, eye, blend, 1.0),
+        |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
+    );
+    win.r.upload_units(&scene.instancer);
+    let plain = win.r.render_to_image().expect("render");
+    for scale in [1.0_f32, 2.0] {
+        win.hud.frame_from(
+            UiInput::default(),
+            size,
+            1.0,
+            &mut win.camera,
+            &snap,
+            &GhostBook::new(),
+            HudStats::default(),
+            None,
+        );
+        let frame = FrameGeometry {
+            view_proj: vp,
+            viewport: [size.0 as f32, size.1 as f32],
+            ui_scale: scale,
+            blend,
+            icon_px: scene.instancer.icon_params().size_px,
+        };
+        let mut layer = win.hud.world_layer();
+        let mut marks = SelectionView::default();
+        marks.point_at(Some(squads[0][1]));
+        for ids in squads.iter().chain([&vec![barracks]]) {
+            let mut selection = Selection::new(P0);
+            for (i, &id) in ids.iter().enumerate() {
+                selection.click(&snap, Some(id), i > 0);
+            }
+            assert_eq!(selection.len(), ids.len());
+            marks.mark(&mut scene.instancer, &selection, &snap, &frame, &mut layer);
+        }
+        let img = win.hud.draw_to_image(&mut win.r).expect("render");
+        save(&format!("marks_x{scale}.png"), &img);
+        // Round each man: how much lighter his ring is than the ground it lies on, and than its own edge.
+        for (ids, ground) in squads.iter().zip(["ore", "earth", "grass"]) {
+            let light = |p: [u8; 4]| {
+                sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255))
+            };
+            let mut best = Vec::new();
+            for &id in ids {
+                let [x, z] = metres(&scene.world, id);
+                let y = scene.ground.height(f64::from(x), f64::from(z)) as f32;
+                let clip = vp * sf_render::glam::Vec4::new(x, y, z, 1.0);
+                let cx = (clip.x / clip.w * 0.5 + 0.5) * size.0 as f32;
+                let cy = (0.5 - clip.y / clip.w * 0.5) * size.1 as f32;
+                let mut most = 0.0_f32;
+                for dy in -40..=40 {
+                    for dx in -40..=40 {
+                        let (px, py) = ((cx as i32 + dx) as u32, (cy as i32 + dy) as u32);
+                        let (a, b) = (light(img.pixel(px, py)), light(plain.pixel(px, py)));
+                        most = most.max((a + 0.05) / (b + 0.05));
+                    }
+                }
+                best.push(most);
+            }
+            assert_eq!(best.len(), ids.len());
+            println!("{ground} at x{scale}: the ring against its ground {best:.2?}");
+            assert!(ids.len() >= 4 && best.iter().all(|b| *b > 3.0), "{ground}: {best:?}");
+        }
+    }
 }

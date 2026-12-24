@@ -482,13 +482,8 @@ fn a_selected_squad_at_the_start_zoom() {
     assert_eq!(men.iter().filter(|m| walking(m)).count(), 4, "four jog");
 
     let mut selection = Selection::new(LOCAL_PLAYER);
-    let mut snap = SimSnapshot::capture(&world);
+    let snap = SimSnapshot::capture(&world);
     selection.drag(&snap, &men[..12], false);
-    // Three of them are hurt: only they have a bar.
-    let full = snap.stats_of(men[0]).expect("a man").hp;
-    for (man, percent) in [(men[1], 80), (men[6], 50), (men[11], 20)] {
-        snap.set_hp_for_test(man, full * percent / 100);
-    }
     assert_eq!(selection.ids().len(), 12);
     let cfg = CameraConfig {
         map_size: DVec2::new(192.0, 192.0),
@@ -520,7 +515,11 @@ fn a_selected_squad_at_the_start_zoom() {
         icon_px: s.inst.icon_params().size_px,
     };
     let mut layer = ui.world_layer();
-    SelectionView::default().mark(&mut s.inst, &selection, &snap, &frame, &mut layer);
+    // Nobody is hurt, so the one the pointer is on is the only one with a bar.
+    let mut marks = SelectionView::default();
+    marks.point_at(Some(men[6]));
+    marks.mark(&mut s.inst, &selection, &snap, &frame, &mut layer);
+    assert_eq!(layer.quad_count(), 12 * 4 + 3);
     s.renderer.upload_units(&s.inst);
     let mut draw = sf_ui::UiRenderer::new(&s.renderer.gpu().device, s.renderer.color_format());
     let img = s
