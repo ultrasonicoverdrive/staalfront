@@ -151,7 +151,20 @@ mod tests {
                 assert_eq!(look.stride_speed_of(&file), speed, "{file}");
             }
         }
-        assert_eq!(look.stride_speeds.len(), 10);
+        // WP11.13b-2: the roles of one side.
+        for (file, speed) in [
+            ("meridian_sniper", 2.8),
+            ("veyran_medic", 2.8),
+            ("veyran_combat_engineer", 2.8),
+            ("veyran_demolition_team", 2.8),
+            ("veyran_heavy_gun_team", 2.4),
+            ("neutral_civilian", 2.4),
+            ("neutral_technician", 2.4),
+        ] {
+            let file = format!("set_v6/{file}.glb");
+            assert_eq!(look.stride_speed_of(&file), speed, "{file}");
+        }
+        assert_eq!(look.stride_speeds.len(), 17);
         assert_eq!(look.tones, [-0.12, 0.0, 0.08]);
     }
 

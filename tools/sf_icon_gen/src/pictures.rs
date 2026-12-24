@@ -500,8 +500,15 @@ pub fn finish_cut(
             .saturating_sub(raise)
             .max(2)
     };
-    let area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
+    let mut area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
     let mut color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
+    if cropped {
+        let right = clear_of_sign(&color, width, height, recipe).min(width - area.0 - area.2);
+        if right > 0 {
+            area.0 += right;
+            color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
+        }
+    }
     let mask = resample(&l.mask, l.width, (x0, y0, x1, y1), width, height, area);
     let mask = soft_mask(&mask, &color, width as usize);
     desaturate(&mut color, recipe.saturation_pct);
@@ -512,6 +519,21 @@ pub fn finish_cut(
         color,
         mask,
     })
+}
+
+/// How far to the right a soldier has to move so that the sign of his role covers nothing of him: he holds his weapon out to
+/// the left, where the sign stands ([`bake_glyph`]). One pixel of air between the two, for the rim.
+fn clear_of_sign(color: &[u8], width: u32, height: u32, recipe: &Recipe) -> u32 {
+    if recipe.glyph_pct == 0 {
+        return 0;
+    }
+    let side = glyph_side(height, recipe.glyph_pct);
+    let (gx, gy) = glyph_at(height, side, recipe.glyph_up_pct);
+    let end = (gx + side + 1).min(width);
+    let seen = |x: u32, y: u32| color[((y * width + x) * 4 + 3) as usize] >= 128;
+    (0..end)
+        .find(|&x| (gy..(gy + side).min(height)).any(|y| seen(x, y)))
+        .map_or(0, |x| end - x)
 }
 
 /// The team mask with a soft edge: each pixel the mean of its 3 x 3 (1 2 1 each way), light by coverage, so
@@ -965,7 +987,7 @@ pub fn glyph_pixels(
     pct: u8,
     badge: &sf_data::pictures::Badge,
 ) -> (u32, Vec<u8>) {
-    let side = (height * u32::from(pct) / 100).max(1);
+    let side = glyph_side(height, pct);
     let img: Vec<[u8; 4]> = icon
         .chunks_exact(4)
         .map(|p| [p[0], p[1], p[2], p[3]])
@@ -988,6 +1010,11 @@ pub fn glyph_pixels(
         p[2] = mix(sign.2, disc.2);
     }
     (side, out)
+}
+
+/// The side of the glyph of a picture `height` pixels high.
+fn glyph_side(height: u32, pct: u8) -> u32 {
+    (height * u32::from(pct) / 100).max(1)
 }
 
 /// Where the glyph of a picture `height` high lies: its top-left corner, one pixel per 44 of height in

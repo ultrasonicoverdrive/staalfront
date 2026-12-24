@@ -43,7 +43,8 @@ The commit is the one made with the software adapter, like the goldens.
    by more than `mask_threshold` is the team area.
 5. **Post step**, integer arithmetic only: crop to the model (an infantry figure to the top
    `infantry_top_pct` of it, standing on the lower edge, because a whole figure is a sliver in a wide well;
-   the roles of `whole`, the heavy gun team whose gun stands beside it, keep the whole model), filter down
+   the roles of `whole` keep the whole model: the heavy gun team, whose gun stands beside it, and the demolition team, whose
+   front man holds the charge before his belly), filter down
    into the picture so the model fills `fill_pct` of the limiting side, keep `saturation_pct` of the
    saturation, add the soft ground shadow and the one-pixel dark rim. The filter is an **area average**
    (`resample`): each output pixel weighs every source pixel it covers by the overlap, exact fractional
@@ -120,9 +121,13 @@ the new one while showing the old shape.
   `the_committed_pictures_are_fresh` (in `sf_data` and `sf_asset_check`) turns red in whichever lane made it:
   run the generator there.
 
+* **Clear of the sign** (WP11.13b-2, recipe version 6): a soldier shown to the thigh moves to the right by as much as the sign of his role
+  would cover of him (`clear_of_sign`), so the pistol of a scout and the mouth of a launcher are seen
+  (`pictures::tests::a_soldier_stands_clear_of_the_sign_of_his_role`). The pictures of vehicles and structures did not change by a byte.
+
 ## What is measured on the committed files (`sf_icon_gen --test shipped_pictures`)
 
-On the masters (recipe version 5): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.66,
+On the masters (recipe version 6): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.66,
 `repair_truck_meridian`); mean saturation at most 0.38 (highest 0.360, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now, so this limit says little about the model); a team area of at least 250 pixels at
 half cover or more (lowest 275, `power_plant_meridian`; 300 before the soft edge); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles share one. How the model fills its picture and where it
 stands is measured where it is drawn, on the box before the scene is laid (`gpu_pictures`: a tank, an infantry figure and a vessel).

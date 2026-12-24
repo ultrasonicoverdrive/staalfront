@@ -1,6 +1,6 @@
 //! The skinned looks of the game. The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is
 //! drawn with the skinned trial model, and the definitions the simulation is built from are the same either way.
-//! Without it the painted soldiers of both factions are skinned and nothing else (WP11.13c, WP11.13b-1): every skinned file has a stride
+//! Without it the painted soldiers are skinned and nothing else (WP11.13c, WP11.13b): every skinned file has a stride
 //! speed of its own, the rifleman walks at rate one, and one that is killed falls, lies and goes. CPU only.
 
 use std::path::PathBuf;
@@ -37,8 +37,35 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
 /// The roles of the infantry that move (docs/rules/infantry_v6.md, "Which roles move").
 const PAINTED: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
 
+/// And those of one side (WP11.13b-2): one file each, the generic model, so whoever owns them.
+const ONE_SIDE: [&str; 7] = [
+    "sniper",
+    "medic",
+    "combat_engineer",
+    "demolition_team",
+    "heavy_gun_team",
+    "civilian",
+    "technician",
+];
+
+/// No infantry role is left without clips: the two lists together are the whole category.
 #[test]
-fn without_the_flag_only_the_painted_soldiers_of_the_factions_are_skinned() {
+fn every_soldier_of_the_game_moves() {
+    let defs = UnitDefs::embedded();
+    let mut infantry: Vec<&str> = defs
+        .units()
+        .iter()
+        .filter(|d| d.category == sf_data::units::Category::Infantry)
+        .map(|d| d.id.as_str())
+        .collect();
+    infantry.sort_unstable();
+    let mut moving = [&PAINTED[..], &ONE_SIDE[..]].concat();
+    moving.sort_unstable();
+    assert_eq!(infantry, moving);
+}
+
+#[test]
+fn without_the_flag_the_painted_soldiers_are_skinned_and_nothing_else() {
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
     for def in defs.units() {
@@ -46,10 +73,11 @@ fn without_the_flag_only_the_painted_soldiers_of_the_factions_are_skinned() {
             let shape = roster
                 .shape_for(Kind(def.kind), faction)
                 .unwrap_or_else(|| panic!("{} has a look", def.id));
-            // The generic look of a painted role is a primitive.
+            // The generic look of a role with a file per faction is a primitive.
             assert_eq!(
                 instancer.skin_clips_of_shape(shape).is_some(),
-                PAINTED.contains(&def.id.as_str()) && faction.is_some(),
+                (PAINTED.contains(&def.id.as_str()) && faction.is_some())
+                    || ONE_SIDE.contains(&def.id.as_str()),
                 "{} ({faction:?})",
                 def.id
             );
@@ -78,9 +106,10 @@ fn with_the_flag_the_named_role_is_skinned_for_every_faction_and_no_other() {
     }
     for def in defs.units().iter().filter(|d| d.id != look.trial.role) {
         let shape = roster.shape_of(Kind(def.kind)).unwrap();
-        assert!(
-            instancer.skin_clips_of_shape(shape).is_none(),
-            "{} is skinned",
+        assert_eq!(
+            instancer.skin_clips_of_shape(shape).is_some(),
+            ONE_SIDE.contains(&def.id.as_str()),
+            "{}: the flag changed another role",
             def.id
         );
     }
@@ -118,8 +147,8 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     let (roster, instancer) = scene(&trial);
     let strides = model_strides(&roster, &look);
     // One skinned shape for the trial role (all factions share the trial model), at the speed of `trial.model`; beside it
-    // the six files of the other painted roles.
-    assert_eq!(strides.len(), 1 + 6, "{strides:?}");
+    // the six files of the other painted roles of both factions and the seven of the roles of one side.
+    assert_eq!(strides.len(), 1 + 6 + 7, "{strides:?}");
     let trial_shape = rifleman(&trial, &roster, Some(Faction::Meridian));
     assert_eq!(
         trial_shape,
@@ -142,7 +171,11 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
 
 /// The kind and the shape of the rifleman of a faction in the shipped look.
 fn rifleman(defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
-    let kind = Kind(defs.kind_of("rifleman").expect("the role exists"));
+    shape_of("rifleman", defs, roster, faction)
+}
+
+fn shape_of(role: &str, defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
+    let kind = Kind(defs.kind_of(role).expect("the role exists"));
     roster.shape_for(kind, faction).expect("a shape")
 }
 
@@ -181,7 +214,14 @@ fn every_skinned_file_of_the_roster_gets_its_own_stride() {
             "set_v6/meridian_rifleman.glb",
             "set_v6/meridian_rocket_trooper.glb",
             "set_v6/meridian_scout.glb",
+            "set_v6/meridian_sniper.glb",
+            "set_v6/neutral_civilian.glb",
+            "set_v6/neutral_technician.glb",
+            "set_v6/veyran_combat_engineer.glb",
+            "set_v6/veyran_demolition_team.glb",
             "set_v6/veyran_engineer.glb",
+            "set_v6/veyran_heavy_gun_team.glb",
+            "set_v6/veyran_medic.glb",
             "set_v6/veyran_rifleman.glb",
             "set_v6/veyran_rocket_trooper.glb",
             "set_v6/veyran_scout.glb",
@@ -218,7 +258,7 @@ fn every_painted_role_walks_at_its_own_speed() {
     let defs = UnitDefs::embedded();
     let (roster, _) = scene(&defs);
     let book = new_book(Some(&roster), 0.05);
-    for role in PAINTED {
+    for role in PAINTED.into_iter().chain(ONE_SIDE) {
         let kind = defs.kind_of(role).expect("the role exists");
         let units = defs.sim_units();
         let unit = units.iter().find(|u| u.kind == kind).unwrap();
@@ -431,6 +471,7 @@ fn a_rifleman_keeps_his_aim_from_shot_to_shot() {
 /// level. From the game's start zoom a rifleman who comes into view is at level 1 from the middle to the bottom edge of
 /// a 1280 x 720 window (54 px there; one that was close before keeps level 0 above 51 px, as a figure without clips does).
 /// On 1920 x 1080 he has half as many pixels again and is at level 0 from the middle down, with or without clips.
+/// A file of two men is a third larger across (WP11.13b-2), so it is at level 0 near the bottom edge of the small window too.
 #[test]
 fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
     use sf_render::camera::DVec2;
@@ -438,11 +479,18 @@ fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
     use sf_render::{Camera, CameraConfig, EyeView};
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
-    for faction in FACTIONS {
-        let shape = rifleman(&defs, &roster, Some(faction));
+    let [meridian, veyran] = FACTIONS;
+    let (man, two) = ([[2, 1, 1], [1, 0, 0]], [[1, 1, 0], [1, 0, 0]]);
+    for (role, faction, levels) in [
+        ("rifleman", meridian, man),
+        ("rifleman", veyran, man),
+        ("demolition_team", veyran, two),
+        ("heavy_gun_team", veyran, two),
+    ] {
+        let shape = shape_of(role, &defs, &roster, Some(faction));
         let chain = instancer.models().model(shape);
         let bounds = chain.bounds().expect("a model with bounds");
-        for ((w, h), want) in [((1280, 720), [2, 1, 1]), ((1920, 1080), [1, 0, 0])] {
+        for ((w, h), want) in [(1280, 720), (1920, 1080)].into_iter().zip(levels) {
             let mut cam = Camera::new(CameraConfig::default(), w, h);
             cam.set_focus(DVec2::new(128.0, 128.0));
             let vp = cam.view_proj();
@@ -458,10 +506,10 @@ fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
                 };
                 let (stance, all) = (px(bounds.rest_diameter()), px(bounds.diameter()));
                 let level = chain.ideal(stance);
-                println!("{faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
+                println!("{role} {faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
                 level
             });
-            assert_eq!(got, want, "{faction:?} {w}x{h}");
+            assert_eq!(got, want, "{role} {faction:?} {w}x{h}");
         }
     }
 }

@@ -252,7 +252,7 @@ buildings `body` (and `body -> turret -> barrel -> muzzle` for a defence) with e
 vehicle smokes by the engine's rule like every other vehicle (anchors on the v5 tanks changed what
 `damage_screenshot.rs` counts as anchor puffs). An armed vehicle (`light_tank`, `heavy_tank`,
 `siege_artillery`, `gunboat`) has the muzzle under the barrel; an unarmed one keeps empty `turret`
-and `barrel` nodes. A figure (the heavy gun team) has the six figure nodes `torso`, `head`, `arm_l`,
+and `barrel` nodes. The heavy gun team of set v5 (set v6 has its own, `docs/rules/infantry_v6.md`) has the six figure nodes `torso`, `head`, `arm_l`,
 `arm_r`, `leg_l`, `leg_r` directly under the root, like the set v3 figures, and its gun as a
 seventh part. At most four parts per level (the engine's limit).
 
@@ -273,8 +273,7 @@ scene does not use them yet (Phase 12).
 ## 9. Units (WP11.6b)
 
 Every vehicle and vessel role has a generated model (`tools/sf_model_gen/src/units*.rs`); the
-infantry is Tijmen's set v3, but for the rifleman, rocket trooper, engineer and scout (set v6, `docs/rules/infantry_v6.md`; WP11.6b put set v3 back, it is far better than the set v4 figures), and
-only the Veyran heavy gun team, which had no good figure, is generated.
+infantry was Tijmen's set v3 with a generated Veyran heavy gun team, and is all set v6 since WP11.13b-2 (`docs/rules/infantry_v6.md`).
 
 - **Both factions, one recipe, two outlines.** A role of both factions is one builder with a
   `Style` (`Round` or `Angular`): the same parts, the hull and turret outlines of the faction
