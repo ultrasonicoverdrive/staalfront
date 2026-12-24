@@ -198,6 +198,11 @@ them the name of the chosen mission (where the window has room for it) and the l
 be chosen, to read about it; Start is greyed out on one that cannot be played. The screen opens with the first open mission chosen, else the last that was
 won, else the first. Esc and Back go to the start menu. In a low window the missions go on pages, as the maps of the setup screen do.
 
+**Look rules of the lists (WP11.17n).** In a list (the campaign, the map choice, the result of a mission) the text of a row stands `row.pad_px` = 12 px (at scale 1.0) from the edge of its band, left and right: the label, the last button, a heading and the lines of a note
+under it; on a narrow column the space is at most a twentieth of the column (`the_text_of_a_list_row_keeps_off_the_edge_of_its_band`; the layout tests at every window and scale stay green). The campaign panel keeps the lines of the
+description's reserve (one more for the heading, two for the text) on every page and for every mission, so it does not jump when another mission is chosen; the band above Start is that reserve and stays. Heading rows are drawn at
+125 % of the body size (`type_.heading_text_pct`).
+
 | It says | When |
 |---|---|
 | Open | the first mission, or the one before it was won; not won yet |

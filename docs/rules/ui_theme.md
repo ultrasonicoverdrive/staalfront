@@ -33,7 +33,7 @@ the contrast check can read it; a theme that breaks this does not load. While th
 sets it) the grain is off.
 
 The atlas is **1024 texels wide**; a fresh UI is 1024 x 128 = 512 KiB of VRAM. The game reserves 1024 x 1024 (4 MiB) and the
-minimap image lives in it (section "One atlas, one draw").
+minimap image lives in it (section "One atlas, one draw"). The texels are RGBA8 (4 bytes), so the 4K sweep at UI scale 2.0, which needs 1630 rows, makes the atlas grow once to 2048 rows: 1024 x 2048 x 4 = **8 MiB** instead of 4 MiB, 4 MiB more, and only on such a window.
 
 ## Text
 
@@ -44,7 +44,7 @@ minimap image lives in it (section "One atlas, one draw").
   when even that is wider than the plate, as written but cut short with "..." (`Ui::fit_label`, `Ui::shorten`). On a
   disabled plate too narrow for the label and the hatch side by side, the hatch strokes stop short of the label's box,
   so only their ends past the label show (`ui::tests::the_hatch_never_crosses_the_label`); a label that fills the plate
-  as written can leave no stroke. Menu titles are upper case with 8 % spacing when they fit the panel, headings upper case when they fit their column.
+  as written can leave no stroke. Menu titles are upper case with 8 % spacing when they fit the panel, headings upper case when they fit their column. A heading row of a menu is drawn at `type_.heading_text_pct` (125 %) of the body size, since the condensed face looks small at the body's size (`the_heading_rows_are_drawn_larger_than_the_body`; the number is pinned in `theme::tests`, 100 to 150 is checked on load).
 * **The floor**: no text is drawn under **12 physical pixels**, whatever the UI scale (`type_.min_text_px`,
   `Ui::text_size`); measuring uses the same floor, so a box made for the text still holds it. At UI scale 1.0 every
   text of the menus and the HUD was 12 px or more already, except the sidebar's loop sign (8 px), which now is 12.

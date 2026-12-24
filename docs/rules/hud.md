@@ -150,7 +150,7 @@ as every block and only as wide as its content.
   (`a_group_has_the_portrait_of_its_largest_kind`). Of kinds that are as many it stays with the one it showed (`the_portrait_of_a_group_stays_while_the_counts_are_equal`). The health is **a pip for each unit**, the best first: all of its bed for a good one, two thirds from the amber threshold down, one third for a red one, so the colour is not the only sign. More than eight units
   have one bar for all of them (`a_card_has_a_pip_for_each_unit`).
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
-* **What gives way**, in this order: the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
+* **What gives way**, in this order: the name shrinks (the heading is in capitals, which are wide) from `name_px` down to `name_min_px` (19 and 15 px, checked on load: at least 12 and at most `name_px`), the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
   whole panel and the text readout below stands. No text is shortened beside a picture (`no_text_of_the_panel_leaves_the_plate`). The price of the next unit stands with the picture beside it at
   1366 x 768 and 1920 x 1080, with the longest names too; at 1280 x 720 the slot is 264 px and the picture may go first (`the_picture_does_not_grow_at_the_cost_of_the_price`).
 * **Mission text over the slot.** While something is selected and the selection stands over the map, the mission text is cut so that the slot keeps two rows: the oldest messages go first, a last one that is still too tall
@@ -292,3 +292,12 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `hud_motion::tests`, `hud::tests::motion`, `sf_ui` `motion::tests`, `sf_data`
 `hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-5/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD with the deck at rest under 1000 (882 with a factory, at most 987 with the command buttons and a tooltip: a factory selected with units, `the_whole_hud_stays_under_its_quads`), that selection beside the dearest deck under 1160 (1136, `the_dearest_hud_stays_under_its_quads`). They watch the cost only: the buffers grow and nothing is left out above them.
+
+## Measured in WP11.17n (software adapter, 1920 x 1080 at scale 1.0, unless said)
+
+* **Quads:** the full HUD at rest 872 (guard 1000), the dearest frame 1134 (guard 1160); at 1366 x 768 844 at rest. `the_whole_hud_stays_under_its_quads`, `the_dearest_hud_stays_under_its_quads`.
+* **Coverage:** the plates cover 170.6 permille of 1920 x 1080 (budget 175) and 145.7 permille of 1536 x 864 (`a_drawn_frame_covers_no_more_than_the_budget`).
+* **Signs:** the least ink of a sign is 0.130 (Add at 24 px; the floor is 0.12, `every_sign_is_a_shape_of_its_own`).
+* **Text contrast on the menu plates:** 7.57 : 1 at the least (a hovered label), idle 7.97, title 11.64, body 10.29 (`rendered_text_meets_its_contrast_on_a_button_and_a_panel`).
+* **Credits** stand whole in their display at every size and scale, also with 10 figures (`the_credits_stand_in_their_display_at_every_offered_scale`).
+

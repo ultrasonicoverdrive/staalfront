@@ -1384,3 +1384,39 @@ fn the_text_of_a_list_row_keeps_off_the_edge_of_its_band() {
         assert!(placed.label.x >= placed.rect.x && placed.label.right() <= placed.rect.right() + 0.01);
     }
 }
+
+/// WP11.17n: the heading row under the missions is drawn larger than the body text of the same screen, by the theme's
+/// `heading_text_pct` (the condensed face looks small at the body's size).
+#[test]
+fn the_heading_rows_are_drawn_larger_than_the_body() {
+    let win = screen(1920, 1080);
+    let m = ten_missions();
+    let model = m.model(fit(win, 1.0, look())).unwrap();
+    let heading = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Heading(t) => Some(t.to_uppercase()),
+            _ => None,
+        })
+        .expect("a heading under the missions");
+    let mut ui = Ui::new(UiConfig::default());
+    ui.record_texts();
+    begin_frame(&mut ui, UiInput::default(), (1920, 1080), 1.0, true);
+    finish_frame(&mut ui, UiInput::default(), Some(&m));
+    let texts: Vec<(String, Rect)> = ui.texts().map(|(t, b)| (t.to_owned(), b)).collect();
+    let head = texts.iter().find(|(t, _)| *t == heading).expect("drawn in capitals");
+    let label = model
+        .rows
+        .iter()
+        .find_map(|r| match r {
+            Row::Setting { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let body = texts.iter().find(|(t, _)| *t == label).expect("a body text");
+    let pct = f32::from(ui.theme().type_.heading_text_pct);
+    let want = (ui.text_px() * pct / 100.0).round();
+    assert!(head.1.h > body.1.h, "{:?} against {:?}", head.1, body.1);
+    assert!((head.1.h / body.1.h - want / ui.text_px()).abs() < 0.12, "{:?} {:?} {want}", head.1, body.1);
+}

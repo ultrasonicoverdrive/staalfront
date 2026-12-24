@@ -632,7 +632,7 @@ mod tests {
         let m = material();
         for size in SIZES {
             for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
-                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false), (4_000_000_000, false)] {
+                for (n, short) in [(0, false), (1234, false), (99, true), (123_456_789, false), (u64::MAX, false)] {
                     let (ui, hud) = frame(size, scale, UiInput::default(), |ui, hud| {
                         credits(ui, hud, n, short);
                     });
