@@ -193,7 +193,7 @@ its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`. Test
 mille of the usual number of groups; 0 = none) and `by_hand`, a list of groups with a chosen place (`Wood`, `Copse`, `Field`, `Farm`), put
 down before the seeded ones. Symmetry is a property of the map in that entry, not of the tool: a campaign map says `None` and names its places.
 
-**Groups.** Woods with a closed heart and a loose, lumpy rim (one kind of tree leads per wood); farms (two houses, a wall, a fence with openings, a few
+**Groups.** Woods with a dense heart broken by clearings and a loose, lumpy rim of mostly saplings (one kind of tree leads per wood); farms (two houses, a wall, a fence with openings, a few
 trees); fields near the farms with a hedge or fence and a gate on two opposite sides; hedges along roads and the line a road would follow
 on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 places per group and takes the one with the most free ground.
 
@@ -204,6 +204,7 @@ on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 p
 | construction centre | 4 cells: nothing. Up to 14 cells (the build radius of 8, the longest structure, a lane): only the yard copses. |
 | other starting objects | 2 |
 | ore / road / bridge / water / border of the map | 3 / 1 / 4 / 2 / 1 |
+| before a base: 12 to 26 cells from the centre on the straight line to every other centre | 5 on both sides (`clear.front`, below) |
 | the middle line of a route | 2 on both sides: five cells, two harvesters of 2.2 cells side by side |
 | south of a route, ore or a road | no tall prop (tree, house) for 2 cells: the camera looks north and it would hide the units behind it |
 
@@ -211,6 +212,15 @@ on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 p
 (so both ways round the lake of m1 and both bridges of m2), and one from a start position to every ore field that is not more than one and a half
 times as far as from the nearest start position. The test drives a vehicle that needs three cells of ground and two cells free of props on every side
 and reaches every start position and every ore cell, also with either way shut.
+
+**Before a base.** The computer player halts its attack 14 cells short of its target on the straight line from its own army (`ai.md` G2). A wood stood
+there on the first m1 (pine wood at (34, 51)): of 100 games between two computer players the site behind it won 64, the other 18, and 18 had no winner.
+Without that one wood it was 55, 42 and 3, as on the bare map (55, 43, 2). So that ground stays open on every map. It is not the only place that counts: with another seed one
+broadleaf wood 17 cells south of the other base made it 92 against 8. **A new layout is therefore played** (`sf_headless tournament`, 100 games, a duel file with the
+`props` line) before it is kept: 40 to 60 of 100 for each site, at most 10 without a winner.
+
+**Ploughed ground.** Seven in ten fields (`field.ploughed`) are ploughed: the props file lists the plot under `ploughed` (cell, size, way of the furrows). Picture only: the terrain
+type stays grass, the simulation is not told, no checksum counts it. The game writes the furrows into the wear map of the ground (`terrain.md` "Ground in use").
 
 **No pocket.** A prop is refused where the free cells beside it would no longer be connected round it, crushable props counted as walls. So the props cannot
 wall anything in, on any map, and a wood can still have a closed heart: a unit goes round it.
@@ -224,8 +234,8 @@ map whose terrain is not symmetric. m1 is not: both sides get the same rules, no
 
 | Map | Props | Trees | Hedge, fence, wall | Houses | Rock | Cells taken |
 |---|---|---|---|---|---|---|
-| m1 (96 x 96) | 851 | 620 | 159 | 6 | 66 | 887 of 9,216 |
-| m2 (112 x 112) | 1,202 | 830 | 174 | 4 | 194 | 1,260 of 12,544 |
+| m1 (96 x 96) | 705 | 480 | 148 | 6 | 71 | 741 of 9,216 |
+| m2 (112 x 112) | 1,012 | 640 | 172 | 4 | 196 | 1,076 of 12,544 |
 
 **The other loader.** `sf_headless` builds the world of a recorded game or a tournament itself (`scenario/game.rs`); it reads the props file of the match in
 the same place of the order as the game (last). A record, a save or a replay of these three matches from before this package does not fit any more:

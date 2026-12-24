@@ -21,6 +21,9 @@
         water: 2,     // round water: the shore
         edge: 1,      // along the border of the map
         tall_south: 2, // a tall prop hides what is behind it: none within so many cells south of a lane, ore or a road
+        // Before a start position, `from` to `to` cells along the straight line to every other one and `width` cells to each
+        // side: who attacks the base gathers there. With a wood on it the site it guards won 64 of 100 games and lost 18.
+        front: (from: 12, to: 26, width: 5),
     ),
     // The routes that stay open: between every two start positions (`ways` of them, the next one at least `apart`
     // cells from the middle third of those before it), and from a start position to each ore field that is not more
@@ -40,14 +43,16 @@
     ),
     // What a wood is made of: a name, the trees of the heart and those of the rim, with their weights.
     woods: [
-        (name: "pine", heart: [("pine", 85), ("broadleaf", 10), ("sapling", 5)], rim: [("pine", 50), ("sapling", 40), ("broadleaf", 10)]),
-        (name: "broadleaf", heart: [("broadleaf", 85), ("pine", 10), ("sapling", 5)], rim: [("broadleaf", 45), ("sapling", 45), ("pine", 10)]),
+        (name: "pine", heart: [("pine", 76), ("broadleaf", 10), ("sapling", 14)], rim: [("pine", 35), ("sapling", 55), ("broadleaf", 10)]),
+        (name: "broadleaf", heart: [("broadleaf", 76), ("pine", 10), ("sapling", 14)], rim: [("broadleaf", 32), ("sapling", 58), ("pine", 10)]),
     ],
     // Dense within `heart` of the squared radius, thinner to `rim_chance` at the edge; `lump` roughens the edge.
-    wood: (radius: (4, 7), heart: 350, heart_chance: 900, rim_chance: 220, lump: 260, apart: 3, least_free: 620),
+    // Where the coarse noise is under `clearing` the heart is open but for a tree here and there.
+    wood: (radius: (4, 7), heart: 420, heart_chance: 800, rim_chance: 260, lump: 300, clearing: 170, apart: 3, least_free: 620),
     // A plot with a hedge or a fence round it, a gate in two opposite sides and here and there a tree at a corner.
+    // `ploughed`: the chance that the ground inside is ploughed (`ploughed` in the props file, for the picture only).
     // `near_farm`: a place loses so many points (of 1000) for every cell between it and the nearest farm, up to 20 cells.
-    field: (width: (9, 14), height: (8, 11), gate: 3, fence: 300, corner_tree: 500, least_free: 700,
+    field: (width: (9, 14), height: (8, 11), gate: 3, fence: 300, corner_tree: 500, ploughed: 700, least_free: 700,
         near_farm: 25),
     // House, barn, fence and a few trees on a plot of this shape (`plan`: kind, cell, facing); the plot is turned
     // half way or left as it is. Two farms are at least `apart` cells from each other.
@@ -82,7 +87,7 @@
     // Farm((x, y), turned), with (x, y) the middle of a wood or copse and the north-west cell of a field or farm. The
     // keep-clear rules hold for these as well: what would stand in the way of a route is left out.
     maps: [
-        (map: "m1", file: "props.ron", seed: 11141, symmetry: None, matches: ["m1", "m1_ai"], seeded: 1000, by_hand: []),
+        (map: "m1", file: "props.ron", seed: 11161, symmetry: None, matches: ["m1", "m1_ai"], seeded: 1000, by_hand: []),
         (map: "m2", file: "props.ron", seed: 11142, symmetry: HalfTurn, matches: ["m2_ai"], seeded: 1000, by_hand: []),
     ],
 )

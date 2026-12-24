@@ -56,7 +56,7 @@ fn the_matches_a_player_starts_load_their_props_and_the_duels_have_none() {
     // The blocking marks are in: a pine keeps every ground class out.
     assert!(w.prop_blocks(0, Cell::new(7, 64)));
     // WP11.14g: the maps have props in every match a player starts, and none in the duels, whose results are pinned.
-    for (name, count) in [("m1", 851), ("m1_ai", 851), ("m2_ai", 1202)] {
+    for (name, count) in [("m1", 705), ("m1_ai", 705), ("m2_ai", 1012)] {
         let (w, def, _) = fresh(name);
         assert_eq!(w.prop_count(), count, "{name}");
         assert_eq!(def.props.as_deref(), Some("props.ron"), "{name}");

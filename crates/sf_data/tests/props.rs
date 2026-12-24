@@ -403,6 +403,28 @@ fn too_many_props_are_refused() {
     assert!(e.contains("props") && e.contains("20000"), "{e}");
 }
 
+/// The ploughed plots are left out or lie on the map; a plot does not mind the props on it.
+#[test]
+fn a_ploughed_plot_lies_on_the_map() {
+    let with = |plot: &str| {
+        let text = format!("(props: [(def: \"pine\", cell: (3, 3))], ploughed: [{plot}])");
+        check_file(&text, (10, 12))
+    };
+    with("").unwrap();
+    with("(cell: (0, 0), size: (10, 12), along_x: true)").unwrap();
+    with("(cell: (9, 11), size: (1, 1), along_x: false)").unwrap();
+    for bad in [
+        "(cell: (0, 0), size: (11, 12), along_x: true)",
+        "(cell: (0, 1), size: (10, 12), along_x: true)",
+        "(cell: (4, 4), size: (0, 3), along_x: true)",
+        "(cell: (4294967295, 0), size: (2, 2), along_x: true)",
+        "(cell: (0, 0), size: (2, 2))",
+    ] {
+        let e = with(bad).unwrap_err();
+        assert!(e.contains("ploughed") || e.contains("along_x"), "{e}");
+    }
+}
+
 #[test]
 fn an_unknown_field_in_a_props_file_is_refused() {
     assert!(PropsFile::from_ron("(props: [(def: \"pine\", cell: (0, 0), hp: 5)])").is_err());

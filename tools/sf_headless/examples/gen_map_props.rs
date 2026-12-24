@@ -70,6 +70,7 @@ pub struct Clear {
     pub water: i32,
     pub edge: i32,
     pub tall_south: i32,
+    pub front: Front,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -79,6 +80,16 @@ pub struct Lanes {
     pub apart: i32,
     pub room: i32,
     pub field_share: i64,
+}
+
+/// The ground before a start position, where who attacks it gathers: round the straight line to every other start position,
+/// `from` to `to` cells along it, `width` cells to each side.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Front {
+    pub from: i32,
+    pub to: i32,
+    pub width: i32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -107,6 +118,7 @@ pub struct WoodRule {
     pub heart_chance: i32,
     pub rim_chance: i32,
     pub lump: i32,
+    pub clearing: i32,
     pub apart: i32,
     pub least_free: i32,
 }
@@ -119,6 +131,7 @@ pub struct FieldRule {
     pub gate: i32,
     pub fence: u32,
     pub corner_tree: u32,
+    pub ploughed: u32,
     pub least_free: i32,
     pub near_farm: i32,
 }
@@ -228,6 +241,9 @@ impl Rules {
             ("clear.water", c.water),
             ("clear.edge", c.edge),
             ("clear.tall_south", c.tall_south),
+            ("clear.front.from", c.front.from),
+            ("clear.front.to", c.front.to),
+            ("clear.front.width", c.front.width),
             ("lanes.apart", self.lanes.apart),
             ("lanes.room", self.lanes.room),
         ] {
@@ -250,6 +266,7 @@ impl Rules {
         range("farm.apart", self.farm.apart, 1, 256)?;
         range("wood.heart", self.wood.heart, 1, 999)?;
         range("wood.lump", self.wood.lump, 0, 1000)?;
+        range("wood.clearing", self.wood.clearing, 0, 1000)?;
         range("wood.apart", self.wood.apart, 0, 64)?;
         range("field.gate", self.field.gate, 3, 5)?;
         range("field.near_farm", self.field.near_farm, 0, 50)?;
@@ -272,6 +289,7 @@ impl Rules {
         for (name, v) in [
             ("field.fence", self.field.fence),
             ("field.corner_tree", self.field.corner_tree),
+            ("field.ploughed", self.field.ploughed),
             ("road_hedge.sapling", self.road_hedge.sapling),
             ("foot.near", self.foot.near),
             ("foot.far", self.foot.far),
@@ -489,6 +507,8 @@ pub struct Scatter<'a> {
     pub props: Vec<Placed>,
     /// The name of a group and the number of props before it.
     pub groups: Vec<(String, usize)>,
+    /// The ploughed plots: north-west cell, size, furrows along x.
+    pub ploughed: Vec<(At, At, bool)>,
 }
 
 impl<'a> Scatter<'a> {
@@ -543,6 +563,7 @@ impl<'a> Scatter<'a> {
             reserved: vec![false; n],
             props: Vec::new(),
             groups: Vec::new(),
+            ploughed: Vec::new(),
         };
         s.find_lanes();
         s.mark_clear();
@@ -747,8 +768,26 @@ impl<'a> Scatter<'a> {
         fields
     }
 
+    /// The cells of the straight lines between the start positions that lie before one of them ([`Front`]).
+    fn fronts(&self) -> Vec<bool> {
+        let front = self.rules.clear.front;
+        let mut line = vec![false; self.ground.names.len()];
+        let middles: Vec<At> = self.sites().iter().map(Object::middle).collect();
+        for &a in &middles {
+            for &b in middles.iter().filter(|&&b| b != a) {
+                let long = apart(a, b);
+                for k in front.from..=front.to.min(long) {
+                    let on = |a: i32, b: i32| a + (b - a) * k / long;
+                    line[self.i(on(a.0, b.0), on(a.1, b.1))] = true;
+                }
+            }
+        }
+        line
+    }
+
     fn mark_clear(&mut self) {
         let c = &self.rules.clear;
+        let fronts = self.fronts();
         let g = &self.ground;
         let n = g.names.len();
         let lane = g.distance(|i| self.lane[i]);
@@ -756,6 +795,7 @@ impl<'a> Scatter<'a> {
         let road = g.distance(|i| g.is(i, &["road"]));
         let bridge = g.distance(|i| g.is(i, &["bridge"]));
         let water = g.distance(|i| g.is(i, &["water"]));
+        let front = g.distance(|i| fronts[i]);
         let mut keep = vec![false; n];
         let mut reach = vec![false; n];
         for i in 0..n {
@@ -763,6 +803,7 @@ impl<'a> Scatter<'a> {
             keep[i] = !self.rules.ground.contains(&g.names[i])
                 || x.min(y).min(g.w - 1 - x).min(g.h - 1 - y) < c.edge
                 || lane[i] < c.lane
+                || front[i] <= c.front.width
                 || ore[i] <= c.ore
                 || road[i] <= c.road
                 || bridge[i] <= c.bridge
@@ -988,6 +1029,7 @@ impl<'a> Scatter<'a> {
         self.begin(format!("field at ({x0}, {y0}), {w} x {h}"));
         self.reserve((x0 - 1, y0 - 1), (x0 + w + 1, y0 + h + 1));
         let gates_west_east = self.below(2) == 1;
+        let ploughed = self.chance(rule.ploughed);
         // North, south, west, east.
         let sides = [0; 4].map(|_| {
             if self.chance(rule.fence) {
@@ -1029,6 +1071,16 @@ impl<'a> Scatter<'a> {
                 self.put(sides[side], x0 + x, y0 + y, along, false);
             }
         }
+        if ploughed {
+            // From gate to gate: a plough turns as seldom as it can, and drives in where the hedge is open.
+            self.ploughed
+                .push(((x0 + 1, y0 + 1), (w - 2, h - 2), gates_west_east));
+            if self.turned() {
+                let (tx, ty) = (self.ground.w - x0 - w + 1, self.ground.h - y0 - h + 1);
+                self.ploughed
+                    .push(((tx, ty), (w - 2, h - 2), gates_west_east));
+            }
+        }
         self.end();
     }
 
@@ -1058,6 +1110,9 @@ impl<'a> Scatter<'a> {
             }
             let heart = out <= rule.heart;
             let mut chance = rule.heart_chance;
+            if heart && self.lump(x, y) < rule.clearing {
+                chance = rule.rim_chance / 2;
+            }
             if !heart {
                 chance -= ((rule.heart_chance - rule.rim_chance) * (out - rule.heart))
                     .div_euclid(1000 - rule.heart);
@@ -1397,6 +1452,13 @@ impl<'a> Scatter<'a> {
                 out,
                 "        (def: \"{}\", cell: ({}, {}), facing: {}),",
                 p.kind, p.x, p.y, p.facing
+            );
+        }
+        out.push_str("    ],\n    ploughed: [\n");
+        for ((x, y), (w, h), along_x) in &self.ploughed {
+            let _ = writeln!(
+                out,
+                "        (cell: ({x}, {y}), size: ({w}, {h}), along_x: {along_x}),"
             );
         }
         out.push_str("    ],\n)\n");

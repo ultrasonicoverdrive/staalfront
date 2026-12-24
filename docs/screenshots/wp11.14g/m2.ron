@@ -1,0 +1,42 @@
+// The scenes of the pictures of WP11.14g on m2: the road with its hedges, the pine woods north of it, the farm with its ploughed fields.
+// The scouts and the relays give the player sight of the places, so that no fog lies over them.
+(
+    name: "g_m2",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (12, 10)),
+                (role: "scout", cell: (72, 29)),
+                (role: "scout", cell: (66, 30)),
+                (role: "scout", cell: (78, 29)),
+                (role: "scout", cell: (80, 20)),
+                (role: "scout", cell: (74, 16)),
+                (role: "scout", cell: (86, 15)),
+                (role: "scout", cell: (66, 20)),
+                (role: "scout", cell: (83, 33)),
+                (role: "scout", cell: (92, 46)),
+                (role: "scout", cell: (80, 44)),
+                (role: "scout", cell: (88, 56)),
+                (role: "scout", cell: (98, 46)),
+                (role: "scout", cell: (94, 40)),
+                (role: "light_tank", cell: (70, 29)),
+                (role: "light_tank", cell: (73, 30)),
+                (role: "rifleman", cell: (76, 31)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+        ),
+    ],
+    props: Some("props.ron"),
+)

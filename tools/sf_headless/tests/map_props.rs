@@ -202,8 +202,8 @@ fn the_counts_are_pinned() {
         "rock_small",
     ];
     let expected = [
-        ("m1", [205, 274, 141, 83, 73, 3, 3, 3, 4, 62]),
-        ("m2", [324, 252, 254, 76, 96, 2, 2, 2, 14, 180]),
+        ("m1", [169, 162, 149, 55, 90, 3, 3, 3, 4, 67]),
+        ("m2", [238, 188, 214, 94, 76, 2, 2, 2, 16, 180]),
     ];
     let maps = Committed::all();
     assert_eq!(maps.len(), expected.len(), "a row for every map");
@@ -294,6 +294,57 @@ fn nothing_stands_on_or_beside_what_must_stay_clear() {
             for &(x, y) in &near {
                 assert!(o.gap(x, y) <= 9, "{name}: ({x}, {y}) is no yard copse");
             }
+        }
+    }
+}
+
+/// The ground before a base stays open: where an army gathers for the attack, 12 to 26 cells from the start position on the
+/// straight line to the other one, with five cells to each side. A wood there decided matches between computer players.
+#[test]
+fn nothing_stands_where_an_army_gathers_before_a_base() {
+    for c in Committed::all() {
+        for a in c.starts() {
+            for b in c.starts().into_iter().filter(|&b| b != a) {
+                let long = (b.0 - a.0).abs().max((b.1 - a.1).abs());
+                for k in 12..=26 {
+                    let at = (a.0 + (b.0 - a.0) * k / long, a.1 + (b.1 - a.1) * k / long);
+                    for (dx, dy) in square(5) {
+                        let (x, y) = (at.0 + dx, at.1 + dy);
+                        assert!(
+                            !c.on(x, y) || !c.under[c.i(x, y)],
+                            "{}: ({x}, {y}) before the base at {a:?}",
+                            c.name
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A ploughed plot is open grass with a hedge or fence round it; each map has some and not every field is one.
+#[test]
+fn the_ploughed_plots_are_the_open_middles_of_fields() {
+    for c in Committed::all() {
+        let path = assets().join("maps").join(&c.name).join(&c.rule.file);
+        let file = PropsFile::from_ron(&read(&path)).unwrap();
+        assert!(!file.ploughed.is_empty(), "{}", c.name);
+        for p in &file.ploughed {
+            let (x0, y0) = (p.cell.0 as i32, p.cell.1 as i32);
+            let (w, h) = (p.size.0 as i32, p.size.1 as i32);
+            for y in y0..y0 + h {
+                for x in x0..x0 + w {
+                    assert_eq!(c.name_at(x, y), "grass", "{}: ({x}, {y})", c.name);
+                    assert!(!c.under[c.i(x, y)], "{}: a prop on ({x}, {y})", c.name);
+                }
+            }
+            let round: Vec<bool> = (-1..=h)
+                .flat_map(|v| (-1..=w).map(move |u| (u, v)))
+                .filter(|&(u, v)| u == -1 || v == -1 || u == w || v == h)
+                .map(|(u, v)| c.under[c.i(x0 + u, y0 + v)])
+                .collect();
+            let closed = round.iter().filter(|&&r| r).count();
+            assert!(2 * closed > round.len(), "{}: {p:?}", c.name);
         }
     }
 }
@@ -465,6 +516,7 @@ fn the_shipped_rules_are_pinned() {
         (c.ore, c.road, c.bridge, c.water, c.edge, c.tall_south),
         (3, 1, 4, 2, 1, 2)
     );
+    assert_eq!((c.front.from, c.front.to, c.front.width), (12, 26, 5));
     let l = &r.lanes;
     assert_eq!((l.ways, l.apart, l.room, l.field_share), (2, 9, 2, 1500));
     let n = &r.per_10000;

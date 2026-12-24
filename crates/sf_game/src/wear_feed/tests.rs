@@ -35,7 +35,7 @@ fn map(road: impl Fn(u32, u32) -> bool) -> Map {
 
 fn feed(map: &Map) -> WearFeed {
     let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
-    f.start(map);
+    f.start(map, &[]);
     f
 }
 
@@ -395,6 +395,49 @@ fn a_frame_uploads_little_and_only_what_changed() {
     f.frame(&snap, &mut |_, _, _, _, _| again += 1);
     assert!(again > 0);
     // A new game starts on fresh ground.
-    f.start(&map);
+    f.start(&map, &[]);
     assert_eq!(worn(&f), 0);
+}
+
+/// WP11.14g: a ploughed plot lies there from the start, in furrows along the way it says, inside its cells, without mud; it is
+/// still there when the viewer of a replay goes back in time.
+#[test]
+fn a_ploughed_plot_has_furrows_from_the_start_and_keeps_them() {
+    let plot = |along_x| Ploughed {
+        cell: (10, 20),
+        size: (8, 6),
+        along_x,
+    };
+    let map = map(|_, _| false);
+    for along_x in [true, false] {
+        let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
+        f.start(&map, &[plot(along_x)]);
+        assert_eq!(f.fields(), [plot(along_x)]);
+        let outside = |f: &WearFeed| {
+            (0..192u32)
+                .flat_map(|z| (0..192u32).map(move |x| (x, z)))
+                .filter(|&(x, z)| !(40..72).contains(&x) || !(80..104).contains(&z))
+                .filter(|&(x, z)| f.at(x, z) > 0.0)
+                .count()
+        };
+        assert_eq!((outside(&f), mud(&f, 0..192, 0..192)), (0, 0));
+        // Along a furrow the wear changes little from one metre to the next, across it much.
+        let step = |dx: u32, dz: u32| -> f32 {
+            (84..98)
+                .flat_map(|z| (44..66).map(move |x| (x, z)))
+                .map(|(x, z)| (f.at(x, z) - f.at(x + dx, z + dz)).abs())
+                .sum()
+        };
+        let (x, z) = (step(1, 0), step(0, 1));
+        let (along, across) = if along_x { (x, z) } else { (z, x) };
+        assert!(across > 3.0 * along, "{across} across, {along} along");
+        let before = f.wear.clone();
+        step_to_and_back(&mut f);
+        assert_eq!(f.wear, before);
+    }
+}
+
+fn step_to_and_back(f: &mut WearFeed) {
+    step(f, &snapshot(10, &[("rifleman", 0, 4, 4, (0, 0))]));
+    step(f, &snapshot(5, &[("rifleman", 0, 4, 4, (0, 0))]));
 }
