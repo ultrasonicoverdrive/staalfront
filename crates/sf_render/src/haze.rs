@@ -74,6 +74,43 @@ pub fn focus_from_ground(view_proj: Mat4, ground_y: f32) -> Option<f32> {
     (t.is_finite() && t > 0.0).then_some(t)
 }
 
+/// The largest distance (metres) from the eye to ground no lower than `lowest_ground` on this screen: that of the
+/// four corners on the plane at that height (between them a ray meets it nearer, and higher ground lies nearer
+/// along the same ray). Infinite when a corner's ray misses the plane.
+pub fn farthest_ground(view_proj: Mat4, lowest_ground: f32) -> f32 {
+    let inv = view_proj.inverse();
+    let eye = crate::surface::eye_from_view_proj(view_proj);
+    let mut far = 0.0_f32;
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let (a, b) = (
+            inv.project_point3(Vec3::new(x, y, 0.0)),
+            inv.project_point3(Vec3::new(x, y, 1.0)),
+        );
+        let t = (lowest_ground - a.y) / (b.y - a.y);
+        let d = (a + (b - a) * t - eye).length();
+        // Written so that a NaN counts as a miss.
+        far = far.max(if t > 0.0 && d.is_finite() {
+            d
+        } else {
+            f32::INFINITY
+        });
+    }
+    far
+}
+
+/// Whether the haze of `look` can change a pixel of this frame (WP11.18b): it is not 0 on the farthest ground of
+/// the screen ([`farthest_ground`]; the haze grows with the distance and is thickest at height 0), or the pixels
+/// with nothing drawn take some. When it cannot, the renderer records nothing of the haze.
+pub fn shows(look: &HazeLook, view_proj: Mat4, focus_m: f32, lowest_ground: f32) -> bool {
+    look.sky_amount > 0.0
+        || amount(
+            look,
+            farthest_ground(view_proj, lowest_ground),
+            focus_m,
+            0.0,
+        ) > 0.0
+}
+
 /// The horizontal unit vector towards the sun for a light that travels `direction`; zero when the light is
 /// vertical.
 pub fn sun_horizontal(direction: Vec3) -> Vec2 {

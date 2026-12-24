@@ -504,6 +504,7 @@ fn a_selected_squad_at_the_start_zoom() {
     });
     s.renderer.set_view_proj(vp);
     let mut ui = sf_ui::Ui::new(sf_ui::UiConfig::default());
+    ui.set_rings(&sf_game::selection_view::ring_look());
     ui.begin_frame(sf_ui::UiInput::default(), WINDOW, 1.0);
     ui.end_frame();
     let frame = FrameGeometry {
@@ -514,7 +515,11 @@ fn a_selected_squad_at_the_start_zoom() {
         icon_px: s.inst.icon_params().size_px,
     };
     let mut layer = ui.world_layer();
-    SelectionView::default().mark(&mut s.inst, &selection, &snap, &frame, &mut layer);
+    // Nobody is hurt, so the one the pointer is on is the only one with a bar.
+    let mut marks = SelectionView::default();
+    marks.point_at(Some(men[6]));
+    marks.mark(&mut s.inst, &selection, &snap, &frame, &mut layer);
+    assert_eq!(layer.quad_count(), 12 * 4 + 3);
     s.renderer.upload_units(&s.inst);
     let mut draw = sf_ui::UiRenderer::new(&s.renderer.gpu().device, s.renderer.color_format());
     let img = s

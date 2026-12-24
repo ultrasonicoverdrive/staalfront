@@ -2,7 +2,7 @@
 //! lavapipe / DX12 WARP): the playfield with a construction centre, a refinery and two harvesters,
 //! and a power plant that is built with 150 starting credits. One frame per state, as `sf_game`
 //! draws it: the models, the construction bar (`construction_view`, which turns to the paused look
-//! while the structure waits for money) and the credits readout (`money_view::draw_panel`, the
+//! while the structure waits for money) and the credits (`hud_mounts::credits`, the
 //! function the HUD calls) on the UI.
 //!
 //! The states are *found* in the simulation (`World::credits`, `World::stalled`). The checks look at
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use sf_data::map::Map;
 use sf_data::units::UnitDefs;
 use sf_game::construction_view;
-use sf_game::money_view::{self, MoneyHud};
+use sf_game::money_view;
 use sf_game::ore_view::OreView;
 use sf_game::placement_view::GhostFrame;
 use sf_game::playfield::{make_world, with_buildings, with_harvest, with_movement};
@@ -257,18 +257,10 @@ impl Scene {
             );
         }
         // The readout, by the function the HUD calls, for the local player.
-        let money = MoneyHud {
-            credits: snap.credits_of(P0).expect("a world with money"),
-            waiting: snap.waits_for_money(P0),
-        };
-        money_view::draw_in(
-            &mut ui,
-            &money,
-            money_view::shipped_look(),
-            hud().resources,
-            &hud().metrics.top,
-            1.0,
-        );
+        let credits = snap.credits_of(P0).expect("a world with money");
+        let waits = snap.waits_for_money(P0);
+        let short = money_view::is_short(money_view::shipped_look(), credits, waits);
+        sf_game::hud_mounts::credits(&mut ui, &hud(), credits, short);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
@@ -293,25 +285,26 @@ fn count_in(img: &Rgba8, area: (u32, u32, u32, u32), c: (u8, u8, u8, u8), tol: i
         .count()
 }
 
-/// The picture without the corner of the readout (whose warning colour is the pause colour).
+/// The picture without the display of the credits (whose colours are not the bar's).
 fn count(img: &Rgba8, c: (u8, u8, u8, u8), tol: i32) -> usize {
-    count_in(img, (0, 90, W, H), c, tol) + count_in(img, (0, 0, W - 270, 90), c, tol)
+    count_in(img, (0, 0, W, H), c, tol) - count_in(img, display(), c, tol)
 }
 
 fn rgba(c: sf_ui::Color) -> (u8, u8, u8, u8) {
     (c.0, c.1, c.2, c.3)
 }
 
-/// The corner of the credits readout and its strip: right of x = W - 240, above y = 90.
-const CORNER: (u32, u32, u32, u32) = (W - 270, 0, W, 90);
-/// The strip that says a build is paused: under the row of the readout (the compact row is 34 px high).
-const STRIP: (u32, u32, u32, u32) = (W - 270, 35, W, 60);
+/// The plate of the credits.
+fn display() -> (u32, u32, u32, u32) {
+    let r = hud().credits;
+    (r.x as u32, r.y as u32, r.right() as u32, r.bottom() as u32)
+}
 
 #[test]
 fn the_bar_pauses_when_the_money_is_gone_and_the_readout_follows_the_credits() {
     let money = money_view::shipped_look();
     let ink = &sf_game::hud_material::shipped().ink;
-    let (text, low) = (rgba(ink.credits), rgba(ink.rust));
+    let (text, low) = (rgba(ink.credits), rgba(ink.credits_short));
     let normal_fill = Scene::new().roster.stages().bar.fill;
     let paused_fill = money.paused.fill;
     let mut scene = Scene::new();
@@ -335,11 +328,13 @@ fn the_bar_pauses_when_the_money_is_gone_and_the_readout_follows_the_credits() {
         "no pause mark while it is paid"
     );
     assert!(
-        count_in(&running, CORNER, text, 40) > 20,
-        "the readout, normal colour"
+        count_in(&running, display(), text, 25) > 20,
+        "the credits, normal colour"
     );
 
-    // Out of money: the paused bar with its strokes, the readout in the warning colour and the strip.
+    assert_eq!(count_in(&running, display(), low, 25), 0);
+
+    // Out of money: the paused bar with its strokes, the credits and their sign in the warning colour.
     let t1 = scene.run_until(400, |w| !w.stalled().is_empty());
     assert_eq!(scene.world.credits(P0), 0);
     let paused = scene.shoot(&mut r, &cam);
@@ -350,15 +345,10 @@ fn the_bar_pauses_when_the_money_is_gone_and_the_readout_follows_the_credits() {
     );
     assert_eq!(count(&paused, normal_fill, 20), 0, "no running bar");
     assert!(
-        count_in(&paused, CORNER, low, 40) > 100,
-        "the warning colour, with the strip"
+        count_in(&paused, display(), low, 25) > 20,
+        "the credits, warning colour"
     );
-    assert_eq!(count_in(&paused, CORNER, text, 20), 0);
-    // The strip is a second panel under the readout, with its words in the warning colour; it is
-    // not there while the structure is paid.
-    assert!(count_in(&paused, STRIP, low, 40) > 100, "the strip says it");
-    assert_eq!(count_in(&running, STRIP, low, 40), 0);
-    assert_eq!(count_in(&running, STRIP, text, 40), 0);
+    assert_eq!(count_in(&paused, display(), text, 25), 0);
 
     // Ore arrives: the structure goes on, the bar has its own colours again.
     let t2 = scene.run_until(3000, |w| {

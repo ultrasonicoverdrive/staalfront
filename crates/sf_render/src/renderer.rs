@@ -145,6 +145,7 @@ pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_
 pub const DEFAULT_BLOOM_LIGHT: sf_data::light_look::BloomLight = sf_data::light_look::BloomLight {
     strength: 0.8,
     gain: 2.5,
+    scene: sf_data::light_look::SceneBloom::OFF,
 };
 
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
@@ -400,7 +401,7 @@ pub struct Renderer {
     haze_params: wgpu::Buffer,
     haze_fog: crate::haze::HazeFog,
     haze_light: sf_data::light_look::HazeColours,
-    /// Whether this frame hazes (a look is in force and the camera has a focus).
+    /// Whether this frame hazes (a look is in force, the camera has a focus and the haze reaches the screen).
     haze_active: bool,
     /// The eye-to-focus distance the game gives (`None`: the view axis against the ground decides).
     focus_m: Option<f32>,
@@ -429,6 +430,9 @@ pub struct Renderer {
     light_layout: wgpu::BindGroupLayout,
     /// The lowest and highest ground height of the terrain (metres), for fitting the map.
     ground_range: (f32, f32),
+    /// The height of the map's lowest vertex (metres), 0 without terrain: how far down the ground on the screen
+    /// can lie ([`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
+    lowest_ground: f32,
     /// Where the sun's shadow map was fitted this frame (WP1.18: [`Renderer::sun_light_frame`]); `None`
     /// while the sun shadow is off. One frame behind the picture it fits, like the shadow map itself.
     sun_light_frame: Option<crate::sun_shadow::LightFrame>,
@@ -1075,6 +1079,7 @@ impl Renderer {
             sun_sampler,
             light_layout,
             ground_range: (0.0, 0.0),
+            lowest_ground: 0.0,
             sun_light_frame: None,
             gizmo_layout,
             gizmo_pipeline,
@@ -1213,20 +1218,34 @@ impl Renderer {
                 image.width, image.height, self.size.0, self.size.1
             )));
         }
-        let Target::Offscreen { texture } = &self.target else {
-            return Err(RenderError::Readback(
-                "grade_image needs a headless renderer".into(),
-            ));
-        };
-        let one = crate::grade_gpu::f32_to_f16_bits(1.0);
-        let texels: Vec<u16> = image
+        let light: Vec<[f32; 3]> = image
             .pixels
             .chunks_exact(4)
-            .flat_map(|p| {
-                let lin =
-                    |b: u8| crate::grade_gpu::f32_to_f16_bits(crate::grade::srgb8_to_linear(b));
-                [lin(p[0]), lin(p[1]), lin(p[2]), one]
-            })
+            .map(|p| [p[0], p[1], p[2]].map(crate::grade::srgb8_to_linear))
+            .collect();
+        self.grade_light(&light)
+    }
+
+    /// [`Renderer::grade_image`] on linear light of any brightness (WP11.18a), row by row, one colour per pixel of
+    /// the renderer: what the scene pass could have drawn.
+    pub fn grade_light(&mut self, light: &[[f32; 3]]) -> Result<Rgba8, RenderError> {
+        if light.len() != self.size.0 as usize * self.size.1 as usize {
+            return Err(RenderError::Readback(format!(
+                "grade_light: {} colours for a renderer of {}x{}",
+                light.len(),
+                self.size.0,
+                self.size.1
+            )));
+        }
+        let Target::Offscreen { texture } = &self.target else {
+            return Err(RenderError::Readback(
+                "grade_light needs a headless renderer".into(),
+            ));
+        };
+        let half = crate::grade_gpu::f32_to_f16_bits;
+        let texels: Vec<u16> = light
+            .iter()
+            .flat_map(|c| [half(c[0]), half(c[1]), half(c[2]), half(1.0)])
             .collect();
         self.post.upload(&self.gpu.queue, &texels);
         // A picture is graded as it is: no bloom is added to it (WP11.11l).
@@ -1618,7 +1637,7 @@ impl Renderer {
             &self.gpu.device,
             self.size,
             self.samples > 1,
-            &self.depth_view,
+            [&self.depth_view, self.post.hdr_view()],
             [&self.globals_layout, &self.effect_layout],
             &look,
         )?;
@@ -2942,6 +2961,7 @@ impl Renderer {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
         self.ground_range = ground_range(map);
+        self.lowest_ground = lowest_ground(map);
         self.rebuild_decal_pipeline();
         self.build_tufts(map, &types, &looks);
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
@@ -2994,6 +3014,7 @@ impl Renderer {
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
         self.tufts = None;
+        self.lowest_ground = 0.0;
         self.haze_fog.clear();
     }
 
@@ -3071,6 +3092,7 @@ impl Renderer {
                 1.0 / sun.map.size as f32,
                 sun.map.normal_offset * frame.texel,
             ];
+            globals.shadow2 = sun.ground_field();
         }
         self.gpu
             .queue
@@ -3083,11 +3105,11 @@ impl Renderer {
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
         // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
-        // adds nothing (strength 0) and reads nothing of it.
+        // adds nothing (strength 0) and reads nothing of it. A light whose scene blooms (WP11.18a) needs no source.
         self.bloom_active = self.bloom.is_some()
-            && self.glow_count > 0
             && self.bloom_light.strength > 0.0
-            && self.bloom_light.gain > 0.0;
+            && ((self.glow_count > 0 && self.bloom_light.gain > 0.0)
+                || self.bloom_light.scene.share > 0.0);
         if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
             bloom.write_params(&self.gpu.queue, &self.bloom_light);
         }
@@ -3145,7 +3167,10 @@ impl Renderer {
             self.gpu
                 .queue
                 .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
-            self.haze_active = focus.is_some();
+            // WP11.18b: a frame the haze cannot reach records nothing of it (no pass, no islands, no mask resolve).
+            // The uniform above is written all the same: a puff of smoke is hazed at its own distance.
+            self.haze_active =
+                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, self.lowest_ground));
         }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
@@ -3586,6 +3611,7 @@ impl Renderer {
                 encoder,
                 &self.bind_group,
                 &self.effect_bind_group,
+                self.bloom_light.scene.share > 0.0,
                 &[
                     crate::bloom::EmissiveBatch {
                         buffer: &self.effect_buffer,
@@ -4329,6 +4355,12 @@ fn globals_bind_group(
             },
         ],
     })
+}
+
+/// The height of the lowest vertex of `map`, metres. No triangle of any level of detail lies under it.
+fn lowest_ground(map: &sf_data::map::Map) -> f32 {
+    let raw = map.heights().iter().min().copied().unwrap_or(0);
+    f32::from(raw) / 65535.0 * map.height_scale()
 }
 
 /// The lowest and highest ground of a map in metres (every second vertex), for fitting the sun's

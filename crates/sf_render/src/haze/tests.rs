@@ -4,8 +4,9 @@
 use super::*;
 use crate::scene::PlaceholderCamera;
 
+/// The fixed look of the tests of the mechanism, not the shipped one (WP11.18b).
 fn look() -> HazeLook {
-    HazeLook::embedded()
+    HazeLook::test_look()
 }
 
 fn colours() -> HazeColours {
@@ -109,19 +110,54 @@ fn nothing_is_hazed_up_to_the_start_and_it_grows_towards_the_caps() {
 
 #[test]
 fn the_shipped_numbers_give_these_values_at_the_distances_of_a_game_view() {
-    // Pinned as literals (WP11.11k-2): u = 1.0 (the screen's centre), 1.16 / 1.41 / 1.79 (zoom 0.12: the top-third
-    // line, the middle of the top third, the top edge), 2.235 (the top corner of the nearest zoom at 1920 x 1080),
-    // 2.495 (the same at 2560 x 1080), 3.0, 8.0 (a camera at pitch 25).
-    let l = look();
+    // Pinned as literals: 0 at the top corner of the nearest zoom at 16:9 (2.235), 21:9 (2.495) and 32:9 (3.12), the
+    // farthest level ground a screen of the game shows; then what a low camera sees. Until WP11.18b (near.max 0.35 -> 0,
+    // far.start 2.15 -> 3.2) it was 0.2561, 0.3016 and 0.5995 at u = 2.235, 2.495 and 8.
+    let l = HazeLook::embedded();
     let at = |u: f32| amount(&l, u * 50.0, 50.0, 0.0);
-    assert!((at(1.0) - 0.0).abs() < 1e-9, "{}", at(1.0));
-    assert!((at(1.16) - 0.0517).abs() < 5e-4, "{}", at(1.16));
-    assert!((at(1.41) - 0.1177).abs() < 5e-4, "{}", at(1.41));
-    assert!((at(1.79) - 0.1912).abs() < 5e-4, "{}", at(1.79));
-    assert!((at(2.235) - 0.2561).abs() < 5e-4, "{}", at(2.235));
-    assert!((at(2.495) - 0.3016).abs() < 5e-4, "{}", at(2.495));
-    assert!((at(3.0) - 0.3694).abs() < 5e-4, "{}", at(3.0));
-    assert!((at(8.0) - 0.5995).abs() < 5e-4, "{}", at(8.0));
+    for u in [1.0, 2.235, 2.495, 3.12] {
+        assert_eq!(at(u), 0.0, "u {u}");
+    }
+    assert!((at(4.0) - 0.0906).abs() < 5e-4, "{}", at(4.0));
+    assert!((at(5.0) - 0.1812).abs() < 5e-4, "{}", at(5.0));
+    assert!((at(8.0) - 0.3494).abs() < 5e-4, "{}", at(8.0));
+}
+
+/// WP11.18b, the frame skip: the farthest ground is that of the screen's top corners on the lowest ground, and
+/// infinitely far when a corner looks over the horizon.
+#[test]
+fn the_farthest_ground_is_a_top_corners_on_the_lowest_ground() {
+    // Pitch 45, field of view 45, square: the corner ray goes down 0.7071 * (1 - 0.4142) per 1.1589 metres.
+    let vp = camera(14.0, 45.0);
+    let at = |lowest: f32| farthest_ground(vp, lowest);
+    assert!((at(0.0) - 27.70).abs() < 0.02, "{}", at(0.0));
+    // The eye is 9.9 m up: ground 9.9 m lower is twice as far.
+    assert!((at(-9.8995) - 55.40).abs() < 0.04, "{}", at(-9.8995));
+    assert!((at(4.9497) - 13.85).abs() < 0.02, "{}", at(4.9497));
+    // The top edge of a camera at pitch 20 is above the horizon (20 < 22.5); one under the ground hits nothing ahead.
+    assert_eq!(farthest_ground(camera(14.0, 20.0), 0.0), f32::INFINITY);
+    assert_eq!(at(20.0), f32::INFINITY);
+}
+
+#[test]
+fn a_frame_is_skipped_only_when_the_haze_reaches_none_of_it() {
+    let shipped = HazeLook::embedded();
+    let game = camera(14.0, 45.0);
+    // The corner at 1.98 focus distances; the shipped haze starts at 3.2.
+    assert!(!shows(&shipped, game, 14.0, 0.0));
+    assert!(shows(&look(), game, 14.0, 0.0), "the test look starts at 1");
+    // On ground 8 m lower the corner is at 3.6.
+    assert!(shows(&shipped, game, 14.0, -8.0));
+    // A low camera, one that sees the horizon, and a focus nearer than the ground.
+    assert!(shows(&shipped, camera(14.0, 25.0), 14.0, 0.0));
+    assert!(shows(&shipped, camera(14.0, 20.0), 14.0, 0.0));
+    assert!(shows(&shipped, game, 7.0, 0.0));
+    // The pixels with nothing drawn take the haze at any distance.
+    let sky = HazeLook {
+        sky_amount: 0.5,
+        ..shipped
+    };
+    assert!(shows(&sky, game, 14.0, 0.0));
 }
 
 #[test]

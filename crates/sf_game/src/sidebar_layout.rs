@@ -4,8 +4,7 @@
 //! no drawing, so a test can lay the deck out at any size and click on it.
 //!
 //! The deck's place is [`crate::hud_layout`]'s: bottom right, a rail of three plates (Repair, Sell,
-//! Loop) on its left, a row of four tabs, a grid of five by two tiles. The credits and the power stand in the
-//! top strip; their parts are here too, so drawing and hit test read one layout. Every block keeps out of the edge-scroll band
+//! Loop) on its left, a row of four tabs, a grid of five by two tiles. Every block keeps out of the edge-scroll band
 //! (`input.ron`, `edge_margin`) on all four sides: a cursor is either on a block or in the band,
 //! never both (progress item 22).
 
@@ -16,7 +15,7 @@ use crate::hud_layout::{self, DeckParts, FrameMode, HudLayout};
 use crate::repair_mode::ToolMode;
 use crate::sidebar::Tab;
 
-/// The rectangles of the deck and the resources, in physical pixels.
+/// The rectangles of the deck, in physical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     /// The scale the HUD is laid out at (the UI scale, or less in a small window): sizes of text
@@ -24,16 +23,6 @@ pub struct Layout {
     pub scale: f32,
     /// The whole deck; it takes every click inside it.
     pub deck: Rect,
-    /// The credits and the power, in the top strip; the group takes every click inside it.
-    pub resources: Rect,
-    /// The credits, left in that group.
-    pub money: Rect,
-    /// The power bar, right of them.
-    pub power: Rect,
-    /// The figures beside the bar ("50 / 100").
-    pub power_text: Rect,
-    /// The line between the credits and the power.
-    pub divider: Rect,
     /// The Repair and Sell plates (WP6.6), in [`ToolMode::ALL`] order, top of the rail.
     pub tools: [Rect; 2],
     /// The repeat plate (WP6.10), under the Sell plate.
@@ -50,7 +39,7 @@ pub struct Layout {
     pub columns: usize,
     /// Rows of items that fit in the area.
     pub rows_visible: usize,
-    /// The parts of the deck, for the tile's foot and bar.
+    /// The parts of the deck, for the tile's strip and bar.
     pub parts: DeckParts,
 }
 
@@ -105,10 +94,15 @@ pub fn layout_in(hud: &HudLayout) -> Layout {
         p.plate.1,
     );
     let grid_x = rail_x + p.plate.0 + p.rail_to_grid;
-    let tab_w = (p.grid_w() / 4.0).floor();
+    let tab_w = ((p.grid_w() - 3.0 * p.tab_gap) / 4.0).floor();
     let mut tabs = [Rect::default(); 4];
     for (i, tab) in tabs.iter_mut().enumerate() {
-        *tab = Rect::new(grid_x + i as f32 * tab_w, deck.y + p.pad, tab_w, p.tab_h);
+        *tab = Rect::new(
+            grid_x + i as f32 * (tab_w + p.tab_gap),
+            deck.y + p.pad,
+            tab_w,
+            p.tab_h,
+        );
     }
     let area = Rect::new(
         grid_x,
@@ -117,44 +111,9 @@ pub fn layout_in(hud: &HudLayout) -> Layout {
         p.grid_h(),
     );
 
-    // The credits and the power, from the right: the figures, the bar, its label, the line, the credits.
-    // Every part has a place of its own, so a figure that grows moves nothing else.
-    let res = hud.resources;
-    let t = &hud.metrics.top;
-    let r = |v: u16| (f32::from(v) * hud.scale).round();
-    let small_gap = (r(t.gap_px) * 0.5).round();
-    let (bar_w, bar_h) = (r(t.power_px.0), r(t.power_px.1).max(1.0));
-    let figures = r(t.power_figures_px);
-    let power_text = Rect::new(res.right() - figures, res.y, figures, res.h);
-    let power = Rect::new(
-        power_text.x - small_gap - bar_w,
-        res.y + ((res.h - bar_h) * 0.5).round(),
-        bar_w,
-        bar_h,
-    );
-    let label = r(t.power_label_px);
-    let line = hud.scale.round().max(1.0);
-    let divider_h = (res.h * 0.75).round();
-    let divider = Rect::new(
-        power.x - label - r(t.gap_px) - line,
-        res.y + ((res.h - divider_h) * 0.5).round(),
-        line,
-        divider_h,
-    );
-    let money = Rect::new(
-        res.x,
-        res.y,
-        (divider.x - r(t.gap_px) - res.x).max(0.0),
-        res.h,
-    );
     Layout {
         scale: hud.scale,
         deck,
-        resources: res,
-        money,
-        power,
-        power_text,
-        divider,
         tools,
         repeat,
         tabs,
@@ -185,14 +144,14 @@ impl Layout {
     }
 
     /// The scroll mark of a list of `items` whose first shown row is `scroll`: the track, `width`
-    /// pixels wide in the deck's padding right of the grid, and the thumb in it, as long as the shown
+    /// pixels wide in the lane right of the grid, and the thumb in it, as long as the shown
     /// rows are of all rows. `None` when every row is shown.
     pub fn scroll_mark(&self, scroll: usize, items: usize, width: f32) -> Option<(Rect, Rect)> {
         let rows = items.div_ceil(self.columns.max(1));
         if rows <= self.rows_visible {
             return None;
         }
-        let room = self.deck.right() - self.area.right();
+        let room = self.parts.scroll_lane;
         let w = width.round().clamp(1.0, room.max(1.0));
         let x = self.area.right() + ((room - w) * 0.5).floor();
         let track = Rect::new(x, self.area.y, w, self.area.h);

@@ -31,6 +31,14 @@ const MAX_REACH_DM: u32 = 160;
 const MIN_PERIOD_M: u32 = 4;
 const MAX_PERIOD_M: u32 = 256;
 const MAX_NOISE_PERMILLE: u32 = 1000;
+const MAX_WARP_M: u32 = 32;
+const MAX_FIELD_SHIFT_PERMILLE: u32 = 500;
+/// The two noises that bend the lookup of a patch take the salt of the patch with these octave numbers, which
+/// the patch noise itself (0 to 2) never uses.
+const WARP_OCTAVE_X: u32 = 8;
+const WARP_OCTAVE_Z: u32 = 12;
+/// Positions in the noise are fixed point: this many steps a metre.
+const STEPS_PER_M: i64 = 256;
 
 /// The five sublayers of the grass family, in `splat_manifest.ron` order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -74,7 +82,7 @@ pub struct BandRule {
     pub max: u8,
 }
 
-/// Two-octave value-noise patch rule.
+/// Value-noise patch rule: two or three octaves, looked up at a bent place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PatchRule {
@@ -83,6 +91,27 @@ pub struct PatchRule {
     pub from_permille: u32,
     pub to_permille: u32,
     pub max: u8,
+    pub salt: u32,
+    /// How far, in metres, the place of the lookup is bent by two noises of its own: 0 = not, which leaves round
+    /// blobs; more tears the outline.
+    #[serde(default)]
+    pub warp_m: u32,
+    /// Octaves of the noise, each half the period of the one before: 2 or 3.
+    #[serde(default = "two_octaves")]
+    pub octaves: u32,
+}
+
+fn two_octaves() -> u32 {
+    2
+}
+
+/// Calm and broken country: one slow noise that lifts or lowers every patch noise together, so that patches
+/// crowd in some places and leave others whole. `shift_permille: 0` = none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldRule {
+    pub period_m: u32,
+    pub shift_permille: u32,
     pub salt: u32,
 }
 
@@ -94,6 +123,9 @@ pub struct TerrainWeights {
     pub slope: SlopeRule,
     pub bands: Vec<BandRule>,
     pub patches: Vec<PatchRule>,
+    /// Left out = no calm and broken country.
+    #[serde(default)]
+    pub fields: FieldRule,
 }
 
 impl TerrainWeights {
@@ -204,8 +236,44 @@ impl TerrainWeights {
                     patch.from_permille, patch.to_permille
                 ));
             }
-            if !seen_salts.insert(patch.salt) {
-                return Err(format!("patches[{i}].salt ({}) is duplicated", patch.salt));
+            // Two layers may share a salt: the same noise with other bounds, so that one rings the other.
+            if !seen_salts.insert((patch.salt, patch.layer)) {
+                return Err(format!(
+                    "patches[{i}].salt ({}) is duplicated on its layer",
+                    patch.salt
+                ));
+            }
+            if patch.warp_m > MAX_WARP_M {
+                return Err(format!(
+                    "patches[{i}].warp_m must be at most {MAX_WARP_M}, got {}",
+                    patch.warp_m
+                ));
+            }
+            if !(2..=3).contains(&patch.octaves) {
+                return Err(format!(
+                    "patches[{i}].octaves must be 2 or 3, got {}",
+                    patch.octaves
+                ));
+            }
+        }
+        if self.fields.shift_permille > MAX_FIELD_SHIFT_PERMILLE {
+            return Err(format!(
+                "fields.shift_permille must be at most {MAX_FIELD_SHIFT_PERMILLE}, got {}",
+                self.fields.shift_permille
+            ));
+        }
+        if self.fields.shift_permille > 0 {
+            if !(MIN_PERIOD_M..=MAX_PERIOD_M).contains(&self.fields.period_m) {
+                return Err(format!(
+                    "fields.period_m must be in {MIN_PERIOD_M}..={MAX_PERIOD_M}, got {}",
+                    self.fields.period_m
+                ));
+            }
+            if self.patches.iter().any(|p| p.salt == self.fields.salt) {
+                return Err(format!(
+                    "fields.salt ({}) is that of a patch",
+                    self.fields.salt
+                ));
             }
         }
 
@@ -338,35 +406,50 @@ struct CompiledBand {
 }
 
 struct Lattice {
-    period: u32,
-    cols: u32,
+    period: i64,
+    /// Points kept before the origin, for a lookup that is bent past the edge of the map.
+    margin: i64,
+    cols: usize,
     values: Vec<u16>,
 }
 
 impl Lattice {
-    fn build(seed: u32, salt: u32, octave: u32, width: u32, height: u32, period: u32) -> Self {
+    fn build(
+        seed: u32,
+        salt: u32,
+        octave: u32,
+        (width, height): (u32, u32),
+        period: u32,
+        reach_m: u32,
+    ) -> Self {
         let period = period.max(1);
-        let cols = width / period + 2;
-        let rows = height / period + 2;
+        let margin = reach_m.div_ceil(period);
+        let cols = (width + reach_m) / period + 2 + margin;
+        let rows = (height + reach_m) / period + 2 + margin;
         let mut values = Vec::with_capacity((cols as usize) * (rows as usize));
         for iz in 0..rows {
             for ix in 0..cols {
-                values.push((hash(seed, salt, octave, ix, iz) >> 16) as u16);
+                // A point before the origin has a number that wraps: it only has to be its own.
+                let (px, pz) = (ix.wrapping_sub(margin), iz.wrapping_sub(margin));
+                values.push((hash(seed, salt, octave, px, pz) >> 16) as u16);
             }
         }
         Self {
-            period,
-            cols,
+            period: i64::from(period),
+            margin: i64::from(margin),
+            cols: cols as usize,
             values,
         }
     }
 
-    fn sample(&self, x: u32, z: u32) -> u32 {
-        let ix = (x / self.period) as usize;
-        let iz = (z / self.period) as usize;
-        let fx = smoothstep((x % self.period) * 256 / self.period);
-        let fz = smoothstep((z % self.period) * 256 / self.period);
-        let cols = self.cols as usize;
+    /// The noise, 0 to 65535, at a place in steps of 1 / [`STEPS_PER_M`] m.
+    fn sample(&self, x: i64, z: i64) -> u32 {
+        let cell = self.period * STEPS_PER_M;
+        let ix = (x.div_euclid(cell) + self.margin) as usize;
+        let iz = (z.div_euclid(cell) + self.margin) as usize;
+        let fx = smoothstep((x.rem_euclid(cell) / self.period) as u32);
+        let fz = smoothstep((z.rem_euclid(cell) / self.period) as u32);
+        let cols = self.cols;
         let v00 = u32::from(self.values[iz * cols + ix]);
         let v10 = u32::from(self.values[iz * cols + ix + 1]);
         let v01 = u32::from(self.values[(iz + 1) * cols + ix]);
@@ -377,13 +460,85 @@ impl Lattice {
     }
 }
 
+/// Octaves of value noise, each half the period and half the weight of the one before.
+struct Octaves(Vec<Lattice>);
+
+impl Octaves {
+    fn build(
+        seed: u32,
+        salt: u32,
+        first: u32,
+        size: (u32, u32),
+        period: u32,
+        count: u32,
+        reach_m: u32,
+    ) -> Self {
+        Self(
+            (0..count)
+                .map(|o| {
+                    let p = (period >> o).max(1);
+                    Lattice::build(seed, salt, first + o, size, p, reach_m)
+                })
+                .collect(),
+        )
+    }
+
+    /// The weighted sum and the largest it can be.
+    fn sum(&self, x: i64, z: i64) -> (u64, u64) {
+        let (mut sum, mut most) = (0, 0);
+        for o in &self.0 {
+            sum = sum * 2 + u64::from(o.sample(x, z));
+            most = most * 2 + 65535;
+        }
+        (sum, most)
+    }
+
+    /// The noise as a push of at most `reach_m` metres either way, in steps.
+    fn push(&self, x: i64, z: i64, reach_m: u32) -> i64 {
+        let (sum, most) = self.sum(x, z);
+        let reach = i64::from(reach_m) * STEPS_PER_M;
+        (sum as i64 * 2 - most as i64) * reach / most as i64
+    }
+}
+
 struct CompiledPatch {
     layer: Layer,
     from: u64,
     to: u64,
     max: u8,
-    oct0: Lattice,
-    oct1: Lattice,
+    noise: Octaves,
+    warp_m: u32,
+    /// The noises that bend the lookup in x and in z; none without a warp.
+    warp: Option<(Octaves, Octaves)>,
+    /// The noise is that of the rule before this one (a ring round it): it is not worked out again.
+    same_noise: bool,
+}
+
+impl CompiledPatch {
+    fn new(seed: u32, size: (u32, u32), p: &PatchRule) -> Self {
+        let bend = |first| Octaves::build(seed, p.salt, first, size, p.period_m / 2, 3, 0);
+        Self {
+            layer: p.layer,
+            from: u64::from(p.from_permille),
+            to: u64::from(p.to_permille),
+            max: p.max,
+            noise: Octaves::build(seed, p.salt, 0, size, p.period_m, p.octaves, p.warp_m),
+            warp_m: p.warp_m,
+            warp: (p.warp_m > 0).then(|| (bend(WARP_OCTAVE_X), bend(WARP_OCTAVE_Z))),
+            same_noise: false,
+        }
+    }
+
+    /// The noise of the patch at texel `(x, z)`, in permille.
+    fn permille(&self, x: u32, z: u32) -> u64 {
+        let (x, z) = (i64::from(x) * STEPS_PER_M, i64::from(z) * STEPS_PER_M);
+        let (px, pz) = match &self.warp {
+            Some((wx, wz)) => (wx.push(x, z, self.warp_m), wz.push(x, z, self.warp_m)),
+            None => (0, 0),
+        };
+        let (sum, most) = self.noise.sum(x + px, z + pz);
+        sum * 1000 / most
+    }
 }
 
 fn hash(seed: u32, salt: u32, octave: u32, ix: u32, iz: u32) -> u32 {
@@ -451,18 +606,28 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
     let compiled_patches: Vec<CompiledPatch> = rules
         .patches
         .iter()
-        .map(|p| {
-            let p1 = (p.period_m / 2).max(1);
-            CompiledPatch {
-                layer: p.layer,
-                from: u64::from(p.from_permille),
-                to: u64::from(p.to_permille),
-                max: p.max,
-                oct0: Lattice::build(rules.seed, p.salt, 0, width, height, p.period_m),
-                oct1: Lattice::build(rules.seed, p.salt, 1, width, height, p1),
-            }
+        .enumerate()
+        .map(|(i, p)| CompiledPatch {
+            same_noise: i > 0 && {
+                let q = &rules.patches[i - 1];
+                (q.salt, q.period_m, q.warp_m, q.octaves)
+                    == (p.salt, p.period_m, p.warp_m, p.octaves)
+            },
+            ..CompiledPatch::new(rules.seed, (width, height), p)
         })
         .collect();
+    let fields = rules.fields;
+    let field_noise = (fields.shift_permille > 0).then(|| {
+        Octaves::build(
+            rules.seed,
+            fields.salt,
+            0,
+            (width, height),
+            fields.period_m,
+            2,
+            0,
+        )
+    });
 
     let slope_from = u64::from(rules.slope.from_permille);
     let slope_to = u64::from(rules.slope.to_permille);
@@ -550,11 +715,17 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
                 }
             }
 
-            // Patches -> two-octave value noise
+            // Patches -> value noise, lifted in broken country and lowered in calm country
+            let shift = field_noise.as_ref().map_or(0, |f| {
+                let (sum, most) = f.sum(i64::from(x) * STEPS_PER_M, i64::from(z) * STEPS_PER_M);
+                (sum as i64 * 2 - most as i64) * i64::from(fields.shift_permille) / most as i64
+            });
+            let mut noise = 0;
             for patch in &compiled_patches {
-                let o0 = u64::from(patch.oct0.sample(x, z));
-                let o1 = u64::from(patch.oct1.sample(x, z));
-                let n = (o0 * 2 + o1) * 1000 / (3 * 65535);
+                if !patch.same_noise {
+                    noise = patch.permille(x, z);
+                }
+                let n = noise.saturating_add_signed(shift);
                 let w = ramp(n, patch.from, patch.to, patch.max);
                 match patch.layer {
                     Layer::GrassDry => raw_dry = raw_dry.max(w),

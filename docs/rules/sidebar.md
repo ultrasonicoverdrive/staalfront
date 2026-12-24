@@ -15,8 +15,8 @@ Rules in our own words (clean-room, B5); no Red Alert art or layout was used (B1
 **Since WP11.17i the sidebar is the deck** (`hud.md`): a low block bottom right, no longer a column on the right edge. This
 file keeps what did not change: which items a tab shows, what an item says, what a click does, which picture an item has. How it looks and where it stands is `hud.md`
 (rebuilt in WP11.17m-1); where the text below still says "column", "two per row", "strip", "well" or "top right", read the deck of `hud.md`: three rail buttons (Repair, Sell, Loop) on
-the left, four tabs over a grid of 5 columns and 2 rows of tiles on the right, the picture over the whole tile with the name and the price in its dark foot; the credits and the
-power stand in the top strip. All sizes are `assets/config/hud.ron`, all paint `assets/config/hud_material.ron`; `sidebar.ron` keeps the words and the colours of items without a picture.
+the left, four tabs over a grid of 5 columns and 2 rows of tiles on the right, the picture over the whole tile with the name in a dark strip along its foot and the price in its upper right corner; the credits
+stand on the deck and the power beside the map. All sizes are `assets/config/hud.ron`, all paint `assets/config/hud_material.ron`; `sidebar.ron` keeps the words and the colours of items without a picture.
 
 ## The loop button (WP6.10)
 
@@ -25,7 +25,7 @@ A third button in the row of Repair and Sell, **Loop** (`sidebar.ron`: `words.re
 (`SidebarModel::repeat`, a `RepeatButton { factory, on }`). A left click sends `SetRepeat { factory, on: !on }`
 (`RepeatButton::click`); a right click does nothing. On the structures tab, and on a unit tab whose factory does not stand, the button is
 silent, a plate at rest with the dim label (WP11.17i). It does not depend on the repair rules. A queued item of a repeating factory has the word "loop" before its count, in the chip at the top
-right of its picture (`words.repeating`, `Item::repeating`; `an_item_of_a_repeating_factory_wears_the_loop_sign`,
+left of its picture (`words.repeating`, `Item::repeating`; `an_item_of_a_repeating_factory_wears_the_loop_sign`,
 `no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale`). A unit item counts only the queue of its primary factory
 (`sidebar.rs`, `item`), and that queue holds at most `queue_limit` items (`assets/config/production.ron`: 5; `sf_sim/src/production.rs`, `QueueFull`; the
 repeat refill checks the same limit), so the count is 5 at most; it only reaches ten if `queue_limit` is raised to 10 or more (the data allows up to `MAX_QUEUE_LIMIT`, 20).
@@ -33,7 +33,7 @@ For a structure item the count is the number of structures of that kind going up
 (`PlacementError` has no such case; credits, space and the entity limit are the only limits), so ten at once is possible in play but not tested and unlikely; the badge count on a structure tile is not pinned by a test beyond the counts 1 and 2. The screenshot test checks the pixels. Mouse only: no key in this WP (letters such as R and L are free in `input.ron`, but a key needs a decision with the
 rest of the key map; the button is one click). The row is three equal buttons now. Tests: `sidebar/tests.rs`
 (`the_repeat_button_acts_on_the_primary_factory_...`), `sidebar_view/tests.rs` (press, lit, sign), `sidebar_layout/tests.rs`
-(`the_repeat_button_is_the_third_in_the_row_of_buttons`), `tests/sidebar_screenshot.rs` (pixels from a real world;
+(`the_parts_stand_where_the_e2e_script_clicks`), `tests/sidebar_screenshot.rs` (pixels from a real world;
 `docs/screenshots/wp6.10/`: `sidebar_t00009_repeat_off.png`, `sidebar_t00277_repeat_on.png` with four riflemen out and two in the queue).
 
 ## The Repair and Sell buttons (WP6.6)
@@ -42,8 +42,7 @@ A row of two buttons under the power bar, **Repair** and **Sell** (`sidebar.ron`
 pressed plate with four corner brackets, dead = hatched). They are mode buttons: a left click switches the mode on (the button is lit; the other one goes out; a chosen
 structure to build is put away), or off when it is the mode that is on; a right click on a button leaves the mode. With a mode on, a left click on
 the player's own structure on the map sends `Repair` or `Sell` and never starts a selection (`a_left_click_in_a_repair_or_sell_mode_starts_no_selection`), and a right click or Esc leaves the mode (`the_right_click_that_leaves_a_repair_or_sell_mode_orders_nothing`, `esc_ends_a_repair_or_sell_mode_before_it_opens_the_pause_menu`; `repair_sell.md`, "The picture";
-`cursor.md`, "Modes"). Rows: the row sits between the power bar and the tabs, so the item grid is 24 and a gap shorter than in WP11.1 (five rows
-still fit in the default window, `the_parts_stand_top_to_bottom_money_power_tabs_items`). A structure being sold does not stand, so the
+`cursor.md`, "Modes"). Rows: the row sits between the power bar and the tabs, so the item grid is 24 and a gap shorter than in WP11.1 (since WP11.17i the buttons are the rail of the deck, `hud.md`). A structure being sold does not stand, so the
 tabs and items it unlocked disappear from the first tick (`Situation::read`). In a world without repair rules the buttons are drawn dim and do
 nothing. Tests: `sidebar_view/tests.rs` (clicks, lit button, dim buttons), `sidebar_layout/tests.rs` (the row and the hit test).
 
@@ -54,7 +53,7 @@ the scroll arrow there (`cursor.md`, row 1: the band wins over everything). Two 
 
 * **The sidebar stays out of the band.** Its margin to the right and top edge is `margin_px` (6 logical pixels) and
   `layout` never makes it less than the band, even at a UI scale where 6 logical pixels are fewer than 4 physical ones
-  (`the_sidebar_never_covers_the_edge_scroll_band`: scales 0.5 to 3; `the_edge_band_and_the_sidebar_do_not_fight`: a
+  (`the_deck_stays_out_of_the_edge_scroll_band`: every offered scale; `the_edge_band_and_the_sidebar_do_not_fight`: a
   press in the last four pixel columns is not the UI's, one on the last column of the sidebar is). So a cursor is on the
   sidebar or in the band, never both: over the sidebar the camera does not scroll, in the band it does. The band width
   is read from `input.ron` when the HUD starts (a change of `edge_margin` while the game runs is not picked up).
@@ -109,7 +108,7 @@ Everything is read from the snapshot of the simulation; nothing is counted in th
   credits (bottom left; since WP11.17i in the main text colour on a dark strip). The name of an item with a rendered picture is in the
   tooltip only (WP11.17i, `hud.md`): the tile has no room for it.
 * **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
-  (`the_progress_bar_is_as_long_as_the_progress_and_turns_to_the_waiting_colour`), and the percentage on the right
+  (`the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`), and the percentage on the right
   of the price line.
 * **The count** in the top right corner: of a structure, how many of its kind are going up; of a unit, how many of its
   kind are in the queue, the one being built included (`a_queued_unit_shows_its_own_progress_and_count`,
@@ -124,11 +123,10 @@ Everything is read from the snapshot of the simulation; nothing is counted in th
   `a_structure_that_waits_for_credits_says_so`). Since WP11.17i a tile without room for the words shows a sign instead and
   the bar is broken into dashes (`hud.md`, "The deck"); the tooltip has the words. Low power has a sign of its own.
 * **Low power (WP6.4):** an item that is being built, does not wait and goes on at less than full speed because its
-  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is the light amber
-  `bar_low` colour (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the same
+  player is short of power says "low power" in the warning colour in the place of the percentage, and its bar is amber (`Item::low_power`, from `Situation::slowed`, which is the snapshot's `power_speed` below 1000): the same
   place and manner as "no credits", with a bar colour of its own because the item is advancing, only slowly
   (`an_item_that_is_being_built_in_a_shortage_says_low_power`, `a_structure_going_up_in_a_shortage_says_low_power_and_one_with_enough_does_not`,
-  `an_item_in_a_power_shortage_has_its_own_bar_colour_and_says_so`). A structure item says it too while it goes up.
+  `the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state`). A structure item says it too while it goes up.
 * **The chosen structure** (the build mode is on for it) has a ring round its tile
   (`the_chosen_structure_gets_a_ring_and_the_others_do_not`).
 
@@ -213,7 +211,7 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   faction is a glTF file, has one (`sf_data::pictures::wanted`, 22 Meridian, 25 Veyran;
   `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game takes that faction's
   layers from the picture array (`hud.md`, "The pictures").
-* **Where.** The picture fills the tile (`sidebar_pictures::draw`, `a_picture_fills_its_tile_and_the_foot_has_the_name_and_the_price`),
+* **Where.** The picture fills the tile (`sidebar_pictures::draw`, `a_picture_fills_its_tile_and_the_price_and_the_name_stand_on_it`),
   with the name and the price on its dark foot and the percentage or the reason of a wait over a veil. The coloured label is
   drawn only on a tile without a picture (`a_set_without_one_role_draws_that_tile_coloured`).
 * **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in a

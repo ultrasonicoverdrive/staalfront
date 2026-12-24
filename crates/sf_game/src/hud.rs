@@ -1,7 +1,7 @@
-//! The in-game HUD (WP1.12, the low deck of WP11.17i, painted anew in WP11.17m-1, `docs/rules/hud.md`):
-//! the map block bottom left with the selection beside it and the build deck bottom right, all of one
-//! height; at the top a fade over the field with the mission text, the notices, the credits and the
-//! power. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
+//! The in-game HUD (WP1.12, the low deck of WP11.17i, in riveted steel since WP11.17m-2,
+//! `docs/rules/hud.md`): the map block with the power gauge and the control groups bottom left, the
+//! selection beside it and the build deck with the credits bottom right, all of one height; at the top the
+//! plate with the time and the units, the alert and the mission text, and the notices. Where each stands is [`crate::hud_layout`], computed once per frame; drawing and hit tests read
 //! the same rectangles. What they are made of is [`crate::hud_material`].
 //!
 //! Frame order in `main.rs`: [`Hud::frame`] builds the UI from this frame's
@@ -27,7 +27,8 @@ use sf_ui::{
 };
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
-use crate::hud_material::{FACE, measure, middle, shipped as material, write};
+use crate::hud_material::{FACE, framed_block, measure, shipped as material};
+use crate::hud_mounts::{PlateSizes, notice_plate, text_plate};
 use crate::menu::{Item, Menu};
 
 /// Longest side of the baked minimap image in pixels.
@@ -121,6 +122,14 @@ pub struct HudStats {
     pub replay: Option<ReplayHud>,
     /// The mission's messages that stand now, oldest first (WP10.3a, [`crate::mission_notes`]).
     pub mission_lines: Vec<String>,
+    /// The time of the match, for the plate at the top; `None` = no plate.
+    pub clock: Option<String>,
+    /// How many units the player has; `None` where nobody plays (a replay).
+    pub units: Option<u32>,
+    /// The alert that stands now ([`crate::alerts`]).
+    pub alert: Option<String>,
+    /// The control groups; `None` where nobody plays.
+    pub groups: Option<crate::hud_mounts::GroupCells>,
 }
 
 pub struct Hud {
@@ -132,6 +141,8 @@ pub struct Hud {
     sidebar: crate::sidebar_view::SidebarState,
     /// What the sidebar's clicks asked for in the last frame; the runner takes them.
     sidebar_actions: Vec<crate::sidebar::Action>,
+    /// The control group whose cell was clicked in the last frame; the runner takes it.
+    group_click: Option<usize>,
     /// The edge-scroll band of `input.ron`, in physical pixels: the sidebar keeps out of it.
     edge_band: f32,
     /// `ui.ron` as it is on disk; the UI runs with its scale times [`Hud::set_user_scale`] (WP11.5a).
@@ -147,6 +158,8 @@ pub struct Hud {
     pictures_failed: bool,
     /// The faction whose pictures the deck shows and the tint of its team area.
     active_pictures: Option<(sf_data::units::Faction, Color)>,
+    /// The player's side: its colour is on the frames.
+    side: Option<sf_data::units::Faction>,
     /// The scale of what the game draws over the field (strategic icons, their click size): the window's
     /// scale factor and the settings, without the HUD's own growth with the window's height.
     world_scale: f32,
@@ -214,6 +227,9 @@ impl Hud {
         if !ui.set_grain(&material().grain) {
             eprintln!("sf_game: the UI atlas has no room for the grain of the plates");
         }
+        if !ui.set_rings(&crate::selection_view::ring_look()) {
+            eprintln!("sf_game: the UI atlas has no room for the selection rings");
+        }
         Self {
             ui,
             gpu: None,
@@ -221,6 +237,7 @@ impl Hud {
             show_dots: true,
             sidebar: crate::sidebar_view::SidebarState::default(),
             sidebar_actions: Vec::new(),
+            group_click: None,
             edge_band: load_edge_band(assets),
             base_config,
             user_scale: 1.0,
@@ -229,6 +246,7 @@ impl Hud {
             pictures: None,
             pictures_failed: false,
             active_pictures: None,
+            side: None,
             world_scale: 1.0,
             layout: None,
             frame_mode: FrameMode::default(),
@@ -255,6 +273,7 @@ impl Hud {
         tint: Color,
     ) -> Option<String> {
         self.active_pictures = Some((faction, tint));
+        self.side = Some(faction);
         if self.pictures.is_some() || self.pictures_failed {
             return None;
         }
@@ -457,6 +476,7 @@ impl Hud {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
             self.sidebar_actions.clear();
+            self.group_click = None;
             self.menu_actions = crate::menu_view::finish_frame(&mut self.ui, real, menu)
                 .into_iter()
                 .collect();
@@ -466,8 +486,12 @@ impl Hud {
         // The whole HUD at its own scale, the notice lines, the toggle and the banner included; only the
         // menu over it keeps the scale of the settings.
         let ui_scale = self.ui.set_frame_scale(hud.scale);
-        // The top strip has no plate: a fade over the field as wide as the window.
-        self.ui.painted(hud.top, &material().top_fade, Cut::None);
+        if let Some(side) = self.side {
+            self.ui.set_side(material().sides.of(side));
+        }
+        if let Some(clock) = &stats.clock {
+            crate::hud_mounts::centre(&mut self.ui, &hud, clock, stats.units, self.edge_band);
+        }
         self.notice_strip(&stats, &hud);
         let ui = &mut self.ui;
         // While the slot shows a readout, the mission lines over it leave it room for two rows.
@@ -486,9 +510,10 @@ impl Hud {
             });
         let mission = crate::mission_notes::draw_in(
             ui,
+            stats.alert.as_deref(),
             &stats.mission_lines,
             hud.mission,
-            f32::from(hud.metrics.mission.text_px) * hud.scale,
+            &PlateSizes::of(&hud.metrics.mission, hud.scale),
             max_bottom,
         );
         self.draw_panels(&input, &stats, &hud, mission);
@@ -507,12 +532,24 @@ impl Hud {
             ));
         }
 
-        // The map block, bottom left: the map in its well, the dots toggle over its corner.
+        // The map block, bottom left: the control groups mounted on it, the map in its well with the dots
+        // toggle over its corner, and the power gauge.
+        self.group_click = None;
         if let (Some(minimap), Some(block)) = (&self.minimap, hud.minimap) {
             let m = material();
+            if let Some(cells) = &stats.groups {
+                self.group_click = crate::hud_mounts::groups(ui, &input, &hud, &block, cells);
+            }
             ui.block_rect(block.block);
-            ui.painted(block.block, &m.block, Cut::TopRight);
-            ui.painted(block.map, &m.well, Cut::TopRight);
+            framed_block(
+                ui,
+                block.block,
+                &m.block,
+                Cut::BottomLeft,
+                &m.fittings.map,
+                hud.compact,
+            );
+            ui.painted(block.map, &m.well, Cut::None);
             // The toggle takes the pointer before the map under it does.
             let toggle = ui.area("toggle-dots", block.toggle);
             let over = input
@@ -546,7 +583,9 @@ impl Hud {
                 Some(&fov),
                 dots.into_iter().flatten(),
             );
-            ui.painted(block.map, &m.well_edge, Cut::TopRight);
+            ui.painted(block.map, &m.map_edge, Cut::None);
+            let power = stats.sidebar.as_ref().and_then(|s| s.power);
+            crate::hud_mounts::gauge(ui, &hud, block.gauge, power);
             let (look, ink) = match (self.show_dots, over) {
                 (true, _) => (&m.button_on, m.ink.brass),
                 (false, true) => (&m.button_hover, m.ink.bone),
@@ -569,50 +608,45 @@ impl Hud {
         self.menu_actions = menu_actions;
     }
 
-    /// The notices in the middle of the top strip: the replay's line and verdict (WP13.2b), what is being
-    /// built (WP6.2), and what a save or a load did (WP13.3a), one line each on a quiet plate as wide as
-    /// its text, one under the other. The gap between two is `menu_look.ron` (`replay.strip_gap`); the
-    /// height of a line, the most it is wide and the size of its text are `hud.ron`.
+    /// The notices under the plate in the middle: the replay's line and verdict (WP13.2b), what is being
+    /// built (WP6.2), and what a save or a load did (WP13.3a), one line each on a plate as wide as its
+    /// text, one under the other. The height of a row, the most it is wide, the size of its text and the
+    /// space between two are `hud.ron`.
     fn notice_strip(&mut self, stats: &HudStats, hud: &HudLayout) {
         let ui = &mut self.ui;
         let m = material();
-        let look = &crate::menu_look::MenuLook::embedded().replay;
-        let gap = (f32::from(look.strip_gap) * hud.scale).round();
-        let pad = (f32::from(look.verdict_pad) * hud.scale).round();
+        let sizes = PlateSizes::of(&hud.metrics.notice, hud.scale);
         let first = hud.notice;
-        let resources = hud.resources;
-        let mut row = 0.0;
-        // The plate of the next line, `width` wide.
-        let mut strip = |ui: &mut Ui, width: f32| {
-            let x = (first.x + (first.w - width) * 0.5).round().max(0.0);
-            let mut y = first.y + row;
-            // A wide verdict that would reach under the credits starts below them.
-            if x + width > resources.x && x < resources.right() {
-                y = y.max(resources.bottom() + gap);
-            }
-            let at = Rect::new(x, y, width, first.h);
-            ui.block_rect(at);
-            ui.painted(at, &m.notice, Cut::None);
-            row = (y - first.y) + first.h + gap;
-            at
-        };
-        // A line is shortened (with an ellipsis) to the strip, never drawn over its edge.
-        let px = f32::from(hud.metrics.notice.text_px) * hud.scale;
+        let mut y = first.y;
+        // A line is shortened (with an ellipsis) to the most a plate is wide, never drawn over its edge.
         let mut say = |ui: &mut Ui, line: &str, px: f32, ink: Color, most: f32| {
-            let line = ui.shorten_in(FACE, line, px, most - 2.0 * pad);
-            let size = measure(ui, &line, px);
-            let at = strip(ui, (size.0 + 2.0 * pad).ceil());
-            write(ui, middle(at, at.x + pad, size), &line, px, ink);
+            let look = crate::hud_mounts::PlateLook {
+                ink,
+                ..notice_plate(None)
+            };
+            let s = PlateSizes {
+                text_px: px,
+                row: sizes.row.max((px * 1.5).round()),
+                ..sizes
+            };
+            let line = ui.shorten_in(FACE, line, px, most - s.beside(false));
+            let w = (measure(ui, &line, px).0 + s.beside(false)).ceil();
+            let x = (first.x + (first.w - w) * 0.5).round();
+            let screen = ui.screen();
+            let x = x.min(screen.right() - w).max(0.0);
+            let at = text_plate(ui, (x, y), &[line], look, &s);
+            ui.block_rect(at);
+            y = at.bottom() + s.gap;
         };
         if let Some(replay) = &stats.replay {
-            say(ui, &replay.line, px, m.ink.bone, first.w);
+            say(ui, &replay.line, sizes.text_px, m.ink.bone, first.w);
             if let Some(v) = &replay.verdict {
                 // The plate is as wide as the sentence needs, and the sentence is made smaller when even the
                 // whole window is too narrow for it.
                 let px0 = f32::from(v.px) * hud.scale;
                 let (text_w, _) = measure(ui, &v.text, px0);
                 let screen_w = ui.screen().w;
-                let pad = f32::from(look.verdict_pad);
+                let pad = sizes.pad / hud.scale;
                 let (px, _) = verdict_fit(text_w, px0, hud.scale, pad, 0.0, screen_w);
                 let c = v.colour;
                 say(ui, &v.text, px, Color(c.0, c.1, c.2, c.3), screen_w);
@@ -622,7 +656,7 @@ impl Hud {
             .into_iter()
             .flatten()
         {
-            say(ui, line, px, m.ink.bone, first.w);
+            say(ui, line, sizes.text_px, m.ink.bone, first.w);
         }
     }
 
@@ -705,6 +739,11 @@ impl Hud {
     /// What the sidebar's clicks of the last frame asked for; taken once.
     pub fn take_sidebar_actions(&mut self) -> Vec<crate::sidebar::Action> {
         std::mem::take(&mut self.sidebar_actions)
+    }
+
+    /// The control group whose cell was clicked in the last frame (`0` is the key 1); taken once.
+    pub fn take_group_click(&mut self) -> Option<usize> {
+        self.group_click.take()
     }
 
     /// A click on the sidebar, as the next frame's [`Hud::take_sidebar_actions`] returns it (tests of what a
@@ -842,14 +881,9 @@ fn draw_panels(
         }
         None => {
             if let Some(money) = &stats.money {
-                crate::money_view::draw_in(
-                    ui,
-                    money,
-                    crate::money_view::shipped_look(),
-                    hud.resources,
-                    &hud.metrics.top,
-                    hud.scale,
-                );
+                let look = crate::money_view::shipped_look();
+                let short = crate::money_view::is_short(look, money.credits, money.waiting);
+                crate::hud_mounts::credits(ui, hud, money.credits, short);
             }
         }
     }
@@ -910,6 +944,7 @@ fn selection_slot(
             deck: &hud.metrics.deck,
             scale: hud.scale,
             height: hud.deck.h,
+            compact: hud.compact,
             pictures,
             lines: &stats.production,
             selected_word: &words.selected,
@@ -933,7 +968,9 @@ fn selection_slot(
     let h = crate::production_view::rows_height(rows.len(), look, hud.scale);
     let plate = Rect::new(slot.x, slot.bottom() - h, slot.w, h);
     ui.block_rect(plate);
-    ui.painted(plate, &material().block, Cut::TopRight);
+    let fitting = &material().fittings.selection;
+    let block = &material().block;
+    framed_block(ui, plate, block, Cut::TopRight, fitting, hud.compact);
     crate::production_view::draw_rows(ui, &rows, look, plate, hud.scale);
 }
 
@@ -1587,7 +1624,8 @@ mod tests {
                 assert!(!hud.ui.blocks_pointer_at(button.x - 3.0, y), "{what}");
                 let blocks = [
                     Some(l.deck),
-                    Some(l.resources),
+                    Some(l.credits),
+                    Some(l.centre),
                     Some(l.notice),
                     // Over the map it is not drawn any more (a press beside a button would tell).
                     l.selection_slot
@@ -1597,6 +1635,7 @@ mod tests {
                     .into_iter()
                     .flatten()
                     .chain(l.minimap.map(|m| m.block))
+                    .chain(l.minimap.map(|m| m.groups))
                 {
                     let clear = button.right() <= b.x
                         || b.right() <= button.x
@@ -1646,8 +1685,10 @@ mod tests {
             }
             let wells = hud.ui.boxes_of(&material().well);
             assert!(wells.contains(&map.map));
-            assert!(map.map.w * map.map.h > 0.85 * map.block.w * map.block.h);
-            let over: Vec<_> = texts_in(&hud, map.block);
+            // The map takes all its block's height but the edge; the gauge has the rest of the width.
+            assert_eq!(map.map.w, map.map.h);
+            assert!(map.map.h > 0.9 * map.block.h);
+            let over: Vec<_> = texts_in(&hud, map.map);
             assert_eq!(over.len(), 1, "the toggle's word alone: {over:?}");
         }
     }
@@ -1756,14 +1797,7 @@ mod tests {
         run(&mut hud, (1920, 1080), 1.0, on_tile, stats);
         let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
         // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
-        for word in [
-            "first of 3 selected",
-            "game saved",
-            "dots",
-            "structures",
-            "credits",
-            "10000",
-        ] {
+        for word in ["first of 3 selected", "game saved", "dots", "structures"] {
             assert!(said.iter().any(|t| t == word), "{word}: {said:?}");
         }
         assert!(said.iter().any(|t| t.starts_with("time: ")), "the tooltip");
@@ -1781,6 +1815,8 @@ mod tests {
     fn a_click_is_the_uis_on_a_block_and_the_games_beside_it() {
         let stats = HudStats {
             selected: 2,
+            groups: Some(crate::hud_mounts::GroupCells::default()),
+            clock: Some("12:47".to_owned()),
             ..sidebar_stats()
         };
         for (size, dpi) in [
@@ -1795,7 +1831,7 @@ mod tests {
             let l = hud.layout().unwrap().clone();
             let blocked = |hud: &Hud, x: f32, y: f32| hud.ui.blocks_pointer_at(x, y);
             let mm = l.minimap.unwrap();
-            let mut on = vec![l.deck, l.resources, mm.block];
+            let mut on = vec![l.deck, l.credits, mm.block, mm.groups];
             // The slot's plate is as high as its one line ("2 selected").
             let look = crate::production_view::shipped_look();
             let h = crate::production_view::rows_height(1, look, l.scale);
@@ -1844,6 +1880,205 @@ mod tests {
                     "{size:?} {dpi}: ({x}, {y}) must be the game's"
                 );
             }
+        }
+    }
+
+    /// A frame with everything a player has in the middle of a match: the tab full, a factory with its queue
+    /// selected, groups, the time, an alert and one row of mission text.
+    fn full_stats() -> HudStats {
+        let of = |count, sign| crate::hud_mounts::GroupCell {
+            count,
+            sign: Some(sign),
+        };
+        let mut groups = crate::hud_mounts::GroupCells::default();
+        groups[0] = of(12, sf_ui::Sign::Soldier);
+        groups[1] = of(5, sf_ui::Sign::Vehicle);
+        let mut stats = HudStats {
+            selected: 1,
+            production: foot_lines(),
+            panel: Some(factory(5)),
+            clock: Some("12:47".to_owned()),
+            units: Some(34),
+            groups: Some(groups),
+            mission_lines: vec!["Hold the bridge until the convoy has passed it".to_owned()],
+            ..sidebar_stats()
+        };
+        let power = crate::sidebar::PowerReading {
+            made: 200,
+            used: 140,
+        };
+        stats.sidebar.as_mut().unwrap().power = Some(power);
+        stats
+    }
+
+    /// What the HUD covers, measured on the plates that were drawn: the blocks, the mounts, the plate at the
+    /// top and one row of mission text stay under the budget of `hud.ron` at the two pinned sizes.
+    #[test]
+    fn a_drawn_frame_covers_no_more_than_the_budget() {
+        let budget = hud_layout::shipped_look().coverage_permille;
+        for (size, most, least) in [
+            ((1920_u32, 1080_u32), budget.0, 150.0),
+            ((1536, 864), budget.1, 120.0),
+        ] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), full_stats());
+            let m = material();
+            let looks = [&m.block, &m.mount, &m.centre, &m.text_plate];
+            let drawn: Vec<Vec<Rect>> = looks.iter().map(|l| hud.ui.boxes_of(l)).collect();
+            let counts: Vec<usize> = drawn.iter().map(Vec::len).collect();
+            assert_eq!(counts, [3, 2, 1, 1], "all of it is drawn");
+            let plates: Vec<Rect> = drawn.into_iter().flatten().collect();
+            let covered = (0..size.0 * size.1)
+                .map(|i| ((i % size.0) as f32 + 0.5, (i / size.0) as f32 + 0.5))
+                .filter(|&(x, y)| plates.iter().any(|p| p.contains(x, y)))
+                .count();
+            let permille = covered as f64 * 1000.0 / f64::from(size.0 * size.1);
+            println!("{size:?}: {covered} px, {permille:.1} permille");
+            assert!(permille <= f64::from(most), "{size:?}: {permille}");
+            assert!(permille > least, "{size:?}: {permille}");
+        }
+    }
+
+    /// Guard on the quads of the whole HUD (WP11.17m-2, the first one): a full frame at the two pinned sizes.
+    /// A quad more for each of many parts is seen here before it is a cost.
+    #[test]
+    fn the_whole_hud_stays_under_its_quads() {
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, 1.0, UiInput::default(), full_stats());
+            let quads = hud.ui.draw_list().quad_count();
+            println!("{size:?}: {quads} quads");
+            assert!(quads < 1000, "{size:?}: {quads}");
+            assert!(quads > 500, "{size:?}: {quads}");
+        }
+    }
+
+    /// A press on the cell of a group asks for that group and for nothing else, and the runner gives it to the
+    /// loop that serves the number keys: recall, assign and centre are one piece of code for both.
+    #[test]
+    fn a_click_on_a_group_cell_does_what_its_key_does() {
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            full_stats(),
+        );
+        assert_eq!(hud.take_group_click(), None);
+        let cells = hud.layout().unwrap().minimap.unwrap().cells;
+        for (n, cell) in cells.iter().enumerate() {
+            let mut input = UiInput {
+                cursor: Some(cell.center()),
+                ..UiInput::default()
+            };
+            (input.pressed[0], input.down[0]) = (true, true);
+            run(&mut hud, (1920, 1080), 1.0, input, full_stats());
+            assert!(hud.ui.press_consumed(sf_ui::MouseButton::Left), "cell {n}");
+            assert_eq!(hud.take_group_click(), Some(n));
+            assert_eq!(hud.take_group_click(), None, "once");
+            assert!(hud.take_sidebar_actions().is_empty());
+        }
+        let src = include_str!("runner.rs").replace("\r\n", "\n");
+        let one = src
+            .split("let clicked = self.hud.take_group_click();")
+            .nth(1);
+        let one = one.expect("the runner takes the click");
+        let (before, after) = one
+            .split_once("if !actions.pressed(action) && clicked != Some(n) {")
+            .expect("a key or a click, one path");
+        assert!(before.len() < 200 && after[..900].contains("recall_group"));
+        assert!(after[..900].contains("assign_group"));
+    }
+
+    /// The plate at the top and the notices take the pointer where they are drawn and nothing beside them,
+    /// and leave the window's edge to the edge scroll; an alert and a mission text take none.
+    #[test]
+    fn the_plates_at_the_top_take_only_their_own_clicks() {
+        let stats = || HudStats {
+            alert: Some("Base under attack".to_owned()),
+            notice_line: Some("Game saved".to_owned()),
+            ..full_stats()
+        };
+        for (size, dpi) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1280, 720), 2.0)] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, dpi, UiInput::default(), stats());
+            let l = hud.layout().unwrap().clone();
+            let m = material();
+            let hit = l.centre_hit(hud.edge_band);
+            assert!(hit.y >= hud.edge_band && hit.bottom() == l.centre.bottom());
+            let [notice] = hud.ui.boxes_of(&m.notice)[..] else {
+                panic!("one notice");
+            };
+            for r in [hit, notice] {
+                let (cx, cy) = r.center();
+                for (x, y) in [
+                    (cx, cy),
+                    (r.x + 1.0, r.y + 1.0),
+                    (r.right() - 1.0, r.bottom() - 1.0),
+                ] {
+                    assert!(
+                        hud.ui.blocks_pointer_at(x, y),
+                        "{size:?}: ({x}, {y}) in {r:?}"
+                    );
+                }
+                for (x, y) in [
+                    (r.x - 1.0, cy),
+                    (r.right() + 1.0, cy),
+                    (cx, r.y - 1.0),
+                    (cx, r.bottom() + 1.0),
+                ] {
+                    assert!(
+                        !hud.ui.blocks_pointer_at(x, y),
+                        "{size:?}: ({x}, {y}) by {r:?}"
+                    );
+                }
+            }
+            for plate in [&m.text_plate, &m.alert_plate] {
+                let [at] = hud.ui.boxes_of(plate)[..] else {
+                    panic!("an alert and a mission text");
+                };
+                let (x, y) = at.center();
+                assert!(!hud.ui.blocks_pointer_at(x, y), "{size:?}: {at:?}");
+            }
+        }
+    }
+
+    /// An alert stands over the mission text, at the same edge, and a text of many words has three rows, each
+    /// of them on its plate.
+    #[test]
+    fn an_alert_stands_over_the_mission_text() {
+        let m = material();
+        for size in [(1920, 1080), (1366, 768)] {
+            let long = "Hold the bridge until the convoy has passed it and then go back ".repeat(6);
+            let stats = |alert: Option<&str>| HudStats {
+                alert: alert.map(str::to_owned),
+                mission_lines: vec![long.clone()],
+                ..sidebar_stats()
+            };
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            run(&mut hud, size, 1.0, UiInput::default(), stats(None));
+            assert!(hud.ui.boxes_of(&m.alert_plate).is_empty());
+            let quiet = hud.ui.boxes_of(&m.text_plate)[0];
+            let mission = hud.layout().unwrap().mission;
+            assert_eq!((quiet.x, quiet.y), (mission.x, mission.y));
+            run(
+                &mut hud,
+                size,
+                1.0,
+                UiInput::default(),
+                stats(Some("Low power")),
+            );
+            let alert = hud.ui.boxes_of(&m.alert_plate)[0];
+            let under = hud.ui.boxes_of(&m.text_plate)[0];
+            assert_eq!((alert.x, alert.y), (mission.x, mission.y));
+            assert!(under.y > alert.bottom() && under.x == alert.x);
+            assert_eq!(texts_in(&hud, alert).len(), 1);
+            let rows = texts_in(&hud, under);
+            assert_eq!(rows.len(), 3, "{rows:?}");
+            assert!(rows[2].0.ends_with("..."));
+            assert!(rows.iter().all(|(_, b)| b.bottom() <= under.bottom()));
         }
     }
 
@@ -1924,7 +2159,13 @@ mod tests {
             hud.ui.record_texts();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
-            let others = [l.resources, l.deck, l.minimap.unwrap().block, l.mission];
+            let others = [
+                l.credits,
+                l.deck,
+                l.centre,
+                l.minimap.unwrap().block,
+                l.mission,
+            ];
             for start in ["REPLAY", "Power plant", "Game saved"] {
                 let (text, t) = hud
                     .ui
@@ -2157,7 +2398,7 @@ mod tests {
             .iter()
             .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
             .sum();
-        assert!(shown >= 4 && left > 0, "{words:?}");
+        assert!(shown >= 3 && left > 0, "{words:?}");
         assert_eq!(shown * 10 + left, 200, "{words:?}");
     }
 
@@ -2239,7 +2480,7 @@ mod tests {
             .filter(|t| slot.contains(t.x, t.y))
             .map(|t| (t.w, t.h))
             .collect();
-        assert_eq!(sizes[0], (96.0, 76.0), "the front one is large");
+        assert_eq!(sizes[0], (96.0, 72.0), "the front one is large");
         assert!(sizes[1..].iter().all(|s| *s == (56.0, 49.0)), "{sizes:?}");
         assert!(
             words.iter().any(|w| w == "waiting for credits"),
@@ -2448,7 +2689,14 @@ mod tests {
             ..HudStats::default()
         };
         run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
-        let notice = hud.layout().unwrap().notice;
+        let l = hud.layout().unwrap().clone();
+        let plates = hud.ui.boxes_of(&material().notice);
+        assert_eq!((plates.len(), plates[0].y), (3, l.notice.y));
+        // One under the other, each in the middle of the window's width.
+        let gap = f32::from(l.metrics.notice.gap_px);
+        for two in plates.windows(2) {
+            assert_eq!(two[1].y - two[0].bottom(), gap);
+        }
         for (i, (want, px)) in [(line, None), (verdict, Some(22.0)), ("Game saved", None)]
             .into_iter()
             .enumerate()
@@ -2458,10 +2706,12 @@ mod tests {
             let (w, h) = hud.ui.measure_face(sf_ui::Face::Display, want, px, 0.0);
             assert!((at.w - w).abs() < 0.01 && (at.h - h).abs() < 0.01, "{want}");
             assert_ne!(w, hud.ui.measure_px(want, px).0, "the faces differ");
-            let gap = f32::from(crate::menu_look::MenuLook::embedded().replay.strip_gap);
-            let strip = notice.y + i as f32 * (notice.h + gap);
-            let off = (at.y + at.h * 0.5) - (strip + notice.h * 0.5);
-            assert!(off.abs() <= 0.5, "{want}: {off} px off the middle");
+            let plate = plates[i];
+            let (dx, dy) = (
+                at.center().0 - plate.center().0,
+                at.center().1 - plate.center().1,
+            );
+            assert!(dx.abs() <= 1.0 && dy.abs() <= 0.5, "{want}: {dx}, {dy}");
         }
     }
 
@@ -2618,7 +2868,8 @@ mod tests {
                     words.contains("credits") && words.contains("rally"),
                     "{what}"
                 );
-                assert!(portrait(&hud).is_some(), "{what}");
+                // On the narrowest slot the picture gives way first.
+                assert!(portrait(&hud).is_some() || size.0 == 1280, "{what}");
                 let whole = words.contains(&format!("({price} credits, 5 s)"));
                 assert!(whole || size != (1920, 1080), "{what}");
             }
@@ -2659,8 +2910,8 @@ mod tests {
                 }
             }
         }
-        // Without one: the few roles that have no picture.
-        assert!(with > 80 && without < 20, "{with} with, {without} without");
+        // Without one: a role that has no picture, and a long name on this slot of 264 px.
+        assert!(with > 70 && without < 28, "{with} with, {without} without");
     }
 
     /// An inspected enemy is shown as its own faction's model in its own colour, a role that only the enemy
@@ -2719,7 +2970,7 @@ mod tests {
                 .iter()
                 .find(|(t, _)| t == name)
                 .unwrap_or_else(|| panic!("{texts:?}"));
-            assert_eq!(at.x, slot.x + 10.0);
+            assert_eq!(at.x, slot.x + 9.0);
         }
     }
 
@@ -2781,7 +3032,10 @@ mod tests {
             (0..FRAMES).for_each(|_| f());
             t.elapsed().as_nanos() as f64 / f64::from(FRAMES) / 1000.0
         };
-        let base = sidebar_stats();
+        let base = HudStats {
+            alert: Some("Low power".to_owned()),
+            ..full_stats()
+        };
         // Not through `run`: that makes a snapshot of its own each time, which costs far more than the HUD.
         let config = CameraConfig {
             map_size: DVec2::new(64.0, 64.0),

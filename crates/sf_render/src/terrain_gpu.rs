@@ -107,6 +107,14 @@ struct TerrainParams {
     ore_f0: [f32; 4],
     /// ... and what makes it calmer far away: coarser sampling, the relief left, where that starts and 1 / its reach.
     ore_far: [f32; 4],
+    /// The fields of the splat, offset 560: colour factor of the cool end (w: lattice points per metre of the finer
+    /// noise) and of the warm end (w: its share) ...
+    splat_cool: [f32; 4],
+    splat_warm: [f32; 4],
+    /// ... and the ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    splat_fray: [f32; 4],
+    /// What mud leaves of the light it reflects.
+    splat_mud_sheen: [f32; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -1036,6 +1044,22 @@ pub fn build(
             let reach = o.far_until_lod - o.far_from_lod;
             [o.far_blur, o.far_relief, o.far_from_lod, 1.0 / reach]
         }),
+        splat_cool: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
+            let [r, g, b] = sl.repeat.vary_cool;
+            [r, g, b, 1.0 / sl.repeat.vary_fine_m]
+        }),
+        splat_warm: splat_active.map_or([1.0, 1.0, 1.0, 0.0], |(_, sl)| {
+            let [r, g, b] = sl.repeat.vary_warm;
+            [r, g, b, sl.repeat.vary_fine_share]
+        }),
+        splat_fray: splat_active.map_or([0.0; 4], |(_, sl)| {
+            let f = sl.fray;
+            [1.0 / f.coarse_m, 1.0 / f.fine_m, f.amount, 0.0]
+        }),
+        splat_mud_sheen: splat_active.map_or([1.0; 4], |(_, sl)| {
+            let [r, g, b] = sl.mud_sheen;
+            [r, g, b, 0.0]
+        }),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1289,7 +1313,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 560);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 624);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1330,6 +1354,10 @@ mod photo_tests {
                 "ore_dust: vec4<f32>,",
                 "ore_f0: vec4<f32>,",
                 "ore_far: vec4<f32>,",
+                "splat_cool: vec4<f32>,",
+                "splat_warm: vec4<f32>,",
+                "splat_fray: vec4<f32>,",
+                "splat_mud_sheen: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

@@ -120,7 +120,7 @@ fn the_shipped_levels_are_pinned() {
             far_relief: 1.0,
             far_from_lod: 1.4,
             far_until_lod: 2.0,
-            dust_tint: [1.19, 0.92, 0.84],
+            dust_tint: [1.24, 0.90, 0.73],
             dust_amount: 0.45,
             specular: [0.06, 0.042, 0.026],
         }

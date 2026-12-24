@@ -486,6 +486,22 @@ pub struct Announcer {
     /// Every option the sidebar has offered in this game.
     seen_options: BTreeSet<Kind>,
     stats: AnnounceStats,
+    /// What was queued since it was last asked for ([`Announcer::take_raised`]).
+    raised: Vec<Announcement>,
+}
+
+/// The voice of a game without sound: everything is said at once and nothing is heard, so the repeat gaps
+/// hold as they do with one.
+pub struct Mute;
+
+impl AnnounceOut for Mute {
+    fn busy(&self) -> bool {
+        false
+    }
+    fn has_sound(&self, _: &str) -> bool {
+        true
+    }
+    fn play(&mut self, _: &str) {}
 }
 
 impl Announcer {
@@ -501,7 +517,13 @@ impl Announcer {
             prev: None,
             seen_options: BTreeSet::new(),
             stats: AnnounceStats::default(),
+            raised: Vec::new(),
         }
+    }
+
+    /// What was queued since the last call, in the order raised (the alerts of the HUD).
+    pub fn take_raised(&mut self) -> Vec<Announcement> {
+        std::mem::take(&mut self.raised)
     }
 
     /// Whether `tick` is a snapshot not looked at yet (the facts are read once per tick, not once per frame).
@@ -583,6 +605,7 @@ impl Announcer {
             return false;
         }
         self.pending.push((a, now_ms));
+        self.raised.push(a);
         let cap = self.config.queue_len as usize;
         while self.pending.len() > cap {
             // The lowest priority goes, the oldest of those; the one just raised is the newest.

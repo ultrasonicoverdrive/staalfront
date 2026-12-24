@@ -57,6 +57,7 @@ fn the_emissive_parameters_are_gain_least_side_and_share() {
     let light = BloomLight {
         strength: 0.6,
         gain: 2.0,
+        scene: sf_data::light_look::SceneBloom::OFF,
     };
     // min_px 3.0 bloom pixels are 12 full pixels; the share is the source's.
     assert_eq!(
@@ -103,4 +104,28 @@ fn the_emissive_shader_uses_the_same_downscale() {
         )),
         "the taps are the middles of the quarters"
     );
+}
+
+/// WP11.18a: the scene's light over the threshold, with a soft start of one knee on both sides of it.
+#[test]
+fn only_light_over_the_threshold_blooms_and_it_starts_softly() {
+    let s = SceneBloom {
+        threshold: 1.6,
+        knee: 0.5,
+        share: 0.25,
+    };
+    let at = |v: f32| bright(&s, [v, v * 0.5, 0.0]);
+    for v in [0.0, 0.5, 1.0, 1.1] {
+        assert_eq!(at(v), [0.0; 3], "{v} lies under the knee");
+    }
+    assert!((at(1.6)[0] - 0.25 * 0.125).abs() < 1e-3, "{:?}", at(1.6));
+    assert!((at(3.0)[0] - 0.25 * 1.4).abs() < 1e-4, "{:?}", at(3.0));
+    assert!((at(3.0)[1] - 0.5 * at(3.0)[0]).abs() < 1e-6, "its own hue");
+    let mut last = 0.0;
+    for i in 0..400 {
+        let v = at(i as f32 * 0.01)[0];
+        assert!(v >= last && v - last < 0.003, "{i}: {last} to {v}");
+        last = v;
+    }
+    assert_eq!(bright(&SceneBloom::OFF, [9.0; 3]), [0.0; 3]);
 }

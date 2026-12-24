@@ -8,7 +8,9 @@
 //! (`bloom_look.ron`, `shares`). Only instances of the glow class enter (blend alpha 0; `effect.wgsl`'s
 //! `vs_emissive` drops every instance with alpha above 0, so smoke never glows), and each pixel is tested against
 //! the scene's depth by hand (`fs_emissive`), so a flash behind a wall does not bloom. Nothing else enters, in
-//! particular no brightness threshold: a lit white wall adds nothing.
+//! particular no brightness threshold: a lit white wall adds nothing. The one exception is a light whose
+//! `bloom.scene` has a share above 0 (WP11.18a): what of the scene lies over that light's threshold is written into
+//! level 0 before the glow ([`bright`], `fs_bright`), and the chain then runs without a glow source too.
 //!
 //! The chain is `levels` textures, each half the size of the one before (level 0 is the emissive target): a
 //! 13-tap downsample with a (knee-limited) Karis average on the first step, then back up with a tent filter, each level taking
@@ -20,7 +22,7 @@ use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 use sf_data::bloom_look::BloomLook;
-use sf_data::light_look::BloomLight;
+use sf_data::light_look::{BloomLight, SceneBloom};
 use wgpu::util::DeviceExt;
 
 use crate::ao::{depth_entry, entry, fullscreen_pipeline, shader_source, uniform_entry};
@@ -117,6 +119,29 @@ pub struct StepParams {
     pub scatter: [f32; 4],
 }
 
+/// What of the scene's linear light `c` blooms in this light: the CPU copy of `bright` in `bloom.wgsl`.
+pub fn bright(scene: &SceneBloom, c: [f32; 3]) -> [f32; 3] {
+    let top = c[0].max(c[1]).max(c[2]);
+    let s = (top - scene.threshold + scene.knee).clamp(0.0, 2.0 * scene.knee);
+    let over = (top - scene.threshold).max(s * s / (4.0 * scene.knee + 1.0e-4));
+    c.map(|v| v * (over.max(0.0) / top.max(1.0e-4)) * scene.share)
+}
+
+/// The uniform of `fs_bright` for a screen of `size`: a texel of the scene, the size of level 0, then the light's
+/// threshold, knee and share.
+fn bright_params(size: (u32, u32), scene: &SceneBloom) -> StepParams {
+    let d = level_size(size, 0);
+    StepParams {
+        texel_dest: [
+            1.0 / size.0 as f32,
+            1.0 / size.1 as f32,
+            d.0 as f32,
+            d.1 as f32,
+        ],
+        scatter: [scene.threshold, scene.knee, scene.share, 0.0],
+    }
+}
+
 /// The size of level `level` for a screen of `full` pixels: a quarter of the screen (rounded up), then halved
 /// each level (rounded down, as the GPU sizes a mip), at least one pixel.
 pub fn level_size(full: (u32, u32), level: u32) -> (u32, u32) {
@@ -180,23 +205,27 @@ pub struct BloomGpu {
     steps: Vec<Step>,
     first_view: wgpu::TextureView,
     result: wgpu::TextureView,
+    /// The scene's own light into level 0 (WP11.18a), drawn only while `bright_on`.
+    bright: wgpu::RenderPipeline,
+    bright_group: wgpu::BindGroup,
+    bright_params: wgpu::Buffer,
 }
 
 impl BloomGpu {
     /// The bloom for a screen of `size` whose scene is drawn with `multisampled` depth or not. `globals` and `fx`
-    /// are the layouts of the effect pipeline's groups 0 and 1. An invalid shader or pipeline comes back as the
+    /// are the layouts of the effect pipeline's groups 0 and 1, `hdr` the resolved scene before the grade. An invalid shader or pipeline comes back as the
     /// reason.
     pub fn new(
         device: &wgpu::Device,
         size: (u32, u32),
         multisampled: bool,
-        depth: &wgpu::TextureView,
+        [depth, hdr]: [&wgpu::TextureView; 2],
         layouts: [&wgpu::BindGroupLayout; 2],
         look: &BloomLook,
     ) -> Result<BloomGpu, String> {
         check_levels(look.levels)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = Self::build(device, size, multisampled, depth, layouts, look);
+        let built = Self::build(device, size, multisampled, [depth, hdr], layouts, look);
         match pollster::block_on(scope.pop()) {
             Some(e) => Err(e.to_string()),
             None => Ok(built),
@@ -207,7 +236,7 @@ impl BloomGpu {
         device: &wgpu::Device,
         size: (u32, u32),
         multisampled: bool,
-        depth: &wgpu::TextureView,
+        [depth, hdr]: [&wgpu::TextureView; 2],
         layouts: [&wgpu::BindGroupLayout; 2],
         look: &BloomLook,
     ) -> BloomGpu {
@@ -411,6 +440,35 @@ impl BloomGpu {
                 ],
             })
         };
+        let bright = pipeline("bloom bright", "fs_bright");
+        let bright_params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bloom bright params"),
+            contents: bytemuck::bytes_of(&bright_params(size, &SceneBloom::OFF)),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let bright_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bloom bright group"),
+            layout: &step_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(hdr),
+                },
+                // Not read by fs_bright.
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(hdr),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: bright_params.as_entire_binding(),
+                },
+            ],
+        });
         let top = levels as usize - 1;
         let mut steps = Vec::new();
         for k in 1..=top {
@@ -461,6 +519,9 @@ impl BloomGpu {
             down_levels,
             up_levels,
             steps,
+            bright,
+            bright_group,
+            bright_params,
         }
     }
 
@@ -508,15 +569,22 @@ impl BloomGpu {
                 .copy_from_slice(bytemuck::bytes_of(&p));
         }
         queue.write_buffer(&self.emissive_params, 0, &bytes);
+        queue.write_buffer(
+            &self.bright_params,
+            0,
+            bytemuck::bytes_of(&bright_params(self.size, &light.scene)),
+        );
     }
 
-    /// Records the emissive pass (level 0 cleared, every batch drawn) and the chain. `globals` and `fx` are the
+    /// Records the emissive pass (level 0 cleared, with `scene` the light of the scene over its threshold, then every
+    /// batch drawn) and the chain. `globals` and `fx` are the
     /// bind groups of the effect pipeline's groups 0 and 1. Returns the passes recorded ([`BloomGpu::passes`]).
     pub fn record(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         globals: &wgpu::BindGroup,
         fx: &wgpu::BindGroup,
+        scene: bool,
         batches: &[EmissiveBatch<'_>],
     ) -> u32 {
         {
@@ -536,6 +604,11 @@ impl BloomGpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if scene {
+                pass.set_pipeline(&self.bright);
+                pass.set_bind_group(0, &self.bright_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_pipeline(&self.emissive);
             pass.set_bind_group(0, globals, &[]);
             pass.set_bind_group(1, fx, &[]);

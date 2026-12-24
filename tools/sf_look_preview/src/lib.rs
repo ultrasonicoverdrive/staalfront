@@ -94,6 +94,9 @@ fn glyph(c: char) -> Option<[u8; 7]> {
         'E' => [
             0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
         ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
         'H' => [
             0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
         ],
@@ -127,6 +130,10 @@ fn glyph(c: char) -> Option<[u8; 7]> {
         'W' => [
             0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
         ],
+        'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        '_' => [0, 0, 0, 0, 0, 0, 0b11111],
         _ => return None,
     })
 }
@@ -310,7 +317,15 @@ mod tests {
     }
 
     #[test]
-    fn two_runs_write_the_same_bytes_and_the_sheets_have_four_columns() {
+    fn two_runs_write_the_same_bytes_and_the_sheets_have_a_column_per_preset() {
+        // Every shipped preset but `neutral` is graded; the sheet has the picture as it is in front of them.
+        let graded = GradeLook::embedded()
+            .presets
+            .iter()
+            .filter(|p| p.name != "neutral")
+            .count();
+        assert!(graded > 0);
+        let columns = graded + 1;
         let (a, b) = (tmp("a"), tmp("b"));
         let one = &SOURCES[..1];
         let stats = run_sources(&repo_root(), &a, one).unwrap();
@@ -320,8 +335,8 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         names.sort();
-        // 3 graded pictures and 1 sheet, plus stats.txt.
-        assert_eq!(names.len(), 4 + 1);
+        // The graded pictures and 1 sheet, plus stats.txt.
+        assert_eq!(names.len(), graded + 1 + 1);
         for n in &names {
             assert_eq!(
                 fs::read(a.join(n)).unwrap(),
@@ -329,9 +344,9 @@ mod tests {
                 "{n:?}"
             );
         }
-        assert_eq!(stats.len(), 4);
+        assert_eq!(stats.len(), columns);
         let first = image::read_png(&a.join("after_m1_zoom_0.3_sheet.png")).unwrap();
-        assert_eq!(first.width, 4 * 640 + 3 * GAP);
+        assert_eq!(first.width, columns as u32 * 640 + graded as u32 * GAP);
         assert_eq!(first.height, STRIP + 360);
         let _ = fs::remove_dir_all(&a);
         let _ = fs::remove_dir_all(&b);

@@ -30,7 +30,7 @@ use crate::color::{Color, UiConfig};
 use crate::draw::{DrawList, Layer, Texture, Uv};
 use crate::layout::{Anchor, Rect, place, place_physical};
 use crate::picture::PictureArray;
-use crate::plate::{BoxLook, BoxParams, Cut, GrainLook};
+use crate::plate::{BoxLook, BoxParams, Cut, Fitting, GrainLook};
 use crate::skin::Skin;
 use crate::text::{Face, Font, GlyphCache};
 use crate::theme::{Accent, MaterialKind, Theme};
@@ -180,6 +180,11 @@ pub struct Ui {
     pictures: PictureArray,
     /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
     grain: Option<(u32, u32)>,
+    /// The signs drawn so far ([`Ui::sign`]) and the rings of the world layer ([`Ui::set_rings`]).
+    pub(crate) signs: crate::signs::SignCache,
+    pub(crate) rings: Option<crate::signs::Rings>,
+    /// The paint of the frames ([`Ui::set_side`]); plain steel until a side is set.
+    side: Color,
     pub(crate) skin: Skin,
     pub(crate) list: DrawList,
     /// What the game draws under the panels ([`Ui::world_layer`]).
@@ -218,7 +223,10 @@ impl Ui {
             minimap_scratch: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
+            signs: crate::signs::SignCache::default(),
+            rings: None,
             grain: None,
+            side: Color::rgb(96, 95, 86),
             skin,
             list: DrawList::default(),
             under: DrawList::default(),
@@ -323,7 +331,7 @@ impl Ui {
     /// [`Ui::end_frame`], so the game can draw what depends on this frame's
     /// camera after the UI was built. Does not block input.
     pub fn world_layer(&mut self) -> Layer<'_> {
-        Layer::new(&mut self.under, self.skin.white)
+        Layer::new(&mut self.under, self.skin.white, self.rings)
     }
 
     pub fn atlas(&self) -> &Atlas {
@@ -549,6 +557,19 @@ impl Ui {
     pub fn painted_ex(&mut self, rect: Rect, look: &BoxLook, cut: Cut, pitch: f32, alpha: u8) {
         let params = BoxParams::new(look, rect, cut, pitch, self.scale, self.grain);
         self.list.painted(params, alpha);
+    }
+
+    /// A plate with the steel frame of `look` ([`crate::plate::Frame`]), its straps where `fitting` says.
+    /// `size` is the frame against the file's: a small HUD has a thinner one. Does not block input.
+    pub fn framed(&mut self, rect: Rect, look: &BoxLook, cut: Cut, fitting: &Fitting, size: f32) {
+        let params = BoxParams::new(look, rect, cut, 0.0, self.scale, self.grain);
+        let params = params.framed(look, fitting, self.scale * size, self.side);
+        self.list.painted(params, 255);
+    }
+
+    /// The colour of the player's side: the paint of every frame that wears it.
+    pub fn set_side(&mut self, side: Color) {
+        self.side = side;
     }
 
     /// The places of the boxes painted as `look` this frame, in drawing order (tests).

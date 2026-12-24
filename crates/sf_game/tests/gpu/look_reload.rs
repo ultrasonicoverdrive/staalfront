@@ -173,7 +173,7 @@ fn the_sample_count_first_start_draws_the_picture_of_the_old_order() {
     r.set_bloom_light(light.bloom_light());
     let looks = |r: &mut Renderer| {
         r.set_ao(Some(AoLook::embedded())).unwrap();
-        r.set_haze(Some(HazeLook::embedded())).unwrap();
+        r.set_haze(Some(HazeLook::test_look())).unwrap();
         r.set_bloom(Some(BloomLook::embedded())).unwrap();
     };
     // Two pictures: with every look, then without the occlusion. While the occlusion is on its composite pass also

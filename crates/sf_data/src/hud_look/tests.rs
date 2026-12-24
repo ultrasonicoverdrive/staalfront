@@ -9,7 +9,8 @@ fn the_shipped_look_is_pinned() {
     assert_eq!((l.height_base_px, l.gutter_px), (1080, 8));
     assert_eq!(l.frame_ratio, (16, 9));
     assert_eq!((l.open_middle_min_px, l.slot_min_px), (300, 260));
-    assert_eq!(l.coverage_permille, (155, 140));
+    assert_eq!(l.coverage_permille, (175, 175));
+    assert_eq!(l.alert_ms, 5000);
     assert_eq!(
         (
             l.words.dots.as_str(),
@@ -41,6 +42,17 @@ fn the_shipped_look_is_pinned() {
             "holding",
             "guarding",
             "cargo {held} / {capacity}"
+        ]
+    );
+    assert_eq!(
+        w.alerts.all().map(String::as_str),
+        [
+            "Base under attack",
+            "Harvester under attack",
+            "Structure lost",
+            "Low power",
+            "Not enough credits",
+            "Ore storage full"
         ]
     );
     assert_eq!(
@@ -76,87 +88,132 @@ fn the_shipped_look_is_pinned() {
     assert_eq!(
         f.minimap,
         MinimapBlock {
-            map_px: 208,
+            pad_px: 9,
+            map_px: 202,
             toggle_px: (26, 26),
             toggle_at_px: 4,
             toggle_text_px: 12,
+            gauge_gap_px: 7,
+            gauge_px: 37,
+            bolt_px: 18,
+            segments: 20,
+            side_px: 7,
+            text_px: 14,
         }
     );
-    assert_eq!((f.slot.width_px, f.slot.over_map_px), (542, 400));
+    assert_eq!(
+        f.groups,
+        Groups {
+            size_px: (244, 32),
+            side_px: 8,
+            pad_px: (8, 5),
+            gap_px: 2,
+            text_px: 12,
+            sign_px: 12,
+            mark_px: 5,
+        }
+    );
+    assert_eq!(
+        f.credits,
+        Credits {
+            size_px: (212, 40),
+            side_px: 14,
+            pad_px: (7, 5),
+            figure_px: 21,
+            places: 6,
+            sign_px: 19,
+            inset_px: 9,
+        }
+    );
+    assert_eq!(
+        f.centre,
+        Centre {
+            size_px: (286, 40),
+            text_px: 19,
+            sign_px: 17,
+            gap_px: 7,
+            sep_px: 14,
+        }
+    );
+    assert_eq!(
+        f.slot,
+        Slot {
+            width_px: 520,
+            over_map_px: 400,
+        }
+    );
     assert_eq!(
         f.panel,
         Panel {
-            pad_px: 10,
-            portrait_px: (170, 200),
+            pad_px: 9,
+            side_px: 5,
+            portrait_px: (150, 202),
             portrait_min_px: 96,
-            portrait_gap_px: 14,
+            portrait_gap_px: 11,
             unit_px: (340, 400),
-            name_at_px: 10,
+            name_at_px: 12,
             name_px: 24,
-            bar_at_px: 41,
+            bar_at_px: 43,
             bar_px: 10,
             segment_hp: 100,
             segments_max: 20,
-            row_at_px: 57,
+            row_at_px: 59,
             row_px: 20,
             text_px: 16,
             queue_gap_px: 6,
-            front_px: (96, 76),
+            front_px: (96, 72),
             next_px: (56, 49),
             next_gap_px: 4,
-            card_px: (96, 152),
+            card_px: (96, 150),
             card_at_px: 56,
-            card_gap_px: 6,
+            card_gap_px: 5,
         }
     );
     assert_eq!(
         f.deck,
         Deck {
-            pad_px: 10,
+            pad_px: 9,
             rail_plate_px: (44, 62),
-            rail_gap_px: 7,
+            rail_gap_px: 6,
             rail_to_grid_px: 8,
-            tab_height_px: 30,
-            tab_row_gap_px: 7,
-            tile_px: (112, 79),
+            tab_height_px: 29,
+            tab_gap_px: 4,
+            tab_row_gap_px: 6,
+            tile_px: (110, 81),
             tile_gap_px: (6, 5),
-            foot_px: 42,
+            strip_px: 18,
+            scroll_lane_px: 12,
             bar_height_px: 3,
             text_inset_px: 6,
-            tile_names: true,
             tab_px: 15,
             rail_px: 14,
             name_px: 13,
             price_px: 15,
-            count_px: 16,
-            percent_px: 23,
-            percent_at_px: 20,
+            count_px: 14,
+            percent_px: 18,
             why_px: 13,
         }
     );
     assert_eq!((f.deck.width_px(), f.deck.height_px()), (656, 220));
-    assert_eq!(f.deck.rail_height_px(), 200);
     assert_eq!(
-        f.top,
-        Top {
-            row_px: 44,
-            fade_px: 84,
-            side_px: 20,
-            resources_px: 440,
-            credits_px: 24,
-            text_px: 18,
-            label_px: 15,
-            gap_px: 18,
-            power_px: (130, 10),
-            power_label_px: 39,
-            power_figures_px: 106,
-            power_segments: 10,
+        f.mission,
+        Cluster {
+            width_px: 480,
+            line_px: 30,
+            text_px: 17,
+            gap_px: 6,
+            pad_px: 11,
         }
     );
-    let of = |c: Cluster| (c.width_px, c.line_px, c.text_px);
     assert_eq!(
-        (of(f.mission), of(f.notice)),
-        ((480, 24, 18), (480, 26, 18))
+        f.notice,
+        Cluster {
+            width_px: 480,
+            line_px: 30,
+            text_px: 17,
+            gap_px: 8,
+            pad_px: 11,
+        }
     );
 
     let c = l.compact;
@@ -164,22 +221,70 @@ fn the_shipped_look_is_pinned() {
     assert_eq!(
         c.minimap,
         MinimapBlock {
-            map_px: 154,
+            pad_px: 7,
+            map_px: 150,
             toggle_px: (24, 24),
             toggle_at_px: 3,
             toggle_text_px: 12,
+            gauge_gap_px: 4,
+            gauge_px: 26,
+            bolt_px: 14,
+            segments: 14,
+            side_px: 5,
+            text_px: 12,
         }
     );
-    assert_eq!((c.slot.width_px, c.slot.over_map_px), (400, 280));
+    assert_eq!(
+        c.groups,
+        Groups {
+            size_px: (180, 24),
+            side_px: 6,
+            pad_px: (8, 5),
+            gap_px: 2,
+            text_px: 12,
+            sign_px: 0,
+            mark_px: 5,
+        }
+    );
+    assert_eq!(
+        c.credits,
+        Credits {
+            size_px: (160, 29),
+            side_px: 14,
+            pad_px: (7, 5),
+            figure_px: 14,
+            places: 6,
+            sign_px: 14,
+            inset_px: 9,
+        }
+    );
+    assert_eq!(
+        c.centre,
+        Centre {
+            size_px: (216, 32),
+            text_px: 15,
+            sign_px: 13,
+            gap_px: 7,
+            sep_px: 10,
+        }
+    );
+    assert_eq!(
+        c.slot,
+        Slot {
+            width_px: 350,
+            over_map_px: 280,
+        }
+    );
     assert_eq!(
         c.panel,
         Panel {
             pad_px: 7,
-            portrait_px: (120, 150),
+            side_px: 4,
+            portrait_px: (98, 150),
             portrait_min_px: 72,
-            portrait_gap_px: 10,
+            portrait_gap_px: 9,
             unit_px: (280, 340),
-            name_at_px: 6,
+            name_at_px: 7,
             name_px: 19,
             bar_at_px: 31,
             bar_px: 8,
@@ -189,10 +294,10 @@ fn the_shipped_look_is_pinned() {
             row_px: 17,
             text_px: 14,
             queue_gap_px: 3,
-            front_px: (72, 57),
-            next_px: (44, 38),
+            front_px: (68, 54),
+            next_px: (42, 38),
             next_gap_px: 4,
-            card_px: (72, 108),
+            card_px: (72, 110),
             card_at_px: 44,
             card_gap_px: 4,
         }
@@ -202,49 +307,46 @@ fn the_shipped_look_is_pinned() {
         Deck {
             pad_px: 7,
             rail_plate_px: (38, 46),
-            rail_gap_px: 6,
-            rail_to_grid_px: 10,
-            tab_height_px: 24,
-            tab_row_gap_px: 6,
-            tile_px: (84, 58),
+            rail_gap_px: 5,
+            rail_to_grid_px: 8,
+            tab_height_px: 22,
+            tab_gap_px: 4,
+            tab_row_gap_px: 4,
+            tile_px: (83, 60),
             tile_gap_px: (4, 4),
-            foot_px: 30,
+            strip_px: 16,
+            scroll_lane_px: 7,
             bar_height_px: 3,
             text_inset_px: 5,
-            tile_names: false,
-            tab_px: 14,
-            rail_px: 13,
-            name_px: 13,
-            price_px: 14,
-            count_px: 14,
-            percent_px: 18,
-            percent_at_px: 17,
+            tab_px: 13,
+            rail_px: 12,
+            name_px: 12,
+            price_px: 13,
+            count_px: 13,
+            percent_px: 15,
             why_px: 12,
         }
     );
     assert_eq!((c.deck.width_px(), c.deck.height_px()), (498, 164));
-    assert_eq!(c.deck.rail_height_px(), 150);
     assert_eq!(
-        c.top,
-        Top {
-            row_px: 34,
-            fade_px: 64,
-            side_px: 16,
-            resources_px: 360,
-            credits_px: 20,
-            text_px: 16,
-            label_px: 13,
-            gap_px: 12,
-            power_px: (94, 8),
-            power_label_px: 34,
-            power_figures_px: 94,
-            power_segments: 10,
+        c.mission,
+        Cluster {
+            width_px: 300,
+            line_px: 26,
+            text_px: 14,
+            gap_px: 4,
+            pad_px: 9,
         }
     );
-    let of = |c: Cluster| (c.width_px, c.line_px, c.text_px);
     assert_eq!(
-        (of(c.mission), of(c.notice)),
-        ((300, 20, 16), (480, 24, 16))
+        c.notice,
+        Cluster {
+            width_px: 480,
+            line_px: 26,
+            text_px: 14,
+            gap_px: 6,
+            pad_px: 9,
+        }
     );
 }
 
@@ -252,10 +354,10 @@ fn the_shipped_look_is_pinned() {
 #[test]
 fn the_metrics_switch_below_900_logical_pixels() {
     let l = HudLook::embedded();
-    assert_eq!(l.metrics(899.0).deck.tile_px, (84, 58));
-    assert_eq!(l.metrics(900.0).deck.tile_px, (112, 79));
-    assert_eq!(l.metrics(1440.0).deck.tile_px, (112, 79));
-    assert_eq!(l.metrics(440.0).deck.tile_px, (84, 58));
+    assert_eq!(l.metrics(899.0).deck.tile_px, (83, 60));
+    assert_eq!(l.metrics(900.0).deck.tile_px, (110, 81));
+    assert_eq!(l.metrics(1440.0).deck.tile_px, (110, 81));
+    assert_eq!(l.metrics(440.0).deck.tile_px, (83, 60));
 }
 
 fn broken(from: &str, to: &str) -> String {
@@ -273,27 +375,36 @@ fn an_unknown_field_is_refused() {
 
 #[test]
 fn a_look_that_cannot_hold_its_parts_is_refused() {
-    assert!(broken("tile_px: (112, 79)", "tile_px: (0, 79)").contains("tile_px"));
+    assert!(broken("tile_px: (110, 81)", "tile_px: (0, 81)").contains("tile_px"));
     assert!(broken("fit_min_px: (780, 440)", "fit_min_px: (0, 440)").contains("fit_min_px"));
     let (from, to) = (
-        "coverage_permille: (155, 140)",
-        "coverage_permille: (1400, 140)",
+        "coverage_permille: (175, 175)",
+        "coverage_permille: (1400, 175)",
     );
     assert!(broken(from, to).contains("1000"));
     assert!(broken("height_base_px: 1080", "height_base_px: 0").contains("height_base_px"));
     // The parts of the deck fill the block's height to the pixel: every block has one height.
-    let error = broken("tile_px: (112, 79)", "tile_px: (112, 78)");
+    let error = broken("tile_px: (110, 81)", "tile_px: (110, 80)");
     assert!(error.contains("218 px high, the block is 220"), "{error}");
-    assert!(broken("rail_gap_px: 7", "rail_gap_px: 8").contains("rail is taller"));
-    assert!(broken("foot_px: 42", "foot_px: 17").contains("no room for a bar"));
-    assert!(broken("power_px: (130, 10)", "power_px: (410, 10)").contains("power bar"));
-    assert!(broken("toggle_px: (26, 26)", "toggle_px: (202, 26)").contains("toggle"));
-    assert!(broken("map_px: 208", "map_px: 221").contains("larger than the block"));
-    assert!(broken("portrait_px: (170, 200)", "portrait_px: (170, 201)").contains("portrait"));
-    assert!(broken("unit_px: (340, 400)", "unit_px: (340, 543)").contains("unit_px"));
-    assert!(broken("card_at_px: 56", "card_at_px: 69").contains("card_px"));
-    assert!(broken("front_px: (96, 76)", "front_px: (96, 102)").contains("a queue and its rows"));
-    assert!(broken("fade_px: 84", "fade_px: 43").contains("fade ends"));
+    assert!(broken("rail_gap_px: 6", "rail_gap_px: 9").contains("rail is taller"));
+    // The strip carries the name; over it stand the bar, the percent and the price.
+    assert!(broken("strip_px: 18", "strip_px: 12").contains("no room for its price"));
+    assert!(broken("percent_px: 18", "percent_px: 46").contains("no room for its price"));
+    // The mounts hold their cells and figures, and the groups stand on the map block.
+    assert!(broken("size_px: (244, 32)", "size_px: (139, 32)").contains("nine cells"));
+    assert!(broken("size_px: (244, 32)", "size_px: (265, 32)").contains("nine cells"));
+    assert!(broken("places: 6", "places: 8").contains("figures do not fit"));
+    assert!(broken("size_px: (212, 40)", "size_px: (212, 25)").contains("figures do not fit"));
+    assert!(broken("size_px: (286, 40)", "size_px: (0, 40)").contains("centre.size_px.0"));
+    assert!(broken("alert_ms: 5000", "alert_ms: 0").contains("alert_ms"));
+    let empty = broken("\"Low power\"", "\"\"");
+    assert!(empty.contains("words must not be empty"), "{empty}");
+    assert!(broken("toggle_px: (26, 26)", "toggle_px: (196, 26)").contains("toggle"));
+    assert!(broken("map_px: 202", "map_px: 203").contains("larger than the block"));
+    assert!(broken("portrait_px: (150, 202)", "portrait_px: (150, 203)").contains("portrait"));
+    assert!(broken("unit_px: (340, 400)", "unit_px: (340, 521)").contains("unit_px"));
+    assert!(broken("card_at_px: 56", "card_at_px: 71").contains("card_px"));
+    assert!(broken("front_px: (96, 72)", "front_px: (96, 101)").contains("a queue and its rows"));
 }
 
 /// No text of the HUD is under 12 px at scale 1.
@@ -302,7 +413,7 @@ fn a_text_under_12_px_is_refused() {
     for (from, field) in [
         ("why_px: 13", "why_px"),
         ("name_px: 13", "name_px"),
-        ("label_px: 15", "label_px"),
+        ("percent_px: 18", "percent_px"),
         ("tab_px: 15", "tab_px"),
     ] {
         let error = broken(from, &format!("{field}: 11"));

@@ -1,4 +1,4 @@
-//! Drawing the build deck and the credits and the power of the top strip, and reading their clicks
+//! Drawing the build deck with the credits mounted on it, and reading its clicks
 //! (WP11.1, the deck of WP11.17i, painted anew in WP11.17m-1, `docs/rules/hud.md`). The model
 //! ([`SidebarModel`]) says what to show, the layout ([`crate::sidebar_layout`], on
 //! [`crate::hud_layout`]) where; this builds the quads on the UI and turns a press on a tab, a rail
@@ -16,11 +16,13 @@ use sf_data::sidebar_look::SidebarLook;
 use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
-use crate::hud_material::{bar, fill_bar, measure, middle, shipped as material, write, write_in};
+use crate::hud_material::{
+    fill_bar, framed_block, measure, middle, shipped as material, write, write_in,
+};
 use crate::money_view;
 use crate::production_view::sentence;
 use crate::repair_mode::ToolMode;
-use crate::sidebar::{Action, Button, Item, SidebarModel, Tab, power_fill};
+use crate::sidebar::{Action, Button, Item, SidebarModel, Tab};
 use crate::sidebar_layout::{self, Hit, Layout};
 use crate::sidebar_pictures::{self, Pictures};
 
@@ -55,22 +57,18 @@ pub fn tile_name(name: &str, look: &SidebarLook) -> String {
         .map_or_else(|| sentence(name), str::to_owned)
 }
 
-/// The dark foot of a tile: the name and the price stand on it.
-pub(crate) fn foot_rect(lay: &Layout, tile: Rect) -> Rect {
-    let h = lay.parts.foot_h.min(tile.h);
-    Rect::new(tile.x, tile.bottom() - h, tile.w, h)
+/// The strip along the lower edge of a tile that carries its name, inside the outer line.
+pub(crate) fn strip_rect(lay: &Layout, tile: Rect) -> Rect {
+    let inner = tile.inset(lay.scale.round().max(1.0));
+    let h = lay.parts.strip_h.min(inner.h);
+    Rect::new(inner.x, inner.bottom() - h, inner.w, h)
 }
 
-/// The progress bar of a tile: along its lower edge, inside the outer line.
-pub(crate) fn bar_rect(lay: &Layout, tile: Rect) -> Rect {
-    let line = lay.scale.round().max(1.0);
-    let h = lay.parts.bar_h.min(tile.h);
-    Rect::new(
-        tile.x + line,
-        tile.bottom() - line - h,
-        tile.w - 2.0 * line,
-        h,
-    )
+/// The progress bar of a tile: on top of the strip.
+pub fn bar_rect(lay: &Layout, tile: Rect) -> Rect {
+    let strip = strip_rect(lay, tile);
+    let h = lay.parts.bar_h;
+    Rect::new(strip.x, strip.y - h, strip.w, h)
 }
 
 /// What one frame of the deck is drawn with.
@@ -192,23 +190,15 @@ pub fn frame_in(
         look,
         cursor,
     };
-    // Two blocking blocks: the credits and the power (in the top strip) and the deck (bottom right).
-    ui.block_rect(lay.resources);
+    // Two blocking blocks: the credits mounted on the deck, drawn first, and the deck.
     if let Some(credits) = model.credits {
-        let low = model.waiting_for_credits;
-        money_view::readout(
-            ui,
-            lay.money,
-            &hud.metrics.top,
-            lay.scale,
-            money,
-            credits,
-            low,
-        );
+        let short = money_view::is_short(money, credits, model.waiting_for_credits);
+        crate::hud_mounts::credits(ui, hud, credits, short);
     }
-    draw_power(ui, &pen, model);
     ui.block_rect(lay.deck);
-    ui.painted(lay.deck, &material().block, Cut::TopLeft);
+    let fitting = &material().fittings.deck;
+    let block = &material().block;
+    framed_block(ui, lay.deck, block, Cut::Diagonal, fitting, hud.compact);
     draw_tools(ui, &pen, model);
     draw_tabs(ui, &pen, model, state.tab);
     draw_items(ui, &pen, model, state.scroll, pictures);
@@ -254,62 +244,6 @@ pub fn frame_in(
         }
     }
     actions
-}
-
-/// The power, in the top strip: its name, a bar in segments and "used / made". Used over made, it is
-/// the low bar with the sign of the tiles beside it, so the colour does not stand alone; nearly all of
-/// it used is the middle one.
-fn draw_power(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
-    let (m, lay, top) = (material(), pen.lay, &pen.metrics.top);
-    let (label_px, text_px) = (pen.px(top.label_px), pen.px(top.text_px));
-    let segments = u32::from(top.power_segments);
-    ui.painted(lay.divider, &m.top_line, Cut::None);
-    let label = &pen.look.words.power;
-    let size = measure(ui, label, label_px);
-    let gap = (label_px * 0.5).round();
-    let at = middle(lay.resources, lay.power.x - gap - size.0, size);
-    write(ui, at, label, label_px, m.ink.dim);
-    let Some(reading) = model.power else {
-        // A world without power rules: an empty bar with a dash for the numbers.
-        bar(ui, lay.power, 0, &m.bar_good, segments);
-        let none = &pen.look.words.power_none;
-        let size = measure(ui, none, text_px);
-        write(
-            ui,
-            middle(lay.power_text, lay.power_text.x, size),
-            none,
-            text_px,
-            m.ink.dim,
-        );
-        return;
-    };
-    let (permille, low) = power_fill(reading);
-    let fill = if low { &m.bar_low } else { &m.bar_good };
-    bar(ui, lay.power, permille, fill, segments);
-    let mut x = lay.power_text.x;
-    if low {
-        let side = sign_side(pen.look, lay.scale);
-        let y = (lay.power_text.y + (lay.power_text.h - side) * 0.5).round();
-        for part in StateSign::Slow.parts(Rect::new(x, y, side, side)) {
-            ui.fill(part, m.ink.rust);
-        }
-        x += side + (gap * 0.5).round();
-    }
-    let ink = if low { m.ink.rust } else { m.ink.bone };
-    let used = reading.used.to_string();
-    // The figures give way to their place together: six digits are smaller, never cut.
-    let made = format!(" / {}", reading.made);
-    // A pixel less than the room: the size of a text is rounded to its glyphs, its place to a pixel.
-    let room = lay.power_text.right() - x - 1.0;
-    let wide = |px: f32| measure(ui, &used, px).0 + measure(ui, &made, px).0;
-    let mut px = text_px.max(12.0);
-    while px > 12.0 && wide(px) > room {
-        px = (px - 0.5).max(12.0);
-    }
-    let size = measure(ui, &used, px);
-    let at = middle(lay.power_text, x, size);
-    write(ui, at, &used, px, ink);
-    write(ui, (at.0 + size.0, at.1), &made, px, m.ink.dim);
 }
 
 /// The look and the ink of a rail button: dead without its rules, pressed in with a brass foot while its
@@ -365,26 +299,26 @@ fn draw_tools(ui: &mut Ui, pen: &Pen, model: &SidebarModel) {
     }
 }
 
-/// The four tabs: words in a row over one line; the shown one is bright, on a little light, with a brass
-/// foot; a tab with nothing to build that is not shown is off.
+/// The four tabs: plates in a row; the shown one is brass with a bright foot, a tab with nothing to build
+/// that is not shown is flat.
 fn draw_tabs(ui: &mut Ui, pen: &Pen, model: &SidebarModel, shown: Tab) {
     let (m, lay) = (material(), pen.lay);
     let px = pen.px(pen.metrics.deck.tab_px);
     let line = lay.scale.round().max(1.0);
-    let row = Rect::new(lay.area.x, lay.tabs[0].bottom() - line, lay.area.w, line);
-    ui.painted(row, &m.tab_line, Cut::None);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
         let ink = if tab == shown {
             ui.painted(rect, &m.tab_on, Cut::None);
-            draw_foot(ui, rect, lay.scale);
+            draw_foot(ui, rect.inset(line), lay.scale);
             m.ink.bone
         } else if pen.over(rect) {
             ui.painted(rect, &m.tab_hover, Cut::None);
             m.ink.bone
         } else if model.counts[i] == 0 {
+            ui.painted(rect, &m.tab_off, Cut::None);
             m.ink.off
         } else {
+            ui.painted(rect, &m.tab, Cut::None);
             m.ink.dim
         };
         write_in(ui, rect, tab.pick(&pen.look.tab_labels), px, ink);
@@ -479,7 +413,7 @@ fn sign_side(look: &SidebarLook, scale: f32) -> f32 {
     (f32::from(look.state_sign_px) * scale).round().max(4.0)
 }
 
-/// The count chip in the top right corner of `tile`, with the loop sign (WP6.10) as a word before the
+/// What the count chip of a tile says, with the loop sign (WP6.10) as a word before the
 /// figure when the factory repeats. `None` = nothing to say.
 fn chip_text(item: &Item, look: &SidebarLook) -> Option<(String, String)> {
     let sign = match item.repeating {
@@ -493,10 +427,9 @@ fn chip_text(item: &Item, look: &SidebarLook) -> Option<(String, String)> {
     (item.repeating || item.count > 0).then_some((sign, count))
 }
 
-fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) {
-    let Some((sign, count)) = chip_text(item, pen.look) else {
-        return;
-    };
+/// The count in the upper left corner of the tile. Returns its place.
+fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) -> Option<Rect> {
+    let (sign, count) = chip_text(item, pen.look)?;
     let (m, deck) = (material(), &pen.metrics.deck);
     let pad = pen.px(pen.look.chip_pad_px).round();
     let (sign_px, count_px) = (pen.px(deck.why_px), pen.px(deck.count_px));
@@ -509,17 +442,46 @@ fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) {
     };
     let w = (sw + between + cw + 2.0 * pad).round();
     let h = sh.max(ch).round();
-    let edge = pen.px(4).round();
-    let chip = Rect::new(tile.right() - edge - w, tile.y + edge, w, h);
+    let edge = pen.px(3).round();
+    let chip = Rect::new(tile.x + edge, tile.y + edge, w, h);
     ui.painted(chip, &m.chip, Cut::None);
     let at = middle(chip, chip.x + pad, (sw, sh));
     write(ui, at, &sign, sign_px, m.ink.brass);
     let at = middle(chip, chip.right() - pad - cw, (cw, ch));
     write(ui, at, &count, count_px, m.ink.figure);
+    Some(chip)
 }
 
-/// The middle of a tile that is being built: how far along it is, or the sign and the words of why it
-/// waits. Words that do not fit leave the sign alone; the tooltip has them.
+/// The price in the upper right corner of the tile, on a dark ground; with struck coins before it when it
+/// is more than the credits, where `most` pixels leave them room.
+fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
+    let (m, deck) = (material(), &pen.metrics.deck);
+    let px = pen.px(deck.price_px);
+    let price = item.cost.to_string();
+    let (w, h) = measure(ui, &price, px);
+    let pad = pen.px(5).round();
+    let side = (px * 0.85).round();
+    let gap = pen.px(3).round();
+    let struck = !item.affordable && w + 2.0 * pad + side + gap <= most;
+    let wide = (w + 2.0 * pad + if struck { side + gap } else { 0.0 }).round();
+    let ground = Rect::new(inner.right() - wide, inner.y, wide, h.round());
+    ui.painted(ground, &m.tile_price, Cut::None);
+    let ink = if item.affordable {
+        m.ink.brass
+    } else {
+        m.ink.rust
+    };
+    if struck {
+        let y = (ground.y + (ground.h - side) * 0.5).round();
+        let at = Rect::new(ground.x + pad, y, side, side);
+        ui.sign(sf_ui::Sign::NoCoins, at, ink);
+    }
+    let at = middle(ground, ground.right() - pad - w, (w, h));
+    write(ui, at, &price, px, ink);
+}
+
+/// Over the strip of a tile that is being built, at its right end: how far along it is, or the sign and the
+/// words of why it waits. Words that do not fit leave the sign alone; the tooltip has them.
 fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&str>) {
     let (m, deck) = (material(), &pen.metrics.deck);
     let sign = StateSign::of(item);
@@ -527,7 +489,7 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
         (true, Some(words), _) => (sentence(words), pen.px(deck.why_px), m.ink.rust),
         (false, _, Some(permille)) => {
             let ink = if sign.is_some() {
-                m.ink.rust
+                m.ink.amber
             } else {
                 m.ink.figure
             };
@@ -542,29 +504,33 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
     } else {
         0.0
     };
-    let room = tile.w - 2.0 * pen.lay.scale.round().max(1.0);
-    let fits = side + gap + w <= room;
-    let line = Rect::new(
-        tile.x,
-        tile.y + pen.px(deck.percent_at_px).round(),
-        tile.w,
-        h,
-    );
+    let pad = pen.px(pen.look.chip_pad_px).round();
+    let edge = pen.px(3).round();
+    let fits = side + gap + w + 2.0 * (pad + edge) <= tile.w;
     let whole = if fits { side + gap + w } else { side };
-    let x = (tile.x + (tile.w - whole) * 0.5).round();
+    let whole = (whole + 2.0 * pad).round();
+    let bar = bar_rect(pen.lay, tile);
+    let chip = Rect::new(
+        tile.right() - edge - whole,
+        (bar.y - edge - h).round(),
+        whole,
+        h.round(),
+    );
+    ui.painted(chip, &m.chip, Cut::None);
+    let x = chip.x + pad;
     if let Some(sign) = sign {
-        let y = (line.y + (line.h - side) * 0.5).round();
+        let y = (chip.y + (chip.h - side) * 0.5).round();
         for part in sign.parts(Rect::new(x, y, side, side)) {
-            ui.fill(part, m.ink.rust);
+            ui.fill(part, ink);
         }
     }
     if fits {
-        write(ui, (x + side + gap, line.y), &text, px, ink);
+        write(ui, middle(chip, x + side + gap, (w, h)), &text, px, ink);
     }
 }
 
-/// One tile: its picture (or the colour and the short name of a role without one), the dark foot with the
-/// name and the price, the count, and what it is doing.
+/// One tile: its picture (or the colour and the short name of a role without one), the strip with the
+/// name, the price, the count, and what it is doing.
 fn draw_tile(
     ui: &mut Ui,
     pen: &Pen,
@@ -578,14 +544,16 @@ fn draw_tile(
     let line = lay.scale.round().max(1.0);
     let inner = tile.inset(line);
     ui.painted(tile, &m.tile, Cut::None);
-    let foot = foot_rect(lay, inner);
+    let strip = strip_rect(lay, tile);
     match pictures.and_then(|p| p.layer(item.kind).map(|l| (l, p.tint))) {
         Some((layer, tint)) => sidebar_pictures::draw(ui, inner, layer, tint, &m.tile_framing),
         None => {
             let c = item.picture.color;
             ui.fill(inner, Color(c.0, c.1, c.2, 255));
-            // The label stands over the foot; it gives way to the figures of an item that is being built.
-            let free = Rect::new(inner.x, inner.y, inner.w, inner.h - foot.h);
+            // The label stands between the price and the strip; it gives way to the figures of an item that is
+            // being built.
+            let price = measure(ui, "0", pen.px(deck.price_px)).1.round();
+            let free = Rect::new(inner.x, inner.y + price, inner.w, inner.h - strip.h - price);
             let px = pen.px(pen.look.label_px);
             let (w, h) = measure(ui, &item.picture.label, px);
             let busy = item.progress.is_some() || chip_text(item, pen.look).is_some();
@@ -599,7 +567,7 @@ fn draw_tile(
     } else if !item.affordable {
         ui.painted(inner, &m.tile_unpaid, Cut::None);
     }
-    ui.painted(foot, &m.tile_foot, Cut::None);
+    ui.painted(strip, &m.tile_strip, Cut::None);
     ui.painted(tile, &m.tile_edge, Cut::None);
     // Under the texts: the light of the pointer never greys them.
     if chosen {
@@ -608,30 +576,28 @@ fn draw_tile(
         ui.painted(tile, &m.tile_hover, Cut::None);
     }
 
-    // The foot: the price right, the name left where there is room for all of it.
+    // The name has the whole strip; one that is still too long has its short form (`sidebar.ron`).
     let bar = bar_rect(lay, tile);
     let inset = pen.px(deck.text_inset_px).round();
-    let price = item.cost.to_string();
-    let price_px = pen.px(deck.price_px);
-    let (pw, ph) = measure(ui, &price, price_px);
-    let price_at = ((tile.right() - inset - pw).round(), (bar.y - ph).round());
-    let ink = if item.affordable {
-        m.ink.brass
-    } else {
-        m.ink.rust
+    let px = pen.px(deck.name_px);
+    let room = tile.w - 2.0 * inset;
+    let whole = sentence(&item.name);
+    let name = match measure(ui, &whole, px).0 <= room {
+        true => whole,
+        false => tile_name(&item.name, pen.look),
     };
-    write(ui, price_at, &price, price_px, ink);
-    if deck.tile_names {
-        let name = tile_name(&item.name, pen.look);
-        let px = pen.px(deck.name_px);
-        let (w, h) = measure(ui, &name, px);
-        if tile.x + inset + w + (inset * 0.5) <= price_at.0 {
-            // On the price's own line: the two sizes share the lower edge of their letters.
-            let y = price_at.1 + ((ph - h) * 0.8).round();
-            write(ui, (tile.x + inset, y), &name, px, m.ink.bone);
-        }
-    }
-    draw_chip(ui, pen, tile, item);
+    let name = ui.shorten_in(crate::hud_material::FACE, &name, px, room);
+    let size = measure(ui, &name, px);
+    write(
+        ui,
+        middle(strip, tile.x + inset, size),
+        &name,
+        px,
+        m.ink.bone,
+    );
+    let chip = draw_chip(ui, pen, tile, item);
+    let taken = chip.map_or(0.0, |c| c.right() - inner.x + pen.px(3));
+    draw_price(ui, pen, inner, item, inner.w - taken);
     draw_state(ui, pen, tile, item, words);
     if let Some(permille) = item.progress {
         ui.painted(bar, &m.tile_bar_bed, Cut::None);

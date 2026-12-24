@@ -33,6 +33,8 @@ struct Globals {
     eye: vec4<f32>,
     surface: vec4<f32>,
     surface2: vec4<f32>,
+    // The sun shadow on the ground (WP11.18a): x strength, y disc radius in texels, z 1 = the ground has its own.
+    shadow2: vec4<f32>,
 };
 
 // A copy of terrain.wgsl's `TerrainParams` (group 1 is the terrain's own bind group; a test checks it).
@@ -126,6 +128,14 @@ struct TerrainParams {
     // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
     // pixel) where that starts and 1 / the footprints it takes.
     ore_far: vec4<f32>,
+    // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
+    // of the warm end (w: its share).
+    splat_cool: vec4<f32>,
+    splat_warm: vec4<f32>,
+    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    splat_fray: vec4<f32>,
+    // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
+    splat_mud_sheen: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).
@@ -181,6 +191,32 @@ fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
         }
     }
     return 1.0 - globals.shadow.x * (1.0 - sum / 9.0);
+}
+
+// The sun on the ground (WP11.18a): `sun_visibility` with a strength and a softness of the ground's own. With
+// globals.shadow2.z at 0 it is `sun_visibility` itself. Otherwise 12 taps on a spiral disc of shadow2.y texels, turned
+// for every pixel by interleaved gradient noise (Jimenez, 2014), so a wide soft edge has no bands. One text in
+// terrain.wgsl, tufts.wgsl and decal.wgsl (a test compares).
+fn ground_visibility(world: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
+    if (globals.shadow2.z <= 0.0 || globals.shadow.x <= 0.0) {
+        return sun_visibility(world, n);
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    let turn = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
+    let radius = globals.shadow2.y * globals.shadow.z;
+    var sum = 0.0;
+    for (var i = 0; i < 12; i = i + 1) {
+        // The golden angle and the square root spread the taps evenly over the disc.
+        let a = turn + f32(i) * 2.3999632;
+        let o = vec2<f32>(cos(a), sin(a)) * (sqrt((f32(i) + 0.5) / 12.0) * radius);
+        sum = sum + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + o, p.z);
+    }
+    return 1.0 - globals.shadow2.x * (1.0 - sum / 12.0);
 }
 
 // Same function as scene.wgsl: keep in step (a test compares the two texts).
@@ -322,7 +358,7 @@ fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
     // Hemisphere ambient, as in terrain.wgsl.
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
+    let lit = ambient + globals.light_color.rgb * (diffuse * ground_visibility(in.world, n, in.clip.xy));
     let color = albedo * lit;
     if (params.fog_on == 0u) {
         return color;

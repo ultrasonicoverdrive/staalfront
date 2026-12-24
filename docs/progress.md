@@ -5809,11 +5809,63 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   release build of `sf_game` six).
 * **Not done.** Icons, commands and tooltips of the selection, keys on the tiles (packages 4, 5), smooth map (6), upright pictures (7), motion and the mission text that fades to its first row (8), glass (9).
 
+### WP11.18b note: haze for a low camera only (23-12-2026, `wp/11.18ab-light-haze`)
+
+* **Done.** The green discs round the units are gone: they were the clear islands in the hazed ground, and no screen of the game is hazed any
+  more. `haze_look.ron`: `near.max` 0.35 -> 0, `far.start` 2.15 -> 3.2, past the farthest level ground of the nearest zoom (2.235, 2.495 and 3.12
+  focus distances at 16:9, 21:9 and 32:9). A low camera keeps the haze (0.18 at 5 focus distances, 0.35 at 8).
+* **Frame skip.** A frame whose farthest corner, on the map's lowest vertex, has no haze records no haze pass, no islands and no mask resolve.
+* **Tests.** The tests of the mechanism read a fixed look (`HazeLook::test_look`, the numbers shipped before); the readability limits and tiers are
+  held at its amounts, unchanged. No golden moved.
+* **Not done.** The time saved was not measured. The ground behind a silhouette under a low camera is not in the readability test. Rules, mutations and
+  pictures: `docs/rules/haze_look.md`, `docs/screenshots/wp11.18b/`.
+
+### WP11.18a note: light, tone curve and ground shadow of 2026 (23-12-2026, `wp/11.18ab-light-haze`)
+
+* **Done.** Three new looks, `clear_day` (now the shipped one), `low_dusk` and `grey_day`, each with its grade. A tone curve (`tone` in `grade_look.ron`) rolls off light above
+  1, so a lit wall and a flame keep their hue. The ground has a shadow strength and softness of its own (`shadow.ground`). `day`, `dusk`, `overcast` and `neutral` stay bit for
+  bit (`--light day` is the picture of before) and no existing golden moved; new goldens: `tone_clear_day_320.png`, `shadow_ground_soft_256.png`.
+* **Numbers.** Shade to sun on level ground: `clear_day` 0.443 (`day` 0.549), `low_dusk` 0.549, `grey_day` 0.714. Sunlit body dE 15.1 / 15.3 / 14.0, limit 12; stripes under the
+  occlusion's floor 30.3 / 31.7 / 32.7, limit 30. Cases in a structure's shadow (body + close share + stripe): 85 + 3 + 10 (`day` 73 + 4 + 11), 23 + 2 + 1 (`dusk` 27 + 2 + 0),
+  11 + 0 + 0 (`overcast` 13 + 0 + 1). No limit was lowered. The grass of `clear_day` is as muted as
+  in `day`: (80, 88, 44) against (79, 89, 44); the plan's grade gave a fresher green, (83, 96, 38).
+* **Other than planned.** (1) Dusk: a lower shadow strength on the units made the misses in the shade worse (0.45: 149 bodies); a lower one on the ground helped, so `low_dusk` has
+  0.52 on units and 0.56 on the ground instead of 0.60 and 0.70. Its shade is therefore no deeper than that of `day`; the mood comes from length and colour. (2) The day's ground
+  shadow is 0.72, not 0.78: with the muted grass 0.78 gives about 146 + 68 + 9 cases. (3) Bloom of the scene's own light is built and tested, and off (share 0): the halo test holds, but the pictures do not change
+  and at dusk the sunlit side of a rifleman (2.12) would glow.
+* **Tests.** 15 mutations, each caught; the readability test holds seven looks instead of four and takes 497 s instead of 230 s in CI (Linux).
+* **Fix round.** The grass of `grey_day` is as muted as in `overcast` (`grade_look.md`); `sf_look_preview` follows the number of presets.
+* **Not done.** The navy shade of `low_dusk`: two skies with less blue broke a readability limit (`grade_look.md`); solve it before a mission uses the look. The cost on the graphics card
+  is not measured. The ambient occlusion was left alone. Rules and pictures: `docs/rules/{light,grade,shadow,bloom}_look.md`, `docs/screenshots/wp11.18a/`.
+
 ### WP0.114f part 2 note: the Windows `game-gpu` group in three, runner hardware, two checker holes (23-12-2026, `wp/0.114f-2-ci-split`)
 
 * **Measured** (`main` run 51408067712, the job logs through `scripts/ci_times.py`; per-module seconds are the gaps between libtest result lines, so an indication). Windows `game-gpu`: 28 min = setup 53 s + compile 268 s + tests 1348 s (72 passed, 4 ignored) of 1618 s for the step. Linux: 344 s = compile 139 s + tests 205 s. So the tests are the cost (83 %), and Windows is 6.6 times slower than Linux on the test part and 1.9 times on the compile part. The adapter on Windows is `Microsoft Basic Render Driver [Cpu, Dx12]` (WARP, software). Windows seconds per module: `damage_screenshot` 188, `hud_draw_calls` 160 (one test), `props_screenshot` 102, `rifleman_screenshot` 102, `defences_screenshot` 84, `faction_models_screenshot` 84, `selection_screenshot` 68, `ai_screenshot` 60, `build_screenshot` 59, `sidebar_screenshot` 47, the other 20 modules 15 to 32 each (together 395). The Linux order is the same; no one test explains the time, so it is not a regression of one test.
 * **Done.** (1) `game-gpu` is cut by module in three groups: `game-gpu-a` (`damage_screenshot`, `hud_draw_calls`, `rifleman_screenshot`; 450 s of tests on Windows), `game-gpu-b` (`props`, `defences`, `faction_models`, `selection`, `ai`, `sidebar`; 444 s) and `game-gpu` (`--skip` of the nine, so a new module lands there; 455 s). Expected Windows job on a slow run: about 53 + 268 + 450 = 12.9 min each (from 28). The Windows time differs a lot per run: the tests took 1348 s in this run and 486 s in `main` run 51419313577 (whole job 13.7 min), so an ordinary run should be well below 12. Two extra jobs, so `main` has 32 and a pull request 15 (Linux only, each part about 2.5 min). (2) A step prints the processor and the graphics adapters of the runner at the start of every test job on both systems. (3) `scripts/check_ci_groups.py` reads the `mod x;` lines of `tests/<name>/main.rs` and proves that each module is selected by exactly one group (filters `x::`, `--skip x::`; a filter that matches no module, a module in none or in two, and a program run whole and by module are offences); it also pins the `os` line of the job `test` and no longer takes `shell: bash {0}` for `shell: bash`. Tests in `scripts/tests/test_check_ci_groups.py`. (4) `save_economy`: each scenario runs once (`run_of`, a `OnceLock` per name); the claims, the pin and the coverage come from that run; coverage is now recorded only at the saves every 97 ticks, not at claim saves, so the pinned set is the old one.
 * **Not done.** `terrain_readability` (step 7, other builders). The Windows group runs on `main` only, so its new time shows after the merge. 12 minutes is not reached with three parts (compile 268 s is paid in each); four would give about 10.5 min for one more job.
+
+### WP0.117 note: the edit-build loop of `sf_game`, without the split (24-12-2026, `wp/0.117-split-sf-game`)
+
+* **Outcome.** The plan was to move the HUD out of `sf_game` into two new crates, if a measurement asked for it. It did not: 70 to 80 of the 96 seconds after an edit of `hud.rs` were one function, not the size of the crate.
+  **There is no split.** `menu_look::Words` has 100 fields, and the function serde derived to read it (815 kB of machine code) took the compiler about 80 seconds, in the library and again in its test program.
+  It was rebuilt whenever a line shifted in a file whose functions were inlined beside it.
+* **Done.** (1) `Words` reads itself with a loop over its field names (`words!` in `menu_look.rs`); the struct, the RON file and what is accepted and refused are the same. The refusals were taken from the derived code
+  before it went. Only the order of the names in "expected one of" differs: `ai_level_names` comes first. (2) `debug = false` for `sf_game` in the dev profile. A panic still names its file and line; a backtrace has no
+  line numbers for the functions of `sf_game`, and a debugger cannot step through them by line. The CI caches hang on `Cargo.toml`, so the first runs of the PR and of `main` start cold.
+* **Numbers.** Wall time of `cargo test -p sf_game --lib --test gpu --no-run` with `-j 6`, median of three; each edit adds a line inside a function body. The other builder compiled now and then.
+
+  | | `hud.rs` | `runner.rs` | full run of the lib tests |
+  |---|---|---|---|
+  | before | 96 s (92 to 109) | 126 s (114 to 126) | 40 to 41 s |
+  | `opt-level = 0` for `sf_game` | 11 s | 11 s | 59 to 64 s |
+  | `debug = false` for `sf_game` | 24 s | 157 s (one run) | not measured |
+  | `Words` by hand | 42 s (41 to 62) | 60 s (50 to 61) | 44 to 49 s |
+  | **both, as built** | **26 s** | **35 s** | 43 s |
+
+  An edit that shifts no line (a changed number) took 13 to 20 s even before. `opt-level = 0` is the fastest build but every run of the tests is slower and the tests that assert on time would run unoptimised, so it is not taken.
+* **Tests.** `the_words_refuse_what_the_derived_code_refused` and `every_word_lands_in_its_own_field`; the lib tests go from 1040 to 1042 passed, 7 ignored as before.
+* **For later.** A struct with many `String` fields and a derived `Deserialize` is what to look for when one crate builds slowly: the object file that is written last in the `incremental` folder shows it. `sf_data` took 142 s in
+  a build after a change of worktree, 119 s of it code generation; its largest objects hold the many readers of the unit definitions, not one large function. Not looked into further.
 
 ### WP11.13c note: the riflemen jog, fire and fall (`wp/11.13c-infantry-rig`, 23-12-2026)
 
@@ -5860,3 +5912,56 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
   (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
   8 minutes on a strip test that made a renderer for every moment (now one: 44 s).
+
+### WP11.17m-2 note: the HUD in worn steel (24-12-2026, `wp/11.17m-2-hud-steel`)
+
+* **Done.** Packages G1 and G2 of `docs/handover/2026-12-18/notes/buildplan-11.17m-2-hud-steel.md`, and the loose ends of its section 6. A riveted, worn steel frame in the colour of the side, painted in the same quad
+  as the plate; the power gauge beside the map; nine control groups that take a click; the credits as lamp figures; the plate with the time and the units; text plates and alerts instead of the fade; the price at the
+  top right of a tile, so every name stands whole at every size; thin pale marks instead of green rings. Rules: `docs/rules/hud.md`; pictures: `docs/screenshots/wp11.17m-2/`.
+* **Measured** (`origin/main` 23c1b10e, then this branch; three runs each in turn, test profile with optimisation, GTX 1650, laptop also used by another builder). Quads of a full HUD at 1920 x 1080: 820 -> 908
+  (main has no clock, groups or alert to draw), at 1366 x 768 654 -> 880; the deck alone 479 -> 516. Draw calls 1 -> 1. Building the HUD on the processor, mean per frame: 78 -> 106 us with nothing
+  selected, 108 -> 136 us with a barracks and its queue. Graphics card, frame with the HUD less the frame without it, 1920 x 1080: 0.37 -> 0.49 ms. Atlas: 1024 x 1024 RGBA, 4 MiB, unchanged.
+  Boxes without a frame: the same pixels as on `main`. Coverage, counted on the plates of a drawn frame: 17.1 % at 1920 x 1080 and 14.6 % at 1536 x 864, limit 17.5 %.
+* **The contrast test found four inks under 4.5 : 1** on the lightest picture (a price 3.8, a price that cannot be paid 2.6, the percent in low power 4.35, the waiting reason 3.7). The grounds of the price and of the
+  chip are a little more solid for it.
+* **The marks on ore, dry earth and grass**: the line is 7 to 12 times as light as the ground, so it got no extra dark edge. Nobody can stand on the concrete of a lot, so that is checked on the colour only (30 dE).
+* **Gives way**: at 1280 x 720 the selection's slot is 264 px and the picture may go before the price of the next unit. In a compact tile that repeats, the count can take the room of the struck coins; the price
+  is then in rust and the tile dimmed, without a sign.
+* **Tests.** 25 mutations, each caught (one, a shader rim a pixel too wide, only after the test was made stricter). List in the pull request.
+* **Not done.** Icons for the tabs and the rail, commands and tooltips, keys on the tiles, the smooth map, upright pictures, motion, glass (later packages of the plan).
+
+### WP0.114g note: `terrain_readability` in seconds (24-12-2026, `wp/0.114g-readability-speed`)
+
+* **Where the time went** (463 s, 1507 s of processor time, 12 threads, another build running). Nearly all of it was the dE of every body
+  face against every ground: 22 times per face, both colours converted to L*a*b* each time. The same margins were measured again and
+  again: every island case at haze 0 is the plain light, and the 5 opacities of each dust measured all bodies and all 22 grounds for
+  two grounds. The texel test (90 s) converted the same texels for each of 162 bodies. Loading files is under a second.
+* **Done, test file only.** (1) A colour is converted once and compared many times; the close share counts each distinct graded colour
+  of a body once, with its area. (2) `Memo`: margins and bodies are kept per light, keyed on every field of the unit light, the ground light,
+  the grade and the haze on each side, never on a preset name. A haze of amount 0 drops its colour. (3) The triangles with their
+  texture colour are read once; the island behind a silhouette too. (4) The dust test measures only the grounds under that dust. (5) `par_map`:
+  bodies and grounds on all cores, so that a filtered run gains too. The 5th percentile no longer sorts.
+* **After.** 13 s, 87 s of processor time; held to four logical processors with four test threads 17 to 34 s, by how busy the machine was.
+  Peak memory 563 -> 395 MiB (453 on four). One test alone: structure shadow 26 -> 1.6 s, tiers 191 -> 57 s of processor time, texel noise
+  86 -> 2 to 3 s. `the_rifleman_has_room_on_cracked_earth` was 0.1 s and still is: in a filtered run its time is the compile.
+* **Proof.** All 939 printed lines are byte-identical to those of before (sorted, without libtest's own times and its "over 60 seconds" lines),
+  26 passed and 8 ignored both times. Mutations: margins keyed without the lights (the grade only, one per preset): 6 tests fail, the dimmed ones
+  among them; without the ground light, or with the grounds lit by the unit light: the structure shadow test fails; bodies without the light: 6 fail.
+  The key of the ground light is held by a new assertion in the structure shadow test (the same unit light over two ground lights).
+* **Not done.** The time in CI is not known yet; `scripts/test-costs.tsv` still has the old one. A CI group of its own is not needed.
+
+### WP11.18c1 note: broken ground (24-12-2026, `wp/11.18c1-broken-ground`)
+
+* **Done.** Grass is broken by dry grass, bare earth and mud in ragged shapes: patches looked up at a bent place in three octaves, rings (two
+  layers on one noise), calm and broken country, torn borders, cool and warm fields. Mud keeps a warm part of its reflections and reads as wet
+  earth, not slate; the noises of the tearing stand askew to the metres of the mask, so no square steps. Redder dust on empty ore.
+* **Numbers.** Shares of `m1` 781/126/54/37 -> 624/228/104/41 permille (green, dry, earth, mud), `m2` 738/123/55/82 -> 590/219/102/86; far mean
+  8.4 -> 13.6 RGB from the grass on `m1`, 15.4 on the generated map; tufts on `m1` 297,231 -> 268,578. Body cases on empty ore in a structure's shadow
+  60 -> 39, close shares 1 -> 0. Worst body at the ends of the fields 13.14.
+* **Cost.** A screen of grass +0.4 ms (1.46 -> 1.86 ms scene pass, 1080p, 4 samples, GTX 1650), more than the plan's guess of 0.10. Owed from
+  #316: `clear_day` costs 0.25 ms more than `day` on the same screen (scene 1.46 and 1.72 ms on the ground of before, 1.86 and 2.10 on the new one).
+* **Where the numbers of the plan do not hold.** Shimmer is 1.16 and 1.19 times that of the even ground (plan 1.1), mostly because cracked earth
+  shimmers more than grass. Open ground moves a 16 m window by up to 16.7 dE (plan 6): that is the package; the types stay 20.8 dE apart
+  (plan 15). Mud patches are 2.26 times a disc (plan 2.5). Each is pinned at what is true. The green share of a shipped map is held to 550 permille, 600 before.
+* **Gaps.** More brown is not possible while the far mean must stay 40 RGB from the minimap colour of empty ore. The heavy tank on pure mud is still
+  only 1.4 to 3.6 dE from it. The mask of a 1024 m map takes 0.7 s at load. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c1/`.

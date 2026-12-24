@@ -311,12 +311,10 @@ fn count_in(img: &Rgba8, area: Rect, c: (u8, u8, u8, u8), tol: i32) -> usize {
         .count()
 }
 
-/// The strip along the bottom edge of the item in slot `n` (where its progress bar is).
+/// The progress bar of the item in slot `n`.
 fn bar_strip(n: usize) -> Rect {
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    let slot = layout.slot(n);
-    let h = layout.parts.bar_h;
-    Rect::new(slot.x, slot.bottom() - h, slot.w, h)
+    sidebar_view::bar_rect(&layout, layout.slot(n))
 }
 
 fn opaque(c: (u8, u8, u8)) -> (u8, u8, u8, u8) {
@@ -394,7 +392,7 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
     let corner = |n: usize| {
         let slot = layout.slot(n);
-        Rect::new(slot.right() - 18.0, slot.y + 5.0, 13.0, 14.0)
+        Rect::new(slot.x + 3.0, slot.y + 4.0, 12.0, 14.0)
     };
     let dark = m.chip.paint[0].1;
     let dark = (dark.0, dark.1, dark.2, 255);
@@ -460,11 +458,11 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     let barracks = scene.id_of("barracks");
     let rifle = scene.kind("rifleman");
     let layout = sidebar_layout::layout(Rect::new(0.0, 0.0, W as f32, H as f32), 1.0, 4.0, true);
-    // The sign stands in the chip in the top right corner, before the count, in the brass ink.
+    // The sign stands in the chip in the top left corner, before the count, in the brass ink.
     let lit = opaque((m.ink.brass.0, m.ink.brass.1, m.ink.brass.2));
     let chip = |n: usize| {
         let slot = layout.slot(n);
-        Rect::new(slot.center().0, slot.y + 4.0, slot.w * 0.5 - 4.0, 18.0)
+        Rect::new(slot.x + 2.0, slot.y + 3.0, slot.w * 0.4, 18.0)
     };
     let foot = crate::fill_colour(&m.foot);
     let lit_px =

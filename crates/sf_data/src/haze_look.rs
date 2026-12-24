@@ -139,6 +139,47 @@ impl HazeLook {
         HazeLook::parse(EMBEDDED_HAZE_LOOK)
             .unwrap_or_else(|e| panic!("assets/config/haze_look.ron: {e}"))
     }
+
+    /// For tests only (WP11.18b): a fixed look with haze at every camera of the game, the numbers that were
+    /// shipped from WP11.11k-2 to WP11.18b. The tests of the mechanism (the formula, the mask, the islands, the
+    /// passes) use it, so that they keep a haze to measure whatever `haze_look.ron` ships.
+    #[doc(hidden)]
+    pub fn test_look() -> HazeLook {
+        HazeLook {
+            enabled: true,
+            near: Layer {
+                start: 1.0,
+                reach: 1.0,
+                max: 0.35,
+            },
+            far: Layer {
+                start: 2.15,
+                reach: 4.0,
+                max: 0.5,
+            },
+            height: Height {
+                falloff_m: 60.0,
+                share: 0.6,
+            },
+            sun_glow: SunGlow {
+                amount: 0.5,
+                power: 4.0,
+            },
+            sky_amount: 0.0,
+            units: Units {
+                share: 0.0,
+                clear_flat: IslandEdge {
+                    radii: 1.25,
+                    plus_m: 1.0,
+                },
+                clear_outer: IslandEdge {
+                    radii: 2.5,
+                    plus_m: 2.0,
+                },
+                clear_strength: 1.0,
+            },
+        }
+    }
 }
 
 #[cfg(test)]

@@ -3,10 +3,11 @@
 // checksum depends on it. What the blocks are made of (paint, edges, light, colours) is
 // `hud_material.ron`.
 //
-// Three blocks on one baseline and of one height: the map bottom left, the selection beside it and the
-// build deck bottom right; at the top a fade over the field with the mission text left, the notices in
-// the middle and the credits and the power right. The middle of the bottom edge and both side edges
-// stay field. Sizes are logical pixels (the UI scale is applied on top); the numbers of the deck's
+// Three blocks on one baseline and of one height: the map with the power gauge bottom left, the selection
+// beside it and the build deck bottom right. The control groups are mounted on the map block and the
+// credits on the deck. At the top a plate in the middle with the time and the player's units, the notices
+// under it, and the alert and the mission text on plates of their own at the left. The middle of the
+// bottom edge and both side edges stay field. Sizes are logical pixels (the UI scale is applied on top); the numbers of the deck's
 // inside add up to the height of the block, which is checked when the file is read.
 //
 // Two metric sets: `full` for a HUD frame at least `compact_below_px` logical pixels high, `compact`
@@ -30,9 +31,13 @@
     // narrowed to keep it, and stands over the map block when it would be narrower than `slot_min_px`.
     open_middle_min_px: 300,
     slot_min_px: 260,
-    // The most the standing blocks may cover of the window at scale 1, in permille: at 1920 x 1080
+    // The most the standing blocks, the mounts, the plate at the top and one row of mission text may
+    // cover of the window at scale 1, in permille: at 1920 x 1080
     // and at 1536 x 864 (docs/rules/hud.md, "One layout", the point "Coverage").
-    coverage_permille: (155, 140),
+    coverage_permille: (175, 175),
+
+    // How long an alert stands, in milliseconds.
+    alert_ms: 5000,
 
     // The words of the blocks themselves (the build deck's words are `sidebar.ron`).
     words: (
@@ -52,6 +57,15 @@
         attacking: "attacking",
         holding: "holding",
         guarding: "guarding",
+        // What stands at the top left for `alert_ms` when it happens (docs/rules/hud.md, "Alerts").
+        alerts: (
+            base_attacked: "Base under attack",
+            harvester_attacked: "Harvester under attack",
+            structure_lost: "Structure lost",
+            low_power: "Low power",
+            no_credits: "Not enough credits",
+            storage_full: "Ore storage full",
+        ),
         // What a harvester carries.
         cargo: "cargo {held} / {capacity}",
         // What a factory is doing, in the readout and the panel; the `_short` ones stand where the long
@@ -86,113 +100,131 @@
         margin_px: 12,
         // The height of every block.
         height_px: 220,
-        // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 208, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12),
+        // The map and, beside it, the power gauge, both `pad_px` inside the block; the dots toggle over
+        // the map's corner. The gauge: the bolt on top, the segments, and what is used over what is made.
+        minimap: (
+            pad_px: 9, map_px: 202, toggle_px: (26, 26), toggle_at_px: 4, toggle_text_px: 12,
+            gauge_gap_px: 7, gauge_px: 37, bolt_px: 18, segments: 20, side_px: 7, text_px: 14,
+        ),
+        // The control groups, on top of the map block: how much of the mount shows, its distance from the
+        // block's left side, the cells inside it, the size of the number and of the sign of what is in
+        // the group (0 = a mark of `mark_px` instead).
+        groups: (size_px: (244, 32), side_px: 8, pad_px: (8, 5), gap_px: 2, text_px: 12, sign_px: 12, mark_px: 5),
+        // The credits, on top of the deck: how much of the mount shows, its distance from the deck's right
+        // side, the display inside it, the height of its figures and how many there are at least, and the
+        // sign before them.
+        credits: (size_px: (212, 40), side_px: 14, pad_px: (7, 5), figure_px: 21, places: 6, sign_px: 19, inset_px: 9),
+        // The plate at the top: the time of the match and the player's units.
+        centre: (size_px: (286, 40), text_px: 19, sign_px: 17, gap_px: 7, sep_px: 14),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
-        slot: (width_px: 542, over_map_px: 400),
+        slot: (width_px: 520, over_map_px: 400),
         // The inside of the selection. `*_at_px` count from the plate's top.
         panel: (
-            pad_px: 10,
+            pad_px: 9,
+            // That much more beside the words and the cards of a group, so they stand clear of the rim.
+            side_px: 5,
             // The picture of one thing: this large, narrower where the words need the room, and gone
             // under `portrait_min_px`; the space between it and the words.
-            portrait_px: (170, 200),
+            portrait_px: (150, 202),
             portrait_min_px: 96,
-            portrait_gap_px: 14,
+            portrait_gap_px: 11,
             // The plate of one thing without a queue: as wide as it needs, between these two.
             unit_px: (340, 400),
-            name_at_px: 10,
+            name_at_px: 12,
             name_px: 24,
             // The health bar, and how many hit points one of its segments stands for; a bar would have
             // more than `segments_max`: each stands for twice as many (and so on).
-            bar_at_px: 41,
+            bar_at_px: 43,
             bar_px: 10,
             segment_hp: 100,
             segments_max: 20,
             // The rows of words: where they begin, their height and the size of the text.
-            row_at_px: 57,
+            row_at_px: 59,
             row_px: 20,
             text_px: 16,
             // The queue: the front item large, the others small.
             queue_gap_px: 6,
-            front_px: (96, 76),
+            front_px: (96, 72),
             next_px: (56, 49),
             next_gap_px: 4,
             // A kind of a group.
-            card_px: (96, 152),
+            card_px: (96, 150),
             card_at_px: 56,
-            card_gap_px: 6,
+            card_gap_px: 5,
         ),
         deck: (
-            pad_px: 10,
+            pad_px: 9,
             // The rail on the left: three buttons (Repair, Sell, Loop).
             rail_plate_px: (44, 62),
-            rail_gap_px: 7,
+            rail_gap_px: 6,
             // Between the rail and the tabs and the grid.
             rail_to_grid_px: 8,
             // The tab row: four tabs side by side; the space under it.
-            tab_height_px: 30,
-            tab_row_gap_px: 7,
-            // The tiles: five columns, two rows. The picture fills the tile; its dark foot, `foot_px`
-            // high, holds the name and the price; the progress bar lies along the lower edge.
-            tile_px: (112, 79),
+            tab_height_px: 29,
+            // Between two tabs.
+            tab_gap_px: 4,
+            tab_row_gap_px: 6,
+            // The tiles: five columns, two rows. The picture fills the tile; the name stands on a strip
+            // of its own along the lower edge, `strip_px` high, with the progress bar on top of it, the
+            // price in the upper right corner.
+            tile_px: (110, 81),
             tile_gap_px: (6, 5),
-            foot_px: 42,
+            strip_px: 18,
+            // The scroll mark of a longer list stands right of the grid, in this much room.
+            scroll_lane_px: 12,
             bar_height_px: 3,
             text_inset_px: 6,
-            // Whether a tile has its name; without it the name is in the tooltip.
-            tile_names: true,
-            // Text sizes: the tabs, the rail, a tile's name, its price, its count, its percent (and how
-            // far down that stands) and why it waits.
+            // Text sizes: the tabs, the rail, a tile's name, its price, its count, its percent and why
+            // it waits.
             tab_px: 15,
             rail_px: 14,
             name_px: 13,
             price_px: 15,
-            count_px: 16,
-            percent_px: 23,
-            percent_at_px: 20,
+            count_px: 14,
+            percent_px: 18,
             why_px: 13,
         ),
-        // The top strip: the height of its row, how far the fade reaches, the distance of the texts from
-        // the frame's sides; the credits and the power as one group at the right.
-        top: (
-            row_px: 44,
-            fade_px: 84,
-            side_px: 20,
-            resources_px: 440,
-            credits_px: 24,
-            text_px: 18,
-            label_px: 15,
-            gap_px: 18,
-            power_px: (130, 10),
-            // The places of the word before the bar and of the figures after it.
-            power_label_px: 39,
-            power_figures_px: 106,
-            power_segments: 10,
-        ),
-        // The mission text and the notices: the width and the height of one line, the size of the text.
-        mission: (width_px: 480, line_px: 24, text_px: 18),
-        notice: (width_px: 480, line_px: 26, text_px: 18),
+        // The alert and the mission text: the most a plate is wide, the height of a row and the size of its
+        // text, the space between two plates and beside a text. The notices are the same plates.
+        mission: (width_px: 480, line_px: 30, text_px: 17, gap_px: 6, pad_px: 11),
+        notice: (width_px: 480, line_px: 30, text_px: 17, gap_px: 8, pad_px: 11),
     ),
     compact: (
         // The distance of a block from the frame; never less than the edge-scroll band of the window.
         margin_px: 8,
         // The height of every block.
         height_px: 164,
-        // The map block is square; the map stands in its middle, the dots toggle over the map.
-        minimap: (map_px: 154, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12),
+        // The map and, beside it, the power gauge, both `pad_px` inside the block; the dots toggle over
+        // the map's corner. The gauge: the bolt on top, the segments, and what is used over what is made.
+        minimap: (
+            pad_px: 7, map_px: 150, toggle_px: (24, 24), toggle_at_px: 3, toggle_text_px: 12,
+            gauge_gap_px: 4, gauge_px: 26, bolt_px: 14, segments: 14, side_px: 5, text_px: 12,
+        ),
+        // The control groups, on top of the map block: how much of the mount shows, its distance from the
+        // block's left side, the cells inside it, the size of the number and of the sign of what is in
+        // the group (0 = a mark of `mark_px` instead).
+        groups: (size_px: (180, 24), side_px: 6, pad_px: (8, 5), gap_px: 2, text_px: 12, sign_px: 0, mark_px: 5),
+        // The credits, on top of the deck: how much of the mount shows, its distance from the deck's right
+        // side, the display inside it, the height of its figures and how many there are at least, and the
+        // sign before them.
+        credits: (size_px: (160, 29), side_px: 14, pad_px: (7, 5), figure_px: 14, places: 6, sign_px: 14, inset_px: 9),
+        // The plate at the top: the time of the match and the player's units.
+        centre: (size_px: (216, 32), text_px: 15, sign_px: 13, gap_px: 7, sep_px: 10),
         // The selection: at most this wide beside the map, and this wide where it stands over the map.
-        slot: (width_px: 400, over_map_px: 280),
+        slot: (width_px: 350, over_map_px: 280),
         // The inside of the selection. `*_at_px` count from the plate's top.
         panel: (
             pad_px: 7,
+            // That much more beside the words and the cards of a group, so they stand clear of the rim.
+            side_px: 4,
             // The picture of one thing: this large, narrower where the words need the room, and gone
             // under `portrait_min_px`; the space between it and the words.
-            portrait_px: (120, 150),
+            portrait_px: (98, 150),
             portrait_min_px: 72,
-            portrait_gap_px: 10,
+            portrait_gap_px: 9,
             // The plate of one thing without a queue: as wide as it needs, between these two.
             unit_px: (280, 340),
-            name_at_px: 6,
+            name_at_px: 7,
             name_px: 19,
             // The health bar, and how many hit points one of its segments stands for; a bar would have
             // more than `segments_max`: each stands for twice as many (and so on).
@@ -206,11 +238,11 @@
             text_px: 14,
             // The queue: the front item large, the others small.
             queue_gap_px: 3,
-            front_px: (72, 57),
-            next_px: (44, 38),
+            front_px: (68, 54),
+            next_px: (42, 38),
             next_gap_px: 4,
             // A kind of a group.
-            card_px: (72, 108),
+            card_px: (72, 110),
             card_at_px: 44,
             card_gap_px: 4,
         ),
@@ -218,51 +250,37 @@
             pad_px: 7,
             // The rail on the left: three buttons (Repair, Sell, Loop).
             rail_plate_px: (38, 46),
-            rail_gap_px: 6,
+            rail_gap_px: 5,
             // Between the rail and the tabs and the grid.
-            rail_to_grid_px: 10,
+            rail_to_grid_px: 8,
             // The tab row: four tabs side by side; the space under it.
-            tab_height_px: 24,
-            tab_row_gap_px: 6,
-            // The tiles: five columns, two rows. The picture fills the tile; its dark foot, `foot_px`
-            // high, holds the name and the price; the progress bar lies along the lower edge.
-            tile_px: (84, 58),
+            tab_height_px: 22,
+            // Between two tabs.
+            tab_gap_px: 4,
+            tab_row_gap_px: 4,
+            // The tiles: five columns, two rows. The picture fills the tile; the name stands on a strip
+            // of its own along the lower edge, `strip_px` high, with the progress bar on top of it, the
+            // price in the upper right corner.
+            tile_px: (83, 60),
             tile_gap_px: (4, 4),
-            foot_px: 30,
+            strip_px: 16,
+            // The scroll mark of a longer list stands right of the grid, in this much room.
+            scroll_lane_px: 7,
             bar_height_px: 3,
             text_inset_px: 5,
-            // Whether a tile has its name; without it the name is in the tooltip.
-            tile_names: false,
-            // Text sizes: the tabs, the rail, a tile's name, its price, its count, its percent (and how
-            // far down that stands) and why it waits.
-            tab_px: 14,
-            rail_px: 13,
-            name_px: 13,
-            price_px: 14,
-            count_px: 14,
-            percent_px: 18,
-            percent_at_px: 17,
+            // Text sizes: the tabs, the rail, a tile's name, its price, its count, its percent and why
+            // it waits.
+            tab_px: 13,
+            rail_px: 12,
+            name_px: 12,
+            price_px: 13,
+            count_px: 13,
+            percent_px: 15,
             why_px: 12,
         ),
-        // The top strip: the height of its row, how far the fade reaches, the distance of the texts from
-        // the frame's sides; the credits and the power as one group at the right.
-        top: (
-            row_px: 34,
-            fade_px: 64,
-            side_px: 16,
-            resources_px: 360,
-            credits_px: 20,
-            text_px: 16,
-            label_px: 13,
-            gap_px: 12,
-            power_px: (94, 8),
-            // The places of the word before the bar and of the figures after it.
-            power_label_px: 34,
-            power_figures_px: 94,
-            power_segments: 10,
-        ),
-        // The mission text and the notices: the width and the height of one line, the size of the text.
-        mission: (width_px: 300, line_px: 20, text_px: 16),
-        notice: (width_px: 480, line_px: 24, text_px: 16),
+        // The alert and the mission text: the most a plate is wide, the height of a row and the size of its
+        // text, the space between two plates and beside a text. The notices are the same plates.
+        mission: (width_px: 300, line_px: 26, text_px: 14, gap_px: 4, pad_px: 9),
+        notice: (width_px: 480, line_px: 26, text_px: 14, gap_px: 6, pad_px: 9),
     ),
 )

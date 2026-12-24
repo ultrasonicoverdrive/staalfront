@@ -1,0 +1,41 @@
+// How a selection looks on the field (docs/rules/hud.md, "Selection marks"): calm marks that say who is
+// selected and who is hurt. Sizes are pixels at 1080 lines, colours red, green, blue and strength.
+// Presentation only.
+(
+    // One's own things, an enemy that is looked at, and a neutral thing.
+    own: (214, 245, 200, 205),
+    enemy: (255, 120, 96, 235),
+    neutral: (255, 214, 120, 225),
+    // The ring: a thin light line with a soft dark beside it, so it reads on light and on dark ground, and
+    // a breath of light inside it.
+    ring: (line_tenths: 14, shade_tenths: 22, shade_pct: 42, fill_pct: 9),
+    // A man: a ring a little narrower than he is with his rifle, and a small bar only while he is hurt or pointed at.
+    infantry: (
+        grow_pct: 90,
+        bar: (height_px: 3, width_px: (16, 18), of_mark_pct: 100, when_needed: true),
+    ),
+    // A vehicle or a vessel.
+    vehicle: (
+        grow_pct: 120,
+        bar: (height_px: 4, width_px: (28, 64), of_mark_pct: 65, when_needed: false),
+    ),
+    // A structure: four corners on the ground.
+    structure: (
+        margin_cm: 60,
+        arm_pct: 20,
+        line_tenths: 18,
+        under_tenths: 12, under: (8, 10, 8, 110),
+        bar: (height_px: 4, width_px: (40, 96), of_mark_pct: 50, when_needed: false),
+    ),
+    // Health: good above `hurt_pct` percent, hurt above `bad_pct`, then bad.
+    health: (
+        good: (138, 214, 122, 255),
+        hurt: (238, 196, 84, 255),
+        bad: (236, 92, 70, 255),
+        hurt_pct: 60, bad_pct: 30,
+        back: (30, 32, 30, 230), edge: (0, 0, 0, 150),
+        gap_px: 6,
+    ),
+    // The rectangle that is dragged.
+    drag: (fill: (214, 245, 200, 26), line: (214, 245, 200, 215), line_tenths: 12),
+)

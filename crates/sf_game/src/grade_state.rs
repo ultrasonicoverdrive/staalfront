@@ -124,21 +124,34 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_game_starts_on_bleach() {
+    fn the_shipped_game_starts_on_the_clear_day() {
         let g = GradeState::embedded();
-        assert_eq!(g.name(), "bleach");
-        assert_eq!(g.params().saturation, 0.9);
+        assert_eq!(g.name(), "clear_day");
+        assert_eq!(g.params().saturation, 1.0);
+        assert!(g.params().tone.is_some());
     }
 
     #[test]
     fn the_cycle_visits_every_preset_and_comes_back() {
         let mut g = GradeState::embedded();
         let mut seen = vec![g.name().to_owned()];
-        for _ in 0..4 {
+        for _ in 0..7 {
             g.cycle();
             seen.push(g.name().to_owned());
         }
-        assert_eq!(seen, ["bleach", "overcast", "dusk", "neutral", "bleach"]);
+        assert_eq!(
+            seen,
+            [
+                "clear_day",
+                "low_dusk",
+                "grey_day",
+                "neutral",
+                "bleach",
+                "overcast",
+                "dusk",
+                "clear_day"
+            ]
+        );
         assert!(g.choose("dusk"));
         assert_eq!(g.name(), "dusk");
         assert!(!g.choose("dawn"));
@@ -162,8 +175,7 @@ mod tests {
     #[test]
     fn a_reloaded_file_keeps_the_chosen_preset_and_a_bad_one_keeps_the_old_presets() {
         let mut g = GradeState::embedded();
-        g.cycle();
-        assert_eq!(g.name(), "overcast");
+        assert!(g.choose("overcast"));
         // The saturation of the overcast preset (the second "saturation: 0.9," of the file is not the
         // bleach one: cut the text at the overcast preset).
         let at = EMBEDDED_GRADE_LOOK.find("name: \"overcast\"").unwrap();
@@ -180,6 +192,6 @@ mod tests {
         // The chosen preset is gone from the new file: the file's own choice is used.
         let renamed = EMBEDDED_GRADE_LOOK.replacen("name: \"overcast\"", "name: \"grey\"", 1);
         g.reload(&renamed).unwrap();
-        assert_eq!(g.name(), "bleach");
+        assert_eq!(g.name(), "clear_day");
     }
 }

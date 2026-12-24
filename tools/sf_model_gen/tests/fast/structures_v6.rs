@@ -954,19 +954,25 @@ fn player_sets() -> Vec<Vec<[u8; 3]>> {
     sets
 }
 
-/// The closest pair of team colours per light preset (neutral, day, overcast, dusk) and case (sun-lit roof, roof in a
+/// The closest pair of team colours per light preset (neutral, day, overcast, dusk, clear_day, low_dusk, grey_day) and case (sun-lit roof, roof in a
 /// structure's shadow, upright out of the sun), dE76 after the preset's grade, measured 18-12-2026 (WP11.12l-6 fix
 /// round). The floors the fix plan proposed (12 on a sun-lit roof, the owner's 10.5 in shadow, 6 upright) hold only for
 /// `neutral` and for overcast upright; the graded `day`, `overcast` and `dusk` fall under them. Every closest pair is
 /// on the refinery: vermilion against reddish purple (colour-blind set) or the standard blue against magenta. Not
 /// retuned in this package: the gap is in `docs/rules/structures_v6.md`. Without the grade (printed by the test) all
-/// twelve reach their floor: sun 14.41 / 12.78 / 13.14 / 13.14, shadow 11.79 / 10.72 / 11.91 / 10.89, upright 8.57 /
+/// twelve of the four older lights reach their floor: sun 14.41 / 12.78 / 13.14 / 13.14, shadow 11.79 / 10.72 / 11.91 / 10.89, upright 8.57 /
 /// 7.20 / 7.99 / 6.29; the grades of day, overcast and dusk take 1.4 to 2.3 dE off the closest pair.
-const TEAM_DE: [[f64; 3]; 4] = [
+/// The looks of WP11.18a take less off it: `clear_day` and `grey_day` are clear of the looks they follow in all three
+/// cases, `low_dusk` in shadow only (upright 4.23 against 4.53). Without the grade `grey_day` reaches its floors (13.16 / 11.98 /
+/// 8.57), `clear_day` misses the one in shadow by 0.03 (12.86 / 10.47 / 6.78) and `low_dusk` all three (11.60 / 10.43 / 5.82).
+const TEAM_DE: [[f64; 3]; 7] = [
     [14.41, 11.79, 8.57],
     [10.67, 8.66, 5.81],
     [11.68, 10.28, 6.53],
     [10.94, 8.57, 4.53],
+    [11.77, 9.49, 6.03],
+    [10.83, 9.62, 4.23],
+    [12.61, 11.20, 7.71],
 ];
 
 /// The closest pair of player colours per light preset of `light_look.ron` in three cases: (a) a face looking up in
@@ -1044,7 +1050,7 @@ fn team_de_per_preset(
                                 (m[2] * f64::from(lit.z)) as f32,
                             ];
                             let c = if graded {
-                                sf_render::grade::grade(look, c)
+                                sf_render::grade::display(look, c)
                             } else {
                                 c
                             };
@@ -1090,7 +1096,7 @@ fn light_look_text() -> String {
 /// (`SunShadow::in_full_shadow`), (c) an upright mark out of the sun (`Lighting::ambient_for(0)`). The numbers are
 /// pinned in `TEAM_DE` (+-0.05); which of them reach 12 / 10.5 / 6 is written there.
 /// The colour of a mark is the mean of the shader's blend over all team texels of the shipped image (each preset's mute
-/// by `Lighting::mute_team`), times the light, then the preset's grade (`sf_render::grade::grade`): not a rendered
+/// by `Lighting::mute_team`), times the light, then the preset's grade (`sf_render::grade::display`): not a rendered
 /// pixel. No haze, no bloom, no zoom; a dark or dirty spot of a mark is averaged away. CIE76. The ungraded numbers are
 /// printed for comparison.
 #[test]
@@ -1110,7 +1116,18 @@ fn every_pair_of_team_colours_stays_apart_on_every_structure() {
         );
     }
     let names: Vec<&str> = got.iter().map(|g| g.0.as_str()).collect();
-    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
+    assert_eq!(
+        names,
+        [
+            "neutral",
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day"
+        ]
+    );
     for ((name, w), pin) in got.iter().zip(TEAM_DE) {
         for n in 0..3 {
             assert!(

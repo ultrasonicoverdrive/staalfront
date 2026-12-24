@@ -229,8 +229,26 @@ pub struct SplatRepeat {
     pub far_amount: f32,
     /// Lattice spacing of the slow colour variation noise, in metres (`> 0`).
     pub vary_cell_m: f32,
-    /// Slow colour variation strength (`0..=1`).
+    /// Strength of the slow variation (`0..=1`): 0 = none, 1 = the two colour factors below at its ends.
     pub vary_amount: f32,
+    /// Lattice spacing of a second, finer noise in the slow variation, in metres (`> 0`), and its share (`0..=1`).
+    pub vary_fine_m: f32,
+    pub vary_fine_share: f32,
+    /// Colour factors at the low end (green grass only) and at the high end of the variation: cool and warm.
+    pub vary_cool: [f32; 3],
+    pub vary_warm: [f32; 3],
+}
+
+/// The ragged border between two ground layers of the splat: the weights are pushed about by two noises, most
+/// where a layer weighs half.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplatFray {
+    /// Lattice spacing of the two noises, in metres (`> 0`).
+    pub coarse_m: f32,
+    pub fine_m: f32,
+    /// How far they push (`0..=4`); 0 = the smooth border of the mask.
+    pub amount: f32,
 }
 
 /// Settings for the grass-family terrain splat system (WP11.11j1).
@@ -263,6 +281,10 @@ pub struct SplatLook {
     pub wear_mud_start: f32,
     /// Repeat break-up parameters for the dominant layer.
     pub repeat: SplatRepeat,
+    /// The ragged border between two layers.
+    pub fray: SplatFray,
+    /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
+    pub mud_sheen: [f32; 3],
 }
 
 /// How many tufts stand on a square metre of each leading ground, as a share of
@@ -854,6 +876,35 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
         return Err(LookError(
             "splat.repeat.vary_amount must be 0.0..=1.0".into(),
         ));
+    }
+    if !(r.vary_fine_m.is_finite() && r.vary_fine_m > 0.0) {
+        return Err(LookError(
+            "splat.repeat.vary_fine_m must be finite and > 0".into(),
+        ));
+    }
+    if !in_range(r.vary_fine_share, 0.0, 1.0) {
+        return Err(LookError(
+            "splat.repeat.vary_fine_share must be 0.0..=1.0".into(),
+        ));
+    }
+    for (key, tint) in [("vary_cool", r.vary_cool), ("vary_warm", r.vary_warm)] {
+        if !tint.iter().all(|c| in_range(*c, 0.5, 1.5)) {
+            return Err(LookError(format!("splat.repeat.{key} must be 0.5..=1.5")));
+        }
+    }
+    let f = s.fray;
+    for (key, m) in [("coarse_m", f.coarse_m), ("fine_m", f.fine_m)] {
+        if !(m.is_finite() && m > 0.0) {
+            return Err(LookError(format!(
+                "splat.fray.{key} must be finite and > 0"
+            )));
+        }
+    }
+    if !s.mud_sheen.iter().all(|c| in_range(*c, 0.0, 1.0)) {
+        return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
+    }
+    if !in_range(f.amount, 0.0, 4.0) {
+        return Err(LookError("splat.fray.amount must be 0.0..=4.0".into()));
     }
     Ok(())
 }

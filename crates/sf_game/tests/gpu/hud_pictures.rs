@@ -18,6 +18,7 @@ use sf_data::sidebar_look::SidebarLook;
 use sf_data::units::{Faction, UnitDefs};
 use sf_game::fog_view::GhostBook;
 use sf_game::hud::{Hud, HudStats};
+use sf_game::hud_mounts::{self, GroupCell};
 use sf_game::light_state::LightState;
 use sf_game::looks::Looks;
 use sf_game::population::Population;
@@ -35,7 +36,7 @@ use sf_render::{
     Renderer, Style, TerrainGround,
 };
 use sf_sim::{Cell, EntityId, FactoryStatus, FactoryView, Kind, PlayerId, QueueItem, World};
-use sf_ui::UiInput;
+use sf_ui::{Sign, UiInput};
 
 const P0: PlayerId = PlayerId(0);
 /// The tick the player's base, its harvester and its first units stand (`match_screenshot`).
@@ -114,10 +115,38 @@ struct Scene {
     defs: UnitDefs,
     catalog: Catalog,
     look: SidebarLook,
+    /// The side whose build list, pictures and frame the HUD shows.
+    side: Faction,
+    looks: Looks,
+}
+
+/// The build list of `side`.
+fn catalog_of(defs: &UnitDefs, side: Faction, look: &SidebarLook) -> Catalog {
+    Catalog::build(defs, side, look, sf_game::playfield::shipped_build_speed())
+}
+
+/// Control groups as a player in the middle of a match has them.
+fn some_groups() -> hud_mounts::GroupCells {
+    let of = |count, sign| GroupCell {
+        count,
+        sign: Some(sign),
+    };
+    let mut cells = hud_mounts::GroupCells::default();
+    cells[0] = of(12, Sign::Soldier);
+    cells[1] = of(5, Sign::Vehicle);
+    cells[2] = of(2, Sign::Vehicle);
+    cells[4] = of(3, Sign::Vessel);
+    cells[8] = of(1, Sign::Structure);
+    cells
 }
 
 impl Scene {
-    fn new() -> Scene {
+    fn new(side: Faction) -> Scene {
+        if saving() {
+            // The material as it is on disk, so that a tuned number needs no build.
+            let text = std::fs::read_to_string(assets().join("config/hud_material.ron")).unwrap();
+            sf_game::hud_material::reload(&text).expect("hud_material.ron");
+        }
         let scenario = Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
         let mut world = scenario.build_world().unwrap();
         while world.tick().0 < TICK {
@@ -154,12 +183,7 @@ impl Scene {
         let motions: Vec<_> = sf_game::runner::motions_of(&looks, &snap).collect();
         instancer.update_tick(motions);
         let look = SidebarLook::embedded();
-        let catalog = Catalog::build(
-            &defs,
-            Faction::Meridian,
-            &look,
-            sf_game::playfield::shipped_build_speed(),
-        );
+        let catalog = catalog_of(&defs, side, &look);
         Scene {
             map,
             ground,
@@ -170,6 +194,8 @@ impl Scene {
             defs,
             catalog,
             look,
+            side,
+            looks,
         }
     }
 
@@ -249,7 +275,10 @@ impl Scene {
 
     /// The faction of `owner` and its colour as the light of the scene mutes it, as the game gives them.
     fn livery(&self, owner: PlayerId) -> Option<sf_game::selection_panel::Livery> {
-        let faction = sf_game::sandbox::faction_of_owner(owner.0)?;
+        let faction = match owner == P0 {
+            true => self.side,
+            false => sf_game::sandbox::faction_of_owner(owner.0)?,
+        };
         let colour = self.instancer.style().srgb(owner.0);
         let tint = sf_game::sidebar_pictures::tint(colour, self.light.params());
         Some(sf_game::selection_panel::Livery { faction, tint })
@@ -389,6 +418,16 @@ impl Scene {
             production,
             sidebar: Some(model),
             mission_lines: vec!["Destroy the construction centre in the north-east".to_owned()],
+            clock: Some(sf_game::match_view::clock(snap.tick().0)),
+            units: Some(hud_mounts::unit_count(snap, P0)),
+            alert: (state == State::FullQueue).then(|| {
+                let words = &sf_game::hud_layout::shipped_look().words;
+                words.alerts.harvester_attacked.clone()
+            }),
+            groups: Some(match state {
+                State::Nothing => hud_mounts::GroupCells::default(),
+                _ => some_groups(),
+            }),
             ..HudStats::default()
         }
     }
@@ -415,7 +454,7 @@ impl Window {
             scene.light.params(),
         );
         assert_eq!(
-            hud.set_sidebar_pictures_from(assets, Faction::Meridian, tint),
+            hud.set_sidebar_pictures_from(assets, scene.side, tint),
             None
         );
         let map_size = DVec2::new(f64::from(scene.map.width()), f64::from(scene.map.height()));
@@ -456,6 +495,15 @@ impl Window {
         }
     }
 
+    /// The HUD of `side` over the same match.
+    fn wear(&mut self, scene: &mut Scene, side: Faction) {
+        scene.side = side;
+        scene.catalog = catalog_of(&scene.defs, side, &scene.look);
+        let colour = scene.instancer.style().srgb(P0.0);
+        let tint = sf_game::sidebar_pictures::tint(colour, scene.light.params());
+        assert_eq!(self.hud.set_sidebar_pictures_from(assets, side, tint), None);
+    }
+
     /// The same frame as [`Window::shoot`] with `--no-hud` on: the picture is the world's, pixel for pixel,
     /// and the HUD has drawn nothing.
     fn shoot_hidden(&mut self, scene: &Scene, state: State, name: &str) {
@@ -494,7 +542,7 @@ impl Window {
     }
 
     /// The HUD in `state` over the match, checked and saved under `name`.
-    fn shoot(&mut self, scene: &Scene, state: State, name: &str) {
+    fn shoot(&mut self, scene: &Scene, state: State, name: &str) -> Rgba8 {
         let snap = SimSnapshot::capture(&scene.world);
         let stats = scene.stats(&snap, state);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
@@ -555,12 +603,13 @@ impl Window {
             .filter(|&x| img.pixel(x, y) != self.world.pixel(x, y))
             .count();
         assert!(covered as f32 > l.deck.w * 0.9, "{name}: {covered}");
+        img
     }
 }
 
 #[test]
 fn the_hud_in_four_states_at_two_sizes() {
-    let scene = &mut Scene::new();
+    let scene = &mut Scene::new(Faction::Meridian);
     let four = [
         (State::Nothing, "nothing_selected"),
         (State::Factory, "factory_selected"),
@@ -598,5 +647,231 @@ fn the_hud_in_four_states_at_two_sizes() {
         Window::new(scene, (1280, 720), 2.0).shoot(scene, State::Units, "ui_scale_2_group");
         Window::new(scene, (2560, 1440), 2.0).shoot(scene, State::Tooltip, "ui_scale_2");
         Window::new(scene, (3440, 1440), 1.0).shoot(scene, State::FullQueue, "wide_window");
+    }
+}
+
+/// WP11.17m-2: the HUD of each side at 1920 x 1080 and in a small window: the frame wears the side's colour.
+/// The match under it is the first player's, whichever side the HUD is of, so it is drawn once per window.
+#[test]
+fn the_hud_wears_the_colour_of_each_side() {
+    let scene = &mut Scene::new(Faction::Meridian);
+    let mut win = Window::new(scene, (1920, 1080), 1.0);
+    let mut rims = Vec::new();
+    for (side, name) in [
+        (Faction::Meridian, "steel_meridian"),
+        (Faction::Veyran, "steel_veyran"),
+    ] {
+        win.wear(scene, side);
+        let img = win.shoot(scene, State::FullQueue, name);
+        win.shoot(scene, State::Units, &format!("{name}_group"));
+        // The mean of the paint on the flat of the deck's upper rim, between a strap and the credits.
+        let deck = win.hud.layout().expect("a frame was built").deck;
+        let (x0, y0) = (deck.x as u32 + 200, deck.y as u32 + 2);
+        let mut sum = [0u32; 3];
+        for (x, y) in (x0..x0 + 200).flat_map(|x| (y0..y0 + 3).map(move |y| (x, y))) {
+            let p = img.pixel(x, y);
+            (0..3).for_each(|k| sum[k] += u32::from(p[k]));
+        }
+        rims.push(sum.map(|v| (v / 600) as i32));
+    }
+    println!("rims: {rims:?}");
+    for (rim, paint) in rims.iter().zip([[0x70, 0x28, 0x20], [0x2C, 0x4A, 0x63]]) {
+        for k in 0..3 {
+            assert!((rim[k] - paint[k]).abs() <= 9, "{rims:?} against {paint:?}");
+        }
+    }
+    drop(win);
+    let mut win = Window::new(scene, (1366, 768), 1.0);
+    win.wear(scene, Faction::Meridian);
+    win.shoot(scene, State::FullQueue, "steel_meridian");
+    win.shoot(scene, State::Units, "steel_meridian_group");
+}
+
+/// WP11.17m-2: the marks of a selection over the match: men on ore, on dry earth and on grass, a tank and
+/// a structure, one man with the pointer on him. The ring's light line stands off from the ground under it on
+/// each of the three. (Nobody can stand on the concrete of a structure's lot.)
+#[test]
+fn the_marks_stand_off_from_ore_earth_and_grass() {
+    use sf_game::selection::Selection;
+    use sf_game::selection_view::{FrameGeometry, SelectionView};
+    use sf_math::Vec2;
+    use sf_sim::Command;
+    let metres = |world: &World, id: EntityId| {
+        sf_math::render_bridge::vec2_cells_to_metres(world.get(id).expect("it stands").pos)
+    };
+    let scene = &mut Scene::new(Faction::Meridian);
+    let barracks = scene.own("barracks");
+    let before = SimSnapshot::capture(&scene.world);
+    let [x, y] = metres(&scene.world, barracks);
+    let (bx, by) = ((x / 4.0) as i32, (y / 4.0) as i32);
+    let far = |c: &(u32, u32, u16)| (c.0 as i32 - bx).pow(2) + (c.1 as i32 - by).pow(2);
+    let ore = *before
+        .ore_cells()
+        .iter()
+        .min_by_key(|c| far(c))
+        .expect("ore");
+    let (ox, oy) = (ore.0 as i32, ore.1 as i32);
+    println!("barracks {bx},{by}; ore {ox},{oy}");
+    let mut squads = Vec::new();
+    for (role, x, y, n) in [
+        ("rifleman", ox, oy, 5),
+        ("rifleman", bx - 5, by - 3, 4),
+        ("rifleman", (bx + ox) / 2, (by + oy) / 2, 4),
+        ("light_tank", (bx + ox) / 2 + 3, (by + oy) / 2 + 1, 1),
+    ] {
+        let old: Vec<EntityId> = scene.world.snapshot().iter().map(|v| v.id).collect();
+        for i in 0..n {
+            let command = Command::SpawnUnit {
+                kind: Kind(scene.defs.kind_of(role).unwrap()),
+                pos: Vec2::from_ints(x + i % 3, y + i / 3),
+                owner: P0,
+            };
+            let tick = scene.world.tick();
+            scene.world.schedule(tick, P0, command).expect("a spawn");
+        }
+        scene.world.step();
+        let new = scene.world.snapshot().iter().map(|v| v.id);
+        squads.push(new.filter(|id| !old.contains(id)).collect::<Vec<_>>());
+    }
+    let snap = SimSnapshot::capture(&scene.world);
+    let motions: Vec<_> = sf_game::runner::motions_of(&scene.looks, &snap).collect();
+    scene.instancer.update_tick(motions);
+    let size = (1920, 1080);
+    let mut win = Window::new(scene, size, 1.0);
+    let middle = DVec2::new(
+        f64::from(bx + ox) * 2.0 - 9.0,
+        f64::from(by + oy) * 2.0 + 3.0,
+    );
+    win.camera.set_zoom(0.22);
+    win.camera.set_focus(middle);
+    let vp = win.camera.view_proj();
+    win.r.set_view_proj(vp);
+    win.r.set_focus_distance(Some(win.camera.distance() as f32));
+    let blend = sf_render::Blend::MODELS;
+    let eye = EyeView::from_view_proj(vp, size.1 as f32);
+    let ground = scene.ground.clone();
+    scene.instancer.build_frame(
+        &FrameView::new(&Frustum::from_view_proj(vp), 0.0, eye, blend, 1.0),
+        |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
+    );
+    win.r.upload_units(&scene.instancer);
+    let plain = win.r.render_to_image().expect("render");
+    for scale in [1.0_f32, 2.0] {
+        win.hud.frame_from(
+            UiInput::default(),
+            size,
+            1.0,
+            &mut win.camera,
+            &snap,
+            &GhostBook::new(),
+            HudStats::default(),
+            None,
+        );
+        let frame = FrameGeometry {
+            view_proj: vp,
+            viewport: [size.0 as f32, size.1 as f32],
+            ui_scale: scale,
+            blend,
+            icon_px: scene.instancer.icon_params().size_px,
+        };
+        let mut layer = win.hud.world_layer();
+        let mut marks = SelectionView::default();
+        marks.point_at(Some(squads[0][1]));
+        for ids in squads.iter().chain([&vec![barracks]]) {
+            let mut selection = Selection::new(P0);
+            for (i, &id) in ids.iter().enumerate() {
+                selection.click(&snap, Some(id), i > 0);
+            }
+            assert_eq!(selection.len(), ids.len());
+            marks.mark(&mut scene.instancer, &selection, &snap, &frame, &mut layer);
+        }
+        let img = win.hud.draw_to_image(&mut win.r).expect("render");
+        save(&format!("marks_x{scale}.png"), &img);
+        // Round each man: how much lighter his ring is than the ground it lies on, and than its own edge.
+        for (ids, ground) in squads.iter().zip(["ore", "earth", "grass"]) {
+            let light =
+                |p: [u8; 4]| sf_ui::theme::luminance_srgb(sf_ui::Color(p[0], p[1], p[2], 255));
+            let mut best = Vec::new();
+            for &id in ids {
+                let [x, z] = metres(&scene.world, id);
+                let y = scene.ground.height(f64::from(x), f64::from(z)) as f32;
+                let clip = vp * sf_render::glam::Vec4::new(x, y, z, 1.0);
+                let cx = (clip.x / clip.w * 0.5 + 0.5) * size.0 as f32;
+                let cy = (0.5 - clip.y / clip.w * 0.5) * size.1 as f32;
+                let mut most = 0.0_f32;
+                for dy in -40..=40 {
+                    for dx in -40..=40 {
+                        let (px, py) = ((cx as i32 + dx) as u32, (cy as i32 + dy) as u32);
+                        let (a, b) = (light(img.pixel(px, py)), light(plain.pixel(px, py)));
+                        most = most.max((a + 0.05) / (b + 0.05));
+                    }
+                }
+                best.push(most);
+            }
+            assert_eq!(best.len(), ids.len());
+            println!("{ground} at x{scale}: the ring against its ground {best:.2?}");
+            assert!(
+                ids.len() >= 4 && best.iter().all(|b| *b > 3.0),
+                "{ground}: {best:?}"
+            );
+        }
+    }
+}
+
+/// What the HUD costs the GPU (a measurement, not a test that can fail): the median time of a frame with a
+/// full HUD less that of the same frame without one, on a hardware adapter with timestamp queries:
+/// `cargo test --release -p sf_game --test gpu what_the_hud_costs -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn what_the_hud_costs_the_gpu() {
+    let scene = &mut Scene::new(Faction::Meridian);
+    let (size, scale) = ((1920, 1080), 1.0);
+    let Ok(mut r) = Renderer::headless(size.0, size.1, &GpuOptions::test_hardware()) else {
+        println!("no hardware adapter: nothing measured");
+        return;
+    };
+    println!("adapter: {}", r.adapter_summary());
+    if !r.enable_gpu_timing() {
+        println!("no timestamp queries: nothing measured");
+        return;
+    }
+    r.set_scene(&[]);
+    r.set_terrain(&scene.map);
+    let mut hud = Hud::new(&assets());
+    hud.attach(&r, &scene.map);
+    let tint = sf_ui::Color(191, 47, 47, 255);
+    assert_eq!(
+        hud.set_sidebar_pictures_from(assets, scene.side, tint),
+        None
+    );
+    let mut camera = Camera::new(CameraConfig::default(), size.0, size.1);
+    r.set_view_proj(camera.view_proj());
+    let snap = SimSnapshot::capture(&scene.world);
+    let mut tag = 0_u64;
+    let mut median = |r: &mut Renderer, hud: &mut Hud, camera: &mut Camera, hidden: bool| {
+        hud.set_hidden(hidden);
+        let (first, mut times) = (tag + 40, Vec::new());
+        while times.len() < 400 && tag < first + 8000 {
+            r.set_gpu_frame_tag(tag);
+            tag += 1;
+            let (stats, ghosts) = (scene.stats(&snap, State::FullQueue), GhostBook::new());
+            let input = UiInput::default();
+            hud.frame_from(input, size, scale, camera, &snap, &ghosts, stats, None);
+            hud.draw(r).expect("render");
+            let wait = sf_render::wgpu::PollType::wait_indefinitely();
+            r.gpu().device.poll(wait).unwrap();
+            let got = r.take_gpu_pass_times().into_iter();
+            times.extend(got.filter(|t| t.0 >= first).map(|(_, t)| t.frame_ms));
+        }
+        times.sort_by(f64::total_cmp);
+        times.get(times.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    for round in 0..4 {
+        let off = median(&mut r, &mut hud, &mut camera, true);
+        let on = median(&mut r, &mut hud, &mut camera, false);
+        println!(
+            "round {round}: frame {off:.3} ms without, {on:.3} ms with the HUD, HUD {:.3} ms",
+            on - off
+        );
     }
 }
