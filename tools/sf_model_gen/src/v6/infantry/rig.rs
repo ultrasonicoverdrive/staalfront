@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+use super::config::Does;
 use super::{Config, Part, V, dot, path, ring_corners, unit};
 use crate::kit::{Lod, Mesh, P};
 use crate::paint::out::Influence;
@@ -79,15 +80,25 @@ pub fn bone(name: &str) -> usize {
         .unwrap_or_else(|| panic!("no bone `{name}`"))
 }
 
+/// The bones of a man by number: [`BONES`], then those of his gear.
+pub fn names(c: &Config) -> Vec<&str> {
+    let gear = c.gear.iter().map(|g| g.name.as_str());
+    BONES.into_iter().chain(gear).collect()
+}
+
 /// The skeleton in the stance.
 #[derive(Clone, Debug)]
 pub struct Skeleton {
-    /// Where each bone of [`BONES`] stands in the stance, mm.
+    /// Where each bone of [`names`] stands in the stance, mm.
     pub at: Vec<P>,
     pub parent: Vec<Option<usize>>,
     /// Where the rifleman has the bone `rifle` and his hands ([`BASE`]): a man who lets go drops what he held to the
     /// same spot of the ground and lands on the same hands, whatever his role is.
     pub base: [P; 3],
+    /// Where the man stands in his file.
+    pub origin: P,
+    /// What the bones after those of [`BONES`] do.
+    pub gear: Vec<Does>,
 }
 
 /// The bones of [`Skeleton::base`].
@@ -145,17 +156,18 @@ pub(super) fn check_part(c: &Config, p: &Part) -> Result<(), String> {
         return Err("bones: none".into());
     }
     let s = skeleton(c);
+    let names = names(c);
     let mut before: Option<usize> = None;
     for b in &p.bones {
-        let Some(at) = BONES.iter().position(|n| n == b) else {
+        let Some(at) = names.iter().position(|n| n == b) else {
             return Err(format!("bones: no bone `{b}`"));
         };
         if let Some(up) = before {
             if s.parent[at] != Some(up) {
-                return Err(format!("bones: `{b}` does not hang on `{}`", BONES[up]));
+                return Err(format!("bones: `{b}` does not hang on `{}`", names[up]));
             }
             if s.at[at] == s.at[up] {
-                return Err(format!("bones: `{b}` stands on `{}`", BONES[up]));
+                return Err(format!("bones: `{b}` stands on `{}`", names[up]));
             }
         }
         before = Some(at);
@@ -167,10 +179,14 @@ pub(super) fn check_part(c: &Config, p: &Part) -> Result<(), String> {
 pub fn skeleton(c: &Config) -> Skeleton {
     let mut at: Vec<P> = c.bones.iter().map(|b| c.joints[&b.at]).collect();
     at[0][1] = 0;
+    at.extend(c.gear.iter().map(|g| c.joints[&g.at]));
+    let on_rifle = c.gear.iter().map(|_| Some(bone("rifle")));
     Skeleton {
         base: c.base.unwrap_or_else(|| BASE.map(|b| at[bone(b)])),
         at,
-        parent: PARENTS.to_vec(),
+        parent: PARENTS.into_iter().chain(on_rifle).collect(),
+        origin: c.origin,
+        gear: c.gear.iter().map(|g| g.does).collect(),
     }
 }
 
@@ -252,7 +268,12 @@ fn along(points: &[V], centre: V) -> (f64, Vec<f64>) {
 /// What the ring with this centre hangs on: the bone whose stretch of the chain it stands on, and within `blend_mm` of a
 /// joint that bone and its neighbour, half and half at the joint itself.
 pub fn influence(c: &Config, bones: &[String], centre: P) -> Influence {
-    let chain: Vec<usize> = bones.iter().map(|b| bone(b)).collect();
+    let names = names(c);
+    let number = |b: &String| names.iter().position(|n| n == b);
+    let chain: Vec<usize> = bones
+        .iter()
+        .map(|b| number(b).unwrap_or_else(|| panic!("no bone `{b}`")))
+        .collect();
     let one = |b: usize| -> Influence { ([b as u8, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
     if chain.len() == 1 {
         return one(chain[0]);

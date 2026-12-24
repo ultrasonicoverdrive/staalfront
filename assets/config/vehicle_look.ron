@@ -20,6 +20,8 @@
         weapons: {
             "cannon":        (distance_m: 0.25, back_s: 0.05, return_s: 0.45),
             "twin_cannon":   (distance_m: 0.22, back_s: 0.05, return_s: 0.20),
+            // Moves nothing since WP11.13b-2: its only user, the heavy gun team, is skinned and its barrel slides by the
+            // clip `fire` of infantry_clips_v6.ron. The line stays for a gun with a `barrel` node.
             "anti_tank_gun": (distance_m: 0.30, back_s: 0.05, return_s: 0.50),
             "naval_cannon":  (distance_m: 0.30, back_s: 0.06, return_s: 0.55),
             "howitzer":      (distance_m: 0.50, back_s: 0.07, return_s: 0.90),

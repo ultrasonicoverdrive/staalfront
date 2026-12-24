@@ -313,7 +313,7 @@
             cost: 600, build_seconds: 20, hp: 40, armor: "infantry",
             movement: "foot", speed: 0.7, turn_rate: 16, size: 0.4, sight: 9,
             weapons: ["long_rifle"],
-            model: Glb("set_v3/meridian_sniper.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/meridian_sniper.glb"), strategic_icon: Circle,
             icon: "sniper",
             build_picture: (color: (60, 120, 90), label: "SNIPE", order: 50),
             // placeholder: build_seconds, turn_rate, size, sight.
@@ -323,7 +323,7 @@
             cost: 400, build_seconds: 12, hp: 40, armor: "infantry",
             movement: "foot", speed: 0.7, turn_rate: 16, size: 0.4, sight: 5,
             flags: (heal_radius: 2),
-            model: Glb("set_v3/veyran_medic.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/veyran_medic.glb"), strategic_icon: Circle,
             icon: "medic",
             build_picture: (color: (220, 220, 230), label: "MEDIC", order: 60),
             // placeholder: build_seconds, turn_rate, size, sight.
@@ -334,7 +334,7 @@
             movement: "foot", speed: 0.7, turn_rate: 16, size: 0.5, sight: 5,
             weapons: ["satchel_charge"],
             flags: (consumed_on_use: true),
-            model: Glb("set_v3/veyran_demolition_team.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/veyran_demolition_team.glb"), strategic_icon: Circle,
             icon: "demolition_team",
             build_picture: (color: (190, 100, 70), label: "DEMO", order: 70),
             // placeholder: build_seconds, turn_rate, size, sight.
@@ -432,7 +432,7 @@
             movement: "foot", speed: 0.7, turn_rate: 16, size: 0.4, sight: 5,
             weapons: ["carbine"],
             flags: (can_capture: true, repairs_structures: true, places_charges: true, builds: ["fortified_bunker"]),
-            model: Glb("set_v3/veyran_combat_engineer.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/veyran_combat_engineer.glb"), strategic_icon: Circle,
             icon: "combat_engineer",
             build_picture: (color: (170, 160, 80), label: "CENG", order: 80),
             // placeholder: build_seconds, turn_rate, size, sight.
@@ -443,7 +443,7 @@
             movement: "foot", speed: 0.6, turn_rate: 8, size: 0.6, sight: 6,
             weapons: ["anti_tank_gun"],
             flags: (deploys: true),
-            model: Glb("set_v5/veyran_heavy_gun_team.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/veyran_heavy_gun_team.glb"), strategic_icon: Circle,
             icon: "heavy_gun_team",
             build_picture: (color: (100, 130, 80), label: "HGUN", order: 90),
             // placeholder: build_seconds, turn_rate, size, sight.
@@ -470,7 +470,7 @@
             kind: 30, id: "civilian", factions: [Neutral], category: Infantry,
             hp: 25, armor: "infantry",
             movement: "foot", speed: 0.6, turn_rate: 16, size: 0.4, sight: 4,
-            model: Glb("set_v3/neutral_civilian.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/neutral_civilian.glb"), strategic_icon: Circle,
             icon: "civilian",
             // placeholder: turn_rate, size, sight.
         ),
@@ -478,7 +478,7 @@
             kind: 31, id: "technician", factions: [Neutral], category: Infantry,
             hp: 25, armor: "infantry",
             movement: "foot", speed: 0.6, turn_rate: 16, size: 0.4, sight: 4,
-            model: Glb("set_v3/neutral_technician.glb"), strategic_icon: Circle,
+            model: Glb("set_v6/neutral_technician.glb"), strategic_icon: Circle,
             icon: "technician",
             // placeholder: turn_rate, size, sight.
         ),

@@ -1,5 +1,5 @@
 //! What a full screen of one ground costs the GPU (WP11.18c1, WP11.18c3, a measurement, not a test that can fail): the
-//! widest stretch of grass of map `m1`, and flat fields of green grass, bare earth, road, rock and ore, with the
+//! widest stretch of grass of map `m1`, and flat fields of green grass, bare earth, mud, road, rock and ore, with the
 //! shipped ground, no tufts, 1920 x 1080, 4 samples, the game's camera at zoom 0.12 and 0.30, in the lights `day` and `clear_day` with their grade, sun shadow and haze. Prints the lowest and the median of
 //! the medians of the rounds of the scene pass and of the frame: another program on the GPU can only make a round slower.
 //!
@@ -132,6 +132,7 @@ fn what_a_screen_of_ground_costs() {
         ("m1 grass", widest_grass(&m1), m1, None),
         ("grass", middle, field("grass"), Some(all_of(None))),
         ("earth", middle, field("grass"), Some(all_of(Some(1)))),
+        ("mud", middle, field("grass"), Some(all_of(Some(2)))),
         ("road", middle, field("road"), Some(all_of(None))),
         ("rock", middle, field("rock"), Some(all_of(None))),
         ("ore", middle, field("ore"), Some(all_of(None))),
