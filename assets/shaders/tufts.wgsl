@@ -153,6 +153,7 @@ struct TerrainParams {
     lane_wet: vec4<f32>,
     lane_soak: vec4<f32>,
     lane_mud: vec4<f32>,
+    lane_rut: vec4<f32>,
     // The seams of rock: half their width and its softness (in slow noise), how many stones are gone there, how much
     // lighter the rest is; the moss along them (colour factor, amount); the roughness of a seam and how far moss reaches.
     seam: vec4<f32>,

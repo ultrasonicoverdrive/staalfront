@@ -60,7 +60,7 @@
         // Between the structures of one owner, by the shortest net, and from a refinery to the nearest ore.
         path: (wear: 0.30, width_m: 2.5, bend_m: 1.5, max_m: 48.0),
         // Under units on the move: a soft disc of `radius_m` every `step_m`. What hovers, floats or flies leaves none.
-        traffic: (step_m: 1.2, radius_m: 1.2, tracked: 0.05, wheeled: 0.03, foot: 0.005, max_gap_m: 6.0),
+        traffic: (step_m: 1.2, radius_m: 1.2, tracked: 0.055, wheeled: 0.03, foot: 0.005, max_gap_m: 6.0),
         // The most that goes to the graphics card in one frame.
         upload_kib: 16,
     ),

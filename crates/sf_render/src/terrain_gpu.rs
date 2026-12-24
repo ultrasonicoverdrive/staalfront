@@ -118,8 +118,8 @@ struct TerrainParams {
     /// Puddles on trodden ground, offset 880 (see [`puddle_numbers`]).
     wet: [[f32; 4]; 4],
     /// The soaked and muddy places of a road, offset 944 (see [`lane_wet_numbers`]).
-    lane_wet: [[f32; 4]; 3],
-    /// The seams of rock, offset 992 (see [`seam_numbers`]).
+    lane_wet: [[f32; 4]; 4],
+    /// The seams of rock, offset 1008 (see [`seam_numbers`]).
     seams: [[f32; 4]; 3],
 }
 
@@ -495,14 +495,15 @@ fn puddle_numbers(w: &crate::terrain_look::Puddles) -> [[f32; 4]; 4] {
     ]
 }
 
-/// `lane_wet`, `lane_soak` and `lane_mud` of `terrain.wgsl`.
-fn lane_wet_numbers(l: &crate::terrain_look::Lanes) -> [[f32; 4]; 3] {
+/// `lane_wet`, `lane_soak`, `lane_mud` and `lane_rut` of `terrain.wgsl`.
+fn lane_wet_numbers(l: &crate::terrain_look::Lanes) -> [[f32; 4]; 4] {
     let [r, g, b] = l.wet_tint;
     let [mr, mg, mb] = l.mud_tint;
     [
         [r, g, b, l.wet_rough],
         [l.soaked_until, l.dry_from, l.water_from, l.water_full],
         [mr, mg, mb, 1.0 / l.mud_m],
+        [l.rut_dark, l.rut_until, l.rut_gone, l.rut_rough],
     ]
 }
 
@@ -512,7 +513,7 @@ fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
     [
         [s.half, s.soft, s.gone, s.lift],
         [r, g, b, s.moss_amount],
-        [s.roughness, s.moss_reach, 0.0, 0.0],
+        [s.roughness, s.moss_reach, s.dark, 1.0 / s.piece_m],
     ]
 }
 
@@ -1191,7 +1192,7 @@ pub fn build(
         }),
         // Without a splat no ground is ever this worn.
         wet: splat_active.map_or([[2.0; 4]; 4], |(_, sl)| puddle_numbers(&sl.puddles)),
-        lane_wet: lanes.map_or([[1.0; 4]; 3], |l| lane_wet_numbers(&l)),
+        lane_wet: lanes.map_or([[1.0; 4]; 4], |l| lane_wet_numbers(&l)),
         seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1458,7 +1459,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1040);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1056);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1475,7 +1476,7 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, lane_band), 832);
         assert_eq!(offset_of!(TerrainParams, wet), 880);
         assert_eq!(offset_of!(TerrainParams, lane_wet), 944);
-        assert_eq!(offset_of!(TerrainParams, seams), 992);
+        assert_eq!(offset_of!(TerrainParams, seams), 1008);
         // The three shaders that bind the block say the same members in the same order.
         let members = |wgsl: &str| -> Vec<String> {
             let start = wgsl.find("struct TerrainParams").unwrap();
@@ -1514,6 +1515,7 @@ mod photo_tests {
                 "lane_wet: vec4<f32>,",
                 "lane_soak: vec4<f32>,",
                 "lane_mud: vec4<f32>,",
+                "lane_rut: vec4<f32>,",
                 "seam: vec4<f32>,",
                 "seam_moss: vec4<f32>,",
                 "seam_wet: vec4<f32>,",

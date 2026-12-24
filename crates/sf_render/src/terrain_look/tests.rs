@@ -535,17 +535,17 @@ fn the_shipped_splat_look_is_pinned() {
     assert_eq!(
         s.puddles,
         Puddles {
-            cell_m: 8.0,
-            share: 0.5,
-            wear_from: 0.27,
-            wear_full: 0.38,
-            half_min_m: 0.6,
-            half_max_m: 1.25,
+            cell_m: 6.0,
+            share: 0.6,
+            wear_from: 0.18,
+            wear_full: 0.32,
+            half_min_m: 0.5,
+            half_max_m: 0.95,
             width: 0.6,
             low_pull: 0.5,
             tint: [0.60, 0.58, 0.57],
             roughness: 0.12,
-            sheen: [0.90, 0.84, 0.76],
+            sheen: [6.00, 5.80, 5.40],
             rim: 0.55,
         }
     );

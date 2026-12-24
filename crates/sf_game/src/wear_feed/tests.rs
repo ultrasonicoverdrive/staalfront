@@ -169,9 +169,9 @@ fn the_paths_are_the_shortest_net() {
 /// Round a structure the ground is trodden with a ragged rim, farthest towards the road.
 #[test]
 fn a_skirt_is_ragged_and_reaches_for_the_road() {
-    let map = map(|x, _| x == 28);
+    let map = map(|x, _| x == 26);
     let mut f = feed(&map);
-    // Walls from 80 to 92 m; the road lies to the right at 112 m.
+    // Walls from 80 to 92 m; the road lies to the right at 104 m.
     step(&mut f, &snapshot(1, &[("barracks", 0, 20, 20, (3, 3))]));
     let s = look().skirt;
     assert!(f.at(86, 86) >= s.wear - 1e-4, "under the structure");

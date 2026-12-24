@@ -321,7 +321,7 @@ mod tests {
                 traffic: Traffic {
                     step_m: 1.2,
                     radius_m: 1.2,
-                    tracked: 0.05,
+                    tracked: 0.055,
                     wheeled: 0.03,
                     foot: 0.005,
                     max_gap_m: 6.0
@@ -416,7 +416,7 @@ mod tests {
                 "wear.traffic.step_m",
             ),
             ("radius_m: 1.2", "radius_m: 0.0", "wear.traffic.radius_m"),
-            ("tracked: 0.05", "tracked: 1.1", "wear.traffic.tracked"),
+            ("tracked: 0.055", "tracked: 1.1", "wear.traffic.tracked"),
             ("wheeled: 0.03", "wheeled: 1.1", "wear.traffic.wheeled"),
             ("foot: 0.005", "foot: 1.1", "wear.traffic.foot"),
             (

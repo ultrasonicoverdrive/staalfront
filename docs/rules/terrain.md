@@ -258,7 +258,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     towards a road within 24 m or, without one, the owner's nearest structure (`a_skirt_is_ragged_and_reaches_for_the_road`).
   * **Paths** (0.30, 2.5 m wide) join the structures of one owner by the shortest net without a stretch over 48 m, and a refinery to the nearest
     ore the player has explored (`the_paths_are_the_shortest_net`).
-  * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.05 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
+  * **Traffic**: a soft disc of 1.2 m every 1.2 m, 0.055 for tracks, 0.03 for wheels, 0.005 for boots, nothing for what hovers, floats or flies
     (`ten_passes_of_a_tank_wear_the_ground_to_the_cap`).
   * **Never mud**: all of it stops at `cap` 0.42, under `wear_mud_start` 0.45 (`use_never_makes_mud`).
   * **Fog**: what is not seen wears nothing (`what_is_not_seen_wears_nothing`); what is worn stays.
@@ -451,7 +451,7 @@ and rock their own light and dark), so that no pixel works those noises out (WP1
   `R + G + B + A <= 255` holds strictly at every mip.
 * **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
   Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
-  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3, 1040 with the wet ground of WP11.18c2). Binding `12` is the map of the roads
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1, 880 with the road and the rock of WP11.18c3, 1056 with the wet ground of WP11.18c2). Binding `12` is the map of the roads
   (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
   are copied verbatim from `scene.wgsl`.
 * **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on

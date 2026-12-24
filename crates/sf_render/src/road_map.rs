@@ -226,7 +226,6 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Opt
         ];
         let half = wide[i] / 2.0;
         let cell = cells.inside(p);
-        let edge = (half - off.abs()).clamp(cell - IN_M, cell + OUT_M);
         // Lanes side by side fill the width.
         let count = (wide[i] / lanes.lane_m).round().max(1.0);
         let pitch = wide[i] / count;
@@ -249,7 +248,10 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Opt
             })
             .map(|(ox, oy)| (ox as f32).hypot(oy as f32))
             .fold(f32::MAX, f32::min);
-        let there = (near_open / (CROSSING_M as f32 + 1.0)).min(1.0);
+        let there = ((near_open - 1.0) / CROSSING_M as f32).clamp(0.0, 1.0);
+        // Without a direction there is no line to keep to: the edge is that of the cells.
+        let line = (half - off.abs()).clamp(cell - IN_M, cell + OUT_M);
+        let edge = cell + (line - cell) * there;
         let lane = (from_mid.abs() + lanes.wobble_m * wander).max(0.0);
         let lane = LANE_M + (lane.min(LANE_M) - LANE_M) * there;
         let length = way * there * (LANE_WORN + (1.0 - LANE_WORN) * left);

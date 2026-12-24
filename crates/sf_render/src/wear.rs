@@ -36,15 +36,23 @@ pub fn value_noise(x: f32, y: f32) -> f32 {
 }
 
 /// The slow noise of the ground, one byte a metre: `fields` (the two lattice spacings in metres and the share of the finer
-/// one) for the grass family, and in the cells of each type of `grounds` one noise of that type's own spacing.
+/// one) for the grass family, and in the cells of each type of `grounds` and the metre round them one noise of that type's own
+/// spacing: the filter must not pass from one noise to the other inside the ground.
 pub fn slow_field(layer: &TerrainLayer, fields: [f32; 3], grounds: &[(u8, f32)]) -> Vec<u8> {
     let (width, height) = (layer.width() * CELL, layer.height() * CELL);
     let mut out = Vec::with_capacity((width * height) as usize);
     for y in 0..height {
         for x in 0..width {
             let p = [x as f32 + 0.5, y as f32 + 0.5];
-            let id = layer.get(x / CELL, y / CELL);
-            let own = grounds.iter().find(|(g, _)| Some(*g) == id);
+            let of = |x: u32, y: u32| {
+                let id = layer.get(x / CELL, y / CELL);
+                grounds.iter().find(|(g, _)| Some(*g) == id)
+            };
+            let own = of(x, y).or_else(|| {
+                (y.saturating_sub(1)..=y + 1)
+                    .flat_map(|y| (x.saturating_sub(1)..=x + 1).map(move |x| (x, y)))
+                    .find_map(|(x, y)| of(x, y))
+            });
             let v = if let Some((_, cell_m)) = own {
                 value_noise(p[0] / cell_m, p[1] / cell_m)
             } else {
@@ -274,6 +282,7 @@ mod tests {
         let slow = value_noise(3.5 / 61.0, 9.5 / 61.0);
         let fine = value_noise(3.5 / 13.0 + 41.0, 9.5 / 13.0 + 3.0);
         assert!(near(v[9 * 32 + 3], slow * 0.6 + fine * 0.4));
+        assert!(near(v[9 * 32 + 15], value_noise(15.5 / 5.0, 9.5 / 5.0)));
     }
 
     #[test]

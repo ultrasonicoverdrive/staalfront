@@ -255,6 +255,12 @@ pub struct Lanes {
     pub water_full: f32,
     pub wet_tint: [f32; 3],
     pub wet_rough: f32,
+    /// Damp ruts: how much darker the wheel bands are there, the slow noise under which they are damp all through and over
+    /// which they are dry, and their roughness.
+    pub rut_dark: f32,
+    pub rut_until: f32,
+    pub rut_gone: f32,
+    pub rut_rough: f32,
     /// Mud dragged in from the sides: how far, colour factor and how much of it.
     pub mud_m: f32,
     pub mud_tint: [f32; 3],
@@ -280,6 +286,10 @@ impl Lanes {
             ("water_from", self.water_from, 0.0, 1.25),
             ("water_full", self.water_full, 0.0, 1.5),
             ("wet_rough", self.wet_rough, 0.04, 1.0),
+            ("rut_dark", self.rut_dark, 0.0, 0.8),
+            ("rut_until", self.rut_until, 0.0, 1.0),
+            ("rut_gone", self.rut_gone, 0.0, 1.0),
+            ("rut_rough", self.rut_rough, 0.04, 1.0),
             ("mud_m", self.mud_m, 0.1, 4.0),
             ("mud_amount", self.mud_amount, 0.0, 1.0),
         ];
@@ -295,6 +305,9 @@ impl Lanes {
             return Err(
                 "lanes.dry_from must be over soaked_until and water_full over water_from".into(),
             );
+        }
+        if self.rut_gone <= self.rut_until {
+            return Err("lanes.rut_gone must be over rut_until".into());
         }
         Ok(())
     }
@@ -329,10 +342,13 @@ pub struct Seams {
     /// Half the width of a seam and the softness of its rim, as distance of the noise to its middle (0 to 1).
     pub half: f32,
     pub soft: f32,
-    /// How many of the stones are gone in a seam, how much lighter all stones are drawn so that the mean stays, and the
-    /// roughness of the damp earth.
+    /// About how long a seam runs before it closes, metres.
+    pub piece_m: f32,
+    /// How many of the stones are gone in a seam, how much lighter all stones are drawn so that the mean stays, and factor
+    /// on the colour and roughness of the damp earth.
     pub gone: f32,
     pub lift: f32,
+    pub dark: f32,
     pub roughness: f32,
     /// Moss beside a seam: colour factor, how much, and how far it reaches.
     pub moss_tint: [f32; 3],
@@ -345,7 +361,9 @@ impl Seams {
         let numbers = [
             ("half", self.half, 0.0, 0.5),
             ("soft", self.soft, 0.01, 0.5),
+            ("piece_m", self.piece_m, 1.0, 64.0),
             ("gone", self.gone, 0.0, 1.0),
+            ("dark", self.dark, 0.2, 1.0),
             ("lift", self.lift, 0.8, 1.3),
             ("roughness", self.roughness, 0.04, 1.0),
             ("moss_amount", self.moss_amount, 0.0, 1.0),
@@ -399,7 +417,7 @@ pub struct Puddles {
     pub half_max_m: f32,
     pub width: f32,
     pub low_pull: f32,
-    /// Colour factor and roughness of the ground under water, what the water leaves of the light it reflects, and how
+    /// Colour factor and roughness of the ground under water, how strongly the water shines, and how
     /// dark the damp rim is beside it (1 = as dark).
     pub tint: [f32; 3],
     pub roughness: f32,
@@ -422,7 +440,7 @@ impl Puddles {
             ("rim", self.rim, 0.0, 1.0),
         ];
         let tints = self.tint.map(|t| ("tint", t, 0.3, 1.5));
-        let sheen = self.sheen.map(|t| ("sheen", t, 0.0, 1.0));
+        let sheen = self.sheen.map(|t| ("sheen", t, 0.0, 10.0));
         for (name, v, lo, hi) in numbers.into_iter().chain(tints).chain(sheen) {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 return Err(format!("puddles.{name} must be {lo}..={hi}"));
