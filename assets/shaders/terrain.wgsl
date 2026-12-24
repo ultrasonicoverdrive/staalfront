@@ -916,12 +916,15 @@ fn lay_ground(
         return out;
     }
     // Rock (WP11.18c2): along the middle of the slow noise run seams of dark earth where the slabs are gone.
-    // A second noise breaks them into pieces of all widths, a third tears their sides; they end before the edge of the rock.
+    // A second noise breaks them into pieces of all widths; two more tear their sides, coarse and fine and askew to the map,
+    // so that a side cuts no slab along a straight line. They end before the edge of the rock.
     var from_seam = 1.0;
     var seam = 0.0;
     if (g == GROUND_ROCK) {
         let open = smoothstep(0.45, 0.80, value_noise(p * params.seam_wet.w + vec2<f32>(61.0, 27.0)));
-        let torn_by = value_noise(p * 0.9 + vec2<f32>(17.0, 53.0)) - 0.5;
+        let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
+        let torn_by = value_noise(askew * 0.9 + vec2<f32>(17.0, 53.0)) - 0.5
+            + 0.7 * (value_noise(askew * 3.1 + vec2<f32>(5.0, 41.0)) - 0.5);
         from_seam = abs(slow * 2.0 - 1.0) + 0.35 * torn_by + 0.3 * (1.0 - open);
         seam = (1.0 - smoothstep(params.seam.x, params.seam.x + params.seam.y, from_seam)) * smoothstep(0.4, 0.9, inside);
         fill = fill * (1.0 - params.seam.z * seam);
