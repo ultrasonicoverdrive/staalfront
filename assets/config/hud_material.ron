@@ -1,355 +1,349 @@
-// What the HUD is made of (WP11.17m-1, m-2 and m-3, docs/rules/hud.md, "Material"): graphite panels sunk
-// in a worn, riveted steel rim in the colour of the player's side. Read by sf_game::hud_material, compiled into the game, checked when it is parsed.
+// What the HUD is made of (WP11.17n, docs/rules/hud.md, "Material"): dark blue-grey steel with a thin
+// double edge, a line in the colour of the player's side along the top, and gold for what is active or
+// chosen alone. Read by sf_game::hud_material, compiled into the game, checked when it is parsed.
 // Presentation only: no checksum depends on it. Where the blocks stand and how large they are is
-// `hud.ron`; the menus have their own plates (`ui_theme.ron`).
+// `hud.ron`; the menus have their plates in `ui_theme.ron`, of the same steel.
 //
 // Every look below is one box, painted by the UI shader from a distance field (`sf_ui::BoxLook`); a
 // part a look does not name is off. Sizes in logical pixels (the UI scale is applied on top), colours
 // sRGB with alpha last, shares in permille of the box. `paint` is a vertical gradient of four stops.
 (
-    // The grain of rolled steel, made in code from these numbers: the seed, and how many grey levels
+    // The grain of brushed steel, made in code from these numbers: the seed, and how many grey levels
     // each layer moves the paint: a fine speckle, strokes along the rolling direction, broad clouds.
-    grain: (seed: 11171, fine: 5, brush: 6, brush_cell: 64, cloud: 5, cloud_cell: 64, scratches: 46, scratch_px: 30),
+    // Faint on purpose: more of it shimmers.
+    grain: (seed: 11171, fine: 1, brush: 5, brush_cell: 64, cloud: 3, cloud_cell: 64),
 
-    // The paint of the rim by the side the player has.
-    sides: (meridian: (112, 40, 32, 255), veyran: (38, 69, 96, 255), neutral: (96, 95, 86, 255)),
+    // The line along the top of the blocks by the side the player has, and the same while the
+    // colour-blind set of player colours is on (the two colours of that set, a little lighter).
+    sides: (meridian: (218, 70, 56, 255), veyran: (72, 138, 206, 255), neutral: (153, 159, 165, 255)),
+    sides_safe: (meridian: (232, 118, 26, 255), veyran: (46, 146, 214, 255), neutral: (153, 159, 165, 255)),
 
-    // A block: the map, the selection, the deck. A graphite panel in a steel frame, with a shadow on the
-    // field.
+    // A block: the map, the selection, the deck. A dark line, a steel bevel that is lit from above, the
+    // line of the side under it, and the panel sunk a little below the bevel.
     block: (
-        cut_px: 14,
-        paint: ((0, (56, 58, 51, 255)), (300, (50, 52, 46, 255)), (700, (37, 39, 34, 255)), (1000, (31, 33, 29, 255))),
-        glow: (255, 250, 232, 12), glow_at: (280, 0), glow_radius: (1100, 900),
-        line_px: 1, line: (10, 9, 8, 255),
+        radius_px: 6,
+        paint: ((0, (43, 48, 53, 255)), (260, (34, 38, 42, 255)), (720, (28, 31, 34, 255)), (1000, (25, 28, 30, 255))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 3, top: (131, 138, 144, 255), mid: (89, 95, 100, 255), mid_px: 40, foot: (60, 65, 69, 255)),
+        inset_px: 5, inset: (5, 6, 8, 170),
+        side_px: 2,
         grain_pct: 100,
-        shadow_blur_px: 13, shadow_down_px: 5, shadow: (0, 0, 0, 178),
-        contact_blur_px: 3, contact: (0, 0, 0, 158),
-        // The rim, the plates bolted over its corners and sides, and how much they went through.
-        frame: (
-            width_px: 8, gusset_px: 23, strap_px: 13, rivet_tenths: 27, rivet_light_pct: 160,
-            side: true, paint: (112, 40, 32, 255),
-            steel: (96, 95, 86, 255), bare: (134, 127, 111, 255), primer: (42, 28, 23, 255), rust: (104, 62, 38, 255),
-            primer_from: 1100, bare_from: (1350, 1600),
-            grime_pct: 34, rust_pct: 85, rust_from: -300,
-            shade_tenths: 34, shade_pct: 60,
-        ),
+        shadow_blur_px: 13, shadow_down_px: 5, shadow: (0, 0, 0, 165),
+        contact_blur_px: 3, contact: (0, 0, 0, 150),
     ),
-    // A plate mounted on a block (the groups, the credits): darker plain steel, a thinner rim.
+    // A plate mounted on a block (the groups, the credits): the same steel and the same bevel, with cut
+    // corners, so that the two are one piece.
     mount: (
-        cut_px: 12,
-        paint: ((0, (44, 46, 40, 255)), (300, (38, 40, 35, 255)), (700, (30, 32, 28, 255)), (1000, (26, 28, 24, 255))),
-        line_px: 1, line: (10, 9, 8, 255),
+        cut_px: 11,
+        paint: ((0, (40, 45, 49, 255)), (300, (35, 39, 43, 255)), (700, (29, 33, 37, 255)), (1000, (26, 30, 34, 255))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 3, top: (131, 138, 144, 255), mid: (89, 95, 100, 255), mid_px: 40, foot: (60, 65, 69, 255)),
+        inset_px: 3, inset: (5, 6, 8, 140),
         grain_pct: 100,
-        shadow_blur_px: 9, shadow_down_px: 3, shadow: (0, 0, 0, 150),
-        frame: (
-            width_px: 5, gusset_px: 12, strap_px: 0, rivet_tenths: 17, rivet_light_pct: 160,
-            paint: (79, 78, 71, 255),
-            steel: (88, 87, 79, 255), bare: (134, 127, 111, 255), primer: (42, 28, 23, 255), rust: (104, 62, 38, 255),
-            primer_from: 1100, bare_from: (1350, 1600),
-            grime_pct: 40, rust_pct: 85, rust_from: -300,
-            shade_tenths: 30, shade_pct: 55,
-        ),
+        shadow_blur_px: 9, shadow_down_px: 3, shadow: (0, 0, 0, 145),
     ),
-    // The plate that hangs from the upper edge of the window, in the side's colour.
+    // The plate that hangs from the upper edge of the window.
     centre: (
-        cut_px: 20,
-        paint: ((0, (52, 54, 47, 255)), (300, (46, 48, 42, 255)), (700, (36, 38, 33, 255)), (1000, (30, 32, 28, 255))),
-        line_px: 1, line: (10, 9, 8, 255),
+        cut_px: 16,
+        paint: ((0, (29, 33, 37, 255)), (300, (32, 36, 40, 255)), (700, (37, 41, 45, 255)), (1000, (40, 45, 49, 255))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 2, top: (72, 78, 83, 255), mid: (85, 91, 96, 255), mid_px: 24, foot: (121, 128, 134, 255)),
+        inset_px: 3, inset: (5, 6, 8, 140),
         grain_pct: 100,
-        shadow_blur_px: 11, shadow_down_px: 4, shadow: (0, 0, 0, 165),
-        frame: (
-            width_px: 6, gusset_px: 26, strap_px: 0, rivet_tenths: 22, rivet_light_pct: 160,
-            side: true, paint: (112, 40, 32, 255),
-            steel: (96, 95, 86, 255), bare: (134, 127, 111, 255), primer: (42, 28, 23, 255), rust: (104, 62, 38, 255),
-            primer_from: 1100, bare_from: (1350, 1600),
-            grime_pct: 34, rust_pct: 85, rust_from: -300,
-            shade_tenths: 34, shade_pct: 60,
-        ),
+        shadow_blur_px: 11, shadow_down_px: 4, shadow: (0, 0, 0, 155),
     ),
-    // The cell of a control group: one that holds units, under the pointer, and an empty one.
+    // The band behind the heading of a group.
+    head: (
+        radius_px: 2,
+        paint: ((0, (61, 67, 72, 255)), (0, (61, 67, 72, 255)), (0, (61, 67, 72, 255)), (1000, (45, 50, 54, 255))),
+        grain_pct: 100,
+        under_px: 1, under: (7, 9, 11, 230),
+    ),
+    // The cell of a control group: one that holds units, under the pointer, the one that is selected now,
+    // and an empty one.
     group_cell: (
         radius_px: 2,
-        paint: ((0, (92, 93, 83, 255)), (0, (92, 93, 83, 255)), (0, (92, 93, 83, 255)), (1000, (56, 57, 50, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        lip_px: 1, lip: (255, 246, 220, 77),
+        paint: ((0, (69, 75, 80, 255)), (0, (69, 75, 80, 255)), (0, (69, 75, 80, 255)), (1000, (48, 53, 57, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        lip_px: 1, lip: (215, 225, 235, 60),
     ),
     group_hover: (
         radius_px: 2,
-        paint: ((0, (112, 113, 101, 255)), (0, (112, 113, 101, 255)), (0, (112, 113, 101, 255)), (1000, (74, 75, 66, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        lip_px: 1, lip: (255, 246, 220, 110),
+        paint: ((0, (87, 94, 100, 255)), (0, (87, 94, 100, 255)), (0, (87, 94, 100, 255)), (1000, (63, 69, 74, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        lip_px: 1, lip: (215, 225, 235, 95),
+    ),
+    group_on: (
+        radius_px: 2,
+        paint: ((0, (84, 65, 38, 255)), (0, (84, 65, 38, 255)), (0, (84, 65, 38, 255)), (1000, (54, 44, 30, 255))),
+        line_px: 1, line: (222, 172, 92, 255),
     ),
     group_empty: (
         radius_px: 2,
-        paint: ((0, (23, 25, 21, 255)), (0, (23, 25, 21, 255)), (0, (23, 25, 21, 255)), (1000, (23, 25, 21, 255))),
-        inset_px: 3, inset: (0, 0, 0, 190),
-        under_px: 1, under: (255, 240, 205, 31),
+        paint: ((0, (21, 24, 27, 255)), (0, (21, 24, 27, 255)), (0, (21, 24, 27, 255)), (1000, (25, 29, 32, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        inset_px: 3, inset: (0, 0, 0, 90),
     ),
-    // The dark screen of the credits and of the power, and the segments of the power: out, lit, and lit
-    // while more is used than made.
+    // The dark screen of the credits and of the power, and the segments of the power: out, lit while
+    // there is enough, while it is tight, and while more is used than made.
     display: (
-        radius_px: 2,
-        paint: ((0, (9, 13, 12, 255)), (0, (9, 13, 12, 255)), (0, (9, 13, 12, 255)), (1000, (15, 20, 18, 255))),
-        line_px: 1, line: (5, 6, 5, 255),
-        inset_px: 5, inset: (0, 0, 0, 150),
-        under_px: 1, under: (255, 240, 205, 51),
+        radius_px: 3,
+        paint: ((0, (13, 16, 18, 255)), (0, (13, 16, 18, 255)), (0, (13, 16, 18, 255)), (1000, (18, 22, 25, 255))),
+        line_px: 1, line: (7, 8, 10, 255),
+        inset_px: 4, inset: (0, 0, 0, 130),
+        under_px: 1, under: (200, 220, 236, 40),
     ),
     gauge_off: (
-        paint: ((0, (22, 48, 45, 255)), (0, (22, 48, 45, 255)), (0, (22, 48, 45, 255)), (1000, (22, 48, 45, 255))),
-        gap_px: 2, gap: (9, 13, 12, 255),
+        paint: ((0, (34, 40, 43, 255)), (0, (34, 40, 43, 255)), (0, (34, 40, 43, 255)), (1000, (34, 40, 43, 255))),
+        gap_px: 2, gap: (13, 16, 18, 255),
     ),
+    // The green the lightest, the red the darkest: the order reads without colour.
     gauge_on: (
-        paint: ((0, (185, 242, 230, 255)), (0, (185, 242, 230, 255)), (0, (185, 242, 230, 255)), (1000, (111, 199, 186, 255))),
-        gap_px: 2, gap: (9, 13, 12, 255),
-        shadow_blur_px: 4, shadow: (120, 230, 210, 40),
+        paint: ((0, (152, 226, 146, 255)), (0, (152, 226, 146, 255)), (0, (152, 226, 146, 255)), (1000, (92, 176, 98, 255))),
+        gap_px: 2, gap: (13, 16, 18, 255),
+        shadow_blur_px: 4, shadow: (110, 210, 120, 36),
+    ),
+    gauge_tight: (
+        paint: ((0, (240, 190, 94, 255)), (0, (240, 190, 94, 255)), (0, (240, 190, 94, 255)), (1000, (200, 144, 56, 255))),
+        gap_px: 2, gap: (13, 16, 18, 255),
+        shadow_blur_px: 4, shadow: (240, 180, 80, 36),
     ),
     gauge_low: (
-        paint: ((0, (248, 214, 140, 255)), (0, (248, 214, 140, 255)), (0, (248, 214, 140, 255)), (1000, (222, 164, 72, 255))),
-        gap_px: 2, gap: (9, 13, 12, 255),
-        shadow_blur_px: 4, shadow: (240, 180, 80, 40),
-    ),
-    // The frame of a compact HUD against that of a full one, percent; and where the straps and the seam
-    // of each block lie, permille of its width and height.
-    frame_compact_pct: 75,
-    fittings: (
-        map: (straps: (348, 0), side_strap: 500, seam: 800),
-        selection: (straps: (327, 673), seam: 504),
-        deck: (straps: (229, 771), side_strap: 500, seam: 500),
-        centre: (),
+        paint: ((0, (226, 100, 78, 255)), (0, (226, 100, 78, 255)), (0, (226, 100, 78, 255)), (1000, (176, 62, 48, 255))),
+        gap_px: 2, gap: (13, 16, 18, 255),
+        shadow_blur_px: 4, shadow: (230, 90, 70, 44),
     ),
     // A recess in a block: under the map and the picture of one thing. `well_edge` is laid over what
     // lies in it.
     well: (
-        radius_px: 2,
-        paint: ((0, (11, 17, 16, 255)), (0, (11, 17, 16, 255)), (0, (11, 17, 16, 255)), (1000, (11, 17, 16, 255))),
-        line_px: 1, line: (6, 7, 6, 255),
-        under_px: 1, under: (255, 240, 205, 51),
+        radius_px: 3,
+        paint: ((0, (14, 18, 20, 255)), (0, (14, 18, 20, 255)), (0, (14, 18, 20, 255)), (1000, (14, 18, 20, 255))),
+        line_px: 1, line: (7, 8, 10, 255),
+        under_px: 1, under: (200, 220, 236, 40),
     ),
     well_edge: (
-        radius_px: 2,
-        line_px: 1, line: (6, 7, 6, 255),
-        inset_px: 7, inset: (0, 0, 0, 140),
+        radius_px: 3,
+        line_px: 1, line: (7, 8, 10, 255),
+        rim: (width_px: 1, top: (115, 123, 130, 120), mid: (115, 123, 130, 90), mid_px: 40, foot: (115, 123, 130, 70)),
+        inset_px: 5, inset: (0, 0, 0, 110),
     ),
-    // Over the map: a deeper shade from its edges.
+    // Over the map: a thin light ring, and a deeper shade from its edges.
     map_edge: (
-        radius_px: 2,
-        line_px: 1, line: (6, 7, 6, 255),
-        inset_px: 10, inset: (0, 0, 0, 160),
+        radius_px: 3,
+        line_px: 1, line: (7, 8, 10, 255),
+        rim: (width_px: 1, top: (120, 158, 160, 130), mid: (120, 158, 160, 100), mid_px: 40, foot: (120, 158, 160, 80)),
+        inset_px: 8, inset: (0, 0, 0, 130),
     ),
 
     // A tile: the ground its picture lies on, and over the picture the light on its edge, the dark foot
     // that carries the name and the price, and the marks of its states.
     tile: (
         radius_px: 3,
-        paint: ((0, (24, 26, 21, 255)), (400, (20, 21, 17, 255)), (700, (18, 19, 15, 255)), (1000, (18, 19, 15, 255))),
-        line_px: 1, line: (7, 8, 7, 255),
-        shadow_blur_px: 4, shadow_down_px: 3, shadow: (0, 0, 0, 140),
+        paint: ((0, (23, 27, 30, 255)), (400, (20, 23, 26, 255)), (700, (18, 21, 24, 255)), (1000, (18, 21, 24, 255))),
+        line_px: 1, line: (8, 9, 11, 255),
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 120),
     ),
     tile_foot: (
-        paint: ((0, (13, 14, 10, 0)), (300, (13, 14, 10, 132)), (550, (13, 14, 10, 238)), (1000, (13, 14, 10, 246))),
+        paint: ((0, (14, 16, 19, 0)), (300, (14, 16, 19, 132)), (550, (14, 16, 19, 238)), (1000, (14, 16, 19, 246))),
     ),
     // The strip with a tile's name, and the ground under its price.
     tile_strip: (
-        paint: ((0, (14, 16, 14, 232)), (0, (14, 16, 14, 232)), (0, (14, 16, 14, 232)), (1000, (12, 14, 12, 240))),
-        lip_px: 1, lip: (255, 240, 205, 26),
+        paint: ((0, (20, 23, 26, 236)), (0, (20, 23, 26, 236)), (0, (20, 23, 26, 236)), (1000, (16, 19, 21, 244))),
+        lip_px: 1, lip: (200, 220, 236, 34),
     ),
     tile_price: (
-        paint: ((0, (12, 14, 13, 238)), (0, (12, 14, 13, 238)), (0, (12, 14, 13, 238)), (1000, (12, 14, 13, 238))),
+        paint: ((0, (18, 21, 24, 242)), (0, (18, 21, 24, 242)), (0, (18, 21, 24, 242)), (1000, (18, 21, 24, 242))),
     ),
     tile_edge: (
         radius_px: 3,
-        line_px: 1, line: (87, 86, 76, 255),
-        rim: (width_px: 1, top: (7, 8, 7, 255), mid: (7, 8, 7, 255), mid_px: 8, foot: (7, 8, 7, 255)),
-        lip_px: 1, lip: (255, 246, 220, 87),
+        line_px: 1, line: (8, 9, 11, 255),
+        rim: (width_px: 1, top: (131, 139, 145, 255), mid: (97, 104, 110, 255), mid_px: 16, foot: (72, 78, 83, 255)),
+    ),
+    // The edge of a card of what is selected: gold, for these are the chosen ones.
+    card_edge: (
+        radius_px: 3,
+        line_px: 1, line: (8, 9, 11, 255),
+        rim: (width_px: 1, top: (236, 190, 112, 255), mid: (214, 166, 90, 255), mid_px: 40, foot: (184, 138, 70, 255)),
+        inset_px: 5, inset: (214, 166, 90, 46),
     ),
     // Laid over a tile: the pointer is on it; its price is more than the credits; it is chosen to be
     // placed. (What is being built has `tile_sweep`.)
     tile_hover: (
         radius_px: 3,
-        paint: ((0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (1000, (255, 246, 220, 3))),
-        line_px: 2, line: (233, 228, 212, 235),
+        paint: ((0, (219, 229, 239, 12)), (0, (219, 229, 239, 12)), (0, (219, 229, 239, 12)), (1000, (219, 229, 239, 4))),
+        line_px: 2, line: (217, 223, 229, 235),
     ),
     tile_unpaid: (
         radius_px: 3,
-        paint: ((0, (14, 15, 11, 62)), (0, (14, 15, 11, 62)), (0, (14, 15, 11, 62)), (1000, (14, 15, 11, 62))),
+        paint: ((0, (14, 16, 19, 84)), (0, (14, 16, 19, 84)), (0, (14, 16, 19, 84)), (1000, (14, 16, 19, 84))),
     ),
     tile_chosen: (
         radius_px: 3,
-        line_px: 2, line: (240, 207, 134, 255),
-        inset_px: 9, inset: (240, 207, 134, 90),
+        line_px: 2, line: (240, 194, 112, 255),
+        inset_px: 9, inset: (240, 194, 112, 90),
     ),
     // Over what is still to be built of a tile, an edge turning from the top; the glow that fades behind that
     // edge while it turns and while it stands still, and how far it reaches.
-    tile_sweep: (veil: (10, 11, 8, 122), hand: (255, 226, 170, 92), held: (248, 171, 134, 70), hand_px: 14),
+    tile_sweep: (veil: (10, 12, 14, 122), hand: (206, 228, 244, 80), held: (248, 171, 134, 70), hand_px: 14),
     // Behind the word on the structure that is chosen to be placed.
     tile_place: (
         radius_px: 2,
-        paint: ((0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (0, (52, 40, 16, 240)), (1000, (36, 28, 12, 240))),
-        line_px: 1, line: (240, 207, 134, 255),
+        paint: ((0, (58, 45, 26, 240)), (0, (58, 45, 26, 240)), (0, (58, 45, 26, 240)), (1000, (42, 33, 20, 240))),
+        line_px: 1, line: (240, 194, 112, 255),
     ),
     // The chip behind the count and the loop sign.
     chip: (
         radius_px: 2,
-        paint: ((0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (1000, (14, 15, 11, 240))),
+        paint: ((0, (17, 20, 23, 240)), (0, (17, 20, 23, 240)), (0, (17, 20, 23, 240)), (1000, (17, 20, 23, 240))),
     ),
 
-    // A button of the rail and the dots toggle: raised; pressed in with a brass foot while its mode is on.
+    // A button of the rail, of the commands and the dots toggle: raised; warm with a gold edge while its mode is on.
     button: (
-        radius_px: 3,
-        paint: ((0, (92, 93, 83, 255)), (480, (67, 68, 60, 255)), (520, (51, 52, 46, 255)), (1000, (43, 44, 39, 255))),
-        line_px: 1, line: (9, 10, 8, 255),
-        rim: (width_px: 1, top: (255, 246, 220, 20), mid: (255, 246, 220, 20), mid_px: 8, foot: (255, 246, 220, 0)),
-        lip_px: 1, lip: (255, 246, 220, 87),
-        foot_px: 3, foot: (0, 0, 0, 89),
-        grain_pct: 60,
-        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 128),
+        radius_px: 4,
+        paint: ((0, (65, 71, 76, 255)), (350, (53, 59, 63, 255)), (700, (45, 50, 54, 255)), (1000, (40, 45, 49, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (115, 123, 130, 255), mid: (79, 85, 91, 255), mid_px: 14, foot: (60, 66, 70, 255)),
+        grain_pct: 50,
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 110),
     ),
     button_hover: (
-        radius_px: 3,
-        paint: ((0, (97, 98, 87, 255)), (480, (80, 81, 71, 255)), (520, (63, 64, 56, 255)), (1000, (53, 54, 47, 255))),
-        line_px: 1, line: (9, 10, 8, 255),
-        rim: (width_px: 1, top: (255, 246, 220, 30), mid: (255, 246, 220, 30), mid_px: 8, foot: (255, 246, 220, 0)),
-        lip_px: 1, lip: (255, 246, 220, 110),
-        foot_px: 3, foot: (0, 0, 0, 89),
-        grain_pct: 60,
-        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 128),
+        radius_px: 4,
+        paint: ((0, (83, 90, 96, 255)), (350, (71, 77, 83, 255)), (700, (61, 67, 72, 255)), (1000, (54, 60, 64, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (156, 164, 172, 255), mid: (115, 123, 130, 255), mid_px: 14, foot: (89, 96, 102, 255)),
+        grain_pct: 50,
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 110),
     ),
     button_on: (
-        radius_px: 3,
-        paint: ((0, (37, 35, 27, 255)), (0, (37, 35, 27, 255)), (0, (37, 35, 27, 255)), (1000, (57, 52, 37, 255))),
-        line_px: 1, line: (9, 10, 8, 255),
-        inset_px: 4, inset: (0, 0, 0, 170),
-        grain_pct: 60,
-        under_px: 1, under: (255, 240, 205, 31),
+        radius_px: 4,
+        paint: ((0, (72, 57, 35, 255)), (0, (72, 57, 35, 255)), (0, (72, 57, 35, 255)), (1000, (50, 41, 28, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (222, 172, 92, 255), mid: (222, 172, 92, 255), mid_px: 8, foot: (222, 172, 92, 255)),
+        inset_px: 3, inset: (0, 0, 0, 110),
+        grain_pct: 50,
     ),
-    // A button that does nothing in this world: flat.
+    // A button that does nothing in this world: flat, without the light edge.
     button_dead: (
-        radius_px: 3,
-        paint: ((0, (47, 48, 42, 255)), (0, (47, 48, 42, 255)), (0, (47, 48, 42, 255)), (1000, (47, 48, 42, 255))),
-        line_px: 1, line: (9, 10, 8, 255),
-        grain_pct: 60,
+        radius_px: 4,
+        paint: ((0, (33, 37, 41, 255)), (0, (33, 37, 41, 255)), (0, (33, 37, 41, 255)), (1000, (31, 35, 38, 255))),
+        line_px: 1, line: (14, 17, 19, 255),
     ),
 
-    // The tabs: plates side by side; the shown one is brass with a light round it, one with nothing to
-    // build is flat. `foot` is the brass foot of the shown tab and of a button that is on, `foot_px` high.
+    // The tabs: plates side by side; the shown one is warm with a gold edge and foot, one with nothing to
+    // build is flat. `foot` is the gold foot of the shown tab and of a button that is on, `foot_px` high.
     tab: (
         radius_px: 3,
-        paint: ((0, (68, 69, 62, 255)), (0, (68, 69, 62, 255)), (0, (68, 69, 62, 255)), (1000, (44, 45, 40, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        lip_px: 1, lip: (255, 246, 220, 51),
-        grain_pct: 60,
+        paint: ((0, (61, 67, 72, 255)), (0, (61, 67, 72, 255)), (0, (61, 67, 72, 255)), (1000, (42, 47, 51, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (109, 117, 124, 255), mid: (77, 83, 89, 255), mid_px: 12, foot: (60, 66, 70, 255)),
+        grain_pct: 50,
     ),
     tab_hover: (
         radius_px: 3,
-        paint: ((0, (82, 83, 74, 255)), (0, (82, 83, 74, 255)), (0, (82, 83, 74, 255)), (1000, (56, 57, 50, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        lip_px: 1, lip: (255, 246, 220, 77),
-        grain_pct: 60,
+        paint: ((0, (79, 86, 92, 255)), (0, (79, 86, 92, 255)), (0, (79, 86, 92, 255)), (1000, (57, 63, 68, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (150, 158, 166, 255), mid: (111, 119, 126, 255), mid_px: 12, foot: (89, 96, 102, 255)),
+        grain_pct: 50,
     ),
     tab_on: (
         radius_px: 3,
-        paint: ((0, (109, 90, 52, 255)), (0, (109, 90, 52, 255)), (600, (74, 61, 37, 255)), (1000, (59, 50, 34, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        rim: (width_px: 1, top: (214, 169, 79, 255), mid: (214, 169, 79, 255), mid_px: 8, foot: (214, 169, 79, 255)),
-        grain_pct: 60,
-        shadow_blur_px: 8, shadow: (230, 180, 80, 71),
+        paint: ((0, (92, 71, 41, 255)), (0, (92, 71, 41, 255)), (600, (70, 55, 34, 255)), (1000, (58, 47, 31, 255))),
+        line_px: 1, line: (10, 12, 14, 255),
+        rim: (width_px: 1, top: (232, 184, 104, 255), mid: (214, 166, 90, 255), mid_px: 12, foot: (214, 166, 90, 255)),
+        grain_pct: 50,
     ),
     tab_off: (
         radius_px: 3,
-        paint: ((0, (38, 39, 34, 255)), (0, (38, 39, 34, 255)), (0, (38, 39, 34, 255)), (1000, (38, 39, 34, 255))),
-        line_px: 1, line: (10, 11, 9, 255),
-        grain_pct: 60,
+        paint: ((0, (32, 36, 40, 255)), (0, (32, 36, 40, 255)), (0, (32, 36, 40, 255)), (1000, (32, 36, 40, 255))),
+        line_px: 1, line: (14, 17, 19, 255),
     ),
     foot: (
-        paint: ((0, (230, 189, 102, 255)), (0, (230, 189, 102, 255)), (0, (230, 189, 102, 255)), (1000, (214, 169, 79, 255))),
+        paint: ((0, (244, 200, 122, 255)), (0, (244, 200, 122, 255)), (0, (244, 200, 122, 255)), (1000, (222, 172, 92, 255))),
     ),
-    foot_px: 3,
+    foot_px: 2,
 
     // Bars: the bed, and the fills of health, power and progress. The bed's gap between two segments is
     // the fill's.
     bar_bed: (
         radius_px: 1,
-        paint: ((0, (11, 12, 10, 255)), (0, (11, 12, 10, 255)), (0, (11, 12, 10, 255)), (1000, (11, 12, 10, 255))),
-        contact_blur_px: 1, contact: (5, 6, 5, 255),
-        under_px: 1, under: (255, 240, 205, 41),
+        paint: ((0, (11, 13, 15, 255)), (0, (11, 13, 15, 255)), (0, (11, 13, 15, 255)), (1000, (11, 13, 15, 255))),
+        contact_blur_px: 1, contact: (6, 7, 8, 255),
+        under_px: 1, under: (200, 220, 236, 34),
     ),
     bar_good: (
         // The lightest of the three, the red one the darkest: the order reads without colour.
-        paint: ((0, (228, 244, 190, 255)), (350, (180, 214, 130, 255)), (750, (138, 174, 96, 255)), (1000, (108, 140, 72, 255))),
-        gap_px: 2, gap: (10, 11, 9, 255),
+        paint: ((0, (206, 244, 192, 255)), (350, (146, 214, 134, 255)), (750, (106, 178, 100, 255)), (1000, (80, 146, 78, 255))),
+        gap_px: 2, gap: (11, 13, 15, 255),
     ),
     bar_mid: (
-        paint: ((0, (248, 221, 156, 255)), (350, (214, 169, 79, 255)), (750, (172, 130, 54, 255)), (1000, (143, 103, 36, 255))),
-        gap_px: 2, gap: (10, 11, 9, 255),
+        paint: ((0, (248, 214, 142, 255)), (350, (218, 168, 78, 255)), (750, (176, 130, 54, 255)), (1000, (146, 104, 38, 255))),
+        gap_px: 2, gap: (11, 13, 15, 255),
     ),
     bar_low: (
-        paint: ((0, (246, 173, 146, 255)), (350, (213, 101, 63, 255)), (750, (168, 76, 46, 255)), (1000, (140, 58, 34, 255))),
-        gap_px: 2, gap: (10, 11, 9, 255),
+        paint: ((0, (242, 158, 134, 255)), (350, (208, 92, 62, 255)), (750, (166, 68, 46, 255)), (1000, (138, 52, 36, 255))),
+        gap_px: 2, gap: (11, 13, 15, 255),
     ),
     // The bed of a tile's progress bar, and the thumb of the deck's scroll mark.
     tile_bar_bed: (
-        paint: ((0, (8, 9, 6, 235)), (0, (8, 9, 6, 235)), (0, (8, 9, 6, 235)), (1000, (8, 9, 6, 235))),
+        paint: ((0, (9, 11, 13, 235)), (0, (9, 11, 13, 235)), (0, (9, 11, 13, 235)), (1000, (9, 11, 13, 235))),
     ),
     scroll_thumb: (
         radius_px: 2,
-        paint: ((0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (1000, (200, 156, 74, 255))),
+        paint: ((0, (179, 187, 194, 255)), (0, (179, 187, 194, 255)), (0, (179, 187, 194, 255)), (1000, (133, 141, 148, 255))),
     ),
 
     // The tooltip over the deck.
     tooltip: (
-        radius_px: 2,
-        paint: ((0, (36, 39, 36, 247)), (0, (36, 39, 36, 247)), (0, (36, 39, 36, 247)), (1000, (22, 24, 22, 247))),
-        line_px: 1, line: (87, 86, 76, 255),
-        rim: (width_px: 1, top: (8, 9, 8, 255), mid: (8, 9, 8, 255), mid_px: 10, foot: (8, 9, 8, 255)),
-        lip_px: 1, lip: (255, 246, 220, 46),
-        grain_pct: 60,
+        radius_px: 4,
+        paint: ((0, (40, 45, 49, 247)), (0, (40, 45, 49, 247)), (0, (40, 45, 49, 247)), (1000, (27, 31, 35, 247))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 1, top: (131, 139, 145, 255), mid: (93, 99, 105, 255), mid_px: 14, foot: (72, 78, 83, 255)),
         shadow_blur_px: 9, shadow_down_px: 3, shadow: (0, 0, 0, 125),
     ),
     // The plates of the mission text, of an alert and of a notice.
     text_plate: (
-        radius_px: 2,
-        paint: ((0, (36, 39, 36, 242)), (0, (36, 39, 36, 242)), (0, (36, 39, 36, 242)), (1000, (22, 24, 22, 242))),
-        line_px: 1, line: (87, 86, 76, 255),
-        rim: (width_px: 1, top: (8, 9, 8, 255), mid: (8, 9, 8, 255), mid_px: 10, foot: (8, 9, 8, 255)),
-        lip_px: 1, lip: (255, 246, 220, 46),
+        radius_px: 4,
+        paint: ((0, (38, 43, 47, 242)), (0, (38, 43, 47, 242)), (0, (38, 43, 47, 242)), (1000, (26, 30, 34, 242))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 1, top: (115, 123, 130, 255), mid: (83, 89, 95, 255), mid_px: 14, foot: (64, 70, 74, 255)),
         shadow_blur_px: 8, shadow_down_px: 3, shadow: (0, 0, 0, 125),
     ),
     alert_plate: (
-        radius_px: 2,
-        paint: ((0, (91, 35, 27, 246)), (0, (91, 35, 27, 246)), (0, (91, 35, 27, 246)), (1000, (61, 23, 18, 246))),
-        line_px: 1, line: (196, 81, 58, 255),
-        rim: (width_px: 1, top: (8, 9, 8, 255), mid: (8, 9, 8, 255), mid_px: 10, foot: (8, 9, 8, 255)),
-        lip_px: 1, lip: (255, 200, 180, 64),
+        radius_px: 4,
+        paint: ((0, (94, 36, 30, 246)), (0, (94, 36, 30, 246)), (0, (94, 36, 30, 246)), (1000, (62, 25, 22, 246))),
+        line_px: 1, line: (12, 8, 8, 255),
+        rim: (width_px: 1, top: (226, 104, 84, 255), mid: (190, 78, 62, 255), mid_px: 14, foot: (160, 62, 50, 255)),
         shadow_blur_px: 8, shadow_down_px: 3, shadow: (0, 0, 0, 125),
     ),
+    // A notice is the lighter of the two quiet plates: it stands for a moment.
     notice: (
-        radius_px: 2,
-        paint: ((0, (36, 39, 36, 242)), (0, (36, 39, 36, 242)), (0, (36, 39, 36, 242)), (1000, (22, 24, 22, 242))),
-        line_px: 1, line: (169, 133, 63, 255),
-        rim: (width_px: 1, top: (8, 9, 8, 255), mid: (8, 9, 8, 255), mid_px: 10, foot: (8, 9, 8, 255)),
-        lip_px: 1, lip: (255, 246, 220, 46),
+        radius_px: 4,
+        paint: ((0, (48, 54, 59, 242)), (0, (48, 54, 59, 242)), (0, (48, 54, 59, 242)), (1000, (34, 38, 42, 242))),
+        line_px: 1, line: (9, 11, 13, 255),
+        rim: (width_px: 1, top: (173, 181, 188, 255), mid: (131, 139, 145, 255), mid_px: 14, foot: (103, 110, 116, 255)),
         shadow_blur_px: 8, shadow_down_px: 3, shadow: (0, 0, 0, 125),
     ),
 
-    // The inks. Main text; second text; a thing that cannot be used; the one accent (a price, a button
-    // that is on); the credits: lit, lit while they are short, out, and the light round
-    // them; the power gauge; a thing that goes slowly; an alert; what cannot be paid or waits; the figures
-    // on a picture; the shadow under a text and how far down it lies.
+    // The inks. Main text; second text; a thing that cannot be used; gold, for what is active or chosen and
+    // nothing else; a price; the credits, which stay warm: the number, the number while it is short, and the
+    // zeros before it; the power: enough, tight (and a thing that goes slowly), short; an alert; what cannot
+    // be paid or waits; the figures on a picture; the shadow under a text and how far down it lies.
     ink: (
-        bone: (236, 231, 216, 255),
-        dim: (200, 194, 174, 255),
-        off: (154, 149, 131, 255),
-        brass: (255, 223, 150, 255),
-        credits: (255, 215, 119, 255),
-        credits_short: (255, 176, 138, 255),
-        lamp_off: (255, 205, 120, 12),
-        lamp_glow: 90,
-        gauge: (216, 251, 243, 255),
-        amber: (240, 200, 116, 255),
-        alert: (255, 217, 201, 255),
-        rust: (248, 171, 134, 255),
-        figure: (255, 246, 223, 255),
-        shade: (0, 0, 0, 220),
+        bone: (228, 233, 236, 255),
+        dim: (182, 191, 198, 255),
+        off: (116, 126, 134, 255),
+        gold: (246, 206, 132, 255),
+        price: (238, 238, 230, 255),
+        credits: (252, 212, 130, 255),
+        credits_short: (255, 172, 142, 255),
+        credits_zero: (92, 84, 68, 255),
+        power: (164, 230, 158, 255),
+        amber: (244, 198, 108, 255),
+        power_short: (250, 146, 122, 255),
+        alert: (255, 222, 212, 255),
+        rust: (250, 164, 136, 255),
+        figure: (244, 246, 247, 255),
+        shade: (0, 0, 0, 200),
         shade_down_px: 1,
     ),
 

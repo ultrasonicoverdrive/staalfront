@@ -18,7 +18,7 @@
 pub const PAD: u32 = 1;
 /// Atlas width in texels (fixed). An engine constant, not a look: the packer, the CPU image and the
 /// GPU texture share it, and a theme cannot change it at run time. 1024 since WP11.17a (two faces of
-/// glyphs, four materials and later the build pictures fit side by side); pinned by a test.
+/// glyphs, the signs and the minimap image fit side by side); pinned by a test.
 pub const WIDTH: u32 = 1024;
 /// Height a new atlas starts with.
 pub const START_HEIGHT: u32 = 128;

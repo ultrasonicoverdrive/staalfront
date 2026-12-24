@@ -46,7 +46,7 @@ pub fn shipped_look() -> &'static HudLook {
 /// The map block: the map with the dots toggle over its corner and the power gauge beside it.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct MinimapBlock {
-    /// The whole block (a blocking canvas panel).
+    /// The whole block (it takes the pointer).
     pub block: Rect,
     /// The dots toggle, over the map's top left corner.
     pub toggle: Rect,

@@ -452,7 +452,7 @@ fn a_hurt_plant_is_repaired_under_its_sign_with_exact_money_up_to_full_hit_point
         &with_cursor,
     );
     let [repair_button, sell_button] = tools();
-    // The button of the mode that is on is lit: its brass foot (WP11.17m-1).
+    // The button of the mode that is on is lit: its gold foot (WP11.17m-1).
     assert!(lit_foot(&with_cursor, repair_button) > 70);
     assert_eq!(lit_foot(&with_cursor, sell_button), 0);
     assert_eq!(lit_foot(&plain, repair_button), 0);

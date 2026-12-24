@@ -722,3 +722,31 @@ fn the_double_click_distance_scales_with_the_ui_scale() {
         Some(Gesture::Click { double: false })
     );
 }
+
+/// WP11.17n: the cell of a group is gold while what is selected is that group: all of its members that live
+/// and nothing else.
+#[test]
+fn a_group_is_in_use_while_the_selection_is_that_group() {
+    use crate::hud_mounts::group_cells;
+    let mut s = Scene::new();
+    let (a, b, c) = (
+        s.unit("light_tank", 0, 10, 10),
+        s.unit("rifleman", 0, 12, 10),
+        s.unit("scout", 0, 14, 10),
+    );
+    let mut sel = selection();
+    let used = |sel: &Selection, s: &Scene| -> Vec<usize> {
+        let cells = group_cells(sel, &s.snap());
+        (0..cells.len()).filter(|&n| cells[n].in_use).collect()
+    };
+    sel.drag(&s.snap(), &[a, b], false);
+    assert!(used(&sel, &s).is_empty(), "no group yet");
+    sel.assign_group(0);
+    assert_eq!(used(&sel, &s), [0]);
+    sel.click(&s.snap(), Some(a), false);
+    assert!(used(&sel, &s).is_empty(), "a part of the group");
+    sel.drag(&s.snap(), &[a, b, c], false);
+    assert!(used(&sel, &s).is_empty(), "more than the group");
+    sel.clear();
+    assert!(used(&sel, &s).is_empty(), "nothing: no empty group either");
+}
