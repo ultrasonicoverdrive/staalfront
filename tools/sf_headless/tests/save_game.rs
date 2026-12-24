@@ -440,6 +440,7 @@ fn recorded_game(dir: &TempDir) -> (Scenario, u64) {
         match_path: "matches/m1_duel.ron".into(),
         speed_raw: 98_304,
         ai_level: None,
+        props: None,
     };
     let seed = 0x5EED_13E1;
     let cells = (96, 96);

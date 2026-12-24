@@ -1,0 +1,27 @@
+// For tests only, not for players: the match `m1_ai.ron` as it was before the maps got props (WP11.14g). The tests that open a
+// save of a world format from before props existed need a match without them, under a name that a save can find again:
+// a save names its match by the path under assets/. Nothing in the game lists or offers this file.
+(
+    name: "test_m1_ai_bare",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)

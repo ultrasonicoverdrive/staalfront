@@ -80,6 +80,7 @@ pub fn game(match_path: &Path, with_ais: bool) -> Game {
         match_path: match_path.to_string_lossy().into_owned(),
         speed_raw: GAME_SPEED_RAW,
         ai_level: None,
+        props: None,
     };
     let text = render_recording(&def.name, def.seed, cells, &spec, 1, &[]).expect("a record");
     let scenario = Scenario::load_text(&assets.join("playable.ron"), &text)

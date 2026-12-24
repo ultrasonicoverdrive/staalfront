@@ -2,7 +2,7 @@
 //! `sf_headless::run` is for a scenario.
 //!
 //! The world is the one `sf_game --match assets/matches/m1_ai.ron` makes (the production builders:
-//! `playfield::make_world`, `matchplay::configure` and `schedule`, one step, `matchplay::ais`, then
+//! `playfield::make_world`, `matchplay::configure`, `with_props` and `schedule`, one step, `matchplay::ais`, then
 //! `SimHandle::spawn_with_ais` with `record_commands`, as `Runner` makes it with `--record`). What is
 //! checked:
 //!
@@ -40,14 +40,32 @@ fn ai_file() -> PathBuf {
 
 /// What `runner::match_scene` hands the sim thread: the world after the first tick, the cells, and the AIs.
 fn game(file: &Path) -> (World, (u32, u32), Vec<sf_ai::Ai>) {
+    game_of(matchplay::load(file).unwrap())
+}
+
+/// [`game`] on the bare map, without the props of the match (WP11.14g). The tests that pin the ticks of the AI's
+/// opening, army and goal list play here: those numbers belong to the AI's profile and the terrain, and a wood
+/// that moves must not move them.
+fn bare_game(file: &Path) -> (World, (u32, u32), Vec<sf_ai::Ai>) {
+    let mut def = matchplay::load(file).unwrap();
+    assert!(
+        def.props.take().is_some(),
+        "a match without props needs `game`"
+    );
+    let (world, cells, ais) = game_of(def);
+    assert_eq!(world.prop_count(), 0);
+    (world, cells, ais)
+}
+
+fn game_of(def: sf_data::mission::MissionDef) -> (World, (u32, u32), Vec<sf_ai::Ai>) {
     let assets = assets();
-    let def = matchplay::load(file).unwrap();
     let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();
     let cells = map.size_in_cells();
     let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
     matchplay::check(&def, &defs, cells, PlayerId(0)).unwrap();
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
-    let mut world = matchplay::configure(world, &def, &defs).unwrap();
+    let world = matchplay::configure(world, &def, &defs).unwrap();
+    let mut world = matchplay::with_props(world, &def, &defs, &assets).unwrap();
     let ais = matchplay::ais(&def, &defs, &assets).unwrap();
     matchplay::schedule(&mut world, &def, &defs).unwrap();
     world.step();
@@ -483,7 +501,8 @@ fn two_ais_think_in_ascending_player_order_whatever_order_they_are_given() {
     let ais = make_ais();
     assert_eq!(ais[0].player(), PlayerId(1), "given in swapped order");
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
-    let mut world = matchplay::configure(world, &def, &defs).unwrap();
+    let world = matchplay::configure(world, &def, &defs).unwrap();
+    let mut world = matchplay::with_props(world, &def, &defs, &assets).unwrap();
     matchplay::schedule(&mut world, &def, &defs).unwrap();
     world.step();
     let mut sim = SimHandle::spawn_with_ais(
@@ -531,7 +550,7 @@ fn two_ais_think_in_ascending_player_order_whatever_order_they_are_given() {
 /// `first_attack_tick` and with at least `min_units`, and after the win the AI sends nothing (decision 5).
 #[test]
 fn the_army_timing_in_the_game_seat() {
-    let (mut world, _, mut ais) = game(&ai_file());
+    let (mut world, _, mut ais) = bare_game(&ai_file());
     let mut last_build = 0;
     let mut first_army = None;
     let mut first_attack = None;
@@ -665,7 +684,7 @@ fn drive(
 /// is that rows were printed; the four values `docs/rules/ai.md` quotes are read from its output (fix round 2).
 #[test]
 fn the_money_of_the_ai_in_the_game_seat_around_the_first_attack() {
-    let (mut world, _, mut ais) = game(&ai_file());
+    let (mut world, _, mut ais) = bare_game(&ai_file());
     let mut rows = Vec::new();
     drive(&mut world, &mut ais, 12_400, |w, ais, _| {
         let t = w.tick().0;
@@ -742,7 +761,7 @@ fn the_old_goal_list_still_completes_at_20_457() {
 /// WP9.3c (tower, bunker, radar, second tower, advanced defences behind the second refinery) is put into the profile. Returns the tick
 /// and kind of the last structure ordered.
 fn goal_list_run(old_list: bool) -> (u64, u16) {
-    let (mut world, _, mut ais) = game(&ai_file());
+    let (mut world, _, mut ais) = bare_game(&ai_file());
     for ai in &mut ais {
         let st = ai.state().clone();
         let mut p = st.profile.clone();
@@ -800,7 +819,7 @@ struct Opening {
 /// on until it is reached), what the opening did and when.
 fn opening(attack: bool, ticks: u64) -> Opening {
     use sf_sim::{Command, Kind, Verdict};
-    let (mut world, _, mut ais) = game(&ai_file());
+    let (mut world, _, mut ais) = bare_game(&ai_file());
     if !attack {
         for ai in &mut ais {
             let st = ai.state().clone();
