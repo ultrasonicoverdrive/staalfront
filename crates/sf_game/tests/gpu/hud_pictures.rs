@@ -702,6 +702,15 @@ fn the_hud_wears_the_colour_of_each_side() {
         win.wear(scene, Faction::Veyran);
         win.shoot(scene, State::FullQueue, "steel_veyran");
         win.shoot(scene, State::Units, "steel_veyran_group");
+        drop(win);
+        let mut win = Window::new(scene, (1920, 1080), 2.0);
+        for (side, name) in [
+            (Faction::Meridian, "x2_meridian"),
+            (Faction::Veyran, "x2_veyran"),
+        ] {
+            win.wear(scene, side);
+            win.shoot(scene, State::FullQueue, name);
+        }
     }
 }
 

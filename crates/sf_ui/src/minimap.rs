@@ -546,6 +546,22 @@ mod tests {
         (a - b).abs() <= eps
     }
 
+    /// Two cells in opposite corners change: only what lies round each is painted, not what lies between.
+    #[test]
+    fn cells_far_apart_are_painted_on_their_own() {
+        let look = look();
+        let mut m = Minimap::new(&generate(256, 256, 1), look);
+        m.fit(look, (202.0, 202.0), 1.0);
+        let mut states = vec![VISIBLE; 64 * 64];
+        m.set_fog(Some(&states));
+        // A mark in every texel that no paint leaves there.
+        m.image.rgba.fill(1);
+        (states[2 * 64 + 2], states[61 * 64 + 61]) = (FOG, FOG);
+        m.set_fog(Some(&states));
+        let painted = m.image.rgba.chunks_exact(4).filter(|t| t[3] == 255).count();
+        assert!((2 * 81..=2 * 144).contains(&painted), "{painted} texels");
+    }
+
     /// A map with more cells than texels (256 cells at 202 pixels) and one with fewer: whatever fog and ore
     /// change in whatever order, the picture is the one a fresh minimap paints. So no texel is stale, ore that
     /// changed under the shroud is there once its cell is seen, a state nobody knows hides, and taking the fog
