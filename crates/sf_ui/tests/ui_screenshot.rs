@@ -1053,6 +1053,18 @@ fn a_box_without_a_rim_is_unchanged_pixel_for_pixel() {
         "the boxes without a rim: {:016x}",
         sf_data::pictures::file_hash(&before.pixels)
     );
+    // The outermost column is the line itself and the next one the paint under the lip's height: the frame
+    // term takes no pixel of either.
+    for (x, want) in [
+        (20.5, [9, 10, 8]),
+        (21.5, [67, 68, 60]),
+        (110.0, [67, 68, 60]),
+    ] {
+        // Just above the middle of the box, where the paint is its second stop.
+        let p = px(&before, x, 60.0 + 0.48 * 200.0);
+        let near = (0..3).all(|k| (i32::from(p[k]) - want[k]).abs() <= 2);
+        assert!(near, "{x}: {p:?} for {want:?}");
+    }
     assert!(before == shot(Some(&plain)), "a look without a frame");
     assert!(before == shot(Some(&dormant)), "a frame of no width");
     assert!(before != shot(Some(&steel)), "the frame shows");
