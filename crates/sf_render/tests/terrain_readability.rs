@@ -1512,8 +1512,8 @@ const MEN_IN_SHADE_DE: f64 = 8.90;
 /// each) and the worst value.
 #[test]
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
-    // Measured with the dark (-0.12), plain (0) and light (+0.08) tone; the untoned list above is the middle column's
-    // subset of the eight men, so a plain-tone count here may be higher than a count there.
+    // Measured with the dark (-0.12), plain (0) and light (+0.08) tone. The untoned list of the test below counts every
+    // figure, these eight men among them, so a plain count here is never higher than the count there.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
         ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
         ("day", "body mean on water", [0, 0, 2], 11.93),
