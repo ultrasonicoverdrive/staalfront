@@ -1534,8 +1534,9 @@ mod photo_tests {
             .join("\n");
         // The arrays of the uniform are members (`name: array<`), not variables.
         for line in code.lines().map(str::trim) {
-            let local = line.starts_with("var ") || line.starts_with("let ");
-            assert!(!(local && line.contains("array<")), "{line}");
+            let local = line.starts_with("var") || line.starts_with("let ");
+            let array = line.contains("array<") || line.contains("array(");
+            assert!(!(local && array), "{line}");
         }
         let calls = |name: &str| code.matches(&format!("{name}(")).count() - 1;
         for (name, most) in [

@@ -1334,7 +1334,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         family.albedo = params.splat_far_mean[2].rgb;
         family.rough = 1.0;
         family.detail_fade = splat_detail_fade(world);
-        if (u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.5 && family.detail_fade < 1.0) {
+        if (u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
             let earth = textureSampleGrad(splat_albedo, material_sampler, in.world_xz * params.splat_inv_tile, 2,
                 dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
             family.albedo = mix(earth, family.albedo, family.detail_fade);
