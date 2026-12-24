@@ -156,6 +156,8 @@ pub struct GroundLay {
     pub dust_amount: f32,
     /// Specular colour of the stones at normal incidence, linear.
     pub specular: [f32; 3],
+    /// The least roughness the ground is lit with; standing water goes under it.
+    pub min_roughness: f32,
 }
 
 impl GroundLay {
@@ -199,7 +201,7 @@ impl GroundLay {
         for s in self.specular {
             check("specular", s, 0.0, 0.3)?;
         }
-        Ok(())
+        check("min_roughness", self.min_roughness, 0.04, 1.0)
     }
 }
 
@@ -243,6 +245,29 @@ pub struct Lanes {
     /// The damp strip between the bands: colour factor and width.
     pub damp_tint: [f32; 3],
     pub damp_m: f32,
+    /// How much lighter the dry road is drawn than its tile, so that the wet and muddy places leave its mean as it was.
+    pub lift: f32,
+    /// Soaked stretches (WP11.18c2): the slow noise of the road under which it is soaked all through and from which it is
+    /// dry; how low the damp strip lies (0 to 1.25) where water begins to stand and stands; colour factor and roughness.
+    pub soaked_until: f32,
+    pub dry_from: f32,
+    pub water_from: f32,
+    pub water_full: f32,
+    pub wet_tint: [f32; 3],
+    pub wet_rough: f32,
+    /// How much of the shine of a puddle the water of a road has, and how much of it the high places of the tile keep off.
+    pub wet_sheen: f32,
+    pub wet_stones: f32,
+    /// Damp ruts: how much darker the wheel bands are there, the slow noise under which they are damp all through and over
+    /// which they are dry, and their roughness.
+    pub rut_dark: f32,
+    pub rut_until: f32,
+    pub rut_gone: f32,
+    pub rut_rough: f32,
+    /// Mud dragged in from the sides: how far, colour factor and how much of it.
+    pub mud_m: f32,
+    pub mud_tint: [f32; 3],
+    pub mud_amount: f32,
 }
 
 impl Lanes {
@@ -258,13 +283,36 @@ impl Lanes {
             ("streak", self.streak, 0.0, 1.0),
             ("worn_rough", self.worn_rough, 0.2, 2.0),
             ("damp_m", self.damp_m, 0.1, 4.0),
+            ("lift", self.lift, 0.8, 1.3),
+            ("soaked_until", self.soaked_until, 0.0, 1.0),
+            ("dry_from", self.dry_from, 0.0, 1.0),
+            ("water_from", self.water_from, 0.0, 1.25),
+            ("water_full", self.water_full, 0.0, 1.5),
+            ("wet_rough", self.wet_rough, 0.04, 1.0),
+            ("wet_sheen", self.wet_sheen, 0.0, 1.0),
+            ("wet_stones", self.wet_stones, 0.0, 1.0),
+            ("rut_dark", self.rut_dark, 0.0, 0.8),
+            ("rut_until", self.rut_until, 0.0, 1.0),
+            ("rut_gone", self.rut_gone, 0.0, 1.0),
+            ("rut_rough", self.rut_rough, 0.04, 1.0),
+            ("mud_m", self.mud_m, 0.1, 4.0),
+            ("mud_amount", self.mud_amount, 0.0, 1.0),
         ];
-        let tints = self.worn_tint.into_iter().chain(self.damp_tint);
-        let tints = tints.map(|t| ("worn_tint or damp_tint", t, 0.3, 2.0));
+        let tints = [self.worn_tint, self.damp_tint, self.wet_tint, self.mud_tint];
+        let tints = tints.into_iter().flatten();
+        let tints = tints.map(|t| ("worn_tint, damp_tint, wet_tint and mud_tint", t, 0.3, 2.0));
         for (name, v, lo, hi) in numbers.into_iter().chain(tints) {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 return Err(format!("lanes.{name} must be {lo}..={hi}"));
             }
+        }
+        if self.dry_from <= self.soaked_until || self.water_full <= self.water_from {
+            return Err(
+                "lanes.dry_from must be over soaked_until and water_full over water_from".into(),
+            );
+        }
+        if self.rut_gone <= self.rut_until {
+            return Err("lanes.rut_gone must be over rut_until".into());
         }
         Ok(())
     }
@@ -288,6 +336,52 @@ pub struct RockGround {
     /// The terrain type (by name).
     pub terrain: String,
     pub ground: GroundLay,
+    pub seams: Seams,
+}
+
+/// Seams of dark, damp earth and moss through rock (WP11.18c2, `terrain.wgsl` `lay_ground`): they run where the slow noise
+/// of the ground (`vary_cell_m`) is in its middle.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seams {
+    /// Half the width of a seam and the softness of its rim, as distance of the noise to its middle (0 to 1).
+    pub half: f32,
+    pub soft: f32,
+    /// About how long a seam runs before it closes, metres.
+    pub piece_m: f32,
+    /// How many of the stones are gone in a seam, how much lighter all stones are drawn so that the mean stays, and factor
+    /// on the colour and roughness of the damp earth.
+    pub gone: f32,
+    pub lift: f32,
+    pub dark: f32,
+    pub roughness: f32,
+    /// Moss beside a seam: colour factor, how much, and how far it reaches.
+    pub moss_tint: [f32; 3],
+    pub moss_amount: f32,
+    pub moss_reach: f32,
+}
+
+impl Seams {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("half", self.half, 0.0, 0.5),
+            ("soft", self.soft, 0.01, 0.5),
+            ("piece_m", self.piece_m, 1.0, 64.0),
+            ("gone", self.gone, 0.0, 1.0),
+            ("dark", self.dark, 0.2, 1.0),
+            ("lift", self.lift, 0.8, 1.3),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("moss_amount", self.moss_amount, 0.0, 1.0),
+            ("moss_reach", self.moss_reach, 0.01, 1.0),
+        ];
+        let tints = self.moss_tint.map(|t| ("moss_tint", t, 0.3, 2.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(tints) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("seams.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Repeat break-up settings for the terrain splat shader (WP11.11j1).
@@ -308,6 +402,64 @@ pub struct SplatRepeat {
     /// Colour factors at the low end (green grass only) and at the high end of the variation: cool and warm.
     pub vary_cool: [f32; 3],
     pub vary_warm: [f32; 3],
+    /// The share of a pixel's ground that is ore, road or rock from which nothing of the variation is left (`(0, 1]`).
+    pub field_end: f32,
+}
+
+/// Puddles on trodden ground (WP11.18c2, `terrain.wgsl` `puddle`): a turned grid of cells, each with one or none.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Puddles {
+    /// Side of a cell in metres and the share of the cells that hold a puddle.
+    pub cell_m: f32,
+    pub share: f32,
+    /// The wear from which there are puddles, and from which they have their full size.
+    pub wear_from: f32,
+    pub wear_full: f32,
+    /// Half the length of the smallest and the largest, metres; the width over the length; how much low ground draws
+    /// the water.
+    pub half_min_m: f32,
+    pub half_max_m: f32,
+    pub width: f32,
+    pub low_pull: f32,
+    /// Colour factor and roughness of the ground under water, how strongly the water shines, and how
+    /// dark the damp rim is beside it (1 = as dark).
+    pub tint: [f32; 3],
+    pub roughness: f32,
+    pub sheen: [f32; 3],
+    pub rim: f32,
+}
+
+impl Puddles {
+    fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("cell_m", self.cell_m, 2.0, 64.0),
+            ("share", self.share, 0.0, 1.0),
+            ("wear_from", self.wear_from, 0.01, 1.0),
+            ("wear_full", self.wear_full, 0.02, 1.0),
+            ("half_min_m", self.half_min_m, 0.1, 8.0),
+            ("half_max_m", self.half_max_m, 0.1, 8.0),
+            ("width", self.width, 0.2, 1.0),
+            ("low_pull", self.low_pull, 0.0, 2.0),
+            ("roughness", self.roughness, 0.04, 1.0),
+            ("rim", self.rim, 0.0, 1.0),
+        ];
+        let tints = self.tint.map(|t| ("tint", t, 0.3, 1.5));
+        let sheen = self.sheen.map(|t| ("sheen", t, 0.0, 10.0));
+        for (name, v, lo, hi) in numbers.into_iter().chain(tints).chain(sheen) {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("puddles.{name} must be {lo}..={hi}"));
+            }
+        }
+        if self.wear_full <= self.wear_from {
+            return Err("puddles.wear_full must be over wear_from".into());
+        }
+        // The rim ends at 1.86 times half the length (`PUDDLE_RIM`), and a puddle keeps inside its cell.
+        if self.half_max_m < self.half_min_m || 3.72 * self.half_max_m > self.cell_m {
+            return Err("puddles.half_max_m must be half_min_m up to cell_m / 3.72".into());
+        }
+        Ok(())
+    }
 }
 
 /// The ragged border between two ground layers of the splat: the weights are pushed about by two noises, most
@@ -350,12 +502,15 @@ pub struct SplatLook {
     pub detail_until_m: f32,
     /// Wear level where grass starts transitioning strongly into mud (`(0, 1)`).
     pub wear_mud_start: f32,
+    /// Wear level where the ground is mud (over `wear_mud_start`, up to 1).
+    pub wear_mud_full: f32,
     /// Repeat break-up parameters for the dominant layer.
     pub repeat: SplatRepeat,
     /// The ragged border between two layers.
     pub fray: SplatFray,
     /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
     pub mud_sheen: [f32; 3],
+    pub puddles: Puddles,
 }
 
 /// How many tufts stand on a square metre of each leading ground, as a share of
@@ -557,6 +712,7 @@ impl TerrainLooks {
         if let Some(r) = &file.rock {
             r.ground
                 .validate()
+                .and_then(|()| r.seams.validate())
                 .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
         }
         if let Some(s) = &file.splat {
@@ -965,6 +1121,11 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
     if !(s.wear_mud_start.is_finite() && s.wear_mud_start > 0.0 && s.wear_mud_start < 1.0) {
         return Err(LookError("splat.wear_mud_start must be in (0, 1)".into()));
     }
+    if !(s.wear_mud_full > s.wear_mud_start && s.wear_mud_full <= 1.0) {
+        return Err(LookError(
+            "splat.wear_mud_full must be over wear_mud_start, up to 1".into(),
+        ));
+    }
     let r = s.repeat;
     if !(r.far_scale.is_finite() && r.far_scale > 0.0 && r.far_scale <= 1.0) {
         return Err(LookError("splat.repeat.far_scale must be in (0, 1]".into()));
@@ -994,6 +1155,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
             "splat.repeat.vary_fine_share must be 0.0..=1.0".into(),
         ));
     }
+    if !(r.field_end > 0.0 && r.field_end <= 1.0) {
+        return Err(LookError("splat.repeat.field_end must be in (0, 1]".into()));
+    }
     for (key, tint) in [("vary_cool", r.vary_cool), ("vary_warm", r.vary_warm)] {
         if !tint.iter().all(|c| in_range(*c, 0.5, 1.5)) {
             return Err(LookError(format!("splat.repeat.{key} must be 0.5..=1.5")));
@@ -1010,6 +1174,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
     if !s.mud_sheen.iter().all(|c| in_range(*c, 0.0, 1.0)) {
         return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
     }
+    s.puddles
+        .validate()
+        .map_err(|e| LookError(format!("splat.{e}")))?;
     if !in_range(f.amount, 0.0, 4.0) {
         return Err(LookError("splat.fray.amount must be 0.0..=4.0".into()));
     }

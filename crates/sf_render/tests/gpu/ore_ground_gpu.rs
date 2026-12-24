@@ -217,7 +217,7 @@ fn the_ore_tile_does_not_repeat_in_the_field() {
     assert!(broken < 0.35, "the tile shows as a grid: {broken}");
 }
 
-/// Ore is orange: its red is 1.5 times its green and more. The crumbs of trodden soil beside it stop at 1.3.
+/// Ore is orange: its red is over 1.4 times its green. The crumbs of trodden soil beside it stop at 1.3.
 fn is_ore(p: [u8; 4]) -> bool {
     i32::from(p[0]) > i32::from(p[2]) + 60 && i32::from(p[0]) * 10 > i32::from(p[1]) * 14
 }
