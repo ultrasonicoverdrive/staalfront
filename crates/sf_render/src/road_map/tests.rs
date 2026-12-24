@@ -4,7 +4,18 @@ use super::*;
 
 const ROAD: u8 = 1;
 const BRIDGE: u8 = 5;
-const LANE: f32 = 6.0;
+
+/// The shipped lanes, 6 m each, with bands that neither wander nor are worn away: where a road runs is tested without them.
+fn plain() -> Lanes {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let lanes = looks.road().unwrap().lanes;
+    assert_eq!(lanes.lane_m, 6.0);
+    Lanes {
+        wobble_m: 0.0,
+        broken: 0.0,
+        ..lanes
+    }
+}
 
 fn layer(side: u32, id: impl Fn(u32, u32) -> u8) -> TerrainLayer {
     let ids = (0..side * side).map(|i| id(i % side, i / side)).collect();
@@ -24,9 +35,12 @@ fn read(m: &RoadMap, x: u32, z: u32) -> (f32, f32, [f32; 2]) {
 
 #[test]
 fn a_map_without_a_road_has_no_map_of_it() {
-    assert_eq!(build(&layer(8, |_, _| 0), ROAD, &[BRIDGE], LANE), None);
+    assert_eq!(build(&layer(8, |_, _| 0), ROAD, &[BRIDGE], &plain()), None);
     // A bridge alone is no road.
-    assert_eq!(build(&layer(8, |_, _| BRIDGE), ROAD, &[BRIDGE], LANE), None);
+    assert_eq!(
+        build(&layer(8, |_, _| BRIDGE), ROAD, &[BRIDGE], &plain()),
+        None
+    );
 }
 
 /// On a straight road two cells wide the middle is the middle of its cells, the distance grows straight away from it, along
@@ -38,7 +52,7 @@ fn a_straight_road_runs_along_its_cells() {
             let a = if along_x { z } else { x };
             u8::from((7..9).contains(&a))
         });
-        let m = build(&l, ROAD, &[], LANE).unwrap();
+        let m = build(&l, ROAD, &[], &plain()).unwrap();
         assert_eq!((m.width, m.height), (64, 64));
         // The road lies from 28 to 36 m; its middle is at 32.
         for t in [16, 25, 32, 47] {
@@ -72,7 +86,7 @@ fn a_wide_road_has_more_lanes() {
         &layer(16, |_, z| u8::from((6..9).contains(&z))),
         ROAD,
         &[],
-        LANE,
+        &plain(),
     )
     .unwrap();
     // 24 to 36 m: the middles at 27 and 33, the farthest place between them at 30.
@@ -96,7 +110,7 @@ fn a_wide_road_has_more_lanes() {
 #[test]
 fn a_staircase_becomes_a_slanting_road() {
     let l = layer(24, |x, z| u8::from((0..3).contains(&(x as i32 - z as i32))));
-    let m = build(&l, ROAD, &[], LANE).unwrap();
+    let m = build(&l, ROAD, &[], &plain()).unwrap();
     let cells = Cells {
         layer: &l,
         line: &[ROAD],
@@ -141,10 +155,124 @@ fn the_line_runs_on_over_a_bridge() {
         (4..12, 7..9) => BRIDGE,
         _ => 0,
     });
-    let across = |joins: &[u8]| read(&build(&l, ROAD, joins, LANE).unwrap(), 14, 34).2[1].abs();
+    let across = |joins: &[u8]| read(&build(&l, ROAD, joins, &plain()).unwrap(), 14, 34).2[1].abs();
     let (with, without) = (across(&[BRIDGE]), across(&[]));
     assert!(
         with >= 0.98 && without <= 0.5,
         "{with:.2}, without the bridge {without:.2}"
     );
+}
+
+/// Every texel of a crossing: how long the way across is, by its distance from the middle of the map in metres.
+fn ways(m: &RoadMap, layer: &TerrainLayer) -> Vec<([f32; 2], f32, f32)> {
+    let mid = m.width as f32 / 2.0;
+    (0..m.width * m.height)
+        .map(|i| (i % m.width, i / m.width))
+        .filter(|&(x, z)| layer.get(x / 4, z / 4) == Some(ROAD))
+        .map(|(x, z)| {
+            let (_, lane, way) = read(m, x, z);
+            let p = [x as f32 + 0.5 - mid, z as f32 + 0.5 - mid];
+            (p, lane, way[0].hypot(way[1]))
+        })
+        .collect()
+}
+
+/// Where roads cross, where one ends on another and in a square yard nothing says which way wheels run: there are no bands
+/// and no strip, so no lines end in the middle of the road and no box of them stands on it. Down the arms they are back.
+#[test]
+fn crossings_junctions_and_yards_have_no_bands() {
+    let bar = |z: u32| (11..13).contains(&z);
+    let cross = layer(24, |x, z| u8::from(bar(x) || bar(z)));
+    let tee = layer(24, |x, z| u8::from(bar(z) || bar(x) && z > 12));
+    let yard = layer(24, |x, z| {
+        u8::from((9..15).contains(&x) && (9..15).contains(&z))
+    });
+    for (name, l, arms) in [
+        ("cross", &cross, true),
+        ("tee", &tee, true),
+        ("yard", &yard, false),
+    ] {
+        let all = ways(&build(l, ROAD, &[], &plain()).unwrap(), l);
+        for &(p, lane, left) in &all {
+            // The square the roads share, and the yard without its rim.
+            let reach = if arms { 3.5 } else { 9.0 };
+            if p[0].abs() < reach && p[1].abs() < reach {
+                assert!(left <= 0.1, "{name} {p:?}: a way of {left:.2}");
+                assert!(lane >= LANE_M - 0.1, "{name} {p:?}: a strip at {lane:.2}");
+            }
+            if arms && (p[0].abs() > 20.0 || p[1].abs() > 20.0) {
+                assert!(
+                    left >= 0.9,
+                    "{name} {p:?}: no bands down the arm ({left:.2})"
+                );
+            }
+        }
+        if !arms {
+            continue;
+        }
+        // From one texel to the next along the road the bands never stop short.
+        let m = build(l, ROAD, &[], &plain()).unwrap();
+        let left = |x: u32, z: u32| {
+            let way = read(&m, x, z).2;
+            way[0].hypot(way[1])
+        };
+        let step = (17..m.width - 17)
+            .map(|x| (left(x, 46) - left(x + 1, 46)).abs())
+            .fold(0.0f32, f32::max);
+        assert!(step <= 0.45, "{name}: the bands stop short ({step:.2})");
+    }
+}
+
+/// A bend is no junction: it keeps its bands.
+#[test]
+fn a_bend_keeps_its_bands() {
+    let l = layer(24, |x, z| {
+        u8::from((11..13).contains(&z) && x < 13 || (11..13).contains(&x) && z > 10)
+    });
+    let all = ways(&build(&l, ROAD, &[], &plain()).unwrap(), &l);
+    let kept = all.iter().filter(|(_, _, left)| *left >= 0.9).count();
+    assert!(kept * 100 >= all.len() * 95, "{kept} of {}", all.len());
+}
+
+/// The bands of the shipped look wander and are worn away in places, but never so far that they look like a crossing.
+#[test]
+fn the_bands_wander_and_wear() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let l = layer(64, |_, z| u8::from((31..33).contains(&z)));
+    let m = build(&l, ROAD, &[], &looks.road().unwrap().lanes).unwrap();
+    let row: Vec<(f32, f32)> = (0..m.width)
+        .map(|x| {
+            let (_, lane, way) = read(&m, x, 129);
+            (lane, way[0].hypot(way[1]))
+        })
+        .collect();
+    let range = |f: fn(&(f32, f32)) -> f32| {
+        let v = row.iter().map(f);
+        (
+            v.clone().fold(f32::MAX, f32::min),
+            v.fold(f32::MIN, f32::max),
+        )
+    };
+    let (near, far) = range(|r| r.0);
+    assert!(
+        far - near >= 0.4,
+        "the bands are straight: {near:.2} to {far:.2}"
+    );
+    let (worn, whole) = range(|r| r.1);
+    assert!(worn <= 0.6 && whole >= 0.95, "{worn:.2} to {whole:.2}");
+    assert!(worn >= LANE_WORN - 0.02, "{worn:.2}");
+}
+
+/// The shader reads the channels with the same numbers.
+#[test]
+fn the_shader_reads_the_channels_as_they_are_written() {
+    let wgsl = include_str!("../../../../assets/shaders/terrain.wgsl");
+    for (name, v) in [
+        ("EDGE_M", EDGE_M),
+        ("LANE_M", LANE_M),
+        ("LANE_WORN", LANE_WORN),
+    ] {
+        let line = format!("const {name}: f32 = {v:?};");
+        assert!(wgsl.contains(&line), "{line}");
+    }
 }

@@ -60,6 +60,10 @@ fn map_of(id: impl Fn(u32, u32) -> u8) -> Map {
 /// The ground of `map` from straight above round its middle. Under the grounds lies green grass alone, without fields,
 /// so that what is not green is the road or the rock.
 fn picture(map: &Map, set: Option<SplatSet>) -> Rgba8 {
+    picture_with(map, set, None)
+}
+
+fn picture_with(map: &Map, set: Option<SplatSet>, looks: Option<TerrainLooks>) -> Rgba8 {
     let mut r = if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
         Renderer::headless(W, H, &GpuOptions::test_hardware())
     } else {
@@ -74,6 +78,7 @@ fn picture(map: &Map, set: Option<SplatSet>) -> Rgba8 {
     let mut look = TerrainLooks::embedded().splat().unwrap().clone();
     look.repeat.vary_amount = 0.0;
     r.set_scene(&[]);
+    r.set_terrain_looks(looks);
     r.set_terrain_splat_look(Some(look));
     r.set_terrain_splat_weights(Some(WeightMask::from_raw(
         SIDE,
@@ -131,8 +136,8 @@ fn straight(along_x: bool) -> Map {
     })
 }
 
-/// The wheel bands run along a straight road, whichever way it lies: the mean light of a line along the road differs from
-/// one line to the next much more than that of a line across it.
+/// The wheel bands are dark ruts that run along a straight road, whichever way it lies: the mean light of a line along the road differs from
+/// one line to the next more than that of a line across it.
 #[test]
 fn the_wheel_bands_follow_the_road() {
     for along_x in [true, false] {
@@ -165,22 +170,37 @@ fn the_wheel_bands_follow_the_road() {
         let (a, c) = (spread(&along), spread(&across));
         println!("along x {along_x}: spread of the lines along the road {a:.2}, across it {c:.2}");
         assert!(a >= 4.0, "along x {along_x}: no bands ({a:.2})");
-        assert!(a >= 1.5 * c, "along x {along_x}: {a:.2} against {c:.2}");
-        // Two bands: lighter at 1.05 m to both sides of the middle than in the damp middle.
-        let near = |m: f32| {
-            let i = ((m + 3.0) / 0.5) as usize;
-            along[i.min(along.len() - 1)]
-        };
-        let (left, right, middle) = (near(-1.25), near(1.05), near(0.0));
-        println!("  bands {left:.1} and {right:.1}, the middle {middle:.1}");
-        assert!(left > middle + 5.0 && right > middle + 5.0);
+        // Water and stones lie across it in places, so the lines across are not even; the ruts still outdo them.
+        assert!(a > c, "along x {along_x}: {a:.2} against {c:.2}");
+        // Two dark ruts, about 1.05 m to both sides of the middle: darker than the strip between them and than the road
+        // beside them. Lines of 0.5 m from -3 m on; the ruts wander, so each is the darkest line of its metre.
+        let least =
+            |lines: std::ops::Range<usize>| along[lines].iter().copied().fold(255.0, f32::min);
+        let most = |lines: std::ops::Range<usize>| along[lines].iter().copied().fold(0.0, f32::max);
+        let (left, right) = (least(2..5), least(7..10));
+        let (between, beside) = (most(5..7), most(0..2).min(most(10..12)));
+        println!(
+            "  ruts {left:.1} and {right:.1}, between them {between:.1}, beside them {beside:.1}"
+        );
+        // One of the two is the deeper, and in places a rut is worn away: together they are darker than the strip.
+        assert!((left + right) / 2.0 < between - 3.0);
+        assert!(left < beside - 5.0 && right < beside - 5.0);
     }
 }
 
-/// How far the ground reaches over a straight border at the middle of the picture, metres, for every row.
-fn border(kind: u8) -> Vec<f32> {
+/// How far the ground reaches over a straight border at the middle of the picture, metres, for every row; `plain` without
+/// the noise of the edge.
+fn border(kind: u8, plain: bool) -> Vec<f32> {
     let map = map_of(|x, _| if x < CELLS / 2 { kind } else { GRASS });
-    let img = shipped(&map);
+    let looks = plain.then(|| {
+        let mut ron = include_str!("../../../../assets/config/terrain_look.ron").to_owned();
+        for noise in ["edge_noise: 1.6", "edge_noise: 2.6"] {
+            assert_eq!(ron.matches(noise).count(), 1);
+            ron = ron.replace(noise, "edge_noise: 0.0");
+        }
+        TerrainLooks::from_ron(&ron).unwrap()
+    });
+    let img = picture_with(&map, Some(SPLAT.clone()), looks);
     let green = |p: [u8; 4]| i32::from(p[1]) > i32::from(p[0]) + 4;
     (0..H)
         .map(|y| {
@@ -197,7 +217,7 @@ fn border(kind: u8) -> Vec<f32> {
 #[test]
 fn the_borders_are_frayed_and_do_not_repeat() {
     for (name, kind, least) in [("road", ROAD, 0.08), ("rock", ROCK, 0.15)] {
-        let edge = border(kind);
+        let edge = border(kind, false);
         let mut stretches: Vec<f32> = edge.chunks_exact(20).map(spread).collect();
         stretches.sort_by(f32::total_cmp);
         let half = stretches[stretches.len() / 2];
@@ -212,6 +232,10 @@ fn the_borders_are_frayed_and_do_not_repeat() {
             "{name}: moves {:.2} m over the calmest 2 m, {half:.2} over half of them; one tile further alike {period:.2}; farthest {far:.2} m",
             stretches[0]
         );
+        // The noise of the edge does it: without, only the stones of the tile cut the line.
+        let (moves, without) = (spread(&edge), spread(&border(kind, true)));
+        println!("  over all of it {moves:.2} m, without the noise of the edge {without:.2} m");
+        assert!(moves >= 1.3 * without, "{name}: {moves:.2}, {without:.2}");
         assert!(half >= least, "{name}: a line ({half:.2} m)");
         assert!(stretches[0] > 0.02, "{name}: a straight stretch");
         assert!(period < 0.5, "{name}: the edge repeats ({period:.2})");

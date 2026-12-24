@@ -346,7 +346,8 @@ impl SplatSet {
     }
 
     /// What the middle of a road shows close by: [`SplatSet::ground_texels`] with one lane laid over the width of the
-    /// tile, its wheel bands and damp middle at their full strength (`wear_lanes` of `terrain.wgsl` without noises).
+    /// tile, its wheel bands and damp middle at their full strength (`wear_lanes` of `terrain.wgsl` without noises, on a
+    /// dry stretch clear of the mud of its sides).
     pub fn road_texels(&self, road: &crate::terrain_look::RoadGround) -> Option<Vec<[f32; 3]>> {
         let mut px = self.ground_texels(1, &road.ground, 1.15)?;
         let l = &road.lanes;
@@ -362,9 +363,18 @@ impl SplatSet {
             let half = l.damp_m / 2.0;
             let damp = 1.0 - smooth((lane - 0.3 * half) / (0.7 * half));
             for (k, v) in c.iter_mut().enumerate() {
-                *v *= (1.0 + (l.worn_tint[k] - 1.0) * band) * (1.0 + (l.damp_tint[k] - 1.0) * damp);
+                *v *= l.lift
+                    * (1.0 + (l.worn_tint[k] - 1.0) * band)
+                    * (1.0 + (l.damp_tint[k] - 1.0) * damp);
             }
         }
+        Some(px)
+    }
+
+    /// What rock shows close by away from its seams: [`SplatSet::ground_texels`], as much lighter as the seams make up for.
+    pub fn rock_texels(&self, rock: &crate::terrain_look::RockGround) -> Option<Vec<[f32; 3]>> {
+        let mut px = self.ground_texels(2, &rock.ground, 1.15)?;
+        px.iter_mut().flatten().for_each(|v| *v *= rock.seams.lift);
         Some(px)
     }
 

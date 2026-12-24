@@ -47,6 +47,80 @@ pub struct Apron {
     pub opacity: f32,
 }
 
+/// What use does to the ground (WP11.18c2): how worn it gets, 0 to 1, round structures, between them and under traffic.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wear {
+    pub enabled: bool,
+    /// No use wears the ground further than this, but for the places of `mud`.
+    pub cap: f32,
+    pub skirt: Skirt,
+    pub path: Path,
+    pub traffic: Traffic,
+    pub mud: WornMud,
+    /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
+    pub upload_kib: u32,
+}
+
+/// Trodden ground round a structure.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skirt {
+    /// Wear at the wall; it falls to nothing at `reach_m`, plus up to `noise_m` by a noise, plus up to `exit_m` on the
+    /// side that faces a road within `road_m` or, without one, the nearest structure of the same owner.
+    pub wear: f32,
+    pub reach_m: f32,
+    pub noise_m: f32,
+    pub exit_m: f32,
+    pub road_m: f32,
+}
+
+/// Paths between the structures of one owner and from a refinery to its ore.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Path {
+    pub wear: f32,
+    pub width_m: f32,
+    /// How far a path bends off the straight line.
+    pub bend_m: f32,
+    /// No path is longer than this from middle to middle.
+    pub max_m: f32,
+}
+
+/// The wear of units on the move: a soft disc of `radius_m` for every `step_m`, by movement class.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Traffic {
+    pub step_m: f32,
+    pub radius_m: f32,
+    pub tracked: f32,
+    pub wheeled: f32,
+    pub foot: f32,
+    /// A unit that goes further between two looks has jumped, and starts anew.
+    pub max_gap_m: f32,
+}
+
+/// Where use is heaviest and the ground turns to mud, in patches.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WornMud {
+    /// The most wear there, at least `wear.cap`.
+    pub cap: f32,
+    /// Mud lies only where a noise with this spacing is over `from`, and is whole `soft` over it.
+    pub patch_m: f32,
+    pub from: f32,
+    pub soft: f32,
+    /// Every so many metres there is a dry spot with this radius.
+    pub dry_every_m: f32,
+    pub dry_m: f32,
+    /// How far from a wall, how far round the dock of a refinery, and how wide on the way of its harvesters to the ore.
+    pub wall_m: f32,
+    pub dock_m: f32,
+    pub route_m: f32,
+    /// The wear of one disc under a harvester, in place of that of its class.
+    pub harvester: f32,
+}
+
 /// A scorch mark where something is destroyed.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +196,7 @@ pub struct DecalLook {
     pub crater: Crater,
     pub marks: Marks,
     pub tracks: Tracks,
+    pub wear: Wear,
 }
 
 /// The most segments or marks a ring may hold: a bound on the buffer, not a tuning value.
@@ -150,6 +225,39 @@ impl DecalLook {
         count("apron.min_cells", look.apron.min_cells, 1, 64)?;
         range("apron.margin_m", look.apron.margin_m, 0.0, 6.0)?;
         range("apron.opacity", look.apron.opacity, 0.0, 1.0)?;
+        let w = look.wear;
+        range("wear.cap", w.cap, 0.0, 1.0)?;
+        count("wear.upload_kib", w.upload_kib, 2, 256)?;
+        range("wear.skirt.wear", w.skirt.wear, 0.0, 1.0)?;
+        range("wear.skirt.reach_m", w.skirt.reach_m, 0.5, 16.0)?;
+        range("wear.skirt.noise_m", w.skirt.noise_m, 0.0, 16.0)?;
+        range("wear.skirt.exit_m", w.skirt.exit_m, 0.0, 16.0)?;
+        range("wear.skirt.road_m", w.skirt.road_m, 0.0, 128.0)?;
+        range("wear.path.wear", w.path.wear, 0.0, 1.0)?;
+        range("wear.path.width_m", w.path.width_m, 0.5, 16.0)?;
+        range("wear.path.bend_m", w.path.bend_m, 0.0, 8.0)?;
+        range("wear.path.max_m", w.path.max_m, 0.0, 256.0)?;
+        range("wear.traffic.step_m", w.traffic.step_m, 0.25, 8.0)?;
+        range("wear.traffic.radius_m", w.traffic.radius_m, 0.5, 8.0)?;
+        range("wear.traffic.tracked", w.traffic.tracked, 0.0, 1.0)?;
+        range("wear.traffic.wheeled", w.traffic.wheeled, 0.0, 1.0)?;
+        range("wear.traffic.foot", w.traffic.foot, 0.0, 1.0)?;
+        range(
+            "wear.traffic.max_gap_m",
+            w.traffic.max_gap_m,
+            w.traffic.step_m,
+            64.0,
+        )?;
+        range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
+        range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
+        range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
+        range("wear.mud.soft", w.mud.soft, 0.01, 1.0)?;
+        range("wear.mud.dry_every_m", w.mud.dry_every_m, 1.0, 16.0)?;
+        range("wear.mud.dry_m", w.mud.dry_m, 0.0, 8.0)?;
+        range("wear.mud.wall_m", w.mud.wall_m, 0.0, 8.0)?;
+        range("wear.mud.dock_m", w.mud.dock_m, 0.0, 8.0)?;
+        range("wear.mud.route_m", w.mud.route_m, 0.0, 8.0)?;
+        range("wear.mud.harvester", w.mud.harvester, 0.0, 1.0)?;
         let s = look.scorch;
         range("scorch.min_body_m", s.min_body_m, 0.0, 20.0)?;
         range("scorch.size_factor", s.size_factor, 0.25, 4.0)?;
@@ -217,7 +325,48 @@ mod tests {
             Apron {
                 min_cells: 6,
                 margin_m: 1.2,
-                opacity: 0.90
+                opacity: 0.50
+            }
+        );
+        assert_eq!(
+            look.wear,
+            Wear {
+                enabled: true,
+                cap: 0.42,
+                skirt: Skirt {
+                    wear: 0.42,
+                    reach_m: 3.0,
+                    noise_m: 2.0,
+                    exit_m: 6.0,
+                    road_m: 24.0
+                },
+                path: Path {
+                    wear: 0.30,
+                    width_m: 2.5,
+                    bend_m: 1.5,
+                    max_m: 48.0
+                },
+                traffic: Traffic {
+                    step_m: 1.2,
+                    radius_m: 1.2,
+                    tracked: 0.055,
+                    wheeled: 0.03,
+                    foot: 0.005,
+                    max_gap_m: 6.0
+                },
+                mud: WornMud {
+                    cap: 0.54,
+                    patch_m: 1.9,
+                    from: 0.40,
+                    soft: 0.15,
+                    dry_every_m: 3.4,
+                    dry_m: 1.3,
+                    wall_m: 1.7,
+                    dock_m: 3.4,
+                    route_m: 2.2,
+                    harvester: 0.09
+                },
+                upload_kib: 16
             }
         );
         assert_eq!(
@@ -288,6 +437,50 @@ mod tests {
         assert!(err(bad("max_m: 7.0", "max_m: 1.0")).contains("scorch.max_m"));
         assert!(err(bad("fade_s: 40.0", "fade_s: 400.0")).contains("crater.fade_s"));
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
+        for (from, to, key) in [
+            ("cap: 0.42", "cap: 1.1", "wear.cap"),
+            ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
+            ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
+            ("from: 0.40", "from: 1.1", "wear.mud.from"),
+            ("soft: 0.15", "soft: 0.0", "wear.mud.soft"),
+            (
+                "dry_every_m: 3.4",
+                "dry_every_m: 0.5",
+                "wear.mud.dry_every_m",
+            ),
+            (" dry_m: 1.3", " dry_m: 9.0", "wear.mud.dry_m"),
+            ("wall_m: 1.7", "wall_m: 9.0", "wear.mud.wall_m"),
+            ("dock_m: 3.4", "dock_m: 9.0", "wear.mud.dock_m"),
+            ("route_m: 2.2", "route_m: 9.0", "wear.mud.route_m"),
+            ("harvester: 0.09", "harvester: 1.1", "wear.mud.harvester"),
+            ("upload_kib: 16", "upload_kib: 1", "wear.upload_kib"),
+            ("skirt: (wear: 0.42", "skirt: (wear: 1.1", "wear.skirt.wear"),
+            ("reach_m: 3.0", "reach_m: 0.0", "wear.skirt.reach_m"),
+            ("noise_m: 2.0", "noise_m: -1.0", "wear.skirt.noise_m"),
+            ("exit_m: 6.0", "exit_m: 17.0", "wear.skirt.exit_m"),
+            ("road_m: 24.0", "road_m: -1.0", "wear.skirt.road_m"),
+            ("path: (wear: 0.30", "path: (wear: 1.1", "wear.path.wear"),
+            ("width_m: 2.5", "width_m: 0.0", "wear.path.width_m"),
+            ("bend_m: 1.5", "bend_m: 9.0", "wear.path.bend_m"),
+            ("max_m: 48.0", "max_m: 999.0", "wear.path.max_m"),
+            (
+                "traffic: (step_m: 1.2",
+                "traffic: (step_m: 0.0",
+                "wear.traffic.step_m",
+            ),
+            ("radius_m: 1.2", "radius_m: 0.0", "wear.traffic.radius_m"),
+            ("tracked: 0.055", "tracked: 1.1", "wear.traffic.tracked"),
+            ("wheeled: 0.03", "wheeled: 1.1", "wear.traffic.wheeled"),
+            ("foot: 0.005", "foot: 1.1", "wear.traffic.foot"),
+            (
+                "foot: 0.005, max_gap_m: 6.0",
+                "foot: 0.005, max_gap_m: 0.5",
+                "wear.traffic.max_gap_m",
+            ),
+        ] {
+            let e = err(bad(from, to));
+            assert!(e.contains(key), "{to}: {e}");
+        }
         assert!(err(bad("lift: 0.03", "lift: 2.0")).contains("lift"));
         assert!(err(bad("lift_per_m: 0.02", "lift_per_m: 0.5")).contains("lift_per_m"));
         assert!(bad("enabled:", "enable:").is_err());

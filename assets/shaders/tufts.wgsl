@@ -86,9 +86,9 @@ struct TerrainParams {
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
     // The grounds that lie over the grass family (ore WP11.11j4a, road and rock WP11.18c3): 0 = each is drawn as any
-    // other type. How far the wheel bands of a road wander, metres.
+    // other type. How much lighter the dry road is drawn, so that its wet and muddy places leave its mean as it was.
     ground_on: u32,
-    lane_wobble: f32,
+    lane_lift: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -109,10 +109,11 @@ struct TerrainParams {
     splat_detail_until_m: f32,
     splat_far_scale: f32,
     splat_far_amount: f32,
-    splat_vary_freq: f32,
+    // The share of a pixel's ground that is ore, road or rock from which nothing of the fields is left.
+    splat_field_end: f32,
     splat_vary_amount: f32,
-    // How much of the wheel bands is worn away here and there, and how strong the streaks along them are.
-    lane_broken: f32,
+    // How much mud lies along the sides of a road, and how strong the streaks along its lanes are.
+    lane_mud_amount: f32,
     lane_streak: f32,
     splat_far_mean: array<vec4<f32>, 5>,
     // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
@@ -125,14 +126,15 @@ struct TerrainParams {
     //   f0    specular colour of its stones, and the number of texels a metre
     //   far   calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
     //         pixel) where that starts and 1 / the footprints it takes
-    //   laid  lattice points per metre of the noise that picks the offset of the tile, the slow light and dark (lattice
-    //         points per metre, amount), and its layer of the texture arrays
+    //   laid  lattice points per metre of the noise that picks the offset of the tile, the least roughness, the amount of
+    //         the slow light and dark, and its layer of the texture arrays
     grounds: array<vec4<f32>, 18>,
-    // The fields of the splat: colour factor of the cool end (w: lattice points per metre of the finer noise) and
-    // of the warm end (w: its share).
+    // The fields of the splat: colour factor of the cool end (w: the wear at which ground is mud) and of the warm end (w:
+    // the share of a puddle's shine that the water of a road has).
     splat_cool: vec4<f32>,
     splat_warm: vec4<f32>,
-    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves.
+    // The ragged border of its layers: lattice points per metre, coarse and fine, and how far it moves. w: how
+    // much of the water on a road its stones keep off.
     splat_fray: vec4<f32>,
     // What mud leaves of the light it reflects: wet earth, not slate under a blue sky.
     splat_mud_sheen: vec4<f32>,
@@ -141,6 +143,24 @@ struct TerrainParams {
     lane_band: vec4<f32>,
     lane_worn: vec4<f32>,
     lane_damp: vec4<f32>,
+    // Puddles on trodden ground: a grid of places (1 / its cell in metres, the share that holds one), and the wear from
+    // which they come and are whole; half their length (least, most), their width over it, the pull of low ground; the
+    // colour factor and roughness of the water; what it leaves of the light it reflects, and how dark its damp rim is.
+    wet_where: vec4<f32>,
+    wet_shape: vec4<f32>,
+    wet_look: vec4<f32>,
+    wet_sheen: vec4<f32>,
+    // A soaked stretch of road: colour factor and roughness; the slow noise under which it is soaked (all, none) and how
+    // low the ground lies where water stands (first, all). Mud dragged in from its sides: colour factor and 1 / metres.
+    lane_wet: vec4<f32>,
+    lane_soak: vec4<f32>,
+    lane_mud: vec4<f32>,
+    lane_rut: vec4<f32>,
+    // The seams of rock: half their width and its softness (in slow noise), how many stones are gone there, how much
+    // lighter the rest is; the moss along them (colour factor, amount); the roughness of a seam and how far moss reaches.
+    seam: vec4<f32>,
+    seam_moss: vec4<f32>,
+    seam_wet: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).

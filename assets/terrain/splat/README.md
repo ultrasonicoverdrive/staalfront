@@ -18,7 +18,7 @@ check mix shares).
 | `mud` | (60, 50, 37) | 10 | 0.35-0.6 | puddles of 0.4-0.6 m (flat, dark, glossy, crisp shore) between clods of 8-20 cm |
 | `stone_pebbles` | (116, 112, 102) | 21 | 0.6-0.8 | pebbles of 2.5-10 cm in three tints with contact shadows, a few stones of 12-20 cm |
 | `ore` (WP11.11j4a) | (130, 75, 33) | 32 | 0.33-0.91 | chunks of orange faceted stone up to 1.2 m across in heaps, 57 % of the tile, open dark earth between |
-| `road` (WP11.18c3) | (163, 132, 90) | 13 | 0.38-0.91 | packed earth with small stones pressed in, calm |
+| `road` (WP11.18c3) | (166, 134, 90) | 13 | 0.38-0.91 | packed earth with small stones pressed in, calm |
 | `rock` (WP11.18c3) | (144, 134, 117) | 17 | 0.33-0.91 | a few slabs of 1.4-2.1 m across among stones and rubble, earth in the gaps |
 
 `ore`, `road` and `rock` are not layers of the grass family: each has its own entry in the manifest and lies on `earth_cracked` in the

@@ -2,9 +2,13 @@
 //! cells it is stored in. Made once per map from its terrain layer; presentation only.
 //!
 //! The line of a road is the middle of its cells seen through a soft window, so a staircase of cells becomes a slanting
-//! road and a corner becomes a bend. A road as wide as several lanes gets several.
+//! road and a corner becomes a bend. A road as wide as several lanes gets several. Where a road has no one direction (a
+//! crossing, a junction, a square yard) it has no bands and no damp strip: nothing there says which way they would run.
 
 use sf_data::terrain::TerrainLayer;
+
+use crate::terrain_look::Lanes;
+use crate::wear::value_noise;
 
 #[cfg(test)]
 mod tests;
@@ -23,12 +27,23 @@ const OUT_M: f32 = 1.3;
 const IN_M: f32 = 1.0;
 /// The texels round a cell that are worked out, metres: the shader blends over half a cell.
 const RIM_M: i32 = 3;
-/// What the channels hold: the edge from -2 to 2 m, the distance to the middle of the lane from 0 to 4 m.
+/// How much longer than wide the road round a place is (0 = as wide as long, 1 = a line). Under the first number it has no
+/// direction. Under the second, where a bend and a junction are alike, it has none if it is this far across: that looks
+/// down the arm of a junction, or over a yard.
+const NO_WAY: f32 = 0.2;
+const ONE_WAY: f32 = 0.6;
+const ACROSS_M: f32 = 15.0;
+/// How far round such a place the bands fade out, metres.
+const CROSSING_M: i32 = 3;
+/// What the channels hold: the edge from -2 to 2 m, the distance to the middle of the lane from 0 to 4 m, and the length
+/// of the way it grows where the bands are worn away. The same names in `terrain.wgsl` (a test compares).
 pub const EDGE_M: f32 = 2.0;
 pub const LANE_M: f32 = 4.0;
+pub const LANE_WORN: f32 = 0.3;
 
 /// One RGBA8 texel per metre: R how far inside the edge, G how far from the middle of the lane, B and A the direction
-/// (x, z) in which that distance grows.
+/// (x, z) in which that distance grows. The length of that direction says how much of the wheel bands is left, from 1 down
+/// to [`LANE_WORN`]; it is 0 where the road has no one direction, and the distance is then [`LANE_M`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadMap {
     pub width: u32,
@@ -110,8 +125,9 @@ impl Cells<'_> {
 }
 
 /// Draw the map of the roads: `road` is the type drawn as a road, `joins` the types its line runs on over (a bridge),
-/// `lane_m` about how wide one lane is. `None` when the map has no road.
-pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Option<RoadMap> {
+/// `lanes` about how wide one lane is, how far its bands wander and how much of them is gone in places. `None` when the
+/// map has no road.
+pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lanes: &Lanes) -> Option<RoadMap> {
     if !layer.ids().contains(&road) {
         return None;
     }
@@ -123,6 +139,8 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Optio
     // Every texel in reach of a road: the way across, how far it lies from the middle, and how wide the road is.
     let mut across = vec![None::<([f32; 2], f32)>; texels];
     let mut wide = vec![0.0f32; texels];
+    // Where the road has no one direction.
+    let mut open = vec![false; texels];
     let near_road = |x: i32, y: i32| {
         let c = |v: i32| v.div_euclid(CELL as i32);
         (c(y - RIM_M)..=c(y + RIM_M)).any(|cy| {
@@ -141,6 +159,7 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Optio
             };
             // The long axis of the spread is the way the road runs; across it stands `n`.
             let turn = 0.5 * (2.0 * s[1]).atan2(s[0] - s[2]);
+            let long = (s[0] - s[2]).hypot(2.0 * s[1]) / (s[0] + s[2]).max(1e-3);
             let n = [-turn.sin(), turn.cos()];
             let mut mid = p;
             for _ in 0..STEPS {
@@ -167,15 +186,16 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Optio
             let i = (y * width + x) as usize;
             across[i] = Some((n, off));
             wide[i] = (run(1.0) + run(-1.0) - 0.5).max(CELL);
+            open[i] = long < NO_WAY || long < ONE_WAY && wide[i] > ACROSS_M;
         }
     }
-    // The width jumps where a staircase steps: smooth it along the road.
+    // The width jumps where a staircase steps: smooth it along the road, without the places that have no width.
     for _ in 0..2 {
         let from = wide.clone();
         for y in 0..height as i32 {
             for x in 0..width as i32 {
                 let i = (y * width as i32 + x) as usize;
-                if across[i].is_none() {
+                if across[i].is_none() || open[i] {
                     continue;
                 }
                 let (mut sum, mut n) = (0.0, 0.0);
@@ -185,8 +205,9 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Optio
                         if px < 0 || py < 0 || px >= width as i32 || py >= height as i32 {
                             continue;
                         }
-                        let v = from[(py * width as i32 + px) as usize];
-                        if v > 0.0 {
+                        let k = (py * width as i32 + px) as usize;
+                        let v = from[k];
+                        if v > 0.0 && !open[k] {
                             sum += v;
                             n += 1.0;
                         }
@@ -205,18 +226,41 @@ pub fn build(layer: &TerrainLayer, road: u8, joins: &[u8], lane_m: f32) -> Optio
         ];
         let half = wide[i] / 2.0;
         let cell = cells.inside(p);
-        let edge = (half - off.abs()).clamp(cell - IN_M, cell + OUT_M);
         // Lanes side by side fill the width.
-        let lanes = (wide[i] / lane_m).round().max(1.0);
-        let pitch = wide[i] / lanes;
+        let count = (wide[i] / lanes.lane_m).round().max(1.0);
+        let pitch = wide[i] / count;
         let from_mid = (off + half).rem_euclid(pitch) - pitch / 2.0;
         let way = if from_mid < 0.0 { -1.0 } else { 1.0 };
+        // The bands wander a little and are worn away here and there.
+        let wander = value_noise(p[0] * 0.31 + 3.0, p[1] * 0.31 + 47.0) - 0.5;
+        let gone = (value_noise(p[0] * 0.23 + 71.0, p[1] * 0.23 + 9.0) - 0.45) / 0.4;
+        let gone = gone.clamp(0.0, 1.0);
+        let left = 1.0 - lanes.broken * gone * gone * (3.0 - 2.0 * gone);
+        // How much of them there is at all, by the distance to the nearest place without a direction.
+        let (x, y) = (i as i32 % width as i32, i as i32 / width as i32);
+        let near_open = (-CROSSING_M..=CROSSING_M)
+            .flat_map(|oy| (-CROSSING_M..=CROSSING_M).map(move |ox| (ox, oy)))
+            .filter(|&(ox, oy)| {
+                let (px, py) = (x + ox, y + oy);
+                (0..width as i32).contains(&px)
+                    && (0..height as i32).contains(&py)
+                    && open[(py * width as i32 + px) as usize]
+            })
+            .map(|(ox, oy)| (ox as f32).hypot(oy as f32))
+            .fold(f32::MAX, f32::min);
+        let there = ((near_open - 1.0) / CROSSING_M as f32).clamp(0.0, 1.0);
+        // Without a direction there is no line to keep to: the edge is that of the cells.
+        let line = (half - off.abs()).clamp(cell - IN_M, cell + OUT_M);
+        let edge = cell + (line - cell) * there;
+        let lane = (from_mid.abs() + lanes.wobble_m * wander).max(0.0);
+        let lane = LANE_M + (lane.min(LANE_M) - LANE_M) * there;
+        let length = way * there * (LANE_WORN + (1.0 - LANE_WORN) * left);
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         rgba[i * 4..i * 4 + 4].copy_from_slice(&[
             byte(edge / (2.0 * EDGE_M) + 0.5),
-            byte(from_mid.abs() / LANE_M),
-            byte(n[0] * way * 0.5 + 0.5),
-            byte(n[1] * way * 0.5 + 0.5),
+            byte(lane / LANE_M),
+            byte(n[0] * length * 0.5 + 0.5),
+            byte(n[1] * length * 0.5 + 0.5),
         ]);
     }
     Some(RoadMap {

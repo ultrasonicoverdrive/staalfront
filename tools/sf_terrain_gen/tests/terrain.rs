@@ -223,7 +223,6 @@ fn pins() -> Vec<(String, usize, u64)> {
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels. WP11.11j4a: the four `ore` rows are new and
 /// the manifest has the ore entry; no other row moved. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
-/// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte. WP11.18c3: `earth_cracked` is trodden soil now and road and rock
 /// are new, so those rows and the manifest; the grass, the mud, the pebbles and the ore are what they were, byte for byte.
 const PINS: [(&str, usize, u64); 33] = [
     ("grass_green_albedo.png", 747680, 0x1789889abc89a6cc),
