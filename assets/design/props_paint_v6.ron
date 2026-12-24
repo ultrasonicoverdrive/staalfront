@@ -125,7 +125,7 @@
                 (stem: "neutral_prop_broadleaf_damaged", shade: (890, 740), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
                 (stem: "neutral_prop_broadleaf*", shade: (920, 760), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
                 (stem: "neutral_prop_sapling_damaged", shade: (740, 740), low: 300, under: 150, dry: 1150, bend: (-1500, 2300)),
-                (stem: "neutral_prop_sapling_heavily_damaged", shade: (800, 800), low: 300, under: 150, dry: 850, bend: (-1500, 2300)),
+                (stem: "neutral_prop_sapling_heavily_damaged", shade: (816, 816), low: 300, under: 150, dry: 850, bend: (-1500, 2300)),
                 (stem: "neutral_prop_sapling*", shade: (960, 960), low: 300, under: 150, dry: 750, bend: (-1500, 2300)),
                 (stem: "neutral_prop_hedge*", shade: (1080, 850), low: 720, under: 1000, dry: 750, bend: (0, 0)),
                 (stem: "neutral_prop_pine*", shade: (1000, 1000), low: 720, under: 1000, dry: 750, bend: (0, 0)),
