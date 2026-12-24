@@ -102,7 +102,7 @@ under the limit of `sf_sim`), so the gun goes with the fallen crew; `deploys` of
   `terrain_readability` does not know what hides what and counts them as body (12.34 instead of 12.85 on cracked earth).
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
   the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
-  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 2 at level 0, 8 at level 1
+  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 1.3 (Meridian) and 1.8 (Veyran) at level 0, 8 at level 1
   (measured 6.5, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
   52.6 degrees of the game, a single view from 45 degrees has up to 18, a third of it the butt) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level

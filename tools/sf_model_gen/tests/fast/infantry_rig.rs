@@ -83,8 +83,11 @@ fn squad() -> Vec<Man> {
     men().into_iter().zip(LOADED.iter()).map(own).collect()
 }
 
-/// The limits of the fall and the shot that a man needs wider than the riflemen, because of what he holds. A man who is not
-/// named has those of WP11.13c. Each is a little over what he measures (the tests print it).
+/// The limits of the fall and the shot. The start values are those of WP11.13c; a man who needs a wider one is named, and
+/// it is a little over what he measures (the tests print it). `fire_turn`, `lowest` and `right` are wider because of what
+/// he holds. `open` is wider for all eight, the riflemen too, because WP11.13b-1 changed the shape of the men: the
+/// riflemen went from 0.32 (Meridian) and 0.40 (Veyran) per mille to 1.16 and 1.73. Accepted: the worst single view shows
+/// 43 square centimetres, under two pixels at the start zoom, for a moment in the fall.
 struct Room {
     /// The most a bone turns from one frame of `fire` to the next, degrees.
     fire_turn: f64,
