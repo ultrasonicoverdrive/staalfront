@@ -127,6 +127,9 @@ impl Run {
     }
 }
 
+/// The guard on the dearest deck: 670 measured. The guard of 600 is that of a deck at rest.
+const MOST: usize = 700;
+
 #[test]
 fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
     let small = run(0);
@@ -143,9 +146,24 @@ fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
     // The deck with its frame, the credits as lamp figures, four tabs and three buttons with their text and
     // ten items with a picture, a name in full, a price and a bar: 516 quads (WP11.17m-2; 500 was the limit
     // while the names were short).
-    println!("{qa} quads");
+    // The dearest deck there can be (WP11.17m-4): every item in the queue, being built, unpaid and slow or waiting
+    // with its words, one chosen.
+    let mut full = a.clone();
+    for (i, item) in full.items.iter_mut().enumerate() {
+        (item.count, item.affordable, item.progress) = (9, false, Some(420));
+        if i % 2 == 0 {
+            item.waiting = Some(sidebar::Waiting::Credits);
+            full.waiting_words[i] = Some(small.look.words.waiting_credits.clone());
+        } else {
+            item.low_power = true;
+        }
+    }
+    full.chosen = Some(full.items[1].kind);
+    let most = small.frame(&mut Ui::new(UiConfig::default()), &full);
+    println!("{qa} quads, at most {most}");
     assert!(qa < 600, "{qa} quads");
     assert!(qa > 100, "{qa} quads: the text is in it");
+    assert!(most < MOST, "{most} quads");
 }
 
 #[test]

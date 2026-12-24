@@ -116,7 +116,7 @@ fn the_shipped_recipe_is_pinned() {
     assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
 }
 
-/// Every role that lies on the sea is a vessel or can swim, and every vessel does.
+/// Every role that lies on the sea has a picture, and every vessel with a picture lies on it.
 #[test]
 fn the_roles_on_the_sea_are_the_ones_that_float() {
     let defs = UnitDefs::embedded();
@@ -124,9 +124,9 @@ fn the_roles_on_the_sea_are_the_ones_that_float() {
     for (role, _) in &r.scene.afloat {
         assert!(defs.units().iter().any(|d| d.id == *role), "{role}");
     }
-    let vessels = defs.units().iter();
-    for d in vessels.filter(|d| d.category == Category::Vessel) {
-        assert!(r.scene.draft_of(&d.id).is_some(), "{} stands on land", d.id);
+    for w in wanted(&defs) {
+        let vessel = w.category == Category::Vessel;
+        assert!(!vessel || r.scene.draft_of(&w.role).is_some(), "{}", w.role);
     }
 }
 
@@ -324,7 +324,7 @@ fn a_stale_or_missing_picture_is_found() {
     let defs = UnitDefs::embedded();
     let manifest = Manifest::embedded();
     let n = manifest.pictures.len();
-    let recipe = EMBEDDED_RECIPE.replacen("pitch_deg: 32", "pitch_deg: 33", 1);
+    let recipe = EMBEDDED_RECIPE.replacen("pitch_deg: 22", "pitch_deg: 23", 1);
     let p = stale_pictures(&assets(), &defs, &manifest, &recipe, &lights());
     assert_eq!(p.len(), n, "{p:#?}");
     assert!(p.iter().all(|l| l.contains("stale")));

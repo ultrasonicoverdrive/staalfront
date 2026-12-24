@@ -473,15 +473,20 @@ fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) -> Option<Rect> {
 }
 
 /// The price in the upper right corner of the tile, on a dark ground; with struck coins before it when it
-/// is more than the credits, where `most` pixels leave them room.
+/// is more than the credits (left out only where `most` pixels do not even hold them close together).
 fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
     let (m, deck) = (material(), &pen.metrics.deck);
     let px = pen.px(deck.price_px);
     let price = item.cost.to_string();
     let (w, h) = measure(ui, &price, px);
-    let pad = pen.px(5).round();
     let side = (px * 0.85).round();
-    let gap = pen.px(3).round();
+    // Beside a wide count on a small tile the coins stand closer to the figures: they are the sign that does
+    // not need the colour.
+    let roomy = item.affordable || w + side + pen.px(13).round() <= most;
+    let (pad, gap) = match roomy {
+        true => (pen.px(5).round(), pen.px(3).round()),
+        false => (pen.px(2).round(), pen.px(1).round()),
+    };
     let struck = !item.affordable && w + 2.0 * pad + side + gap <= most;
     let wide = (w + 2.0 * pad + if struck { side + gap } else { 0.0 }).round();
     let ground = Rect::new(inner.right() - wide, inner.y, wide, h.round());

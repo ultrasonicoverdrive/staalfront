@@ -2707,7 +2707,7 @@ mod tests {
     /// that their time stands still; without a selection, or in a large window, neither is.
     #[test]
     fn a_message_under_the_panel_keeps_its_time() {
-        let message = ["hold the bridge"; 5].join(" ");
+        let message = ["hold the bridge"; 9].join(" ");
         let cut = |size, scale: f32, selected: bool| {
             let mut hud = hud_with_minimap();
             hud.set_user_scale(scale);

@@ -109,11 +109,17 @@ than ten items has a scroll mark in the right margin (`a_long_tab_draws_its_scro
 
 A tile is its picture, edge to edge. A dark strip along its foot has the name, which has the whole width: every name of both factions stands there whole, in full or in the short form of `sidebar.ron`, at
 1920 x 1080, 1366 x 768 and UI scale 2 (`every_name_stands_whole_in_its_strip`). Upper right the price on a dark ground in brass; when it is more than the credits in rust **with struck coins before it**
-(left out only where the count has taken the room; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
+(`what_cannot_be_paid_always_has_the_struck_coins`: beside a wide count on a small tile they stand closer to the figures; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
 
-* **advances**: the percent lower right on the veiled picture, a whole green bar on top of the strip;
+* **is built**: a veil lies over what is still to be done and opens clockwise from the top as the hand of a clock does, with a soft glow behind its edge and no line (`hud_material.ron`, `tile_sweep`). It takes 48 % of
+  the light, so the picture stays a picture (`a_picture_under_the_veil_is_recognisable`), and lies under every text (`the_veil_covers_what_is_still_to_be_built_and_no_text`). One that waits its turn in the queue is veiled whole;
+* **advances**: the percent lower right over the veil, a whole green bar on top of the strip;
 * **low power**: a wedge pointing down before the percent, an amber bar;
-* **waits** (credits, exit, a structure): two upright strokes and the words where they fit, a bar broken into dashes.
+* **waits**: a sign and the words where they fit, a bar broken into dashes, a rusty glow. The sign says why (`every_state_has_its_own_sign`): struck coins for want of credits, a padlock when a structure it needs is gone, two upright strokes for
+  a blocked exit or a stopped factory;
+* **chosen**: a brass line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`).
+
+The three bars differ in lightness too, the green the lightest and the red the darkest (`the_bars_differ_in_lightness`).
 
 The **tooltip** has the name, cost, time and the waiting reason, centred over its tile and kept between the deck's edges.
 

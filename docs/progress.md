@@ -5973,7 +5973,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   reloads; pictures: `docs/screenshots/wp11.17m-3/`.
 * **Measured** (`origin/main` b21ec7ea against this branch, test profile with optimisation, GTX 1650, laptop also used by another builder). One changed cell of fog with its write into the atlas: 0.82 -> 0.18 ms; texels
   uploaded for it: 66,564 -> at most 2,912. Painting the whole picture (128 x 128 cells): 1.1 -> 11.7 ms at 202 pixels, 13.4 at 269, 18.0 at 404; that happens at the start, and when the map's size, scale or look
-  changes, not in play. It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
+  changes. (Not said here at first: two units far apart had nearly the whole map painted, on one thread, in play too. WP11.17m-4 repaired that.) It is dearer because it is painted at the shown size with lines and shapes; four threads share it (39 ms at 416 pixels without them). Building the HUD: 106 -> 106 us a frame. Graphics card, 1920 x 1080: 0.46
   to 0.67 -> 0.49 to 0.51 ms, no difference that can be told from the noise. Draw calls 1 -> 1. Quads of a full HUD without units on the map: 903 at 1920 x 1080.
 * **Points of the review of #319.** A mission message gives way to the selection panel during an attack in a small window. Values nobody reads any more are gone from `menu_look.ron` and `money_look.ron`. The contrast of the
   selection ring is measured on its own line: over half of its round 3.8 to 6.3 times as light as the ground, where the old test said 7 to 12 because it took the lightest pixel of a square.

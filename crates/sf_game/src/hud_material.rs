@@ -426,10 +426,20 @@ mod tests {
         assert_eq!(m.ink.bone, Color(236, 231, 216, 255));
         assert_eq!(m.ink.brass, Color(255, 223, 150, 255));
         assert_eq!(m.ink.rust, Color(248, 171, 134, 255));
+        let s = m.tile_sweep;
+        assert_eq!(
+            (s.veil, s.hand, s.held, s.hand_px),
+            (
+                Color(10, 11, 8, 122),
+                Color(255, 226, 170, 92),
+                Color(248, 171, 134, 70),
+                14
+            )
+        );
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "fe9070d782f8abe3");
+        assert_eq!(sf_data::pictures::hash_text(all), "6e5d4f1de3e2f4bd");
     }
 
     /// The steel of a block's frame, by literal, and the paint of each side's rim.
@@ -501,6 +511,7 @@ mod tests {
         assert!(broken("shadow_blur_px: 13", "shadow_blur_px: 90").contains("block"));
         assert!(broken("width_px: 8,", "width_px: 3,").contains("block.frame"));
         assert!(broken("primer_from: 1100", "primer_from: 1400").contains("block.frame"));
+        assert!(broken("hand_px: 14", "hand_px: 40").contains("tile_sweep"));
         assert!(broken("seam: 800", "seam: 1000").contains("fittings.map"));
         assert!(broken("frame_compact_pct: 75", "frame_compact_pct: 40").contains("compact"));
     }

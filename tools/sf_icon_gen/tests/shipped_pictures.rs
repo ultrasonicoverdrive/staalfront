@@ -15,13 +15,14 @@ use sf_data::units::{Category, UnitDefs};
 use sf_icon_gen::pictures::{Picture, glyph_at, glyph_pixels, mean_saturation};
 
 /// WCAG-style contrast of the 90th percentile luminance of the middle of the picture against its ground in
-/// the two upper corners, in hundredths. Measured lowest: 223 (harvester_meridian).
-const MIN_CONTRAST: u32 = 210;
-/// Mean saturation of the picture, thousandths. Measured highest: 228 (heavy_tank_meridian).
-const MAX_SATURATION: u32 = 260;
-/// Team-area pixels (mask alpha at least 128), at least this many in each picture. Measured lowest: 340
-/// (radar_meridian).
-const MIN_TEAM_PX: u32 = 300;
+/// the two upper corners, in hundredths. Measured lowest: 262 (repair_truck_meridian).
+const MIN_CONTRAST: u32 = 240;
+/// Mean saturation of the picture, thousandths. Measured highest: 365 (harvester_meridian). The warm sky and
+/// earth of a scene are in it since WP11.17m-4 (260 before, on grey ground); the models are no more colourful.
+const MAX_SATURATION: u32 = 380;
+/// Team-area pixels (mask alpha at least 128), at least this many in each picture. Measured lowest: 275
+/// (power_plant_meridian); the soft edge of the mask takes about a pixel round a small area (300 before).
+const MIN_TEAM_PX: u32 = 250;
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

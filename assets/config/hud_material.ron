@@ -190,7 +190,7 @@
     // The chip behind the count and the loop sign.
     chip: (
         radius_px: 2,
-        paint: ((0, (14, 15, 11, 228)), (0, (14, 15, 11, 228)), (0, (14, 15, 11, 228)), (1000, (14, 15, 11, 228))),
+        paint: ((0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (0, (14, 15, 11, 240)), (1000, (14, 15, 11, 240))),
     ),
 
     // A button of the rail and the dots toggle: raised; pressed in with a brass foot while its mode is on.
@@ -274,7 +274,8 @@
         under_px: 1, under: (255, 240, 205, 41),
     ),
     bar_good: (
-        paint: ((0, (207, 227, 162, 255)), (350, (151, 186, 105, 255)), (750, (116, 149, 79, 255)), (1000, (93, 122, 61, 255))),
+        // The lightest of the three, the red one the darkest: the order reads without colour.
+        paint: ((0, (228, 244, 190, 255)), (350, (180, 214, 130, 255)), (750, (138, 174, 96, 255)), (1000, (108, 140, 72, 255))),
         gap_px: 2, gap: (10, 11, 9, 255),
     ),
     bar_mid: (

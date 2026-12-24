@@ -1,4 +1,4 @@
-# The build pictures (WP11.17h, staged in WP11.17m-1)
+# The build pictures (WP11.17h, staged in WP11.17m-1, scenes since WP11.17m-4)
 
 The sidebar's build tiles show a small picture of each role: the role's own model, the `.glb` the game draws
 for that faction, rendered by the project's own engine and code. No outside art, no photo, no concept image
@@ -34,9 +34,9 @@ The commit is the one made with the software adapter, like the goldens.
 3. **Light**: the colours of the recipe's preset of `light_look.ron` (`light`: sun, sky, ground, team
    muting), times `exposure_pct` (the wells are dark), with the picture's own sun (`sun_direction_pct`, from
    the camera's side so both faces it sees are lit).
-4. **Draw** four times on a headless renderer (`Renderer::render_to_image`) at `supersample` times the
+4. **Draw** six times on a headless renderer (`Renderer::render_to_image`) at `supersample` times the
    largest size: neutral team colour on a black and on a white background, and a white and a black team
-   colour on black. A pixel that is the same on black and white is the model's (the model does not depend
+   colour on black, and the neutral and the white one again in the light from behind alone. A pixel that is the same on black and white is the model's (the model does not depend
    on the background, the background changes every pixel it shows through), so the background comes out
    **transparent** without any alpha in the pipeline. Where the white-team and black-team drawings differ
    by more than `mask_threshold` is the team area.
@@ -48,11 +48,16 @@ The commit is the one made with the software adapter, like the goldens.
    (`resample`): each output pixel weighs every source pixel it covers by the overlap, exact fractional
    edges, colour premultiplied by alpha (round 1 took 4 x 4 point samples, about 16 of the 200 source pixels
    under a tile pixel, and aliased fine patterns; `a_fine_pattern_filters_to_its_mean`).
-6. **Stage** (`stage`, WP11.17m-1): the cut-out is laid on its own ground, so a finished picture has no see-through pixel. The
-   ground (`ground`) is haze above, earth below, with two layers of soft spots and a pool of light round the model; the model
-   throws its own outline as a soft shadow (`thrown`); then the light of the picture (`grade`): brighter in the upper left, a slightly
-   warm gain, and local contrast added. The mask gets the same light. A whole model stands `raise_pct` over the middle, because the foot
-   of a tile (name, price) lies over the lower part.
+6. **The scene** (`stage`, WP11.17m-4; the painted ground of WP11.17m-1 before it): the cut-out is laid in a small painted scene, integer arithmetic only, all of it from `scene` in the recipe.
+   Sky from `top` to `low` with two layers of cloud and a low sun at the left, a line of far hills, a nearer line with trees, mist at their feet, then the ground in perspective with grain, two ruts of a
+   track and a pool of light round the model; darker corners. Each side has its own colours (`meridian` warm dusk over dry earth, `veyran` colder over grey earth), each card its own hills and clouds (seed: the
+   file's name). The model throws its outline on the ground away from the sun (`thrown`: `flat_pct`, `lean_pct`), dark where it touches it. Then the light of the picture (`grade`, `gain_pct` a side) and
+   local contrast.
+   **A vessel** (`afloat`: the role and how many pixels of it are under water) lies in the sea instead: one waterline stretched under the hull, straight from wheel to wheel for the two that swim, foam where the hull
+   touches it, its dark mirror image under it, no shadow beside it (`a_hull_lies_on_one_waterline`, `a_vessel_lies_in_the_water`).
+   **The light from behind** (`back_light`) is two more drawings of the model, added so that its edge stands off from the scene. **The team mask** has a soft edge of a pixel (`soft_mask`), because a stripe one pixel wide
+   broke into dots when the graphics card made the picture smaller; it never leaves the model (`the_team_mask_is_soft_and_stays_on_the_model`). It gets the same light as the picture. A whole model stands `raise_pct` over the middle,
+   because the foot of a tile lies over the lower part.
 7. **Badge** (infantry): the role's strategic icon (`icon` of `unit_defs.ron`, `assets/icons/<icon>.png`,
    the project's own generated icons) filtered down by the same area filter to `glyph_pct` of the
    picture's height, in the two colours of `badge` (light sign on a dark disc), at the left, `glyph_up_pct` over the lower edge so that it stands over the
@@ -104,14 +109,13 @@ the new one while showing the old shape.
 
 ## What is measured on the committed files (`sf_icon_gen --test shipped_pictures`)
 
-On the masters (recipe version 3): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.1 : 1 against
-its own ground in the upper corners (lowest 2.23, `harvester_meridian`); mean saturation at most 0.26 (highest 0.228, `heavy_tank_meridian`); a team area of at
-least 300 pixels (lowest 340, `radar_meridian`); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles
-share one. How the model fills its picture and where it stands is measured where it is drawn, on the box before the ground
-is laid (`gpu_pictures`: a tank and an infantry figure).
+On the masters (recipe version 4): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.62,
+`repair_truck_meridian`); mean saturation at most 0.38 (highest 0.365, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now); a team area of at least 250 pixels at
+half cover or more (lowest 275, `power_plant_meridian`; 300 before the soft edge); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles share one. How the model fills its picture and where it
+stands is measured where it is drawn, on the box before the scene is laid (`gpu_pictures`: a tank and an infantry figure).
 
 ## Size and VRAM
 
-47 PNG files, 2,785,808 bytes (2.66 MiB) in the repository (141 files and 2,435,797 bytes before WP11.17m-1). The game loads all of them once, at the start of the
+47 PNG files, 3,347,485 bytes (3.19 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the
 HUD: a texture array of 47 layers of 240 x 176 RGBA with 8 mips, 47 x 240 x 176 x 4 x 4/3 = 10.1 MiB of VRAM. The pictures take no room in the UI atlas any more
 (`sidebar_pictures::tests::the_pictures_take_no_room_in_the_atlas`), and nothing is filtered or uploaded after the start.

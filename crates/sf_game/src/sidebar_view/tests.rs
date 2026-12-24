@@ -483,8 +483,8 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
     }
     // Items without progress have no bar.
     assert_eq!(out.ui.boxes_of(&m.tile_bar_bed).len(), 3);
-    // The colour does not stand alone: a wedge of four steps for the slow one, two strokes for the one
-    // that waits, nothing at full speed; and the bar of the one that waits is broken into dashes.
+    // The colour does not stand alone: a wedge of four steps for the slow one, struck coins for the one
+    // that waits for credits, nothing at full speed; and the bar of the one that waits is broken into dashes.
     let signs_in = |n: usize, ink: Color| {
         let s = l.slot(n);
         let mut all = quads_in(&out.ui, arr(ink));
@@ -505,7 +505,7 @@ fn the_progress_bar_is_as_long_as_the_progress_and_changes_with_the_state() {
         signs_in(1, amber)
     );
     assert!(
-        is_sign(2, StateSign::Waits, rust),
+        !is_sign(2, StateSign::Waits, rust) && struck_coins(&out.ui, l.slot(2)) == 1,
         "{:?}",
         signs_in(2, rust)
     );
@@ -948,8 +948,12 @@ fn the_figures_read_on_the_lightest_picture() {
     );
     let price = under(&m.tile_price, lightest(true, false));
     let count = under(&m.chip, lightest(false, false));
-    // The state stands on a tile that is being built, which lies under a shade.
-    let state = under(&m.chip, under(&m.tile_busy, lightest(true, true)));
+    // The state stands on a tile that is being built.
+    // (With no more than the light of the edge over it, where it is done.)
+    let hand = m.tile_sweep.hand;
+    let glow = f32::from(hand.3) / 255.0;
+    let lit = lightest(true, true);
+    let state = under(&m.chip, lit + (luminance_srgb(hand) - lit) * glow);
     let ink = m.ink;
     let got = [
         ("name", ink.bone, strip),
@@ -1011,6 +1015,203 @@ fn the_signs_differ_in_shape() {
         [8.0, 6.0, 4.0, 2.0]
     );
     assert!(slow.windows(2).all(|p| p[0].bottom() == p[1].y));
+    // A padlock: a body with a bow over it that is open in the middle.
+    let lock = StateSign::Locked.parts(Rect::new(10.0, 20.0, 12.0, 12.0));
+    let covers = |x: f32, y: f32| lock.iter().any(|r| r.contains(x, y));
+    assert!(covers(16.5, 28.5) && covers(16.5, 21.0) && covers(14.0, 23.5) && covers(18.0, 23.5));
+    assert!(!covers(16.5, 23.5) && !covers(11.5, 21.0), "{lock:?}");
+    // The one without credits has a sign of the atlas, the struck coins.
+    assert!(StateSign::Broke.parts(at).is_empty());
+}
+
+/// How many struck coins are drawn in `at`.
+fn struck_coins(ui: &Ui, at: Rect) -> usize {
+    let quads = ui.draw_list().vertices.chunks_exact(4);
+    // A sign is one square quad of the atlas; no other thing in rust on a tile is one, for the digits are higher
+    // than wide and the other signs are filled with the one white texel.
+    let square = |q: &&[sf_ui::draw::Vertex]| {
+        let (w, h) = (q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1]);
+        q[0].mode[0] == 0 && w == h && w >= 6.0 && q[0].uv != q[2].uv
+    };
+    quads
+        .filter(square)
+        .filter(|q| at.contains(q[0].pos[0], q[0].pos[1]) && q[0].color == arr(material().ink.rust))
+        .count()
+}
+
+/// Each reason to stand still has its own sign, and a queued one that has not begun has none.
+#[test]
+fn every_state_has_its_own_sign() {
+    let f = fixture();
+    let mut item = f.model(&f.situation(Some(1000)), Tab::Structures).items[0].clone();
+    let mut of = |waiting: Option<Waiting>, low_power: bool| {
+        (item.waiting, item.low_power) = (waiting, low_power);
+        StateSign::of(&item)
+    };
+    assert_eq!(of(None, false), None);
+    assert_eq!(of(None, true), Some(StateSign::Slow));
+    assert_eq!(of(Some(Waiting::Credits), true), Some(StateSign::Broke));
+    let needs = Waiting::Needs(f.kind("radar"));
+    assert_eq!(of(Some(needs), false), Some(StateSign::Locked));
+    assert_eq!(of(Some(Waiting::Exit), false), Some(StateSign::Waits));
+    assert_eq!(of(Some(Waiting::Stopped), false), Some(StateSign::Waits));
+}
+
+/// What a sweep quad says: its place, how far it has turned, its veil and its glow.
+fn sweeps(ui: &Ui) -> Vec<(usize, Rect, f32, [u8; 4], u32)> {
+    let list = ui.draw_list();
+    let quads = list.vertices.chunks_exact(4).enumerate();
+    quads
+        .filter(|(_, q)| q[0].mode[0] == 5)
+        .map(|(i, q)| {
+            let m = q[0].mode;
+            let b = &list.boxes[usize::from(m[1]) | usize::from(m[2]) << 8];
+            (i, b.rect(), b.shape[0], q[0].color, b.c_edge[0])
+        })
+        .collect()
+}
+
+/// WP11.17m-4: the veil lies over the whole picture of a tile that is being built, as far turned as it is along,
+/// whole over one that waits its turn, and not on the others; it lies over the picture and under every text of
+/// its tile, so the percent is never veiled. One that stands still has the other glow.
+#[test]
+fn the_veil_covers_what_is_still_to_be_built_and_no_text() {
+    let f = fixture();
+    let m = material();
+    let mut model = f.model(&f.situation(Some(100_000)), Tab::Structures);
+    model.items[0].progress = Some(400);
+    model.items[1].progress = Some(750);
+    model.items[1].waiting = Some(Waiting::Exit);
+    model.waiting_words[1] = Some("exit blocked".into());
+    model.items[2].count = 2;
+    let (ui, l) = texts_of(&f, &model, SIZE, 1.0);
+    let got = sweeps(&ui);
+    assert_eq!(got.len(), 3);
+    let light = |c: Color| u32::from_le_bytes(c.to_array());
+    for ((n, turned, glow), (quad, at, done, veil, hand)) in [
+        (0, 0.4, m.tile_sweep.hand),
+        (1, 0.75, m.tile_sweep.held),
+        (2, 0.0, m.tile_sweep.hand),
+    ]
+    .into_iter()
+    .zip(got)
+    {
+        assert_eq!(at, l.slot(n).inset(1.0), "tile {n}");
+        assert_eq!((done, veil), (turned, arr(m.tile_sweep.veil)), "tile {n}");
+        if turned > 0.0 {
+            assert_eq!(hand, light(glow), "tile {n}");
+        }
+        // Every letter of the tile comes later in the list.
+        let quads = ui.draw_list().vertices.chunks_exact(4).enumerate();
+        let mut letters = quads.filter(|(_, q)| {
+            let ink = [m.ink.figure, m.ink.rust, m.ink.brass, m.ink.bone].map(arr);
+            q[0].mode[0] == 0 && ink.contains(&q[0].color) && at.contains(q[0].pos[0], q[0].pos[1])
+        });
+        assert!(letters.all(|(i, _)| i > quad), "tile {n}");
+    }
+    let percent = ui.texts().find(|(t, _)| *t == "40%").expect("the percent");
+    assert!(l.slot(0).contains(percent.1.x, percent.1.y));
+}
+
+/// The veil takes 48 % of the light, and under it every picture is still a picture: its light and its dark
+/// parts are at least 1.5 : 1 apart (as the shader lays it: in sRGB levels).
+#[test]
+fn a_picture_under_the_veil_is_recognisable() {
+    use sf_ui::theme::{contrast_x100, luminance_srgb};
+    let veil = material().tile_sweep.veil;
+    assert_eq!(veil.3, 122, "48 % of 255");
+    let mut ui = Ui::new(UiConfig::default());
+    let set = crate::sidebar_pictures::PictureSet::load(&assets(), &mut ui).unwrap();
+    let a = f32::from(veil.3) / 255.0;
+    let under = |v: u8, by: u8| (f32::from(v) * (1.0 - a) + f32::from(by) * a).round() as u8;
+    let mut lowest = u32::MAX;
+    for layer in 0..set.len() {
+        let texels = ui.pictures().layer(layer).unwrap().chunks_exact(4);
+        let mut light: Vec<f32> = texels
+            .map(|p| {
+                let c =
+                    [(p[0], veil.0), (p[1], veil.1), (p[2], veil.2)].map(|(v, by)| under(v, by));
+                luminance_srgb(Color(c[0], c[1], c[2], 255))
+            })
+            .collect();
+        light.sort_by(f32::total_cmp);
+        let at = |pct: usize| light[light.len() * pct / 100];
+        lowest = lowest.min(contrast_x100(at(95), at(20)));
+    }
+    println!("the flattest picture under the veil: {lowest} hundredths");
+    assert!(lowest >= 150, "{lowest}");
+}
+
+/// The three bars differ in lightness too, in one order: at full speed the lightest, standing still the darkest,
+/// each at least 1.2 : 1 from the next.
+#[test]
+fn the_bars_differ_in_lightness() {
+    use sf_ui::theme::{contrast_x100, luminance_srgb};
+    let m = material();
+    let light = |b: &sf_ui::BoxLook| {
+        let sum: f32 = b.paint.iter().map(|(_, c)| luminance_srgb(*c)).sum();
+        sum / 4.0
+    };
+    let [good, mid, low] = [&m.bar_good, &m.bar_mid, &m.bar_low].map(light);
+    assert!(good > mid && mid > low, "{good} {mid} {low}");
+    let steps = [contrast_x100(good, mid), contrast_x100(mid, low)];
+    assert!(steps.iter().all(|s| *s >= 120), "{steps:?}");
+}
+
+/// The chosen structure says "Place" at the left over its strip, unless it is being built already: then the tile
+/// says how far it is.
+#[test]
+fn the_chosen_structure_says_place() {
+    let f = fixture();
+    let m = material();
+    for (size, scale) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1920, 1080), 2.0)] {
+        let mut model = f.model(&f.situation(Some(1000)), Tab::Structures);
+        model.chosen = Some(model.items[2].kind);
+        let (ui, l) = texts_of(&f, &model, size, scale);
+        let [plate] = ui.boxes_of(&m.tile_place)[..] else {
+            panic!("one plate at {size:?}");
+        };
+        let tile = l.slot(2);
+        assert!(tile.contains(plate.x, plate.y) && plate.right() < tile.right());
+        assert!(plate.bottom() <= bar_rect(&l, tile).y);
+        let word = ui.texts().find(|(t, _)| *t == f.look.words.place);
+        let (_, at) = word.expect("the word");
+        assert!(at.x >= plate.x && at.right() <= plate.right());
+        model.items[2].progress = Some(100);
+        let (ui, _) = texts_of(&f, &model, size, scale);
+        assert!(ui.boxes_of(&m.tile_place).is_empty());
+    }
+}
+
+/// An item that cannot be paid has the struck coins at every pinned size, beside the count and the loop sign
+/// too, for every item of both sides.
+#[test]
+fn what_cannot_be_paid_always_has_the_struck_coins() {
+    let f = fixture();
+    let sit = f.situation(Some(0));
+    for (size, scale) in [((1920, 1080), 1.0), ((1366, 768), 1.0), ((1920, 1080), 2.0)] {
+        for faction in [Faction::Meridian, Faction::Veyran] {
+            let catalog = Catalog::build(&f.defs, faction, &f.look, sf_sim::BuildSpeed::FULL);
+            for tab in Tab::ALL {
+                let mut model = build_model(&catalog, &sit, tab, None, None, &f.look);
+                for item in &mut model.items {
+                    assert!(!item.affordable);
+                    item.count = 2;
+                    // Only a factory repeats.
+                    item.repeating = tab != Tab::Structures;
+                }
+                let (ui, l) = texts_of(&f, &model, size, scale);
+                for (n, item) in model.items.iter().enumerate().take(l.visible_slots()) {
+                    let coins = struck_coins(&ui, l.slot(n));
+                    assert_eq!(
+                        coins, 1,
+                        "{} ({}) at {size:?} x{scale}",
+                        item.name, item.cost
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// The price stands in the upper right corner of its tile, in brass; more than the credits, it is in rust
@@ -1076,6 +1277,8 @@ fn every_name_stands_whole_in_its_strip() {
                     };
                     (item.kind, item.name, item.cost) =
                         (entry.kind, entry.name.clone(), entry.cost);
+                    // Every other one as the chosen structure, whose line stands round the strip.
+                    one.chosen = (seen % 2 == 1).then_some(item.kind);
                     (one.items, one.waiting_words) = (vec![item], vec![None]);
                     let (ui, l) = texts_of(&f, &one, size, scale);
                     let strip = strip_rect(&l, l.slot(0));
