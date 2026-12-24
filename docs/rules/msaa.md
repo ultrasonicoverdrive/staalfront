@@ -43,6 +43,6 @@ the 16.7 ms budget; that is the reason for the default of 4. The grade pass p99 
   without the occlusion, whose composite otherwise does the haze) and, for the order
   itself, by `look_reload::the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain` (reads the start's source text).
 * `SF_GPU_TRACE=1` prints `sf_render lap: <step> <ms> ms, done at <ms since the program began> ms` for every pipeline (WP11.11t) and for the renderer set-up steps (`Renderer::headless`, `build`,
-  `set_msaa`, `set_terrain_with`, `set_ao`, `set_haze`, `set_bloom`, `set_smoke_flipbook`, the decal, tuft and smoke pipelines, the terrain pipeline).
+  `set_msaa`, `set_terrain_with` (`GroundJob::make` and `take_ground`; the parts of `terrain_gpu::build`), `set_model_meshes`, `set_ao`, `set_haze`, `set_bloom`, `set_smoke_flipbook`, the decal, tuft and smoke pipelines, the terrain pipeline), and the game's own steps between the start of the program and the window.
   Nested steps print before the step that contains them; a step that returns early and builds nothing prints no line. The
   `Renderer::headless` lap starts once the process has its device slot, so waiting for the slot is not in it.

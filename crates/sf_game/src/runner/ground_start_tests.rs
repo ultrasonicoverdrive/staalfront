@@ -5,7 +5,8 @@
 use sf_render::GroundState;
 use sf_sim::Tick;
 
-use super::ground_start::{Step, behind_the_menu};
+use super::boot::{Sound, job};
+use super::ground_start::{Step, behind_the_menu, opens_on_menu};
 use super::quick_save_tests::click;
 use super::save_tests::{runner, save_now, scratch, step_to};
 use super::*;
@@ -200,7 +201,69 @@ fn a_new_scene_sends_the_set_up_back_to_the_ground() {
         (Step::Done, Step::Done, false),
     ] {
         r.start.step = at;
+        // Never done: what counts is whether the start keeps it.
+        r.start.ground = Some(job("t", || {
+            loop {
+                std::thread::park();
+            }
+        }));
         assert_eq!(r.start.takes_new_scene(), by_the_steps, "{at:?}");
         assert_eq!(r.start.step, then, "{at:?}");
+        let kept = r.start.ground.is_some();
+        assert_eq!(kept, !by_the_steps, "the ground of the scene before");
     }
+}
+
+/// Whether the window may open first is known from the options alone, before there is a runner: they must agree.
+#[test]
+fn the_options_say_whether_the_game_opens_on_its_menu() {
+    for (line, menu) in [
+        ("", true),
+        ("--menu start --exit-after 5", true),
+        ("--match", false),
+        ("--sandbox", false),
+        ("--bench", false),
+        ("--crowd", false),
+    ] {
+        let r = runner(line);
+        assert_eq!(r.menu.is_open(), menu, "{line}");
+        assert_eq!(opens_on_menu(&r.options), menu, "{line}");
+    }
+}
+
+/// The sound comes when it is there, and nobody waits for it on the menu. A volume the player set meanwhile is the one it
+/// plays with; the numbers of the file are known to the sound page.
+#[test]
+fn the_sound_comes_later_and_takes_what_the_player_chose_meanwhile() {
+    let mut r = waiting("");
+    let saved = r.menu.settings().sound.clone();
+    let mut chosen = r.menu.settings().clone();
+    chosen.sound.music = Some(7);
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    r.start.sound = Some(job("t", move || {
+        gate.recv().unwrap();
+        let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        let mut audio = sf_audio::AudioSystem::silent(&root);
+        let (fx, warning, base) =
+            crate::fx_sound::start_audio_with(&root, None, &saved, &mut audio);
+        Sound {
+            audio,
+            fx,
+            warning,
+            base,
+            saved,
+        }
+    }));
+    r.take_sound(false);
+    assert!(r.audio.is_none() && r.start.sound.is_some());
+    r.menu.set_settings(chosen);
+    go.send(()).unwrap();
+    r.take_sound(true);
+    assert!(r.start.sound.is_none());
+    let now = r.menu.sound_now().mix;
+    let audio = r.audio.as_ref().expect("the sound is there");
+    let shipped = crate::settings::SoundBase::from_config(&AudioConfig::embedded());
+    assert_ne!(now.music, shipped.music);
+    assert_eq!(audio.category_volume(sf_audio::Category::Music), now.music);
+    assert_eq!(audio.master_volume(), now.master);
 }
