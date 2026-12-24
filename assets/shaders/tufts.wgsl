@@ -164,7 +164,8 @@ struct TerrainParams {
     // The deck of a bridge (WP11.18c4): its terrain layer (-1 = drawn as any other type), its layer of the texture arrays, how far
     // earth lies over its ends, the least roughness. The beam along its sides: colour factor and width. The posts on it: how far
     // apart, half their side; how dark the water beside the deck is and how far. The wheel bands: colour and roughness
-    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief.
+    // factor. The damp along its sides: how dark and how far; how much lighter the deck is drawn, its relief. How unequal in tone
+    // the planks are; the shadow of the beam on them: how dark and how wide; how much dirt lies in the wheel bands and at the ends.
     deck_tile: vec4<f32>,
     deck_beam: vec4<f32>,
     deck_post: vec4<f32>,
