@@ -151,5 +151,30 @@
             loose_l: true,
             carry: (rifle: (-40, 60, -40), rifle_aim: (0, 0, 0), rifle_swing: (190, 80, -40), hand_l: (-40, 60, 40), swing_l: (190, 80, 40)),
         ),
+        // The suitcase of a civilian and the toolbox of a technician: heavy, so they hardly swing.
+        "suitcase": (
+            loose_l: true,
+            carry: (rifle: (-20, 60, 34), rifle_aim: (0, 24, 0), bob_mm: 10, rifle_swing: (40, 4, 0), hand_l: (50, 150, 70), swing_l: (170, 60, 40)),
+            lie: (at: (60, 330, 200), aim: (0, -80, -150), roll: -2000),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 100,
+                hip_lean: 40, lean: 130, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 150, chest_roll: 40,
+            )),
+        ),
+        "toolbox": (
+            loose_l: true,
+            carry: (rifle: (-20, 60, 34), rifle_aim: (0, 24, 0), bob_mm: 10, rifle_swing: (40, 4, 0), hand_l: (50, 150, 70), swing_l: (170, 60, 40)),
+            lie: (at: (60, 200, 200), aim: (0, -80, -150), roll: -2000),
+            // His own speed (unit_defs.ron: 0.6 cells a second, 2.4 m/s): `travel_mm` 648 over 450 of 600 ms.
+            walk: Some((
+                ms: 600, stance: 450, travel_mm: 648, front_mm: 290, track_mm: 95, toe_mm: 205,
+                heel_from: 550, heel_up: 640, lift_mm: 140, swing_pitch: 1100, swing_peak: 300,
+                hip_fwd_mm: 20, hip_drop_mm: 80, bob_mm: 32, sway_mm: 22, hip_yaw: 100,
+                hip_lean: 40, lean: 130, head_lean: 30, nod: 24, chest_twist: 0, chest_yaw: 150, chest_roll: 40,
+            )),
+        ),
     },
 )

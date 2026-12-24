@@ -36,6 +36,10 @@
             "pack": (196, 214, 204), "roll": (176, 170, 150),
         }),
         (stem: "veyran_combat_engineer", kit: "veyran", role: "combat_engineer", palette: { "steel": (206, 210, 208) }),
+        (stem: "neutral_civilian", kit: "neutral", role: "civilian"),
+        (stem: "neutral_technician", kit: "neutral", role: "technician", palette: {
+            "cloth": (92, 124, 128), "trousers": (84, 112, 118), "hat": (236, 214, 142), "leather": (96, 72, 56),
+        }),
     ],
     // The colours of a kit; a figure may have its own `palette` beside it, with only what differs.
     palettes: {
@@ -120,6 +124,22 @@
             wears: ["helmet", "pack", "webbing", "straps", "drum", "carbine", "blade"],
             joints: { "butt": (100, 1262, 180), "front": (560, 1216, 106), "tip": (730, 1196, 76) },
             muzzle: Some("tip"), hold: "carbine",
+        ),
+        // A long dark coat, a flat cap, a suitcase.
+        "civilian": (
+            wears: ["coat", "flat_cap", "suitcase"],
+            joints: { "grip": (70, 800, 420), "tip": (270, 800, 420) },
+            hand_l: Some((at: (200, 920, -330), elbow: (-600, 0, -150))),
+            hand_r: Some((at: (70, 812, 417), elbow: (-300, 0, 300))),
+            hold: "suitcase", swap: { "team": "cloth" },
+        ),
+        // A pale hard hat, an overall, a long toolbox.
+        "technician": (
+            wears: ["hard_hat", "bib", "toolbox"],
+            joints: { "grip": (70, 800, 420), "tip": (270, 800, 420) },
+            hand_l: Some((at: (200, 920, -330), elbow: (-600, 0, -150))),
+            hand_r: Some((at: (70, 812, 417), elbow: (-300, 0, 300))),
+            hold: "toolbox", swap: { "team": "cloth" },
         ),
     },
     // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
@@ -525,6 +545,67 @@
         (name: "shaft", node: "torso", group: "blade", bones: ["chest"], sides: (6, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
             (j: "back", d: (32, -330, -240), r: (20, 20), lod: 0, mat: "wood"),
             (j: "back", d: (-60, 276, -240), r: (20, 20), lod: 0, mat: "wood"),
+        ]),
+        // ---- The civilian: a coat whose skirts go with the thighs, a flat cap, a scarf, a suitcase ----
+        (name: "coat_l", node: "leg_l", group: "coat", bones: ["hip_l"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), rings: [
+            (j: "hip_l", d: (-6, 70, 20), r: (146, 150), lod: 1, mat: "cloth"),
+            (j: "hip_l", d: (60, -190, -6), r: (158, 146), lod: 0, mat: "cloth"),
+            (j: "knee_l", d: (-14, 40, 10), r: (166, 138), lod: 1, mat: "cloth"),
+        ]),
+        (name: "coat_r", node: "leg_r", group: "coat", bones: ["hip_r"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (true, false), rings: [
+            (j: "hip_r", d: (-6, 70, -20), r: (146, 150), lod: 1, mat: "cloth"),
+            (j: "hip_r", d: (12, -190, 26), r: (158, 146), lod: 0, mat: "cloth"),
+            (j: "knee_r", d: (-6, 40, -10), r: (166, 138), lod: 1, mat: "cloth"),
+        ]),
+        (name: "muffler", node: "torso", group: "coat", bones: ["chest"], sides: (10, 5, 0), up: (1, 0, 0), smooth: true, caps: (false, true), far_caps: (false, true), rings: [
+            (j: "neck", d: (-14, -44, 0), r: (128, 152), lod: 1, mat: "scarf"),
+            (j: "neck", d: (-4, 20, 0), r: (116, 124), lod: 0, mat: "scarf"),
+            (j: "neck", d: (0, 60, 0), r: (86, 86), lod: 1, mat: "scarf"),
+        ]),
+        (name: "flat_cap", node: "head", group: "flat_cap", bones: ["head"], sides: (14, 7, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "head", d: (-4, 40, 0), r: (134, 114), lod: 2, mat: "hat"),
+            (j: "head", d: (4, 82, 0), r: (172, 144), lod: 1, mat: "hat"),
+            (j: "head", d: (-2, 122, 0), r: (150, 126), lod: 0, mat: "hat"),
+            (j: "head", d: (-10, 146, 0), r: (90, 76), lod: 2, mat: "hat"),
+        ]),
+        (name: "suitcase", node: "arm_r", group: "suitcase", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-250, -206, 10), r: (162, 76), lod: 2, mat: "leather"),
+            (j: "grip", d: (-150, -206, 10), r: (166, 80), lod: 0, mat: "web"),
+            (j: "grip", d: (-110, -206, 10), r: (162, 76), lod: 0, mat: "leather"),
+            (j: "grip", d: (110, -206, 10), r: (166, 80), lod: 0, mat: "web"),
+            (j: "grip", d: (150, -206, 10), r: (162, 76), lod: 0, mat: "leather"),
+            (j: "grip", d: (250, -206, 10), r: (162, 76), lod: 2, mat: "leather"),
+        ]),
+        (name: "suitcase_handle", node: "arm_r", group: "suitcase", bones: ["rifle"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "grip", d: (-88, -46, 0), r: (14, 12), lod: 0, mat: "web"),
+            (j: "grip", d: (-62, 0, 0), r: (14, 12), lod: 0, mat: "web"),
+            (j: "grip", d: (62, 0, 0), r: (14, 12), lod: 0, mat: "web"),
+            (j: "grip", d: (88, -46, 0), r: (14, 12), lod: 0, mat: "web"),
+        ]),
+        // ---- The technician: a hard hat, the bib of the overall and a tool belt, a long toolbox ----
+        (name: "hard_hat", node: "head", group: "hard_hat", bones: ["head"], sides: (16, 7, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "head", d: (2, 36, 0), r: (196, 160), lod: 2, mat: "hat"),
+            (j: "head", d: (0, 54, 0), r: (190, 154), lod: 0, mat: "hat"),
+            (j: "head", d: (-4, 74, 0), r: (150, 138), lod: 1, mat: "hat"),
+            (j: "head", d: (-10, 136, 0), r: (138, 126), lod: 1, mat: "hat"),
+            (j: "head", d: (-14, 178, 0), r: (104, 94), lod: 0, mat: "hat"),
+            (j: "head", d: (-16, 198, 0), r: (52, 46), lod: 2, mat: "hat"),
+        ]),
+        (name: "bib", node: "torso", group: "bib", bones: ["chest"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "chest", d: (128, -60, 0), r: (28, 120), lod: 0, mat: "trousers"),
+            (j: "chest", d: (120, 110, 0), r: (28, 104), lod: 0, mat: "trousers"),
+        ]),
+        (name: "tool_belt", node: "torso", group: "bib", bones: ["pelvis"], sides: (12, 6, 0), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "waist", d: (-10, -96, 0), r: (166, 220), lod: 1, mat: "leather"),
+            (j: "waist", d: (-8, -14, 0), r: (156, 210), lod: 1, mat: "leather"),
+        ]),
+        (name: "toolbox", node: "arm_r", group: "toolbox", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), far_caps: (true, true), rings: [
+            (j: "grip", d: (-290, -140, 10), r: (92, 88), lod: 2, mat: "tin"),
+            (j: "grip", d: (290, -140, 10), r: (92, 88), lod: 2, mat: "tin"),
+        ]),
+        (name: "toolbox_lid", node: "arm_r", group: "toolbox", bones: ["rifle"], sides: (4, 0, 0), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "grip", d: (-280, -40, 10), r: (18, 50), lod: 0, mat: "scarf"),
+            (j: "grip", d: (280, -40, 10), r: (18, 50), lod: 0, mat: "scarf"),
         ]),
     ],
     paint: (
