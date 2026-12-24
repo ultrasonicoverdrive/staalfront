@@ -109,13 +109,13 @@ the new one while showing the old shape.
 
 ## What is measured on the committed files (`sf_icon_gen --test shipped_pictures`)
 
-On the masters (recipe version 5): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.62,
-`repair_truck_meridian`); mean saturation at most 0.38 (highest 0.365, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now, so this limit says little about the model); a team area of at least 250 pixels at
+On the masters (recipe version 5): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.66,
+`repair_truck_meridian`); mean saturation at most 0.38 (highest 0.360, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now, so this limit says little about the model); a team area of at least 250 pixels at
 half cover or more (lowest 275, `power_plant_meridian`; 300 before the soft edge); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles share one. How the model fills its picture and where it
 stands is measured where it is drawn, on the box before the scene is laid (`gpu_pictures`: a tank, an infantry figure and a vessel).
 
 ## Size and VRAM
 
-47 PNG files, 3,347,485 bytes (3.19 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the
+47 PNG files, 3,358,591 bytes (3.20 MiB) in the repository (2,810,892 bytes before WP11.17m-4). The game loads all of them once, at the start of the
 HUD: a texture array of 47 layers of 240 x 176 RGBA with 8 mips, 47 x 240 x 176 x 4 x 4/3 = 10.1 MiB of VRAM. The pictures take no room in the UI atlas any more
 (`sidebar_pictures::tests::the_pictures_take_no_room_in_the_atlas`), and nothing is filtered or uploaded after the start.

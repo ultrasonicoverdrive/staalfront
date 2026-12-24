@@ -15,9 +15,9 @@ use sf_data::units::{Category, UnitDefs};
 use sf_icon_gen::pictures::{Picture, glyph_at, glyph_pixels, mean_saturation};
 
 /// WCAG-style contrast of the 90th percentile luminance of the middle of the picture against its ground in
-/// the two upper corners, in hundredths. Measured lowest: 262 (repair_truck_meridian).
+/// the two upper corners, in hundredths. Measured lowest: 266 (repair_truck_meridian).
 const MIN_CONTRAST: u32 = 240;
-/// Mean saturation of the picture, thousandths. Measured highest: 365 (harvester_meridian). The warm sky and
+/// Mean saturation of the picture, thousandths. Measured highest: 360 (harvester_meridian). The warm sky and
 /// earth of a scene are in it since WP11.17m-4 (260 before, on grey ground), so it is a cap on the whole card and says
 /// little about the model: a finished picture has no outline to measure the model by.
 const MAX_SATURATION: u32 = 380;
