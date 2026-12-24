@@ -8,7 +8,8 @@ use wgpu::util::DeviceExt;
 
 use crate::lod::LodPlanner;
 use crate::terrain::TerrainVertex;
-use crate::terrain_splat::{MipLevel, rgba8_linear_mips};
+use crate::terrain_splat::rgba8_linear_mips;
+use crate::texture::MipLevel;
 use crate::water::{SLOPE_SPAN, TILE_SIDE, WaterFrame, WaterLook, wave_tile};
 use crate::water_map::WaterMap;
 
