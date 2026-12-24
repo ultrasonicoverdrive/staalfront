@@ -219,6 +219,7 @@ pub fn ai_refusal(options: &Options, assets: &std::path::Path) -> Option<String>
 /// the map or the model pack are unusable, the renderer could not start, a
 /// frame failed or a requested file could not be written.
 pub fn run(preset: Preset) -> i32 {
+    sf_render::mark_start();
     let name = match preset {
         Preset::Game => "sf_game",
         Preset::Demo => "sf_demo",

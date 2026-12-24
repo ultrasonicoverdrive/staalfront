@@ -553,6 +553,11 @@ blue and alpha are the ruts of vehicles in the open ground (WP11.18c4): how far 
      Shores and bridges have a pipeline of their own (`override WATERSIDE`, WP11.18c4): with it are drawn only the chunks of 32 m with a bridge cell, or with both water and land, among their
      cells and the ring of one cell round them, last in the draw list (`terrain_gpu::waterside`, `LodPlanner::set_waterside`). The picture is the one of a map drawn with it everywhere
      (`the_chunks_without_a_shore_need_no_code_for_it`, `no_pixel_of_a_shore_or_bridge_is_drawn_without_its_code`). What only water, a shore or a bridge needs goes behind it.
+     **They are made on threads of their own (WP11.11t)**, `sf_render::terrain_pipelines`: the driver takes seconds over each. The renderer keeps them from map to map; a map
+     that finds none there waits for what it needs, unless `Renderer::start_ground_pipelines` was called before, which makes both and lets nobody wait. Then
+     nothing of the ground is drawn, nor what lies on it, until all of it can be (`choose`: the one with shores and bridges draws every map alone, the plain one only a map
+     without either; the pictures are the same, `ground_start_gpu`). A thread that panics, dies or is not done after ten minutes comes out as an error text. DX12 compiles
+     with FXC by name (`Gpu::backend_options`). How long the two take on the reference card: **not measured yet**; `SF_GPU_TRACE=1` prints it.
      **Code that is present costs, not only code that runs**: measured by leaving parts out and by a condition that is never true (which saved nothing). A screen of grass took 2.183 ms before
      the shores and bridges, 2.507 with them in the one shader and 2.212 with the second pipeline. The ruts still cost the fight about 0.2 ms this way.
   Two that cost more than they look: a uniform stretch leaves the blend of the four cells by its own branch (0.15 ms of a screen of grass), and one call for all three grounds is dearer in the fight than three with a fixed number.

@@ -7,6 +7,14 @@
 (
     // The window behind a menu is dimmed with this.
     dim: (0, 0, 0, 170),
+    // While the graphics driver still makes the ground (WP11.11t, docs/rules/menus.md "While the ground is made"): the
+    // colour of the window under the menu (dimmed like everything there), and the screen of a game that waits for it.
+    loading: (
+        fill: (58, 61, 50),
+        title: "Loading",
+        line: "Preparing the ground",
+        failed: "The ground cannot be drawn",
+    ),
     panel: (
         width_px: 760,
         // The narrower panel of the start menu and the pause menu.

@@ -117,6 +117,7 @@ sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
 sf_render	gpu::ground_cost	gpu	-	-
 sf_render	gpu::ground_in_use_gpu	gpu	-	-
+sf_render	gpu::ground_start_gpu	gpu	-	-
 sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-

@@ -396,6 +396,7 @@ impl Hud {
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
         let gpu = &renderer.gpu();
         self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
+        sf_render::trace_start("the UI pipeline is made");
         self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
@@ -929,6 +930,21 @@ impl Hud {
                 renderer.render_to_image_with(|target| gpu.render(target, ui))
             }
             None => renderer.render_to_image_with(|_| {}),
+        }
+    }
+
+    /// The UI on one colour, for a frame without a scene (WP11.11t).
+    pub fn draw_over_fill(
+        &mut self,
+        renderer: &mut Renderer,
+        fill: [u8; 3],
+    ) -> Result<(), RenderError> {
+        match &mut self.gpu {
+            Some(gpu) => {
+                let ui = &mut self.ui;
+                renderer.render_fill_with(fill, |target| gpu.render(target, ui))
+            }
+            None => renderer.render_fill_with(fill, |_| {}),
         }
     }
 

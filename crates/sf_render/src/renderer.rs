@@ -1937,6 +1937,7 @@ impl Renderer {
         let slot = self
             .gpu_timer
             .as_mut()
+            .filter(|_| fill.is_none())
             .and_then(|timer| timer.begin(&mut encoder));
         let extra = self.prepare_overlay(&mut encoder);
         self.draw_or_fill(&mut encoder, &view, fill, slot.is_some());
@@ -3109,6 +3110,8 @@ impl Renderer {
             photo: t.photo_on(),
         };
         let pipelines = &mut self.terrain_pipelines;
+        // An answer nobody has taken is not work under way.
+        let _ = pipelines.poll(t.has_waterside);
         let busy = pipelines.busy();
         pipelines.start(&self.gpu.device, key, busy || t.has_waterside, [None, None]);
         if busy {

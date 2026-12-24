@@ -25,6 +25,9 @@ mod campaign;
 mod campaign_tests;
 #[cfg(test)]
 mod command_tests;
+mod ground_start;
+#[cfg(test)]
+mod ground_start_tests;
 #[cfg(test)]
 mod last_match_tests;
 mod map_choice;
@@ -477,6 +480,8 @@ pub struct Runner {
     sim_config: SimConfig,
     /// The sim thread was made and never started: the start menu stands over a scene nobody played.
     pristine: bool,
+    /// How far the set-up of the renderer is (WP11.11t): no game runs and no scene is drawn before the ground can be.
+    start: ground_start::Start,
     /// The menus work in this scene: the sandbox and the match, not the crowd or a benchmark, where
     /// Esc still ends the program.
     menus: bool,
@@ -1000,6 +1005,7 @@ impl Runner {
             sim_config,
             // A loaded game is not the scene's start: the start menu never reuses it for a new game.
             pristine: !loaded,
+            start: ground_start::Start::done(),
             menus,
             pending_menu,
             pending_save,
@@ -1205,9 +1211,7 @@ impl Runner {
             && same_ai
             && self.options.replay.is_none()
         {
-            self.sim.start();
-            self.pristine = false;
-            return true;
+            return self.play();
         }
         let mut options = self.options.clone();
         if let Some(scene) = scene {
@@ -1248,12 +1252,12 @@ impl Runner {
                 self.replace_scene(fresh, options);
                 self.attach_scene();
                 self.apply_look_settings();
-                self.sim.start();
-                self.pristine = false;
+                // Not a tick of it has run, also if it has to wait for the ground.
+                self.pristine = true;
                 if let Some(replay) = self.replay.as_mut() {
                     replay.from_menu = from_menu;
                 }
-                true
+                self.play()
             }
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
@@ -1383,6 +1387,7 @@ impl Runner {
             store: _,
             sim_config: _,
             pristine: _,
+            start: _,
             menus: _,
             pending_menu: _,
             failed: _,
@@ -1610,6 +1615,9 @@ impl Runner {
         // Decided before the renderer is looked at, so a scene without one (the runner tests) still
         // records what it would hand over.
         self.decide_terrain_photo();
+        if self.start.takes_new_scene() {
+            return;
+        }
         let Some(mut renderer) = self.renderer.take() else {
             return;
         };
@@ -2424,6 +2432,10 @@ impl Runner {
     /// first, so no block of the frame shows them. Then the opening, then the mission's notes (WP10.3a):
     /// a mission that says where to look in the frame the match opens has the last word.
     fn frame_stats(&mut self, now: Instant, scale_factor: f64) -> HudStats {
+        if !self.start.ready() {
+            // The opening and the mission's look need the HUD's blocks, which come with the scene.
+            return HudStats::default();
+        }
         self.selection.forget_the_dead(&self.snap);
         self.apply_opening(scale_factor);
         let now_ms = self.now_ms();
@@ -4244,6 +4256,7 @@ impl Runner {
 impl App for Runner {
     fn on_start(&mut self, ctx: &mut Context) {
         let now = Instant::now();
+        sf_render::trace_start("the window is open");
         self.started = Some(now);
         self.report_at = now + Duration::from_secs(1);
         let s = ctx.size();
@@ -4294,10 +4307,12 @@ impl App for Runner {
         // (`settings::startup`).
         self.reload_shipped_keys(ctx);
         self.apply_look_settings();
+        let behind = ground_start::behind_the_menu(&self.options, self.menu.is_open());
         let gpu_options = GpuOptions {
             present: self.options.present,
             // Screenshots copy the window frame out; nothing else needs it.
             capture: self.options.shots.is_some(),
+            first_fill: Some(MenuLook::embedded().dimmed_fill()),
             ..GpuOptions::window()
         };
         println!(
@@ -4322,103 +4337,24 @@ impl App for Runner {
                 let mut surface = self.reload_looks.surface;
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
-                // The sample count before everything that is built for it (WP0.114c): the terrain, the
-                // occlusion, the haze and the bloom are then made once, not once at one sample and again here.
-                self.msaa = renderer.set_msaa(self.msaa);
-                // The icon pictures, once.
-                renderer.set_icon_atlas(&self.icons);
-                self.apply_terrain_photo(&mut renderer);
-                renderer.set_terrain(&self.map);
-                self.wear.resend();
-                renderer.set_terrain_lod(self.lod);
-                if let Some(why) = &self.decal_note {
-                    println!("decals: {why}; drawing the placeholder atlas");
-                }
-                self.hand_decal_atlas(&mut renderer);
-                if let Some(why) = &self.smoke_note {
-                    println!("smoke: {why}; drawing the placeholder flipbook");
-                }
-                self.hand_smoke_flipbook(&mut renderer);
-                if let Some(layer) = self.cell_layer.take() {
-                    renderer.set_cell_layer(layer);
-                }
-                // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
-                let ao = self.reload_looks.ao;
-                if self.options.ao
-                    && ao.enabled
-                    && let Err(e) = renderer.set_ao(Some(ao))
-                {
-                    eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
-                }
-                renderer.set_ao_debug(self.options.ao_debug);
-                // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
-                let haze = self.reload_looks.haze;
-                if self.options.haze
-                    && haze.enabled
-                    && let Err(e) = renderer.set_haze(Some(haze))
-                {
-                    eprintln!("sf_game: distance haze: {e}; drawing without it");
-                }
-                // The bloom (WP11.11l): `--bloom off` or `enabled: false` in `bloom_look.ron` keeps it out.
-                let bloom = self.reload_looks.bloom;
-                if self.options.bloom
-                    && bloom.enabled
-                    && let Err(e) = renderer.set_bloom(Some(bloom))
-                {
-                    eprintln!("sf_game: bloom: {e}; drawing without it");
-                }
-                renderer.set_scene(&self.scene_markers());
-                renderer.set_grade(*self.grade.params());
-                renderer.set_lighting(self.light.lighting());
-                renderer.set_haze_light(self.light.haze_colours());
-                renderer.set_bloom_light(self.light.bloom_light());
-                renderer.set_sun_shadow(self.sun_shadow());
-                if crate::look_reload::watch_allowed(
-                    self.options.shots.is_some(),
-                    self.options.bench.is_some(),
-                ) {
-                    renderer.watch_shader_file(
-                        ctx.assets().root().join("shaders/scene.wgsl"),
-                        Duration::from_millis(250),
-                    );
-                }
-                if self.options.reserve {
-                    let started = Instant::now();
-                    renderer.reserve_units(&self.instancer);
-                    let a = renderer.alloc_stats();
-                    println!(
-                        "renderer: reserved {} instance buffers, {:.1} MB, in {:.1} ms",
-                        a.instance_buffers,
-                        a.instance_bytes as f64 / 1e6,
-                        started.elapsed().as_secs_f64() * 1e3
-                    );
-                }
-                if let Some(run) = &mut self.bench {
-                    run.gpu_enabled = renderer.enable_gpu_timing();
-                    if !run.gpu_enabled {
-                        run.gpu_note = Some(format!(
-                            "{} has no timestamp queries",
-                            renderer.adapter_summary()
-                        ));
-                    }
-                    println!(
-                        "bench: flight of {}, warm-up {} frames, GPU timing {}",
-                        match run.opts.frames {
-                            Some(n) => format!("{n} frames"),
-                            None => format!("{:.0} s", run.opts.seconds),
-                        },
-                        bench::WARMUP_FRAMES,
-                        if run.gpu_enabled { "on" } else { "n/a" }
-                    );
-                }
+                // The driver starts on the ground at once, on threads of its own (WP11.11t).
+                renderer.start_ground_pipelines(self.msaa);
                 self.camera.set_viewport(s.width, s.height);
-                self.hud.attach(&renderer, &self.map);
                 self.viewport = (s.width, s.height);
-                self.renderer = Some(renderer);
-                self.ore_view.forget();
-                self.fog_applied.forget();
-                self.sync_fog();
-                self.show_ore();
+                self.start.step = ground_start::Step::Samples;
+                if behind {
+                    // The menu first; the rest a step after each frame (`go_on_starting`).
+                    self.hud.attach(&renderer, &self.map);
+                    self.hud.set_hidden(true);
+                    self.renderer = Some(renderer);
+                } else {
+                    self.renderer = Some(renderer);
+                    if let Err(e) = self.start_at_once(ctx.assets().root()) {
+                        eprintln!("sf_game: cannot start the renderer: {e}");
+                        self.failed.store(true, Ordering::Relaxed);
+                        ctx.request_exit();
+                    }
+                }
             }
             Err(e) => {
                 eprintln!("sf_game: cannot start the renderer: {e}");
@@ -4429,8 +4365,7 @@ impl App for Runner {
         // The window and the renderer exist: the sim's clock may run, unless the start menu is
         // open: then it runs when a game is chosen.
         if !self.menu.is_open() {
-            self.sim.start();
-            self.pristine = false;
+            self.play();
         }
     }
 
@@ -4490,7 +4425,7 @@ impl App for Runner {
         stats.commands = self.command_bar(ctx.bindings());
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
-        if self.catalog.is_some() {
+        if self.catalog.is_some() && self.start.ready() {
             let player = self.instancer.style().srgb(commands::LOCAL_PLAYER.0);
             let tint = crate::sidebar_pictures::tint(player, self.light.params());
             self.hud.set_sidebar_pictures(local_faction(), tint);
@@ -4527,7 +4462,8 @@ impl App for Runner {
             self.camera.update(dt, &input);
         }
         self.hitch.lap(Lap::Ui, Instant::now());
-        if self.renderer.is_some() {
+        let ready = self.start.ready();
+        if ready && self.renderer.is_some() {
             let view_proj = self.camera.view_proj();
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_view_proj(view_proj);
@@ -4730,7 +4666,12 @@ impl App for Runner {
                 self.gizmos_were_active = false;
             }
             let drawing = Instant::now();
-            let drawn = self.hud.draw(renderer);
+            let drawn = if ready {
+                self.hud.draw(renderer)
+            } else {
+                self.hud
+                    .draw_over_fill(renderer, MenuLook::embedded().fill())
+            };
             let drew = Instant::now();
             self.render_ms.push(drew.duration_since(drawing));
             let (submit, present) = renderer.last_submit_and_present();
@@ -4749,6 +4690,8 @@ impl App for Runner {
             self.terrain = renderer.terrain_stats();
             self.draw_calls = renderer.draw_stats().total_draw_calls();
         }
+        self.start.tell_frame(menu_open);
+        self.go_on_starting(ctx.assets().root());
         // Decided once, before the handlers: the click that puts the structure
         // away must not also order the selection (handle_build ends build mode).
         let right_click = RightClick::for_frame(self.build.is_active(), self.mode_is_on());
@@ -5048,6 +4991,134 @@ impl App for Runner {
                 .as_ref()
                 .map_or_else(|| "none".to_string(), |h| format!("{} via {}", h.id, h.via)),
         );
+    }
+}
+
+/// The set-up of the renderer in steps (WP11.11t, [`ground_start`]).
+impl Runner {
+    /// Does the step the start is at and goes to the next.
+    fn start_step(&mut self, root: &std::path::Path) {
+        use ground_start::Step;
+        let Some(mut renderer) = self.renderer.take() else {
+            return;
+        };
+        match self.start.step {
+            Step::Samples => {
+                // The sample count before everything that is built for it (WP0.114c): the terrain, the
+                // occlusion, the haze and the bloom are then made once, not once at one sample and again here.
+                self.msaa = renderer.set_msaa(self.msaa);
+            }
+            Step::Icons => {
+                // The icon pictures, once.
+                renderer.set_icon_atlas(&self.icons);
+            }
+            Step::Ground => {
+                self.apply_terrain_photo(&mut renderer);
+                renderer.set_terrain(&self.map);
+                self.wear.resend();
+                renderer.set_terrain_lod(self.lod);
+            }
+            Step::Marks => {
+                if let Some(why) = &self.decal_note {
+                    println!("decals: {why}; drawing the placeholder atlas");
+                }
+                self.hand_decal_atlas(&mut renderer);
+                if let Some(why) = &self.smoke_note {
+                    println!("smoke: {why}; drawing the placeholder flipbook");
+                }
+                self.hand_smoke_flipbook(&mut renderer);
+                if let Some(layer) = self.cell_layer.take() {
+                    renderer.set_cell_layer(layer);
+                }
+            }
+            Step::Occlusion => {
+                // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
+                let ao = self.reload_looks.ao;
+                if self.options.ao
+                    && ao.enabled
+                    && let Err(e) = renderer.set_ao(Some(ao))
+                {
+                    eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
+                }
+                renderer.set_ao_debug(self.options.ao_debug);
+            }
+            Step::Haze => {
+                // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
+                let haze = self.reload_looks.haze;
+                if self.options.haze
+                    && haze.enabled
+                    && let Err(e) = renderer.set_haze(Some(haze))
+                {
+                    eprintln!("sf_game: distance haze: {e}; drawing without it");
+                }
+            }
+            Step::Bloom => {
+                // The bloom (WP11.11l): `--bloom off` or `enabled: false` in `bloom_look.ron` keeps it out.
+                let bloom = self.reload_looks.bloom;
+                if self.options.bloom
+                    && bloom.enabled
+                    && let Err(e) = renderer.set_bloom(Some(bloom))
+                {
+                    eprintln!("sf_game: bloom: {e}; drawing without it");
+                }
+            }
+            Step::Scene => {
+                renderer.set_scene(&self.scene_markers());
+                renderer.set_grade(*self.grade.params());
+                renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_bloom_light(self.light.bloom_light());
+                renderer.set_sun_shadow(self.sun_shadow());
+                if crate::look_reload::watch_allowed(
+                    self.options.shots.is_some(),
+                    self.options.bench.is_some(),
+                ) {
+                    renderer.watch_shader_file(
+                        root.join("shaders/scene.wgsl"),
+                        Duration::from_millis(250),
+                    );
+                }
+                if self.options.reserve {
+                    let started = Instant::now();
+                    renderer.reserve_units(&self.instancer);
+                    let a = renderer.alloc_stats();
+                    println!(
+                        "renderer: reserved {} instance buffers, {:.1} MB, in {:.1} ms",
+                        a.instance_buffers,
+                        a.instance_bytes as f64 / 1e6,
+                        started.elapsed().as_secs_f64() * 1e3
+                    );
+                }
+                if let Some(run) = &mut self.bench {
+                    run.gpu_enabled = renderer.enable_gpu_timing();
+                    if !run.gpu_enabled {
+                        run.gpu_note = Some(format!(
+                            "{} has no timestamp queries",
+                            renderer.adapter_summary()
+                        ));
+                    }
+                    println!(
+                        "bench: flight of {}, warm-up {} frames, GPU timing {}",
+                        match run.opts.frames {
+                            Some(n) => format!("{n} frames"),
+                            None => format!("{:.0} s", run.opts.seconds),
+                        },
+                        bench::WARMUP_FRAMES,
+                        if run.gpu_enabled { "on" } else { "n/a" }
+                    );
+                }
+                self.hud.rebake_minimap(&renderer, &self.map);
+            }
+            Step::Pipelines | Step::Done => {}
+        }
+        self.renderer = Some(renderer);
+        if self.start.step == Step::Scene {
+            self.ore_view.forget();
+            self.fog_applied.forget();
+            self.sync_fog();
+            self.show_ore();
+        }
+        self.start.step = self.start.step.next();
     }
 }
 

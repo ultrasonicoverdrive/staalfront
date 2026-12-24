@@ -591,11 +591,25 @@ pub struct MissionResultLook {
     pub closing_ticks: u32,
 }
 
+/// The window while the ground cannot be drawn yet (WP11.11t).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadingLook {
+    /// The colour under the menu, before the dim.
+    pub fill: (u8, u8, u8),
+    /// The screen of a game that waits for the ground.
+    pub title: String,
+    pub line: String,
+    /// What the menus say when it will never come. No reason: that is for the log.
+    pub failed: String,
+}
+
 /// The whole of `menu_look.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct MenuLook {
     pub dim: Rgba,
+    pub loading: LoadingLook,
     pub panel: PanelLook,
     pub button: ButtonLook,
     pub tab: TabLook,
@@ -627,6 +641,10 @@ impl MenuLook {
     }
 
     fn check(&self) -> Result<(), String> {
+        let l = &self.loading;
+        if [&l.title, &l.line, &l.failed].iter().any(|w| w.is_empty()) {
+            return Err("loading has an empty word".into());
+        }
         let p = &self.panel;
         if p.width_px == 0 || p.compact_width_px == 0 || p.title_px == 0 || p.notice_height_px == 0
         {
@@ -1011,6 +1029,24 @@ impl MenuLook {
             )
     }
 
+    /// The colour of the window under the menu while there is no scene.
+    pub fn fill(&self) -> [u8; 3] {
+        let (r, g, b) = self.loading.fill;
+        [r, g, b]
+    }
+
+    /// [`MenuLook::fill`] as it looks through the dim of an open menu: what the window shows before there is a menu to draw,
+    /// so that nothing changes when the menu comes.
+    pub fn dimmed_fill(&self) -> [u8; 3] {
+        use sf_ui::theme::{linear_to_srgb, srgb_to_linear};
+        let (r, g, b, a) = self.dim;
+        let share = f32::from(a) / 255.0;
+        let [fr, fg, fb] = self.fill();
+        [(fr, r), (fg, g), (fb, b)].map(|(under, over)| {
+            linear_to_srgb(srgb_to_linear(under) * (1.0 - share) + srgb_to_linear(over) * share)
+        })
+    }
+
     /// The look compiled into the binary.
     pub fn embedded() -> &'static MenuLook {
         static LOOK: OnceLock<MenuLook> = OnceLock::new();
@@ -1208,6 +1244,31 @@ mod tests {
             ],
             ["Keys", "Graphics", "Accessibility", "Sound"]
         );
+    }
+
+    /// The window before there is a scene (WP11.11t).
+    #[test]
+    fn the_loading_block_is_pinned_and_checked() {
+        let look = MenuLook::embedded();
+        let l = &look.loading;
+        assert_eq!(l.fill, (58, 61, 50));
+        assert_eq!(
+            [&*l.title, &*l.line, &*l.failed],
+            [
+                "Loading",
+                "Preparing the ground",
+                "The ground cannot be drawn"
+            ]
+        );
+        assert_eq!(look.fill(), [58, 61, 50]);
+        // A third of the light is left under the dim of 170 of 255.
+        let dimmed = look.dimmed_fill();
+        for (got, want) in dimmed.into_iter().zip([32_u8, 34, 27]) {
+            assert!(got.abs_diff(want) <= 1, "{dimmed:?}");
+        }
+        for word in ["Loading", "Preparing the ground"] {
+            assert!(broken(&format!("\"{word}\""), "\"\"").is_err(), "{word}");
+        }
     }
 
     #[test]

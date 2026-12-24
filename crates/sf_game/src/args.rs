@@ -89,6 +89,9 @@ pub struct Options {
     /// the selection slot, the clusters, the notice strip, the result banner); the menu still is. For clean
     /// pictures and screenshots. The world's own bars and rings are not the HUD and stay.
     pub no_hud: bool,
+    /// `--loading-screen` (WP11.11t): a start without a menu waits for the ground behind the loading screen too, as a game
+    /// started from the menu does, instead of before the first frame. For looking at it and measuring it.
+    pub loading_screen: bool,
     pub grid: bool,
     /// `--debug-fog` (WP8.1): the world gets vision rules and the debug view of shroud and fog is on
     /// (the checkbox of the F1 panel does the same later). Debug only: it is not a fair view.
@@ -277,6 +280,7 @@ impl Options {
             auto_zoom: false,
             panels: false,
             no_hud: false,
+            loading_screen: false,
             grid: false,
             fog: false,
             lod_tint: false,
@@ -436,6 +440,7 @@ impl Options {
                 "--auto-zoom" => o.auto_zoom = true,
                 "--debug-ui" => o.panels = true,
                 "--no-hud" => o.no_hud = true,
+                "--loading-screen" => o.loading_screen = true,
                 "--debug-grid" => o.grid = true,
                 "--debug-fog" => o.fog = true,
                 "--debug-lod" => o.lod_tint = true,
@@ -1114,6 +1119,12 @@ mod tests {
         // The engine demo has no menu, whatever it is given.
         assert!(!parse(Preset::Demo, "").menu);
         assert!(!parse(Preset::Demo, "--menu start").menu);
+    }
+
+    #[test]
+    fn the_loading_screen_is_a_flag_and_off_by_default() {
+        assert!(!parse(Preset::Game, "--match").loading_screen);
+        assert!(parse(Preset::Game, "--match --loading-screen").loading_screen);
     }
 
     #[test]

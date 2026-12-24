@@ -195,6 +195,32 @@ fn accent() -> [u8; 3] {
     rgb(sf_ui::Theme::embedded().accents.ochre)
 }
 
+/// WP11.11t: before there is a scene the menu stands on the fill of `menu_look.ron`, and what the window shows before the
+/// menu can be drawn (`dimmed_fill`) is the colour that is then beside it.
+#[test]
+fn the_window_keeps_its_colour_when_the_menu_comes_before_the_scene() {
+    let look = MenuLook::embedded();
+    let mut r = renderer();
+    let mut m = menu();
+    m.open_loading();
+    let mut ui = Ui::new(UiConfig::default());
+    let real = UiInput::default();
+    menu_view::begin_frame(&mut ui, real, (W, H), 1.0, true);
+    menu_view::finish_frame(&mut ui, real, Some(&m));
+    let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
+    let shot = r
+        .render_fill_to_image_with(look.fill(), |t| ur.render(t, &mut ui))
+        .expect("render");
+    save("loading_screen.png", &shot);
+    let beside = look.dimmed_fill();
+    for (x, y) in [(20, 20), (1200, 700)] {
+        let p = shot.pixel(x, y);
+        assert!(off(p, beside) <= 3, "{p:?} against {beside:?}");
+    }
+    let panel = (0..H).any(|y| off(shot.pixel(W / 2, y), canvas()) <= 8);
+    assert!(panel, "the loading panel is drawn");
+}
+
 /// `over` (straight alpha) drawn over `under` on an sRGB surface: the blend is done in linear light.
 fn blend(under: [u8; 3], over: Color) -> [u8; 3] {
     let lin = |c: u8| {

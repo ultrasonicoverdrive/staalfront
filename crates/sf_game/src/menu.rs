@@ -58,6 +58,8 @@ pub enum Screen {
     /// How a mission of the campaign ended (WP12.8-6), over the held game. Nothing lies under it: it is left by one
     /// of its buttons.
     MissionResult,
+    /// A game was started and the ground cannot be drawn yet (WP11.11t): the game waits; Back and Esc give it up.
+    Loading,
 }
 
 /// What a click can mean: the identity of every button.
@@ -600,6 +602,12 @@ impl Menu {
         self.reset_transients();
     }
 
+    /// A game was started before its ground can be drawn: the screen that waits for it, over nothing else.
+    pub fn open_loading(&mut self) {
+        self.stack = vec![Screen::Loading];
+        self.reset_transients();
+    }
+
     /// Esc in the game: the pause menu opens. Does nothing when a menu is open already.
     pub fn open_pause(&mut self) -> Vec<Outcome> {
         if self.is_open() {
@@ -785,9 +793,10 @@ impl Menu {
     }
 
     /// Says `text` on the list of buttons that is open (the pause or the start menu): what a save or a load did
-    /// (WP13.3a). `warn` is a refusal, in the notice colour. Nothing when no menu is open.
+    /// (WP13.3a). `warn` is a refusal, in the notice colour. Nothing when no menu is open, nor on the loading screen,
+    /// which has a line of its own.
     pub fn say(&mut self, text: impl Into<String>, warn: bool) {
-        if self.is_open() {
+        if self.is_open() && self.screen() != Some(Screen::Loading) {
             self.message = Some(Notice {
                 text: text.into(),
                 warn,
@@ -830,6 +839,10 @@ impl Menu {
             Some(Screen::Pause) => {
                 self.close();
                 vec![Outcome::Resumed]
+            }
+            Some(Screen::Loading) => {
+                self.open_start();
+                vec![Outcome::MainMenu]
             }
             // The mission is over: there is no game to go back to, so its result is left by a button.
             Some(Screen::Start | Screen::MissionResult) | None => Vec::new(),
@@ -1156,6 +1169,16 @@ impl Menu {
             Screen::Skirmish => self.skirmish_model(fit),
             Screen::Campaign => self.campaign_model(fit),
             Screen::MissionResult => self.mission_result_model(fit),
+            Screen::Loading => {
+                let look = &self.look.loading;
+                let back = vec![Control::new(&words.back, Item::MainMenu)];
+                let mut model = Model::buttons(&look.title, back);
+                model.notice = Some(Notice {
+                    text: look.line.clone(),
+                    warn: false,
+                });
+                model
+            }
         };
         if matches!(model.kind, Kind::Buttons | Kind::List) {
             model.notice = self.message.clone().or(model.notice.take());

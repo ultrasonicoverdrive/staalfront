@@ -49,6 +49,23 @@ For screenshots and checks: `--menu start|pause|saves|skirmish|campaign|keys|gra
 the game at a tick) and hold it there. In a scene without menus (`--crowd`, a benchmark, the demo) the flag does nothing and
 **Esc still ends the program**, as it always did.
 
+## While the ground is made
+
+The graphics driver takes seconds over the two pipelines of the ground (`docs/rules/terrain.md`), so the start does not wait for them (WP11.11t, `runner/ground_start.rs`).
+
+* The window shows one dark colour as soon as there is a graphics device (`MenuLook::dimmed_fill`: the `loading.fill` of `menu_look.ron` through the menu's `dim`), then the menu
+  on that same colour. The menu works. The rest of the renderer's set-up is done one step after each frame (`Step`), so a frame there can take as long as its step.
+* The scene behind the menu appears when all of it can be drawn. Until then the HUD's panels are not drawn.
+* A game that is started, loaded or watched before that stands ready but its sim is not started: the **loading screen** (`Screen::Loading`) waits for the ground. **Back** or Esc gives it up and
+  opens the start menu. When the ground is there the screen closes and the game runs from its first tick (or the tick it was saved at).
+* If a pipeline fails, or is not done after ten minutes, the reason goes to stderr, the menu says "The ground cannot be drawn", no game starts and the program's exit code is not 0. Closing the window
+  never waits for the driver.
+* Only a start with the start menu goes this way. `--match`, `--sandbox`, `--shots`, `--bench`, `--gpu-times` and the demo do all of it and wait for both pipelines before the first frame, so pictures and
+  measurements are what they were. `--loading-screen` gives a start without a menu the loading screen too (not with `--shots`, `--bench` or `--gpu-times`).
+* `SF_GPU_TRACE=1` prints `sf_render start: <what> at <ms> ms` for the first frame, the menu, the ground, the scene behind the menu and the match.
+
+Tests: `runner/ground_start_tests.rs`, `gpu::ground_start_gpu` (sf_render), `gpu::menu_screenshot::the_window_keeps_its_colour_when_the_menu_comes_before_the_scene`. Not reached by a test: `on_start` and `render`, which need a window.
+
 ## Fullscreen key
 
 F11 (`ToggleFullscreen`) switches the window **only with no menu open** (`fullscreen_key_works(menu_open)`, which the runner calls).
