@@ -43,16 +43,16 @@ Two pine woods in view at the zoom a match starts at (0.30) cost 2.3 ms GPU befo
 
 The numbers are range-checked and pinned with the rest of `foliage_look.ron`. A cure that gives under 0.05 ms goes out again.
 
-**What the levels cover.** Counted on the processor from the shipped files (mean of three turns; share of the pixels that level 0 covers, and overdraw as triangles over a covered pixel), from the camera at zoom 0.30 and from a sun 38 degrees up:
+**What the levels cover.** The plants were made anew for this (`docs/rules/props_v6.md`, "Leaf cards"): before, level 1 of the pine covered 0.73 of level 0 and of the broadleaf 0.74, so the crowns thinned at play zoom. Now, from the prototype of the card layout (mean of three turns; pitch 45 / pitch 80 / a sun 38 degrees up; overdraw as cards over a covered pixel, cut out or not):
 
-| Model | level 1 camera / sun | level 2 camera / sun | overdraw level 0 / 1 / 2 |
-|---|---|---|---|
-| pine | 0.77 / 0.67 | 0.44 / 0.34 | 7.2 / 3.3 / 2.7 |
-| broadleaf | 0.74 / 0.72 | 0.40 / 0.35 | 9.1 / 4.5 / 3.8 |
-| sapling | 1.05 / 1.02 | 0.79 / 0.77 | 5.5 / 4.1 / 3.4 |
-| hedge | 0.93 / 0.92 | 0.21 / 0.23 | 8.7 / 3.9 / 2.9 |
+| Model | level 1 over level 0 | level 2 over level 1 | card overdraw level 1 | card overdraw level 2 |
+|---|---|---|---|---|
+| pine | 1.01 / 1.08 / 0.99 | 0.98 / 1.01 / 0.97 | 1.6 / 2.9 / 1.4 | 1.6 / 2.8 / 1.4 |
+| broadleaf | 0.98 / 1.00 / 0.95 | 0.95 / 1.09 / 0.93 | 2.0 / 2.9 / 1.9 | 1.9 / 2.3 / 1.8 |
+| sapling | 0.96 / 0.99 / 0.93 | 1.02 / 1.01 / 1.01 | 1.7 / 3.0 / 1.5 | 1.6 / 2.9 / 1.5 |
+| hedge | 0.97 / 0.98 / 0.97 | 1.06 / 1.00 / 1.07 | 2.6 / 1.0 / 2.8 | 1.8 / 0.8 / 2.0 |
 
-So level 1 of the two trees is a thinner crown until their models are made anew (W0b), and level 2 is no shadow for a tree: that is why `shadow_level` is 1.
+`props_v6::a_coarser_level_covers_and_colours_like_the_finer_one_and_is_cheap` holds the committed files to at least 0.93 and 0.85, at most 3.0 and at most 3 dE. Level 2 is now full enough to cast the shadow; `shadow_level` stays 1 until that is measured.
 
 **The bench.** `assets/bench/m2_wood.ron` (the map m2, nobody plays) and `m2_wood_fight.ron` (waves on the strip south of the pine woods, `--waves`; pinned by `sf_game` `logic::wood_bench`). `python -I scripts/woods_cost.py --game target/release/sf_game --view wood|bare|fight` plays the lists of cures in alternating rounds and prints shadow, scene and frame ms; a wood costs `wood` less `bare`.
 
