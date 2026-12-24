@@ -320,23 +320,11 @@ fn fascia(cx: &Ctx, v: Variant, m: &mut Mesh) {
         let t = |k: u32| tone(tn, 40 + i as u32, k, 40);
         let hole = v == Variant::Gap && i as i32 == gr;
         if l == 0 {
-            m.add(bx([-h, y0, zi], [jx, y1, zo], mat, t(0), PZ | PY | NY | PX));
+            m.add(bx([-h, y0, zi], [jx, y1, zo], mat, t(0), PZ | PX));
             if hole {
                 assert!(jx < gx0 && gx0 + glen < h);
-                m.add(bx(
-                    [jx, y0, zi],
-                    [gx0, y1, zo],
-                    mat,
-                    t(1),
-                    PZ | PY | NY | PX,
-                ));
-                m.add(bx(
-                    [gx0 + glen, y0, zi],
-                    [h, y1, zo],
-                    mat,
-                    t(2),
-                    PZ | PY | NY | NX,
-                ));
+                m.add(bx([jx, y0, zi], [gx0, y1, zo], mat, t(1), PZ | PX));
+                m.add(bx([gx0 + glen, y0, zi], [h, y1, zo], mat, t(2), PZ | NX));
                 // What shows through the hole: the dark side of the float, not the sky.
                 m.add(bx(
                     [gx0, y0, zi],
@@ -346,11 +334,11 @@ fn fascia(cx: &Ctx, v: Variant, m: &mut Mesh) {
                     PZ,
                 ));
             } else {
-                m.add(bx([jx, y0, zi], [h, y1, zo], mat, t(1), PZ | PY | NY | NX));
+                m.add(bx([jx, y0, zi], [h, y1, zo], mat, t(1), PZ | NX));
             }
         } else if hole {
-            m.add(bx([-h, y0, zi], [gx0, y1, zo], mat, t(0), PZ | PY));
-            m.add(bx([gx0 + glen, y0, zi], [h, y1, zo], mat, t(1), PZ | PY));
+            m.add(bx([-h, y0, zi], [gx0, y1, zo], mat, t(0), PZ));
+            m.add(bx([gx0 + glen, y0, zi], [h, y1, zo], mat, t(1), PZ));
             m.add(bx(
                 [gx0, y0, zi],
                 [gx0 + glen, y1, zi + 40],
@@ -359,7 +347,11 @@ fn fascia(cx: &Ctx, v: Variant, m: &mut Mesh) {
                 PZ,
             ));
         } else {
-            m.add(bx([-h, y0, zi], [h, y1, zo], mat, t(0), PZ | PY));
+            m.add(bx([-h, y0, zi], [h, y1, zo], mat, t(0), PZ));
+        }
+        // A plank that stands further out than the one above shows its top as a step.
+        if i > 0 && zo > tab[i - 1][0] {
+            m.add(bx([-h, y1, tab[i - 1][0]], [h, y1, zo], mat, t(3), PY));
         }
     }
     if v == Variant::Patched {

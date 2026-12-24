@@ -1,0 +1,88 @@
+# Bridge kit of art set v6 (WP11.19b)
+
+Presentation only; nothing here reaches `sf_sim`. The models of a wooden pontoon bridge, made by our own generator
+(`tools/sf_model_gen/src/v6/bridge/`), to stand beside and under the edge of the deck. The deck top (planks, lanes, torn ends) stays in the ground shader
+(`terrain.md`); the kit is what the ground cannot draw: a kerb beam with a fascia, posts and a rope, the visible end of a
+float, and the cheek at the bank. Placing the parts on a map, the water and the drop of the water plane are other work packages
+(B2, W1); this one only makes the files and says how they are to be placed.
+
+```
+cargo run -p sf_model_gen -- --set v6 --only bridge [--check]
+```
+
+Eight files in `assets/set_v6`, stems `neutral_bridge_*` (the checker role is `bridge_*`, a decor role; the old
+`bridge_segment` of sets v3 and v5 is a different thing and keeps its own rules). Three levels of detail each
+(`_LOD0..2`, one `body` node, one painted texture, the props' painter and surfaces).
+
+## Axes and origin (what B2 needs)
+
+A cell is 4 m. All lengths below are millimetres in the generator and metres in the files.
+
+* **x** runs along the deck edge, **+z is the outward normal** (away from the deck, over the water; for the cheek onto
+  the bank), **+y is up**, **y = 0 is the deck top** (the ground mesh), the cell edge is the plane **z = 0**.
+* The origin of `side`, `side_corner_*` and `ramp_cheek` is the middle of the cell edge (the corner point for the corner
+  pieces); of `float_end` the middle of the root, where it meets the fascia.
+* To place a section on the south edge of a cell whose neighbour to the south is water: translate to the middle of that edge
+  and turn so that +z points south (a quarter turn about y per compass step). Turned this way the section's x runs along the edge.
+
+## The parts
+
+| File | What it is | Extent (x, y, z) | Triangles budget (L0 / L1 / L2) |
+|---|---|---|---|
+| `side` | a 4 m section: kerb beam (0.25 m high, from 0.12 m over the deck to 0.40 m over the water), a fascia of five heavy planks (0.2 m each, down to y = -0.99, so under the water 0.6 m below the deck) with seams and steps, four cross-beam ends standing 0.16 m out of the fascia, a plate across every section joint (each section has the half of it: 0.25 m at each end) with four bolts, vertical iron straps, an iron strap over the kerb joint, two posts of 0.70 m (x = +-1.0 m, z = 0.25 m) with an iron collar and a rope of 40 mm that sags between the posts and on to the next section | -2.0..2.0, -0.99..0.70, -0.12..0.42 | 700 / 220 / 60 |
+| `side_gap`, `side_patched`, `side_slack` | the same, with a plank missing in row 2 (1 m, dark behind), a lighter board over the seam of rows 0 and 1 with four bolts, a rope that sags 0.30 m instead of 0.13 m between its own two posts | same | same |
+| `side_corner_outer` | the square (0.4 m) that two sections leave open outside an outer corner of the deck: kerb block, corner fascia, a corner post at (0.25, 0.25) and two rope ends down to the sections' end height | 0..0.4, -0.99..0.70, 0..0.4 | 700 / 220 / 60 |
+| `side_corner_inner` | a post where the two ropes of an inner corner cross, at (-0.325, 0.325) | small | 700 / 220 / 60 |
+| `float_end` | the 2.5 m of a boat-shaped float that shows beside the deck: pointed bow, shoulders, root against the fascia; top y = -0.40, keel y = -1.15 (the hull narrows to 78 % in x and 90 % in z at the keel), strakes (grey above the water at y = -0.60, then wet and dark, moss, mud), two iron bands, a gunwale rim, deck battens, a stem post, a cleat and a mooring rope to the collar of the post of the section | -0.92..0.92, -1.15..-0.21, 0..2.5 | 500 / 150 / 40 |
+| `ramp_cheek` | the end at the bank: a sill beam (0.16 m high, 0.3 m deep) across the end of the deck, an apron of earth falling from the sill to the ground over 1.2 m, two sleepers half buried in it, six stones at its foot, all at z >= 0 | -2.0..2.0, 0..0.26, 0..1.6 | 700 / 220 / 60 |
+
+The measured triangle counts are written into the tests when the files are first generated (see "Not measured").
+
+## How sections join
+
+* A section is exactly 4 m (x = -2..2). The kerb, the fascia planks, the iron plates and the rope end on the planes x = +-2.0
+  with the **same profile at both ends and in every look**: `neutral_bridge_side*` can follow any other in a row. The end faces
+  of beams and planks are left out (the next section covers them); a plate is two halves.
+* The rope: parabolic spans between posts 2 m apart; the span that crosses a section end sags 0.13 m (a level lowest point at
+  the end, height 0.51 m, whatever the look); only the span between a section's own two posts differs (`side_slack`: 0.30 m).
+  Posts are 0.7 m, the rope is tied at 0.64 m.
+* Looks (plain, gap, patched, slack) are picked by a hash per section by B2, so a long bridge does not repeat.
+* **Corners.** The rectangular bridges of m2 and `bridge` never need a corner piece: a long edge runs to the bank and stops,
+  and nothing perpendicular follows. Corners arise only where a bridge is not a rectangle (a staircase, an L, a cell that is
+  water on two sides). Then: at an outer corner the two sections end at the corner point and `side_corner_outer` fills the
+  open square; at an inner corner the two sections overlap by 0.4 m under the kerb, and `side_corner_inner` puts a post where the
+  ropes cross. Overlapping kerb tops are at the same height: B2 lifts one of the two sections by 5 mm.
+* Floats: `float_end` is placed at x = 0 of the section, on every second cell by B2; its rope ends at the collar of the post
+  at x = -1.0 m (mirror it for x = +1.0).
+
+## Look
+
+Old weathered timber in the grey-brown of the deck (mean of the up-facing faces of `side` near 131, 123, 96 in sRGB, not
+red, not lighter), rust on the iron, mud and moss at the foot of the fascia and the float, a darker wet band at and under
+the waterline. No flags, signs or letters. Colours in `assets/design/bridge_v6.ron`, painted by the surfaces of
+`props_paint_v6.ron` (the material names are the same).
+
+## Limits the tests hold
+
+* Nothing reaches above 0.75 m over the deck (`max_height`; the generator panics over it), nothing lies lower than 1.2 m under it.
+* No face lies over the walkable deck (z < 0) except the kerb beam of `side` (0.12 m).
+* The float's plan is boat shaped at every level (width at the shoulders about 1.8 m, under 0.12 m at the bow, symmetric).
+* Numbers: `assets/design/bridge_v6.ron`, read by name (`every number is read`), pinned as literals.
+
+## Tests
+
+`tools/sf_model_gen/tests/fast/bridge_kit.rs`: `the_numbers_of_the_ron_file_are_pinned`, `a_broken_file_is_refused`,
+`the_generator_reads_every_number`, `the_models_are_the_eight_stems_in_three_levels`,
+`triangles_are_inside_the_budgets_and_fall_per_level`, `sections_of_any_look_join_at_four_metres`,
+`the_variants_differ_where_they_should`, `the_float_end_is_boat_shaped`, `nothing_reaches_over_075_m_or_far_under_the_water`,
+`only_the_kerb_lies_over_the_walkable_deck`, `the_float_rope_ends_at_the_tie_of_a_post`,
+`the_corner_ropes_meet_the_ends_of_the_sections`, `the_top_of_a_section_has_the_colour_of_the_deck`,
+`the_ramp_cheek_stays_low_and_on_the_bank`. `tests/pins/bridge_kit.rs`: committed files equal a fresh run, the pack lists them,
+licence lines, the checker. `tools/sf_asset_check`: `the_parts_of_the_bridge_kit_are_decor`.
+
+## Not measured / not done
+
+* Written without a build: the triangle counts, the hashes of the files, the checker's warnings and the pictures are filled in
+  by the next step of the work package; until then they are estimates (side about 330 / 120 / 45).
+* No placement, water or shader work; the inner corner is a post only (the kerb overlap is handled by B2, see above).
+* The kit is not dimmed in fog (a question for B2); the mud and wet band are painted, not animated.
