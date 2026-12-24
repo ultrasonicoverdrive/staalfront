@@ -371,6 +371,13 @@ impl SplatSet {
         Some(px)
     }
 
+    /// What rock shows close by away from its seams: [`SplatSet::ground_texels`], as much lighter as the seams make up for.
+    pub fn rock_texels(&self, rock: &crate::terrain_look::RockGround) -> Option<Vec<[f32; 3]>> {
+        let mut px = self.ground_texels(2, &rock.ground, 1.15)?;
+        px.iter_mut().flatten().for_each(|v| *v *= rock.seams.lift);
+        Some(px)
+    }
+
     /// What the middle of a cell of the ground `g` ([`GROUND_NAMES`]) shows close by, texel for texel in linear light
     /// and before any light: the stones of its tile under `fill` on the dusty earth (the CPU copy of that part of
     /// `terrain.wgsl` without its repeat break). `None` without that tile.
