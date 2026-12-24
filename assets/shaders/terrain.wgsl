@@ -1134,7 +1134,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
         if (one_kind) {
-            s = lay_ground(s, u32(kind4.x), in.world_xz, 1.0, fill4.x, slow, splat_weight, splat_fade, dpx, dpy);
+            // All four are the same here. The highest and not the first: where a driver takes one gradient for 2 x 2 pixels, that
+            // of a neighbour outside this branch may count, and its first cell can be no ground at all.
+            let g = u32(max(max(kind4.x, kind4.y), max(kind4.z, kind4.w)));
+            s = lay_ground(s, g, in.world_xz, 1.0, fill4.x, slow, splat_weight, splat_fade, dpx, dpy);
         } else {
             // The count is fixed on purpose: a loop from the lowest to the highest ground here was dearer on every ground.
             for (var g = 0u; g < 3u; g = g + 1u) {

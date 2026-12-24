@@ -1514,14 +1514,14 @@ const MEN_IN_SHADE_DE: f64 = 8.90;
 fn every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
     // Measured with the dark (-0.12), plain (0) and light (+0.08) tone. The untoned list of the test below counts every
     // figure, these eight men among them, so a plain count here is never higher than the count there.
+    // WP11.18c2: the two lines on `rock_tile` (`neutral` 3, `clear_day` 1) are gone: between its seams the rock is drawn a
+    // tenth lighter (`seams.lift`), further from the men. No other line moved.
     let pinned: &[(&str, &str, [usize; 3], f64)] = &[
-        ("neutral", "body mean on rock_tile", [0, 0, 3], 11.64),
         ("day", "body mean on water", [0, 0, 2], 11.93),
         ("day", "body mean on ore0_tile", [10, 18, 22], 9.95),
         ("overcast", "body mean on ore0_tile", [0, 0, 2], 11.88),
         ("clear_day", "body mean on water", [0, 2, 3], 11.89),
         ("clear_day", "body mean on ore0_tile", [13, 20, 23], 10.43),
-        ("clear_day", "body mean on rock_tile", [0, 0, 1], 11.85),
     ];
     let men = toned_men();
     let cases = toned_cases(&men);
