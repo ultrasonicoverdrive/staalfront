@@ -264,7 +264,7 @@ fn a_killed_rifleman_lies_for_the_clip_and_the_hold_then_goes() {
 /// keeps the farthest point of every pose.
 #[test]
 fn the_drawn_box_of_a_rifleman_is_that_of_his_stance() {
-    use sf_game::selection_view::{GroundShape, ring_shape};
+    use sf_game::selection_view::{GroundShape, mark_shape};
     use sf_render::camera::DVec2;
     use sf_render::{Camera, CameraConfig, FrameView, Frustum};
     let defs = UnitDefs::embedded();
@@ -291,7 +291,9 @@ fn the_drawn_box_of_a_rifleman_is_that_of_his_stance() {
         // He faces +x, so the middle of his box is that far ahead of his place.
         let ahead = 0.5 * (bounds.rest_min.x + bounds.rest_max.x);
         assert!((centre[0] - 40.0 - ahead).abs() < 0.01, "{centre:?}");
-        let GroundShape::Circle(radius) = ring_shape(None, seen[0].size) else {
+        let GroundShape::Circle(radius) =
+            mark_shape(Some(sf_data::units::Category::Infantry), seen[0].size)
+        else {
             panic!("a man has a round ring");
         };
         assert!(

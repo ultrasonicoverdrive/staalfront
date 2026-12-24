@@ -140,9 +140,11 @@ fn the_number_of_quads_is_bounded_and_does_not_grow_with_the_world() {
         big.frame(&mut Ui::new(UiConfig::default()), &b),
     );
     assert_eq!(qa, qb);
-    // A panel, the money block with its text, the power bar frame with its text, four tabs with
-    // their text and nine items with a picture, a label, a price and a bar: a few hundred quads.
-    assert!(qa < 500, "{qa} quads");
+    // The deck with its frame, the credits as lamp figures, four tabs and three buttons with their text and
+    // ten items with a picture, a name in full, a price and a bar: 516 quads (WP11.17m-2; 500 was the limit
+    // while the names were short).
+    println!("{qa} quads");
+    assert!(qa < 600, "{qa} quads");
     assert!(qa > 100, "{qa} quads: the text is in it");
 }
 

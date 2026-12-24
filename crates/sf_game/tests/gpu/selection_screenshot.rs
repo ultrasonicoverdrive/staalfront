@@ -265,6 +265,7 @@ impl Scene {
             }
         }
         let mut ui = Ui::new(UiConfig::default());
+        ui.set_rings(&sf_game::selection_view::ring_look());
         ui.begin_frame(UiInput::default(), (W, H), 1.0);
         ui.end_frame();
         let frame = FrameGeometry {
@@ -401,9 +402,9 @@ fn selected_models_get_rings_and_health_bars_and_the_others_do_not() {
     assert!(checked >= 3, "the camera sees the units: {checked}");
 }
 
-/// The ring is a closed loop around the unit and its colour is the own tone.
+/// The ring is a closed loop around the unit, much lighter than the ground in every channel, as its pale tone is.
 #[test]
-fn the_ring_is_green_and_surrounds_the_unit() {
+fn the_ring_is_pale_and_surrounds_the_unit() {
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let id = scene.own.iter().find(|(_, m)| *m).unwrap().0;
@@ -413,10 +414,14 @@ fn the_ring_is_green_and_surrounds_the_unit() {
     let selection = selection_of(&scene, &[id]);
     let (img, _) = scene.shoot(&mut r, &cam, &selection, None);
     let c = scene.screen(&cam, id);
-    // Pixels in the ring's colour that were not there before, near the unit
-    // (the health bar is another green and is not counted).
-    let own = sf_game::selection_view::OWN;
-    let near = |a: u8, b: u8| (i32::from(a) - i32::from(b)).abs() < 12;
+    // Pixels that came at least half of the way from the ground to the ring's tone, near the unit (the health
+    // bar has less red and blue and is not counted).
+    let own = sf_game::selection_view::shipped_look().own;
+    let own = [own.0, own.1, own.2];
+    let toward = |p: u8, q: u8, own: u8| {
+        let (p, q, own) = (i32::from(p), i32::from(q), i32::from(own));
+        own > q && (p - q) * 2 > own - q
+    };
     let (mut lo, mut hi, mut n) = ([f32::MAX; 2], [f32::MIN; 2], 0);
     for y in 0..H {
         for x in 0..W {
@@ -425,9 +430,7 @@ fn the_ring_is_green_and_surrounds_the_unit() {
             if dx.abs() < 150.0
                 && dy.abs() < 150.0
                 && p != q
-                && near(p[0], own.0)
-                && near(p[1], own.1)
-                && near(p[2], own.2)
+                && (0..3).all(|k| toward(p[k], q[k], own[k]))
             {
                 lo = [lo[0].min(x as f32), lo[1].min(y as f32)];
                 hi = [hi[0].max(x as f32), hi[1].max(y as f32)];

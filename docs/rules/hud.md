@@ -1,22 +1,30 @@
-# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1)
+# The HUD (WP11.17i, WP11.17i-2, WP11.17m-1, WP11.17m-2)
 
-What the player sees over the field: the map, the selection, the build deck, the credits, the power, the mission text and the notices.
+What the player sees over the field: the map, the power, the control groups, the selection, the build deck, the credits, the time and the units, an alert, the mission text
+and the notices, and the marks round what is selected.
 Presentation only: `sf_sim` is untouched and no checksum depends on it. Rules in our own words (clean-room, B5).
 Code: `crates/sf_game/src/hud_layout.rs` (every rectangle), `sidebar_layout.rs` (the deck's inner parts and its hit test), `hud_material.rs` (what
-everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `money_view.rs`, `mission_notes.rs` (drawing), `hud.rs` (the frame). Numbers:
-`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`) and `assets/config/hud_material.ron` (paint, edges, light, inks).
+everything is made of), `sidebar_view.rs`, `selection_panel_view.rs`, `hud_mounts.rs` (groups, credits, gauge, top plate, text plates), `mission_notes.rs`, `selection_view.rs` (drawing), `alerts.rs`, `hud.rs` (the frame). Numbers:
+`assets/config/hud.ron` (places, sizes, words; `sf_data::hud_look`), `assets/config/hud_material.ron` (paint, frames, edges, light, inks; read again while a debug build runs, `hot_reload.md`)
+and `assets/config/selection_look.ron` (the marks).
 
 ## Material
 
-Dark painted steel under a calm light from above. No picture is used for it: each plate, tile, button and bar is **one box** that the UI shader paints
+Graphite panels sunk in a worn, riveted steel rim in the colour of the player's side, under a calm light from the upper left. No picture is used for it: each plate, tile, button and bar is **one box** that the UI shader paints
 from a distance field (`sf_ui::BoxLook`, `assets/shaders/ui.wgsl`, mode 2): a gradient of four stops, a glow from the upper left, an outer
 line, a worn edge that is lighter at the top, a line of light under it, a dark foot, an inner shadow, the grain of rolled steel, and a soft shadow on
 the field. One or two corners are cut. It is sharp at every scale. A look is a record of `hud_material.ron`; a part it does not name is off; a wrong
 number is refused with its name (`a_broken_file_is_refused`).
 
-* **Inks.** Bone for text, dim for second text, brass for the one accent (a price, a mode that is on, the shown tab), rust for what cannot be paid or
-  waits. Every ink has 4.5 : 1 on the lightest place it stands on (`the_inks_read_on_the_lightest_paint`, on sunlit concrete behind the
-  plate), and the name and the price on the lightest patch of any picture (`the_figures_read_on_the_lightest_picture`).
+* **The frame** (`sf_ui::Frame`, in the same shader and the same quad): a chamfered rim, gussets over its corners, straps over its sides, a seam, rivets, a shade the rim throws on the
+  panel, and wear (primer, bare metal at the edges, rust, grime) from one tile of the atlas made in code. The blocks and the plate at the top wear the side's paint
+  (`sides`: Meridian (112, 40, 32), Veyran (38, 69, 96), without a side plain steel); the mounts are plain steel (`the_frame_and_the_rims_of_the_sides_are_pinned`,
+  `the_hud_wears_the_colour_of_each_side`). The compact set draws it at 75 % (`frame_compact_pct`). A look without `frame` is painted as before, pixel for pixel
+  (`a_box_without_a_rim_is_unchanged_pixel_for_pixel`).
+* **Inks.** Bone for text, dim for second text, brass for the accent (a price, a mode that is on, the shown tab), rust for what cannot be paid or waits, amber for what goes slowly, two inks for lamp
+  figures. Every ink has 4.5 : 1 on every plate it is used on, at that plate's lightest: the lightest stop of its paint, under its full light and the brightest grain, over **white** where it lets the
+  field through (`the_inks_read_on_the_lightest_paint`; so each row of a text plate reads, not only the first). On a tile the name, the price, the count and the percent have it over the lightest patch of
+  any picture in their quarter of it (`the_figures_read_on_the_lightest_picture`).
 * **Text** is the display face, sentence case, never under 12 physical pixels, its figures of one width so a number that counts does not jump.
 * The menus keep their own plates (`ui_theme.md`).
 
@@ -25,39 +33,53 @@ number is refused with its name (`a_broken_file_is_refused`).
 `hud_layout::layout(window, scale, look, edge_band, frame_mode, minimap)` returns a `HudLayout`; drawing and hit tests use the same one (`Hud::layout()`).
 
 * **Three blocks, one height, one baseline**: the map bottom left, the selection beside it, the deck bottom right
-  (`the_blocks_share_one_height_and_one_baseline`, `the_blocks_are_plates_of_one_height`). At the top a fade over the field without plates.
+  (`the_blocks_share_one_height_and_one_baseline`, `the_blocks_are_plates_of_one_height`). Two mounts stand on their upper edges: the control groups on the map, the credits on the deck. One plate
+  hangs from the middle of the window's upper edge. There is no strip along the top.
 * **Scale.** The HUD's own scale is the window's height over 1080 (`height_base_px`), never under 1 and never under the window's DPI factor, times the
-  player's setting. So 2560 x 1440 shows what 1920 x 1080 shows, only sharper (`the_hud_keeps_its_share_of_a_higher_window`). The strategic icons and the
-  menus keep the DPI factor and the setting alone.
+  player's setting. So 2560 x 1440 shows what 1920 x 1080 shows, only sharper (`the_hud_keeps_its_share_of_a_higher_window`). The strategic icons keep the DPI
+  factor and the setting alone; the menus are drawn by the same UI and grow with the window's height too.
 * **Fit.** A window too small shrinks the HUD instead of overlapping it: `min(scale, w / 780, h / 440)`.
-* **Two metric sets.** Compact when the frame is lower than 900 logical pixels, else full. Compact tiles have no names (the tooltip has them).
+* **Two metric sets.** Compact when the frame is lower than 900 logical pixels, else full. Both show every name.
 * **Frame.** The window, or on a window wider than 16:9 the centred 16:9 rectangle of its height (setting `hud_edges`: the whole window).
 * **Margin** = max(`margin_px` * s, the edge-scroll band): no block touches the band on any side.
 * **Parts are rounded one by one** (`DeckParts`), so the deck is the exact sum of its parts. The parts must add up to the height of a block, or the file is refused.
 * **Open middle.** Between the selection and the deck at least 300 px stay field. Where that leaves less than 260 px the selection stands over the map block.
   There it is not drawn once the match is decided: the two buttons under the banner need the place (`the_result_buttons_stand_clear_of_every_block`).
-* **Coverage.** The three blocks cover at most 15.5 % at 1920 x 1080 (15.0 % with the widest selection) and 14 % at 1536 x 864 (`coverage_stays_under_the_budget`). It was
-  12.9 % and 16.1 % in WP11.17i: at 1080p the tiles grew, at 864 the compact set covers less.
+* **Coverage.** The blocks, the mounts, the plate at the top and one row of mission text cover at most 17.5 % (`coverage_permille`). By the layout, with a mission text as wide as a row may be, 17.3 % at
+  1920 x 1080 and 14.7 % at 1536 x 864 (`coverage_stays_under_the_budget`); counted on the plates of a drawn frame 17.1 % and 14.6 % (`a_drawn_frame_covers_no_more_than_the_budget`). The
+  limit was 15.5 % and 14 % in WP11.17m-1, when the top had no plates.
 * **Play rectangle.** The window less the blocks' height, or the whole window when no deck is drawn (crowd scene, replay, `--no-hud`); a minimap click, a group
   double tap and the mission's camera put their target in its middle (`focus_for`, `Hud::centre_camera`, which lays out for the window as it is now).
   `--focus` and a loaded game's camera stay exact. Exact on flat ground; on hills the target lands some metres off.
 
-Pinned: 1920 x 1080: map block (12, 848, 220, 220), selection from x 240, deck (1252, 848, 656, 220). 1280 x 720 (compact): map block (8, 548, 164, 164), selection
-(180, 548, 294, 164), deck (774, 548, 498, 164), first tile (829, 585, 84, 58), its centre (871, 614), which `scripts/menus_e2e.py` clicks
-(`the_blocks_stand_where_the_table_says`, `the_parts_stand_where_the_e2e_script_clicks`).
+Pinned: 1920 x 1080: map block (12, 848, 264, 220) with the map (21, 857, 202, 202) and the gauge (230, 857, 37, 202), groups (20, 816, 244, 32), selection (284, 848, 520, 220), deck (1252, 848, 656, 220),
+credits (1682, 808, 212, 40), top plate (817, 0, 286, 40). 1280 x 720 (compact): map block (8, 548, 194, 164), selection (210, 548, 264, 164), deck (774, 548, 498, 164), first tile (827, 581, 83, 60),
+its centre (868.5, 611), which `scripts/menus_e2e.py` clicks (`the_blocks_stand_where_the_table_says`, `the_parts_stand_where_the_e2e_script_clicks`).
 
-## The top strip
+## The mounts and the plates at the top
 
-Left the mission text, in the middle the notices (replay, verdict, build hint, saved), right the credits and the power, all on a fade as wide as the window.
+* **Control groups.** Nine cells, one for each number key, with the number, the sign of what most of the group is (soldier, vehicle, vessel, structure; a brass mark in the compact set), dark when the group is empty.
+  A left click does what the key does, assign with the modifier and centre with a double tap included: the runner gives it to the same loop (`a_click_on_a_group_cell_does_what_its_key_does`).
+* **Credits.** Lamp figures in a dark display, right-aligned, six places with the unlit bars showing; a longer number comes closer to the sign and then gets smaller. Few, or a build that waits: another
+  colour **and** struck coins (`the_credits_stand_in_their_display_at_every_offered_scale`).
+* **Power gauge**, beside the map: a column of segments (20, compact 14) as full as the power is used, "used" over "made" at its foot, thousands as "12k". More used than made: amber, and the wedge of a slow
+  tile in the place of the bolt. Without power rules dark, with a dash (`the_gauge_is_as_full_as_the_power_is_used`).
+* **The plate in the middle** hangs from the window's edge: the time of the match (the tick of the snapshot, so it stands still in a pause) and the number of the player's own mobile units. It takes the pointer
+  except in the edge-scroll band (`the_plates_at_the_top_take_only_their_own_clicks`).
+* **Mission text**, top left: each message on a plate as wide as its text, at most three rows, the third ending in "..." (`a_plate_has_at_most_three_rows`); it takes no pointer. The plate lets 5 % of the field through.
+* **Notices** (replay, verdict, build hint, saved) stand under the plate in the middle, one plate each, and take the pointer where they are drawn. On a narrow window they stand clear of the mission text
+  (`the_texts_of_the_top_stay_clear_of_the_plate_in_the_middle`, `the_notice_strip_stays_between_the_top_clusters`).
 
-* The credits are the largest figure, right-aligned in their own place, so a figure that grows moves nothing. In rust when they are few or a build waits.
-* The power is a bar of ten segments with "used / made". Low power: the wedge before the figures and the rust ink, besides the bar's colour.
-* The mission text wraps at its width and grows downwards, without a plate; it takes no pointer.
-* Where the middle is narrower than a notice, the notices begin under the row (`the_notices_go_under_a_row_that_is_too_narrow`). A notice has a dark strip as wide as its text.
+## Alerts
+
+One line over the mission text, on a dark red plate with a warning sign, for 5 seconds (`alert_ms`). The events are the announcer's (`announcements.md`), taken before it is asked what may be heard, so an alert comes
+without sound too (`an_alert_comes_without_sound_too`), and what it holds back (the same attack again inside its gap) does not come twice. Shown, by weight: base, harvester or structure hit or lost; low
+power; no credits, storage full. One stands at a time: a new one takes the place of one that weighs no more, a lighter one is let go
+(`one_alert_stands_for_its_time_and_the_weightier_one_stays`). A fast replay, a jump and a scene without a match have none, as they have no announcements. The words are in `hud.ron`.
 
 ## The map
 
-The map fills its block, with no title over it. The dots toggle stands over its upper left corner and takes the pointer there, so a click on it does not move the
+The map is a square as high as its block allows, with no title over it and the gauge beside it. The dots toggle stands over its upper left corner and takes the pointer there, so a click on it does not move the
 camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`).
 
 ## The deck
@@ -65,11 +87,11 @@ camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`).
 Left three rail buttons (Repair, Sell, Loop), right four tabs over a grid of **5 columns x 2 rows**; the wheel over the deck scrolls a row, and a tab with more
 than ten items has a scroll mark in the right margin (`a_long_tab_draws_its_scroll_mark`).
 
-A tile is its picture, edge to edge, with a dark foot that carries the name left and the price right (brass; rust when it is more than the credits). Every name of the
-build list stands whole beside its price at the full metrics (`every_name_stands_whole_beside_its_price`; long names have a short one in `sidebar.ron`); a name that had no room would be left out,
-never cut. The count is top right, with the word "loop" before it when the factory repeats. No state is told by colour alone:
+A tile is its picture, edge to edge. A dark strip along its foot has the name, which has the whole width: every name of both factions stands there whole, in full or in the short form of `sidebar.ron`, at
+1920 x 1080, 1366 x 768 and UI scale 2 (`every_name_stands_whole_in_its_strip`). Upper right the price on a dark ground in brass; when it is more than the credits in rust **with struck coins before it**
+(left out only where the count has taken the room; the tile is dimmed besides). Upper left the count, with the word "loop" before it when the factory repeats. No state is told by colour alone:
 
-* **advances**: the percent on the veiled picture, a whole green bar along the lower edge;
+* **advances**: the percent lower right on the veiled picture, a whole green bar on top of the strip;
 * **low power**: a wedge pointing down before the percent, an amber bar;
 * **waits** (credits, exit, a structure): two upright strokes and the words where they fit, a bar broken into dashes.
 
@@ -94,7 +116,7 @@ as every block and only as wide as its content.
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
 * **What gives way**, in this order: the picture gets narrower (down to `portrait_min_px`), the rows take their short form (which keeps the price of the next unit), the picture goes, then the
   whole panel and the text readout below stands. No text is shortened beside a picture (`no_text_of_the_panel_leaves_the_plate`). The price of the next unit stands with the picture beside it at
-  1280 x 720, 1366 x 768 and 1920 x 1080, with the longest names too (`the_picture_does_not_grow_at_the_cost_of_the_price`).
+  1366 x 768 and 1920 x 1080, with the longest names too; at 1280 x 720 the slot is 264 px and the picture may go first (`the_picture_does_not_grow_at_the_cost_of_the_price`).
 * **Mission text over the slot.** While something is selected and the selection stands over the map, the mission text is cut so that the slot keeps two rows: the oldest messages go first, a last one that is still too tall
   ends in "...", one row always stays (`six_rows_of_mission_text_leave_the_readout_two_rows`).
 
@@ -125,11 +147,23 @@ processor any more, so a change of window or scale reads and uploads nothing (`a
 **The rule "a picture is drawn 1:1" of WP11.17i is given up, on purpose.** It asked for a CPU filter to the exact size of each well, a settling time after each resize and room in the
 atlas for each size. The graphics card scales now, between two mips, half a level finer than the size asks for. Measured at 1920 x 1080 on the tiles
 of the four structures of the first row that can be compared, against an exact area filter of the same master to the same size (local contrast between neighbouring pixels over the overall contrast): 0.83 to 0.89 of the exact filter; without the half level 0.70 to 0.78.
-Against the old HUD the same tile has 112 x 79 pixels of picture where it had 60 x 44.
+A tile is 110 x 81 pixels; it was 60 x 44 before WP11.17m-1.
 
 ## One draw call
 
 Text, boxes, pictures, cursors and the map go out in one `draw_indexed`; the mode is per vertex (`ui_theme.md`; `gpu::hud_draw_calls`).
+
+## Selection marks
+
+Calm marks that say who is selected and who is hurt (`selection_look.ron`, `selection_view.rs`; `selection.md` says who is marked).
+
+* **A man**: a thin ring round his feet, a tenth narrower than he is with his rifle. A small bar only while he is hurt or the pointer is on him (`a_man_has_a_bar_when_he_is_hurt_or_pointed_at`).
+* **A vehicle or a vessel**: the same line, a fifth wider than it, and always its bar.
+* **A structure**: four corners on the ground, and its bar.
+* The ring is one quarter from the atlas, four quads, instead of 28 lines. Its light line (1.4 px) has a soft dark on both sides (2.2 px, 42 %) and a breath of light inside, so it reads on light and dark ground; measured on
+  ore, dry earth and grass its line is 7 to 12 times as light as the ground under it (`the_marks_stand_off_from_ore_earth_and_grass`), and its tone is 30 dE from every terrain, the road included. The
+  line grows with the UI scale (`the_line_of_a_ring_grows_with_the_ui_scale`): the quarter is kept in five sizes and a larger scale enlarges a smaller one.
+* Bars: green above 60 %, amber above 30 %, red below.
 
 ## The opening, the setting, `--no-hud` (second part)
 
@@ -144,11 +178,11 @@ Text, boxes, pictures, cursors and the map go out in one `draw_indexed`; the mod
 
 ## Not done (later packages of the plan)
 
-Icons for the tabs, the rail, credits and power; commands and tooltips on the selection; keys on the tiles; a smooth map; upright pictures for one thing and for group
-cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion, among it the mission text that fades to its first row; frosted
-glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden and the mission clock (no source) stay open.
+Icons for the tabs and the rail; commands and tooltips on the selection; keys on the tiles; a smooth map; upright pictures for one thing and for group
+cards (they show the middle of the wide master now, and one drawn higher than 176 px is enlarged); motion; frosted
+glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_1920.png` golden stay open.
 
 ## Tests
 
-`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes `docs/screenshots/wp11.17m-1/`.
+`hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
+`hud_look::tests` (every number pinned), `sf_ui` `plate` and `picture`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-2/`. Guards on the quads: the deck under 600 (516 measured, `sidebar_cost`), a full HUD under 1000 (908, `the_whole_hud_stays_under_its_quads`).

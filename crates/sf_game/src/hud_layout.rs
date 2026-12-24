@@ -3,16 +3,18 @@
 //! size and click on it. Drawing and the hit test both read these rectangles ([`HudLayout`]); the
 //! deck's inside is [`crate::sidebar_layout`].
 //!
-//! Three blocks of one height stand on one baseline (WP11.17m-1): the map bottom left with the selection
-//! slot beside it and the build deck bottom right. The top has no blocks: a fade over the field carries
-//! the mission text left, the notices in the middle and the credits and the power right. The middle of
-//! the bottom edge and both side edges are field.
+//! Three blocks of one height stand on one baseline: the map with the power gauge bottom left, the
+//! selection slot beside it and the build deck bottom right. The control groups are mounted on the map
+//! block and the credits on the deck (WP11.17m-2). At the top hang a plate in the middle, with the time and
+//! the player's units, and the text plates: the alert and the mission text left, the notices under the
+//! middle plate. The middle of the bottom edge and both side edges are field.
 //!
 //! * **Frame.** On a window wider than 16:9 the blocks stand in the centred 16:9 rectangle of the
 //!   window's height ([`FrameMode::Centred`]), so the eye travel stays that of a 16:9 screen; the
 //!   field still fills the window. [`FrameMode::Edges`] puts them at the window edges.
 //! * **Edge band.** Every block keeps `margin` from the frame and never less than the edge-scroll
-//!   band from the window, on all four sides, so the camera scrolls at every window edge.
+//!   band from the window, on all four sides, so the camera scrolls at every window edge. The plate at the
+//!   top is drawn up to the edge, but the part in the band does not take the pointer.
 //! * **Metrics.** A frame lower than 900 logical pixels takes the compact metrics.
 //! * **Fit.** The HUD is laid out at `min(scale, window_w / 780, window_h / 440)`: a window too small
 //!   for the HUD at the chosen UI scale makes the HUD stop growing instead of overlapping.
@@ -20,7 +22,7 @@
 //!   would be under 260 wide there (a large UI scale) it stands over the map block instead. It is the
 //!   room there is: the plate drawn in it is as wide as its content.
 
-use sf_data::hud_look::{Deck, HudLook, Metrics};
+use sf_data::hud_look::{Deck, Groups, HudLook, Metrics};
 use sf_render::Camera;
 use sf_render::camera::DVec2;
 use sf_ui::Rect;
@@ -41,15 +43,21 @@ pub fn shipped_look() -> &'static HudLook {
     LOOK.get_or_init(HudLook::embedded)
 }
 
-/// The map block: a square plate, the map in its middle and the dots toggle over the map.
+/// The map block: the map with the dots toggle over its corner and the power gauge beside it.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct MinimapBlock {
     /// The whole block (a blocking canvas panel).
     pub block: Rect,
     /// The dots toggle, over the map's top left corner.
     pub toggle: Rect,
-    /// The square map, in the middle of the block.
+    /// The square map.
     pub map: Rect,
+    /// The power gauge, as high as the map.
+    pub gauge: Rect,
+    /// The control groups on top of the block: what shows of their mount (it takes the pointer), and
+    /// its cells.
+    pub groups: Rect,
+    pub cells: [Rect; Groups::CELLS as usize],
 }
 
 /// The sizes of the deck's parts in physical pixels, each rounded on its own, so the deck is exactly
@@ -61,12 +69,16 @@ pub struct DeckParts {
     pub plate_gap: f32,
     pub rail_to_grid: f32,
     pub tab_h: f32,
+    /// Between two tabs.
+    pub tab_gap: f32,
     pub tab_row_gap: f32,
     pub tile: (f32, f32),
     /// Between two columns and between two rows.
     pub tile_gap: (f32, f32),
-    /// The dark foot of a tile.
-    pub foot_h: f32,
+    /// The strip with a tile's name.
+    pub strip_h: f32,
+    /// Room right of the grid for the scroll mark.
+    pub scroll_lane: f32,
     pub bar_h: f32,
 }
 
@@ -80,10 +92,12 @@ impl DeckParts {
             plate_gap: r(deck.rail_gap_px),
             rail_to_grid: r(deck.rail_to_grid_px),
             tab_h: r(deck.tab_height_px),
+            tab_gap: r(deck.tab_gap_px),
             tab_row_gap: r(deck.tab_row_gap_px),
             tile: (r(deck.tile_px.0), r(deck.tile_px.1)),
             tile_gap: (r(deck.tile_gap_px.0), r(deck.tile_gap_px.1)),
-            foot_h: r(deck.foot_px),
+            strip_h: r(deck.strip_px),
+            scroll_lane: r(deck.scroll_lane_px),
             bar_h: r(deck.bar_height_px).max(1.0),
         }
     }
@@ -100,7 +114,7 @@ impl DeckParts {
 
     /// The width of the deck.
     pub fn width(&self) -> f32 {
-        2.0 * self.pad + self.plate.0 + self.rail_to_grid + self.grid_w()
+        2.0 * self.pad + self.plate.0 + self.rail_to_grid + self.grid_w() + self.scroll_lane
     }
 
     /// The height of the deck.
@@ -133,14 +147,16 @@ pub struct HudLayout {
     pub deck: Rect,
     /// The parts of the deck at [`HudLayout::scale`].
     pub deck_parts: DeckParts,
-    /// The strip along the top the fade covers, as wide as the window.
-    pub top: Rect,
-    /// The credits and the power, at the right of the top strip; it takes the pointer.
-    pub resources: Rect,
-    /// The first line of the mission text; further lines go down from it. It takes no pointer.
+    /// The credits, on top of the deck: what shows of their mount; it takes the pointer. Without a deck
+    /// they stand on the frame's margin.
+    pub credits: Rect,
+    /// The plate with the time and the units, in the middle of the frame's upper edge. Under the edge band
+    /// it takes the pointer ([`HudLayout::centre_hit`]).
+    pub centre: Rect,
+    /// The first row of the alert and the mission text; further rows go down from it. It takes no
+    /// pointer.
     pub mission: Rect,
-    /// The first line of the notices, in the middle of the top strip, or under its row where the middle
-    /// is too narrow; further lines go down from it.
+    /// The first row of the notices, under the plate in the middle; further rows go down from it.
     pub notice: Rect,
     /// The part of the window the player plays in: the window less the deck's height at the bottom
     /// (the whole window when no deck is drawn, [`HudLayout::with_deck`]).
@@ -153,15 +169,23 @@ impl HudLayout {
     pub fn with_deck(mut self, drawn: bool) -> HudLayout {
         if !drawn {
             self.play = self.window;
+            self.credits.y = self.deck.bottom() - self.credits.h;
         }
         self
     }
 
-    /// The blocks that stand all the time (the coverage budget counts these); the strip at the top has
-    /// no plate.
+    /// The part of [`HudLayout::centre`] that takes the pointer: all of it but the edge band.
+    pub fn centre_hit(&self, edge_band_px: f32) -> Rect {
+        let c = self.centre;
+        let top = c.y.max(self.window.y + edge_band_px.ceil());
+        Rect::new(c.x, top, c.w, (c.bottom() - top).max(0.0))
+    }
+
+    /// The blocks, mounts and plates that stand all the time (the coverage budget counts these and one row
+    /// of mission text).
     pub fn standing_blocks(&self) -> Vec<Rect> {
-        let mut v = vec![self.deck];
-        v.extend(self.minimap.map(|m| m.block));
+        let mut v = vec![self.deck, self.credits, self.centre];
+        v.extend(self.minimap.iter().flat_map(|m| [m.block, m.groups]));
         v.extend(self.selection_slot);
         v
     }
@@ -216,61 +240,73 @@ pub fn layout(
     let height = deck.h;
 
     let minimap = minimap.then(|| {
-        let m = &metrics.minimap;
-        let block = Rect::new(frame.x + margin, deck.y, height, height);
-        let side = r(m.map_px).min(height);
-        let inset = ((height - side) * 0.5).floor();
-        let map = Rect::new(block.x + inset, block.y + inset, side, side);
+        let (m, g) = (&metrics.minimap, &metrics.groups);
+        let pad = r(m.pad_px);
+        let side = r(m.map_px).min(height - 2.0 * pad);
+        let map = Rect::new(frame.x + margin + pad, deck.y + pad, side, side);
+        let gauge = Rect::new(map.right() + r(m.gauge_gap_px), map.y, r(m.gauge_px), side);
+        let left = frame.x + margin;
+        let block = Rect::new(left, deck.y, gauge.right() + pad - left, height);
         let at = r(m.toggle_at_px);
+        let (w, h) = (r(g.size_px.0), r(g.size_px.1));
+        let groups = Rect::new(block.x + r(g.side_px), block.y - h, w, h);
+        let (px, py, gap) = (r(g.pad_px.0), r(g.pad_px.1), r(g.gap_px));
+        // Whole pixels, so the cells are not all as wide; their edges never overlap.
+        let step = (w - 2.0 * px + gap) / f32::from(Groups::CELLS);
+        let cells = std::array::from_fn(|i| {
+            let x0 = (i as f32 * step).round();
+            let x1 = ((i + 1) as f32 * step).round() - gap;
+            Rect::new(groups.x + px + x0, groups.y + py, x1 - x0, h - py)
+        });
         MinimapBlock {
             block,
             toggle: Rect::new(map.x + at, map.y + at, r(m.toggle_px.0), r(m.toggle_px.1)),
             map,
+            gauge,
+            groups,
+            cells,
         }
     });
+    let credits = {
+        let c = &metrics.credits;
+        let (w, h) = (r(c.size_px.0), r(c.size_px.1));
+        Rect::new(deck.right() - r(c.side_px) - w, deck.y - h, w, h)
+    };
 
-    // The top strip: its texts stand in one row, clear of the edge band.
-    let t = &metrics.top;
-    let (row, side) = (r(t.row_px), r(t.side_px).max(band));
-    let top = Rect::new(window.x, window.y, window.w, r(t.fade_px));
-    let in_row = |x: f32, w: f32, h: f32| {
-        let y = ((row - h) * 0.5).floor().max(band);
-        Rect::new(x, frame.y + y, w, h)
+    // The top: the plate in the middle of the frame, the texts at its left.
+    let centre = {
+        let (w, h) = (r(metrics.centre.size_px.0), r(metrics.centre.size_px.1));
+        Rect::new((frame.x + (frame.w - w) * 0.5).round(), frame.y, w, h)
     };
-    let resources = {
-        let (w, h) = (r(t.resources_px), r(metrics.notice.line_px));
-        in_row(frame.right() - side - w, w, h)
-    };
-    // On a narrow window the mission text is narrower: it never reaches the credits.
+    // On a narrow window the mission text is narrower: it never reaches the plate.
     let mission = {
-        let x = frame.x + side;
-        let w = r(metrics.mission.width_px).min((resources.x - gutter - x).max(0.0));
-        in_row(x, w, r(metrics.mission.line_px))
+        let (x, y) = (frame.x + margin, frame.y + margin);
+        let w = r(metrics.mission.width_px).min((centre.x - gutter - x).max(0.0));
+        Rect::new(x, y, w, r(metrics.mission.line_px))
     };
-    // The notices are centred on the frame between the two groups; where those leave too little room
-    // they begin under the row.
+    // The notices are centred under it, but clear of the mission text.
     let notice = {
-        let (lo, hi) = (mission.right() + gutter, resources.x - gutter);
-        let (w, h) = (r(metrics.notice.width_px), r(metrics.notice.line_px));
+        let (lo, most) = (mission.right() + gutter, frame.right() - margin);
+        let w = r(metrics.notice.width_px).min((most - lo).max(0.0));
         let x = (frame.x + (frame.w - w) * 0.5).round();
-        if hi - lo >= w {
-            in_row(x.clamp(lo, hi - w), w, h)
-        } else {
-            let most = frame.right() - side;
-            let w = w.min((most - lo).max(0.0));
-            let y = resources.bottom().max(frame.y + row);
-            Rect::new(x.clamp(lo, (most - w).max(lo)), y, w, h)
-        }
+        let y = centre.bottom() + r(metrics.notice.gap_px);
+        Rect::new(
+            x.clamp(lo, (most - w).max(lo)),
+            y,
+            w,
+            r(metrics.notice.line_px),
+        )
     };
 
-    let selection_slot = minimap.map(|m| m.block).map(|m| {
+    let selection_slot = minimap.map(|b| {
+        let m = b.block;
         let x = m.right() + gutter;
         let room = deck.x - r(look.open_middle_min_px) - x;
         let w = r(metrics.slot.width_px).min(room.floor());
         if w >= r(look.slot_min_px) {
             return Rect::new(x, m.y, w, height);
         }
-        let bottom = m.y - gutter;
+        let bottom = b.groups.y - gutter;
         let h = height.min(bottom - (mission.bottom() + gutter)).max(0.0);
         let w = r(metrics.slot.over_map_px).min((frame.right() - margin - m.x).max(0.0));
         Rect::new(m.x, bottom - h, w, h)
@@ -288,8 +324,8 @@ pub fn layout(
         selection_slot,
         deck,
         deck_parts: parts,
-        top,
-        resources,
+        credits,
+        centre,
         mission,
         notice,
         play,
