@@ -5950,6 +5950,22 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   The key of the ground light is held by a new assertion in the structure shadow test (the same unit light over two ground lights).
 * **Not done.** The time in CI is not known yet; `scripts/test-costs.tsv` still has the old one. A CI group of its own is not needed.
 
+### WP11.18c1 note: broken ground (24-12-2026, `wp/11.18c1-broken-ground`)
+
+* **Done.** Grass is broken by dry grass, bare earth and mud in ragged shapes: patches looked up at a bent place in three octaves, rings (two
+  layers on one noise), calm and broken country, torn borders, cool and warm fields. Mud keeps a warm part of its reflections and reads as wet
+  earth, not slate; the noises of the tearing stand askew to the metres of the mask, so no square steps. Redder dust on empty ore.
+* **Numbers.** Shares of `m1` 781/126/54/37 -> 624/228/104/41 permille (green, dry, earth, mud), `m2` 738/123/55/82 -> 590/219/102/86; far mean
+  8.4 -> 13.6 RGB from the grass on `m1`, 15.4 on the generated map; tufts on `m1` 297,231 -> 268,578. Body cases on empty ore in a structure's shadow
+  60 -> 39, close shares 1 -> 0. Worst body at the ends of the fields 13.14.
+* **Cost.** A screen of grass +0.4 ms (1.46 -> 1.86 ms scene pass, 1080p, 4 samples, GTX 1650), more than the plan's guess of 0.10. Owed from
+  #316: `clear_day` costs 0.25 ms more than `day` on the same screen (scene 1.46 and 1.72 ms on the ground of before, 1.86 and 2.10 on the new one).
+* **Where the numbers of the plan do not hold.** Shimmer is 1.16 and 1.19 times that of the even ground (plan 1.1), mostly because cracked earth
+  shimmers more than grass. Open ground moves a 16 m window by up to 16.7 dE (plan 6): that is the package; the types stay 20.8 dE apart
+  (plan 15). Mud patches are 2.26 times a disc (plan 2.5). Each is pinned at what is true. The green share of a shipped map is held to 550 permille, 600 before.
+* **Gaps.** More brown is not possible while the far mean must stay 40 RGB from the minimap colour of empty ore. The heavy tank on pure mud is still
+  only 1.4 to 3.6 dE from it. The mask of a 1024 m map takes 0.7 s at load. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c1/`.
+
 ### WP11.17m-3 note: the radar map (24-12-2026, `wp/11.17m-3-radar-map`)
 
 * **Done.** Package G5 of the HUD plan. The olive minimap is a radar map: dark teal glass with contour lines, water, hatched rock, orange ore, marks that differ by kind and by owner in shape as well as colour, a crisp camera

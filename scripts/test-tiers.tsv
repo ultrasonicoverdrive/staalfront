@@ -114,6 +114,7 @@ sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
+sf_render	gpu::ground_cost	gpu	-	-
 sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
@@ -136,6 +137,7 @@ sf_render	skinning	gpu	timing	-
 sf_render	gpu::smoke_gpu	gpu	-	-
 sf_render	gpu::sun_shadow_gpu	gpu	-	-
 sf_render	gpu::surface_gpu	gpu	-	-
+sf_render	gpu::terrain_fields_gpu	gpu	-	-
 sf_render	gpu::terrain_lod_screenshot	gpu	-	-
 sf_render	gpu::terrain_photo	gpu	-	-
 sf_render	terrain_readability	long	look	ran >= 20 s on CI in the runs named above

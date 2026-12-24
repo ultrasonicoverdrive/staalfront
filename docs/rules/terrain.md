@@ -300,10 +300,22 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
   * near `["road"]` -> `GrassDry`, `reach_dm: 80`, `max: 150`
   * near `["water"]` -> `Mud`, `reach_dm: 60`, `max: 230`
   * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 255` (180 before WP11.11j4a: the ore band now fades into the cracked earth by one step less, the five weight-mask pins moved with it, measured by putting 180 back)
-* **Patches (two-octave value noise, fixed-point smoothstep):**
-  * `GrassDry`: `period_m: 28`, `620..740` permille, `max: 210`, `salt: 1`
-  * `EarthCracked`: `period_m: 17`, `720..800` permille, `max: 170`, `salt: 2`
-  * `Mud`: `period_m: 23`, `780..860` permille, `max: 120`, `salt: 3`
+* **Patches** (value noise, fixed-point smoothstep; broken ground, WP11.18c1). Every patch has `warp_m: 9` and `octaves: 3`:
+
+  | Layer | `period_m` | Permille | `max` | `salt` | Meaning |
+  |---|---|---|---|---|---|
+  | `GrassDry` | 28 | 590..770 | 220 | 1 | dry stretches of their own |
+  | `GrassDry` | 19 | 560..705 | 225 | 2 | ring of dry grass round the earth below |
+  | `EarthCracked` | 19 | 660..815 | 235 | 2 | bare earth |
+  | `EarthCracked` | 23 | 710..810 | 200 | 3 | ring of earth round the mud below |
+  | `Mud` | 23 | 760..890 | 200 | 3 | mud |
+
+  Two layers may share a salt: it is the same noise with other bounds, so the one lies round the other. `warp_m` bends the
+  place of the lookup by two noises of its own (half the period, three octaves), at most that many metres each way; 0 = not,
+  which leaves round blobs. `octaves` is 2 or 3, each half the period of the one before.
+* **Fields** (`fields: (period_m: 80, shift_permille: 170, salt: 4)`): one slow noise lifts or lowers every patch noise
+  together, so there is calm and broken country. Left out = none.
+* **Left out, the three new keys give the masks of before bit for bit** (`rules_without_the_new_keys_give_the_old_masks`).
 * **Per layer:** maximum across its sources.
 * **Sum rule (fixed priority):** `stone`, then `mud`, then `earth`, then `dry`; each clamped to
   `left` (starting at 255). `green` is the remainder.
@@ -311,17 +323,17 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 
 ### Measured pins (`crates/sf_data/tests/terrain_weights.rs`)
 
-| Map | FNV-1a | Shares permille `[green, dry, earth, mud, stone]` |
-|---|---|---|
-| `generate_cells(64, 64, 1)` | `0x93edeaf9ae80e20b` | `[735, 105, 59, 68, 31]` |
-| `generate_cells(64, 64, 7)` | `0x71c2e9dab8a0bb77` | `[735, 104, 61, 66, 31]` |
-| `assets/maps/test64` | `0x4c10cf0b122303f3` | `[458, 66, 205, 152, 116]` |
-| `assets/maps/m1` | `0x54b3d5f0c0377987` | `[788, 127, 45, 37, 0]` |
-| `assets/maps/m2` | `0x9cdc8fd25d554bfc` | `[743, 124, 49, 82, 0]` |
+| Map | FNV-1a | Shares permille `[green, dry, earth, mud, stone]` | Shares before WP11.18c1 |
+|---|---|---|---|
+| `generate_cells(64, 64, 1)` | `0xa9edfaa2164f2844` | `[534, 229, 128, 75, 31]` | `[733, 102, 64, 68, 31]` |
+| `generate_cells(64, 64, 7)` | `0x782bd921a75d5a97` | `[533, 231, 130, 73, 31]` | `[731, 102, 67, 66, 31]` |
+| `assets/maps/test64` | `0x45c7f832205b8951` | `[316, 122, 278, 166, 116]` | `[423, 65, 242, 152, 116]` |
+| `assets/maps/m1` | `0x551ca5ee127e702f` | `[624, 228, 104, 41, 0]` | `[781, 126, 54, 37, 0]` |
+| `assets/maps/m2` | `0x35de28a5570c435a` | `[590, 219, 102, 86, 0]` | `[738, 123, 55, 82, 0]` |
 
-Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **180.40 ms** (down from 514.80 ms
-before WP11.11j1's `[bool; 256]` active-band-id skip; same FNV `0xca5f3b22b690ec31` and shares
-`[797, 114, 43, 24, 19]`).
+Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **687 ms** once per map load with the broken ground of WP11.18c1 (FNV
+`0x96da891057d792ef`, shares `[671, 195, 87, 26, 19]`), 1038 ms before two layers on one noise shared its lookup; WP11.11j1 measured
+180 ms with the three even patches, in another session. `m1` is a seventh of that area.
 
 ### Validation ranges (`crates/sf_data/src/terrain_weights.rs`)
 
@@ -333,7 +345,8 @@ before WP11.11j1's `[bool; 256]` active-band-id skip; same FNV `0xca5f3b22b690ec
 | `slope.from_permille`, `to_permille` | `0..=4000`, `from < to` |
 | `slope.max`, `bands[].max`, `patches[].max` | `0..=255` |
 | `bands` | 0..=8 entries; `near` 1..=6 unique names; `layer` not `GrassGreen` and not `StonePebbles`; `reach_dm` `5..=160` |
-| `patches` | 0..=8 entries; `layer` not `GrassGreen`; `period_m` `4..=256`; `from_permille`/`to_permille` `0..=1000`, `from < to`; `salt` unique |
+| `patches` | 0..=8 entries; `layer` not `GrassGreen`; `period_m` `4..=256`; `from_permille`/`to_permille` `0..=1000`, `from < to`; `salt` unique per layer; `warp_m` `0..=32`; `octaves` 2 or 3 |
+| `fields` | `shift_permille` `0..=500`; when over 0: `period_m` `4..=256`, `salt` not that of a patch |
 | `check_against(types)` | every `near` name is a known terrain type |
 
 ### Mutations verified (plan §8)
@@ -370,9 +383,19 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
 `R8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip, dirty-rect upload ready for WP11.11j3).
 
 * **Config (`assets/config/terrain_look.ron` `splat`):** `enabled: true`, `family: ["grass"]`,
-  `height_sharpness: 0.15`, `normal_strength: 1.0`, `specular: 1.0`, `ambient_specular: 0.5`,
-  `min_roughness: 0.25`, `specular_aa: 0.5`, `detail_from_m: 120.0`, `detail_until_m: 320.0`,
-  `wear_mud_start: 0.45`, `repeat: (far_scale: 0.137, far_amount: 0.45, vary_cell_m: 24.0, vary_amount: 0.08)`.
+  `height_sharpness: 0.10`, `normal_strength: 1.0`, `specular: 1.0`, `ambient_specular: 0.5`,
+  `min_roughness: 0.45`, `specular_aa: 0.5`, `detail_from_m: 120.0`, `detail_until_m: 320.0`,
+  `wear_mud_start: 0.45`, `repeat: (far_scale: 0.137, far_amount: 0.45, ...)`, and since WP11.18c1:
+  * **Fields** (`vary_*`): two noises (`vary_cell_m` 61, `vary_fine_m` 13 with share 0.4) take the ground towards `vary_warm`
+    (1.36, 1.19, 0.96) at the high end and `vary_cool` (0.84, 0.92, 0.98) at the low end, by `vary_amount` 1.0; nothing in the
+    middle. The cool end is for **green grass only**: earth or dry grass that much darker comes under the body limit of 12 (earth
+    7.9 to 12.5 in all lights but the two dusks). `the_ends_of_the_fields_keep_the_body_limit` holds the rest over 12 in every light: 13.1 at the worst.
+  * **Fray** (`fray: (coarse_m: 1.9, fine_m: 0.45, amount: 4.0)`): two noises push the shares of the layers about, most where a layer
+    weighs half, one split at a time (bare against grass, mud against the other bare ground, dry against green), so a tear shows
+    the neighbour and never a third layer. Both noises stand askew to the metres of the mask and to each other: on one grid
+    the tears line up into square steps. 0 = the smooth border of the mask.
+  * **`mud_sheen: (0.55, 0.36, 0.22)`**: what mud leaves of the light it reflects, sun and sky. With all of it wet mud mirrors the blue
+    sky and reads as slate beside the earth (`mud_is_brown_and_not_slate`). The tile is the same, so the body margins on mud are too.
 * **Normal encoding & mips:** splat `_nr` images store `R = +X`, `G = +Z` (texel rows downward) as
   `128 + 127 * n`. `nr_mip_chain` decodes with exact `(v - 128.0) / 127.0` (no `+1/255` bias),
   averages 3D normals, re-encodes with `128 + 127 * n`, and writes `detail::toksvig_roughness` into
@@ -380,7 +403,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   `R + G + B + A <= 255` holds strictly at every mip.
 * **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
   Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
-  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a)
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B (560 with the ore ground of WP11.11j4a, 624 with the broken ground of WP11.18c1)
   (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
   are copied verbatim from `scene.wgsl`.
 * **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on
@@ -395,8 +418,29 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   13 B dummies when off.
 * **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
-  minimap and ore-level colours: `m1` `(80.8, 91.4, 31.0)` (8.4 RGB), `m2` `(80.9, 91.1, 31.3)`
-  (8.3 RGB), `gen64_seed1` `(80.1, 90.7, 31.4)` (8.1 RGB).
+  minimap and ore-level colours (`splat_far_mean_of_grass_areas_stays_within_bounds`), since WP11.18c1: `m1` `(87.1, 91.9, 36.3)`
+  (13.6 RGB from the grass, 8.4 before), `m2` `(87.0, 91.6, 36.5)` (13.6), `gen64_seed1` `(88.3, 91.3, 38.4)` (15.4).
+
+### Broken ground: what is held, what is not (WP11.18c1)
+
+* **No even carpet.** The least spread (standard deviation of the luma of 4 m blocks) of any 64 m stretch of grass on `m1` is
+  2.18 of 255; on green grass alone the fields give 0.78 against 0.34 without them (`no_stretch_of_grass_is_even`).
+* **No round blob.** Outline squared over area is 3.2 to 6.0 times that of a disc, 2.26 for mud (`a_patch_is_not_round`; the
+  plan asked 2.5 for all).
+* **Shimmer** at zoom 0.3 and 0.6 is 1.16 and 1.19 times that of the even ground (the plan asked 1.1). Most of it is the ground
+  that lies there: cracked earth alone shimmers 1.36 times as much as green grass. On the same weights the new look is 1.07 and 1.14 times
+  the old one; held to 1.15, and the whole to 1.25 (`broken_ground_shimmers_hardly_more_than_even_ground`).
+* **Types apart.** In every shipped light the nearest two 16 m windows of open ground, road, rock, water and ore are at least
+  20.8 dE apart (held to 15), and a window of road, rock, water or ore is at most 2.7 dE from the mean of its type (held to 6). **Open ground
+  is not within 6**: its patches move a window by 12 to 16.7 dE, held to 18 (`the_terrain_types_tell_each_other_apart`).
+* **Cost** (`gpu::ground_cost`, GTX 1650, 1920 x 1080, 4 samples, a screen of grass on `m1` without tufts, light `day`, lowest of three alternating
+  runs of seven rounds with another build on the processor): scene pass 1.50 to 1.90 ms at zoom 0.12 and 1.46 to 1.86 at 0.30, so
+  **+0.4 ms**, where the plan guessed 0.10. Switched off one at a time at 0.30: the fields 0.13, the fray 0.12, the rest is pixels with more layers.
+* **The far mean stops more brown.** The mean of the generated map is just over 40 RGB from the minimap colour of empty ore; a larger
+  share of earth goes under it.
+* **Empty ore** has redder dust: `dust_tint` (1.24, 0.90, 0.73), `dust_amount` 0.45. In a structure's shadow 60 body cases and one close share
+  on `ore0_tile` became 39 and none. The field stays within dE 4 of the cracked earth. (1.28, 0.90, 0.76) at 0.60, the plan's
+  end, takes the vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`.
 
 ## Grass tufts (WP11.11j2, WP11.11j2b)
 
@@ -502,7 +546,8 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   13.0 `overcast`, 26.7 `dusk`). The rifleman's body is greener than the earth, so redder earth widens
   the gap. No test measures a body on `mud`: the report gives the heavy tank only dE 1.5 to 3.4 on pure mud, which
   shows in a narrow band at water (3.7 % of `m1`, 8.2 % of `m2` by weight).
-* **Counts and memory** (shipped numbers). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)
+* **Counts and memory** (as measured in WP11.11j2b; the broken ground of WP11.18c1 leaves `m1` 268,578 and the generated 64-cell map
+  87,898, `broken_ground_keeps_most_of_the_tufts_of_m1` holds 60 percent). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B
   a tuft: 7.6 MB on `m1`, 12.4 MB at the cap. The scatter (`what_the_scatter_costs`, release, once per map)

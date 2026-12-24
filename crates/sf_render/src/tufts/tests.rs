@@ -165,10 +165,11 @@ fn the_same_map_gives_the_same_tufts() {
     assert_ne!(a.instances(), scatter(&map, &mask, &other).instances());
     // Re-pinned in WP11.11j4a: the ore band of `terrain_weights.ron` went from 180 to 255, so more ground beside the
     // map's ore field is earth and 157 tufts are gone (it was (102_504, 0x1300_1073_7a8c_ee28), which 180 gives back).
+    // Re-pinned in WP11.18c1: the broken ground of the weights leaves 14 percent fewer (it was (102_347, 0xcb08_7d79_fe11_0cb7)).
     let got = (a.instances().len(), fnv(&a));
     assert_eq!(
         got,
-        (102_347, 0xcb08_7d79_fe11_0cb7),
+        (87_898, 0x82d3_9593_bff1_5a1d),
         "got ({}, {:#x})",
         got.0,
         got.1
@@ -667,4 +668,16 @@ fn a_refused_thread_leaves_the_work_to_the_others() {
     });
     let got = parallel_map_on(100, 8, refused, |i| i * 3);
     assert_eq!(got, (0..100).map(|i| i * 3).collect::<Vec<_>>());
+}
+
+/// WP11.18c1: broken ground costs tufts, but the grass stays grass: the map m1 keeps at least 60 percent of the
+/// 297,231 tufts it had with the even green ground.
+#[test]
+fn broken_ground_keeps_most_of_the_tufts_of_m1() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m1");
+    let map = Map::load(&dir).expect("m1");
+    let shipped = TerrainLooks::embedded().tufts().unwrap().clone();
+    let count = scatter(&map, &own_mask(&map), &shipped).instances().len();
+    println!("m1: {count} tufts");
+    assert!(count * 100 >= 297_231 * 60, "m1 has {count} tufts");
 }
