@@ -218,7 +218,7 @@ fn measure_the_painter() {
     let grounds: Vec<Ground> = (0..128 * 128)
         .map(|i| grounds()[i / 128 % N * N + i % 128 % N])
         .collect();
-    for side in [148, 200, 266, 416] {
+    for side in [148, 202, 266, 404] {
         let best = |mut f: Box<dyn FnMut() + '_>| {
             let one = |_| {
                 let t = std::time::Instant::now();
@@ -237,8 +237,17 @@ fn measure_the_painter() {
         let cell = best(Box::new(|| {
             p.paint(&look, Some(&f), p.part_of(50, 50), &mut out)
         }));
+        // One cell in each of two opposite corners: as one part, as before WP11.17m-4, and as two.
+        let ends = [p.part_of(4, 4), p.part_of(123, 123)];
+        let one = best(Box::new(|| {
+            p.paint(&look, Some(&f), ends[0].with(ends[1]), &mut out)
+        }));
+        let two = best(Box::new(|| {
+            ends.map(|e| p.paint(&look, Some(&f), e, &mut out));
+        }));
         println!(
-            "{side} px: ground {lay:.2} ms, fog {fog:.2}, paint {whole:.2}, one cell {cell:.3}"
+            "{side} px: ground {lay:.2} ms, fog {fog:.2}, paint {whole:.2}, one cell {cell:.3}, \
+             two far cells {two:.3} (as one part {one:.2})"
         );
     }
 }

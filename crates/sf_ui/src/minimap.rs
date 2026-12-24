@@ -33,6 +33,9 @@ use crate::ui::Ui;
 /// The longest side of the picture in texels. An engine constant: the atlas has room for one of this size.
 pub const MOST_SIDE: u32 = 416;
 
+/// The changed cells of one update are painted in at most this many groups each way. An engine constant.
+const GROUPS: u32 = 6;
+
 /// The picture: sRGB RGBA8, row-major, top row = north. Alpha is how much the player knows of the place (0 =
 /// never seen); the beam is weaker there, the picture is drawn opaque.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -129,6 +132,24 @@ impl Minimap {
         true
     }
 
+    /// Paints round the cells `changed`: those near each other as one part, so that two units in opposite
+    /// corners do not paint what lies between them. Returns how many cells there were.
+    fn paint_cells(&mut self, changed: impl Iterator<Item = (u32, u32)>) -> usize {
+        let mut parts = [None::<Part>; (GROUPS * GROUPS) as usize];
+        let (cw, ch) = self.cells;
+        let mut cells = 0;
+        for (x, y) in changed {
+            let p = self.painter.part_of(x, y);
+            let group = &mut parts[(y * GROUPS / ch * GROUPS + x * GROUPS / cw) as usize];
+            *group = Some(group.map_or(p, |g| g.with(p)));
+            cells += 1;
+        }
+        for part in parts.into_iter().flatten() {
+            self.paint(part);
+        }
+        cells
+    }
+
     fn paint(&mut self, part: Part) {
         let Some((look, _)) = self.painted.filter(|_| !part.is_empty()) else {
             return;
@@ -146,40 +167,36 @@ impl Minimap {
         if states.is_some_and(|s| s.len() != (cw * ch) as usize) {
             return false;
         }
-        let part = match (states, &self.fog) {
+        let old = match (states, self.fog.take()) {
             (None, None) => return false,
-            (Some(new), Some((old, _))) => {
-                let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
-                let parts = changed.map(|i| self.painter.part_of(i % cw, i / cw));
-                match parts.reduce(Part::with) {
-                    Some(part) => part,
-                    None => return false,
-                }
+            (Some(new), Some(old)) if new == old.0 => {
+                self.fog = Some(old);
+                return false;
             }
-            _ => self.painter.whole(),
+            (_, old) => old,
         };
         let cells = (cw as usize, ch as usize);
         self.fog = states.map(|s| (s.to_vec(), Fog::new(cells, s)));
-        self.paint(part);
+        match (states, old) {
+            (Some(new), Some((old, _))) => {
+                let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
+                self.paint_cells(changed.map(|i| (i % cw, i / cw)));
+            }
+            _ => self.paint(self.painter.whole()),
+        }
         true
     }
 
     /// Sets how much ore single cells hold (WP7.1), each `(x, y, amount)` with 0 = none and 1 = full.
     /// Returns how many of them held something else before.
     pub fn set_ore(&mut self, cells: &[(u32, u32, f32)]) -> usize {
-        let mut changed = 0;
-        let mut part: Option<Part> = None;
+        let mut changed = Vec::new();
         for &(x, y, amount) in cells {
             if self.painter.set_ore(x, y, amount) {
-                let p = self.painter.part_of(x, y);
-                part = Some(part.map_or(p, |o| o.with(p)));
-                changed += 1;
+                changed.push((x, y));
             }
         }
-        if let Some(part) = part {
-            self.paint(part);
-        }
-        changed
+        self.paint_cells(changed.into_iter())
     }
 
     pub fn image(&self) -> &MinimapImage {
