@@ -32,7 +32,7 @@ const WEST_ROAD: Rect = Rect::new(30, 49, 35, 62);
 /// The road over the island.
 const ISLAND_ROAD: Rect = Rect::new(53, 38, 58, 73);
 /// The blocks of rock of one half.
-const ROCKS: [Rect; 2] = [Rect::new(26, 66, 29, 68), Rect::new(46, 82, 49, 86)];
+const ROCKS: [Rect; 2] = [Rect::new(26, 66, 29, 68), Rect::new(46, 80, 49, 84)];
 /// The neutral field of one half.
 const SIDE_ORE: Disc = Disc::new(22, 26, 3);
 /// The island's ore lies within this squared distance of the middle of the map, in doubled cells (the middle
