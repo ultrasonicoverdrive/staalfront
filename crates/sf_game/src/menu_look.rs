@@ -476,6 +476,56 @@ impl Words {
     }
 }
 
+/// The picture of the chosen map on the setup screen (WP15.1b-2).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MapPreviewLook {
+    /// The picture's own largest side at UI scale 1, in pixels.
+    pub side_px: u16,
+    /// The setup screen shows the picture only with this many rows of room (`menu_view::fit`) and room for two columns.
+    pub min_rows: u16,
+    /// The frame round the picture and the colour behind a map that is not square.
+    pub frame: Rgba,
+    pub backdrop: Rgba,
+    /// The square on a start place, in pixels at UI scale 1, and the line round it. Its colour is the one of the
+    /// player's dots on the radar ([`crate::hud::dot_color`]), so it is not here.
+    pub mark_px: u16,
+    pub mark_outline: Rgba,
+    /// The word beside the player's own start, and the room round it on its plate.
+    pub you: String,
+    pub you_pad_px: u16,
+}
+
+/// The setup screen of "Match against the computer" (WP15.1b-2): its words and sizes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SkirmishLook {
+    pub title: String,
+    /// The label of the line with the computer level button.
+    pub level_label: String,
+    pub start: String,
+    pub choose: String,
+    /// The button of the map that is chosen.
+    pub chosen: String,
+    pub empty: String,
+    pub prev: String,
+    pub next: String,
+    /// `{page}` and `{pages}`.
+    pub page: String,
+    /// What a row says of its map: `{size}` and `{players}`.
+    pub info: String,
+    /// `{w}` and `{h}` cells.
+    pub size: String,
+    /// What a row says of a map that cannot be played. No reason, no path: the reason goes to the log.
+    pub broken: String,
+    /// What the notice line says when the list is empty or the chosen map cannot be played.
+    pub none_playable: String,
+    pub label_px: u16,
+    pub info_weight: u8,
+    pub choose_weight: u8,
+    pub preview: MapPreviewLook,
+}
+
 /// The whole of `menu_look.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -494,6 +544,7 @@ pub struct MenuLook {
     pub frame_caps: Vec<Option<u32>>,
     pub defaults: Defaults,
     pub saves: SavesLook,
+    pub skirmish: SkirmishLook,
     pub replay: ReplayLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
@@ -618,6 +669,7 @@ impl MenuLook {
             );
         }
         self.check_save_list()?;
+        self.check_skirmish()?;
         for place in [
             &self.words.save_failed,
             &self.words.load_failed,
@@ -698,6 +750,53 @@ impl MenuLook {
         }
         if seen.is_empty() {
             return Err("the key list is empty".into());
+        }
+        Ok(())
+    }
+
+    /// The setup screen (WP15.1b-2): sizes above zero, a picture that has room for something, every word with the
+    /// places the code fills in.
+    fn check_skirmish(&self) -> Result<(), String> {
+        let k = &self.skirmish;
+        let v = &k.preview;
+        if k.label_px == 0 || k.info_weight == 0 || k.choose_weight == 0 {
+            return Err("skirmish.label_px and the weights must be above 0".into());
+        }
+        if v.side_px == 0 || v.min_rows == 0 || !(5..=40).contains(&v.mark_px) {
+            return Err(
+                "skirmish.preview: side_px and min_rows must be above 0, mark_px 5 to 40".into(),
+            );
+        }
+        // The picture must fit the rows the screen insists on for showing it, or the panel would outgrow the window.
+        let pitch = u32::from(self.row.height_px) + u32::from(self.row.gap_px);
+        if u32::from(v.min_rows) * pitch < u32::from(v.side_px) {
+            return Err("skirmish.preview: min_rows rows must be at least side_px high".into());
+        }
+        let texts = [
+            &k.title,
+            &k.level_label,
+            &k.start,
+            &k.choose,
+            &k.empty,
+            &k.prev,
+            &k.next,
+            &k.none_playable,
+            &k.chosen,
+            &k.broken,
+            &v.you,
+        ];
+        if texts.iter().any(|t| t.is_empty()) {
+            return Err("skirmish: a word is empty".into());
+        }
+        let places: [(&str, &str, &[&str]); 3] = [
+            ("page", &k.page, &["{page}", "{pages}"]),
+            ("info", &k.info, &["{size}", "{players}"]),
+            ("size", &k.size, &["{w}", "{h}"]),
+        ];
+        for (name, text, need) in places {
+            if let Some(missing) = need.iter().find(|n| !text.contains(**n)) {
+                return Err(format!("skirmish.{name} must have a {missing} place"));
+            }
         }
         Ok(())
     }
@@ -998,6 +1097,69 @@ mod tests {
             "{from:?} is not in the file"
         );
         MenuLook::from_ron(&EMBEDDED_MENU_LOOK.replacen(from, to, 1))
+    }
+
+    /// The setup screen's block (WP15.1b-2), pinned against literals: a changed word or size fails here, and the
+    /// checks refuse the blocks that cannot work.
+    #[test]
+    fn the_setup_screen_block_is_pinned_and_checked() {
+        let k = &MenuLook::embedded().skirmish;
+        assert_eq!(
+            (
+                k.title.as_str(),
+                k.level_label.as_str(),
+                k.start.as_str(),
+                k.choose.as_str(),
+                k.empty.as_str(),
+                k.prev.as_str(),
+                k.next.as_str(),
+                k.page.as_str(),
+                k.info.as_str(),
+                k.size.as_str(),
+                k.broken.as_str(),
+                k.none_playable.as_str(),
+            ),
+            (
+                "Match against the computer",
+                "Computer level",
+                "Start",
+                "Choose",
+                "No maps are listed",
+                "Previous",
+                "Next",
+                "Page {page} of {pages}",
+                "{size}, {players} players",
+                "{w} x {h}",
+                "This map cannot be played",
+                "No map that can be played is listed",
+            )
+        );
+        assert_eq!(k.chosen, "Chosen");
+        assert_eq!((k.label_px, k.info_weight, k.choose_weight), (170, 5, 3));
+        let v = &k.preview;
+        assert_eq!(
+            (v.side_px, v.min_rows, v.mark_px, v.you_pad_px),
+            (220, 9, 9, 3)
+        );
+        assert_eq!(v.you, "You");
+        // The start menu's own button still says what it did.
+        assert_eq!(MenuLook::embedded().words.start_ai_match, k.title);
+        for (from, to) in [
+            ("mark_px: 9", "mark_px: 4"),
+            ("mark_px: 9", "mark_px: 41"),
+            ("you: \"You\"", "you: \"\""),
+            ("side_px: 220", "side_px: 0"),
+            ("side_px: 220", "side_px: 900"),
+            ("min_rows: 9", "min_rows: 0"),
+            ("choose_weight: 3", "choose_weight: 0"),
+            ("page: \"Page {page} of {pages}\"", "page: \"Page {page}\""),
+            ("info: \"{size}, {players} players\"", "info: \"{size}\""),
+            ("size: \"{w} x {h}\"", "size: \"{w}\""),
+            ("broken: \"This map cannot be played\"", "broken: \"\""),
+            ("start: \"Start\",", "start: \"\","),
+        ] {
+            assert!(broken(from, to).is_err(), "{from} -> {to}");
+        }
     }
 
     /// The times of the load list are UTC and the list must say so; the busy-delete text needs the name.

@@ -183,6 +183,11 @@ pub struct Ui {
     glyphs: GlyphCache,
     /// The build pictures ([`Ui::set_pictures`]).
     pictures: PictureArray,
+    /// The picture of [`Ui::map_picture`], one layer while it is drawn; the map it was painted from; and whether this
+    /// frame drew it.
+    pub(crate) map_texels: PictureArray,
+    pub(crate) map_held: Option<crate::minimap::Minimap>,
+    pub(crate) map_drawn: bool,
     /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
     grain: Option<(u32, u32)>,
     /// The signs drawn so far ([`Ui::sign`]) and the rings of the world layer ([`Ui::set_rings`]).
@@ -231,6 +236,9 @@ impl Ui {
             mark_order: Vec::new(),
             glyphs: GlyphCache::default(),
             pictures: PictureArray::default(),
+            map_texels: PictureArray::default(),
+            map_held: None,
+            map_drawn: false,
             signs: crate::signs::SignCache::default(),
             rings: None,
             grain: None,
@@ -382,6 +390,11 @@ impl Ui {
         &self.pictures
     }
 
+    /// The picture of [`Ui::map_picture`]: one layer while it is drawn, else none.
+    pub fn map_texels(&self) -> &PictureArray {
+        &self.map_texels
+    }
+
     /// Packs the grain of `look` into the atlas for the boxes that ask for it ([`Ui::painted`]); once: a
     /// second call keeps the first tile. `false` when the atlas has no room.
     pub fn set_grain(&mut self, look: &GrainLook) -> bool {
@@ -426,6 +439,10 @@ impl Ui {
 
     /// Finish the frame: decide what the UI consumed (see the module docs).
     pub fn end_frame(&mut self) {
+        // The picture of a map lives as long as every frame draws it.
+        if !std::mem::take(&mut self.map_drawn) && self.map_held.take().is_some() {
+            self.map_texels.clear();
+        }
         let over = self
             .input
             .cursor

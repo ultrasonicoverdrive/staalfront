@@ -38,6 +38,8 @@ pub enum Texture {
     Radar,
     /// The veil over what is still to be built (WP11.17m-4, [`DrawList::sweep`]); the vertex names its box.
     Sweep,
+    /// The picture of a map that is not played, in a texture of its own (WP15.1b-2, [`crate::Ui::map_picture`]).
+    Map,
 }
 
 /// The beam of the radar map; a light without alpha is no beam.
@@ -64,6 +66,7 @@ impl Texture {
             Texture::Picture => 3,
             Texture::Radar => 4,
             Texture::Sweep => 5,
+            Texture::Map => 6,
         }
     }
 }
@@ -89,6 +92,7 @@ impl Vertex {
             3 => Texture::Picture,
             4 => Texture::Radar,
             5 => Texture::Sweep,
+            6 => Texture::Map,
             _ => Texture::Atlas,
         }
     }
