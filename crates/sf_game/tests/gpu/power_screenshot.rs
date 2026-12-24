@@ -350,7 +350,7 @@ impl Scene {
 #[test]
 fn power_is_fine_then_short_and_the_sidebar_shows_it() {
     let m = sf_game::hud_material::shipped();
-    let [good, mid, low] = [&m.bar_good, &m.bar_mid, &m.bar_low];
+    let [good, mid] = [&m.bar_good, &m.bar_mid];
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
@@ -373,13 +373,13 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
     let fine = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t0:05}_fine_infantry.png"), &fine);
     // The bar is half full, in the normal colour; the rifleman's bar is the normal blue.
-    let filled = fill_px(&fine, bar, good);
+    let filled = fill_px(&fine, bar, &m.gauge_on);
     assert!(
         filled > area(bar) * 3 / 10 && filled < area(bar) * 6 / 10,
         "half of the bar: {filled} of {}",
         area(bar)
     );
-    assert_eq!(fill_px(&fine, bar, low), 0);
+    assert_eq!(fill_px(&fine, bar, &m.gauge_low), 0);
     assert!(fill_px(&fine, bar_strip(0), good) > 10);
     assert_eq!(fill_px(&fine, bar_strip(0), mid), 0);
 
@@ -397,8 +397,8 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
     let short = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t1:05}_shortage_infantry.png"), &short);
     // The bar is full and in the low colour; the rifleman advances in the low-power colour.
-    assert!(fill_px(&short, bar, low) > area(bar) * 6 / 10);
-    assert_eq!(fill_px(&short, bar, good), 0);
+    assert!(fill_px(&short, bar, &m.gauge_low) > area(bar) * 6 / 10);
+    assert_eq!(fill_px(&short, bar, &m.gauge_on), 0);
     assert!(fill_px(&short, bar_strip(0), mid) > 10);
     assert_eq!(fill_px(&short, bar_strip(0), good), 0);
     // The words are there: the item says "low power" (the model, which the HUD draws from).
@@ -430,7 +430,6 @@ fn power_is_fine_then_short_and_the_sidebar_shows_it() {
 #[test]
 fn a_damaged_plant_makes_less_and_the_bar_shows_it() {
     let m = sf_game::hud_material::shipped();
-    let [good, _, low] = [&m.bar_good, &m.bar_mid, &m.bar_low];
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera();
@@ -499,6 +498,6 @@ fn a_damaged_plant_makes_less_and_the_bar_shows_it() {
     assert!(speed < 1000);
     let shot = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("power_t{t:05}_damaged_plant.png"), &shot);
-    assert!(fill_px(&shot, bar, low) > area(bar) * 6 / 10);
-    assert_eq!(fill_px(&shot, bar, good), 0);
+    assert!(fill_px(&shot, bar, &m.gauge_low) > area(bar) * 6 / 10);
+    assert_eq!(fill_px(&shot, bar, &m.gauge_on), 0);
 }
