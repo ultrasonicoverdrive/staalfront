@@ -1,0 +1,29 @@
+// The third new skirmish map against the computer opponent (WP15.1b-1, docs/rules/maps.md "m5"): the river
+// delta `assets/maps/m5` (112 x 112 cells). The human (player 0, Meridian) starts in the south-west with a
+// construction centre on (20, 88) and 4000 credits, the opponent (player 1, Veyran) in the north-east on
+// (88, 20), the half turn of the human's site, also 4000 credits, under `controller: Ai(profile: "normal")`.
+// Start it with `sf_game --match m5_ai`. The start menu has no map choice yet.
+(
+    name: "m5_ai",
+    map: "m5",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (20, 88)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (88, 20)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)
