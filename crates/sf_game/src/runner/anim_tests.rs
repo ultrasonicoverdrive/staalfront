@@ -35,15 +35,26 @@ fn the_default_game_tracks_the_skinned_roles_and_no_other() {
     }
     assert!(with > 0 && without > 0, "{with} skinned, {without} rigid");
     assert_eq!(r.anims.tracked_count(), with);
-    // And of the roles only the faction looks of the painted soldiers are skinned (WP11.13b-1).
+    // And of the roles only the soldiers are skinned: all of them (WP11.13b-2). Four have a look per faction and a
+    // primitive beside it, a role of one side has one file whoever owns it.
     let painted = ["rifleman", "rocket_trooper", "engineer", "scout"];
+    let one_side = [
+        "sniper",
+        "medic",
+        "combat_engineer",
+        "demolition_team",
+        "heavy_gun_team",
+        "civilian",
+        "technician",
+    ];
     let roster = r.looks.roster().unwrap();
     for def in sf_data::units::UnitDefs::embedded().units() {
         for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
             let shape = roster.shape_for(sf_sim::Kind(def.kind), faction).unwrap();
             assert_eq!(
                 skinned(shape),
-                painted.contains(&def.id.as_str()) && faction.is_some(),
+                (painted.contains(&def.id.as_str()) && faction.is_some())
+                    || one_side.contains(&def.id.as_str()),
                 "{} {faction:?}",
                 def.id
             );
@@ -218,7 +229,7 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 57] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 64] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -258,18 +269,25 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 57] = [
     "meridian_rocket_trooper",
     "meridian_scout",
     "meridian_siege_artillery",
+    "meridian_sniper",
     "meridian_vehicle_factory",
     "meridian_vehicle_factory_damaged",
     "meridian_vehicle_factory_foundation",
     "meridian_vehicle_factory_heavily_damaged",
     "meridian_vehicle_factory_scaffolding",
+    "neutral_civilian",
     "neutral_ferry",
     "neutral_supply_truck",
+    "neutral_technician",
+    "veyran_combat_engineer",
+    "veyran_demolition_team",
     "veyran_engineer",
     "veyran_gunboat",
     "veyran_harvester",
+    "veyran_heavy_gun_team",
     "veyran_heavy_tank",
     "veyran_light_tank",
+    "veyran_medic",
     "veyran_repair_truck",
     "veyran_rifleman",
     "veyran_rocket_trooper",

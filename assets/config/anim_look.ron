@@ -27,6 +27,15 @@
         "set_v6/veyran_engineer.glb": 2.8,
         "set_v6/meridian_scout.glb": 5.2,
         "set_v6/veyran_scout.glb": 5.2,
+        // WP11.13b-2. The three that carry or push something heavy, or are no soldiers, go at 0.6 cells a second: 648 mm
+        // over 450 of 600 ms (the `walk` of their hold).
+        "set_v6/meridian_sniper.glb": 2.8,
+        "set_v6/veyran_medic.glb": 2.8,
+        "set_v6/veyran_combat_engineer.glb": 2.8,
+        "set_v6/veyran_demolition_team.glb": 2.8,
+        "set_v6/veyran_heavy_gun_team.glb": 2.4,
+        "set_v6/neutral_civilian.glb": 2.4,
+        "set_v6/neutral_technician.glb": 2.4,
     },
     walk_rate_min: 0.5,
     walk_rate_max: 2.0,
