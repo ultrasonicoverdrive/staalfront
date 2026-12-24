@@ -31,16 +31,16 @@
 //   saturation_pct  saturation kept by the post step
 //   rim             a dark line one pixel out from the model's edge, so it reads on any well
 //   shadow          a soft ellipse under the model's lowest point
-//   ground          what the model stands on (WP11.17m-1): `haze` at the top, `earth` from `from_pct` to
-//                   `to_pct` of the height, `foot` at the lower edge; brighter in a pool of light round
-//                   `pool_at_pct` (`pool_radius_pct`; from `pool_low_pct` outside to `pool_high_pct` in the
-//                   middle); `grain`: two layers of soft spots, (size in pixels, grey levels), from `grain_from_pct`
-//                   of the height down
+//   scene           what stands behind and under the model (WP11.17m-4; every field: `sf_data::pictures::Scene`): the
+//                   colours of each side; `horizons_pct` and `suns_pct` (from the left, over the horizon): three of
+//                   each, the seed of a card chooses; clouds, hills, trees, mist; `grain` and `tracks` of the ground;
+//                   `afloat`: the roles that lie on the sea, with the pixels of each under water; `hull`: foam and
+//                   mirror image; a pool of light round `pool_at_pct`; `seed` changes them all
 //   thrown          the shadow the model throws: its own outline, soft (`blur_px`), moved right and down
 //   grade           the light of the picture: `key_pct` in the upper left corner to `key_far_pct` in the lower
 //                   right one, times `gain_pct` per channel; `sharpen_pct` of the local contrast added
 (
-    version: 4,
+    version: 5,
     light: "day",
     sun_direction_pct: (-80, -66, -14),
     exposure_pct: 190, ambient_pct: 62,
@@ -76,15 +76,15 @@
             sea: (106, 122, 126), deep: (28, 46, 58),
             gain_pct: (114, 115, 114),
         ),
-        horizon_pct: 44,
-        glow_at_pct: (22, 38), glow_radius_pct: (30, 24),
+        horizons_pct: (37, 43, 48),
+        suns_pct: ((6, 6), (22, 6), (36, 8)), glow_radius_pct: (30, 24),
         clouds: ((70, 14, 14), (24, 6, 8)),
         far: (over_pct: 1, rise_pct: 24, cell_px: 86),
         near: (over_pct: 0, rise_pct: 12, cell_px: 70),
         trees_px: (8, 15), mist_pct: 45,
         grain: ((26, 16), (7, 12)), tracks: 26,
-        afloat: [("gunboat", 4), ("light_transport", 15), ("amphibious_transport", 15)], waves: 34,
-        hull: (foam_px: 6, foam_pct: 82, mirror_px: 34, mirror_pct: 88),
+        afloat: [("gunboat", 4), ("light_transport", 18), ("amphibious_transport", 18)], waves: 34,
+        hull: (foam_px: 7, foam_pct: 64, tuft_px: (7, 3), mirror_px: 34, mirror_pct: 88),
         pool_at_pct: (46, 70), pool_radius_pct: (44, 28), pool_low_pct: 84, pool_high_pct: 145,
         vignette_pct: 40, seed: 1911,
     ),

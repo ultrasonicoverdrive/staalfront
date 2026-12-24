@@ -77,8 +77,8 @@ fn the_shipped_recipe_is_pinned() {
         )
     );
     assert_eq!(
-        (s.horizon_pct, s.glow_at_pct, s.glow_radius_pct),
-        (44, (22, 38), (30, 24))
+        (s.horizons_pct, s.suns_pct, s.glow_radius_pct),
+        ([37, 43, 48], [(6, 6), (22, 6), (36, 8)], (30, 24))
     );
     assert_eq!(s.clouds, ((70, 14, 14), (24, 6, 8)));
     let hills = |h: &Hills| (h.over_pct, h.rise_pct, h.cell_px);
@@ -90,19 +90,20 @@ fn the_shipped_recipe_is_pinned() {
         afloat,
         [
             ("gunboat", 4),
-            ("light_transport", 15),
-            ("amphibious_transport", 15)
+            ("light_transport", 18),
+            ("amphibious_transport", 18)
         ]
     );
     assert_eq!(
         (s.draft_of("light_transport"), s.draft_of("light_tank")),
-        (Some(15), None)
+        (Some(18), None)
     );
     let k = s.hull;
     assert_eq!(
         (s.waves, k.foam_px, k.foam_pct, k.mirror_px, k.mirror_pct),
-        (34, 6, 82, 34, 88)
+        (34, 7, 64, 34, 88)
     );
+    assert_eq!(k.tuft_px, (7, 3));
     assert_eq!((s.pool_at_pct, s.pool_radius_pct), ((46, 70), (44, 28)));
     assert_eq!((s.pool_low_pct, s.pool_high_pct), (84, 145));
     assert_eq!((s.vignette_pct, s.seed), (40, 1911));
@@ -163,10 +164,12 @@ fn a_broken_recipe_is_refused() {
         ),
         ("glyph_up_pct: 30", "glyph_up_pct: 70", "glyph_up_pct"),
         ("raise_pct: 5", "raise_pct: 21", "raise_pct"),
-        ("horizon_pct: 44", "horizon_pct: 81", "horizon_pct"),
+        ("horizons_pct: (37,", "horizons_pct: (81,", "horizons_pct"),
+        ("suns_pct: ((6,", "suns_pct: ((60,", "suns_pct"),
+        ("tuft_px: (7,", "tuft_px: (0,", "tuft_px"),
         ("glow_radius_pct: (30,", "glow_radius_pct: (0,", "radius"),
         ("cell_px: 86", "cell_px: 0", "hills"),
-        ("foam_px: 6", "foam_px: 0", "hull"),
+        ("foam_px: 7", "foam_px: 0", "hull"),
         ("flat_pct: 34", "flat_pct: 0", "thrown"),
         ("(80, -40, 50)", "(0, 0, 0)", "back_light"),
         ("pool_low_pct: 84", "pool_low_pct: 146", "pool_low_pct"),

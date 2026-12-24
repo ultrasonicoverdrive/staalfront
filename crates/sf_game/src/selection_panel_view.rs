@@ -17,7 +17,7 @@ use sf_ui::{BoxLook, Color, Cut, Rect, Ui};
 
 use crate::hud_material::{
     FACE, bar, fill_bar, framed_block, measure, middle, segments, shipped as material, write,
-    write_in,
+    write_flat, write_in,
 };
 use crate::production_view::{Line, Part, Tone, ink, sentence};
 use crate::selection_panel::{self, Entry, Group, Livery, One, Panel, Tile};
@@ -385,7 +385,19 @@ fn draw_queue(ui: &mut Ui, tiles: &[Tile], at: (f32, f32), room: f32, d: &Draw) 
                 .draw(ui, rect.inset(line), permille, tile.waits);
             let px = d.text(d.deck.percent_px);
             let ink = if tile.waits { m.ink.rust } else { m.ink.figure };
-            write_in(ui, rect, &format!("{}%", permille / 10), px, ink);
+            // On a chip, as on a tile of the deck: what is done of the picture has no veil over it.
+            let text = format!("{}%", permille / 10);
+            let (tw, th) = measure(ui, &text, px);
+            let pad = d.px(4);
+            let ((cx, cy), wide) = (rect.center(), (tw + 2.0 * pad).round());
+            let chip = Rect::new(
+                (cx - wide * 0.5).round(),
+                (cy - th * 0.5).round(),
+                wide,
+                th.round(),
+            );
+            ui.painted(chip, &m.chip, Cut::None);
+            write_flat(ui, middle(chip, chip.x + pad, (tw, th)), &text, px, ink);
             let h = d.px(d.deck.bar_height_px).max(1.0);
             let foot = rect.inset(line);
             let b = Rect::new(foot.x, foot.bottom() - h, foot.w, h);
@@ -468,7 +480,7 @@ fn draw_card(ui: &mut Ui, rect: Rect, e: &Entry, d: &Draw) {
         h.round(),
     );
     ui.painted(chip, &m.chip, Cut::None);
-    write(ui, (chip.x + pad, chip.y), &count, px, m.ink.figure);
+    write_flat(ui, (chip.x + pad, chip.y), &count, px, m.ink.figure);
     let bar_h = (f32::from(s.bar_px) * d.scale * 0.6).round().max(1.0);
     let at = Rect::new(
         rect.x + inset,
@@ -508,6 +520,60 @@ mod tests {
         ] {
             let got = m.health(permille, (s.mid_permille, s.low_permille));
             assert_eq!(got, want, "{permille}");
+        }
+    }
+
+    /// The percent on the front item of the queue reads over a part of the picture that is done, where no veil
+    /// lies: on the lightest patch any picture has round its middle, in the ink of one that is built and of one that
+    /// waits, 4.5 : 1. What lies under the percent is read from the frame.
+    #[test]
+    fn the_percent_of_the_queue_reads_on_the_lightest_picture() {
+        use crate::sidebar_view::tests::{assets, light_under, lightest_patch};
+        use sf_ui::theme::{contrast_x100, luminance_srgb};
+        let m = material();
+        let look = ProductionLook::embedded();
+        let hud = crate::hud_layout::shipped_look();
+        for (sizes, deck) in [
+            (&hud.full.panel, &hud.full.deck),
+            (&hud.compact.panel, &hud.compact.deck),
+        ] {
+            let mut ui = Ui::new(sf_ui::UiConfig::default());
+            let set = sidebar_pictures::PictureSet::load(&assets(), &mut ui).unwrap();
+            let lightest = lightest_patch(&ui, (0.25, 0.25, 0.75, 0.75));
+            let d = Draw {
+                look: &look,
+                sizes,
+                deck,
+                scale: 1.0,
+                height: 220.0,
+                compact: false,
+                pictures: None,
+                lines: &[],
+                selected_word: "selected",
+            };
+            assert_eq!(set.len(), 47);
+            for (waits, ink) in [(false, m.ink.figure), (true, m.ink.rust)] {
+                ui.record_texts();
+                ui.begin_frame(sf_ui::UiInput::default(), (400, 300), 1.0);
+                let tile = Tile {
+                    kind: Kind(0),
+                    name: "rifleman".to_owned(),
+                    permille: Some(800),
+                    waits,
+                };
+                draw_queue(&mut ui, &[tile], (20.0, 20.0), 300.0, &d);
+                let (_, at) = ui.texts().find(|(t, _)| *t == "80%").expect("the percent");
+                let chips = ui.boxes_of(&m.chip);
+                let on_chip = chips.iter().any(|c| {
+                    c.x <= at.x && at.right() <= c.right() && c.y <= at.y + 1.0 && c.h + 1.0 >= at.h
+                });
+                let ground = match on_chip {
+                    true => light_under(&m.chip, lightest),
+                    false => lightest,
+                };
+                let got = contrast_x100(luminance_srgb(ink), ground);
+                assert!(got >= 450, "waits {waits}: {got} hundredths");
+            }
         }
     }
 }

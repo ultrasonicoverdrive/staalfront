@@ -120,6 +120,8 @@ pub struct Hull {
     /// The foam against it: how far it reaches and how white it is.
     pub foam_px: u8,
     pub foam_pct: u8,
+    /// A tuft of it, width and height.
+    pub tuft_px: (u8, u8),
     /// Its mirror image in the water, dark: how far that reaches and how strong it is.
     pub mirror_px: u8,
     pub mirror_pct: u8,
@@ -131,10 +133,11 @@ pub struct Hull {
 pub struct Scene {
     pub meridian: Air,
     pub veyran: Air,
-    /// Where sky and ground meet, from the top.
-    pub horizon_pct: u8,
-    /// The low sun: its middle and its radii.
-    pub glow_at_pct: (u8, u8),
+    /// Where sky and ground meet, from the top: one of three for each card.
+    pub horizons_pct: [u8; 3],
+    /// The low sun: how far from the left and how far over the horizon its middle stands, one of three for each
+    /// card, and its radii.
+    pub suns_pct: [(u8, u8); 3],
     pub glow_radius_pct: (u8, u8),
     /// Two layers of cloud: width and height of a spot in pixels, and how many grey levels it moves the sky.
     pub clouds: ((u8, u8, u8), (u8, u8, u8)),
@@ -360,10 +363,17 @@ impl Recipe {
             return Err(format!("raise_pct {} is above 20", r.raise_pct));
         }
         let g = &r.scene;
-        if !(10..=80).contains(&g.horizon_pct) || g.mist_pct > 100 || g.vignette_pct > 100 {
-            return Err("scene: horizon_pct 10..=80, mist_pct and vignette_pct at most 100".into());
+        let horizons = g.horizons_pct.iter().all(|h| (10..=80).contains(h));
+        if !horizons || g.mist_pct > 100 || g.vignette_pct > 100 {
+            return Err("scene: horizons_pct 10..=80, mist_pct and vignette_pct at most 100".into());
+        }
+        if g.suns_pct.iter().any(|s| s.0 > 50 || s.1 > 10) {
+            return Err("scene: suns_pct at most 50 from the left (the shadows lean right), 10 up".into());
         }
         let k = &g.hull;
+        if k.tuft_px.0 == 0 || k.tuft_px.1 == 0 {
+            return Err("scene.hull: a tuft_px of at least 1".into());
+        }
         if k.foam_px == 0 || k.mirror_px == 0 || k.foam_pct > 100 || k.mirror_pct > 100 {
             return Err("scene.hull: foam_px and mirror_px above 0, shares at most 100".into());
         }

@@ -520,7 +520,25 @@ fn mix(a: Rgb, b: Rgb, t: i64) -> Rgb {
     std::array::from_fn(|c| lerp(a[c], b[c], t))
 }
 
-/// The scene one picture is laid in: its size, the colours of its side, whether it is the sea, its seed.
+/// The seed of the picture with file stem `file`: every card has its own hills, clouds, horizon and sun.
+fn seed_of(file: &str, scene: &sf_data::pictures::Scene) -> u32 {
+    let name = file.bytes().fold(0x811C_9DC5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    name ^ scene.seed
+}
+
+/// The horizon and the sun a card with `seed` has: the horizon from the top, the sun's middle from the left and
+/// from the top, percent.
+fn view_of(scene: &sf_data::pictures::Scene, seed: u32) -> (u8, (u8, u8)) {
+    let one_of = |n: i64| hash(n, 51, seed) as usize % 3;
+    let horizon = scene.horizons_pct[one_of(1)];
+    let (x, over) = scene.suns_pct[one_of(2)];
+    (horizon, (x, horizon.saturating_sub(over)))
+}
+
+/// The scene one picture is laid in: its size, the colours of its side, whether it is the sea, its seed, its
+/// horizon and its sun.
 struct Backdrop<'a> {
     w: i64,
     h: i64,
@@ -528,12 +546,14 @@ struct Backdrop<'a> {
     air: &'a sf_data::pictures::Air,
     sea: bool,
     seed: u32,
+    horizon_pct: u8,
+    sun_at_pct: (u8, u8),
 }
 
 impl Backdrop<'_> {
     /// The horizon, 1/16 pixel from the top.
     fn horizon(&self) -> i64 {
-        self.h * 16 * i64::from(self.scene.horizon_pct) / 100
+        self.h * 16 * i64::from(self.horizon_pct) / 100
     }
 
     /// A soft bell round `at` (percent of the picture), 4096 in the middle: (1 - d / 8)^8 of the squared
@@ -589,7 +609,7 @@ impl Backdrop<'_> {
             // A cloud is lit by the low sun: more red than blue.
             c = [c[0] + v, c[1] + v * 15 / 16, c[2] + v * 13 / 16];
         }
-        let sun = self.bell(x, y, s.glow_at_pct, s.glow_radius_pct);
+        let sun = self.bell(x, y, self.sun_at_pct, s.glow_radius_pct);
         let glow = rgb(a.glow);
         std::array::from_fn(|k| c[k] + glow[k] * sun / 4096)
     }
@@ -655,11 +675,12 @@ impl Backdrop<'_> {
                 c = mix(c, seen, t * i64::from(k.mirror_pct) / 100);
             }
         }
-        // Broken into tufts, wider in some places than in others.
-        let wide = foam * (spots(x, 0, (9, 1), self.seed ^ 0x22) + 4096) / 4096;
+        // In soft tufts, wider in some places than in others, that fade into the water.
+        let wide = foam * (spots(x, 0, (14, 1), self.seed ^ 0x22) + 4096) / 4096;
         let off = if down < 0 { -down * 2 } else { down };
-        let tuft = spots(x, down, (3, 2), self.seed ^ 0x23) + 3072;
-        let t = ((wide + 1 - off) * 4096 / (wide + 1)).clamp(0, 4096) * tuft.clamp(0, 4096) / 4096;
+        let cell = (i64::from(k.tuft_px.0), i64::from(k.tuft_px.1));
+        let tuft = spots(x, down, cell, self.seed ^ 0x23) / 2 + 3072;
+        let t = smooth((wide + 1 - off) * 4096 / (wide + 1)) * tuft / 4096;
         let white = rgb((206, 214, 212));
         mix(c, white, t * i64::from(k.foam_pct) / 100 * calm / 4096)
     }
@@ -748,9 +769,8 @@ pub fn stage(
 ) {
     let (w, h) = (pic.width as usize, pic.height as usize);
     let (t, g) = (&recipe.thrown, &recipe.grade);
-    let name = file.bytes().fold(0x811C_9DC5_u32, |h, b| {
-        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    });
+    let seed = seed_of(file, &recipe.scene);
+    let (horizon_pct, sun_at_pct) = view_of(&recipe.scene, seed);
     let draft = recipe.scene.draft_of(role);
     let back = Backdrop {
         w: w as i64,
@@ -758,7 +778,9 @@ pub fn stage(
         scene: &recipe.scene,
         air: recipe.scene.air(faction),
         sea: draft.is_some(),
-        seed: name ^ recipe.scene.seed,
+        seed,
+        horizon_pct,
+        sun_at_pct,
     };
     let outline: Vec<u8> = pic.color.chunks_exact(4).map(|p| p[3]).collect();
     // The outline laid down: its lowest row stays, its top leans away from the sun.
@@ -782,7 +804,15 @@ pub fn stage(
         .map(|x| (0..h).rev().find(|y| outline[y * w + x] > 127))
         .map(|y| y.filter(|&y| (foot as usize - y - 1) * 100 < 45 * h))
         .collect();
-    let line = draft.map_or(Vec::new(), |d| waterline(&low, d));
+    let mut line = draft.map_or(Vec::new(), |d| waterline(&low, d));
+    // The foam runs out beside a wheel over a few columns; it does not stop at one.
+    let touch: Vec<i64> = line.iter().map(|l| l.map_or(0, |l| l.1)).collect();
+    for (x, at) in line.iter_mut().enumerate() {
+        if let Some((_, calm)) = at {
+            let near = &touch[x.saturating_sub(4)..(x + 5).min(w)];
+            *calm = near.iter().sum::<i64>() / 9;
+        }
+    }
     let gain = <[u8; 3]>::from(back.air.gain_pct).map(i64::from);
     let mut flat = vec![[0i64; 3]; w * h];
     for y in 0..h {

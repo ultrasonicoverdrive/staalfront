@@ -191,7 +191,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (4, "4e7f057bc64b0e6a");
+const SOURCE_PIN: (u32, &str) = (5, "4e7f057bc64b0e6a");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {
@@ -291,6 +291,31 @@ fn a_card_is_a_scene_of_its_side() {
     let left = mean(&a, (x0 - 10, y1 - 14, x0 - 2, y1 - 4))[1];
     let right = mean(&a, (x1 + 2, y1 - 14, x1 + 10, y1 - 4))[1];
     assert!(right * 10 < left * 8, "{right} right of it, {left} left");
+}
+
+/// The cards of one side do not share one backdrop: each of the three horizons and of the three suns is on at least
+/// five of them, and the sun stands over its horizon.
+#[test]
+fn the_cards_of_a_side_have_different_horizons_and_suns() {
+    use sf_data::units::Faction::{Meridian, Veyran};
+    let scene = &Recipe::embedded().scene;
+    let cards = sf_data::pictures::Manifest::embedded().pictures;
+    for side in [Meridian, Veyran] {
+        let views: Vec<_> = cards
+            .iter()
+            .filter(|e| e.faction == side)
+            .map(|e| view_of(scene, seed_of(&e.file, scene)))
+            .collect();
+        for h in scene.horizons_pct {
+            let n = views.iter().filter(|v| v.0 == h).count();
+            assert!(n >= 5, "{side:?}: horizon {h} on {n} cards");
+        }
+        for (x, _) in scene.suns_pct {
+            let n = views.iter().filter(|v| v.1.0 == x).count();
+            assert!(n >= 5, "{side:?}: sun at {x} on {n} cards");
+        }
+        assert!(views.iter().all(|(h, sun)| sun.1 < *h));
+    }
 }
 
 /// A vessel lies in the sea: water where the ground was, its lowest part under water, foam against it and no

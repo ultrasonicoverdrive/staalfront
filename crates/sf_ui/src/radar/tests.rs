@@ -35,7 +35,7 @@ fn painter(look: &RadarLook) -> Painter {
 fn paint(p: &Painter, look: &RadarLook, states: Option<&[u8]>) -> Vec<u8> {
     let mut out = vec![0; (SIDE * SIDE * 4) as usize];
     let fog = states.map(|s| Fog::new((N, N), s));
-    p.paint(look, fog.as_ref(), p.whole(), &mut out);
+    p.paint(look, fog.as_ref(), &[p.whole()], &mut out);
     out
 }
 
@@ -139,7 +139,7 @@ fn a_part_holds_everything_a_cell_changes() {
         let part = p
             .part_of(x as u32, y as u32)
             .with(p.part_of(10 + n as u32 % 4, 15));
-        p.paint(&look, Some(&Fog::new((N, N), &states)), part, &mut out);
+        p.paint(&look, Some(&Fog::new((N, N), &states)), &[part], &mut out);
         assert!(out == paint(&p, &look, Some(&states)), "cell ({x}, {y})");
     }
     let one = p.part_of(4, 4);
@@ -233,23 +233,31 @@ fn measure_the_painter() {
         let states = vec![FOG; 128 * 128];
         let fog = best(Box::new(|| drop(Fog::new((128, 128), &states))));
         let f = Fog::new((128, 128), &states);
-        let whole = best(Box::new(|| p.paint(&look, Some(&f), p.whole(), &mut out)));
+        let whole = best(Box::new(|| p.paint(&look, Some(&f), &[p.whole()], &mut out)));
         let cell = best(Box::new(|| {
-            p.paint(&look, Some(&f), p.part_of(50, 50), &mut out)
+            p.paint(&look, Some(&f), &[p.part_of(50, 50)], &mut out)
         }));
         // One cell in each of two opposite corners: as one part on one thread, as before WP11.17m-4, and as two.
         let ends = [p.part_of(4, 4), p.part_of(123, 123)];
         let one = best(Box::new(|| {
             p.paint_rows(&look, Some(&f), ends[0].with(ends[1]), &mut out)
         }));
-        let two = best(Box::new(|| {
-            for e in ends {
-                p.paint(&look, Some(&f), e, &mut out);
+        let two = best(Box::new(|| p.paint(&look, Some(&f), &ends, &mut out)));
+        // Fog that changes all over the map: the 36 groups of the minimap, on one thread and in bands.
+        let groups: Vec<Part> = (0..36)
+            .map(|g| (g % 6 * 21, g / 6 * 21))
+            .map(|(x, y)| p.part_of(x, y).with(p.part_of(x + 20, y + 20)))
+            .collect();
+        let row = side as usize * 4;
+        let single = best(Box::new(|| {
+            for g in &groups {
+                p.paint_rows(&look, Some(&f), *g, &mut out[g.y0 as usize * row..]);
             }
         }));
+        let bands = best(Box::new(|| p.paint(&look, Some(&f), &groups, &mut out)));
         println!(
             "{side} px: ground {lay:.2} ms, fog {fog:.2}, paint {whole:.2}, one cell {cell:.3}, \
-             two far cells {two:.3} (as one part {one:.2})"
+             two far cells {two:.3} (as one part {one:.2}), all over {bands:.2} (one thread {single:.2})"
         );
     }
 }

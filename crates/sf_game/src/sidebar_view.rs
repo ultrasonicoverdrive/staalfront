@@ -17,7 +17,7 @@ use sf_ui::{BoxLook, Color, Cut, Rect, Ui, UiInput};
 
 use crate::hud_layout::HudLayout;
 use crate::hud_material::{
-    fill_bar, framed_block, measure, middle, shipped as material, write, write_in,
+    fill_bar, framed_block, measure, middle, shipped as material, write, write_flat, write_in,
 };
 use crate::money_view;
 use crate::production_view::sentence;
@@ -466,9 +466,9 @@ fn draw_chip(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item) -> Option<Rect> {
     let chip = Rect::new(tile.x + edge, tile.y + edge, w, h);
     ui.painted(chip, &m.chip, Cut::None);
     let at = middle(chip, chip.x + pad, (sw, sh));
-    write(ui, at, &sign, sign_px, m.ink.brass);
+    write_flat(ui, at, &sign, sign_px, m.ink.brass);
     let at = middle(chip, chip.right() - pad - cw, (cw, ch));
-    write(ui, at, &count, count_px, m.ink.figure);
+    write_flat(ui, at, &count, count_px, m.ink.figure);
     Some(chip)
 }
 
@@ -502,7 +502,7 @@ fn draw_price(ui: &mut Ui, pen: &Pen, inner: Rect, item: &Item, most: f32) {
         ui.sign(sf_ui::Sign::NoCoins, at, ink);
     }
     let at = middle(ground, ground.right() - pad - w, (w, h));
-    write(ui, at, &price, px, ink);
+    write_flat(ui, at, &price, px, ink);
 }
 
 /// Over the strip of a tile that is being built, at its right end: how far along it is, or the sign and the
@@ -554,7 +554,7 @@ fn draw_state(ui: &mut Ui, pen: &Pen, tile: Rect, item: &Item, words: Option<&st
         }
     }
     if fits {
-        write(ui, middle(chip, x + side + gap, (w, h)), &text, px, ink);
+        write_flat(ui, middle(chip, x + side + gap, (w, h)), &text, px, ink);
     }
 }
 
@@ -567,7 +567,7 @@ fn draw_place(ui: &mut Ui, pen: &Pen, tile: Rect) {
     let y = bar_rect(pen.lay, tile).y - edge - h;
     let chip = Rect::new(tile.x + edge, y.round(), (w + 2.0 * pad).round(), h.round());
     ui.painted(chip, &m.tile_place, Cut::None);
-    write(
+    write_flat(
         ui,
         middle(chip, chip.x + pad, (w, h)),
         word,
@@ -770,4 +770,4 @@ fn draw_tooltip(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -436,9 +436,10 @@ fn stroke(along: f32, pitch: f32, width: f32) -> f32 {
     (width * 0.5 + 0.5 - d).clamp(0.0, 1.0)
 }
 
-/// The bands a large part of the picture is painted in, each on a thread of its own. An engine constant.
+/// The bands a large update of the picture is painted in, each on a thread of its own. An engine constant.
 const BANDS: usize = 4;
-/// From this many texels on a part is large: under it a thread costs more than it saves. An engine constant.
+/// From this many texels in one update on they are painted in bands, whether they lie together or in parts all over the
+/// map: under it a thread costs more than it saves. An engine constant.
 const BANDS_FROM: u32 = 12_000;
 
 /// `one` of each of `n` things, in their order; worked out in [`BANDS`] bands.
@@ -659,22 +660,41 @@ impl Painter {
         Cells { w, h, v }.smoothed().smoothed()
     }
 
-    /// Paints `part` of `out` (RGBA, the whole picture): the ground, the ore on it, the fog over both and
-    /// the lines over everything. The alpha is how much of the place is known.
-    pub fn paint(&self, look: &RadarLook, fog: Option<&Fog>, part: Part, out: &mut [u8]) {
+    /// Paints `parts` (none of them empty) of `out` (RGBA, the whole picture): the ground, the ore on it, the fog
+    /// over both and the lines over everything. The alpha is how much of the place is known. Many texels together
+    /// are painted in bands across all the parts.
+    pub fn paint(&self, look: &RadarLook, fog: Option<&Fog>, parts: &[Part], out: &mut [u8]) {
         let row = self.size.0 as usize * 4;
-        let out = &mut out[part.y0 as usize * row..part.y1 as usize * row];
-        let high = part.y1 - part.y0;
-        if (part.x1 - part.x0) * high < BANDS_FROM {
-            self.paint_rows(look, fog, part, out);
+        let Some(all) = parts.iter().copied().reduce(Part::with) else {
+            return;
+        };
+        let texels: u32 = parts.iter().map(|p| (p.x1 - p.x0) * (p.y1 - p.y0)).sum();
+        if texels < BANDS_FROM {
+            for &p in parts {
+                let rows = &mut out[p.y0 as usize * row..p.y1 as usize * row];
+                self.paint_rows(look, fog, p, rows);
+            }
             return;
         }
-        let band = (high as usize).div_ceil(BANDS).max(1);
+        let out = &mut out[all.y0 as usize * row..all.y1 as usize * row];
+        let band = ((all.y1 - all.y0) as usize).div_ceil(BANDS).max(1);
         std::thread::scope(|s| {
             for (k, rows) in out.chunks_mut(band * row).enumerate() {
-                let y0 = part.y0 + (k * band) as u32;
+                let y0 = all.y0 + (k * band) as u32;
                 let y1 = y0 + (rows.len() / row) as u32;
-                s.spawn(move || self.paint_rows(look, fog, Part { y0, y1, ..part }, rows));
+                s.spawn(move || {
+                    for p in parts {
+                        let cut = Part {
+                            y0: p.y0.max(y0),
+                            y1: p.y1.min(y1),
+                            ..*p
+                        };
+                        if !cut.is_empty() {
+                            let from = (cut.y0 - y0) as usize * row;
+                            self.paint_rows(look, fog, cut, &mut rows[from..]);
+                        }
+                    }
+                });
             }
         });
     }

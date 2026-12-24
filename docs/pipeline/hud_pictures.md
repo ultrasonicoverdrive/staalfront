@@ -50,10 +50,10 @@ The commit is the one made with the software adapter, like the goldens.
    under a tile pixel, and aliased fine patterns; `a_fine_pattern_filters_to_its_mean`).
 6. **The scene** (`stage`, WP11.17m-4; the painted ground of WP11.17m-1 before it): the cut-out is laid in a small painted scene, integer arithmetic only, all of it from `scene` in the recipe.
    Sky from `top` to `low` with two layers of cloud and a low sun at the left, a line of far hills, a nearer line with trees, mist at their feet, then the ground in perspective with grain, two ruts of a
-   track and a pool of light round the model; darker corners. Each side has its own colours (`meridian` warm dusk over dry earth, `veyran` colder over grey earth), each card its own hills and clouds (seed: the
-   file's name). The model throws its outline on the ground away from the sun (`thrown`: `flat_pct`, `lean_pct`), dark where it touches it. Then the light of the picture (`grade`, `gain_pct` a side) and
+   track and a pool of light round the model; darker corners. Each side has its own colours (`meridian` warm dusk over dry earth, `veyran` colder over grey earth), each card its own hills and clouds and one of three horizons and three places of the sun (seed: the
+   file's name; `the_cards_of_a_side_have_different_horizons_and_suns`). The model throws its outline on the ground away from the sun (`thrown`: `flat_pct`, `lean_pct`), dark where it touches it. Then the light of the picture (`grade`, `gain_pct` a side) and
    local contrast.
-   **A vessel** (`afloat`: the role and how many pixels of it are under water) lies in the sea instead: one waterline stretched under the hull, straight from wheel to wheel for the two that swim, foam where the hull
+   **A vessel** (`afloat`: the role and how many pixels of it are under water) lies in the sea instead: one waterline stretched under the hull, straight from wheel to wheel for the two that swim, soft foam where the hull
    touches it, its dark mirror image under it, no shadow beside it (`a_hull_lies_on_one_waterline`, `a_vessel_lies_in_the_water`).
    **The light from behind** (`back_light`) is two more drawings of the model, added so that its edge stands off from the scene. **The team mask** has a soft edge of a pixel (`soft_mask`), because a stripe one pixel wide
    broke into dots when the graphics card made the picture smaller; it never leaves the model (`the_team_mask_is_soft_and_stays_on_the_model`). It gets the same light as the picture. A whole model stands `raise_pct` over the middle,
@@ -98,7 +98,7 @@ the new one while showing the old shape.
 * `recipe.ron`'s `version` is part of the hash: bump it when the generator's code changes what it draws. The
   test `the_generator_source_matches_the_recipe_version` pins `(version, FNV-1a of src/pictures.rs)`: any
   change of the generator's code fails it until someone decides whether to bump, regenerate and re-pin.
-* The GPU test `sf_icon_gen --test gpu_pictures` draws two models afresh (light tank, rocket trooper) and
+* The GPU test `sf_icon_gen --test gpu_pictures` draws three models afresh (light tank, rocket trooper, gunboat on the sea) and
   compares with the committed files where the team area sits (within a pixel or so) and the mean colour of its
   picture (within 1 sRGB level per channel; ground included, so an exposure 10 % lower moves it by 2). WP11.17h's figures: Measured: WARP, the laptop's GTX 1650 and CI's lavapipe
   all 0 off (CI run of 7354c8d6); an exposure 10 % lower moves the means by 4. A change of the
@@ -109,10 +109,10 @@ the new one while showing the old shape.
 
 ## What is measured on the committed files (`sf_icon_gen --test shipped_pictures`)
 
-On the masters (recipe version 4): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.62,
-`repair_truck_meridian`); mean saturation at most 0.38 (highest 0.365, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now); a team area of at least 250 pixels at
+On the masters (recipe version 5): every pixel is opaque; the lightest tenth of the middle of a picture has a contrast of at least 2.4 : 1 against its own sky in the upper corners (lowest 2.62,
+`repair_truck_meridian`); mean saturation at most 0.38 (highest 0.365, `harvester_meridian`; 0.26 before WP11.17m-4, when all stood on grey ground: the warm sky and earth are in the mean now, so this limit says little about the model); a team area of at least 250 pixels at
 half cover or more (lowest 275, `power_plant_meridian`; 300 before the soft edge); no two pictures are equal; every infantry picture carries its role's badge and no two infantry roles share one. How the model fills its picture and where it
-stands is measured where it is drawn, on the box before the scene is laid (`gpu_pictures`: a tank and an infantry figure).
+stands is measured where it is drawn, on the box before the scene is laid (`gpu_pictures`: a tank, an infantry figure and a vessel).
 
 ## Size and VRAM
 

@@ -163,7 +163,7 @@
         lip_px: 1, lip: (255, 246, 220, 87),
     ),
     // Laid over a tile: the pointer is on it; its price is more than the credits; it is chosen to be
-    // placed; it is being built, so that the figures on the picture read.
+    // placed. (What is being built has `tile_sweep`.)
     tile_hover: (
         radius_px: 3,
         paint: ((0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (1000, (255, 246, 220, 3))),

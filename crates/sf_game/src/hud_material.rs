@@ -356,6 +356,12 @@ pub fn write(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
     ui.text_shaded_at(FACE, at, text, px, color, ink.shade, down);
 }
 
+/// [`write`] without the dark line: for a text on a dark ground of its own (a chip, the ground of a price), where the
+/// line cannot be seen and every letter would be drawn twice.
+pub fn write_flat(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
+    ui.text_face_at(FACE, at, text, px, color, 0.0);
+}
+
 /// The top left of a text of `size` that stands in the middle of the height of `rect`, `x` from the left
 /// edge of the window. On whole pixels.
 pub fn middle(rect: Rect, x: f32, size: (f32, f32)) -> (f32, f32) {

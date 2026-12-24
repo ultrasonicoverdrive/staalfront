@@ -401,7 +401,7 @@ fn texts_of(f: &Fixture, model: &SidebarModel, size: (u32, u32), scale: f32) -> 
     (ui, l)
 }
 
-/// The ink the text in `at` is written in: every glyph is drawn twice, its shadow first.
+/// The ink the text in `at` is written in (a text without a dark ground of its own has its shadow under it).
 fn inks_in(ui: &Ui, at: Rect) -> Vec<[u8; 4]> {
     let shade = arr(material().ink.shade);
     let mut inks: Vec<[u8; 4]> = ui
@@ -416,6 +416,7 @@ fn inks_in(ui: &Ui, at: Rect) -> Vec<[u8; 4]> {
     inks.dedup();
     inks
 }
+
 #[test]
 fn every_item_is_drawn_with_the_colour_of_its_own_picture() {
     let f = fixture();
@@ -899,8 +900,41 @@ fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
     }
 }
 
-fn assets() -> std::path::PathBuf {
+pub(crate) fn assets() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+/// The luminance of the lightest patch of 6 x 6 texels of all pictures in `ui`, about as large as a letter on a tile,
+/// in the part `(x0, y0, x1, y1)` of each (0 to 1).
+pub(crate) fn lightest_patch(ui: &Ui, (x0, y0, x1, y1): (f32, f32, f32, f32)) -> f32 {
+    use sf_ui::theme::luminance_srgb;
+    let (w, h) = ui.pictures().size();
+    let (w, h) = (w as usize, h as usize);
+    let of = |v: f32, n: usize| (v * n as f32) as usize;
+    let mut most: f32 = 0.0;
+    for layer in 0..ui.pictures().len() {
+        let texels = ui.pictures().layer(layer).unwrap();
+        let at = |x: usize, y: usize| {
+            let p = &texels[(y * w + x) * 4..][..4];
+            luminance_srgb(Color(p[0], p[1], p[2], 255))
+        };
+        for y in (of(y0, h)..of(y1, h) - 5).step_by(6) {
+            for x in (of(x0, w)..of(x1, w) - 5).step_by(6) {
+                let patch: f32 = (0..36).map(|i| at(x + i % 6, y + i / 6)).sum();
+                most = most.max(patch / 36.0);
+            }
+        }
+    }
+    assert!(most > 0.2, "a picture has a light place: {most}");
+    most
+}
+
+/// The luminance of `light` under the thinnest stop of `plate`.
+pub(crate) fn light_under(plate: &sf_ui::BoxLook, light: f32) -> f32 {
+    use sf_ui::theme::luminance_srgb;
+    let veil = plate.paint.iter().map(|p| p.1).min_by_key(|c| c.3).unwrap();
+    let a = f32::from(veil.3) / 255.0;
+    luminance_srgb(Color(veil.0, veil.1, veil.2, 255)) * a + light * (1.0 - a)
 }
 
 /// The lightest picture still carries the name, the price, the count and the percent: under them the strip,
@@ -914,34 +948,12 @@ fn the_figures_read_on_the_lightest_picture() {
     let mut ui = Ui::new(UiConfig::default());
     let set = crate::sidebar_pictures::PictureSet::load(&assets(), &mut ui).unwrap();
     assert_eq!(set.len(), 47);
-    let (w, h) = ui.pictures().size();
-    let (w, h) = (w as usize, h as usize);
-    // The lightest place of all pictures in a quarter: the right one or the left, the lower or the upper.
     let lightest = |right: bool, lower: bool| {
-        let mut most: f32 = 0.0;
-        for layer in 0..set.len() {
-            let texels = ui.pictures().layer(layer).unwrap();
-            let at = |x: usize, y: usize| {
-                let p = &texels[(y * w + x) * 4..][..4];
-                luminance_srgb(Color(p[0], p[1], p[2], 255))
-            };
-            let (x0, y0) = (w / 2 * usize::from(right), h / 2 * usize::from(lower));
-            for y in (y0..y0 + h / 2 - 5).step_by(6) {
-                for x in (x0..x0 + w / 2 - 5).step_by(6) {
-                    let patch: f32 = (0..36).map(|i| at(x + i % 6, y + i / 6)).sum();
-                    most = most.max(patch / 36.0);
-                }
-            }
-        }
-        assert!(most > 0.2, "a picture has a light place: {most}");
-        most
+        let at = |far: bool| if far { (0.5, 1.0) } else { (0.0, 0.5) };
+        let ((x0, x1), (y0, y1)) = (at(right), at(lower));
+        lightest_patch(&ui, (x0, y0, x1, y1))
     };
-    // The thinnest stop of a plate over `light`.
-    let under = |plate: &sf_ui::BoxLook, light: f32| {
-        let veil = plate.paint.iter().map(|p| p.1).min_by_key(|c| c.3).unwrap();
-        let a = f32::from(veil.3) / 255.0;
-        luminance_srgb(Color(veil.0, veil.1, veil.2, 255)) * a + light * (1.0 - a)
-    };
+    let under = light_under;
     let strip = under(
         &m.tile_strip,
         lightest(false, true).max(lightest(true, true)),

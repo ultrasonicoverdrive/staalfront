@@ -630,7 +630,7 @@ fn the_sweep_veils_what_is_left_and_glows_behind_its_edge() {
 }
 
 /// The picture on the screen is the painted one, texel for pixel; the beam only adds light, inside its reach,
-/// and half as much of it where nothing was ever seen; what lies under the shroud makes no difference.
+/// and a quarter of it where nothing was ever seen; what lies under the shroud makes no difference.
 #[test]
 fn the_beam_adds_light_and_shows_nothing_of_the_shroud() {
     let shoot =

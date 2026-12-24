@@ -128,7 +128,7 @@ impl Minimap {
         self.painted = Some((look, scale));
         (self.image.width, self.image.height) = size;
         self.image.rgba = vec![0; (size.0 * size.1 * 4) as usize];
-        self.paint(self.painter.whole());
+        self.paint(&[self.painter.whole()]);
         true
     }
 
@@ -144,19 +144,19 @@ impl Minimap {
             *group = Some(group.map_or(p, |g| g.with(p)));
             cells += 1;
         }
-        for part in parts.into_iter().flatten() {
-            self.paint(part);
-        }
+        let parts: Vec<Part> = parts.into_iter().flatten().collect();
+        self.paint(&parts);
         cells
     }
 
-    fn paint(&mut self, part: Part) {
-        let Some((look, _)) = self.painted.filter(|_| !part.is_empty()) else {
+    fn paint(&mut self, parts: &[Part]) {
+        let Some((look, _)) = self.painted else {
             return;
         };
+        let parts: Vec<Part> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
         let fog = self.fog.as_ref().map(|f| &f.1);
-        self.painter.paint(look, fog, part, &mut self.image.rgba);
-        self.fresh = Some(self.fresh.map_or(part, |f| f.with(part)));
+        self.painter.paint(look, fog, &parts, &mut self.image.rgba);
+        self.fresh = parts.into_iter().chain(self.fresh).reduce(Part::with);
     }
 
     /// Lays the fog of war over the picture (WP8.4): `states` is one of [`SHROUD`], [`FOG`], [`VISIBLE`]
@@ -182,7 +182,7 @@ impl Minimap {
                 let changed = (0..cw * ch).filter(|&i| new[i as usize] != old[i as usize]);
                 self.paint_cells(changed.map(|i| (i % cw, i / cw)));
             }
-            _ => self.paint(self.painter.whole()),
+            _ => self.paint(&[self.painter.whole()]),
         }
         true
     }
@@ -560,6 +560,27 @@ mod tests {
         m.set_fog(Some(&states));
         let painted = m.image.rgba.chunks_exact(4).filter(|t| t[3] == 255).count();
         assert!((2 * 81..=2 * 144).contains(&painted), "{painted} texels");
+    }
+
+    /// Fog that changes all over the map, more texels than one thread paints: the bands across the groups leave the
+    /// picture a fresh minimap paints.
+    #[test]
+    fn fog_that_changes_all_over_is_painted_in_bands_without_a_seam() {
+        let look = look();
+        let mut m = Minimap::new(&generate(256, 256, 1), look);
+        let mut fresh = m.clone();
+        m.fit(look, (202.0, 202.0), 1.0);
+        let mut states = vec![VISIBLE; 64 * 64];
+        m.set_fog(Some(&states));
+        for i in (0..64 * 64).step_by(7) {
+            states[i] = [FOG, SHROUD][i / 7 % 2];
+        }
+        // Nothing of the old picture may be left either.
+        m.image.rgba.fill(1);
+        m.set_fog(Some(&states));
+        fresh.set_fog(Some(&states));
+        fresh.fit(look, (202.0, 202.0), 1.0);
+        assert!(m.image == fresh.image);
     }
 
     /// A map with more cells than texels (256 cells at 202 pixels) and one with fewer: whatever fog and ore

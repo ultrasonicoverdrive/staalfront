@@ -90,7 +90,9 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
 * **The marks** say what a thing is by shape and whose by shape **and** colour (`a_mark_says_what_a_thing_is_and_whose`, `the_shapes_differ_by_owner_and_by_kind`): own things stand square (a square for a structure, an upright
   triangle for a vehicle, a dot for a soldier), an enemy's are turned (a diamond, a triangle on its tip, a cross). A structure is larger, one of 9 cells and more larger still, a vessel long, a soldier small. A ghost is an enemy structure's mark in the ghost's colour. Each has a dark edge, so a cluster
   stays a number of marks. They are drawn in one order (kind, then side, then from north to south), so nothing flickers in a crowd (`a_crowd_has_one_order`), and stand at the thing's own place;
-  two of one side and kind that would lie on each other are moved apart up to 3 pixels (`apart`, `marks_of_one_side_are_moved_apart`), which changes the drawing only: a click goes to the real place.
+  two of one side and kind that would lie on each other are moved apart up to 3 pixels (`apart`, `marks_of_one_side_are_moved_apart`), which changes the drawing only: a click goes to the real place. Every pair that is really near
+  counts, whatever its place in the order, so no mark jumps when two change their order (`no_mark_jumps_when_two_change_their_order`); from 500 of one side and kind on they are moved less. A mark at the edge stays on the map
+  (`a_mark_at_the_edge_stays_on_the_map`).
   (`a_map_with_partial_cells_draws_every_cell_in_its_own_place`).
 * **What the player does not know is not there.** A place never seen is the dark shroud alone: no ground, no ore, no lines but the grid (`the_shroud_shows_nothing_and_fog_dims`). What was seen once is dimmed, ore less than
   the rest, so that it stays orange. A thing out of sight has no mark (`the_minimap_states_follow_the_snapshot_bitsets_and_the_dots_follow_what_is_seen`).
@@ -99,7 +101,7 @@ picture of the ground. Everything of its look is `radar_look.ron` (read by `sf_u
 * **The camera** is a bright line with a dark one beside it and stronger corners.
 * **The toggle** in the upper left corner is a sign (a pair of marks) and hides or shows the marks; its tooltip says which, over the block, so it covers nothing of the map (`the_toggle_says_what_it_does`). It takes the pointer there, so a click
   on it does not move the camera (`the_dots_toggle_is_over_the_map_and_a_click_flips_it`). Clicks and drags on the map work as before (`minimap_input`).
-* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`), and upload the rectangle round them
+* **How it is drawn.** The picture is painted by the processor at the size it is shown at (at most 416 pixels a side), once for a size and look; fog and ore repaint the texels round the cells that changed, cells far apart each on their own (`a_picture_painted_in_parts_is_the_picture_painted_whole`); an update of 12,000 texels or more, in one part or all over the map, is painted on four threads (`fog_that_changes_all_over_is_painted_in_bands_without_a_seam`), and upload the rectangle round them
   (`many_fog_updates_allocate_nothing_and_upload_only_what_changed`). Picture and beam are one quad of the HUD's one draw call. Cost: `docs/progress.md`, WP11.17m-3.
 
 ## The deck
@@ -117,7 +119,10 @@ A tile is its picture, edge to edge. A dark strip along its foot has the name, w
 * **low power**: a wedge pointing down before the percent, an amber bar;
 * **waits**: a sign and the words where they fit, a bar broken into dashes, a rusty glow. The sign says why (`every_state_has_its_own_sign`): struck coins for want of credits, a padlock when a structure it needs is gone, two upright strokes for
   a blocked exit or a stopped factory;
-* **chosen**: a brass line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`).
+* **chosen**: a brass line round the tile and the word "Place" over its strip, for the next click on the field places it (`the_chosen_structure_says_place`). While one of that kind is going up the tile says how far it is instead, and only the line
+  shows that it is chosen.
+
+The price, the count, the state and "Place" each stand on a dark ground of their own and have no shadow; the inks have 4.5 : 1 on them over the lightest picture (`the_figures_read_on_the_lightest_picture`).
 
 The three bars differ in lightness too, the green the lightest and the red the darkest (`the_bars_differ_in_lightness`).
 
@@ -136,7 +141,7 @@ as every block and only as wide as its content.
   while its owner uses more than it makes (not during a sale, which a shortage does not slow). A structure that stands with nothing of this has **no line**: it is never "idle". A factory that goes up or is being
   sold has that as its status; one that is being repaired or short of power has a line more, in the text readout too. Idle is said of a factory with an empty queue only: it can be put to work.
   **Not shown:** that a tower is firing. The snapshot has no target or shot of a structure (its order is always `Idle`), only the projectiles in flight, which would make the word flicker.
-* **A factory.** Its status, the queue (the front item large with its percent and bar, the others small, "+N" in the last place when they do not all fit:
+* **A factory.** Its status, the queue (the front item large with its bar and its percent on a chip, so that it reads where no veil is left too: `the_percent_of_the_queue_reads_on_the_lightest_picture`; the others small, "+N" in the last place when they do not all fit:
   `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word`), then "Rally point set" and the unit on offer with its price.
 * **A group.** "9 selected", then an upright card for each kind with its count, name and health, the most numerous first; what has no place is counted in the last card.
   Several selected with a factory among them show the first factory and say so ("first of 3 selected").
@@ -212,4 +217,4 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-2/`. Guards on the quads: the deck under 600 (516 measured, `sidebar_cost`), a full HUD under 1000 (908, `the_whole_hud_stays_under_its_quads`).
+`hud_look::tests` (every number pinned), `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-4/`. Guards on the quads: the deck at rest under 600 (REST_TODO measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under MOST_TODO (DEAR_TODO), a full HUD under 1000 (FULL_TODO, `the_whole_hud_stays_under_its_quads`).
