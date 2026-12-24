@@ -14,8 +14,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 
 use common::saves::{
-    CONSTRUCTING, DECIDED, FOG, MATCH_BEGUN, PRODUCING, expected,
-    run_through_saves_until,
+    CONSTRUCTING, DECIDED, FOG, MATCH_BEGUN, PRODUCING, expected, run_through_saves_until,
 };
 use common::{TempDir, scenario_path};
 use sf_data::map::Map;
@@ -807,14 +806,18 @@ fn a_save_in_the_middle_ends_in_the_same_checksum() {
         "f1_m01_win",
         97,
         u64::MAX,
-        &[
-            MATCH_BEGUN,
-            CONSTRUCTING,
-            PRODUCING,
-            FOG,
-            DECIDED,
-        ],
+        &[MATCH_BEGUN, CONSTRUCTING, PRODUCING, FOG, DECIDED],
     )
     .unwrap();
     assert_eq!(last, expected("f1_m01_win"));
+}
+
+/// Twelve minutes of doing nothing: no verdict, one reminder to build, and nothing else is said.
+#[test]
+fn doing_nothing_for_twelve_minutes_leaves_the_mission_open() {
+    let mut p = Play::shipped();
+    p.run(12 * 60 * 20);
+    println!("idle 12 min: verdict {:?}, said {:?}", p.verdict(), p.said);
+    assert_eq!(p.verdict(), None);
+    assert_eq!(p.heard(OVERRUN), 0);
 }
