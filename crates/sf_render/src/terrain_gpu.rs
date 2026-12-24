@@ -190,8 +190,14 @@ impl TerrainGpu {
         depth_format: wgpu::TextureFormat,
         samples: u32,
     ) {
-        self.pipeline =
-            build_pipeline(device, &self.pipeline_layout, format, depth_format, samples);
+        self.pipeline = build_pipeline(
+            device,
+            &self.pipeline_layout,
+            format,
+            depth_format,
+            samples,
+            self.base_params.photo_on != 0,
+        );
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -519,13 +525,15 @@ fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
     ]
 }
 
-/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
+/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`). `photo`: with the code of
+/// the photo tiles, which costs in every pixel and so is left out while they are off.
 fn build_pipeline(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     samples: u32,
+    photo: bool,
 ) -> wgpu::RenderPipeline {
     let _lap = crate::gpu::Lap::new("terrain build_pipeline");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -569,7 +577,10 @@ fn build_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("PHOTO", f64::from(u8::from(photo)))],
+                ..Default::default()
+            },
             targets: &[
                 Some(wgpu::ColorTargetState {
                     format,
@@ -1379,7 +1390,14 @@ pub fn build(
         bind_group_layouts: &[Some(globals_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = build_pipeline(device, &pipeline_layout, format, depth_format, samples);
+    let pipeline = build_pipeline(
+        device,
+        &pipeline_layout,
+        format,
+        depth_format,
+        samples,
+        photo_on,
+    );
     TerrainGpu {
         pipeline,
         pipeline_layout,

@@ -311,6 +311,10 @@ fn value_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
 }
 
+// Whether the photo tiles of the dev switch are drawn (`photo_on`), fixed when the pipeline is made: their code stands in
+// the shader four times and costs in every pixel, also where it does not run.
+override PHOTO: bool = false;
+
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
 // world position, taken before any branch.
@@ -318,7 +322,7 @@ fn sample_layer(
     p: vec2<f32>, uv: vec2<f32>, layer: i32,
     ddx: vec2<f32>, ddy: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>,
 ) -> vec3<f32> {
-    if (params.photo_on != 0u && layer >= 0 && layer < 16) {
+    if (PHOTO && layer >= 0 && layer < 16) {
         let k = u32(layer);
         let pl = params.photo_layer[k >> 2u][k & 3u];
         if (pl >= 0) {
@@ -840,13 +844,28 @@ struct Surface {
     wet: f32,
 };
 
-// Lays the ground `g` over the grass family `under`: `inside` of the four nearest cells are of it, `full` of its stones lie
-// in them. `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
+// How much of the pixel is the ground `g` (x, 1 inside a uniform stretch) and how full of stones its cells are (y). `kind4`
+// and `fill4` are what the four nearest cells are and hold, `b4` their weights.
+fn share_of(g: f32, kind4: vec4<f32>, fill4: vec4<f32>, b4: vec4<f32>, one_kind: bool) -> vec2<f32> {
+    // No ground has the number -1, so its cells weigh nothing here.
+    let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(g));
+    let inside = k4.x + k4.y + k4.z + k4.w;
+    let mixed = vec2<f32>(inside, dot(k4, fill4) / max(inside, 1e-6));
+    return select(mixed, vec2<f32>(1.0, fill4.x), one_kind && inside > 0.0);
+}
+
+// Lays the ground `g` over the grass family `under`: `share_full` is how much of the pixel is it and how full of stones it
+// lies (`share_of`). `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
 fn lay_ground(
-    under: Surface, g: u32, p: vec2<f32>, inside: f32, full: f32, slow: f32, weight: f32, fade: f32,
+    under: Surface, g: u32, p: vec2<f32>, share_full: vec2<f32>, slow: f32, weight: f32, fade: f32,
     dpx: vec2<f32>, dpy: vec2<f32>,
 ) -> Surface {
     var out = under;
+    let inside = share_full.x;
+    let full = share_full.y;
+    if (inside <= 0.0) {
+        return out;
+    }
     let edge = ground_num(g, G_EDGE);
     // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
     var ragged = 0.0;
@@ -1071,17 +1090,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (splat_weight > 0.0 && over > 0.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
-        // The count is fixed on purpose: a loop from the lowest to the highest ground here was dearer on every ground.
-        for (var g = 0u; g < 3u; g = g + 1u) {
-            // No ground has the number -1, so its cells weigh nothing here.
-            let k4 = b4 * select(vec4<f32>(0.0), vec4<f32>(1.0), kind4 == vec4<f32>(f32(g)));
-            var inside = k4.x + k4.y + k4.z + k4.w;
-            if (inside > 0.0) {
-                var full = fill4.x;
-                if (one_kind) { inside = 1.0; } else { full = dot(k4, fill4) / inside; }
-                s = lay_ground(s, g, in.world_xz, inside, full, slow, splat_weight, family.detail_fade, dpx, dpy);
-            }
-        }
+        // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
+        s = lay_ground(s, 0u, in.world_xz, share_of(0.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
+        s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
+        s = lay_ground(s, GROUND_ROCK, in.world_xz, share_of(2.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
     albedo = s.albedo;
     // A light line where a liquid meets something else: strongest where the
