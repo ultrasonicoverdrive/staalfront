@@ -61,7 +61,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`debug_gizmos.md`](debug_gizmos.md) | World-space debug lines behind six F1 panel toggles, all off by default: weapon range, body radius, footprints, haze islands (approximate), sun fit, terrain tiles; depth tested, drawn last in the scene pass, the haze mask left untouched; numbers in `debug_look.ron`; the gaps (approximate island, no frozen culling camera). | WP1.18 |
 | [`hitch_log.md`](hitch_log.md) | The hitch log and the command record: what a long frame is made of, measured in the game. | WP1.16a |
 | [`mission.md`](mission.md) | The mission file: the match file plus goals per player, zones, variables, teams and triggers. | WP10.1a |
-| [`triggers.md`](triggers.md) | Triggers in the simulation: the runtime of a mission's triggers in `sf_sim::triggers`. | WP10.2a, WP10.2b, WP10.2e, WP10.3a |
+| [`triggers.md`](triggers.md) | Triggers in the simulation: the runtime of a mission's triggers in `sf_sim::triggers`. | WP10.2a, WP10.2b, WP10.2e, WP10.3a, WP12.8-2 |
 | [`light_look.md`](light_look.md) | The light of the world (`light_look.ron`), presentation only. | WP11.11b |
 | [`msaa.md`](msaa.md) | MSAA 4x on the scene pass, presentation only. | WP11.11d |
 | [`decal_look.md`](decal_look.md) | Ground decals: aprons, scorch marks, craters and tracks drawn on the terrain. | WP11.11e |

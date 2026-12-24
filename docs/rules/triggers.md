@@ -336,7 +336,7 @@ have teams refuses to save, `Unsupported("teams")` (`save.md`); a later package 
 at a few times (alive, on its way); a team that waits for room looks at up to 1089 cells per line, once in 20 ticks.
 
 **Known gaps.** The units belong to their owner like any other: a computer player that owns the team commands them
-too, and a player can. A harvester as a member goes its own way after its order.
+too, and a player can. A harvester as a member is not tried.
 
 ## Verdicts: `Win` and `Lose` (WP10.2d)
 
