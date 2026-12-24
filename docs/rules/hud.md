@@ -156,7 +156,7 @@ as every block and only as wide as its content.
 ## The commands
 
 `command_bar::build` (pure, from the snapshot, the selection and the player's keys) says which buttons stand in the selection plate and which can be used; `command_view` draws them. A button is a sign, its name where
-there is room, and its present key in the corner; sizes and words are in `hud.ron` (`panel.commands`, `words.commands`).
+there is room, and its present key in the corner, in the ink of the name for the corner is the lightest part of the button, and smaller where the name is over 12 px; sizes and words are in `hud.ron` (`panel.commands`, `words.commands`).
 
 | Selection | Buttons | Off when |
 |---|---|---|
@@ -169,11 +169,13 @@ there is room, and its present key in the corner; sizes and words are in `hud.ro
   the checksums of the same match by the keys (`a_match_by_the_buttons_is_the_match_by_the_keys`).
 * **The aim.** Attack, Guard, Fire at and Rally need a target: the button is lit, the notice strip says what the next click must be (whole at every size, `no_hint_of_a_waiting_button_is_cut`; a notice grows over its
   usual width with its text, as far as the window has room beside the mission text), and the next left click on the field gives the order that a right click with the key
-  held gives (`an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send`). The cursor shows that order, or the forbidden sign where the click would be another one; such a click does nothing and the aim stays
+  held gives (`an_aimed_button_and_a_click_send_what_the_key_and_a_right_click_send`), through the same function: with a factory among the units its rally point goes to that cell too
+  (`units_with_a_factory_get_from_a_button_what_the_key_gives_them`). The cursor shows that order, or the forbidden sign where the click would be another one; such a click does nothing and the aim stays
   (`an_aimed_click_is_the_order_of_its_key_or_nothing`): Attack refuses one of ours, for the hint asks for an enemy or the ground. One order ends it. **With Shift held** it stays for the next click, each order queued behind the last, and ends when
   Shift is let go (`the_queue_key_keeps_the_aim_until_it_is_let_go`).
 * **Ways out** (`an_aim_is_left_in_every_way_without_an_order`): a right click, which orders nothing, Esc, the same button, another selection, a mode of the rail, a structure to build. A loss among the selected does not end it, the last one does
-  (`an_aim_ends_with_another_selection_and_not_with_a_loss`).
+  (`an_aim_ends_with_another_selection_and_not_with_a_loss`), and so does the last one that could take the order: without a weapon left Attack is off and waits no more (`an_aim_ends_when_its_button_goes_off`).
+  Not a way out is a click on the map or a panel: a left click on the map moves the camera and is not the target, a right click there does not leave the aim.
 * **A click on the plate is the plate's**, on a button that is off too (`every_command_button_has_its_place_and_its_press`), and with an aim on it orders nothing (`a_press_on_the_plate_never_reaches_the_field`).
 * **Off** is a flat plate with a dark sign in the same place, without the dark line under it, and the tooltip says why. **The bright line** under a button, with the lit sign, says that the next click is for it and nothing else (`the_bright_line_is_the_waiting_button_alone`).
   That a rally point is set is said in words beside the status, and in the button's tooltip; the words give way before the picture does.
@@ -253,4 +255,4 @@ glass behind the plates. The e2e scenario beyond its coordinates, the `hud_m1_19
 ## Tests
 
 `hud_layout::tests`, `sidebar_layout::tests` (hit table), `hud::tests`, `hud_mounts::tests`, `alerts::tests`, `mission_notes::tests`, `selection_view::tests`, `hud_material::tests`, `sidebar_view::tests`, `sidebar_pictures::tests`, `selection_panel::tests`, `sf_data`
-`hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-5/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD under 1000 (882 with a factory, at most 987 with the command buttons and a tooltip: a factory selected with units, `the_whole_hud_stays_under_its_quads`).
+`hud_look::tests` (every number pinned), `command_bar::tests`, `runner::command_tests`, `sf_ui` `plate`, `picture`, `minimap::tests`, `radar::tests` and `radar_marks::tests`; on the GPU `sf_ui` `ui_screenshot` (the parts of a box, the team area of a picture), `hud_draw_calls` and `hud_pictures`, which makes the pictures of `docs/screenshots/wp11.17m-5/`. Guards on the quads: the deck at rest under 600 (483 measured, `sidebar_cost`), the dearest deck (every structure waits for credits, the pointer on a tile) under 680 (660), a full HUD with the deck at rest under 1000 (882 with a factory, at most 987 with the command buttons and a tooltip: a factory selected with units, `the_whole_hud_stays_under_its_quads`), that selection beside the dearest deck under 1160 (1136, `the_dearest_hud_stays_under_its_quads`). They watch the cost only: the buffers grow and nothing is left out above them.

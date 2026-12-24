@@ -1,6 +1,6 @@
 # WP11.17m-5: signs and command buttons
 
-Made on the software adapter by `hud_pictures::the_sheet_of_signs` and `hud_pictures::the_command_buttons_of_each_selection` of `sf_game` (`--test gpu`) with `SF_SAVE_SHOTS=<dir>`, through the drawing path of the game. The
+Made on a graphics card (`signs` and `hints` on the software adapter) by `hud_pictures::the_sheet_of_signs` and `hud_pictures::the_command_buttons_of_each_selection` of `sf_game` (`--test gpu`) with `SF_SAVE_SHOTS=<dir>`, through the drawing path of the game. The
 match under the HUD is the first player's, also under the HUD of the other side, so the team colour is red in both. The credits, the clock, the queue and the messages are example values.
 
 * `signs`: every sign of the tabs, the rail and the commands: large, at the sizes of UI scale 2 and of scale 1 in both layouts, each as it can be used (left) and off (right).

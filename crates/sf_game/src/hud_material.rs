@@ -454,7 +454,7 @@ mod tests {
         // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
         // pinned here again.
         let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
-        assert_eq!(sf_data::pictures::hash_text(all), "6e5d4f1de3e2f4bd");
+        assert_eq!(sf_data::pictures::hash_text(all), "345b49ca8655e412");
     }
 
     /// The steel of a block's frame, by literal, and the paint of each side's rim.

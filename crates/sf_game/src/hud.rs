@@ -2041,8 +2041,9 @@ mod tests {
     /// The guard on a full HUD with the deck at rest: 987 measured, a factory with units and a tooltip.
     const MOST_QUADS: usize = 1000;
 
-    /// The guard on the dearest HUD: that selection beside a deck in which every structure waits for credits.
-    const MOST_QUADS_DEAREST: usize = 1;
+    /// The guard on the dearest HUD, 1136 measured: that selection beside a deck in which every structure waits for
+    /// credits.
+    const MOST_QUADS_DEAREST: usize = 1160;
 
     /// Guard on the quads of the whole HUD (WP11.17m-2, the first one): a full frame at the two pinned sizes.
     /// A quad more for each of many parts is seen here before it is a cost.
@@ -2839,6 +2840,35 @@ mod tests {
                     assert!(hud.ui.press_consumed(MouseButton::Left), "{what}, off");
                     assert_eq!(hud.take_command_click(), None, "{what}, off");
                 }
+            }
+        }
+    }
+
+    /// The key in the corner of a button that can be used has the ink of the name, not the second ink, which does not
+    /// read on the light corner (`the_inks_read_on_the_lightest_paint` holds that ink to the button).
+    #[test]
+    fn the_key_of_a_button_has_the_ink_of_its_name() {
+        let ink = material().ink.bone;
+        for size in [(1920, 1080), (1366, 768)] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let stats = with_buttons(kinds(2), true);
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            for key in ["F", "C", "H", "X", "Ctrl"] {
+                let mut texts = hud.ui.texts();
+                let at =
+                    texts.find(|(t, r)| *t == key && slot.contains(r.center().0, r.center().1));
+                let at = at.unwrap_or_else(|| panic!("{size:?}: {key}")).1;
+                let glyphs = hud.ui.draw_list().vertices.chunks_exact(4).filter(|q| {
+                    let (a, b) = (q[0].pos, q[2].pos);
+                    q[0].texture() == sf_ui::Texture::Atlas
+                        && at.contains((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
+                });
+                let inks: Vec<[u8; 4]> = glyphs.map(|q| q[0].color).collect();
+                assert_eq!(inks.len(), key.len(), "{size:?}: {key}");
+                let bone = [ink.0, ink.1, ink.2, ink.3];
+                assert!(inks.iter().all(|c| *c == bone), "{size:?} {key}: {inks:?}");
             }
         }
     }
