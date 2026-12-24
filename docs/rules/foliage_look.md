@@ -29,6 +29,35 @@ range-checked when parsed, compiled in).
 | Zoom aware: the amplitude is `strength_m` times the zoom share (full up to 0.35, smoothstep down to 0.1 at 0.9); the game passes the camera zoom and the **game clock** (`AnimBook::clock_at`, the clock of the units' clips and the decals) each frame (`set_wind`), never the wall clock: a paused game stands the trees still and `--shots` gives the same sway for the same tick. | `zoomed_out_the_wind_is_weaker_and_off_is_calm`, `the_zoom_fade_is_full_close_and_the_far_share_far`, `the_wind_follows_the_game_clock_not_the_wall_clock` (sf_game) |
 | Goldens: `foliage_msaa1_256.png`, `foliage_msaa4_256.png` (five trees, day light and shadow, wind at 0.8 s). 4 then 1 sample is the picture of 1. Earlier goldens did not move (all of `foliage`-unrelated GPU suites passed unchanged). | `the_grove_at_one_sample_matches_the_golden`, `the_grove_at_four_samples_matches_the_golden_and_is_the_same_picture` |
 
+## What a wood costs (WP11.20w-1)
+
+Two pine woods in view at the zoom a match starts at (0.30) cost 2.3 ms GPU before this package. Five cures, each a commit and a switch of its own; `sf_game --woods all|none|LIST` leaves only the named ones on, for a measurement.
+
+| Cure (`--woods` name) | Rule | Pinned by |
+|---|---|---|
+| `levels` | A model of a pack may have its own `lod_px` in `models.ron`; without it the pack's holds. The sixteen plant files leave level 0 at 48 px per metre of the **diameter** of their box (that, not the height, is what is compared). Every plant is then on level 1 at zoom 0.30 at 1080 lines, the largest one at the bottom edge included, and the plant in the middle on level 0 at zoom 0.12. The change to level 2 stays at 30 px. | `foliage_levels::a_plant_is_on_its_second_level_at_the_start_zoom_and_on_its_finest_close_up`, `the_switch_sizes_are_pinned_and_only_the_plants_have_their_own`, `switch_sizes_of_a_model_that_do_not_fall_are_refused` |
+| `skip` | `cost.skip_uncovered`: with alpha to coverage a fragment with coverage 0 returns before it is lit. Bit for bit the same picture. At 1 sample the discard already came first. | `a_fragment_without_coverage_is_skipped_and_the_picture_stays_bit_for_bit` |
+| `shadow` | `cost.shadow_level`: a leaf model casts from this level, or from the drawn one when that is coarser. The scene pass never draws the stand-in. Only for a model that is one fixed cutout part in every level (`ModelSet::shadow_casters`). | `a_coarser_level_casts_the_shadow_and_the_finest_is_still_the_one_you_see`, `foliage_levels::a_plant_casts_its_shadow_from_the_level_of_the_look_or_a_coarser_one`, `the_shadow_of_a_leaf_card_has_its_holes` |
+| `taps` | `cost.shadow_taps`: 1, 4 or 9 lookups per lit leaf fragment. Four stand at the corners of a square that blurs as wide as the nine. Other surfaces keep nine. | `fewer_shadow_taps_keep_the_grove_and_reach_the_shader` |
+| `order` | `cost.near_to_far`: the lists of leaf meshes go from near to far, the hazed instances still first; the records of the pick and the highlight move along. | `leaf_models_are_drawn_near_to_far_and_the_records_follow_them` |
+
+The numbers are range-checked and pinned with the rest of `foliage_look.ron`. A cure that gives under 0.05 ms goes out again.
+
+**What the levels cover.** Counted on the processor from the shipped files (mean of three turns; share of the pixels that level 0 covers, and overdraw as triangles over a covered pixel), from the camera at zoom 0.30 and from a sun 38 degrees up:
+
+| Model | level 1 camera / sun | level 2 camera / sun | overdraw level 0 / 1 / 2 |
+|---|---|---|---|
+| pine | 0.77 / 0.67 | 0.44 / 0.34 | 7.2 / 3.3 / 2.7 |
+| broadleaf | 0.74 / 0.72 | 0.40 / 0.35 | 9.1 / 4.5 / 3.8 |
+| sapling | 1.05 / 1.02 | 0.79 / 0.77 | 5.5 / 4.1 / 3.4 |
+| hedge | 0.93 / 0.92 | 0.21 / 0.23 | 8.7 / 3.9 / 2.9 |
+
+So level 1 of the two trees is a thinner crown until their models are made anew (W0b), and level 2 is no shadow for a tree: that is why `shadow_level` is 1.
+
+**The bench.** `assets/bench/m2_wood.ron` (the map m2, nobody plays) and `m2_wood_fight.ron` (waves on the strip south of the pine woods, `--waves`; pinned by `sf_game` `logic::wood_bench`). `python -I scripts/woods_cost.py --game target/release/sf_game --view wood|bare|fight` plays the lists of cures in alternating rounds and prints shadow, scene and frame ms; a wood costs `wood` less `bare`.
+
+Measured: to be filled in from the measuring phase.
+
 ## Mutation checks
 
 Each applied in the working tree, the named test run, then reverted: M1 fs_cutout never discards -> `dropped_texels_show_what_is_behind...`; M2 back face keeps its normal -> `both_faces_are_drawn...`; M3 wind_offset moves nothing -> `the_wind_moves_a_tip...`; M4 wind ignores the weight -> `a_model_without_sway_weights...`; M5 shadow caster without alpha test -> `the_shadow_of_a_leaf_card_has_its_holes`; M5b light globals without wind -> `the_shadow_sways_with_the_leaves`; M6 cutoff range unchecked -> `the_loader_refuses_what_cannot_be_drawn`; M7 weight read as 1 -> `the_loader_reads_the_cutoff...`; M8 alpha to coverage off -> `four_samples_are_accepted...`; M9 zoom share ignored -> `zoomed_out_the_wind_is_weaker...`; M10 opaque pass also draws cutout meshes -> `the_grove_at_one_sample_matches_the_golden`; M11 team vertex gets the cutoff -> `a_team_vertex_in_a_cutout_part_is_never_dropped` (first NOT caught, the test then got the team-after-leaves order, then caught).
@@ -45,6 +74,7 @@ Scene pass ms, round 0 / round 1: far camera (all 4,000 in view), 1 sample, no s
 
 ## Gaps
 
+* Plants change level at once, without a fade: the jump is only as small as the two levels are alike.
 * Zoom-aware haze is not done (not small: it needs the fog look and a distance term in every shader).
 * No real foliage asset yet; the game wiring (`set_wind` each frame in the runner) has no test of its own and could not be shown in the game.
 * Alpha is mip-filtered without coverage preservation, so leaves thin out at long distances (the atlas should keep a thick alpha; a fix is a shader mip bias or baked coverage).
