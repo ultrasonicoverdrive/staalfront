@@ -102,7 +102,7 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 ## What it costs
 
 Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
-and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
+and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
 
 Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
 

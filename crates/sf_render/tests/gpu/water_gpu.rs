@@ -314,7 +314,7 @@ fn the_bed_that_is_left_out_is_hidden() {
 }
 
 /// The same as the game shows it: the river of `m2` and its south bridge, on the real slope of the land, from the camera of the
-/// game and with 4 samples, where the levels of detail and the edges of the triangles come in. Not a byte differs.
+/// game and with 4 samples, where the levels of detail and the edges of the triangles come in; and the lake of `m1`, whose shore has corners. Not a byte differs.
 #[test]
 fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
     let [w, h] = [1280, 720];
@@ -323,30 +323,36 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
         println!("the adapter has no 4 samples");
         return;
     }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m2");
-    let map = Map::load(&dir).unwrap();
-    let cfg = CameraConfig {
-        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
-        ..CameraConfig::default()
-    };
-    let mut cam = Camera::new(cfg, w, h);
     let mut clear = shipped();
     clear.edge_cover = 0.0;
-    for look in [shipped(), clear] {
-        for zoom in [0.12, 0.30] {
-            cam.set_zoom(zoom);
-            cam.set_focus(DVec2::new(224.0, 330.0));
-            r.set_view_proj(cam.view_proj());
-            let left_out = picture(&mut r, &map, Some(look.clone()), 1.0);
-            assert!(r.leaves_out_the_hidden_bed());
-            assert!(r.draw_stats().water_draw_calls > 0, "zoom {zoom}");
-            r.work_out_the_hidden_bed();
-            let whole = r.render_to_image().unwrap();
-            let other = (0..(w * h) as usize)
-                .filter(|i| !same(&left_out, &whole, *i))
-                .count();
-            assert_eq!(other, 0, "zoom {zoom}: pixels that differ");
-        }
+    let bridge = [224.0, 330.0];
+    let lake = [186.0, 200.0];
+    for (name, at, zoom, look) in [
+        ("m2", bridge, 0.12, shipped()),
+        ("m2", bridge, 0.30, shipped()),
+        ("m2", bridge, 0.12, clear.clone()),
+        ("m2", bridge, 0.30, clear.clone()),
+        ("m1", lake, 0.30, clear),
+    ] {
+        let maps = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps");
+        let map = Map::load(&maps.join(name)).unwrap();
+        let cfg = CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            ..CameraConfig::default()
+        };
+        let mut cam = Camera::new(cfg, w, h);
+        cam.set_zoom(zoom);
+        cam.set_focus(DVec2::new(at[0], at[1]));
+        r.set_view_proj(cam.view_proj());
+        let left_out = picture(&mut r, &map, Some(look), 1.0);
+        assert!(r.leaves_out_the_hidden_bed());
+        assert!(r.draw_stats().water_draw_calls > 0, "{name}, zoom {zoom}");
+        r.work_out_the_hidden_bed();
+        let whole = r.render_to_image().unwrap();
+        let other = (0..(w * h) as usize)
+            .filter(|i| !same(&left_out, &whole, *i))
+            .count();
+        assert_eq!(other, 0, "{name}, zoom {zoom}: pixels that differ");
     }
 }
 
