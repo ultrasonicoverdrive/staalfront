@@ -21,6 +21,7 @@ mod generator;
 mod models;
 mod outcrop_kit;
 mod props_v6;
+mod ruin;
 mod shade;
 mod structures_center;
 mod structures_l3;

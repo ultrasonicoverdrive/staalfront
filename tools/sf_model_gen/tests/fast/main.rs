@@ -19,6 +19,7 @@ mod infantry_rig;
 mod outcrop_kit;
 mod paint;
 mod paint_detail;
+mod ruin;
 mod structures_cloth;
 mod structures_v6;
 mod tracked;

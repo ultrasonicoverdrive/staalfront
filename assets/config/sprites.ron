@@ -282,7 +282,8 @@
     // times that at the end, with the `motion` of a piece. They stand at the anchors `fx_fire*` and `fx_smoke*` of the
     // model; without them at `height` (share of the body's length) above the ground and `back` behind its middle, within
     // `spread_m`. At an anchor the first flame stands on it and the others within `anchor_spread_m` metres of it, whatever
-    // the size of the body: further off there may be no roof under them. `nearer_m` as with a death. `light` is a steady glow of `strength` that flickers by `flicker` (0 to 1).
+    // the size of the body: further off there may be no roof under them (on rubble at most a quarter of its shorter side).
+    // `nearer_m` as with a death. `light` is a steady glow of `strength` that flickers by `flicker` (0 to 1).
     // `life` is how a wreck burns down: at the share `at` of its life there is `fire` of the flames, embers and light and
     // `smoke` of the smoke, `thick` times as thick; between two rows the numbers are between theirs.
     // `share` is the part of the fill that all of this may take and `light_share` that of the area of the lights
