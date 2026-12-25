@@ -374,8 +374,8 @@ generated (`tools/sf_model_gen/src/buildings.rs`, `objects.rs`, `stages.rs`; `se
   (lamps dark, a dish gone). The automated gun and the unmanned artillery are `network_`: they
   carry the player colour, palette entry `network` (graphite, amber lamp).
 - **Rubble heaps** (`neutral_rubble_<w>x<h>`, `wrecks.ron`): a dusty spread of chunks, bent plates
-  and rebar inside the set v4 heap's size, decor budget. Up to 2x3 the game draws the broken
-  buildings of set v6 instead (WP11.14l-1, `rules/ruin_models.md`).
+  and rebar inside the set v4 heap's size, decor budget. The game no longer draws these:
+  it takes the broken buildings of set v6 for every footprint (WP11.14l-1, WP11.14l-2, `rules/ruin_models.md`).
 - **Far levels keep the height**: antennas, crane masts, stakes and posts stay in every level;
   an outer octagon stays eight-sided at LOD2 where it sets the bounds (the automated gun).
 
