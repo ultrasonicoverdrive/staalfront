@@ -18,9 +18,12 @@ pub const VARIANTS: usize = 16;
 /// The most the guns are raised to keep them out of the ground, degrees.
 const MOST_RAISED: i32 = 30;
 
-/// How far apart the points on the edges of the hull are, and the steps the turret is moved in by, metres.
-const EDGE_STEP: f32 = 0.2;
+/// How far apart the points on the faces of the hull are, and the steps the turret is moved in by, metres.
+const FACE_STEP: f32 = 0.1;
 const STEP_IN: f32 = 0.02;
+
+/// The turret never lies nearer to its ring than this, metres: half the width of the hull.
+const NEAREST: f32 = 1.0;
 
 /// A range of whole degrees, from and to.
 type Range = (i32, i32);
@@ -181,7 +184,7 @@ pub fn keep_fitting(ways: &mut Vec<WreckWay>, model: &LoadedModel) {
 
 /// The vertices of the finest level that the turret's place beside the hull is worked out from.
 struct Shape {
-    /// Points along the edges of everything that is not on the turret, in the unit's frame.
+    /// Points all over the faces of everything that is not on the turret, in the unit's frame.
     hull: Vec<Vec3>,
     /// The turret without its guns, in its own frame.
     turret: Vec<Vec3>,
@@ -219,12 +222,8 @@ impl Shape {
             } else {
                 let v: Vec<Vec3> = points.map(|v| at.transform_point3(v)).collect();
                 for t in p.mesh.indices.chunks_exact(3) {
-                    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                        let (a, b) = (v[a as usize], v[b as usize]);
-                        let n = ((b - a).length() / EDGE_STEP).ceil().max(1.0);
-                        s.hull
-                            .extend((0..n as usize).map(|k| a.lerp(b, k as f32 / n)));
-                    }
+                    s.hull
+                        .extend(face_points([0, 1, 2].map(|k| v[t[k] as usize]), FACE_STEP));
                 }
             }
         }
@@ -270,7 +269,11 @@ impl Shape {
         let above = high.fold(f32::MIN, f32::max) - under + gap;
         let mut far = (above / lean.sin()).max(0.0);
         let back = turn.inverse();
-        while far > STEP_IN {
+        // Only what is this high can be met on the way in.
+        let least = NEAREST * lean.sin() + under - gap;
+        let near = |h: &&Vec3| up.dot(**h - start) >= least;
+        let hull: Vec<Vec3> = self.hull.iter().filter(near).copied().collect();
+        while far > NEAREST {
             let place = start + out * (far - STEP_IN);
             let hits = |h: &Vec3| {
                 let p = back * (*h - place);
@@ -278,7 +281,7 @@ impl Shape {
                     |(lo, hi): &(Vec3, Vec3)| p.cmpge(*lo - gap).all() && p.cmple(*hi + gap).all();
                 boxes.iter().any(within)
             };
-            if self.hull.iter().any(hits) {
+            if hull.iter().any(hits) {
                 break;
             }
             far -= STEP_IN;
@@ -290,6 +293,16 @@ impl Shape {
             grounded: true,
         }
     }
+}
+
+/// Points at most `step` apart all over the face `a`, `b`, `c`, its corners among them.
+fn face_points([a, b, c]: [Vec3; 3], step: f32) -> impl Iterator<Item = Vec3> {
+    let longest = (b - a).length().max((c - a).length()).max((c - b).length());
+    let n = (longest / step).ceil().max(1.0) as usize;
+    let at = move |i: usize, j: usize| {
+        a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32)
+    };
+    (0..=n).flat_map(move |i| (0..=n - i).map(move |j| at(i, j)))
 }
 
 /// The box around `points`.

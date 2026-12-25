@@ -34,7 +34,7 @@ vertices when the roster is built; `variant_of` takes the pose from the top bits
 
 | Way | Pose |
 |---|---|
-| `turret_off` | The turret leans on the right side of the hull (the thrown track lies on the left), tipped 31 to 39 degrees away from it, its lowest point on the ground. It is moved in, 2 cm at a time, until the box of the shell or of the guns would touch an edge of the hull. The guns lie along the hull, forwards or backwards, splayed 4 to 26 degrees, and hang up to 8 degrees or as far as the ground lets them. |
+| `turret_off` | The turret leans on the right side of the hull (the thrown track lies on the left), tipped 31 to 39 degrees away from it, its lowest point on the ground. It is moved in, 2 cm at a time, until the box of the shell or of the guns would touch a face of the hull. The guns lie along the hull, forwards or backwards, splayed 4 to 26 degrees, and hang up to 8 degrees or as far as the ground lets them. |
 | `turret_twisted` | On its ring, turned 20 to 160 degrees to either side, tilted 3 to 6. |
 | `barrel_droop` | The guns 10 to 13 degrees lower (at about 9 to 12 they meet the deck), the turret 8 to 24 degrees aside. |
 | `side_torn` | As the model has it. |
@@ -84,4 +84,7 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 * Where a hole, a bent plate or a track link sits is in Rust, as in every recipe.
 * The whole-texture colour distance from the living tank is 9.8 (CIE76, Meridian), under the 12 of what is seen from above; the pinned measure is the top view.
 * Both sides share one recipe of damage, so the two wrecks are broken in the same places.
+* The pose of a thrown turret is worked out from the finest level; the coarser shells reach up to 8 and 14 cm into the ground, about half a pixel at the sizes they are drawn.
+* A thrown turret knows its own hull only: in a pile of wrecks it can go through a neighbour.
+* `barrel_droop` and `side_torn` look nearly the same.
 * The far level has no cuts: its holes are dark faces on the plate.

@@ -147,9 +147,9 @@ fn a_turret_that_is_off_rests_on_the_ground() {
                 "{side} {v}: the side without the thrown track"
             );
             for level in 0..m.levels.len() {
-                // The pose is worked out from the finest level; the coarser shells have flatter corners that reach a
-                // little lower, and are drawn where 8 cm are a pixel or two.
-                let most = if level == 0 { 0.05 } else { 0.08 };
+                // The pose is worked out from the finest level. The coarser shells have flatter corners that reach a
+                // little lower, about half a pixel at the sizes they are drawn at (60 and 30 pixels a tank).
+                let most = [0.05, 0.08, 0.15][level];
                 let (_, turret) = posed(&m, level, pose);
                 let low = turret.iter().map(|p| p.y).fold(f32::MAX, f32::min);
                 assert!(
@@ -171,13 +171,13 @@ fn a_turret_that_is_off_leans_on_the_hull_and_not_through_it() {
         let parts = &m.levels[0].parts;
         let of = |j: Joint| parts.iter().find(|p| p.joint == j).unwrap();
         let (shell, guns) = (of(Joint::Yaw), of(Joint::Pitch));
-        // Points at most 10 cm apart all over the faces of the hull: its long sides are single triangles.
+        // Points at most 7 cm apart, another grid than the pose is made with, all over the faces of the hull: its long sides are single triangles.
         let hull = &of(Joint::Fixed).mesh;
         let mut points = Vec::new();
         for t in hull.indices.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(hull.vertices[t[k] as usize].position));
             let longest = (b - a).length().max((c - a).length()).max((c - b).length());
-            let n = (longest / 0.1).ceil().max(1.0) as usize;
+            let n = (longest / 0.07).ceil().max(1.0) as usize;
             for i in 0..=n {
                 for j in 0..=(n - i) {
                     let (i, j) = (i as f32 / n as f32, j as f32 / n as f32);
