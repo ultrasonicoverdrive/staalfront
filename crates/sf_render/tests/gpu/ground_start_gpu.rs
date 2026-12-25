@@ -217,6 +217,33 @@ fn another_sample_count_never_leaves_a_drawn_map_without_its_ground() {
     }
 }
 
+/// The sample count in force asked for again, and the same map: no new pipeline, and no wait for the one that is still being
+/// made.
+#[test]
+fn the_same_sample_count_waits_for_no_pipeline() {
+    let mut r = renderer();
+    let (plain, full, gates) = gates();
+    r.start_gated_ground_pipelines(SAMPLES, gates);
+    let (plain, full) = unless_held((plain, full), || {
+        assert_eq!(r.set_msaa(SAMPLES), SAMPLES);
+        r.set_terrain(&map(false));
+    });
+    plain.send(()).unwrap();
+    wait_until_ready(&mut r);
+    let before = r.render_to_image().expect("render");
+    let started = r.ground_pipelines_started();
+    let full = unless_held(full, || {
+        assert_eq!(r.set_msaa(SAMPLES), SAMPLES);
+        r.set_terrain(&map(false));
+    });
+    assert_eq!(r.ground_pipelines_started(), started, "nothing made again");
+    assert_eq!(r.ground_pipelines_taken()[..2], [true, false]);
+    assert_eq!(r.poll_ground(), GroundState::Ready);
+    let after = r.render_to_image().expect("render");
+    assert_eq!(after.pixels, before.pixels, "the same ground");
+    drop(full);
+}
+
 /// The pipeline that comes when the ground is drawn already is taken by the next frame, without another call.
 #[test]
 fn the_later_pipeline_is_taken_by_the_frames() {

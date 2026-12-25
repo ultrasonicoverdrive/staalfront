@@ -2380,6 +2380,7 @@ impl Renderer {
     /// side too large) is refused with the reason and leaves the old one in place.
     pub fn set_decal_atlas(&mut self, atlas: &crate::decal::DecalAtlas) -> Result<(), String> {
         use wgpu::util::DeviceExt;
+        let _lap = crate::gpu::Lap::new("set_decal_atlas");
         let device = &self.gpu.device;
         let atlas_group =
             crate::decal::atlas_group(device, &self.gpu.queue, &self.decal_layout, atlas)?;
@@ -3179,6 +3180,7 @@ impl Renderer {
     /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work and no ground was
     /// there yet it only makes sure they work on the right thing; otherwise it waits for what the ground needs. So another
     /// sample count or another map after the start never leaves a match without ground: nobody would wait for it there.
+    /// What is there already is not waited for, and [`Renderer::set_msaa`] with the count in force does not come here.
     ///
     /// # Panics
     /// Without a window, if a pipeline cannot be made. In a window the game is told ([`Renderer::poll_ground`]).

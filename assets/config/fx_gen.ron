@@ -86,6 +86,43 @@
             (name: "large_b", class: Large, seed: 1302, depth_pct: 38, rim_pct: 13, ragged_pct: 26, streaks: 15, clods: 255),
         ],
     ),
+    // The sprites of the fight (WP11.12s), 16 x 8 cells. Layout, in cells (column, row):
+    //   rows 0-1   earth 0-7                 rows 2-3   earth 8-11, then flame (two rows of 8)
+    //   row 4      fireball                  row 5      wisp, dust
+    //   row 6      chunk, spark, ember       row 7      the muzzle flashes, dot, one cell spare
+    // colour = the matter (soot, soil, smoke); fire has its own colours in the generator.
+    sprites: (
+        file: "fx_atlas.png",
+        size: (2048, 1024),
+        cell_px: 128,
+        gutter: 4,
+        entries: [
+            (name: "earth", kind: Earth, cell: (0, 0), span: (2, 2), columns: 8, frames: 12, frame_ms: 100,
+             world_mm: (6500, 6500), pivot_pct: (50, 95), turn: Upright, lit: true, seed: 2101, colour: (108, 83, 56), thick_pct: 300),
+            (name: "flame", kind: Flame, cell: (8, 2), span: (1, 1), columns: 8, frames: 16, frame_ms: 60, loops: true,
+             world_mm: (1500, 2500), pivot_pct: (50, 95), turn: Upright, lit: false, seed: 2201, colour: (44, 38, 34)),
+            (name: "fireball", kind: Fireball, cell: (0, 4), span: (1, 1), columns: 16, frames: 16, frame_ms: 50,
+             world_mm: (3500, 3500), pivot_pct: (50, 60), turn: Free, lit: false, seed: 2301, colour: (70, 60, 52), thick_pct: 1300),
+            (name: "wisp", kind: Wisp, cell: (0, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 200,
+             world_mm: (3000, 3000), pivot_pct: (50, 50), turn: Upright, lit: true, seed: 2401, colour: (196, 192, 186), thick_pct: 1100),
+            (name: "dust", kind: Dust, cell: (8, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 80,
+             world_mm: (3000, 3000), pivot_pct: (50, 60), turn: Upright, lit: true, seed: 2501, colour: (124, 110, 88), thick_pct: 900),
+            (name: "chunk", kind: Chunk, cell: (0, 6), span: (1, 1), columns: 8, frames: 8, frame_ms: 0,
+             world_mm: (400, 400), pivot_pct: (50, 50), turn: Free, lit: true, seed: 2601, colour: (72, 62, 52)),
+            (name: "spark", kind: Spark, cell: (8, 6), span: (1, 1), columns: 4, frames: 4, frame_ms: 0,
+             world_mm: (600, 100), pivot_pct: (90, 50), turn: Along, lit: false, seed: 2701, colour: (0, 0, 0)),
+            (name: "ember", kind: Ember, cell: (12, 6), span: (1, 1), columns: 4, frames: 4, frame_ms: 0,
+             world_mm: (150, 150), pivot_pct: (50, 50), turn: Free, lit: false, seed: 2801, colour: (0, 0, 0)),
+            (name: "muzzle_rifle", kind: MuzzleRifle, cell: (0, 7), span: (1, 1), columns: 4, frames: 4, frame_ms: 0,
+             world_mm: (900, 900), pivot_pct: (4, 50), turn: Along, lit: false, seed: 2901, colour: (0, 0, 0)),
+            (name: "muzzle_machine_gun", kind: MuzzleMachineGun, cell: (4, 7), span: (1, 1), columns: 4, frames: 4, frame_ms: 0,
+             world_mm: (1100, 1100), pivot_pct: (4, 50), turn: Along, lit: false, seed: 3001, colour: (0, 0, 0)),
+            (name: "muzzle_cannon", kind: MuzzleCannon, cell: (8, 7), span: (2, 1), columns: 3, frames: 3, frame_ms: 0,
+             world_mm: (3600, 1800), pivot_pct: (2, 50), turn: Along, lit: false, seed: 3101, colour: (78, 70, 62)),
+            (name: "dot", kind: Dot, cell: (14, 7), span: (1, 1), columns: 1, frames: 1, frame_ms: 0,
+             world_mm: (1000, 1000), pivot_pct: (50, 50), turn: Free, lit: false, seed: 0, colour: (255, 255, 255)),
+        ],
+    ),
     // 8 x 8 frames each. Layout of a sheet: frame i is at column i % 8, row i / 8.
     // RGB = baked normal (x right, y up, z toward the viewer, 128 = 0), A = density.
     flipbooks: [
@@ -108,7 +145,7 @@
          core_pct: 38, tex_lo_pct: 25, tex_hi_pct: 70, flow_pct: 14, evolve_pct: 16, bump_pct: 300,
          peak_alpha: 245, fade_in_pct: 0, fade_out_pct: 50, max_frame_delta: 9),
     ],
-    // Only the contact-sheet pictures use this (docs/screenshots/wp11.12f), never the engine.
+    // Only the contact-sheet pictures use this, never the engine.
     preview: (
         ground: (88, 90, 62),
         sky: (150, 158, 166),

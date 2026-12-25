@@ -325,14 +325,23 @@ jobs:
               timeout 400 cargo run -p sf_game -- "$@"
             fi
           }
+          # Every line of a run that must be there; if one is not, the whole output is printed.
+          need() {
+            file=$1; shift
+            for line in "$@"; do
+              grep -Eq "$line" "$file" || { echo "::error::$file has no line \"$line\""; cat "$file"; exit 1; }
+            done
+          }
+          # The counters of a frame in which models and terrain were drawn.
+          drawn="units [1-9][0-9]*/[0-9]+ visible .* terrain [1-9][0-9]*/[0-9]+ chunks .* [1-9][0-9]* draw calls"
           run --menu start --windowed --exit-after $seconds 2>&1 | tee start-out/menu.txt
-          grep -q "first frame with the scene behind the menu" start-out/menu.txt
+          need start-out/menu.txt "first frame with the menu" "first frame with the scene behind the menu" "$drawn"
           run --match --loading-screen --windowed --exit-after $seconds 2>&1 | tee start-out/match.txt
-          grep -q "first frame of the match" start-out/match.txt
+          need start-out/match.txt "first frame with the menu" "first frame of the match" "$drawn" "exit after ([2-9]|[1-9][0-9]+) ticks"
           code=0; run --menu start --windowed --map broken-map > start-out/broken.txt 2>&1 || code=$?
           cat start-out/broken.txt
           test "$code" -eq 1
-          grep -q "cannot load map broken-map" start-out/broken.txt
+          need start-out/broken.txt "cannot load map broken-map"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (matrix.group == 'smoke-bench' || matrix.group == 'smoke-fight') }}
         with:

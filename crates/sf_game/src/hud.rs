@@ -319,6 +319,7 @@ impl Hud {
         if self.pictures.is_some() || self.pictures_failed {
             return None;
         }
+        let _lap = sf_render::StartLap::new("build pictures of the HUD");
         match crate::sidebar_pictures::PictureSet::load(&assets(), &mut self.ui) {
             Ok(set) => {
                 if let Some(e) = set.missing_portrait() {
