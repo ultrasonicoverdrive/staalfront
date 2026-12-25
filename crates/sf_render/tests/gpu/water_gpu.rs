@@ -524,7 +524,7 @@ fn the_shader_draws_the_colour_of_the_copy_on_the_processor() {
     look.ripple.tile_m = 5.0;
     let period = f64::from(look.flow.period_s);
     let most = look.glint.max;
-    let sky = look.sky.clone();
+    let sky = look.sky;
     for (name, part, max) in [
         ("clear_day", 0.5, 0.0),
         ("clear_day", 0.5, most),
@@ -535,7 +535,7 @@ fn the_shader_draws_the_colour_of_the_copy_on_the_processor() {
     ] {
         look.glint.max = max;
         // Without a glint without a sky too: what is left is the light on the slopes of the waves.
-        look.sky = sky.clone();
+        look.sky = sky;
         if max == 0.0 {
             (look.sky.base, look.sky.gain) = (0.0, 0.0);
         }
