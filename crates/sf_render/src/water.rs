@@ -98,6 +98,23 @@ pub struct Bed {
     pub shelf_m: f32,
 }
 
+/// The line of the shore ([`crate::water_map::ShoreLine`]) and the mud beside it, metres: over how many the steps of the cells are rounded off,
+/// how long and how far it wanders, how far from the border of the cells it may come at most, how far the fine tear of the edge takes it
+/// further, and how wide the mud of the bank is and how far its far side is torn. `lit_level`: how much of the mud's light is
+/// that of level ground, so that the side that falls away from a low sun is not black.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub round_m: u8,
+    pub wave_m: f32,
+    pub wander_m: f32,
+    pub most_m: f32,
+    pub tear_m: f32,
+    pub mud_m: f32,
+    pub mud_torn_m: f32,
+    pub lit_level: f32,
+}
+
 /// The foam round what floats in the water ([`crate::water_map::WaterMap::stand_in`]): how much, and how wide in metres.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +141,7 @@ pub struct WaterLook {
     pub edge_cover: f32,
     pub cover_m: f32,
     pub edge: Edge,
+    pub line: Line,
     pub bed: Bed,
     pub hull: Hull,
     /// The height of the sun (the sine of its angle) from which the waves take its light with all of their slope.
@@ -141,9 +159,12 @@ pub struct WaterLook {
 }
 
 impl WaterLook {
-    /// How far from the shore the water hides all of its bed, metres.
+    /// How far from the shore the water hides all of its bed, metres, for a pixel of no size.
     pub(crate) fn hides_from_m(&self) -> f32 {
-        self.cover_m
+        match self.edge_cover {
+            1.0.. => self.edge.soft_m,
+            _ => self.cover_m.max(self.edge.soft_m),
+        }
     }
 
     /// Refuses numbers that cannot be drawn, by name.
@@ -165,8 +186,17 @@ impl WaterLook {
         within("edge.wet", self.edge.wet, 0.0, 1.0)?;
         within("hull.foam", self.hull.foam, 0.0, 1.0)?;
         within("hull.width_m", self.hull.width_m, 0.05, 2.0)?;
+        within("line.round_m", f32::from(self.line.round_m), 0.0, 4.0)?;
+        within("line.wave_m", self.line.wave_m, 4.0, 60.0)?;
+        within("line.wander_m", self.line.wander_m, 0.0, 3.0)?;
+        within("line.tear_m", self.line.tear_m, 0.0, 0.5)?;
+        // Nothing that stands on a cell may seem to stand in the other kind.
+        within("line.most_m", self.line.most_m, 0.0, 1.0 - self.line.tear_m)?;
+        within("line.mud_m", self.line.mud_m, 0.2, 3.0)?;
+        within("line.mud_torn_m", self.line.mud_torn_m, 0.0, 1.5)?;
+        within("line.lit_level", self.line.lit_level, 0.0, 1.0)?;
         within("bed.drop_m", self.bed.drop_m, 0.0, 1.0)?;
-        within("bed.bank_m", self.bed.bank_m, 0.5, 2.5)?;
+        within("bed.bank_m", self.bed.bank_m, 0.5, 4.0)?;
         within("bed.deep_m", self.bed.deep_m, 0.05, 2.0)?;
         within("bed.shelf_m", self.bed.shelf_m, 0.2, 3.0)?;
         within("full_sun", self.full_sun, 0.05, 1.0)?;

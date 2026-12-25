@@ -69,7 +69,7 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    // From so many metres out moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
     bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
@@ -195,6 +195,8 @@ struct TerrainParams {
     rut_look: vec4<f32>,
     deck_mud: vec4<f32>,
     deck_foot: vec4<f32>,
+    // The one line of the shore under moving water (WP11.19c): 1 where there is one, its fine tear, the width of the mud, how torn (m).
+    shore_line: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

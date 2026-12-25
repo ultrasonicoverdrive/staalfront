@@ -800,13 +800,13 @@ fn the_draw_list_of_some_chunks_covers_those_and_no_other() {
     want.sort_unstable();
     // What stood in the list before is gone.
     let mut out = vec![0..7, 9..12];
-    p.draws_of(&these, &mut out);
+    p.water_draws_of(&these, &mut out);
     let mut got: Vec<u32> = out.iter().cloned().flatten().collect();
     got.sort_unstable();
     assert!(!want.is_empty() && got == want);
     // All chunks together are the terrain's own list.
-    p.draws_of(&vec![true; p.chunk_count()], &mut out);
+    p.water_draws_of(&vec![true; p.chunk_count()], &mut out);
     assert_eq!(out, sel.draws);
-    p.draws_of(&vec![false; p.chunk_count()], &mut out);
+    p.water_draws_of(&vec![false; p.chunk_count()], &mut out);
     assert!(out.is_empty());
 }

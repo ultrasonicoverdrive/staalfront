@@ -949,16 +949,6 @@ impl TerrainLooks {
         self.rock.as_ref()
     }
 
-    /// What the edge of the water is drawn from, as the ground and the water shaders get it.
-    pub fn shore(&self) -> crate::water_bed::Shore {
-        let cell = sf_math::render_bridge::METRES_PER_CELL;
-        crate::water_bed::Shore {
-            ramp: self.edge.ramp_m / cell * 0.5,
-            wobble: self.edge.wobble_m / cell,
-            ragged_m: self.edge.bank.map_or(0.0, |b| b.ragged_m),
-        }
-    }
-
     /// How the planks of a bridge are drawn, if the file says so.
     pub fn deck(&self) -> Option<&DeckLook> {
         self.deck.as_ref()

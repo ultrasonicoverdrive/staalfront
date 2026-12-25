@@ -4,11 +4,17 @@
 //! A body of water that reaches the edge of the map is a river or a sea: it has a current, away from the end that lies
 //! farthest along it, round islands and through bends. A body that does not is a pond and has none. Types the water runs on under
 //! (a bridge) belong to the body, so the current goes through and their edge is no shore.
+//!
+//! The line of the shore ([`ShoreLine`], WP11.19c) is worked out here once: everything that has to do with it, the water, its foam, the
+//! mud of the bank and the slope of the ground, reads this one line.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use sf_data::terrain::TerrainLayer;
+
+use crate::water::Line;
+use crate::wear::value_noise;
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +31,131 @@ pub const HULL_OUT_M: f32 = 3.0;
 /// ten cells wide.
 const MOUTH_CELLS: u32 = 8;
 const SWEEPS: usize = 80;
+
+/// The line of the shore of a map: how far out over the water every square metre lies, negative on the land. The cells give it as steps of
+/// 4 m; here it is rounded off and wanders on a slower wave than theirs, never more than [`Line::most_m`] from the border of the
+/// cells, so that what stands on a cell stands in what is drawn there. At a bridge it is that border exactly.
+#[derive(Clone, Debug)]
+pub struct ShoreLine {
+    width: usize,
+    height: usize,
+    /// The middle of every square metre, row by row.
+    out_m: Vec<f32>,
+}
+
+/// The farthest a distance is measured, metres: the blur of the line sees past what the texture holds.
+const SIGHT_M: usize = 13;
+/// From where to where, metres from a bridge, the line leaves the border of the cells.
+const BRIDGE_M: [f32; 2] = [2.0, 7.0];
+
+/// How far the middle of every square metre lies from the nearest one that is `there`, up to [`SIGHT_M`].
+fn far_from(there: &[bool], w: usize, h: usize) -> Vec<f32> {
+    let sight = SIGHT_M as f32;
+    let mut along = vec![sight; w * h];
+    for (row, out) in there.chunks(w).zip(along.chunks_mut(w)) {
+        let mut scan = |xs: &mut dyn Iterator<Item = usize>| {
+            let mut steps = sight + 1.0;
+            for x in xs {
+                steps = if row[x] { 0.0 } else { steps + 1.0 };
+                out[x] = out[x].min((steps - 0.5).max(0.0));
+            }
+        };
+        scan(&mut (0..w));
+        scan(&mut (0..w).rev());
+    }
+    let mut out = vec![sight * sight; w * h];
+    for y in 0..h {
+        for k in y.saturating_sub(SIGHT_M)..(y + SIGHT_M + 1).min(h) {
+            let up = (k.abs_diff(y) as f32 - 0.5).max(0.0);
+            let near = &along[k * w..(k + 1) * w];
+            for (o, a) in out[y * w..(y + 1) * w].iter_mut().zip(near) {
+                *o = o.min(a * a + up * up);
+            }
+        }
+    }
+    out.iter().map(|v| v.sqrt()).collect()
+}
+
+/// The mean over `2 r + 1` metres each way, thrice: near enough a round blur.
+fn blur(v: &mut [f32], w: usize, h: usize, r: usize) {
+    let r = r as i64;
+    let n = (2 * r + 1) as f32;
+    let mut pass = |step: usize, len: usize, starts: &mut dyn Iterator<Item = usize>| {
+        let from = v.to_vec();
+        for s in starts {
+            let at = |i: i64| from[s + (i.clamp(0, len as i64 - 1) as usize) * step];
+            let mut sum: f32 = (-r..=r).map(at).sum();
+            for i in 0..len as i64 {
+                v[s + i as usize * step] = sum / n;
+                sum += at(i + r + 1) - at(i - r);
+            }
+        }
+    };
+    for _ in 0..3 {
+        pass(1, w, &mut (0..h).map(|y| y * w));
+        pass(w, h, &mut (0..w));
+    }
+}
+
+fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
+    let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl ShoreLine {
+    pub fn new(layer: &TerrainLayer, water: u8, joins: &[u8], look: &Line) -> ShoreLine {
+        let cell = CELL as usize;
+        let (w, h) = (layer.width() as usize, layer.height() as usize);
+        let (width, height) = (w * cell, h * cell);
+        let far = |is: &dyn Fn(u8) -> bool| {
+            let there: Vec<bool> = (0..width * height)
+                .map(|i| is(layer.ids()[i / width / cell * w + i % width / cell]))
+                .collect();
+            far_from(&there, width, height)
+        };
+        let deck = |id: u8| joins.contains(&id);
+        // On the water the land is what counts, on the land the water, and under a bridge both: it has no shore of its own.
+        let to_land = far(&|id| id != water && !deck(id));
+        let to_water = far(&|id| id == water);
+        let cells: Vec<f32> = to_land.iter().zip(&to_water).map(|(l, w)| l - w).collect();
+        let mut out_m = cells.clone();
+        blur(&mut out_m, width, height, usize::from(look.round_m));
+        let bridges = layer.ids().iter().any(|&id| deck(id));
+        let to_deck = bridges.then(|| far(&deck));
+        for (i, out) in out_m.iter_mut().enumerate() {
+            let p = [(i % width) as f32 + 0.5, (i / width) as f32 + 0.5];
+            // Crossways to the cells, or the wave would keep step with them.
+            let q = [p[0] * 0.64 - p[1] * 0.77, p[0] * 0.77 + p[1] * 0.64].map(|v| v / look.wave_m);
+            let slow = 0.65 * value_noise(q[0] + 3.0, q[1] + 11.0)
+                + 0.35 * value_noise(q[0] * 2.3 + 41.0, q[1] * 2.3 + 5.0);
+            let free = (*out + 2.0 * look.wander_m * (slow - 0.5))
+                .clamp(cells[i] - look.most_m, cells[i] + look.most_m);
+            let k = to_deck
+                .as_ref()
+                .map_or(1.0, |d| smoothstep(BRIDGE_M[0], BRIDGE_M[1], d[i]));
+            *out = cells[i] + (free - cells[i]) * k;
+        }
+        ShoreLine {
+            width,
+            height,
+            out_m,
+        }
+    }
+
+    /// How far out over the water the point `(x, z)` lies, as the shaders read it from their texture.
+    pub fn at(&self, x: f32, z: f32) -> f32 {
+        let (x, z) = (x - 0.5, z - 0.5);
+        let (x0, z0) = (x.floor(), z.floor());
+        let get = |dx: f32, dz: f32| {
+            let x = (x0 + dx).clamp(0.0, self.width as f32 - 1.0) as usize;
+            let z = (z0 + dz).clamp(0.0, self.height as f32 - 1.0) as usize;
+            self.out_m[z * self.width + x]
+        };
+        let (fx, fz) = (x - x0, z - z0);
+        (get(0.0, 0.0) * (1.0 - fx) + get(1.0, 0.0) * fx) * (1.0 - fz)
+            + (get(0.0, 1.0) * (1.0 - fx) + get(1.0, 1.0) * fx) * fz
+    }
+}
 
 /// One RGBA8 texel per metre: R the distance to the shore (-[`LAND_M`] on the land to [`FAR_M`] on the water), G and B the current
 /// (x, z; 128 + 127 x, length 1 at most, 0 on a pond and on land), A how
@@ -213,8 +344,8 @@ impl Grid {
 }
 
 /// Draw the map of the water: `water` is the type that is water, `joins` the types it runs on under. `None` when the map has
-/// no water.
-pub fn build(layer: &TerrainLayer, water: u8, joins: &[u8]) -> Option<WaterMap> {
+/// no water. `line` is its shore.
+pub fn build(layer: &TerrainLayer, water: u8, joins: &[u8], line: &ShoreLine) -> Option<WaterMap> {
     if !layer.ids().contains(&water) {
         return None;
     }
@@ -236,37 +367,19 @@ pub fn build(layer: &TerrainLayer, water: u8, joins: &[u8]) -> Option<WaterMap> 
         texel.copy_from_slice(&[0, 128, 128, 255]);
     }
     let mut wet = vec![false; (w * h) as usize];
-    let reach = FAR_M as i32 / CELL;
-    let mut others = Vec::new();
     for cy in 0..h {
         for cx in 0..w {
-            let here = grid.body[(cy * w + cx) as usize];
-            let beside = |r: i32, what: bool| {
-                (-r..=r)
-                    .flat_map(move |oy| (-r..=r).map(move |ox| (cx + ox, cy + oy)))
-                    .filter_map(move |(x, y)| grid.at(x, y).map(|i| (x, y, i)))
-                    .filter(move |&(_, _, i)| grid.body[i] == what)
-            };
-            let touched = beside(1, true).next().is_some();
+            let touched = (-1..=1)
+                .flat_map(|oy| (-1..=1).map(move |ox| (cx + ox, cy + oy)))
+                .any(|(x, y)| grid.at(x, y).is_some_and(|i| grid.body[i]));
             wet[(cy * w + cx) as usize] = touched;
             if !touched {
                 continue;
             }
-            // The cells of the other kind that may hold the nearest shore.
-            others.clear();
-            others.extend(beside(if here { reach } else { 1 }, !here).map(|(x, y, _)| (x, y)));
             for t in 0..CELL * CELL {
                 let (px, py) = (cx * CELL + t % CELL, cy * CELL + t / CELL);
                 let p = [px as f32 + 0.5, py as f32 + 0.5];
-                let gap = |v: f32, c: i32| {
-                    let low = (c * CELL) as f32;
-                    (low - v).max(v - low - CELL as f32).max(0.0)
-                };
-                let near = others
-                    .iter()
-                    .map(|&(x, y)| gap(p[0], x).hypot(gap(p[1], y)))
-                    .fold(FAR_M, f32::min);
-                let shore = if here { near } else { -near.min(LAND_M) };
+                let shore = line.out_m[(py * width + px) as usize].clamp(-LAND_M, FAR_M);
                 let way = blended(&currents, w, h, p);
                 let at = ((py * width + px) * 4) as usize;
                 let byte = |v: f32| (128.0 + 127.0 * v.clamp(-1.0, 1.0)).round() as u8;

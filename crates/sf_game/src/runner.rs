@@ -5273,9 +5273,8 @@ fn apply_looks(
 
 /// The ground of a scene: the terrain of `map` with the water of `water` in it (WP11.19c).
 fn scene_ground(map: &Map, water: Option<&sf_render::water::WaterLook>) -> TerrainGround {
-    let looks = sf_render::terrain_look::TerrainLooks::embedded();
     let types = sf_data::terrain::TerrainTypes::embedded();
-    let bed = water.and_then(|w| sf_render::water_bed::WaterBed::new(map, &types, &looks, w));
+    let bed = water.and_then(|w| sf_render::water_bed::WaterBed::new(map, &types, w));
     TerrainGround::with_water(map, bed.as_ref())
 }
 

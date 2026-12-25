@@ -8,9 +8,19 @@ fn shipped() -> WaterLook {
 #[test]
 fn the_shipped_water_is_pinned() {
     let want = WaterLook {
+        line: Line {
+            round_m: 2,
+            wave_m: 11.0,
+            wander_m: 0.9,
+            most_m: 0.6,
+            tear_m: 0.2,
+            mud_m: 1.5,
+            mud_torn_m: 0.8,
+            lit_level: 0.6,
+        },
         bed: Bed {
             drop_m: 0.6,
-            bank_m: 1.5,
+            bank_m: 3.0,
             deep_m: 0.6,
             shelf_m: 1.2,
         },
@@ -83,6 +93,7 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
     let (before, block) = text.split_at(at);
     for (from, to, key) in [
         ("deep_m: 9.0", "deep_m: 13.0", "deep_m"),
+        ("most_m: 0.6", "most_m: 0.9", "line.most_m"),
         ("edge_cover: 1.0", "edge_cover: 1.1", "edge_cover"),
         ("cover_m: 1.6", "cover_m: 0.0", "cover_m"),
         ("(soft_m: 0.125", "(soft_m: 1.5", "edge.soft_m"),

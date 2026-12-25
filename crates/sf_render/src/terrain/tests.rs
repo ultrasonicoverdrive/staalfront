@@ -47,14 +47,10 @@ fn lod_height(c: &TerrainChunk, level: u8, x: f64, z: f64) -> f64 {
     let i = (((x - f64::from(c.origin.0)) / step).floor() as u32).min(cw - 1);
     let j = (((z - f64::from(c.origin.1)) / step).floor() as u32).min(ch - 1);
     let base = ((j * cw + i) * 6) as usize;
-    // Over a bed the flat squares are fans and the order is another: look through all of it.
-    let regular = m.surface.len() == (cw * ch * 6) as usize;
-    let near = if regular {
-        base..base + 6
-    } else {
-        0..m.surface.len()
-    };
-    for tri in m.surface[near].chunks(3) {
+    // Over a bed the flat squares are fans and the order is another: look through all of it. A fan round every vertex of its rim has as
+    // many triangles as the regular grid, so the count does not tell.
+    let near = &m.surface[base.min(m.surface.len())..(base + 6).min(m.surface.len())];
+    for tri in near.chunks(3).chain(m.surface.chunks(3)) {
         let p = |k: usize| {
             let v = m.vertices[tri[k] as usize].position;
             (f64::from(v[0]), f64::from(v[1]), f64::from(v[2]))
@@ -532,7 +528,7 @@ fn skirts_close_the_seams_of_the_bed() {
     let types = sf_data::terrain::TerrainTypes::embedded();
     for name in ["m2", "m5"] {
         let map = shipped_map(name);
-        let bed = WaterBed::new(&map, &types, &looks, looks.water().unwrap()).unwrap();
+        let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
         let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
         let (uncovered, raw) = seam_report(&mesh);
         assert!(raw > 0.1, "{name}: no gap to close, {raw}");
@@ -780,7 +776,7 @@ fn flat_squares_leave_no_crack() {
     let looks = crate::terrain_look::TerrainLooks::embedded();
     let types = sf_data::terrain::TerrainTypes::embedded();
     let map = shipped_map("m2");
-    let bed = WaterBed::new(&map, &types, &looks, looks.water().unwrap()).unwrap();
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
     let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
     let mut saved = 0;
     for c in &mesh.chunks {
@@ -809,6 +805,18 @@ fn flat_squares_leave_no_crack() {
                     on_rim || edges.contains_key(&(q, p)),
                     "an open edge {a:?} {b:?}"
                 );
+                if on_rim {
+                    // The next chunk has the same border: what an edge there leaves out lies on it.
+                    let (from, to) = (p.min(q), p.max(q));
+                    let next = if to - from < m.grid.0 { 1 } else { m.grid.0 };
+                    let steps = (to - from) / next;
+                    for t in 1..steps {
+                        let (lo, hi) = (at(from)[1], at(to)[1]);
+                        let on = lo + (hi - lo) * t as f32 / steps as f32;
+                        let there = at(from + t * next)[1];
+                        assert!((there - on).abs() < 1e-3, "a bend left out at {a:?} {b:?}");
+                    }
+                }
             }
             saved += (2 * (m.grid.0 - 1) * (m.grid.1 - 1)) as usize - m.surface.len() / 3;
         }

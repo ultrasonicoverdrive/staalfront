@@ -2996,6 +2996,14 @@ impl Renderer {
         self.water_time_s = time_s;
     }
 
+    /// How many chunks of the terrain are drawn with the pipeline that knows of water.
+    pub fn waterside_chunks(&self) -> usize {
+        let of = |t: &crate::terrain_gpu::TerrainGpu| {
+            t.planner.waterside().iter().filter(|w| **w).count()
+        };
+        self.terrain.as_ref().map_or(0, of)
+    }
+
     /// GPU bytes of the wave tile (with mips) and the map of the water; 0 without moving water.
     pub fn terrain_water_bytes(&self) -> u64 {
         self.water.as_ref().map_or(0, |w| w.gpu_bytes())
@@ -3504,9 +3512,9 @@ impl Renderer {
             {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(2, water.bind_group());
-                // The overlay below lies on it too.
-                if let Some(vertices) = &t.water_vertices {
+                if let Some([vertices, indices]) = &t.water_mesh {
                     pass.set_vertex_buffer(0, vertices.slice(..));
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                 }
                 for range in water.draws() {
                     pass.draw(DrawGroup::Water, range.clone(), 0..1);
@@ -3514,6 +3522,8 @@ impl Renderer {
             }
             // The cell grid overlay over the same chunk draws, blended.
             if let (true, Some(o)) = (self.debug_view.cells, &self.cell_overlay) {
+                pass.set_vertex_buffer(0, t.vertices.slice(..));
+                pass.set_index_buffer(t.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(&o.pipeline);
                 pass.set_bind_group(1, &o.bind_group);
                 for range in &t.planner.selection().draws {

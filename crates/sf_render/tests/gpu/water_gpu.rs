@@ -19,6 +19,7 @@ use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::water::WaterLook;
+use sf_render::water_map::ShoreLine;
 use sf_render::{Camera, CameraConfig, DebugView, FogShading, GpuOptions, Renderer};
 
 const SIZE: u32 = 480;
@@ -148,12 +149,10 @@ fn changed(pieces: &[(&str, &str)]) -> TerrainLooks {
     TerrainLooks::from_ron(&text).unwrap()
 }
 
-/// A shore that is a straight line: neither the border nor its torn edge wanders.
-fn straight_shore() -> TerrainLooks {
-    changed(&[
-        ("wobble_m: 0.7,", "wobble_m: 0.0,"),
-        ("ragged_m: 0.45,", "ragged_m: 0.0,"),
-    ])
+/// A shore that is the border of the cells itself: the line does not wander and its edge is not torn.
+fn straight(mut look: WaterLook) -> WaterLook {
+    (look.line.wander_m, look.line.most_m, look.line.tear_m) = (0.0, 0.0, 0.0);
+    look
 }
 
 /// A bed whose water, deep and by the shore, is a loud pink.
@@ -187,7 +186,7 @@ fn same(a: &Rgba8, b: &Rgba8, i: usize) -> bool {
     a.pixels[i * 4..i * 4 + 4] == b.pixels[i * 4..i * 4 + 4]
 }
 
-/// The water covers the river and only it: past the 2 m that the line of the shore may wander not a pixel of the land differs, the
+/// The water covers the river and only it: past the mud of its bank not a pixel of the land differs, the
 /// deck of a bridge is untouched, and all open water is another picture than the flat look.
 #[test]
 fn the_water_covers_the_river_and_nothing_else() {
@@ -200,10 +199,12 @@ fn the_water_covers_the_river_and_nothing_else() {
     let (mut land, mut deck, mut open, mut covered) = (0, 0, 0, 0);
     for (i, x, z) in places() {
         let changed = !same(&flat, &moving, i);
-        if z.abs() > 10.0 {
+        if z.abs() > 11.3 {
             land += u32::from(changed);
         } else if x.abs() < 3.9 && z.abs() < 6.5 {
-            deck += u32::from(changed);
+            // Two pipelines may round the last bit another way.
+            let off = std::array::from_fn::<f32, 3, _>(|k| px(&flat, i)[k] - px(&moving, i)[k]);
+            deck += u32::from(off.iter().any(|d| d.abs() > 1.0));
         } else if x.abs() > 4.2 && z.abs() < 6.0 {
             open += 1;
             covered += u32::from(changed);
@@ -250,11 +251,16 @@ fn a_dry_map_draws_no_water() {
         &TerrainTypes::embedded(),
     )
     .unwrap();
-    picture(&mut r, &dry, Some(shipped()), 0.0);
+    let with = picture(&mut r, &dry, Some(shipped()), 0.0);
     assert_eq!(
         (r.terrain_water_bytes(), r.draw_stats().water_draw_calls),
         (0, 0)
     );
+    // And no chunk of it knows of water: it is drawn as if the look did not exist.
+    assert_eq!(r.waterside_chunks(), 0);
+    let stats = r.draw_stats();
+    assert!(with == picture(&mut r, &dry, None, 0.0));
+    assert_eq!(stats, r.draw_stats());
 }
 
 #[test]
@@ -307,10 +313,13 @@ fn the_bed_that_is_left_out_is_hidden() {
             }
         }
     }
+    // Water that hides its bed only further out leaves it out only there.
+    look_down(&mut r, 1.0 / PX_PER_M);
     let mut far = shipped();
-    far.cover_m = 2.5;
-    picture(&mut r, &sea(), Some(far), 1.0);
-    assert!(!r.leaves_out_the_hidden_bed());
+    (far.edge_cover, far.cover_m) = (0.0, 5.0);
+    let left_out = picture(&mut r, &river(false), Some(far), 1.0);
+    r.work_out_the_hidden_bed();
+    assert!(left_out == r.render_to_image().unwrap());
     picture(&mut r, &sea(), Some(shipped()), 1.0);
     r.set_debug_view(DebugView {
         lod_tint: true,
@@ -320,7 +329,7 @@ fn the_bed_that_is_left_out_is_hidden() {
 }
 
 /// The same as the game shows it: the river of `m2` and its south bridge, on the real slope of the land, from the camera of the
-/// game and with 4 samples, where the levels of detail and the edges of the triangles come in; and the lake of `m1`, whose shore has corners. Not a byte differs.
+/// game and with 4 samples, where the levels of detail and the edges of the triangles come in; and the lake of `m1`, whose shore has corners.
 #[test]
 fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
     let [w, h] = [1280, 720];
@@ -357,7 +366,11 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
         r.work_out_the_hidden_bed();
         let whole = r.render_to_image().unwrap();
         let other = (0..(w * h) as usize)
-            .filter(|i| !same(&left_out, &whole, *i))
+            .filter(|i| {
+                let (a, b) = (px(&left_out, *i), px(&whole, *i));
+                // A step of 255 is rounding.
+                a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1.0)
+            })
             .count();
         // From the side the bed of low water shows past an edge made clear, in a pixel on a corner; never with the shipped edge.
         let most = if edge_cover == 0.0 { 2 } else { 0 };
@@ -398,7 +411,8 @@ fn the_ripples_go_down_the_current() {
     let mid = f64::from(look.flow.period_s) / 2.0;
     let speed = look.flow.speed;
     let layer = map.terrain().unwrap();
-    let way = sf_render::water_map::build(layer, WATER, &[BRIDGE])
+    let line = ShoreLine::new(layer, WATER, &[BRIDGE], &look.line);
+    let way = sf_render::water_map::build(layer, WATER, &[BRIDGE], &line)
         .unwrap()
         .current(SIDE / 2, SIDE / 2)[0];
     assert!(way.abs() > 0.9, "{way}");
@@ -462,9 +476,8 @@ fn the_ripples_of_a_pond_go_with_the_drift() {
 #[test]
 fn the_foam_runs_in_to_both_shores() {
     let mut r = renderer();
-    r.set_terrain_looks(Some(straight_shore()));
     let map = river(false);
-    let mut look = still();
+    let mut look = straight(still());
     look.fronts.amount = 1.0;
     look.fronts.share = 1.0;
     look.fronts.reach_m = 6.0;
@@ -506,10 +519,9 @@ fn the_foam_runs_in_to_both_shores() {
 #[test]
 fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     let mut r = renderer();
-    r.set_terrain_looks(Some(straight_shore()));
     let map = river(false);
     // White water, so that every pixel in between the bank and the water is a pixel of the edge.
-    let mut look = level(still());
+    let mut look = straight(level(still()));
     (look.deep, look.shallow, look.edge.light) = ([255; 3], [255; 3], 1.0);
     let wet = picture(&mut r, &map, Some(look.clone()), 0.0);
     look.edge.wet = 0.0;
@@ -546,8 +558,9 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
         "the wet line is {line:.2} m wide, the edge {edge:.2} m, twice as soft {wider:.2} m, dimmed over {dimmed:.2} m"
     );
     assert!(dimmed > 0.3, "{dimmed}");
-    assert!((0.6..1.4).contains(&line), "{line}");
-    assert!(edge < 0.85 && wider > 1.0, "{edge}, {wider}");
+    // As wide as the look says: the line of the shore is in metres.
+    assert!((0.25..0.5).contains(&line), "{line}");
+    assert!(edge < 0.55 && wider > 1.3 * edge, "{edge}, {wider}");
 }
 
 /// In the light of a low sun the far sides of the waves are not dents: the darkest hundredth of the water keeps most of the light
@@ -827,36 +840,23 @@ fn the_water_is_drawn_with_four_samples_too() {
     }
 }
 
-/// The bank falls to the water where the water is drawn to end: `water_bed::edge_m` is the edge of the shader, beside a bridge too.
+/// The water ends where the one line of the shore says, which the bed and the mud follow too, beside a bridge as well.
 #[test]
-fn the_bed_follows_the_edge_that_is_drawn() {
-    use sf_render::water_bed::{Kind, edge_m};
+fn the_water_ends_on_the_line_of_the_shore() {
     let mut r = renderer();
     let map = river(true);
     let mut look = still();
-    look.hull.foam = 0.0;
-    let dry = picture(&mut r, &map, None, 0.0);
-    // The same ground with and without the water on it: only its colour tells them apart, so it is drawn in two.
+    (look.hull.foam, look.line.tear_m) = (0.0, 0.0);
+    let line = ShoreLine::new(map.terrain().unwrap(), WATER, &[BRIDGE], &look.line);
+    // The same ground with the water on it in two colours: what differs is water.
     let one = picture(&mut r, &map, Some(look.clone()), 0.0);
     look.deep = [230, 40, 180];
     look.shallow = look.deep;
     let two = picture(&mut r, &map, Some(look), 0.0);
-    drop(dry);
-    let layer = map.terrain().unwrap();
-    let kind = |x: i32, y: i32| match layer.get(x as u32, y as u32) {
-        Some(WATER) => Kind::Water,
-        Some(BRIDGE) => Kind::Deck,
-        _ => Kind::Land,
-    };
-    let shore = TerrainLooks::embedded().shore();
     let mid = SIDE as f32 / 2.0;
     let (mut wet, mut land, mut wrong) = (0, 0, 0);
-    for (i, x, z) in places() {
-        let p = [mid + x, mid + z];
-        if kind((p[0] / 4.0) as i32, (p[1] / 4.0) as i32) == Kind::Deck {
-            continue;
-        }
-        let out = edge_m(p, shore, kind);
+    for (i, x, z) in places().filter(|p| p.1.abs() > 4.5) {
+        let out = line.at(mid + x, mid + z);
         // The edge is 0.125 m soft each way.
         if out.abs() < 0.25 {
             continue;
@@ -867,5 +867,5 @@ fn the_bed_follows_the_edge_that_is_drawn() {
         wrong += u32::from(drawn != (out > 0.0));
     }
     assert!(wet > 50_000 && land > 10_000, "{wet}, {land}");
-    assert!(wrong * 500 < wet + land, "{wrong} of {}", wet + land);
+    assert_eq!(wrong, 0, "of {}", wet + land);
 }

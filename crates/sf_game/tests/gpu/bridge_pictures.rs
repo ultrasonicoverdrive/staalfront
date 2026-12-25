@@ -204,7 +204,7 @@ impl Models {
 fn stage(r: &mut Renderer, models: &Models, map: &Map, s: &Shot, kit: bool) {
     let types = sf_data::terrain::TerrainTypes::embedded();
     let looks = TerrainLooks::embedded();
-    let bed = sf_render::water_bed::WaterBed::new(map, &types, &looks, looks.water().unwrap());
+    let bed = sf_render::water_bed::WaterBed::new(map, &types, looks.water().unwrap());
     let ground = std::sync::Arc::new(TerrainGround::with_water(map, bed.as_ref()));
     let mut inst = Instancer::new(
         models.placeholders.clone(),

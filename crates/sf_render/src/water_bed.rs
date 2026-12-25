@@ -3,7 +3,7 @@
 //!
 //! The mesh of the ground, the ground the camera and the cursor work against ([`crate::TerrainGround`]), the water and the grass read
 //! this one table. The water comes to lie `drop_m` under the land it borders on. The bank falls from the height of the land to the
-//! water where `water.wgsl` draws its edge ([`edge_m`] is that edge), so what is painted along the shore stays on it.
+//! water at the one line of the shore ([`ShoreLine`]), where `water.wgsl` draws its edge too.
 //!
 //! A bridge keeps the height of the land: the bed runs on under it and its deck is a flat piece of its own, so the land it ends at stays
 //! level too.
@@ -11,26 +11,15 @@
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
 
-use crate::terrain_look::TerrainLooks;
 use crate::water::WaterLook;
-use crate::wear::value_noise;
+use crate::water_map::ShoreLine;
 
 /// Metres of one gameplay cell.
 const CELL: usize = sf_math::render_bridge::METRES_PER_CELL as usize;
 
-/// What the edge of the water depends on: `edge` of `terrain_look.ron`, as `water.wgsl` gets it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shore {
-    /// Half the blend between two cells and how far the border wanders, in cells.
-    pub ramp: f32,
-    pub wobble: f32,
-    /// How far noise tears the border, metres.
-    pub ragged_m: f32,
-}
-
 /// What a cell is to the water.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+enum Kind {
     Land,
     Water,
     Deck,
@@ -49,98 +38,13 @@ pub struct WaterBed {
     level: Vec<bool>,
     /// Per gameplay cell.
     deck: Vec<bool>,
+    line: ShoreLine,
 }
 
 fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
     let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
-
-/// Where the water of `water.wgsl` ends: how far out over the water from its drawn edge the point `p` (metres) lies, negative on
-/// the land, seen from near by; it is only worth anything within about 2 m of the shore. `kind` tells what a cell is. The same
-/// steps as `shore_line` and `fs_main` there; a test draws both.
-pub fn edge_m(p: [f32; 2], shore: Shore, kind: impl Fn(i32, i32) -> Kind) -> f32 {
-    let cell = CELL as f32;
-    let q = p.map(|v| v / cell - 0.5);
-    let base = q.map(|v| v.floor() as i32);
-    let b = [q[0] - base[0] as f32, q[1] - base[1] as f32];
-    let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| kind(base[0] + x, base[1] + y));
-    if !four.contains(&Kind::Land) {
-        return FAR_OUT;
-    }
-    if !four.contains(&Kind::Water) {
-        return -FAR_OUT;
-    }
-    let n = [
-        value_noise(p[0] * 0.9, p[1] * 0.9),
-        value_noise(p[0] * 0.9 + 31.7, p[1] * 0.9 + 17.3),
-    ];
-    let r = shore.ramp.clamp(0.001, 0.5);
-    let w: [f32; 2] = std::array::from_fn(|i| {
-        let window = 4.0 * b[i] * (1.0 - b[i]);
-        let f = (b[i] + (n[i] - 0.5) * 2.0 * shore.wobble * window).clamp(0.0, 1.0);
-        smoothstep(0.5 - r, 0.5 + r, f)
-    });
-    let shares = |w: [f32; 2]| {
-        [
-            (1.0 - w[0]) * (1.0 - w[1]),
-            w[0] * (1.0 - w[1]),
-            (1.0 - w[0]) * w[1],
-            w[0] * w[1],
-        ]
-    };
-    let mut w4 = shares(w);
-    if four.contains(&Kind::Deck) {
-        // `without_deck`: the shares of the deck go to the rest.
-        let own = four[usize::from(b[0] >= 0.5) + 2 * usize::from(b[1] >= 0.5)];
-        let wide = shares(b);
-        for i in 0..4 {
-            let gone = four[i] == Kind::Deck || (four[i] == Kind::Water && own == Kind::Deck);
-            w4[i] = if gone { 0.0 } else { w4[i] + 1e-3 * wide[i] };
-        }
-        let sum = w4.iter().sum::<f32>().max(1e-7);
-        w4 = w4.map(|v| v / sum);
-    }
-    let liquid: f32 = (0..4)
-        .filter(|&i| four[i] == Kind::Water)
-        .map(|i| w4[i])
-        .sum();
-    let along = 0.5 - ((1.0 - 2.0 * liquid).clamp(-1.0, 1.0).asin() / 3.0).sin();
-    let askew = [p[0] * 0.848 + p[1] * 0.530, p[1] * 0.848 - p[0] * 0.530];
-    let tear = 0.65 * value_noise(askew[0] * 0.9 + 3.0, askew[1] * 0.9 + 61.0)
-        + 0.35 * value_noise(askew[0] * 3.1, askew[1] * 3.1)
-        - 0.5;
-    let reach = (shore.ramp * cell).max(0.01);
-    let line = (along * 2.0 - 1.0) * reach;
-    let room = 1.0 - (line / reach) * (line / reach);
-    let line = line + 2.0 * shore.ragged_m * tear * room;
-    let line_of_terrain = line;
-    // How far a cell of land or water lies from the deck beside it.
-    let from_deck = {
-        let (i, j) = (usize::from(b[0] >= 0.5), usize::from(b[1] >= 0.5));
-        let d = b.map(|v| (v - 0.5).abs() * cell);
-        let deck = |i: usize, j: usize| four[i + 2 * j] == Kind::Deck;
-        let far = |is: bool, m: f32| if is { m } else { FAR_OUT };
-        if deck(i, j) {
-            FAR_OUT
-        } else {
-            far(deck(1 - i, j), d[0])
-                .min(far(deck(i, 1 - j), d[1]))
-                .min(far(deck(1 - i, 1 - j), d[0].hypot(d[1])))
-        }
-    };
-    let skew = [p[0] * 0.64 - p[1] * 0.77, p[0] * 0.77 + p[1] * 0.64];
-    let warp = value_noise(skew[0] * 0.23 + 11.0, skew[1] * 0.23 + 47.0);
-    let wander = 0.65
-        * (value_noise(skew[0] * 0.29 + 3.0 * warp, skew[1] * 0.29 + 3.0 * warp) - 0.5)
-        + 0.35 * (value_noise(skew[0] * 1.3 + 5.0 * warp, skew[1] * 1.3 + 5.0 * warp) - 0.5);
-    let free =
-        smoothstep(-reach, -0.6 * reach, line_of_terrain) * smoothstep(0.0, 0.5 * cell, from_deck);
-    line + (0.6 + 1.1 * wander) * free * (1.0 - smoothstep(1.0, 3.0, line))
-}
-
-/// What [`edge_m`] says where there is no shore within reach.
-const FAR_OUT: f32 = 12.0;
 
 /// How far the bed lies under the land at a point `out_m` out from the edge of the water.
 fn dip(look: &crate::water::Bed, out_m: f32) -> f32 {
@@ -150,12 +54,7 @@ fn dip(look: &crate::water::Bed, out_m: f32) -> f32 {
 
 impl WaterBed {
     /// The bed of the water of `map`; `None` when the map has none or `look` lets it lie at the height of the land.
-    pub fn new(
-        map: &Map,
-        types: &TerrainTypes,
-        looks: &TerrainLooks,
-        look: &WaterLook,
-    ) -> Option<WaterBed> {
+    pub fn new(map: &Map, types: &TerrainTypes, look: &WaterLook) -> Option<WaterBed> {
         let layer = map.terrain().filter(|_| look.bed.drop_m > 0.0)?;
         let water = types.id_of(&look.terrain)?;
         if !layer.ids().contains(&water) {
@@ -189,7 +88,7 @@ impl WaterBed {
                 }
             }
         }
-        let shore = looks.shore();
+        let line = ShoreLine::new(layer, water, &joins, &look.line);
         let mut bed = Vec::with_capacity(level.len());
         let mut top = Vec::with_capacity(level.len());
         for z in 0..=depth {
@@ -197,7 +96,7 @@ impl WaterBed {
                 let land = map.vertex_height(x as i64, z as i64);
                 let under = match level[z * row + x] {
                     true => 0.0,
-                    false => dip(&look.bed, edge_m([x as f32, z as f32], shore, kind)),
+                    false => dip(&look.bed, line.at(x as f32, z as f32)),
                 };
                 bed.push(land - under);
                 top.push(land - under.min(look.bed.drop_m));
@@ -210,6 +109,7 @@ impl WaterBed {
             top,
             level,
             deck: kinds.iter().map(|&k| k == Kind::Deck).collect(),
+            line,
         })
     }
 
@@ -226,6 +126,11 @@ impl WaterBed {
     /// The height of what one sees or stands on at a vertex: the water, or the bank out of it. The deck of a bridge is apart.
     pub fn top_height(&self, x: i64, z: i64) -> f32 {
         self.top[self.at(x, z)]
+    }
+
+    /// The line of the shore.
+    pub fn line(&self) -> &ShoreLine {
+        &self.line
     }
 
     /// Whether the vertex belongs to the land at the end of a bridge, which keeps its height.

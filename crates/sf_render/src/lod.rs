@@ -322,6 +322,8 @@ pub struct LodPlanner {
     current: Vec<u8>,
     /// Chunks that are drawn with the dearer shader, for a shore or a bridge (WP11.18c4).
     waterside: Vec<bool>,
+    /// The index ranges of low water, level by level and chunk by chunk (`terrain::PackedTerrain::water_ranges`).
+    pub water_ranges: Option<Vec<Vec<Range<u32>>>>,
     selection: Selection,
     scratch: MergeScratch,
 }
@@ -343,6 +345,7 @@ impl LodPlanner {
             ranges,
             current: vec![NOT_DRAWN; n],
             waterside: vec![false; n],
+            water_ranges: None,
             selection: Selection {
                 level: vec![NOT_DRAWN; n],
                 ..Selection::default()
@@ -511,9 +514,11 @@ impl LodPlanner {
     }
 
     /// The draw list of the last selection for the chunks of `these` only (WP11.19a: those that hold water), written
-    /// to `out`. The levels are the terrain's own, so what is drawn lies exactly on it.
-    pub fn draws_of(&self, these: &[bool], out: &mut Vec<Range<u32>>) {
-        runs_of(&self.ranges, &self.selection.level, |id| these[id], out);
+    /// to `out`, as ranges of the indices of the water where it has its own ([`LodPlanner::water_ranges`]), else of the ground, on which
+    /// it then lies exactly. The levels are the terrain's own.
+    pub fn water_draws_of(&self, these: &[bool], out: &mut Vec<Range<u32>>) {
+        let ranges = self.water_ranges.as_ref().unwrap_or(&self.ranges);
+        runs_of(ranges, &self.selection.level, |id| these[id], out);
     }
 }
 

@@ -1,17 +1,12 @@
 use super::*;
 use crate::camera::DVec3;
 use crate::ground::{Ground, TerrainGround};
+use crate::terrain_look::TerrainLooks;
 
 fn m2() -> (Map, WaterBed) {
     let map = crate::terrain::tests::shipped_map("m2");
     let looks = TerrainLooks::embedded();
-    let bed = WaterBed::new(
-        &map,
-        &TerrainTypes::embedded(),
-        &looks,
-        looks.water().unwrap(),
-    )
-    .unwrap();
+    let bed = WaterBed::new(&map, &TerrainTypes::embedded(), looks.water().unwrap()).unwrap();
     (map, bed)
 }
 
@@ -93,6 +88,6 @@ fn without_a_drop_there_is_no_bed() {
     let looks = TerrainLooks::embedded();
     let mut look = looks.water().unwrap().clone();
     look.bed.drop_m = 0.0;
-    assert!(WaterBed::new(&map, &TerrainTypes::embedded(), &looks, &look).is_none());
+    assert!(WaterBed::new(&map, &TerrainTypes::embedded(), &look).is_none());
     assert_eq!(TerrainGround::new(&map).height(262.0, 200.0), 0.0);
 }

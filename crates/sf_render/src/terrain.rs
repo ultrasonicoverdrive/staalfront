@@ -142,6 +142,8 @@ pub struct LodMesh {
     pub skirt: Vec<u32>,
     /// The tops of the bridges over a bed (WP11.19c), triangles like `surface`; empty without water that lies lower.
     pub deck: Vec<u32>,
+    /// The surface of the water over a bed, drawn with the heights of [`water_surface`]; empty without a bed.
+    pub water: Vec<u32>,
     /// Height of the skirt's lower edge per [`Side`], `None` without skirt.
     pub skirt_bottom: [Option<f32>; 4],
     /// Largest vertical distance to the full-detail surface in metres (an
@@ -477,83 +479,213 @@ fn deck_quads(
     out
 }
 
-/// Squares of the grid of a level that wholly lie flat (WP11.19c): low water keeps every chunk that has a shore at the finest level, but
-/// most of such a chunk is level land or level water, and small triangles are dear to draw. Such a square is a fan round its middle
-/// that goes through every vertex a neighbour of it uses, so no crack opens. Only over a bed; other maps keep their grid.
-struct FlatBlocks {
-    /// Squares of the grid each way, and which of them are flat.
+/// A grid of a level cut into squares of 1 to 32 steps (WP11.19c): low water keeps every chunk that has a shore at the finest level, but most of
+/// such a chunk is level land or level water, and small triangles are dear to draw. A square of more than one step is a fan round its
+/// middle that goes through every corner of its neighbours, so no crack opens inside a chunk; between chunks there are skirts.
+struct Squares {
     size: (u32, u32),
-    flat: Vec<bool>,
-    row: u32,
+    /// Per step of the grid the side of the square it lies in.
+    side: Vec<u8>,
+    /// The squares of more than one step: corner, side and whether it is a plane.
+    large: Vec<(u32, u32, u32, bool)>,
+    /// The heights of the vertices.
+    heights: Vec<f32>,
 }
 
-/// The side of such a square, steps of the grid.
-const FLAT_BLOCK: u32 = 8;
+/// How far the ground of the finest level may be drawn from its vertices, metres.
+const FLAT_ENOUGH_M: f32 = 0.07;
+/// How far a normal may lie from the one that is drawn.
+const LIT_ENOUGH: f32 = 0.25;
+/// So far out from the shore the water hides the bed, as long as it lies so far under it: there its shape is free.
+const HIDDEN_FROM_M: f32 = 0.5;
+const UNDER_M: f32 = 0.1;
+/// Less than this is nothing.
+const FLAT_M: f32 = 1e-4;
 
-impl FlatBlocks {
-    fn find(
-        bed: Option<&WaterBed>,
-        vertices: &[TerrainVertex],
-        (cw, ch): (u32, u32),
-    ) -> FlatBlocks {
-        let (size, row) = ((cw / FLAT_BLOCK, ch / FLAT_BLOCK), cw + 1);
-        let is_flat = |bx: u32, bz: u32, bed: &WaterBed| {
-            let look = |i: u32, j: u32| {
-                let v = &vertices[((bz * FLAT_BLOCK + j) * row + bx * FLAT_BLOCK + i) as usize];
-                let [x, y, z] = v.position;
-                (y, v.normal, bed.top_height(x as i64, z as i64))
-            };
-            let first = look(0, 0);
-            (0..=FLAT_BLOCK).all(|j| (0..=FLAT_BLOCK).all(|i| look(i, j) == first))
-        };
-        let flat = (0..size.0 * size.1)
-            .map(|k| bed.is_some_and(|bed| is_flat(k % size.0, k / size.0, bed)))
-            .collect();
-        FlatBlocks { size, flat, row }
+/// The value at `(a, b)` steps in a square of `s` of a fan through its corners (nw, ne, sw, se) and its middle.
+fn fan_value(corners: [Vec3; 4], middle: Vec3, s: f32, a: f32, b: f32) -> Vec3 {
+    let (u, v) = (2.0 * a / s - 1.0, 2.0 * b / s - 1.0);
+    let out = u.abs().max(v.abs());
+    if out == 0.0 {
+        return middle;
     }
+    let (ends, along) = match (u.abs() >= v.abs(), u > 0.0, v > 0.0) {
+        (true, false, _) => ([corners[0], corners[2]], v),
+        (true, true, _) => ([corners[1], corners[3]], v),
+        (false, _, false) => ([corners[0], corners[1]], u),
+        (false, _, true) => ([corners[2], corners[3]], u),
+    };
+    let rim = ends[0].lerp(ends[1], 0.5 * (along / out + 1.0));
+    middle.lerp(rim, out)
+}
 
-    fn is(&self, bx: i32, bz: i32) -> bool {
-        let inside = (0..self.size.0 as i32).contains(&bx) && (0..self.size.1 as i32).contains(&bz);
-        inside && self.flat[(bz as u32 * self.size.0 + bx as u32) as usize]
-    }
-
-    /// Whether the square of the grid at `(i, j)` lies in one.
-    fn holds(&self, i: u32, j: u32) -> bool {
-        self.is((i / FLAT_BLOCK) as i32, (j / FLAT_BLOCK) as i32)
-    }
-
-    fn fans(&self, surface: &mut Vec<u32>) {
-        const N: u32 = FLAT_BLOCK;
-        // Round the square from its north-west corner, counter-clockwise from above: the start, the way, and the neighbour there.
-        type Way = (i32, i32);
-        const ROUND: [((u32, u32), Way, Way); 4] = [
-            ((0, 0), (0, 1), (-1, 0)),
-            ((0, N), (1, 0), (0, 1)),
-            ((N, N), (0, -1), (1, 0)),
-            ((N, 0), (-1, 0), (0, -1)),
-        ];
-        for k in (0..self.size.0 * self.size.1).filter(|&k| self.flat[k as usize]) {
-            let (bx, bz) = (k % self.size.0, k / self.size.0);
-            let at = |i: u32, j: u32| (bz * N + j) * self.row + bx * N + i;
-            for ((i, j), way, beside) in ROUND {
-                let step = if self.is(bx as i32 + beside.0, bz as i32 + beside.1) {
-                    N
-                } else {
-                    1
-                };
-                let on = |t: u32| {
-                    at(
-                        (i as i32 + way.0 * t as i32) as u32,
-                        (j as i32 + way.1 * t as i32) as u32,
-                    )
-                };
-                for t in (0..N).step_by(step as usize) {
-                    surface.extend_from_slice(&[at(N / 2, N / 2), on(t), on(t + step)]);
+impl Squares {
+    /// `value` is the height (x) and what else must lie on the fan (the normal's x and z) at a vertex of the grid; `under` the height a
+    /// vertex need only stay below, because water hides it.
+    fn cut(
+        size: (u32, u32),
+        off_m: f32,
+        value: impl Fn(u32, u32) -> Vec3,
+        under: impl Fn(u32, u32) -> Option<f32>,
+    ) -> Squares {
+        let mut side = vec![1_u8; (size.0 * size.1) as usize];
+        let mut large = Vec::new();
+        for s in [32, 16, 8, 4, 2] {
+            for (x, z) in (0..size.1 / s).flat_map(|z| (0..size.0 / s).map(move |x| (x * s, z * s)))
+            {
+                if side[(z * size.0 + x) as usize] > 1 {
+                    continue;
                 }
+                let corners = [(0, 0), (s, 0), (0, s), (s, s)].map(|(a, b)| value(x + a, z + b));
+                let middle = value(x + s / 2, z + s / 2);
+                let fits = |a: u32, b: u32| {
+                    let drawn = fan_value(corners, middle, s as f32, a as f32, b as f32);
+                    if let Some(top) = under(x + a, z + b) {
+                        return drawn.x < top;
+                    }
+                    let d = (value(x + a, z + b) - drawn).abs();
+                    d.x <= off_m && d.y.max(d.z) <= LIT_ENOUGH
+                };
+                if !(0..=s).all(|b| (0..=s).all(|a| fits(a, b))) {
+                    continue;
+                }
+                for row in 0..s {
+                    let at = ((z + row) * size.0 + x) as usize;
+                    side[at..at + s as usize].fill(s as u8);
+                }
+                let same = |c: &Vec3| (*c - middle).abs().max_element() < FLAT_M;
+                large.push((x, z, s, corners.iter().all(same)));
+            }
+        }
+        let row = size.0 + 1;
+        let vertices = 0..row * (size.1 + 1);
+        Squares {
+            size,
+            side,
+            large,
+            heights: vertices.map(|i| value(i % row, i / row).x).collect(),
+        }
+    }
+
+    /// The side of the square the step `(x, z)` lies in.
+    fn side_at(&self, x: i64, z: i64) -> Option<i64> {
+        let (w, h) = (i64::from(self.size.0), i64::from(self.size.1));
+        let inside = (0..w).contains(&x) && (0..h).contains(&z);
+        inside.then(|| i64::from(self.side[(z * w + x) as usize]))
+    }
+
+    /// The triangles of the squares of more than one step that `keep` (corner, side) says yes to.
+    fn fans(&self, keep: &dyn Fn(u32, u32, u32) -> bool, out: &mut Vec<u32>) {
+        let row = i64::from(self.size.0) + 1;
+        let mut rim: Vec<u32> = Vec::new();
+        for &(x, z, s, plane) in self.large.iter().filter(|q| keep(q.0, q.1, q.2)) {
+            let (x, z, s) = (i64::from(x), i64::from(z), i64::from(s));
+            // Round the square from its north-west corner, counter-clockwise from above: a corner, or a vertex between two at which a
+            // square of the neighbour begins. The neighbour in the next chunk is not known here: there every vertex that is not on the
+            // straight line between the corners counts, so both chunks have the same border.
+            rim.clear();
+            let height = |x: i64, z: i64| self.heights[(z * row + x) as usize];
+            let bends = |at: [i64; 2], from: [i64; 2], to: [i64; 2], t: i64| {
+                let (a, b) = (height(from[0], from[1]), height(to[0], to[1]));
+                (height(at[0], at[1]) - (a + (b - a) * t as f32 / s as f32)).abs() > FLAT_M
+            };
+            let begins = |x: i64, z: i64, v: i64| self.side_at(x, z).map(|n| v % n == 0);
+            let mut go = |t: i64, vx: i64, vz: i64, beside: bool| {
+                if t == 0 || beside {
+                    rim.push((vz * row + vx) as u32);
+                }
+            };
+            let (e, n) = (x + s, z + s);
+            for t in 0..s {
+                let bent = || bends([x, z + t], [x, z], [x, n], t);
+                go(
+                    t,
+                    x,
+                    z + t,
+                    begins(x - 1, z + t, z + t).unwrap_or_else(bent),
+                );
+            }
+            for t in 0..s {
+                let bent = || bends([x + t, n], [x, n], [e, n], t);
+                go(t, x + t, n, begins(x + t, n, x + t).unwrap_or_else(bent));
+            }
+            for t in 0..s {
+                let bent = || bends([e, n - t], [e, n], [e, z], t);
+                go(t, e, n - t, begins(e, n - t, n - t).unwrap_or_else(bent));
+            }
+            for t in 0..s {
+                let bent = || bends([e - t, z], [e, z], [x, z], t);
+                go(
+                    t,
+                    e - t,
+                    z,
+                    begins(e - t, z - 1, e - t).unwrap_or_else(bent),
+                );
+            }
+            if plane && rim.len() == 4 {
+                out.extend_from_slice(&[rim[0], rim[1], rim[2], rim[0], rim[2], rim[3]]);
+                continue;
+            }
+            let middle = ((z + s / 2) * row + x + s / 2) as u32;
+            for k in 0..rim.len() {
+                out.extend_from_slice(&[middle, rim[k], rim[(k + 1) % rim.len()]]);
             }
         }
     }
 }
+
+/// The triangles of the surface of the water of a level (WP11.19c): over every step that may hold some of it and is no deck.
+fn water_triangles(bed: &WaterBed, origin: (u32, u32), step: u32, size: (u32, u32)) -> Vec<u32> {
+    let holds = |x: u32, z: u32, s: u32| {
+        let (x0, z0) = (origin.0 + x * step, origin.1 + z * step);
+        let end = s * step;
+        let mut wet = (0..=end).flat_map(|b| (0..=end).map(move |a| (x0 + a, z0 + b)));
+        let mut under = (0..end).flat_map(|b| (0..end).map(move |a| (x0 + a, z0 + b)));
+        wet.any(|(x, z)| bed.line().at(x as f32, z as f32) > -WATER_OVER_M)
+            && !under.all(|(x, z)| bed.is_deck(x as usize, z as usize))
+    };
+    let top = |i: u32, j: u32| {
+        let (x, z) = (origin.0 + i * step, origin.1 + j * step);
+        Vec3::new(bed.top_height(i64::from(x), i64::from(z)), 0.0, 0.0)
+    };
+    let squares = Squares::cut(size, FLAT_M, top, |_, _| None);
+    let mut out = Vec::new();
+    squares.fans(&holds, &mut out);
+    let row = size.0 + 1;
+    for (i, j) in (0..size.1).flat_map(|j| (0..size.0).map(move |i| (i, j))) {
+        if squares.side_at(i.into(), j.into()) == Some(1) && holds(i, j, 1) {
+            let a = j * row + i;
+            let corner = [a, a + 1, a + row, a + row + 1];
+            let nw_se = diagonal_nw_se(origin.0 + i * step, origin.1 + j * step);
+            out.extend(cell_triangles(nw_se).iter().flatten().map(|&c| corner[c]));
+        }
+    }
+    out
+}
+
+/// Cuts an edge of steps with these heights at its vertices into runs as long as it stays straight, of the steps to `keep`.
+fn straight_runs(heights: &[f32], keep: &dyn Fn(usize) -> bool, run: &mut dyn FnMut(usize, usize)) {
+    let straight = |from: usize, to: usize| {
+        let by = (heights[to] - heights[from]) / (to - from) as f32;
+        (from..to).all(|k| (heights[k] - heights[from] - by * (k - from) as f32).abs() < FLAT_M)
+    };
+    let mut from = 0;
+    while from + 1 < heights.len() {
+        if !keep(from) {
+            from += 1;
+            continue;
+        }
+        let mut to = from + 1;
+        while to + 1 < heights.len() && keep(to) && straight(from, to + 1) {
+            to += 1;
+        }
+        run(from, to);
+        from = to;
+    }
+}
+
+/// How far over the line of the shore the water of the shader may reach, with the softness of its edge in a pixel of a metre.
+const WATER_OVER_M: f32 = 1.5;
 
 struct SkirtPlan {
     enabled: bool,
@@ -626,13 +758,24 @@ fn build_level(
     let mut full = vec![0.0_f64; (s + 1) * (s + 1)];
     let mut surface = Vec::with_capacity((cw * ch * 6) as usize);
     let mut error = 0.0_f64;
-    let flat = FlatBlocks::find(map.bed, &vertices, (cw, ch));
-    flat.fans(&mut surface);
+    let squares = map.bed.map(|bed| {
+        let off = if level == 0 { FLAT_ENOUGH_M } else { FLAT_M };
+        let value = |i: u32, j: u32| {
+            let v = &vertices[(j * gw + i) as usize];
+            Vec3::new(v.position[1], v.normal[0], v.normal[2])
+        };
+        let under = |i: u32, j: u32| {
+            let (x, z) = (origin.0 + i * step, origin.1 + j * step);
+            let hidden = bed.line().at(x as f32, z as f32) > HIDDEN_FROM_M;
+            hidden.then(|| bed.top_height(i64::from(x), i64::from(z)) - UNDER_M)
+        };
+        Squares::cut((cw, ch), off, value, under)
+    });
+    if let Some(squares) = &squares {
+        squares.fans(&|_, _, _| true, &mut surface);
+    }
     for j in 0..ch {
         for i in 0..cw {
-            if flat.holds(i, j) {
-                continue;
-            }
             let (gx0, gz0) = (origin.0 + i * step, origin.1 + j * step);
             let parity = diagonal_nw_se(gx0, gz0);
             let nw_se = if level == 0 {
@@ -655,6 +798,11 @@ fn build_level(
                 error = error.max(if pick { e_nw_se } else { e_ne_sw });
                 pick
             };
+            // In a square of more than one step it is drawn already.
+            let square = squares.as_ref().and_then(|s| s.side_at(i.into(), j.into()));
+            if square.is_some_and(|side| side > 1) {
+                continue;
+            }
             let a = j * gw + i;
             let corner = [a, a + 1, a + gw, a + gw + 1];
             for tri in cell_triangles(nw_se) {
@@ -663,6 +811,9 @@ fn build_level(
         }
     }
 
+    let mut water = map
+        .bed
+        .map_or(Vec::new(), |b| water_triangles(b, origin, step, (cw, ch)));
     let mut skirt = Vec::new();
     let mut skirt_bottom = [None; 4];
     if skirts.enabled {
@@ -688,16 +839,29 @@ fn build_level(
                     ..v
                 });
             }
-            for k in 0..tops.len() - 1 {
-                let (t0, t1) = (tops[k], tops[k + 1]);
-                let (b0, b1) = (base + k as u32, base + k as u32 + 1);
+            let hang = |from: usize, to: usize, out: &mut Vec<u32>| {
+                let (t0, t1) = (tops[from], tops[to]);
+                let (b0, b1) = (base + from as u32, base + to as u32);
                 // Outward facing: north and east are the mirror of south and west.
                 if matches!(side, Side::North | Side::East) {
-                    skirt.extend_from_slice(&[t0, b1, b0, t0, t1, b1]);
+                    out.extend_from_slice(&[t0, b1, b0, t0, t1, b1]);
                 } else {
-                    skirt.extend_from_slice(&[t0, b0, b1, t0, b1, t1]);
+                    out.extend_from_slice(&[t0, b0, b1, t0, b1, t1]);
                 }
-            }
+            };
+            let Some(bed) = map.bed else {
+                (1..tops.len()).for_each(|k| hang(k - 1, k, &mut skirt));
+                continue;
+            };
+            let place = |k: usize| vertices[tops[k] as usize].position;
+            let ground: Vec<f32> = (0..tops.len()).map(|k| place(k)[1]).collect();
+            straight_runs(&ground, &|_| true, &mut |a, b| hang(a, b, &mut skirt));
+            // The water hangs from its own surface, and only where there is some.
+            let top = |k: usize| bed.top_height(place(k)[0] as i64, place(k)[2] as i64);
+            let level: Vec<f32> = (0..tops.len()).map(top).collect();
+            let wet = |k: usize| bed.line().at(place(k)[0], place(k)[2]) > -WATER_OVER_M;
+            let keep = |k: usize| wet(k) || wet(k + 1);
+            straight_runs(&level, &keep, &mut |a, b| hang(a, b, &mut water));
         }
     }
 
@@ -722,6 +886,7 @@ fn build_level(
         surface,
         skirt,
         deck,
+        water,
         skirt_bottom,
         // Round up, so the f32 stays an upper bound.
         error: if level == 0 {
@@ -744,6 +909,9 @@ pub struct PackedTerrain {
     /// `ranges[level][chunk]`: the index range (deck, surface, then skirt) of a
     /// chunk at a level; empty if the chunk does not have that level.
     pub ranges: Vec<Vec<Range<u32>>>,
+    /// The same for the surface of the water over a bed, which has indices of its own; empty without a bed.
+    pub water: Vec<u32>,
+    pub water_ranges: Vec<Vec<Range<u32>>>,
 }
 
 /// Pack a [`TerrainMesh`] (see [`PackedTerrain`]).
@@ -751,29 +919,37 @@ pub fn pack(mesh: &TerrainMesh) -> PackedTerrain {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let mut ranges = Vec::with_capacity(LOD_LEVELS);
+    let (mut water, mut water_ranges) = (Vec::new(), Vec::new());
     for level in 0..LOD_LEVELS {
         let mut per_chunk = Vec::with_capacity(mesh.chunks.len());
+        let mut of_water = Vec::with_capacity(mesh.chunks.len());
         for chunk in &mesh.chunks {
             let start = indices.len() as u32;
+            let water_start = water.len() as u32;
             if let Some(lod) = chunk.levels.get(level) {
                 let base = vertices.len() as u32;
                 vertices.extend_from_slice(&lod.vertices);
                 // The decks first: the bed under them is then never worked out.
                 let all = lod.deck.iter().chain(&lod.surface).chain(&lod.skirt);
                 indices.extend(all.map(|&i| base + i));
+                water.extend(lod.water.iter().map(|&i| base + i));
             }
             per_chunk.push(start..indices.len() as u32);
+            of_water.push(water_start..water.len() as u32);
         }
         ranges.push(per_chunk);
+        water_ranges.push(of_water);
     }
     PackedTerrain {
         vertices,
         indices,
         ranges,
+        water,
+        water_ranges,
     }
 }
 
-/// The surface of the water for every vertex of [`pack`] of a mesh made on `bed`, drawn with the same indices: on the water where there
+/// The surface of the water for every vertex of [`pack`] of a mesh made on `bed`, drawn with [`PackedTerrain::water`]: on the water where there
 /// is any, on the bank where the bed comes out of it, on the top of a deck. The skirts reach no further down than closes the seams:
 /// water laid over water would show.
 pub fn water_surface(mesh: &TerrainMesh, bed: &WaterBed) -> Vec<TerrainVertex> {

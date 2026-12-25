@@ -15,6 +15,7 @@ use crate::tufts_gpu::TuftsGpu;
 use crate::water::WaterLook;
 use crate::water_bed::WaterBed;
 use crate::water_gpu::WaterGpu;
+use crate::water_map::{ShoreLine, WaterMap};
 
 /// What a ground is made from beside its map. The default is the generated look without splat, tufts and moving water.
 #[derive(Clone, Default)]
@@ -81,12 +82,17 @@ impl GroundJob {
             .water
             .as_ref()
             .filter(|_| s.splat.is_some() && s.photo.is_none())
-            .and_then(|look| WaterBed::new(map, &types, looks, look));
+            .and_then(|look| WaterBed::new(map, &types, look));
+        let wet = self.wet(map, &types, bed.as_ref());
+        let wet_view = wet
+            .as_ref()
+            .map(|m| crate::water_gpu::map_texture(&self.device, &self.queue, m));
         let source = TerrainSource {
             map,
             types: &types,
             looks,
             bed: bed.as_ref(),
+            water: s.water.as_ref().zip(wet_view.as_ref()),
             photo: s.photo.as_ref(),
             splat: s.splat.as_ref(),
             splat_look: s.splat_look.as_ref(),
@@ -96,7 +102,9 @@ impl GroundJob {
         let mut terrain =
             crate::terrain_gpu::build(&self.device, &self.queue, &self.layout, &source, config);
         let tufts = self.tufts(map, bed.as_ref(), &types, looks, terrain.weights.as_ref());
-        let water = self.water(map, &types, &mut terrain);
+        let water = wet
+            .zip(wet_view)
+            .and_then(|(map, view)| self.water(&map, &view, &mut terrain));
         let range = crate::renderer::ground_range(map);
         let lowest = crate::renderer::lowest_ground(map);
         MadeGround {
@@ -113,20 +121,41 @@ impl GroundJob {
         }
     }
 
-    /// The moving water over `terrain`, which then leaves its own out; `None` without a look, without the splat, or with no
-    /// water on the map. Its pipeline is the renderer's.
-    fn water(&self, map: &Map, types: &TerrainTypes, terrain: &mut TerrainGpu) -> Option<WaterGpu> {
-        let (look, layer) = (self.sources.water.as_ref()?, map.terrain()?);
-        let id = types.id_of(&look.terrain).filter(|_| terrain.splat_on())?;
-        let _lap = crate::gpu::Lap::new("water made");
+    /// Where the water of the map is; `None` without a look, without the splat, or with no water on the map.
+    fn wet(&self, map: &Map, types: &TerrainTypes, bed: Option<&WaterBed>) -> Option<WaterMap> {
+        let s = &self.sources;
+        let look = s.water.as_ref()?;
+        let layer = map
+            .terrain()
+            .filter(|_| s.splat.is_some() && s.photo.is_none())?;
+        let id = types
+            .id_of(&look.terrain)
+            .filter(|id| layer.ids().contains(id))?;
+        let _lap = crate::gpu::Lap::new("water map");
         let joins: Vec<u8> = look.joins.iter().filter_map(|n| types.id_of(n)).collect();
-        let mut water = crate::water_map::build(layer, id, &joins)?;
+        let own = bed
+            .is_none()
+            .then(|| ShoreLine::new(layer, id, &joins, &look.line));
+        let line = bed.map(WaterBed::line).or(own.as_ref())?;
+        let mut water = crate::water_map::build(layer, id, &joins, line)?;
         // The floats of the bridges, which stand where the water lies low.
         if let Some(deck) = joins.first().filter(|_| look.bed.drop_m > 0.0) {
             let parts = crate::bridge::parts(layer, *deck, id);
             let hulls: Vec<_> = parts.iter().filter_map(|p| p.hull()).collect();
             water.stand_in(&hulls);
         }
+        Some(water)
+    }
+
+    /// The moving water over `terrain`, which then leaves its own out. Its pipeline is the renderer's.
+    fn water(
+        &self,
+        wet: &WaterMap,
+        view: &wgpu::TextureView,
+        terrain: &mut TerrainGpu,
+    ) -> Option<WaterGpu> {
+        let look = self.sources.water.as_ref().filter(|_| terrain.splat_on())?;
+        let _lap = crate::gpu::Lap::new("water made");
         // The foam that lies still in the picture of the bed makes way for the one that moves.
         terrain.lies_under_moving_water(&self.queue, look.hides_from_m());
         Some(WaterGpu::new(
@@ -135,7 +164,8 @@ impl GroundJob {
             &self.water_layout,
             &terrain.planner,
             look,
-            &water,
+            wet,
+            view,
         ))
     }
 
