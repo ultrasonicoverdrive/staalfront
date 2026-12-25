@@ -3,7 +3,7 @@
 Flames, fountains of earth, smoke wisps and muzzle flashes are pictures of the sprite atlas
 ([`fx_gen.md`](../pipeline/fx_gen.md)) on cards in the world, and a flash throws a short light on what is round it.
 Presentation only: `sf_sim` does not know of it. This package is the renderer's side (`sf_render::sprite`,
-`assets/shaders/sprite.wgsl`); no weapon uses it yet, only `--fx-full`. What each event
+`assets/shaders/sprite.wgsl`); the fight uses it ([`effects.md`](effects.md), section 12) and `--fx-full`. What each event
 will show is in [`sprite_look.md`](sprite_look.md). The caller decides what is drawn, how long and
 within which budget.
 
@@ -55,10 +55,10 @@ cover (+3.6 ms for 64 at zoom 0.30, table under Cost); the area budget keeps tha
 * **Give steady lights a reserved share or a short fade.** A new strong light takes its whole area at once and the weakest go
   first, so a steady fire can go out at a shell hit and come back a moment later. Keep a part of the budget for fires that
   burn on, or fade a light out over a few frames before it is dropped.
-* **Load behind the menu** (task of q1c). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
-  the glow of every frame on the calling thread. `--fx-full` does so in its first frame; a match must do it in the start
-  step behind the menu, beside `set_smoke_flipbook`, and measure it.
-* **Do not compile again at a resize** (task of q1c). `rebind` makes both pipelines again at every resize and every new
+* **Load behind the menu** (done in q1c, measured: about 0.27 to 0.29 s, and 0.04 to 0.05 s more to read the atlas). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
+  the glow of every frame on the calling thread. A match does it in the start step
+  behind the menu, beside `set_smoke_flipbook`.
+* **Do not compile again at a resize** (still open). `rebind` makes both pipelines again at every resize and every new
   map, though only the sample count changes them (the smoke does the same).
 
 ## Cost

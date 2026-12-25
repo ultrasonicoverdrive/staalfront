@@ -3,9 +3,9 @@
 The sprite atlas `assets/fx/fx_atlas.png` (WP11.12s) holds the pictures of fire, smoke, earth, sparks and muzzle
 flashes. This package is the **data side** of drawing them: `sf_data::sprites` reads and checks the atlas part
 (`sprite_atlas`) of `assets/fx/fx_manifest.ron`, and `sf_data::sprite_table` reads and checks
-`assets/config/sprites.ron`, which says what each event shows. **No weapon reads the table yet.** The
-renderer (q1b, [`sprite_pass.md`](sprite_pass.md)) draws sprites from the atlas, but only `--fx-full` calls it; the mapping of
-game events to them (q1c) reads the table; until then a match looks as before. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
+`assets/config/sprites.ron`, which says what each event shows. Shots, hits and
+deaths of a match are drawn from it since q1c ([`effects.md`](effects.md), section 12), by the renderer of q1b
+([`sprite_pass.md`](sprite_pass.md)); standing fires (`flames` with their emitters) are not read yet. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
 start values, to be tuned with pictures (q1d). A rule for flashing or reduced motion is **not** decided and not in
 the file.
 
@@ -59,8 +59,8 @@ One event makes at most 24 pieces, those on armour included; one burning object 
 flames, and per emitter `per_s` times `time_ms`).
 
 **Which check runs when.** `SpriteTable::parse` checks ranges, double keys and the limits per event; `check_atlas` the
-entries; `embedded` runs both. `check_defs` (damage types and weapons) is run by the tests only: calling it when the game
-loads, and when the file is reloaded, comes with the package that reads the table (q1c).
+entries; `embedded` runs both. `check_defs` (damage types and weapons) is run by the tests and when the game
+builds its `SpriteBook` at the start.
 
 ## Rules
 
@@ -87,8 +87,6 @@ loads, and when the file is reloaded, comes with the package that reads the tabl
   `demolition`; the infantry death, the demolition shot, the wreck flame numbers and the howitzer's wisp and
   dust are guesses. So are the motions, the strengths of the lights and the two smokes: they start from `effects.ron` and
   have not been seen on a picture.
-* Hot reload is not wired (the file is not routed in `look_reload.rs`) and `check_defs` is not called outside the tests,
-  because nothing reads the file: both come with q1c.
-* What a falling piece does when it reaches the ground before its time is over is for q1c to decide.
+* Hot reload is not wired (the file is not routed in `look_reload.rs`).
 * The cross-check of the death classes against the sizes of the shipped units is not done: the class of a unit is
   worked out in the game (`effects.ron` thresholds), and the table has an entry for each of the four classes.

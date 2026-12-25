@@ -568,6 +568,9 @@ pub struct Runner {
     decals_filled: bool,
     /// `--fx-full` (a benchmark switch, WP11.11q1b).
     fx_load: crate::fx_load::FxLoad,
+    /// The atlas of the effect sprites (WP11.11q1c); `None` with `--sprites off`, or when it cannot be read or drawn: the
+    /// fight is then puffs and discs.
+    sprite_sheet: Option<sf_render::sprite::SpriteSheet>,
     /// The soft smoke (WP11.11f): the look and the flipbook while it is on (`--smoke off` or `enabled:
     /// false` in the look: `None`, and the smoke is flat discs).
     smoke: Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
@@ -907,6 +910,9 @@ impl Runner {
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         lap("decals, wear, smoke of the runner", loading);
         let loading = Instant::now();
+        let sprite_sheet = Self::make_sprites(&options, &assets_root);
+        lap("effect sprites", loading);
+        let loading = Instant::now();
         let mut hud = Hud::new(&assets_root);
         lap("Hud::new", loading);
         let loading = Instant::now();
@@ -983,7 +989,8 @@ impl Runner {
             decal_note: decals.1,
             decals_filled: false,
             fx_load: Default::default(),
-            fx: Self::make_fx(smoke.as_ref()),
+            fx: Self::make_fx(smoke.as_ref(), sprite_sheet.as_ref()),
+            sprite_sheet,
             smoke,
             smoke_note,
             grade_pinned: options.grade.is_some(),
@@ -1459,6 +1466,7 @@ impl Runner {
             decal_note: _,
             decals_filled: _,
             fx_load: _,
+            sprite_sheet,
             smoke: _,
             smoke_note: _,
             grade_pinned: _,
@@ -1513,6 +1521,7 @@ impl Runner {
         self.behind_seen = behind_seen;
         self.instancer = instancer;
         self.fx = fx;
+        self.sprite_sheet = sprite_sheet;
         // A new game starts without the marks and tracks of the last one (WP11.11e).
         self.decals.clear();
         self.decals_filled = false;
@@ -1746,6 +1755,7 @@ impl Runner {
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
         self.hand_smoke_flipbook(&mut renderer);
+        self.hand_sprite_sheet(&mut renderer);
         if let Some(layer) = self.cell_layer.take() {
             renderer.set_cell_layer(layer);
         }
@@ -3696,10 +3706,49 @@ impl Runner {
     /// The effects player of a new game: with the soft smoke when there is one.
     fn make_fx(
         smoke: Option<&(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+        sheet: Option<&sf_render::sprite::SpriteSheet>,
     ) -> FxPlayer {
         let mut fx = FxPlayer::embedded();
         fx.set_soft_smoke(smoke.map(|(look, book)| (look.clone(), book.frames)));
+        fx.set_sprites(sheet.and_then(|sheet| {
+            let table = sf_data::sprite_table::SpriteTable::embedded();
+            crate::fx::SpriteBook::new(&table, &sheet.entries, &UnitDefs::embedded())
+                .map_err(|e| eprintln!("sf_game: effect sprites: {e}; puffs and discs instead"))
+                .ok()
+        }));
         fx
+    }
+
+    /// The atlas of the effect sprites (WP11.11q1c), read from the assets; `None` with `--sprites off` or when it cannot be
+    /// read, with the reason on the terminal.
+    fn make_sprites(
+        options: &Options,
+        assets: &std::path::Path,
+    ) -> Option<sf_render::sprite::SpriteSheet> {
+        if !options.sprites {
+            return None;
+        }
+        sf_render::sprite::SpriteSheet::load(assets)
+            .map_err(|e| eprintln!("sf_game: effect sprites: {e}; puffs and discs instead"))
+            .ok()
+    }
+
+    /// Hands the renderer the atlas of the effect sprites (WP11.11q1c): once for a renderer, in the start step behind the
+    /// menu. One the GPU does not take turns the fight back into puffs and discs.
+    fn hand_sprite_sheet(&mut self, renderer: &mut sf_render::renderer::Renderer) {
+        let Some(sheet) = &self.sprite_sheet else {
+            return;
+        };
+        if renderer.has_sprite_sheet() {
+            return;
+        }
+        let began = Instant::now();
+        if let Err(e) = renderer.set_sprite_sheet(Some(sheet)) {
+            eprintln!("sf_game: effect sprites: {e}; puffs and discs instead");
+            self.sprite_sheet = None;
+            self.fx.set_sprites(None);
+        }
+        lap("set_sprite_sheet", began);
     }
 
     /// Hands the renderer the smoke flipbook (WP11.11f): the first time and for every new renderer scene.
@@ -3859,14 +3908,26 @@ impl Runner {
                 println!("smoke: 1500 puffs placed for the benchmark");
             }
         }
+        let terrain = self.map.terrain();
+        let scene = crate::fx::FxScene {
+            terrain_at: &|x, z| crate::fx::terrain_under(terrain, x, z),
+            light: self
+                .light
+                .lighting()
+                .lit(sf_render::glam::Vec3::Y)
+                .to_array(),
+        };
         self.fx
-            .frame_with(&self.snap, &*self.ground, &anchors, &frame);
+            .frame_on(&self.snap, &*self.ground, &anchors, &scene, &frame);
         if let Some(renderer) = &mut self.renderer {
             // The tracer dots are the last of the instances (their own share in the bloom).
             let (instances, first_tracer) = self.fx.instances_and_first_tracer();
             renderer.set_effects_with_tracers(instances, first_tracer);
             renderer.set_ground_effects(self.fx.ground_dust());
             renderer.set_smoke(self.fx.puffs());
+            let (sprites, lights) = self.fx.sprites_and_lights();
+            renderer.set_sprites(sprites);
+            renderer.set_fx_lights(lights);
             if self.options.fx_full {
                 let assets = sf_engine::AssetRoot::resolve();
                 let ground = self.camera.focus_height() as f32;
@@ -4952,6 +5013,16 @@ impl App for Runner {
                 "summary: dust {} puffs made, {} refused (pool share), {} sources over the cap",
                 c.dust_puffs, c.dust_refused, c.dust_sources_capped
             );
+            println!(
+                "summary: effect sprites {} (at most {} in a frame), {} went for the budget",
+                if self.sprite_sheet.is_some() {
+                    "on"
+                } else {
+                    "off"
+                },
+                c.sprites_peak,
+                c.sprites_dropped
+            );
         }
         println!("summary: fight sounds {:?}", self.fx_sound.totals());
         println!("summary: announcements {:?}", self.announcer.stats());
@@ -5213,6 +5284,7 @@ impl Runner {
                     println!("smoke: {why}; drawing the placeholder flipbook");
                 }
                 self.hand_smoke_flipbook(&mut renderer);
+                self.hand_sprite_sheet(&mut renderer);
                 if let Some(layer) = self.cell_layer.take() {
                     renderer.set_cell_layer(layer);
                 }

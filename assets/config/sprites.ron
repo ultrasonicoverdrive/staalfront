@@ -1,14 +1,14 @@
 // What the animated effect sprites of fx_atlas.png show for each event (WP11.11q1a). Read by sf_data::sprite_table and
 // compiled into the game. Presentation only: nothing here reaches the simulation, so no checksum depends on it.
-// NOTHING READS THIS FILE YET: q1b draws the sprites, q1c turns the events below into them. What every field means:
-// docs/rules/sprite_look.md. The numbers are start values to be tuned with pictures (q1d).
+// Shots, hits and deaths are drawn from it (docs/rules/effects.md, section 12); the flames and their emitters are not read
+// yet. What every field means: docs/rules/sprite_look.md. The numbers are start values to be tuned with pictures (q1d).
 //
 // Which check runs when:
 //   SpriteTable::parse        ranges and shape, a key written twice, what one event asks for;
 //   SpriteTable::check_atlas  every entry named is in the sprite atlas of assets/fx/fx_manifest.ron and has its row
 //                             under `entries`; `embedded` runs both;
-//   SpriteTable::check_defs   every damage type of unit_classes.ron and every weapon named is real and mapped. Only the
-//                             tests run it so far: q1c calls it when the game loads.
+//   SpriteTable::check_defs   every damage type of unit_classes.ron and every weapon named is real and mapped. The
+//                             tests run it, and the game when it starts.
 //
 //   piece      one thing an event shows: `entry` (name in the atlas manifest), `count`, `size` (times the entry's
 //              world size in the manifest), `time_ms` (how long it is there; a book is played whole in that time,

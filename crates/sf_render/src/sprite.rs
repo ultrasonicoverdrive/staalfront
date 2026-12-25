@@ -455,7 +455,14 @@ fn clip_metres(view_proj: Mat4, row: usize) -> f32 {
 fn strongest_first(lights: &[FxLight], out: &mut Vec<FxLight>) {
     out.clear();
     out.extend(lights.iter().filter(|l| l.usable()));
-    out.sort_by(|a, b| b.strength().total_cmp(&a.strength()));
+    // By insertion: a frame has few lights, and the library's stable sort allocates.
+    for i in 1..out.len() {
+        let mut k = i;
+        while k > 0 && out[k].strength() > out[k - 1].strength() {
+            out.swap(k, k - 1);
+            k -= 1;
+        }
+    }
 }
 
 /// The lights that fit in `screens` screens of area, strongest first: what every caller hands to
@@ -468,10 +475,22 @@ pub fn lights_in_budget(
     size: (u32, u32),
     screens: f32,
 ) -> Vec<FxLight> {
+    let mut out = Vec::new();
+    lights_in_budget_into(lights, view_proj, size, screens, &mut out);
+    out
+}
+
+/// [`lights_in_budget`] into a list that is kept from frame to frame.
+pub fn lights_in_budget_into(
+    lights: &[FxLight],
+    view_proj: Mat4,
+    size: (u32, u32),
+    screens: f32,
+    out: &mut Vec<FxLight>,
+) {
     let budget = screens * size.0 as f32 * size.1 as f32;
     let mut left = budget;
-    let mut out = Vec::new();
-    strongest_first(lights, &mut out);
+    strongest_first(lights, out);
     out.retain_mut(|l| {
         let cost = l.fill_px(view_proj, size).min(budget);
         // Not on the screen: nothing to draw or to count.
@@ -485,7 +504,6 @@ pub fn lights_in_budget(
         }
         share > 0.0
     });
-    out
 }
 
 /// One entry of the shader's table (`Entry` in `sprite.wgsl`), 64 bytes.

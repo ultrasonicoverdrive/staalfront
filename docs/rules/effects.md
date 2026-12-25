@@ -368,6 +368,48 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
 * The queue's cap was not flooded in a running game; the counter's plumbing from the sim thread to the F1 panel is by
   construction (`SimCounters::fx_dropped`) and the panel line is tested (`the_panel_shows_the_effects_counters`).
 
+## 12. Shots, hits and deaths as animated sprites (WP11.11q1c)
+
+With `--sprites on` (the default) `FxPlayer` turns the same events into sprites of the atlas and short lights instead of puffs
+and discs. What an event shows is [`sprites.ron`](sprite_look.md); how a sprite is drawn is [`sprite_pass.md`](sprite_pass.md).
+The code is `crates/sf_game/src/fx/sprites.rs` (`SpriteBook`), the tests `fx/sprite_tests.rs`. Not in it yet: standing fires and
+smoke of damage and wrecks, the trail of guided rockets and the dust of driving; those are puffs as before.
+
+| Rule | Pinned by (`sf_game`, `fx::sprite_tests`) |
+|---|---|
+| Every fire, impact, miss and death row gives exactly its pieces and its light. A hit on something longer than a soldier adds the `armour` pieces and lies 1.8 m up. | `every_row_of_the_table_gives_its_sprites_and_its_light` |
+| A flash starts at the posed `muzzle*` anchor and lies along the barrel (the +X of the part the anchor is on); a weapon with two muzzles alternates. Without an anchor it lies along the event's facing, level. | `a_twin_gun_alternates_and_its_flash_lies_along_the_barrel` |
+| One instant shot in `one_in` has a streak from its muzzle to its own hit: the `Impact` right after the `Fire`, of the same tick and weapon. The hit begins when the streak arrives. | `a_streak_flies_from_its_muzzle_to_its_own_hit_which_waits_for_it` |
+| A projectile in flight is one spark along its way in place of the dots; in the tick it leaves the barrel it has no way and is not drawn. | `a_projectile_is_one_spark_along_its_way_in_place_of_the_dots` |
+| Earth, dust and chunks go 35 % of the way from the colour they are painted in to the colour of the ground type under them; chunks are 2.5 times lighter, because the atlas has them nearly black. | `earth_and_dust_have_the_colour_of_the_ground_under_them` |
+| Over `max_fill_screens` sprites go in `drop_order`, the oldest of an entry first, and do not come back; `never_drop` (flashes, fireball, spark) stays. | `over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never` |
+| Lights: the newest first through `lights_in_budget_into`, at most `max_lights`. | `the_lights_stay_within_their_budget` |
+| Nothing the local player does not see is handed over: no sprite, no light, and no streak toward a hit in the shroud. | `nothing_the_player_does_not_see_is_handed_over` |
+| Embers of a death fall at least so fast that they are back at their starting height at the end of their time (`2 rise / time`, more than the table's 0.8 m/s climb without gravity); what falls lies still on the ground. | `embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground` |
+| Every number that varies comes from the event (tick and place in its tick); a place is worked out from the age, so the frame rate does not change it. | `the_same_events_give_the_same_picture_at_any_frame_rate` |
+| No list grows after it was made. | `a_long_fight_takes_no_more_memory` |
+| `--sprites off` gives the instances of before, and with sprites on those of the same events are not emitted. | `off_is_the_picture_of_before` |
+| The simulation has the same checksum with and without. | `the_simulation_does_not_know_of_the_sprites` |
+
+**What the caller does.** `Renderer::set_sprite_sheet` in the start step behind the menu; `FxPlayer::frame_on` with the
+terrain type under a point and the light of sun and sky; then `sprites_and_lights()` to `set_sprites` and `set_fx_lights`,
+every frame, also when they are empty. The pass does not hide anything in the shroud, so nothing else may be added after it.
+
+**Cost.** Development laptop, GTX 1650, 1920 x 1080, `sf_game --crowd --bench --fight --seconds 45`, three alternating pairs on and off
+while other work ran on the laptop; ms, the three runs in order.
+
+| | on | off |
+|---|---|---|
+| `close_up` GPU p99 | 8.39, 8.42, 8.27 | 8.29, 8.16, 8.26 |
+| `mid_hold` GPU p99 | 9.41, 9.59, 10.03 | 10.37, 10.83, 10.33 |
+| `low_pass` GPU p99 | 7.49, 7.78, 7.98 | 7.83, 7.69, 8.01 |
+| `close_up` CPU mean | 7.70, 8.90, 7.81 | 7.62, 7.73, 7.57 |
+| `close_up` CPU p99 | 17.4, 18.7, 17.6 | 14.4, 15.0, 17.0 |
+
+The GPU costs 0.1 ms more in `close_up` and 0.8 ms less in `mid_hold`, where the big soft puffs are gone. The CPU p99 is higher in
+all three pairs; it is the fifth worst of about 450 frames. In the first pair the worst frames had 3 to 4 ms of measured work on both sides and
+waited for the rest, so the cause is not known. At most 440 sprites were in a frame; the budget took 200 to 245 in a run.
+
 ## Dust behind moving vehicles (WP11.11p)
 
 The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.
