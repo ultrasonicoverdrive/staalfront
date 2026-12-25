@@ -1,4 +1,4 @@
-# The skirmish maps m3 to m7 (WP15.1b-1, WP15.1c, WP15.1d)
+# The skirmish maps m3 to m7 (WP15.1b-1, WP15.1c, WP15.1d, WP15.1e)
 
 Five original maps for two players, each with its own character, next to `m1` and `m2`
 ([`match.md`](match.md)). Flat, one material. `m3` to `m5` are small (96 or 112 cells a side), `m6` and `m7` large (224).
@@ -22,7 +22,8 @@ construction. Start 0 is the site of player 0 in the match file.
 
 Plots (one square per cell, `python3 tools/plot_map.py <map_dir> <match.ron> <out.png>`): the current maps in
 `docs/screenshots/wp15.1c/` (`m3_after.png` and so on; `before_after.png` side by side with the first version,
-whose plots are in `docs/screenshots/wp15.1b-1/`); `m6` and `m7` in `docs/screenshots/wp15.1d/`.
+whose plots are in `docs/screenshots/wp15.1b-1/`); `m7` in `docs/screenshots/wp15.1d/`, `m6` in
+`docs/screenshots/wp15.1e/` (its first layout in `wp15.1d/`).
 
 ## Outlines (WP15.1c)
 
@@ -97,7 +98,7 @@ spurs of hills stand in each half, loose rocks lie about, and one road from base
 corners cut. Each base has two ore fields of radius 4 on its north side (its half turn: south). There are eleven
 contested fields and their images: 26 fields.
 
-Terrain cells: grass 44424, road 1968, rock 2510, ore 1274.
+Terrain cells: grass 44336, road 2000, rock 2566, ore 1274.
 
 Its crossing names are the three ways: `centre`, `north-west`, `south-east`; each is a rectangle whose closing shuts
 that way.
@@ -199,11 +200,36 @@ props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet
 
 ## m6 and m7: fairness, length and cost
 
-**These tables are from before WP9.7a.** The layouts were searched with the fixed attack patience, under which a march across these maps was often given
-up short of the target. Since WP9.7a the patience grows with the distance ([`ai.md`](ai.md), "Attack patience by distance (WP9.7a)", which has the new
-numbers), and **`m6` is now unfair between its start sites: site 0 wins 12.1 % of the decided games** (92 : 670 over 800 games, seeds 3002, 458758, 777
-and 999). **This imbalance is meant to be temporary:** it lasts until the layout is searched again, in a later package; the maps were not changed here.
-`m7`, searched the same way, stays even (484 : 510 over 1,000 games, 48.7 %), and has not been searched under the new rule either.
+**`m6` was searched again (WP15.1e, 25-12-2026)** with the computer player of WP9.7a, whose attack patience grows with the distance
+([`ai.md`](ai.md), "Attack patience by distance (WP9.7a)"). With it site 0 won only 12.1 % on the layout of WP15.1d. The ore and the starts stayed where
+they were; only the noise seed of the outlines changed (15 to 1). Released build, `normal` against `normal`, cap 60,000 ticks:
+
+| map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
+|---|---|---|---|---|---|---|---|---|
+| m6 | 3002 | 200 | 193 | 82 : 111 | **42.5 %** [35.7, 49.5] | 96 | 7 (4, 3) | 19,543 / 59,209 |
+| m6 | 3003 | 200 | 187 | 96 : 91 | 51.3 % [44.2, 58.4] | 107 | 13 (2, 11) | 20,400 / 59,795 |
+| m6 | 5001 | 200 | 190 | 95 : 95 | 50.0 % [43.0, 57.0] | 100 | 10 (1, 9) | 19,625 / 57,962 |
+| m6 | 5002 | 200 | 193 | 99 : 94 | 51.3 % [44.3, 58.3] | 101 | 7 (3, 4) | 19,402 / 59,530 |
+| m6 | 458758 | 200 | 188 | 106 : 82 | 56.4 % [49.2, 63.3] | 92 | 12 (2, 10) | 20,032 / 58,887 |
+| m6 | 777 | 200 | 191 | 100 : 91 | 52.4 % [45.3, 59.3] | 101 | 9 (2, 7) | 20,139 / 58,239 |
+| m6 | 999 | 200 | 195 | 88 : 107 | 45.1 % [38.3, 52.1] | 91 | 5 (0, 5) | 19,004 / 57,449 |
+
+* **Fresh seeds** (3002, 3003, 5001, 5002; chosen before the first of them was played, all four count): 372 : 391, **48.8 %** [45.2, 52.3], 37 of 800
+  undecided (4.6 %), 10 of them stalemates. That meets the target of 45 to 55 % and under 10 % undecided. Seed 3002 alone is outside it.
+* Search seeds (458758, 777, 999): 294 : 280, 51.2 % [47.1, 55.3], 26 of 600 undecided.
+* **The search.** The 124 layouts of `m6` that pass the structure tests: 16 games each on 458758; the 21 within 34 to 66 % 48 more on 777; the best 10
+  with few undecided 200 on each search seed. Gate as before (47 to 53 %, under 8 % undecided). Two passed, seed 1 and seed 20 of the same ore places;
+  the one nearer to even (51.2 % against 48.0 %) was taken and is the only one that saw a fresh seed.
+* **The balance hangs on small things.** Outlines that differ only in the noise seed give shares from 12 to 94 % in the 16-game round (same ore places, 16 seeds). So a
+  change of the computer player, of the units or of the map (props) can tip `m6` again; measure it after each.
+* The stalemates (10 of 800) were not looked into; those of WP15.1d were bankrupt computer players.
+
+`m7` was not changed: with the computer player of WP9.7a it is even (484 : 510 over 1,000 games, 48.7 %, 6 undecided; the table in `ai.md`).
+
+### The first search (WP15.1d)
+
+**These tables and the text up to "How to repeat" are from before WP9.7a.** The `m6` rows are of its old layout. The layouts were searched with the fixed
+attack patience, under which a march across these maps was often given up short of the target.
 
 | map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
 |---|---|---|---|---|---|---|---|---|
@@ -257,10 +283,7 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
-- `m6` is not fair between its start sites with the computer player of WP9.7a; its layout (and `m7`'s, searched under the old rule) has to be
-  searched again (see above).
-- On `m6` 7 of 800 games still stand still since WP9.7a (26 before; in 25 of those both computer players were bankrupt,
-  above; the 7 were not looked into). The computer builds no shipyard, so the water of `m7` is untested in play.
+- On `m6` 10 of 800 fresh games stand still (WP15.1e), not looked into. The computer builds no shipyard, so the water of `m7` is untested in play.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
 - For the props: `gen_map_props` knows the half turn and both mirrors ([`props.md`](props.md)), so `m4` can get
