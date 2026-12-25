@@ -15,7 +15,7 @@ fn heights(r: &Runner) -> [f64; 2] {
 /// Parts of a bridge among what the instancer was given last.
 fn parts_drawn(r: &Runner) -> usize {
     let others = scene_motions_with(&r.looks, &r.snap, &r.ghosts, Some(&r.props)).count();
-    r.instancer.len() - others
+    r.instancer.len() - others - r.dress.motions().len()
 }
 
 fn drop_handed(r: &Runner) -> Option<f32> {

@@ -68,7 +68,7 @@ fn assets() -> PathBuf {
 struct Trial {
     inst: Instancer,
     book: AnimBook,
-    shape: u8,
+    shape: u16,
     chain: ModelLods,
 }
 
@@ -163,7 +163,7 @@ fn tick_of(clock: f64) -> u64 {
     (clock / TICK).round() as u64
 }
 
-fn unit(shape: u8, n: u32, x: f32, step: f32) -> Motion {
+fn unit(shape: u16, n: u32, x: f32, step: f32) -> Motion {
     let cells = |m: f32| Vec2::new(metres_to_cells(m), metres_to_cells(20.0));
     Motion::from_fixed(
         shape,
@@ -236,7 +236,7 @@ fn picture(cam: Cam, at: f64) -> Rgba8 {
 /// The game's own camera at its start zoom (`camera.ron`) on a 1280 x 720 window, looking at the row of
 /// units. Returns the picture and the pixels a metre at the focus.
 const GAME_VIEW: (u32, u32) = (1280, 720);
-fn game_picture(at: f64) -> (Rgba8, f32, u8) {
+fn game_picture(at: f64) -> (Rgba8, f32, u16) {
     let mut t = trial();
     feed(&mut t);
     let mut cam = Camera::new(CameraConfig::default(), GAME_VIEW.0, GAME_VIEW.1);

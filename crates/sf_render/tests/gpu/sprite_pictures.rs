@@ -37,10 +37,10 @@ use crate::sprite_gpu::shipped_sheet;
 
 const W: u32 = 1920;
 const H: u32 = 1080;
-const HEAVY: u8 = 0;
-const LIGHT: u8 = 1;
-const RIFLE_M: u8 = 2;
-const RIFLE_V: u8 = 3;
+const HEAVY: u16 = 0;
+const LIGHT: u16 = 1;
+const RIFLE_M: u16 = 2;
+const RIFLE_V: u16 = 3;
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -126,7 +126,7 @@ impl Stage {
     }
 
     /// Units at metres from the middle: shape, player, place, facing.
-    fn units(&mut self, put: &[(u8, u8, [f32; 2], u8)]) {
+    fn units(&mut self, put: &[(u16, u8, [f32; 2], u8)]) {
         let motions: Vec<Motion> = put
             .iter()
             .enumerate()
@@ -468,7 +468,7 @@ fn fight(s: &Stage) -> (Vec<SpriteInstance>, Vec<FxLight>) {
 }
 
 /// The units of the fight: shape, player, place, facing. The light tank at 2 burns.
-const FIGHTERS: [(u8, u8, [f32; 2], u8); 9] = [
+const FIGHTERS: [(u16, u8, [f32; 2], u8); 9] = [
     (HEAVY, 0, [-15.0, 2.0], 12),
     (LIGHT, 1, [19.0, 4.0], 140),
     (LIGHT, 1, [13.0, -4.0], 100),

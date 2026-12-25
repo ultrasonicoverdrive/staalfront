@@ -10,7 +10,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 
 ## Route table
 
-### Reloaded files (13 look files + 4 config files)
+### Reloaded files (14 look files + 4 config files)
 
 | File | Action |
 |---|---|
@@ -27,6 +27,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 | `debug_look.ron` | Reloads the debug gizmo lines' limits and colours (WP1.18, `debug_gizmos.md`); read fresh every frame by `debug_gizmos::fill`, nothing pushed to the renderer on reload itself |
 | `effects.ron` | Parses the whole file and reloads **only the `dust` block** via `FxPlayer::set_dust`; `limits` and the particle pool are untouched |
 | `hud_material.ron` | Reloads the paint, frames and inks of the HUD via `hud_material::reload` (WP11.17m-2); the HUD reads them anew every frame |
+| `ground_dress.ron` | Places the rock outcrops anew via `DressBook::replace` (WP11.20d-2, `ground_dress.md`; `--dress off` wins) |
 | `radar_look.ron` | Reloads the map of the HUD via `radar_look::reload` (WP11.17m-3); the next frame paints the picture anew |
 | `units.ron` | Existing `reload_style` path |
 | `ui.ron` | Existing `hud.reload_config` path |

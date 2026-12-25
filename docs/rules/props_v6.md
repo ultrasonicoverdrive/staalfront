@@ -31,6 +31,10 @@ cargo run -p sf_model_gen -- --set v6 --only props [--check]
 * **Triangles.** Per kind and level in `props_v6.ron` (`budgets`), measured numbers pinned by `props_v6.rs` (`BOXES`):
   the oak is 1456 / 414 / 102, the pine 1309 / 318 / 138, the hedge 1164 / 423 / 50, the stone wall 746 / 390 / 24, the
   fence 162 / 114 / 48. The levels are the pack's (`models.ron`: `set_v6` has `lod_px: [60, 30]`).
+* **The two loose boulders** (`rock_small`, `rock_large`) are new models since WP11.20d-2, made and painted by the generator of
+  the outcrops (`outcrop_v6.ron`), so a loose stone is of the same rock as the outcrop beside it. They cost more: level 0 went
+  from 167 to 366 and from 270 to 454 triangles (budgets 250 to 400 and 400 to 480), the files from 104 to 311 kB and from 378 to
+  1240 kB. The small one is smaller on the ground than before: 2.08 x 1.70 m, it was 2.94 x 2.50 m.
 
 ## Paint (round 2)
 

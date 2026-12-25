@@ -135,7 +135,7 @@ fn the_mud_at_an_end_shares_the_fog_of_the_land() {
     book.first_shape = Some(100);
     // Both bridges of the map are cells 52..60 in x, with land on either side.
     let cheeks = |book: &BridgeBook| {
-        let shape = 100 + PARTS.iter().position(|p| p.0 == Part::Cheek).unwrap() as u8;
+        let shape = 100 + PARTS.iter().position(|p| p.0 == Part::Cheek).unwrap() as u16;
         book.motions().iter().filter(|m| m.shape == shape).count()
     };
     book.update_with(&|_| Visibility::Visible);

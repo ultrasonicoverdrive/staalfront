@@ -432,7 +432,7 @@ mod tests {
                 CELL_M * f32::from(side.0) / 2.0,
             )
         };
-        for (id, wide) in [("rock_small", 1.585), ("rock_large", 3.904)] {
+        for (id, wide) in [("rock_small", 1.372), ("rock_large", 3.865)] {
             let file = PropLooks::shipped().look_of(id).unwrap();
             let file = assets.join(file.standing.model.as_ref().unwrap());
             let axes = sf_render::glb::AxisConvention::ENGINE;

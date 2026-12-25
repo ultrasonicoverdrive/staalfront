@@ -1,4 +1,4 @@
-//! WP11.20d-1: the six files of the rock outcrop kit in `assets/set_v6` (`neutral_outcrop_*.glb`, built by
+//! WP11.20d-1 and 11.20d-2: the seven files of the rock outcrop kit in `assets/set_v6` (`neutral_outcrop_*.glb`, built by
 //! `src/v6/outcrop/` from `assets/design/outcrop_v6.ron`): every committed file is what a fresh run writes and is pinned by
 //! length and FNV-1a 64, the engine pack lists them, the checker finds nothing, and the painted stone sits in the rock tile
 //! that stays under it. The geometry rules are in `tests/fast/outcrop_kit.rs`.
@@ -15,8 +15,9 @@ use sf_render::glam::Vec3;
 use sf_render::scene::Lighting;
 
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only outcrop`.
-const PINS: [(&str, usize, u64); 6] = [
+const PINS: [(&str, usize, u64); 7] = [
     ("neutral_outcrop_cap", 1256860, 0x8e18_c342_f6b4_1cbe),
+    ("neutral_outcrop_cap_b", 1131572, 0xd831_9d9b_5c48_10ed),
     ("neutral_outcrop_corner", 339176, 0xd222_3556_2a0a_1800),
     ("neutral_outcrop_knoll", 1292696, 0xc622_f0cf_4568_431d),
     ("neutral_outcrop_ledge_a", 1028568, 0xf021_7321_ed66_50ea),

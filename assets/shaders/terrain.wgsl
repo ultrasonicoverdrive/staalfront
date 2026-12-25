@@ -271,6 +271,8 @@ fn ground_visibility(world: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
 // far from the middle of its lane (G, 0 to 4 m) and which way that grows (BA). The length of that way says how much of
 // the wheel bands is left: 0 where the road has no one direction (a crossing, a yard), LANE_WORN where they are worn away.
 @group(1) @binding(12) var road_map: texture_2d<f32>;
+// How much of the ground is rock by the line of the rock (WP11.20d-2, sf_render::rock_line), one texel a metre.
+@group(1) @binding(14) var rock_line: texture_2d<f32>;
 // The map of the water (sf_render::water_map::WaterMap): red is the distance to the line of the shore. Read only where there is moving water.
 @group(1) @binding(13) var water_map: texture_2d<f32>;
 
@@ -937,6 +939,26 @@ fn share_of(g: f32, kind4: vec4<f32>, fill4: vec4<f32>, b4: vec4<f32>, one_kind:
     return select(mixed, vec2<f32>(1.0, fill4.x), one_kind && inside > 0.0);
 }
 
+// How far the edge noise moves the line of the rock, metres for each unit of `edge_noise`.
+const ROCK_FRAY_M: f32 = 0.9;
+
+// How much of the pixel is rock: by its own line and not by its cells, a staircase with square corners. `inside` is the share of
+// the cells; where that is all or nothing the line is not looked up.
+fn rock_share(p: vec2<f32>, inside: f32) -> f32 {
+    if (inside <= 0.0 || inside >= 1.0) {
+        return inside;
+    }
+    // The noise of the edge (`edge_noise`) frays the line: the place it is read at is pushed about, coarse and fine.
+    let edge = ground_num(GROUND_ROCK, G_EDGE);
+    let push = vec2<f32>(
+        0.6 * value_noise(p * edge.x + vec2<f32>(83.0, 19.0)) + 0.4 * value_noise(p * edge.y + vec2<f32>(11.3, 67.1)),
+        0.6 * value_noise(p * edge.x + vec2<f32>(47.0, 91.0)) + 0.4 * value_noise(p * edge.y + vec2<f32>(73.9, 29.7)),
+    ) - 0.5;
+    let at = p + ROCK_FRAY_M * edge.z * push;
+    let line = textureSampleLevel(rock_line, splat_mask_sampler, at / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0).r;
+    return line * smoothstep(0.0, 0.12, inside);
+}
+
 // Lays the ground `g` over the grass family `under`: `share_full` is how much of the pixel is it and how full of stones it
 // lies (`share_of`). `weight` is the share of the family in the pixel, `fade` how far its detail has gone with the distance.
 fn lay_ground(
@@ -1367,7 +1389,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let over = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(0.0)));
     // The fields fade out under ore, road and rock: their ends are too near the colours that must read there.
     let keep = 1.0 - smoothstep(0.0, params.splat_field_end, over);
-    let rock = dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(2.0 * f32(GROUND_ROCK))));
+    let rock = rock_share(in.world_xz, dot(b4, select(vec4<f32>(0.0), vec4<f32>(1.0), of4 >= vec4<f32>(2.0 * f32(GROUND_ROCK)))));
     let one_kind = all(c00 == c10) && all(c00 == c01) && all(c00 == c11);
     let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
     // The share of each of the four cells. Inside a uniform stretch it is all of the first: one sample, no weights.
@@ -1512,7 +1534,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
         s = lay_ground(s, 0u, in.world_xz, share_of(0.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
         s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
-        s = lay_ground(s, GROUND_ROCK, in.world_xz, share_of(2.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
+        s = lay_ground(s, GROUND_ROCK, in.world_xz, vec2<f32>(rock, share_of(2.0, kind4, fill4, b4, one_kind).y), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
     if (WATERSIDE && !moving && liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
         s = wash_shore(s, in.world_xz, liquid_weight, px);

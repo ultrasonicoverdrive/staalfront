@@ -60,8 +60,8 @@
         (stem: "neutral_prop_stone_wall*", tris: (800, 400, 40)),
         (stem: "neutral_prop_house_small*", tris: (900, 300, 110)),
         (stem: "neutral_prop_house_large*", tris: (1450, 450, 120)),
-        (stem: "neutral_prop_rock_small*", tris: (250, 110, 20)),
-        (stem: "neutral_prop_rock_large*", tris: (400, 170, 60)),
+        (stem: "neutral_prop_rock_small*", tris: (400, 110, 30)),
+        (stem: "neutral_prop_rock_large*", tris: (480, 170, 60)),
         (stem: "neutral_prop_cliff*", tris: (500, 260, 80)),
         (stem: "neutral_prop_tank_trap*", tris: (150, 80, 30)),
     ],
@@ -578,17 +578,6 @@
             [-4500, -300, 31, 300, -2], [0, 0, 58, 310, 1], [2000, 200, 9, 300, -3], [-2200, 300, 24, 320, 2],
         ],
         // ---- rocks: boulders [x, y, z, rx, ry, rz, last level, mossy]
-        "rock_small.boulders": [[0, 350, 0, 800, 600, 700, 2, 1], [900, 200, 400, 450, 320, 400, 1, 0], [-700, 180, -500, 380, 260, 350, 0, 0]],
-        "rock_small.patch": [[1500, 1400, 4, 250]],
-        "rock_large.boulders": [
-            [0, 1200, 0, 2200, 1600, 1900, 2, 1],
-            [2300, 700, -900, 1200, 900, 1100, 2, 0],
-            [-2300, 800, 700, 1300, 950, 1150, 2, 0],
-            [900, 600, 2200, 1000, 750, 900, 2, 0],
-            [-1200, 500, -2100, 900, 650, 800, 0, 0],
-            [2900, 350, 1400, 700, 500, 650, 0, 0],
-        ],
-        "rock_large.patch": [[3800, 3400, 6, 350]],
         // The cliff edge: boulders as above, strata blocks [x, y, z, half sizes, last level], the heap at its foot.
         "cliff.boulders": [[-2200, 900, -200, 1500, 1000, 1100, 2, 1], [200, 1200, -300, 1800, 1300, 1200, 2, 1], [2500, 900, -100, 1400, 1000, 1000, 2, 1]],
         "cliff.strata": [

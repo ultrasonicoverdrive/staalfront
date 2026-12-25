@@ -13,9 +13,9 @@
     ],
     clump_detail: ((3, 6), (2, 5), (2, 4)),   // not used by this kit
     dims: {
-        "cap.max_height": 1600, "ledge_a.max_height": 1150, "ledge_b.max_height": 1850, "corner.max_height": 1200, "knoll.max_height": 2500,
+        "cap.max_height": 1600, "cap_b.max_height": 1600, "ledge_a.max_height": 1150, "ledge_b.max_height": 1850, "corner.max_height": 1200, "knoll.max_height": 2500,
         "scree.max_height": 300,
-        "cap.seed": 63, "ledge_a.seed": 11, "ledge_b.seed": 27, "corner.seed": 35, "knoll.seed": 48, "scree.seed": 59,
+        "cap.seed": 63, "cap_b.seed": 82, "rock_small.seed": 41, "rock_small.scale": 400, "rock_large.scale": 1000, "rock_large.seed": 57, "ledge_a.seed": 11, "ledge_b.seed": 27, "corner.seed": 35, "knoll.seed": 48, "scree.seed": 59,
         // The side of a tier.
         "side.tone": 60,         // spread of the tone from face to face
         "tier.out": 130,         // a stretch of the side stands in or out of the line by up to this
@@ -41,6 +41,12 @@
             [1250, -1350, 2450, 1650, 1080, 1440, -5, -6, 15, 0, 2],
             [-2100, 1250, 1500, 1450, 1080, 1340, 8, 10, 8, 0, 1],
         ],
+        // The other cap: long, and broken into three plates that step the other way.
+        "cap_b.tiers": [
+            [0, 100, 4700, 2950, -40, 1150, -7, 5, 22, 520, 2],
+            [-1950, -650, 2350, 2050, 1010, 1420, 6, -9, 13, 0, 2],
+            [2350, 850, 1650, 1500, 1010, 1300, -9, 7, 9, 0, 1],
+        ],
         "ledge_a.tiers": [
             [0, -150, 3650, 1400, -40, 930, -9, -16, 20, 520, 2],
         ],
@@ -63,6 +69,34 @@
             [3597, 3079, 497, 450, -30, 576, 5, -30, 121, 2],
             [4482, -1472, 387, 261, -30, 468, 6, 244, -68, 1],
             [-4242, -2463, 327, 210, -30, 340, 6, -84, -156, 0],
+        ],
+        "cap_b.blocks": [
+            [2100, -3150, 760, 520, -30, 700, 6, -38, 30, 2],
+            [-4350, 1900, 540, 470, -30, 610, 5, 52, -36, 2],
+            [700, 3350, 620, 400, -30, 520, 6, 24, 96, 2],
+            [4700, 1500, 380, 300, -30, 430, 5, 150, 60, 1],
+            [-1700, 3280, 330, 230, -30, 300, 6, -60, 140, 0],
+        ],
+        // The loose boulders of the maps (props `rock_small` and `rock_large`): the large one is as wide as the
+        // boulder it came for, the small one stands on 2.08 x 1.70 m where the older one took 2.94 x 2.50 m. Before `scale` (per mille).
+        "rock_small.tiers": [
+            [-150, -50, 1850, 1500, -40, 1500, -40, 45, 13, 280, 2],
+            [-420, -260, 1250, 980, 1250, 2300, 50, -30, 11, 90, 2],
+        ],
+        "rock_small.blocks": [
+            [2100, 950, 950, 780, -30, 1050, 6, 60, -50, 1],
+            [900, -1900, 620, 500, -30, 560, 5, 40, 90, 0],
+        ],
+        "rock_large.tiers": [
+            [0, 0, 2150, 1750, -40, 1600, -25, 18, 15, 260, 2],
+            [-300, -200, 1450, 1200, 1350, 2680, 35, -28, 12, 110, 2],
+        ],
+        "rock_large.blocks": [
+            [2350, -900, 1100, 900, -30, 1300, 6, -60, 40, 2],
+            [-2300, 750, 1100, 950, -30, 1420, 6, 50, -40, 2],
+            [900, 2100, 900, 680, -30, 950, 6, 20, 70, 1],
+            [-1200, -2050, 780, 580, -30, 800, 5, 70, 30, 0],
+            [2850, 1350, 600, 480, -30, 560, 5, -40, 80, 0],
         ],
         "ledge_a.blocks": [
             [-1054, 1343, 741, 554, -30, 767, 5, -1, 104, 2],

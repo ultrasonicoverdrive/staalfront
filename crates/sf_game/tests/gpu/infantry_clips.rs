@@ -106,7 +106,7 @@ struct Scene {
     book: AnimBook,
     kind: Kind,
     /// The rifleman of the faction the strip shows.
-    shape: u8,
+    shape: u16,
     /// Metres he walks in a tick.
     step: f32,
 }
@@ -570,7 +570,7 @@ fn field(name: &str, columns: &[(Faction, &str); 8]) {
     let defs = UnitDefs::embedded();
     let map = meadow();
     let ground = by_day(&mut s, &map);
-    let shapes: Vec<(u8, u8, f32)> = columns
+    let shapes: Vec<(u8, u16, f32)> = columns
         .iter()
         .map(|&(f, r)| {
             let owner = u8::from(f == Faction::Veyran);

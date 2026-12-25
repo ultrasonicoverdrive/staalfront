@@ -104,13 +104,17 @@ enum Source {
     Model(usize),
 }
 
+/// The most shapes the roles may take together with the primitives: a save writes the shape of a ghost as a byte. The pieces of
+/// the outcrops and the parts of the bridges come after them, up to [`sf_render::MAX_SHAPES`].
+pub const MAX_ROLE_SHAPES: usize = 255;
+
 /// One role: what the game calls it and how it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleLook {
     /// The role's id in the definitions (`light_tank`).
     pub id: String,
     /// Index into the style's shapes.
-    pub shape: u8,
+    pub shape: u16,
     /// True if the role is drawn with a glTF model.
     pub model: bool,
 }
@@ -140,7 +144,7 @@ pub struct Roster {
     /// The glTF models of the roles, after the variants.
     pack: Option<LoadedPack>,
     /// The model file each shape of `pack` is drawn from (WP11.13c), relative to `assets/`.
-    model_files: BTreeMap<u8, String>,
+    model_files: BTreeMap<u16, String>,
     /// The looks of a structure under construction, stage by stage (WP6.3), for the roles that can
     /// be built: one per stage of `stages`, in order, for the generic look and each faction look.
     stage_looks: BTreeMap<LookKey, Vec<RoleLook>>,
@@ -418,7 +422,7 @@ impl Roster {
     /// one (or whose name the set does not have, which is a warning) gets the
     /// plain base shape of its `strategic_icon`.
     ///
-    /// Fails only if the roles need more than 255 shapes in all.
+    /// Fails only if the roles need more than [`MAX_ROLE_SHAPES`] shapes in all.
     pub fn build(
         defs: &UnitDefs,
         base: &Style,
@@ -723,7 +727,7 @@ impl Roster {
                 && !variant_at.contains_key(source)
             {
                 variant_at.insert(source.clone(), variants.len());
-                let mesh = base.shape(*chain).mesh;
+                let mesh = base.shape(u16::from(*chain)).mesh;
                 variants.push((
                     *chain,
                     Shape {
@@ -736,18 +740,19 @@ impl Roster {
         }
         let base_count = base.shape_count();
         let model_base = base_count + variants.len();
-        if model_base + entries.len() > 255 {
+        if model_base + entries.len() > MAX_ROLE_SHAPES {
             return Err(format!(
-                "the roles need {} shapes, the instancer takes 255",
-                model_base + entries.len()
+                "the roles need {} shapes, a save takes {}",
+                model_base + entries.len(),
+                MAX_ROLE_SHAPES
             ));
         }
-        let model_files: BTreeMap<u8, String> = entries
+        let model_files: BTreeMap<u16, String> = entries
             .iter()
             .enumerate()
             .filter_map(|(i, (model, _))| {
                 let ((path, _), _) = model_index.iter().find(|(_, f)| **f == Some(*model))?;
-                Some(((model_base + i) as u8, path.clone()))
+                Some(((model_base + i) as u16, path.clone()))
             })
             .collect();
         let mut looks = BTreeMap::new();
@@ -767,7 +772,7 @@ impl Roster {
             };
             let look = RoleLook {
                 id: name,
-                shape: shape as u8,
+                shape: shape as u16,
                 model,
             };
             match faction {
@@ -794,7 +799,7 @@ impl Roster {
                 (*kind, *piece),
                 RoleLook {
                     id: id.clone(),
-                    shape: shape as u8,
+                    shape: shape as u16,
                     model,
                 },
             );
@@ -815,7 +820,7 @@ impl Roster {
                 .or_default()
                 .push(RoleLook {
                     id: def.id.clone(),
-                    shape: shape as u8,
+                    shape: shape as u16,
                     model,
                 });
         }
@@ -833,7 +838,7 @@ impl Roster {
                 (*kind, *faction, *stage),
                 RoleLook {
                     id: def.id.clone(),
-                    shape: (model_base + i) as u8,
+                    shape: (model_base + i) as u16,
                     model: true,
                 },
             );
@@ -886,19 +891,19 @@ impl Roster {
     }
 
     /// The model file the shape is drawn from, relative to `assets/`; `None` for a shape that is no glTF model.
-    pub fn model_file_of(&self, shape: u8) -> Option<&str> {
+    pub fn model_file_of(&self, shape: u16) -> Option<&str> {
         self.model_files.get(&shape).map(String::as_str)
     }
 
     /// Every shape drawn from a model file with that file, in shape order.
-    pub fn model_files(&self) -> impl Iterator<Item = (u8, &str)> {
+    pub fn model_files(&self) -> impl Iterator<Item = (u16, &str)> {
         self.model_files.iter().map(|(s, f)| (*s, f.as_str()))
     }
 
     /// The shape a piece of the prop kind `kind` (its number in `prop_defs.ron`) is drawn as (WP11.14i), if the
     /// kind has that piece: every kind has [`PropPiece::Standing`], a destructible one [`PropPiece::Fallen`], and a
     /// damaged piece exists only where the model file with the stage's suffix does.
-    pub fn prop_shape(&self, kind: u16, piece: PropPiece) -> Option<u8> {
+    pub fn prop_shape(&self, kind: u16, piece: PropPiece) -> Option<u16> {
         self.prop_looks.get(&(kind, piece)).map(|l| l.shape)
     }
 
@@ -942,7 +947,7 @@ impl Roster {
         kind: Kind,
         faction: Option<Faction>,
         stage: DamageStage,
-    ) -> Option<u8> {
+    ) -> Option<u16> {
         let own = faction.filter(|f| self.faction_looks.contains_key(&(kind.0, *f)));
         self.damage_looks
             .get(&(kind.0, own, stage))
@@ -966,7 +971,7 @@ impl Roster {
         kind: Kind,
         faction: Option<Faction>,
         permille: u16,
-    ) -> Option<u8> {
+    ) -> Option<u16> {
         let stage = self.stages.stage_at(permille);
         let looks = faction
             .and_then(|f| self.stage_looks.get(&(kind.0, Some(f))))
@@ -1004,13 +1009,13 @@ impl Roster {
 
     /// The shape an entity of this kind is drawn as, whoever owns it; `None`
     /// for a number that is no role.
-    pub fn shape_of(&self, kind: Kind) -> Option<u8> {
+    pub fn shape_of(&self, kind: Kind) -> Option<u16> {
         self.look(kind).map(|l| l.shape)
     }
 
     /// The shape of a unit of this kind owned by `faction`
     /// ([`Roster::look_for`]).
-    pub fn shape_for(&self, kind: Kind, faction: Option<Faction>) -> Option<u8> {
+    pub fn shape_for(&self, kind: Kind, faction: Option<Faction>) -> Option<u16> {
         self.look_for(kind, faction).map(|l| l.shape)
     }
 
@@ -1025,7 +1030,7 @@ impl Roster {
     /// The shape a wreck or a pile of rubble is drawn as (WP5.5): the model of its class (a vehicle's
     /// by its size, rubble's by its footprint), or a dark primitive of its size if the model is not
     /// there. `None` for rubble of a footprint no structure of the definitions has.
-    pub fn wreck_shape(&self, w: &WreckView) -> Option<u8> {
+    pub fn wreck_shape(&self, w: &WreckView) -> Option<u16> {
         self.wreck_looks.get(&wreck_kind_of(w).0).map(|l| l.shape)
     }
 
@@ -1081,7 +1086,7 @@ fn placeholder(
         .iter()
         .position(|s| s.mesh == mesh)
         .unwrap_or(0);
-    let own = base.shape(chain as u8).size;
+    let own = base.shape(chain as u16).size;
     let size = match footprint {
         // A structure: 4 m per cell on each side.
         Some((w, h)) => [
@@ -1686,14 +1691,14 @@ mod tests {
         assert_eq!(numbers(&a), numbers(&b));
     }
 
-    fn shape_in(roster: &Roster, defs: &UnitDefs, id: &str, f: Option<Faction>) -> u8 {
+    fn shape_in(roster: &Roster, defs: &UnitDefs, id: &str, f: Option<Faction>) -> u16 {
         roster
             .shape_for(Kind(defs.kind_of(id).unwrap()), f)
             .unwrap_or_else(|| panic!("{id}"))
     }
 
     /// The meshes a shape is drawn with (what makes two models different).
-    fn meshes_of(roster: &Roster, shape: u8) -> Vec<usize> {
+    fn meshes_of(roster: &Roster, shape: u16) -> Vec<usize> {
         let set = roster.model_set(&roster.style(&base())).unwrap();
         set.model(shape).meshes().map(|m| m.index()).collect()
     }

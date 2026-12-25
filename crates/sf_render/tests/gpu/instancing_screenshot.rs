@@ -190,7 +190,7 @@ fn check_golden(name: &str, actual: &Rgba8) {
 }
 
 /// One unit of `shape` (style index) and `player` at the focus point.
-fn single(shape: u8, player: u8, facing: u8) -> Motion {
+fn single(shape: u16, player: u8, facing: u8) -> Motion {
     let at = fx2(32.0, 32.0);
     Motion::from_fixed(
         shape,
@@ -215,7 +215,7 @@ fn every_shape_and_player_color_renders_distinctly() {
 
     let mut areas = [[0usize; 4]; 3];
     let mut masks = Vec::new();
-    for shape in 0..3u8 {
+    for shape in 0..3u16 {
         for player in 0..4u8 {
             inst.update_tick([single(shape, player, 0)]);
             let (img, stats) = shot(&mut r, &mut inst, &map, &cam, 0.0);
@@ -343,7 +343,7 @@ fn crowd(n: usize, side: f32) -> Vec<Motion> {
                 (i / per_row) as f32 * step + jitter(3),
             );
             Motion::from_fixed(
-                (i % 3) as u8,
+                (i % 3) as u16,
                 ((i / 3) % 4) as u8,
                 fx2(x, z),
                 fx2(x + 0.1, z + 0.1),

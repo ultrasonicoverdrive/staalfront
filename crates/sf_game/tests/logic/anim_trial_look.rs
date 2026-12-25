@@ -170,11 +170,11 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
 }
 
 /// The kind and the shape of the rifleman of a faction in the shipped look.
-fn rifleman(defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
+fn rifleman(defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u16 {
     shape_of("rifleman", defs, roster, faction)
 }
 
-fn shape_of(role: &str, defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
+fn shape_of(role: &str, defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u16 {
     let kind = Kind(defs.kind_of(role).expect("the role exists"));
     roster.shape_for(kind, faction).expect("a shape")
 }
@@ -189,7 +189,7 @@ fn every_skinned_file_of_the_roster_gets_its_own_stride() {
     let (roster, instancer) = scene(&defs);
     let book = new_book(Some(&roster), 0.05);
     let mut skinned = Vec::new();
-    for shape in 0..=u8::MAX {
+    for shape in 0..=255u16 {
         if instancer.skin_clips_of_shape(shape).is_none() {
             // A rigid model does not walk; it has no entry.
             assert_eq!(book.stride_of(shape), look.stride_speed, "shape {shape}");
@@ -242,7 +242,7 @@ fn step(defs: &UnitDefs) -> f32 {
 }
 
 /// A rifleman at `x` metres that moved `by` metres in the last tick.
-fn man(shape: u8, x: f32, by: f32) -> sf_render::Motion {
+fn man(shape: u16, x: f32, by: f32) -> sf_render::Motion {
     use sf_math::render_bridge::metres_to_cells;
     let at = |m: f32| sf_math::Vec2::new(metres_to_cells(m), metres_to_cells(40.0));
     let face = sf_math::Facing::new(0);

@@ -36,7 +36,7 @@ pub const BRIDGE_GENERATION: u32 = u32::MAX - 3;
 pub struct BridgeBook {
     placed: Vec<Placed>,
     /// The shape of the first part of the kit; the others follow in the order of [`PARTS`].
-    first_shape: Option<u8>,
+    first_shape: Option<u16>,
     motions: Vec<Motion>,
     /// The fog version the motions were made with; `None` before the first time.
     fog: Option<Option<u64>>,
@@ -112,9 +112,9 @@ impl BridgeBook {
         }
         let kit = load_kit(assets)?;
         let first = instancer.style().shape_count();
-        let first_shape = u8::try_from(first)
+        let first_shape = u16::try_from(first)
             .ok()
-            .filter(|f| usize::from(*f) + PARTS.len() <= 255)
+            .filter(|_| first + PARTS.len() <= sf_render::MAX_SHAPES)
             .ok_or_else(|| format!("no room for the bridge after {first} shapes"))?;
         let style = kit
             .style_after(instancer.style())
@@ -137,6 +137,13 @@ impl BridgeBook {
         &self.placed
     }
 
+    /// As if the fog had changed: the next [`BridgeBook::update`] makes the motions anew.
+    #[cfg(test)]
+    pub fn forget(&mut self) {
+        self.motions.clear();
+        self.fog = None;
+    }
+
     /// Brings the motions up to what the local player knows in `snap`; it costs one comparison while that does not change.
     pub fn update(&mut self, snap: &SimSnapshot) {
         let fog = snap.fog_version();
@@ -154,7 +161,11 @@ impl BridgeBook {
             return;
         };
         let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
-        for (slot, p) in (BRIDGE_SLOT_BASE..).zip(&self.placed) {
+        // At most as many as the slots before the next range (`looks::DRESS_SLOT_BASE`), so no two ranges meet.
+        for (slot, p) in (BRIDGE_SLOT_BASE..)
+            .zip(&self.placed)
+            .take(sf_sim::props::MAX_PROPS)
+        {
             let (x, y) = p.seen_with();
             let dim = match seen(Cell::new(x, y)) {
                 Visibility::Visible => 1.0,
@@ -175,9 +186,9 @@ impl BridgeBook {
     }
 }
 
-fn motion(p: &Placed, first_shape: u8) -> Motion {
+fn motion(p: &Placed, first_shape: u16) -> Motion {
     let kind = PARTS.iter().position(|(part, _)| *part == p.part);
-    let shape = first_shape + kind.expect("PARTS has every part") as u8;
+    let shape = first_shape + kind.expect("PARTS has every part") as u16;
     let half = |v: u32| Fx::from_int(v as i32) * Fx::HALF;
     let at = Vec2::new(half(p.at.0), half(p.at.1));
     let way = Facing::new(p.facing);

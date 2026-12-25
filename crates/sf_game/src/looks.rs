@@ -42,6 +42,10 @@ pub const PROP_SLOT_BASE: u32 = sf_sim::MAX_ENTITIES;
 /// props the sim hands over, and when.
 pub const BRIDGE_SLOT_BASE: u32 = PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32;
 
+/// The slot of the id of the first piece of a rock outcrop (WP11.20d-2): past every slot a prop can have and past as many
+/// again for the parts of bridges (WP11.19c), so no slot of a prop, a bridge part and a piece is the same.
+pub const DRESS_SLOT_BASE: u32 = PROP_SLOT_BASE + 2 * sf_sim::props::MAX_PROPS as u32;
+
 /// The generation the picture gives the id of a prop; the slot keeps it apart from every entity.
 pub const PROP_GENERATION: u32 = u32::MAX - 2;
 
@@ -95,14 +99,14 @@ pub enum Looks {
 
 impl Looks {
     /// The shape (an index into the instancer's style) of an entity.
-    pub fn shape_of(&self, v: &EntityView) -> u8 {
+    pub fn shape_of(&self, v: &EntityView) -> u16 {
         self.shape_at(v, None)
     }
 
     /// The shape of an entity that is `building` thousandths built (WP6.3), `None` when it is
     /// complete or no structure. Which stage that is, and what it looks like, is data
     /// (`build_stages.ron`); a role without stage looks keeps its finished one.
-    pub fn shape_at(&self, v: &EntityView, building: Option<u16>) -> u8 {
+    pub fn shape_at(&self, v: &EntityView, building: Option<u16>) -> u16 {
         if let (Looks::Roster { roster, .. }, Some(permille), true) = (self, building, v.has_stats)
             && let Some(shape) =
                 roster.shape_under_construction(v.kind, faction_of_owner(v.owner.0), permille)
@@ -141,7 +145,7 @@ impl Looks {
     /// heavily damaged is drawn with that stage's model where its role has one; without one (or
     /// intact, or still under construction, which has its own stage models) it keeps the shape
     /// `shape_at` gives. A missing damaged model is never an error.
-    pub fn shape_in_state(&self, v: &EntityView, building: Option<u16>, stage: DamageStage) -> u8 {
+    pub fn shape_in_state(&self, v: &EntityView, building: Option<u16>, stage: DamageStage) -> u16 {
         if let (Looks::Roster { roster, .. }, None, true) = (self, building, v.has_stats)
             && stage != DamageStage::Intact
             && let Some(shape) = roster.shape_damaged(v.kind, faction_of_owner(v.owner.0), stage)
@@ -212,9 +216,23 @@ impl Looks {
     }
 }
 
+// The ranges of slots of props, bridge parts and rock pieces follow each other and each holds `MAX_PROPS` (WP11.20d-2).
+const _: () = {
+    assert!(PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 <= BRIDGE_SLOT_BASE);
+    assert!(BRIDGE_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 <= DRESS_SLOT_BASE);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slot_ranges_are_stated_literally_and_do_not_meet() {
+        let n = sf_sim::props::MAX_PROPS as u32;
+        assert_eq!(BRIDGE_SLOT_BASE, PROP_SLOT_BASE + n);
+        assert_eq!(DRESS_SLOT_BASE, PROP_SLOT_BASE + 2 * n);
+        assert_eq!(n, 20_000);
+    }
     use sf_math::{Facing, Vec2};
     use sf_sim::{EntityId, Kind, PlayerId};
 

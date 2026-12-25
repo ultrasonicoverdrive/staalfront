@@ -85,7 +85,7 @@ const MAX_LOD_STATE: usize = 1 << 22;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     /// Index into the style's shapes (wraps around).
-    pub shape: u8,
+    pub shape: u16,
     /// Index into the style's palette (wraps around): the owner.
     pub player: u8,
     /// The handle [`Instancer::pick`] returns for this unit. Left at
@@ -150,7 +150,7 @@ impl Motion {
     /// metres (`sf_math::CELL_METRES` per cell, decision B12). The sim's `y`
     /// is the render `z`.
     pub fn from_fixed(
-        shape: u8,
+        shape: u16,
         player: u8,
         prev_pos: Vec2,
         pos: Vec2,
@@ -612,7 +612,7 @@ struct Drawn {
     pos: [f32; 3],
     /// Interpolated facing in 1/256 turns.
     steps: f32,
-    shape: u8,
+    shape: u16,
     /// Drawn at the structure scale ([`Motion::with_structure`]).
     structure: bool,
     /// Left out of the picking ([`Motion::with_inert`]).
@@ -972,7 +972,7 @@ impl Instancer {
 
     /// Whether any mesh of the model of `shape` (at any level) carries running gear (WP11.11o): the game
     /// keeps phases for these shapes only.
-    pub fn shape_has_gear(&self, shape: u8) -> bool {
+    pub fn shape_has_gear(&self, shape: u16) -> bool {
         self.models
             .model(shape)
             .meshes()
@@ -982,7 +982,7 @@ impl Instancer {
     /// How wide (across its facing) the model of `shape` is, metres, as the picture scales it:
     /// the bounds of the model, or the shape's own size for a placeholder. The track gauge of the
     /// running gear is a share of it.
-    pub fn model_width(&self, shape: u8) -> f32 {
+    pub fn model_width(&self, shape: u16) -> f32 {
         self.geom(shape).size[2]
     }
 
@@ -1180,7 +1180,7 @@ impl Instancer {
     /// The model's box as drawn in the last frame: [`Instancer::geom`]'s size and
     /// footprint offset times the frame's model scale (1 before any frame). The model
     /// is scaled about the unit's origin, so the offset grows with it.
-    fn drawn_box(&self, shape: u8, structure: bool, own_size: f32) -> ([f32; 3], [f32; 2]) {
+    fn drawn_box(&self, shape: u16, structure: bool, own_size: f32) -> ([f32; 3], [f32; 2]) {
         let geom = self.geom(shape);
         let k = self.frame.map_or(1.0, |f| {
             if structure {
@@ -1199,7 +1199,7 @@ impl Instancer {
     /// model's real box (finest level) in its rest pose if it has one, else the style's shape size. A skinned model
     /// is a man in his stance here, not the box of all his clips (WP11.13c). The culling does not go by it: its
     /// margins come from [`ModelBounds::reach`](crate::model::ModelBounds::reach) (`style_extent`).
-    fn geom(&self, shape: u8) -> ShapeGeom {
+    fn geom(&self, shape: u16) -> ShapeGeom {
         let s = self.style.shape(shape);
         match self.models.model(shape).bounds() {
             Some(b) => ShapeGeom {
@@ -1808,7 +1808,7 @@ impl Instancer {
 
     /// The clips of the skinned model drawn for `shape` (the first skinned mesh of its finest level),
     /// or `None` for a rigid model: what the game asks to know which states the model has.
-    pub fn skin_clips_of_shape(&self, shape: u8) -> Option<&SkinClips> {
+    pub fn skin_clips_of_shape(&self, shape: u16) -> Option<&SkinClips> {
         let chain = self.models.model(shape);
         chain
             .meshes()
@@ -2302,7 +2302,7 @@ mod tests {
                 let (dx, dz) = (((i * 7) % 5) as f32 * 0.1, ((i * 3) % 5) as f32 * 0.1);
                 let to_fx = |v: f32| sf_math::render_bridge::metres_to_cells(v);
                 Motion::from_fixed(
-                    (i % 3) as u8,
+                    (i % 3) as u16,
                     ((i / 3) % 4) as u8,
                     Vec2::new(to_fx(cx), to_fx(cz)),
                     Vec2::new(to_fx(cx + dx), to_fx(cz + dz)),
@@ -2647,7 +2647,7 @@ mod tests {
         let mut motions = Vec::new();
         for i in 0..5 {
             let mut m = motion(v2(8 + 4 * i, 8), v2(8 + 4 * i, 8), 0, 0);
-            m.shape = (i % 2) as u8;
+            m.shape = (i % 2) as u16;
             motions.push(m);
         }
         inst.update_tick(motions);
