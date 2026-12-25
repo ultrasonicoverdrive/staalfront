@@ -12,3 +12,5 @@
 * `skirmish_1920x1080_s1.jpg`, `skirmish_3440x1440_s1.jpg`: two larger windows.
 
 800x480 at UI scale 2.0 is not drawn or measured.
+
+The map pictures here show the outlines from before WP15.1c.
