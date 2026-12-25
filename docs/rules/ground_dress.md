@@ -53,9 +53,10 @@ the same list on every machine (`the_rules_hold_on_the_maps_and_the_lists_are_pi
 1. **Corners.** A `corner` at every outer corner of the rock.
 2. **Ledges.** Along every border `ledge_a` and `ledge_b` by turns, 4 to 5.5 m apart (`ledges.step`).
 3. **Caps.** `cap` and `cap_b` on a loose mesh over the middle, turned any way, sunk by up to `caps.sunk`.
-4. **What is still bare:** the piece that covers most of it, down to half its size (`sizes`).
-5. **Knolls** where the rock is at least 6 m wide to every side, 11 m from the next.
-6. **Scree** along the foot with gaps (`scree.gaps`), and on rock where no other piece fits: thin strips, the north border.
+4. **Groups in the middle of a big rock** ("The middle of a big rock" below).
+5. **What is still bare:** the piece that covers most of it, down to half its size (`sizes`).
+6. **Knolls** where the rock is at least 6 m wide to every side, 11 m from the next.
+7. **Scree** along the foot with gaps (`scree.gaps`), and on rock where no other piece fits: thin strips, the north border.
 
 A piece stands with its outer side to the border, or one sixteenth off it, as big and as near to the border as it fits. The same
 piece never stands within 8 m at about the same turn (`same`).
@@ -68,8 +69,25 @@ road and ore) and on the seven maps, worked out anew by the tests from the camer
   border. Beside the rock it is at most 0.16 m high, because it is sunk by 0.11 m: feet and tracks go through no more than that.
 * What it hides: below.
 * A least share of the rock is covered by pieces other than scree (`outlines` in the test names it per outline). Measured with
-  and without scree: other pieces cover 36 % (one cell) to 93 % (a whole map) of the rock, 63 to 97 % with scree
+  and without scree: other pieces cover 36 % (one cell) to 93 % (a whole map of 6 by 6 cells) of the rock, 63 to 97 % with scree
   (the least: one cell 36 %, diagonal 38 %); `the_rules_hold_on_every_outline` pins a least share per outline.
+  The big outline (20 by 16 cells) has 50 % as its least, measured 59 %: its middle is open on purpose.
+
+### The middle of a big rock
+
+A rock of up to 6 by 6 cells is dressed all over. On a bigger one (6 by 7 cells, a strip five wide: five cells near by lie two
+or more from the border) that would be a closed floor of plates, so its middle is open: the ground tile of the rock, with groups
+of pieces on it (`groups` in `ground_dress.ron`).
+
+* **Where.** From a distance to the border that wanders between 1.5 and 9.5 m, so the dressed rim is broad here and absent
+  there. Where the open ground comes near the border three quarters of the ledges are left out (`rim`).
+* **A group** has a steep side any way round: one to four caps, up to three ledges along the steep side, at times a knoll, and
+  stones before it. Three in ten are a ledge or two alone. Each has its own turn, size (0.65 to 1.4 times the models) and depth
+  (up to 1 m, 1.2 m for the smaller caps beside it): of the deepest only an edge shows.
+* A piece bigger than its model stands only 12 m or more from every border: nearer it would hide more at zoom 0 than below.
+* The other pieces are not counted as missing there: steps 3, 5 and 6 leave the open ground alone.
+* What lies 12 m or more from every border is a quarter to six tenths under pieces (`the_middle_of_a_big_rock_is_open_ground_with_groups`;
+  measured m4 43 %, m6 51 %, counted by outline, the sunk ones too).
 
 ## What a rock hides
 
@@ -98,8 +116,8 @@ the cells rounded off and wandering, at most `most_m` from their border either w
   no stone shows in or over the shroud.
 * **No contact.** The pieces are no units: a click, a frame, an order and the placing of a building do not find them
   (`the_outcrops_change_no_checksum_and_are_never_picked`; the same test runs the match with and without them to the same checksum).
-* **Time.** The list is made on a thread of its own from the moment the map is known: measured in release, median of 15: m2 703 pieces 23 ms, m6 3443 pieces 135 ms (worst 160 ms), the 256-square test field 13564 pieces
-  985 ms (worst 3.3 s; a gap). `time_of_the_placing` (ignored, measures).
+* **Time.** The list is made on a thread of its own from the moment the map is known: measured in release, median of 15: m2 703 pieces 25 ms, m6 3305 pieces 196 ms
+  (worst 212 ms), the 256-square test field 13564 pieces 931 ms (worst 992 ms; 3.3 s was seen on a busy machine; a gap). `time_of_the_placing` (ignored, measures).
 
 ## Colour and light
 
@@ -112,11 +130,17 @@ the cells rounded off and wandering, at most `most_m` from their border either w
 
 ## Cost
 
+The pieces cast their sun shadow from their coarsest level (`ModelSet::with_shadow_level`): no difference shows at zoom 0.30, and
+the shadow pass costs 0.11 ms where it cost 0.51. In a match, at the view of m6 with the most pieces (zoom 0.30, GTX 1650, 1920 x 1080,
+three rounds on and off by turns): the 99th percentile
+of the frame rises by 0.10, 0.13 and 0.27 ms. An earlier three gave 0.11, 0.13 and one outlier of 1.70 whose shadow pass was no dearer (0.10 ms).
+
 Measured on a GTX 1650 at 1920 x 1080 (test `gpu_time_of_two_rocks`): about 0.11 ms per 100,000 covered pixels at zoom
 0.30 (0.09 ms of that in the scene pass, no dearer than the ground it covers), and about 0.2 ms per 100 pieces at zoom
 0.60. This is the budget the placement package has to keep to.
 
 ## Known gaps
 
-* The top of a very big rock (m4, m6) is one even field of slabs.
+* Every cap has about the same share of moss: it is painted into the model, and an instance can only be made darker.
+* In a broad open middle the ground tile of the rock can be seen to repeat.
 * A straight side of ten cells and more still reads as straight from zoom 0.60 out.

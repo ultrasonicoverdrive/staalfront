@@ -21,6 +21,11 @@
     ledges: (step: (4000, 5500), deepest: 5200, least: 250),
     // The high spots: how far apart, and how far from the border.
     knolls: (apart: 11000, wide: 6000),
+    // The middle of a big rock (6 by 7 cells, a strip five wide) is open ground with groups of pieces on it. `from`: where it
+    // begins, a distance from the border that wanders between the two. Then the mesh the groups stand on, how far they wander off
+    // it, the share of them left out, the share that is a ledge or two alone, the share of ledges left out of the border where
+    // the open ground comes near it, how big the groups are, and how deep the deepest are sunk.
+    groups: (from: (1500, 9500), step: 13000, wander: 4500, gaps: 120, small: 300, rim: 750, sizes: (650, 1400), sunk: 1000),
     // The foot: the distance between two heaps, the share of them that is left out, how far a stone may lie over the border,
     // how far off the border a heap has its middle (out is more), and how deep it is sunk: feet and tracks go over it.
     scree: (step: (2600, 6000), gaps: 330, over: 1500, middle: (-1900, 500), sunk: 110),

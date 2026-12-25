@@ -285,6 +285,15 @@ fn a_plant_casts_its_shadow_from_the_level_of_the_look_or_a_coarser_one() {
         .map(|i| sf_render::MeshId(i as u16))
         .collect();
     assert_eq!(rock.shadow_casters(2), own);
+    // Unless it is told its level (WP11.20d-2); the set beside it keeps its own.
+    let coarse = rock.with_shadow_level(2).unwrap();
+    let last = coarse.models()[0].level(2).mesh;
+    let both = coarse.concat(&rock).unwrap();
+    let casters = both.shadow_casters(0);
+    for l in 0..3 {
+        let [told, own] = [0, 1].map(|m| both.models()[m].level(l).mesh);
+        assert_eq!((casters[told.index()], casters[own.index()]), (last, own));
+    }
     // In a set of many models the ids move along.
     let both = rock.concat(&plant(&file, "pine")).unwrap();
     let pine = &both.models()[1];

@@ -164,6 +164,11 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
 
 /// The share of the rock (points half a metre apart) that a piece other than scree, and that any piece, stands on.
 fn cover(g: &Grid, puts: &[Put]) -> [f64; 2] {
+    cover_of(g, puts, |_, _| true)
+}
+
+/// [`cover`] of the cells `of` says yes to.
+fn cover_of(g: &Grid, puts: &[Put], of: impl Fn(usize, usize) -> bool) -> [f64; 2] {
     let d = Dress::embedded();
     let kit = Kit::new(&d);
     let mut all = 0;
@@ -179,7 +184,7 @@ fn cover(g: &Grid, puts: &[Put]) -> [f64; 2] {
         })
         .collect();
     for (cz, row) in g.rows.iter().enumerate() {
-        for cx in (0..row.len()).filter(|&x| row[x] == b'#') {
+        for cx in (0..row.len()).filter(|&x| row[x] == b'#' && of(x, cz)) {
             for i in 0..64 {
                 let at = (
                     cx as i64 * CELL + i % 8 * 500 + 250,
@@ -285,7 +290,8 @@ fn outlines() -> Vec<(&'static str, Grid, f64)> {
             g(&["~~~~~~~~", "~####~~~", "~####~..", "~####~..", "~~~~~~.."]),
             0.55,
         ),
-        ("large", Grid::new(&large), 0.85),
+        // A big rock: its middle is open ground (`the_middle_of_a_big_rock_is_open_ground_with_groups`).
+        ("large", Grid::new(&large), 0.50),
     ]
 }
 
@@ -309,6 +315,49 @@ fn the_rules_hold_on_every_outline() {
     }
 }
 
+/// How many cells (a diagonal counts one) the nearest one that is no rock lies away, at most 4.
+fn cells_in(g: &Grid, x: usize, z: usize) -> i32 {
+    let rock = |dx: i32, dz: i32| {
+        let at = |v: usize, d: i32| (v as i32 + d) as f64 * 4.0 + 2.0;
+        g.at(at(x, dx), at(z, dz)) == Some(b'#')
+    };
+    let ring = |r: i32| (-r..=r).all(|a| rock(a, -r) && rock(a, r) && rock(-r, a) && rock(r, a));
+    (1..4).find(|r| !ring(*r)).unwrap_or(4)
+}
+
+/// The middle of a big rock is no closed floor and no bare one: between a quarter and six tenths of what lies 12 m or more
+/// from every border is under pieces that are not scree, and the groups differ: in their turn, their size and their depth.
+#[test]
+fn the_middle_of_a_big_rock_is_open_ground_with_groups() {
+    let d = Dress::embedded();
+    let large = outlines().pop().unwrap().1;
+    for (name, g) in [
+        ("large", large),
+        ("m4", Grid::of(&map("m4"))),
+        ("m6", Grid::of(&map("m6"))),
+    ] {
+        let puts = g.place(&d);
+        let inner = |x: usize, z: usize| cells_in(&g, x, z) == 4;
+        let near: Vec<Put> = puts.iter().filter(|p| p.piece != SCREE).copied().collect();
+        let [stone, _] = cover_of(&g, &near, inner);
+        println!("{name}: {stone:.2} of the middle covered");
+        assert!((0.25..0.60).contains(&stone), "{name}: {stone:.2}");
+        let caps: Vec<&Put> = near
+            .iter()
+            .filter(|p| p.piece <= CAP_B && inner(p.x as usize / 4000, p.z as usize / 4000))
+            .collect();
+        let kinds = |f: fn(&Put) -> u16| {
+            let all: std::collections::BTreeSet<u16> = caps.iter().map(|p| f(p)).collect();
+            all.len()
+        };
+        let least = caps.len().min(10) / 2;
+        assert!(least >= 2, "{name}: {} caps", caps.len());
+        assert!(kinds(|p| u16::from(p.turn)) >= least, "{name}: turns");
+        assert!(kinds(|p| p.size / 100) >= least.min(4), "{name}: sizes");
+        assert!(kinds(|p| p.sunk / 100) >= least.min(4), "{name}: depths");
+    }
+}
+
 fn assets() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
@@ -324,10 +373,10 @@ fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
         ("m1", 427, 0x4121_ac3e_61c6_c9a0),
         ("m2", 703, 0xc576_e25d_b67c_ffd5),
         ("m3", 180, 0x94f0_4fc0_dd3d_380d),
-        ("m4", 832, 0xec31_2203_2b55_5899),
+        ("m4", 761, 0x6bea_1e72_2572_3695),
         ("m5", 120, 0x653e_ea27_9afd_4c81),
-        ("m6", 3443, 0x28e3_10b7_f0b8_d4bf),
-        ("m7", 1024, 0x85e9_a120_5be5_05b0),
+        ("m6", 3305, 0x0620_41a1_f9d8_986d),
+        ("m7", 1020, 0x8445_9de5_b057_6649),
     ];
     let d = Dress::embedded();
     let kit = Kit::new(&d);
@@ -501,6 +550,10 @@ fn a_bad_file_is_refused_with_the_name_of_the_field() {
         ),
         ("sunk: 110", "sunk: 900", "scree.sunk"),
         ("gaps: 330", "gap: 330", "gap"),
+        ("from: (1500, 9500)", "from: (9500, 1500)", "groups.from"),
+        ("wander: 4500", "wander: 6501", "groups.wander"),
+        ("rim: 750", "rim: 1001", "groups.rim"),
+        ("sizes: (650, 1400)", "sizes: (650, 1501)", "groups.sizes"),
         ("sunk: 480", "sunk: 4800", "caps.sunk"),
         ("enabled: true,", "", "enabled"),
     ] {

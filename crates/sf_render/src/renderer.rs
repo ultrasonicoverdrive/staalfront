@@ -2690,9 +2690,9 @@ impl Renderer {
         self.cutout_casters_level = shadow_level;
     }
 
-    /// The leaf mesh that casts the sun shadow of each leaf mesh, by mesh index (WP11.20w-1,
-    /// [`crate::model::ModelSet::shadow_casters`]); a mesh beyond the list casts for itself, and so does one
-    /// whose caster is no leaf mesh. The scene pass does not read it. [`Renderer::upload_units`] sets it from the
+    /// The mesh that casts the sun shadow of each mesh, by mesh index (WP11.20w-1,
+    /// [`crate::model::ModelSet::shadow_casters`]); a mesh beyond the list casts for itself, and so does a leaf mesh
+    /// whose caster is none, and a rigid one whose caster is not rigid. The scene pass does not read it. [`Renderer::upload_units`] sets it from the
     /// foliage look; [`Renderer::set_model_meshes`] forgets it.
     pub fn set_cutout_casters(&mut self, casters: Vec<MeshId>) {
         self.cutout_casters = casters;
@@ -3965,14 +3965,17 @@ impl Renderer {
             let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
                 continue;
             };
-            let mesh = &self.meshes[index];
-            if mesh.index_count == 0
-                || mesh.skin.is_some()
-                || mesh.foliage.is_some()
-                || mesh.gear.is_some()
-            {
+            let rigid = |m: &&GpuMesh| {
+                let other = m.skin.is_some() || m.foliage.is_some() || m.gear.is_some();
+                m.index_count > 0 && !other
+            };
+            let Some(mesh) = Some(&self.meshes[index]).filter(rigid) else {
                 continue;
-            }
+            };
+            // A coarser level of the same model where the model says so (WP11.20d-2).
+            let caster = self.cutout_casters.get(index);
+            let caster = caster.and_then(|m| self.meshes.get(m.index()));
+            let mesh = caster.filter(rigid).unwrap_or(mesh);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_vertex_buffer(1, buffer.slice(..));
             pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));

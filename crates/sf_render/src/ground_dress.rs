@@ -6,8 +6,8 @@
 //! * it hides no ground beside the rock along any view ray of [`Dress::rays`], the corners of the screen at zoom 0.30. Seen
 //!   from closer by, the top of the screen looks flatter, and there a piece can cover a strip of ground.
 //!
-//! The order: a corner at every outer corner, ledges of the two kinds by turns along every border, caps over the middle, what
-//! is still bare with the piece that covers most of it, knolls, and scree along the foot and where no piece fits.
+//! The order: a corner at every outer corner, ledges of the two kinds by turns along every border, caps over the middle, on a
+//! big rock groups of pieces with open ground between them, what is still bare with the piece that covers most of it, knolls, and scree along the foot and where no piece fits.
 //!
 //! Presentation only: nothing here reaches the simulation.
 
@@ -71,6 +71,20 @@ pub struct Knolls {
     pub wide: i64,
 }
 
+/// The middle of a big rock: groups of pieces on open ground.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Groups {
+    pub from: (i64, i64),
+    pub step: i64,
+    pub wander: i64,
+    pub gaps: i64,
+    pub small: i64,
+    pub rim: i64,
+    pub sizes: (i64, i64),
+    pub sunk: i64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scree {
@@ -94,6 +108,7 @@ pub struct Dress {
     pub caps: Caps,
     pub ledges: Ledges,
     pub knolls: Knolls,
+    pub groups: Groups,
     pub scree: Scree,
 }
 
@@ -114,6 +129,7 @@ impl Dress {
             return Err("foot_on: the rock is no ground beside itself".into());
         }
         let ((fx, fz), (nx, nz)) = d.rays;
+        let g = d.groups;
         let (ledge, heap, middle) = (d.ledges.step, d.scree.step, d.scree.middle);
         for (name, v, lo, hi) in [
             ("rays", fx, 0, 3000),
@@ -133,6 +149,16 @@ impl Dress {
             ("ledges.least", d.ledges.least, 100, 10_000),
             ("knolls.apart", d.knolls.apart, 4000, 100_000),
             ("knolls.wide", d.knolls.wide, 0, 20_000),
+            ("groups.from", g.from.0, 0, 12_000),
+            ("groups.from", g.from.1, g.from.0, 12_000),
+            ("groups.step", g.step, 8000, 100_000),
+            ("groups.wander", g.wander, 0, g.step / 2),
+            ("groups.gaps", g.gaps, 0, 1000),
+            ("groups.small", g.small, 0, 1000),
+            ("groups.rim", g.rim, 0, 1000),
+            ("groups.sizes", g.sizes.0, 400, 1500),
+            ("groups.sizes", g.sizes.1, g.sizes.0, 1500),
+            ("groups.sunk", g.sunk, 0, 1200),
             ("scree.step", heap.0, 1000, 20_000),
             ("scree.step", heap.1, heap.0, 20_000),
             ("scree.gaps", d.scree.gaps, 0, 1000),
@@ -321,7 +347,9 @@ struct Placer<'a> {
     kind: Vec<u8>,
     /// Cells to the nearest one that is no rock.
     deep: Vec<u8>,
-    /// The square metres of each cell that no piece covers yet, a bit each.
+    /// The square metres of each cell that lie in the open middle of a big rock ([`Groups`]), a bit each.
+    open: Vec<u16>,
+    /// The square metres of each cell that no piece covers yet, a bit each; the open ones are not counted.
     bare: Vec<u16>,
     /// The last piece on each cell, and the one before each piece on the same cell.
     last: Vec<u32>,
@@ -404,7 +432,8 @@ impl Placer<'_> {
             return false;
         }
         // No piece reaches farther than two cells, the ground it hides included (`no_piece_reaches_farther_than_two_cells`).
-        if self.deep[self.index(cx, cz)] > 2 {
+        let deep = i64::from(self.deep[self.index(cx, cz)]);
+        if deep > 2 && (deep - 1) * 1000 >= 2 * i64::from(p.size) {
             return true;
         }
         let form = self.kit.form(p);
@@ -617,13 +646,19 @@ impl Placer<'_> {
                 } else {
                     [LEDGE_B, LEDGE_A]
                 };
-                if self.against(&turns, on_run(run, along), side, dice) {
+                let at = on_run(run, along);
+                // Where the open middle comes near, the border has gaps of bare ground.
+                let (dx, dz) = way(side);
+                let inner = (at.0 - ((dx * 4500) >> 16), at.1 - ((dz * 4500) >> 16));
+                let gap = self.open_at(inner) && dice / 13 % 1000 < self.d.groups.rim;
+                if !gap && self.against(&turns, at, side, dice) {
                     a_next = self.puts.last().is_some_and(|p| p.piece == LEDGE_B);
                 }
                 along += between(self.d.ledges.step, dice / 7);
             }
         }
         self.caps();
+        self.groups();
         self.fill(&rock);
         self.knolls();
         self.foot(&runs, &rock);
@@ -635,7 +670,7 @@ impl Placer<'_> {
             for i in 0..=self.w * CELL / c.step.0 {
                 let off = |k| between((-c.wander, c.wander), self.dice(i, j, k));
                 let (x, z) = (i * c.step.0 + off(1), j * c.step.1 + off(2));
-                if !self.rock_at((x, z)) {
+                if !self.rock_at((x, z)) || self.open_at((x, z)) {
                     continue;
                 }
                 let dice = self.dice(i, j, 3);
@@ -659,6 +694,167 @@ impl Placer<'_> {
                         self.put(p);
                         break;
                     }
+                }
+            }
+        }
+    }
+
+    /// Whether a point of the rock lies in the open middle.
+    fn open_at(&self, (x, z): P2) -> bool {
+        let bit = 1 << (z.rem_euclid(CELL) / 1000 * 4 + x.rem_euclid(CELL) / 1000);
+        self.rock_at((x, z)) && self.open[self.index(x / CELL, z / CELL)] & bit != 0
+    }
+
+    /// Marks the open middle: what lies farther from every border than a distance that wanders between the two of `from`. Only
+    /// where five cells near by lie two or more from the border: on a rock of 6 by 7 cells or a strip five wide. A smaller one is
+    /// dressed all over.
+    fn mark_open(&mut self) {
+        /// Metres of the mesh the distance wanders on.
+        const WAVE: i64 = 12;
+        let from = self.d.groups.from;
+        for cz in 0..self.h {
+            for cx in 0..self.w {
+                let i = self.index(cx, cz);
+                let around = || (-2..=2).flat_map(|z| (-2..=2).map(move |x| (cx + x, cz + z)));
+                let deep = |(x, z): P2| self.kind(x, z).map_or(0, |_| self.deep[self.index(x, z)]);
+                if self.deep[i] == 0 || around().filter(|c| deep(*c) > 2).count() < 5 {
+                    continue;
+                }
+                // Every cell that is no rock within reach of `from`.
+                let edges: Vec<P2> = (-3..=3)
+                    .flat_map(|z| (-3..=3).map(move |x| (cx + x, cz + z)))
+                    .filter(|c| !self.rock(c.0, c.1))
+                    .collect();
+                let mut bits = 0;
+                for b in 0..16 {
+                    let (xm, zm) = (cx * 4 + b % 4, cz * 4 + b / 4);
+                    let (i, j) = (xm / WAVE, zm / WAVE);
+                    let (u, v) = (xm % WAVE, zm % WAVE);
+                    let at = |i, j| self.dice(i, j, 100) % 1000;
+                    let row = |j| at(i, j) * (WAVE - u) + at(i + 1, j) * u;
+                    let wave = (row(j) * (WAVE - v) + row(j + 1) * v) / (WAVE * WAVE);
+                    // The mean of throws keeps to the middle: twice as far from it.
+                    let wave = (wave * 2 - 500).clamp(0, 1000);
+                    let far = from.0 + (from.1 - from.0) * wave / 1000;
+                    let (x, z) = (xm * 1000 + 500, zm * 1000 + 500);
+                    let gap = |v: i64, c: i64| (c * CELL - v).max(v - (c + 1) * CELL).max(0);
+                    let near = |c: &P2| {
+                        let (gx, gz) = (gap(x, c.0), gap(z, c.1));
+                        gx * gx + gz * gz < far * far
+                    };
+                    if !edges.iter().any(near) {
+                        bits |= 1 << b;
+                    }
+                }
+                self.open[i] = bits;
+                self.bare[i] &= !bits;
+            }
+        }
+    }
+
+    /// Puts a piece in the open middle unless it does not fit or its twin stands near.
+    fn try_put(&mut self, p: Put) -> bool {
+        let ok = self.fits(&p) && !self.twin(&p);
+        if ok {
+            self.put(p);
+        }
+        ok
+    }
+
+    /// The outcrops of the open middle. Each has a steep side any way round: one to four caps with the smaller ones behind and
+    /// beside the first, ledges along the steep side, at times a knoll, and stones before it. Some are a ledge or two alone.
+    /// The deeper one is sunk, the less than its edge shows.
+    fn groups(&mut self) {
+        let (kit, g) = (self.d, self.d.groups);
+        for j in 0..=self.h * CELL / g.step {
+            for i in 0..=self.w * CELL / g.step {
+                let mut n = 100;
+                let mut throw = |lo: i64, hi: i64| {
+                    n += 1;
+                    between((lo, hi), self.dice(i, j, n) / 16)
+                };
+                let mut off = || throw(-g.wander, g.wander);
+                // Every other row stands half a step on.
+                let mid = (i * g.step + j % 2 * g.step / 2 + off(), j * g.step + off());
+                if !self.open_at(mid) || throw(0, 999) < g.gaps {
+                    continue;
+                }
+                let side = throw(0, 15);
+                let small = throw(0, 999) < g.small;
+                let size = throw(g.sizes.0, g.sizes.1);
+                // Most stand high, a few show an edge alone.
+                let sunk = g.sunk * throw(0, 100) * throw(20, 100) / 10_000 * size / 1000;
+                // A point `ahead` of the middle to the steep side and `beside` it, for a group of size 1000.
+                let (ax, az) = way(side);
+                let (bx, bz) = way(side + 4);
+                let put = |piece: u8, (ahead, beside): P2, turn: i64, size: i64, sunk: i64| {
+                    let at = |a: i64, b: i64| (a * ahead + b * beside) >> 16;
+                    let (x, z) = (mid.0 + at(ax, bx), mid.1 + at(az, bz));
+                    // One bigger than the models only 12 m or more from every border: seen from close by, a high one hides more.
+                    let inner =
+                        self.rock_at((x, z)) && self.deep[self.index(x / CELL, z / CELL)] > 3;
+                    let most = if inner { 1500 } else { kit.sizes[0] };
+                    Put {
+                        piece,
+                        x: x as i32,
+                        z: z as i32,
+                        turn: turn.rem_euclid(16) as u8,
+                        size: size.clamp(400, most.max(400)) as u16,
+                        sunk: sunk.clamp(0, 1200) as u16,
+                    }
+                };
+                let mut wish = Vec::new();
+                let long = |p: i64| p * size / 1000;
+                if !small {
+                    let first = throw(0, 1) as u8;
+                    let cap = |k: i64| {
+                        if (i64::from(first) + k) % 2 == 0 {
+                            CAP
+                        } else {
+                            CAP_B
+                        }
+                    };
+                    let turn = throw(0, 15);
+                    wish.push(put(cap(0), (0, 0), turn, size, sunk));
+                    let mut beside = if throw(0, 1) == 0 { 1 } else { -1 };
+                    for k in 1..=throw(0, 3) {
+                        let at = (long(throw(-5500, 500)), long(beside * throw(3000, 6500)));
+                        beside = -beside;
+                        let less = size * throw(500, 900) / 1000;
+                        let sunk = sunk + throw(0, 450);
+                        wish.push(put(cap(k), at, turn + throw(3, 13), less, sunk));
+                    }
+                    if throw(0, 2) == 0 {
+                        let at = (long(throw(-1500, 500)), long(throw(-1500, 1500)));
+                        wish.push(put(KNOLL, at, throw(0, 15), size * 9 / 10, sunk));
+                    }
+                }
+                let ledges = if small { throw(1, 2) } else { throw(0, 3) };
+                for k in 0..ledges {
+                    let ahead = if small { 0 } else { long(throw(2600, 4600)) };
+                    let at = (ahead, long(k * 5200 - ledges * 2600 + throw(1200, 3800)));
+                    let piece = match throw(0, 4) {
+                        0..2 => LEDGE_A,
+                        2..4 => LEDGE_B,
+                        _ => CORNER,
+                    };
+                    let less = size * throw(600, 1000) / 1000;
+                    let sunk = sunk * 2 / 3 + throw(0, 250);
+                    wish.push(put(piece, at, throw(-1, 1) - side, less, sunk));
+                }
+                for k in 0..if small { 2 } else { throw(2, 4) } {
+                    let ahead = long(throw(4200, 7500)) / if small { 2 } else { 1 };
+                    let at = (ahead, long(k * 4000 - 6000 + throw(-1500, 1500)));
+                    let sunk = kit.scree.sunk;
+                    wish.push(put(SCREE, at, throw(0, 15), throw(800, 1400), sunk));
+                }
+                for p in wish {
+                    let (x, z) = (i64::from(p.x), i64::from(p.z));
+                    let knoll = |q: &Put| q.piece == KNOLL;
+                    if knoll(&p) && self.around(x, z, kit.knolls.apart).any(knoll) {
+                        continue;
+                    }
+                    self.try_put(p);
                 }
             }
         }
@@ -739,7 +935,7 @@ impl Placer<'_> {
                         sunk: 0,
                     };
                     let alone = self.around(x, z, k.apart).all(|q| q.piece != KNOLL);
-                    if alone && self.fits(&p) && (0..16).all(wide) {
+                    if alone && !self.open_at((x, z)) && self.fits(&p) && (0..16).all(wide) {
                         self.put(p);
                         break;
                     }
@@ -870,6 +1066,7 @@ pub fn place_on(
         w: i64::from(w),
         h: i64::from(h),
         deep: depth(&kind, w as usize, h as usize),
+        open: vec![0; kind.len()],
         bare: kind.iter().map(bare).collect(),
         last: vec![u32::MAX; kind.len()],
         kind,
@@ -877,6 +1074,7 @@ pub fn place_on(
         puts: Vec::new(),
         seed,
     };
+    p.mark_open();
     p.place();
     p.puts
 }

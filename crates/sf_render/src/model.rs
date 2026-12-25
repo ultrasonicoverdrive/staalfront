@@ -321,6 +321,8 @@ pub struct ModelLods {
     /// The anchors of each level (WP5.6b), parallel to `parts`; empty = none.
     anchors: Vec<Vec<RigAnchor>>,
     bounds: Option<ModelBounds>,
+    /// The finest level that casts the sun shadow ([`ModelSet::with_shadow_level`]); `None` = the drawn one.
+    shadow_level: Option<u8>,
 }
 
 impl ModelLods {
@@ -347,6 +349,7 @@ impl ModelLods {
             parts: Vec::new(),
             anchors: Vec::new(),
             bounds: None,
+            shadow_level: None,
         })
     }
 
@@ -384,6 +387,7 @@ impl ModelLods {
             parts: Vec::new(),
             anchors: Vec::new(),
             bounds: None,
+            shadow_level: None,
         }
     }
 
@@ -714,20 +718,30 @@ impl ModelSet {
         self.gear.get(mesh.index()).copied().unwrap_or(false)
     }
 
+    /// The same set whose models cast their sun shadow from this level or a coarser one, where each level is one fixed part
+    /// with the same rest pose (WP11.20d-2): for pieces of the ground that stand by the hundred.
+    pub fn with_shadow_level(&self, level: u8) -> Option<ModelSet> {
+        let mut models = self.models.clone();
+        for m in &mut models {
+            m.shadow_level = Some(level);
+        }
+        ModelSet::new(self.extra.clone(), models).ok()
+    }
+
     /// The mesh that casts the sun shadow of each mesh (WP11.20w-1), built-in kinds first: a leaf mesh of a level
     /// finer than `finest` is stood in for by level `finest` of the same model (or its last level), every other
     /// mesh casts for itself. Only a model that is one unmoving cutout part in every level, resting in the same
-    /// place, is taken: the instances of the drawn level then fit the caster as they are. A mesh two models give
+    /// place, is taken, or one with a level of its own ([`ModelSet::with_shadow_level`]): the instances of the drawn level then fit the caster as they are. A mesh two models give
     /// different casters keeps itself.
     pub fn shadow_casters(&self, finest: u8) -> Vec<MeshId> {
         let own: Vec<MeshId> = (0..self.mesh_count()).map(|i| MeshId(i as u16)).collect();
         let mut casters = own.clone();
         let mut taken = vec![false; casters.len()];
         for chain in &self.models {
-            let Some(leaves) = self.lone_cutout_parts(chain) else {
+            let Some(leaves) = self.lone_parts(chain) else {
                 continue;
             };
-            let from = usize::from(finest).min(leaves.len() - 1);
+            let from = usize::from(chain.shadow_level.unwrap_or(finest)).min(leaves.len() - 1);
             for (level, mesh) in leaves.iter().enumerate() {
                 let (i, caster) = (mesh.index(), leaves[level.max(from)]);
                 if taken[i] && casters[i] != caster {
@@ -741,8 +755,9 @@ impl ModelSet {
         casters
     }
 
-    /// The mesh of every level of a chain whose levels are each one fixed cutout part with the same rest pose.
-    fn lone_cutout_parts(&self, chain: &ModelLods) -> Option<Vec<MeshId>> {
+    /// The mesh of every level of a chain whose levels are each one fixed part with the same rest pose: cutout, unless the
+    /// chain names its shadow level.
+    fn lone_parts(&self, chain: &ModelLods) -> Option<Vec<MeshId>> {
         let first = chain.parts(0).first()?;
         (0..chain.len())
             .map(|level| match chain.parts(level as u8) {
@@ -750,7 +765,7 @@ impl ModelSet {
                     if only.joint == Joint::Fixed
                         && only.parent.is_none()
                         && only.rest == first.rest
-                        && self.mesh_is_cutout(only.mesh) =>
+                        && (chain.shadow_level.is_some() || self.mesh_is_cutout(only.mesh)) =>
                 {
                     Some(only.mesh)
                 }

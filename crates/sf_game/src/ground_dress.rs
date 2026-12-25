@@ -29,6 +29,9 @@ use crate::sim_snapshot::SimSnapshot;
 /// The generation the picture gives the id of a piece; no entity, prop or part of a bridge has it.
 pub const DRESS_GENERATION: u32 = u32::MAX - 4;
 
+/// The level of the models that casts their sun shadow, the coarsest: hundreds of pieces stand in one picture.
+const SHADOW_LEVEL: u8 = 2;
+
 /// A piece and the cells it stands on, as a stretch of [`Placed::cells`].
 #[derive(Debug, Default)]
 struct Placed {
@@ -87,6 +90,9 @@ fn load_kit(assets: &Path) -> Result<LoadedPack, String> {
         );
     }
     let set = ModelSet::concat_all(models.iter().map(|m| &m.set)).ok_or("too many meshes")?;
+    let set = set
+        .with_shadow_level(SHADOW_LEVEL)
+        .ok_or("too many meshes")?;
     Ok(LoadedPack {
         set,
         icons: models.iter().flat_map(|m| m.icons.clone()).collect(),
