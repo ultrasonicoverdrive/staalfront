@@ -31,10 +31,12 @@ first three leave out (and so keep their bytes):
 * `humps`: (x, z per mille, radius mm, height mm): two big hills and, between them, a hollow (negative height), and a hill at
   the foot of each of two corners so that a wall stands in the heap and not beside it. Added to the mound's own relief; the
   mound never falls under 60 mm.
-* The outline: a large heap's rim is rounder (the circle counts 70 per cent, not 40, against the rectangle) and its pull is
-  set at every fourth point only, half the block's `ragged_permille`, the points between on the straight line. Neighbouring
-  points differ by at most about 40 per mille of the radius (under 0.4 m); no corner of the outline is sharper than 110 degrees
-  at any level (`the_outline_of_a_large_heap_has_no_sharp_corner_at_any_level`). The first three keep their torn rim.
+* The outline: a large heap's rim is rounder (the circle counts 70 per cent, not 40, against the rectangle) and is a line of
+  lobes of uneven size: pulls (30 to 140 per mille of the radius) at eight anchors 3 to 5 points apart, a place that depends
+  on the seed, the points between on the straight line; every third anchor reaches all the way out (a tongue of spill) and its
+  neighbours are drawn in. No corner of the outline is sharper than about 110 degrees at any level
+  (`the_outline_of_a_large_heap_has_no_sharp_corner_at_any_level`). The first three keep their torn rim. Not yet: an earth band of
+  uneven width and loose bricks over it onto the grass.
 * `rings`: one ring more at the finest level (four, so a hill of 4 m radius has the facets to show), the others as the block.
 * Walls up to 3000 mm (the check allows 600 to 3000): arms of 4 to 6.5 m, one corner of two arms that stands over 2.5 m, and
   one free wall (a single arm). Corners lie at 560 to 600 per mille of the half side, inside the torn outline.

@@ -297,12 +297,36 @@ impl Yard<'_> {
         let square = if self.h.grow_permille > 1000 { 3 } else { 6 };
         let far = (c.abs().max(s.abs()) * square + ONE * (10 - square)) / 10;
         let pull = if self.h.grow_permille > 1000 {
-            // A large heap's rim is a rounded line of lobes: a pull at every fourth point, the points between on the
-            // straight line from one to the next, so that the rim never shoots out in a spike.
-            let (k0, j) = (k / 4 * 4, k % 4);
-            let at = |k: i32| h(self.h.seed ^ ((k % m.points.0) as u32 * 37 + 5));
-            let mean = (at(k0) * (4 - j) + at(k0 + 4) * j) / 4;
-            1000 - m.ragged_permille / 2 * mean / 1000
+            // A large heap's rim is a line of lobes of uneven size: pulls at anchors that lie 3 to 5 points apart, the
+            // points between on the straight line from one to the next; a few anchors reach all the way out (every third, from a place that depends on the seed), tongues of
+            // spill where a wall fell outwards, and the anchors next to them are drawn in so that the tongue stands out.
+            const ANCHORS: [i32; 8] = [0, 3, 8, 11, 16, 19, 25, 28];
+            let n = m.points.0;
+            let shift = (self.h.seed % 8) as i32;
+            let kk = (k - shift).rem_euclid(n);
+            let i = ANCHORS.iter().rposition(|&a| a <= kk).unwrap_or(0);
+            let value = |i: usize| -> i32 {
+                let i = i % ANCHORS.len();
+                let own = h(self.h.seed ^ (i as u32 * 131 + 9));
+                let tongue = |i: usize| {
+                    let i = i % ANCHORS.len();
+                    i as u32 % 3 == self.h.seed % 3 && i != 7
+                };
+                if tongue(i) {
+                    0
+                } else {
+                    let base = 30 + own * 110 / 1000;
+                    if tongue(i + 1) || tongue(i + ANCHORS.len() - 1) {
+                        base.max(100)
+                    } else {
+                        base
+                    }
+                }
+            };
+            let (a0, a1) = (ANCHORS[i], ANCHORS.get(i + 1).copied().unwrap_or(n));
+            let (p0, p1) = (value(i), value(i + 1));
+            let t = kk - a0;
+            1000 - (p0 * (a1 - a0 - t) + p1 * t) / (a1 - a0)
         } else {
             1000 - m.ragged_permille * h(self.h.seed ^ (k as u32 * 37 + 5)) / 1000
                 - m.bite_permille * i32::from(k % 4 != 0)
