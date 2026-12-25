@@ -170,7 +170,7 @@ impl SpriteAtlas {
         if self.cell_px == 0 {
             return err("cell_px must not be 0");
         }
-        if self.size.0 % self.cell_px != 0 || self.size.1 % self.cell_px != 0 {
+        if !self.size.0.is_multiple_of(self.cell_px) || !self.size.1.is_multiple_of(self.cell_px) {
             return err(format!(
                 "size {:?} is not a whole number of cells of {} px",
                 self.size, self.cell_px
