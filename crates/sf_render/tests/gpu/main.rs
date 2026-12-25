@@ -38,6 +38,7 @@ mod instancing_screenshot;
 mod light_gpu;
 mod msaa_gpu;
 mod ore_ground_gpu;
+mod outcrop_kit_pictures;
 mod painted_tank_pictures;
 mod road_rock_gpu;
 mod screenshot;

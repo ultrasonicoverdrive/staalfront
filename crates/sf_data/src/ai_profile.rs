@@ -201,6 +201,12 @@ pub struct ArmyRules {
     /// unreachable target), 1 to [`MAX_TICKS`]. Left out: [`DEFAULT_ATTACK_PATIENCE`].
     #[serde(default = "default_attack_patience")]
     pub attack_patience: u32,
+    /// WP9.7a: the attack's patience grows with the march: this many ticks per cell (Chebyshev) from the gather cell
+    /// to the target of the turn are added to `attack_patience` before the attack is given up for want of a victim in
+    /// sight (the `stuck` rule keeps plain `attack_patience`), 0 to [`MAX_PATIENCE_PER_CELL`]. Left out: 0, off (the
+    /// frozen profiles and the pins of the earlier phases keep the fixed patience).
+    #[serde(default)]
+    pub patience_per_cell: u32,
     /// WP9.1c-2, the army floor (decision of 12-11-2026): while the army is worth less than this (unit costs)
     /// and no attack has gone out yet, or the army defends, production holds back only the `reserve`, not the
     /// next goal's price, 0 to 1,000,000. Left out: [`DEFAULT_ARMY_FLOOR_VALUE`], 0, no floor (the frozen
@@ -385,6 +391,9 @@ pub const DEFAULT_SCOUT_RETRY: u32 = 3000;
 pub const DEFAULT_ARRIVE_RADIUS: u8 = 6;
 /// The attack patience of a profile that does not write one (two minutes).
 pub const DEFAULT_ATTACK_PATIENCE: u32 = 2400;
+/// The most `patience_per_cell` may be (WP9.7a). A sanity bound against a mistyped number, not a tuned one: a
+/// rifleman needs about 42 ticks for a cell of a diagonal march, so 1,000 is more than twenty times the walk.
+pub const MAX_PATIENCE_PER_CELL: u32 = 1000;
 /// The army floor of a profile that does not write one: none.
 pub const DEFAULT_ARMY_FLOOR_VALUE: u32 = 0;
 
@@ -525,6 +534,12 @@ impl AiProfile {
         range("army.scout_retry", a.scout_retry, 1, MAX_TICKS)?;
         range("army.arrive_radius", a.arrive_radius, 1, 32)?;
         range("army.attack_patience", a.attack_patience, 1, MAX_TICKS)?;
+        range(
+            "army.patience_per_cell",
+            a.patience_per_cell,
+            0,
+            MAX_PATIENCE_PER_CELL,
+        )?;
         range("army.army_floor_value", a.army_floor_value, 0, 1_000_000)?;
         range("army.home_guard_permille", a.home_guard_permille, 0, 900)?;
         range("army.stage_distance", a.stage_distance, 0, 64)?;

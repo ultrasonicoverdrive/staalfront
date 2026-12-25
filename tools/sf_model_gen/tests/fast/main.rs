@@ -16,6 +16,7 @@ mod harvester_load;
 mod infantry;
 mod infantry_crew;
 mod infantry_rig;
+mod outcrop_kit;
 mod paint;
 mod paint_detail;
 mod structures_cloth;

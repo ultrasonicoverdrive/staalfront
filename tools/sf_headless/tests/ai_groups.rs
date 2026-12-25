@@ -1614,9 +1614,23 @@ fn a_raid_on_the_centre_while_the_strike_is_out_recalls_it_defends_and_loses_no_
 
 /// The game of `m1_duel` that `a_long_duel_with_the_shipped_numbers_loses_no_unit` plays.
 const LONG_DUEL_GAME: u32 = 6;
+/// The game of the same test with the shipped profile since WP9.7a: with the march patience seat 0 of game 6 no longer
+/// has a reinforcement out, game 7 does (and runs the full 30,000 ticks).
+const LONG_DUEL_GAME_MARCH_PATIENCE: u32 = 7;
 
 #[test]
 fn a_long_duel_with_the_shipped_numbers_loses_no_unit() {
+    long_duel(LONG_DUEL_GAME_MARCH_PATIENCE, false);
+}
+
+/// The same on the game of before WP9.7a, with the fixed patience (`patience_per_cell` 0).
+#[test]
+fn a_long_duel_with_the_fixed_patience_loses_no_unit() {
+    long_duel(LONG_DUEL_GAME, true);
+}
+
+fn long_duel(game: u32, fixed_patience: bool) {
+    // Plays game 7 with the shipped patience and game 6 with the fixed one (WP9.7a, see the two constants). About game 6:
     // `m1_duel` game 6 as the tournament plays it (the file's base seed 458,758, the factions of game 6, sites
     // swapped: WP9.2a-2 moved this from game 0, in which the gathered wave no longer leaves a reinforcement out
     // before tick 33,761; in game 6 seat 0 has a strike and a reinforcement out together from tick 24,801, and
@@ -1632,16 +1646,25 @@ fn a_long_duel_with_the_shipped_numbers_loses_no_unit() {
     };
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let setup = load_setup(&assets, &assets.join("matches/m1_duel.ron")).unwrap();
-    let (world_seed, ai_seed) = seeds_for(458_758, LONG_DUEL_GAME);
+    let (world_seed, ai_seed) = seeds_for(458_758, game);
     let prepared = prepare_sited(
         &setup,
-        factions_for(setup.file_factions(), LONG_DUEL_GAME),
-        sites_swapped(LONG_DUEL_GAME),
+        factions_for(setup.file_factions(), game),
+        sites_swapped(game),
         world_seed,
         ai_seed,
     )
     .unwrap();
     let (mut world, mut ais) = (prepared.world, prepared.ais);
+    for ai in &mut ais {
+        let old = ai.state().clone();
+        assert_eq!(old.profile.army.patience_per_cell, 45);
+        if fixed_patience {
+            let mut profile = old.profile.clone();
+            profile.army.patience_per_cell = 0;
+            *ai = sf_ai::Ai::new(old.player, profile, ai_seed, old.start_sites);
+        }
+    }
     let mut watched = [Watched::default(), Watched::default()];
     let mut out = [false, false];
     // The most groups each seat had out at one time (a strike and its reinforcement make two).

@@ -199,8 +199,11 @@ props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet
 
 ## m6 and m7: fairness, length and cost
 
-The method, the cap of 60,000 ticks and the targets are those above (45 to 55 % of the decided games and under 10 %
-undecided). The search seeds were 458758, 777 and 999; 3002 and 3003 are confirmations that no search saw.
+**These tables are from before WP9.7a.** The layouts were searched with the fixed attack patience, under which a march across these maps was often given
+up short of the target. Since WP9.7a the patience grows with the distance ([`ai.md`](ai.md), "Attack patience by distance (WP9.7a)", which has the new
+numbers), and **`m6` is now unfair between its start sites: site 0 wins 12.1 % of the decided games** (92 : 670 over 800 games, seeds 3002, 458758, 777
+and 999). **This imbalance is meant to be temporary:** it lasts until the layout is searched again, in a later package; the maps were not changed here.
+`m7`, searched the same way, stays even (484 : 510 over 1,000 games, 48.7 %), and has not been searched under the new rule either.
 
 | map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
 |---|---|---|---|---|---|---|---|---|
@@ -254,8 +257,10 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
-- On `m6` 26 of 800 games end with both computer players bankrupt and standing still (above). The computer builds no
-  shipyard, so the water of `m7` is untested in play.
+- `m6` is not fair between its start sites with the computer player of WP9.7a; its layout (and `m7`'s, searched under the old rule) has to be
+  searched again (see above).
+- On `m6` 7 of 800 games still stand still since WP9.7a (26 before; in 25 of those both computer players were bankrupt,
+  above; the 7 were not looked into). The computer builds no shipyard, so the water of `m7` is untested in play.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
 - For the props: `gen_map_props` knows the half turn and both mirrors ([`props.md`](props.md)), so `m4` can get
