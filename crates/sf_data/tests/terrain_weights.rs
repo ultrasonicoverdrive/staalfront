@@ -36,6 +36,7 @@ fn check_mask(label: &str, map: &Map, expected_fnv: u64, expected_shares: [u32; 
 // holds the masks of before.
 // Re-pinned in WP11.18c3: the lattices of the patch noises are turned (`turn_deg`), so no border runs along the map axes.
 // `rules_without_a_turn_give_the_masks_of_before` holds the masks of WP11.18c1.
+// The three hashes of `m2` were re-pinned in WP15.1f: one ore field of each base moved two cells; the rules are the same.
 #[test]
 fn the_generated_64_cell_mask_is_pinned() {
     let map = generate_cells(64, 64, 1);
@@ -78,7 +79,7 @@ fn the_m1_mask_is_pinned() {
 #[test]
 fn the_m2_mask_is_pinned() {
     let map = Map::load(&map_path("m2")).expect("load m2");
-    check_mask("m2", &map, 0x89e69cf528ff4685, [574, 223, 113, 89, 0]);
+    check_mask("m2", &map, 0xbc6f6c987f9c21d1, [573, 223, 113, 89, 0]);
 }
 
 /// The rules as they were before WP11.18c1, without one of its keys.
@@ -114,7 +115,7 @@ fn rules_without_the_new_keys_give_the_old_masks() {
         ("gen64_seed7", generate_cells(64, 64, 7), 0xe9d3675925c5ab68),
         ("test64", load("test64"), 0x12f5d85e7b169ea0),
         ("m1", load("m1"), 0x21e9b14a84aebbb4),
-        ("m2", load("m2"), 0x9a4642520fa4856c),
+        ("m2", load("m2"), 0xbedbe2d76f267324),
     ] {
         assert_eq!(generate(&map, &types, &rules).fnv(), fnv, "{label}");
     }
@@ -137,7 +138,7 @@ fn rules_without_a_turn_give_the_masks_of_before() {
         ("gen64_seed7", generate_cells(64, 64, 7), 0x782bd921a75d5a97),
         ("test64", load("test64"), 0x45c7f832205b8951),
         ("m1", load("m1"), 0x551ca5ee127e702f),
-        ("m2", load("m2"), 0x35de28a5570c435a),
+        ("m2", load("m2"), 0x7d0825d4ee905990),
     ] {
         assert_eq!(generate(&map, &types, &rules).fnv(), fnv, "{label}");
     }

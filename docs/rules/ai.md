@@ -2000,7 +2000,7 @@ in sight) and [`m6_ai_tick13200_attack.png`](../screenshots/wp9.7a/m6_ai_tick132
 *(WP15.1e: the layout of `m6` was searched again with this rule and is even, 48.8 % over 800 fresh games; [`maps.md`](maps.md). The `m6` numbers of this
 section are of the layout before that.)*
 
-So `m6` is now strongly unfair between its start sites (the north-east site wins about seven decided games in eight) and `m7` is not.
+So on that layout `m6` was strongly unfair between its start sites (the north-east site won about seven decided games in eight) and `m7` was not.
 Why the north-east site profits on `m6` once the armies arrive was not looked into.
 
 **The level bands** (`m1_duel`, seed 999, 352 games for each seating, share of the decided games, as in "Levels tuned (WP9.4d)"; target 75 to 85 %):
@@ -2021,8 +2021,8 @@ which was not looked into). This package hardly moves it, and the levels were no
   were checked, and with foot only.
 * The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
 * `m7` had its layout searched with the fixed patience and is still even; `m6` was not (12.1 % for site 0) and has a new layout since WP15.1e.
-* `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002, and already 71.8 % before this package. The
-  cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
+* `m2` was far outside 45 to 55 % (site 0, north-west, 72.9 % on seed 3002, 71.8 % before this package). Repaired in WP15.1f by moving an ore field:
+  53.5 % over 800 fresh games, [`match.md`](match.md) "The map m2".
 * Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.
 * A target that cannot be reached (across water, for example) keeps the strike out for the same longer time, and no new strike starts meanwhile. It
   always ends.
