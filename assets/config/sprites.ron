@@ -193,7 +193,7 @@
             ],
             light: Some((radius_m: 10.0, colour: (255, 150, 60), time_ms: 200)),
         ),
-    },
+    ),
 
     // The streak of an instant weapon, from the muzzle to where it hit (a `spark` along the line): `one_in` shots of a
     // burst get one. By damage type; `by_weapon` replaces it. A damage type or weapon left out has none (a satchel).
