@@ -305,6 +305,22 @@ fn gutters_and_spare_cells_are_empty_and_no_frame_is_cut_off() {
         for i in 0..e.frames {
             let (x, y, w, h) = frame_rect(s, e, i);
             assert!(x + w + s.gutter <= img.w && y + h + s.gutter <= img.h);
+            // As the manifest tells the engine: whole cells of 128 with 4 clear texels on every side.
+            let cell = (
+                e.cell.0 + i % e.columns * e.span.0,
+                e.cell.1 + i / e.columns * e.span.1,
+            );
+            assert_eq!(
+                (x, y, w, h),
+                (
+                    cell.0 * 128 + 4,
+                    cell.1 * 128 + 4,
+                    e.span.0 * 128 - 8,
+                    e.span.1 * 128 - 8
+                ),
+                "{} {i}",
+                e.name
+            );
             for ty in y..y + h {
                 for tx in x..x + w {
                     let at = &mut inside[(ty * img.w + tx) as usize];
