@@ -5,7 +5,10 @@
 // The sixteen numbers go by the turn of the piece: facing 0, 16, 32 .. 240.
 // - south_mm: how far it reaches south of its origin. To the east: 4 turns further on in the list, north 8, west 12.
 // - clear_north_mm: how far south of the north border of the rock its origin has to stand (or further) to hide no ground
-//   beyond that border from the camera.
+//   beyond that border along a view ray that falls at 45 degrees or steeper. The rays in the upper part of the screen are
+//   flatter below zoom 0.60 (22.5 degrees at the top edge at zoom 0, 30 at zoom 0.30): there a piece at exactly this
+//   distance hides up to 3.0 m (knoll), 2.4 m (ledge_b) or 1.9 m (cap) beyond the border at zoom 0, about half that at
+//   0.30. Table and the open choice: docs/rules/ground_dress.md, "What a rock hides to the north".
 (
     pieces: [
         (
