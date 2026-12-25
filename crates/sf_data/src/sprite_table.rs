@@ -87,6 +87,9 @@ pub struct Piece {
     /// The pieces of one event start scattered over this many metres, `0.0..=10.0`.
     pub spread_m: f32,
     pub tint: Tint,
+    /// It begins this much later than the event, `0..=2000` milliseconds.
+    #[serde(default)]
+    pub delay_ms: u32,
     #[serde(default)]
     pub motion: Motion,
 }
@@ -113,6 +116,10 @@ pub struct Burst {
     pub pieces: Vec<Piece>,
     #[serde(default)]
     pub light: Option<Light>,
+    /// Fire and smoke are drawn this much nearer to the eye, `0.0..=10.0` metres: before the hull they come from. Read
+    /// for deaths.
+    #[serde(default)]
+    pub nearer_m: f32,
 }
 
 /// A hit: pieces, more of them when the target is armoured, and perhaps a light.
@@ -133,10 +140,13 @@ pub struct Impact {
 pub struct Streak {
     /// One shot in this many gets a streak, `1..=16`.
     pub one_in: u32,
-    /// Times the spark's world size, `0.05..=8.0`; it is not stretched over the line.
+    /// Times the spark's world size, `0.05..=8.0`: how thick it is.
     pub size: f32,
     /// How long it flies, `10..=2000` milliseconds.
     pub time_ms: u32,
+    /// How long it is along its way, `0.0..=8.0` metres, never longer than it has flown; 0 = as long as the spark is.
+    #[serde(default)]
+    pub length_m: f32,
 }
 
 /// The shots: by damage type, and by weapon id where a weapon differs.
@@ -194,6 +204,9 @@ pub struct Streaks {
 pub struct Projectile {
     pub entry: String,
     pub size: f32,
+    /// As [`Streak::length_m`].
+    #[serde(default)]
+    pub length_m: f32,
 }
 
 /// A thing that is given off while something burns.
@@ -378,6 +391,7 @@ fn check_piece(at: &str, p: &Piece) -> Result<(), String> {
         0.0,
         10.0,
     )?;
+    range_u(&format!("{at} ({}) delay_ms", p.entry), p.delay_ms, 0, 2000)?;
     check_motion(&format!("{at} ({})", p.entry), &p.motion)
 }
 
@@ -422,12 +436,14 @@ fn check_light(at: &str, l: &Option<Light>) -> Result<(), String> {
 
 fn check_burst(at: &str, b: &Burst) -> Result<(), String> {
     check_pieces(at, &b.pieces, &[])?;
+    range_f(&format!("{at} nearer_m"), b.nearer_m, 0.0, 10.0)?;
     check_light(at, &b.light)
 }
 
 fn check_streak(at: &str, s: &Streak) -> Result<(), String> {
     range_u(&format!("{at} one_in"), s.one_in, 1, 16)?;
     range_f(&format!("{at} size"), s.size, 0.05, 8.0)?;
+    range_f(&format!("{at} length_m"), s.length_m, 0.0, 8.0)?;
     range_u(&format!("{at} time_ms"), s.time_ms, 10, 2000)
 }
 
@@ -530,6 +546,7 @@ impl SpriteTable {
             check_streak(&format!("streaks.by_weapon \"{k}\""), s)?;
         }
         range_f("projectile.size", t.projectile.size, 0.05, 8.0)?;
+        range_f("projectile.length_m", t.projectile.length_m, 0.0, 8.0)?;
         check_flames("flames.damage_vehicle", &t.flames.damage_vehicle)?;
         check_flames("flames.damage_structure", &t.flames.damage_structure)?;
         check_flames("flames.wreck", &t.flames.wreck)?;
@@ -785,6 +802,7 @@ mod tests {
             time_ms,
             spread_m,
             tint,
+            delay_ms: 0,
             motion: Motion::default(),
         }
     }
@@ -798,6 +816,10 @@ mod tests {
             drag_per_s: m[3],
             drift: m[4],
         }
+    }
+
+    fn later(p: Piece, delay_ms: u32) -> Piece {
+        Piece { delay_ms, ..p }
     }
 
     fn moving(p: Piece, m: [f32; 5]) -> Piece {
@@ -817,7 +839,11 @@ mod tests {
     }
 
     fn burst(pieces: Vec<Piece>, light: Option<Light>) -> Burst {
-        Burst { pieces, light }
+        Burst {
+            pieces,
+            light,
+            nearer_m: 0.0,
+        }
     }
 
     #[test]
@@ -857,7 +883,7 @@ mod tests {
                 },
                 black: SmokeColour {
                     colour: (40, 38, 36),
-                    opacity: 0.7
+                    opacity: 0.85
                 }
             }
         );
@@ -869,18 +895,18 @@ mod tests {
         assert_eq!(
             px,
             [
-                ("chunk", 2.0, 32.0),
+                ("chunk", 6.0, 40.0),
                 ("dot", 2.0, 64.0),
-                ("dust", 4.0, 192.0),
-                ("earth", 8.0, 256.0),
-                ("ember", 1.0, 16.0),
-                ("fireball", 4.0, 256.0),
+                ("dust", 18.0, 192.0),
+                ("earth", 64.0, 512.0),
+                ("ember", 4.0, 16.0),
+                ("fireball", 20.0, 448.0),
                 ("flame", 4.0, 160.0),
-                ("muzzle_cannon", 6.0, 256.0),
-                ("muzzle_machine_gun", 6.0, 96.0),
-                ("muzzle_rifle", 6.0, 96.0),
-                ("spark", 2.0, 64.0),
-                ("wisp", 4.0, 192.0),
+                ("muzzle_cannon", 64.0, 256.0),
+                ("muzzle_machine_gun", 22.0, 96.0),
+                ("muzzle_rifle", 20.0, 96.0),
+                ("spark", 18.0, 64.0),
+                ("wisp", 12.0, 256.0),
             ]
         );
     }
@@ -892,12 +918,12 @@ mod tests {
         let smoke = [1.0, 1.0, 0.0, 1.0, 0.5];
         let dust = [3.0, 0.3, 0.0, 3.0, 0.2];
         let bullet = burst(
-            vec![piece("muzzle_rifle", 1, 1.0, 50, 0.0, Plain)],
-            light(2.5, (255, 220, 150), 1.0, 50),
+            vec![piece("muzzle_rifle", 1, 1.0, 65, 0.0, Plain)],
+            light(2.5, (255, 220, 150), 1.0, 65),
         );
         let precision = burst(
-            vec![piece("muzzle_rifle", 1, 1.3, 60, 0.0, Plain)],
-            light(3.0, (255, 245, 215), 1.0, 60),
+            vec![piece("muzzle_rifle", 1, 1.3, 70, 0.0, Plain)],
+            light(3.0, (255, 245, 215), 1.0, 70),
         );
         let rocket = burst(
             vec![
@@ -926,8 +952,8 @@ mod tests {
         let puff = piece("dust", 1, 0.3, 400, 0.3, Ground);
         let demolition = burst(vec![moving(puff, [0.5, 0.3, 0.0, 3.0, 0.2])], None);
         let machine_gun = burst(
-            vec![piece("muzzle_machine_gun", 1, 1.0, 40, 0.0, Plain)],
-            light(3.0, (255, 220, 150), 1.0, 40),
+            vec![piece("muzzle_machine_gun", 1, 1.0, 60, 0.0, Plain)],
+            light(3.0, (255, 220, 150), 1.0, 60),
         );
         let howitzer = burst(
             vec![
@@ -989,18 +1015,18 @@ mod tests {
         };
         let gun = Impact {
             pieces: vec![
-                piece("earth", 1, 0.6, 1200, 0.0, Ground),
+                piece("earth", 1, 0.8, 1200, 0.0, Ground),
                 moving(piece("chunk", 4, 1.0, 800, 1.5, Ground), thrown(4.0, 4.0)),
-                moving(piece("fireball", 1, 0.5, 800, 0.0, Plain), up(1.0)),
+                moving(piece("fireball", 1, 0.8, 350, 0.0, Plain), up(1.0)),
             ],
             armour: vec![],
             light: light(6.0, (255, 170, 90), 1.5, 120),
         };
         let shell = Impact {
             pieces: vec![
-                piece("earth", 1, 1.0, 1200, 0.0, Ground),
+                piece("earth", 1, 1.5, 1200, 0.0, Ground),
                 moving(piece("chunk", 8, 1.0, 1000, 2.5, Ground), thrown(6.0, 5.0)),
-                moving(piece("fireball", 1, 1.0, 800, 0.0, Plain), up(1.0)),
+                moving(piece("fireball", 1, 1.2, 400, 0.0, Plain), up(1.0)),
                 moving(
                     piece("wisp", 2, 0.8, 1800, 1.5, Ground),
                     [2.0, 2.0, 0.0, 1.5, 0.7],
@@ -1024,36 +1050,157 @@ mod tests {
         let miss = moving(piece("dust", 1, 0.5, 600, 0.3, Ground), low(1.5, 0.5));
         assert_eq!(t.miss, burst(vec![miss], None));
 
-        let ember = |spread: f32, rise: f32| [spread, rise, 4.0, 0.5, 0.3];
-        let smoke = |spread: f32| [spread, 2.5, 0.0, 1.5, 1.0];
         let infantry = moving(piece("dust", 1, 0.35, 400, 0.2, Ground), low(1.0, 0.4));
         let small = vec![
-            moving(piece("fireball", 1, 0.7, 800, 0.0, Plain), up(1.5)),
-            moving(piece("ember", 4, 1.0, 800, 1.5, Plain), ember(3.0, 3.0)),
-            moving(piece("wisp", 2, 0.6, 1800, 0.8, BlackSmoke), smoke(2.0)),
+            moving(
+                piece("fireball", 1, 2.0, 600, 0.0, Plain),
+                [0.0, 1.5, 0.0, 0.0, 0.0],
+            ),
+            piece("earth", 1, 1.0, 1100, 0.0, Ground),
+            moving(
+                piece("dust", 3, 1.0, 1000, 0.8, Ground),
+                [6.0, 0.4, 0.0, 3.0, 0.2],
+            ),
+            moving(
+                piece("chunk", 5, 1.4, 900, 1.0, Plain),
+                [5.0, 4.4, 9.8, 0.0, 0.0],
+            ),
+            moving(
+                piece("ember", 4, 1.0, 900, 1.0, Plain),
+                [4.0, 4.5, 10.0, 0.5, 0.3],
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 2.0, 2400, 0.8, BlackSmoke),
+                    [1.0, 1.0, 0.0, 1.5, 0.6],
+                ),
+                150,
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 1.8, 2400, 0.8, BlackSmoke),
+                    [1.0, 2.6, 0.0, 1.5, 0.6],
+                ),
+                150,
+            ),
+            later(
+                moving(
+                    piece("wisp", 1, 1.6, 2400, 0.8, BlackSmoke),
+                    [1.0, 4.2, 0.0, 1.5, 0.6],
+                ),
+                150,
+            ),
         ];
         let vehicle = vec![
-            moving(piece("fireball", 1, 1.0, 800, 0.0, Plain), up(1.5)),
-            moving(piece("ember", 6, 1.0, 800, 2.0, Plain), ember(4.0, 4.0)),
-            moving(piece("wisp", 3, 0.8, 2000, 1.2, BlackSmoke), smoke(2.0)),
+            moving(
+                piece("fireball", 1, 2.5, 650, 0.0, Plain),
+                [0.0, 1.5, 0.0, 0.0, 0.0],
+            ),
+            later(
+                moving(
+                    piece("fireball", 1, 1.7, 600, 2.0, Plain),
+                    [1.0, 2.0, 0.0, 0.0, 0.0],
+                ),
+                130,
+            ),
+            piece("earth", 1, 1.5, 1200, 0.0, Ground),
+            moving(
+                piece("dust", 4, 1.6, 1100, 1.5, Ground),
+                [9.0, 0.4, 0.0, 3.0, 0.2],
+            ),
+            moving(
+                piece("chunk", 5, 1.8, 1200, 1.5, Plain),
+                [7.0, 5.9, 9.8, 0.0, 0.0],
+            ),
+            moving(
+                piece("ember", 5, 1.4, 1000, 1.5, Plain),
+                [6.0, 6.0, 12.0, 0.5, 0.3],
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 2.6, 2800, 1.2, BlackSmoke),
+                    [1.0, 1.0, 0.0, 1.5, 0.6],
+                ),
+                200,
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 2.4, 2800, 1.2, BlackSmoke),
+                    [1.0, 2.8, 0.0, 1.5, 0.6],
+                ),
+                200,
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 2.2, 2800, 1.2, BlackSmoke),
+                    [1.0, 4.6, 0.0, 1.5, 0.6],
+                ),
+                200,
+            ),
         ];
         let structure = vec![
             moving(
-                piece("fireball", 2, 1.5, 800, 2.5, Plain),
+                piece("fireball", 2, 3.0, 900, 2.5, Plain),
                 [1.0, 1.5, 0.0, 0.0, 0.0],
             ),
-            moving(piece("ember", 6, 1.0, 800, 3.0, Plain), ember(6.0, 5.0)),
-            moving(piece("wisp", 3, 1.4, 2400, 2.5, BlackSmoke), smoke(3.0)),
+            later(
+                moving(
+                    piece("fireball", 2, 1.8, 800, 4.0, Plain),
+                    [1.0, 2.5, 0.0, 0.0, 0.0],
+                ),
+                180,
+            ),
+            piece("earth", 2, 1.5, 1300, 2.0, Ground),
+            moving(
+                piece("dust", 4, 1.6, 1300, 3.0, Ground),
+                [12.0, 0.5, 0.0, 3.0, 0.2],
+            ),
+            moving(
+                piece("chunk", 4, 2.0, 1400, 3.0, Plain),
+                [8.0, 6.9, 9.8, 0.0, 0.0],
+            ),
+            moving(
+                piece("ember", 4, 1.5, 1200, 3.0, Plain),
+                [8.0, 7.2, 12.0, 0.5, 0.3],
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 3.4, 3000, 3.0, BlackSmoke),
+                    [1.6, 1.2, 0.0, 1.5, 0.6],
+                ),
+                250,
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 3.2, 3000, 3.0, BlackSmoke),
+                    [1.6, 3.4, 0.0, 1.5, 0.6],
+                ),
+                250,
+            ),
+            later(
+                moving(
+                    piece("wisp", 2, 3.0, 3000, 3.0, BlackSmoke),
+                    [1.6, 5.6, 0.0, 1.5, 0.6],
+                ),
+                250,
+            ),
         ];
-        let big = light(10.0, (255, 150, 60), 2.5, 200);
+        let fire = |r, strength, ms| light(r, (255, 150, 60), strength, ms);
+        let near = |b: Burst, nearer_m| Burst { nearer_m, ..b };
         for (class, want) in [
             (DeathClass::Infantry, burst(vec![infantry], None)),
             (
                 DeathClass::Small,
-                burst(small, light(6.0, (255, 160, 70), 1.5, 150)),
+                near(burst(small, fire(8.0, 2.5, 220)), 2.5),
             ),
-            (DeathClass::Vehicle, burst(vehicle, big)),
-            (DeathClass::Structure, burst(structure, big)),
+            (
+                DeathClass::Vehicle,
+                near(burst(vehicle, fire(12.0, 4.0, 300)), 3.5),
+            ),
+            (
+                DeathClass::Structure,
+                near(burst(structure, fire(15.0, 4.5, 350)), 6.0),
+            ),
         ] {
             assert_eq!(t.death_of(class), &want, "{class:?}");
         }
@@ -1071,17 +1218,43 @@ mod tests {
         }
     }
 
+    /// So are the chunks and the embers of a death: they fly in arcs, and the table says so, not the code.
+    #[test]
+    fn the_shipped_chunks_and_embers_of_a_death_fly_in_arcs() {
+        let t = shipped();
+        for class in [
+            DeathClass::Small,
+            DeathClass::Vehicle,
+            DeathClass::Structure,
+        ] {
+            let burst = t.death_of(class);
+            for entry in ["chunk", "ember"] {
+                let p = burst.pieces.iter().find(|p| p.entry == entry).expect(entry);
+                let back_s = 2.0 * p.motion.rise_mps / p.motion.gravity_mps2;
+                let share = back_s * 1000.0 / p.time_ms as f32;
+                assert!((0.9..=1.1).contains(&share), "{class:?} {entry}: {share}");
+            }
+        }
+    }
+
     #[test]
     fn the_shipped_streaks_projectile_and_flames_are_pinned() {
         let t = shipped();
-        let s = |one_in, time_ms| Streak {
+        let s = |one_in, size, time_ms, length_m| Streak {
             one_in,
-            size: 1.0,
+            size,
             time_ms,
+            length_m,
         };
         // A rifle: one shot in two; a machine gun: every shot; the sniper: every shot, longer.
-        let by_type = [("bullet", s(2, 70)), ("precision", s(1, 90))];
-        let by_weapon = [("tower_gun", s(1, 60)), ("automated_gun", s(1, 60))];
+        let by_type = [
+            ("bullet", s(2, 0.7, 70, 3.5)),
+            ("precision", s(1, 0.8, 90, 5.0)),
+        ];
+        let by_weapon = [
+            ("tower_gun", s(1, 0.7, 60, 3.5)),
+            ("automated_gun", s(1, 0.7, 60, 3.5)),
+        ];
         for (all, want) in [
             (&t.streaks.by_damage_type, by_type),
             (&t.streaks.by_weapon, by_weapon),
@@ -1091,14 +1264,18 @@ mod tests {
                 assert_eq!(&all[*k], v, "{k}");
             }
         }
-        assert_eq!(t.streak_of("rifle", "bullet"), Some(&s(2, 70)));
-        assert_eq!(t.streak_of("tower_gun", "bullet"), Some(&s(1, 60)));
+        assert_eq!(t.streak_of("rifle", "bullet"), Some(&s(2, 0.7, 70, 3.5)));
+        assert_eq!(
+            t.streak_of("tower_gun", "bullet"),
+            Some(&s(1, 0.7, 60, 3.5))
+        );
         assert_eq!(t.streak_of("satchel_charge", "demolition"), None);
         assert_eq!(
             t.projectile,
             Projectile {
                 entry: "spark".into(),
-                size: 1.0
+                size: 1.0,
+                length_m: 3.0
             }
         );
         let emitter = |entry: &str, per_s, size, time_ms, tint, m| Emitter {
@@ -1263,18 +1440,18 @@ mod tests {
         assert!(bad("max_fill_screens: 0.5", "max_fill_screens: NaN").is_err());
         says("\"chunk\", \"ember\"", "\"chunk\", \"chunk\"", "twice");
         says(
-            "(min_px: 8.0, max_px: 256.0)",
-            "(min_px: 0.0, max_px: 256.0)",
+            "(min_px: 64.0, max_px: 512.0)",
+            "(min_px: 0.0, max_px: 512.0)",
             "min_px",
         );
         says(
-            "(min_px: 8.0, max_px: 256.0)",
-            "(min_px: 8.0, max_px: 8.0)",
+            "(min_px: 64.0, max_px: 512.0)",
+            "(min_px: 64.0, max_px: 64.0)",
             "max_px",
         );
         says(
-            "(min_px: 8.0, max_px: 256.0)",
-            "(min_px: 8.0, max_px: 2000.0)",
+            "(min_px: 64.0, max_px: 512.0)",
+            "(min_px: 64.0, max_px: 2000.0)",
             "max_px",
         );
         says("max_lights: 64", "max_lights: 0", "max_lights");
@@ -1285,7 +1462,7 @@ mod tests {
             "max_light_screens",
         );
         says("opacity: 0.4", "opacity: 0.0", "smoke.grey.opacity");
-        says("opacity: 0.7", "opacity: 1.5", "smoke.black.opacity");
+        says("opacity: 0.85", "opacity: 1.5", "smoke.black.opacity");
         says("\"spark\", \"dot\"]", "\"dot\", \"dot\"]", "twice");
         says(
             "max_flame_lights: 8",
@@ -1296,9 +1473,9 @@ mod tests {
         says("count: 1, size: 1.3", "count: 17, size: 1.3", "count");
         says("size: 1.3", "size: 0.0", "size");
         says("size: 1.3", "size: 9.0", "size");
-        says("time_ms: 60, spread_m", "time_ms: 5, spread_m", "time_ms");
+        says("time_ms: 70, spread_m", "time_ms: 5, spread_m", "time_ms");
         says(
-            "time_ms: 60, spread_m",
+            "time_ms: 70, spread_m",
             "time_ms: 99999, spread_m",
             "time_ms",
         );
@@ -1317,12 +1494,16 @@ mod tests {
             "flames_min: 3, flames_max: 2, size: 1.0",
             "flames_max",
         );
+        says("nearer_m: 6.0", "nearer_m: 10.5", "nearer_m");
+        says("delay_ms: 130", "delay_ms: 2001", "delay_ms");
+        says("length_m: 5.0", "length_m: 8.5", "length_m");
+        says("length_m: 3.0", "length_m: -1.0", "projectile.length_m");
         says("per_s: 3.0", "per_s: 99.0", "per_s");
         says("drift: 0.5", "drift: 2.0", "drift");
         says("flicker: 0.3", "flicker: 1.5", "flicker");
         says(
-            "projectile: (entry: \"spark\", size: 1.0)",
-            "projectile: (entry: \"spark\", size: 0.0)",
+            "projectile: (entry: \"spark\", size: 1.0",
+            "projectile: (entry: \"spark\", size: 0.0",
             "projectile.size",
         );
         // A field that is not there, a tint that is not one, a piece list that is empty.
@@ -1351,8 +1532,8 @@ mod tests {
         };
         // A misspelt entry in a piece, in the limits, in the drop order, in the projectile.
         let e = err(
-            "entry: \"muzzle_rifle\", count: 1, size: 1.0, time_ms: 50",
-            "entry: \"muzle_rifle\", count: 1, size: 1.0, time_ms: 50",
+            "entry: \"muzzle_rifle\", count: 1, size: 1.0, time_ms: 65",
+            "entry: \"muzle_rifle\", count: 1, size: 1.0, time_ms: 65",
         );
         assert!(e.contains("\"muzle_rifle\" is not an entry"), "{e}");
         let e = err("drop_order: [\"wisp\"", "drop_order: [\"wips\"");

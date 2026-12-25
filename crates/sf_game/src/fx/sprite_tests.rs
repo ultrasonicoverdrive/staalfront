@@ -78,7 +78,8 @@ fn every_row_of_the_table_gives_its_sprites_and_its_light() {
             let want: u32 = pieces
                 .iter()
                 .flat_map(|l| l.iter())
-                .filter(|q| q.entry == e.name)
+                // What comes later is not there yet: the_second_fireball_of_a_death_comes_later.
+                .filter(|q| q.entry == e.name && q.delay_ms == 0)
                 .map(|q| q.count)
                 .sum();
             assert_eq!(count(p, &e.name), want as usize, "{what}: {}", e.name);
@@ -503,19 +504,19 @@ fn embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground() {
     p.push_events(&[death(6.0, false)]);
     let ground = FlatGround::default();
     let mut tops = Vec::new();
-    for step in 0..16 {
+    for step in 0..20 {
         let dt = if step == 0 { 0.0 } else { 0.05 };
         p.frame(&snapshot_at(1), &ground, &FxFrame { dt, ..now() });
         let ys: Vec<f32> = of(&p, "ember").iter().map(|s| s.pos_scale[1]).collect();
         assert!(ys.iter().all(|y| *y >= 0.0), "{ys:?}");
         tops.push(ys.into_iter().fold(0.0, f32::max));
     }
-    let top = (0..16)
+    let top = (0..20)
         .max_by(|a, b| tops[*a].total_cmp(&tops[*b]))
         .unwrap();
-    assert!((5..=10).contains(&top), "highest in the middle: {tops:?}");
-    assert!(tops[15] < tops[0] + 0.4, "down again: {tops:?}");
-    assert!(tops[top] > tops[0] + 0.5, "it did climb: {tops:?}");
+    assert!((8..=13).contains(&top), "highest in the middle: {tops:?}");
+    assert!(tops[19] < tops[0] + 0.4, "down again: {tops:?}");
+    assert!(tops[top] > tops[0] + 1.0, "it did climb: {tops:?}");
     // The clods of a shell are down before their time is over, and stay on the ground.
     let mut p = player_of(&roomy());
     p.push_events(&[hit(weapon("howitzer"), true, true)]);
@@ -526,6 +527,154 @@ fn embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground() {
     let ys: Vec<f32> = of(&p, "chunk").iter().map(|s| s.pos_scale[1]).collect();
     assert!(!ys.is_empty() && ys.iter().all(|y| *y >= 0.0), "{ys:?}");
     assert!(ys.iter().any(|y| *y < 0.06), "one lies: {ys:?}");
+}
+
+/// A piece with a `delay_ms` begins that much later than its event, and lives as long as the others.
+#[test]
+fn the_second_fireball_of_a_death_comes_later() {
+    let table = roomy();
+    let late = table
+        .death
+        .vehicle
+        .pieces
+        .iter()
+        .find(|q| q.entry == "fireball" && q.delay_ms > 0);
+    let late = late.unwrap();
+    let mut p = player_of(&table);
+    p.push_events(&[death(6.0, false)]);
+    let ground = FlatGround::default();
+    let mut on = |ms: f32| {
+        let f = FxFrame {
+            dt: ms * 0.001,
+            ..now()
+        };
+        p.frame(&snapshot_at(1), &ground, &f);
+        count(&p, "fireball")
+    };
+    assert_eq!(on(0.0), 1);
+    assert_eq!(on(late.delay_ms as f32 - 5.0), 1);
+    assert_eq!(on(10.0), 2);
+    // The first is over; the later one still burns for what it was late, less how much shorter it is.
+    let first = table.death.vehicle.pieces[0].time_ms;
+    let (gone, end) = (first as f32, (late.delay_ms + late.time_ms) as f32);
+    for _ in 0..6 {
+        on((gone - late.delay_ms as f32) / 6.0);
+    }
+    assert!(end > gone + 10.0);
+    assert_eq!(on(0.0), 1);
+    assert_eq!(on(end - gone), 0);
+}
+
+/// The hull does not cut the fire and the smoke of a death off: they are drawn nearer to the eye than where they are, at
+/// the same place on the screen. What comes out of the ground stays on it.
+#[test]
+fn the_fire_of_a_death_is_drawn_in_front_of_the_hull() {
+    let p = shown(&[death(6.0, false)]);
+    let vp = now().view_proj;
+    let forward = vp.row(3).truncate().normalize();
+    let fire = Vec3::from_slice(&of(&p, "fireball")[0].pos_scale[..3]);
+    let place = Effects::embedded().placement;
+    let middle = Vec3::new(12.0, place.hit_height_m + place.death_lift_m, 12.0);
+    assert!((fire - (middle - forward * 3.5)).length() < 1e-3, "{fire}");
+    // The black smoke stands on the ground: its card of 6.6 m has its middle four fifths of a half over it.
+    let mut later = p;
+    let f = FxFrame { dt: 0.25, ..now() };
+    later.frame(&snapshot_at(1), &FlatGround::default(), &f);
+    let smoke = of(&later, "wisp");
+    assert!(!smoke.is_empty());
+    for s in &smoke {
+        let y = s.pos_scale[1] + forward.y * 3.5;
+        assert!((2.6..3.0).contains(&y), "{y}");
+    }
+    let earth = of(&later, "earth")[0].pos_scale;
+    assert_eq!((earth[0], earth[2]), (12.0, 12.0));
+}
+
+/// The zoom of play counts as "middle", where a shot shows half its pieces; a blast shows all of them there.
+#[test]
+fn a_blast_is_whole_at_the_zoom_of_play() {
+    let table = roomy();
+    let at = |e: FxEvent| {
+        let mut p = player_of(&table);
+        p.push_events(&[e]);
+        let f = FxFrame {
+            dt: 0.0,
+            ..frame(1.0, 32.0)
+        };
+        p.frame(&snapshot_at(1), &FlatGround::default(), &f);
+        p
+    };
+    let chunks = |ps: &[sf_data::sprite_table::Piece]| {
+        ps.iter().find(|q| q.entry == "chunk").unwrap().count as usize
+    };
+    let blast = at(death(6.0, false));
+    assert_eq!(count(&blast, "chunk"), chunks(&table.death.vehicle.pieces));
+    let shell = at(hit(weapon("howitzer"), true, true));
+    let whole = chunks(&table.impact_of("shell").unwrap().pieces);
+    assert_eq!(count(&shell, "chunk"), whole.div_ceil(2));
+}
+
+/// A tracer is a line: as long as the table says once it has flown so far, not behind its muzzle, and no thicker for it.
+#[test]
+fn a_tracer_is_a_long_thin_line_that_never_reaches_behind_its_muzzle() {
+    let gun = weapon("tower_gun");
+    let far = FxEvent {
+        pos: [12.0, 40.0],
+        ..on(hit(gun, true, false), 1.6)
+    };
+    let mut p = player_of(&roomy());
+    p.push_events(&[fire(gun), far]);
+    let ground = FlatGround::default();
+    p.frame(&snapshot_at(1), &ground, &now());
+    let start = of(&p, "spark")[0].pos_scale;
+    let spark = entries().into_iter().find(|e| e.name == "spark").unwrap();
+    let length = |s: &SpriteInstance| {
+        spark.world_m[0] * s.pos_scale[3] * Vec3::from_slice(&s.axis_mode[..3]).length()
+    };
+    let own = spark.world_m[0] * start[3];
+    assert!(
+        (length(&of(&p, "spark")[0]) - own).abs() < 1e-3,
+        "at the muzzle"
+    );
+    let mut longest: f32 = 0.0;
+    for _ in 0..25 {
+        p.frame(&snapshot_at(1), &ground, &FxFrame { dt: 0.002, ..now() });
+        let s = of(&p, "spark")[0];
+        let flown = Vec3::from_slice(&s.pos_scale[..3]).distance(Vec3::from_slice(&start[..3]));
+        assert!(
+            length(&s) <= flown.max(own) + 1e-3,
+            "{} of {flown}",
+            length(&s)
+        );
+        assert_eq!(s.pos_scale[3], start[3], "as thick as before");
+        longest = longest.max(length(&s));
+    }
+    assert!((longest - 3.5).abs() < 1e-3, "{longest}");
+}
+
+/// At the zoom of play a flash and a hit are large enough to see, and close up the limits change nothing.
+#[test]
+fn small_things_are_drawn_no_smaller_than_the_table_says() {
+    // Pixels of the longer side of the first `name` that `e` shows at `focal_px`.
+    let side = |e: FxEvent, name: &str, focal_px: f32| {
+        let mut p = player_of(&roomy());
+        p.push_events(&[e]);
+        let f = FxFrame { focal_px, ..now() };
+        p.frame(&snapshot_at(1), &FlatGround::default(), &f);
+        let s = of(&p, name)[0];
+        let entry = entries().into_iter().find(|e| e.name == name).unwrap();
+        let w = (f.view_proj * Vec3::from_slice(&s.pos_scale[..3]).extend(1.0)).w;
+        entry.world_m[0].max(entry.world_m[1]) * s.pos_scale[3] * focal_px / w
+    };
+    let table = roomy();
+    for (e, name) in [
+        (fire(weapon("rifle")), "muzzle_rifle"),
+        (fire(weapon("cannon")), "muzzle_cannon"),
+        (hit(weapon("cannon"), true, false), "earth"),
+    ] {
+        let min = table.limits_of(name).unwrap().min_px;
+        assert!((side(e, name, 1.0) - min).abs() < 0.01 * min, "{name}");
+    }
 }
 
 /// After the first frames nothing grows: the lists were made once.

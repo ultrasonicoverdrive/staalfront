@@ -56,6 +56,7 @@ struct PieceDef {
     gravity: f32,
     drag: f32,
     drift: f32,
+    delay_s: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +73,8 @@ struct Row {
     /// Added when the target is armoured (a hit).
     armour: Vec<PieceDef>,
     light: Option<LightDef>,
+    /// `nearer_m` of the table.
+    pull_m: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +82,7 @@ struct StreakDef {
     one_in: u32,
     size: f32,
     time_s: f32,
+    length_m: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,12 +104,16 @@ struct Live {
     drift: f32,
     /// It lies still here once it has fallen this low.
     floor: f32,
+    /// A tracer is this long along its way, once it has flown so far; 0 = as long as its picture.
+    length_m: f32,
     /// The barrel, for what does not move.
     axis: Vec3,
     /// Below 0 it has not begun (a hit waits for its streak).
     age: f32,
     life: f32,
     scale: f32,
+    /// Metres towards the eye.
+    pull_m: f32,
     tint: [f32; 3],
     opacity: f32,
     /// A number of its own, `0..1`: its variant, its turn or its mirror.
@@ -134,6 +142,8 @@ pub(super) struct Place {
     pub seed: u64,
     /// Seconds until it begins.
     pub delay: f32,
+    /// Its books that do not come out of the ground are drawn this much nearer to the eye, metres.
+    pub pull_m: f32,
 }
 
 /// The camera of the frame and what the clouds take from the scene.
@@ -166,7 +176,8 @@ pub struct SpriteBook {
     /// Infantry, small, vehicle, structure.
     deaths: [Row; 4],
     spark: u8,
-    projectile: (u8, f32),
+    /// The entry, its size and its length.
+    projectile: (u8, f32, f32),
     /// What earth is multiplied by, by the terrain type id of the ground it comes from; the last is for a map without types.
     ground: Vec<[f32; 3]>,
     live: Vec<Live>,
@@ -225,17 +236,10 @@ impl SpriteBook {
             i.map(|i| i as u8)
                 .ok_or_else(|| format!("sprites.ron: the atlas has no \"{name}\""))
         };
-        let pieces = |list: &[Piece], falls: bool| -> Result<Vec<PieceDef>, String> {
+        let pieces = |list: &[Piece]| -> Result<Vec<PieceDef>, String> {
             list.iter()
                 .map(|p| {
                     let (m, time_s) = (&p.motion, p.time_ms as f32 * 0.001);
-                    // An ember of a death comes down again: it falls at least so fast that it is back where it
-                    // started when its time is over.
-                    let back = if falls && p.entry == "ember" {
-                        2.0 * m.rise_mps / time_s
-                    } else {
-                        0.0
-                    };
                     Ok(PieceDef {
                         entry: index(&p.entry)?,
                         count: p.count,
@@ -245,9 +249,10 @@ impl SpriteBook {
                         tint: p.tint,
                         spread_mps: m.spread_mps,
                         rise_mps: m.rise_mps,
-                        gravity: m.gravity_mps2.max(back),
+                        gravity: m.gravity_mps2,
                         drag: m.drag_per_s,
                         drift: m.drift,
+                        delay_s: p.delay_ms as f32 * 0.001,
                     })
                 })
                 .collect()
@@ -259,11 +264,12 @@ impl SpriteBook {
                 time_s: l.time_ms as f32 * 0.001,
             })
         };
-        let burst = |b: &sf_data::sprite_table::Burst, falls: bool| {
+        let burst = |b: &sf_data::sprite_table::Burst| {
             Ok::<Row, String>(Row {
-                pieces: pieces(&b.pieces, falls)?,
+                pieces: pieces(&b.pieces)?,
                 armour: Vec::new(),
                 light: light(&b.light),
+                pull_m: b.nearer_m,
             })
         };
         let slots = defs.weapons().iter().map(|w| usize::from(w.kind) + 1);
@@ -272,14 +278,12 @@ impl SpriteBook {
             let missing = || format!("sprites.ron: weapon \"{}\" shows nothing", w.id);
             let hit = table.impact_of(&w.damage_type).ok_or_else(missing)?;
             weapons[usize::from(w.kind)] = WeaponRows {
-                fire: burst(
-                    table.fire_of(&w.id, &w.damage_type).ok_or_else(missing)?,
-                    false,
-                )?,
+                fire: burst(table.fire_of(&w.id, &w.damage_type).ok_or_else(missing)?)?,
                 impact: Row {
-                    pieces: pieces(&hit.pieces, false)?,
-                    armour: pieces(&hit.armour, false)?,
+                    pieces: pieces(&hit.pieces)?,
+                    armour: pieces(&hit.armour)?,
                     light: light(&hit.light),
+                    pull_m: 0.0,
                 },
                 streak: (w.projectile == Projectile::Instant)
                     .then(|| table.streak_of(&w.id, &w.damage_type))
@@ -288,6 +292,7 @@ impl SpriteBook {
                         one_in: s.one_in,
                         size: s.size,
                         time_s: s.time_ms as f32 * 0.001,
+                        length_m: s.length_m,
                     }),
             };
         }
@@ -323,15 +328,19 @@ impl SpriteBook {
             max_light_screens: table.lights.max_light_screens,
             smokes: [&table.smoke.grey, &table.smoke.black].map(|s| (linear(s.colour), s.opacity)),
             weapons,
-            miss: burst(&table.miss, false)?,
+            miss: burst(&table.miss)?,
             deaths: [
-                burst(&d.infantry, true)?,
-                burst(&d.small, true)?,
-                burst(&d.vehicle, true)?,
-                burst(&d.structure, true)?,
+                burst(&d.infantry)?,
+                burst(&d.small)?,
+                burst(&d.vehicle)?,
+                burst(&d.structure)?,
             ],
             spark: index("spark")?,
-            projectile: (index(&table.projectile.entry)?, table.projectile.size),
+            projectile: (
+                index(&table.projectile.entry)?,
+                table.projectile.size,
+                table.projectile.length_m,
+            ),
             ground,
             live: Vec::with_capacity(SPRITE_CAPACITY),
             lights: Vec::with_capacity(LIVE_LIGHTS),
@@ -421,10 +430,12 @@ impl SpriteBook {
                 drag: 0.0,
                 drift: 0.0,
                 floor: f32::MIN,
+                length_m: s.length_m,
                 axis: way.normalize_or(Vec3::X),
                 age: 0.0,
                 life: s.time_s,
                 scale: s.size,
+                pull_m: 0.0,
                 tint: [TRACER_LIGHT; 3],
                 opacity: 1.0,
                 own: Dice::of(from.seed, 99, 0).next(),
@@ -473,6 +484,10 @@ impl SpriteBook {
     /// The death of class `class` (infantry, small, vehicle, structure).
     pub(super) fn death(&mut self, class: usize, place: &Place, share: &dyn Fn(u32) -> u32) {
         let row = &self.deaths[class];
+        let place = &Place {
+            pull_m: row.pull_m,
+            ..*place
+        };
         spawn(
             &row.pieces,
             0,
@@ -511,12 +526,13 @@ impl SpriteBook {
         self.out.clear();
         self.of.clear();
         let mut fill = 0.0;
+        let forward = v.view_proj.row(3).truncate().normalize_or_zero();
         for (i, s) in self.live.iter().enumerate() {
             if s.age < 0.0 {
                 continue;
             }
             let e = &self.entries[usize::from(s.entry)];
-            let at = s.at(v.wind);
+            let at = s.at(v.wind) - forward * s.pull_m;
             let Some(scale) = fit(e, at, s.scale, self.px[usize::from(s.entry)], v) else {
                 continue;
             };
@@ -526,11 +542,12 @@ impl SpriteBook {
             self.out.push(sprite);
             self.of.push((i as u32, s.entry, px));
         }
-        let (entry, size) = self.projectile;
+        let (entry, size, length_m) = self.projectile;
         let e = &self.entries[usize::from(entry)];
         for &(at, way, own) in &self.flying {
             if let Some(scale) = fit(e, at, size, self.px[usize::from(entry)], v) {
                 let sprite = SpriteInstance::along(usize::from(entry), at, scale, way, false)
+                    .stretched(stretch(e, scale, length_m))
                     .frame((own % u64::from(e.frames)) as f32)
                     .fade_m(0.05)
                     .colour(e.colour([TRACER_LIGHT; 3], v.weight, v.light));
@@ -588,6 +605,11 @@ fn fit(e: &SpriteEntry, at: Vec3, scale: f32, [min, max]: [f32; 2], v: &SpriteVi
     (!past(c.x, v.viewport[0]) && !past(c.y, v.viewport[1])).then_some(scale)
 }
 
+/// How many times its own length a sprite of `scale` is drawn along its way to be `length_m` long; never shorter than it is.
+fn stretch(e: &SpriteEntry, scale: f32, length_m: f32) -> f32 {
+    (length_m / (e.world_m[0] * scale)).max(1.0)
+}
+
 fn light(lights: &mut Vec<LiveLight>, def: Option<LightDef>, place: &Place) {
     let Some(def) = def else {
         return;
@@ -640,14 +662,16 @@ fn spawn(
             Tint::GreySmoke => smokes[0],
             Tint::BlackSmoke => smokes[1],
         };
-        // What the ground gives starts on the ground, its foot just in it.
+        // What stands has its foot just in the ground when it starts there, and never lower: the ground would cut it off.
+        let foot = if e.turn == Turn::Upright {
+            0.8 * (1.0 - e.pivot[1]) * e.world_m[1] * p.size
+        } else {
+            0.1
+        };
         let height = if p.tint == Tint::Ground {
-            place.ground
-                + if e.turn == Turn::Upright {
-                    0.8 * (1.0 - e.pivot[1]) * e.world_m[1] * p.size
-                } else {
-                    0.1
-                }
+            place.ground + foot
+        } else if e.turn == Turn::Upright {
+            place.at.y.max(place.ground + foot)
         } else {
             place.at.y
         };
@@ -687,10 +711,16 @@ fn spawn(
                     } else {
                         f32::MIN
                     },
+                    length_m: 0.0,
                     axis: place.axis.unwrap_or(Vec3::X),
-                    age: -place.delay,
+                    age: -place.delay - p.delay_s,
                     life: p.time_s,
                     scale: p.size,
+                    pull_m: if e.is_book() && p.tint != Tint::Ground {
+                        place.pull_m
+                    } else {
+                        0.0
+                    },
                     tint,
                     opacity,
                     own: dice.next(),
@@ -732,7 +762,12 @@ impl Live {
                 } else {
                     self.axis
                 };
-                SpriteInstance::along(i, at, scale, way, mirrored)
+                let flown = (self.length_m > 0.0).then(|| self.vel.length() * self.age);
+                SpriteInstance::along(i, at, scale, way, mirrored).stretched(stretch(
+                    e,
+                    scale,
+                    flown.map_or(0.0, |f| f.min(self.length_m)),
+                ))
             }
             Turn::Upright => SpriteInstance::upright(i, at, scale, mirrored, 0.6 * self.drift),
             Turn::Free => SpriteInstance::free(i, at, scale, self.own * std::f32::consts::TAU),

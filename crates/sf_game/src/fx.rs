@@ -892,6 +892,7 @@ impl FxPlayer {
                 tint: book.ground_colour((scene.terrain_at)(position[0], position[2])),
                 seed: when.0,
                 delay: 0.0,
+                pull_m: 0.0,
             };
             let share = |n: u32| band.count(n, limits);
             match ev.kind {
@@ -913,7 +914,8 @@ impl FxPlayer {
                     };
                     book.impact(ev.weapon, miss, armour, &place, &share);
                 }
-                FxKind::Death { .. } => book.death(t.death_class(ev), &place, &share),
+                // A blast is whole at every zoom that shows it: the zoom of play is a middle one.
+                FxKind::Death { .. } => book.death(t.death_class(ev), &place, &|n| n),
             }
             return 0.0;
         }

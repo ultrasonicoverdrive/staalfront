@@ -380,12 +380,17 @@ smoke of damage and wrecks, the trail of guided rockets and the dust of driving;
 | Every fire, impact, miss and death row gives exactly its pieces and its light. A hit on something longer than a soldier adds the `armour` pieces and lies 1.8 m up. | `every_row_of_the_table_gives_its_sprites_and_its_light` |
 | A flash starts at the posed `muzzle*` anchor and lies along the barrel (the +X of the part the anchor is on); a weapon with two muzzles alternates. Without an anchor it lies along the event's facing, level. | `a_twin_gun_alternates_and_its_flash_lies_along_the_barrel` |
 | One instant shot in `one_in` has a streak from its muzzle to its own hit: the `Impact` right after the `Fire`, of the same tick and weapon. The hit begins when the streak arrives. | `a_streak_flies_from_its_muzzle_to_its_own_hit_which_waits_for_it` |
-| A projectile in flight is one spark along its way in place of the dots; in the tick it leaves the barrel it has no way and is not drawn. | `a_projectile_is_one_spark_along_its_way_in_place_of_the_dots` |
+| A projectile in flight is one spark along its way, `length_m` (3 m) long, in place of the dots; in the tick it leaves the barrel it has no way and is not drawn. | `a_projectile_is_one_spark_along_its_way_in_place_of_the_dots` |
 | Earth, dust and chunks go 35 % of the way from the colour they are painted in to the colour of the ground type under them; chunks are 2.5 times lighter, because the atlas has them nearly black. | `earth_and_dust_have_the_colour_of_the_ground_under_them` |
 | Over `max_fill_screens` sprites go in `drop_order`, the oldest of an entry first, and do not come back; `never_drop` (flashes, fireball, spark) stays. | `over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never` |
 | Lights: the newest first through `lights_in_budget_into`, at most `max_lights`. | `the_lights_stay_within_their_budget` |
 | Nothing the local player does not see is handed over: no sprite, no light, and no streak toward a hit in the shroud. | `nothing_the_player_does_not_see_is_handed_over` |
-| Embers of a death fall at least so fast that they are back at their starting height at the end of their time (`2 rise / time`, more than the table's 0.8 m/s climb without gravity); what falls lies still on the ground. | `embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground` |
+| A piece with a `delay_ms` begins that much after its event: the second fireball of a death. | `the_second_fireball_of_a_death_comes_later` |
+| The fire and the smoke of a death are drawn `nearer_m` (2.5 small, 3.5 vehicle, 6 m structure) nearer to the eye, so that the hull does not cut them off; smoke stands with its foot on the ground and not in it. | `the_fire_of_a_death_is_drawn_in_front_of_the_hull` |
+| At middle zoom, which the zoom of play (0.30) is, shots and hits show half of each count, rounded up; a death shows all. | `a_blast_is_whole_at_the_zoom_of_play` |
+| A tracer is a line along its way: `length_m` long once it has flown so far, never behind its muzzle, and as thick as its `size` says. | `a_tracer_is_a_long_thin_line_that_never_reaches_behind_its_muzzle` |
+| Nothing is drawn smaller than its `min_px`, so that a flash and a hit read at the zoom of play. | `small_things_are_drawn_no_smaller_than_the_table_says` |
+| Embers and chunks of a death fly in arcs by the gravity of the table; what falls lies still on the ground. | `embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground` |
 | Every number that varies comes from the event (tick and place in its tick); a place is worked out from the age, so the frame rate does not change it. | `the_same_events_give_the_same_picture_at_any_frame_rate` |
 | No list grows after it was made. | `a_long_fight_takes_no_more_memory` |
 | `--sprites off` gives the instances of before, and with sprites on those of the same events are not emitted. | `off_is_the_picture_of_before` |
@@ -395,7 +400,7 @@ smoke of damage and wrecks, the trail of guided rockets and the dust of driving;
 terrain type under a point and the light of sun and sky; then `sprites_and_lights()` to `set_sprites` and `set_fx_lights`,
 every frame, also when they are empty. The pass does not hide anything in the shroud, so nothing else may be added after it.
 
-**Cost.** Development laptop, GTX 1650, 1920 x 1080, `sf_game --crowd --bench --fight --seconds 45`, three alternating pairs on and off
+**Cost.** Development laptop, GTX 1650, 1920 x 1080, `sf_game --crowd --bench --fight --seconds 45`, three alternating pairs on and off (first round)
 while other work ran on the laptop; ms, the three runs in order.
 
 | | on | off |
@@ -406,9 +411,22 @@ while other work ran on the laptop; ms, the three runs in order.
 | `close_up` CPU mean | 7.70, 8.90, 7.81 | 7.62, 7.73, 7.57 |
 | `close_up` CPU p99 | 17.4, 18.7, 17.6 | 14.4, 15.0, 17.0 |
 
-The GPU costs 0.1 ms more in `close_up` and 0.8 ms less in `mid_hold`, where the big soft puffs are gone. The CPU p99 is higher in
-all three pairs; it is the fifth worst of about 450 frames. In the first pair the worst frames had 3 to 4 ms of measured work on both sides and
-waited for the rest, so the cause is not known. At most 440 sprites were in a frame; the budget took 200 to 245 in a run.
+Measured again after the second round (bigger blasts, 477 sprites at most in a frame, 464 and 587 gone for the budget in a run), two alternating pairs
+while other work ran on the laptop:
+
+| | on | off |
+|---|---|---|
+| `close_up` GPU p99 | 8.25, 8.49 | 8.33, 8.31 |
+| `mid_hold` GPU p99 | 10.23, 9.53 | 10.53, 10.35 |
+| `low_pass` GPU p99 | 7.87, 7.75 | 7.84, 7.64 |
+| `close_up` CPU mean as the bench gives it | 7.94, 8.64 | 7.39, 8.94 |
+| `close_up` CPU p99 as the bench gives it | 15.5, 18.4 | 14.3, 18.1 |
+| of that, work (without acquire, submit and present), p99 | 4.5, 5.6 | 3.5, 5.5 |
+| the wait inside `present`, p99 | 11.2, 12.5 | 11.0, 12.7 |
+
+The GPU costs -0.1 and +0.2 ms in `close_up`. The higher CPU p99 of the first round is **waiting, not work**: the bench takes only the wait of the acquire
+off, and its worst frames spend 11 to 15 of their 14 to 18 ms inside `present`. In a pair with the numbers in between, the work was 3.0 ms p99 with
+and 3.1 without. How many frames meet such a wait differs from run to run, on both sides. So nothing was repaired.
 
 ## Dust behind moving vehicles (WP11.11p)
 

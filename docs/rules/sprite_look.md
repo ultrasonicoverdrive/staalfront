@@ -13,13 +13,13 @@ the file.
 
 | Event | Shows | Numbers mean |
 |---|---|---|
-| Shot (`fire`, by damage type, by weapon where it differs) | a muzzle flash along the barrel; cannons add grey wisps and ground dust, rockets a small fireball and a wisp | `size` times the entry's world size in the manifest; `time_ms` how long; `count` pieces that start scattered over `spread_m` metres; `motion` below |
+| Shot (`fire`, by damage type, by weapon where it differs) | a muzzle flash along the barrel; cannons add grey wisps and ground dust, rockets a small fireball and a wisp | `size` times the entry's world size in the manifest; `time_ms` how long; `count` pieces that start scattered over `spread_m` metres; `delay_ms` how much later than the event it begins (left out = 0); `motion` below |
 | Light of a shot, hit or death | a short flash of light on ground and units | `radius_m`, `colour` (sRGB), `strength`, `time_ms` (nothing is left of it by then) |
 | Hit (`impact`, by damage type) | dust and chunks for bullets (sparks added on armour), earth, chunks and a fireball for cannon and rocket, more of it for shell and demolition | as above; `armour` is added when the target is a vehicle or a structure |
 | Miss | one ground-tinted dust puff | as above |
-| Death (`death`, by class: infantry, small, vehicle, structure) | dust for infantry; a fireball, embers and black wisps for the others | as above |
-| Streak (`streaks`) | a `spark` that flies from the muzzle to the hit, for instant weapons | `one_in`: one shot in so many; `time_ms` how long it flies; `size` times the spark, which is not stretched over the line |
-| Projectile in flight (`projectile`) | a `spark` along the velocity in place of the tracer dots | `size` |
+| Death (`death`, by class: infantry, small, vehicle, structure) | dust for infantry; a fireball and a later, smaller one beside it (a small vehicle has one), thrown earth, a ring of dust, chunks and embers in arcs and black smoke that stands 2 to 3 s for the others | as above |
+| Streak (`streaks`) | a `spark` that flies from the muzzle to the hit, for instant weapons | `one_in`: one shot in so many; `time_ms` how long it flies; `size` times the spark, which says how thick it is; `length_m` how long it is along the line, never longer than it has flown (0 = as long as the spark) |
+| Projectile in flight (`projectile`) | a `spark` along the velocity in place of the tracer dots | `size`, `length_m` |
 | Burning (`flames`: damaged vehicle, damaged structure, wreck) | `flames_min` to `flames_max` looping flames, embers and black wisps, a flickering glow | `size` times the flame; `per_s` pieces a second, with a `motion`; `strength` of the glow; `flicker` the share of its radius |
 
 A **book** (fire, smoke, earth) is played whole in the piece's `time_ms`, faster or slower than its own `frame_ms`; the
@@ -36,7 +36,7 @@ looping flame keeps its own.
 | `drift` | share | 0 to 1 | how much of the wind it goes along with |
 
 The first values: chunks fly out and are back down when their time is over, dust fans out low and slows, smoke climbs and
-drifts, sparks are fast and short, embers go up and bend over.
+drifts, sparks are fast and short, chunks and embers of a death go up in arcs and are back down when their time is over.
 
 **`strength`** of a light: in its middle the scene is multiplied by `1 + L`, where `L` is `colour` in linear light times
 `strength` (0.05 to 8). 1.0 with white doubles what is there; a cannon's flash has 2.0, a steady fire 0.8. `L` is what the
@@ -44,7 +44,7 @@ renderer's light quad takes.
 
 `tint`: `Plain` as drawn, `Ground` the colour of the ground there, `GreySmoke` and `BlackSmoke` the two rows of `smoke`:
 `colour` (sRGB) multiplied into a lit entry, `opacity` (0.05 to 1) into colour and cover alike. Zoom bands (middle halves
-the counts, strategic shows only the death flash) stay those of `effects.ron` (`limits.middle_factor`), and are not
+the counts of shots and hits, not of deaths, strategic shows only the death flash) stay those of `effects.ron` (`limits.middle_factor`), and are not
 repeated here.
 
 Budget: `fill.max_fill_screens` (0.5) is the area of all sprite quads of a frame, in screens. Over it, entries go in the
@@ -68,13 +68,14 @@ builds its `SpriteBook` at the start.
 |---|---|
 | The atlas part of the manifest is read with the same types the generator writes it with, and refused when a frame leaves the picture, two frames share a cell, a count (columns, frames, cell size, picture size, span, world size) is 0, columns exceed frames, a book or a loop has `frame_ms` 0, a loop has one frame, a pivot is over 100, the gutter is under 4, or a side of the picture is over 8192; a number too big for the sums is refused, not wrapped. The shipped atlas (2048 x 1024, cells of 128, gutter 4) is pinned with all fields of its twelve entries. | `the_shipped_atlas_is_read_and_pinned`, `a_broken_atlas_is_refused`, `numbers_that_would_overflow_are_refused`, `a_loop_needs_two_frames`, `the_kinds_are_pinned` (sf_data) |
 | The generator's output is unchanged by the move of the types: its pinned checksum of `fx_manifest.ron` and its `--check` still hold, and its tests read the manifest back with these types. | `the_manifest_says_what_the_atlas_holds`, the pin of `fx_manifest.ron` in `tests/fx.rs` (sf_fx_gen) |
-| `sprites.ron` is read and range-checked: counts 1 to 16, sizes 0.05 to 8, times 10 ms to 10 s, spread 0 to 10 m, light radius 0.5 to 30 m and time 10 ms to 2 s, smoke opacity 0.05 to 1, `one_in` 1 to 16, flames 1 to 8, `per_s` 0 to 60, `flicker` 0 to 1, fill and light screens 0.05 to 4, at most 64 lights, `min_px` 1 to 64 under `max_px` 16 to 1024, a piece list never empty, no name twice in a drop list; an unknown field or a NaN is refused. | `a_broken_table_is_refused` (sf_data) |
+| `sprites.ron` is read and range-checked: counts 1 to 16, sizes 0.05 to 8, times 10 ms to 10 s, `delay_ms` 0 to 2000, spread 0 to 10 m, `length_m` 0 to 8 m, `nearer_m` 0 to 10 m, light radius 0.5 to 30 m and time 10 ms to 2 s, smoke opacity 0.05 to 1, `one_in` 1 to 16, flames 1 to 8, `per_s` 0 to 60, `flicker` 0 to 1, fill and light screens 0.05 to 4, at most 64 lights, `min_px` 1 to 64 under `max_px` 16 to 1024, a piece list never empty, no name twice in a drop list; an unknown field or a NaN is refused. | `a_broken_table_is_refused` (sf_data) |
 | The five numbers of a `motion` are in the ranges of the table above, and all five are written. | `a_motion_out_of_range_is_refused` (sf_data) |
 | The strength of every light, flashes and steady fires, is 0.05 to 8. | `a_light_strength_out_of_range_is_refused` (sf_data) |
 | A key written twice in a map (a damage type, a weapon, an entry) is refused. | `a_key_written_twice_is_refused` (sf_data) |
 | An event of more than 24 pieces, or a fire of more than 32 sprites at a time, is refused. | `an_event_that_asks_for_too_much_is_refused` (sf_data) |
 | The shipped numbers are pinned, whole rows: fill, limits, lights, smoke, every shot, hit, miss, death, streak, the projectile and the flames. | `the_shipped_fill_entries_and_lights_are_pinned`, `the_shipped_shots_are_pinned`, `the_shipped_hits_misses_and_deaths_are_pinned`, `the_shipped_streaks_projectile_and_flames_are_pinned` (sf_data) |
 | The chunks of every hit are back at the height they started from when their time is over, within a tenth. | `the_shipped_chunks_fly_out_and_fall_back` (sf_data) |
+| So are the chunks and the embers of every death. | `the_shipped_chunks_and_embers_of_a_death_fly_in_arcs` (sf_data) |
 | Every entry the table names is in the atlas; a row of limits is for a real entry; the projectile turns along its velocity; no muzzle flash is in the drop order. | `every_name_must_be_in_the_atlas` (sf_data) |
 | Everything that is drawn has a row of limits: pieces, pieces on armour, the projectile, emitters, the spark of the streaks and the flame of the flames. | `everything_that_is_drawn_has_size_limits` (sf_data) |
 | Every entry with limits is in the drop order or in `never_drop`, not in both. | `every_entry_is_dropped_in_turn_or_never` (sf_data) |
