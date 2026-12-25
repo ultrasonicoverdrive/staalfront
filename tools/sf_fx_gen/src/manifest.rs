@@ -1,14 +1,18 @@
 //! The manifest `fx_manifest.ron` written next to the images: every atlas entry and flipbook by
-//! name, so the engine reads data and not code constants. The types here are what an engine
-//! package deserialises (no matching loader pattern exists yet in `sf_data`; the first engine
-//! package that reads it may move these types there).
+//! name, so the engine reads data and not code constants. The types of the sprite
+//! atlas, their reader and its checks are in `sf_data::sprites` (WP11.11q1a); the decal, crater and
+//! flipbook types are still here.
 
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 
 use crate::Rendered;
-use crate::config::{Config, CraterClass, DecalKind, FlipKind, SpriteKind, Turn};
+use crate::config::{Config, CraterClass, DecalKind, FlipKind};
+
+/// The sprite part of the manifest is read and checked by `sf_data` (WP11.11q1a); the generator writes it
+/// and the tests read it back with the same types.
+pub use sf_data::sprites::{Alpha, SpriteAtlas, SpriteEntry};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Rect {
@@ -77,43 +81,6 @@ pub struct FlipbookEntry {
     pub frames: u32,
     pub frame_ms: u32,
     pub world_mm: (u32, u32),
-}
-
-/// How the colour of an image goes with its alpha.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum Alpha {
-    /// RGB is the light itself, already times the cover: blend `One, OneMinusSrcAlpha`.
-    Premultiplied,
-}
-
-/// One entry of the sprite atlas (WP11.12s). Frame `i` starts at cell
-/// `(cell.0 + i % columns * span.0, cell.1 + i / columns * span.1)`; its picture is inside the gutter.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct SpriteEntry {
-    pub name: String,
-    pub kind: SpriteKind,
-    pub cell: (u32, u32),
-    pub span: (u32, u32),
-    pub columns: u32,
-    pub frames: u32,
-    /// 0 = the frames are variants to choose from.
-    pub frame_ms: u32,
-    pub loops: bool,
-    pub world_mm: (u32, u32),
-    pub pivot_pct: (u32, u32),
-    pub turn: Turn,
-    pub lit: bool,
-}
-
-/// The sprites of fire, smoke and earth: RGBA8 sRGB, premultiplied in linear light.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct SpriteAtlas {
-    pub file: String,
-    pub size: (u32, u32),
-    pub cell_px: u32,
-    pub gutter: u32,
-    pub alpha: Alpha,
-    pub entries: Vec<SpriteEntry>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

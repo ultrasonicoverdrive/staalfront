@@ -17,3 +17,5 @@ workspace = true
 png = "0.18.1"
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
+# The sprite manifest types, shared with the engine (WP11.11q1a).
+sf_data = { path = "../../crates/sf_data" }
