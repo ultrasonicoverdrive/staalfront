@@ -1696,3 +1696,121 @@ fn a_unit_shot_at_from_inside_its_minimum_range_does_not_follow_and_stays_at_res
     assert!(shots_by(&shots, s).len() >= 3);
     assert!(shots_by(&shots, m).is_empty());
 }
+
+// ---- neutral players ---------------------------------------------------------------------------------
+
+/// The player told to be neutral in the tests below.
+const CIVIL: u8 = 2;
+
+fn neutral_world() -> World {
+    fought().with_neutrals(&[PlayerId(CIVIL)]).unwrap()
+}
+
+#[test]
+fn nothing_picks_a_neutral_by_itself_in_any_stance() {
+    // Idle, hold, guard and attack-move: each shooter stands next to a neutral and leaves it alone.
+    for stance in [
+        None,
+        Some(Order::HoldPosition),
+        Some(Order::Guard(GuardTarget::Point(at(10, 10)))),
+        Some(Order::AttackMove(at(20, 10))),
+    ] {
+        let mut w = neutral_world();
+        let ids = spawn(
+            &mut w,
+            &[(RIFLEMAN, 0, at(10, 10)), (DUMMY, CIVIL, at(12, 10))],
+        );
+        let given = stance.map(|s| order(ids[0], s)).into_iter().collect();
+        let shots = go(&mut w, given, 60);
+        assert!(shots.is_empty(), "{stance:?}: {shots:?}");
+        assert_eq!(hp(&w, ids[1]), 1000, "{stance:?}");
+    }
+}
+
+#[test]
+fn an_enemy_behind_a_neutral_is_still_picked() {
+    let mut w = neutral_world();
+    let ids = spawn(
+        &mut w,
+        &[
+            (RIFLEMAN, 0, at(10, 10)),
+            (DUMMY, CIVIL, at(11, 10)),
+            (DUMMY, 1, at(13, 10)),
+        ],
+    );
+    let shots = run(&mut w, 30);
+    assert!(!shots.is_empty());
+    assert!(shots.iter().all(|s| s.target == ids[2]));
+}
+
+#[test]
+fn a_neutral_picks_nothing_and_does_not_fire_back() {
+    let mut w = neutral_world();
+    let ids = spawn(
+        &mut w,
+        &[(RIFLEMAN, CIVIL, at(10, 10)), (RIFLEMAN, 0, at(12, 10))],
+    );
+    assert!(run(&mut w, 30).is_empty());
+    // Shot on an explicit order, it takes the damage and does not answer.
+    let shots = go(&mut w, vec![attack(ids[1], ids[0])], 30);
+    assert!(!shots_by(&shots, ids[1]).is_empty());
+    assert!(shots_by(&shots, ids[0]).is_empty());
+    assert!(hp(&w, ids[0]) < 50);
+    assert_eq!(hp(&w, ids[1]), 50);
+}
+
+#[test]
+fn a_neutral_that_is_told_to_attack_does_and_is_not_answered_by_itself() {
+    let mut w = neutral_world();
+    let ids = spawn(
+        &mut w,
+        &[(RIFLEMAN, CIVIL, at(10, 10)), (RIFLEMAN, 0, at(12, 10))],
+    );
+    let shots = go(&mut w, vec![attack(ids[0], ids[1])], 30);
+    assert!(!shots_by(&shots, ids[0]).is_empty());
+    assert!(
+        shots_by(&shots, ids[1]).is_empty(),
+        "no return fire on a neutral"
+    );
+}
+
+#[test]
+fn force_fire_and_its_splash_hurt_a_neutral() {
+    let mut w = fought_with_table(table_with(|weapon| {
+        weapon.splash_radius = Fx::from_int(2);
+        weapon.splash_inner = Fx::ONE;
+    }))
+    .with_neutrals(&[PlayerId(CIVIL)])
+    .unwrap();
+    let ids = spawn(
+        &mut w,
+        &[(RIFLEMAN, 0, at(10, 10)), (DUMMY, CIVIL, at(12, 10))],
+    );
+    go(
+        &mut w,
+        vec![order(ids[0], Order::AttackGround(at(12, 10)))],
+        15,
+    );
+    assert!(hp(&w, ids[1]) < 1000);
+}
+
+#[test]
+fn a_neutral_changes_the_checksum_and_the_rules_only_when_there_is_one() {
+    let digest = |w: &mut World| {
+        spawn(w, &[(DUMMY, CIVIL, at(10, 10))]);
+        (w.rules_digest(), w.checksum())
+    };
+    let plain = digest(&mut fought());
+    assert_eq!(plain, digest(&mut fought().with_neutrals(&[]).unwrap()));
+    let neutral = digest(&mut neutral_world());
+    assert_ne!(plain.0, neutral.0);
+    assert_ne!(plain.1, neutral.1);
+    // The order and doubles of the list mean nothing.
+    let a = fought()
+        .with_neutrals(&[PlayerId(3), PlayerId(2), PlayerId(3)])
+        .unwrap();
+    assert_eq!(a.neutral_players(), &[PlayerId(2), PlayerId(3)]);
+    let mut late = fought();
+    spawn(&mut late, &[(DUMMY, 0, at(10, 10))]);
+    assert!(late.with_neutrals(&[PlayerId(CIVIL)]).is_err());
+}

@@ -61,6 +61,12 @@
 //! and a few buckets each). A unit that has a target keeps it while it is valid; there is no
 //! switching to a better one.
 //!
+//! # Neutral players
+//!
+//! [`World::with_neutrals`](crate::World::with_neutrals) names players that are left alone: no scan
+//! and no return fire picks a thing of theirs, and their things neither scan nor fire back. An
+//! explicit attack or force-fire order is not touched, and damage (splash too) is normal.
+//!
 //! # Return fire
 //!
 //! A unit that is hurt by an enemy's shot or splash (zero damage does not count: an immune armor
@@ -268,6 +274,9 @@ impl Eq for Scratch {}
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Targeting {
     pub config: Option<TargetingConfig>,
+    /// The neutral players ([`World::with_neutrals`](crate::World::with_neutrals)), ascending. Rules,
+    /// set up before the world starts; empty by default.
+    pub neutrals: Vec<PlayerId>,
     scratch: Scratch,
 }
 
@@ -278,6 +287,7 @@ impl Targeting {
         let Targeting {
             // Rules: in the rules digest.
             config: _,
+            neutrals: _,
             // Scratch within a tick.
             scratch: _,
         } = self;
@@ -298,6 +308,8 @@ pub(crate) struct Context<'a> {
     pub buildings: &'a BuildingTable,
     /// The players whose defences have no power this tick (`World::defences_powered`); ascending.
     pub unpowered: &'a [PlayerId],
+    /// The neutral players, ascending: nobody picks a thing of theirs, and theirs pick nothing.
+    pub neutrals: &'a [PlayerId],
     /// The sight gate of automatic acquisition (WP8.2a): `None` unless the world has vision rules
     /// with `acquire_needs_sight`. Only `Targeting::update` (scans) reads it; retaliation
     /// (`return_fire`) and the checks of an engagement never do.
@@ -356,6 +368,13 @@ impl Stance {
     /// Whether a unit in this stance walks after an attacker that is out of reach.
     fn follows(self) -> bool {
         matches!(self, Stance::Idle | Stance::Guard)
+    }
+}
+
+impl Context<'_> {
+    /// Whether `player` is neutral.
+    fn neutral(&self, player: PlayerId) -> bool {
+        self.neutrals.binary_search(&player).is_ok()
     }
 }
 
@@ -514,6 +533,9 @@ impl Targeting {
 
     /// The best target in reach of entity `i`, with the reach of the weapon that picked it.
     fn best_target(&mut self, e: &Entities, i: usize, cx: &Context<'_>) -> Option<(usize, Fx)> {
+        if cx.neutral(e.owner[i]) {
+            return None;
+        }
         let def = e.def[i];
         let around = Vec2::splat(cx.arsenal.scan_reach(def));
         let mut best: Option<(Key, usize, Fx)> = None;
@@ -524,7 +546,7 @@ impl Targeting {
         {
             for near in stretch {
                 let j = near.id as usize;
-                if j == i || e.owner[j] == e.owner[i] {
+                if j == i || e.owner[j] == e.owner[i] || cx.neutral(e.owner[j]) {
                     continue;
                 }
                 let d2 = (near.at - e.pos[i]).length_squared();
@@ -600,7 +622,8 @@ impl Targeting {
                 fall(e, i, cx);
                 continue;
             }
-            if !cx.arsenal.is_armed(e.def[i]) {
+            // A neutral player's unit turns on nobody by itself.
+            if !cx.arsenal.is_armed(e.def[i]) || cx.neutral(e.owner[i]) {
                 continue;
             }
             // Being hurt is not rest: a unit at the end of its leash that keeps being hit (and does
@@ -620,7 +643,7 @@ impl Targeting {
                 let Some(j) = live_slot(e, attacker) else {
                     continue;
                 };
-                if !targetable(e, j) || e.owner[j] == e.owner[i] {
+                if !targetable(e, j) || e.owner[j] == e.owner[i] || cx.neutral(e.owner[j]) {
                     continue;
                 }
                 let edge = radius_of(e, j, cx.units);
