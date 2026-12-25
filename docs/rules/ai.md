@@ -2076,8 +2076,8 @@ From the south-west 346 of 400, from the north-east 301 of 400. This was the fir
   `m2_duel` as shipped has no props, and there `m2` is outside 45 to 55 %: 233 : 144 = 61.8 %, 23 undecided. Only reported here.
 
 **Pins.** `ai_vs_passive_hard`: checksum `0x82b8_3c5f_f23a_30b5` to `0xd939_5f36_977c_cab5`, win at 15,594 of 16,000 ticks (was 15,554) with the second refinery of its list ordered now too, AI digest `0xff44_493e_ce1e_52e2` to `0x8fc3_3074_a04c_2912`.
-Profile digests: hard `0x6bcf_4aa5_069a_0ac2` to `0x7e84_da61_2ea1_92a3`, unfair `0x97a9_a85e_e679_9aae` to `0xd93c_022a_7fa7_d1c7`. The tests put `max_wait` 10750 back and get the old values. A save or replay with a
-computer player on hard or unfair made before this change does not load any more (its profile digest differs).
+Profile digests: hard `0x6bcf_4aa5_069a_0ac2` to `0x7e84_da61_2ea1_92a3`, unfair `0x97a9_a85e_e679_9aae` to `0xd93c_022a_7fa7_d1c7`. The tests put `max_wait` 10750 back and get the old values. A save with a
+computer player on hard or unfair made before this change does not load any more (its profile digest differs); replays were not looked at.
 
 **Not done.** Easy against normal was not measured again; the same bodies are in its games. The gap between hard's tick 15,594 and the 16,000 of its scenario is now 406 ticks.
 
