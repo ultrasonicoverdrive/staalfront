@@ -350,6 +350,26 @@ impl SimSnapshot {
         &mut self.views
     }
 
+    /// Sets the wrecks that lie (tests of what draws them).
+    #[cfg(test)]
+    pub(crate) fn set_wrecks_for_test(&mut self, wrecks: Vec<WreckView>) {
+        self.wrecks = wrecks;
+    }
+
+    /// Puts these views in the place of the snapshot's own and keeps its sight (tests of what the fog hides).
+    #[cfg(test)]
+    pub(crate) fn set_views_for_test(&mut self, views: Vec<EntityView>, units: Arc<UnitTable>) {
+        self.orders = vec![Order::Idle; views.len()];
+        self.gave_up = vec![None; views.len()];
+        let seen = |v: &EntityView| {
+            v.owner == self.local || self.cell_at(v.pos).is_some_and(|c| self.is_visible(c))
+        };
+        self.seen = views.iter().map(seen).collect();
+        self.structure = Vec::new();
+        self.views = views;
+        self.units = units;
+    }
+
     /// Sets the tick the snapshot says it is at (tests of what reads it).
     #[cfg(test)]
     pub(crate) fn set_tick_for_test(&mut self, tick: u64) {
