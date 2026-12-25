@@ -634,3 +634,23 @@ fn what_a_full_load_costs() {
         }
     }
 }
+
+#[test]
+fn zz_fills() {
+    use sf_render::sprite::lights_in_budget;
+    let mut s = Stage::new();
+    s.units(&FIGHTERS);
+    let screen = (W * H) as f32;
+    for zoom in [0.12, 0.30] {
+        s.view([2.0, 1.0], zoom);
+        let (_, lights) = fight(&s);
+        let a = |l: &FxLight| (l.pos_radius[3], l.light[0], l.fill_px(s.vp, (W, H)) / screen);
+        println!("FILL fight {zoom}: {:?} sum {}", lights.iter().map(a).collect::<Vec<_>>(), lights.iter().map(|l| a(l).2).sum::<f32>());
+        for b in [0.5, 1.0, 1.5] {
+            println!("FILL fight {zoom} budget {b}: {:?}", lights_in_budget(&lights, s.vp, (W, H), b).iter().map(a).collect::<Vec<_>>());
+        }
+        s.view([0.0, 0.0], zoom);
+        let (sp, l) = full_load(&s.sheet, s.vp, (W, H), s.middle.y, 0.5, 0.5);
+        println!("FILL load {zoom}: {} sprites, lights {:?}", sp.len(), l.iter().map(a).collect::<Vec<_>>());
+    }
+}
