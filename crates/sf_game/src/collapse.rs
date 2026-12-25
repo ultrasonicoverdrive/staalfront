@@ -98,8 +98,8 @@ fn lain(w: &WreckView) -> u64 {
     w.lifetime.saturating_sub(w.ticks_left)
 }
 
-/// The ticks it had lain at the start of the tick the picture is in: the picture goes from the state before the last
-/// tick to the one after it, and in the first snapshot a wreck is one tick old.
+/// The ticks it had lain at the start of the tick the picture is in: the picture goes from the state of the snapshot
+/// before to that of this one. In the first snapshot a wreck is 0 ticks old, and that picture stands still.
 fn since(w: &WreckView) -> u64 {
     lain(w).saturating_sub(1)
 }
@@ -154,7 +154,7 @@ impl CollapseLooks {
         within("shake_m", self.shake_m, 0.0, 1.0)?;
         within("rubble_sink_m", self.rubble_sink_m, 0.1, 10.0)?;
         within("dust_max_px", self.dust_max_px, 16.0, 1024.0)?;
-        within("dust_fill_screens", self.dust_fill_screens, 0.0, 1.5)?;
+        within("dust_fill_screens", self.dust_fill_screens, 0.0, 1.4)?;
         if self.dust.len() > MAX_ROWS {
             return Err(format!(
                 "dust: {} rows, at most {MAX_ROWS}",
@@ -175,7 +175,7 @@ impl CollapseLooks {
         if w.footprint.is_none() || at >= u64::from(self.shell_ticks) {
             return None;
         }
-        Some([at, at + 1].map(|t| self.shell_at(w, t)))
+        Some([at, lain(w)].map(|t| self.shell_at(w, t)))
     }
 
     fn shell_at(&self, w: &WreckView, tick: u64) -> ShellPose {
@@ -225,7 +225,7 @@ impl CollapseLooks {
             let gone = (1.0 - left as f32 / self.end_ticks as f32).max(0.0);
             self.rubble_sink_m * (to_come * to_come).max(gone * gone)
         };
-        Some([(at, w.ticks_left + 1), (at + 1, w.ticks_left)].map(deep))
+        Some([(at, w.ticks_left + 1), (lain(w), w.ticks_left)].map(deep))
     }
 
     /// The share of its fire that rubble of `age` ticks has: none before `fire_from_ticks`, then more and more.

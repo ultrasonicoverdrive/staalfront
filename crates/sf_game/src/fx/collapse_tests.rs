@@ -204,6 +204,89 @@ fn many_collapses_stay_within_the_budget_of_the_dust() {
     assert!(many < 2.0 * looks.dust_fill_screens, "{many}");
 }
 
+/// Mutations: the first ones take all the room; a piece that is in or out by what is in the air; no thinning.
+#[test]
+fn five_large_collapses_share_the_room_evenly() {
+    let f = play(0.17, 58.0, 40.0);
+    let at = |lain| {
+        let mut p = player_of(&roomy());
+        let all = (0..5).map(|i| rubble(0, (15 + 6 * i, 18), (3, 4), lain));
+        show(&mut p, all.collect(), lain, &FlatGround::default(), &f);
+        p.sprites.as_ref().unwrap().cloud_places()
+    };
+    // Every row has begun and none has ended.
+    let places = at(10);
+    let mut counts = std::collections::BTreeMap::new();
+    for (of, _) in &places {
+        *counts.entry(of[0] as i32).or_insert(0) += 1;
+    }
+    println!("{counts:?}");
+    assert_eq!(counts.len(), 5, "each has dust");
+    let (least, most) = (counts.values().min(), counts.values().max());
+    assert!(*least.unwrap() >= 85 && most.unwrap() - least.unwrap() <= 12);
+    assert_eq!(places, at(12), "the same pieces two ticks later");
+}
+
+/// Mutation: a collapse off the screen takes room from one on it.
+#[test]
+fn what_falls_off_the_screen_takes_no_room() {
+    let f = play(0.17, 40.0, 40.0);
+    let run = |far: u32| {
+        let mut all: Vec<_> = (0..far)
+            .map(|i| rubble(0, (150 + 6 * i, 150), (4, 5), 10))
+            .collect();
+        all.push(rubble(0, (18, 18), (3, 4), 10));
+        let mut p = player_of(&roomy());
+        show(&mut p, all, 10, &FlatGround::default(), &f);
+        p.sprites.as_ref().unwrap().cloud_places()
+    };
+    assert!(!run(0).is_empty());
+    assert_eq!(run(6), run(0));
+}
+
+/// Mutations: the fires give up what the dust covers at once; they do not get it back; they give up nothing.
+#[test]
+fn the_standing_fires_make_room_for_dust_little_by_little() {
+    let mut table = SpriteTable::embedded();
+    // So small a share that the fires alone fill it.
+    table.fill.max_fill_screens = 1.9;
+    let screen = 1920.0 * 1080.0;
+    let mut fires = Vec::new();
+    let mut taken = Vec::new();
+    for lain in 0..90 {
+        for alpha in [0.5, 1.0] {
+            let f = FxFrame {
+                alpha,
+                ..play(0.17, 80.0, 74.0)
+            };
+            let mut all: Vec<_> = (0..15)
+                .map(|i| rubble(0, (16 + 2 * (i % 5), 16 + 2 * (i / 5)), (2, 2), 100 + lain))
+                .collect();
+            all.push(rubble(1, (18, 17), (4, 4), lain));
+            // Nothing is kept from frame to frame.
+            let mut p = player_of(&table);
+            show(&mut p, all, 100 + lain, &FlatGround::default(), &f);
+            let [a, b] = p.sprites.as_ref().unwrap().standing_and_taken_px();
+            fires.push(a / screen);
+            taken.push(b / screen);
+        }
+    }
+    println!("{fires:.2?}\n{taken:.2?}");
+    let most = collapse_looks().dust_fill_screens;
+    assert_eq!((taken[0], taken[taken.len() - 1]), (0.0, 0.0));
+    assert!(taken.iter().any(|t| *t > 0.95 * most));
+    // A fortieth of a second a step: not in one, but in about twenty.
+    assert!(taken.windows(2).all(|t| (t[1] - t[0]).abs() < 0.15 * most));
+    assert!(
+        fires
+            .windows(2)
+            .all(|t| (t[1] - t[0]).abs() < 0.2 * fires[0])
+    );
+    let least = fires.iter().copied().fold(f32::MAX, f32::min);
+    assert!(least < 0.6 * fires[0]);
+    assert!(fires[fires.len() - 1] > 0.8 * fires[0]);
+}
+
 /// Mutation: the dust not taken off the share of the standing fires (they would eat what shots and hits have).
 #[test]
 fn dust_and_fires_together_leave_the_fight_its_share() {

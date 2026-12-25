@@ -213,8 +213,9 @@ an unlisted unit falls back to its size class; rubble is never remapped. `ways` 
 same in a replay; `Roster::wreck_way`). A way the model has no turret or guns for is left out when the roster is built. Refused when parsed: an empty or repeated unit id,
 a model that is no relative `.glb`, no ways, a way twice, an unknown way name, a number of `poses` out of its bounds; refused when the roster is built, by
 name: a unit id the definitions do not know. A model that cannot be loaded is a warning by name and the wreck of that unit takes its size class (the other models stay). Without models (`--models none`, or the
-shapes-only roster the game falls back to after such a refusal) the table is not read: every wreck takes its size
-class, no wreck has a way, and a bad entry is no error. Presentation only: `sf_sim` and the checksum are untouched.
+shapes-only roster the game falls back to after such a refusal) the models and the ways of the table are not used: every
+wreck takes its size class, no wreck has a way, and an entry with a bad model is no error. The block `collapse` holds there
+too. Presentation only: `sf_sim` and the checksum are untouched.
 
 ### How a structure comes down (WP11.14l-3)
 
@@ -224,7 +225,7 @@ the rubble (`lifetime - ticks_left` is its age, which is the tick minus `born`),
 
 | Age, ticks | What is drawn |
 |---|---|
-| 0 to `shell_ticks` (30) | **the shell**: the structure's `_heavily_damaged` model (its ordinary one if it has none) in its owner's look, sinking by the square of the time to `shell_sink_m`, tipping 3 to 7 degrees any way (`FallPose::roll` is new beside `tilt`), shaking at first, and going dark to `shell_dim` of its light |
+| 0 (nothing has moved yet) to `shell_ticks` (30) | **the shell**: the structure's `_heavily_damaged` model (its ordinary one if it has none) in its owner's look, sinking by the square of the time to `shell_sink_m`, tipping 3 to 7 degrees any way (`FallPose::roll` is new beside `tilt`), shaking at first, and going dark, all its parts, to `shell_dim` of its light; a gun points straight ahead |
 | 0 to about 72 | the dust ([`effects.md`](effects.md), "The dust of a collapse") |
 | from `rubble_from_ticks` (8) | **the rubble**, rising from `rubble_sink_m` deep in `rubble_rise_ticks` (14) |
 | from `fire_from_ticks` (46) | its fire, from small to its full size in `fire_grow_ticks` (20): earlier it would burn on top of the dust |
@@ -237,7 +238,8 @@ move the same, with the old puffs in place of the cloud.
 
 | Test (`collapse/tests.rs`, `fx/collapse_tests.rs`) | Catches |
 |---|---|
-| `the_shell_is_there_until_it_is_down_and_falls_faster_and_faster` | the bound of the shell dropped or one off, a linear sink |
+| `the_shell_is_there_until_it_is_down_and_falls_faster_and_faster` | the bound of the shell dropped or one off, a linear sink, the first tick played twice |
+| `the_gun_of_a_defence_building_stays_ahead_as_it_goes_down` | the gun turning to the middle of the map |
 | `it_leans_a_few_degrees_any_way_by_where_and_when_it_died` | no lean, a hash without place or tick |
 | `the_rubble_is_hidden_before_its_moment_and_then_comes_up` | rubble there from the start |
 | `old_rubble_simply_lies_there` | a late collapse |
@@ -247,4 +249,6 @@ move the same, with the old puffs in place of the cloud.
 | `bad_numbers_are_refused_by_name` | a number not checked |
 
 **Gaps.** The record does not say how far the structure was built or how damaged it was, so one that dies as a building site
-also falls as its heavily damaged model. The wreck of a vehicle does not sink at its end. The model sinks in one piece: no wall falls over.
+also falls as its heavily damaged model. Nor does it say where its gun pointed: the gun of a defence building jumps to
+straight ahead as it dies. A new building on the place clears the rubble early, and the shell and the cloud end with it, at
+once. The wreck of a vehicle does not sink at its end. The model sinks in one piece: no wall falls over.

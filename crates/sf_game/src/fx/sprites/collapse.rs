@@ -8,8 +8,12 @@ use crate::collapse::{CollapseLooks, DustFrom, DustRow};
 
 use super::*;
 
-/// The most pieces of all clouds together.
+/// The most pieces of all clouds together. When they want more, every cloud leaves out the same share of its pieces, down
+/// to `THINNED_TO` of the room: the choice is even in each row of a cloud, but not exact.
 const MOST: usize = SPRITE_CAPACITY / 4;
+const THINNED_TO: f32 = 0.95;
+/// A cloud takes its room from the standing fires over so many seconds, and gives it back over as many.
+const EASE_S: f32 = 0.5;
 
 /// A wisp of the atlas is a flat streak in the middle of its cell. As a puff it is drawn this much narrower, so that it is
 /// about as high as wide, turned any way, and only the part of the height that has anything in it.
@@ -48,6 +52,27 @@ pub(super) struct Clouds {
     drawn: Vec<(f32, SpriteInstance)>,
     out: Vec<SpriteInstance>,
     px: f32,
+    /// The pieces all clouds of the frame would have.
+    wanted: u32,
+    /// How far the clouds of the frame have come in, together: 1 and more is wholly.
+    come_in: f32,
+    /// The pixels the standing fires give up for them.
+    taken_px: f32,
+}
+
+/// From 0 to 1 at the start of a life and back at its end, over [`EASE_S`] or half of a short life.
+fn ease(age: f32, life: f32) -> f32 {
+    let t = (age.min(life - age) / EASE_S.min(0.5 * life)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How many pieces the row `d` has round a footprint with these half sides.
+fn pieces(d: &DustRow, [hx, hz]: [f32; 2]) -> u32 {
+    let n = match d.from {
+        DustFrom::Sides => 4.0 * (hx + hz) / d.every_m,
+        DustFrom::Floor | DustFrom::Middle => 4.0 * hx * hz / (d.every_m * d.every_m),
+    };
+    (n.round() as u32).max(1)
 }
 
 impl Clouds {
@@ -68,6 +93,9 @@ impl Clouds {
             drawn: Vec::with_capacity(MOST),
             out: Vec::with_capacity(MOST),
             px: 0.0,
+            wanted: 0,
+            come_in: 0.0,
+            taken_px: 0.0,
         })
     }
 
@@ -78,6 +106,19 @@ impl Clouds {
 
     pub(super) fn begin(&mut self) {
         self.live.clear();
+        (self.wanted, self.come_in) = (0, 0.0);
+    }
+
+    /// Counts a cloud of the frame, before the first [`Clouds::add`].
+    pub(super) fn want(&mut self, half: [f32; 2]) {
+        self.wanted += self.looks.dust.iter().map(|d| pieces(d, half)).sum::<u32>();
+    }
+
+    /// Where each living piece belongs and started.
+    #[cfg(test)]
+    pub(super) fn places(&self) -> Vec<([f32; 2], Vec3)> {
+        let of = |(l, _): &(Live, f32)| (l.source.0, l.start);
+        self.live.iter().map(of).collect()
     }
 
     /// Whether a structure that died `age` seconds ago still has dust in the air.
@@ -87,14 +128,21 @@ impl Clouds {
 
     pub(super) fn add(&mut self, f: &Falling<'_>, entries: &[SpriteEntry]) {
         let [hx, hz] = f.half;
+        self.come_in += ease(f.age, self.long_s);
+        // By the whole number of pieces, not by what is in the air, so that a piece stays in or out all its life.
+        let share = match self.wanted as usize {
+            0..=MOST => 1.0,
+            n => THINNED_TO * MOST as f32 / n as f32,
+        };
         for (k, (d, (entry, colour))) in self.looks.dust.iter().zip(&self.rows).enumerate() {
             let e = &entries[usize::from(*entry)];
-            let n = match d.from {
-                DustFrom::Sides => 4.0 * (hx + hz) / d.every_m,
-                DustFrom::Floor | DustFrom::Middle => 4.0 * hx * hz / (d.every_m * d.every_m),
-            };
-            let n = (n.round() as u32).max(1);
+            let n = pieces(d, f.half);
+            let first = Dice::of(f.seed, 40 + k, 0).next();
             for i in 0..n {
+                // Steps of the root of two leave them out evenly along the row, and not with the golden ratio below.
+                if share < 1.0 && (i as f32 * 0.414_213_56 + first).fract() >= share {
+                    continue;
+                }
                 let mut dice = Dice::of(f.seed, 20 + k, i);
                 let wait = (d.delay_ms as f32 + dice.next() * d.jitter_ms as f32) * 0.001;
                 let (age, life) = (f.age - wait, d.time_ms as f32 * 0.001);
@@ -170,6 +218,7 @@ impl Clouds {
         self.drawn.clear();
         self.out.clear();
         self.px = 0.0;
+        self.taken_px = 0.0;
         for (l, ground) in &self.live {
             let limits = [1.0, self.looks.dust_max_px];
             let e = &entries[usize::from(l.entry)];
@@ -196,12 +245,14 @@ impl Clouds {
                 let far = (v.view_proj * Vec3::from_slice(&sprite.pos_scale[..3]).extend(1.0)).w;
                 self.drawn.push((far, sprite));
                 self.px += px;
+                self.taken_px += px * ease(l.age, l.life);
             }
         }
         self.drawn.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let budget = self.looks.dust_fill_screens * v.viewport[0] * v.viewport[1];
         let area = (budget / self.px.max(1.0)).min(1.0);
         self.px *= area;
+        self.taken_px = self.taken_px.min(budget * self.come_in.min(1.0));
         self.out.extend(self.drawn.iter().map(|(_, sprite)| {
             let mut s = *sprite;
             s.pos_scale[3] *= area.sqrt();
@@ -212,6 +263,12 @@ impl Clouds {
     /// The sprites of the frame and the pixels they cover.
     pub(super) fn sprites(&self) -> (&[SpriteInstance], f32) {
         (&self.out, self.px)
+    }
+
+    /// The pixels the standing fires give up for the dust: it comes and goes with the ages of the pieces and the clouds, so
+    /// the fires do not change size from one frame to the next when a structure falls.
+    pub(super) fn taken_px(&self) -> f32 {
+        self.taken_px
     }
 }
 

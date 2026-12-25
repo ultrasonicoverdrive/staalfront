@@ -694,7 +694,7 @@ impl FxPlayer {
         }
         self.release(snap, ground, anchors, scene, f.alpha, band);
         if self.sprites.is_some() {
-            self.collapse_dust(snap, ground, scene, band, f.alpha);
+            self.collapse_dust(snap, ground, scene, band, f);
             self.wreck_fires(snap, ground, anchors, band, f);
         } else {
             self.wreck_smoke(snap, ground, band, dt);
@@ -988,7 +988,7 @@ impl FxPlayer {
         ground: &dyn Ground,
         scene: &FxScene<'_>,
         band: ZoomBand,
-        alpha: f32,
+        f: &FxFrame,
     ) {
         let Some(book) = &mut self.sprites else {
             return;
@@ -997,20 +997,34 @@ impl FxPlayer {
         if band == ZoomBand::Strategic {
             return;
         }
-        for w in snap.wrecks() {
+        // First they are counted, so that all give up as much when there is no room for all.
+        for (counting, w) in [true, false]
+            .into_iter()
+            .flat_map(|c| snap.wrecks().iter().map(move |w| (c, w)))
+        {
             let Some(fp) = w.footprint else {
                 continue;
             };
-            let age = crate::collapse::age_at(w, alpha) / sf_math::TICKS_PER_SECOND as f32;
+            let age = crate::collapse::age_at(w, f.alpha) / sf_math::TICKS_PER_SECOND as f32;
             if !book.has_cloud(age) || !snap.wreck_shown(w) {
                 continue;
             }
             let at = vec2_cells_to_metres(w.pos);
+            let half = [fp.width, fp.height].map(|n| 0.5 * f32::from(n) * METRES_PER_CELL);
+            let y = ground.height(f64::from(at[0]), f64::from(at[1])) as f32;
+            let reach_m = half[0].hypot(half[1]) + CLOUD_REACH_M;
+            if !reaches_the_screen(Vec3::new(at[0], y, at[1]), reach_m, f) {
+                continue;
+            }
+            if counting {
+                book.want_cloud(half);
+                continue;
+            }
             let tint = book.ground_colour((scene.terrain_at)(at[0], at[1]));
             book.cloud(&Falling {
                 seed: own_seed(w.born.0, crate::wreck_looks::hash_of(w)),
                 at,
-                half: [fp.width, fp.height].map(|n| 0.5 * f32::from(n) * METRES_PER_CELL),
+                half,
                 age,
                 tint,
                 height: &|x, z| ground.height(f64::from(x), f64::from(z)) as f32,
@@ -1498,6 +1512,16 @@ fn near_the_screen(at: Vec3, margin: f32, f: &FxFrame) -> bool {
             && p[1] >= -margin * h
             && p[1] <= h * (1.0 + margin)
     })
+}
+
+/// So far past the footprint the dust of a collapse comes, up and to the side, metres.
+const CLOUD_REACH_M: f32 = 16.0;
+
+/// Whether something that reaches `reach_m` metres round `at` may be seen.
+fn reaches_the_screen(at: Vec3, reach_m: f32, f: &FxFrame) -> bool {
+    let far = (f.view_proj * at.extend(1.0)).w.max(0.05);
+    let margin = reach_m * f.focal_px / (far * f.viewport[0].min(f.viewport[1]));
+    near_the_screen(at, margin, f)
 }
 
 #[cfg(test)]

@@ -211,7 +211,8 @@ impl Motion {
         self
     }
 
-    /// The same motion showing this share of its light, 0 to 1 (WP11.19c): a piece of the ground in the fog of war. For models without moving parts.
+    /// The same motion showing this share of its light, 0 to 1 (WP11.19c): a piece of the ground in the
+    /// fog of war, a building that comes down (WP11.14l-3). All parts of a model show the same.
     pub fn with_dim(mut self, dim: f32) -> Self {
         self.dim = dim.clamp(0.0, 1.0);
         self
@@ -1713,6 +1714,7 @@ impl Instancer {
                                     drawn_size[0],
                                 );
                             }
+                            model[3][3] *= m.dim;
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });
@@ -3095,6 +3097,27 @@ mod tests {
         let both = muzzle(&mut inst, 0.4);
         assert!(demo.y > level.y, "the demo raises it: {demo} over {level}");
         assert!(both.y > demo.y + 0.1, "{both} over the demo's {demo}");
+    }
+
+    /// Mutations: only the hull goes dark, or no part does; the rest of the matrix changes with it (WP11.14l-3).
+    #[test]
+    fn every_part_of_a_dimmed_model_shows_the_same_share_of_its_light() {
+        let (mut inst, _) = tank_instancer();
+        let cam = camera(1.0, (164.0, 240.0), 512.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let mut drawn = |dim: f32| -> Vec<[[f32; 4]; 4]> {
+            inst.update_tick([moving_tank(0).with_dim(dim)]);
+            inst.build(&frustum, 1.0, |_, _| 0.0);
+            let lists = inst.lists.iter().flatten();
+            lists.map(|i| i.model).collect()
+        };
+        let (full, dark) = (drawn(1.0), drawn(0.4));
+        assert!(full.len() > 1 && full.len() == dark.len(), "hull and parts");
+        for (mut a, b) in full.into_iter().zip(dark) {
+            assert_eq!((a[3][3], b[3][3]), (1.0, 0.4));
+            a[3][3] = 0.4;
+            assert_eq!(a, b);
+        }
     }
 
     /// `has_anchor` answers from the model alone: the muzzle prefix is there, another is not, and a slot that is not

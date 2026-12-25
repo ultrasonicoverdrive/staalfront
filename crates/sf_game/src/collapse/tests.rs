@@ -49,16 +49,24 @@ pub(crate) fn sandbox_looks() -> Looks {
     }
 }
 
-/// Mutations: the bound of the shell dropped, or one tick off; the sink linear or not whole at the end.
+/// Mutations: the first tick played twice; the bound of the shell dropped, or one tick off; the sink linear or not whole at the end.
 #[test]
 fn the_shell_is_there_until_it_is_down_and_falls_faster_and_faster() {
     let c = looks();
     let last = u64::from(c.shell_ticks);
+    let still = ShellPose {
+        dim: 1.0,
+        ..ShellPose::default()
+    };
     let mut before = 0.0;
     let mut step = 0.0;
+    // The first snapshot is one of 0 ticks, and nothing has moved in it.
+    let mut end = still;
+    assert_eq!(c.shell(&rubble(0, 4, 0)), Some([still; 2]));
     for lain in 1..=last {
         let [a, b] = c.shell(&rubble(0, 4, lain)).expect("still coming down");
-        assert_eq!(a.fall.sink, before, "no jump between ticks");
+        assert_eq!(a, end, "each tick begins where the one before ended");
+        end = b;
         assert!(b.fall.sink - a.fall.sink > step, "faster at {lain}");
         step = b.fall.sink - a.fall.sink;
         before = b.fall.sink;
@@ -66,12 +74,6 @@ fn the_shell_is_there_until_it_is_down_and_falls_faster_and_faster() {
         assert!(b.dim <= a.dim, "never lighter again");
     }
     assert_eq!(before, c.shell_sink_m);
-    let first = c.shell(&rubble(0, 4, 1)).unwrap()[0];
-    let still = ShellPose {
-        dim: 1.0,
-        ..ShellPose::default()
-    };
-    assert_eq!(first, still, "it begins as it stood");
     let dark = c.shell(&rubble(0, 4, last)).unwrap()[1].dim;
     assert!((dark - c.shell_dim).abs() < 1e-6);
     for lain in [last + 1, last + 2, LONG / 2, LONG] {
@@ -109,7 +111,7 @@ fn it_leans_a_few_degrees_any_way_by_where_and_when_it_died() {
 fn the_rubble_is_hidden_before_its_moment_and_then_comes_up() {
     let c = looks();
     let from = u64::from(c.rubble_from_ticks);
-    for lain in 1..=from {
+    for lain in 0..=from {
         assert_eq!(c.rubble(&rubble(0, 4, lain)), None, "at {lain}");
     }
     let mut before = c.rubble_sink_m;
@@ -204,6 +206,24 @@ fn the_shell_carries_the_owners_look_and_has_a_slot_of_its_own() {
     assert_eq!(slots.len(), all.len());
 }
 
+/// Mutation: no turret angle, so that the gun turns to the demo's aim (the middle of the map).
+#[test]
+fn the_gun_of_a_defence_building_stays_ahead_as_it_goes_down() {
+    let looks = sandbox_looks();
+    for unit in ["defence_tower", "advanced_defences", "decoy_emplacement"] {
+        for owner in [0, 1] {
+            let mut w = rubble(owner, 4, 3);
+            w.unit = Kind(UnitDefs::embedded().kind_of(unit).unwrap());
+            w.facing = sf_math::Facing::new(40);
+            let Some(m) = looks.shell_motion(&w, 7) else {
+                panic!("{unit} of {owner} has no shell");
+            };
+            assert_eq!(m.turret_yaw(0.5), Some(0.0), "{unit} of {owner}");
+            assert!(m.dim() < 1.0);
+        }
+    }
+}
+
 /// Mutation: a number that is not checked, or refused without its name.
 #[test]
 fn bad_numbers_are_refused_by_name() {
@@ -240,7 +260,7 @@ fn bad_numbers_are_refused_by_name() {
         ("dust_max_px: 900.0", "dust_max_px: 4000.0", "dust_max_px"),
         (
             "dust_fill_screens: 1.3",
-            "dust_fill_screens: 1.6",
+            "dust_fill_screens: 1.5",
             "dust_fill_screens",
         ),
         ("every_m: 3.4", "every_m: 0.0", "dust[0] (wisp): every_m"),

@@ -484,18 +484,26 @@ and 3.1 without. How many frames meet such a wait differs from run to run, on bo
 - `opacity` may be over 1: thin parts of the picture get thicker. The shader keeps the cover at 1 at most.
 - **Fill.** A piece is at most `dust_max_px` (900) on the screen, whatever `entries` of `sprites.ron` says of its entry. All
   dust of collapses covers at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
-  of the 1.5 screens of the standing fires, so these shrink for three and a half seconds, and shots, hits and deaths keep their 0.5. One
+  of the 1.5 screens of the standing fires (so a number over 1.4 is refused), and shots, hits and deaths keep their 0.5. One
   collapse of 2 x 3 cells reaches that limit at the zooms 0.12 to 0.30.
+- **The fires make room little by little**: over the first half second of a cloud and of each piece, and they get it back over
+  the last half second. That follows from the ages alone. Until the fires have made room, dust and fires together cover more
+  than their share, by 1.3 screens at most.
+- **Pieces.** 512 at most for all clouds. A collapse that cannot reach the screen (16 m past its footprint) has none. When the
+  others want more, every cloud leaves out the same share, evenly along each row. The share follows from the whole number of
+  pieces of all clouds, so a piece is in or out all its life while the number of clouds stays the same.
 
 Tests (`fx/collapse_tests.rs`): `the_dust_starts_low_along_all_four_sides_and_rolls_outward` (a side without dust, no way
 outward, one number for every footprint), `a_second_ring_follows_and_after_the_last_row_nothing_is_left`,
 `the_dust_stands_on_the_ground_under_it` (one height for all), `the_same_tick_gives_the_same_dust_whatever_came_before` (memory),
-`many_collapses_stay_within_the_budget_of_the_dust`, `dust_and_fires_together_leave_the_fight_its_share`,
+`many_collapses_stay_within_the_budget_of_the_dust`, `five_large_collapses_share_the_room_evenly`,
+`what_falls_off_the_screen_takes_no_room`, `the_standing_fires_make_room_for_dust_little_by_little`, `dust_and_fires_together_leave_the_fight_its_share`,
 `the_fire_of_the_rubble_starts_late_and_small`; `sf_render` `a_puff_costs_only_the_part_of_its_picture_it_shows`.
 `what_the_dust_covers` (ignored) prints the fill by age and zoom.
 
 **Gaps.** The GPU time of a collapse is not measured. The dust throws no shadow and takes none. Two collapses side by side share
-the limit, so each has a smaller cloud. The dark smoke of the blast is drawn over the dust, not in it.
+the limit, so each has a smaller cloud, and the pieces of the first get smaller at once when the second falls. Earth dust
+also rises from the water at a shipyard. The dark smoke of the blast is drawn over the dust, not in it.
 
 ## Dust behind moving vehicles (WP11.11p)
 

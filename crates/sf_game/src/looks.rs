@@ -237,6 +237,8 @@ impl Looks {
                 .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
                 .with_structure(true)
                 .with_inert(true)
+                // The record does not say where its gun pointed: straight ahead, not to the demo's aim.
+                .with_turret(w.facing, w.facing)
                 .with_dim(now.dim)
                 .with_shift(before.shift, now.shift)
                 .with_fall(before.fall, now.fall),

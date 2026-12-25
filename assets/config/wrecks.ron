@@ -74,7 +74,7 @@
         fire_grow_ticks: 20,
         end_ticks: 40,
         // A piece of this dust is at most `dust_max_px` pixels wide (the `max_px` of sprites.ron is not asked), and all of
-        // it covers at most `dust_fill_screens` screens. That comes out of the share the standing
+        // it covers at most `dust_fill_screens` screens (1.4 at most). That comes out of the share the standing
         // fires have of `max_fill_screens` of sprites.ron (1.5 screens), so shots, hits and deaths keep theirs.
         dust_max_px: 900.0,
         dust_fill_screens: 1.3,

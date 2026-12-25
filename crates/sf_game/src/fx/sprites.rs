@@ -468,6 +468,23 @@ impl SpriteBook {
         self.clouds.lasts(age)
     }
 
+    /// Counts the dust of a structure that comes down; all of them before the first [`SpriteBook::cloud`].
+    pub(super) fn want_cloud(&mut self, half: [f32; 2]) {
+        self.clouds.want(half);
+    }
+
+    /// Where each piece of the dust of collapses belongs and started.
+    #[cfg(test)]
+    pub(super) fn cloud_places(&self) -> Vec<([f32; 2], Vec3)> {
+        self.clouds.places()
+    }
+
+    /// The pixels of the standing fires, and those they gave up for the dust of collapses.
+    #[cfg(test)]
+    pub(super) fn standing_and_taken_px(&self) -> [f32; 2] {
+        [self.fires.sprites().1, self.clouds.taken_px()]
+    }
+
     /// The dust of a structure that comes down.
     pub(super) fn cloud(&mut self, f: &Falling<'_>) {
         self.clouds.add(f, &self.entries);
@@ -646,7 +663,7 @@ impl SpriteBook {
         self.clouds.emit(&self.entries, eye, v);
         let (clouds, clouds_px) = self.clouds.sprites();
         // The dust of a collapse comes out of the share of the standing fires, so that shots and hits keep theirs.
-        let screens = clouds_px / (v.viewport[0] * v.viewport[1]);
+        let screens = self.clouds.taken_px() / (v.viewport[0] * v.viewport[1]);
         let fires_fill = (self.max_fill_screens - screens / self.fires.share()).max(0.0);
         // The standing fires have a share of their own and take nothing beyond it.
         self.fires.emit(
@@ -691,8 +708,9 @@ impl SpriteBook {
                 self.of.push((u32::MAX, entry, px));
             }
         }
-        let budget =
-            self.max_fill_screens * v.viewport[0] * v.viewport[1] - standing_px - clouds_px;
+        // While the fires still make room for new dust the two together have more than their share: not at the cost of these.
+        let all = self.max_fill_screens * v.viewport[0] * v.viewport[1];
+        let budget = (all - standing_px - clouds_px).max(all * (1.0 - self.fires.share()));
         let mut fill: f32 = self.of.iter().map(|o| o.2).sum();
         // Over the budget: first some are drawn smaller, as much as is needed, and grow back later.
         // A hair under it, so that rounding drops nothing.
