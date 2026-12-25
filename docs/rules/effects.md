@@ -484,12 +484,13 @@ and 3.1 without. How many frames meet such a wait differs from run to run, on bo
   the middle, so the cloud goes from the outside in.
 - `opacity` may be over 1: thin parts of the picture get thicker. The shader keeps the cover at 1 at most.
 - **Fill.** A piece is at most `dust_max_px` (900) on the screen, whatever `entries` of `sprites.ron` says of its entry. All
-  dust of collapses covers at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
+  dust of collapses is counted for at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
   of the 1.5 screens of the standing fires (so a number over 1.4 is refused), and shots, hits and deaths keep their 0.5. One
   collapse of 2 x 3 cells reaches that limit at the zooms 0.12 to 0.30.
 - **The fires make room little by little**: each piece, and each cloud, grows into its share of the pixels over its first half
-  second and gives it back over its last. That follows from the ages alone. Dust and fires together stay within the 1.5
-  screens at every moment.
+  second and gives it back over its last. That follows from the ages alone. Dust and fires together are counted within
+  the 1.5 screens at every moment. A piece is counted before it is made smaller for the budget; near the edge more of it then
+  lies on the screen, so what is drawn may be a little more: at most 1.15 times the share in the test at zoom 0.17.
 - **Pieces.** 512 at most for all clouds. A collapse that cannot reach the screen (16 m past its footprint) has none. When the
   others want more, every cloud leaves out the same share, evenly along each row. The share follows from the whole number of
   pieces of all clouds, so a piece is in or out all its life while the number of clouds stays the same.

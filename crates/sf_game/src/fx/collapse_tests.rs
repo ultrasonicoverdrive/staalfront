@@ -184,29 +184,23 @@ fn the_same_tick_gives_the_same_dust_whatever_came_before() {
     );
 }
 
-/// Mutation: the budget of the dust not kept.
+/// Mutations: the budget of the dust not kept; a piece drawn larger than it is counted.
 #[test]
 fn many_collapses_stay_within_the_budget_of_the_dust() {
     let looks = &crate::wreck_looks::WreckLooks::shipped().collapse;
     let f = play(0.17, 86.0, 80.0);
-    let entries = super::sprite_tests::entries();
-    let fill = |n: u32| {
+    let fill = |n: u32, lain: u64| {
         let mut p = player_of(&roomy());
-        let all = (0..n).map(|i| rubble(0, (14 + 3 * (i % 5), 14 + 3 * (i / 5)), (3, 3), 12));
-        show(&mut p, all.collect(), 12, &FlatGround::default(), &f);
-        let px =
-            |s: &SpriteInstance| s.fill_px(&entries[s.anim[0] as usize], f.view_proj, (1920, 1080));
-        // What lies past the edge of the screen is not in the budget.
-        let seen =
-            |s: &&SpriteInstance| near_the_screen(Vec3::from_slice(&s.pos_scale[..3]), 0.0, &f);
-        let all = p.sprites_and_lights().0;
-        all.iter().filter(seen).map(px).sum::<f32>() / (1920.0 * 1080.0)
+        let all = (0..n).map(|i| rubble(0, (14 + 3 * (i % 5), 14 + 3 * (i / 5)), (3, 3), lain));
+        show(&mut p, all.collect(), lain, &FlatGround::default(), &f);
+        p.sprites.as_ref().unwrap().drawn_px(&f) / (1920.0 * 1080.0)
     };
-    let (one, many) = (fill(1), fill(20));
-    assert!(one > 0.0 && many > one);
-    println!("{one} {many}");
-    // A little of what has its middle on the screen lies past the edge.
-    assert!(many < 2.0 * looks.dust_fill_screens, "{many}");
+    for lain in [4, 8, 12] {
+        let (one, many) = (fill(1, lain), fill(20, lain));
+        assert!(one > 0.0 && many > one, "{lain}: {one} {many}");
+        // A puff is counted before it is made smaller for the budget; then more of it lies on the screen.
+        assert!(many < 1.1 * looks.dust_fill_screens, "{lain}: {many}");
+    }
 }
 
 /// Mutations: the first ones take all the room; a piece that is in or out by what is in the air; no thinning.
@@ -225,7 +219,6 @@ fn five_large_collapses_share_the_room_evenly() {
     for (of, _) in &places {
         *counts.entry(of[0] as i32).or_insert(0) += 1;
     }
-    println!("{counts:?}");
     assert_eq!(counts.len(), 5, "each has dust");
     let (least, most) = (counts.values().min(), counts.values().max());
     assert!(*least.unwrap() >= 85 && most.unwrap() - least.unwrap() <= 12);
@@ -249,7 +242,8 @@ fn what_falls_off_the_screen_takes_no_room() {
     assert_eq!(run(6), run(0));
 }
 
-/// Mutations: the dust is there at full size at once, or goes at once; the fires give up nothing for it.
+/// Mutations: the dust is there at full size at once, or goes at once; the fires give up nothing for it; a piece drawn
+/// larger than it is counted.
 #[test]
 fn the_standing_fires_make_room_for_dust_little_by_little() {
     let mut table = SpriteTable::embedded();
@@ -258,6 +252,7 @@ fn the_standing_fires_make_room_for_dust_little_by_little() {
     let screen = 1920.0 * 1080.0;
     let mut fires = Vec::new();
     let mut taken = Vec::new();
+    let mut drawn = Vec::new();
     for lain in 0..90 {
         for alpha in [0.5, 1.0] {
             let f = FxFrame {
@@ -271,12 +266,13 @@ fn the_standing_fires_make_room_for_dust_little_by_little() {
             // Nothing is kept from frame to frame.
             let mut p = player_of(&table);
             show(&mut p, all, 100 + lain, &FlatGround::default(), &f);
-            let [a, b] = p.sprites.as_ref().unwrap().standing_and_dust_px();
+            let book = p.sprites.as_ref().unwrap();
+            let [a, b] = book.standing_and_dust_px();
             fires.push(a / screen);
             taken.push(b / screen);
+            drawn.push(book.drawn_px(&f) / screen);
         }
     }
-    println!("{fires:.2?}\n{taken:.2?}");
     let most = collapse_looks().dust_fill_screens;
     assert_eq!((taken[0], taken[taken.len() - 1]), (0.0, 0.0));
     assert!(taken.iter().any(|t| *t > 0.95 * most));
@@ -289,6 +285,9 @@ fn the_standing_fires_make_room_for_dust_little_by_little() {
     );
     let share = table.fill.max_fill_screens * table.flames.share;
     assert!(fires.iter().zip(&taken).all(|(a, b)| a + b < 1.001 * share));
+    // Pieces are counted before they are made smaller; then more of them lies on the screen.
+    let largest = drawn.iter().copied().fold(0.0, f32::max);
+    assert!(largest < 1.15 * share, "{largest} of {share}");
     let least = fires.iter().copied().fold(f32::MAX, f32::min);
     assert!(least < 0.6 * fires[0]);
     assert!(fires[fires.len() - 1] > 0.8 * fires[0]);

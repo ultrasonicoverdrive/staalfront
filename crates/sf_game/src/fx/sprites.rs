@@ -485,6 +485,25 @@ impl SpriteBook {
         [self.fires.sprites().1, self.clouds.sprites().1]
     }
 
+    /// The pixels the sprites of the frame cover on the screen, at the size they are drawn.
+    #[cfg(test)]
+    pub(super) fn drawn_px(&self, f: &FxFrame) -> f32 {
+        let v = SpriteView {
+            view_proj: f.view_proj,
+            focal_px: f.focal_px,
+            viewport: f.viewport,
+            weight: 1.0,
+            light: [1.0; 3],
+            wind: [0.0; 2],
+        };
+        let size = (f.viewport[0] as u32, f.viewport[1] as u32);
+        let px = |s: &SpriteInstance| {
+            let e = &self.entries[s.anim[0] as usize];
+            s.fill_px(e, v.view_proj, size) * on_screen(e, s, &v)
+        };
+        self.out.iter().map(px).sum()
+    }
+
     /// The dust of a structure that comes down.
     pub(super) fn cloud(&mut self, f: &Falling<'_>) {
         self.clouds.add(f, &self.entries);
