@@ -5,7 +5,7 @@
 //! role decides the budget class. The role is looked up in `unit_defs.ron`
 //! (its category: infantry, vehicle, vessel, structure, object); roles that
 //! are not units are decor (trees, rocks, fences, cliff edges, rubble heaps)
-//! or wrecks, which both get the decor budget.
+//! (decor budget) or wrecks (vehicle budget).
 
 use sf_data::units::{Category, Faction as DefFaction, UnitDefs};
 
@@ -105,7 +105,7 @@ pub enum Class {
     Building,
     /// Trees, rocks, ore fields and other objects of the world.
     Decor,
-    /// A destroyed vehicle or vessel. Budget of decor, node rules of vehicles.
+    /// A destroyed vehicle or vessel. Budget and node rules of vehicles, no player colour.
     Wreck,
 }
 
@@ -129,9 +129,11 @@ pub const fn budget(class: Class, pair: bool) -> [u32; 3] {
         Class::Infantry if pair => [3000, 640, 120],
         Class::Infantry => [1500, 320, 60],
         // WP11.6r (Tijmen 15-11-2026, shape refinement): units and buildings got room for bevels
-        // and round parts; decor and wrecks keep the old unit budget.
-        Class::Vehicle => [4000, 1200, 300],
-        Class::Decor | Class::Wreck => [1500, 500, 150],
+        // and round parts; decor keeps the old unit budget.
+        // WP11.12n-2 (25-12-2026): a wreck is made from the unit's own model, so it has the unit's budget (1500 / 500 /
+        // 150 before, when three neutral hulks stood for every vehicle).
+        Class::Vehicle | Class::Wreck => [4000, 1200, 300],
+        Class::Decor => [1500, 500, 150],
         Class::Building => [8000, 2400, 500],
     }
 }
@@ -413,7 +415,7 @@ mod tests {
         assert_eq!(budget(Class::Infantry, true), [3000, 640, 120]);
         assert_eq!(budget(Class::Vehicle, false), [4000, 1200, 300]);
         assert_eq!(budget(Class::Decor, false), [1500, 500, 150]);
-        assert_eq!(budget(Class::Wreck, false), budget(Class::Decor, false));
+        assert_eq!(budget(Class::Wreck, false), [4000, 1200, 300]);
         assert_eq!(budget(Class::Building, false), [8000, 2400, 500]);
     }
 }

@@ -28,21 +28,21 @@ pub fn style_of(stem: &str) -> Option<Style> {
 }
 
 /// Rear (sprocket) and front (idler) wheel x, and the road wheels' first x and spacing.
-const SPROCKET_X: i32 = -2800;
+pub(super) const SPROCKET_X: i32 = -2800;
 const IDLER_X: i32 = 2800;
-const WHEEL_X0: i32 = -2000;
-const WHEEL_STEP: i32 = 790;
-const WHEELS: i32 = 6;
+pub(super) const WHEEL_X0: i32 = -2000;
+pub(super) const WHEEL_STEP: i32 = 790;
+pub(super) const WHEELS: i32 = 6;
 /// The track band's span in `Z`; the wheels stand on its outer face.
-const BAND_Z: (i32, i32) = (1400, 1700);
+pub(super) const BAND_Z: (i32, i32) = (1400, 1700);
 /// Skirt panels: the `X` span and the height range, and the panels per side at level 0.
-const SKIRT_X: (i32, i32) = (-2850, 2850);
+pub(super) const SKIRT_X: (i32, i32) = (-2850, 2850);
 /// The span of the top track run that has no shoes drawn on it (the middle of the run).
 const RUN_BARE: (i32, i32) = (-2150, 1950);
-const SKIRT_Y: (i32, i32) = (1010, 1350);
-const SKIRTS: i32 = 4;
+pub(super) const SKIRT_Y: (i32, i32) = (1010, 1350);
+pub(super) const SKIRTS: i32 = 4;
 /// The hull's deck height and the turret ring's.
-const DECK: i32 = 1550;
+pub(super) const DECK: i32 = 1550;
 
 /// The model of a heavy tank of `style`.
 pub fn model(style: Style) -> Model {
@@ -124,10 +124,9 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
     m
 }
 
-fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
+/// The rings of the hull's body, bottom up (the wreck of the tank is built on the same ones, `v6::wreck`).
+pub(super) fn body_rings(style: Style, lod: Lod) -> Vec<(Vec<[i32; 2]>, i32)> {
     let c = |v: i32| lod.bevel(v);
-    let look = k.tank(style == Style::Round);
-    let mut hull = both_sides(side(k, lod));
     // A tall hull on a narrow lower body (the wheels and the track stand free of it), a fender at 1010 mm
     // that overhangs the track (the sponson), straight sides up to 1050 mm, and a sloped glacis (steeper for
     // Veyran) up to the deck.
@@ -144,6 +143,13 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
         rings = vec![rings[0].clone(), rings[2].clone(), rings[4].clone()];
         rings[0].1 = 0;
     }
+    rings
+}
+
+fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
+    let look = k.tank(style == Style::Round);
+    let mut hull = both_sides(side(k, lod));
+    let rings = body_rings(style, lod);
     let bands = vec![PAINT; rings.len() - 1];
     hull.add(loft(&rings, &bands, Some(PAINT), None));
     // Team: thin worn stripes across the deck (RON: `tanks.<faction>.deck_stripes`).
@@ -288,7 +294,20 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     t.add(stowage::tarp(k, lod, [bx, cy, 300], (cx, cz)));
     t.add(stowage::antenna(k, lod, [bx + 80, cy, -420], 900));
     t.add(stowage::antenna(k, lod, [bx + 80, cy, -640], 520));
-    // The twin cannon, a barrel of its own for each faction (RON: `tanks.<faction>`).
+    let barrel = Node::part("barrel", GUN_AT, guns(k, style, lod))
+        .child(Node::empty("muzzle_l", [MUZZLE_X, 0, -456]))
+        .child(Node::empty("muzzle_r", [MUZZLE_X, 0, 456]));
+    Node::part("turret", TURRET_AT, t).child(barrel)
+}
+
+/// Where the turret sits on the hull, the guns on the turret and the muzzles on the guns.
+pub(super) const TURRET_AT: [i32; 3] = [-300, DECK, 0];
+pub(super) const GUN_AT: [i32; 3] = [1700, 450, 0];
+const MUZZLE_X: i32 = 2870;
+
+/// The twin cannon with its mantlet, a barrel of its own for each faction (RON: `tanks.<faction>`).
+pub(super) fn guns(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
+    let look = k.tank(style == Style::Round);
     let one = |lod: Lod| -> Mesh {
         if lod.has(0) {
             crate::kit::lathe_x(
@@ -316,9 +335,5 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     barrels.add(brake(456));
     barrels.add(brake(-456));
     barrels.add(plates::mantlet(k, lod, style));
-    let muzzle = 2870;
-    let barrel = Node::part("barrel", [1700, 450, 0], barrels)
-        .child(Node::empty("muzzle_l", [muzzle, 0, -456]))
-        .child(Node::empty("muzzle_r", [muzzle, 0, 456]));
-    Node::part("turret", [-300, DECK, 0], t).child(barrel)
+    barrels
 }

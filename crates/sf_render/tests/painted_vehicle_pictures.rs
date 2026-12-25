@@ -170,6 +170,7 @@ fn sf_stems() -> Vec<String> {
                 && !n.starts_with("meridian_power_plant")
                 && !n.starts_with("meridian_radar")
                 && !n.starts_with("meridian_ore_silo")
+                && !n.contains("_wreck_")
         })
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();

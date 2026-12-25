@@ -325,16 +325,14 @@ impl Run {
                         ),
                     );
                 }
-                if matches!(c.class, Class::Decor | Class::Wreck)
+                // A wreck may name its side: it is that side's own tank, burnt out.
+                if c.class == Class::Decor
                     && name.faction != Faction::Neutral
                     && c.unit_factions.is_none()
                 {
                     self.report.warn(
                         "faction",
-                        format!(
-                            "{} is decor or a wreck; it belongs under neutral_",
-                            name.stem
-                        ),
+                        format!("{} is decor; it belongs under neutral_", name.stem),
                     );
                 }
                 self.report.facts.class = Some(c.class);
@@ -786,6 +784,21 @@ impl Run {
         let has_team = doc.has_team_material();
         // A mask counts as team colour only if some visible texel is a team texel.
         let has_mask = self.report.facts.mask_share.is_some_and(|s| s > 0.0);
+        // A wreck belongs to nobody: from the player's height it may not be taken for a living unit (WP11.12n-2).
+        if self
+            .classified
+            .as_ref()
+            .is_some_and(|c| c.class == Class::Wreck)
+        {
+            if has_team || has_mask {
+                self.report.fail(
+                    "team",
+                    "a wreck has a material named team or a team mask: it shows no player colour"
+                        .into(),
+                );
+            }
+            return;
+        }
         let needs = name.faction.needs_team();
         if !needs {
             if has_team {

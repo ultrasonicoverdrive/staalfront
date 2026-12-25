@@ -59,3 +59,4 @@ mod tufts_cost;
 mod tufts_gpu;
 mod water_gpu;
 mod water_pictures;
+mod wreck_model_pictures;
