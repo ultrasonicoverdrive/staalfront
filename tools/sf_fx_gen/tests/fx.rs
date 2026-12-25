@@ -366,6 +366,11 @@ fn pins() -> Vec<(String, usize, u64)> {
         r.normals.rgba.len(),
         fnv1a(&r.normals.rgba),
     ));
+    out.push((
+        "sprites.rgba".to_owned(),
+        r.sprites.rgba.len(),
+        fnv1a(&r.sprites.rgba),
+    ));
     for (f, s) in c.flipbooks.iter().zip(&r.sheets) {
         out.push((format!("{}.rgba", f.name), s.rgba.len(), fnv1a(&s.rgba)));
     }
@@ -374,16 +379,18 @@ fn pins() -> Vec<(String, usize, u64)> {
 
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels.
-const PINS: [(&str, usize, u64); 12] = [
+const PINS: [(&str, usize, u64); 14] = [
     ("ground_decals.png", 630191, 0xef57b1b7b5e893cd),
     ("ground_decals_nrm.png", 211059, 0xcfaf215bf3654eb3),
     ("ground_craters.png", 710476, 0x0883822c1bb19deb),
+    ("fx_atlas.png", 1016206, 0x98fd6a2a0c515184),
     ("smoke_puff.png", 287012, 0x92011f98e35a041e),
     ("dust_puff.png", 121886, 0x78dfbf6b889231bd),
     ("explosion_smoke.png", 350385, 0x0b1958a62ac48c22),
-    ("fx_manifest.ron", 3455, 0x5d16893aaf5f19b8),
+    ("fx_manifest.ron", 6060, 0x5db726e82a5a6dd8),
     ("atlas.rgba", 4194304, 0x5d7a9c8128ee99c8),
     ("normals.rgba", 4194304, 0xb8bb269973673f18),
+    ("sprites.rgba", 8388608, 0x625d97ac78bfc697),
     ("smoke_puff.rgba", 4194304, 0xba1b5a293020afe1),
     ("dust_puff.rgba", 2359296, 0x883ccc1214368f74),
     ("explosion_smoke.rgba", 4194304, 0xac03a4b36e74839a),

@@ -7,6 +7,7 @@ use crate::Rendered;
 use crate::config::{Config, FlipKind, FlipbookCfg};
 use crate::image::Image;
 use crate::noise::{isqrt, lerp};
+use crate::sprites::Curve;
 
 fn solid(w: u32, h: u32, c: [u8; 3]) -> Image {
     Image::new(w, h, [c[0], c[1], c[2], 255])
@@ -139,6 +140,33 @@ fn sheet_view(sheet: &Image) -> Image {
     flat.downscale(2)
 }
 
+/// The sprite atlas laid over a ground, as the engine blends it: light plus what is left of the ground, half size.
+fn sprites_over(r: &Rendered, ground: [u8; 3]) -> Image {
+    let curve = Curve::default();
+    let mut out = solid(r.sprites.w, r.sprites.h, ground);
+    for y in 0..out.h {
+        for x in 0..out.w {
+            let t = r.sprites.get(x, y);
+            let left = 1.0 - f64::from(t[3]) / 255.0;
+            let c = [0, 1, 2]
+                .map(|k| curve.encode(curve.decode(t[k]) + curve.decode(ground[k]) * left));
+            out.set(x, y, [c[0], c[1], c[2], 255]);
+        }
+    }
+    out.downscale(2)
+}
+
+/// The sprite atlas on black, on mid-grey and on the ground colour.
+fn sprite_sheet(config: &Config, r: &Rendered) -> Image {
+    let views = [[0; 3], [128; 3], config.preview.ground].map(|ground| sprites_over(r, ground));
+    let (w, h) = (views[0].w, views[0].h);
+    let mut out = solid(w, h * 3, [0; 3]);
+    for (k, v) in views.iter().enumerate() {
+        out.blit(v, 0, k as u32 * h);
+    }
+    out
+}
+
 /// The preview files: (file name, PNG bytes).
 pub fn files(config: &Config, r: &Rendered) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![
@@ -149,6 +177,10 @@ pub fn files(config: &Config, r: &Rendered) -> Vec<(String, Vec<u8>)> {
         (
             "flipbooks_contact_sheet.png".to_owned(),
             flipbook_sheet(config, r).to_png(),
+        ),
+        (
+            "sprites_contact_sheet.png".to_owned(),
+            sprite_sheet(config, r).to_png(),
         ),
     ];
     for (f, sheet) in config.flipbooks.iter().zip(&r.sheets) {
