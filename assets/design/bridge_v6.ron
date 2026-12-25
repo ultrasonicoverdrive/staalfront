@@ -1,0 +1,199 @@
+// The wooden pontoon bridge kit of art set v6 (WP11.19b, docs/rules/bridge_kit.md): the sizes, places, colours and
+// main paint numbers of tools/sf_model_gen's `--set v6 --only bridge`. Read by tools/sf_model_gen/src/v6/bridge (compiled in) through the same `Config` type
+// as the props (assets/design/props_v6.ron), checked when it loads. tools/sf_model_gen/tests/fast/bridge_kit.rs pins
+// the geometry and the material colours as literals; the `paint.*` numbers are held by the byte pins of the files.
+// Presentation only: nothing here reaches the simulation.
+//
+// Lengths are millimetres. Frame of `side`, `side_corner_*` and `ramp_cheek`: x runs along the deck edge (a section is
+// 4000 long, x = -2000..2000), +z is the outward normal (away from the deck, over the water), +y is up, y = 0 is the top
+// of the deck (the ground mesh), the cell edge is the plane z = 0. Frame of `side_end`: the same,
+// x = 0 at the end of the section it closes. Frame of `float_end`: the same as the section's, so its origin is the
+// section's origin (z = 0 is the cell edge, not the face of the fascia); its bow is at z = 2500, and about 2300 of it show
+// outside the fascia.
+//
+// The colours are the kit's own, a grey-brown a little darker than the deck of terrain_look.ron (mean about 131, 123, 96).
+// What a material looks like (boards, iron, rope, mud, stone) goes by its name, in src/v6/bridge/paint.rs, with the
+// `paint.*` numbers below; per mille where nothing else is said, noise values are 0 to 1023.
+(
+    materials: [
+        ("wood", (120, 109, 86)),
+        ("wood_old", (104, 95, 77)),
+        ("wood_dark", (58, 52, 43)),
+        ("wood_pale", (138, 126, 100)),
+        ("wood_end", (112, 98, 76)),
+        ("post", (92, 82, 65)),
+        ("float_side", (66, 56, 43)),
+        ("float_deck", (80, 70, 54)),
+        ("sleeper", (86, 74, 57)),
+        ("rope", (84, 74, 55)),
+        ("iron", (60, 55, 48)),
+        ("bolt", (80, 76, 70)),
+        ("soil", (68, 54, 41)),
+        ("stone", (112, 106, 94)),
+        ("stone_dark", (84, 79, 70)),
+    ],
+    budgets: [
+        (stem: "neutral_bridge_float_end", tris: (500, 150, 40)),
+        (stem: "neutral_bridge_*", tris: (700, 220, 60)),
+    ],
+    clump_detail: ((3, 6), (2, 5), (2, 4)),
+    dims: {
+        // Section.
+        "section_half": 2000,        // half the length of a section along the edge
+        "max_height": 750,           // nothing of the kit is higher than this above the deck top
+        // Kerb beam: two boards side by side (`kerb.board`).
+        "kerb.top": 250,
+        "kerb.z_in": -120,           // the only part of the kit over the walkable deck
+        "kerb.z_out": 400,           // overhang beyond the cell edge
+        "kerb.seam_z": 150,          // between its two boards
+        "kerb.gap": 5,               // half of a seam or joint
+        "kerb.iron_t": 14,
+        "kerb.plate_len": 170,       // one half of the plate over the section joint
+        "kerb.plate_z": 60,
+        // Fascia: `fascia.rows` planks one under the other.
+        "fascia.z_in": 20,
+        "fascia.rows": 5,
+        "fascia.row_h": 200,
+        "fascia.gap": 10,
+        "fascia.water_row": 3,       // the first row (counted from 0) that is under the water of 0.6 m below the deck
+        // Cross beams (transoms): ends that stand out of the fascia.
+        "beam.half_w": 90,
+        "beam.y_top": -220,
+        "beam.y_bot": -400,
+        "beam.out": 160,             // how far an end stands out of the fascia
+        // Iron.
+        "plate.t": 24,
+        "plate.len": 250,            // one half of a joint plate; the next section has the other half
+        "plate.y_top": -90,
+        "plate.y_bot": -420,
+        "bolt.half": 20,
+        "bolt.t": 16,
+        "strap.t": 20,
+        "strap.half_w": 45,
+        "strap.x": 1000,
+        // Posts and rope.
+        "post.x": 1000,
+        "post.z": 250,
+        "post.half": 68,
+        "post.top": 700,
+        "collar.y0": 380,
+        "collar.y1": 440,
+        "collar.half": 84,
+        "rope.r": 13,
+        "rope.r_far": 19,            // at the coarser levels, so that it does not break up into dots
+        "rope.top": 640,             // the rope's height at a post
+        "rope.sag": 130,             // the sag at the middle of a span; also where two sections meet
+        "rope.sag_slack": 300,       // the slack variant: the span between its own two posts only
+        "rope.sag_mooring": 170,
+        "rope.tie_y": 420,           // the height where a float's mooring rope is tied to a post
+        // Variants.
+        "gap.row": 2,                // the row with a missing plank
+        "gap.x0": 300,
+        "gap.len": 1000,
+        "patch.row": 1,
+        "patch.x0": -1500,
+        "patch.x1": -650,
+        "patch.t": 16,
+        // Float end.
+        "float.top": -400,
+        "float.bottom": -1150,
+        "float.waterline": -600,
+        "float.shrink_x": 780,       // per mille: the keel outline against the gunwale outline
+        "float.shrink_z": 900,
+        "float.centre_z": 1000,      // the point the hull's sides face away from
+        "float.rim_w": 120,
+        "float.rim_h": 60,
+        "float.deck_gap": 6,         // half of the gap between two boards
+        "float.batten_w": 70,        // half
+        "float.batten_h": 45,
+        "float.iron_y": -640,        // how far down the corner irons go
+        "float.iron_w": 130,
+        "float.iron_t": 12,
+        "float.cleat_x": -420,
+        "float.cleat_z": 1750,
+        "float.cleat_h": 190,
+        // Ramp cheek.
+        "cheek.sill_z": 300,
+        "cheek.sill_h": 45,
+        "cheek.lane_max": 50,        // nothing of the cheek is higher: units drive over all of it at y = 0
+        "cheek.apron_z": 1430,
+        "cheek.apron_h": 36,
+        "cheek.stone_max": 42,
+        "cheek.lump": 28,            // of a point of the mud, sideways
+        "cheek.lump_y": 8,           // and up or down
+        "cheek.ragged": 240,
+        "cheek.sleeper_w": 95,
+        // End post (`side_end`): two timbers side by side, wide enough to hide the open end of kerb and fascia.
+        "end.half_x": 215,
+        "end.y_bot": -1000,
+        "end.z_in": -140,            // 20 further over the deck than the kerb, its strap 34
+        "end.z_seam": 150,           // between the two timbers
+        "end.z_out": 450,
+        "end.top_in": 420,           // the inner, lower timber
+        "end.top": 720,              // the outer one, which carries the rope
+        "end.cut": 35,               // the cut edges of the tops
+        "end.bolt_x": 120,
+        "end.tail_y": 375,           // how far the loose end of the rope hangs down
+        // Corner pieces.
+        "corner.post": 250,          // x and z of the corner post
+        "corner.block": 400,
+        // Paint.
+        "paint.side": 1024,
+        "paint.side_small": 512,     // the corner pieces and the cheek
+        "paint.ao": 540,
+        "paint.crack_width": 40,
+        "paint.crack_from": 560,
+        "paint.seam_mm": 16,
+        "paint.seam_depth": 520,
+        "paint.dirt_cell": 520,
+        "paint.dirt_from": 440,
+        "paint.dirt_depth": 560,
+        "paint.dirt_depth_sunk": 900,
+        "paint.wet_y0": -560,        // full damp under this, none over the next
+        "paint.wet_y1": -440,
+        "paint.wet_depth": 700,
+        "paint.ring_mm": 26,
+        "paint.ring_depth": 240,
+        "paint.rust_mm": 26,
+        "paint.rust_edge": 620,
+        "paint.rust_patch": 300,
+        "paint.lay_mm": 44,
+        "paint.lay_depth": 420,
+        "paint.mud_cell": 420,
+        "paint.mud_depth": 550,
+        "paint.mud_fine": 200,
+    },
+    tables: {
+        // Paint: [along the grain, across it, depth] of the fine grain, the clouds in one board, the cracks; colours.
+        "paint.grain": [[800, 30, 230]],
+        "paint.cloud": [[1100, 80, 210]],
+        "paint.crack": [[520, 44, 420]],
+        "paint.dirt": [[70, 57, 43]],
+        "paint.wet": [[37, 35, 27]],
+        "paint.rust": [[98, 62, 40]],
+        "paint.mud_dry": [[96, 79, 60]],
+        // The two boards of the kerb, inner and outer: [joint_x, tone of its first length, tone of its second].
+        "kerb.board": [[-700, 1010, 940], [300, 930, 1000]],
+        // Fascia planks per row: [z_out, tone, joint_x] (the outer face; where the row's two lengths meet; per mille tone).
+        "fascia.row": [[200, 1000, -700], [185, 940, 500], [200, 1040, -300], [190, 880, 900], [200, 820, -500]],
+        // The ends of cross beams: [x].
+        "beam.x": [[-1500], [-500], [500], [1500]],
+        // Bolts of a joint plate: [dy from the plate's middle, dx from the section end].
+        "plate.bolts": [[110, 60], [110, 190], [-110, 60], [-110, 190]],
+        // Float outline at the gunwale: [x, z], root edge first.
+        "float.outline": [[-900, 0], [900, 0], [900, 2000], [520, 2500], [-520, 2500], [-900, 2000]],
+        // Float strakes from the gunwale down: [y_bottom, tone]; those over the water line are `float_side`.
+        "float.strakes": [[-495, 1000], [-600, 900], [-800, 1000], [-1150, 900]],
+        // Iron straps round the end post: [y_bottom, y_top], the one over the kerb first.
+        "end.strap": [[290, 350], [-210, -140]],
+        // The turns of the rope round the end post, from below: [dy from the height of the rope, how far it stands out].
+        "end.turns": [[-28, 13], [0, 17], [28, 13]],
+        // The edges of the boards of the float's top, and the cross battens over them.
+        "float.deck_x": [[-800, -600, -390, -200, 0, 200, 400, 610, 800]],
+        "float.batten_z": [[560], [1480]],
+        // Sleepers in the ramp cheek: [x, z of one end, x, z of the other, how far each end stands out of the mud].
+        "cheek.sleepers": [[-1500, 580, 1150, 530, 13, 1], [-900, 840, 1580, 900, 0, 15], [-1450, 1170, 760, 1110, 14, 3]],
+        // Ramp cheek stones: [x, z, radius_x, radius_y, radius_z, material 0 stone 1 stone_dark].
+        "cheek.stones": [[-1780, 1230, 150, 40, 130, 0], [1680, 1290, 190, 42, 150, 1], [1240, 1480, 110, 32, 95, 0], [-1720, 700, 95, 40, 85, 1], [-560, 1500, 90, 28, 75, 1], [1800, 560, 100, 42, 90, 0]],
+    },
+)
