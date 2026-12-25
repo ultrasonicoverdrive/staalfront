@@ -1051,14 +1051,19 @@ impl FxPlayer {
                 None => (On::Wreck, cells_to_metres(wreck.size)),
             };
             let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
-            // Rubble burns from the moment it lies there: before that the structure is still coming down.
+            // Rubble burns when the dust of the collapse has thinned, and from small: before that nothing of it is seen.
             let after = match on {
-                On::Rubble => u64::from(collapse_looks().rubble_lies_after()).min(wreck.lifetime),
+                On::Rubble => u64::from(collapse_looks().fire_from_ticks).min(wreck.lifetime),
                 _ => 0,
             };
-            if crate::collapse::age_at(wreck, f.alpha) < after as f32 {
+            let age = crate::collapse::age_at(wreck, f.alpha);
+            if age < after as f32 {
                 continue;
             }
+            let share = match on {
+                On::Rubble => collapse_looks().fire_share(age),
+                _ => 1.0,
+            };
             let life = (
                 (snap.tick().0 as f64 - lain as f64 + after as f64) / per_s,
                 (wreck.lifetime - after) as f64 / per_s,
@@ -1084,8 +1089,8 @@ impl FxPlayer {
                 vel: Vec3::ZERO,
                 fire_at,
                 smoke_at: anchor(&e.smoke_anchor, 0),
-                fire: 1.0,
-                smoke: 1.0,
+                fire: share,
+                smoke: share,
                 life: Some(life),
             });
         }

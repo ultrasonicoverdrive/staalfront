@@ -65,10 +65,13 @@
         shake_m: 0.12,
         shake_ticks: 14,
         // The rubble is not there before `rubble_from_ticks` and comes up from `rubble_sink_m` metres deep in
-        // `rubble_rise_ticks`; then its fire starts. In its last `end_ticks` it sinks as deep again.
+        // `rubble_rise_ticks`. In its last `end_ticks` it sinks as deep again. Its fire starts small after `fire_from_ticks`,
+        // when the dust before it is thin, and has its full size `fire_grow_ticks` later.
         rubble_from_ticks: 8,
         rubble_rise_ticks: 14,
         rubble_sink_m: 2.2,
+        fire_from_ticks: 46,
+        fire_grow_ticks: 20,
         end_ticks: 40,
         // A piece of this dust is at most `dust_max_px` pixels wide (the `max_px` of sprites.ron is not asked), and all of
         // it covers at most `dust_fill_screens` screens. That comes out of the share the standing
@@ -81,11 +84,11 @@
         // with that of the ground, and an `opacity` over 1 makes the thin parts of the picture thicker.
         dust: [
             // The two rings: low, rolling outward, one after the other. They thin out first.
-            (entry: "wisp", from: Sides, every_m: 3.4, size: 3.0, grow: 1.6, time_ms: 1900, delay_ms: 0, jitter_ms: 100, out_mps: 6.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 2.0, drift: 0.2, colour: (222, 200, 180), opacity: 1.5),
-            (entry: "wisp", from: Sides, every_m: 4.6, size: 3.6, grow: 1.5, time_ms: 2100, delay_ms: 300, jitter_ms: 150, out_mps: 3.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.3, colour: (216, 194, 174), opacity: 1.5),
+            (entry: "wisp", from: Sides, every_m: 3.4, size: 3.0, grow: 1.6, time_ms: 2400, delay_ms: 0, jitter_ms: 100, out_mps: 6.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 2.0, drift: 0.2, colour: (222, 200, 180), opacity: 1.5),
+            (entry: "wisp", from: Sides, every_m: 4.6, size: 3.6, grow: 1.5, time_ms: 2600, delay_ms: 300, jitter_ms: 150, out_mps: 3.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.3, colour: (216, 194, 174), opacity: 1.5),
             // The mass that hides the structure as it goes, and the column in its middle, higher than the structure was.
-            (entry: "wisp", from: Floor, every_m: 2.4, size: 3.8, grow: 1.4, time_ms: 3000, delay_ms: 0, jitter_ms: 100, out_mps: 0.6, rise_mps: 0.6, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.4, colour: (222, 200, 180), opacity: 1.8),
-            (entry: "wisp", from: Middle, every_m: 3.5, size: 3.4, grow: 1.7, time_ms: 2800, delay_ms: 50, jitter_ms: 250, out_mps: 0.8, rise_mps: 4.0, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.5, colour: (228, 207, 188), opacity: 1.4),
+            (entry: "wisp", from: Floor, every_m: 2.4, size: 3.8, grow: 1.4, time_ms: 3500, delay_ms: 0, jitter_ms: 100, out_mps: 0.6, rise_mps: 0.6, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.4, colour: (222, 200, 180), opacity: 1.8),
+            (entry: "wisp", from: Middle, every_m: 3.5, size: 3.4, grow: 1.7, time_ms: 3300, delay_ms: 50, jitter_ms: 250, out_mps: 0.8, rise_mps: 4.0, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.5, colour: (228, 207, 188), opacity: 1.4),
             // What is thrown: a skirt of fine dust before the cloud, and lumps.
             (entry: "dust", from: Sides, every_m: 3.6, size: 1.7, grow: 1.8, time_ms: 1500, delay_ms: 0, jitter_ms: 150, out_mps: 11.0, rise_mps: 0.3, gravity_mps2: 0.0, drag_per_s: 2.2, drift: 0.2, colour: (255, 250, 240), opacity: 1.6),
             (entry: "chunk", from: Sides, every_m: 1.6, size: 1.7, grow: 1.0, time_ms: 1700, delay_ms: 0, jitter_ms: 300, out_mps: 6.0, rise_mps: 7.5, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0, colour: (255, 255, 255), opacity: 1.0),

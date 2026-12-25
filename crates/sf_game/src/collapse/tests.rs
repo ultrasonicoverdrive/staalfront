@@ -221,6 +221,16 @@ fn bad_numbers_are_refused_by_name() {
         ("shake_m: 0.12", "shake_m: NaN", "shake_m"),
         ("shake_ticks: 14", "shake_ticks: 201", "shake_ticks"),
         (
+            "fire_from_ticks: 46",
+            "fire_from_ticks: 21",
+            "fire_from_ticks",
+        ),
+        (
+            "fire_grow_ticks: 20",
+            "fire_grow_ticks: 0",
+            "fire_grow_ticks",
+        ),
+        (
             "rubble_rise_ticks: 14",
             "rubble_rise_ticks: 0",
             "rubble_rise_ticks",

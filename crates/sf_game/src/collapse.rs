@@ -70,6 +70,9 @@ pub struct CollapseLooks {
     /// The rubble is not drawn before `rubble_from_ticks` and lies in its place `rubble_rise_ticks` later.
     pub rubble_from_ticks: u32,
     pub rubble_rise_ticks: u32,
+    /// The fire of the rubble starts then, small, and has its full size `fire_grow_ticks` later.
+    pub fire_from_ticks: u32,
+    pub fire_grow_ticks: u32,
     /// How deep it is when nothing of it is seen, metres.
     pub rubble_sink_m: f32,
     /// It sinks away over the last so many ticks.
@@ -122,6 +125,13 @@ impl CollapseLooks {
             ("shake_ticks", self.shake_ticks, 1),
             ("rubble_from_ticks", self.rubble_from_ticks, 0),
             ("rubble_rise_ticks", self.rubble_rise_ticks, 1),
+            // Never before the rubble lies in its place.
+            (
+                "fire_from_ticks",
+                self.fire_from_ticks,
+                self.rubble_lies_after(),
+            ),
+            ("fire_grow_ticks", self.fire_grow_ticks, 1),
             ("end_ticks", self.end_ticks, 1),
         ];
         for (name, n, least) in ticks {
@@ -218,7 +228,12 @@ impl CollapseLooks {
         Some([(at, w.ticks_left + 1), (at + 1, w.ticks_left)].map(deep))
     }
 
-    /// The ticks after which the rubble lies in its place: its fire starts then.
+    /// The share of its fire that rubble of `age` ticks has: none before `fire_from_ticks`, then more and more.
+    pub fn fire_share(&self, age: f32) -> f32 {
+        ((age - self.fire_from_ticks as f32) / self.fire_grow_ticks as f32).clamp(0.0, 1.0)
+    }
+
+    /// The ticks after which the rubble lies in its place.
     pub fn rubble_lies_after(&self) -> u32 {
         self.rubble_from_ticks + self.rubble_rise_ticks
     }

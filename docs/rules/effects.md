@@ -484,14 +484,14 @@ and 3.1 without. How many frames meet such a wait differs from run to run, on bo
 - `opacity` may be over 1: thin parts of the picture get thicker. The shader keeps the cover at 1 at most.
 - **Fill.** A piece is at most `dust_max_px` (900) on the screen, whatever `entries` of `sprites.ron` says of its entry. All
   dust of collapses covers at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
-  of the 1.5 screens of the standing fires, so these shrink for three seconds, and shots, hits and deaths keep their 0.5. One
+  of the 1.5 screens of the standing fires, so these shrink for three and a half seconds, and shots, hits and deaths keep their 0.5. One
   collapse of 2 x 3 cells reaches that limit at the zooms 0.12 to 0.30.
 
 Tests (`fx/collapse_tests.rs`): `the_dust_starts_low_along_all_four_sides_and_rolls_outward` (a side without dust, no way
 outward, one number for every footprint), `a_second_ring_follows_and_after_the_last_row_nothing_is_left`,
 `the_dust_stands_on_the_ground_under_it` (one height for all), `the_same_tick_gives_the_same_dust_whatever_came_before` (memory),
 `many_collapses_stay_within_the_budget_of_the_dust`, `dust_and_fires_together_leave_the_fight_its_share`,
-`the_rubble_burns_from_the_moment_it_lies_there`; `sf_render` `a_puff_costs_only_the_part_of_its_picture_it_shows`.
+`the_fire_of_the_rubble_starts_late_and_small`; `sf_render` `a_puff_costs_only_the_part_of_its_picture_it_shows`.
 `what_the_dust_covers` (ignored) prints the fill by age and zoom.
 
 **Gaps.** The GPU time of a collapse is not measured. The dust throws no shadow and takes none. Two collapses side by side share

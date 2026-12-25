@@ -7,4 +7,4 @@ A Veyran power plant (2 x 3 cells) shot down by tanks, light `clear_day`, 1920 x
 - `collapse_030.jpg`: zoom 0.30.
 
 The building sinks as its own heavily damaged model, darker and darker, in a cloud of dust from the sprite atlas; the rubble
-comes up under it and burns once it lies there. Rules: `docs/rules/destruction.md`, "How a structure comes down".
+comes up under it and starts to burn when the dust has thinned. Rules: `docs/rules/destruction.md`, "How a structure comes down".

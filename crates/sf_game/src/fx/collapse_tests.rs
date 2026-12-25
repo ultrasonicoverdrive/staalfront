@@ -102,7 +102,10 @@ fn a_second_ring_follows_and_after_the_last_row_nothing_is_left() {
     let ring = 16.0 * METRES_PER_CELL / rings[1].every_m;
     assert!(n(at(both)) - n(at(first)) >= ring as usize);
     let end = (looks.dust_seconds() * sf_math::TICKS_PER_SECOND as f32).ceil() as u64;
-    assert!((50..=70).contains(&end), "about three seconds: {end}");
+    assert!(
+        (60..=80).contains(&end),
+        "about three and a half seconds: {end}"
+    );
     let left = cloud((4, 4), end + 1, &now());
     for entry in ["dust", "wisp", "chunk"] {
         assert!(of(&left, entry).is_empty(), "{entry}");
@@ -157,15 +160,15 @@ fn the_same_tick_gives_the_same_dust_whatever_came_before() {
         ..now()
     };
     let mut fresh = player_of(&roomy());
-    show(&mut fresh, one(30), 30, &flat, &half);
+    show(&mut fresh, one(55), 55, &flat, &half);
     let mut played = player_of(&roomy());
-    for lain in 1..30 {
+    for lain in 1..55 {
         for alpha in [0.2, 0.9] {
             let f = FxFrame { alpha, ..now() };
             show(&mut played, one(lain), lain, &flat, &f);
         }
     }
-    show(&mut played, one(30), 30, &flat, &half);
+    show(&mut played, one(55), 55, &flat, &half);
     // The smoke of the rubble too: what lies has no memory.
     assert_eq!(
         format!("{:?}", played.sprites_and_lights().0),
@@ -228,15 +231,26 @@ fn dust_and_fires_together_leave_the_fight_its_share() {
     }
 }
 
-/// Mutation: the rubble burns while the structure still comes down.
+/// Mutations: the rubble burns while the structure still comes down; its fire is there at full size at once.
 #[test]
-fn the_rubble_burns_from_the_moment_it_lies_there() {
-    let lies = u64::from(collapse_looks().rubble_lies_after());
+fn the_fire_of_the_rubble_starts_late_and_small() {
+    let c = collapse_looks();
+    let (from, full) = (c.fire_from_ticks, c.fire_from_ticks + c.fire_grow_ticks);
+    let lies = u64::from(from);
     let flames = |lain| of(&cloud((3, 3), lain, &now()), "flame").len();
     for lain in 1..lies {
         assert_eq!(flames(lain), 0, "at {lain}");
     }
-    assert!(flames(lies + 1) > 0);
+    assert!(flames(lies + 2) > 0);
+    assert!(c.fire_share(from as f32 + 2.0) < 0.2);
+    assert_eq!(c.fire_share(full as f32), 1.0);
+    assert_eq!(c.fire_share(from as f32), 0.0);
+    // The flames themselves are smaller at first.
+    let widest = |lain| {
+        let all = of(&cloud((3, 3), lain, &now()), "flame");
+        all.iter().map(|s| s.pos_scale[3]).fold(0.0, f32::max)
+    };
+    assert!(widest(lies + 2) < 0.8 * widest(u64::from(full)));
 }
 
 /// Mutations: no question to the fog for the dust, for the shell.

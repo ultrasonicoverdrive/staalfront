@@ -225,8 +225,9 @@ the rubble (`lifetime - ticks_left` is its age, which is the tick minus `born`),
 | Age, ticks | What is drawn |
 |---|---|
 | 0 to `shell_ticks` (30) | **the shell**: the structure's `_heavily_damaged` model (its ordinary one if it has none) in its owner's look, sinking by the square of the time to `shell_sink_m`, tipping 3 to 7 degrees any way (`FallPose::roll` is new beside `tilt`), shaking at first, and going dark to `shell_dim` of its light |
-| 0 to about 60 | the dust ([`effects.md`](effects.md), "The dust of a collapse") |
-| from `rubble_from_ticks` (8) | **the rubble**, rising from `rubble_sink_m` deep in `rubble_rise_ticks` (14); its fire starts when it lies in its place |
+| 0 to about 72 | the dust ([`effects.md`](effects.md), "The dust of a collapse") |
+| from `rubble_from_ticks` (8) | **the rubble**, rising from `rubble_sink_m` deep in `rubble_rise_ticks` (14) |
+| from `fire_from_ticks` (46) | its fire, from small to its full size in `fire_grow_ticks` (20): earlier it would burn on top of the dust |
 | the last `end_ticks` (40) of `ticks_left` | the rubble sinks as deep again |
 
 Rubble that is older when it is first seen (a loaded game, out of the fog) lies there at once; one that comes into sight in
