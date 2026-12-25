@@ -179,6 +179,9 @@ north-west one.
 | seed 999 | 200 | 179 | 110 : 69 | 61.5 % | 84 | 21 (1 stalemate, 20 capped) | 23,630 ticks |
 | **together** | 400 | 369 | **220 : 149** | **59.6 % [54.5, 64.5]** | 181 | 31 | 23,630 to 23,866 |
 
+*25-12-2026 (WP9.7a): measured again on seed 3002, 200 games, the north-west site won 71.8 % before and 72.9 % after that package; see
+[`ai.md`](ai.md), "Attack patience by distance (WP9.7a)". The table above is the older game.*
+
 Against `m1` (docs/rules/ai.md "WP9.6a", the same profiles, 1,600 games): the south-west : north-east split
 there is 738 : 825, the north-east share 52.8 % [50.3, 55.2], 37 undecided of 1,600. So `m2` is **not** fairer
 for the AI than `m1`: the north-west site wins 59.6 % of the decided games. The map data is symmetric; the games

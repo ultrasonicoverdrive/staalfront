@@ -81,6 +81,9 @@
         arrive_radius: 6,
         // WP9.1c-2: an attack ends after this many ticks with no attacker within arrive_radius of its target.
         attack_patience: 2400,
+        // WP9.7a: the patience grows with the march, this many ticks for each cell (Chebyshev) from the gather cell to
+        // the target (docs/rules/ai.md, "Attack patience by distance (WP9.7a)"). The same for all four levels.
+        patience_per_cell: 45,
         // WP9.1c-2, the army floor (decision of 12-11-2026): below this army value (unit costs) production holds
         // back only the reserve, while no attack has gone out yet or the army defends. (2000, measured on
         // `ai_vs_passive`; the start value 1000 wins at 26,387, docs/rules/ai.md "The army floor".)
