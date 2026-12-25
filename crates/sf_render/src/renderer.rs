@@ -316,7 +316,7 @@ pub struct Renderer {
     bind_group: wgpu::BindGroup,
     globals_layout: wgpu::BindGroupLayout,
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
-    /// What draws the ground, made on threads of their own and kept from map to map (WP11.11t).
+    /// What draws the ground, made on threads of their own and kept from map to map (WP11.11v).
     terrain_pipelines: crate::terrain_pipelines::TerrainPipelines,
     /// What the next `set_terrain` makes the ground from; by default no tiles and no tufts.
     ground_sources: crate::GroundSources,
@@ -1839,7 +1839,7 @@ impl Renderer {
     }
 
     /// Like [`Renderer::render_with`] with one colour (sRGB) in place of the whole scene: the frames of a game that cannot
-    /// draw its ground yet (WP11.11t).
+    /// draw its ground yet (WP11.11v).
     pub fn render_fill_with(
         &mut self,
         fill: [u8; 3],
@@ -2161,7 +2161,7 @@ impl Renderer {
             .resize_with(self.meshes.len(), DynamicInstances::default);
     }
 
-    /// The mip chains of the models that the next [`Renderer::set_model_meshes`] uploads, made ahead (WP11.11t).
+    /// The mip chains of the models that the next [`Renderer::set_model_meshes`] uploads, made ahead (WP11.11v).
     pub fn set_model_mips(&mut self, mips: crate::ModelMips) {
         self.materials.ahead = mips;
     }
@@ -2980,22 +2980,25 @@ impl Renderer {
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
         let _lap = crate::gpu::Lap::new("set_terrain_with");
-        let mut job = self.ground_job();
-        // Moved and not copied: it comes back with the ground.
-        job.sources = std::mem::take(&mut self.ground_sources);
-        let made = job.make(map, config);
+        // Moved and not copied: they come back with the ground.
+        let sources = std::mem::take(&mut self.ground_sources);
+        let made = self.job_from(sources).make(map, config);
         self.take_ground(made);
     }
 
     /// What makes the ground of a map on another thread, from what the renderer was given so far; the result goes into
-    /// [`Renderer::take_ground`] (WP11.11t).
+    /// [`Renderer::take_ground`] (WP11.11v).
     pub fn ground_job(&self) -> crate::GroundJob {
+        self.job_from(self.ground_sources.clone())
+    }
+
+    fn job_from(&self, sources: crate::GroundSources) -> crate::GroundJob {
         crate::GroundJob {
             device: self.gpu.device.clone(),
             queue: self.gpu.queue.clone(),
             layout: self.terrain_pipelines.layout.clone(),
             blockers: self.tuft_blockers.clone(),
-            sources: self.ground_sources.clone(),
+            sources,
         }
     }
 
@@ -3022,7 +3025,7 @@ impl Renderer {
     }
 
     /// Starts making the pipelines of the ground for `samples` samples a pixel on threads of their own and returns at once
-    /// (WP11.11t): call it before [`Renderer::set_msaa`] and [`Renderer::set_terrain`], which then do not wait either. No
+    /// (WP11.11v): call it before [`Renderer::set_msaa`] and [`Renderer::set_terrain`], which then do not wait either. No
     /// ground is drawn, and nothing that lies on it, until [`Renderer::poll_ground`] says it is ready.
     pub fn start_ground_pipelines(&mut self, samples: u32) {
         self.start_gated_ground_pipelines(samples, [None, None]);
@@ -3056,8 +3059,15 @@ impl Renderer {
         self.terrain_pipelines.finish()
     }
 
-    /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work it only makes sure
-    /// they work on the right thing; otherwise it waits for what is missing.
+    /// Which pipelines of the ground are there, the plain one and the one with shores and bridges (tests).
+    #[doc(hidden)]
+    pub fn ground_pipelines_taken(&self) -> [bool; 2] {
+        self.terrain_pipelines.taken()
+    }
+
+    /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work and no ground has
+    /// been drawn it only makes sure they work on the right thing; otherwise it waits for what the ground needs. So another
+    /// sample count in the middle of a match never leaves the match without ground: nobody would wait for it there.
     ///
     /// # Panics
     /// Without a window, if a pipeline cannot be made. In a window the game is told ([`Renderer::poll_ground`]).
@@ -3073,13 +3083,14 @@ impl Renderer {
         // An answer nobody has taken is not work under way.
         let _ = pipelines.poll(t.has_waterside);
         let busy = pipelines.busy();
+        let drawn = pipelines.pair(t.has_waterside).is_some() && !pipelines.are_for(key);
         pipelines.start(&self.gpu.device, key, busy || t.has_waterside, [None, None]);
-        if busy {
+        if busy && !drawn {
             return;
         }
-        let made = pipelines.finish();
+        pipelines.wait_for_pair(t.has_waterside);
         if pipelines.pair(t.has_waterside).is_none() {
-            let e = made.err().unwrap_or_default();
+            let e = pipelines.finish().err().unwrap_or_default();
             assert!(self.headless_slot.is_none(), "{e}");
             eprintln!("sf_render: {e}");
         }
@@ -3174,6 +3185,7 @@ impl Renderer {
     /// Everything that depends on the camera and happens before drawing: the
     /// globals and the terrain's level selection and culling.
     fn prepare_frame(&mut self) {
+        self.terrain_pipelines.take_finished();
         let view_proj = self.current_view_proj();
         let mut globals = Globals::new(view_proj, &self.lighting);
         globals.wind = self.wind.wind;
@@ -3363,7 +3375,7 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         }));
-        // The ground and all that lies on it, once its pipelines are there (WP11.11t): the whole map or nothing.
+        // The ground and all that lies on it, once its pipelines are there (WP11.11v): the whole map or nothing.
         if let Some(t) = &self.terrain
             && let Some((dry_pipeline, waterside_pipeline)) =
                 self.terrain_pipelines.pair(t.has_waterside)

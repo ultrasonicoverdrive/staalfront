@@ -126,7 +126,7 @@ fn to_srgb(l: f32) -> u8 {
 }
 
 /// [`to_linear`] and [`to_srgb`] as tables, for the mip chains: the power function took four of the five seconds in which
-/// the renderer took over the models of the game (WP11.11t). They give what the functions give, bit for bit.
+/// the renderer took over the models of the game (WP11.11v). They give what the functions give, bit for bit.
 struct Srgb {
     linear: [f32; 256],
     /// The least light that rounds to each byte.

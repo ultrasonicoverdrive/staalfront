@@ -306,6 +306,33 @@ jobs:
           fi
           ls -l sandbox-out
           for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done
+      # WP11.11v: the start every player takes, which --shots and --bench do not: the window first, the
+      # scene, the sound and the ground on threads, one step of the set-up after each frame. A step that
+      # never ends, a panic or a wrong exit code is red here. The limit of `timeout` ends a run that hangs.
+      - name: Start smoke test (menu, loading screen, broken map)
+        if: ${{ !cancelled() && matrix.group == 'smoke-bench' }}
+        shell: bash
+        run: |
+          mkdir -p start-out broken-map
+          echo broken > broken-map/map.ron
+          export SF_GPU_TRACE=1
+          # Long enough for the set-up on a software adapter; WARP is the slower one.
+          seconds=60; if [ "$RUNNER_OS" != "Linux" ]; then seconds=150; fi
+          run() {
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              timeout 400 xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_game -- "$@"
+            else
+              timeout 400 cargo run -p sf_game -- "$@"
+            fi
+          }
+          run --menu start --windowed --exit-after $seconds 2>&1 | tee start-out/menu.txt
+          grep -q "first frame with the scene behind the menu" start-out/menu.txt
+          run --match --loading-screen --windowed --exit-after $seconds 2>&1 | tee start-out/match.txt
+          grep -q "first frame of the match" start-out/match.txt
+          code=0; run --menu start --windowed --map broken-map > start-out/broken.txt 2>&1 || code=$?
+          cat start-out/broken.txt
+          test "$code" -eq 1
+          grep -q "cannot load map broken-map" start-out/broken.txt
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (matrix.group == 'smoke-bench' || matrix.group == 'smoke-fight') }}
         with:
@@ -313,6 +340,7 @@ jobs:
           path: |
             demo-out/
             sandbox-out/
+            start-out/
           if-no-files-found: warn
 
   # WP1.3, milestone M0: the simulation must give the same checksums on Linux

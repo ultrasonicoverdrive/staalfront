@@ -1,4 +1,4 @@
-//! The ground while its pipelines are still being made (WP11.11t): nothing of it is drawn, then all of it, and the picture is
+//! The ground while its pipelines are still being made (WP11.11v): nothing of it is drawn, then all of it, and the picture is
 //! the one of a renderer that waited, whichever pipeline came first. A pipeline that fails is told, not waited for.
 //!
 //! Same adapter rules as `terrain_types_screenshot.rs`.
@@ -100,6 +100,16 @@ fn spread(img: &Rgba8) -> u8 {
         .unwrap()
 }
 
+/// Looks until the ground can be drawn, as the start of the game does after each frame.
+fn wait_until_ready(r: &mut Renderer) {
+    let end = Instant::now() + 30 * LIMIT;
+    while r.poll_ground() == GroundState::Waiting {
+        assert!(Instant::now() < end, "the pipeline never came");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(r.poll_ground(), GroundState::Ready);
+}
+
 #[test]
 fn the_ground_comes_whole_and_is_the_ground_of_a_renderer_that_waited() {
     let wanted = {
@@ -129,12 +139,7 @@ fn the_ground_comes_whole_and_is_the_ground_of_a_renderer_that_waited() {
     }
 
     full.send(()).unwrap();
-    let end = Instant::now() + 30 * LIMIT;
-    while r.poll_ground() == GroundState::Waiting {
-        assert!(Instant::now() < end, "the full pipeline never came");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(r.poll_ground(), GroundState::Ready);
+    wait_until_ready(&mut r);
     let early = r.render_to_image().expect("render");
     assert_eq!(early.pixels, wanted.pixels, "with the full pipeline alone");
 
@@ -162,4 +167,58 @@ fn a_pipeline_that_fails_is_told_and_the_other_draws_what_it_can() {
     assert_eq!(r.poll_ground(), GroundState::Ready);
     let dry = r.render_to_image().expect("render");
     assert_ne!(dry.pixel(9, 9), none.pixel(9, 9), "the dry map is drawn");
+}
+
+/// Nobody asks whether the ground is there once a match runs. So another sample count in the middle of it (the F1 panel) gives
+/// back a renderer that draws the ground, also while the full pipeline of the old count is still being made, or was just made.
+#[test]
+fn another_sample_count_never_leaves_a_drawn_map_without_its_ground() {
+    let wanted = {
+        let mut r = renderer();
+        assert_eq!(r.set_msaa(SAMPLES), SAMPLES);
+        let none = r.render_to_image().expect("render");
+        r.set_terrain(&map(false));
+        let ground = r.render_to_image().expect("render");
+        assert_ne!(ground.pixel(9, 9), none.pixel(9, 9), "it shows ground");
+        ground
+    };
+    for release_first in [false, true] {
+        let mut r = renderer();
+        let (plain, full, gates) = gates();
+        r.start_gated_ground_pipelines(1, gates);
+        let (plain, full) = unless_held((plain, full), || r.set_terrain(&map(false)));
+        plain.send(()).unwrap();
+        wait_until_ready(&mut r);
+        assert_eq!(r.ground_pipelines_taken(), [true, false]);
+        if release_first {
+            full.send(()).unwrap();
+        }
+        // The old pipeline is held until the end: only the new ones may be waited for.
+        let full = unless_held(full, || assert_eq!(r.set_msaa(SAMPLES), SAMPLES));
+        let after = r.render_to_image().expect("render");
+        assert_eq!(after.pixels, wanted.pixels, "released: {release_first}");
+        drop(full);
+    }
+}
+
+/// The pipeline that comes when the ground is drawn already is taken by the next frame, without another call.
+#[test]
+fn the_later_pipeline_is_taken_by_the_frames() {
+    let mut r = renderer();
+    let (plain, full, gates) = gates();
+    r.start_gated_ground_pipelines(1, gates);
+    let (plain, full) = unless_held((plain, full), || r.set_terrain(&map(false)));
+    full.send(()).unwrap();
+    wait_until_ready(&mut r);
+    assert_eq!(r.ground_pipelines_taken(), [false, true]);
+    let with_full = r.render_to_image().expect("render");
+    plain.send(()).unwrap();
+    let end = Instant::now() + 6 * LIMIT;
+    let mut last = with_full.clone();
+    while r.ground_pipelines_taken() != [true, true] {
+        assert!(Instant::now() < end, "no frame took the plain pipeline");
+        std::thread::sleep(Duration::from_millis(20));
+        last = r.render_to_image().expect("render");
+    }
+    assert_eq!(last.pixels, with_full.pixels, "the same picture");
 }

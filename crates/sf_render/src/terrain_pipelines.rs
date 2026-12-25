@@ -1,6 +1,7 @@
-//! The two pipelines of the ground, made on threads of their own (WP11.11t). The driver takes seconds over the terrain
+//! The two pipelines of the ground, made on threads of their own (WP11.11v). The driver takes seconds over the terrain
 //! shader, so a game with a menu starts them ([`TerrainPipelines::start`]), shows its menu and looks every frame whether they
-//! are there ([`TerrainPipelines::poll`]); everybody else waits for them ([`TerrainPipelines::finish`]).
+//! are there ([`TerrainPipelines::poll`]); one that comes when the ground is drawn already is taken by the next
+//! frame ([`TerrainPipelines::take_finished`]). Everybody else waits for them ([`TerrainPipelines::finish`]).
 //!
 //! `plain` draws the chunks without a shore or a bridge, `full` has the code for those too (`override WATERSIDE`, WP11.18c4).
 //! They belong to the renderer and not to a map: the next map with the same sample count uses them again.
@@ -46,6 +47,14 @@ enum Slot<T> {
 }
 
 impl<T: Send + 'static> Slot<T> {
+    /// Nothing is in the slot any more. The thread that was still at work, if somebody has to join it.
+    fn empty(&mut self) -> Option<JoinHandle<()>> {
+        match std::mem::replace(self, Slot::Empty) {
+            Slot::Making(mut m) if m.join => m.thread.take(),
+            _ => None,
+        }
+    }
+
     fn start(name: &str, join: bool, make: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, answer) = channel();
         let work = move || {
@@ -161,6 +170,16 @@ pub(crate) struct TerrainPipelines {
     key: Option<Key>,
     plain: Slot<wgpu::RenderPipeline>,
     full: Slot<wgpu::RenderPipeline>,
+    /// Threads that still work for a key nobody wants any more, joined when the renderer goes (only with `join`).
+    left: Vec<JoinHandle<()>>,
+}
+
+impl Drop for TerrainPipelines {
+    fn drop(&mut self) {
+        for thread in self.left.drain(..) {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl TerrainPipelines {
@@ -185,6 +204,7 @@ impl TerrainPipelines {
             key: None,
             plain: Slot::Empty,
             full: Slot::Empty,
+            left: Vec::new(),
         }
     }
 
@@ -193,8 +213,11 @@ impl TerrainPipelines {
     pub fn start(&mut self, device: &wgpu::Device, key: Key, full: bool, gates: Gates) {
         if self.key != Some(key) {
             self.key = Some(key);
-            self.plain = Slot::Empty;
-            self.full = Slot::Empty;
+            self.left.retain(|thread| !thread.is_finished());
+            for slot in [&mut self.plain, &mut self.full] {
+                // Not waited for here: what is wanted now is another one.
+                self.left.extend(slot.empty());
+            }
         }
         let [plain_gate, full_gate] = gates;
         let slots = [
@@ -227,8 +250,7 @@ impl TerrainPipelines {
 
     /// Takes what is ready, without waiting. `needs_full`: the map has a shore or a bridge.
     pub fn poll(&mut self, needs_full: bool) -> GroundState {
-        self.plain.settle(false, PATIENCE);
-        self.full.settle(false, PATIENCE);
+        self.settle(false);
         if self.pair(needs_full).is_some() {
             GroundState::Ready
         } else if self.busy() {
@@ -238,10 +260,49 @@ impl TerrainPipelines {
         }
     }
 
+    /// Takes what became ready since the last frame, so that a ground that is drawn already gets the pipeline that came later
+    /// too. One that fails now is told here: nobody asks any more whether the ground can be drawn.
+    pub fn take_finished(&mut self) {
+        if !self.busy() {
+            return;
+        }
+        let known = self.errors();
+        self.settle(false);
+        if let Some(e) = self.errors().filter(|e| known.as_ref() != Some(e)) {
+            eprintln!("sf_render: {e}");
+        }
+    }
+
+    fn settle(&mut self, wait: bool) {
+        self.plain.settle(wait, PATIENCE);
+        self.full.settle(wait, PATIENCE);
+    }
+
+    /// Waits until the ground can be drawn, or until everything that was started has ended without that. What is not needed
+    /// for it goes on being made.
+    pub fn wait_for_pair(&mut self, needs_full: bool) {
+        self.settle(false);
+        if self.pair(needs_full).is_none() {
+            self.plain.settle(true, PATIENCE);
+        }
+        if self.pair(needs_full).is_none() {
+            self.full.settle(true, PATIENCE);
+        }
+    }
+
+    /// Which are there: the plain one and the full one.
+    pub fn taken(&self) -> [bool; 2] {
+        [&self.plain, &self.full].map(|slot| slot.ready().is_some())
+    }
+
+    /// Whether they are made for `key`.
+    pub fn are_for(&self, key: Key) -> bool {
+        self.key == Some(key)
+    }
+
     /// Waits for everything that was started.
     pub fn finish(&mut self) -> Result<(), String> {
-        self.plain.settle(true, PATIENCE);
-        self.full.settle(true, PATIENCE);
+        self.settle(true);
         self.errors().map_or(Ok(()), Err)
     }
 

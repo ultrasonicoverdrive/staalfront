@@ -1,4 +1,4 @@
-//! The window before the game (WP11.11t, `docs/rules/menus.md` "While the ground is made"): making the scene, opening the
+//! The window before the game (WP11.11v, `docs/rules/menus.md` "While the ground is made"): making the scene, opening the
 //! sound and compiling the UI's shader take seconds, so a start that goes on behind a menu does all three on threads. The
 //! window opens and shows its fill meanwhile, and can be moved and closed. When the scene and the UI are there the
 //! [`Runner`] takes the window over; the sound follows when it comes ([`Runner::take_sound`]).
@@ -104,7 +104,7 @@ pub(super) fn open_renderer(ctx: &Context, options: &Options) -> Result<Renderer
     let mut surface = crate::look_reload::Looks::embedded().surface;
     surface.enabled &= options.surface;
     renderer.set_surface_look(surface);
-    // The driver starts on the ground at once, on threads of its own (WP11.11t).
+    // The driver starts on the ground at once, on threads of its own (WP11.11v).
     renderer.start_ground_pipelines(options.msaa);
     Ok(renderer)
 }

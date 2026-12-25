@@ -481,7 +481,7 @@ pub struct Runner {
     sim_config: SimConfig,
     /// The sim thread was made and never started: the start menu stands over a scene nobody played.
     pristine: bool,
-    /// How far the set-up of the renderer is (WP11.11t): no game runs and no scene is drawn before the ground can be.
+    /// How far the set-up of the renderer is (WP11.11v): no game runs and no scene is drawn before the ground can be.
     start: ground_start::Start,
     /// The menus work in this scene: the sandbox and the match, not the crowd or a benchmark, where
     /// Esc still ends the program.
@@ -620,7 +620,7 @@ fn follow_light(
 }
 
 /// Startup laps (WP0.114e): with `SF_LAPS` set, one stderr line `lap <what> <ms>` for a step of making a
-/// runner; with `SF_GPU_TRACE` the same step stands in the trace of the start (WP11.11t). Reads the clock, never the
+/// runner; with `SF_GPU_TRACE` the same step stands in the trace of the start (WP11.11v). Reads the clock, never the
 /// sim; off by default.
 fn lap(what: &str, since: Instant) {
     if std::env::var_os("SF_LAPS").is_some() {
@@ -1599,7 +1599,7 @@ impl Runner {
         })
     }
 
-    /// Starts making the ground of the map on a thread (WP11.11t), from the photo tiles, the splat and the tufts the options
+    /// Starts making the ground of the map on a thread (WP11.11v), from the photo tiles, the splat and the tufts the options
     /// ask for ([`terrain_sets`]), and beside it the mip chains of the scene's models. A set that fails to load is reported
     /// there and the generated look stays.
     fn ground_job(
@@ -4339,6 +4339,7 @@ impl App for Runner {
             let tint = crate::sidebar_pictures::tint(player, self.light.params());
             self.hud.set_sidebar_pictures(local_faction(), tint);
         }
+        self.show_progress();
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
             .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);
@@ -4903,7 +4904,7 @@ impl App for Runner {
     }
 }
 
-/// The set-up of the renderer in steps (WP11.11t, [`ground_start`]).
+/// The set-up of the renderer in steps (WP11.11v, [`ground_start`]).
 impl Runner {
     /// The window is there: the sound, the keys and the renderer, from `opened` if the window came before the scene
     /// ([`boot`]) and otherwise now.
@@ -4951,8 +4952,8 @@ impl Runner {
             self.viewport = (s.width, s.height);
             self.start.step = ground_start::Step::Samples;
             match ui {
-                Some(ui) => self.hud.attach_ui(ui, &self.map),
-                None if behind => self.hud.attach(&renderer, &self.map),
+                Some(ui) => self.hud.attach_ui(ui),
+                None if behind => self.hud.attach_ui(crate::hud::ui_renderer(&renderer)()),
                 None => {}
             }
             self.renderer = Some(renderer);
@@ -5027,6 +5028,10 @@ impl Runner {
                 renderer.set_icon_atlas(&self.icons);
             }
             Step::Ground => {
+                if !wait && !self.start.ground_may_start() {
+                    self.renderer = Some(renderer);
+                    return;
+                }
                 let job = self.start.ground.take();
                 let job = job.unwrap_or_else(|| self.ground_job(&renderer));
                 if !wait && !job.is_finished() {

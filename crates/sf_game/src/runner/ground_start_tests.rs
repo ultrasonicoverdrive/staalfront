@@ -1,4 +1,4 @@
-//! The start while the ground cannot be drawn yet, through the real runner (WP11.11t, docs/rules/menus.md "While the ground is
+//! The start while the ground cannot be drawn yet, through the real runner (WP11.11v, docs/rules/menus.md "While the ground is
 //! made"). There is no window here, so the renderer's answer (`GroundState`) is given by hand; what the renderer does with
 //! its pipelines is `ground_start_gpu.rs` of sf_render.
 
@@ -81,6 +81,10 @@ fn every_step_is_taken_once_and_in_order() {
         steps.push(next);
     }
     assert_eq!(steps.len(), 9);
+    // The bar of the loading screen: a part for each, all of them light only when the ground can be drawn.
+    let done: Vec<u8> = steps.iter().map(|s| s.done()).collect();
+    assert_eq!(done, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!((Step::Done.done(), Step::ALL), (9, 9));
     // Only the renderer's answer ends the start.
     assert_eq!(Step::Pipelines.next(), Step::Pipelines);
 }
@@ -211,6 +215,49 @@ fn a_new_scene_sends_the_set_up_back_to_the_ground() {
         assert_eq!(r.start.step, then, "{at:?}");
         let kept = r.start.ground.is_some();
         assert_eq!(kept, !by_the_steps, "the ground of the scene before");
+    }
+}
+
+/// However many maps are chosen while the ground is made, there is one pair of threads: the ground of the last choice
+/// starts when the threads of the first are done.
+#[test]
+fn quick_choices_do_not_pile_up_threads() {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let mut start = super::ground_start::Start::done();
+    start.step = Step::Ground;
+    assert!(start.ground_may_start());
+    start.ground = Some(job("t", move || {
+        let _ = gate.recv_timeout(WAIT);
+        panic!("of the scene that was left: nobody hears it")
+    }));
+    for _ in 0..3 {
+        assert!(start.takes_new_scene());
+        assert!(start.ground.is_none());
+        assert!(!start.ground_may_start(), "the first pair is at work");
+    }
+    drop(go);
+    let end = Instant::now() + WAIT;
+    while !start.ground_may_start() {
+        assert!(Instant::now() < end, "its end is not seen");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(start.left.is_none());
+}
+
+/// The runner gives the loading screen the step the start is at.
+#[test]
+fn the_loading_screen_shows_the_step_of_the_start() {
+    let mut r = waiting("");
+    click(&mut r, Item::StartMatch);
+    for step in [Step::Samples, Step::Ground, Step::Pipelines] {
+        r.start.step = step;
+        r.show_progress();
+        let fit = Fit {
+            rows: 12,
+            columns: 2,
+        };
+        let p = r.menu.model(fit).unwrap().progress.expect("a bar");
+        assert_eq!((p.done, p.of), (step.done(), 9));
     }
 }
 

@@ -44,7 +44,7 @@ pub struct GpuOptions {
     /// benchmark leaves it off and measures the normal surface (ignored
     /// without a window; the offscreen target can always be captured).
     pub capture: bool,
-    /// Show this colour (sRGB) in the window as soon as there is a device, before any pipeline is made (WP11.11t), so the
+    /// Show this colour (sRGB) in the window as soon as there is a device, before any pipeline is made (WP11.11v), so the
     /// window is not white for seconds. `None` = nothing until the first frame (ignored without a window).
     pub first_fill: Option<[u8; 3]>,
 }
@@ -441,7 +441,7 @@ fn since_start_ms() -> f64 {
 
 /// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms, done at <ms since the start> ms` on stderr when it
 /// is dropped, only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim (the game uses it for the steps
-/// of its start, WP11.11t). Made after a step's early
+/// of its start, WP11.11v). Made after a step's early
 /// returns, so a step that builds nothing prints nothing and the lines count real builds.
 pub struct Lap(Option<(String, Instant)>);
 
@@ -479,7 +479,7 @@ pub(crate) fn trace(step: &str) {
 }
 
 /// What the player sees of the start, on stderr with its time since [`mark_start`] while `SF_GPU_TRACE` is set
-/// (WP11.11t): the first frame, the menu, the ground, the match.
+/// (WP11.11v): the first frame, the menu, the ground, the match.
 pub fn trace_start(step: &str) {
     if tracing() {
         eprintln!("sf_render start: {step} at {:.0} ms", since_start_ms());

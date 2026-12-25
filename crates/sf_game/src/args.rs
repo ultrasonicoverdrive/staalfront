@@ -89,7 +89,7 @@ pub struct Options {
     /// the selection slot, the clusters, the notice strip, the result banner); the menu still is. For clean
     /// pictures and screenshots. The world's own bars and rings are not the HUD and stay.
     pub no_hud: bool,
-    /// `--loading-screen` (WP11.11t): a start without a menu waits for the ground behind the loading screen too, as a game
+    /// `--loading-screen` (WP11.11v): a start without a menu waits for the ground behind the loading screen too, as a game
     /// started from the menu does, instead of before the first frame. For looking at it and measuring it.
     pub loading_screen: bool,
     pub grid: bool,

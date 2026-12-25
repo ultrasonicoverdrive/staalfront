@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use sf_engine::Action;
+use sf_ui::BoxLook;
 
 use crate::settings::{PaletteChoice, WindowMode};
 
@@ -592,7 +593,54 @@ pub struct MissionResultLook {
     pub closing_ticks: u32,
 }
 
-/// The window while the ground cannot be drawn yet (WP11.11t).
+/// The bar of the loading screen: one part for each step of the start.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadingBar {
+    pub height_px: u16,
+    /// The width of the mark on the part that is being made.
+    pub mark_px: u16,
+    /// How long the mark takes over that part and back.
+    pub mark_ms: u16,
+    /// Under the whole bar.
+    pub bed: BoxLook,
+    /// The parts that are not done, and those that are.
+    pub rest: BoxLook,
+    pub done: BoxLook,
+    pub mark: BoxLook,
+}
+
+impl LoadingBar {
+    fn check(&self) -> Result<(), String> {
+        if self.height_px == 0 || self.mark_px == 0 {
+            return Err("loading.bar.height_px and mark_px must be above 0".into());
+        }
+        // Slower than once in a second, as every light of the HUD that comes and goes.
+        if self.mark_ms < 1000 {
+            return Err("loading.bar.mark_ms must be at least 1000".into());
+        }
+        for (name, look) in [
+            ("bed", &self.bed),
+            ("rest", &self.rest),
+            ("done", &self.done),
+            ("mark", &self.mark),
+        ] {
+            look.check(&format!("loading.bar.{name}"))?;
+        }
+        Ok(())
+    }
+
+    /// How far over its part the mark is at `ms` of the frames' clock, permille: there and back, slower at the ends. In
+    /// the middle without a clock ("Reduce motion").
+    pub fn mark_at(&self, ms: Option<u64>) -> u16 {
+        let Some(ms) = ms else { return 500 };
+        let turn = u64::from(self.mark_ms);
+        let t = (ms % turn) as f64 / turn as f64;
+        ((1.0 - (t * std::f64::consts::TAU).cos()) * 500.0).round() as u16
+    }
+}
+
+/// The window while the ground cannot be drawn yet (WP11.11v).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct LoadingLook {
@@ -603,6 +651,7 @@ pub struct LoadingLook {
     pub line: String,
     /// What the menus say when it will never come. No reason: that is for the log.
     pub failed: String,
+    pub bar: LoadingBar,
 }
 
 /// The whole of `menu_look.ron`, checked.
@@ -646,6 +695,7 @@ impl MenuLook {
         if [&l.title, &l.line, &l.failed].iter().any(|w| w.is_empty()) {
             return Err("loading has an empty word".into());
         }
+        l.bar.check()?;
         let p = &self.panel;
         if p.width_px == 0 || p.compact_width_px == 0 || p.title_px == 0 || p.notice_height_px == 0
         {
@@ -1243,7 +1293,7 @@ mod tests {
         );
     }
 
-    /// The window before there is a scene (WP11.11t).
+    /// The window before there is a scene (WP11.11v).
     #[test]
     fn the_loading_block_is_pinned_and_checked() {
         let look = MenuLook::embedded();
@@ -1266,6 +1316,31 @@ mod tests {
         for word in ["Loading", "Preparing the ground"] {
             assert!(broken(&format!("\"{word}\""), "\"\"").is_err(), "{word}");
         }
+    }
+
+    /// The bar of the loading screen: its numbers, and how its mark moves.
+    #[test]
+    fn the_loading_bar_is_pinned_and_checked() {
+        let bar = &MenuLook::embedded().loading.bar;
+        assert_eq!((bar.height_px, bar.mark_px, bar.mark_ms), (14, 5, 1600));
+        // What is done is much lighter than what is not, so the parts read without colour.
+        assert_eq!(bar.done.paint[1], (350, sf_ui::Color(150, 159, 167, 255)));
+        assert_eq!(bar.rest.paint[1], (0, sf_ui::Color(34, 40, 43, 255)));
+        // Every other number of the bar at once, as in `hud_material.rs`.
+        let all = sf_data::pictures::file_hash(format!("{bar:?}").as_bytes());
+        assert_eq!(sf_data::pictures::hash_text(all), "e30c8bfcdd1edfb6");
+        for (from, to) in [
+            ("height_px: 14,", "height_px: 0,"),
+            ("mark_px: 5,", "mark_px: 0,"),
+            ("mark_ms: 1600,", "mark_ms: 999,"),
+        ] {
+            assert!(broken(from, to).is_err(), "{to}");
+        }
+        // There and back in one turn, and in the middle without a clock.
+        let at = |ms| bar.mark_at(Some(ms));
+        assert_eq!([at(0), at(400), at(800), at(1200)], [0, 500, 1000, 500]);
+        assert_eq!(at(1600 + 800), 1000);
+        assert_eq!(bar.mark_at(None), 500);
     }
 
     #[test]

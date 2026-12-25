@@ -52,7 +52,7 @@ the game at a tick) and hold it there. In a scene without menus (`--crowd`, a be
 
 ## While the ground is made
 
-The graphics driver takes seconds over the two pipelines of the ground (`docs/rules/terrain.md`), so the start does not wait for them (WP11.11t, `runner/ground_start.rs`).
+The graphics driver takes seconds over the two pipelines of the ground (`docs/rules/terrain.md`), so the start does not wait for them (WP11.11v, `runner/ground_start.rs`).
 
 * **The window comes first** (`runner/boot.rs`). Reading the map and the models, opening the sound and compiling the UI's shader take seconds, so each has a thread of its own from the start of the
   program (the UI from the moment there is a graphics device). When the scene and the UI are there the runner takes the window over (`Boot`, `Parts`); the sound is taken when it comes, at the latest
@@ -70,7 +70,21 @@ The graphics driver takes seconds over the two pipelines of the ground (`docs/ru
   measurements are what they were. `--loading-screen` gives a start without a menu the loading screen too (not with `--shots`, `--bench` or `--gpu-times`).
 * `SF_GPU_TRACE=1` prints `sf_render start: <what> at <ms> ms` for the first frame, the menu, the ground, the scene behind the menu and the match.
 
-Tests: `runner/ground_start_tests.rs`, `runner/boot.rs`, `gpu::ground_start_gpu` (sf_render), `gpu::menu_screenshot::the_window_keeps_its_colour_when_the_menu_comes_before_the_scene`. Not reached by a test: `on_start`, `Runner::open`, `Boot::look` and `render`, which need a window.
+**The loading screen** has a bar under its title with one part for each step of the set-up (`Step`, nine): light when the step is done, so it is no estimate of the time (most of
+the time goes into the ground and into the last part, its pipelines). A new scene sends the set-up back to the ground, and the bar with it. A small mark goes to and fro over the part that is being made, on the
+clock of the frames, never the sim's; with "Reduce motion" it stands still in the middle. The line "Preparing the ground" stands in the middle between the bar and Back. Sizes, time and
+paint are `loading.bar` in `menu_look.ron`. A step that is done in a frame of its own holds the mark for as long as that frame takes.
+
+**What is waited for without a limit.** The ten minutes are for the pipelines alone. A scene, sound, UI or ground thread that never ended would be waited for without end: before the scene and the UI are there
+the window keeps its fill and can be closed, behind the menu the menu works. Only the sound is waited for on the main thread, in the step `Scene`; a sound device that hangs there freezes
+the window, as it did when all of it was done before the first frame. A panic on one of these threads is the panic of the game.
+
+**Threads.** However many maps are chosen while the ground is made, one pair of threads (ground and mip chains) is at work: the pair of the last choice starts when that of the first is done
+(`Start::ground_may_start`), and what the first one made is dropped. So there is never more than one ground in the making, beside the one that is drawn.
+
+Tests: `runner/ground_start_tests.rs`, `runner/boot.rs`, `gpu::ground_start_gpu` (sf_render), `gpu::menu_screenshot::the_window_keeps_its_colour_when_the_menu_comes_before_the_scene`,
+`menu_view::tests::the_loading_bar_shows_the_steps_that_are_done`. `Boot`, `Runner::open`, `start_step`, `go_on_starting`, `ground_job` and `render` need a window and are reached by no `cargo test`; the smoke job of CI
+runs them (`ci.yml`, "Start smoke test"): `--menu start` and `--match --loading-screen` must reach their first frame with the scene and end with exit code 0, and a map that cannot be read must end with 1.
 
 ## Fullscreen key
 

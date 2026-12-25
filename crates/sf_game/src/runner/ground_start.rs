@@ -1,4 +1,4 @@
-//! The start of the game while the ground cannot be drawn yet (WP11.11t, `docs/rules/menus.md` "While the ground is made").
+//! The start of the game while the ground cannot be drawn yet (WP11.11v, `docs/rules/menus.md` "While the ground is made").
 //!
 //! The driver takes seconds over the terrain shader, so its pipelines are made on threads of their own
 //! (`sf_render`'s `terrain_pipelines`). With the start menu open the window shows the menu on one colour meanwhile, and the
@@ -33,6 +33,14 @@ pub(super) enum Step {
 }
 
 impl Step {
+    /// How many steps are behind this one, of [`Step::ALL`]: what the bar of the loading screen shows.
+    pub(super) fn done(self) -> u8 {
+        self as u8
+    }
+
+    /// The steps there are before [`Step::Done`].
+    pub(super) const ALL: u8 = Step::Done as u8;
+
     pub(super) fn next(self) -> Step {
         use Step as S;
         match self {
@@ -58,6 +66,9 @@ pub(super) struct Start {
     told: [bool; 3],
     /// The ground and the mip chains of the models, being made on their threads ([`Step::Ground`]).
     pub(super) ground: Option<JoinHandle<(sf_render::MadeGround, sf_render::ModelMips)>>,
+    /// The same for a scene that was left while they were being made. The next ones start when these are done, so that
+    /// however fast the player chooses there is one pair of threads and one ground in the making.
+    pub(super) left: Option<JoinHandle<(sf_render::MadeGround, sf_render::ModelMips)>>,
     /// The sound, being opened on its thread.
     pub(super) sound: Option<JoinHandle<Sound>>,
 }
@@ -69,6 +80,7 @@ impl Start {
             error: None,
             told: [false; 3],
             ground: None,
+            left: None,
             sound: None,
         }
     }
@@ -84,10 +96,18 @@ impl Start {
         let under_way = self.step < Step::Pipelines;
         if under_way {
             self.step = self.step.min(Step::Ground);
-            // Of the scene that was left.
-            self.ground = None;
+            // Of the scene that was left. There is no ground beside one that is `left` (`ground_may_start`).
+            if let Some(ground) = self.ground.take() {
+                self.left = Some(ground);
+            }
         }
         under_way
+    }
+
+    /// Whether the ground can be started: the threads of a scene that was left are done. What they made is dropped.
+    pub(super) fn ground_may_start(&mut self) -> bool {
+        self.left.take_if(|left| left.is_finished());
+        self.left.is_none()
     }
 
     /// Tells the trace of the first frames of each kind; called after a frame was drawn.
@@ -147,6 +167,13 @@ impl Runner {
             self.look_at_ground();
             self.ground_was_seen();
         }
+    }
+
+    /// Tells the loading screen how far the start is.
+    pub(super) fn show_progress(&mut self) {
+        let now_ms = self.now_ms();
+        self.menu
+            .set_loading(self.start.step.done(), Step::ALL, now_ms);
     }
 
     /// Takes the sound from its thread when it is there; with `wait` it stays until it is.

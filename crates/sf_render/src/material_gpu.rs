@@ -190,7 +190,7 @@ impl Materials {
     }
 }
 
-/// The mip chains of the base textures of a model set, made ahead on any thread (WP11.11t): the ones of the game take a
+/// The mip chains of the base textures of a model set, made ahead on any thread (WP11.11v): the ones of the game take a
 /// second. A texture that is not among them gets its chain when it is uploaded.
 #[derive(Default)]
 pub struct ModelMips(Vec<(Arc<BaseTexture>, Vec<MipLevel>)>);

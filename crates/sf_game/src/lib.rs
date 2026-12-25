@@ -314,7 +314,7 @@ pub fn run(preset: Preset) -> i32 {
         }
     };
     let ran = if behind {
-        // The window first, the scene and the sound behind it (WP11.11t).
+        // The window first, the scene and the sound behind it (WP11.11v).
         let boot =
             runner::boot::Boot::new(name, window_options, saved_sound, failed.clone(), scene);
         sf_engine::run(config, boot)

@@ -233,7 +233,7 @@ fn ui_input(ctx: &Context) -> UiInput {
 }
 
 /// Makes the GPU side of a [`Hud`] for `renderer`, on any thread: the driver compiles its shader for a second, so the
-/// start does it beside the rest (WP11.11t).
+/// start does it beside the rest (WP11.11v).
 pub fn ui_renderer(renderer: &Renderer) -> impl FnOnce() -> UiRenderer + Send + use<> {
     let (device, format) = (renderer.gpu().device.clone(), renderer.color_format());
     move || {
@@ -408,14 +408,13 @@ impl Hud {
 
     /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
-        self.attach_ui(ui_renderer(renderer)(), map);
+        self.attach_ui(ui_renderer(renderer)());
+        self.rebake_minimap(renderer, map);
     }
 
-    /// [`Hud::attach`] with the GPU side made before.
-    pub fn attach_ui(&mut self, ui: UiRenderer, map: &Map) {
+    /// The GPU side alone, made before: enough for a menu. The minimap comes with [`Hud::rebake_minimap`].
+    pub fn attach_ui(&mut self, ui: UiRenderer) {
         self.gpu = Some(ui);
-        let _lap = sf_render::StartLap::new("minimap picture");
-        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
     /// How much ore single cells of the minimap hold (WP7.1), `(x, y, 0 to 1)`.
@@ -803,7 +802,6 @@ impl Hud {
     /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
     #[cfg(test)]
     pub(crate) fn bake_minimap_for_test(&mut self, map: &Map) {
-        let _lap = sf_render::StartLap::new("minimap picture");
         self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
     }
 
@@ -950,7 +948,7 @@ impl Hud {
         }
     }
 
-    /// The UI on one colour, for a frame without a scene (WP11.11t).
+    /// The UI on one colour, for a frame without a scene (WP11.11v).
     pub fn draw_over_fill(
         &mut self,
         renderer: &mut Renderer,

@@ -1,4 +1,4 @@
-//! Making the ground of a map: the meshes, the textures and the grass tufts (WP11.11t). It takes a second or more, nearly
+//! Making the ground of a map: the meshes, the textures and the grass tufts (WP11.11v). It takes a second or more, nearly
 //! all of it on the processor, and needs nothing of the renderer but its device, so the start of the game does it on a thread
 //! ([`crate::Renderer::ground_job`]) and gives the renderer what came out ([`crate::Renderer::take_ground`]);
 //! [`crate::Renderer::set_terrain`] does the same two steps in one call.

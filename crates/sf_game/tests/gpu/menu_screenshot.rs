@@ -170,7 +170,7 @@ fn bar() -> [u8; 3] {
     rgb(sf_ui::Theme::embedded().states.bar)
 }
 
-/// WP11.11t: before there is a scene the menu stands on the fill of `menu_look.ron`, and what the window shows before the
+/// WP11.11v: before there is a scene the menu stands on the fill of `menu_look.ron`, and what the window shows before the
 /// menu can be drawn (`dimmed_fill`) is the colour that is then beside it.
 #[test]
 fn the_window_keeps_its_colour_when_the_menu_comes_before_the_scene() {
@@ -178,6 +178,7 @@ fn the_window_keeps_its_colour_when_the_menu_comes_before_the_scene() {
     let mut r = renderer();
     let mut m = menu();
     m.open_loading();
+    m.set_loading(8, 9, 1000);
     let mut ui = Ui::new(UiConfig::default());
     let real = UiInput::default();
     menu_view::begin_frame(&mut ui, real, (W, H), 1.0, true);

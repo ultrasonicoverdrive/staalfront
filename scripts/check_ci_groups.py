@@ -79,6 +79,15 @@ REQUIRED = (
     'xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_game -- --shots sandbox-out',
     "cargo run -p sf_game -- --shots sandbox-out",
     'for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done',
+    "timeout 400 xvfb-run -a -s \"-screen 0 1920x1080x24\" cargo run -p sf_game -- \"$@\"",
+    'timeout 400 cargo run -p sf_game -- "$@"',
+    "run --menu start --windowed --exit-after $seconds 2>&1 | tee start-out/menu.txt",
+    'grep -q "first frame with the scene behind the menu" start-out/menu.txt',
+    "run --match --loading-screen --windowed --exit-after $seconds 2>&1 | tee start-out/match.txt",
+    'grep -q "first frame of the match" start-out/match.txt',
+    "code=0; run --menu start --windowed --map broken-map > start-out/broken.txt 2>&1 || code=$?",
+    'test "$code" -eq 1',
+    'grep -q "cannot load map broken-map" start-out/broken.txt',
 )
 # The release-mode steps, in the job `headless` (WP0.114f): it runs on both systems for every pull request.
 REQUIRED_HEADLESS = (
