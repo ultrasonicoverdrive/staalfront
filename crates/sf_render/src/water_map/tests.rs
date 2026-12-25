@@ -1,0 +1,148 @@
+use super::*;
+
+const LAND: u8 = 0;
+const WATER: u8 = 2;
+const BRIDGE: u8 = 5;
+
+/// A map of `w` x `h` cells.
+fn map_of(w: u32, h: u32, id: impl Fn(u32, u32) -> u8) -> WaterMap {
+    let ids = (0..w * h).map(|i| id(i % w, i / w)).collect();
+    let layer = TerrainLayer::new(w, h, ids).unwrap();
+    build(&layer, WATER, &[BRIDGE]).unwrap()
+}
+
+/// A river of four cells along x (rows 8 to 11), from edge to edge.
+fn river(_x: u32, y: u32) -> u8 {
+    if (8..12).contains(&y) { WATER } else { LAND }
+}
+
+#[test]
+fn a_map_without_water_has_no_map_of_it() {
+    let layer = TerrainLayer::new(4, 4, vec![LAND; 16]).unwrap();
+    assert!(build(&layer, WATER, &[BRIDGE]).is_none());
+}
+
+#[test]
+fn the_distance_grows_out_from_the_shore_and_is_negative_on_land() {
+    let m = map_of(20, 20, river);
+    assert_eq!((m.width, m.height), (80, 80));
+    // The shore lies at z = 32 and 48.
+    for (z, want) in [(33, 1.5), (36, 4.5), (39, 7.5), (40, 7.5), (46, 1.5)] {
+        assert!(
+            (m.shore_m(40, z) - want).abs() < 0.05,
+            "{z}: {}",
+            m.shore_m(40, z)
+        );
+    }
+    for (z, want) in [(31, -0.5), (29, -2.5), (48, -0.5), (20, -4.0)] {
+        assert!(
+            (m.shore_m(40, z) - want).abs() < 0.05,
+            "{z}: {}",
+            m.shore_m(40, z)
+        );
+    }
+    // The edge of the map is no shore.
+    assert!((m.shore_m(0, 39) - 7.5).abs() < 0.05);
+}
+
+#[test]
+fn wide_water_stops_counting_at_the_far_end() {
+    let m = map_of(20, 20, |_, y| if y < 14 { WATER } else { LAND });
+    assert!((m.shore_m(40, 10) - FAR_M).abs() < 0.05);
+    assert!((m.shore_m(40, 50) - 5.5).abs() < 0.05);
+}
+
+#[test]
+fn a_bridge_is_no_shore_and_the_current_goes_through() {
+    let m = map_of(20, 20, |x, y| match river(x, y) {
+        WATER if (9..11).contains(&x) => BRIDGE,
+        id => id,
+    });
+    assert_eq!(m, map_of(20, 20, river));
+}
+
+#[test]
+fn a_river_runs_along_itself_one_way() {
+    let along_x = map_of(20, 20, river);
+    let along_z = map_of(20, 20, |x, y| river(y, x));
+    let way = along_x.current(40, 40)[0].signum();
+    let down = along_z.current(40, 40)[1].signum();
+    for t in (4..76).step_by(4) {
+        let c = along_x.current(t, 40);
+        assert!(c[0] * way > 0.9 && c[1].abs() < 0.2, "{t}: {c:?}");
+        let c = along_z.current(40, t);
+        assert!(c[1] * down > 0.9 && c[0].abs() < 0.2, "{t}: {c:?}");
+    }
+    // Land has none, and the water is slower at the bank.
+    assert_eq!(along_x.current(40, 10), [0.0, 0.0]);
+    assert!(along_x.current(40, 32)[0].abs() < 0.8);
+}
+
+/// Through a bend the current turns with the water and never against it: down one arm and out of the other.
+#[test]
+fn the_current_turns_with_a_bend() {
+    let m = map_of(24, 24, |x, y| {
+        let down = (4..8).contains(&x) && y < 16;
+        let right = (12..16).contains(&y) && x >= 4;
+        if down || right { WATER } else { LAND }
+    });
+    let (down, right) = (m.current(24, 16)[1], m.current(72, 56)[0]);
+    println!("down the first arm {down:.2}, along the second {right:.2}");
+    assert!(down.abs() > 0.9 && right.abs() > 0.9);
+    assert!(down * right > 0.0, "in at one end and out at the other");
+}
+
+/// The water parts before an island and goes past it on both sides.
+#[test]
+fn the_current_goes_round_an_island() {
+    let m = map_of(30, 20, |x, y| {
+        let island = (12..18).contains(&x) && (8..12).contains(&y);
+        if (4..16).contains(&y) && !island {
+            WATER
+        } else {
+            LAND
+        }
+    });
+    let way = m.current(20, 40)[0].signum();
+    for z in [24, 56] {
+        assert!(
+            m.current(60, z)[0] * way > 0.8,
+            "{z}: {:?}",
+            m.current(60, z)
+        );
+    }
+}
+
+#[test]
+fn a_pond_has_no_current() {
+    let m = map_of(20, 20, |x, y| {
+        if (6..14).contains(&x) && (6..14).contains(&y) {
+            WATER
+        } else {
+            LAND
+        }
+    });
+    assert!((m.shore_m(40, 40) - FAR_M).abs() < 0.05);
+    for (x, y) in (24..56).flat_map(|y| (24..56).map(move |x| (x, y))) {
+        assert_eq!(m.current(x, y), [0.0, 0.0]);
+    }
+}
+
+/// The current is the same however often it is worked out, and does not depend on more than the layer.
+#[test]
+fn the_same_layer_gives_the_same_map() {
+    assert_eq!(map_of(20, 20, river), map_of(20, 20, river));
+}
+
+#[test]
+fn a_part_of_the_map_is_wet_when_water_or_its_shore_lies_in_it() {
+    let m = map_of(24, 24, river);
+    // Cells of water: z 32 to 48; a cell round it may show the torn line of the shore.
+    assert!(m.wet_in([0.0, 32.0], [32.0, 64.0]));
+    assert!(
+        m.wet_in([0.0, 0.0], [32.0, 32.0]),
+        "the row above touches it"
+    );
+    assert!(!m.wet_in([0.0, 0.0], [32.0, 28.0]));
+    assert!(!m.wet_in([0.0, 64.0], [32.0, 96.0]));
+}

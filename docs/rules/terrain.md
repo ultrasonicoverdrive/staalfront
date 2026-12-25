@@ -108,7 +108,7 @@ are not involved.
 |---|---|---|
 | grass | dark olive patches, low contrast | |
 | road | packed dry earth: tan, low contrast; with the splat tiles packed earth with wheel bands, see "Road and rock" | |
-| water | dark grey-teal with thin light wave crests | flat, liquid |
+| water | dark grey-teal with thin light wave crests: the bed; the moving water over it is murky brown-green ([`water_look.md`](water_look.md)) | flat, liquid |
 | rock | warm light grey with dark cracks; with the splat tiles slabs and rubble, see "Road and rock" | |
 | ore | dark copper-brown with muted copper flecks; with the splat tiles orange stone, see "Ore ground" | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps; with the splat tiles old grey-brown planks, see "The deck of a bridge" | flat |
@@ -157,7 +157,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   lighter (162, 174, 188) made it worse (11.82); warmer (156, 162, 172) 12.47, (158, 162, 170) 12.71,
   (160, 162, 168) 12.86. With (158, 162, 170) every gunboat case on every ground in every shipped light,
   plain and at 0.85, is at least 12.5 (`the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground`),
-  and no other set v6 file changed.
+  and no other set v6 file changed. Since WP11.19a its base is (186, 190, 218), a pale cool grey, for the moving water
+  ([`water_look.md`](water_look.md)).
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral
@@ -191,7 +192,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **Water.** A `flat` style is lit as level ground: the slope of the river bed does
   not shade the water (the mesh is not changed, there is no level offset). A `liquid`
   gets a shore. The bridge is flat as well, and so lies like
-  a deck over water. Water is not animated (later polish).
+  a deck over water. This is the bed; the moving water over it is a pass of its own
+  ([`water_look.md`](water_look.md), WP11.19a), and then the foam that lies still is left out.
 * **The shore (WP11.18c4)**, numbers in `edge.bank`, `edge.shore` and `edge.shore_amount`. It was a light rim all along. Now the land beside the water is wet dark
   earth, the bed shows through the water at its edge, and the foam is a thin line in pieces, over about `foam_share` of the length; nothing there is lighter than the foam.
   A noise moves all three together by up to `ragged_m`, and nothing where the blend of the two cells ends, so the open water and the land beyond stay what they
@@ -212,7 +214,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     the sun; and no darker, because of the men in a structure's shadow (`MEN_IN_SHADE_DE`).
     The colour the body tests take for it (`SplatSet::deck_texels`) is the one the shader draws (`the_deck_has_the_colour_the_body_tests_take_for_it`), but without the damp strip of 0.9 m along the
     beam: that is darker, and no test measures men on it.
-  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair. A bridge is told by its planks, its beams and its place over water, not by
+  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair of grounds; moving water has limits of its own ([`water_look.md`](water_look.md), "What is held"). A bridge is told by its planks, its beams and its place over water, not by
     its colour, and rock lies under no bridge and nobody crosses it. With 15 from both road and rock, a search over the colours up to the lightness of the road found none that keeps
     the men in a structure's shadow apart.
 

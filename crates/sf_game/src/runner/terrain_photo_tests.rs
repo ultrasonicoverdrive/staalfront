@@ -80,11 +80,37 @@ fn tufts_follow_the_splat_decision() {
             crate::args::Preset::Game,
             line.split_whitespace().map(str::to_owned),
         );
-        let (photo, splat, tufts) = terrain_sets(&options, &asset_root());
+        let (photo, splat, tufts, _) = terrain_sets(&options, &asset_root());
         (photo.is_some(), splat.is_some(), tufts.is_some())
     };
     assert_eq!(handed("--sandbox"), (false, true, true));
     assert_eq!(handed("--sandbox --tufts off"), (false, true, false));
     assert_eq!(handed("--sandbox --splat off"), (false, false, false));
     assert_eq!(handed("--sandbox --terrain-photo"), (true, false, false));
+}
+
+/// WP11.19a: a scene hands moving water over exactly when it hands the splat over and nobody turned the water off, and a new scene
+/// decides again.
+#[test]
+fn the_moving_water_follows_the_splat_decision() {
+    let handed = |line: &str| {
+        let options = Options::parse(
+            crate::args::Preset::Game,
+            line.split_whitespace().map(str::to_owned),
+        );
+        let (_, splat, _, water) = terrain_sets(&options, &asset_root());
+        (splat.is_some(), water.is_some())
+    };
+    assert_eq!(handed("--sandbox"), (true, true));
+    assert_eq!(handed("--sandbox --water off"), (true, false));
+    assert_eq!(handed("--sandbox --splat off"), (false, false));
+    assert_eq!(handed("--sandbox --terrain-photo"), (false, false));
+
+    let mut r = runner("--sandbox");
+    r.attach_scene();
+    assert!(r.terrain_water.is_some());
+    let options = runner("--sandbox --water off").options.clone();
+    r.replace_scene(runner("--sandbox --water off"), options);
+    r.attach_scene();
+    assert!(r.terrain_water.is_none());
 }
