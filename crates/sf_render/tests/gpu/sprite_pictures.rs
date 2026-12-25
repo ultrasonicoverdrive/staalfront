@@ -634,3 +634,52 @@ fn what_a_full_load_costs() {
         }
     }
 }
+
+/// What lights cost that lie on one spot and what small ones far apart cost: each light's quad sums all the lights before
+/// it in the list, also those elsewhere. No budget is applied: the lights go to the renderer as they are.
+#[test]
+#[ignore = "a measurement, run by hand on a real GPU"]
+fn what_many_lights_cost() {
+    let mut s = Stage::new();
+    if !s.r.enable_gpu_timing() {
+        println!("the adapter has no timestamp queries: nothing measured");
+        return;
+    }
+    s.light("low_dusk");
+    s.view([0.0, 0.0], 0.30);
+    let on_a_spot = |n: usize| -> Vec<FxLight> {
+        (0..n)
+            .map(|_| FxLight::new(s.at([6.0, 1.0, 4.0]), 7.0, CANNON))
+            .collect()
+    };
+    let far_apart: Vec<FxLight> = (0..64)
+        .map(|i| {
+            let (x, z) = ((i % 8) as f32 * 4.0 - 14.0, (i / 8) as f32 * 4.0 - 14.0);
+            FxLight::new(s.at([x, 1.0, z]), 1.5, CANNON)
+        })
+        .collect();
+    let sets = [
+        ("off", Vec::new()),
+        ("16 on a spot", on_a_spot(16)),
+        ("64 on a spot", on_a_spot(64)),
+        ("64 small, apart", far_apart),
+    ];
+    let mut tag = 0;
+    for pair in 0..3 {
+        let mut got = Vec::new();
+        for (name, lights) in &sets {
+            s.r.set_fx_lights(lights);
+            got.push((name, times(&mut s.r, &mut tag, 300)));
+        }
+        let off = got[0].1;
+        for (name, t) in &got {
+            println!(
+                "  pair {pair} {name:>16}: frame {:.3} (p99 {:.3}); over off: {:+.3} (p99 {:+.3})",
+                t[1][0],
+                t[1][1],
+                t[1][0] - off[1][0],
+                t[1][1] - off[1][1]
+            );
+        }
+    }
+}

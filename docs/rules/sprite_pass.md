@@ -44,14 +44,17 @@ quad of a light therefore works out the sum of the lights before it at the same 
 Merging lights that lie close together is wrong for lights that lie half over each other, and jumps when two are just
 near enough. Gathering them in a quarter-size target costs a pass and a target, and its coarse depth smears the light
 over the edges of models. This way needs neither, costs nothing without lights and leaves a single light as it was. The
-price: a pixel inside the ball of light `n` works out `n - 1` more, so many lights on one spot cost more than they
-cover; the area budget keeps that small.
+price: a pixel inside the ball of light `n` works out `n - 1` more, so many big lights on one spot cost more than they
+cover (+3.6 ms for 64 at zoom 0.30, table under Cost); the area budget keeps that small.
 
 ## What the caller must do
 
 * **Filter for the shroud.** The pass does not hide a sprite, its glow or a light in fog: `fog_explored` only changes the
   haze on a sprite. What the player may not see must not be handed over.
 * **Keep the budgets**: sprites with `SpriteInstance::fill_px`, lights with `lights_in_budget`, the newest light first.
+* **Give steady lights a reserved share or a short fade.** A new strong light takes its whole area at once and the weakest go
+  first, so a steady fire can go out at a shell hit and come back a moment later. Keep a part of the budget for fires that
+  burn on, or fade a light out over a few frames before it is dropped.
 * **Load behind the menu** (task of q1c). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
   the glow of every frame on the calling thread. `--fx-full` does so in its first frame; a match must do it in the start
   step behind the menu, beside `set_smoke_flipbook`, and measure it.
@@ -60,27 +63,33 @@ cover; the area budget keeps that small.
 
 ## Cost
 
-**The times below are from before the lights added up and before `fill_px` was right. They have to be measured again.**
-The sprites did not change. A single light does the same work as then; lights over each other now cost more. The "0.5
-screens" of lights in the table was counted too small.
-
-GTX 1650 laptop, 1920 x 1080, 4 samples, ground with tufts, haze, occlusion, bloom, sun shadow; GPU time of the frame over
+Development laptop with a discrete GPU, 1920 x 1080, 4 samples, ground with tufts, haze, occlusion, bloom, sun shadow; GPU time of the frame over
 the same frame without, in ms; three pairs by turns of 300 frames
-(`sprite_pictures::what_a_full_load_costs`). The load is that of `--fx-full`: sprites over 0.5 screens, lights over 0.5 screens.
+(`sprite_pictures::what_a_full_load_costs`), measured on this head with the lights adding up and the right `fill_px`; another program used the
+laptop and one pair in each run had a spike, so the table is of the pairs without one. The load is that of `--fx-full`: sprites over 0.5 screens, lights over 0.5 screens.
 
 | | zoom 0.12 | zoom 0.30 |
 |---|---|---|
-| sprites and lights | 0.17 to 0.18 (24 sprites, 1 light) | 0.27 to 0.28 (145 sprites, 9 lights) |
-| p99 in the pairs without a spike | 0.17 | 0.27 to 0.29 |
-| sprites alone (their glow in the bloom with them) | 0.14 to 0.15 | 0.19 to 0.20 |
-| the same without the second frame | 0.14 to 0.15 | 0.17 to 0.18 |
-| lights alone | 0.02 to 0.04 | 0.08 to 0.11 |
-| one small sprite: the pass by itself | 0.00 to 0.01 | 0.01 |
+| sprites and lights | +0.21 (24 sprites, 2 lights), p99 +0.22 | +0.27 (145 sprites, 6 lights), p99 +0.27 |
+| sprites alone (their glow in the bloom with them) | +0.14 to 0.15 | +0.19 |
+| lights alone | +0.08 | +0.08 |
+| one small sprite: the pass by itself | +0.02 | 0.00 to +0.01 |
 
-**Lights cost what they cover.** Sixteen lights of 7 m cost 0.81 ms at zoom 0.12, where they lie over each other across the
-whole screen. A caller must have a budget for them as for the sprites (`FxLight::fill_px`, `SpriteInstance::fill_px`);
-with half a screen for each (lights by the old count) the load stayed under 0.3 ms. The count in
-`sprites.ron` (`lights.max_lights`) is no such budget. Discarding the pixels outside the ball saves nothing.
+**Lights cost what they cover, and what lies under them.** The quad of a light sums the lights before it in the list, so a
+pixel inside the ball of light `n` works out `n - 1` more. At zoom 0.30 (`sprite_pictures::what_many_lights_cost`, three
+pairs, lights handed over without the budget; frame time over the same frame without lights, pairs without a spike):
+
+| lights | cost |
+|---|---|
+| 16 of 7 m on one spot | +0.31 to 0.32 ms |
+| 64 of 7 m on one spot | +3.63 ms (p99 +3.63) |
+| 64 of 1.5 m, 4 m apart, none over another | +0.18 ms |
+
+So many lights far apart cost no more than their area, even though each still loops over the earlier ones; many *big* lights
+on one spot are expensive, and that is what the area budget (`lights_in_budget`, `lights.max_light_screens`) stops: it counts
+the area of every light, so 64 of 7 m never get through whole. Sixteen lights of 7 m cost 0.81 ms at zoom 0.12 with the
+older, separate quads; that number is not measured again. `lights.max_lights` is no budget by itself. Discarding the
+pixels outside the ball saves nothing.
 
 **Memory.** The atlas is 2,048 x 1,024 texels of 4 bytes: 8.4 MB, about 11 MB with its two smaller levels. The buffers
 take about 0.2 MB.
