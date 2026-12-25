@@ -31,6 +31,8 @@ pub(crate) mod ground_start;
 mod ground_start_tests;
 #[cfg(test)]
 mod last_match_tests;
+#[cfg(test)]
+mod low_water_tests;
 mod map_choice;
 #[cfg(test)]
 mod map_choice_tests;
@@ -350,6 +352,11 @@ pub struct Runner {
     ghosts: crate::fog_view::GhostBook,
     /// The map props and what was last seen of each (WP11.14i); empty in a world without props.
     props: crate::prop_view::PropBook,
+    /// The bed of the water while it lies lower than the land ([`crate::bridge_view::lay_water`], WP11.19c): made with the scene, and the one the ground
+    /// is drawn with. `None`: level water or none, and no kit on the bridges.
+    bed: Option<Arc<sf_render::water_bed::WaterBed>>,
+    /// The sides, posts and floats of the bridges of the map (WP11.19c).
+    bridges: crate::bridge_view::BridgeBook,
     /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
@@ -809,9 +816,23 @@ impl Runner {
         let mut props = crate::prop_view::PropBook::new();
         take_props(&sim, &mut props);
         props.update(&snap, &looks);
-        instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
+        // The water lies lower when the ground will be drawn with it (`terrain_sets`).
+        let laying = Instant::now();
+        let (bed, mut bridges) = crate::bridge_view::lay_water(
+            &map,
+            terrain_water_look(&options, options.splat && !options.terrain_photo).as_ref(),
+            &mut instancer,
+            sf_engine::AssetRoot::resolve().root(),
+        );
+        lap("the bed of the water and the bridges", laying);
+        bridges.update(&snap);
+        instancer.update_tick(
+            motions_of(&looks, &snap)
+                .chain(props.motions().iter().copied())
+                .chain(bridges.motions().iter().copied()),
+        );
         let camera_settings = sf_render::CameraSettings::embedded();
-        let ground = Arc::new(TerrainGround::new(&map));
+        let ground = Arc::new(TerrainGround::with_water(&map, bed.as_deref()));
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
         let camera_config = camera_settings
             .camera_config(DVec2::new(f64::from(map.width()), f64::from(map.height())));
@@ -938,6 +959,8 @@ impl Runner {
             ),
             ghosts,
             props,
+            bed,
+            bridges,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
             gear: crate::gear_book::GearBook::with_switch(options.gear),
@@ -1317,6 +1340,8 @@ impl Runner {
             ore_view,
             ghosts,
             props,
+            bed,
+            bridges,
             anims,
             recoils,
             gear: _,
@@ -1473,6 +1498,8 @@ impl Runner {
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
         self.props = props;
+        self.bed = bed;
+        self.bridges = bridges;
         self.anims = anims;
         self.recoils = recoils;
         // A new game starts every wheel at phase 0 (WP11.11o).
@@ -1631,13 +1658,13 @@ impl Runner {
     ) -> std::thread::JoinHandle<(sf_render::MadeGround, sf_render::ModelMips)> {
         let mut job = renderer.ground_job();
         let (map, options) = (self.map.clone(), self.options.clone());
+        let bed = self.bed.clone();
         let meshes = self.instancer.models().extra_meshes().to_vec();
         let mips = boot::job("sf_game mips", move || sf_render::ModelMips::of(&meshes));
         boot::job("sf_game ground", move || {
             let began = Instant::now();
             let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
-            let s = &mut job.sources;
-            (s.photo, s.splat, s.tufts, s.water) = terrain_sets(&options, &root);
+            fill_ground(&mut job.sources, &options, &root, bed);
             lap("the tiles of the ground read", began);
             let ground = job.make(&map, &sf_render::TerrainConfig::embedded());
             (ground, boot::joined(mips))
@@ -1653,6 +1680,42 @@ impl Runner {
             self.terrain_tufts,
             self.terrain_water,
         ) = terrain_sets(&self.options, &root);
+        self.terrain_water = as_it_lies(self.terrain_water.take(), self.bed.is_some());
+        self.fit_ground();
+    }
+
+    /// The scene was made before the tiles of its ground were read. When they did not load, the ground is drawn without the moving water,
+    /// so the water lies no lower either and no kit stands on the bridges.
+    fn fit_ground(&mut self) {
+        let low = self
+            .terrain_water
+            .as_ref()
+            .is_some_and(|w| w.bed.drop_m > 0.0);
+        if !low {
+            self.raise_water();
+        }
+    }
+
+    /// Takes the low water back, all of it: level ground, no bed and no kit. Says whether there was any. The renderer is given the ground after
+    /// this, by the one who calls it.
+    fn raise_water(&mut self) -> bool {
+        if self.bed.take().is_none() {
+            return false;
+        }
+        self.ground = Arc::new(TerrainGround::with_water(&self.map, None));
+        self.camera.set_ground(self.ground.clone());
+        let range = (self.ground.min_height(), self.ground.max_height());
+        self.instancer
+            .set_height_range(range.0 as f32, range.1 as f32);
+        self.bridges = crate::bridge_view::BridgeBook::default();
+        // The parts go now, not with the next tick: a held game has none.
+        self.instancer.update_tick(scene_motions_with(
+            &self.looks,
+            &self.snap,
+            &self.ghosts,
+            Some(&self.props),
+        ));
+        true
     }
 
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
@@ -1672,6 +1735,7 @@ impl Runner {
         renderer.set_terrain_splat(self.terrain_splat.clone());
         renderer.set_terrain_tufts(self.terrain_tufts.clone());
         renderer.set_terrain_water(self.terrain_water.clone());
+        renderer.set_terrain_bed(self.bed.clone());
         renderer.set_terrain(&self.map);
         self.wear.resend();
         renderer.set_terrain_lod(self.lod);
@@ -3040,12 +3104,14 @@ impl Runner {
         self.ghosts.update(&self.snap, &self.looks);
         take_props(&self.sim, &mut self.props);
         self.props.update(&self.snap, &self.looks);
+        self.bridges.update(&self.snap);
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
         self.anims.feed_deaths(
             &mut self.instancer,
-            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props)),
+            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props))
+                .chain(self.bridges.motions().iter().copied()),
             deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
@@ -3418,7 +3484,7 @@ impl Runner {
         // level of detail and the model or icon.
         let started = Instant::now();
         let ground = &self.ground;
-        self.stats = self.instancer.build_frame(
+        self.stats = self.instancer.build_frame_on(
             &{
                 let view = FrameView::new(&frustum, alpha, eye, blend, scale)
                     .with_model_scale(model_scale)
@@ -3430,7 +3496,7 @@ impl Runner {
                     view
                 }
             },
-            |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
+            ground.as_ref(),
         );
         self.build_ms.push(started.elapsed());
 
@@ -3850,6 +3916,19 @@ impl Runner {
         crate::cargo_view::draw(&self.instancer, &self.snap, &frame, &mut layer);
     }
 
+    /// Another palette and other settings of the units; the models stay, those of the bridges too.
+    /// When those do not load any more the water is level again, as at the start ([`crate::bridge_view::lay_water`]).
+    fn restyle(&mut self, style: Style, assets: &std::path::Path) {
+        apply_looks(&mut self.instancer, &self.looks, self.pack.as_ref(), style);
+        if let Err(e) = self.bridges.add_kit(&mut self.instancer, assets) {
+            eprintln!("sf_game: the water is level and the bridges have no sides: {e}");
+            if self.raise_water() {
+                self.attach_scene();
+            }
+        }
+        self.bridges.update(&self.snap);
+    }
+
     /// Debug builds: `assets/config/units.ron` changed on disk. A broken
     /// file is reported and the old look stays.
     fn reload_style(&mut self, ctx: &Context, path: &std::path::Path) {
@@ -3870,8 +3949,7 @@ impl Runner {
         match result {
             Ok(style) => {
                 crate::palette::remember_standard(&style);
-                // Keep the models; take the new palette and settings.
-                apply_looks(&mut self.instancer, &self.looks, self.pack.as_ref(), style);
+                self.restyle(style, ctx.assets().root());
                 // The player's own set of colours goes back over the new palette (WP11.5a).
                 let choice = self.menu.settings().palette;
                 self.apply_palette(choice, false);
@@ -5109,6 +5187,7 @@ impl Runner {
                 self.terrain_splat = made.sources.splat.clone();
                 self.terrain_tufts = made.sources.tufts.clone();
                 self.terrain_water = made.sources.water.clone();
+                self.fit_ground();
                 renderer.take_ground(made);
                 self.wear.resend();
                 renderer.set_terrain_lod(self.lod);
@@ -6006,6 +6085,26 @@ fn terrain_water_look(options: &Options, splat: bool) -> Option<sf_render::water
     let looks = sf_render::terrain_look::TerrainLooks::embedded();
     let look = looks.water().filter(|w| w.enabled)?;
     (options.water && splat).then(|| look.clone())
+}
+
+/// What the ground of a scene is made from: its sets ([`terrain_sets`]) and `bed`, with the moving water as low as that lies, or level without one.
+fn fill_ground(
+    s: &mut sf_render::GroundSources,
+    options: &Options,
+    asset_root: &std::path::Path,
+    bed: Option<Arc<sf_render::water_bed::WaterBed>>,
+) {
+    (s.photo, s.splat, s.tufts, s.water) = terrain_sets(options, asset_root);
+    s.water = as_it_lies(s.water.take(), bed.is_some());
+    s.bed = bed;
+}
+
+/// The moving water as this scene has it: at the height of the land unless a bed was laid for it ([`crate::bridge_view::lay_water`]).
+fn as_it_lies(
+    water: Option<sf_render::water::WaterLook>,
+    low: bool,
+) -> Option<sf_render::water::WaterLook> {
+    water.map(|w| if low { w } else { w.level() })
 }
 
 /// Which grass tufts a scene hands the renderer (`--tufts`, WP11.11j2): `None` without the splat (the tufts

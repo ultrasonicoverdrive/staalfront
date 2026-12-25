@@ -38,6 +38,10 @@ pub const PROP_COLOUR_BASE: u8 = 6;
 /// the whole game (the instancer keeps one level of detail per slot).
 pub const PROP_SLOT_BASE: u32 = sf_sim::MAX_ENTITIES;
 
+/// The slot of the id of the first part of a bridge (WP11.19c): past every slot a prop can have, so the parts keep theirs whatever table of
+/// props the sim hands over, and when.
+pub const BRIDGE_SLOT_BASE: u32 = PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32;
+
 /// The generation the picture gives the id of a prop; the slot keeps it apart from every entity.
 pub const PROP_GENERATION: u32 = u32::MAX - 2;
 

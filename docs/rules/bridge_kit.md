@@ -137,6 +137,21 @@ length and FNV-1a 64 (`PINS`), the pack lists them, licence lines, the checker w
 `the_nine_files_load_and_draw_something` loads the nine files through the engine and draws each (a normal test). `tools/sf_asset_check`: `the_parts_of_the_bridge_kit_are_decor`,
 `a_bridge_part_may_hang_120_cm_under_the_deck_and_no_deeper`.
 
+## On the map (WP11.19c)
+
+`sf_render::bridge::parts(layer, deck, water)` works out which parts stand where from the terrain layer alone, for a bridge of any width, length and staircase shape (`a_staircase_has_its_corners`,
+`a_bridge_of_one_cell_is_whole`, `nothing_stands_beyond_the_map`). A section stands on every edge of a bridge cell with water beside it (one of four looks by a hash), an end post where a row
+does not meet the next section, a corner piece at a corner, a float under every second section counted from the west or north (so both sides agree) and a cheek on every edge with land beside it.
+`sf_game::bridge_view::BridgeBook` turns them into motions. They are not props and no sim object: never picked, hovered or shown as an icon, true size at every zoom, id generation `BRIDGE_GENERATION`, slots of their own
+after every slot a prop can have (`BRIDGE_SLOT_BASE`, `the_slots_of_the_parts_are_no_props`). It stands only where the water lies low, see [`terrain.md`](terrain.md) "All of it or nothing"; it stays after a reload of
+`units.ron` (`the_kit_stays_after_a_reload_of_the_unit_style`). The foam round a float is made for its size (`a_float_is_as_large_as_its_model`).
+
+* **Fog.** A part is drawn when the cell it belongs to (for a cheek: the cell of land it lies on) is explored, dimmed by `fog_dim` when it is not in sight, and left out in the shroud
+  (`the_parts_are_ground_and_hide_in_the_fog`, `the_mud_at_an_end_shares_the_fog_of_the_land`).
+* The parts are placed on the deck at the height of the land; the water lies 0.6 m lower (`terrain.md`).
+* The ground's painted beam is `deck.kit.beam_m` 0.12 m wide there, as wide as the kerb hides.
+* Pictures: `crates/sf_game/tests/gpu/bridge_pictures.rs`.
+
 ## Not measured / not done
 
 * The three picture tests (`turntable_of_the_nine_parts`, `an_assembled_stretch`, `the_south_end_of_a_north_south_bridge`) are `#[ignore]`: they only write PNGs, with
@@ -150,4 +165,8 @@ length and FNV-1a 64 (`PINS`), the pack lists them, licence lines, the checker w
   stays in sight beside the kerb until the ground leaves it out (B2). The deck's torn end leaves a strip of ground before the
   cheek's sill.
 * No placement, water or shader work; the inner corner is a post only (the kerb overlap is handled by B2, see above).
-* The kit is not dimmed in fog (a question for B2); the mud and wet band are painted, not animated.
+* The mud and wet band are painted, not animated.
+* Not done in WP11.19c: vessels still pass through bridge cells in the sim; the deck is cleaner than the look planned for it (no mud, tracks or wear); no reeds; the one-cell creek stays because the 1 m limit of the shore line keeps it.
+* A boat that crosses a bridge cell steps up onto the deck.
+* The nine models are read where those of the units are: on the thread of the scene at the start of the game, on the main thread for a scene chosen later, which finds them decoded (`glb::cache`).
+* Cost: the kit takes about 0.5 ms of a GTX 1650 with the camera low over a bridge at 1920 x 1080, 0.04 to 0.4 from the height of the game; the fight bench is in [`water_look.md`](water_look.md) "Cost of the lower water and the kit".

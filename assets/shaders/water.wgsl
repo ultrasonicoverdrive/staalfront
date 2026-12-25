@@ -54,7 +54,7 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    // From so many metres out, and more as `bed_view` says, moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
     bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
@@ -178,6 +178,12 @@ struct TerrainParams {
     // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
     rut_band: vec4<f32>,
     rut_look: vec4<f32>,
+    deck_mud: vec4<f32>,
+    deck_foot: vec4<f32>,
+    // The one line of the shore under moving water (WP11.19c): 1 where there is one, its fine tear, the width of the mud, how torn (m).
+    shore_line: vec4<f32>,
+    // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
+    bed_view: vec4<f32>,
 };
 
 // Mirrors sf_render::water_gpu::WaterParams.
@@ -381,19 +387,17 @@ fn deck_at(
     return out;
 }
 
-fn without_deck(w: vec4<f32>, b: vec2<f32>, deck4: vec4<bool>, liquid4: vec4<bool>) -> vec4<f32> {
-    let own = select(select(deck4.x, deck4.y, b.x >= 0.5), select(deck4.z, deck4.w, b.x >= 0.5), b.y >= 0.5);
-    let dry = own && !all(deck4 | liquid4);
-    let wide = vec4<f32>((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
-    let left = select(w + 1e-3 * wide, vec4<f32>(0.0), deck4 | (liquid4 & vec4<bool>(dry)));
-    return left / max(left.x + left.y + left.z + left.w, 1e-7);
-}
-
 // The distances the map holds: this far onto the land and this far out (sf_render::water_map, a test compares).
 const LAND_M: f32 = 4.0;
 const FAR_M: f32 = 12.0;
+// The distances to what floats: this far inside it and this far out.
+const HULL_IN_M: f32 = 1.0;
+const HULL_OUT_M: f32 = 3.0;
 // The reflectance of water seen straight on (sf_render::water::WATER_F0).
 const WATER_F0: f32 = 0.02;
+// The largest pixel (metres) whose size softens the edge: so the open water is opaque from every height, and can be drawn before its bed
+// (sf_render::water::SOFT_PX_M).
+const SOFT_PX_M: f32 = 1.0;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -421,33 +425,12 @@ fn slope_of(texel: vec4<f32>, full: f32) -> vec2<f32> {
     return (texel.rg * 255.0 - vec2<f32>(128.0)) / 127.0 * full;
 }
 
-// How far out the pixel lies from the shore that terrain.wgsl draws, metres, where water and land meet within the four cells: the
-// same wandering border, blend and torn line as `fs_main` and `wash_shore` there (`tear` in x, the metres in y).
-fn shore_line(p: vec2<f32>, q: vec2<f32>, footprint: f32, px: f32, liquid4: vec4<f32>, deck4: vec4<bool>) -> vec2<f32> {
-    var f = fract(q);
-    if (params.wobble > 0.0) {
-        let near = 1.0 - smoothstep(0.1, 0.4, footprint);
-        let n = vec2<f32>(value_noise(p * 0.9), value_noise(p * 0.9 + vec2<f32>(31.7, 17.3)));
-        let window = 4.0 * f * (vec2<f32>(1.0, 1.0) - f);
-        f = clamp(
-            f + (n - vec2<f32>(0.5, 0.5)) * 2.0 * params.wobble * near * window,
-            vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
-    }
-    let r = clamp(max(params.ramp, 0.5 * footprint), 0.001, 0.5);
-    let w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
-    var w4 = vec4<f32>((1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y), (1.0 - w.x) * w.y, w.x * w.y);
-    if (any(deck4)) {
-        w4 = without_deck(w4, fract(q), deck4, liquid4 > vec4<f32>(0.0));
-    }
-    let liquid = dot(w4, liquid4);
-    let along = 0.5 - sin(asin(clamp(1.0 - 2.0 * liquid, -1.0, 1.0)) / 3.0);
+// The fine tear of the line of the shore, as a share of its most: the same in terrain.wgsl and water.wgsl, so that all lies on one line.
+// Seen from far it is smaller than a pixel and goes.
+fn shore_tear(p: vec2<f32>, px: f32) -> f32 {
     let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
-    let near = 1.0 - smoothstep(0.4, 1.4, px);
-    let tear = (0.65 * value_noise(askew * 0.9 + vec2<f32>(3.0, 61.0)) + 0.35 * value_noise(askew * 3.1) - 0.5) * near;
-    let reach = max(params.shore_ramp.y, 0.01);
-    let out_m = (along * 2.0 - 1.0) * reach;
-    let room = 1.0 - (out_m / reach) * (out_m / reach);
-    return vec2<f32>(tear, out_m + 2.0 * params.shore_foam.w * tear * room);
+    let noise = 0.6 * value_noise(askew * 0.9 + vec2<f32>(3.0, 61.0)) + 0.4 * value_noise(askew * 3.1);
+    return (2.0 * noise - 1.0) * (1.0 - smoothstep(0.4, 1.4, px));
 }
 
 @fragment
@@ -459,47 +442,37 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let q = p / params.index_meters - vec2<f32>(0.5, 0.5);
     let footprint = max(fwidth(q.x), fwidth(q.y));
     let px = footprint * params.index_meters + 1e-4;
+    // How far out from the shore: the one line of it, worked out from the cells once (sf_render::water_map::ShoreLine).
+    let here = textureSampleLevel(water_map, map_sampler, p * water.sky.zw, 0.0);
+    let line = here.r * (LAND_M + FAR_M) - LAND_M;
+    if (line < -(params.shore_line.y + water.wet.x + water.edge.x + 0.5 * px)) {
+        discard;
+    }
     let base = vec2<i32>(floor(q));
     let c00 = cell_at(base);
     let c10 = cell_at(base + vec2<i32>(1, 0));
     let c01 = cell_at(base + vec2<i32>(0, 1));
     let c11 = cell_at(base + vec2<i32>(1, 1));
-    let liquid4 = vec4<f32>(
-        f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
-        f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
-    if (all(liquid4 == vec4<f32>(0.0))) {
-        discard;
-    }
-    let deck4 = vec4<bool>(is_deck(c00), is_deck(c10), is_deck(c01), is_deck(c11));
     var deck = no_deck();
-    if (any(deck4)) {
+    if (is_deck(c00) || is_deck(c10) || is_deck(c01) || is_deck(c11)) {
         deck = deck_at(p, fract(q), px, c00, c10, c01, c11);
         if (deck.cover >= 1.0) {
             discard;
         }
     }
-
-    // How far out from the shore: near land the line of the terrain, further out the map.
-    let here = textureSampleLevel(water_map, map_sampler, p * water.sky.zw, 0.0);
-    var out_m = max(here.r * (LAND_M + FAR_M) - LAND_M, 0.0);
-    let land4 = select(vec4<f32>(1.0) - liquid4, vec4<f32>(0.0), deck4);
-    if (any(land4 > vec4<f32>(0.0))) {
-        let line = shore_line(p, q, footprint, px, liquid4, deck4).y;
-        let reach = max(params.shore_ramp.y, 0.01);
-        out_m = mix(line, max(out_m, line), smoothstep(0.6 * reach, reach, line));
+    // The fine tear of the edge, none beside the end of a bridge.
+    var out_m = line;
+    if (line < 3.0) {
+        out_m = line + params.shore_line.y * shore_tear(p, px) * smoothstep(0.0, 0.5 * params.index_meters, deck.outside)
+            * (1.0 - smoothstep(1.0, 3.0, line));
     }
-    // The edge wanders on two scales that sit crossways to the cell grid and to the tear of the bed (WP11.19a look round 2),
-    // and is soft, so that there is no even scallop and no hard line.
-    let skew = vec2<f32>(dot(p, vec2<f32>(0.64, -0.77)), dot(p, vec2<f32>(0.77, 0.64)));
-    let warp = value_noise(skew * 0.23 + vec2<f32>(11.0, 47.0));
-    let wander = 0.65 * (value_noise(skew * 0.29 + 3.0 * warp) - 0.5) + 0.35 * (value_noise(skew * 1.3 + 5.0 * warp) - 0.5);
-    // It only reaches out over the bank, never back off the bed: where the bed is still water-coloured nothing of it may show.
-    out_m = out_m + (0.6 + 1.1 * wander) * (1.0 - smoothstep(1.0, 3.0, out_m));
-    let soft = water.edge.x + 0.5 * px;
+    let soft = water.edge.x + 0.5 * min(px, SOFT_PX_M);
     let covers = smoothstep(-soft, soft, out_m);
     // The bank is wet and dark along the water, on a narrow line that ends as sharply as the water does.
-    let wet = water.wet.y * (1.0 - covers) * smoothstep(-water.wet.x - soft, -water.wet.x + soft, out_m);
-    if (covers + wet <= 0.0) {
+    // Low water ends at a bank that terrain.wgsl darkens itself, and leaves its depth: a thin film there would stand out as a rim.
+    let film = select(1.0, 0.0, params.shore_ramp.z > 0.0);
+    let wet = film * water.wet.y * (1.0 - covers) * smoothstep(-water.wet.x - soft, -water.wet.x + soft, out_m);
+    if (covers + wet <= 0.05 * (1.0 - film)) {
         discard;
     }
 
@@ -522,15 +495,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // The body of the water: it takes the light as the ground does.
     let murk = 1.0 + water.body.y * (2.0 * slow - 1.0);
-    // The depth does not follow the cells: the map is averaged over a ring wider than a cell and moved by slow noise.
-    let ring = 0.9 * params.index_meters * water.sky.zw;
-    let blur = 0.2 * (here.r
-        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(ring.x, ring.y), 0.0).r
-        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(-ring.x, ring.y), 0.0).r
-        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(ring.x, -ring.y), 0.0).r
-        + textureSampleLevel(water_map, map_sampler, p * water.sky.zw + vec2<f32>(-ring.x, -ring.y), 0.0).r);
-    let blur_m = max(blur * (LAND_M + FAR_M) - LAND_M, 0.0);
-    let deep_m = mix(max(out_m, 0.0), blur_m, smoothstep(1.0, 3.0, out_m)) + 1.6 * (value_noise(p * 0.17 + vec2<f32>(7.0, 2.0)) - 0.5) * smoothstep(1.0, 3.0, out_m);
+    let deep_m = max(line, 0.0) + 1.6 * (value_noise(p * 0.17 + vec2<f32>(7.0, 2.0)) - 0.5) * smoothstep(1.0, 3.0, line);
     let depth = smoothstep(0.0, 1.0, clamp(deep_m * water.deep.w, 0.0, 1.0));
     let albedo = mix(water.shallow.rgb, water.deep.rgb, depth) * murk;
     let world = vec3<f32>(p.x, in.world_y, p.y);
@@ -559,6 +524,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let pieces = mix(water.fronts.w, smoothstep(from_share - 0.08, from_share + 0.08, there), near);
         foam = drawn * pieces * water.foam.w * (1.0 - smoothstep(0.3 * water.fronts.z, water.fronts.z, out_m));
         color = mix(color, water.foam.rgb * lit, foam);
+    }
+
+    // A broken line of foam round what floats, where the map has it (sf_render::water_map::WaterMap::stand_in).
+    let hull_m = here.a * (HULL_IN_M + HULL_OUT_M) - HULL_IN_M;
+    if (hull_m < water.wet.w) {
+        let there = value_noise(p * 2.3 + vec2<f32>(5.0, 31.0)) + 0.5 * (ripple.b - 0.5) + 0.25 * slope.x;
+        let ring = (1.0 - smoothstep(0.35 * water.wet.w, water.wet.w, hull_m)) * smoothstep(0.30, 0.62, there);
+        let round = ring * water.wet.z;
+        color = mix(color, water.foam.rgb * lit, round);
+        foam = max(foam, round);
     }
 
     // The sky and the sun in it. Without an eye (a view from straight above) the sky is seen from above and the sun is not.

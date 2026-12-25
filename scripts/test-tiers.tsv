@@ -178,6 +178,7 @@ sf_game	gpu::anim_screenshot	gpu	-	-
 sf_game	logic::anim_trial_look	fast	-	-
 sf_game	announcements	fast	timing	-
 sf_game	gpu::barrel_pitch_screenshot	gpu	-	-
+sf_game	gpu::bridge_pictures	gpu	-	-
 sf_game	logic::bench_scene	fast	-	-
 sf_game	gpu::build_screenshot	gpu	-	-
 sf_game	logic::construction_snapshot	fast	-	-

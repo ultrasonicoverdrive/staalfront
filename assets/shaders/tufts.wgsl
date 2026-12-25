@@ -60,7 +60,7 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    // From so many metres out, and more as `bed_view` says, moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
     bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
@@ -184,6 +184,12 @@ struct TerrainParams {
     // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
     rut_band: vec4<f32>,
     rut_look: vec4<f32>,
+    deck_mud: vec4<f32>,
+    deck_foot: vec4<f32>,
+    // The one line of the shore under moving water (WP11.19c): 1 where there is one, its fine tear, the width of the mud, how torn (m).
+    shore_line: vec4<f32>,
+    // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
+    bed_view: vec4<f32>,
 };
 
 // The numbers of `terrain_look.ron` `tufts` and the cards of the manifest (`tufts_gpu::TuftParams`).

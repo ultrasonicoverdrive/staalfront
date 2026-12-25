@@ -198,7 +198,13 @@ pub(crate) fn build_pipeline(
             depth_write_enabled: Some(false),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
+            // The bias of the decals and of low water: both lie in the ground's own depths, and low water writes its own a little nearer than
+            // it lies. What stands on the ground is drawn after the shadows and covers them, so the bias shows them through nothing.
+            bias: wgpu::DepthBiasState {
+                constant: -2,
+                slope_scale: -1.0,
+                clamp: 0.0,
+            },
         }),
         multisample: wgpu::MultisampleState {
             count: samples,
