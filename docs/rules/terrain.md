@@ -108,7 +108,7 @@ are not involved.
 |---|---|---|
 | grass | dark olive patches, low contrast | |
 | road | packed dry earth: tan, low contrast; with the splat tiles packed earth with wheel bands, see "Road and rock" | |
-| water | dark grey-teal with thin light wave crests | flat, liquid |
+| water | dark grey-teal with thin light wave crests: the bed; the moving water over it is murky brown-green ([`water_look.md`](water_look.md)) | flat, liquid |
 | rock | warm light grey with dark cracks; with the splat tiles slabs and rubble, see "Road and rock" | |
 | ore | dark copper-brown with muted copper flecks; with the splat tiles orange stone, see "Ore ground" | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps; with the splat tiles old grey-brown planks, see "The deck of a bridge" | flat |
@@ -214,7 +214,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     the sun; and no darker, because of the men in a structure's shadow (`MEN_IN_SHADE_DE`).
     The colour the body tests take for it (`SplatSet::deck_texels`) is the one the shader draws (`the_deck_has_the_colour_the_body_tests_take_for_it`), but without the damp strip of 0.9 m along the
     beam: that is darker, and no test measures men on it.
-  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair. A bridge is told by its planks, its beams and its place over water, not by
+  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair of grounds; moving water has limits of its own ([`water_look.md`](water_look.md), "What is held"). A bridge is told by its planks, its beams and its place over water, not by
     its colour, and rock lies under no bridge and nobody crosses it. With 15 from both road and rock, a search over the colours up to the lightness of the road found none that keeps
     the men in a structure's shadow apart.
 

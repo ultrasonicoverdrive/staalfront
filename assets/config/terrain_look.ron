@@ -292,8 +292,8 @@
         max_total: 600000,
     ),
     // Moving water (WP11.19a, docs/rules/water_look.md): drawn over the bed of `water` in a pass of its own. Checked by
-    // `WaterLook::validate`. Without this block, or with `enabled: false`, the water is the flat look of `looks` above, which the
-    // map of the HUD keeps in any case. All metres and seconds.
+    // `WaterLook::validate`. Without this block, or with `enabled: false`, the water is the flat look of `looks` above. The
+    // map of the HUD has colours of its own (radar_look.ron). All metres and seconds.
     water: (
         enabled: true,
         terrain: "water",
@@ -312,7 +312,7 @@
         // Slow patches, lighter and darker by this share, over so many metres.
         murk: 0.20, murk_m: 53.0,
         // Two layers of waves: one repeat of the wave tile in metres, and the slope (root mean square). The ripples go with
-        // the current, the swell drifts one way.
+        // the current, the swell drifts one way and takes the ripples of a pond along.
         ripple: (tile_m: 9.0, slope: 0.15),
         swell: (tile_m: 23.0, slope: 0.09),
         flow: (speed: 0.8, period_s: 5.0),
@@ -324,7 +324,7 @@
         glint: (roughness: 0.32, strength: 1.0, max: 0.6, gone_px_m: 0.25),
         // Lines of foam that run onto the shore.
         fronts: (
-            color: (0.46, 0.43, 0.36), amount: 0.30, spacing_m: 1.5, speed: 0.22, width_m: 0.16, reach_m: 2.6, share: 0.30,
+            color: (0.46, 0.43, 0.36), amount: 0.50, spacing_m: 1.8, speed: 0.22, width_m: 0.45, reach_m: 1.8, share: 0.35,
         ),
     ),
 )

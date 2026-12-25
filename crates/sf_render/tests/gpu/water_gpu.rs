@@ -450,6 +450,7 @@ fn the_foam_runs_in_to_both_shores() {
     look.fronts.amount = 1.0;
     look.fronts.share = 1.0;
     look.fronts.reach_m = 6.0;
+    (look.fronts.spacing_m, look.fronts.width_m) = (1.5, 0.16);
     let (spacing, speed) = (look.fronts.spacing_m, look.fronts.speed);
     // The mean light at each distance from a bank, and the lightest one between two and three spacings out: nearer
     // by, the edge that reaches over the bank moves the lines too.

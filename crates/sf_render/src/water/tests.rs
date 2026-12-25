@@ -55,12 +55,12 @@ fn the_shipped_water_is_pinned() {
         },
         fronts: Fronts {
             color: [0.46, 0.43, 0.36],
-            amount: 0.30,
-            spacing_m: 1.5,
+            amount: 0.50,
+            spacing_m: 1.8,
             speed: 0.22,
-            width_m: 0.16,
-            reach_m: 2.6,
-            share: 0.30,
+            width_m: 0.45,
+            reach_m: 1.8,
+            share: 0.35,
         },
     };
     assert_eq!(shipped(), want);
@@ -101,12 +101,12 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("max: 0.6", "max: 1.3", "glint.max"),
         ("gone_px_m: 0.25", "gone_px_m: 0.0", "glint.gone_px_m"),
         ("color: (0.46", "color: (1.46", "fronts.color"),
-        ("amount: 0.30", "amount: 1.1", "fronts.amount"),
-        ("spacing_m: 1.5", "spacing_m: 0.1", "fronts.spacing_m"),
+        ("amount: 0.50", "amount: 1.1", "fronts.amount"),
+        ("spacing_m: 1.8", "spacing_m: 0.1", "fronts.spacing_m"),
         ("speed: 0.22", "speed: 4.0", "fronts.speed"),
-        ("width_m: 0.16", "width_m: 0.8", "fronts.width_m"),
-        ("reach_m: 2.6", "reach_m: 0.1", "fronts.reach_m"),
-        ("share: 0.30", "share: 1.1", "fronts.share"),
+        ("width_m: 0.45", "width_m: 1.0", "fronts.width_m"),
+        ("reach_m: 1.8", "reach_m: 0.1", "fronts.reach_m"),
+        ("share: 0.35", "share: 1.1", "fronts.share"),
     ] {
         assert!(block.contains(from), "{from}");
         let bad = format!("{before}{}", block.replacen(from, to, 1));
@@ -140,13 +140,20 @@ fn water_or_a_join_that_is_no_terrain_type_is_refused() {
 #[test]
 fn a_liquid_without_moving_water_over_it_is_refused() {
     let types = sf_data::terrain::TerrainTypes::embedded();
-    let mut looks = TerrainLooks::embedded().clone();
-    let rock = looks.looks.iter_mut().find(|l| l.terrain == "rock").unwrap();
-    rock.liquid = true;
-    let e = looks.check_names(&types).unwrap_err().0;
-    assert!(e.contains("rock: a liquid"), "{e}");
-    looks.water = None;
-    assert!(looks.check_names(&types).is_ok());
+    let text = EMBEDDED_TERRAIN_LOOK.replace("\r\n", "\n").replacen(
+        "terrain: \"rock\",",
+        "terrain: \"rock\", liquid: true,",
+        1,
+    );
+    let e = TerrainLooks::from_ron(&text)
+        .unwrap()
+        .check_names(&types)
+        .unwrap_err();
+    assert!(e.0.contains("rock: a liquid"), "{e}");
+    // Without moving water no bed is left out, and it may be.
+    let dry = format!("{})", &text[..text.find("    water: (\n").unwrap()]);
+    let looks = TerrainLooks::from_ron(&dry).unwrap();
+    assert!(looks.look_for("rock").liquid && looks.check_names(&types).is_ok());
 }
 
 /// The tile repeats: the step over its edge is like any step inside it. It leans to no side, and its slope is 1 in the
@@ -245,7 +252,16 @@ fn a_long_game_keeps_the_water_smooth() {
     let late = 86_400.0 + 1.0;
     assert!((step(late) - step(1.0)).abs() < 1e-5);
     let f = WaterFrame::new(&look, late);
-    assert!(f.drift.iter().all(|d| (0.0..look.swell.tile_m).contains(d)));
+    // Each pair is wrapped at the tile it moves, and there the waves repeat.
+    let gone = Vec2::from_angle(look.drift.direction_deg.to_radians()) * look.drift.speed;
+    for (at, tile) in [(0, look.swell.tile_m), (2, look.ripple.tile_m)] {
+        let g = WaterFrame::new(&look, 100.0);
+        for (k, way) in [gone.x, gone.y].into_iter().enumerate() {
+            assert!((0.0..tile).contains(&f.drift[at + k]));
+            let off = (g.drift[at + k] - way * 100.0) / tile;
+            assert!((off - off.round()).abs() < 1e-3, "{at} {k}: {off}");
+        }
+    }
     assert!((0.0..=1.0).contains(&f.flow[3]));
 }
 

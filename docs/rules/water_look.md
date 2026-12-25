@@ -10,7 +10,7 @@ picture is the one of before.
 ## How it is drawn
 
 1. **The bed** is the terrain as it was, without the foam that lies still along the shore
-   (`no_foam_lies_still_under_the_moving_water`). The minimap keeps the colour of the type.
+   (`no_foam_lies_still_under_the_moving_water`). The radar map has colours of its own ([`terrain.md`](terrain.md)).
 2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
    terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. It uses the
    terrain's own mesh at the level the terrain chose, so it lies on the bed at every zoom (`the_draw_list_of_some_chunks_covers_those_and_no_other`), writes no depth and leaves the haze
@@ -31,7 +31,8 @@ picture is the one of before.
 
 * A body of water that touches the **edge of the map** is a river or a sea and has a current. It comes in at one place on that edge and runs away from it, through bends and round islands
   on both sides (`the_current_turns_with_a_bend`, `the_current_goes_round_an_island`). Which end is the spring follows from the map alone; a map cannot choose it.
-* A body that does not is a **pond**: no current (`a_pond_has_no_current`), only the drift of the large waves.
+* A body that does not is a **pond**: no current (`a_pond_has_no_current`); the drift of the swell carries its ripples too (`the_ripples_of_a_pond_go_with_the_drift`), or they would stand still and only fade into others.
+* `water.terrain` is the only `liquid` type: another one would have its bed left out with no water over it, so it is refused (`a_liquid_without_moving_water_over_it_is_refused`).
 * The types in `joins` (a bridge) belong to the water they stand in: their edge is no shore and the current goes through (`a_bridge_is_no_shore_and_the_current_goes_through`). The edge of the map is no shore.
 
 ## What moves
@@ -40,7 +41,7 @@ picture is the one of before.
 (`the_water_follows_the_game_clock_and_reduce_motion_holds_it`). **Reduce motion** (Accessibility) holds it at 0 (`reduce_motion_holds_the_water`).
 
 * The **ripples** go with the current. Two stretches, half a period apart, blend into each other; each is laid anew at the moment it has no share of the picture (`a_stretch_is_laid_anew_only_while_it_is_not_seen`).
-* The **swell** drifts one way everywhere.
+* The **swell** drifts one way everywhere, and takes the ripples of a pond along.
 * The **lines of foam** run in to the shore (`the_foam_runs_in_to_both_shores`).
 * All of it is wrapped where it repeats, so after a day of play a frame is still the same step (`a_long_game_keeps_the_water_smooth`).
 
@@ -69,13 +70,29 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 ## What is held
 
 * Water is no ground, in the open and by the shore, in every shipped light, plain and under the mean occlusion (`moving_water_is_no_ground`):
-  * 10 dE from every type the game draws (`WATER_FROM_GROUND_DE`). Two types of ground are held to 15 because their mean colour is all that tells them apart. Water is also told by its motion, its glints
+  * 10 dE from road, rock, the four levels of ore and the layers of open ground, at the ends of their slow fields (`WATER_FROM_GROUND_DE`). Two types of ground are held to 15 because their mean colour is all that tells them apart. Water is also told by its motion, its glints
     and its dark bank, which the mean colour does not hold.
   * 6 from the deck of a bridge (`WATER_FROM_DECK_DE`), which is told by its planks, its beams and its place over the water: the same reason as `DECK_FROM_ROCK_DE` in [`terrain.md`](terrain.md).
   * 10 from mud and the wet bank (`WATER_FROM_BANK_DE`).
+  * 7 between the **shallows** (1.5 m out) and dry grass, cracked earth and pebbles (`SHALLOWS_FROM_DRY_LAYER_DE`): measured 7.0, 8.0 and 8.9 at the least. The dark wet bank, 23 from the shallows, lies between.
+    From 12 m out these are 14 or more.
+* Other tests that name "water" measure the flat look of `--water off`: `the_terrain_types_tell_each_other_apart`, `the_deck_keeps_away_from_the_team_reds_and_the_other_grounds` and the body tests on every ground.
 * `every_unit_reads_against_moving_water` judges only what can move on water, by the movement class in the unit data (a land unit is never
   asked to read against water).
-* Every unit keeps the limits it has on flat water, the gunboat its 12.5 (`every_unit_reads_against_moving_water`).
+  In the sun and under the mean occlusion:
+  * The gunboat keeps its 12.5 (measured 13.3) and the amphibious transport its 12 (13.9). The stripes of the players keep their 30.
+  * **Exception, pinned: the neutral ferry, 11.76** (`FERRY_ON_WATER_DE`; 24.3 on flat water). It is a large neutral vessel with a clear outline, so it was not repainted.
+* **In a structure's shadow it got worse than on flat water.** There the limits do not all hold; the cases under them are pinned with their count and the worst of them
+  (`a_vessel_in_a_structures_shadow_on_moving_water_misses_the_limits_only_in_the_pinned_cases`). Of the 84 cases of each model (seven lights, three levels, two pitches, two distances from the shore):
+
+  | Model | under 12 | worst | on flat water |
+  |---|---|---|---|
+  | gunboat | 13 | 10.4 (`day`) | 1 of 42 |
+  | amphibious transport | 2 | 11.8 (`clear_day`) | |
+  | neutral ferry | 26 | **9.96** (`clear_day`) | |
+
+  No vessel of a player may come under 10 (`VESSEL_IN_SHADE_DE`); the ferry is held to what it has (`FERRY_IN_SHADE_DE`).
+* What is measured is the mean colour of the water. In its darkest patches (`murk`) a vessel can be nearer; no test holds that, nor the foam.
 * The gunboat's hull is a pale cool grey for it: camo base (186, 190, 218) in `assets/design/model_paint_vehicle.ron`, was (158, 162, 170), which was 9.0 from the water at the least. Now 13.3; the amphibious
   transport has 13.9 (limit 12) with its paint as it was. A lighter hull ((214, 222, 240)) reads on water too but comes too near to rock and pebbles; one with more blue comes under a stripe's distance from the blue player colour. It stays a
   body limit from the other vessels and a stripe's distance from the player colours (`the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours`).
@@ -85,7 +102,7 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 ## What it costs
 
 Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
-and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`). The chunks with nothing but water are drawn with that code for it.
+and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
 
 Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
 
@@ -96,6 +113,9 @@ Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 
 | no water in view | | 0.00 |
 
 On the way of the bench of `sf_demo` it is 0 to +0.33 (`what_the_water_costs_on_the_way_of_the_bench`): its map has a narrow river. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
+
+At the start of a map (`SF_GPU_TRACE=1`, `m2`, the same card): `build_water` 0.34 to 0.37 s the first time after a change of the shader, of which its pipeline (`water build_pipeline`) 0.32 to 0.35 s; 0.03 s when the
+driver knows the shader.
 
 ## Gaps
 
