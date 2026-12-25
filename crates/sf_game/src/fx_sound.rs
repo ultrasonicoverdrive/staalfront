@@ -480,6 +480,7 @@ mod tests {
                 cause: ImpactCause::Proximity,
                 hit,
                 splash,
+                body: 0,
             },
             size: 0.0,
             ..fire_at(weapon, pos, tick)
@@ -628,6 +629,7 @@ mod tests {
                 cause: ImpactCause::Proximity,
                 hit: false,
                 splash: false,
+                body: 0,
             },
             ..fire_at(weapon("rifle"), [12.0, 12.0], 1)
         }]);

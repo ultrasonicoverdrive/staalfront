@@ -31,7 +31,7 @@ pub const LIGHT_CAPACITY: usize = 64;
 pub const TABLE_SIZE: usize = 16;
 
 /// The most that all lights together add at a pixel, in times the scene. It keeps the 16-bit target far from its end
-/// (65,504) and touches no look: the strongest single light of `sprites.ron` gives 3.75 at low dusk.
+/// (65,504) and touches no look: the strongest single light of `sprites.ron` gives 6.75 at low dusk.
 pub const LIGHT_CAP: f32 = 12.0;
 
 /// The largest number a sprite or a light may hold, in any field (metres, light, frames, radians): far over what a match
@@ -308,7 +308,7 @@ impl FrameGlow {
 pub struct SpriteInstance {
     /// The pivot in world metres, and the scale of the entry's size.
     pub pos_scale: [f32; 4],
-    /// Along: the direction (unit) in the world. Upright: x = the lean. w = the mode (0 Along, 1 Upright, 2 Free).
+    /// Along: the direction in the world, as long as the picture is stretched along it (1 = as it is). Upright: x = the lean. w = the mode (0 Along, 1 Upright, 2 Free).
     pub axis_mode: [f32; 4],
     /// Premultiplied linear colour and alpha, times the texel on all four channels: alpha 0 only adds.
     pub colour: [f32; 4],
@@ -334,6 +334,14 @@ impl SpriteInstance {
         let a = axis.normalize_or(Vec3::X);
         let side = if mirrored { -1.0 } else { 1.0 };
         Self::new(entry, at, scale, [a.x, a.y, a.z, 0.0], side)
+    }
+
+    /// The same (of [`along`](Self::along)), `times` as long along its direction and as thick as before: a tracer.
+    pub fn stretched(mut self, times: f32) -> Self {
+        for a in &mut self.axis_mode[..3] {
+            *a *= times;
+        }
+        self
     }
 
     /// Standing up. Its top leans `lean_m` metres in the wind of the frame ([`crate::Renderer::set_wind`]).
@@ -381,7 +389,13 @@ impl SpriteInstance {
             return 0.0;
         }
         let side = self.pos_scale[3] * view.focal_px / w;
-        entry.world_m[0] * entry.world_m[1] * side * side
+        // `along` may be stretched.
+        let long = if self.axis_mode[3] == 0.0 {
+            Vec3::from_slice(&self.axis_mode[..3]).length()
+        } else {
+            1.0
+        };
+        entry.world_m[0] * entry.world_m[1] * side * side * long
     }
 }
 
@@ -455,7 +469,14 @@ fn clip_metres(view_proj: Mat4, row: usize) -> f32 {
 fn strongest_first(lights: &[FxLight], out: &mut Vec<FxLight>) {
     out.clear();
     out.extend(lights.iter().filter(|l| l.usable()));
-    out.sort_by(|a, b| b.strength().total_cmp(&a.strength()));
+    // By insertion: a frame has few lights, and the library's stable sort allocates.
+    for i in 1..out.len() {
+        let mut k = i;
+        while k > 0 && out[k].strength() > out[k - 1].strength() {
+            out.swap(k, k - 1);
+            k -= 1;
+        }
+    }
 }
 
 /// The lights that fit in `screens` screens of area, strongest first: what every caller hands to
@@ -468,10 +489,22 @@ pub fn lights_in_budget(
     size: (u32, u32),
     screens: f32,
 ) -> Vec<FxLight> {
+    let mut out = Vec::new();
+    lights_in_budget_into(lights, view_proj, size, screens, &mut out);
+    out
+}
+
+/// [`lights_in_budget`] into a list that is kept from frame to frame.
+pub fn lights_in_budget_into(
+    lights: &[FxLight],
+    view_proj: Mat4,
+    size: (u32, u32),
+    screens: f32,
+    out: &mut Vec<FxLight>,
+) {
     let budget = screens * size.0 as f32 * size.1 as f32;
     let mut left = budget;
-    let mut out = Vec::new();
-    strongest_first(lights, &mut out);
+    strongest_first(lights, out);
     out.retain_mut(|l| {
         let cost = l.fill_px(view_proj, size).min(budget);
         // Not on the screen: nothing to draw or to count.
@@ -485,7 +518,6 @@ pub fn lights_in_budget(
         }
         share > 0.0
     });
-    out
 }
 
 /// One entry of the shader's table (`Entry` in `sprite.wgsl`), 64 bytes.

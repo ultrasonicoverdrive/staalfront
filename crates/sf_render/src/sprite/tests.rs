@@ -245,6 +245,18 @@ fn the_glow_of_a_standing_flame_is_where_the_flame_is_seen() {
 }
 
 #[test]
+fn a_stretched_sprite_is_longer_along_its_way_and_no_thicker() {
+    let (vp, size) = view();
+    let e = entry("a");
+    let s = SpriteInstance::along(0, Vec3::new(128.0, 0.0, 128.0), 1.5, Vec3::Z, false);
+    let long = s.stretched(4.0);
+    assert_eq!(long.axis_mode, [0.0, 0.0, 4.0, 0.0]);
+    assert_eq!((long.pos_scale, long.anim), (s.pos_scale, s.anim));
+    let ratio = long.fill_px(&e, vp, size) / s.fill_px(&e, vp, size);
+    assert!((ratio - 4.0).abs() < 1e-4, "{ratio}");
+}
+
+#[test]
 fn a_full_load_covers_what_is_asked_and_its_lights_half_a_screen() {
     let (vp, size) = view();
     let screen = (size.0 * size.1) as f32;

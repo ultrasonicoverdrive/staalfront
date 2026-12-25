@@ -114,6 +114,19 @@ pub fn anchor_position(
     prefix: &str,
     n: usize,
 ) -> Option<Vec3> {
+    anchor_pose(unit, parts, anchors, angles, prefix, n).map(|(at, _)| at)
+}
+
+/// [`anchor_position`] with the way the part of the anchor points (its front, `+X`: for a muzzle the barrel), a unit
+/// vector in the world.
+pub fn anchor_pose(
+    unit: Mat4,
+    parts: &[RigPart],
+    anchors: &[RigAnchor],
+    angles: PartAngles,
+    prefix: &str,
+    n: usize,
+) -> Option<(Vec3, Vec3)> {
     let count = anchors
         .iter()
         .filter(|a| a.name.starts_with(prefix))
@@ -131,7 +144,10 @@ pub fn anchor_position(
         Some(p) => *world.get(usize::from(p))?,
         None => unit,
     };
-    Some((parent * anchor.local).transform_point3(Vec3::ZERO))
+    Some((
+        (parent * anchor.local).transform_point3(Vec3::ZERO),
+        parent.transform_vector3(Vec3::X).normalize_or(Vec3::X),
+    ))
 }
 
 /// The real extent of a model with parts, in the unit's frame (front `+X`).

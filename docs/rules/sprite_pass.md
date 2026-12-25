@@ -3,7 +3,7 @@
 Flames, fountains of earth, smoke wisps and muzzle flashes are pictures of the sprite atlas
 ([`fx_gen.md`](../pipeline/fx_gen.md)) on cards in the world, and a flash throws a short light on what is round it.
 Presentation only: `sf_sim` does not know of it. This package is the renderer's side (`sf_render::sprite`,
-`assets/shaders/sprite.wgsl`); no weapon uses it yet, only `--fx-full`. What each event
+`assets/shaders/sprite.wgsl`); the fight uses it ([`effects.md`](effects.md), section 12) and `--fx-full`. What each event
 will show is in [`sprite_look.md`](sprite_look.md). The caller decides what is drawn, how long and
 within which budget.
 
@@ -19,14 +19,14 @@ within which budget.
 | The texel is premultiplied light and is multiplied by the instance's colour on **all four channels**, then blended `One, OneMinusSrcAlpha`. Light without alpha adds, soot covers, and a colour with alpha 0 makes anything add. Light of sun and sky is put in by the caller, for the `lit` entries (`SpriteEntry::colour`). | `fire_adds_and_soot_covers_and_a_fade_fades_both`, `the_light_of_the_scene_falls_on_the_lit_ones_only` |
 | A book blends the two frames next to each other; it stops at its last frame or comes round. | `a_frame_and_a_half_is_the_mean_of_the_two_in_light`, `a_book_stops_at_its_last_frame_or_comes_round` |
 | Three levels of the atlas, averaged in light; no farther, so nothing of a neighbour is seen. | `a_far_sprite_shows_nothing_of_its_neighbours` |
-| **Along**: +x of the picture along a direction of the world, foreshortened with it; the wind does not bend it. | `a_flash_lies_along_a_direction_of_the_world` |
+| **Along**: +x of the picture along a direction of the world, foreshortened with it; the wind does not bend it. `stretched` makes it longer along that direction and no thicker (a tracer), and it counts for as much more fill. | `a_flash_lies_along_a_direction_of_the_world`, `a_stretched_sprite_is_longer_along_its_way_and_no_thicker` |
 | **Upright**: a card that stands in the world, turned to the camera, and as much taller as the camera looks down on it (at most twice): seen from above, smoke is as thick as drawn and not a flat streak. Its top leans in the wind of the frame by the metres of the instance; its foot stays. | `a_standing_sprite_leans_in_the_wind_and_its_foot_stays`, `the_glow_of_a_standing_flame_is_where_the_flame_is_seen` |
 | **Free**: flat on the screen at any angle. | `a_frame_and_a_half_...` |
 | A sprite is hidden behind ground and models and fades out over `fade_m` (0.6 m unless the caller says) before them. | `a_sprite_in_the_ground_is_hidden_and_its_foot_fades` |
 | A `lit` sprite is lighter on the side of the sun and darker on the other, whatever way it is turned, so that it reads as a body. | `a_lit_sprite_is_lighter_on_the_side_of_the_sun` |
 | It is hazed like the scene, at its pivot. | `a_far_sprite_takes_the_colour_of_the_haze` (the amount and the colour; the share of the fog map by eye only) |
 | A light multiplies what is seen inside its ball by `1 + F L (1 - d²/r²)² / (1 + 6 d²/r²)`: ground and models alike, with their own colours, strong at the flash and thin long before the edge, nothing outside the ball and nothing in the air. `F` is `flash` of the light preset in force (`light_look.ron`: 0.18 on a clear day, 1.5 at low dusk). It has no direction and no shadow. | `a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside`, `a_flash_shows_little_by_day_and_more_at_dusk` (sf_data) |
-| Lights over each other **add up**, partly or wholly: `1 + F (L1 + L2 + ...)`, and the sum stops at 12 (`LIGHT_CAP`, brightest channel, the colour kept), so the 16-bit target never overflows. The strongest single light of `sprites.ron` gives 3.75 at low dusk and is not touched by the cap. | `lights_on_one_spot_add_up_and_stay_under_the_cap`, `two_lights_half_over_each_other_are_the_sum_everywhere` |
+| Lights over each other **add up**, partly or wholly: `1 + F (L1 + L2 + ...)`, and the sum stops at 12 (`LIGHT_CAP`, brightest channel, the colour kept), so the 16-bit target never overflows. The strongest single light of `sprites.ron` gives 6.75 at low dusk and is not touched by the cap. | `lights_on_one_spot_add_up_and_stay_under_the_cap`, `two_lights_half_over_each_other_are_the_sum_everywhere` |
 | `FxLight::fill_px` is the area of the box that is drawn, clipped to the screen: `r / (depth - r)`, not `r / depth`. | `a_light_counts_the_pixels_of_the_box_the_shader_draws` |
 | With too many lights the **weakest go first**: brightest channel times radius, equal ones in the order given (the caller gives the newest first). The camera has no say in the order. `lights_in_budget` does this for an area, the setter for the number of 64, both by the same order. The light that no longer fits whole is dimmed to the share that does, so a moving camera switches none on or off; the strongest is always whole. | `the_weakest_lights_go_first_and_none_is_switched_by_the_camera` |
 | What gives light gives it to the bloom too: a round spot that holds the light of the frame, where it is brightest (the place is weighed by the square of the light: the head of a tracer), in the share `flames` of `bloom_look.ron`. Light that matter could give (not over the alpha) does not count, unless the colour has alpha 0; `lit` entries never glow. | `a_flame_glows_and_smoke_does_not`, `a_glow_lies_where_the_frame_is_brightest`, `a_glow_holds_as_much_light_as_the_sprite_and_matter_has_none` |
@@ -55,10 +55,10 @@ cover (+3.6 ms for 64 at zoom 0.30, table under Cost); the area budget keeps tha
 * **Give steady lights a reserved share or a short fade.** A new strong light takes its whole area at once and the weakest go
   first, so a steady fire can go out at a shell hit and come back a moment later. Keep a part of the budget for fires that
   burn on, or fade a light out over a few frames before it is dropped.
-* **Load behind the menu** (task of q1c). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
-  the glow of every frame on the calling thread. `--fx-full` does so in its first frame; a match must do it in the start
-  step behind the menu, beside `set_smoke_flipbook`, and measure it.
-* **Do not compile again at a resize** (task of q1c). `rebind` makes both pipelines again at every resize and every new
+* **Load behind the menu** (done in q1c, measured: about 0.27 to 0.29 s, and 0.04 to 0.05 s more to read the atlas). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
+  the glow of every frame on the calling thread. A match does it in the start step
+  behind the menu, beside `set_smoke_flipbook`.
+* **Do not compile again at a resize** (still open). `rebind` makes both pipelines again at every resize and every new
   map, though only the sample count changes them (the smoke does the same).
 
 ## Cost
