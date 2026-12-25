@@ -93,7 +93,7 @@ of pieces on it (`groups` in `ground_dress.ron`).
 * A piece bigger than its model stands only 12 m or more from every border: nearer it would hide more at zoom 0 than below.
 * **All of it stays impassable**, the open ground too: it is rock on the map. No rule of the simulation reads the pieces.
 * **It must not look like a way.** No opening of the rim, seen from beside the rock, lets a tank through to the open ground: a
-  disc of 4 m, one cell (`rim.wide`), gets no farther than 5 m from the border (`rim.deep`). Where one could, a low ledge or
+  disc of 3 m (`rim.wide`), gets no farther than 5 m from the border (`rim.deep`). Where one could, a low ledge or
   block (0.5 to 0.85 times the models) is put in its way, then the next, so a broad opening becomes a loose row of blocks and
   no wall. A narrower opening stays. (`no_tank_finds_a_way_into_a_big_rock`: m4, m6, m7, `f1_m01` and the big outline.)
 * The other pieces are not counted as missing there: steps 3, 5 and 6 leave the open ground alone.
@@ -120,7 +120,7 @@ The room this takes is why the north border has scree and low pieces, and the so
 The rock tile no longer ends in the squares of its cells. `rock_line` makes one map of the rock, a byte a square metre: the outline of
 the cells rounded off and wandering, at most `most_m` from their border either way and along a straight side at most `in_m` inward (so no
 grass shows between the stones farther in than half a metre), blended over `soft_m`. `terrain.wgsl`
-`rock_share` lays the rock by it. It is the method of the shore line of the water, with a shorter sight.
+`rock_share` lays the rock by it, frayed by the edge noise of the ground (`edge_noise`, `ROCK_FRAY_M`). It is the method of the shore line of the water, with a shorter sight.
 
 ## In a match
 

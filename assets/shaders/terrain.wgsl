@@ -939,13 +939,23 @@ fn share_of(g: f32, kind4: vec4<f32>, fill4: vec4<f32>, b4: vec4<f32>, one_kind:
     return select(mixed, vec2<f32>(1.0, fill4.x), one_kind && inside > 0.0);
 }
 
+// How far the edge noise moves the line of the rock, metres for each unit of `edge_noise`.
+const ROCK_FRAY_M: f32 = 0.9;
+
 // How much of the pixel is rock: by its own line and not by its cells, a staircase with square corners. `inside` is the share of
 // the cells; where that is all or nothing the line is not looked up.
 fn rock_share(p: vec2<f32>, inside: f32) -> f32 {
     if (inside <= 0.0 || inside >= 1.0) {
         return inside;
     }
-    let line = textureSampleLevel(rock_line, splat_mask_sampler, p / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0).r;
+    // The noise of the edge (`edge_noise`) frays the line: the place it is read at is pushed about, coarse and fine.
+    let edge = ground_num(GROUND_ROCK, G_EDGE);
+    let push = vec2<f32>(
+        0.6 * value_noise(p * edge.x + vec2<f32>(83.0, 19.0)) + 0.4 * value_noise(p * edge.y + vec2<f32>(11.3, 67.1)),
+        0.6 * value_noise(p * edge.x + vec2<f32>(47.0, 91.0)) + 0.4 * value_noise(p * edge.y + vec2<f32>(73.9, 29.7)),
+    ) - 0.5;
+    let at = p + ROCK_FRAY_M * edge.z * push;
+    let line = textureSampleLevel(rock_line, splat_mask_sampler, at / vec2<f32>(params.splat_mask_w, params.splat_mask_h), 0.0).r;
     return line * smoothstep(0.0, 0.12, inside);
 }
 

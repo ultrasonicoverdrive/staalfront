@@ -183,7 +183,7 @@
         ),
         // The line it ends on (WP11.20d-2): the corners of its cells rounded off, wandering, at most `most_m` from their border
         // and, but for a corner, `in_m` inside it.
-        line: (round_m: 2, wander_m: 2.6, wave_m: 8.0, most_m: 1.35, in_m: 0.3, soft_m: 0.6),
+        line: (round_m: 2, wander_m: 1.3, wave_m: 8.0, most_m: 1.0, in_m: 0.0, soft_m: 0.6),
     ),
     // The deck of a bridge (WP11.18c4): with the splat tiles it is planks (assets/terrain/splat/deck_*.png) across the
     // bridge, a worn beam with posts, hardly lighter than the planks, along each side over water, and wheel lanes over the planks that run on from the road,

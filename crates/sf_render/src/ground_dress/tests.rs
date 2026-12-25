@@ -152,7 +152,7 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                     c => bad(format!("scree on {c:?}")),
                 }
                 let off = g.off_rock(x, z);
-                if off > f64::from(d.scree.over as i32) / 1000.0 + 0.11 {
+                if off > f64::from(d.scree.over as i32) / 1000.0 + 0.02 {
                     bad(format!("a stone {off:.2} m from the rock"));
                 }
                 if off > 0.0 && up > 0.16 {
@@ -390,7 +390,7 @@ fn the_middle_of_a_big_rock_is_open_ground_with_groups() {
 }
 
 /// A place in the open middle of a big rock a tank gets to from the ground beside it, if there is one: metres. Worked out from the
-/// models on a mesh of half a metre. A tank is a disc four metres wide; what is less than 0.25 m high does not hold it up. It is
+/// models on a mesh of half a metre. A tank is a disc three metres wide; what is less than 0.25 m high does not hold it up. It is
 /// in when it stands 5 m or more from the border with twice the room it needs round it.
 fn way_in(g: &Grid, puts: &[Put]) -> Option<(f64, f64)> {
     let rows = kit_rows();
@@ -444,7 +444,7 @@ fn way_in(g: &Grid, puts: &[Put]) -> Option<(f64, f64)> {
     };
     let mut been = vec![false; w * h];
     let mut stack: Vec<usize> = (0..w * h)
-        .filter(|&k| rock(k) && room[k] >= 2.0 && border(k) <= 0.5)
+        .filter(|&k| rock(k) && room[k] >= 1.5 && border(k) <= 0.5)
         .collect();
     while let Some(k) = stack.pop() {
         if std::mem::replace(&mut been[k], true) {
@@ -455,7 +455,7 @@ fn way_in(g: &Grid, puts: &[Put]) -> Option<(f64, f64)> {
         }
         let (x, z) = (k % w, k / w);
         let mut go = |to: usize| {
-            if !been[to] && rock(to) && room[to] >= 2.0 {
+            if !been[to] && rock(to) && room[to] >= 1.5 {
                 stack.push(to);
             }
         };
@@ -507,13 +507,13 @@ fn map(name: &str) -> Map {
 #[test]
 fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
     const PINS: [(&str, usize, u64); 8] = [
-        ("f1_m01", 0, 0),
+        ("f1_m01", 495, 0x476d_9a3a_251c_70ca),
         ("m1", 427, 0x4121_ac3e_61c6_c9a0),
         ("m2", 703, 0xc576_e25d_b67c_ffd5),
         ("m3", 180, 0x94f0_4fc0_dd3d_380d),
-        ("m4", 761, 0x6bea_1e72_2572_3695),
+        ("m4", 763, 0x42c6_0f3c_e4cf_1209),
         ("m5", 120, 0x653e_ea27_9afd_4c81),
-        ("m6", 3305, 0x0620_41a1_f9d8_986d),
+        ("m6", 3332, 0x5829_4e41_aed4_c3a9),
         ("m7", 1020, 0x8445_9de5_b057_6649),
     ];
     let d = Dress::embedded();
@@ -698,7 +698,7 @@ fn a_bad_file_is_refused_with_the_name_of_the_field() {
         ("wander: 4500", "wander: 6501", "groups.wander"),
         ("rim: 750", "rim: 1001", "groups.rim"),
         ("sizes: (650, 1400)", "sizes: (650, 1501)", "groups.sizes"),
-        ("wide: 4000", "wide: 400", "rim.wide"),
+        ("wide: 3000", "wide: 400", "rim.wide"),
         ("sizes: (500, 850)", "sizes: (850, 500)", "rim.sizes"),
         ("sunk: 480", "sunk: 4800", "caps.sunk"),
         ("enabled: true,", "", "enabled"),
