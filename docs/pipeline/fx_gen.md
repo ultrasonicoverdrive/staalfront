@@ -39,8 +39,8 @@ together. `gpu_byte_cost_is_modest` bounds each term on its own (colour atlas an
 the flipbooks 14 MiB; the sprite atlas, 10.7 MiB with mips, 11 MiB in `tests/sprites.rs`), so a new image adds its own term instead of loosening one total.
 
 The manifest types (`sf_fx_gen::manifest::{Manifest, DecalEntry, FlipbookEntry}`) are what an engine
-package deserialises; `sf_data` has no loader for it yet, because no engine package reads it. The first one
-may move the types into `sf_data`.
+package deserialises. The sprite atlas types live in `sf_data::sprites` (WP11.11q1a), which reads and checks that part
+of the manifest; the generator uses them to write and test it. The decal, crater and flipbook types are still here.
 
 ## Decals (`ground_decals.png`)
 
