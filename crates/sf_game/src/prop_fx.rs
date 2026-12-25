@@ -54,10 +54,12 @@ impl Fall {
         match self.style {
             FallStyle::Tip => FallPose {
                 tilt: self.tip_degrees.to_radians() * eased,
+                roll: 0.0,
                 sink: 0.0,
             },
             FallStyle::Sink => FallPose {
                 tilt: 0.0,
+                roll: 0.0,
                 sink: self.sink_m * eased,
             },
         }
@@ -335,6 +337,7 @@ mod tests {
             house.pose_at(36),
             FallPose {
                 tilt: 0.0,
+                roll: 0.0,
                 sink: 4.5
             }
         );

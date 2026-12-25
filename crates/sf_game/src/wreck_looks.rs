@@ -9,6 +9,7 @@ use serde::Deserialize;
 use sf_data::units::Faction;
 use sf_sim::WreckView;
 
+use crate::collapse::CollapseLooks;
 use crate::wreck_pose::{PoseLooks, VARIANTS};
 
 /// The text of `assets/config/wrecks.ron`, compiled in.
@@ -83,7 +84,7 @@ pub struct ByUnit {
 }
 
 /// The whole of `wrecks.ron`, checked.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct WreckLooks {
     /// The sRGB of the wreck colour.
@@ -96,6 +97,8 @@ pub struct WreckLooks {
     pub poses: PoseLooks,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
+    /// How a structure comes down (WP11.14l-3).
+    pub collapse: CollapseLooks,
 }
 
 impl WreckLooks {
@@ -194,7 +197,7 @@ impl WreckLooks {
             }
             check_model(&r.model).map_err(|e| format!("rubble[{i}]: {e}"))?;
         }
-        Ok(())
+        self.collapse.check().map_err(|e| format!("collapse.{e}"))
     }
 
     /// The index of the vehicle class a vehicle `tenths` tenths of a cell across leaves.
@@ -232,7 +235,7 @@ pub fn variant_of(w: &WreckView) -> usize {
 }
 
 /// The hash of where and when a wreck was made.
-fn hash_of(w: &WreckView) -> u64 {
+pub(crate) fn hash_of(w: &WreckView) -> u64 {
     // FNV-1a over the three numbers, byte by byte.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for n in [w.pos.x.raw() as u64, w.pos.y.raw() as u64, w.born.0] {

@@ -2527,8 +2527,9 @@ mod tests {
             }),
             anchor: rubble.then_some(sf_sim::Cell::new(31, 31)),
             born: sf_sim::Tick(0),
+            // Long enough that rubble lies there, and not at its end yet.
             ticks_left: 100,
-            lifetime: 100,
+            lifetime: 200,
         }
     }
 
