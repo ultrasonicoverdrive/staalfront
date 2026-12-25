@@ -69,7 +69,8 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    pad: f32,
+    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
     // How far fog pulls the terrain towards the tint, 0..1.

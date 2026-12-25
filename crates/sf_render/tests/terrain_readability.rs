@@ -856,6 +856,7 @@ fn the_deck_keeps_away_from_the_team_reds_and_the_other_grounds() {
     let grounds = terrains(&light);
     let of = |name: &str| mean_px(&grounds.iter().find(|g| g.0 == name).unwrap().1);
     let deck = of("bridge_tile");
+    // "water" is the flat look here (`--water off`); the moving water is held apart from the deck by `moving_water_is_no_ground`.
     for (name, least) in [
         ("grass", 15.0),
         ("road_tile", 15.0),
@@ -1834,6 +1835,10 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // takes it from the drab men: 60 body cases and 1 close share to 39 and none (neutral 12 -> 7, day 9 -> 8, overcast 5 -> 4,
     // `clear_day` 23 -> 15, `low_dusk` 2 -> 0, `grey_day` 9 -> 5). (1.28, 0.90, 0.76) at 0.60 left fewer, but took the
     // vermilion stripe on `ore2_tile` under 30 in the sun of `dusk`. No other line moved.
+    // Re-pinned in WP11.19a: the paler hull of the gunboat (camo base (186, 190, 218)) takes its cases off the water: `day` 13 -> 7,
+    // `overcast` 5 -> 3, `clear_day` 14 -> 8, `low_dusk` 5 -> 4. No other line moved. "water" here is the flat look (`--water off`). On
+    // the moving water of the game it got worse, not better:
+    // `a_vessel_in_a_structures_shadow_on_moving_water_misses_the_limits_only_in_the_pinned_cases`.
     let pinned: &[(&str, &str, usize)] = &[
         // WP11.13b-2: the medic on water, where no man goes: this line is new, and the water lines of `day` (8 -> 13),
         // `overcast` (2 -> 5), `dusk` (none -> 3), `clear_day` (10 -> 14) and `low_dusk` (1 -> 5) are longer by him alone: he has
@@ -1857,7 +1862,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // `every_tone_of_a_man_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`.
         // WP11.13b-2: 18 -> 20, the sniper (11.87), a fifth Meridian man in the same cloth.
         ("day", "body mean on ore0_tile", 20),
-        ("day", "body mean on water", 13),
+        ("day", "body mean on water", 7),
         ("day", "close share on bridge_photo", 2),
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
@@ -1874,7 +1879,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
         ("overcast", "body mean on bridge_photo", 4),
-        ("overcast", "body mean on water", 5),
+        ("overcast", "body mean on water", 3),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 21),
@@ -1886,7 +1891,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // The Meridian men in the shade on empty ore ground: rifleman 5 (worst 11.05), engineer 4 (10.56), rocket trooper 6,
         // scout 6, and of WP11.13b-2 the sniper 4 (11.47): 25 in all, was 20 (the rifleman 4: his ankles are thinner now).
         ("clear_day", "body mean on ore0_tile", 25),
-        ("clear_day", "body mean on water", 14),
+        ("clear_day", "body mean on water", 8),
         ("clear_day", "stripe [204, 121, 167] on ore0", 1),
         ("clear_day", "stripe [204, 121, 167] on ore0_photo", 1),
         ("clear_day", "stripe [204, 121, 167] on ore1_photo", 1),
@@ -1900,7 +1905,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
         ("low_dusk", "body mean on bridge_photo", 20),
-        ("low_dusk", "body mean on water", 5),
+        ("low_dusk", "body mean on water", 4),
         ("low_dusk", "stripe [0, 114, 178] on water", 1),
     ];
     let look = LightLook::embedded();
@@ -3905,4 +3910,389 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The mean colour of moving water (WP11.19a) as the game camera sees it `from_shore` metres out, graded: the sun is out, so its
+/// glitter is in the mean.
+fn graded_water(light: &Lighting, look: &GradeParams, pitch: f64, from_shore: f32) -> [f64; 3] {
+    let looks = TerrainLooks::embedded();
+    water_mean(looks.water().unwrap(), light, look, pitch, from_shore)
+}
+
+/// [`graded_water`] of any look of the water.
+fn water_mean(
+    water: &sf_render::water::WaterLook,
+    light: &Lighting,
+    look: &GradeParams,
+    pitch: f64,
+    from_shore: f32,
+) -> [f64; 3] {
+    let to_eye = Vec3::new(0.0, pitch.sin() as f32, pitch.cos() as f32);
+    let mut cache = ColourMap::default();
+    let px: Vec<[f64; 3]> = sf_render::water::open_water(water, light, to_eye, from_shore, 4)
+        .into_iter()
+        .map(|c| {
+            graded(
+                look,
+                &mut cache,
+                c.to_array().map(|v| lin_to_srgb(f64::from(v))),
+            )
+        })
+        .collect();
+    mean_px(&px)
+}
+
+/// Every shipped light, plain and under the mean occlusion, with its grade.
+fn lights_with_ao() -> Vec<(String, Lighting, GradeParams)> {
+    shipped_pairs()
+        .into_iter()
+        .flat_map(|(name, light, look)| {
+            [
+                (format!("{name} plain"), light, look),
+                (format!("{name} ao"), dimmed(&light, AO_MEAN_FLOOR), look),
+            ]
+        })
+        .collect()
+}
+
+/// WP11.19a: the least distance of moving water from a type of ground. Under the 15 dE of two types of ground, because the mean
+/// colour does not carry it alone: water moves, glints and has a dark bank (`docs/rules/water_look.md`).
+const WATER_FROM_GROUND_DE: f64 = 10.0;
+/// From the deck of a bridge: it is told by its planks, its beams and its place over the water, as for [`DECK_FROM_ROCK_DE`].
+const WATER_FROM_DECK_DE: f64 = 6.0;
+/// From mud and the wet bank, which lie beside it.
+const WATER_FROM_BANK_DE: f64 = 10.0;
+/// The shallows, 1.5 m out, from dry grass, cracked earth and pebbles: 7.02, 8.00 and 8.91 at the least. The dark wet bank, 23 from
+/// the shallows, lies between them and the water; 12 m out they keep [`WATER_FROM_GROUND_DE`].
+const SHALLOWS_FROM_DRY_LAYER_DE: f64 = 7.0;
+
+/// WP11.19a: open water and the shallows by the shore are [`WATER_FROM_GROUND_DE`] from road, rock, ore and every layer of open ground,
+/// at the ends of the slow fields it can have, [`WATER_FROM_DECK_DE`] from the deck, [`WATER_FROM_BANK_DE`] from mud and the wet
+/// bank, and the shallows [`SHALLOWS_FROM_DRY_LAYER_DE`] from three dry layers, in every shipped light. The painted `grass` is not
+/// among them: with moving water the splat is on, and open ground is its layers.
+#[test]
+fn moving_water_is_no_ground() {
+    use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
+    let looks = TerrainLooks::embedded();
+    let bank = looks.edge.bank.unwrap().color.map(f64::from);
+    let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
+    let mut flat = vec![("wet bank".to_owned(), bank, WATER_FROM_BANK_DE)];
+    for layer in SplatManifest::from_ron(&text).unwrap().layers {
+        let far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+        let least = if layer.name == "mud" {
+            WATER_FROM_BANK_DE
+        } else {
+            WATER_FROM_GROUND_DE
+        };
+        for (end, field) in field_ends(&layer.name) {
+            // The shader gives only green grass the cool end, and only grass the warm one.
+            let drawn = match end {
+                "plain" => true,
+                "cool" => layer.name == "grass_green",
+                _ => layer.name.starts_with("grass"),
+            };
+            if drawn {
+                let c = std::array::from_fn(|k| far[k] * field[k]);
+                flat.push((format!("{} {end}", layer.name), c, least));
+            }
+        }
+    }
+    assert_eq!(flat.len(), 9, "the bank, five layers and three ends");
+    let mut low = Vec::new();
+    let mut nearest: BTreeMap<String, f64> = BTreeMap::new();
+    for (name, light, look) in lights_with_ao() {
+        let mut grounds: Vec<(String, [f64; 3], f64)> =
+            graded_grounds(&light, &look, Veil::CLEAR, |n| n.ends_with("_tile"))
+                .into_iter()
+                .map(|(n, mean)| {
+                    let least = if n == "bridge_tile" {
+                        WATER_FROM_DECK_DE
+                    } else {
+                        WATER_FROM_GROUND_DE
+                    };
+                    (n, mean, least)
+                })
+                .collect();
+        assert_eq!(grounds.len(), 7, "road, rock, deck and four of ore");
+        for (n, c, least) in &flat {
+            let shown = shown(&light, *c, [0.0, 1.0, 0.0]);
+            grounds.push((
+                n.clone(),
+                graded(&look, &mut ColourMap::default(), shown),
+                *least,
+            ));
+        }
+        for (pitch, out) in pitches().into_iter().flat_map(|p| [(p, 1.5), (p, 12.0)]) {
+            let water = graded_water(&light, &look, pitch, out);
+            for (ground, mean, least) in &grounds {
+                let dry = ["grass_dry", "earth_cracked", "stone_pebbles"];
+                let least = if out < 2.0 && dry.iter().any(|l| ground.starts_with(l)) {
+                    SHALLOWS_FROM_DRY_LAYER_DE
+                } else {
+                    *least
+                };
+                let d = de(water, *mean);
+                let n = nearest
+                    .entry(format!("{ground}, {out} m out"))
+                    .or_insert(f64::MAX);
+                *n = n.min(d);
+                if d < least {
+                    low.push(format!("{name}, {out} m out, {ground}: {d:.2}"));
+                }
+            }
+        }
+    }
+    println!("smallest dE of moving water: {nearest:#.2?}");
+    assert!(low.is_empty(), "{low:#?}");
+}
+
+/// The models of the units whose movement class has a speed on "water" in `unit_classes.ron` (not Impassable): vessels, hovering
+/// and amphibious ones. Read from the data, not from a list of names; what stands on a bridge deck is judged on the deck.
+fn water_going_models() -> Vec<String> {
+    let classes = std::fs::read_to_string(assets().join("config/unit_classes.ron")).unwrap();
+    let mut going: Vec<String> = Vec::new();
+    for rec in classes.split("(kind:").skip(1) {
+        let (Some(name), Some(cost)) = (
+            rec.split("name: \"").nth(1),
+            rec.split("(\"water\",").nth(1),
+        ) else {
+            continue;
+        };
+        if cost.trim_start().starts_with("Speed(") {
+            going.push(name.split('"').next().unwrap().to_owned());
+        }
+    }
+    let text = std::fs::read_to_string(assets().join("config/unit_defs.ron")).unwrap();
+    let mut out: Vec<String> = Vec::new();
+    for rec in text.split("kind:").skip(1) {
+        let Some(class) = rec
+            .split("movement: \"")
+            .nth(1)
+            .map(|m| m.split('"').next().unwrap())
+        else {
+            continue;
+        };
+        if !going.iter().any(|g| g == class) {
+            continue;
+        }
+        for g in rec.split("Glb(\"").skip(1) {
+            out.push(g.split('"').next().unwrap().to_owned());
+        }
+    }
+    out
+}
+
+/// The four player colours of `units.ron` and those of the colour-blind palette.
+const PLAYER_COLOURS: [[u8; 3]; 8] = [
+    [214, 40, 40],
+    [40, 100, 235],
+    [245, 205, 40],
+    [200, 60, 210],
+    [213, 94, 0],
+    [0, 114, 178],
+    [240, 228, 66],
+    [204, 121, 167],
+];
+
+/// Every model that can be on water, at each level of detail and pitch.
+fn vessel_cases() -> Vec<(String, usize, f64)> {
+    let mut out = Vec::new();
+    for file in water_going_models() {
+        for level in 0..load(&file).levels.len() {
+            out.extend(pitches().map(|pitch| (file.clone(), level, pitch)));
+        }
+    }
+    out
+}
+
+/// The neutral ferry on moving water: the one model under the body limit of 12 there in the sun, pinned. A large vessel with a clear
+/// outline and a deck of its own, never a target to be picked out of a group; it was 24.3 from the flat water.
+const FERRY: &str = "set_v6/neutral_ferry.glb";
+const GUNBOAT: &str = "set_v6/veyran_gunboat.glb";
+const TRANSPORT: &str = "set_v6/meridian_amphibious_transport.glb";
+const FERRY_ON_WATER_DE: f64 = 11.76;
+
+/// WP11.19a: every unit that can be on water keeps the body limit against moving water, and the gunboat its half a unit over it, in
+/// every shipped light, plain and under the mean occlusion. The limits are those of the flat water; the stripes keep theirs too. One
+/// exception, pinned: [`FERRY_ON_WATER_DE`].
+#[test]
+fn every_unit_reads_against_moving_water() {
+    let cases = vessel_cases();
+    for file in [FERRY, GUNBOAT, TRANSPORT] {
+        assert!(cases.iter().any(|c| c.0 == file), "{file}: {cases:?}");
+    }
+    let mut low = Vec::new();
+    let mut worst: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+    for (name, light, look) in lights_with_ao() {
+        let waters: Vec<(f32, f64, [f64; 3])> = pitches()
+            .into_iter()
+            .flat_map(|p| [(1.5, p), (12.0, p)])
+            .map(|(out, p)| (out, p, lab(graded_water(&light, &look, p, out))))
+            .collect();
+        let bodies = par_map(&cases, |(file, level, pitch)| {
+            GradedBody::of(
+                &body(&light, load(file), *level, *pitch),
+                &look,
+                Veil::CLEAR,
+            )
+        });
+        for ((file, level, pitch), body) in cases.iter().zip(&bodies) {
+            let mean = lab(body.mean);
+            let least = match file.as_str() {
+                FERRY => FERRY_ON_WATER_DE - 0.01,
+                GUNBOAT => 12.5,
+                _ => MIN_MEAN_DE,
+            };
+            for (out, _, water) in waters.iter().filter(|w| w.1 == *pitch) {
+                let d = lab_distance(mean, *water);
+                let close = body.close_share(*water);
+                let w = worst.entry(file.clone()).or_insert((f64::MAX, 0.0));
+                *w = (w.0.min(d), w.1.max(close));
+                if d < least || close > MAX_CLOSE_SHARE {
+                    low.push(format!(
+                        "{name}, {out} m out, {file} L{level}: dE {d:.2}, close {close:.2}"
+                    ));
+                }
+            }
+        }
+        for c in PLAYER_COLOURS {
+            let stripe = lab(graded_step(&look, in_steps(team_shown(&light, c), 255.0)));
+            for (out, _, water) in &waters {
+                let d = lab_distance(stripe, *water);
+                if d < MIN_STRIPE_DE {
+                    low.push(format!("{name}, {out} m out, stripe {c:?}: {d:.1}"));
+                }
+            }
+        }
+    }
+    println!("smallest dE and largest close share on moving water: {worst:#.2?}");
+    assert!(low.is_empty(), "{} cases: {low:#?}", low.len());
+    let ferry = worst[FERRY].0;
+    assert!((ferry - FERRY_ON_WATER_DE).abs() < 0.01, "{ferry:.2}");
+}
+
+/// No vessel of a player in shade is nearer to the water than this. The neutral ferry comes to 9.96 under `clear_day`: named here for
+/// the reason of [`FERRY_ON_WATER_DE`], and not repainted.
+const VESSEL_IN_SHADE_DE: f64 = 10.0;
+const FERRY_IN_SHADE_DE: f64 = 9.95;
+
+/// WP11.19a: a vessel in a structure's shadow on moving water in the same shadow, the light of
+/// `every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases`, whose "water" is the flat look. Darker
+/// light pulls the colours together, so not all of the body limits hold: the cases under them are pinned, with their count and the
+/// worst of them, and none is under [`VESSEL_IN_SHADE_DE`] ([`FERRY_IN_SHADE_DE`]).
+#[test]
+fn a_vessel_in_a_structures_shadow_on_moving_water_misses_the_limits_only_in_the_pinned_cases() {
+    // Light, model, how many of its 12 cases (level, pitch, 1.5 m or 12 m out) have a mean under 12, the worst of them, and how many
+    // have over half of the body close to the water. On flat water the gunboat has 1 case in all of these lights.
+    let pinned: &[(&str, &str, usize, f64, usize)] = &[
+        ("neutral", FERRY, 2, 11.60, 0),
+        ("day", FERRY, 6, 10.55, 0),
+        ("day", GUNBOAT, 6, 10.40, 1),
+        ("dusk", FERRY, 6, 10.96, 0),
+        ("dusk", GUNBOAT, 1, 11.56, 0),
+        ("clear_day", TRANSPORT, 1, 11.81, 0),
+        ("clear_day", FERRY, 6, 9.96, 0),
+        ("clear_day", GUNBOAT, 5, 10.51, 1),
+        ("low_dusk", TRANSPORT, 1, 11.88, 0),
+        ("low_dusk", FERRY, 6, 10.83, 0),
+        ("low_dusk", GUNBOAT, 1, 11.58, 0),
+    ];
+    let cases = vessel_cases();
+    let looks = LightLook::embedded();
+    let mut water_look = TerrainLooks::embedded().water().unwrap().clone();
+    let (strength, max) = (water_look.glint.strength, water_look.glint.max);
+    let mut found = Vec::new();
+    for (name, light, grade) in shipped_pairs() {
+        let preset = looks.preset(&name).unwrap();
+        let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &looks.shadow_map);
+        let (on_unit, on_water) = (
+            sun.in_full_shadow(&light),
+            sun.ground_in_full_shadow(&light),
+        );
+        // The shader measures the sun on the ripples by the light out of the shade.
+        let k = on_water.color.max_element().max(1.0) / light.color.max_element().max(1.0);
+        (water_look.glint.strength, water_look.glint.max) = (strength * k, max * k);
+        let bodies = par_map(&cases, |(file, level, pitch)| {
+            GradedBody::of(
+                &body(&on_unit, load(file), *level, *pitch),
+                &grade,
+                Veil::CLEAR,
+            )
+        });
+        let mut missed: BTreeMap<&str, (usize, f64, usize)> = BTreeMap::new();
+        for (out, pitch) in [1.5, 12.0]
+            .into_iter()
+            .flat_map(|o| pitches().map(|p| (o, p)))
+        {
+            let water = lab(water_mean(&water_look, &on_water, &grade, pitch, out));
+            for ((file, _, _), body) in cases.iter().zip(&bodies).filter(|(c, _)| c.2 == pitch) {
+                let d = lab_distance(lab(body.mean), water);
+                let close = body.close_share(water) > MAX_CLOSE_SHARE;
+                if d < MIN_MEAN_DE || close {
+                    let m = missed.entry(file).or_insert((0, f64::MAX, 0));
+                    m.0 += usize::from(d < MIN_MEAN_DE);
+                    m.1 = m.1.min(d);
+                    m.2 += usize::from(close);
+                }
+            }
+        }
+        for (file, (n, worst, close)) in missed {
+            println!("(\"{name}\", \"{file}\", {n}, {worst:.2}, {close}),");
+            found.push((name.clone(), file.to_owned(), n, worst, close));
+        }
+    }
+    for f in &found {
+        let least = if f.1 == FERRY {
+            FERRY_IN_SHADE_DE
+        } else {
+            VESSEL_IN_SHADE_DE
+        };
+        assert!(f.3 >= least, "{f:?}");
+    }
+    let same = found.len() == pinned.len()
+        && found.iter().zip(pinned).all(|(f, p)| {
+            (f.0.as_str(), f.1.as_str(), f.2, f.4) == (p.0, p.1, p.2, p.4)
+                && (f.3 - p.3).abs() < 0.01
+        });
+    assert!(
+        same,
+        "the vessels under a limit in shade changed: {found:#?}"
+    );
+}
+
+/// WP11.19a: the pale gunboat stays a ship of its own: a body limit from the two other vessels and a stripe's distance from the
+/// player colours, its own stripes among them, in every shipped light, plain and under the mean occlusion.
+#[test]
+fn the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours() {
+    let mut low = Vec::new();
+    let mut least = [f64::MAX; 2];
+    for (name, light, look) in lights_with_ao() {
+        for (level, pitch) in (0..3).flat_map(|v| pitches().map(|p| (v, p))) {
+            let body = |file: &str| {
+                let faces = body_with(&light, load(file), level, pitch, true);
+                lab(GradedBody::of(&faces, &look, Veil::CLEAR).mean)
+            };
+            let gunboat = body("set_v6/veyran_gunboat.glb");
+            for other in [
+                "set_v6/neutral_ferry.glb",
+                "set_v6/meridian_amphibious_transport.glb",
+            ] {
+                let d = lab_distance(gunboat, body(other));
+                least[0] = least[0].min(d);
+                if d < MIN_MEAN_DE {
+                    low.push(format!("{name} L{level} {other}: {d:.1}"));
+                }
+            }
+            for c in PLAYER_COLOURS {
+                let stripe = lab(graded_step(&look, in_steps(team_shown(&light, c), 255.0)));
+                let d = lab_distance(gunboat, stripe);
+                least[1] = least[1].min(d);
+                if d < MIN_STRIPE_DE {
+                    low.push(format!("{name} L{level} stripe {c:?}: {d:.1}"));
+                }
+            }
+        }
+    }
+    println!("least dE to a vessel and to a player colour: {least:.1?}");
+    assert!(low.is_empty(), "{low:#?}");
 }
