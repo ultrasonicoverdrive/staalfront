@@ -58,6 +58,7 @@ fn every_shipped_and_frozen_match_file_loads_as_a_mission_with_the_defaults() {
             }
             // What a match file cannot say is the default.
             assert_eq!(n.goals, Goals::default(), "{at}: player {} goals", n.id);
+            assert!(new.objectives.is_empty() && new.roster.is_empty(), "{at}");
             assert!(n.goals.is_default());
         }
         assert!(new.zones.is_empty(), "{at}: zones");
@@ -180,4 +181,137 @@ fn the_example_mission_parses_and_passes_check() {
     );
     assert!(m.triggers[2].conditions.is_empty());
     assert_eq!(m.players[1].objects.len(), 3);
+}
+
+fn first_mission() -> String {
+    read(&repo().join("assets/missions/f1_m01.ron"))
+}
+
+/// The first mission with `from` replaced by `to`, read and checked against the shipped definitions.
+fn changed(from: &str, to: &str) -> Result<MissionDef, String> {
+    let text = first_mission();
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    let def = MissionDef::from_ron(&text.replace(from, to)).map_err(|e| e.to_string())?;
+    let defs = UnitDefs::embedded();
+    def.check(&defs, (64, 64)).map_err(|e| e.to_string())?;
+    Ok(def)
+}
+
+/// WP12.8-8: the objectives and the roster of the shipped mission.
+#[test]
+fn the_first_mission_has_two_objectives_and_a_roster() {
+    let def = MissionDef::from_ron(&first_mission()).unwrap();
+    let read: Vec<_> = def
+        .objectives
+        .iter()
+        .map(|o| (o.id.as_str(), o.text.as_str(), o.variable.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                "a",
+                "Establish a base: build a power plant and a barracks.",
+                "objective_a"
+            ),
+            (
+                "b",
+                "Secure the road junction and hold it against the eastern patrols.",
+                "objective_b"
+            ),
+        ]
+    );
+    assert_eq!(
+        def.roster,
+        [
+            "power_plant",
+            "barracks",
+            "refinery",
+            "rifleman",
+            "harvester"
+        ]
+    );
+}
+
+/// WP12.8-8: a wrong objective or roster is refused when the file is read, with what is wrong and where.
+#[test]
+fn a_wrong_objective_or_roster_is_refused_with_the_reason() {
+    let bad = |from: &str, to: &str, what: &[&str]| {
+        let e = changed(from, to).expect_err(to);
+        for w in what {
+            assert!(e.contains(w), "{e:?} should say {w:?}");
+        }
+    };
+    let b = "(id: \"b\", text: \"Secure the road junction and hold it against the eastern patrols.\", variable: \"objective_b\")";
+    let with = |id: &str, text: &str, variable: &str| {
+        format!("(id: \"{id}\", text: \"{text}\", variable: \"{variable}\")")
+    };
+    changed(b, &with("b", &"x".repeat(120), "objective_b")).expect("the longest text");
+    bad(
+        b,
+        &with("a", "Hold.", "objective_b"),
+        &["objectives[1]", "\"a\""],
+    );
+    bad(
+        b,
+        &with("", "Hold.", "objective_b"),
+        &["objectives[1]", "id"],
+    );
+    bad(
+        b,
+        &with("b", "  ", "objective_b"),
+        &["objectives[1]", "text must not be empty"],
+    );
+    let long = with("b", &"x".repeat(121), "objective_b");
+    bad(b, &long, &["objectives[1]", "text length", "120"]);
+    bad(
+        b,
+        &with("b", "Hold.", "objective_c"),
+        &["objectives[1]", "objective_c"],
+    );
+    let nine: Vec<String> = (0..9)
+        .map(|i| with(&format!("o{i}"), "Hold.", "objective_b"))
+        .collect();
+    bad(b, &nine.join(", "), &["objectives", "8"]);
+
+    // The variable of an objective holds a state and nothing else.
+    let done = "SetVariable(variable: \"objective_a\", value: 2)";
+    changed(done, &done.replace('2', "3")).expect("failed is a state");
+    bad(
+        done,
+        &done.replace('2', "4"),
+        &["base_ready", "objective_a", "no state"],
+    );
+    bad(
+        done,
+        "AddVariable(variable: \"objective_a\", amount: 1)",
+        &["base_ready", "AddVariable", "objective_a"],
+    );
+    bad(
+        "(name: \"objective_b\"),",
+        "(name: \"objective_b\", start: 5),",
+        &["variable", "objective_b", "no state"],
+    );
+    let team = "SetVariable(variable: \"raid_here\", value: 1),\n                AttackMove";
+    bad(
+        team,
+        &team.replace("raid_here\", value: 1", "objective_b\", value: -1"),
+        &["raid", "objective_b", "no state"],
+    );
+
+    bad(
+        "\"rifleman\", \"harvester\"]",
+        "\"rifleman\", \"tank\"]",
+        &["roster[4]", "\"tank\""],
+    );
+    bad(
+        "\"rifleman\", \"harvester\"]",
+        "\"rifleman\", \"rifleman\"]",
+        &["roster[4]", "rifleman"],
+    );
+    bad(
+        "\"rifleman\", \"harvester\"]",
+        "\"construction_center\"]",
+        &["roster[3]", "construction_center", "build"],
+    );
 }
