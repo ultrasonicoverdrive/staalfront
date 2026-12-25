@@ -162,7 +162,7 @@ fn a_turret_that_is_off_rests_on_the_ground() {
 }
 
 /// It leans on the hull and is nowhere through it: seen from the turret, no point of the hull's faces is in the box of
-/// the shell or of the guns, and some point of the hull is close under the shell. Caught: a gap with the wrong sign, a bearing that puts it in the hull, a turret that hangs in the air metres away, edges not looked at.
+/// the shell or of the guns, and some point of the hull is close under the box round the shell (the shell itself can be up to 43 cm away). Caught: a gap with the wrong sign, a bearing that puts it in the hull, a turret that hangs in the air metres away, edges not looked at.
 #[test]
 fn a_turret_that_is_off_leans_on_the_hull_and_not_through_it() {
     for side in STEMS {

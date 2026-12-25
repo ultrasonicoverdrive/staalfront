@@ -34,7 +34,7 @@ vertices when the roster is built; `variant_of` takes the pose from the top bits
 
 | Way | Pose |
 |---|---|
-| `turret_off` | The turret leans on the right side of the hull (the thrown track lies on the left), tipped 31 to 39 degrees away from it, its lowest point on the ground. It is moved in, 2 cm at a time, until the box of the shell or of the guns would touch a face of the hull. The guns lie along the hull, forwards or backwards, splayed 4 to 26 degrees, and hang up to 8 degrees or as far as the ground lets them. |
+| `turret_off` | The turret leans on the right side of the hull (the thrown track lies on the left), tipped 31 to 39 degrees away from it, its lowest point on the ground. It is moved in, 2 cm at a time, until the box of the shell or of the guns would touch a face of the hull. The guns lie along the hull, forwards or backwards, splayed 4 to 26 degrees, and hang up to 8 degrees, or less, or point up (at most 14 degrees), as the ground lets them. |
 | `turret_twisted` | On its ring, turned 20 to 160 degrees to either side, tilted 3 to 6. |
 | `barrel_droop` | The guns 10 to 13 degrees lower (at about 9 to 12 they meet the deck), the turret 8 to 24 degrees aside. |
 | `side_torn` | As the model has it. |
@@ -43,7 +43,7 @@ vertices when the roster is built; `variant_of` takes the pose from the top bits
   a wreck never takes the aim, the recoil or the gear phases of its slot.
 * `pose_parts` puts the pose in place of the yaw and pitch, so `Instancer::anchor_world` gives `fx_fire_turret` and `muzzle*` where the turret lies.
 * A turret on the ground stands at the height of the ground under itself, not under the hull (`Instancer::on_the_ground`); it is not tipped with a slope.
-* The box a tile is culled by grows by the distance the turret has moved, in the tiles with such a wreck only. The sun shadow draws the same instance
+* The box a tile is culled by grows by the distance the turret has moved, in the tiles with such a wreck only (in every tile while models are drawn larger than life). The sun shadow draws the same instance
   lists, so it has no bound of its own. The contact shadow, the click box and the level of detail stay those of the hull with its turret on.
 * The lean stays under 45 degrees because the turret mesh has no underside: steeper, and the camera looks through it.
 
@@ -86,5 +86,9 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 * Both sides share one recipe of damage, so the two wrecks are broken in the same places.
 * The pose of a thrown turret is worked out from the finest level; the coarser shells reach up to 8 and 14 cm into the ground, about half a pixel at the sizes they are drawn.
 * A thrown turret knows its own hull only: in a pile of wrecks it can go through a neighbour.
+* What touches the hull is the box round the turret, not its shell: seen from close by, up to 43 cm of air can show between them.
+* Only the height of a thrown turret follows the ground, not its distance: where the ground beside the hull lies 30 cm lower it sinks about 20 cm
+  into the hull, and beside a bridge or at the edge of the map it drops as far as the ground does there.
+* Drooped guns go up to 13 cm into the deck.
 * `barrel_droop` and `side_torn` look nearly the same.
 * The far level has no cuts: its holes are dark faces on the plate.
