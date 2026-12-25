@@ -790,7 +790,7 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
     );
     assert_eq!(
         (a.first_attack_tick, a.max_wait, a.attack_value),
-        (2400, 10_750, 2000)
+        (2400, 11_500, 2000)
     );
     assert_eq!((a.escalate_permille, a.attack_value_max), (250, 8000));
     assert!(!a.harvester_threat);
@@ -801,7 +801,7 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
     expected.economy.max_queue = 3;
     expected.economy.harvesters_per_refinery = 3;
     expected.economy.repair_below_percent = 85;
-    expected.army.max_wait = 10_750;
+    expected.army.max_wait = 11_500;
     expected.army.escalate_permille = 250;
     expected.army.attack_value_max = 8000;
     assert_eq!(hard, expected);

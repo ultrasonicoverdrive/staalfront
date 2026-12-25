@@ -9,6 +9,8 @@ use serde::Deserialize;
 use sf_data::units::Faction;
 use sf_sim::WreckView;
 
+use crate::wreck_pose::{PoseLooks, VARIANTS};
+
 /// The text of `assets/config/wrecks.ron`, compiled in.
 pub const EMBEDDED_WRECK_LOOKS: &str = include_str!("../../../assets/config/wrecks.ron");
 
@@ -47,8 +49,7 @@ pub struct Rubble {
     pub model: String,
 }
 
-/// A way a wreck is broken (WP11.12n-1). Names only for now: the later pose package turns each into a
-/// pose of the model; nothing draws it yet.
+/// A way a wreck is broken (WP11.12n-1); [`crate::wreck_pose`] turns each into a pose of the model.
 #[derive(Copy, Clone, Debug, Deserialize, PartialEq, Eq)]
 pub enum WreckWay {
     /// The turret lies beside the hull.
@@ -60,7 +61,7 @@ pub enum WreckWay {
     /// The barrel hangs down.
     #[serde(rename = "barrel_droop")]
     BarrelDroop,
-    /// A side of the hull is torn open; the turret stays.
+    /// A side of the hull is torn open; the turret and the guns stay as the model has them.
     #[serde(rename = "side_torn")]
     SideTorn,
 }
@@ -91,6 +92,8 @@ pub struct WreckLooks {
     pub vehicles: Vec<VehicleWreck>,
     /// The wreck models of single unit kinds; a unit not listed takes its size class.
     pub by_unit: Vec<ByUnit>,
+    /// How far each way of breaking goes (WP11.12n-4).
+    pub poses: PoseLooks,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
 }
@@ -175,6 +178,7 @@ impl WreckLooks {
                 return Err(format!("by_unit[{i}] ({}): a way twice", b.unit));
             }
         }
+        self.poses.check().map_err(|e| format!("poses.{e}"))?;
         if self.rubble.is_empty() {
             return Err("rubble: no models".to_owned());
         }
@@ -218,6 +222,17 @@ pub fn way_of(w: &WreckView, ways: &[WreckWay]) -> Option<WreckWay> {
     if ways.is_empty() {
         return None;
     }
+    Some(ways[(hash_of(w) % ways.len() as u64) as usize])
+}
+
+/// Which of the [`VARIANTS`] poses of its way a wreck has: the top bits of the same hash, which the way (its lowest
+/// bits) does not use.
+pub fn variant_of(w: &WreckView) -> usize {
+    (hash_of(w) >> 56) as usize % VARIANTS
+}
+
+/// The hash of where and when a wreck was made.
+fn hash_of(w: &WreckView) -> u64 {
     // FNV-1a over the three numbers, byte by byte.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for n in [w.pos.x.raw() as u64, w.pos.y.raw() as u64, w.born.0] {
@@ -226,7 +241,7 @@ pub fn way_of(w: &WreckView, ways: &[WreckWay]) -> Option<WreckWay> {
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
     }
-    Some(ways[(h % ways.len() as u64) as usize])
+    h
 }
 
 fn check_model(model: &str) -> Result<(), String> {

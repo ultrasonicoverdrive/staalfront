@@ -6,5 +6,6 @@ Veyran heavy, Veyran light.
 
 * `wrecks_017.jpg`: zoom 0.17, straight as the models are (the way `side_torn`).
 * `wrecks_near.jpg`: the same from close by.
-* `open_ring_017.jpg`: zoom 0.17 with the turret node moved beside the hull by hand, to show the ring in the deck. The turrets
-  hang in the air here; the real pose is another package.
+* `ways_017.jpg`: zoom 0.17, the four ways on the Veyran heavy tank (behind) and light tank (in front), from the left: turret off,
+  turret twisted, guns drooped, side torn. From `the_four_ways_side_by_side` of
+  `crates/sf_game/tests/gpu/wreck_pose_pictures.rs`. The open ring shows under the turret that is off.

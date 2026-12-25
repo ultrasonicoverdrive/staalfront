@@ -571,6 +571,7 @@ Layered (analysis §12, §22G):
 
 - WP9.7a The AI's attack patience grows with the distance it has to march (`army.patience_per_cell` 45 in the four levels; `docs/rules/ai.md` "Attack patience by distance (WP9.7a)"). `m6` was no longer fair between its start sites; repaired in WP15.1e.
 - WP9.7b (tried 25-12-2026, not merged): a wider money rescue (cancel queued units, sell for a lost harvester or a new refinery). Stalemates on `m6` 7 to 3 of 800, but `m7` moved from 47 to 50 % for site 0 to 58 to 64 %; cancelling alone kept `m7` even and saved nothing (`m6` 10 of 800). The code is on branch `wp/9.7b-money-rescue`.
+- WP9.7c Hard back in its band against normal: `max_wait` 11500 (was 10750) in `hard.ron` and `unfair.ron`. The wider harvester body of WP11.12p had taken it from 84 to 68 %; now 80.9 % over 800 fresh games (`docs/rules/ai.md` "Hard back in its band (WP9.7c)").
 
 **Done when:** the normal AI beats a passive player and loses to a good one; headless tournament runs without hangs.
 

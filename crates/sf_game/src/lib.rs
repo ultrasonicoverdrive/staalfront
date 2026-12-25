@@ -197,6 +197,7 @@ pub mod vision_view;
 pub mod wear_feed;
 pub mod woods;
 pub mod wreck_looks;
+pub mod wreck_pose;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -132,7 +132,7 @@ pub use icons::{Blend, IconConfig, IconId, IconShape};
 pub use image::{Rgba8, Tolerance};
 pub use instancing::{DrawnUnit, FallPose, FrameView, GearPhase, InstanceStats, Instancer, Motion};
 pub use lod::{LodConfig, TerrainConfig, TerrainStats};
-pub use model::{EyeView, MeshId, ModelLods, ModelSet};
+pub use model::{EyeView, MeshId, ModelLods, ModelSet, WreckPose};
 pub use overlay::OverlayFrame;
 pub use pick::{Pick, PickQuery, PickRay, PickVia, RectQuery, ScreenRect, UnitId};
 pub use renderer::{

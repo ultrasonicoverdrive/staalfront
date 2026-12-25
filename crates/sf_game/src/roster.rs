@@ -73,7 +73,8 @@ use sf_sim::{Kind, WreckKind, WreckView};
 
 use crate::prop_looks::{Look, PropLooks, PropPiece};
 use crate::sandbox;
-use crate::wreck_looks::{WreckLooks, WreckWay, way_of};
+use crate::wreck_looks::{WreckLooks, WreckWay, variant_of, way_of};
+use crate::wreck_pose::WayPoses;
 
 /// Height of a placeholder structure in metres: this plus one metre per cell
 /// of its shorter side (so a 1 x 1 tower is 4 m, a 4 x 4 centre 7 m).
@@ -139,6 +140,8 @@ pub struct Roster {
     wreck_by_unit: BTreeMap<(u16, Option<Faction>), u16>,
     /// The ways a wreck of that look kind may be broken.
     wreck_ways: BTreeMap<u16, Vec<WreckWay>>,
+    /// The poses of those ways, worked out from the model when the roster is built (WP11.12n-4).
+    wreck_poses: BTreeMap<u16, WayPoses>,
     /// How map props are drawn (WP11.14i): the look of every piece of every prop kind (`prop_looks.ron`),
     /// by the kind number of `prop_defs.ron` (which overlaps the role numbers, so they are kept apart).
     prop_looks: BTreeMap<(u16, PropPiece), RoleLook>,
@@ -781,6 +784,18 @@ impl Roster {
             ..
         } = loader;
 
+        // The poses of the wrecks that have ways, from their models (WP11.12n-4); a way the model has no part for goes.
+        let mut wreck_poses = BTreeMap::new();
+        for (kind, ways) in &mut wreck_ways {
+            let Some(Source::Model(i)) = sources.get(&(*kind, None)) else {
+                continue;
+            };
+            if let Some(model) = models[entries[*i].0].models.first() {
+                crate::wreck_pose::keep_fitting(ways, model);
+                wreck_poses.insert(*kind, WayPoses::of(model, &wreck_data.poses));
+            }
+        }
+
         // Fix the numbers: the style's shapes, the variants, the models.
         let mut variants: Vec<(u8, Shape)> = Vec::new();
         let mut variant_at: BTreeMap<Source, usize> = BTreeMap::new();
@@ -953,6 +968,7 @@ impl Roster {
             wreck_looks,
             wreck_by_unit,
             wreck_ways,
+            wreck_poses,
             prop_looks,
             faction_looks,
             variants,
@@ -1116,10 +1132,20 @@ impl Roster {
         wreck_kind_with(&self.wreck_by_unit, w)
     }
 
-    /// The way this wreck is broken, when its unit has a model of its own (WP11.12n-1). Nothing draws it yet.
+    /// The way this wreck is broken, when its unit has a model of its own (WP11.12n-1).
     pub fn wreck_way(&self, w: &WreckView) -> Option<WreckWay> {
         let ways = self.wreck_ways.get(&self.wreck_kind(w).0)?;
         way_of(w, ways)
+    }
+
+    /// How the turret and the guns of this wreck lie (WP11.12n-4): one of the poses of its way, the model as it is for
+    /// a wreck without a way.
+    pub fn wreck_pose(&self, w: &WreckView) -> sf_render::WreckPose {
+        let poses = self.wreck_poses.get(&self.wreck_kind(w).0);
+        match (poses, self.wreck_way(w)) {
+            (Some(p), Some(way)) => p.get(way, variant_of(w)),
+            _ => sf_render::WreckPose::REST,
+        }
     }
 
     /// The looks of what destruction leaves, ascending by their reserved kind number (WP5.5).
@@ -2645,37 +2671,44 @@ mod tests {
         assert!(roster.wreck_way(&heavy).is_some());
     }
 
-    /// WP11.12n-3: every entry of the shipped `by_unit` table loads without a warning, and each faction's heavy
-    /// tank leaves its own model (two different shapes, both apart from the size classes); the other tanks and
-    /// the rubble are as before.
+    /// WP11.12n-3 and WP11.12n-5: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
+    /// the light tank of each faction leave their own model (four different shapes, all apart from the size classes);
+    /// the other vehicles and the rubble are as before.
     #[test]
     fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
         let (defs, roster) = built(true);
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
         let table = &WreckLooks::shipped().by_unit;
-        assert_eq!(table.len(), 2);
+        assert_eq!(table.len(), 4);
         let at = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, false);
             w.owner = sf_sim::PlayerId(owner);
             w.size = sf_math::Fx::from_ratio(15, 10);
             w
         };
-        let meridian = at("heavy_tank", sandbox::MERIDIAN);
-        let veyran = at("heavy_tank", sandbox::VEYRAN);
-        assert_eq!(roster.wreck_kind(&meridian), by_unit_wreck_kind(0));
-        assert_eq!(roster.wreck_kind(&veyran), by_unit_wreck_kind(1));
-        let (a, b) = (
-            roster.wreck_shape(&meridian).expect("meridian wreck"),
-            roster.wreck_shape(&veyran).expect("veyran wreck"),
-        );
-        assert_ne!(a, b);
-        for i in 0..3 {
-            assert_ne!(a, roster.wreck_looks[&vehicle_wreck_kind(i).0].shape);
+        let mut shapes = std::collections::BTreeSet::new();
+        for (n, (unit, owner)) in [
+            ("heavy_tank", sandbox::MERIDIAN),
+            ("heavy_tank", sandbox::VEYRAN),
+            ("light_tank", sandbox::MERIDIAN),
+            ("light_tank", sandbox::VEYRAN),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let w = at(unit, owner);
+            assert_eq!(roster.wreck_kind(&w), by_unit_wreck_kind(n));
+            let shape = roster.wreck_shape(&w).expect("a wreck model");
+            for i in 0..3 {
+                assert_ne!(shape, roster.wreck_looks[&vehicle_wreck_kind(i).0].shape);
+            }
+            shapes.insert(shape);
+            assert!(roster.wreck_way(&w).is_some());
         }
-        assert!(roster.wreck_way(&meridian).is_some());
-        let light = at("light_tank", sandbox::MERIDIAN);
-        assert_eq!(roster.wreck_kind(&light), vehicle_wreck_kind(2));
-        assert_eq!(roster.wreck_way(&light), None);
+        assert_eq!(shapes.len(), 4);
+        let truck = at("repair_truck", sandbox::MERIDIAN);
+        assert_eq!(roster.wreck_kind(&truck), vehicle_wreck_kind(2));
+        assert_eq!(roster.wreck_way(&truck), None);
         let rubble = wreck_view(&defs, "heavy_tank", true);
         assert_eq!(roster.wreck_kind(&rubble), rubble_kind(2, 2));
     }
@@ -2701,6 +2734,43 @@ mod tests {
             assert_eq!(roster.wreck_shape(&w), plain.wreck_shape(&w));
             assert_eq!(roster.wreck_way(&w), None);
         }
+    }
+
+    /// WP11.12n-4: the wreck of a heavy tank is drawn in the pose of its way, the same one every time it is asked; over
+    /// a few hundred wrecks every way and every variant of it comes up; what has no way lies as its model has it, and
+    /// is a wreck all the same (it neither aims nor recoils). Caught: a pose that is not handed to the motion, one
+    /// variant for all, a variant that goes with the way.
+    #[test]
+    fn a_wreck_is_drawn_in_the_pose_of_its_way() {
+        use sf_render::WreckPose;
+        let (defs, roster) = built(true);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let roster = looks.roster().expect("a roster");
+        let pose_of = |w: &WreckView| looks.wreck_motion(w, 1000).and_then(|m| m.wreck());
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..1024 {
+            let mut w = wreck_view(&defs, "heavy_tank", false);
+            w.pos =
+                sf_math::Vec2::new(sf_math::Fx::from_int(i % 32), sf_math::Fx::from_int(i / 32));
+            let way = roster.wreck_way(&w).expect("a way");
+            let pose = pose_of(&w).expect("a pose");
+            assert_eq!(pose_of(&w), Some(pose), "stable");
+            w.ticks_left -= 1;
+            assert_eq!(pose_of(&w), Some(pose), "as long as it lies");
+            assert_eq!(pose.grounded, way == WreckWay::TurretOff);
+            assert_eq!(pose == WreckPose::REST, way == WreckWay::SideTorn);
+            seen.insert((format!("{way:?}"), variant_of(&w)));
+        }
+        assert_eq!(seen.len(), 4 * crate::wreck_pose::VARIANTS);
+        for rubble in [false, true] {
+            let w = wreck_view(&defs, "repair_truck", rubble);
+            assert_eq!(pose_of(&w).unwrap_or_default(), WreckPose::REST);
+        }
+        let truck = wreck_view(&defs, "repair_truck", false);
+        assert_eq!(pose_of(&truck), Some(WreckPose::REST));
     }
 
     /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,

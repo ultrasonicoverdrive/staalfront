@@ -229,6 +229,7 @@ sf_game	save_sim_thread	fast	timing	-
 sf_game	gpu::selection_screenshot	gpu	-	-
 sf_game	gpu::shadow_screenshot	gpu	-	-
 sf_game	gpu::wear_in_a_base	gpu	-	-
+sf_game	gpu::wreck_pose_pictures	gpu	-	-
 sf_game	sidebar_cost	fast	timing	-
 sf_game	gpu::sidebar_screenshot	gpu	-	-
 sf_game	gpu::silo_screenshot	gpu	-	-
