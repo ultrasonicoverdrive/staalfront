@@ -119,6 +119,7 @@ sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
 sf_render	gpu::ground_cost	gpu	-	-
 sf_render	gpu::ground_in_use_gpu	gpu	-	-
+sf_render	gpu::ground_start_gpu	gpu	-	-
 sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
@@ -349,6 +350,7 @@ sf_model_gen	fast::vehicle_kit	fast	-	-
 sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-
+sf_fx_gen	sprites	fast	-	-
 sf_model_gen	pins::structures_center	long	pin	ran 31 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
 sf_model_gen	fast::structures_cloth	fast	-	-
 sf_model_gen	pins::structures_l3	long	pin	ran 32 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes

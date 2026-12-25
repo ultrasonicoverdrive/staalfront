@@ -2,6 +2,7 @@
 // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.
 // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.
 // Craters: RGBA8 linear, RG = normal x and y, B = height, A = cover.
+// Sprites: RGBA8 sRGB, PREMULTIPLIED in linear light (rgb = the light, a = the cover).
 (
     decal_atlas: (
         file: "ground_decals.png",
@@ -39,6 +40,27 @@
             (name: "medium_d", class: Medium, rect: (x: 264, y: 264, w: 240, h: 240)),
             (name: "large_a", class: Large, rect: (x: 520, y: 264, w: 240, h: 240)),
             (name: "large_b", class: Large, rect: (x: 776, y: 264, w: 240, h: 240)),
+        ],
+    ),
+    sprite_atlas: (
+        file: "fx_atlas.png",
+        size: (2048, 1024),
+        cell_px: 128,
+        gutter: 4,
+        alpha: Premultiplied,
+        entries: [
+            (name: "earth", kind: Earth, cell: (0, 0), span: (2, 2), columns: 8, frames: 12, frame_ms: 100, loops: false, world_mm: (6500, 6500), pivot_pct: (50, 95), turn: Upright, lit: true),
+            (name: "flame", kind: Flame, cell: (8, 2), span: (1, 1), columns: 8, frames: 16, frame_ms: 60, loops: true, world_mm: (1500, 2500), pivot_pct: (50, 95), turn: Upright, lit: false),
+            (name: "fireball", kind: Fireball, cell: (0, 4), span: (1, 1), columns: 16, frames: 16, frame_ms: 50, loops: false, world_mm: (3500, 3500), pivot_pct: (50, 60), turn: Free, lit: false),
+            (name: "wisp", kind: Wisp, cell: (0, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 200, loops: false, world_mm: (3000, 3000), pivot_pct: (50, 50), turn: Upright, lit: true),
+            (name: "dust", kind: Dust, cell: (8, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 80, loops: false, world_mm: (3000, 3000), pivot_pct: (50, 60), turn: Upright, lit: true),
+            (name: "chunk", kind: Chunk, cell: (0, 6), span: (1, 1), columns: 8, frames: 8, frame_ms: 0, loops: false, world_mm: (400, 400), pivot_pct: (50, 50), turn: Free, lit: true),
+            (name: "spark", kind: Spark, cell: (8, 6), span: (1, 1), columns: 4, frames: 4, frame_ms: 0, loops: false, world_mm: (600, 100), pivot_pct: (90, 50), turn: Along, lit: false),
+            (name: "ember", kind: Ember, cell: (12, 6), span: (1, 1), columns: 4, frames: 4, frame_ms: 0, loops: false, world_mm: (150, 150), pivot_pct: (50, 50), turn: Free, lit: false),
+            (name: "muzzle_rifle", kind: MuzzleRifle, cell: (0, 7), span: (1, 1), columns: 4, frames: 4, frame_ms: 0, loops: false, world_mm: (900, 900), pivot_pct: (4, 50), turn: Along, lit: false),
+            (name: "muzzle_machine_gun", kind: MuzzleMachineGun, cell: (4, 7), span: (1, 1), columns: 4, frames: 4, frame_ms: 0, loops: false, world_mm: (1100, 1100), pivot_pct: (4, 50), turn: Along, lit: false),
+            (name: "muzzle_cannon", kind: MuzzleCannon, cell: (8, 7), span: (2, 1), columns: 3, frames: 3, frame_ms: 0, loops: false, world_mm: (3600, 1800), pivot_pct: (2, 50), turn: Along, lit: false),
+            (name: "dot", kind: Dot, cell: (14, 7), span: (1, 1), columns: 1, frames: 1, frame_ms: 0, loops: false, world_mm: (1000, 1000), pivot_pct: (50, 50), turn: Free, lit: false),
         ],
     ),
     flipbooks: [

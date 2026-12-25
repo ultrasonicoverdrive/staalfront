@@ -369,8 +369,13 @@ impl Runner {
         self.replace_scene(fresh, options);
         self.attach_scene();
         self.apply_look_settings();
-        self.sim.start();
         self.pristine = false;
+        if !self.play() {
+            return Err(crate::menu_look::MenuLook::embedded()
+                .loading
+                .failed
+                .clone());
+        }
         Ok(())
     }
 }

@@ -66,6 +66,7 @@ pub mod gpu_timer;
 pub mod grade;
 pub mod grade_gpu;
 pub mod ground;
+mod ground_make;
 pub mod haze;
 pub mod haze_mask;
 pub mod icon_atlas;
@@ -74,7 +75,7 @@ pub mod image;
 pub mod instancing;
 pub mod lod;
 mod material_gpu;
-pub use material_gpu::TextureStats;
+pub use material_gpu::{ModelMips, TextureStats};
 pub mod mesh;
 pub mod model;
 pub mod overlay;
@@ -95,6 +96,7 @@ pub mod surface;
 pub mod terrain;
 mod terrain_gpu;
 pub mod terrain_photo;
+mod terrain_pipelines;
 pub mod terrain_splat;
 pub mod texture;
 pub mod tufts;
@@ -105,6 +107,7 @@ pub mod water_map;
 pub mod wear;
 pub mod zoom;
 pub use terrain_gpu::FogShading;
+pub use terrain_pipelines::{Gates, GroundState};
 pub mod terrain_look;
 
 pub use anim::{AnimPose, AnimSource, AnimState, ClipTable, SkinClips};
@@ -113,9 +116,12 @@ pub use effects::{EffectInstance, EmitView, ParticlePool, ZoomBand, effects_weig
 pub use frustum::{Aabb, Frustum, Visibility};
 /// Re-exported so the game can name the `Mat4` and `Vec3` of the camera and the picking without a second dependency.
 pub use glam;
-pub use gpu::{Gpu, GpuOptions, Present, RenderError};
+pub use gpu::{
+    Gpu, GpuOptions, Lap as StartLap, Present, RenderError, mark_start, trace_lap, trace_start,
+};
 pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
+pub use ground_make::{GroundJob, GroundSources, MadeGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};
 pub use image::{Rgba8, Tolerance};
