@@ -380,21 +380,33 @@ smoke of damage and wrecks, the trail of guided rockets and the dust of driving;
 | Every fire, impact, miss and death row gives exactly its pieces and its light. A hit on something longer than a soldier adds the `armour` pieces and lies 1.8 m up. | `every_row_of_the_table_gives_its_sprites_and_its_light` |
 | A flash starts at the posed `muzzle*` anchor and lies along the barrel (the +X of the part the anchor is on); a weapon with two muzzles alternates. Without an anchor it lies along the event's facing, level. | `a_twin_gun_alternates_and_its_flash_lies_along_the_barrel` |
 | One instant shot in `one_in` has a streak from its muzzle to its own hit: the `Impact` right after the `Fire`, of the same tick and weapon. The hit begins when the streak arrives. | `a_streak_flies_from_its_muzzle_to_its_own_hit_which_waits_for_it` |
-| A projectile in flight is one spark along its way, `length_m` (3 m) long, in place of the dots; in the tick it leaves the barrel it has no way and is not drawn. | `a_projectile_is_one_spark_along_its_way_in_place_of_the_dots` |
+| A projectile in flight is one spark along its way, `length_m` (3 m) long and never longer than it has flown since it was first seen, in place of the dots; in the tick it leaves the barrel it has no way and is not drawn. | `a_projectile_is_one_spark_along_its_way_in_place_of_the_dots` |
 | Earth, dust and chunks go 35 % of the way from the colour they are painted in to the colour of the ground type under them; chunks are 2.5 times lighter, because the atlas has them nearly black. | `earth_and_dust_have_the_colour_of_the_ground_under_them` |
-| Over `max_fill_screens` sprites go in `drop_order`, the oldest of an entry first, and do not come back; `never_drop` (flashes, fireball, spark) stays. | `over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never` |
-| Lights: the newest first through `lights_in_budget_into`, at most `max_lights`. | `the_lights_stay_within_their_budget` |
-| Nothing the local player does not see is handed over: no sprite, no light, and no streak toward a hit in the shroud. | `nothing_the_player_does_not_see_is_handed_over` |
+| Over `max_fill_screens` smoke, dust and earth are first drawn smaller, in the order of `shrink` and no smaller than its shares, and grow back step by step when there is room. | `shrunk_smoke_grows_back_step_by_step` |
+| Only what lies on the screen counts in the fill. | `blasts_beyond_the_edge_do_not_count_in_the_fill` |
+| One death of any class by itself drops nothing over its whole life at zoom 0.12 to 0.30 (1920 x 1080), and two vehicles that die together at 0.30 keep all their smoke. | `a_lone_death_drops_nothing_over_its_whole_life` |
+| When that is not enough, sprites go in `drop_order`, the oldest of an entry first, and do not come back; `never_drop` (flashes, spark) stays. | `over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never` |
+| Lights: the strongest first, of equal ones the newest, through `lights_in_budget_into`, at most `max_lights`. | `the_lights_stay_within_their_budget` |
+| At the moment of an event nothing the local player does not see is handed over: no sprite, no light, no projectile, and no streak of somebody else toward or from the shroud. The player's own shots and hits are shown everywhere, their streak into the shroud too. What has begun plays on for its few seconds when its place is hidden meanwhile. | `nothing_the_player_does_not_see_is_handed_over` |
+| An own hit in the shroud looks the same whatever it hit there: the size of the body counts as 0 where the player sees nothing. | `an_own_hit_in_the_shroud_does_not_tell_what_it_hit` |
+| A piece or light that has not begun yet goes when its event is hidden by then. | `what_has_not_begun_goes_when_its_place_is_hidden` |
+| When the effects have no weight left (icons only) nothing is written and nothing goes for the budget. | `nothing_is_drawn_when_the_effects_have_no_weight_left` |
+| Projectiles count in the fill, and when there are more sprites than the renderer takes the oldest others make room for them. | `projectiles_count_in_the_fill_and_always_have_room` |
+| Without the atlas, with a broken one or one that lacks an entry, the fight is puffs and discs, with the reason on the terminal; the summary at the end asks the player of the effects which it was. | `without_a_good_sprite_atlas_the_fight_is_puffs_and_discs` (`runner::tests`) |
 | A piece with a `delay_ms` begins that much after its event: the second fireball of a death. | `the_second_fireball_of_a_death_comes_later` |
-| The fire and the smoke of a death are drawn `nearer_m` (2.5 small, 3.5 vehicle, 6 m structure) nearer to the eye, so that the hull does not cut them off; smoke stands with its foot on the ground and not in it. | `the_fire_of_a_death_is_drawn_in_front_of_the_hull` |
+| The fireballs of a death are drawn `nearer_m` (2.5 small, 3.5 vehicle, 6 m structure) nearer to the eye along the ray to it, at the same place and size on the screen, so that the hull does not cut them off. Smoke is not, so that it does not lie over the men in front of the wreck; it stands with its foot on the ground and not in it. | `the_fire_of_a_death_is_drawn_in_front_of_the_hull` |
 | At middle zoom, which the zoom of play (0.30) is, shots and hits show half of each count, rounded up; a death shows all. | `a_blast_is_whole_at_the_zoom_of_play` |
 | A tracer is a line along its way: `length_m` long once it has flown so far, never behind its muzzle, and as thick as its `size` says. | `a_tracer_is_a_long_thin_line_that_never_reaches_behind_its_muzzle` |
-| Nothing is drawn smaller than its `min_px`, so that a flash and a hit read at the zoom of play. | `small_things_are_drawn_no_smaller_than_the_table_says` |
+| Nothing is drawn smaller than its `min_px` (unless the fill budget shrinks it), so that a flash and a hit read at the zoom of play. | `small_things_are_drawn_no_smaller_than_the_table_says` |
 | Embers and chunks of a death fly in arcs by the gravity of the table; what falls lies still on the ground. | `embers_of_a_death_arc_and_fall_and_nothing_sinks_into_the_ground` |
 | Every number that varies comes from the event (tick and place in its tick); a place is worked out from the age, so the frame rate does not change it. | `the_same_events_give_the_same_picture_at_any_frame_rate` |
 | No list grows after it was made. | `a_long_fight_takes_no_more_memory` |
 | `--sprites off` gives the instances of before, and with sprites on those of the same events are not emitted. | `off_is_the_picture_of_before` |
 | The simulation has the same checksum with and without. | `the_simulation_does_not_know_of_the_sprites` |
+
+**Pause.** The sprites run on the time of the frames, as the puffs do: in a paused game a blast that has begun, and what of it
+is still to come, plays on to its end, while the projectiles stand still. There is no burst afterwards, because events are kept
+by tick; a new match starts with an empty book.
 
 **What the caller does.** `Renderer::set_sprite_sheet` in the start step behind the menu; `FxPlayer::frame_on` with the
 terrain type under a point and the light of sun and sky; then `sprites_and_lights()` to `set_sprites` and `set_fx_lights`,

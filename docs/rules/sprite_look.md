@@ -47,8 +47,11 @@ renderer's light quad takes.
 the counts of shots and hits, not of deaths, strategic shows only the death flash) stay those of `effects.ron` (`limits.middle_factor`), and are not
 repeated here.
 
-Budget: `fill.max_fill_screens` (0.5) is the area of all sprite quads of a frame, in screens. Over it, entries go in the
-order of `fill.drop_order` (wisp, chunk, ember, earth, dust, fireball, flame), the oldest of an entry first. The entries of
+Budget: `fill.max_fill_screens` (0.5) is the area of all sprite quads of a frame, in screens. Over it, the entries of
+`fill.shrink` are drawn smaller first, each down to its share of its side (wisp 0.5, then dust 0.7, then earth 0.7) and only as
+much as is needed; they grow back by `fill.grow_back_per_s` (1.5) of their side a second. Only then do entries go, in the
+order of `fill.drop_order` (wisp, earth, dust, chunk, ember, fireball, flame: chunks and embers cost next to nothing), the
+oldest of an entry first. The entries of
 `fill.never_drop` (the three muzzle flashes, the spark and the dot) are drawn even when they alone are over the budget, so
 the budget is a promise about everything else. Every entry is in one of the two lists; a muzzle flash is refused in the
 drop order. `entries` gives every entry that is drawn its size on the screen between `min_px` and `max_px`. `lights` caps
@@ -68,7 +71,7 @@ builds its `SpriteBook` at the start.
 |---|---|
 | The atlas part of the manifest is read with the same types the generator writes it with, and refused when a frame leaves the picture, two frames share a cell, a count (columns, frames, cell size, picture size, span, world size) is 0, columns exceed frames, a book or a loop has `frame_ms` 0, a loop has one frame, a pivot is over 100, the gutter is under 4, or a side of the picture is over 8192; a number too big for the sums is refused, not wrapped. The shipped atlas (2048 x 1024, cells of 128, gutter 4) is pinned with all fields of its twelve entries. | `the_shipped_atlas_is_read_and_pinned`, `a_broken_atlas_is_refused`, `numbers_that_would_overflow_are_refused`, `a_loop_needs_two_frames`, `the_kinds_are_pinned` (sf_data) |
 | The generator's output is unchanged by the move of the types: its pinned checksum of `fx_manifest.ron` and its `--check` still hold, and its tests read the manifest back with these types. | `the_manifest_says_what_the_atlas_holds`, the pin of `fx_manifest.ron` in `tests/fx.rs` (sf_fx_gen) |
-| `sprites.ron` is read and range-checked: counts 1 to 16, sizes 0.05 to 8, times 10 ms to 10 s, `delay_ms` 0 to 2000, spread 0 to 10 m, `length_m` 0 to 8 m, `nearer_m` 0 to 10 m, light radius 0.5 to 30 m and time 10 ms to 2 s, smoke opacity 0.05 to 1, `one_in` 1 to 16, flames 1 to 8, `per_s` 0 to 60, `flicker` 0 to 1, fill and light screens 0.05 to 4, at most 64 lights, `min_px` 1 to 64 under `max_px` 16 to 1024, a piece list never empty, no name twice in a drop list; an unknown field or a NaN is refused. | `a_broken_table_is_refused` (sf_data) |
+| `sprites.ron` is read and range-checked: counts 1 to 16, sizes 0.05 to 8, times 10 ms to 10 s, `delay_ms` 0 to 2000, spread 0 to 10 m, `length_m` 0 to 8 m, `nearer_m` 0 to 10 m, light radius 0.5 to 30 m and time 10 ms to 2 s, smoke opacity 0.05 to 1, `one_in` 1 to 16, flames 1 to 8, `per_s` 0 to 60, `flicker` 0 to 1, fill and light screens 0.05 to 4, a share of `shrink` 0.25 to 1 and `grow_back_per_s` 0.1 to 20, at most 64 lights, `min_px` 1 to 64 under `max_px` 16 to 1024, a piece list never empty, no name twice in a drop list; an unknown field or a NaN is refused. | `a_broken_table_is_refused` (sf_data) |
 | The five numbers of a `motion` are in the ranges of the table above, and all five are written. | `a_motion_out_of_range_is_refused` (sf_data) |
 | The strength of every light, flashes and steady fires, is 0.05 to 8. | `a_light_strength_out_of_range_is_refused` (sf_data) |
 | A key written twice in a map (a damage type, a weapon, an entry) is refused. | `a_key_written_twice_is_refused` (sf_data) |
@@ -78,6 +81,7 @@ builds its `SpriteBook` at the start.
 | So are the chunks and the embers of every death. | `the_shipped_chunks_and_embers_of_a_death_fly_in_arcs` (sf_data) |
 | Every entry the table names is in the atlas; a row of limits is for a real entry; the projectile turns along its velocity; no muzzle flash is in the drop order. | `every_name_must_be_in_the_atlas` (sf_data) |
 | Everything that is drawn has a row of limits: pieces, pieces on armour, the projectile, emitters, the spark of the streaks and the flame of the flames. | `everything_that_is_drawn_has_size_limits` (sf_data) |
+| Only an entry of the drop order is in `shrink`. | `every_name_must_be_in_the_atlas` (sf_data) |
 | Every entry with limits is in the drop order or in `never_drop`, not in both. | `every_entry_is_dropped_in_turn_or_never` (sf_data) |
 | The atlas has a looping flame, and while there are streaks a spark that turns `Along`. | `a_mapped_but_empty_flame_atlas_is_refused`, `a_streak_needs_a_spark_that_turns_along_the_line` (sf_data) |
 | Every damage type of `unit_classes.ron` has a shot and a hit; every weapon of `weapon_defs.ron` resolves to both; a name that is no damage type or weapon is refused; the death classes are those of `effects.ron` and each has pieces. | `every_damage_type_and_weapon_of_the_shipped_data_is_mapped`, `an_unmapped_damage_type_or_unknown_name_is_refused` (sf_data) |

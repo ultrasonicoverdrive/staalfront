@@ -1093,21 +1093,21 @@ mod tests {
             ),
             later(
                 moving(
-                    piece("wisp", 2, 2.0, 2400, 0.8, BlackSmoke),
+                    piece("wisp", 2, 2.15, 2400, 0.8, BlackSmoke),
                     [1.0, 1.0, 0.0, 1.5, 0.6],
                 ),
                 150,
             ),
             later(
                 moving(
-                    piece("wisp", 2, 1.8, 2400, 0.8, BlackSmoke),
+                    piece("wisp", 2, 1.95, 2400, 0.8, BlackSmoke),
                     [1.0, 2.6, 0.0, 1.5, 0.6],
                 ),
                 150,
             ),
             later(
                 moving(
-                    piece("wisp", 1, 1.6, 2400, 0.8, BlackSmoke),
+                    piece("wisp", 1, 1.7, 2400, 0.8, BlackSmoke),
                     [1.0, 4.2, 0.0, 1.5, 0.6],
                 ),
                 150,

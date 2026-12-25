@@ -618,7 +618,7 @@ impl SpriteBook {
             });
             let at = at.lerp(eye.unwrap_or(at), near);
             let sprite = s.sprite(e, at, scale * (1.0 - near), v);
-            let px = sprite.fill_px(e, v.view_proj, size);
+            let px = sprite.fill_px(e, v.view_proj, size) * on_screen(e, &sprite, v);
             self.out.push(sprite);
             self.of.push((i as u32, s.entry, px));
         }
@@ -635,7 +635,7 @@ impl SpriteBook {
                     .frame((f.own % u64::from(e.frames)) as f32)
                     .fade_m(0.05)
                     .colour(e.colour([TRACER_LIGHT; 3], v.weight, v.light));
-                let px = sprite.fill_px(e, v.view_proj, size);
+                let px = sprite.fill_px(e, v.view_proj, size) * on_screen(e, &sprite, v);
                 self.out.push(sprite);
                 self.of.push((u32::MAX, entry, px));
             }
@@ -722,6 +722,28 @@ fn fit(e: &SpriteEntry, at: Vec3, scale: f32, [min, max]: [f32; 2], v: &SpriteVi
     // Twice its side past the edge there is nothing left of it.
     let past = |clip: f32, px: f32| clip.abs() > c.w * (1.0 + 4.0 * side * scale / px);
     (!past(c.x, v.viewport[0]) && !past(c.y, v.viewport[1])).then_some(scale)
+}
+
+/// The share of a sprite that lies on the screen: the rest costs nothing, so a blast beyond the edge takes no smoke away
+/// here. One along its way is taken as the square of its longer side round its pivot.
+fn on_screen(e: &SpriteEntry, s: &SpriteInstance, v: &SpriteView) -> f32 {
+    let c = v.view_proj * Vec3::from_slice(&s.pos_scale[..3]).extend(1.0);
+    if c.w <= 0.05 {
+        return 0.0;
+    }
+    let metre = s.pos_scale[3] * v.focal_px / c.w;
+    let middle_y = if e.turn == Turn::Along {
+        0.0
+    } else {
+        (e.pivot[1] - 0.5) * e.world_m[1]
+    };
+    let share = |clip: f32, middle_m: f32, px: f32| {
+        let side = e.world_m[0].max(e.world_m[1]) * metre;
+        let at = 0.5 * px * clip / c.w + middle_m * metre;
+        let (from, to) = (at - 0.5 * side, at + 0.5 * side);
+        ((to.min(0.5 * px) - from.max(-0.5 * px)) / side).clamp(0.0, 1.0)
+    };
+    share(c.x, 0.0, v.viewport[0]) * share(c.y, middle_y, v.viewport[1])
 }
 
 /// How many times its own length a sprite of `scale` is drawn along its way to be `length_m` long; never shorter than it is.

@@ -519,6 +519,35 @@ fn a_lone_death_drops_nothing_over_its_whole_life() {
     assert!(dropped == 0 && most <= 0.5, "{dropped} went, {most}");
 }
 
+/// What lies beyond the edge of the screen costs nothing: blasts there take no smoke away here.
+#[test]
+fn blasts_beyond_the_edge_do_not_count_in_the_fill() {
+    let table = SpriteTable::embedded();
+    let near = play(0.12, 200.0, 200.0);
+    // Six deaths just past the edge of the picture on the right, or all in the middle.
+    let went = |x: f32| {
+        let mut p = player_of(&table);
+        let one = FxEvent {
+            pos: [x, 200.0],
+            ..death(6.0, false)
+        };
+        p.push_events(&[one; 6]);
+        for k in 0..24 {
+            let dt = if k == 0 { 0.0 } else { 0.025 };
+            p.frame(
+                &snapshot_at(1),
+                &FlatGround::default(),
+                &FxFrame { dt, ..near },
+            );
+        }
+        p.counters()
+    };
+    let (beyond, middle) = (went(224.0), went(200.0));
+    assert!(beyond.sprites > 0, "still handed over");
+    assert_eq!(beyond.sprites_dropped, 0);
+    assert!(middle.sprites_dropped > 0);
+}
+
 /// Smoke that was drawn smaller for the budget grows back, and not in one frame.
 #[test]
 fn shrunk_smoke_grows_back_step_by_step() {
