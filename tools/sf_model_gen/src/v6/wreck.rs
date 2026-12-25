@@ -697,6 +697,14 @@ fn ground(k: &VehicleConfig, lod: Lod) -> Mesh {
             .map(|p| [1250 + p[0], 150, p[1] - 3130])
             .collect();
         disc.face(&pts, METAL, [0, 1, 0]);
+        // The plate furthest out on the other side.
+        let plate = [
+            [-980, 50, 2270],
+            [-900, 50, 2620],
+            [-430, 50, 2600],
+            [-330, 50, 2230],
+        ];
+        disc.face(&plate, PAINT, [0, 1, 0]);
         m.add(disc);
     }
     m

@@ -12,8 +12,8 @@ use sf_render::glb::{self, AxisConvention};
 
 /// `(stem, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
 const PINS: [(&str, usize, u64); 2] = [
-    ("meridian_wreck_heavy_tank", 818204, 0x8d60_29d8_e566_362a),
-    ("veyran_wreck_heavy_tank", 806740, 0x8d65_5544_e050_e4d4),
+    ("meridian_wreck_heavy_tank", 819648, 0x03d7_31d4_0f2e_896f),
+    ("veyran_wreck_heavy_tank", 808220, 0x9257_7b0e_a5f2_baa4),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {

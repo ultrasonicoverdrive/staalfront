@@ -151,22 +151,24 @@ fn from_above(m: &Model, lod: usize) -> std::collections::BTreeSet<(i32, i32)> {
 fn from_above_the_outline_is_still_that_tank() {
     for (i, style) in STYLES.into_iter().enumerate() {
         let (living, dead) = (heavy_tank::model(style), wreck::model(style));
-        for lod in 0..3 {
+        for (lod, want) in OUTLINE[i].into_iter().enumerate() {
             let (a, b) = (from_above(&living, lod), from_above(&dead, lod));
             // Per cent of the living tank's cells the wreck still covers, and of the wreck's cells that lie outside it (the
             // thrown track, the wheel and the plates on the ground).
             let kept = a.intersection(&b).count() * 100 / a.len();
             let beside = b.difference(&a).count() * 100 / b.len();
             println!("{} LOD{lod}: {kept} % kept, {beside} % beside", dead.stem);
-            assert_eq!((kept, beside), OUTLINE[i][lod], "{} LOD{lod}", dead.stem);
+            assert_eq!((kept, beside), want, "{} LOD{lod}", dead.stem);
             assert!(kept >= 85, "{} LOD{lod}: {kept}", dead.stem);
         }
     }
 }
 
 /// `(kept, beside)` per wreck and level.
-const OUTLINE: [[(usize, usize); 3]; 2] =
-    [[(99, 14), (99, 13), (99, 10)], [(98, 13), (98, 13), (98, 9)]];
+const OUTLINE: [[(usize, usize); 3]; 2] = [
+    [(99, 14), (99, 13), (99, 11)],
+    [(98, 13), (98, 13), (98, 11)],
+];
 
 #[test]
 fn the_triangles_are_these_and_inside_the_vehicle_budget() {
@@ -178,7 +180,7 @@ fn the_triangles_are_these_and_inside_the_vehicle_budget() {
     assert_eq!(counts, TRIANGLES);
 }
 
-const TRIANGLES: [[usize; 3]; 2] = [[3930, 1191, 164], [3853, 1117, 186]];
+const TRIANGLES: [[usize; 3]; 2] = [[3930, 1191, 166], [3853, 1117, 188]];
 
 /// The highest face over a point of the ground: its index and height.
 fn top(tris: &[Tri], x: i32, z: i32) -> Option<(usize, i32)> {

@@ -41,8 +41,8 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 
 | | LOD0 | LOD1 | LOD2 |
 |---|---|---|---|
-| Meridian | 3930 | 1191 | 164 |
-| Veyran | 3853 | 1117 | 186 |
+| Meridian | 3930 | 1191 | 166 |
+| Veyran | 3853 | 1117 | 188 |
 
 ## What is pinned
 
