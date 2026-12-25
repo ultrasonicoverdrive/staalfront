@@ -282,6 +282,30 @@ Calm marks that say who is selected and who is hurt (`selection_look.ron`, `sele
 * **`--no-hud`**: the runner makes no `HudStats`, `Hud::frame` builds nothing but the menu (no blocks, no notices, no result banner, no pictures read); the play rectangle is the whole window, for camera moves too. The world's own
   rings and bars stay. `no_hud_draws_nothing_but_the_menu`; the picture `no_hud_1920x1080.jpg` is the match pixel for pixel (checked in the GPU test).
 
+## Objectives (WP12.8-8)
+
+A mission with `objectives` (`mission.md`) shows them on a plate in the **upper right corner** (`objectives.rs`, drawn from
+`Hud::frame_from` after the notices and the mission text, which it must keep clear of).
+
+* **What it shows.** One row per objective whose variable is not 0: a mark, then the text, over at most 3 lines. The mark has a shape of its own for
+  each state, so that the colour is not needed: open, done (power ink), failed (the cancel sign, rust ink). An objective that is new, done or failed
+  is lit for a while (a bar before it and a stronger row, `emphasis_*` in `mission_look.ron`). With no row shown there is no plate and it takes no click.
+* **The state is read from the snapshot every frame** (`SimSnapshot::trigger_variables`, `MissionView::objectives`) and
+  nothing but whether the list is folded is kept, so a load, a restart or a jump in a replay shows the right rows by itself.
+  In a match the local player has lost, an open objective shows as failed (display only).
+* **Folding.** The key **M** (`ToggleObjectives`, `input.ron`, listed under "Window and tools" of the key menu) or a click on the head folds the
+  list to its head and opens it again. The list is **open at the start, and after a load or a restart** even if it was folded
+  (`reset_sidebar`). The key does nothing while no panel is on the screen. The list folds in `fold_ms`; its head then
+  narrows, and it widens again before the list comes back.
+* **Room.** The plate keeps in the frame, away from the plate in the middle at the top, the mission text and the notices at every window size and UI scale
+  (`the_panel_stands_clear_of_everything_at_every_size`); the notices move left of it as long as their text allows; a list that is short of room keeps what is open
+  (`a_list_that_is_short_of_room_keeps_what_is_open`). No text is under 12 px.
+* **Numbers** (widths, heights, text sizes, times, the title) are `mission_look.ron` (`objectives`, `sf_data::mission_look`, pinned there); the
+  inks and the plate are `hud_material.ron`. The marks are four signs of `sf_ui::signs` (open, done, unfold, fold; failed is the cancel cross).
+* **Tests.** `objectives::tests` (states, no panel without a row, room at every size, the lit news, the fold in time, the click, little room),
+  `runner::trigger_tests` (`the_objectives_and_the_roster_come_back_with_a_save_and_a_replay`), and on the GPU
+  `hud_pictures::the_objectives_of_the_first_mission` (`docs/screenshots/wp12.8-8/`).
+
 ## Not done (later packages of the plan)
 
 Keys on the tiles; an alert's place on the map (a short pulse of three rings: an alert has no place yet); upright pictures for the group

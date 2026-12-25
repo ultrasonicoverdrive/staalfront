@@ -123,14 +123,23 @@ Where version 1 differs from the document:
   loses the centre after having lost a barracks loses without MSG_08. That is the usual defeat, so most losses end without a
   word; the package with the list of objectives is the place to mend it.
 * The camp radio is a hut without a rule, and the two barns of the farm are whole.
-* No limit on what can be built. The document allows a power plant, a barracks, a refinery, riflemen and a harvester
-  and locks the rest, the vehicle factory and the advanced defences among them; version 1 offers all that the faction
-  has (package 8).
+* What can be built (WP12.8-8): the roster of the mission file is the power plant, the barracks, the refinery, the rifleman and the harvester, as
+  the document has it; the rest of the faction (the vehicle factory and the advanced defences among them) is not offered
+  (`docs/rules/sidebar.md`, "What a mission offers"). The harvester has no tile and comes with the refinery.
 * MSG_04 says "no entrenchments"; there are no sandbags; the tank traps are a road block on the east road.
+
+**Objectives on the screen (WP12.8-8).** The mission file lists objective A (the base) and B (the junction), with the variables
+`objective_a` and `objective_b` (0 hidden, 1 open, 2 done, 3 failed; `mission.md`). `opening` sets A open; `base_ready` sets A done and B open; the
+win trigger sets B done. A new trigger `camp_reminder` (TR_14) says every two minutes, once the base stands and both groups have fallen but the camp has not,
+that the camp is what is left (it keeps away from a won mission by `junction_clear`); the TR_13 text now names both groups. The texts of the list are the two
+objective rows of `content/missions/F1-M01.md` word for word (`the_messages_are_the_documents_word_for_word`). A lost match shows the open ones as failed.
+Tests: `the_objectives_follow_the_mission`, `a_player_who_beat_both_groups_hears_that_the_camp_is_left` (`mission_f1_m01.rs`).
 
 **The pinned games.** Two games play the shipped mission on frozen definitions (`assets/scenarios/f1_m01_win_defs`):
 `f1_m01_win`, by the commands of the ordinary player below, and `f1_m01_idle`, without a command. When the mission or
-its props change, copy them to that directory and pin both games again; `print_the_commands_of_the_pinned_game` (an
+its props change, copy them to that directory and pin both games again. WP12.8-8 did that: the end ticks (12594, 11774) and the losses are the same, and
+per tick the units (id, kind, owner, position, hit points) are the same as before; only the checksums moved, by the two new variables and the new
+trigger (measured, see the PR); `print_the_commands_of_the_pinned_game` (an
 ignored test) prints the commands. The other tests play the shipped data by state and pin no tick but the times of the
 triggers.
 

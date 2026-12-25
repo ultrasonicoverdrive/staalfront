@@ -134,6 +134,29 @@ with two shapes, so the roles form is `NoStandingRoles`.
 (`a_zone_outside_the_map_is_refused_by_check`), and the goal-based start rule above. The three shipped match
 files pass it (`the_shipped_match_files_pass_the_mission_check`).
 
+## Objectives and the roster (WP12.8-8)
+
+Two optional lists of the mission file, both for the game alone: the simulation reads neither, so no checksum of a game
+depends on them but through the variables the triggers write.
+
+* **`objectives`**: `(id, text, variable)`, in the order of the panel (`hud.md`, "Objectives"). The **variable** holds the
+  state, written by the triggers like any other: **0 hidden, 1 open, 2 done, 3 failed** (`OBJECTIVE_STATES`). At most 8
+  objectives (`MAX_OBJECTIVES`), a text of 1 to 120 characters that is not blank (`MAX_OBJECTIVE_TEXT`), a unique id, and a
+  variable that exists. Nothing may write a value outside 0 to 3 into such a variable (its `start`, a `SetVariable` of a
+  trigger or of a team order), and `AddVariable` on it is refused: `SetVariable` is how a state is set. Test:
+  `a_wrong_objective_or_roster_is_refused_with_the_reason` (`sf_data/tests/mission_files.rs`), each refusal naming the
+  place.
+* **`roster`**: the roles the build deck, the build key, the command buttons and the announcer of the player at the keyboard
+  offer; empty means everything his faction has. Each role must be in `unit_defs.ron`, appear once, and be something that
+  can be built (a price, not an object); `matchplay::check` also refuses a role that the faction of the local player
+  does not have (`a_roster_of_the_other_side_is_refused`). A role outside the roster is not shown and not startable; a tab
+  with nothing of the roster says "Not in this mission" (`sidebar.ron` `not_offered`, `sidebar.md`). A unit that was
+  queued before goes on. The roster is **not in a save**: a load and a replay read it from the mission file again
+  (`the_objectives_and_the_roster_come_back_with_a_save_and_a_replay`, `runner/trigger_tests.rs`). The harvester comes
+  with the refinery, and has no tile of its own in F1-M01 (it is in the roster so that it is allowed).
+* **What the state shows after a lost match** is display only: an objective that is open (1) in a match that the local player
+  has lost shows as failed, however the match was lost; only the panel changes, no variable is written, and a done one stays done (`a_variable_is_the_state_of_an_objective`, `objectives/tests.rs`).
+
 ## Not done
 
 (WP10.1a's list; the consumers are the *Where the line falls* paragraph above.) Start objects have no extras (hit points, facing: they

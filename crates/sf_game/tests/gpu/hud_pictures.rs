@@ -1404,7 +1404,7 @@ fn the_objectives_of_the_first_mission() {
     let line = |start: &str| said.iter().find(|m| m.starts_with(start)).unwrap().clone();
     let bindings = sf_engine::Bindings::builtin();
     // Tick, name, how A and B stand, the messages.
-    let shots: [(u64, &str, [State; 2], Vec<String>); 4] = [
+    let shots: [(u64, &str, [State; 2], Vec<String>); 5] = [
         (
             60,
             "start",
@@ -1428,14 +1428,21 @@ fn the_objectives_of_the_first_mission() {
             [State::Done, State::Done],
             vec![line("MIRA: Junction clear")],
         ),
+        // The game of the player who builds nothing, a little after the loss: what was open has failed.
+        (11_800, "failed", [State::Failed, State::Hidden], Vec::new()),
     ];
-    let only: &[usize] = if saving() { &[0, 1, 2, 3] } else { &[1] };
+    let only: &[usize] = if saving() { &[0, 1, 2, 3, 4] } else { &[1] };
     for &i in only {
         let (tick, name, states, lines) = &shots[i];
         let light = LightState::embedded(def.light.as_deref()).unwrap();
+        let game = if *name == "failed" {
+            "f1_m01_idle"
+        } else {
+            "f1_m01_win"
+        };
         let mut scene = Scene::of(
             Faction::Meridian,
-            "f1_m01_win",
+            game,
             "f1_m01",
             *tick,
             light,
@@ -1467,6 +1474,7 @@ fn the_objectives_of_the_first_mission() {
             "start" => before.rows[0].1 = State::Hidden,
             "b_new" => (before.rows[0].1, before.rows[1].1) = (State::Open, State::Hidden),
             "all_done" => before.rows[1].1 = State::Open,
+            "failed" => before.rows[0].1 = State::Open,
             _ => {}
         }
         let mut win = Window::new(&mut scene, (1920, 1080), 1.0);
