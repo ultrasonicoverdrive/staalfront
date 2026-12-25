@@ -138,6 +138,9 @@ pub struct Motion {
 pub struct FallPose {
     /// Radians the top has tipped toward the facing (0 = upright, a quarter turn = lying along the facing).
     pub tilt: f32,
+    /// Radians it has tipped to its side, toward the way a quarter turn on from the facing (WP11.14l-3: a building may
+    /// lean any way).
+    pub roll: f32,
     /// Metres the model has sunk below the ground.
     pub sink: f32,
 }
@@ -145,7 +148,7 @@ pub struct FallPose {
 impl FallPose {
     /// Whether this is a model that stands.
     pub fn is_upright(&self) -> bool {
-        self.tilt == 0.0 && self.sink == 0.0
+        self.tilt == 0.0 && self.roll == 0.0 && self.sink == 0.0
     }
 }
 
@@ -226,6 +229,16 @@ impl Motion {
         self
     }
 
+    /// The same motion this far off its place, metres, at the end of the previous and of the current tick (WP11.14l-3: a
+    /// building that shakes). Presentation only.
+    pub fn with_shift(mut self, prev: [f32; 2], now: [f32; 2]) -> Self {
+        for k in 0..2 {
+            self.prev[k] += prev[k];
+            self.pos[k] += now[k];
+        }
+        self
+    }
+
     /// The same motion with a size of its own, times that of its kind (WP11.14g): the drawn model, the box that is
     /// picked and the choice of the level of detail go along. A number that is no size counts as 1.
     pub fn with_size(mut self, size: f32) -> Self {
@@ -244,6 +257,7 @@ impl Motion {
         let (p, c) = self.fall;
         FallPose {
             tilt: p.tilt * (1.0 - a) + c.tilt * a,
+            roll: p.roll * (1.0 - a) + c.roll * a,
             sink: p.sink * (1.0 - a) + c.sink * a,
         }
     }
@@ -420,9 +434,9 @@ pub fn posed_matrix(
         return model_matrix(x, y, z, steps, size);
     }
     let placed = Mat4::from_cols_array_2d(&model_matrix(x, y - pose.sink, z, steps, [1.0; 3]));
-    // About the model's own across axis: +y turns toward +x, the facing.
-    (placed * Mat4::from_rotation_z(-pose.tilt) * Mat4::from_scale(Vec3::from(size)))
-        .to_cols_array_2d()
+    // About the model's own across axis: +y turns toward +x, the facing; the roll turns it toward +z.
+    let tipped = Mat4::from_rotation_z(-pose.tilt) * Mat4::from_rotation_x(pose.roll);
+    (placed * tipped * Mat4::from_scale(Vec3::from(size))).to_cols_array_2d()
 }
 
 /// `size` times the presentation scale `factor`.
@@ -2336,6 +2350,7 @@ mod tests {
         // Facing 64 = +z. A quarter turn: the 6 m tall model's up axis points along +z, 6 m long.
         let quarter = FallPose {
             tilt: std::f32::consts::FRAC_PI_2,
+            roll: 0.0,
             sink: 0.0,
         };
         let m = posed_matrix(1.0, 2.0, 3.0, 64.0, size, quarter);
@@ -2344,6 +2359,13 @@ mod tests {
             "{m:?}"
         );
         assert_eq!(m[3], [1.0, 2.0, 3.0, 1.0], "the foot stays where it was");
+        // A roll tips it to its side, a quarter turn on from the facing: facing +x, toward +z.
+        let side = FallPose {
+            roll: std::f32::consts::FRAC_PI_2,
+            ..FallPose::default()
+        };
+        let m = posed_matrix(1.0, 2.0, 3.0, 0.0, size, side);
+        assert!((col(m, 1) - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-4);
         let sunk = posed_matrix(
             1.0,
             2.0,
@@ -2352,6 +2374,7 @@ mod tests {
             size,
             FallPose {
                 tilt: 0.0,
+                roll: 0.0,
                 sink: 1.5,
             },
         );
@@ -2363,6 +2386,7 @@ mod tests {
                     FallPose::default(),
                     FallPose {
                         tilt: 1.0,
+                        roll: 0.0,
                         sink: 2.0,
                     },
                 );
@@ -2370,6 +2394,7 @@ mod tests {
             moving.fall_at(0.5),
             FallPose {
                 tilt: 0.5,
+                roll: 0.0,
                 sink: 1.0
             }
         );

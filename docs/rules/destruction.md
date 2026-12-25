@@ -178,8 +178,8 @@ that turn in one tick.
 3. **Damaged and destroyed models of structures** (`_damaged`, `_foundation` in the art pack), slowing rubble,
    wrecks that can be repaired or salvaged, vessel wrecks (a vessel takes the heavy vehicle wreck for now).
 4. **Accumulated credit** (above).
-5. **Visual effects** (explosions, smoke): done in WP5.6a ([`effects.md`](effects.md)). A fade of the wreck itself is not
-   built; the wreck gives off smoke while it lies.
+5. **Visual effects** (explosions, smoke): done in WP5.6a ([`effects.md`](effects.md)). Rubble sinks away at its
+   end (below, "How a structure comes down"); the wreck of a vehicle still goes from one frame to the next.
 
 ## The game (`sf_game`)
 
@@ -215,3 +215,35 @@ a model that is no relative `.glb`, no ways, a way twice, an unknown way name, a
 name: a unit id the definitions do not know. A model that cannot be loaded is a warning by name and the wreck of that unit takes its size class (the other models stay). Without models (`--models none`, or the
 shapes-only roster the game falls back to after such a refusal) the table is not read: every wreck takes its size
 class, no wreck has a way, and a bad entry is no error. Presentation only: `sf_sim` and the checksum are untouched.
+
+### How a structure comes down (WP11.14l-3)
+
+`sf_game::collapse`, numbers in the block `collapse` of `wrecks.ron`. Presentation only. Everything follows from the record of
+the rubble (`lifetime - ticks_left` is its age, which is the tick minus `born`), the frame's alpha and a hash of place and
+`born`; there is no memory, so a pause, the game speed, a loaded game and a replay show the same.
+
+| Age, ticks | What is drawn |
+|---|---|
+| 0 to `shell_ticks` (30) | **the shell**: the structure's `_heavily_damaged` model (its ordinary one if it has none) in its owner's look, sinking by the square of the time to `shell_sink_m`, tipping 3 to 7 degrees any way (`FallPose::roll` is new beside `tilt`), shaking at first, and going dark to `shell_dim` of its light |
+| 0 to about 60 | the dust ([`effects.md`](effects.md), "The dust of a collapse") |
+| from `rubble_from_ticks` (8) | **the rubble**, rising from `rubble_sink_m` deep in `rubble_rise_ticks` (14); its fire starts when it lies in its place |
+| the last `end_ticks` (40) of `ticks_left` | the rubble sinks as deep again |
+
+Rubble that is older when it is first seen (a loaded game, out of the fog) lies there at once; one that comes into sight in
+the middle of its fall is seen from that moment on. The shell and the dust ask the fog what the rubble asks (`wreck_shown`). The shell is inert (no pick, no icon) and has a slot after those of the wrecks; ghosts are
+numbered after the shells. Numbers out of their bounds are refused by name. With `--sprites off` the shell and the rubble
+move the same, with the old puffs in place of the cloud.
+
+| Test (`collapse/tests.rs`, `fx/collapse_tests.rs`) | Catches |
+|---|---|
+| `the_shell_is_there_until_it_is_down_and_falls_faster_and_faster` | the bound of the shell dropped or one off, a linear sink |
+| `it_leans_a_few_degrees_any_way_by_where_and_when_it_died` | no lean, a hash without place or tick |
+| `the_rubble_is_hidden_before_its_moment_and_then_comes_up` | rubble there from the start |
+| `old_rubble_simply_lies_there` | a late collapse |
+| `at_the_end_of_its_time_the_rubble_sinks_away` | an end worked out from the age in place of `ticks_left` |
+| `the_shell_carries_the_owners_look_and_has_a_slot_of_its_own` | the wreck colour, the other faction's model, a shared slot, a living structure drawn otherwise |
+| `nothing_comes_down_under_the_fog` | the fog not asked for the shell or the dust |
+| `bad_numbers_are_refused_by_name` | a number not checked |
+
+**Gaps.** The record does not say how far the structure was built or how damaged it was, so one that dies as a building site
+also falls as its heavily damaged model. The wreck of a vehicle does not sink at its end. The model sinks in one piece: no wall falls over.

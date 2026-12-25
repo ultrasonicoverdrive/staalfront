@@ -344,6 +344,23 @@ impl SpriteInstance {
         self
     }
 
+    /// A puff of a cloud: flat on the screen, `turn` radians round, `wide` times as wide as its picture, and drawn from the
+    /// middle `part` of the picture's height only, which costs that much less.
+    pub fn puff(
+        mut self,
+        view_proj: Mat4,
+        turn: f32,
+        mirrored: bool,
+        wide: f32,
+        part: f32,
+    ) -> Self {
+        let (right, up, _) = crate::smoke::camera_axes(view_proj);
+        let x = (right * turn.cos() + up * turn.sin()) * wide;
+        self.axis_mode = [x.x, x.y, x.z, 0.0];
+        self.anim[2] = if mirrored { -part } else { part };
+        self
+    }
+
     /// Standing up. Its top leans `lean_m` metres in the wind of the frame ([`crate::Renderer::set_wind`]).
     pub fn upright(entry: usize, at: Vec3, scale: f32, mirrored: bool, lean_m: f32) -> Self {
         let side = if mirrored { -1.0 } else { 1.0 };
@@ -391,7 +408,7 @@ impl SpriteInstance {
         let side = self.pos_scale[3] * view.focal_px / w;
         // `along` may be stretched.
         let long = if self.axis_mode[3] == 0.0 {
-            Vec3::from_slice(&self.axis_mode[..3]).length()
+            Vec3::from_slice(&self.axis_mode[..3]).length() * self.anim[2].abs()
         } else {
             1.0
         };

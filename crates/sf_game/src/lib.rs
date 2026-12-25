@@ -121,6 +121,7 @@ pub mod campaign_list;
 pub mod campaign_progress;
 pub mod cargo_view;
 pub mod cell_overlay;
+pub mod collapse;
 pub mod command_bar;
 pub mod command_view;
 pub mod commands;

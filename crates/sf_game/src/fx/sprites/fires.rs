@@ -233,6 +233,11 @@ impl Fires {
         })
     }
 
+    /// The part of the fill they may take.
+    pub(super) fn share(&self) -> f32 {
+        self.share
+    }
+
     /// The room of every list that is kept from frame to frame, together.
     #[cfg(test)]
     pub(super) fn room(&self) -> usize {
