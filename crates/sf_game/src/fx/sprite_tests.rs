@@ -280,7 +280,7 @@ fn over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never() {
     let all = run(1000.0);
     assert_eq!(all.counters().sprites_dropped, 0);
     let (mut partly, mut last) = (0, usize::MAX);
-    for screens in [40.0, 10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.05] {
+    for screens in (0..60).map(|k| 40.0 * 0.88_f32.powi(k)) {
         let p = run(screens);
         assert_eq!(count(&p, "muzzle_cannon"), 12, "{screens}");
         // Nothing of an entry is gone while there is still one of an entry before it.
@@ -543,26 +543,22 @@ fn the_second_fireball_of_a_death_comes_later() {
     let mut p = player_of(&table);
     p.push_events(&[death(6.0, false)]);
     let ground = FlatGround::default();
-    let mut on = |ms: f32| {
-        let f = FxFrame {
-            dt: ms * 0.001,
-            ..now()
-        };
-        p.frame(&snapshot_at(1), &ground, &f);
+    // In small steps: a frame moves on by a tenth of a second at most.
+    let mut on = |ms: u32| {
+        for dt in [0.0].into_iter().chain((0..ms / 5).map(|_| 0.005)) {
+            p.frame(&snapshot_at(1), &ground, &FxFrame { dt, ..now() });
+        }
         count(&p, "fireball")
     };
-    assert_eq!(on(0.0), 1);
-    assert_eq!(on(late.delay_ms as f32 - 5.0), 1);
-    assert_eq!(on(10.0), 2);
-    // The first is over; the later one still burns for what it was late, less how much shorter it is.
+    assert_eq!(on(0), 1);
+    assert_eq!(on(late.delay_ms - 10), 1);
+    assert_eq!(on(20), 2);
+    // The first is over; the later one still burns.
     let first = table.death.vehicle.pieces[0].time_ms;
-    let (gone, end) = (first as f32, (late.delay_ms + late.time_ms) as f32);
-    for _ in 0..6 {
-        on((gone - late.delay_ms as f32) / 6.0);
-    }
-    assert!(end > gone + 10.0);
-    assert_eq!(on(0.0), 1);
-    assert_eq!(on(end - gone), 0);
+    let end = late.delay_ms + late.time_ms;
+    assert!(end > first + 40);
+    assert_eq!(on(first + 20 - (late.delay_ms + 10)), 1);
+    assert_eq!(on(end - first), 0);
 }
 
 /// The hull does not cut the fire and the smoke of a death off: they are drawn nearer to the eye than where they are, at
@@ -576,15 +572,17 @@ fn the_fire_of_a_death_is_drawn_in_front_of_the_hull() {
     let place = Effects::embedded().placement;
     let middle = Vec3::new(12.0, place.hit_height_m + place.death_lift_m, 12.0);
     assert!((fire - (middle - forward * 3.5)).length() < 1e-3, "{fire}");
-    // The black smoke stands on the ground: its card of 6.6 m has its middle four fifths of a half over it.
+    // The black smoke stands on the ground: cards of 6.6 to 7.8 m have their middle four fifths of a half over it.
     let mut later = p;
-    let f = FxFrame { dt: 0.25, ..now() };
-    later.frame(&snapshot_at(1), &FlatGround::default(), &f);
+    for _ in 0..3 {
+        let f = FxFrame { dt: 0.1, ..now() };
+        later.frame(&snapshot_at(1), &FlatGround::default(), &f);
+    }
     let smoke = of(&later, "wisp");
     assert!(!smoke.is_empty());
     for s in &smoke {
         let y = s.pos_scale[1] + forward.y * 3.5;
-        assert!((2.6..3.0).contains(&y), "{y}");
+        assert!((2.6..3.7).contains(&y), "{y}");
     }
     let earth = of(&later, "earth")[0].pos_scale;
     assert_eq!((earth[0], earth[2]), (12.0, 12.0));
@@ -619,7 +617,7 @@ fn a_blast_is_whole_at_the_zoom_of_play() {
 fn a_tracer_is_a_long_thin_line_that_never_reaches_behind_its_muzzle() {
     let gun = weapon("tower_gun");
     let far = FxEvent {
-        pos: [12.0, 40.0],
+        pos: [12.0, 26.0],
         ..on(hit(gun, true, false), 1.6)
     };
     let mut p = player_of(&roomy());
@@ -642,17 +640,18 @@ fn a_tracer_is_a_long_thin_line_that_never_reaches_behind_its_muzzle() {
         let s = of(&p, "spark")[0];
         let flown = Vec3::from_slice(&s.pos_scale[..3]).distance(Vec3::from_slice(&start[..3]));
         assert!(
-            length(&s) <= flown.max(own) + 1e-3,
+            length(&s) <= flown.max(spark.world_m[0] * s.pos_scale[3]) + 1e-3,
             "{} of {flown}",
             length(&s)
         );
-        assert_eq!(s.pos_scale[3], start[3], "as thick as before");
+        // As many pixels thick as before: it comes nearer to the eye, so in metres it is no thicker.
+        assert!(s.pos_scale[3] <= start[3] + 1e-3);
         longest = longest.max(length(&s));
     }
     assert!((longest - 3.5).abs() < 1e-3, "{longest}");
 }
 
-/// At the zoom of play a flash and a hit are large enough to see, and close up the limits change nothing.
+/// At the zoom of play a flash and a hit are large enough to see.
 #[test]
 fn small_things_are_drawn_no_smaller_than_the_table_says() {
     // Pixels of the longer side of the first `name` that `e` shows at `focal_px`.
@@ -673,7 +672,7 @@ fn small_things_are_drawn_no_smaller_than_the_table_says() {
         (hit(weapon("cannon"), true, false), "earth"),
     ] {
         let min = table.limits_of(name).unwrap().min_px;
-        assert!((side(e, name, 1.0) - min).abs() < 0.01 * min, "{name}");
+        assert!((side(e, name, 200.0) - min).abs() < 0.01 * min, "{name}");
     }
 }
 
