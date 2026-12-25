@@ -1717,6 +1717,8 @@ Hard with `harvesters_per_refinery` 2 instead of 3 (every other number as hard; 
 
 ## Levels tuned (WP9.4d, 08-12-2026)
 
+*Hard's `max_wait` is 11500 since WP9.7c, with new pins of hard and unfair: see "Hard back in its band (WP9.7c)".*
+
 **Decision (Tijmen, 08-12-2026, band B).** Hard beats normal in **75 to 85 %** of the games and normal beats easy in 75 to 85 % (easy wins 15 to 25 %). No minutes target for games against easy. Hard's `think_interval` could move, as long as it stays at 10 or above (the earlier ablation had found a slower think stronger). Cheats are WP9.4b, not here. **Data only**: `assets/ai/easy.ron` and `assets/ai/hard.ron` (and their byte copies in the two scenario folders); `normal.ron`, `sf_sim`, `sf_ai` code, unit, weapon and tower numbers, `exit_side` and the seat order are untouched.
 
 **What changed (the start values of WP9.4a are in the table above; these replace them).**
@@ -1801,6 +1803,8 @@ Measured cause: the same scenarios with the profile copies of the previous commi
 * Scratch: the profiles, scripts and raw JSON are outside the repo.
 
 ## The unfair level (WP9.4b-2, 15-12-2026)
+
+*Measured again in WP9.7c, whose new `max_wait` of hard the unfair level shares: 90.9 % against hard on seed 999. See "Hard back in its band (WP9.7c)".*
 
 **Decision (orchestrator 12-12-2026, option A of the design check; target band recorded then).** The fourth level, `unfair`, plays **hard's numbers** and is given **more credits, never more information**: a per-player income bonus in permille of the worth of the ore it unloads at a refinery (`World::with_income_bonus`, WP9.4b-1; rules and the closed form in `economy.md` "The income bonus"). The fence of "What the AI sees" is untouched: `sf_ai` has no change, `crates/sf_ai/tests/fence.rs` holds, the AI is not told it has a bonus (`obs.credits` is only higher). Target: **unfair beats hard in 85 to 95 % of the games**, measured in pairs with swapped seats (`tournament m1_duel`, as in "Levels tuned (WP9.4d)").
 
@@ -2030,6 +2034,52 @@ which was not looked into). This package hardly moves it, and the levels were no
   not (`save.md`, a save made with other assets).
 * On `m7` site 1 the group arrives with 0 too, so that part of `ai_patience.rs` shows the arrival, not the effect of the rule; `m6` shows the effect.
 * The test builds the situation with riflemen only and an enemy that does nothing; it is not a full game. Nobody has played it.
+
+## Hard back in its band (WP9.7c, 25-12-2026)
+
+**Decision (Tijmen, 25-12-2026).** Hard beats normal in 75 to 85 % of the games again, without another cheat. It had dropped to 67.2 % of all games (67.8 % of the decided).
+
+**Cause: the collision bodies of WP11.12p (#244), which came to `main` with #276.** The same 704 games (`m1_duel`, seed 999, 352 per seating) on old versions of the tool, share of the decided games:
+
+| Version | hard : normal | hard wins | undecided |
+|---|---|---|---|
+| WP9.4d (#192), and `main` just before #276 (the same games) | 593 : 111 | 84.2 % | 0 |
+| the parent of WP11.12p | 593 : 111 | 84.2 % | 0 |
+| the last commit of WP11.12p; #276 and `main` just before WP9.7a (the same games) | 473 : 224 | 67.9 % | 7 |
+| the last commit of WP11.12p, `body` values taken out | 593 : 111 | 84.2 % (the games of WP9.4d) | 0 |
+| `main` with WP9.7a | 473 : 225 | 67.8 % | 6 |
+| the same, only the harvester's `body` 2.2 taken out | 582 : 117 | 83.3 % | 5 |
+| the same, only the other vehicles' `body` taken out | 490 : 208 | 70.2 % | 6 |
+
+So the wider harvester is nearly all of it. Mean over 96 games (seed 777, tick 10,750): hard had delivered 4,751 ore instead of 4,861, normal 3,879 instead of 3,868. Hard's lead in ore was 872 instead of 993,
+and it attacked by the clock at that tick with an army no larger than normal's (6.4 against 6.5 units). That the smaller lead at that moment is what loses the games is the likely reading, not proved.
+The bodies are wanted (vehicles no longer stand in each other), so they stay.
+
+**Repair: `max_wait` 10750 to 11500 in `hard.ron`,** and in `unfair.ron`, which has hard's numbers. Screening, share of the decided games of 192 per seed:
+
+| Hard candidate | seed 458,758 | seed 777 | seed 888 |
+|---|---|---|---|
+| as it was | 70.2 | 73.7 | 73.0 |
+| 2 harvesters per refinery | 63.4 | 65.2 | 65.4 |
+| 2 harvesters per refinery, `max_wait` 12000 | 64.6 | 66.1 | 63.8 |
+| `max_wait` 11250 | 80.1 | 81.7 | 79.9 |
+| **`max_wait` 11500** | 80.1 | 82.2 | 80.4 |
+| `max_wait` 11750 | 80.1 | 81.7 | 80.7 |
+
+**Proof (seeds 4001 and 4002, fixed before any repair was tried; 800 games, 400 from each start site).** Hard wins **647 of 800 = 80.9 %** (Wilson 78.0 to 83.5), normal 139, 14 undecided; 82.3 % of the decided games.
+From the south-west 346 of 400, from the north-east 301 of 400. This was the first repair put to the proof.
+
+**The other levels and maps.**
+
+* Unfair against hard (seed 999, 704 games): 640 : 60, 4 undecided = 90.9 % of all games, inside its 85 to 95; 653 : 50 and 1 undecided with the old number.
+* Normal against normal cannot change (`normal.ron` is untouched). Measured on seeds 4001 and 4002, 400 games each, site 0 : site 1: `m6` 189 : 198 = 48.8 %, 13 undecided; `m2` with its props, as it is played, 182 : 186 = 49.5 %, 32 undecided.
+  `m2_duel` as shipped has no props, and there `m2` is outside 45 to 55 %: 233 : 144 = 61.8 %, 23 undecided. Only reported here.
+
+**Pins.** `ai_vs_passive_hard`: checksum `0x82b8_3c5f_f23a_30b5` to `0xd939_5f36_977c_cab5`, win at 15,594 of 16,000 ticks (was 15,554) with the second refinery of its list ordered now too, AI digest `0xff44_493e_ce1e_52e2` to `0x8fc3_3074_a04c_2912`.
+Profile digests: hard `0x6bcf_4aa5_069a_0ac2` to `0x7e84_da61_2ea1_92a3`, unfair `0x97a9_a85e_e679_9aae` to `0xd93c_022a_7fa7_d1c7`. The tests put `max_wait` 10750 back and get the old values. A save or replay with a
+computer player on hard or unfair made before this change does not load any more (its profile digest differs).
+
+**Not done.** Easy against normal was not measured again; the same bodies are in its games. The gap between hard's tick 15,594 and the 16,000 of its scenario is now 406 ticks.
 
 ## Not done
 
