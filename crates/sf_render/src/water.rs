@@ -287,8 +287,8 @@ pub(crate) const ASIDE_PER_M: f32 = 4.4;
 /// How far past its edge water at the height of its land hides the bed for certain, metres: it lies on it, so no view looks in under it.
 const LEVEL_ASIDE_M: f32 = 1.0;
 /// The most the line of the shore rises over a metre: it wanders on top of the distance, so what lies a metre further aside can be more than a
-/// metre further out.
-const LINE_RISE: f32 = 1.5;
+/// metre further out (2.06 on `m7`, 1.41 on `m1` and `m2`).
+const LINE_RISE: f32 = 2.1;
 /// The largest pixel, metres, whose size softens the edge of the water (`water.wgsl` has the same number): so its open part is opaque from every height.
 pub(crate) const SOFT_PX_M: f32 = 1.0;
 /// Metres to spare, for the steps of the texture of the line.

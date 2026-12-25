@@ -430,7 +430,7 @@ fn the_bed_is_left_out_only_where_no_view_reaches_it() {
         assert!((cut.from_m - from).abs() < 1e-5, "{cut:?}");
         assert!((cut.aside_m - more).abs() < 1e-5, "{cut:?}");
     };
-    near(look.leaves_bed_out(), 0.125 + 0.2 + 0.15, 0.6 * 1.5);
+    near(look.leaves_bed_out(), 0.125 + 0.2 + 0.15, 0.6 * 2.1);
     // Water at the height of its land lies on its bed: nothing is seen past its edge.
     near(look.level().leaves_bed_out(), 0.125 + 0.2 + 1.0, 0.0);
 }

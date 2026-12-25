@@ -130,7 +130,7 @@ What is left of the bed between the two:
 
 Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out` out. That is where the torn edge hides all of it and
 0.15 m to spare (0.475 m from the line with the shipped numbers), and for low water so much further as the eye looks in under the edge from the side, worked out for every pixel from its own view (`bed_cut`): the depth of the bed (`bed.deep_m`), times how far the look goes aside for every
-metre down, times 1.5 because the line of the shore can rise more than a metre a metre (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 0.9 m, in the upper corners of a window of 32:9 3.9 m. A picture without an eye
+metre down, times 2.1 because the line of the shore can rise more than a metre a metre, 2.06 on `m7` (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 1.3 m, in the upper corners of a window of 32:9 5.4 m. A picture without an eye
 takes 4.4 aside for a metre down, the flattest look there is in the game (`the_bed_is_left_out_only_where_no_view_reaches_it` holds it to the camera at 32:9). Only for pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`; with the camera of the game and 4 samples on `m2` and the lake of `m1`
 `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game` and, at 32:9, `the_bed_that_is_left_out_is_hidden_in_the_widest_window`; both also see that nowhere on the map the colour behind the ground shows). The chunks with nothing but water are drawn with that code for it.
 

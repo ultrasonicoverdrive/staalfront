@@ -102,7 +102,8 @@ fn the_numbers_both_sides_know_are_the_same() {
         let head = format!("const {name}: f32 = ");
         let text = part(&water, &head, ";").strip_prefix(&head).unwrap();
         assert_eq!(text.parse::<f32>().unwrap(), value, "{name}");
-        if name.ends_with("_M") {
+        // How soft the edge of the water is concerns the water alone.
+        if name.ends_with("_M") && name != "SOFT_PX_M" {
             assert_eq!(part(&water, &head, ";"), part(&terrain, &head, ";"));
         }
     }
