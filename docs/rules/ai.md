@@ -1997,6 +1997,9 @@ in sight) and [`m6_ai_tick13200_attack.png`](../screenshots/wp9.7a/m6_ai_tick132
 | m6 | 3002, 458758, 777, 999 | 800 | 92 : 670 | 12.1 % (10.5 to 12.8 per seed) | 7, 31 (before 26, 21) |
 | m7 | 3002, 3003, 458758, 777, 999 | 1,000 | 484 : 510 | 48.7 % (46.7 to 50.0 per seed) | 1, 5 (before 2, 11) |
 
+*(WP15.1e: the layout of `m6` was searched again with this rule and is even, 48.8 % over 800 fresh games; [`maps.md`](maps.md). The `m6` numbers of this
+section are of the layout before that.)*
+
 So `m6` is now strongly unfair between its start sites (the north-east site wins about seven decided games in eight) and `m7` is not.
 Why the north-east site profits on `m6` once the armies arrive was not looked into.
 
@@ -2017,8 +2020,7 @@ which was not looked into). This package hardly moves it, and the levels were no
 * The distance is the straight Chebyshev one. A route much longer than that (round a lake or a ridge) can still run the patience out; only `m6` and `m7`
   were checked, and with foot only.
 * The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
-* `m6` and `m7` had their layouts searched with the fixed patience. `m6` is no longer fair between its start sites (12.1 % for site 0), until its layout
-  is searched again; `m7` still is.
+* `m7` had its layout searched with the fixed patience and is still even; `m6` was not (12.1 % for site 0) and has a new layout since WP15.1e.
 * `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002, and already 71.8 % before this package. The
   cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
 * Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.

@@ -25,7 +25,7 @@ const THICK: i64 = 4;
 /// The radius of the round field each ore patch has as many cells as.
 const ORE_R: u32 = 4;
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 15;
+pub const SEED: u32 = 1;
 
 fn disc(x: i64, y: i64, r: u32) -> Disc {
     Disc::new(x as u32, y as u32, r)
