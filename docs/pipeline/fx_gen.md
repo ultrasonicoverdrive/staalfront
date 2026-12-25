@@ -1,7 +1,7 @@
 # Effect texture generator (WP11.12f)
 
 `tools/sf_fx_gen` writes the textures the later effect packages need, procedurally and byte for byte the
-same on every platform: no floats, no `powf`, no trigonometry; its own integer value noise
+same on every platform: no `powf`, no trigonometry and no floats (but for the craters with relief, see there); its own integer value noise
 (`src/noise.rs`) and fixed point (Q12 values, Q8 lattice coordinates). Nothing in the game uses the files
 yet (WP11.11e and WP11.11f will).
 
@@ -26,6 +26,7 @@ new table). Output location: `assets/fx/` (no effect texture existed before; the
 |---|---|---|
 | `ground_decals.png` | 1024 x 1024 | atlas of 12 decals (3 aprons, 3 scorch marks, 5 craters, 1 track strip) |
 | `ground_decals_nrm.png` | 1024 x 1024 | the decals' normal atlas (WP11.12r): same rectangles, relief on the craters and the track strip |
+| `ground_craters.png` | 1024 x 512 | 8 shell craters of 256 px as relief (WP11.20c): 2 small, 4 medium, 2 large |
 | `smoke_puff.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 100 ms each, billowing smoke |
 | `dust_puff.png` | 768 x 768 | 8 x 8 frames of 96 px, 64 frames, 80 ms each, a flat ground dust puff (150 % wide) |
 | `explosion_smoke.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 50 ms each, a burst that starts dense and goes cold |
@@ -81,6 +82,18 @@ may move the types into `sf_data`.
 * Axes for j3: R = +u (across the strip), G = +v (along, rows down); `n.xz = R' * across + G' * along`
   in `decal.wgsl` terms. G is rows-down, the opposite of the 11.11h model detail image.
 * Nothing reads it yet (11.11j3 will bend the decal light with it).
+
+## Craters as relief (`ground_craters.png`, WP11.20c)
+
+* RGBA8, linear. RG = the normal of the height field as in the decal normals (x right, y down), B = height, A = cover. **No
+  colour and no light**: those are the ground's and the sun's (`docs/rules/decal_look.md`, "Craters as relief").
+* Height: `low_pct + high_pct` (24 + 14) percent of half a picture's side over the 255 steps; the level ground is the byte at
+  `low / (low + high)`. A picture is `spread_pct` (215) percent of the rim's radius each way. `crater_atlas` in the manifest names
+  the file, the three numbers and every picture with its class.
+* Per crater in `fx_gen.ron` `craters`: how deep, how high the rim, how ragged the outline, how many streaks and clods were thrown
+  out. `a_crater_has_a_bowl_a_rim_and_bare_ground_round_it` holds the shape and that no two are alike.
+* The generator uses floats here, but only `+ - * /`, `floor`, comparisons and the square root, which are rounded the same way on
+  every platform; the noise is the integer noise of the other pictures. The bytes are pinned as for every file.
 
 ## Flipbooks
 

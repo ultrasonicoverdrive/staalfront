@@ -19,7 +19,7 @@
         (role: "engineer", faction: Meridian, model: "set_v6/meridian_engineer.glb", file: "engineer_meridian", inputs: "e392a8935dc1cf45", pngs: ["8c2d0228da886b7b", "5950f3d405cfa9e6"], focus_pct: 50),
         (role: "engineer", faction: Veyran, model: "set_v6/veyran_engineer.glb", file: "engineer_veyran", inputs: "88b191eaf2f06048", pngs: ["e64c56b1166d0dbc", "855c86d0d58e9714"], focus_pct: 53),
         (role: "fortified_bunker", faction: Veyran, model: "set_v5/veyran_fortified_bunker.glb", file: "fortified_bunker_veyran", inputs: "838f1fea48469d82", pngs: ["7ee75bd5b48f53eb", "8380e63c3dc92cd3"], focus_pct: 34),
-        (role: "gunboat", faction: Veyran, model: "set_v6/veyran_gunboat.glb", file: "gunboat_veyran", inputs: "99fa9e22493b4cf1", pngs: ["de722c7acacdfba0", "e521c9598821bf87"], focus_pct: 34),
+        (role: "gunboat", faction: Veyran, model: "set_v6/veyran_gunboat.glb", file: "gunboat_veyran", inputs: "b9a188702bdebc06", pngs: ["0331b842058c5de1", "e515e36619464af9"], focus_pct: 34),
         (role: "harvester", faction: Meridian, model: "set_v6/meridian_harvester.glb", file: "harvester_meridian", inputs: "af5fa4833a4cb904", pngs: ["9b6d8f61ca1dd6ae", "e26b53d207e1c74b"], focus_pct: 34),
         (role: "harvester", faction: Veyran, model: "set_v6/veyran_harvester.glb", file: "harvester_veyran", inputs: "2c08c22bf14e3576", pngs: ["5673f75814b10130", "5c92146af7f7f92e"], focus_pct: 34),
         (role: "heavy_gun_team", faction: Veyran, model: "set_v6/veyran_heavy_gun_team.glb", file: "heavy_gun_team_veyran", inputs: "aba7699e309a5275", pngs: ["f335c4b9593f94c8", "f642d25833dfb2c6"], focus_pct: 63),

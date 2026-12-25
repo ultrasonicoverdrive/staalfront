@@ -70,6 +70,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`smoke_look.md`](smoke_look.md) | Soft, lit smoke and dust puffs from a flipbook. | WP11.11f |
 | [`ao_look.md`](ao_look.md) | Screen-space ambient occlusion, presentation only. | WP11.11i |
 | [`haze_look.md`](haze_look.md) | Distance haze with a height term, sun-side tint and the clear island round units, presentation only. | WP11.11k, WP11.11k-2 |
+| [`water_look.md`](water_look.md) | Moving water, presentation only: the pass over the bed, the map of shore and current, the game clock, the numbers of `terrain_look.ron` `water`, what is held by tests, the gaps. | WP11.19a |
 | [`bloom_look.md`](bloom_look.md) | Bloom round what glows, presentation only. | WP11.11l |
 | [`gear_data.md`](gear_data.md) | Gear data in a glb: what a model must say for its running gear to move. | WP11.11o |
 | [`dust.md`](dust.md) | Dust behind moving vehicles, presentation only. | WP11.11p |

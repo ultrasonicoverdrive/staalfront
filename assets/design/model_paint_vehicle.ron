@@ -475,7 +475,7 @@
             ),
             (
                 stem: "veyran_gunboat",
-                camo_base: (158, 162, 170),
+                camo_base: (186, 190, 218),
                 camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
                 team_min_ny: -1000,
                 team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
