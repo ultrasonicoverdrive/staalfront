@@ -4,12 +4,12 @@
 //! the high spot on it and `scree` the low stones round the foot. Every piece stands on the ground by itself (y = 0), closed on all sides, with
 //! broken ends: pieces join by standing in one another, not edge to edge.
 //!
-//! How pieces join, for whoever places them (`Placer` in `crates/sf_render/tests/gpu/outcrop_kit_pictures.rs` does it for
-//! rocks of 2 x 2 to 8 x 8 cells of any outline; `assets/config/outcrop_kit.ron` has the distances):
+//! How pieces join, for whoever places them (`assets/config/outcrop_kit.ron` has the distances; `Placer` in
+//! `crates/sf_render/tests/gpu/outcrop_kit_pictures.rs` follows a part of it, `docs/rules/ground_dress.md` says which):
 //! - turn in steps of a sixteenth, the outer side toward the nearest border, a step or two off the line of the border;
 //! - along a border `ledge_a` and `ledge_b` by turns, origins 4 to 5.5 m apart, so each stands 1 to 3 m in the next and no
 //!   joint shows; a `corner` at every outer corner and where a run ends;
-//! - every piece but the scree keeps inside the rock (`south_mm`) and clear of its north border (`clear_north_mm`);
+//! - every piece but the scree keeps inside the rock (`south_mm`) and clear of its north border ([`clear_north`]);
 //! - the middle first: as many a `cap` as it takes to leave no bare tile, each over the edge of the next, turned any way; a
 //!   gap between pieces shows as a pit, so ledges and corners fill what a cap leaves;
 //! - a `knoll` on the caps where the rock is at least 6 m wide to every side, 11 m or more from the next and in no row; at
@@ -425,8 +425,13 @@ pub fn reach(m: &Model) -> Reach {
 }
 
 /// How far a piece needs to stand from the north border of the rock when it is turned by `turn` sixteenths (the engine's
-/// facing, 16 of 256 steps each): the most any point is higher than it is south of the piece's origin. At a pitch of 45
-/// degrees a piece that stands this far (mm) south of the border hides nothing beyond it.
+/// facing, 16 of 256 steps each): the most any point is higher than it is south of the piece's origin. A piece that
+/// stands this far (mm) south of the border hides nothing beyond it along a view ray that falls at 45 degrees or steeper.
+///
+/// That is not the whole screen: with the field of view of 45 degrees the ray at the top edge falls at 22.5 degrees at
+/// zoom 0 and at 30 at zoom 0.30, and only from zoom 0.60 on at 45. There a piece at exactly this distance hides ground
+/// up to 3.0 m (`knoll`), 2.4 m (`ledge_b`) or 1.9 m (`cap`) past the border at zoom 0, about half that at 0.30. Whoever
+/// places the kit chooses a flatter ray or accepts it (`docs/rules/ground_dress.md`).
 pub fn clear_north(tris: &[Tri], turn: u32) -> i32 {
     let over = tris.iter().flat_map(|t| t.v).map(|v| v[1] - south(v, turn));
     over.max().unwrap_or(0)

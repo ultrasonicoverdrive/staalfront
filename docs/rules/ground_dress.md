@@ -44,8 +44,9 @@ Pieces join by standing in one another, not edge to edge; a gap shows as a pit.
 * Along a border `ledge_a` and `ledge_b` by turns, origins 4 to 5.5 m apart (each stands 1 to 3 m in the next); a
   `corner` at every outer corner and where a run ends.
 * Every piece but the scree keeps inside the rock (`south_mm` per turn and side) and clear of the north border
-  (`clear_north_mm`): a unit north of the rock is never hidden. Test `the_placing_keeps_to_the_rock`; the distances
-  themselves are checked against the models by `the_distances_say_what_a_piece_covers_and_hides`.
+  (`clear_north_mm`, which holds for a view ray that falls at 45 degrees or steeper; see "What a rock hides to the
+  north"). Test `the_placing_keeps_to_the_rock`; the distances themselves are checked against the models by
+  `the_distances_say_what_a_piece_covers_and_hides`.
 * The middle first: as many `cap` as it takes to leave no bare tile, each over the edge of the next, turned any way;
   ledges and corners fill what a cap leaves.
 * A `knoll` where the rock is at least 6 m wide to every side, 11 m or more from the next, and in no row. At 2 x 2
@@ -53,7 +54,48 @@ Pieces join by standing in one another, not edge to edge; a gap shows as a pit.
 * Never the same piece at the same turn within 8 m.
 * `scree` along the foot, large stones (-z) against the rock, over the border and onto the grass.
 
-The test placer does this for rocks of 2 x 2 to 8 x 8 cells of any outline (`rocks_of_other_outlines`).
+The test placer is a plain greedy cover, not the reference for these rules. It has been run on four rocks: 4 x 6, 2 x 2
+and 8 x 8 cells, and one stepped outline of 6 x 5. What it does there:
+
+* It holds to: turns in sixteenths with the outer side toward the nearest border, one step off at most; inside the rock
+  and `clear_north_mm` from its north border (`the_placing_keeps_to_the_rock`, on all four); caps first, then ledges and
+  corners; a knoll only 6 m from every side and over 11 m from the next; `scree` along the whole foot. Never the same
+  piece at the same turn within 8 m, for caps, ledges and corners.
+* It does **not** do: `ledge_a` and `ledge_b` by turns, their 4 to 5.5 m between origins, a `corner` at every outer corner
+  or run end, "no bare tile" (it stops when the best piece adds less than 2 square metres) and knolls out of a row.
+  Those are advice from looking at the pictures, and no test holds them.
+
+`rocks_of_other_outlines` only writes pictures; it asserts nothing.
+
+## What a rock hides to the north
+
+`clear_north_mm` is measured for a view ray that falls at **45 degrees**. A piece that stands exactly that far south of the
+north border hides nothing beyond it where the ray falls at 45 degrees or steeper, and it does hide ground, and the feet
+of a unit there, where the ray is flatter. The camera (`assets/config/camera.ron`) has a pitch of 45 degrees at zoom 0
+rising to 80, and a vertical field of view of 45, so the ray at the top edge of the screen falls 22.5 degrees flatter than
+the one in the middle:
+
+| Zoom | Ray in the middle | Ray at the top edge | The distance holds |
+|---|---|---|---|
+| 0 | 45.0 | 22.5 | from the middle of the screen down |
+| 0.12 | 46.4 | 23.9 | from just above the middle down |
+| 0.30 (start) | 52.6 | 30.1 | up to about a third of the way from the middle to the top |
+| 0.60 and farther | 67.7 | 45.2 | on the whole screen |
+
+How far past the border a piece at exactly its `clear_north_mm` hides flat ground at the top edge, for the worst of its
+sixteen turns (calculated from the models and the camera numbers, not held by a test):
+
+| Piece | Zoom 0 | Zoom 0.30 |
+|---|---|---|
+| `knoll` | 3.0 m | 1.5 m |
+| `ledge_b` | 2.4 m | 1.2 m |
+| `cap` | 1.9 m | 1.0 m |
+| `ledge_a` | 1.4 m | 0.7 m |
+| `corner` | 1.3 m | 0.7 m |
+
+**Open for the placement package:** choose a flatter ray to measure the distance for, or accept this overshoot. This
+package chooses neither. The rays also slant sideways away from the middle column of the screen, so a rock hides some
+ground to its east or west there; no number covers that.
 
 ## Colour and light
 
