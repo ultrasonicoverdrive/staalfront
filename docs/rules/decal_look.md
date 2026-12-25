@@ -26,6 +26,46 @@ All numbers are in `assets/config/decal_look.ron` (`sf_data::decal_look`, range-
 | The picture with decals is `tests/golden/decals_256.png`. The 14 older goldens are untouched (they have no decals: the renderer draws none until it is given some). | `the_scene_with_decals_matches_the_golden` |
 | The atlas is the PNG and manifest of `tools/sf_fx_gen` (`decal_atlas`: entries with a kind, a rect, a size in mm and `tile_y` for strips; `flipbooks` is ignored); a manifest that does not fit the picture is refused with the reason; if it is missing or wrong the engine draws a placeholder atlas from the colours of the file (hash pinned) and says why on start. | `the_manifest_of_the_effect_generator_is_read`, `a_manifest_that_does_not_fit_the_picture_is_refused_with_the_reason`, `load_falls_back_to_the_placeholder_and_says_why`, `the_placeholder_atlas_has_every_kind_and_is_the_same_everywhere`, `the_placeholder_strip_wraps_and_its_padding_keeps_a_colour` |
 
+## Craters as relief (WP11.20c)
+
+A crater is a shape, not a picture: `fx/ground_craters.png` (`docs/pipeline/fx_gen.md`) holds normal, height and cover, the shader
+takes the colour from the ground the crater lies in and the light from the sun and sky of the scene. Numbers: `relief` in
+`decal_look.ron`. It is the same draw call and the same instance; `shape[3] = -1` marks it.
+
+| Rule | Pinned by |
+|---|---|
+| Size: the rim is `rim_share` (0.62) of the size above, more or less by up to `vary` (0.22); the class of pictures (2 small, 4 medium, 2 large) goes by the size. Picture, mirror image, turn and size come from a hash of the place and the order. | `relief_craters_vary_by_place_and_are_sized_by_the_shell`, `the_shipped_look_is_pinned` (sf_data) |
+| A shell within `merge` (0.75) of a living crater's rim radius deepens that one: it grows by `grow` (1.08) up to `max_rim_m` (5 m) and is new again, also in the ring: it is the last to be overwritten. Beside it: a second crater. | `a_shell_in_an_older_crater_deepens_it_and_one_beside_it_does_not`, `a_renewed_crater_is_the_last_to_drop_out_of_a_full_ring` |
+| Life and fade are those of `crater`. A crater lies over scorch marks. No grass tuft stands within `bare` (1.5) rim radii while it lives (`docs/rules/terrain.md`, "Grass tufts"). | `relief_craters_fade_as_the_flat_ones_lie_over_scorch_and_bare_the_ground` |
+| Colour: `soil` under grass, `road`, `rock` and `ore` on those cells, bare earth, mud and stones their own far colour times `own` (1.3); worn grass goes to earth as the ground does. The bowl is darker (`bowl`), the rim lighter (`rim`). | `a_relief_crater_is_lit_from_the_side_of_the_sun_and_dark_in_its_bowl` (GPU), `no_unit_loses_against_a_crater`, `the_earth_of_a_crater_is_that_of_its_own_ground` (GPU) |
+| Under a red sun soil is greyer, so that ore stays the only strong orange: `warm_grey` (0.55) times `(0.75 - blue / red) / 0.75` of the sun, nothing at a sun whiter than that. Ore, road and rock keep their colour. | `soil_is_greyer_under_a_red_sun_and_the_same_under_a_white_one` (GPU) |
+| What was thrown out thins from `fringe.0` (1.05) rim radii, its lumps last; at `fringe.1` (2.0) the picture is cut off, without changing the scale of the crater. The quad is the eight-sided shape round that circle. | `a_crater_ends_at_its_fringe` (GPU), `a_crater_picture_is_cut_off_where_its_earth_ends_and_keeps_its_scale`, `the_eight_sides_of_a_crater_lie_round_its_circle` |
+| No crater on water or on a bridge, and none reaches onto it from the bank. A shell that falls there is not in the book either (`Ground::can_dig`): it takes no place in the ring, clears no tufts and deepens no crater on the bank. | `no_relief_crater_on_water_or_on_a_bridge`, `a_crater_beside_water_or_a_bridge_stays_on_the_land` (GPU), `a_shell_on_water_or_a_bridge_is_not_in_the_book`, `only_water_and_bridges_cannot_be_dug`, `a_shell_in_the_water_leaves_nothing_in_the_book` (sf_game) |
+| On a slope the quad of a crater lies in the slope and is lit with its normal. | `a_crater_on_a_slope_lies_in_it_and_is_lit_as_it` (GPU) |
+| Readability: against the mean colour of a whole crater (within 1.6 radii of its rim, the shadow of the rim left out), in all seven lights, a unit's body keeps dE 12 on soil, cracked earth and stones and its player stripes 30. Mud is under 12 without a crater too; there a crater may cost at most 0.3. **Not held:** the bowl by itself (see "Not done"). | `no_unit_loses_against_a_crater` |
+| `relief.enabled: false`, or a crater file that is missing or does not fit (the reason is printed, and that the craters are drawn flat), gives the flat craters of before, bit for bit. | `with_relief_off_the_craters_are_the_flat_ones_bit_for_bit`, `a_crater_file_that_does_not_fit_is_refused`, `load_falls_back_to_the_placeholder_and_says_why` |
+
+**Cost.** `crater_pictures::what_the_craters_cost` (ignored), GTX 1650, 1920 x 1080, 4 samples, light `low_dusk`, median of the scene
+pass in ms, the three kinds by turns, two runs that agree within 0.02 ms. "Shells" is how many fell in the field in view:
+
+| shells | zoom | none | flat | relief | relief over flat |
+|---|---|---|---|---|---|
+| 20 | 0.12 / 0.30 / 0.55 | 2.95 / 2.67 / 2.65 | 3.11 / 2.77 / 2.67 | 3.10 / 2.81 / 2.67 | -0.01 / +0.04 / 0.00 |
+| 60 | 0.12 / 0.30 / 0.55 | 3.07 / 2.69 / 2.65 | 3.63 / 3.01 / 2.69 | 3.77 / 3.10 / 2.70 | +0.14 / +0.09 / +0.01 |
+| 200 | 0.12 / 0.30 / 0.55 | 3.06 / 2.68 / 2.65 | 3.86 / 3.42 / 2.77 | 4.02 / 3.59 / 2.79 | +0.16 / +0.17 / +0.03 |
+
+The price is in the covered pixels: the picture cut off at the fringe with the eight-sided quad took +0.46 / +0.45 (200 shells) down
+to +0.08 / +0.09; the wider fringe with its lumps gave back about 0.08.
+
+**Not done.** The bowl alone does not keep the limit of 12 for a unit's body. Measured once with the maths of `no_unit_loses_against_a_crater`,
+mud left out, the mean colour within 0.7 rim radii: in the sun the least is dE 6.0 (scout on stones, light `neutral`), under 12 in 25 of 42
+pairs of light and earth; with the shadow of the rim on all of it 1.1 (heavy tank on road, `low_dusk`), under 12 in all 42. The player
+stripes keep 30 in both (least 35.3, mud included). The ground itself is not lowered: a soldier or a vehicle in a crater stands at ground level, over the bowl. Craters on
+mud are faint in high sun. The fight benchmark (`--bench --fight`) makes no crater at all: none of its 6,257 impacts has a splash
+(`craters_in_view_of_the_fight_benchmark`, ignored, prints the count), so it cannot show what they cost.
+
+Pictures: `docs/screenshots/wp11.20c/`.
+
 ## Pipeline
 
 `sf_game::decal_feed::DecalFeed` (events, plinths of the snapshot, vehicle views, game clock) fills a

@@ -106,6 +106,8 @@ fn the_copies_in_the_decal_shader_are_the_ones_of_the_terrain_and_the_scene() {
         fn_text(decal, "sun_visibility"),
         fn_text(terrain, "sun_visibility")
     );
+    // The craters read the same cells.
+    assert_eq!(fn_text(decal, "cell_at"), fn_text(terrain, "cell_at"));
     // The fog bindings are the terrain's (group 1, bindings 3 to 5).
     for line in [
         "@group(1) @binding(3) var<uniform> params: TerrainParams;",
@@ -660,11 +662,20 @@ fn load_falls_back_to_the_placeholder_and_says_why() {
     // Nothing there: the placeholder, with the reason.
     let (a, why) = DecalAtlas::load(&l, &dir);
     assert_eq!(a.entries.len(), 6);
-    assert!(why.unwrap().contains("ground_decals.png"));
-    // The files there: the atlas of the files, no reason.
+    let why = why.unwrap();
+    assert!(why.contains("ground_decals.png") && why.ends_with("drawing the placeholder atlas"));
+    // The files there, but no relief for the craters: the atlas of the files with flat craters, and the reason.
     std::fs::write(dir.join("fx/ground_decals.png"), fx_gen_png()).unwrap();
     std::fs::write(dir.join("fx/fx_manifest.ron"), FX_GEN_MANIFEST).unwrap();
     let (a, why) = DecalAtlas::load(&l, &dir);
+    assert!(a.entries.len() == 4 && a.craters.is_none());
+    let why = why.unwrap();
+    assert!(why.contains("crater_atlas") && why.ends_with("the craters are drawn flat"));
+    assert!(!why.contains("placeholder"), "{why}");
+    // Relief switched off: no reason to give.
+    let mut flat = l.clone();
+    flat.relief.enabled = false;
+    let (a, why) = DecalAtlas::load(&flat, &dir);
     assert_eq!((a.entries.len(), why), (4, None));
     // Files that do not agree: the placeholder, with the reason.
     std::fs::write(dir.join("fx/fx_manifest.ron"), "(oops)").unwrap();
@@ -810,4 +821,233 @@ fn far_at_one_is_the_old_list_bit_for_bit() {
             "zoom {zoom}"
         );
     }
+}
+
+/// The shipped atlas, relief and all.
+fn shipped() -> DecalAtlas {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let (atlas, why) = DecalAtlas::load(&look(), &assets);
+    assert_eq!(why, None);
+    atlas
+}
+
+#[test]
+fn relief_craters_vary_by_place_and_are_sized_by_the_shell() {
+    let atlas = shipped();
+    let craters = atlas.craters.as_ref().unwrap();
+    let spread = craters.spread;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut angles = std::collections::BTreeSet::new();
+    let run = || {
+        let mut b = DecalBook::new(&look(), &atlas);
+        for i in 0..90 {
+            let size = [2.0, 5.4, 6.0][i % 3];
+            b.add_crater([i as f32 * 30.0, 7.0], size, 0.0, &FLAT);
+        }
+        b
+    };
+    let b = run();
+    for (i, m) in b.marks().iter().enumerate() {
+        assert!(m.relief);
+        let size = [2.0f32, 5.4, 6.0][i % 3];
+        let class = [CraterClass::Small, CraterClass::Medium, CraterClass::Large][i % 3];
+        assert_eq!(craters.entries[m.entry as usize / 2].0, class, "{i}");
+        let share = m.size / spread / (size * look().relief.rim_share);
+        assert!((0.77..=1.23).contains(&share), "{i}: {share}");
+        seen.insert(m.entry);
+        angles.insert(m.angle.to_bits());
+    }
+    // Every picture and its mirror image, each turned its own way, and the same the next time.
+    assert_eq!(seen.len(), 2 * craters.entries.len());
+    assert_eq!(angles.len(), 90);
+    let again = run();
+    assert!(b.marks().iter().eq(again.marks().iter()));
+}
+
+#[test]
+fn a_shell_in_an_older_crater_deepens_it_and_one_beside_it_does_not() {
+    let atlas = shipped();
+    let l = look();
+    let mut b = DecalBook::new(&l, &atlas);
+    b.add_crater([10.0, 10.0], 5.4, 0.0, &FLAT);
+    let first = *b.marks().iter().next().unwrap();
+    let radius = 0.5 * first.size / atlas.craters.as_ref().unwrap().spread;
+    b.add_crater([10.0 + 0.7 * radius, 10.0], 5.4, 50.0, &FLAT);
+    assert_eq!(b.marks().len(), 1);
+    let m = b.marks().iter().next().unwrap();
+    assert!(m.size >= first.size * 1.079 && m.born == 50.0 && m.pos == first.pos);
+    b.add_crater([10.0 + 3.0 * radius, 10.0], 5.4, 50.0, &FLAT);
+    assert_eq!(b.marks().len(), 2);
+    // It stops growing.
+    for _ in 0..50 {
+        b.add_crater([10.0, 10.0], 5.4, 60.0, &FLAT);
+    }
+    let last = b.marks().iter().last().unwrap();
+    assert_eq!(last.pos, first.pos, "the renewed one is the newest");
+    let rim = last.size / atlas.craters.as_ref().unwrap().spread;
+    assert!((rim - l.relief.max_rim_m).abs() < 1e-4, "{rim}");
+    // One that is gone is not deepened.
+    b.add_crater(
+        [10.0, 10.0],
+        5.4,
+        60.0 + f64::from(l.crater.lifetime_s),
+        &FLAT,
+    );
+    assert_eq!(b.marks().len(), 3);
+}
+
+#[test]
+fn a_renewed_crater_is_the_last_to_drop_out_of_a_full_ring() {
+    let mut l = look();
+    l.marks.capacity = 3;
+    let mut b = DecalBook::new(&l, &shipped());
+    let mut dig = |x: f32, now: f64| {
+        b.add_crater([x, 0.0], 5.4, now, &FLAT);
+        b.marks().iter().map(|m| m.pos[0]).collect::<Vec<_>>()
+    };
+    // The ring has come round once: its oldest entry is not the first in memory.
+    for (k, x) in [0.0, 30.0, 60.0, 90.0].into_iter().enumerate() {
+        dig(x, k as f64);
+    }
+    assert_eq!(dig(30.0, 10.0), [60.0, 90.0, 30.0], "renewed");
+    assert_eq!(dig(120.0, 11.0), [90.0, 30.0, 120.0]);
+    assert_eq!(dig(150.0, 12.0), [30.0, 120.0, 150.0]);
+    assert_eq!(dig(180.0, 13.0), [120.0, 150.0, 180.0]);
+    assert_eq!(b.stats().marks_overwritten, 4);
+}
+
+/// Water at x under 10, a bridge from 40, flat land between.
+#[derive(Debug)]
+struct Banks;
+
+impl Ground for Banks {
+    fn height(&self, _x: f64, _z: f64) -> f64 {
+        0.0
+    }
+    fn raycast(&self, _o: glam::DVec3, _d: glam::DVec3) -> Option<f64> {
+        None
+    }
+    fn max_height(&self) -> f64 {
+        0.0
+    }
+    fn can_dig(&self, x: f64, _z: f64) -> bool {
+        (10.0..40.0).contains(&x)
+    }
+}
+
+#[test]
+fn a_shell_on_water_or_a_bridge_is_not_in_the_book() {
+    let atlas = shipped();
+    let mut b = DecalBook::new(&look(), &atlas);
+    b.add_crater([9.8, 0.0], 5.4, 0.0, &Banks);
+    b.add_crater([40.2, 0.0], 5.4, 0.0, &Banks);
+    b.build(0.0, None);
+    assert_eq!((b.marks().len(), b.bare_discs().count()), (0, 0));
+    // One on the bank is dug, as if the two had never fallen; one in the water beside it does not deepen it.
+    b.add_crater([10.2, 0.0], 5.4, 1.0, &Banks);
+    let mut alone = DecalBook::new(&look(), &atlas);
+    alone.add_crater([10.2, 0.0], 5.4, 1.0, &Banks);
+    b.add_crater([9.8, 0.0], 5.4, 2.0, &Banks);
+    assert_eq!(b.marks().len(), 1);
+    assert!(b.marks().iter().eq(alone.marks().iter()));
+}
+
+#[test]
+fn relief_craters_fade_as_the_flat_ones_lie_over_scorch_and_bare_the_ground() {
+    let atlas = shipped();
+    let l = look();
+    let mut b = DecalBook::new(&l, &atlas);
+    b.add_crater([10.0, 10.0], 5.4, 0.0, &FLAT);
+    b.add_scorch([11.0, 10.0], 4.0, 0.0, &FLAT);
+    let d = b.build(0.0, None);
+    assert_eq!((d[0].shape[3], d[1].shape[3]), (0.0, RELIEF_MARK));
+    let life = f64::from(l.crater.lifetime_s);
+    let half = b.build(life - f64::from(l.crater.fade_s) * 0.5, None);
+    assert!((half[0].centre[3] - l.crater.opacity * 0.5).abs() < 0.01);
+    let discs: Vec<_> = b.bare_discs().collect();
+    let m = b.marks().iter().next().unwrap();
+    let rim = 0.5 * m.size / atlas.craters.as_ref().unwrap().spread;
+    assert_eq!(discs.len(), 1);
+    assert!(discs[0].0 == [10.0, 10.0] && (discs[0].1 - rim * l.relief.bare).abs() < 1e-4);
+    assert!(b.build(life, None).is_empty());
+    assert_eq!(b.bare_discs().count(), 0);
+}
+
+#[test]
+fn with_relief_off_the_craters_are_the_flat_ones_bit_for_bit() {
+    let mut off = look();
+    off.relief.enabled = false;
+    let atlas = shipped();
+    let mut plain = atlas.clone();
+    plain.craters = None;
+    let run = |look: &DecalLook, atlas: &DecalAtlas| {
+        let mut b = DecalBook::new(look, atlas);
+        b.add_crater([10.0, 10.0], 5.4, 0.0, &FLAT);
+        b.add_scorch([11.0, 10.0], 4.0, 0.0, &FLAT);
+        b.add_crater([10.4, 10.0], 5.4, 0.0, &FLAT);
+        assert_eq!(b.bare_discs().count(), 0);
+        b.build(1.0, None).to_vec()
+    };
+    let flat = run(&off, &atlas);
+    assert_eq!(flat, run(&look(), &plain));
+    // In the order they were made, each from the flat atlas.
+    assert_eq!(flat.len(), 3);
+    assert!(flat.iter().all(|d| d.shape[3] == 0.0));
+}
+
+#[test]
+fn a_crater_file_that_does_not_fit_is_refused() {
+    let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fx");
+    let png = std::fs::read(fx.join("ground_craters.png")).unwrap();
+    let text = plain(&std::fs::read_to_string(fx.join("fx_manifest.ron")).unwrap());
+    let (head, tail) = text.split_at(text.find("crater_atlas").unwrap());
+    let read = |from: &str, to: &str| {
+        assert!(tail.contains(from), "{from}");
+        let text = format!("{head}{}", tail.replace(from, to));
+        CraterRelief::from_parts(&png, &text, &look().relief)
+    };
+    assert!(read("class: Large", "class: Large").is_ok());
+    let err = |from, to| read(from, to).unwrap_err();
+    assert!(err("class: Large", "class: Small").contains("Large"));
+    assert!(err("size: (1024, 512)", "size: (1024, 1024)").contains("size"));
+    assert!(err("x: 8,", "x: 1000,").contains("outside"));
+    assert!(err("w: 240, h: 240", "w: 240, h: 200").contains("one size"));
+    assert!(CraterRelief::from_parts(b"no", &text, &look().relief).is_err());
+}
+
+#[test]
+fn a_crater_picture_is_cut_off_where_its_earth_ends_and_keeps_its_scale() {
+    let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fx");
+    let png = std::fs::read(fx.join("ground_craters.png")).unwrap();
+    let text = std::fs::read_to_string(fx.join("fx_manifest.ron")).unwrap();
+    let read = |end: f32| {
+        let mut l = look().relief;
+        l.fringe.1 = end;
+        CraterRelief::from_parts(&png, &text, &l).unwrap()
+    };
+    let (whole, cut) = (read(4.0), read(look().relief.fringe.1));
+    assert_eq!(whole.spread, 2.15);
+    assert_eq!(whole.entries[0].1, [8, 8, 240, 240]);
+    // Within a texel of the end, about the same middle.
+    assert!((cut.spread - 2.0).abs() < 0.02, "{}", cut.spread);
+    for (a, b) in whole.entries.iter().zip(&cut.entries) {
+        let mid = |r: [u32; 4]| [2 * r[0] + r[2], 2 * r[1] + r[3]];
+        assert_eq!(mid(a.1), mid(b.1));
+        assert!((b.1[2] as f32 / a.1[2] as f32 - cut.spread / whole.spread).abs() < 1e-5);
+    }
+    // A height is the same number of metres.
+    assert!((whole.low * whole.spread - cut.low * cut.spread).abs() < 1e-5);
+    assert!((whole.high * whole.spread - cut.high * cut.spread).abs() < 1e-5);
+}
+
+#[test]
+fn the_eight_sides_of_a_crater_lie_round_its_circle() {
+    let shader = include_str!("../../../../assets/shaders/decal.wgsl");
+    let line = "select(1.0, select(1.083, 0.765, a != 1u && b != 1u), in.shape.w < 0.0)";
+    assert!(shader.contains(line));
+    // The nearest a side comes to the middle: the pictures reach to 1.
+    let (p, q) = ([1.083f32, 0.0], [0.765f32, 0.765]);
+    let cross = p[0] * q[1] - p[1] * q[0];
+    let near = cross / (q[0] - p[0]).hypot(q[1] - p[1]);
+    assert!((1.0..1.01).contains(&near), "{near}");
 }
