@@ -757,7 +757,7 @@ units' feet read through `Ground`.
   chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). The skirts of the bed and of the water hang from the very edges of their own surface (`the_skirts_hang_from_the_edges_of_their_surface`). Water is its own mesh (`water_triangles`, `water_draws_of`): it reaches 1.5 m from the line onto the land (`WATER_OVER_M`; a square counts
   whole when one of its corners does) and is left out under a deck, with the depth written, so
   that what stands in the water is cut at its surface.
-* **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged). Other costs: see `water_look.md` and `bridge_kit.md`.
+* **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged), counted before the skirts followed the edges of the surface. Other costs: see `water_look.md` and `bridge_kit.md`.
 
 ### Not done
 
