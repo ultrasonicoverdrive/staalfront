@@ -199,6 +199,11 @@ props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet
 
 ## m6 and m7: fairness, length and cost
 
+**These tables are from before WP9.7a and no longer hold for the start sites.** Their layouts were searched with the fixed attack patience, under which a
+march across these maps was often given up short of the target. Since WP9.7a the patience grows with the distance ([`ai.md`](ai.md), "Attack patience by
+distance (WP9.7a)") and `m6` and `m7` are unfair between the two start sites (the numbers are there). **The imbalance is meant to be temporary:** it
+lasts until their layouts are searched again, in a later package; the maps were not changed here. The same section gives the numbers of `m1` to `m5` under the new rule.
+
 The method, the cap of 60,000 ticks and the targets are those above (45 to 55 % of the decided games and under 10 %
 undecided). The search seeds were 458758, 777 and 999; 3002 and 3003 are confirmations that no search saw.
 
@@ -254,6 +259,7 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
+- `m6` and `m7` are not fair between the start sites with the computer player of WP9.7a; their layouts have to be searched again (see above).
 - On `m6` 26 of 800 games end with both computer players bankrupt and standing still (above). The computer builds no
   shipyard, so the water of `m7` is untested in play.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
