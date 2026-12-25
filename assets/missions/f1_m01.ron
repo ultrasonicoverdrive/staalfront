@@ -89,7 +89,7 @@
         (name: "raid_here"),
         (name: "junction_clear"),
         (name: "evidence_m01_schedule"),
-        // How the objectives stand (0 hidden, 1 shown, 2 done, 3 failed); a lost match fails the open ones by itself.
+        // How the objectives stand (0 hidden, 1 open, 2 done, 3 failed); a lost match fails the open ones by itself.
         (name: "objective_a"),
         (name: "objective_b"),
     ],
