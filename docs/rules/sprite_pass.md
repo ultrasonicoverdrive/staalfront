@@ -13,7 +13,8 @@ within which budget.
 |---|---|
 | Nothing is drawn, and nothing changes, until a sheet and a sprite or a light are given: the picture is the old one bit for bit, with no draw call and no stored depth. | `without_sprites_and_lights_the_picture_is_the_old_one_bit_for_bit` |
 | One pass after the scene pass and the smoke, into the resolved single-sample target: one call for the lights, then one for the sprites. The scene's depth is read at 1 or 4 samples (sample 0). | `without_sprites_...`, `it_follows_a_resize_and_the_sample_count_and_cuts_what_is_too_much` |
-| At most 2,048 sprites and 64 lights a frame; the setters say how many were cut. Sprites are drawn far to near by their pivot, whatever the order they came in; one that is nowhere (NaN) or names no entry is left out. | `it_follows_a_resize_...`, `a_near_sprite_lies_over_a_far_one_whatever_the_order`, `the_farthest_is_drawn_first_and_what_is_nowhere_is_not` |
+| At most 2,048 sprites and 64 lights a frame; the setters say how many were cut. Sprites are drawn far to near by their pivot, whatever the order they came in; one that names no entry is left out. | `it_follows_a_resize_...`, `a_near_sprite_lies_over_a_far_one_whatever_the_order`, `the_farthest_is_drawn_first_and_what_is_nowhere_is_not` |
+| A sprite or a light with NaN, an infinite number or one over 10,000 in any field is left out before it is sorted or uploaded; so is a light without a radius or with negative light. | `what_holds_no_number_is_left_out`, `what_is_no_number_leaves_the_picture_alone` |
 | The sheet is the atlas of `sf_data::sprites` with its picture (`SpriteSheet::load`). It is checked against its picture: whole cells, the size of the manifest, a gutter of at least 4 px, 1 to 16 entries, cells inside the picture, columns, frames, sizes and pivots that make sense, a time a frame for what loops. A bad one is refused with the reason and the old one stays. | `a_sheet_that_does_not_fit_its_picture_is_refused`, `it_follows_a_resize_...` |
 | The texel is premultiplied light and is multiplied by the instance's colour on **all four channels**, then blended `One, OneMinusSrcAlpha`. Light without alpha adds, soot covers, and a colour with alpha 0 makes anything add. Light of sun and sky is put in by the caller, for the `lit` entries (`SpriteEntry::colour`). | `fire_adds_and_soot_covers_and_a_fade_fades_both`, `the_light_of_the_scene_falls_on_the_lit_ones_only` |
 | A book blends the two frames next to each other; it stops at its last frame or comes round. | `a_frame_and_a_half_is_the_mean_of_the_two_in_light`, `a_book_stops_at_its_last_frame_or_comes_round` |
@@ -23,9 +24,12 @@ within which budget.
 | **Free**: flat on the screen at any angle. | `a_frame_and_a_half_...` |
 | A sprite is hidden behind ground and models and fades out over `fade_m` (0.6 m unless the caller says) before them. | `a_sprite_in_the_ground_is_hidden_and_its_foot_fades` |
 | A `lit` sprite is lighter on the side of the sun and darker on the other, whatever way it is turned, so that it reads as a body. | `a_lit_sprite_is_lighter_on_the_side_of_the_sun` |
-| It is hazed like the scene, at its pivot. | by eye only |
+| It is hazed like the scene, at its pivot. | `a_far_sprite_takes_the_colour_of_the_haze` (the amount and the colour; the share of the fog map by eye only) |
 | A light multiplies what is seen inside its ball by `1 + F L (1 - d²/r²)² / (1 + 6 d²/r²)`: ground and models alike, with their own colours, strong at the flash and thin long before the edge, nothing outside the ball and nothing in the air. `F` is `flash` of the light preset in force (`light_look.ron`: 0.18 on a clear day, 1.5 at low dusk). It has no direction and no shadow. | `a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside`, `a_flash_shows_little_by_day_and_more_at_dusk` (sf_data) |
-| What gives light gives it to the bloom too: a round spot that holds the light of the frame, where it is brightest (the head of a tracer), in the share `flames` of `bloom_look.ron`. Light that matter could give (not over the alpha) does not count, unless the colour has alpha 0; `lit` entries never glow. | `a_flame_glows_and_smoke_does_not`, `a_glow_holds_as_much_light_as_the_sprite_and_matter_has_none` |
+| Lights over each other **add up**, partly or wholly: `1 + F (L1 + L2 + ...)`, and the sum stops at 12 (`LIGHT_CAP`, brightest channel, the colour kept), so the 16-bit target never overflows. The strongest single light of `sprites.ron` gives 3.75 at low dusk and is not touched by the cap. | `lights_on_one_spot_add_up_and_stay_under_the_cap`, `two_lights_half_over_each_other_are_the_sum_everywhere` |
+| `FxLight::fill_px` is the area of the box that is drawn, clipped to the screen: `r / (depth - r)`, not `r / depth`. | `a_light_counts_the_pixels_of_the_box_the_shader_draws` |
+| With too many lights the **weakest go first**: brightest channel times radius, equal ones in the order given (the caller gives the newest first). The camera has no say in the order. `lights_in_budget` does this for an area, the setter for the number of 64, both by the same order. The light that no longer fits whole is dimmed to the share that does, so a moving camera switches none on or off; the strongest is always whole. | `the_weakest_lights_go_first_and_none_is_switched_by_the_camera` |
+| What gives light gives it to the bloom too: a round spot that holds the light of the frame, where it is brightest (the place is weighed by the square of the light: the head of a tracer), in the share `flames` of `bloom_look.ron`. Light that matter could give (not over the alpha) does not count, unless the colour has alpha 0; `lit` entries never glow. | `a_flame_glows_and_smoke_does_not`, `a_glow_lies_where_the_frame_is_brightest`, `a_glow_holds_as_much_light_as_the_sprite_and_matter_has_none` |
 | A sprite is 64 bytes, a light 32, the uniform 1,104; the copies of the haze in the shader are the smoke's. | `the_layouts_are_the_ones_the_shader_reads`, `the_copies_in_the_shader_are_the_ones_of_the_smoke` |
 
 `flash` is a number of the preset and is not worked out from its sun and sky: on flat ground those are as strong at low
@@ -34,7 +38,31 @@ dusk as on a clear day (0.9 against 1.0), the grade makes the difference.
 A multiplied light was tried on grass, on dark mud and on a tank at dusk before the rest was built. It is warm and clear
 on all three, so nothing is added to it.
 
+**How the lights add up.** Every light is a quad that multiplies the picture, so two would give `(1 + L1)(1 + L2)`. The
+quad of a light therefore works out the sum of the lights before it at the same pixel (`had`) and multiplies by
+`(1 + has) / (1 + had)`, with its own light in `has`: together exactly `1 +` the capped sum. Two other ways were weighed.
+Merging lights that lie close together is wrong for lights that lie half over each other, and jumps when two are just
+near enough. Gathering them in a quarter-size target costs a pass and a target, and its coarse depth smears the light
+over the edges of models. This way needs neither, costs nothing without lights and leaves a single light as it was. The
+price: a pixel inside the ball of light `n` works out `n - 1` more, so many lights on one spot cost more than they
+cover; the area budget keeps that small.
+
+## What the caller must do
+
+* **Filter for the shroud.** The pass does not hide a sprite, its glow or a light in fog: `fog_explored` only changes the
+  haze on a sprite. What the player may not see must not be handed over.
+* **Keep the budgets**: sprites with `SpriteInstance::fill_px`, lights with `lights_in_budget`, the newest light first.
+* **Load behind the menu** (task of q1c). `Renderer::set_sprite_sheet` builds two pipelines, the levels of the atlas and
+  the glow of every frame on the calling thread. `--fx-full` does so in its first frame; a match must do it in the start
+  step behind the menu, beside `set_smoke_flipbook`, and measure it.
+* **Do not compile again at a resize** (task of q1c). `rebind` makes both pipelines again at every resize and every new
+  map, though only the sample count changes them (the smoke does the same).
+
 ## Cost
+
+**The times below are from before the lights added up and before `fill_px` was right. They have to be measured again.**
+The sprites did not change. A single light does the same work as then; lights over each other now cost more. The "0.5
+screens" of lights in the table was counted too small.
 
 GTX 1650 laptop, 1920 x 1080, 4 samples, ground with tufts, haze, occlusion, bloom, sun shadow; GPU time of the frame over
 the same frame without, in ms; three pairs by turns of 300 frames
@@ -51,14 +79,19 @@ the same frame without, in ms; three pairs by turns of 300 frames
 
 **Lights cost what they cover.** Sixteen lights of 7 m cost 0.81 ms at zoom 0.12, where they lie over each other across the
 whole screen. A caller must have a budget for them as for the sprites (`FxLight::fill_px`, `SpriteInstance::fill_px`);
-with half a screen for each the load stays under 0.3 ms. The count in
+with half a screen for each (lights by the old count) the load stayed under 0.3 ms. The count in
 `sprites.ron` (`lights.max_lights`) is no such budget. Discarding the pixels outside the ball saves nothing.
+
+**Memory.** The atlas is 2,048 x 1,024 texels of 4 bytes: 8.4 MB, about 11 MB with its two smaller levels. The buffers
+take about 0.2 MB.
 
 ## Known gaps
 
 * A sprite takes its light from the caller: it is not in the sun's shadow and not lit by a flash beside it.
 * A light goes through walls and does not ask which way a surface looks. A dark surface, or one in the shade, stays dark:
   it is multiplied. Light on such a surface needs a second draw of the lights that adds, about 0.08 ms at half a screen.
+* Sprites lie over the soft smoke always, also when the smoke is nearer: its pass comes first and leaves no depth.
+* A light brightens the smoke before the ground too, by the distance of the ground behind it, not of the smoke.
 * Tracers and the discs of `effect.wgsl` are drawn in the scene pass, so a light multiplies them too.
 * Sparks and embers under about 3 px change by up to 15 % in brightness from step to step of a slow zoom. The larger
   sprites stay under 3 %.

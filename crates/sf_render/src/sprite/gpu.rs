@@ -24,7 +24,7 @@ pub(crate) struct FxGpu {
     sorted: Vec<SpriteInstance>,
     keys: Vec<(f32, u32)>,
     glow: Vec<EffectInstance>,
-    lights: u32,
+    lights: Vec<FxLight>,
 }
 
 /// What the pass reads of the scene and of the haze.
@@ -75,6 +75,7 @@ impl FxGpu {
                     2,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                seen_by_both(uniform_entry(3)),
             ],
         });
         let buffer = |label, size: usize, usage| {
@@ -88,6 +89,12 @@ impl FxGpu {
         let params = buffer(
             "sprite params",
             size_of::<FxParams>(),
+            wgpu::BufferUsages::UNIFORM,
+        );
+        // Not a vertex buffer: a light's pixels read the lights before it.
+        let light_buffer = buffer(
+            "fx lights",
+            LIGHT_CAPACITY * size_of::<FxLight>(),
             wgpu::BufferUsages::UNIFORM,
         );
         let atlas = upload(device, queue, sheet)?;
@@ -116,6 +123,10 @@ impl FxGpu {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: light_buffer.as_entire_binding(),
+                },
             ],
         });
         let mut table = [TableEntry::default(); TABLE_SIZE];
@@ -134,13 +145,13 @@ impl FxGpu {
             scene: SceneSide::new(device, globals, &sheet_layout, scene, format)?,
             sheet_layout,
             sprite_buffer: list("sprites", SPRITE_CAPACITY, size_of::<SpriteInstance>()),
-            light_buffer: list("fx lights", LIGHT_CAPACITY, size_of::<FxLight>()),
+            light_buffer,
             glow_buffer: list("sprite glow", SPRITE_CAPACITY, size_of::<EffectInstance>()),
             given: Vec::with_capacity(SPRITE_CAPACITY),
             sorted: Vec::with_capacity(SPRITE_CAPACITY),
             keys: Vec::with_capacity(SPRITE_CAPACITY),
             glow: Vec::with_capacity(SPRITE_CAPACITY),
-            lights: 0,
+            lights: Vec::with_capacity(LIGHT_CAPACITY),
         })
     }
 
@@ -164,23 +175,21 @@ impl FxGpu {
         sprites.len() - taken
     }
 
-    /// The lights of the frame; returns how many over [`LIGHT_CAPACITY`] were cut off.
+    /// The lights of the frame, what is no light left out; returns how many over [`LIGHT_CAPACITY`] were cut off, the
+    /// weakest.
     pub(crate) fn set_lights(&mut self, queue: &wgpu::Queue, lights: &[FxLight]) -> usize {
-        let taken = lights.len().min(LIGHT_CAPACITY);
-        self.lights = taken as u32;
-        if taken > 0 {
-            queue.write_buffer(
-                &self.light_buffer,
-                0,
-                bytemuck::cast_slice(&lights[..taken]),
-            );
+        strongest_first(lights, &mut self.lights);
+        let cut = self.lights.len().saturating_sub(LIGHT_CAPACITY);
+        self.lights.truncate(LIGHT_CAPACITY);
+        if !self.lights.is_empty() {
+            queue.write_buffer(&self.light_buffer, 0, bytemuck::cast_slice(&self.lights));
         }
-        lights.len() - taken
+        cut
     }
 
     /// Whether the frame has an fx pass.
     pub(crate) fn drawn(&self) -> bool {
-        !self.given.is_empty() || self.lights > 0
+        !self.given.is_empty() || !self.lights.is_empty()
     }
 
     /// Sorts and uploads the frame for the camera of `view_proj`; returns how many sprites glow.
@@ -257,17 +266,17 @@ impl FxGpu {
         pass.set_bind_group(1, &self.sheet_group, &[]);
         pass.set_bind_group(2, &self.scene.group, &[]);
         let sprites = self.sorted.len() as u32;
-        for (pipeline, buffer, count) in [
-            (&self.scene.lights, &self.light_buffer, self.lights),
-            (&self.scene.sprites, &self.sprite_buffer, sprites),
-        ] {
-            if count > 0 {
-                pass.set_pipeline(pipeline);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, 0..count);
-            }
+        let lights = self.lights.len() as u32;
+        if lights > 0 {
+            pass.set_pipeline(&self.scene.lights);
+            pass.draw(0..6, 0..lights);
         }
-        [self.lights, sprites]
+        if sprites > 0 {
+            pass.set_pipeline(&self.scene.sprites);
+            pass.set_vertex_buffer(0, self.sprite_buffer.slice(..));
+            pass.draw(0..6, 0..sprites);
+        }
+        [lights, sprites]
     }
 }
 
@@ -318,11 +327,11 @@ fn upload(
     Ok(texture.create_view(&wgpu::TextureViewDescriptor::default()))
 }
 
-/// Four `vec4` for each instance (a light takes the first two).
+/// Four `vec4` for each sprite.
 const ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
 
-/// The light on the scene: scene x L + scene. The target's alpha stays.
+/// The light on the scene: scene x L + scene. The target's alpha stays. `fs_light` makes the lights add up under it.
 const TIMES: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::Dst,
@@ -381,7 +390,7 @@ impl SceneSide {
             label: Some("sprite.wgsl"),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
-        let make = |label, [vs, fs]: [&str; 2], stride: usize, attributes, blend| {
+        let make = |label, [vs, fs]: [&str; 2], buffers: &[_], blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -389,11 +398,7 @@ impl SceneSide {
                     module: &module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: stride as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes,
-                    })],
+                    buffers,
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
@@ -417,17 +422,14 @@ impl SceneSide {
             sprites: make(
                 "sprite pipeline",
                 ["vs_sprite", "fs_sprite"],
-                size_of::<SpriteInstance>(),
-                &ATTRS,
+                &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<SpriteInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &ATTRS,
+                })],
                 wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             ),
-            lights: make(
-                "fx light pipeline",
-                ["vs_light", "fs_light"],
-                size_of::<FxLight>(),
-                &ATTRS[..2],
-                TIMES,
-            ),
+            lights: make("fx light pipeline", ["vs_light", "fs_light"], &[], TIMES),
         };
         match pollster::block_on(scope.pop()) {
             Some(e) => Err(e.to_string()),

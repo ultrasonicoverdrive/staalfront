@@ -2598,7 +2598,7 @@ impl Renderer {
     }
 
     /// Replace the frame's short lights. At most [`crate::sprite::LIGHT_CAPACITY`] are taken; returns how many were cut
-    /// off.
+    /// off, the weakest. They cost what they cover: hand over what [`crate::sprite::lights_in_budget`] keeps.
     pub fn set_fx_lights(&mut self, lights: &[crate::sprite::FxLight]) -> usize {
         let queue = &self.gpu.queue;
         self.fx

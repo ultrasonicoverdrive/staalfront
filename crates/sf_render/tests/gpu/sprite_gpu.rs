@@ -15,7 +15,8 @@ use sf_render::image::Rgba8;
 use sf_render::scene::{Instance, MeshKind};
 use sf_render::smoke::camera_axes;
 use sf_render::sprite::{
-    FxLight, LIGHT_CAPACITY, SPRITE_CAPACITY, SpriteEntry, SpriteInstance, SpriteSheet, Turn,
+    FxLight, LIGHT_CAP, LIGHT_CAPACITY, SPRITE_CAPACITY, SpriteEntry, SpriteInstance, SpriteSheet,
+    Turn,
 };
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
@@ -517,6 +518,146 @@ fn a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside() {
         r.set_instances(MeshKind::Cube, &[]);
         let bare = draw(&mut r, &[], &[]);
         assert!(bare.pixels == draw(&mut r, &[], &[high]).pixels);
+    }
+}
+
+/// How much light a flat dark slab wins from `lights`, times what it had: red at metres `along` x from its middle. The
+/// lights are metres from the middle of its top.
+fn gains(r: &mut Renderer, lights: &[([f32; 2], f32, [f32; 3])], along: &[f32]) -> Vec<[f32; 3]> {
+    let g = Ground::under(r);
+    let foot = g.at(32.0, 2.0, 32.0);
+    let slab = Instance {
+        model: (Mat4::from_translation(foot) * Mat4::from_scale(Vec3::new(14.0, 1.0, 14.0)))
+            .to_cols_array_2d(),
+        color: [0.05, 0.05, 0.05, 1.0],
+    };
+    r.set_instances(MeshKind::Cube, &[slab]);
+    let top = foot + Vec3::Y;
+    let lights: Vec<_> = lights
+        .iter()
+        .map(|&([x, up], radius, l)| FxLight::new(top + Vec3::new(x, up, 0.0), radius, l))
+        .collect();
+    let bare = draw(r, &[], &[]);
+    let lit = draw(r, &[], &lights);
+    // Nothing gets darker: a pixel that is no number would come out black.
+    assert!(changes(&lit, &bare).iter().all(|c| c.1 > 0.0));
+    along
+        .iter()
+        .map(|x| {
+            let p = g.px(top + Vec3::X * *x).map(|v| v as u32);
+            let (a, b) = (bare.pixel(p[0], p[1]), lit.pixel(p[0], p[1]));
+            [0, 1, 2].map(|k| linear(b[k]) / linear(a[k]))
+        })
+        .collect()
+}
+
+/// The falloff of a light of `radius`, `d` metres from it.
+fn falloff(d: f32, radius: f32) -> f32 {
+    let far = (d / radius).powi(2);
+    (1.0 - far).max(0.0).powi(2) / (1.0 + 6.0 * far)
+}
+
+#[test]
+fn lights_on_one_spot_add_up_and_stay_under_the_cap() {
+    for samples in SAMPLES {
+        let mut r = renderer(samples);
+        r.set_sprite_sheet(Some(&shipped_sheet())).unwrap();
+        let one = ([0.0, 1.0], 5.0, [3.0, 1.5, 0.75]);
+        let at = falloff(1.0, 5.0);
+        // One, two and three of them: 1 + n L.
+        for n in 1..=3 {
+            let gain = gains(&mut r, &vec![one; n], &[0.0]);
+            for (got, l) in gain[0].iter().zip(one.2) {
+                let want = 1.0 + n as f32 * l * at;
+                assert!(
+                    (got / want - 1.0).abs() < 0.05,
+                    "{samples}, {n} lights: {got}, not {want}"
+                );
+            }
+        }
+        // Sixty-four: the cap, in the colour of the light.
+        let gain = gains(&mut r, &[one; LIGHT_CAPACITY], &[0.0, 1.0, -1.0]);
+        assert_eq!(r.draw_stats().fx_light_instances as usize, LIGHT_CAPACITY);
+        for got in &gain {
+            for (got, share) in got.iter().zip([1.0, 0.5, 0.25]) {
+                let want = 1.0 + LIGHT_CAP * share;
+                assert!(
+                    (got / want - 1.0).abs() < 0.07,
+                    "{samples}: {got}, not {want}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn two_lights_half_over_each_other_are_the_sum_everywhere() {
+    for samples in SAMPLES {
+        let mut r = renderer(samples);
+        r.set_sprite_sheet(Some(&shipped_sheet())).unwrap();
+        let along: Vec<f32> = (-26..=26).map(|i| i as f32 * 0.25).collect();
+        let pair = [
+            ([-2.0, 1.0], 5.0, [3.0, 3.0, 3.0]),
+            ([2.0, 1.0], 5.0, [3.0, 3.0, 3.0]),
+        ];
+        let gain = gains(&mut r, &pair, &along);
+        for (x, got) in along.iter().zip(&gain) {
+            let l = |c: f32| 3.0 * falloff((x - c).hypot(1.0), 5.0);
+            let want = 1.0 + l(-2.0) + l(2.0);
+            assert!(
+                (got[0] / want - 1.0).abs() < 0.07,
+                "{samples}, {x} m: {got:?}, not {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_is_no_number_leaves_the_picture_alone() {
+    let mut r = renderer(1);
+    let g = Ground::under(&mut r);
+    r.set_sprite_sheet(Some(&shipped_sheet())).unwrap();
+    r.set_bloom(Some(BloomLook::embedded())).unwrap();
+    let bare = draw(&mut r, &[], &[]);
+    let at = g.at(32.0, 1.0, 32.0);
+    let sprite = SpriteInstance::upright(1, at, 3.0, false, 0.0).colour([f32::NAN, 1.0, 1.0, 0.0]);
+    let light = FxLight::new(at, 5.0, [f32::INFINITY, 1.0, 1.0]);
+    assert!(bare.pixels == draw(&mut r, &[sprite], &[light]).pixels);
+    assert_eq!(r.draw_stats().fx_light_instances, 0);
+}
+
+#[test]
+fn a_far_sprite_takes_the_colour_of_the_haze() {
+    for samples in SAMPLES {
+        let mut r = renderer(samples);
+        before_nothing(&mut r, 0);
+        let look = sf_data::haze_look::HazeLook::embedded();
+        r.set_haze(Some(look)).unwrap();
+        let red = [1.0, 0.0, 0.0];
+        r.set_haze_light(sf_data::light_look::HazeColours {
+            colour: red,
+            sun_tint: red,
+        });
+        r.set_sprite_sheet(Some(&plain_sheet(&[[255; 4]], 1)))
+            .unwrap();
+        let sprite = [SpriteInstance::free(0, Vec3::ZERO, 4.0, 0.0)];
+        // The sprite is 10 m away: at the focus there is no haze, at ten times the focus the share of the far layer.
+        for (focus, share) in [
+            (10.0, 0.0),
+            (
+                1.0,
+                look.far.max * (1.0 - (-(10.0 - look.far.start) / look.far.reach).exp()),
+            ),
+        ] {
+            r.set_focus_distance(Some(focus));
+            let p = draw(&mut r, &sprite, &[]).pixel(128, 128);
+            let got = [0, 1, 2].map(|k| linear(p[k]));
+            let want = [1.0, 1.0 - share, 1.0 - share];
+            assert!(
+                (0..3).all(|k| (got[k] - want[k]).abs() < 0.015),
+                "{samples}, {focus} m: {got:?}, not {want:?}"
+            );
+        }
     }
 }
 

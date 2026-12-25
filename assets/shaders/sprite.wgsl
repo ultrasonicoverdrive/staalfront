@@ -2,7 +2,8 @@
 // pass, into the resolved HDR target, so it can read the scene's depth. First the light quads, then the sprites.
 //
 // * A light (`vs_light`, `fs_light`): a box on the screen round a ball in the world. The scene's depth gives the place a
-//   pixel shows; inside the ball the scene is multiplied by 1 + L (blend Dst, One). It lights ground and models alike.
+//   pixel shows; inside the ball the scene is multiplied by 1 + L (blend Dst, One). It lights ground and models alike. Lights
+//   over each other add up, whatever their number: 1 + L1 + L2, up to a cap (`fs_light`).
 // * A sprite (`vs_sprite`, `fs_sprite`): a frame of the atlas on a card that lies along a direction of the world
 //   (barrel, velocity), stands up, or is turned any way. The atlas is premultiplied light: colour times the instance's
 //   colour, on all four channels, blended One, OneMinusSrcAlpha. A book blends two frames. A card fades out over
@@ -16,7 +17,7 @@
 //   axis_mode  Along: the direction in the world; Upright: x = metres the top leans with a full wind; w = the mode,
 //   colour     premultiplied linear colour and alpha, times the texel,
 //   anim       the entry, the frame as a float, the angle (Free) or a sign (mirrored below 0), fade_m.
-// A light is two vec4: the middle in the world and the radius, then the light (linear).
+// A light is two vec4 of the uniform `lights`: the middle in the world and the radius, then the light (linear).
 
 // A copy of the scene's `Globals` (scene.wgsl, terrain.wgsl, decal.wgsl); keep them in step (a test checks it).
 struct Globals {
@@ -64,10 +65,17 @@ struct FxParams {
     up: vec4<f32>,
     // forward.w: the lights times this.
     forward: vec4<f32>,
+    // eye.w: the most that all lights together add at a pixel, in times the scene.
     eye: vec4<f32>,
     // x, y: the depth buffer's terms (view depth = y / (z - x)), z, w: the target's size in pixels.
     depth: vec4<f32>,
     table: array<Entry, 16>,
+};
+
+// Keep in step with `sf_render::sprite::FxLight`.
+struct Light {
+    pos_radius: vec4<f32>,
+    light: vec4<f32>,
 };
 
 // Keep in step with `sf_render::haze::HazeParams` and composite.wgsl.
@@ -97,6 +105,7 @@ struct HazeParams {
 @group(1) @binding(0) var<uniform> fx: FxParams;
 @group(1) @binding(1) var atlas: texture_2d<f32>;
 @group(1) @binding(2) var atlas_sampler: sampler;
+@group(1) @binding(3) var<uniform> lights: array<Light, 64>;
 
 @group(2) @binding(0) var scene_depth: DEPTH_TEXTURE_TYPE;
 @group(2) @binding(1) var<uniform> haze: HazeParams;
@@ -272,22 +281,15 @@ fn fs_sprite(in: SpriteOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(c.rgb, in.hazed.rgb * c.a, in.hazed.a), c.a);
 }
 
-struct LightIn {
-    @builtin(vertex_index) vertex: u32,
-    @location(0) pos_radius: vec4<f32>,
-    @location(1) light: vec4<f32>,
-};
-
 struct LightOut {
     @builtin(position) clip: vec4<f32>,
     // The way from the eye, one metre deep.
     @location(0) @interpolate(linear) ray: vec3<f32>,
-    // The middle seen from the eye, and the radius.
-    @location(1) @interpolate(flat) at: vec4<f32>,
-    @location(2) @interpolate(flat) light: vec3<f32>,
+    @location(1) @interpolate(flat) which: u32,
 };
 
-// The lowest and the highest place on the screen (clip units) of a ball `c` metres aside, `w` deep.
+// The lowest and the highest place on the screen (clip units) of a ball `c` metres aside, `w` deep: the box is that of
+// the cube round it. Keep in step with `sf_render::sprite::FxLight::fill_px`.
 fn span(c: f32, w: f32, r: f32, metres: f32) -> vec2<f32> {
     let near = max(w - r, 0.05);
     let far = w + r;
@@ -297,16 +299,16 @@ fn span(c: f32, w: f32, r: f32, metres: f32) -> vec2<f32> {
 }
 
 @vertex
-fn vs_light(in: LightIn) -> LightOut {
+fn vs_light(@builtin(vertex_index) vertex: u32, @builtin(instance_index) which: u32) -> LightOut {
     var out: LightOut;
-    let at = in.pos_radius.xyz - fx.eye.xyz;
-    let r = in.pos_radius.w;
+    let ball = lights[which].pos_radius;
+    let at = ball.xyz - fx.eye.xyz;
+    let r = ball.w;
     let w = dot(at, fx.forward.xyz);
-    out.at = vec4<f32>(at, r);
-    out.light = in.light.rgb * fx.forward.w;
+    out.which = which;
     let across = span(dot(at, fx.right.xyz), w, r, fx.right.w);
     let up = span(dot(at, fx.up.xyz), w, r, fx.up.w);
-    let share = corner_of(in.vertex);
+    let share = corner_of(vertex);
     let p = vec2<f32>(mix(across.x, across.y, share.x), mix(up.x, up.y, share.y));
     // Behind the eye: outside the clip volume.
     out.clip = vec4<f32>(p, select(0.5, 2.0, w + r <= 0.05), 1.0);
@@ -314,11 +316,37 @@ fn vs_light(in: LightIn) -> LightOut {
     return out;
 }
 
+// What light `i` adds at `place` (metres from the eye), in times the scene.
+fn light_of(i: u32, place: vec3<f32>) -> vec3<f32> {
+    let ball = lights[i].pos_radius;
+    let to = place - (ball.xyz - fx.eye.xyz);
+    // Strong at the flash and thin long before the edge, so lights beside each other stay apart and no rim is seen.
+    let far = dot(to, to) / (ball.w * ball.w);
+    let near = max(1.0 - far, 0.0);
+    return lights[i].light.rgb * (fx.forward.w * (near * near / (1.0 + 6.0 * far)));
+}
+
+// The sum of lights under the cap, its colour kept. A sum under it is not touched.
+fn capped(sum: vec3<f32>) -> vec3<f32> {
+    let top = max(sum.r, max(sum.g, sum.b));
+    return sum * min(1.0, fx.eye.w / max(top, 1e-6));
+}
+
+// Each quad multiplies the picture, so one after the other would give (1 + L1)(1 + L2). A light therefore takes what the
+// lights before it have made of this pixel (1 + `had`) and brings it to what it must be with this one (1 + `has`):
+// together exactly 1 + the capped sum, and the first or only light gives 1 + L. No target or pass of its own is needed.
 @fragment
 fn fs_light(in: LightOut) -> @location(0) vec4<f32> {
-    let to = in.ray * scene_w(in.clip.xy) - in.at.xyz;
-    // Strong at the flash and thin long before the edge, so lights beside each other stay apart and no rim is seen.
-    let far = dot(to, to) / (in.at.w * in.at.w);
-    let near = max(1.0 - far, 0.0);
-    return vec4<f32>(in.light * (near * near / (1.0 + 6.0 * far)), 0.0);
+    let place = in.ray * scene_w(in.clip.xy);
+    let own = light_of(in.which, place);
+    if (max(own.r, max(own.g, own.b)) <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    var before = vec3<f32>(0.0);
+    for (var i = 0u; i < in.which; i++) {
+        before += light_of(i, place);
+    }
+    let had = capped(before);
+    let has = capped(before + own);
+    return vec4<f32>((has - had) / (1.0 + had), 0.0);
 }

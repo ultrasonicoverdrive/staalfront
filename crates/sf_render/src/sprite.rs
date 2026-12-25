@@ -1,7 +1,7 @@
 //! The effect sprites and the short light of a flash (WP11.11q1b, `docs/rules/sprite_pass.md`). Presentation only.
 //!
 //! One pass after the scene pass, behind the smoke's, into the resolved HDR target (`assets/shaders/sprite.wgsl`):
-//! first the lights ([`FxLight`]: the scene inside a ball times 1 + L), then the sprites ([`SpriteInstance`]: frames of
+//! first the lights ([`FxLight`]: the scene inside a ball times 1 + L, sums under a cap), then the sprites ([`SpriteInstance`]: frames of
 //! the atlas of `tools/sf_fx_gen`), far to near, in one draw call each. The atlas is premultiplied light, so fire (light,
 //! little alpha) and soot (alpha, little light) share the draw. Without sprites and lights there is no pass at all.
 //!
@@ -29,6 +29,19 @@ pub const SPRITE_SHADER: &str = include_str!("../../../assets/shaders/sprite.wgs
 pub const SPRITE_CAPACITY: usize = 2048;
 pub const LIGHT_CAPACITY: usize = 64;
 pub const TABLE_SIZE: usize = 16;
+
+/// The most that all lights together add at a pixel, in times the scene. It keeps the 16-bit target far from its end
+/// (65,504) and touches no look: the strongest single light of `sprites.ron` gives 3.75 at low dusk.
+pub const LIGHT_CAP: f32 = 12.0;
+
+/// The largest number a sprite or a light may hold, in any field (metres, light, frames, radians): far over what a match
+/// asks for. What holds a larger one, an infinite one or NaN is left out: one such pixel would spread through the bloom.
+pub const LARGEST: f32 = 10_000.0;
+
+/// Whether every number is one, and in range (NaN is not).
+fn sane(numbers: &[f32]) -> bool {
+    numbers.iter().all(|v| v.abs() <= LARGEST)
+}
 
 /// Levels of the atlas on the GPU. The clear gutter round a frame (4 texels) keeps this many clean of its neighbours.
 pub const MIP_LEVELS: u32 = 3;
@@ -375,7 +388,8 @@ impl SpriteInstance {
 /// Nothing nearer to the eye than this is counted or glows, metres.
 const NEAREST: f32 = 0.05;
 
-/// A short light: inside its ball the scene is multiplied by 1 + `light`, falling to nothing at the radius.
+/// A short light: inside its ball the scene is multiplied by 1 + `light`, falling to nothing at the radius. Lights over
+/// each other add up, to [`LIGHT_CAP`] at most.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct FxLight {
@@ -393,18 +407,85 @@ impl FxLight {
         }
     }
 
-    /// How many pixels its box covers on a screen of `size`. A light costs as much as it covers, and near the ground a
-    /// cannon's covers a third of the screen: a caller must have a budget for these too.
+    /// Whether it can be drawn: numbers in range ([`LARGEST`]), a ball, and light that is not negative.
+    fn usable(&self) -> bool {
+        sane(&self.pos_radius)
+            && sane(&self.light)
+            && self.pos_radius[3] > 0.0
+            && self.light[..3].iter().all(|l| *l >= 0.0)
+    }
+
+    /// What it counts for when there are too many: its brightest channel times its radius. No camera in it.
+    fn strength(&self) -> f32 {
+        self.light[..3].iter().copied().fold(0.0, f32::max) * self.pos_radius[3]
+    }
+
+    /// How many pixels its box covers on a screen of `size`: the same box, clipped to the screen, as `vs_light` draws. A
+    /// light costs as much as it covers, and a cannon's 20 m before the eye covers three quarters of the screen: a caller
+    /// must have a budget for these too ([`lights_in_budget`]).
     pub fn fill_px(&self, view_proj: Mat4, size: (u32, u32)) -> f32 {
-        let view = GlowView::new(view_proj, size);
+        let (right, up, forward) = camera_axes(view_proj);
         let [x, y, z, r] = self.pos_radius;
-        let w = view.depth.dot(Vec4::new(x, y, z, 1.0));
+        let at = Vec3::new(x, y, z) - crate::surface::eye_from_view_proj(view_proj);
+        let w = at.dot(forward);
         if w + r <= NEAREST {
             return 0.0;
         }
-        let side = 2.0 * r * view.focal_px / w.max(NEAREST);
-        side.min(size.0 as f32) * side.min(size.1 as f32)
+        // `span` of the shader, as a share of the screen.
+        let share = |c: f32, metres: f32| {
+            let (near, far) = ((w - r).max(NEAREST), w + r);
+            let lo = ((c - r) / near).min((c - r) / far) / metres;
+            let hi = ((c + r) / near).max((c + r) / far) / metres;
+            (hi.clamp(-1.0, 1.0) - lo.clamp(-1.0, 1.0)) * 0.5
+        };
+        share(at.dot(right), clip_metres(view_proj, 0))
+            * size.0 as f32
+            * share(at.dot(up), clip_metres(view_proj, 1))
+            * size.1 as f32
     }
+}
+
+/// Clip units across (`row` 0) or up (1) to metres at a depth of 1.
+fn clip_metres(view_proj: Mat4, row: usize) -> f32 {
+    1.0 / view_proj.row(row).truncate().length().max(1e-6)
+}
+
+/// The usable ones of `lights` in the order in which they count: the strongest first, equal ones as given (a caller gives
+/// the newest first). The weakest go when there are too many; the camera has no say in the order.
+fn strongest_first(lights: &[FxLight], out: &mut Vec<FxLight>) {
+    out.clear();
+    out.extend(lights.iter().filter(|l| l.usable()));
+    out.sort_by(|a, b| b.strength().total_cmp(&a.strength()));
+}
+
+/// The lights that fit in `screens` screens of area, strongest first: what every caller hands to
+/// [`crate::Renderer::set_fx_lights`]. One light counts for the whole budget at most, so the strongest is always whole.
+/// The one that no longer fits whole is dimmed to the share that does, and so none is switched on or off by a camera that
+/// moves; it is drawn in full size, so the area may exceed the budget by a part of that one light.
+pub fn lights_in_budget(
+    lights: &[FxLight],
+    view_proj: Mat4,
+    size: (u32, u32),
+    screens: f32,
+) -> Vec<FxLight> {
+    let budget = screens * size.0 as f32 * size.1 as f32;
+    let mut left = budget;
+    let mut out = Vec::new();
+    strongest_first(lights, &mut out);
+    out.retain_mut(|l| {
+        let cost = l.fill_px(view_proj, size).min(budget);
+        // Not on the screen: nothing to draw or to count.
+        if cost <= 0.0 {
+            return false;
+        }
+        let share = (left / cost).clamp(0.0, 1.0);
+        left -= cost;
+        for c in &mut l.light[..3] {
+            *c *= share;
+        }
+        share > 0.0
+    });
+    out
 }
 
 /// One entry of the shader's table (`Entry` in `sprite.wgsl`), 64 bytes.
@@ -446,6 +527,7 @@ pub struct FxParams {
     pub up: [f32; 4],
     /// `forward.w` = the lights times this.
     pub forward: [f32; 4],
+    /// `eye.w` = [`LIGHT_CAP`].
     pub eye: [f32; 4],
     /// The depth terms `a`, `b` ([`depth_terms`]) and the target's size.
     pub depth: [f32; 4],
@@ -456,13 +538,12 @@ impl FxParams {
     fn new(view_proj: Mat4, size: (u32, u32), table: &[TableEntry; TABLE_SIZE]) -> FxParams {
         let (right, up, forward) = camera_axes(view_proj);
         let (a, b) = depth_terms(view_proj);
-        let metres = |row: usize| 1.0 / view_proj.row(row).truncate().length().max(1e-6);
         let eye = crate::surface::eye_from_view_proj(view_proj);
         FxParams {
-            right: right.extend(metres(0)).to_array(),
-            up: up.extend(metres(1)).to_array(),
+            right: right.extend(clip_metres(view_proj, 0)).to_array(),
+            up: up.extend(clip_metres(view_proj, 1)).to_array(),
             forward: forward.extend(0.0).to_array(),
-            eye: eye.extend(0.0).to_array(),
+            eye: eye.extend(LIGHT_CAP).to_array(),
             depth: [a, b, size.0 as f32, size.1 as f32],
             table: *table,
         }
@@ -540,7 +621,7 @@ fn glow_of(
 }
 
 /// Sorts far to near (largest clip `w` first; equal depths keep their order) into `out`. What names an entry the sheet
-/// does not have, or is nowhere, is left out.
+/// does not have, or holds a number that is none or out of range ([`LARGEST`]), is left out.
 fn sort_into(
     sprites: &[SpriteInstance],
     entries: usize,
@@ -549,11 +630,14 @@ fn sort_into(
     out: &mut Vec<SpriteInstance>,
 ) {
     let row = view_proj.row(3);
+    let sane = |s: &SpriteInstance| {
+        sane(&s.pos_scale) && sane(&s.axis_mode) && sane(&s.colour) && sane(&s.anim)
+    };
     keys.clear();
     out.clear();
     for (i, s) in sprites.iter().enumerate() {
         let w = row.dot(s.at().extend(1.0));
-        if s.anim[0] >= 0.0 && s.entry() < entries && w.is_finite() {
+        if sane(s) && s.anim[0] >= 0.0 && s.entry() < entries && w.is_finite() {
             keys.push((w, i as u32));
         }
     }

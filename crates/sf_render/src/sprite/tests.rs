@@ -81,7 +81,8 @@ fn the_layouts_are_the_ones_the_shader_reads() {
     assert_eq!(std::mem::size_of::<SpriteInstance>(), 64);
     assert_eq!(vec4s("SpriteIn"), 1 + 4);
     assert_eq!(std::mem::size_of::<FxLight>(), 32);
-    assert_eq!(vec4s("LightIn"), 1 + 2);
+    assert_eq!(vec4s("Light"), 2);
+    assert!(text.contains(&format!("lights: array<Light, {LIGHT_CAPACITY}>")));
     assert_eq!(std::mem::size_of::<TableEntry>(), 64);
     assert_eq!(vec4s("Entry"), 4);
     assert_eq!(std::mem::size_of::<FxParams>(), 5 * 16 + TABLE_SIZE * 64);
@@ -259,12 +260,159 @@ fn a_full_load_covers_what_is_asked_and_its_lights_half_a_screen() {
         "{}",
         filled / screen
     );
-    let lit: f32 = lights.iter().map(|l| l.fill_px(vp, size)).sum();
-    assert!(!lights.is_empty() && lit <= 0.5 * screen);
+    let areas: Vec<f32> = lights.iter().map(|l| l.fill_px(vp, size)).collect();
+    // The last one may stick out.
+    let whole: f32 = areas[..areas.len() - 1].iter().sum();
+    assert!(areas.len() > 1 && whole <= 0.5 * screen, "{areas:?}");
+    assert!(whole + areas[areas.len() - 1] > 0.4 * screen, "{areas:?}");
     assert_eq!(full_load(&all, vp, size, 0.0, 0.5, 0.5).0, sprites);
     // A light behind the eye costs nothing, one round the eye no more than the screen.
     let (_, _, forward) = camera_axes(vp);
     let eye = crate::surface::eye_from_view_proj(vp);
     let l = |d: f32| FxLight::new(eye + forward * d, 5.0, [1.0; 3]).fill_px(vp, size);
     assert_eq!((l(-20.0), l(0.0)), (0.0, screen));
+}
+
+/// A camera at (0, 0, 10) that looks along -z, 45 degrees high, 16:9.
+fn level() -> (Mat4, (u32, u32)) {
+    use glam::camera::rh;
+    let vp =
+        rh::proj::directx::perspective(std::f32::consts::FRAC_PI_4, 1920.0 / 1080.0, 0.5, 500.0)
+            * rh::view::look_at_mat4(Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, Vec3::Y);
+    (vp, (1920, 1080))
+}
+
+#[test]
+fn a_light_counts_the_pixels_of_the_box_the_shader_draws() {
+    let (vp, size) = level();
+    let screens = |x: f32, depth: f32, r: f32| {
+        let l = FxLight::new(Vec3::new(x, 0.0, 10.0 - depth), r, [1.0; 3]);
+        l.fill_px(vp, size) / (1920.0 * 1080.0)
+    };
+    // Worked out by hand: r / (w - r) x 2.414 up and / (16 / 9) across, cut at the edges of the screen.
+    for (x, depth, r, want) in [
+        (0.0, 8.0, 7.0, 1.0),
+        (0.0, 10.0, 3.0, 0.5820),
+        (0.0, 20.0, 7.0, 0.7312),
+        (0.0, 25.0, 7.0, 0.4958),
+        (0.0, 40.0, 7.0, 0.1475),
+        (0.0, 120.0, 7.0, 0.01258),
+        // Half off the right edge.
+        (29.0, 40.0, 7.0, 0.09329),
+        // Off it, and behind the eye.
+        (60.0, 40.0, 7.0, 0.0),
+        (0.0, -8.0, 7.0, 0.0),
+    ] {
+        let got = screens(x, depth, r);
+        assert!(
+            (got - want).abs() <= 0.002 * want,
+            "{x}, {depth} m, {r} m: {got}, not {want}"
+        );
+    }
+    // The box of the shader is made by the same lines.
+    let span = plain(part(&plain(SPRITE_SHADER), "fn span(", "\n}"));
+    for line in [
+        "let near = max(w - r, 0.05);",
+        "let far = w + r;",
+        "let lo = min((c - r) / near, (c - r) / far);",
+        "let hi = max((c + r) / near, (c + r) / far);",
+        "clamp(vec2<f32>(lo, hi) / metres, vec2<f32>(-1.0), vec2<f32>(1.0))",
+    ] {
+        assert!(span.contains(line), "{line}");
+    }
+    assert_eq!(NEAREST, 0.05);
+}
+
+#[test]
+fn the_weakest_lights_go_first_and_none_is_switched_by_the_camera() {
+    let at = |x: f32| Vec3::new(128.0 + x, 1.0, 128.0);
+    // Strengths of 14, 9, 9 (the second given later), 6 and 2.
+    let given = [
+        FxLight::new(at(-9.0), 2.0, [1.0, 0.5, 0.2]),
+        FxLight::new(at(4.0), 3.0, [3.0, 1.0, 1.0]),
+        FxLight::new(at(0.0), 7.0, [2.0, 1.0, 0.5]),
+        FxLight::new(at(9.0), 3.0, [1.0, 3.0, 1.0]),
+        FxLight::new(at(-5.0), 4.0, [1.5, 1.5, 0.0]),
+    ];
+    let mut order = Vec::new();
+    strongest_first(&given, &mut order);
+    assert_eq!(order, [2, 1, 3, 4, 0].map(|i| given[i]));
+    let look = |x: f64, screens: f32| {
+        let mut c = Camera::new(
+            CameraConfig {
+                map_size: DVec2::new(256.0, 256.0),
+                ..CameraConfig::default()
+            },
+            1920,
+            1080,
+        );
+        c.set_zoom(0.30);
+        c.set_focus(DVec2::new(x, 128.0));
+        lights_in_budget(&given, c.view_proj(), (1920, 1080), screens)
+    };
+    // Room for all: they come whole. Room for none: the strongest comes whole all the same, alone.
+    assert_eq!(look(128.0, 4.0), order);
+    assert_eq!(look(128.0, 0.001), order[..1]);
+    // The camera moves by 10 cm: every light gets a little more or less, and none jumps, in or out.
+    let shares = |x: f64| {
+        let kept = look(x, 0.08);
+        order.clone().into_iter().map(move |l| {
+            let k = kept.iter().find(|k| k.pos_radius == l.pos_radius);
+            k.map_or(0.0, |k| k.light[0] / l.light[0])
+        })
+    };
+    let mut dimmed = 0;
+    for step in 0..100 {
+        let x = 123.0 + 0.1 * f64::from(step);
+        let (a, b): (Vec<f32>, Vec<f32>) = (shares(x).collect(), shares(x + 0.1).collect());
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.1),
+            "{x}: {a:?} {b:?}"
+        );
+        assert!(a.windows(2).all(|w| w[0] >= w[1]), "{x}: {a:?}");
+        dimmed += a.iter().filter(|s| (0.01..0.99).contains(*s)).count();
+    }
+    assert!(dimmed > 0, "the budget never cut a light");
+}
+
+#[test]
+fn what_holds_no_number_is_left_out() {
+    let (vp, _) = view();
+    let at = Vec3::new(128.0, 0.0, 128.0);
+    let good = SpriteInstance::free(0, at, 1.0, 0.0);
+    let light = FxLight::new(at, 5.0, [1.0; 3]);
+    let (mut keys, mut out, mut lights) = (Vec::new(), Vec::new(), Vec::new());
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30] {
+        for field in 0..16 {
+            let mut s = good;
+            bytemuck::cast_slice_mut::<_, f32>(std::slice::from_mut(&mut s))[field] = bad;
+            sort_into(&[s, good], 1, vp, &mut keys, &mut out);
+            assert_eq!(out, [good], "{bad} in field {field}");
+        }
+        for field in 0..8 {
+            let mut l = light;
+            bytemuck::cast_slice_mut::<_, f32>(std::slice::from_mut(&mut l))[field] = bad;
+            strongest_first(&[l, light], &mut lights);
+            assert_eq!(lights, [light], "{bad} in field {field}");
+        }
+    }
+    let no_ball = FxLight::new(at, 0.0, [1.0; 3]);
+    let dark = FxLight::new(at, 5.0, [1.0, -0.1, 1.0]);
+    strongest_first(&[no_ball, dark], &mut lights);
+    assert!(lights.is_empty());
+}
+
+#[test]
+fn a_glow_lies_where_the_frame_is_brightest() {
+    // Of the 8 columns seven are dim and the last is bright: 0.1 and 1 of light.
+    let mut s = sheet([89, 89, 89, 0]);
+    for y in 4..12 {
+        let i = (y * 64 + 11) * 4;
+        s.rgba[i..i + 3].copy_from_slice(&[255; 3]);
+    }
+    let light: Vec<f32> = (0..=255u8).map(to_linear).collect();
+    let g = FrameGlow::of(&s, s.frame_rect(&s.entries[0], 0), &light);
+    // Weighed by the square of the light: 0.904. By the light itself it would be 0.732.
+    assert!((g.at[0] - 0.904).abs() < 0.01, "{:?}", g.at);
+    assert!((g.at[1] - 0.5).abs() < 1e-3, "{:?}", g.at);
 }
