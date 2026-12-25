@@ -10,7 +10,11 @@
 //!
 //! Beyond the edge of the map there is nothing, neither water nor land.
 
-use sf_data::terrain::TerrainLayer;
+use sf_data::map::Map;
+use sf_data::terrain::{TerrainLayer, TerrainTypes};
+
+use crate::terrain_look::TerrainLooks;
+use crate::water::WaterLook;
 
 /// The parts of the kit, in the order of [`PARTS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -136,6 +140,18 @@ fn sunk_m(cell: (i32, i32), facing: u8) -> f32 {
     ) >> 9
         & 3;
     [0.0, 0.010, 0.018, 0.026][n as usize]
+}
+
+/// Every part of the bridges of `map`: the one answer for the models that stand there and for the foam the water has round their floats. The
+/// type of a bridge is that of the planks (`deck.terrain`), which the load check holds to the type the water runs on under.
+pub fn on(map: &Map, types: &TerrainTypes, looks: &TerrainLooks, water: &WaterLook) -> Vec<Placed> {
+    let ids = looks
+        .deck()
+        .and_then(|deck| Some((types.id_of(&deck.terrain)?, types.id_of(&water.terrain)?)));
+    match (map.terrain(), ids) {
+        (Some(layer), Some((deck, water))) => parts(layer, deck, water),
+        _ => Vec::new(),
+    }
 }
 
 /// Every part of the bridges of `layer`: `deck` is the type of a bridge, `water` that of the water. In the order of the cells.

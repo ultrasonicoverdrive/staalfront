@@ -2990,6 +2990,12 @@ impl Renderer {
         self.ground_sources.water = look;
     }
 
+    /// The bed of the moving water in the map of the next [`Renderer::set_terrain`], when it is worked out already; `None`, the default:
+    /// it is made then. It serves that one map.
+    pub fn set_terrain_bed(&mut self, bed: Option<std::sync::Arc<crate::water_bed::WaterBed>>) {
+        self.ground_sources.bed = bed;
+    }
+
     /// Where the moving water is: seconds on the caller's clock (the game gives its game clock). The same time gives the
     /// same picture. Stays until replaced; 0 is the default.
     pub fn set_water_time(&mut self, time_s: f64) {

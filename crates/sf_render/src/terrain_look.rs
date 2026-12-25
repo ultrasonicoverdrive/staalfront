@@ -1021,6 +1021,15 @@ impl TerrainLooks {
         {
             return Err(LookError(format!("{bad}: no such terrain type")));
         }
+        // The planks, the kit that stands on them and the floats in the water are those of one type.
+        if let Some((d, w)) = self.deck.as_ref().zip(self.water.as_ref())
+            && w.joins != [d.terrain.clone()]
+        {
+            return Err(LookError(format!(
+                "water.joins must be the type of the deck alone ({})",
+                d.terrain
+            )));
+        }
         // Moving water leaves its bed out, and only `water.terrain` gets water over it: another liquid would be a dark hole.
         if let Some(w) = &self.water
             && let Some(bad) = self

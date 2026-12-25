@@ -8,6 +8,10 @@ fn map(name: &str) -> Map {
     Map::load(&assets().join("maps").join(name)).unwrap()
 }
 
+fn water() -> WaterLook {
+    TerrainLooks::embedded().water().unwrap().clone()
+}
+
 fn is_side(p: Part) -> bool {
     matches!(
         p,
@@ -19,21 +23,37 @@ fn is_side(p: Part) -> bool {
 /// end of a row is closed by a post, a corner or the next section. The counts are the maps' as drawn.
 #[test]
 fn the_bridges_of_the_shipped_maps_are_whole() {
-    for (name, sides, ends, floats, cheeks) in [
-        ("bridge", 12, 4, 6, 6),
-        ("m2", 32, 8, 16, 12),
-        ("m5", 60, 16, 28, 48),
-        ("pathing", 12, 4, 6, 2),
-        ("terrain_costs", 8, 4, 4, 2),
-    ] {
-        let m = map(name);
-        let layer = m.terrain().unwrap();
-        let placed = placed_on(&m);
+    let known = [
+        ("bridge", [12, 4, 6, 6]),
+        ("m2", [32, 8, 16, 12]),
+        ("m5", [60, 16, 28, 48]),
+        ("pathing", [12, 4, 6, 2]),
+        ("terrain_costs", [8, 4, 4, 2]),
+    ];
+    let mut names: Vec<String> = std::fs::read_dir(assets().join("maps"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let mut with_a_bridge = Vec::new();
+    for name in &names {
+        let name = name.as_str();
+        let m =
+            Map::load(&assets().join("maps").join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let placed = BridgeBook::new(&m, &water()).placed;
+        let Some(layer) = m.terrain().filter(|l| l.ids().contains(&5)) else {
+            assert!(placed.is_empty(), "{name}: no bridge");
+            continue;
+        };
+        with_a_bridge.push(name);
         let count = |f: &dyn Fn(Part) -> bool| placed.iter().filter(|p| f(p.part)).count();
-        assert_eq!(count(&is_side), sides, "{name}: sections");
-        assert_eq!(count(&|p| p == Part::End), ends, "{name}: posts");
-        assert_eq!(count(&|p| p == Part::Float), floats, "{name}: floats");
-        assert_eq!(count(&|p| p == Part::Cheek), cheeks, "{name}: cheeks");
+        let sides = count(&is_side);
+        let is = |part: Part| count(&|p| p == part);
+        let parts = [sides, is(Part::End), is(Part::Float), is(Part::Cheek)];
+        println!("{name}: {parts:?} sections, posts, floats and cheeks");
+        if let Some((_, want)) = known.iter().find(|k| k.0 == name) {
+            assert_eq!(parts, *want, "{name}: sections, posts, floats, cheeks");
+        }
         let corner = |p| matches!(p, Part::CornerInner | Part::CornerOuter);
         assert_eq!(count(&corner), 0, "{name}: corners");
         // The ends of every section: another section with the same facing ends there, or a post stands there.
@@ -52,22 +72,27 @@ fn the_bridges_of_the_shipped_maps_are_whole() {
         }
         // Edges over water, counted from the map itself.
         let (w, h) = (layer.width(), layer.height());
-        let mut edges = 0;
+        let (mut edges, mut lands) = (0, 0);
         for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
             for (a, b) in [((x, y), (x + 1, y)), ((x, y), (x, y + 1))] {
                 let (a, b) = (layer.get(a.0, a.1), layer.get(b.0, b.1));
                 edges += usize::from([(Some(5), Some(2)), (Some(2), Some(5))].contains(&(a, b)));
+                let land = |t: Option<u8>| t.is_some_and(|t| t != 5 && t != 2);
+                lands += usize::from((a == Some(5) && land(b)) || (b == Some(5) && land(a)));
             }
         }
-        assert_eq!(edges, sides, "{name}");
+        assert_eq!((edges, lands), (sides, parts[3]), "{name}");
     }
+    for (name, _) in known {
+        assert!(with_a_bridge.contains(&name), "{name} in {with_a_bridge:?}");
+    }
+    assert!(with_a_bridge.contains(&"m7"), "{with_a_bridge:?}");
 }
 
 /// The parts are ground: no pick, no icon, no growth. In the shroud there is none, in the fog they are as dark as the ground.
 #[test]
 fn the_parts_are_ground_and_hide_in_the_fog() {
-    let m = map("m2");
-    let mut book = BridgeBook::new(&m, 1 << 20);
+    let mut book = BridgeBook::new(&map("m2"), &water());
     book.first_shape = Some(100);
     // The southern bridge is cells 52..60 by 81..84; seen west of 54, explored west of 56.
     book.update_with(&|c| match c.x {
@@ -94,7 +119,7 @@ fn the_parts_are_ground_and_hide_in_the_fog() {
 /// A map without a bridge has no parts and loads no models.
 #[test]
 fn a_map_without_a_bridge_has_none() {
-    let mut book = BridgeBook::new(&map("m1"), 1 << 20);
+    let mut book = BridgeBook::new(&map("m1"), &water());
     assert!(book.placed().is_empty());
     let mut inst = Instancer::new(sf_render::Style::embedded(), (64.0, 64.0));
     let before = inst.style().shape_count();
@@ -106,7 +131,7 @@ fn a_map_without_a_bridge_has_none() {
 /// The mud before an end of a bridge lies on the land: in the shroud there it is not drawn, though the bridge itself is.
 #[test]
 fn the_mud_at_an_end_shares_the_fog_of_the_land() {
-    let mut book = BridgeBook::new(&map("m2"), 1 << 20);
+    let mut book = BridgeBook::new(&map("m2"), &water());
     book.first_shape = Some(100);
     // Both bridges of the map are cells 52..60 in x, with land on either side.
     let cheeks = |book: &BridgeBook| {
@@ -121,4 +146,64 @@ fn the_mud_at_an_end_shares_the_fog_of_the_land() {
         _ => Visibility::Shroud,
     });
     assert_eq!((cheeks(&book), book.motions().len()), (6, all - 6));
+}
+
+fn instancer() -> Instancer {
+    Instancer::new(sf_render::Style::embedded(), (512.0, 512.0))
+}
+
+/// The kit, the bed and the low water come together or not at all: without water to draw (`--water off`, `--splat off`), with water at the height of
+/// the land, on a map without water and when the models do not load.
+#[test]
+fn the_kit_and_the_low_water_come_together() {
+    let laid = |name: &str, look: Option<&WaterLook>, root: &Path| {
+        let mut inst = instancer();
+        let before = inst.style().shape_count();
+        let (bed, book) = lay_water(&map(name), look, &mut inst, root);
+        let shapes = inst.style().shape_count() - before;
+        (bed.is_some(), book.stands(), book.placed().len(), shapes)
+    };
+    let (low, level) = (water(), water().level());
+    let none = (false, false, 0, 0);
+    assert_eq!(laid("m2", Some(&low), &assets()), (true, true, 68, 9));
+    assert_eq!(laid("m2", None, &assets()), none);
+    assert_eq!(laid("m2", Some(&level), &assets()), none);
+    assert_eq!(laid("m2", Some(&low), Path::new("nowhere")), none);
+    assert_eq!(laid("m3", Some(&low), &assets()), none, "a dry map");
+    // Water without a bridge needs no kit: it lies low without one being there.
+    assert_eq!(
+        laid("m1", Some(&low), Path::new("nowhere")),
+        (true, false, 0, 0)
+    );
+}
+
+/// The parts keep their slots whatever the table of the props is: no prop can have one of them, and they come after all of the props, as the
+/// instancer wants its slots.
+#[test]
+fn the_slots_of_the_parts_are_no_props() {
+    let last_prop = crate::looks::PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 - 1;
+    let mut book = BridgeBook::new(&map("m2"), &water());
+    book.first_shape = Some(100);
+    book.update_with(&|_| Visibility::Visible);
+    let slots: Vec<u32> = book.motions().iter().map(|m| m.id.index()).collect();
+    assert_eq!(slots.len(), 68);
+    assert_eq!(slots[0], last_prop + 1);
+    assert_eq!(slots[67], last_prop + 68);
+    for m in book.motions() {
+        assert_eq!(crate::prop_view::prop_index_of(m.id), None);
+    }
+}
+
+/// What the nine models cost at the start, for whoever reads the log: the first time, and again (the files are kept decoded, `glb::cache`).
+#[test]
+fn what_the_kit_costs_to_load() {
+    let mut inst = instancer();
+    let mut ms = || {
+        let began = std::time::Instant::now();
+        let mut book = BridgeBook::new(&map("m2"), &water());
+        book.add_kit(&mut inst, &assets()).unwrap();
+        began.elapsed().as_secs_f64() * 1e3
+    };
+    let (first, again) = (ms(), ms());
+    println!("the kit of the bridges: {first:.0} ms, again {again:.0} ms");
 }

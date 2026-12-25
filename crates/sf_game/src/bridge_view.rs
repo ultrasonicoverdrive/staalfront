@@ -4,11 +4,14 @@
 //! * A bridge is part of the ground: its parts are never picked, hovered or drawn as an icon, and they keep their true size at every zoom.
 //! * **Fog of war.** A part is drawn when the local player has explored the cell of the bridge it belongs to (the mud before an end: the cell of land it lies on), and as dark as the ground
 //!   when that cell is not in sight (`fog_dim` of `fog_look.ron`). The ground also takes a little of the fog's colour, the parts do not.
-//! * **Ids.** A part has the id `(first slot + its place in the list, BRIDGE_GENERATION)`, with the first slot after the last prop.
+//! * **Ids.** A part has the id `(BRIDGE_SLOT_BASE + its place in the list, BRIDGE_GENERATION)`, with the first slot after every slot a prop
+//!   can have ([`BRIDGE_SLOT_BASE`]).
+//! * **One rule** ([`lay_water`]): the parts stand where the water lies low, and nowhere else.
 //!
 //! Presentation only: nothing here reaches the simulation.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use sf_data::map::Map;
 use sf_data::terrain::TerrainTypes;
@@ -17,9 +20,12 @@ use sf_render::bridge::{PARTS, Part, Placed};
 use sf_render::glb::{self, LoadedPack};
 use sf_render::model::ModelSet;
 use sf_render::terrain_look::TerrainLooks;
+use sf_render::water::WaterLook;
+use sf_render::water_bed::WaterBed;
 use sf_render::{FallPose, IconId, Instancer, Motion, UnitId};
 use sf_sim::{Cell, Visibility};
 
+use crate::looks::BRIDGE_SLOT_BASE;
 use crate::sim_snapshot::SimSnapshot;
 
 /// The generation the picture gives the id of a part of a bridge; no entity and no prop has it.
@@ -29,7 +35,6 @@ pub const BRIDGE_GENERATION: u32 = u32::MAX - 3;
 #[derive(Debug, Default)]
 pub struct BridgeBook {
     placed: Vec<Placed>,
-    first_slot: u32,
     /// The shape of the first part of the kit; the others follow in the order of [`PARTS`].
     first_shape: Option<u8>,
     motions: Vec<Motion>,
@@ -37,16 +42,27 @@ pub struct BridgeBook {
     fog: Option<Option<u64>>,
 }
 
-/// What stands on `map`, by the terrain types the look calls a bridge and water.
-pub fn placed_on(map: &Map) -> Vec<Placed> {
-    let (types, looks) = (TerrainTypes::embedded(), TerrainLooks::embedded());
-    let ids = looks.deck().zip(looks.water()).and_then(|(deck, water)| {
-        Some((types.id_of(&deck.terrain)?, types.id_of(&water.terrain)?))
-    });
-    match (map.terrain(), ids) {
-        (Some(layer), Some((deck, water))) => sf_render::bridge::parts(layer, deck, water),
-        _ => Vec::new(),
+/// How the water of a scene lies: low, with its bed, its banks and the kit on every bridge, or at the height of the land with none of them and the
+/// deck as the ground paints it (`terrain_gpu` makes room for the kit on the same condition: that there is a bed).
+///
+/// It lies low when `look` (the water that will be drawn, if any) has a drop, the map has water and the models of the kit load, which only a map
+/// with a bridge needs. What does not load is reported. The parts go after the shapes `instancer` has.
+pub fn lay_water(
+    map: &Map,
+    look: Option<&WaterLook>,
+    instancer: &mut Instancer,
+    assets: &Path,
+) -> (Option<Arc<WaterBed>>, BridgeBook) {
+    let types = TerrainTypes::embedded();
+    let Some((look, bed)) = look.and_then(|l| Some((l, WaterBed::new(map, &types, l)?))) else {
+        return Default::default();
+    };
+    let mut bridges = BridgeBook::new(map, look);
+    if let Err(e) = bridges.add_kit(instancer, assets) {
+        eprintln!("sf_game: the bridges are drawn without their sides, over level water: {e}");
+        return Default::default();
     }
+    (Some(Arc::new(bed)), bridges)
 }
 
 /// The nine models of the kit, in the order of [`PARTS`].
@@ -72,12 +88,12 @@ fn load_kit(assets: &Path) -> Result<LoadedPack, String> {
 }
 
 impl BridgeBook {
-    /// The bridges of `map`, their parts numbered from `first_slot`. A map without one costs nothing; the models are loaded with
+    /// The bridges of `map` over the water of `look`. A map without one costs nothing; the models are loaded with
     /// [`BridgeBook::add_kit`].
-    pub fn new(map: &Map, first_slot: u32) -> BridgeBook {
+    pub fn new(map: &Map, look: &WaterLook) -> BridgeBook {
+        let (types, looks) = (TerrainTypes::embedded(), TerrainLooks::embedded());
         BridgeBook {
-            placed: placed_on(map),
-            first_slot,
+            placed: sf_render::bridge::on(map, &types, &looks, look),
             ..BridgeBook::default()
         }
     }
@@ -138,7 +154,7 @@ impl BridgeBook {
             return;
         };
         let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
-        for (slot, p) in (self.first_slot..).zip(&self.placed) {
+        for (slot, p) in (BRIDGE_SLOT_BASE..).zip(&self.placed) {
             let (x, y) = p.seen_with();
             let dim = match seen(Cell::new(x, y)) {
                 Visibility::Visible => 1.0,

@@ -354,11 +354,11 @@ impl TerrainGpu {
     }
 
     /// Moving water lies over the bed (WP11.19a). It brings its own foam, so none lies still along the shores; and where it
-    /// hides all of its bed from `hides_from_m` metres off the shore, the bed is not worked out.
-    pub fn lies_under_moving_water(&mut self, queue: &wgpu::Queue, hides_from_m: f32) {
+    /// hides all of its bed from `hidden_from_m` metres off the shore, from wherever it is seen, the bed is not worked out.
+    pub fn lies_under_moving_water(&mut self, queue: &wgpu::Queue, hidden_from_m: f32) {
         self.base_params.shore_amount = 0.0;
         self.base_params.bed_hidden = match self.has_waterside {
-            true => hides_from_m + self.base_params.shore_line[1] + BED_ASIDE_M,
+            true => hidden_from_m,
             false => 0.0,
         };
         let chunks = self.waterside_chunks();
@@ -656,9 +656,6 @@ fn shore_numbers(
         [b.roughness, ramp_m, f32::from(u8::from(low)), lit_level],
     ]
 }
-
-/// How far aside of the water that hides it a point of the bed may be seen, metres: low water stands 0.6 m over its bed.
-const BED_ASIDE_M: f32 = 1.0;
 
 /// The earth over the ends of the deck ends before it begins: the shader works none out.
 const NO_SPILL: f32 = -1.0;

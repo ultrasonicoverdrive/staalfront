@@ -212,7 +212,7 @@ fn stage(r: &mut Renderer, models: &Models, map: &Map, s: &Shot, kit: bool) {
     );
     inst.set_style_and_models(models.style.clone(), models.set.clone());
     inst.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
-    let mut bridges = sf_game::bridge_view::BridgeBook::new(map, 1 << 20);
+    let mut bridges = sf_game::bridge_view::BridgeBook::new(map, looks.water().unwrap());
     if kit {
         bridges.add_kit(&mut inst, &assets()).unwrap();
         bridges.update_with(&|c| match c.x {

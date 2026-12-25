@@ -91,3 +91,48 @@ fn without_a_drop_there_is_no_bed() {
     assert!(WaterBed::new(&map, &TerrainTypes::embedded(), &look).is_none());
     assert_eq!(TerrainGround::new(&map).height(262.0, 200.0), 0.0);
 }
+
+/// `HIDDEN_FROM_M` and `UNDER_M` of the mesh belong to the shipped look: from there on the water hides all of its bed, torn edge included, and the
+/// bed lies deeper than the shape of the mesh may rise.
+#[test]
+fn the_mesh_is_free_only_where_the_water_hides_it() {
+    use crate::terrain::{HIDDEN_FROM_M, UNDER_M};
+    let looks = TerrainLooks::embedded();
+    let look = looks.water().unwrap();
+    assert_eq!(look.edge_cover, 1.0, "or the bed shows out to cover_m");
+    let hides = look.hides_from_m() + look.line.tear_m;
+    assert!(hides <= HIDDEN_FROM_M, "{hides}");
+    let deep = dip(&look.bed, HIDDEN_FROM_M) - look.bed.drop_m;
+    assert!(deep > UNDER_M, "{deep}");
+}
+
+/// What the line of the shore and the bed cost on the largest map with water, for whoever reads the log. No limit: it depends on the machine and on
+/// the build.
+#[test]
+fn what_the_line_of_a_large_map_costs() {
+    let map = crate::terrain::tests::shipped_map("m7");
+    let looks = TerrainLooks::embedded();
+    let look = looks.water().unwrap();
+    let ms = |f: &mut dyn FnMut()| {
+        let best = (0..3).map(|_| {
+            let began = std::time::Instant::now();
+            f();
+            began.elapsed().as_secs_f64() * 1e3
+        });
+        best.fold(f64::MAX, f64::min)
+    };
+    let layer = map.terrain().unwrap();
+    let line = ms(&mut || {
+        std::hint::black_box(ShoreLine::new(layer, WATER, &[BRIDGE], &look.line));
+    });
+    let bed = ms(&mut || {
+        std::hint::black_box(WaterBed::new(&map, &TerrainTypes::embedded(), look));
+    });
+    let build = if cfg!(debug_assertions) {
+        "with debug assertions"
+    } else {
+        "release"
+    };
+    println!("m7, {build}: the line {line:.0} ms, with the bed {bed:.0} ms");
+    assert!(bed > 0.0);
+}

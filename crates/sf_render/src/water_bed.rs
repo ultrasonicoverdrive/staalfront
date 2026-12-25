@@ -39,6 +39,8 @@ pub struct WaterBed {
     /// Per gameplay cell.
     deck: Vec<bool>,
     line: ShoreLine,
+    /// The numbers it was made with.
+    made_with: (crate::water::Bed, crate::water::Line),
 }
 
 fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
@@ -110,7 +112,14 @@ impl WaterBed {
             level,
             deck: kinds.iter().map(|&k| k == Kind::Deck).collect(),
             line,
+            made_with: (look.bed, look.line),
         })
+    }
+
+    /// Whether this is a bed for a map of the size of `map` with the numbers of `look`. Which map it is only the caller knows.
+    pub(crate) fn is_of(&self, map: &Map, look: &WaterLook) -> bool {
+        (self.width, self.depth) == (map.width() as usize, map.height() as usize)
+            && self.made_with == (look.bed, look.line)
     }
 
     fn at(&self, x: i64, z: i64) -> usize {

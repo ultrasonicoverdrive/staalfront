@@ -179,3 +179,24 @@ fn a_float_covers_its_rectangle() {
         ]
     );
 }
+
+/// `FLOAT_M`, from which the foam round a float is made, is the size of the model that stands there: it reaches as far, and at its sides the
+/// ropes and bolts of the model stick out by a hand or two at most.
+#[test]
+fn a_float_is_as_large_as_its_model() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let config = std::fs::read_to_string(assets.join(crate::glb::MODELS_CONFIG)).unwrap();
+    let file = crate::glb::parse_pack_file(&config).unwrap();
+    let (_, path) = PARTS.iter().find(|p| p.0 == Part::Float).unwrap();
+    let icon = crate::icons::IconId::from(crate::icons::IconShape::Square);
+    let pack = crate::glb::load_pack_model_in(&file, path, icon, &assets, None).unwrap();
+    let mut size = [0.0f32; 2];
+    for v in pack.set.extra_meshes().iter().flat_map(|m| &m.vertices) {
+        size[0] = size[0].max(v.position[0].abs());
+        size[1] = size[1].max(v.position[2]);
+    }
+    println!("the float reaches {size:?} m aside and out");
+    let [half, reach] = FLOAT_M;
+    assert!((0.0..0.15).contains(&(size[0] - half)), "{size:?}");
+    assert!((size[1] - reach).abs() < 0.05, "{size:?}");
+}

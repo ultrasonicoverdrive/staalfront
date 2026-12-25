@@ -660,4 +660,93 @@ mod tests {
             }
         }
     }
+
+    /// 64 m each way with a river of 16 m along x and a bridge of 8 m across it, all of it rising towards the east by `rise` metres.
+    fn river(rise: u16) -> (Map, TerrainGround) {
+        use sf_data::terrain::{TerrainLayer, TerrainTypes};
+        let ids = (0..16 * 16)
+            .map(|i| match ((6..10).contains(&(i / 16)), i % 16) {
+                (true, 7 | 8) => 5,
+                (true, _) => 2,
+                _ => 0,
+            })
+            .collect();
+        let types = TerrainTypes::embedded();
+        // A step of `rise` a metre is `rise` metres over the map, as near as makes no difference.
+        let heights = (0..65 * 65).map(|i| (i % 65) as u16 * rise * 16);
+        let map = Map::from_parts(
+            64,
+            64,
+            64.0,
+            vec!["grass".into()],
+            heights.collect(),
+            vec![0; 64 * 64],
+        )
+        .unwrap()
+        .with_terrain(TerrainLayer::new(16, 16, ids).unwrap(), &types)
+        .unwrap();
+        let looks = crate::terrain_look::TerrainLooks::embedded();
+        let bed = crate::water_bed::WaterBed::new(&map, &types, looks.water().unwrap());
+        let ground = TerrainGround::with_water(&map, Some(&bed.unwrap()));
+        (map, ground)
+    }
+
+    /// On land that is not flat the water lies as far under it as anywhere, a bridge goes on at the height of the land, and the land away from
+    /// the bank is as it was; a ray finds that ground.
+    #[test]
+    fn water_lies_in_sloping_land() {
+        let (map, g) = river(4);
+        let land = TerrainGround::new(&map);
+        assert!(land.height(60.0, 4.0) - land.height(4.0, 4.0) > 3.0);
+        for x in [3.5, 12.25, 20.0, 45.5, 60.75] {
+            for (z, under) in [(32.0, 0.6), (30.3, 0.6), (8.0, 0.0), (55.5, 0.0)] {
+                let want = land.height(x, z) - under;
+                let h = g.height(x, z);
+                assert!((h - want).abs() < 1e-4, "{x}, {z}: {h}, not {want}");
+                let from = DVec3::new(5.0, 40.0, 30.0);
+                let eye = DVec3::new(x, h, z) + from;
+                let hit = eye - from * g.raycast(eye, -from).expect("a hit");
+                assert!((hit - DVec3::new(x, h, z)).length() < 1e-3, "{hit}");
+            }
+        }
+        for (x, z) in [(28.5, 24.5), (32.0, 32.0), (35.5, 39.5)] {
+            assert!((g.height(x, z) - land.height(x, z)).abs() < 1e-9);
+        }
+    }
+
+    /// A point on the edge of a bridge is on it, from every side and also when it lies a step of a fixed-point place beside it; a
+    /// centimetre off it is the water.
+    #[test]
+    fn the_edge_of_a_bridge_belongs_to_it() {
+        let (_, g) = river(0);
+        for (edge, out) in [(28.0, -1.0), (36.0, 1.0)] {
+            for z in [25.0, 32.0, 39.0] {
+                for by in [0.0, 0.0005] {
+                    assert_eq!(g.height(edge + out * by, z), 0.0, "{edge}, {by}");
+                }
+            }
+            let beside = g.height(edge + out * 0.01, 32.0);
+            assert!((beside + 0.6).abs() < 1e-6, "{beside}");
+        }
+    }
+
+    /// A ray that comes in low over the water stops at the side of the bridge, at a point that names the bridge; one that passes over the deck
+    /// does not.
+    #[test]
+    fn a_low_ray_meets_the_side_of_a_bridge() {
+        let (_, g) = river(0);
+        for (from, way, edge) in [(20.0, 1.0, 28.0), (44.0, -1.0, 36.0)] {
+            let o = DVec3::new(from, -0.3, 32.0);
+            let d = DVec3::new(way, -0.01, 0.0);
+            let p = o + d * g.raycast(o, d).expect("a hit");
+            assert!(
+                (p.x - edge).abs() < 1e-3 && (28.0..=36.0).contains(&p.x),
+                "{p}"
+            );
+            assert!((p.y + 0.38).abs() < 1e-3, "{p}");
+            let over = o + DVec3::Y * 0.6;
+            let past = g.raycast(over, d).map_or(f64::MAX, |t| t);
+            assert!(past > 16.0, "{past}");
+        }
+    }
 }

@@ -1,0 +1,115 @@
+//! Low water at the level of the runner (WP11.19c): the ground the game works against, the bed the renderer is given and the kit on the bridges come
+//! together or not at all, through a new scene, tiles that do not load and a reload of the unit style.
+
+use super::save_tests::{runner, step_to};
+use super::*;
+
+/// The middle of the southern bridge of `m2`, and open water beside it, metres.
+const DECK: (f64, f64) = (224.0, 330.0);
+const RIVER: (f64, f64) = (224.0, 300.0);
+
+fn heights(r: &Runner) -> [f64; 2] {
+    [RIVER, DECK].map(|(x, z)| r.ground.height(x, z))
+}
+
+/// Parts of a bridge among what the instancer was given last.
+fn parts_drawn(r: &Runner) -> usize {
+    let others = scene_motions_with(&r.looks, &r.snap, &r.ghosts, Some(&r.props)).count();
+    r.instancer.len() - others
+}
+
+fn drop_handed(r: &Runner) -> Option<f32> {
+    r.terrain_water.as_ref().map(|w| w.bed.drop_m)
+}
+
+/// Everything of the low water is there.
+fn lies_low(r: &Runner) {
+    assert_eq!(heights(r).map(|h| (h * 1e3).round()), [-600.0, 0.0]);
+    assert!(r.bed.is_some() && r.ground.is_lowered() && r.bridges.stands());
+}
+
+/// Nothing of it is.
+fn lies_level(r: &Runner) {
+    assert_eq!(heights(r), [0.0, 0.0]);
+    assert!(r.bed.is_none() && !r.ground.is_lowered() && !r.bridges.stands());
+    assert_eq!((r.bridges.motions().len(), parts_drawn(r)), (0, 0));
+}
+
+const M2: &str = "--match assets/matches/m2_ai.ron --reveal";
+
+#[test]
+fn the_runner_has_the_low_water_or_nothing_of_it() {
+    let mut r = runner(M2);
+    lies_low(&r);
+    r.attach_scene();
+    lies_low(&r);
+    assert_eq!(drop_handed(&r), Some(0.6));
+    for more in ["--water off", "--splat off", "--terrain-photo"] {
+        let mut r = runner(&format!("{M2} {more}"));
+        lies_level(&r);
+        r.attach_scene();
+        lies_level(&r);
+        assert_eq!(drop_handed(&r), None, "{more}");
+    }
+}
+
+/// The scene is made before its tiles are read. When they do not load there is no moving water, and what was made for it goes, at once.
+#[test]
+fn without_the_tiles_the_low_water_is_taken_back() {
+    let mut r = runner(M2);
+    step_to(&mut r, 2);
+    assert!(parts_drawn(&r) > 0);
+    r.terrain_water = None;
+    r.fit_ground();
+    lies_level(&r);
+    // And it stays so.
+    step_to(&mut r, 4);
+    lies_level(&r);
+    // The camera has the new ground as well.
+    assert_eq!(r.camera.ground().height(RIVER.0, RIVER.1), 0.0);
+}
+
+/// A kit that does not load leaves the bed out ([`crate::bridge_view::lay_water`]); then the renderer is handed level water too.
+#[test]
+fn the_renderer_is_handed_the_water_as_the_scene_has_it() {
+    let mut r = runner(M2);
+    r.bed = None;
+    r.decide_terrain_photo();
+    assert_eq!(drop_handed(&r), Some(0.0));
+}
+
+/// A new scene brings its own bed.
+#[test]
+fn a_new_scene_brings_its_own_water() {
+    let mut r = runner(M2);
+    let level = format!("{M2} --water off");
+    for (line, low) in [(level.as_str(), false), (M2, true)] {
+        let fresh = runner(line);
+        let options = fresh.options.clone();
+        r.replace_scene(fresh, options);
+        r.attach_scene();
+        if low { lies_low(&r) } else { lies_level(&r) }
+    }
+}
+
+/// `units.ron` read again: the parts of the bridges stand after the models of the units as before.
+#[test]
+fn the_kit_stays_after_a_reload_of_the_unit_style() {
+    let mut r = runner(M2);
+    step_to(&mut r, 2);
+    let shapes = |r: &Runner| {
+        r.bridges
+            .motions()
+            .iter()
+            .map(|m| m.shape)
+            .collect::<Vec<_>>()
+    };
+    let (before, count) = (shapes(&r), r.instancer.style().shape_count());
+    assert!(!before.is_empty());
+    r.restyle(placeholder_style(Style::embedded()));
+    assert_eq!(r.instancer.style().shape_count(), count);
+    assert_eq!(shapes(&r), before);
+    step_to(&mut r, 4);
+    assert_eq!(parts_drawn(&r), before.len());
+    lies_low(&r);
+}

@@ -497,8 +497,8 @@ const FLAT_ENOUGH_M: f32 = 0.07;
 /// How far a normal may lie from the one that is drawn.
 const LIT_ENOUGH: f32 = 0.25;
 /// So far out from the shore the water hides the bed, as long as it lies so far under it: there its shape is free.
-const HIDDEN_FROM_M: f32 = 0.5;
-const UNDER_M: f32 = 0.1;
+pub(crate) const HIDDEN_FROM_M: f32 = 0.5;
+pub(crate) const UNDER_M: f32 = 0.1;
 /// Less than this is nothing.
 const FLAT_M: f32 = 1e-4;
 

@@ -6,7 +6,7 @@
 //! Same adapter rules as `terrain_types_screenshot.rs`. One renderer a test, used again for its next picture.
 
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use glam::Vec3;
 use glam::camera::rh;
@@ -19,6 +19,7 @@ use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::water::WaterLook;
+use sf_render::water_bed::WaterBed;
 use sf_render::water_map::ShoreLine;
 use sf_render::{Camera, CameraConfig, DebugView, FogShading, GpuOptions, Renderer};
 
@@ -379,13 +380,11 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
                 d > 1.0
             })
             .count();
-        // From the side the bed of low water shows past an edge made clear, in a pixel on a corner; never with the shipped edge.
-        let most = if edge_cover == 0.0 { 2 } else { 0 };
         println!(
             "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ, the largest difference of a channel is {largest} of 255"
         );
         assert!(
-            other <= most,
+            other == 0,
             "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ, the largest difference of a channel is {largest} of 255"
         );
     }
@@ -545,11 +544,13 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     for (i, x, z) in places() {
         let (a, b) = (luma(px(&wet, i)), luma(px(&dry, i)));
         assert!(a <= b + 1.0, "lighter at {x:.2}, {z:.2}: {b} to {a}");
+        // The edge lies on the line, at 8 m; elsewhere the ground has light spots of its own.
+        let by_line = (z.abs() - 8.0).abs() < 0.4;
         if a < b - 2.0 {
             assert!((7.0..10.0).contains(&z.abs()), "wet at {x:.2}, {z:.2}");
             line += 1;
         }
-        let part = |l: f32| u32::from((0.35 * full..0.95 * full).contains(&l));
+        let part = |l: f32| u32::from(by_line && (0.35 * full..0.95 * full).contains(&l));
         edge += part(b);
         wider += part(luma(px(&softer, i)));
         // The water keeps less of its light at the edge, and all of it further out.
@@ -570,7 +571,7 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     assert!(dimmed > 0.3, "{dimmed}");
     // As wide as the look says: the line of the shore is in metres.
     assert!((0.25..0.5).contains(&line), "{line}");
-    assert!(edge < 0.55 && wider > 1.3 * edge, "{edge}, {wider}");
+    assert!(edge < 0.3 && wider > 1.3 * edge, "{edge}, {wider}");
 }
 
 /// In the light of a low sun the far sides of the waves are not dents: the darkest hundredth of the water keeps most of the light
@@ -916,4 +917,45 @@ fn a_float_has_foam_round_it() {
     }
     assert!(near > 100, "{near} pixels of foam round the floats");
     assert_eq!(far, 0, "pixels of foam that lie far from every float");
+}
+
+/// A bed that was worked out before is the one the ground is made with, and serves that ground alone: the next one has its own. One that was made with
+/// other numbers is not used.
+#[test]
+fn a_bed_that_is_given_serves_one_ground() {
+    let mut r = renderer();
+    let types = TerrainTypes::embedded();
+    let bed_of = |map: &Map| WaterBed::new(map, &types, &shipped()).map(Arc::new);
+    let (bridge, open) = (river(true), river(false));
+    let own = picture(&mut r, &bridge, Some(shipped()), 0.0);
+    r.set_terrain_bed(bed_of(&bridge));
+    assert!(own == picture(&mut r, &bridge, Some(shipped()), 0.0));
+    // Another map's bed shows: it is the given one that is drawn.
+    r.set_terrain_bed(bed_of(&open));
+    assert!(own != picture(&mut r, &bridge, Some(shipped()), 0.0));
+    assert!(own == picture(&mut r, &bridge, Some(shipped()), 0.0));
+    let flat = picture(&mut r, &bridge, Some(level(shipped())), 0.0);
+    r.set_terrain_bed(bed_of(&bridge));
+    assert!(flat == picture(&mut r, &bridge, Some(level(shipped())), 0.0));
+}
+
+/// The planks make room for the kit only where the water lies low: with level water, without water and without the splat the deck is the old
+/// painted one, beam and all.
+#[test]
+fn the_deck_is_painted_for_the_kit_only_over_low_water() {
+    let mut r = renderer();
+    let map = river(true);
+    let none = picture(&mut r, &map, None, 0.0);
+    let flat = picture(&mut r, &map, Some(level(shipped())), 0.0);
+    let low = picture(&mut r, &map, Some(shipped()), 0.0);
+    let differs = |a: &Rgba8, b: &Rgba8| {
+        let on_deck = places().filter(|(_, x, z)| x.abs() < 3.9 && z.abs() < 6.5);
+        let far = |i: usize| (0..3).any(|k| (px(a, i)[k] - px(b, i)[k]).abs() > 1.0);
+        on_deck.filter(|p| far(p.0)).count()
+    };
+    assert_eq!(differs(&none, &flat), 0);
+    assert!(differs(&none, &low) > 500, "{}", differs(&none, &low));
+    r.set_terrain_splat(None);
+    let bare = picture(&mut r, &map, None, 0.0);
+    assert!(bare == picture(&mut r, &map, Some(shipped()), 0.0));
 }

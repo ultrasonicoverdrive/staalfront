@@ -167,6 +167,22 @@ impl WaterLook {
         }
     }
 
+    /// How far from the shore no point of the bed is seen from any side, metres, for a pixel of no size: beyond where the torn edge hides all,
+    /// and so much further as the eye looks in under it.
+    pub(crate) fn leaves_bed_out_from_m(&self) -> f32 {
+        let aside = match self.bed.drop_m {
+            0.0 => 0.0,
+            _ => self.bed.deep_m * ASIDE_PER_M,
+        };
+        self.hides_from_m() + self.line.tear_m + aside.max(LEAST_ASIDE_M)
+    }
+
+    /// The same water at the height of the land: no bed, no bank and no kit on the bridges ([`crate::water_bed`]).
+    pub fn level(mut self) -> WaterLook {
+        self.bed.drop_m = 0.0;
+        self
+    }
+
     /// Refuses numbers that cannot be drawn, by name.
     pub fn validate(&self) -> Result<(), LookError> {
         let within = |name: &str, v: f32, lo: f32, hi: f32| {
@@ -229,6 +245,12 @@ impl WaterLook {
         within("fronts.share", f.share, 0.0, 1.0)
     }
 }
+
+/// How far aside of the surface over it a point of the bed is seen, for every metre it lies under that surface: the camera of the game looks
+/// that flat in the upper corners of a wide window when it is near the ground.
+const ASIDE_PER_M: f32 = 3.5;
+/// And at least this far, metres.
+const LEAST_ASIDE_M: f32 = 1.0;
 
 /// The most light a glint may add: with the water under it that stays below every threshold at which the light of the
 /// scene blooms (1.6 is the lowest measured, `docs/rules/bloom_look.md`).

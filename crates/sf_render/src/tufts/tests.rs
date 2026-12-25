@@ -682,3 +682,32 @@ fn broken_ground_keeps_most_of_the_tufts_of_m1() {
     println!("m1: {count} tufts");
     assert!(count * 100 >= 297_231 * 60, "m1 has {count} tufts");
 }
+
+/// On the banks of low water the tufts stand on the ground that is drawn there, and their chunks still hold them.
+#[test]
+fn the_tufts_go_down_with_the_bank() {
+    let map = crate::terrain::tests::shipped_map("m2");
+    let looks = TerrainLooks::embedded();
+    let bed =
+        crate::water_bed::WaterBed::new(&map, &TerrainTypes::embedded(), looks.water().unwrap())
+            .unwrap();
+    let mut field = scatter(&map, &own_mask(&map), &look());
+    let before = field.instances.iter().map(|i| i.root).collect::<Vec<_>>();
+    field.lay_on(&map, &bed);
+    let ground = crate::ground::TerrainGround::with_water(&map, Some(&bed));
+    let mut down = 0;
+    for (i, was) in field.instances.iter().zip(&before) {
+        let [x, y, z] = i.root;
+        assert_eq!([x, z], [was[0], was[2]]);
+        let want = crate::ground::Ground::height(&ground, f64::from(x), f64::from(z));
+        assert!((f64::from(y) - want).abs() < 1e-5, "{x}, {z}: {y}, {want}");
+        down += u32::from(y < was[1] - 0.1);
+    }
+    assert!(down > 50, "{down} tufts on a bank");
+    for c in &field.chunks {
+        for i in &field.instances[c.range.start as usize..c.range.end as usize] {
+            let y = i.root[1];
+            assert!(c.bounds.min.y <= y && y <= c.bounds.max.y);
+        }
+    }
+}

@@ -128,6 +128,25 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("width_m: 0.45", "width_m: 1.0", "fronts.width_m"),
         ("reach_m: 1.8", "reach_m: 0.1", "fronts.reach_m"),
         ("share: 0.35", "share: 1.1", "fronts.share"),
+        ("round_m: 2", "round_m: 5", "line.round_m"),
+        ("wave_m: 11.0", "wave_m: 3.0", "line.wave_m"),
+        ("wander_m: 0.9", "wander_m: 3.1", "line.wander_m"),
+        ("tear_m: 0.2", "tear_m: 0.6", "line.tear_m"),
+        ("mud_m: 1.5", "mud_m: 0.1", "line.mud_m"),
+        ("mud_torn_m: 0.8", "mud_torn_m: 1.6", "line.mud_torn_m"),
+        ("lit_level: 0.6", "lit_level: 1.1", "line.lit_level"),
+        ("drop_m: 0.6", "drop_m: 1.1", "bed.drop_m"),
+        ("drop_m: 0.6", "drop_m: -0.1", "bed.drop_m"),
+        ("bank_m: 3.0", "bank_m: 0.4", "bed.bank_m"),
+        ("bank_m: 3.0", "bank_m: 4.1", "bed.bank_m"),
+        ("deep_m: 0.6", "deep_m: 0.0", "bed.deep_m"),
+        ("deep_m: 0.6", "deep_m: 2.1", "bed.deep_m"),
+        ("shelf_m: 1.2", "shelf_m: 0.1", "bed.shelf_m"),
+        ("shelf_m: 1.2", "shelf_m: 3.1", "bed.shelf_m"),
+        ("foam: 0.45", "foam: -0.1", "hull.foam"),
+        ("foam: 0.45", "foam: 1.1", "hull.foam"),
+        ("width_m: 0.50", "width_m: 0.01", "hull.width_m"),
+        ("width_m: 0.50", "width_m: 2.1", "hull.width_m"),
     ] {
         assert!(block.contains(from), "{from}");
         let bad = format!("{before}{}", block.replacen(from, to, 1));
@@ -325,4 +344,53 @@ fn the_sun_glitters_on_its_own_side() {
     let (to, from) = (bright(Vec3::new(-sun.x, sun.y, -sun.z)), bright(sun));
     println!("towards the sun {to:.3}, away from it {from:.3}");
     assert!(to > from * 1.1);
+}
+
+/// The planks are painted, the kit stands and the floats have their foam on one type: another one in `joins` is refused.
+#[test]
+fn a_join_that_is_not_the_deck_is_refused() {
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let text = EMBEDDED_TERRAIN_LOOK.replace("\r\n", "\n");
+    let (before, block) = text.split_at(text.find("    water: (\n").unwrap());
+    for joins in [
+        "joins: [\"road\"]",
+        "joins: []",
+        "joins: [\"bridge\", \"road\"]",
+    ] {
+        let bad = format!(
+            "{before}{}",
+            block.replacen("joins: [\"bridge\"]", joins, 1)
+        );
+        let looks = TerrainLooks::from_ron(&bad).unwrap();
+        let e = looks.check_names(&types).expect_err(joins);
+        assert!(e.0.contains("water.joins"), "{joins}: {e}");
+    }
+}
+
+/// `ASIDE_PER_M` belongs to the camera: the flattest look at the ground there is in the game, in an upper corner of a window of 21:9,
+/// sees a point of the bed less far aside than that. With it the bed is left out from where the torn edge hides it and so much on.
+#[test]
+fn the_bed_is_left_out_only_where_no_view_reaches_it() {
+    use crate::camera::{Camera, DVec2};
+    let settings = crate::zoom::CameraSettings::embedded();
+    let cfg = settings.camera_config(DVec2::new(512.0, 512.0));
+    let (up, side) = {
+        let t = (cfg.fov_y / 2.0).tan();
+        (t, t * 21.0 / 9.0)
+    };
+    let cam = Camera::new(cfg, 2520, 1080);
+    let aside = (0..=100)
+        .map(|z| {
+            let (sin, cos) = cam.pitch_at(f64::from(z) / 100.0).sin_cos();
+            (cos + up * sin).hypot(side) / (sin - up * cos)
+        })
+        .fold(0.0, f64::max);
+    println!("a metre down is seen {aside:.2} m aside");
+    assert!((3.0..=f64::from(ASIDE_PER_M)).contains(&aside), "{aside}");
+    let look = shipped();
+    let from = look.leaves_bed_out_from_m();
+    assert!((from - (0.125 + 0.2 + 3.5 * 0.6)).abs() < 1e-5, "{from}");
+    // Water at the height of its land lies on its bed: nothing is seen past its edge.
+    let from = look.level().leaves_bed_out_from_m();
+    assert!((from - (0.125 + 0.2 + 1.0)).abs() < 1e-5, "{from}");
 }
