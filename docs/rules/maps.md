@@ -94,10 +94,10 @@ that cannot be crossed.
 Open land for large armies. Two ridges of rock lie on the diagonal from north-west to south-east, one in each half,
 so that three broad ways join the bases: the middle gap, round the north-western end and round the south-eastern one.
 Two spurs of hills stand in each half, loose rocks lie about, and one road from base to base runs over each outer way,
-its corners cut. Each base has two ore fields of radius 4, north and south of its centre. There are eleven contested
+its corners cut. Each base has two ore fields of radius 4 on its north side (its half turn: south). There are eleven contested
 fields and their images: 26 fields.
 
-Terrain cells: grass 44448, road 2012, rock 2442, ore 1274.
+Terrain cells: grass 44424, road 1968, rock 2510, ore 1274.
 
 Its crossing names are the three ways: `centre`, `north-west`, `south-east`; each is a rectangle whose closing shuts
 that way.

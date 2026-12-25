@@ -5,7 +5,7 @@
 //!   routes    three broad ways between the bases: through the middle gap, round the north-western end and
 //!             round the south-eastern one
 //!   bases     A in the south-west, construction centre on (48, 172); B in the north-east on (172, 48)
-//!   ore       each base: two fields of radius 4 north and south of its centre; eleven contested fields and
+//!   ore       each base: two fields of radius 4 north-west and north-east of its centre; eleven contested fields and
 //!             their images
 //!   roads     one from base to base over each outer route
 //! ```
@@ -25,7 +25,7 @@ const THICK: i64 = 4;
 /// The radius of the round field each ore patch has as many cells as.
 const ORE_R: u32 = 4;
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 20;
+pub const SEED: u32 = 15;
 
 fn disc(x: i64, y: i64, r: u32) -> Disc {
     Disc::new(x as u32, y as u32, r)
@@ -35,9 +35,9 @@ pub fn layout() -> Layout {
     let symmetry = Symmetry::Rot;
     let (bx, by) = (48, 172);
     let centre_a = (bx as u32, by as u32);
-    let own = vec![disc(bx + 2, by + 18, ORE_R), disc(bx + 2, by - 18, ORE_R)];
+    let own = vec![disc(bx - 10, by - 15, ORE_R), disc(bx + 12, by - 14, ORE_R)];
     let side = [
-        disc(bx + 30, by + 24, ORE_R),
+        disc(bx + 26, by + 26, ORE_R),
         disc(bx - 28, by + 8, ORE_R),
         disc(bx + 12, by - 40, ORE_R),
         disc(24, 24, ORE_R),
