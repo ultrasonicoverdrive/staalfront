@@ -389,6 +389,7 @@
                 (file: "neutral_bridge_side_gap.glb", icon: Square),
                 (file: "neutral_bridge_side_patched.glb", icon: Square),
                 (file: "neutral_bridge_side_slack.glb", icon: Square),
+                (file: "neutral_outcrop_cap.glb", icon: Square),
                 (file: "neutral_outcrop_corner.glb", icon: Square),
                 (file: "neutral_outcrop_knoll.glb", icon: Square),
                 (file: "neutral_outcrop_ledge_a.glb", icon: Square),

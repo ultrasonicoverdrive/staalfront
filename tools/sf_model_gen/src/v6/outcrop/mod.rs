@@ -1,27 +1,29 @@
 //! Set v6, category `outcrop` (WP11.20d-1): the models of a rock mass that rises out of the grass, built by our own
 //! generator (`docs/rules/ground_dress.md`). `ledge_a` and `ledge_b` are long steps of layered stone (the outer, lower one
-//! and the inner, higher one), `corner` a rounded nose for the ends and outer corners, `knoll` the broad high middle and
-//! `scree` the low stones round the foot. Every piece stands on the ground by itself (y = 0), closed on all sides, with
+//! and the inner, higher one), `corner` a rounded nose for the ends and outer corners, `cap` the broad flat middle, `knoll`
+//! the high spot on it and `scree` the low stones round the foot. Every piece stands on the ground by itself (y = 0), closed on all sides, with
 //! broken ends: pieces join by standing in one another, not edge to edge.
 //!
-//! How pieces join, for whoever places them (the hand-made rock in `crates/sf_render/tests/gpu/outcrop_kit_pictures.rs`
-//! follows it; `assets/config/outcrop_kit.ron` has the distances):
+//! How pieces join, for whoever places them (`Placer` in `crates/sf_render/tests/gpu/outcrop_kit_pictures.rs` does it for
+//! rocks of 2 x 2 to 8 x 8 cells of any outline; `assets/config/outcrop_kit.ron` has the distances):
 //! - turn in steps of a sixteenth, the outer side toward the nearest border, a step or two off the line of the border;
 //! - along a border `ledge_a` and `ledge_b` by turns, origins 4 to 5.5 m apart, so each stands 1 to 3 m in the next and no
 //!   joint shows; a `corner` at every outer corner and where a run ends;
 //! - every piece but the scree keeps inside the rock (`south_mm`) and clear of its north border (`clear_north_mm`);
-//! - a second row of ledges 3 to 4 m further in, then a `knoll` where there is room for its larger distances (from an area
-//!   of 4 x 4 cells; at 2 x 2 cells one ledge with corners against it is enough);
-//! - fill the middle: a gap between pieces shows as a pit;
+//! - the middle first: as many a `cap` as it takes to leave no bare tile, each over the edge of the next, turned any way; a
+//!   gap between pieces shows as a pit, so ledges and corners fill what a cap leaves;
+//! - a `knoll` on the caps where the rock is at least 6 m wide to every side, 11 m or more from the next and in no row; at
+//!   2 x 2 cells two ledges or corners in one another are the whole rock;
 //! - never the same piece at the same turn within 8 m;
 //! - `scree` along the foot, its large stones (-z) against the rock, over the border and onto the grass.
 //!
 //! Frame (millimetres): +y is up, y = 0 the ground, +z the outward side of a ledge, a corner and the scree, x along it.
 //!
-//! How a rock is made: an outline is cut into blocks (the cells round a table of points), blocks of one *slab* share a
-//! flat, slightly tilted top; the outer side goes up in courses that step back a little, with a chipped rim; between two
-//! slabs is an open joint over a dark floor. Sizes, places and colours are in `assets/design/outcrop_v6.ron`. Whole
-//! numbers, and `f64` with `+ - * /` and `sqrt` only, so the bytes are the same on every platform.
+//! How a rock is made: one to three *tiers*, each a closed mass with a gently uneven cap, stand in one another. The side of
+//! a tier goes round in stretches of a few corners, each with a shelf and a line of its own, that break off against the
+//! next; its rim is chipped and bitten. Loose *blocks* of very different sizes, tilted or fallen, lie against the outer
+//! side. Sizes, places and colours are in `assets/design/outcrop_v6.ron`. Whole numbers, and `f64` with `+ - * /` and
+//! `sqrt` only, so the bytes are the same on every platform.
 
 use serde::Deserialize;
 
@@ -36,7 +38,8 @@ pub mod paint;
 pub const OUTCROP_RON: &str = include_str!("../../../../../assets/design/outcrop_v6.ron");
 
 /// The stems of every model, sorted.
-pub const STEMS: [&str; 5] = [
+pub const STEMS: [&str; 6] = [
+    "neutral_outcrop_cap",
     "neutral_outcrop_corner",
     "neutral_outcrop_knoll",
     "neutral_outcrop_ledge_a",
@@ -63,517 +66,241 @@ fn unit(v: V2) -> V2 {
     }
 }
 
-fn plus(a: V2, b: V2, k: f64) -> V2 {
-    [a[0] + b[0] * k, a[1] + b[1] * k]
-}
-
-/// The unit normal of the edge from `a` to `b` that points into a polygon walked with its inside on the right hand of
-/// (x, z), which is how [`cells`] keeps every polygon.
-fn inward(a: V2, b: V2) -> V2 {
-    unit([a[1] - b[1], b[0] - a[0]])
-}
-
-/// The outline of a piece: the points of the table, long edges cut and pushed in or out so no side is one plane.
-fn outline(c: &Config, name: &str, seed: u32, lod: Lod) -> Vec<V2> {
-    let raw: Vec<V2> = c
-        .t(&format!("{name}.outline"))
-        .iter()
-        .map(|r| [f64::from(r[0]), f64::from(r[1])])
-        .collect();
-    let step = f64::from(c.d(&format!("{name}.step")));
-    let push = c.d("side.push");
-    if lod.0 > 0 {
-        return raw;
-    }
-    let mut out = Vec::new();
-    for (i, &a) in raw.iter().enumerate() {
-        let b = raw[(i + 1) % raw.len()];
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
-        let n = (len / step).round().max(1.0) as u32;
-        out.push(a);
-        for k in 1..n {
-            let h = i as u32 * 16 + k;
-            let t = (f64::from(k) + f64::from(jit(seed, h, 220)) / 1000.0) / f64::from(n);
-            let p = plus(a, d, t);
-            out.push(plus(p, inward(a, b), f64::from(jit(seed, h + 500, push))));
-        }
-    }
-    out
-}
-
-/// One block: its polygon as indices into the shared points, and for every edge the block on the other side.
-struct Cell {
-    slab: usize,
-    pts: Vec<usize>,
-    across: Vec<Option<usize>>,
-}
-
-/// Cut the outline into the cells nearest to each of `sites`. Points that nearly fall together (110 mm) are one point, so
-/// neighbours share their corners exactly. Distance across counts `stretch` times, so the blocks lie along the piece.
-fn cells(outline: &[V2], sites: &[(V2, usize)], stretch: f64) -> (Vec<V2>, Vec<Cell>) {
-    let mut points: Vec<V2> = Vec::new();
-    let mut id = |p: V2| -> usize {
-        let near = |q: &V2| (q[0] - p[0]).abs() < 110.0 && (q[1] - p[1]).abs() < 110.0;
-        points.iter().position(near).unwrap_or_else(|| {
-            points.push(p);
-            points.len() - 1
-        })
-    };
-    let mut out = Vec::new();
-    for (i, &(s, slab)) in sites.iter().enumerate() {
-        // `(point, what lies across the edge that starts here)`.
-        let mut poly: Vec<(V2, Option<usize>)> = outline.iter().map(|&p| (p, None)).collect();
-        for (j, &(o, _)) in sites.iter().enumerate() {
-            if i == j {
-                continue;
-            }
-            let (mid, n) = (
-                [(s[0] + o[0]) / 2.0, (s[1] + o[1]) / 2.0],
-                [s[0] - o[0], (s[1] - o[1]) * stretch],
-            );
-            let side = |p: V2| (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1];
-            let mut next = Vec::new();
-            for k in 0..poly.len() {
-                let ((a, tag), (b, _)) = (poly[k], poly[(k + 1) % poly.len()]);
-                let (da, db) = (side(a), side(b));
-                let cut = || plus(a, [b[0] - a[0], b[1] - a[1]], da / (da - db));
-                if da >= 0.0 {
-                    next.push((a, tag));
-                    if db < 0.0 {
-                        next.push((cut(), Some(j)));
-                    }
-                } else if db >= 0.0 {
-                    next.push((cut(), tag));
-                }
-            }
-            poly = next;
-        }
-        let (mut pts, mut across): (Vec<usize>, Vec<Option<usize>>) = (Vec::new(), Vec::new());
-        for (p, tag) in poly {
-            let k = id(p);
-            if pts.last() == Some(&k) {
-                *across.last_mut().unwrap() = tag;
-            } else {
-                pts.push(k);
-                across.push(tag);
-            }
-        }
-        while pts.len() > 1 && pts.first() == pts.last() {
-            pts.pop();
-            across.pop();
-        }
-        assert!(pts.len() >= 3, "block {i} at {s:?} has no area");
-        out.push(Cell { slab, pts, across });
-    }
-    (points, out)
-}
-
-/// Break the long joints between two slabs: a point near the middle of each, pushed aside, shared by both blocks.
-fn break_joints(c: &Config, points: &mut Vec<V2>, blocks: &mut [Cell], seed: u32) {
-    let (least, push) = (f64::from(c.d("joint.break")), c.d("joint.push"));
-    let slab: Vec<usize> = blocks.iter().map(|b| b.slab).collect();
-    let mut made: Vec<((usize, usize), usize)> = Vec::new();
-    for b in blocks {
-        let mut k = 0;
-        while k < b.pts.len() {
-            let (p, q) = (b.pts[k], b.pts[(k + 1) % b.pts.len()]);
-            let (a, z) = (points[p], points[q]);
-            let d = [z[0] - a[0], z[1] - a[1]];
-            let long = (d[0] * d[0] + d[1] * d[1]).sqrt() > least;
-            if long && b.across[k].is_some_and(|j| slab[j] != b.slab) {
-                let key = (p.min(q), p.max(q));
-                let mid = made
-                    .iter()
-                    .find(|m| m.0 == key)
-                    .map(|m| m.1)
-                    .unwrap_or_else(|| {
-                        let h = seed + (key.0 * 64 + key.1) as u32;
-                        // Seen from the lower index, so both blocks get the same point.
-                        let (a, z) = (points[key.0], points[key.1]);
-                        let d = [z[0] - a[0], z[1] - a[1]];
-                        let on = plus(a, d, 0.5 + f64::from(jit(h, 1, 180)) / 1000.0);
-                        points.push(plus(on, inward(a, z), f64::from(jit(h, 2, push))));
-                        made.push((key, points.len() - 1));
-                        points.len() - 1
-                    });
-                b.pts.insert(k + 1, mid);
-                b.across.insert(k + 1, b.across[k]);
-                k += 1;
-            }
-            k += 1;
-        }
-    }
-}
-
-/// The flat top of a slab: height at its middle and slope per mille along x and z.
-#[derive(Clone, Copy)]
-struct Slab {
-    mid: V2,
-    top: f64,
-    tilt: V2,
-}
-
-impl Slab {
-    fn y(&self, p: V2) -> f64 {
-        self.top
-            + (self.tilt[0] * (p[0] - self.mid[0]) + self.tilt[1] * (p[1] - self.mid[1])) / 1000.0
-    }
-}
-
-fn mm(p: V2, y: f64) -> P {
-    [p[0].round() as i32, y.round() as i32, p[1].round() as i32]
-}
-
 fn quad(m: &mut Mesh, q: [P; 4], mat: Mat, tone: Tone, out: V2, up: i64) {
     let o = [(out[0] * 1000.0) as i64, up, (out[1] * 1000.0) as i64];
     tri(m, q[0], q[1], q[2], mat, tone, o);
     tri(m, q[0], q[2], q[3], mat, tone, o);
 }
 
-/// A point every corner of `rim` can be joined to without a triangle folding over: the middle, or the first that will do
-/// on the way from there to a corner.
-fn fan_middle(rim: &[P]) -> Option<V2> {
-    let at = |p: &P| [f64::from(p[0]), f64::from(p[2])];
-    let sum = rim.iter().fold([0.0; 2], |a, p| plus(a, at(p), 1.0));
-    let mid = sum.map(|v| v / rim.len() as f64);
-    let good = |o: &V2| {
-        (0..rim.len()).all(|i| {
-            let (a, b) = (at(&rim[i]), at(&rim[(i + 1) % rim.len()]));
-            (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) > 2000.0
-        })
+/// The point at `turn` (1024 to a round) of a square with well rounded corners, half side 1, walked from +x to +z.
+fn round_square(turn: i32) -> V2 {
+    let step = |f: fn(i32) -> i32| {
+        let (a, b) = (f(turn.div_euclid(16)), f(turn.div_euclid(16) + 1));
+        let part = f64::from(turn.rem_euclid(16)) / 16.0;
+        (f64::from(a) + f64::from(b - a) * part) / f64::from(crate::kit::ONE)
     };
-    let toward = |k: usize| {
-        let p = at(&rim[k % rim.len()]);
-        plus(
-            mid,
-            [p[0] - mid[0], p[1] - mid[1]],
-            (k / rim.len()) as f64 / 10.0,
-        )
-    };
-    (0..rim.len() * 10).map(toward).find(good)
+    let (x, z) = (step(crate::kit::cos64), step(crate::kit::sin64));
+    let far = (x * x * x * x + z * z * z * z).sqrt().sqrt();
+    [x / far, z / far]
 }
 
-/// Twice the area of the triangle `o`, `a`, `b`; more than 0 when it does not fold over.
-fn turn(o: V2, a: V2, b: V2) -> f64 {
-    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+/// A tier: one closed mass with a gently uneven cap, table `<name>.tiers`: `[x, z, half x, half z, foot, top, slope x,
+/// slope z, corners, widest shelf, last level]`.
+struct Tier<'a> {
+    c: &'a Config,
+    row: &'a [i32],
+    seed: u32,
 }
 
-/// A polygon of any shape cut into triangles ear by ear, as indices; `None` when its rim crosses itself.
-fn ears(rim: &[V2]) -> Option<Vec<[usize; 3]>> {
-    let mut left: Vec<usize> = (0..rim.len()).collect();
-    let mut out = Vec::new();
-    while left.len() > 3 {
-        let n = left.len();
-        let at = |i: usize| [left[(i + n - 1) % n], left[i], left[(i + 1) % n]];
-        let ear = (0..n).find(|&i| {
-            let [o, a, b] = at(i).map(|k| rim[k]);
-            let inside =
-                |p: V2| turn(o, a, p) >= 0.0 && turn(a, b, p) >= 0.0 && turn(b, o, p) >= 0.0;
-            let others = left.iter().filter(|k| !at(i).contains(k));
-            turn(o, a, b) > 500.0 && !others.into_iter().any(|&k| inside(rim[k]))
-        })?;
-        out.push(at(ear));
-        left.remove(ear);
-    }
-    out.push([left[0], left[1], left[2]]);
-    (turn(rim[left[0]], rim[left[1]], rim[left[2]]) > 0.0).then_some(out)
+/// How the side goes at one corner of the rim: it runs on over a few corners and then breaks off.
+struct Side {
+    /// The height of the shelf, share per mille of the side, and its width (mm).
+    shelf: i32,
+    wide: i32,
+    /// How far this stretch stands out of the line (mm).
+    out: i32,
 }
 
-/// The points of a top seen from above.
-fn plan(rim: &[P]) -> Vec<V2> {
-    rim.iter()
-        .map(|p| [f64::from(p[0]), f64::from(p[2])])
-        .collect()
-}
+impl Tier<'_> {
+    /// A small tier is broken less deep, or it would be a star.
+    fn share(&self) -> i32 {
+        (self.row[3] * 1000 / 2400).clamp(450, 1000)
+    }
 
-/// An upright wall of any outline (the end of a stepped side) cut into triangles that look along `out`.
-fn wall(m: &mut Mesh, ring: &[P], mat: Mat, tone: Tone, out: V2) {
-    // Seen from outside: along the wall, and down.
-    let flat = |p: &P| {
-        [
-            f64::from(p[0]) * -out[1] + f64::from(p[2]) * out[0],
-            f64::from(p[1]),
-        ]
-    };
-    let mut ring = ring.to_vec();
-    ring.dedup();
-    let around = |r: &[P]| -> f64 {
-        (1..r.len() - 1)
-            .map(|i| turn(flat(&r[0]), flat(&r[i]), flat(&r[i + 1])))
-            .sum()
-    };
-    if around(&ring) < 0.0 {
-        ring.reverse();
-    }
-    let o = [(out[0] * 1000.0) as i64, 100, (out[1] * 1000.0) as i64];
-    let fan = || (1..ring.len() - 1).map(|i| [0, i, i + 1]).collect();
-    let seen: Vec<V2> = ring.iter().map(flat).collect();
-    for [a, b, c] in ears(&seen).unwrap_or_else(fan) {
-        tri(m, ring[a], ring[b], ring[c], mat, tone, o);
-    }
-}
-
-/// The rings of an outer side from the ground up: `(height, how far in from the outline, less than 0 for
-/// out)`.
-fn courses(c: &Config, name: &str, seed: u32, slab: usize, top: f64, lod: Lod) -> Vec<(f64, f64)> {
-    let rim = f64::from(c.d("rim.drop"));
-    if lod.0 > 0 {
-        let back = f64::from(c.d("side.far_back"));
-        return vec![(-40.0, -back), (top, 0.0)];
-    }
-    let (bed, out) = (f64::from(c.d(&format!("{name}.bed"))), c.d("bed.back"));
-    let n = ((top - rim) / bed).round().max(1.0) as u32;
-    let mut rings = vec![(-40.0, 0.0)];
-    let mut back = 0.0;
-    for k in 1..n {
-        // The beds run through the whole piece, a little shifted in every slab.
-        let y = (top - rim) * f64::from(k) / f64::from(n)
-            + f64::from(jit(seed + slab as u32 * 31, k, c.d("bed.shift")));
-        back += f64::from(c.d("bed.lean"));
-        rings.push((y, back));
-        // Mostly a sheer face, now and then a shelf.
-        let h = hm(seed + slab as u32 * 17, 90 + k);
-        back += f64::from(out * (100 + h * h / 1000) / 1000);
-        back = back.min(f64::from(c.d("bed.most_back")));
-        rings.push((y + f64::from(c.d("bed.lip")), back));
-    }
-    back += f64::from(c.d("bed.lean"));
-    rings.push((top - rim, back));
-    rings.push((top, back + f64::from(c.d("rim.back"))));
-    // Counted from the top, which keeps the outline: the courses under it stand out.
-    let last = rings[rings.len() - 1].1;
-    rings.iter().map(|r| (r.0, r.1 - last)).collect()
-}
-
-/// A mass of layered stone from the tables `<name>.outline`, `.blocks` (`[x, z, slab, last level]`) and `.slabs`
-/// (`[top, tilt x, tilt z, tone]`).
-fn mass(c: &Config, name: &str, lod: Lod) -> Mesh {
-    let seed = c.d(&format!("{name}.seed")) as u32;
-    let edge = outline(c, name, seed, lod);
-    let sites: Vec<(V2, usize)> = c
-        .t(&format!("{name}.blocks"))
-        .iter()
-        .filter(|r| r[3] >= i32::from(lod.0))
-        .map(|r| ([f64::from(r[0]), f64::from(r[1])], r[2] as usize))
-        .collect();
-    let stretch = f64::from(c.d("joint.stretch")) / 1000.0;
-    let (mut pts, mut blocks) = cells(&edge, &sites, stretch);
-    if lod.0 == 0 {
-        break_joints(c, &mut pts, &mut blocks, seed);
-    }
-    let (pts, blocks) = (pts, blocks);
-    let rows = c.t(&format!("{name}.slabs"));
-    let slabs: Vec<Slab> = (0..rows.len())
-        .map(|s| {
-            let of: Vec<V2> = sites.iter().filter(|b| b.1 == s).map(|b| b.0).collect();
-            let n = of.len().max(1) as f64;
-            let sum = of.iter().fold([0.0; 2], |a, b| plus(a, *b, 1.0));
-            Slab {
-                mid: [sum[0] / n, sum[1] / n],
-                top: f64::from(rows[s][0]),
-                tilt: [f64::from(rows[s][1]), f64::from(rows[s][2])],
-            }
-        })
-        .collect();
-    let rock = c.mat("rock");
-    // The inward normals of a slab's rim at a point: of the outer side and of the joints.
-    let mut lean = vec![vec![[[0.0; 2]; 2]; pts.len()]; slabs.len()];
-    for b in &blocks {
-        for (k, across) in b.across.iter().enumerate() {
-            let (p, q) = (b.pts[k], b.pts[(k + 1) % b.pts.len()]);
-            let kind = match across {
-                None => 0,
-                Some(j) if blocks[*j].slab != b.slab => 1,
-                Some(_) => continue,
-            };
-            let n = inward(pts[p], pts[q]);
-            for v in [p, q] {
-                lean[b.slab][v][kind] = plus(lean[b.slab][v][kind], n, 1.0);
-            }
+    /// The side of stretch `k`.
+    fn side(&self, k: u32) -> Side {
+        let (c, wide) = (self.c, self.row[9]);
+        let h = hm(self.seed, 300 + k);
+        Side {
+            shelf: 420 + jit(self.seed, 320 + k, 230),
+            // Most stretches are nearly sheer, some have a broad shelf.
+            wide: wide * h / 1000 * h / 1000,
+            out: jit(self.seed, 340 + k, c.d("tier.out")) * self.share() / 1000,
         }
     }
-    let gap = f64::from(c.d(if lod.0 == 0 {
-        "joint.half"
-    } else {
-        "joint.half_far"
-    }));
-    let chip = f64::from(c.d("joint.chip"));
-    let drop = f64::from(c.d("rim.drop"));
-    let low = slabs.iter().map(|s| s.top).fold(f64::MAX, f64::min);
-    let floor = low - f64::from(c.d("joint.depth"));
-    // The corner `v` of slab `s` moved in by `out` from the outer side (of what is cut off the top the share `keep` is left) and by `joint`
-    // from the joints, at height `y`.
-    let at = |s: usize, keep: f64, v: usize, out: f64, joint: f64, y: f64| -> P {
-        let (l, slab) = (lean[s][v], &slabs[s]);
-        // No course keeps its line, and here and there a corner has broken off.
-        let (wild, drop) = if l[0] == [0.0; 2] || lod.0 > 0 {
-            (0.0, 0.0)
-        } else {
-            let h = seed + v as u32;
-            let line = out * f64::from(jit(h, 5, 600)) / 1000.0;
-            let own = f64::from(jit(h, y as u32 / 16 + 7, c.d("side.wild")));
-            let gone = y >= slab.top && hm(h, 6) < c.d("rim.broken");
-            let cut = if gone { f64::from(c.d("rim.cut")) } else { 0.0 };
-            (line + own + cut, cut * 0.45)
+
+    /// The columns of points round the tier, each from the foot to the edge of the cap. A column lies on one ray from
+    /// the middle and the rays follow each other, so nothing can fold over.
+    fn columns(&self, lod: Lod) -> Vec<Vec<P>> {
+        let (c, r, seed) = (self.c, self.row, self.seed);
+        let n = match lod.0 {
+            0 => r[8],
+            1 => (r[8] / 2).max(5),
+            _ => (r[8] / 3).max(4),
         };
-        let y = y - drop;
-        let back = if out + wild > 0.0 {
-            (out + wild) * keep
-        } else {
-            out + wild
-        };
-        let p = plus(plus(pts[v], unit(l[0]), back), unit(l[1]), joint);
-        mm(
-            p,
-            y + (slab.y(p) - slab.top) * (y / slab.top).clamp(0.0, 1.0),
-        )
-    };
-    // A small block cannot give up as much of its top as a big one: each slab keeps the largest share of its broken
-    // corners with which none of its tops folds over.
-    let keep: Vec<f64> = (0..slabs.len())
-        .map(|s| {
-            let back = courses(c, name, seed, s, slabs[s].top, lod)
-                .last()
-                .unwrap()
-                .1;
-            let good = |share: &f64| {
-                blocks.iter().filter(|b| b.slab == s).all(|b| {
-                    let rim: Vec<P> = b
-                        .pts
-                        .iter()
-                        .map(|&v| {
-                            let joint = if lean[s][v][1] == [0.0; 2] {
-                                0.0
-                            } else {
-                                gap + chip
-                            };
-                            at(s, *share, v, back, joint, slabs[s].top)
-                        })
-                        .collect();
-                    fan_middle(&rim).is_some() || ears(&plan(&rim)).is_some()
-                })
-            };
-            let shares = [1.0, 0.8, 0.6, 0.45, 0.3, 0.15];
-            shares.into_iter().find(good).unwrap_or(0.0)
-        })
-        .collect();
-    let mut m = Mesh::new();
-    for b in &blocks {
-        let slab = &slabs[b.slab];
-        let tone = |k: u32| -> Tone {
-            (rows[b.slab][3] + jit(seed + b.slab as u32, k, c.d("side.tone"))).clamp(1, 1400)
-                as Tone
-        };
-        let rings = courses(c, name, seed, b.slab, slab.top, lod);
-        let keep = keep[b.slab];
-        let at = |v: usize, out: f64, joint: f64, y: f64| at(b.slab, keep, v, out, joint, y);
-        let outer = |v: usize| lean[b.slab][v][0] != [0.0; 2];
-        // The column of points of a corner, from the bottom to the rim of the top.
-        let column = |v: usize| -> Vec<P> {
-            if outer(v) {
-                let last = rings.len() - 1;
-                rings
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| at(v, r.1, if i == last { gap + chip } else { gap }, r.0))
-                    .collect()
-            } else if lean[b.slab][v][1] == [0.0; 2] {
-                vec![at(v, 0.0, 0.0, slab.top)]
-            } else if lod.0 == 0 {
-                vec![
-                    at(v, 0.0, gap, floor),
-                    at(v, 0.0, gap, slab.top - drop),
-                    at(v, 0.0, gap + chip, slab.top),
-                ]
-            } else {
-                vec![at(v, 0.0, gap, floor), at(v, 0.0, gap, slab.top)]
-            }
-        };
-        let cols: Vec<Vec<P>> = b.pts.iter().map(|&v| column(v)).collect();
-        for (k, across) in b.across.iter().enumerate() {
-            let k1 = (k + 1) % b.pts.len();
-            let out = inward(pts[b.pts[k]], pts[b.pts[k1]]).map(|v| -v);
-            let (p, q) = (&cols[k], &cols[k1]);
-            match across {
-                None => {
-                    for r in 0..rings.len() - 1 {
-                        let t = tone(b.pts[k] as u32 * 8 + r as u32);
-                        quad(&mut m, [p[r], q[r], q[r + 1], p[r + 1]], rock, t, out, 300);
-                    }
-                }
-                Some(j) if blocks[*j].slab != b.slab => {
-                    // A joint: only what stands over the neighbour and a hand deep under it is seen.
-                    let t = tone(b.pts[k] as u32 * 8 + 5);
-                    let (np, nq) = (p.len(), q.len());
-                    // The chipped rim, then the wall under it after it.
-                    let (mut ring, chipped) = (Vec::new(), lod.0 == 0);
-                    if chipped {
-                        quad(
-                            &mut m,
-                            [p[np - 2], q[nq - 2], q[nq - 1], p[np - 1]],
-                            rock,
-                            t,
-                            out,
-                            300,
-                        );
-                    }
-                    let cut = usize::from(chipped);
-                    ring.extend(q[..nq - cut].iter().copied());
-                    ring.extend(p[..np - cut].iter().rev().copied());
-                    wall(&mut m, &ring, rock, t, out);
-                }
-                Some(_) => {}
+        // `(ray, corner, stretch)`.
+        let mut rays = Vec::new();
+        let (mut stretch, mut left) = (0, 2);
+        for k in 0..n {
+            let ray = (k * 1024 + jit(seed, k as u32, 1024 / 5)) / n;
+            rays.push((ray, k as u32, stretch));
+            left -= 1;
+            if lod.0 == 0 && left == 0 && k < n - 1 {
+                // The stretch ends in a break: the next begins at the same corner.
+                stretch += 1;
+                left = 1 + (hm(seed, 360 + stretch) * 4 / 1000).min(3);
+                rays.push((ray + c.d("tier.break"), k as u32, stretch));
             }
         }
-        // The top: a fan round the middle.
-        let rim: Vec<P> = cols.iter().map(|c| *c.last().unwrap()).collect();
-        let t = rows[b.slab][3].clamp(1, 1400) as Tone;
+        rays.into_iter()
+            .map(|(ray, k, stretch)| self.column(ray, k, stretch, lod))
+            .collect()
+    }
+
+    fn column(&self, ray: i32, k: u32, stretch: u32, lod: Lod) -> Vec<P> {
+        let (c, r, seed) = (self.c, self.row, self.seed);
+        let on = round_square(ray);
+        let at = |out: i32, y: i32| -> P {
+            let part = |k: usize| f64::from(r[k]) + on[k] * f64::from((r[k + 2] + out).max(60));
+            let (x, z) = (part(0), part(1));
+            let lean =
+                (x - f64::from(r[0])) * f64::from(r[6]) + (z - f64::from(r[1])) * f64::from(r[7]);
+            let share = f64::from(y - r[4]) / f64::from(r[5] - r[4]);
+            let y = f64::from(y) + lean / 1000.0 * share.clamp(0.0, 1.0);
+            [x.round() as i32, y.round() as i32, z.round() as i32]
+        };
+        let top = r[5];
         if lod.0 > 0 {
-            for i in 1..rim.len() - 1 {
-                tri(&mut m, rim[0], rim[i], rim[i + 1], rock, t, [0, 1, 0]);
-            }
-        } else {
-            if let Some(mid) = fan_middle(&rim) {
-                let y =
-                    slab.y(mid) + f64::from(jit(seed, b.pts[0] as u32 + 900, c.d("top.uneven")));
-                for i in 0..rim.len() {
-                    let q = rim[(i + 1) % rim.len()];
-                    tri(&mut m, mm(mid, y), rim[i], q, rock, t, [0, 1, 0]);
-                }
-            } else {
-                let cut = ears(&plan(&rim))
-                    .unwrap_or_else(|| panic!("{name}: the top crosses itself: {rim:?}"));
-                for k in cut {
-                    let [o, a, b] = k.map(|k| rim[k]);
-                    tri(&mut m, o, a, b, rock, t, [0, 1, 0]);
-                }
-            }
+            return vec![at(c.d("tier.far_out"), r[4]), at(-c.d("tier.far_in"), top)];
         }
+        let s = self.side(stretch);
+        // Here and there a bite is out of the rim.
+        let bite = if hm(seed, 380 + k) < c.d("tier.bite_share") {
+            c.d("tier.bite") * self.share() / 1000 * (400 + hm(seed, 400 + k) * 6 / 10) / 1000
+        } else {
+            0
+        };
+        let line = s.out + jit(seed, 420 + k, c.d("tier.wild")) - bite;
+        let high = top - r[4];
+        let chip = c.d("tier.chip") * (150 + hm(seed, 440 + k)) / 1000;
+        let rim = top - chip.min(high / 2) - bite / 4;
+        let cap = line - c.d("tier.worn") * (350 + hm(seed, 460 + k)) / 1000;
+        let cap = at(cap, top + jit(seed, 480 + k, c.d("tier.uneven")));
+        if r[9] == 0 {
+            return vec![at(line + 60, r[4]), at(line, rim), cap];
+        }
+        let y = r[4] + (rim - r[4]) * s.shelf / 1000 + jit(seed, 500 + k, 45);
+        vec![
+            at(line + s.wide + 70 + jit(seed, 520 + k, 50), r[4]),
+            at(line + s.wide + 20, y - 25),
+            at(line + 25, y + 15),
+            at(line, rim),
+            cap,
+        ]
     }
-    // The floor of the joints.
-    if lod.0 < 2 {
-        let raw = c.t(&format!("{name}.outline"));
-        let ring: Vec<P> = raw
-            .iter()
-            .map(|r| [r[0] * 86 / 100, floor as i32 + 20, r[1] * 86 / 100])
-            .collect();
-        for i in 1..ring.len() - 1 {
-            tri(
-                &mut m,
-                ring[0],
-                ring[i],
-                ring[i + 1],
-                c.mat("joint"),
-                1000,
-                [0, 1, 0],
-            );
+
+    fn build(&self, lod: Lod) -> Mesh {
+        let (c, r) = (self.c, self.row);
+        let rock = c.mat("rock");
+        let cols = self.columns(lod);
+        let mut m = Mesh::new();
+        for (k, p) in cols.iter().enumerate() {
+            let q = &cols[(k + 1) % cols.len()];
+            let mid = [0, 2].map(|i| f64::from(p[0][i] + q[0][i]) / 2.0);
+            let out = unit([mid[0] - f64::from(r[0]), mid[1] - f64::from(r[1])]);
+            for i in 0..p.len() - 1 {
+                let h = k as u32 * 8 + i as u32;
+                let tone = (1000 + jit(self.seed, h, c.d("side.tone"))) as Tone;
+                // The cut goes the one way or the other, so the faces do not all break alike.
+                let q4 = [p[i], q[i], q[i + 1], p[i + 1]];
+                let q4 = if h % 3 == 1 {
+                    [q4[1], q4[2], q4[3], q4[0]]
+                } else {
+                    q4
+                };
+                quad(&mut m, q4, rock, tone, out, 300);
+            }
+            let (a, b) = (p[p.len() - 1], q[q.len() - 1]);
+            let mid = [r[0], r[5] + c.d("tier.uneven"), r[1]];
+            tri(&mut m, mid, a, b, rock, 1000, [0, 1, 0]);
+        }
+        m
+    }
+}
+
+/// The tiers of a piece.
+fn tiers(c: &Config, name: &str, lod: Lod) -> Mesh {
+    let seed = c.d(&format!("{name}.seed")) as u32;
+    let mut m = Mesh::new();
+    for (i, row) in c.t(&format!("{name}.tiers")).iter().enumerate() {
+        if row[10] >= i32::from(lod.0) {
+            let seed = seed + 1000 * i as u32;
+            m.add(Tier { c, row, seed }.build(lod));
         }
     }
     m
 }
 
-/// A loose stone or a flake that lies on a top: an uneven flat-topped polygon of `n` corners, `half` wide, from `y0` to
+/// A block broken from the rim, table `<name>.blocks`: `[x, z, half x, half z, foot, top, corners, slope x, slope z, last
+/// level]`. An uneven polygon with a tilted top, its upper corners knocked off to different depths.
+fn block(c: &Config, r: &[i32], seed: u32, lod: Lod) -> Mesh {
+    let rock = c.mat("rock");
+    let n = [r[6], r[6].min(5), 4][usize::from(lod.0)];
+    let high = r[5] - r[4];
+    let corner = |k: i32, share: i32, y: i32| -> P {
+        let turn = (k * 1024 + jit(seed, k as u32, 1024 * 3 / 10)) / n;
+        let on = round_square(turn + jit(seed, 77, 512));
+        let share = share * (1000 + jit(seed, k as u32 + 20, 190)) / 1000;
+        let [x, z] = [0, 1].map(|i| (on[i] * f64::from(r[i + 2] * share) / 1000.0) as i32);
+        let part = (y - r[4]) * 1000 / high;
+        // The top hangs over the way it slopes.
+        let y = y - (x * r[7] + z * r[8]) / 1000 * part / 1000;
+        let over = [r[7], r[8]].map(|s| s * high / 1000 * part / 1000 / 2);
+        [r[0] + x + over[0], y, r[1] + z + over[1]]
+    };
+    let ring = |i: usize| -> Vec<P> {
+        let one = |k: i32| {
+            let h = hm(seed, k as u32 + 60);
+            match (i, lod.0) {
+                (0, _) => corner(k, 1000, r[4]),
+                (1, 0) => corner(k, 1010 - h / 12, r[5] - high * (120 + h * 4 / 10) / 1000),
+                _ => corner(k, 880 - h / 4, r[5]),
+            }
+        };
+        (0..n).map(one).collect()
+    };
+    let rings: Vec<Vec<P>> = if lod.0 == 0 {
+        vec![ring(0), ring(1), ring(2)]
+    } else {
+        vec![ring(0), ring(2)]
+    };
+    let mut m = Mesh::new();
+    let tone = |k: u32| (1000 + jit(seed, 30 + k, c.d("side.tone"))) as Tone;
+    for (i, w) in rings.windows(2).enumerate() {
+        for k in 0..n as usize {
+            let k1 = (k + 1) % n as usize;
+            let q = [w[0][k], w[0][k1], w[1][k1], w[1][k]];
+            let out = [0, 2].map(|a| f64::from(q[0][a] + q[1][a] - 2 * r[a / 2]));
+            quad(&mut m, q, rock, tone((i * 8 + k) as u32), unit(out), 200);
+        }
+    }
+    let top = &rings[rings.len() - 1];
+    for i in 1..top.len() - 1 {
+        tri(
+            &mut m,
+            top[0],
+            top[i],
+            top[i + 1],
+            rock,
+            tone(90),
+            [0, 1, 0],
+        );
+    }
+    m
+}
+
+fn blocks(c: &Config, name: &str, lod: Lod) -> Mesh {
+    let seed = c.d(&format!("{name}.seed")) as u32;
+    let mut m = Mesh::new();
+    for (i, r) in c.t(&format!("{name}.blocks")).iter().enumerate() {
+        if r[9] >= i32::from(lod.0) {
+            m.add(block(c, r, seed + 77 * i as u32 + 9, lod));
+        }
+    }
+    m
+}
+
+/// A low stone of the scree: an uneven flat-topped polygon of `n` corners, `half` wide, from `y0` to
 /// `y1`, with a chipped rim when `rim`.
 #[allow(clippy::too_many_arguments)]
 fn slab_stone(
@@ -637,7 +364,7 @@ fn slab_stone(
     m
 }
 
-/// The loose stones of a piece, table `<name>.stones`: `[x, z, half x, half z, y0, y1, corners, rim, last level]`.
+/// The stones of the scree, table `<name>.stones`: `[x, z, half x, half z, y0, y1, corners, rim, last level]`.
 fn stones(c: &Config, name: &str, lod: Lod) -> Mesh {
     let seed = c.d(&format!("{name}.seed")) as u32;
     let mut m = Mesh::new();
@@ -721,9 +448,11 @@ pub fn build(c: &Config, stem: &str, lod: Lod) -> Mesh {
         .expect("a stem of the kit");
     let mut m = Mesh::new();
     if name != "scree" {
-        m.add(mass(c, name, lod));
+        m.add(tiers(c, name, lod));
+        m.add(blocks(c, name, lod));
+    } else {
+        m.add(stones(c, name, lod));
     }
-    m.add(stones(c, name, lod));
     let top = m.tris.iter().flat_map(|t| t.v.map(|v| v[1])).max();
     let limit = c.d(&format!("{name}.max_height"));
     assert!(top <= Some(limit), "{stem} reaches {top:?}, over {limit}");

@@ -50,6 +50,8 @@ pub struct Nums {
     foot_scree: [i32; 3],
     /// `[cell mm, from, depth]`.
     moss: C3,
+    /// `[mm from the rim where the moss is at its best, what the lee of a step adds]`.
+    shelter: [i32; 2],
     dust: C3,
     lichen: C3,
     foot_colour: C3,
@@ -90,6 +92,7 @@ impl Nums {
             foot: row(c, "paint.foot"),
             foot_scree: row(c, "paint.foot_scree"),
             moss: row(c, "paint.moss"),
+            shelter: row(c, "paint.shelter"),
             dust: row(c, "paint.dust"),
             lichen: row(c, "paint.lichen"),
             foot_colour: row(c, "paint.foot_colour"),
@@ -106,7 +109,6 @@ impl Nums {
 
 /// What the painter knows of a triangle.
 struct Face {
-    joint: bool,
     base: C3,
     tone: i32,
     n: C3,
@@ -153,7 +155,6 @@ fn faces(level: &FlatLevel, materials: &[Material]) -> Vec<Face> {
         }
         let m = &materials[usize::from(t.mat.0)];
         Face {
-            joint: m.name == "joint",
             base: m.srgb.map(i32::from),
             tone: i32::from(t.tone),
             n: normals[i],
@@ -213,7 +214,8 @@ fn shards(p: P, cell: i32, seed: u32) -> (i32, u32, i32) {
     (border as i32, h, (tilt as i32).clamp(-1000, 1000))
 }
 
-fn colour(s: &Nums, f: &Face, p: P) -> C3 {
+/// `rim_mm` is how far the nearest edge of any top is, `open` how much of the sky the point sees (255: all).
+fn colour(s: &Nums, f: &Face, p: P, rim_mm: i32, open: i32) -> C3 {
     let cube = |c: i32| [c, c, c];
     let wobble = fbm(p, cube(150), 3, 61) - 512;
     // A point pushed about, so fracture lines and beds are not ruled.
@@ -224,10 +226,6 @@ fn colour(s: &Nums, f: &Face, p: P) -> C3 {
     ];
     let up = ramp(f.n[1], 450, 850);
     let flank = 1000 - up;
-    if f.joint {
-        // Earth and litter in a joint.
-        return mul(f.base, sway(fbm(p, cube(60), 3, 63), 400));
-    }
     let mut c = mul(f.base, f.tone);
     c = mix(
         c,
@@ -237,10 +235,10 @@ fn colour(s: &Nums, f: &Face, p: P) -> C3 {
     c = mul(c, sway(fbm(p, cube(s.cloud[0]), 3, 51), s.cloud[1]));
     c = mul(c, sway(fbm(p, cube(s.blotch[0]), 3, 52), s.blotch[1]));
     c = mul(c, sway(fbm(p, cube(s.grain[0]), 2, 53), s.grain[1]));
-    // The side: beds that run through, dark lines between them, chipped facets.
-    let sag = (fbm([p[0], 0, p[2]], cube(1100), 2, 54) - 512) / 6;
-    let bed = [bent[0] / 14, p[1] + sag, bent[2] / 14];
-    let layer = fbm(bed, cube(s.bed[0]), 2, 55);
+    // The side: beds that swell, thin out and end, dark lines between them that break off, chipped facets.
+    let sag = (fbm([p[0], 0, p[2]], cube(700), 3, 54) - 512) / 3;
+    let bed = [bent[0] / 5, p[1] + sag, bent[2] / 5];
+    let layer = (fbm(bed, cube(s.bed[0]), 2, 55) + fbm(bed, cube(s.bed[0] * 3), 1, 77)) / 2;
     c = mul(c, 1000 + (layer - 512) * s.bed[1] / 512 * flank / 1000);
     let line = 1000
         - ramp(
@@ -248,7 +246,11 @@ fn colour(s: &Nums, f: &Face, p: P) -> C3 {
             0,
             s.bed_line[0],
         );
-    c = mul(c, 1000 - line * s.bed_line[1] / 1000 * flank / 1000);
+    let runs = eased(fbm(p, cube(420), 2, 78), 440, 600);
+    c = mul(
+        c,
+        1000 - line * s.bed_line[1] / 1000 * flank / 1000 * runs / 1000,
+    );
     let (_, chip, _) = shards([bent[0], bent[1] * 2, bent[2]], s.chip[0], 57);
     let chip = (((chip >> 7) % 1000) as i32 - 500) * s.chip[1] / 500;
     c = mul(c, 1000 + chip * (300 + flank * 7 / 10) / 1000);
@@ -288,19 +290,28 @@ fn colour(s: &Nums, f: &Face, p: P) -> C3 {
     // What lies on a top: dust, moss (in a torn outline, thick in the folds and along fractures), lichen.
     let dust = eased(fbm(p, cube(s.dust[0]), 4, 66), s.dust[1], s.dust[1] + 160);
     c = mix(c, s.dust_colour, up * dust / 1000 * s.dust[2] / 1000);
-    let grow = fbm(p, cube(s.moss[0]), 3, 67) * 6 / 10
-        + fbm(p, cube(190), 3, 68) * 4 / 10
-        + fold / 12
-        + crack / 14
-        - worn / 12;
-    let moss = eased(grow, s.moss[1], s.moss[1] + 45) * ramp(f.n[1], 350, 800) / 1000;
+    // A carpet: it lies where the rim is far or a higher step gives shelter, and leaves worn, high edges bare.
+    let lee = (255 - open).clamp(0, 120) * s.shelter[1] / 120;
+    let grow = fbm(p, cube(s.moss[0]), 2, 67) * 5 / 10
+        + fbm(p, cube(330), 4, 68) * 4 / 10
+        + (rim_mm.min(s.shelter[0]) - s.shelter[0]) * 200 / s.shelter[0]
+        + lee
+        + crack / 14;
+    let moss = eased(grow, s.moss[1], s.moss[1] + 60) * ramp(f.n[1], 600, 900) / 1000;
     let tuft = fbm(p, cube(75), 3, 69);
     let green = mul(
         mix(s.moss_dark, s.moss_light, eased(tuft, 380, 700)),
         sway(fbm(p, cube(24), 1, 70), 300),
     );
-    let dry = eased(fbm(p, cube(620), 3, 76), 440, 640);
-    let green = mix(green, mul(s.moss_dry, sway(tuft, 260)), dry * 800 / 1000);
+    let dry = eased(fbm(p, cube(900), 3, 76), 430, 620);
+    let green = mix(
+        green,
+        mul(
+            mul(s.moss_dry, sway(tuft, 420)),
+            sway(fbm(p, cube(24), 1, 70), 260),
+        ),
+        dry * 800 / 1000,
+    );
     c = mix(c, green, moss * s.moss[2] / 1000);
     let spot = eased(
         fbm(p, cube(s.lichen[0]), 2, 71),
@@ -325,7 +336,6 @@ pub struct Sample {
     pub rgb: [u8; 3],
     /// Its area on the model, in texels.
     pub area: f64,
-    pub joint: bool,
 }
 
 struct Painted {
@@ -383,6 +393,16 @@ fn painted(model: &Model, c: &Config) -> Painted {
         levels,
     } = props::bake(&white, levels, &cfg, &pc, 0, None, None);
     let look: Vec<Vec<Face>> = levels.iter().map(|l| faces(l, &model.materials)).collect();
+    // The edges of the tops of every level: where the stone falls away from a face that looks up.
+    let edges: Vec<Vec<[P; 2]>> = look
+        .iter()
+        .map(|l| {
+            l.iter()
+                .filter(|f| f.n[1] > 850)
+                .flat_map(|f| f.rims.clone())
+                .collect()
+        })
+        .collect();
     let texels = rasterise(&levels, &atlas);
     let side = px as usize;
     let mut rows: Vec<_> = rgba.chunks_mut(side * 4).zip(texels.chunks(side)).collect();
@@ -390,12 +410,19 @@ fn painted(model: &Model, c: &Config) -> Painted {
     let share = rows.len().div_ceil(threads).max(1);
     std::thread::scope(|sc| {
         for part in rows.chunks_mut(share) {
-            let (s, look) = (&s, &look);
+            let (s, look, edges) = (&s, &look, &edges);
             sc.spawn(move || {
                 for (px, row) in part {
                     for (x, t) in row.iter().enumerate() {
                         let Some(t) = t else { continue };
-                        let c = colour(s, &look[usize::from(t.lod)][t.tri as usize], t.pos);
+                        let lod = usize::from(t.lod);
+                        let f = &look[lod][t.tri as usize];
+                        let rim = if f.n[1] > 600 {
+                            edge_mm(t.pos, &edges[lod])
+                        } else {
+                            0
+                        };
+                        let c = colour(s, f, t.pos, rim, i32::from(px[x * 4]));
                         for k in 0..3 {
                             let open = i32::from(px[x * 4 + k]);
                             px[x * 4 + k] = (c[k] * open / 255).clamp(0, 255) as u8;
@@ -417,7 +444,6 @@ fn painted(model: &Model, c: &Config) -> Painted {
             y: t.pos[1],
             rgb: [0, 1, 2].map(|k| rgba[i * 4 + k]),
             area: 1000.0 / f64::from(steep),
-            joint: f.joint,
         });
     }
     let covered: Vec<bool> = texels.iter().map(Option::is_some).collect();

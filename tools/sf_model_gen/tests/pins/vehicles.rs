@@ -503,10 +503,10 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     // and the seven roles of one side (WP11.13b-2).
     // and the nine parts of the pontoon bridge (WP11.19b).
-    // and the five pieces of the rock outcrop kit (WP11.20d-1).
+    // and the six pieces of the rock outcrop kit (WP11.20d-1).
     assert_eq!(
         pack.set.models().len(),
-        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 5
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6
     );
 }
 

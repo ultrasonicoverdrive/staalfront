@@ -1,5 +1,5 @@
 //! Pictures of the rock outcrop kit of art set v6 (WP11.20d-1): a turntable of every piece, and one rock area of the map
-//! m2 dressed by hand, in the light, the ground, the tufts and the shadows of the game, each beside the same view without
+//! m2 dressed by the joining rules, in the light, the ground, the tufts and the shadows of the game, each beside the same view without
 //! the kit. The placing here is for the eye only: the rule that places the kit on a map is another work package.
 //!
 //! `the_files_load_and_draw_something` and `the_placing_keeps_to_the_rock` are ordinary tests. The others
@@ -29,20 +29,22 @@ use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
 
-const KIT: [&str; 5] = [
+const KIT: [&str; 6] = [
     "neutral_outcrop_ledge_a",
     "neutral_outcrop_ledge_b",
     "neutral_outcrop_corner",
     "neutral_outcrop_knoll",
     "neutral_outcrop_scree",
+    "neutral_outcrop_cap",
 ];
 const A: usize = 0;
 const B: usize = 1;
 const CORNER: usize = 2;
 const KNOLL: usize = 3;
 const SCREE: usize = 4;
-const TANK: usize = 5;
-const MAN: usize = 6;
+const CAP: usize = 5;
+const TANK: usize = 6;
+const MAN: usize = 7;
 /// The props that stand round the rock on m2, behind the kit, the tank and the man.
 const PROPS: [&str; 6] = [
     "rock_small",
@@ -59,42 +61,12 @@ const AREA: [f32; 4] = [176.0, 80.0, 192.0, 104.0];
 /// One model: which, where in metres from the north-west corner of [`AREA`] (x east, z south), facing.
 type Put = (usize, f32, f32, u8);
 
-/// The rock area dressed by hand.
-const DRESSED: [Put; 28] = [
-    // The south side, toward the camera.
-    (CORNER, 2.7, 20.6, 32),
-    (A, 6.8, 21.8, 0),
-    (B, 11.2, 20.9, 240),
-    (CORNER, 13.6, 18.9, 208),
-    // The west and the east side.
-    (B, 2.4, 15.6, 64),
-    (A, 2.4, 9.8, 80),
-    (A, 13.7, 14.4, 192),
-    (B, 13.2, 8.8, 176),
-    // The north side stands back from the border.
-    (A, 8.6, 3.2, 128),
-    (CORNER, 12.6, 4.6, 160),
-    (CORNER, 3.8, 5.2, 96),
-    // The middle.
-    (A, 6.0, 18.4, 16),
-    (B, 10.4, 17.4, 224),
-    (KNOLL, 6.4, 14.6, 0),
-    (KNOLL, 9.6, 10.8, 48),
-    (B, 5.6, 9.0, 96),
-    (A, 9.4, 6.8, 112),
-    (B, 11.0, 13.9, 144),
-    // The foot, some of it on the grass.
-    (SCREE, 2.0, 23.0, 32),
-    (SCREE, 7.0, 24.2, 0),
-    (SCREE, 12.6, 23.4, 240),
-    (SCREE, 0.2, 16.4, 64),
-    (SCREE, 0.4, 9.0, 80),
-    (SCREE, 15.9, 13.6, 192),
-    (SCREE, 16.2, 18.8, 208),
-    (SCREE, 15.4, 7.4, 176),
-    (SCREE, 13.6, 2.6, 160),
-    (SCREE, 7.4, 1.2, 128),
-];
+/// The rock of m2 in [`AREA`].
+const BENCH: Rock = Rock {
+    name: "m2",
+    at: (44, 20),
+    cells: &["####"; 6],
+};
 
 /// A tank and a man beside the rock, for the scale.
 const SCALE: [Put; 2] = [(TANK, -4.6, 21.0, 40), (MAN, 18.6, 21.6, 64)];
@@ -153,7 +125,17 @@ struct Stage {
 impl Stage {
     /// The map m2 with the ground, the tufts and the picture effects of the game.
     fn new(w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
-        let map = Map::load(&assets().join("maps/m2")).unwrap();
+        Stage::on(
+            Map::load(&assets().join("maps/m2")).unwrap(),
+            w,
+            h,
+            options,
+            false,
+        )
+    }
+
+    /// `flat`: the kit without its image, to measure what that costs.
+    fn on(map: Map, w: u32, h: u32, options: &GpuOptions, flat: bool) -> Option<Stage> {
         let mut r = Renderer::headless(w, h, options).ok()?;
         r.set_scene(&[]);
         r.set_msaa(4);
@@ -166,6 +148,12 @@ impl Stage {
         r.set_haze(Some(HazeLook::embedded())).unwrap();
         r.set_bloom(Some(BloomLook::embedded())).unwrap();
         let mut models: Vec<_> = KIT.iter().map(|s| load(s)).collect();
+        if flat {
+            let levels = models.iter_mut().flat_map(|m| &mut m.levels);
+            for part in levels.flat_map(|l| &mut l.parts) {
+                std::sync::Arc::make_mut(&mut part.mesh).texture = None;
+            }
+        }
         models.push(load("meridian_heavy_tank"));
         models.push(load("meridian_rifleman"));
         models.extend(PROPS.iter().map(|p| load(&format!("neutral_prop_{p}"))));
@@ -267,7 +255,7 @@ fn a_dressed_rock_on_m2() {
     let mut before = props();
     before.extend(on_area(&SCALE));
     let mut after = before.clone();
-    after.extend(on_area(&DRESSED));
+    after.extend(on_area(&Placer::new(&BENCH).place()));
     for light in ["clear_day", "low_dusk"] {
         s.light(light);
         for (zoom, focus) in [
@@ -315,7 +303,7 @@ fn the_placing_keeps_to_the_rock() {
     let kit: Kit = ron::from_str(&text).unwrap();
     let (w, d) = (AREA[2] - AREA[0], AREA[3] - AREA[1]);
     let mut bad = Vec::new();
-    for put @ &(shape, x, z, f) in DRESSED.iter().filter(|p| p.0 != SCREE) {
+    for put @ &(shape, x, z, f) in Placer::new(&BENCH).place().iter().filter(|p| p.0 != SCREE) {
         assert_eq!(f % 16, 0, "{put:?}: the file knows sixteen turns");
         let file = format!("set_v6/{}.glb", KIT[shape]);
         let p = kit.pieces.iter().find(|p| p.file == file).unwrap();
@@ -355,69 +343,332 @@ fn the_files_load_and_draw_something() {
     }
 }
 
-/// What 60 pieces in view cost the GPU, by turns with none: the median of the rounds, for the frame and its passes. The
-/// props of the map stand in both, so the shadow map is drawn in both. A measurement, not a test
-/// that can fail; needs an adapter with timestamp queries.
+/// The median times of the frame, shadow, scene and occlusion passes with `puts` in view.
+fn times(s: &mut Stage, tag: &mut u64) -> [f64; 4] {
+    let first = *tag + 10;
+    let mut ms = Vec::new();
+    while ms.len() < 60 && *tag < first + 600 {
+        s.r.set_gpu_frame_tag(*tag);
+        *tag += 1;
+        s.r.render().unwrap();
+        let wait = sf_render::wgpu::PollType::wait_indefinitely();
+        s.r.gpu().device.poll(wait).unwrap();
+        let got = s.r.take_gpu_pass_times().into_iter();
+        ms.extend(got.filter(|t| t.0 >= first).map(|t| t.1));
+    }
+    let pass: [fn(&sf_render::PassTimes) -> f64; 4] =
+        [|t| t.frame_ms, |t| t.shadow_ms, |t| t.scene_ms, |t| t.ao_ms];
+    pass.map(|p| median(ms.iter().map(p).collect()))
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+}
+
+/// What two dressed rocks of 4 x 6 cells in view cost the GPU, by turns with none: as they are, without their image, and
+/// without the sun shadow; with the pixels they cover. A measurement, not a test that can fail; needs an adapter with
+/// timestamp queries.
 #[test]
 #[ignore = "measures the GPU; run alone with --ignored --nocapture"]
-fn gpu_time_of_sixty_pieces() {
-    const FRAMES: usize = 60;
-    let median = |mut v: Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
-    };
-    let Some(mut s) = Stage::new(1920, 1080, &GpuOptions::test_hardware()) else {
-        println!("no hardware adapter: no GPU time measured");
-        return;
-    };
-    if !s.r.enable_gpu_timing() {
-        println!("the adapter has no timestamp queries: no GPU time measured");
-        return;
-    }
-    s.light("clear_day");
-    // The dressed area twice and a bit, side by side, all in view.
+fn gpu_time_of_two_rocks() {
+    let map = || Map::load(&assets().join("maps/m2")).unwrap();
     let without = props();
+    let rock = Placer::new(&BENCH).place();
     let mut with = without.clone();
-    with.extend((0..60).map(|i| {
-        let (shape, x, z, f) = DRESSED[i % DRESSED.len()];
-        (
-            shape,
-            x + 157.0 + 18.0 * (i / DRESSED.len()) as f32,
-            z + 168.0,
-            f,
-        )
-    }));
-    let mut tag = 0;
-    for zoom in [0.30, 0.60] {
-        // Per pass, without and with.
-        let mut rounds = [(); 4].map(|()| [Vec::new(), Vec::new()]);
-        for _ in 0..9 {
-            for (k, puts) in [&without, &with].into_iter().enumerate() {
+    for east in [165.0, 187.0] {
+        with.extend(rock.iter().map(|p| (p.0, p.1 + east, p.2 + 168.0, p.3)));
+    }
+    for (name, flat, shadow) in [
+        ("as shipped", false, true),
+        ("no image", true, true),
+        ("no sun shadow", false, false),
+    ] {
+        let options = GpuOptions::test_hardware();
+        let Some(mut s) = Stage::on(map(), 1920, 1080, &options, flat) else {
+            println!("no hardware adapter: no GPU time measured");
+            return;
+        };
+        if !s.r.enable_gpu_timing() {
+            println!("the adapter has no timestamp queries: no GPU time measured");
+            return;
+        }
+        s.light("clear_day");
+        if !shadow {
+            s.r.set_sun_shadow(None);
+        }
+        let mut tag = 0;
+        for zoom in [0.30, 0.60] {
+            let mut shots = Vec::new();
+            for puts in [&without, &with] {
                 s.set(puts, (184.0, 180.0), zoom, 0.0);
-                let first = tag + 10;
-                let mut ms = Vec::new();
-                while ms.len() < FRAMES && tag < first + 600 {
-                    s.r.set_gpu_frame_tag(tag);
-                    tag += 1;
-                    s.r.render().unwrap();
-                    let wait = sf_render::wgpu::PollType::wait_indefinitely();
-                    s.r.gpu().device.poll(wait).unwrap();
-                    let times = s.r.take_gpu_pass_times().into_iter();
-                    ms.extend(times.filter(|t| t.0 >= first).map(|t| t.1));
+                shots.push(s.shot());
+            }
+            let pairs = shots[0].pixels.chunks(4).zip(shots[1].pixels.chunks(4));
+            let covered = pairs.filter(|(a, b)| a != b).count() as f64;
+            let mut rounds = [(); 4].map(|()| [Vec::new(), Vec::new()]);
+            for _ in 0..9 {
+                for (k, puts) in [&without, &with].into_iter().enumerate() {
+                    s.set(puts, (184.0, 180.0), zoom, 0.0);
+                    for (r, ms) in rounds.iter_mut().zip(times(&mut s, &mut tag)) {
+                        r[k].push(ms);
+                    }
                 }
-                let pass: [fn(&sf_render::PassTimes) -> f64; 4] =
-                    [|t| t.frame_ms, |t| t.shadow_ms, |t| t.scene_ms, |t| t.ao_ms];
-                for (rounds, pass) in rounds.iter_mut().zip(pass) {
-                    rounds[k].push(median(ms.iter().map(pass).collect()));
+            }
+            println!(
+                "{name}, zoom {zoom}: {} pieces, {covered} pixels",
+                rock.len() * 2
+            );
+            for (pass, r) in ["frame", "shadow", "scene", "ao"].iter().zip(rounds) {
+                let [a, b] = r.map(median);
+                let each = (b - a) / covered * 100_000.0;
+                println!("  {pass}: {a:.3} -> {b:.3} ms, {each:+.3} ms per 100,000 pixels");
+            }
+        }
+    }
+}
+
+/// A rock area: its north-west cell and its cells, a row to a string.
+struct Rock {
+    name: &'static str,
+    at: (u32, u32),
+    cells: &'static [&'static str],
+}
+
+/// The smallest area, an outline with bays and noses, and a big one, on open grass.
+const ROCKS: [Rock; 3] = [
+    Rock {
+        name: "2x2",
+        at: (14, 38),
+        cells: &["##", "##"],
+    },
+    Rock {
+        name: "6x5",
+        at: (24, 38),
+        cells: &["..##..", ".####.", "######", "#####.", "..###."],
+    },
+    Rock {
+        name: "8x8",
+        at: (38, 36),
+        cells: &["########"; 8],
+    },
+];
+
+impl Rock {
+    /// Whether a point (metres from the corner of the area) lies on rock.
+    fn on(&self, x: f32, z: f32) -> bool {
+        let cell = |v: f32| (v / METRES_PER_CELL).floor();
+        let (x, z) = (cell(x), cell(z));
+        x >= 0.0 && z >= 0.0 && self.rock(x as usize, z as usize)
+    }
+
+    fn rock(&self, x: usize, z: usize) -> bool {
+        self.cells
+            .get(z)
+            .is_some_and(|r| r.as_bytes().get(x) == Some(&b'#'))
+    }
+
+    fn open(&self, x: usize, z: usize, side: usize) -> bool {
+        let (dx, dz) = [(0, 1), (1, 0), (0, -1), (-1, 0)][side / 4];
+        let (x, z) = (x as i32 + dx, z as i32 + dz);
+        x < 0 || z < 0 || !self.rock(x as usize, z as usize)
+    }
+}
+
+/// The joining rules of the kit (module comment of `tools/sf_model_gen/src/v6/outcrop/mod.rs`) as a plain greedy cover, to
+/// see that they hold on any outline. Directions are sixteenths counted from south over east.
+struct Placer<'a> {
+    kit: Kit,
+    rock: &'a Rock,
+    puts: Vec<Put>,
+    /// The points of the rock (every half metre) that no piece covers yet.
+    bare: Vec<(f32, f32)>,
+}
+
+fn way(k: usize) -> (f32, f32) {
+    (k as f32 / 16.0 * std::f32::consts::TAU).sin_cos()
+}
+
+impl Placer<'_> {
+    fn new(rock: &Rock) -> Placer<'_> {
+        let text = std::fs::read_to_string(assets().join("config/outcrop_kit.ron")).unwrap();
+        let points = (0..64).flat_map(|z| (0..64).map(move |x| (x, z)));
+        Placer {
+            kit: ron::from_str(&text).unwrap(),
+            rock,
+            puts: Vec::new(),
+            bare: points
+                .map(|(x, z)| (x as f32 * 0.5 + 0.25, z as f32 * 0.5 + 0.25))
+                .filter(|p| rock.on(p.0, p.1))
+                .collect(),
+        }
+    }
+
+    fn piece(&self, shape: usize) -> &Piece {
+        let file = format!("set_v6/{}.glb", KIT[shape]);
+        self.kit.pieces.iter().find(|p| p.file == file).unwrap()
+    }
+
+    /// Whether a piece keeps to the rock and hides no ground north of it.
+    fn fits(&self, (shape, x, z, f): Put) -> bool {
+        let p = self.piece(shape);
+        let turn = usize::from(f / 16);
+        let inside = |k: usize| {
+            let far = p.south_mm[(turn + k) % 16] as f32 / 1000.0;
+            self.rock.on(x + way(k).0 * far, z + way(k).1 * far)
+        };
+        let north = z - p.clear_north_mm[turn] as f32 / 1000.0;
+        (0..16).all(inside) && [-1.5, 0.0, 1.5].iter().all(|d| self.rock.on(x + d, north))
+    }
+
+    /// Whether a piece covers a point: within the box its reaches make, the loose rim left out.
+    fn covers(&self, (shape, x, z, f): Put, at: (f32, f32)) -> bool {
+        let p = self.piece(shape);
+        (0..16).all(|k| {
+            let far = p.south_mm[(usize::from(f / 16) + k) % 16] as f32 / 1000.0;
+            (at.0 - x) * way(k).0 + (at.1 - z) * way(k).1 <= far * 0.8
+        })
+    }
+
+    /// The direction in which the rock ends first.
+    fn outward(&self, x: f32, z: f32) -> usize {
+        let far = |k: &usize| {
+            (1..80).find(|i| {
+                let d = *i as f32 * 0.5;
+                !self.rock.on(x + way(*k).0 * d, z + way(*k).1 * d)
+            })
+        };
+        (0..16).min_by_key(far).unwrap()
+    }
+
+    /// Keep putting down the piece that covers most bare rock, until the best covers less than `least` square metres.
+    fn cover(&mut self, shapes: &[(usize, f32)], least: f32) {
+        loop {
+            let mut best: Option<(f32, Put)> = None;
+            for i in 0..32 * 32 {
+                let (x, z) = ((i % 32) as f32 + 0.5, (i / 32) as f32 + 0.5);
+                if !self.rock.on(x, z) {
+                    continue;
+                }
+                let out = self.outward(x, z) as i32;
+                for (n, &(shape, weight)) in shapes.iter().enumerate() {
+                    let turn = if shape == CAP {
+                        i * 11 / 3 % 16
+                    } else {
+                        (16 - out + (i * 7 + n as i32) % 3 - 1).rem_euclid(16)
+                    };
+                    let put = (shape, x, z, turn as u8 * 16);
+                    let again =
+                        |p: &Put| p.0 == shape && p.3 == put.3 && (p.1 - x).hypot(p.2 - z) < 8.0;
+                    if !self.fits(put) || self.puts.iter().any(again) {
+                        continue;
+                    }
+                    let new = self.bare.iter().filter(|p| self.covers(put, **p)).count();
+                    let gain = new as f32 * 0.25;
+                    if gain >= least && best.is_none_or(|b| gain * weight > b.0) {
+                        best = Some((gain * weight, put));
+                    }
+                }
+            }
+            let Some((_, put)) = best else { return };
+            let bare = std::mem::take(&mut self.bare);
+            self.bare = bare.into_iter().filter(|p| !self.covers(put, *p)).collect();
+            self.puts.push(put);
+        }
+    }
+
+    fn place(mut self) -> Vec<Put> {
+        let (w, d) = (self.rock.cells[0].len(), self.rock.cells.len());
+        // The broad cap of the middle, then the border and what is left of the middle.
+        self.cover(&[(CAP, 1.0)], 22.0);
+        self.cover(&[(B, 1.0), (A, 1.0)], 7.0);
+        self.cover(&[(CORNER, 1.2), (B, 1.0), (A, 1.0)], 2.0);
+        // A knoll here and there where the rock is broad.
+        let mut knolls: Vec<Put> = Vec::new();
+        for i in (0..32 * 32).map(|i| (i * 397 + 211) % 1024) {
+            let (x, z) = ((i % 32) as f32 + 0.5, (i / 32) as f32 + 0.5);
+            let put = (KNOLL, x, z, ((i * 5) % 16) as u8 * 16);
+            let broad = (0..16).all(|k| self.rock.on(x + way(k).0 * 6.0, z + way(k).1 * 6.0));
+            let far = knolls.iter().all(|p| (p.1 - x).hypot(p.2 - z) > 11.0);
+            if broad && far && self.fits(put) {
+                knolls.push(put);
+            }
+        }
+        self.puts.extend(knolls);
+        // The foot.
+        let m = METRES_PER_CELL;
+        for (x, z) in (0..d).flat_map(|z| (0..w).map(move |x| (x, z))) {
+            for side in [0, 4, 8, 12] {
+                if self.rock.rock(x, z) && self.rock.open(x, z, side) {
+                    let (s, c) = way(side);
+                    let out = 2.0 - ((x * 3 + z * 5) % 4) as f32 * 0.35;
+                    let at = (
+                        (x as f32 + 0.5) * m + s * out,
+                        (z as f32 + 0.5) * m + c * out,
+                    );
+                    let turn = (16 - side as i32 + (x + z) as i32 % 3 - 1).rem_euclid(16);
+                    self.puts.push((SCREE, at.0, at.1, turn as u8 * 16));
                 }
             }
         }
-        for (name, r) in ["frame", "shadow", "scene", "ao"].iter().zip(rounds) {
-            let [a, b] = r.map(median);
-            println!(
-                "zoom {zoom} {name}: {a:.3} ms without, {b:.3} ms with 60, {:+.3} ms",
-                b - a
-            );
+        self.puts
+    }
+}
+
+/// m2 with grass where the bench of rocks is, and the rock of [`ROCKS`] in it.
+fn map_with_rocks() -> Map {
+    let map = Map::load(&assets().join("maps/m2")).unwrap();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let layer = map.terrain().unwrap();
+    let (w, h) = (layer.width(), layer.height());
+    let mut ids = layer.ids().to_vec();
+    let grass = layer.get(41, 45).unwrap();
+    let stone = layer.get(45, 22).unwrap();
+    for z in 32..50 {
+        for x in 8..50 {
+            ids[(z * w + x) as usize] = grass;
+        }
+    }
+    for r in &ROCKS {
+        for z in 0..8 {
+            for x in (0..8).filter(|&x| r.rock(x as usize, z as usize)) {
+                ids[((r.at.1 + z) * w + r.at.0 + x) as usize] = stone;
+            }
+        }
+    }
+    let layer = sf_data::terrain::TerrainLayer::new(w, h, ids).unwrap();
+    map.with_terrain(layer, &types).unwrap()
+}
+
+/// The joining rules on three outlines: `<area>_<light>_<zoom>.png`, a tank and a man beside each.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn rocks_of_other_outlines() {
+    let dir = out_dir();
+    let map = map_with_rocks();
+    let mut s =
+        Stage::on(map, 1920, 1080, &GpuOptions::test_hardware(), false).expect("NO GPU ADAPTER");
+    for rock in &ROCKS {
+        let (w, d) = (
+            rock.cells[0].len() as f32 * 4.0,
+            rock.cells.len() as f32 * 4.0,
+        );
+        let corner = (rock.at.0 as f32 * 4.0, rock.at.1 as f32 * 4.0);
+        let mut puts = Placer::new(rock).place();
+        println!("{}: {} pieces", rock.name, puts.len());
+        puts.extend([(TANK, -5.0, d - 3.0, 40), (MAN, w * 0.5, d + 2.2, 64)]);
+        for p in &mut puts {
+            (p.1, p.2) = (p.1 + corner.0, p.2 + corner.1);
+        }
+        let mid = (f64::from(corner.0 + w / 2.0), f64::from(corner.1 + d / 2.0));
+        for light in ["clear_day", "low_dusk"] {
+            s.light(light);
+            for zoom in [0.12, 0.30] {
+                let south = if zoom < 0.2 && d > 20.0 { 7.0 } else { 1.0 };
+                s.set(&puts, (mid.0, mid.1 + south), zoom, 0.0);
+                let name = format!("{}_{light}_{:03}.png", rock.name, (zoom * 100.0) as u32);
+                sf_render::image::write_png(&dir.join(name), &s.shot()).unwrap();
+            }
         }
     }
 }
