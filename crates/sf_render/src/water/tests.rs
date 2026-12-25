@@ -136,6 +136,19 @@ fn water_or_a_join_that_is_no_terrain_type_is_refused() {
     }
 }
 
+/// Only `water.terrain` gets water over the bed that is left out: a second liquid type would be a dark hole.
+#[test]
+fn a_liquid_without_moving_water_over_it_is_refused() {
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let mut looks = TerrainLooks::embedded().clone();
+    let rock = looks.looks.iter_mut().find(|l| l.terrain == "rock").unwrap();
+    rock.liquid = true;
+    let e = looks.check_names(&types).unwrap_err().0;
+    assert!(e.contains("rock: a liquid"), "{e}");
+    looks.water = None;
+    assert!(looks.check_names(&types).is_ok());
+}
+
 /// The tile repeats: the step over its edge is like any step inside it. It leans to no side, and its slope is 1 in the
 /// root mean square, so that `slope` in the file is the slope of the waves.
 #[test]

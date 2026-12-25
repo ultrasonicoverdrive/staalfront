@@ -994,6 +994,18 @@ impl TerrainLooks {
         {
             return Err(LookError(format!("{bad}: no such terrain type")));
         }
+        // Moving water leaves its bed out, and only `water.terrain` gets water over it: another liquid would be a dark hole.
+        if let Some(w) = &self.water
+            && let Some(bad) = self
+                .looks
+                .iter()
+                .find(|l| l.liquid && l.terrain != w.terrain)
+        {
+            return Err(LookError(format!(
+                "{}: a liquid that is not water.terrain ({})",
+                bad.terrain, w.terrain
+            )));
+        }
         if let Some(s) = &self.splat
             && let Some(bad) = s.family.iter().find(|n| types.id_of(n).is_none())
         {
