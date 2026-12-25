@@ -1,0 +1,13 @@
+# WP11.20d-1: the rock outcrop kit
+
+The pieces in these pictures are laid out by a test (`crates/sf_render/tests/gpu/outcrop_kit_pictures.rs`), not by the
+game: nothing places them in a match yet. 1920x1080, software adapter.
+
+| File | Shows |
+|---|---|
+| `clear_day_030.jpg` | A rock on grass, clear day, zoom 0.30 (the usual view). |
+| `clear_day_012.jpg` | The same at zoom 0.12 (far out). |
+| `8x8_clear_day_030.jpg` | A rock of 8 x 8 cells, clear day, zoom 0.30. Overlapping caps repeat a little here. |
+| `low_dusk_030.jpg` | The same kind of rock in the low dusk light, zoom 0.30. |
+
+Known: the rectangle of the rock tile still shows under the scree.
