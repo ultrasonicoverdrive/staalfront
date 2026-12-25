@@ -1630,6 +1630,7 @@ fn a_long_duel_with_the_fixed_patience_loses_no_unit() {
 }
 
 fn long_duel(game: u32, fixed_patience: bool) {
+    // Plays game 7 with the shipped patience and game 6 with the fixed one (WP9.7a, see the two constants). About game 6:
     // `m1_duel` game 6 as the tournament plays it (the file's base seed 458,758, the factions of game 6, sites
     // swapped: WP9.2a-2 moved this from game 0, in which the gathered wave no longer leaves a reinforcement out
     // before tick 33,761; in game 6 seat 0 has a strike and a reinforcement out together from tick 24,801, and
