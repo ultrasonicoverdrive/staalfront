@@ -404,19 +404,60 @@ impl Canvas {
         seed: u32,
     ) {
         let mut off = 0i64;
+        let mut before = across;
         for t in from..=to {
             let room = i64::from((t - from).min(to - t).saturating_sub(ease));
             let want = wander(seed, t, 11, amp).clamp(-room, room);
             off += (want - off).clamp(-1, 1);
             let c = (i64::from(across) + off) as u32;
-            // A bend of one cell shares only `width - 1` cells with the step before: a road one cell wide
-            // takes the old cell too.
+            // A bend of one cell shares only `width - 1` cells with the step before, so a road one cell wide would
+            // touch it only at a corner. Every road drawn here is 2 or 3 cells wide.
             let r = if along_x {
                 Rect::new(t, c, t, c + width - 1)
             } else {
                 Rect::new(c, t, c + width - 1, t)
             };
             self.road(r);
+            if width == 1 && c != before {
+                let (x, y) = if along_x { (t, before) } else { (before, t) };
+                self.road(Rect::new(x, y, x, y));
+            }
+            before = c;
+        }
+    }
+
+    /// A road of `width` cells through `points` (the lowest cell of the road's square at each), wandering by at
+    /// most `amp` cells to the side of each leg and not at all at its ends. A leg may run at any angle, so a corner
+    /// is cut by naming two points a few cells apart. It moves one cell along x or y at a time, so it has no gap.
+    pub fn path_road(&mut self, points: &[(u32, u32)], width: u32, amp: i64, seed: u32) {
+        let mut at = (i64::from(points[0].0), i64::from(points[0].1));
+        for (n, leg) in points.windows(2).enumerate() {
+            let a = (i64::from(leg[0].0), i64::from(leg[0].1));
+            let b = (i64::from(leg[1].0), i64::from(leg[1].1));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.abs().max(dy.abs());
+            for i in 0..=len {
+                let room = i.min(len - i) / 2;
+                let off = wander(seed ^ n as u32, i as u32, 13, amp).clamp(-room, room);
+                let mut to = (a.0 + dx * i / len.max(1), a.1 + dy * i / len.max(1));
+                if dx.abs() > dy.abs() {
+                    to.1 += off;
+                } else {
+                    to.0 += off;
+                }
+                loop {
+                    let (x, y) = (at.0 as u32, at.1 as u32);
+                    self.road(Rect::new(x, y, x + width - 1, y + width - 1));
+                    if at == to {
+                        break;
+                    }
+                    if (to.0 - at.0).abs() >= (to.1 - at.1).abs() {
+                        at.0 += (to.0 - at.0).signum();
+                    } else {
+                        at.1 += (to.1 - at.1).signum();
+                    }
+                }
+            }
         }
     }
 

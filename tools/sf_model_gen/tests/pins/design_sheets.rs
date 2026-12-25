@@ -205,14 +205,25 @@ fn a_sheet_with_an_unknown_field_is_refused() {
 #[test]
 fn the_v6_categories_are_these_names_and_write_these_files() {
     let names: Vec<&str> = Category::ALL.iter().map(|c| c.name()).collect();
-    assert_eq!(names, ["vehicles", "structures", "infantry", "props"]);
+    assert_eq!(
+        names,
+        ["vehicles", "structures", "infantry", "props", "bridge"]
+    );
     for c in Category::ALL {
         assert_eq!(Category::parse(c.name()), Ok(c));
     }
     let err = Category::parse("tanks").unwrap_err();
     assert!(
-        err.contains("vehicles, structures, infantry, props"),
+        err.contains("vehicles, structures, infantry, props, bridge"),
         "{err}"
+    );
+    // WP11.19b: the parts of the pontoon bridge (tests/pins/bridge_kit.rs pins them).
+    let bridge = Category::Bridge.files();
+    assert_eq!(bridge.len(), 9);
+    assert!(
+        bridge
+            .iter()
+            .all(|f| f.0.starts_with("neutral_bridge_") && f.0.ends_with(".glb"))
     );
     // WP11.12l-2: the structures have their first files, the Meridian construction center's five states.
     let st: Vec<String> = Category::Structures

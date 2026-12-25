@@ -230,6 +230,9 @@ pub struct SimSnapshot {
     builds: Vec<(EntityId, Construction)>,
     /// The decided result of the match (WP7.6); `None` before, and in a world without match rules.
     result: Option<sf_sim::MatchResult>,
+    /// The variables of the mission's triggers, in file order (WP12.8-8: the states of its objectives are
+    /// among them). Empty without triggers.
+    variables: Vec<i32>,
     /// What the local player and the other players of a decided match lost so far (WP12.8-6); zero before.
     losses: (u64, u64),
     /// Whether the world has repair and sale rules (WP6.6).
@@ -300,6 +303,7 @@ impl SimSnapshot {
             pace: Pace::now(),
             ghost: None,
             builds: Vec::new(),
+            variables: Vec::new(),
             result: None,
             losses: (0, 0),
             has_repair: false,
@@ -592,6 +596,8 @@ impl SimSnapshot {
         }
         // The match (WP7.6): the result once it is decided.
         self.result = world.match_result();
+        self.variables.clear();
+        self.variables.extend_from_slice(world.trigger_variables());
         self.losses = (0, 0);
         if self.result.is_some() {
             for &player in world.match_players() {
@@ -1005,6 +1011,11 @@ impl SimSnapshot {
     /// What the factories can build (WP6.5).
     pub fn menu(&self) -> &ProductionMenu {
         &self.menu
+    }
+
+    /// The variables of the mission's triggers, in file order; empty without triggers.
+    pub fn trigger_variables(&self) -> &[i32] {
+        &self.variables
     }
 
     /// Whether any structure of `player` under construction waits for money (WP7.4).

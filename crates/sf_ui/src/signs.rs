@@ -48,6 +48,12 @@ pub enum Sign {
     Add,
     Next,
     Cancel,
+    /// An objective that is open and one that is done ([`Sign::Cancel`] = failed), and a list that opens or
+    /// folds (WP12.8-8).
+    Open,
+    Done,
+    Unfold,
+    Fold,
 }
 
 /// The side of the square the outlines are drawn on.
@@ -403,6 +409,15 @@ fn parts_of(sign: Sign) -> Vec<Part> {
             line(&[[19.6, 4.4], [4.4, 19.6]]),
         ]
         .concat(),
+        Sign::Open => closed(&[[4.4, 4.4], [19.6, 4.4], [19.6, 19.6], [4.4, 19.6]]),
+        Sign::Done => {
+            let tick = line(&[[7.0, 12.4], [10.8, 16.2], [17.2, 8.2]]);
+            let mut parts = vec![bar(3.2, 3.2, 20.8, 20.8)];
+            parts.extend(tick.into_iter().map(cut));
+            parts
+        }
+        Sign::Unfold => vec![add(&[[2.6, 6.8], [21.4, 6.8], [12.0, 17.6]])],
+        Sign::Fold => vec![add(&[[2.6, 17.2], [12.0, 6.4], [21.4, 17.2]])],
     }
 }
 
@@ -553,7 +568,7 @@ impl Ui {
 mod tests {
     use super::*;
 
-    const ALL: [Sign; 25] = [
+    const ALL: [Sign; 29] = [
         Sign::Bolt,
         Sign::Coins,
         Sign::NoCoins,
@@ -579,6 +594,10 @@ mod tests {
         Sign::Add,
         Sign::Next,
         Sign::Cancel,
+        Sign::Open,
+        Sign::Done,
+        Sign::Unfold,
+        Sign::Fold,
     ];
 
     fn share(sign: Sign, w: usize, h: usize) -> f32 {

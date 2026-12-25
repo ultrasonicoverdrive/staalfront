@@ -53,10 +53,10 @@ fn entry(match_file: &str, name: &str, order: i32) -> String {
     format!("(match_file: \"{match_file}\", name: \"{name}\", order: {order})")
 }
 
-/// The shipped list, pinned: five maps today, in this order, with these names, sizes and seats. A new map is a
+/// The shipped list, pinned: seven maps today, in this order, with these names, sizes and seats. A new map is a
 /// listing file and one row more here.
 #[test]
-fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
+fn the_shipped_list_is_m1_to_m7_with_their_sizes_and_seats() {
     let rows = read_list(&real_assets());
     let seen: Vec<_> = rows
         .iter()
@@ -79,6 +79,8 @@ fn the_shipped_list_is_m1_to_m5_with_their_sizes_and_seats() {
             ("m3", "Ring Road Fields", "m3_ai", (96, 96), 2),
             ("m4", "Three Passes", "m4_ai", (96, 96), 2),
             ("m5", "River Island", "m5_ai", (112, 112), 2),
+            ("m6", "Longridge Flats", "m6_ai", (224, 224), 2),
+            ("m7", "Twin Eyot Reach", "m7_ai", (224, 224), 2),
         ]
     );
 }
@@ -144,7 +146,7 @@ fn no_unlisted_match_shows() {
             shown,
             matches!(
                 file.as_str(),
-                "m1_ai" | "m2_ai" | "m3_ai" | "m4_ai" | "m5_ai"
+                "m1_ai" | "m2_ai" | "m3_ai" | "m4_ai" | "m5_ai" | "m6_ai" | "m7_ai"
             ),
             "{file}"
         );
@@ -156,6 +158,8 @@ fn no_unlisted_match_shows() {
         "m3_duel",
         "m4_duel",
         "m5_duel",
+        "m6_duel",
+        "m7_duel",
         "m1_props",
         "props_demo",
         "test_m1_ai_bare",

@@ -1,0 +1,29 @@
+// The computer against the computer on the map m7 (WP15.1d, docs/rules/maps.md "m7"): the start of
+// `m7_ai.ron`, but both players are under `controller: Ai(profile: "normal")`. Headless only, played by
+// `sf_headless tournament assets/matches/m7_duel.ron`, which varies the factions and seeds and swaps the two
+// start sites in games 4 to 7 of every eight.
+(
+    name: "m7_duel",
+    map: "m7",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (56, 160)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (164, 60)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)

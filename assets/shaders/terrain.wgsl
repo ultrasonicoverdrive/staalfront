@@ -64,7 +64,8 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    pad: f32,
+    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
     // How far fog pulls the terrain towards the tint, 0..1.
@@ -339,6 +340,9 @@ override PHOTO: bool = false;
 // Whether the shader has the code of shores and bridges (WP11.18c4). It costs in every pixel, also where it does not run, so
 // only the chunks of the map with a shore or a bridge in them are drawn with it (`terrain_gpu::waterside`).
 override WATERSIDE: bool = true;
+// The largest pixel (metres) at which moving water hides its bed half a cell from the shore. The pixel beside it is hidden then too:
+// the glint of the bed takes the change of the normal from it.
+const BED_HIDDEN_PX_M: f32 = 1.0;
 
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
@@ -1272,6 +1276,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let liquid4 = vec4<f32>(
         f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
         f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
+    // Between four cells of water the shore is at least half a cell away, and there water.wgsl covers all of the bed as long as
+    // a pixel is not so large that its edge is soft that far out.
+    if (WATERSIDE && params.bed_hidden > 0.0 && !by_deck && all(liquid4 > vec4<f32>(0.0))
+        && footprint * params.index_meters < BED_HIDDEN_PX_M) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);

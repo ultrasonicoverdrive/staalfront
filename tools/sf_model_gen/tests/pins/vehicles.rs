@@ -30,8 +30,8 @@ const PINS: [(&str, usize, u64); 16] = [
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
     ("neutral_ferry", 1_078_704, 0xa2d9_c948_9dae_af24),
     ("neutral_supply_truck", 612_924, 0xbcb9_7bfa_571b_e3cc),
-    // Join J3c: the gunboat's camo base moved to (158, 162, 170) (body dE on water, terrain_readability).
-    ("veyran_gunboat", 1_189_428, 0x1180_d32b_eaa0_33fa),
+    // WP11.19a: the gunboat's camo base moved to (186, 190, 218) (body dE on moving water, terrain_readability).
+    ("veyran_gunboat", 1_224_804, 0x57fc_9025_1254_5bbf),
     // WP11.12h: the load, as at the Meridian harvester.
     ("veyran_harvester", 777_724, 0x4447_d6a7_b417_cff5),
     ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
@@ -502,9 +502,10 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the rifleman of both factions (WP11.13a).
     // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     // and the seven roles of one side (WP11.13b-2).
+    // and the nine parts of the pontoon bridge (WP11.19b).
     assert_eq!(
         pack.set.models().len(),
-        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9
     );
 }
 
@@ -567,11 +568,12 @@ const ONE_SIDE: [&str; 7] = [
     "veyran_medic",
 ];
 
-/// The map props, the v6 structures and the infantry (WP11.13a, tests/fast/infantry.rs) share the folder with the
-/// vehicles.
+/// The map props, the parts of the pontoon bridge (WP11.19b), the v6 structures and the infantry (WP11.13a,
+/// tests/fast/infantry.rs) share the folder with the vehicles.
 fn is_no_vehicle(name: &str) -> bool {
     [
         "neutral_prop_",
+        "neutral_bridge_",
         "meridian_construction_center",
         "meridian_vehicle_factory",
         "meridian_barracks",

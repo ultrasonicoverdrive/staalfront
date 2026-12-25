@@ -1008,14 +1008,14 @@ fn the_word_at_the_own_start_stays_on_the_picture() {
     }
 }
 
-/// On the five shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
+/// On the shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
 /// nearest ore field is what the player looks for there.
 #[test]
 fn the_word_covers_no_ore_on_the_shipped_maps() {
     let v = &look().skirmish.preview;
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
     let rows = crate::map_list::read_list(&assets);
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 7);
     for row in &rows {
         let info = row.info().unwrap();
         let map = sf_data::map::Map::load(&assets.join("maps").join(&row.id)).unwrap();

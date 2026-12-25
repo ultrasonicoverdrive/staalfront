@@ -493,9 +493,9 @@ mod tests {
             std::mem::size_of::<Globals>(),
             "the member list is the Rust struct"
         );
-        // The five shaders that read the sun shadow, the wind or the eye carry the whole struct; the
+        // The six shaders that read the sun shadow, the wind or the eye carry the whole struct; the
         // six that read only the first four members (the light) carry that prefix, which a bigger
-        // uniform buffer satisfies. Every one of the eleven is listed, so a twelfth shader with a copy
+        // uniform buffer satisfies. Every one of the twelve is listed, so a thirteenth shader with a copy
         // has to be added here.
         let full = [
             ("scene", include_str!("../../../assets/shaders/scene.wgsl")),
@@ -506,6 +506,7 @@ mod tests {
             ("decal", include_str!("../../../assets/shaders/decal.wgsl")),
             ("smoke", include_str!("../../../assets/shaders/smoke.wgsl")),
             ("tufts", include_str!("../../../assets/shaders/tufts.wgsl")),
+            ("water", include_str!("../../../assets/shaders/water.wgsl")),
         ];
         let prefix = [
             (
@@ -562,6 +563,7 @@ mod tests {
             include_str!("../../../assets/shaders/decal.wgsl"),
             include_str!("../../../assets/shaders/smoke.wgsl"),
             include_str!("../../../assets/shaders/tufts.wgsl"),
+            include_str!("../../../assets/shaders/water.wgsl"),
         ];
         let body = |wgsl: &str| -> String {
             let wgsl = wgsl.replace("\r\n", "\n");
@@ -595,6 +597,7 @@ mod tests {
             include_str!("../../../assets/shaders/terrain.wgsl"),
             include_str!("../../../assets/shaders/tufts.wgsl"),
             include_str!("../../../assets/shaders/decal.wgsl"),
+            include_str!("../../../assets/shaders/water.wgsl"),
         ]
         .map(|t| t.replace("\r\n", "\n"));
         let body = |wgsl: &str| -> String {

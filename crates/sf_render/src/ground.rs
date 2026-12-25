@@ -32,8 +32,11 @@ use std::fmt::Debug;
 
 use glam::DVec3;
 use sf_data::map::Map;
+use sf_data::terrain::TerrainTypes;
+use sf_math::render_bridge::METRES_PER_CELL;
 
 use crate::terrain::{cell_surface, cell_triangles, diagonal_nw_se};
+use crate::terrain_look::TerrainLooks;
 
 /// Tolerance for "on the edge" in the traversal and the triangle test.
 const EPS: f64 = 1e-9;
@@ -50,6 +53,11 @@ pub trait Ground: Debug + Send + Sync {
 
     /// The highest point of the ground.
     fn max_height(&self) -> f64;
+
+    /// Whether a shell can dig a crater at `(x, z)` (WP11.20c): not in water, nor on the deck of a bridge.
+    fn can_dig(&self, _x: f64, _z: f64) -> bool {
+        true
+    }
 }
 
 /// The horizontal plane `y = height`: the flat world of WP1.5.
@@ -86,6 +94,25 @@ pub struct TerrainGround {
     heights: Vec<f32>,
     min: f64,
     max: f64,
+    /// Gameplay cells in a row, and for each whether it is water or the deck of a bridge; empty without a terrain layer.
+    cells_wide: usize,
+    closed: Vec<bool>,
+}
+
+/// Which gameplay cells of `map` are a liquid or the deck of a bridge, by the looks the terrain is drawn with (`no_ground` of
+/// `decal.wgsl` says the same of a cell).
+fn closed_cells(map: &Map) -> Vec<bool> {
+    let Some(layer) = map.terrain() else {
+        return Vec::new();
+    };
+    let looks = TerrainLooks::embedded();
+    let deck = looks.deck().map(|d| d.terrain.as_str());
+    let mut closed = [false; 256];
+    for t in TerrainTypes::embedded().iter() {
+        closed[usize::from(t.id)] = looks.look_for(&t.name).liquid || deck == Some(t.name.as_str());
+    }
+    let ids = layer.ids().iter();
+    ids.map(|id| closed[usize::from(*id)]).collect()
 }
 
 impl TerrainGround {
@@ -106,6 +133,8 @@ impl TerrainGround {
             heights,
             min: f64::from(min),
             max: f64::from(max),
+            cells_wide: map.size_in_cells().0 as usize,
+            closed: closed_cells(map),
         }
     }
 
@@ -322,6 +351,18 @@ impl Ground for TerrainGround {
 
     fn max_height(&self) -> f64 {
         self.max
+    }
+
+    fn can_dig(&self, x: f64, z: f64) -> bool {
+        if self.closed.is_empty() {
+            return true;
+        }
+        // Past the edge the outermost cell counts, as in the shader.
+        let cell = |v: f64, n: usize| {
+            ((v / f64::from(METRES_PER_CELL)).floor().max(0.0) as usize).min(n - 1)
+        };
+        let rows = self.closed.len() / self.cells_wide;
+        !self.closed[cell(z, rows) * self.cells_wide + cell(x, self.cells_wide)]
     }
 }
 
@@ -574,5 +615,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// WP11.20c: which cells of a map a shell can dig in, by the type of the cell.
+    #[test]
+    fn only_water_and_bridges_cannot_be_dug() {
+        use sf_data::terrain::TerrainLayer;
+        let types = TerrainTypes::embedded();
+        let names = ["grass", "road", "water", "rock", "ore", "bridge"];
+        let ids = names.map(|n| types.id_of(n).unwrap());
+        // Two rows, the second the other way round.
+        let both = ids.iter().chain(ids.iter().rev()).copied().collect();
+        let map = Map::from_parts(24, 8, 0.0, vec!["grass".into()], vec![0; 225], vec![0; 192]);
+        let bare = map.unwrap();
+        assert!(TerrainGround::new(&bare).can_dig(10.0, 2.0), "no layer");
+        let layer = TerrainLayer::new(6, 2, both).unwrap();
+        let g = TerrainGround::new(&bare.with_terrain(layer, &types).unwrap());
+        for (i, name) in names.iter().enumerate() {
+            let open = !["water", "bridge"].contains(name);
+            let x = i as f64 * 4.0;
+            assert_eq!(g.can_dig(x + 0.1, 3.9), open, "{name}");
+            assert_eq!(g.can_dig(23.9 - x, 4.1), open, "{name}");
+        }
+        assert!(g.can_dig(-5.0, -5.0) && !g.can_dig(30.0, 1.0));
+        assert!(FlatGround::default().can_dig(0.0, 0.0));
     }
 }

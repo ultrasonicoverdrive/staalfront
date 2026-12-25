@@ -62,6 +62,15 @@ pub const TEAM_MASK_MIN_BRIGHTNESS: f64 = 16.0;
 pub const GROUND_OK: f32 = 0.05;
 /// Beyond [`GROUND_OK`] up to here is a warning, past it a failure.
 pub const GROUND_WARN: f32 = 0.30;
+/// A part of the bridge kit (role `bridge_*`, WP11.19b) is drawn from the deck top (Y = 0) down to below the water
+/// on purpose; it may reach this far (metres) below Y = 0, and no further.
+pub const BRIDGE_DEPTH: f32 = 1.20;
+
+/// Whether `role` is a part of the pontoon bridge kit (`bridge_side*`, `bridge_float_end`, `bridge_ramp_cheek`), not the
+/// old `bridge_segment` of sets v3 and v5, which keeps the ground rule.
+fn is_bridge_kit(role: &str) -> bool {
+    role.starts_with("bridge_side") || role == "bridge_float_end" || role == "bridge_ramp_cheek"
+}
 /// A LOD whose bounds differ from LOD0 by more than this share of LOD0's
 /// longest side is a warning (the brief says "same size" but a simpler LOD
 /// cannot be identical, so this is a tolerance for a person to judge).
@@ -852,6 +861,19 @@ impl Run {
                         format!(
                             "vessel LOD{n}: the waterline Y = 0 is not inside the hull (Y {:.2} to {:.2} m)",
                             g.min.y, g.max.y
+                        ),
+                    );
+                }
+                continue;
+            }
+            let bridge = self.name.as_ref().is_some_and(|n| is_bridge_kit(&n.role));
+            if bridge {
+                if g.min.y < -BRIDGE_DEPTH {
+                    self.report.fail(
+                        "ground",
+                        format!(
+                            "LOD{n}: the lowest point is at Y = {:.2} m, a bridge part may reach {BRIDGE_DEPTH} m under the deck top",
+                            g.min.y
                         ),
                     );
                 }

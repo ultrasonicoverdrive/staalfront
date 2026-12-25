@@ -415,6 +415,7 @@ fn broken_ground_shimmers_hardly_more_than_even_ground() {
 /// The nearest two windows of two types are at least 15 dE apart, and a window of one type is at most 6 dE from the mean
 /// of the type. Not so open ground: its patches of earth and mud are the point of the package and move a window by up
 /// to 17 dE, so it is held to 18.
+/// Its water is the flat look (`--water off`); the moving water is held apart from the grounds by `moving_water_is_no_ground`.
 #[test]
 fn the_terrain_types_tell_each_other_apart() {
     let types = TerrainTypes::embedded();

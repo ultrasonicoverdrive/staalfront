@@ -105,7 +105,7 @@ fn content_key(width: u32, height: u32, rgba: &[u8]) -> u64 {
 }
 
 /// sRGB-encoded byte to linear light.
-fn to_linear(c: u8) -> f32 {
+pub(crate) fn to_linear(c: u8) -> f32 {
     let c = f32::from(c) / 255.0;
     if c <= 0.04045 {
         c / 12.92

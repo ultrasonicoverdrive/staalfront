@@ -12,9 +12,11 @@
 
 mod ao_gpu;
 mod bloom_gpu;
+mod bridge_kit_pictures;
 mod bridge_look_pictures;
 mod camera_screenshot;
 mod concept_views;
+mod crater_pictures;
 mod debug_overlay;
 mod decal_gpu;
 mod deck_gpu;
@@ -51,3 +53,5 @@ mod terrain_splat_gpu;
 mod terrain_types_screenshot;
 mod tufts_cost;
 mod tufts_gpu;
+mod water_gpu;
+mod water_pictures;

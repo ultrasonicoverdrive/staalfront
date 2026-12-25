@@ -173,6 +173,17 @@ pub struct Catalog {
     /// The kinds whose building function is the anchor (the construction centre), ascending: one of
     /// them must stand before the simulation places any structure.
     anchors: Vec<Kind>,
+    /// What the mission does not offer ([`Catalog::keep`]): it is on no tab, and still has its name.
+    held_back: Vec<Entry>,
+    /// What it holds back of each tab.
+    closed: [Closed; 4],
+}
+
+/// Whether a mission offers nothing of a tab, and whether it does not offer the factory of the tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Closed {
+    items: bool,
+    factory: bool,
 }
 
 impl Catalog {
@@ -254,7 +265,39 @@ impl Catalog {
             entries,
             structures,
             anchors,
+            held_back: Vec::new(),
+            closed: [Closed::default(); 4],
         }
+    }
+
+    /// Leaves only the entries whose role `offered` accepts (the roster of a mission).
+    pub fn keep(&mut self, defs: &UnitDefs, offered: impl Fn(&str) -> bool) {
+        let (kept, held): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|e| offered(&e.id));
+        self.entries = kept;
+        self.held_back.extend(held);
+        // The structures on offer that build units of the tab.
+        let makes = |e: &Entry, tab: Tab| {
+            let building = defs.unit(&e.id).and_then(|d| d.building.as_ref());
+            building.is_some_and(|b| {
+                [Category::Infantry, Category::Vehicle, Category::Vessel]
+                    .into_iter()
+                    .filter(|c| Tab::of_category(*c) == Some(tab))
+                    .any(|c| sf_data::units::produced_by(c) == Some(b.function))
+            })
+        };
+        for tab in Tab::ALL {
+            self.closed[tab.index()] = Closed {
+                items: !self.entries.iter().any(|e| e.tab == tab),
+                factory: tab != Tab::Structures && !self.entries.iter().any(|e| makes(e, tab)),
+            };
+        }
+    }
+
+    /// Whether `kind` is on offer: the command buttons and their keys ask it.
+    pub fn offers(&self, kind: Kind) -> bool {
+        self.entry(kind).is_some()
     }
 
     /// Every entry, by tab and order.
@@ -269,7 +312,9 @@ impl Catalog {
 
     /// The name of `kind` (a role with or without a price), or its number.
     pub fn name_of(&self, kind: Kind) -> String {
+        let held = || self.held_back.iter().find(|e| e.kind == kind);
         self.entry(kind)
+            .or_else(held)
             .map_or_else(|| format!("structure {}", kind.0), |e| e.name.clone())
     }
 
@@ -721,7 +766,10 @@ pub fn model(
             Some(f) => !sit.factories.iter().any(|x| x.function == f),
             None => !sit.anchor,
         };
-        if missing {
+        let closed = catalog.closed[tab.index()];
+        if closed.items || (missing && closed.factory) {
+            look.words.not_offered.clone()
+        } else if missing {
             tab.pick(&look.empty_hints).clone()
         } else {
             look.words.nothing.clone()

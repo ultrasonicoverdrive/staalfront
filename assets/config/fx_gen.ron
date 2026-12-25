@@ -63,6 +63,29 @@
             crater_rim_permille: 18,
         ),
     ),
+    // Shell craters as relief (WP11.20c): RG = normal, B = height, A = cover; no colour and no light, those are the
+    // ground's and the sun's (decal_look.ron `crater.relief`). A picture is `spread_pct` of the rim's radius each way, so
+    // that the thrown earth fits; `low_pct` and `high_pct` are the range of the height, of half a picture's side.
+    // Per crater, percent of the rim's radius: how deep, how high the rim, how far its outline wanders.
+    craters: (
+        file: "ground_craters.png",
+        cell_px: 256,
+        padding: 8,
+        columns: 4,
+        spread_pct: 215,
+        low_pct: 24,
+        high_pct: 14,
+        entries: [
+            (name: "small_a", class: Small, seed: 1101, depth_pct: 32, rim_pct: 11, ragged_pct: 24, streaks: 11, clods: 90),
+            (name: "small_b", class: Small, seed: 1102, depth_pct: 29, rim_pct: 12, ragged_pct: 28, streaks: 13, clods: 105),
+            (name: "medium_a", class: Medium, seed: 1201, depth_pct: 36, rim_pct: 14, ragged_pct: 24, streaks: 14, clods: 165),
+            (name: "medium_b", class: Medium, seed: 1202, depth_pct: 33, rim_pct: 13, ragged_pct: 30, streaks: 16, clods: 180),
+            (name: "medium_c", class: Medium, seed: 1203, depth_pct: 38, rim_pct: 15, ragged_pct: 21, streaks: 12, clods: 142),
+            (name: "medium_d", class: Medium, seed: 1204, depth_pct: 30, rim_pct: 12, ragged_pct: 32, streaks: 15, clods: 195),
+            (name: "large_a", class: Large, seed: 1301, depth_pct: 35, rim_pct: 14, ragged_pct: 30, streaks: 17, clods: 285),
+            (name: "large_b", class: Large, seed: 1302, depth_pct: 38, rim_pct: 13, ragged_pct: 26, streaks: 15, clods: 255),
+        ],
+    ),
     // 8 x 8 frames each. Layout of a sheet: frame i is at column i % 8, row i / 8.
     // RGB = baked normal (x right, y up, z toward the viewer, 128 = 0), A = density.
     flipbooks: [
