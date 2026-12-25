@@ -1,0 +1,37 @@
+// The pieces of the rock outcrop kit (WP11.20d-1, docs/rules/ground_dress.md) as the placing on a map reads them. Measured
+// from the models: tools/sf_model_gen/tests/fast/outcrop_kit.rs holds every number equal to them and prints the rows
+// when a model changes. Presentation only: nothing here reaches the simulation. Millimetres.
+//
+// The sixteen numbers go by the turn of the piece: facing 0, 16, 32 .. 240.
+// - south_mm: how far it reaches south of its origin. To the east: 4 turns further on in the list, north 8, west 12.
+// - clear_north_mm: how far south of the north border of the rock its origin has to stand (or further) to hide no ground
+//   beyond that border from the camera.
+(
+    pieces: [
+        (
+            file: "set_v6/neutral_outcrop_corner.glb", height_mm: 1028,
+            south_mm: (2158, 2363, 2510, 2321, 2179, 2180, 2343, 2213, 2100, 2250, 2378, 2389, 2269, 2403, 2275, 2241),
+            clear_north_mm: (2844, 2945, 3096, 3137, 2891, 2738, 2704, 2536, 2372, 2506, 2686, 2650, 2775, 2975, 3120, 2948),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_knoll.glb", height_mm: 2310,
+            south_mm: (3178, 3323, 3227, 3831, 4110, 3954, 3359, 3285, 2932, 3532, 3876, 3630, 3774, 3494, 3696, 3562),
+            clear_north_mm: (3853, 4246, 4721, 4757, 4956, 4656, 4288, 3998, 4013, 4411, 4472, 4803, 5173, 5035, 4840, 4396),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_ledge_a.glb", height_mm: 1076,
+            south_mm: (1948, 2351, 3542, 4284, 4471, 4419, 4133, 3218, 2322, 2942, 3709, 4105, 4350, 4440, 3915, 3012),
+            clear_north_mm: (2751, 3441, 4277, 4580, 4729, 4732, 4209, 3320, 2308, 2941, 3916, 4654, 4914, 4825, 4538, 3653),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_ledge_b.glb", height_mm: 1673,
+            south_mm: (2278, 2747, 2952, 3160, 3554, 3603, 3514, 2891, 1989, 2506, 3066, 3484, 3783, 3505, 3205, 2728),
+            clear_north_mm: (3280, 3777, 4005, 4128, 4284, 4054, 3877, 3300, 2915, 3360, 3617, 4186, 4538, 4419, 4390, 3969),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_scree.glb", height_mm: 251,
+            south_mm: (1540, 1631, 1878, 1970, 2073, 1877, 1421, 915, 628, 1084, 1639, 2049, 2311, 2248, 2300, 2049),
+            clear_north_mm: (747, 1246, 1768, 2127, 2390, 2332, 2350, 2096, 1583, 1684, 1934, 2094, 2195, 2002, 1533, 997),
+        ),
+    ],
+)

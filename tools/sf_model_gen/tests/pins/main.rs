@@ -19,6 +19,7 @@ mod far_levels;
 mod fixtures;
 mod generator;
 mod models;
+mod outcrop_kit;
 mod props_v6;
 mod shade;
 mod structures_center;
