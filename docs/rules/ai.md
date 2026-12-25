@@ -1973,7 +1973,38 @@ the game, the launch at about 800):
 
 **Measured, before and after** (release, `sf_headless tournament`, cap 60,000; main 34667956 against this package).
 
-MEASUREMENTS_PLACEHOLDER
+`m1_duel` to `m7_duel`, 200 games each, `--profiles normal,normal`, seed 3002. "Site 0 : site 1" counts the winner's start site (`winner_seat` xor
+`sites_swapped`); the median is of the decided games.
+
+| map | site 0 : site 1 before | after | site 0 share after | stalemate, capped before | after | median ticks before | after |
+|---|---|---|---|---|---|---|---|
+| m1 | 116 : 80 | 114 : 79 | 59.1 % | 0, 4 | 0, 7 | 24,731 | 24,507 |
+| m2 | 130 : 51 | 137 : 51 | 72.9 % | 3, 16 | 3, 9 | 28,149 | 28,250 |
+| m3 | 88 : 97 | 88 : 97 | 47.6 % | 3, 12 | 3, 12 | 36,595 | 36,507 |
+| m4 | 116 : 82 | 115 : 83 | 58.1 % | 0, 2 | 0, 2 | 33,941 | 33,750 |
+| m5 | 99 : 84 | 96 : 86 | 52.7 % | 0, 17 | 0, 18 | 33,008 | 32,571 |
+| m6 | 100 : 89 | **24 : 167** | **12.6 %** | 6, 5 | 1, 8 | 27,995 | 17,462 |
+| m7 | 109 : 87 | 99 : 99 | 50.0 % | 0, 4 | 0, 2 | 18,711 | 17,938 |
+
+`m6` and `m7` on their other seeds, after (before: the tables of [`maps.md`](maps.md)):
+
+| map | seeds | games | site 0 : site 1 | site 0 share | stalemate, capped |
+|---|---|---|---|---|---|
+| m6 | 3002, 458758, 777, 999 | 800 | 92 : 670 | 12.1 % (10.5 to 12.8 per seed) | 7, 31 (before 26, 21) |
+| m7 | 3002, 3003, 458758, 777, 999 | 1,000 | 484 : 510 | 48.7 % (46.7 to 50.0 per seed) | 1, 5 (before 2, 11) |
+
+So `m6` is now strongly unfair between its start sites (the north-east site wins about seven decided games in eight) and `m7` is not.
+Why the north-east site profits on `m6` once the armies arrive was not looked into.
+
+**The level bands** (`m1_duel`, seed 999, 352 games for each seating, share of the decided games, as in "Levels tuned (WP9.4d)"; target 75 to 85 %):
+
+| pair | before | after | undecided of 704 before, after |
+|---|---|---|---|
+| hard against normal | 67.9 % (473 : 224) | 67.8 % (473 : 225) | 7, 6 |
+| normal against easy | 83.5 % (582 : 115) | 83.1 % (572 : 116) | 7, 16 |
+
+**Hard against normal is below its band, already on main before this package** (84.2 % when WP9.4d measured it; other work has changed the game since;
+which was not looked into). This package hardly moves it, and the levels were not tuned.
 
 **Gaps.**
 
@@ -1982,7 +2013,9 @@ MEASUREMENTS_PLACEHOLDER
 * The distance is the straight Chebyshev one. A route much longer than that (round a lake or a ridge) can still run the patience out; only `m6` and `m7`
   were checked, and with foot only.
 * The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
-* `m6` and `m7` had their layouts searched with the fixed patience; their fairness between the start sites no longer holds (see [`maps.md`](maps.md)).
+* `m6` and `m7` had their layouts searched with the fixed patience. `m6` is no longer fair between its start sites (12.1 % for site 0), until its layout
+  is searched again; `m7` still is.
+* Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.
 * The test builds the situation with riflemen only and an enemy that does nothing; it is not a full game. Nobody has played it.
 
 ## Not done
