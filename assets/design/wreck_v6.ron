@@ -1,4 +1,4 @@
-// The burnt-out vehicles of set v6 (WP11.12n-2, docs/rules/wreck_models.md): how a wreck is painted and the few numbers
+// The burnt-out vehicles of set v6 (WP11.12n-2, WP11.12n-5, docs/rules/wreck_models.md): how a wreck is painted and the few numbers
 // of its pose. Read by tools/sf_model_gen (src/v6/wreck.rs, src/paint/burnt.rs), checked when it loads. Where a hole, a
 // bent plate or a link of the thrown track sits is the recipe's. Lengths in millimetres, colours sRGB, noise thresholds
 // 0 to 1023, strengths per mille.
@@ -12,7 +12,7 @@
     gun_droop: (1, 28),
     // How far the soot reaches from what burnt: the engine deck, the commander's and the loader's hatch, the tear in the
     // side, each driver's hatch, and all round the turret ring.
-    soot_reach: (engine: 2050, commander: 1350, loader: 1000, tear: 1900, driver: 800, ring: 680),
+    soot_reach: (engine: 2050, commander: 1350, loader: 1000, tear: 1500, driver: 800, ring: 460),
     burnt: (
         // A face of this tone or darker is the inside of a hole: this colour whatever else lies on it.
         hole_tone: 100,
@@ -41,15 +41,20 @@
         ash_ramp: 220,
         ash_strength: 620,
         // Soot round every hole the fire came out of.
-        soot: (22, 20, 19),
+        soot: (24, 22, 21),
         soot_cell_mm: 300,
         soot_strength: 960,
+        // How much of it lies on plate that was torn out: the edge of the tear must stand out from the dark in it.
+        torn_soot: 350,
         // The running gear without its rubber, and the guns.
         gear: (58, 46, 38),
         metal: (72, 60, 51),
     ),
+    // Per file the paint that is left, and a number added to the painter's seed: another number, other rust.
     looks: [
-        (stem: "meridian_wreck_heavy_tank", paint: (132, 118, 96)),
-        (stem: "veyran_wreck_heavy_tank", paint: (112, 117, 123)),
+        (stem: "meridian_wreck_heavy_tank", paint: (132, 118, 96), seed: 0),
+        (stem: "veyran_wreck_heavy_tank", paint: (112, 117, 123), seed: 0),
+        (stem: "meridian_wreck_light_tank", paint: (138, 124, 98), seed: 4177),
+        (stem: "veyran_wreck_light_tank", paint: (116, 124, 132), seed: 9203),
     ],
 )

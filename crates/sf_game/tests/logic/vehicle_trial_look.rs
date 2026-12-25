@@ -126,7 +126,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
     assert_eq!(props.len(), 40, "{props:?}");
     // The 16 vehicles and vessels (WP11.12b) and the rifleman of both factions (WP11.13a), and
     // their rocket trooper, engineer and scout (WP11.13b-1), and the roles of one side (WP11.13b-2).
-    // The burnt-out heavy tank of both factions (WP11.12n-3).
+    // The burnt-out heavy tank of both factions (WP11.12n-3) and the light one (WP11.12n-5).
     assert_eq!(
         units,
         [
@@ -143,6 +143,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "meridian_siege_artillery",
             "meridian_sniper",
             "meridian_wreck_heavy_tank",
+            "meridian_wreck_light_tank",
             "neutral_civilian",
             "neutral_ferry",
             "neutral_supply_truck",
@@ -163,6 +164,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "veyran_siege_artillery",
             "veyran_transport_truck",
             "veyran_wreck_heavy_tank",
+            "veyran_wreck_light_tank",
         ]
     );
 }

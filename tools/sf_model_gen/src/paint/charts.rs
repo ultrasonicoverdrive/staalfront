@@ -191,7 +191,10 @@ fn area(r: [i32; 4]) -> i64 {
 pub fn hidden(level: &FlatLevel, t: &FlatTri, n: [i64; 3], cfg: &Config) -> bool {
     let (axis, sign) = dominant(n);
     if axis == 1 && sign < 0 {
-        return true;
+        let under = cfg.burnt.as_ref().and_then(|b| b.under.as_ref());
+        return under.is_none_or(|(node, top)| {
+            level.nodes[t.node].name != *node || t.v.iter().any(|p| p[1] > *top)
+        });
     }
     if axis == 2
         && !cfg.hide_inner_node.is_empty()

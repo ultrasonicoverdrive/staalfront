@@ -8,15 +8,21 @@ use sf_render::model::{MAX_PARTS, PartAngles, pose_parts};
 use super::*;
 use crate::wreck_looks::{EMBEDDED_WRECK_LOOKS, WreckLooks};
 
-const STEMS: [&str; 2] = ["meridian", "veyran"];
+/// Every wreck with a turret (the light tanks since WP11.12n-5).
+const STEMS: [&str; 4] = [
+    "meridian_wreck_heavy_tank",
+    "veyran_wreck_heavy_tank",
+    "meridian_wreck_light_tank",
+    "veyran_wreck_light_tank",
+];
 
 fn model(file: &str) -> LoadedModel {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     glb::load_glb_file(&assets.join(file), &AxisConvention::ENGINE).unwrap()
 }
 
-fn tank(side: &str) -> LoadedModel {
-    model(&format!("set_v6/{side}_wreck_heavy_tank.glb"))
+fn tank(stem: &str) -> LoadedModel {
+    model(&format!("set_v6/{stem}.glb"))
 }
 
 fn poses(m: &LoadedModel) -> WayPoses {
@@ -72,7 +78,7 @@ fn within(what: &str, got: impl Iterator<Item = f32>, (from, to): Range) {
 /// Caught: degrees taken for radians, one side only, a range whose end is never reached, the tilt lost.
 #[test]
 fn a_twisted_turret_is_turned_and_tilted_over_the_whole_range() {
-    let p = poses(&tank("meridian"));
+    let p = poses(&tank(STEMS[0]));
     let all: Vec<WreckPose> = (0..VARIANTS)
         .map(|v| p.get(WreckWay::TurretTwisted, v))
         .collect();
@@ -95,7 +101,7 @@ fn a_twisted_turret_is_turned_and_tilted_over_the_whole_range() {
 /// Caught: guns that rise in place of hang, a turret that moves off, the wrong range.
 #[test]
 fn drooping_guns_hang_over_the_whole_range() {
-    let p = poses(&tank("veyran"));
+    let p = poses(&tank(STEMS[1]));
     let all: Vec<WreckPose> = (0..VARIANTS)
         .map(|v| p.get(WreckWay::BarrelDroop, v))
         .collect();
@@ -109,7 +115,9 @@ fn drooping_guns_hang_over_the_whole_range() {
         let m = tank(side);
         let low = |pose| {
             let (_, turret) = posed(&m, 0, pose);
-            let front = turret.iter().filter(|v| v.x > 3.6);
+            // The muzzles: the guns of the light tank are shorter.
+            let from = if side.contains("light") { 2.9 } else { 3.6 };
+            let front = turret.iter().filter(|v| v.x > from);
             front.map(|v| v.y).fold(f32::MAX, f32::min)
         };
         for (v, pose) in all.iter().enumerate() {
@@ -125,7 +133,7 @@ fn drooping_guns_hang_over_the_whole_range() {
 /// A torn side changes nothing on the turret. Caught: another way's pose handed out for it.
 #[test]
 fn a_torn_side_leaves_the_turret_as_the_model_has_it() {
-    let p = poses(&tank("meridian"));
+    let p = poses(&tank(STEMS[0]));
     for v in 0..VARIANTS {
         assert_eq!(p.get(WreckWay::SideTorn, v), WreckPose::REST);
     }
@@ -223,7 +231,7 @@ fn a_model_without_a_turret_uses_only_the_ways_that_fit() {
         ways
     };
     let without = |joint: Joint| {
-        let mut m = tank("meridian");
+        let mut m = tank(STEMS[0]);
         for l in &mut m.levels {
             for p in l.parts.iter_mut().filter(|p| p.joint == joint) {
                 p.joint = Joint::Fixed;
@@ -231,7 +239,7 @@ fn a_model_without_a_turret_uses_only_the_ways_that_fit() {
         }
         m
     };
-    assert_eq!(left(&tank("veyran"), &every), every);
+    assert_eq!(left(&tank(STEMS[1]), &every), every);
     let no_guns = without(Joint::Pitch);
     assert_eq!(left(&no_guns, &every), [TurretOff, TurretTwisted, SideTorn]);
     let no_turret = without(Joint::Yaw);

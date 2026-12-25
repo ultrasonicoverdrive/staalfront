@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::layers::{Ctx, Role, TriInfo, line_distance, vehicle_marks};
 use super::noise::{eased, fbm, ramp};
-use crate::kit::P;
+use crate::kit::{P, PLAIN};
 
 type Rgb = [u8; 3];
 
@@ -41,11 +41,16 @@ pub struct Burnt {
     pub soot: Rgb,
     pub soot_cell_mm: i32,
     pub soot_strength: i32,
+    pub torn_soot: i32,
     pub gear: Rgb,
     pub metal: Rgb,
     /// Where the fire came out, in model space, and how far its soot reaches: from the recipe.
     #[serde(skip)]
     pub spots: Vec<(P, i32)>,
+    /// A node whose faces that look down get paint too, below this height in model space: the turret that may lie tipped
+    /// beside its hull. From the recipe.
+    #[serde(skip)]
+    pub under: Option<(String, i32)>,
 }
 
 impl Burnt {
@@ -88,6 +93,7 @@ impl Burnt {
             ("steel_in_soot", self.steel_in_soot),
             ("ash_strength", self.ash_strength),
             ("soot_strength", self.soot_strength),
+            ("torn_soot", self.torn_soot),
         ] {
             within(n, v, 0, 1000)?;
         }
@@ -154,6 +160,10 @@ impl Ctx {
         for (at, reach) in &b.spots {
             let near = 1000 - i64::from(distance(*at, pos)) * 1000 / i64::from(*reach);
             soot = soot.max(ramp(near as i32 * 3 / 2 + torn, 0, 1000));
+        }
+        if ti.tone > PLAIN {
+            // Plate that was torn out: the fire had less time on it.
+            soot = soot * b.torn_soot / 1000;
         }
         base = mix(base, b.soot, soot * b.soot_strength / 1000);
 

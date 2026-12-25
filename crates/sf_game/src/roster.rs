@@ -2672,37 +2672,44 @@ mod tests {
         assert!(roster.wreck_way(&heavy).is_some());
     }
 
-    /// WP11.12n-3: every entry of the shipped `by_unit` table loads without a warning, and each faction's heavy
-    /// tank leaves its own model (two different shapes, both apart from the size classes); the other tanks and
-    /// the rubble are as before.
+    /// WP11.12n-3 and WP11.12n-5: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
+    /// the light tank of each faction leave their own model (four different shapes, all apart from the size classes);
+    /// the other vehicles and the rubble are as before.
     #[test]
     fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
         let (defs, roster) = built(true);
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
         let table = &WreckLooks::shipped().by_unit;
-        assert_eq!(table.len(), 2);
+        assert_eq!(table.len(), 4);
         let at = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, false);
             w.owner = sf_sim::PlayerId(owner);
             w.size = sf_math::Fx::from_ratio(15, 10);
             w
         };
-        let meridian = at("heavy_tank", sandbox::MERIDIAN);
-        let veyran = at("heavy_tank", sandbox::VEYRAN);
-        assert_eq!(roster.wreck_kind(&meridian), by_unit_wreck_kind(0));
-        assert_eq!(roster.wreck_kind(&veyran), by_unit_wreck_kind(1));
-        let (a, b) = (
-            roster.wreck_shape(&meridian).expect("meridian wreck"),
-            roster.wreck_shape(&veyran).expect("veyran wreck"),
-        );
-        assert_ne!(a, b);
-        for i in 0..3 {
-            assert_ne!(a, roster.wreck_looks[&vehicle_wreck_kind(i).0].shape);
+        let mut shapes = std::collections::BTreeSet::new();
+        for (n, (unit, owner)) in [
+            ("heavy_tank", sandbox::MERIDIAN),
+            ("heavy_tank", sandbox::VEYRAN),
+            ("light_tank", sandbox::MERIDIAN),
+            ("light_tank", sandbox::VEYRAN),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let w = at(unit, owner);
+            assert_eq!(roster.wreck_kind(&w), by_unit_wreck_kind(n));
+            let shape = roster.wreck_shape(&w).expect("a wreck model");
+            for i in 0..3 {
+                assert_ne!(shape, roster.wreck_looks[&vehicle_wreck_kind(i).0].shape);
+            }
+            shapes.insert(shape);
+            assert!(roster.wreck_way(&w).is_some());
         }
-        assert!(roster.wreck_way(&meridian).is_some());
-        let light = at("light_tank", sandbox::MERIDIAN);
-        assert_eq!(roster.wreck_kind(&light), vehicle_wreck_kind(2));
-        assert_eq!(roster.wreck_way(&light), None);
+        assert_eq!(shapes.len(), 4);
+        let truck = at("repair_truck", sandbox::MERIDIAN);
+        assert_eq!(roster.wreck_kind(&truck), vehicle_wreck_kind(2));
+        assert_eq!(roster.wreck_way(&truck), None);
         let rubble = wreck_view(&defs, "heavy_tank", true);
         assert_eq!(roster.wreck_kind(&rubble), rubble_kind(2, 2));
     }
@@ -2760,11 +2767,11 @@ mod tests {
         }
         assert_eq!(seen.len(), 4 * crate::wreck_pose::VARIANTS);
         for rubble in [false, true] {
-            let w = wreck_view(&defs, "light_tank", rubble);
+            let w = wreck_view(&defs, "repair_truck", rubble);
             assert_eq!(pose_of(&w).unwrap_or_default(), WreckPose::REST);
         }
-        let light = wreck_view(&defs, "light_tank", false);
-        assert_eq!(pose_of(&light), Some(WreckPose::REST));
+        let truck = wreck_view(&defs, "repair_truck", false);
+        assert_eq!(pose_of(&truck), Some(WreckPose::REST));
     }
 
     /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,
