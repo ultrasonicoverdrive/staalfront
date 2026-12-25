@@ -1266,21 +1266,22 @@ fn shore_tear(p: vec2<f32>, px: f32) -> f32 {
     return (2.0 * noise - 1.0) * (1.0 - smoothstep(0.4, 1.4, px));
 }
 
+// The mud on the bank of moving water: its colour and how much of it lies on the ground, how much of the pixel is mud and how wet that is.
 struct Bank {
-    surface: Surface,
-    // How much of the pixel is mud.
+    colour: vec4<f32>,
     lies: f32,
+    wet: f32,
 };
 
-// The bank of moving water: mud along the line of the shore, wet beside the water, its side to the land torn. `at` is how far out over
-// the water the pixel lies, negative on the land.
-fn lay_bank(ground: Surface, p: vec2<f32>, at: f32, px: f32, fade: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> Bank {
-    var out = ground;
-    let torn = 0.6 * value_noise(p * 0.7 + vec2<f32>(51.0, 13.0)) + 0.4 * value_noise(p * 2.9 + vec2<f32>(7.0, 88.0));
-    let end = params.shore_line.z + params.shore_line.w * (2.0 * torn - 1.0);
-    let lies = smoothstep(-end - 0.12 - px, -end + 0.12 + px, at);
-    if (lies <= 0.0) {
-        return Bank(out, 0.0);
+// Mud along the line of the shore, wet beside the water, its side to the land torn. `at` is how far out over the water the pixel lies,
+// negative on the land. Small, and laid on by the caller: a whole surface kept over a branch costs in every pixel.
+fn bank_at(p: vec2<f32>, at: f32, px: f32, fade: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> Bank {
+    // Nearer to the water than the far side is ever torn, all is mud: no noise is worked out for it.
+    var lies = 1.0;
+    if (at < params.shore_line.w - params.shore_line.z + 0.12 + px) {
+        let torn = 0.6 * value_noise(p * 0.7 + vec2<f32>(51.0, 13.0)) + 0.4 * value_noise(p * 2.9 + vec2<f32>(7.0, 88.0));
+        let end = params.shore_line.z + params.shore_line.w * (2.0 * torn - 1.0);
+        lies = smoothstep(-end - 0.12 - px, -end + 0.12 + px, at);
     }
     let wet = smoothstep(-0.9, -0.1, at);
     // The clods and stones of the earth, in the colour of the bank.
@@ -1290,10 +1291,7 @@ fn lay_bank(ground: Surface, p: vec2<f32>, at: f32, px: f32, fade: f32, dpx: vec
     let tone = 0.7 + 0.6 * value_noise(p * 1.7 + vec2<f32>(44.0, 6.0));
     // Away from the water it dries to the colour of the bare earth.
     let mud = mix(mix(params.shore_bank.rgb, params.splat_far_mean[2].rgb, 0.3), params.shore_bank.rgb, smoothstep(-1.4, -0.1, at));
-    out.albedo = mix(out.albedo, mud * tone * grain, mix(params.shore_bank.w, 1.0, wet) * lies);
-    out.rough = mix(out.rough, params.shore_ramp.x, wet);
-    out.mud = max(out.mud, params.shore_bank.w * lies);
-    return Bank(out, lies);
+    return Bank(vec4<f32>(mud * tone * grain, mix(params.shore_bank.w, 1.0, wet) * lies), lies, wet * f32(lies > 0.0));
 }
 
 @fragment
@@ -1348,6 +1346,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             return vec4<f32>(0.0, 0.0, 0.0, 1.0);
         }
     }
+    let px = footprint * params.index_meters + 1e-4;
+    var deck = no_deck();
+    if (by_deck) {
+        deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
+    }
+    // Under the closed deck nothing of the ground shows, so none of it is worked out (WP11.19c).
+    let closed = deck.cover >= 1.0;
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);
@@ -1367,7 +1372,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
     // The share of each of the four cells. Inside a uniform stretch it is all of the first: one sample, no weights.
     var w = vec2<f32>(0.0);
-    if (!one_kind) {
+    if (!one_kind && !closed) {
         var f = fract(q);
         // The border (f = 0.5) wanders by up to `wobble` texels; far away,
         // where a pixel covers a good part of a cell, it stays put.
@@ -1410,14 +1415,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let any_fam = fam00 || fam10 || fam01 || fam11;
     // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
     // the seams of rock something of it shows: there one sample of the earth does.
-    let covered = one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL;
+    let covered = closed || (one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL);
     // The large parts stand in the shader once: what is written out twice costs in every pixel, also where it does not run.
     var family: SplatEval;
     if (covered) {
         family.albedo = params.splat_far_mean[2].rgb;
         family.rough = 1.0;
         family.detail_fade = splat_detail_fade(world);
-        if (u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
+        if (!closed && u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
             let earth = textureSampleGrad(splat_albedo, material_sampler, in.world_xz * params.splat_inv_tile, 2,
                 dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
             family.albedo = mix(earth, family.albedo, family.detail_fade);
@@ -1425,9 +1430,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if (any_fam) {
         family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
     }
-    if (one_kind) {
+    if (one_kind || closed) {
         // Inside a uniform stretch: one sample, no weights. This way out is worth a branch of its own: most pixels take it.
-        if (any_fam) {
+        if (any_fam || closed) {
             albedo = family.albedo;
             splat_weight = 1.0;
         } else {
@@ -1498,10 +1503,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     s.wet = family.wet;
     // Ruts are pressed into open ground, and go with its detail; a road has its own.
     let pressed = splat_weight * (1.0 - over) * (1.0 - family.detail_fade);
-    if (track.y > 0.02 && pressed > 0.0) {
+    if (!closed && track.y > 0.02 && pressed > 0.0) {
         s = press_ruts(s, in.world_xz, track.x, track.y, pressed);
     }
-    if (splat_weight > 0.0 && over > 0.0) {
+    if (!closed && splat_weight > 0.0 && over > 0.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
         // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
@@ -1509,18 +1514,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
         s = lay_ground(s, GROUND_ROCK, in.world_xz, share_of(2.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
-    let px = footprint * params.index_meters + 1e-4;
     if (WATERSIDE && !moving && liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
         s = wash_shore(s, in.world_xz, liquid_weight, px);
     }
-    var deck = no_deck();
-    if (by_deck) {
-        deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
+    var bank = Bank(vec4<f32>(0.0), 0.0, 0.0);
+    if (moving && !closed && line > -min(LAND_M - 0.1, params.shore_line.y + params.shore_line.z + params.shore_line.w + 0.15 + px)) {
+        // Under water, further out than the tear reaches back, the mud is the same whatever the line does.
+        var at = line;
+        if (line < params.shore_line.y) {
+            at = line + params.shore_line.y * shore_tear(in.world_xz, px) * smoothstep(0.0, 0.5 * params.index_meters, deck.outside);
+        }
+        bank = bank_at(in.world_xz, at, px, splat_detail_fade(world), dpx, dpy);
     }
-    if (moving && line > -min(LAND_M - 0.1, params.shore_line.y + params.shore_line.z + params.shore_line.w + 0.15 + px)) {
-        let at = line + params.shore_line.y * shore_tear(in.world_xz, px) * smoothstep(0.0, 0.5 * params.index_meters, deck.outside);
-        let bank = lay_bank(s, in.world_xz, at, px, splat_detail_fade(world), dpx, dpy);
-        s = bank.surface;
+    if (WATERSIDE) {
+        s.albedo = mix(s.albedo, bank.colour.rgb, bank.colour.a);
+        s.rough = mix(s.rough, params.shore_ramp.x, bank.wet);
+        s.mud = max(s.mud, params.shore_bank.w * bank.lies);
         // Under a low sun the side that falls away from it would be black: the bank is lit half as level ground.
         flat_weight = max(flat_weight, params.shore_ramp.w * bank.lies);
     }

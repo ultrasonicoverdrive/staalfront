@@ -396,6 +396,14 @@ impl LodPlanner {
         &self.selection
     }
 
+    /// The height under which no chunk of the last selection reaches, its bed and water included; `None` when none is in view.
+    pub fn lowest_in_view(&self) -> Option<f32> {
+        let seen = self.chunks.iter().zip(&self.selection.level);
+        seen.filter(|(_, level)| **level != NOT_DRAWN)
+            .map(|(chunk, _)| chunk.aabb.min.y)
+            .reduce(f32::min)
+    }
+
     /// The coarsest level of `chunk` whose projected error is at most
     /// `budget_px` (0 if even level 1 is too coarse).
     pub fn coarsest_within(&self, chunk: usize, view: &LodView, budget_px: f32) -> u8 {

@@ -1769,6 +1769,7 @@ mod photo_tests {
             ("sample_layer", 5),
             ("ground_visibility", 1),
             ("deck_at", 1),
+            ("bank_at", 1),
             ("press_ruts", 1),
             ("wash_shore", 1),
             ("lay_deck", 1),

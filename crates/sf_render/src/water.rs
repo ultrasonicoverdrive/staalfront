@@ -287,7 +287,9 @@ pub(crate) const ASIDE_PER_M: f32 = 4.4;
 /// How far past its edge water at the height of its land hides the bed for certain, metres: it lies on it, so no view looks in under it.
 const LEVEL_ASIDE_M: f32 = 1.0;
 /// The most the line of the shore rises over a metre: it wanders on top of the distance, so what lies a metre further aside can be more than a
-/// metre further out (2.06 on `m7`, 1.41 on `m1` and `m2`).
+/// metre further out. Along each axis the distance rises by at most 1 a metre and the shipped wander by 0.36, together about 1.95 in the worst
+/// direction (the root of 2 times both). Measured away from a deck: at most 1.54. The 2.06 on `m7` lies at a deck, where the wander is eased out as well
+/// and where the bed is not left out at all.
 const LINE_RISE: f32 = 2.1;
 /// The largest pixel, metres, whose size softens the edge of the water (`water.wgsl` has the same number): so its open part is opaque from every height.
 pub(crate) const SOFT_PX_M: f32 = 1.0;

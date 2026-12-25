@@ -435,7 +435,8 @@ pub struct Renderer {
     /// The lowest and highest ground height of the terrain (metres), for fitting the map.
     ground_range: (f32, f32),
     /// The height of the map's lowest vertex (metres), 0 without terrain: how far down the ground on the screen
-    /// can lie ([`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
+    /// can lie when no chunk is in view; else the lowest of those counts ([`LodPlanner::lowest_in_view`],
+    /// [`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
     lowest_ground: f32,
     /// Where the sun's shadow map was fitted this frame (WP1.18: [`Renderer::sun_light_frame`]); `None`
     /// while the sun shadow is off. One frame behind the picture it fits, like the shadow map itself.
@@ -3389,6 +3390,19 @@ impl Renderer {
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             ao.write_params(&self.gpu.queue, view_proj);
         }
+        if let Some(t) = &mut self.terrain {
+            let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
+            let frustum = Frustum::from_view_proj(view_proj);
+            t.planner
+                .select(&view, &frustum, &t.config.lod, t.level_override.as_deref());
+            if let Some(tufts) = &mut self.tufts {
+                let eye = crate::surface::eye_from_view_proj(view_proj);
+                tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
+            }
+            if let Some(water) = &mut self.water {
+                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
+            }
+        }
         // The distance haze (WP11.11k): its uniform is this frame's camera, the light's colours and the focus.
         // Written while a look is in force only: until then the buffer is zero and the smoke keeps its colour.
         self.haze_active = false;
@@ -3411,21 +3425,15 @@ impl Renderer {
                 .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
             // WP11.18b: a frame the haze cannot reach records nothing of it (no pass, no islands, no mask resolve).
             // The uniform above is written all the same: a puff of smoke is hazed at its own distance.
+            // The ground in view decides, not a valley elsewhere on the map: on a hill the plane at the lowest vertex of the map lies far enough
+            // away for haze at the top corners, and the islands and the mask cost milliseconds for nothing (WP11.19c).
+            let lowest = self
+                .terrain
+                .as_ref()
+                .and_then(|t| t.planner.lowest_in_view())
+                .map_or(self.lowest_ground, |y| y.max(self.lowest_ground));
             self.haze_active =
-                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, self.lowest_ground));
-        }
-        if let Some(t) = &mut self.terrain {
-            let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
-            let frustum = Frustum::from_view_proj(view_proj);
-            t.planner
-                .select(&view, &frustum, &t.config.lod, t.level_override.as_deref());
-            if let Some(tufts) = &mut self.tufts {
-                let eye = crate::surface::eye_from_view_proj(view_proj);
-                tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
-            }
-            if let Some(water) = &mut self.water {
-                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
-            }
+                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, lowest));
         }
     }
 

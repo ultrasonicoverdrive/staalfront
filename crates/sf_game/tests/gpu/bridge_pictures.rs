@@ -55,6 +55,11 @@ const BOAT: &[Put] = &[
     ("amphibious_transport", 0, [231.0, 319.0], 70),
 ];
 
+/// A boat halfway into the edge of the bridge, as the simulation lets it: it climbs onto the deck.
+const THROUGH: &[Put] = &[("gunboat", 1, [219.0, 337.0], 0)];
+/// On the outermost cells of the land: the bank falls away under its side to the water.
+const YARD: &[Put] = &[("shipyard", 0, [202.0, 358.0], 0)];
+
 const fn shot(
     name: &'static str,
     map: &'static str,
@@ -75,6 +80,7 @@ const fn shot(
 }
 
 const M2: [f64; 2] = [224.0, 330.0];
+const M7: [f64; 2] = [336.0, 516.0];
 const SHOTS: &[Shot] = &[
     shot("stairs", "stairs", "clear_day", 0.25, [64.0, 66.0], &[]),
     shot("m2_day_012", "m2", "clear_day", 0.12, M2, &[]),
@@ -88,7 +94,13 @@ const SHOTS: &[Shot] = &[
     shot("m5_030", "m5", "clear_day", 0.30, [224.0, 274.0], &[]),
     shot("column", "m2", "clear_day", 0.12, M2, COLUMN),
     shot("gunboat", "m2", "clear_day", 0.12, [224.0, 334.0], BOAT),
+    shot("boat_through", "m2", "clear_day", 0.12, [222.0, 334.0], THROUGH),
+    shot("shipyard", "m2", "clear_day", 0.12, [206.0, 356.0], YARD),
+    shot("corner", "m2", "clear_day", 0.12, [210.0, 337.0], &[]),
     shot("bank", "m2", "clear_day", 0.12, [240.0, 366.0], &[]),
+    shot("m7_day_012", "m7", "clear_day", 0.12, M7, &[]),
+    shot("m7_day_030", "m7", "clear_day", 0.30, M7, &[]),
+    shot("m7_day_060", "m7", "clear_day", 0.60, M7, &[]),
     shot("bank_030", "m1", "clear_day", 0.30, [186.0, 200.0], &[]),
     Shot {
         fog: true,

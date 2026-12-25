@@ -11,8 +11,8 @@ picture is the one of before.
 
 1. **The bed** is the terrain as it was, without the foam that lies still along the shore
    (`no_foam_lies_still_under_the_moving_water`). The radar map has colours of its own ([`terrain.md`](terrain.md)).
-2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
-   terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only where water may be seen, up to 1.5 m from the line onto the land and not under a deck (`water_triangles`), and it writes depth. The haze
+2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha: the open part of low water before the terrain ("What it costs"), its edge and all level water right after it, and
+   both before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only where water may be seen, up to 1.5 m from the line onto the land and not under a deck (`water_triangles`), and it writes depth. The haze
    mask is left alone. See "The water lies lower".
 3. **Its edge** follows the one line of the shore that is worked out once per map (`water_map::ShoreLine`, the red channel of the map of the water): the terrain reads the same texel for its bed, bank and mud, so no line is
    worked out twice (`the_water_ends_on_the_line_of_the_shore`). On top of it comes a fine tear of at most `line.tear_m` (`shore_tear`, the same function in both shaders), which goes where a pixel is larger than it and beside a bridge. The edge is soft over `edge.soft_m`
@@ -122,15 +122,18 @@ to it over 3 m, the bed has a shelf, and one baked line serves the waterline, be
 
 **Open water goes first** (WP11.19c, low water only). Where the water is opaque in every pixel (`WaterBed::is_open`: 0.925 m from the line with the shipped numbers, a cell from a bridge) its triangles are drawn before the
 ground, and the depth test keeps the bed under them from being worked out at all; the edge of the water is drawn after the ground as before. No picture changes by the order (`the_open_water_goes_before_the_ground`, and with the camera of the game the two tests below). It costs: water behind a hill or a bridge is worked out and then covered.
-For it the softness of the edge no longer grows for pixels over 1 m (`SOFT_PX_M`). No test holds that it is quicker: that is measured by hand.
+For it the softness of the edge no longer grows for pixels over 1 m (`SOFT_PX_M`). No test holds that it is quicker; measured by hand it takes 0.15 to 0.2 ms off a view of the lake of `m1` and 0.12 off the river of `m2` at zoom 0.30, and nothing off a view close to a bridge.
 
-**Dry land goes with the dry chunks**: of a chunk with a shore the triangles further than 6 m from the line and two cells from a bridge are drawn with the shader without the code for shores (`WaterBed::is_dry`, `the_parts_of_the_mesh_are_open_water_and_dry_land`, `the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks`), for some more draw calls.
+**Dry land goes with the dry chunks**: of a chunk with a shore the triangles further than 6 m from the line and two cells from a bridge are drawn with the shader without the code for shores (`WaterBed::is_dry`, `the_parts_of_the_mesh_are_open_water_and_dry_land`, `the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks`), for some more draw calls. It takes 0.16 ms off the view of the bridge of `m2` at zoom 0.30 (three rounds, 5.02 to 5.18 without it) and nothing off a closer view or the lake.
+
+**Under the closed deck no ground** is worked out (`closed` in `terrain.wgsl`): no blend of cells, no earth, ruts, road or bank, since the deck covers it whole. This is the largest gain of all, 0.8 ms with the camera low over a bridge.
+The bank is laid on as a few numbers (`bank_at`) and not as a whole surface kept over a branch, and its noise is left out where the mud is whole: 0.16 ms there.
 
 What is left of the bed between the two:
 
 Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out` out. That is where the torn edge hides all of it and
 0.15 m to spare (0.475 m from the line with the shipped numbers), and for low water so much further as the eye looks in under the edge from the side, worked out for every pixel from its own view (`bed_cut`): the depth of the bed (`bed.deep_m`), times how far the look goes aside for every
-metre down, times 2.1 because the line of the shore can rise more than a metre a metre, 2.06 on `m7` (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 1.3 m, in the upper corners of a window of 32:9 5.4 m. A picture without an eye
+metre down, times 2.1 because the line of the shore can rise more than a metre a metre: about 1.95 by its formula, at most 1.54 measured away from a deck; the 2.06 on `m7` lies at a deck, where the bed is always worked out (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 1.3 m, in the upper corners of a window of 32:9 5.4 m. A picture without an eye
 takes 4.4 aside for a metre down, the flattest look there is in the game (`the_bed_is_left_out_only_where_no_view_reaches_it` holds it to the camera at 32:9). Only for pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`; with the camera of the game and 4 samples on `m2` and the lake of `m1`
 `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game` and, at 32:9, `the_bed_that_is_left_out_is_hidden_in_the_widest_window`; both also see that nowhere on the map the colour behind the ground shows). The chunks with nothing but water are drawn with that code for it.
 

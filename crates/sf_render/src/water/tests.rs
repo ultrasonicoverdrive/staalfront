@@ -441,7 +441,7 @@ fn the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to() {
     let look = shipped();
     let types = sf_data::terrain::TerrainTypes::embedded();
     let id = |n: &str| types.id_of(n).unwrap();
-    for name in ["m1", "m2", "m7"] {
+    for name in ["m1", "m2", "m5", "m7"] {
         let map = crate::terrain::tests::shipped_map(name);
         let layer = map.terrain().unwrap();
         let line =
