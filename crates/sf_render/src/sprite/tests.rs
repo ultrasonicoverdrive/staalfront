@@ -354,8 +354,12 @@ fn the_weakest_lights_go_first_and_none_is_switched_by_the_camera() {
     assert_eq!(look(128.0, 4.0), order);
     assert_eq!(look(128.0, 0.001), order[..1]);
     // The camera moves by 10 cm: every light gets a little more or less, and none jumps, in or out.
+    // Room for seven tenths of them all: the strongest and a part of the rest.
+    let (vp, size) = view();
+    let all: f32 = given.iter().map(|l| l.fill_px(vp, size)).sum();
+    let room = 0.7 * all / (1920.0 * 1080.0);
     let shares = |x: f64| {
-        let kept = look(x, 0.08);
+        let kept = look(x, room);
         order.clone().into_iter().map(move |l| {
             let k = kept.iter().find(|k| k.pos_radius == l.pos_radius);
             k.map_or(0.0, |k| k.light[0] / l.light[0])
