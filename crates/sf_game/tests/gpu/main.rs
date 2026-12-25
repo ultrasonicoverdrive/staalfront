@@ -47,6 +47,7 @@ mod sidebar_screenshot;
 mod silo_screenshot;
 mod storage_screenshot;
 mod wear_in_a_base;
+mod wreck_pose_pictures;
 
 /// The colour in the middle of a bar's fill (its paint runs from light to dark, `hud_material.ron`): the
 /// mean of the two inner stops.
