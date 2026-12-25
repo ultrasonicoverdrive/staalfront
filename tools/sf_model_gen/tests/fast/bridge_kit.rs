@@ -433,6 +433,17 @@ fn the_float_rope_ends_at_the_tie_of_a_post() {
     assert!((380..=440).contains(&tie[1]) && (-1084..=-916).contains(&tie[0]));
 }
 
+/// The corner post stands at (250, 250) (x from 182 to 316 mm, z from 183 to 319 mm) (what the rope ends alone do not show).
+#[test]
+fn the_outer_corner_post_stands_at_250_250() {
+    let outer = model("neutral_bridge_side_corner_outer");
+    let post = verts_of(&outer, "post");
+    for (axis, lo, hi) in [(0, 182, 316), (2, 183, 319)] {
+        assert_eq!(post.iter().map(|v| v[axis]).min(), Some(lo), "axis {axis}");
+        assert_eq!(post.iter().map(|v| v[axis]).max(), Some(hi), "axis {axis}");
+    }
+}
+
 #[test]
 fn the_corner_ropes_meet_the_ends_of_the_sections() {
     let outer = model("neutral_bridge_side_corner_outer");

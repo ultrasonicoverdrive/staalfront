@@ -29,14 +29,14 @@ A cell is 4 m. All lengths below are millimetres in the generator and metres in 
 
 | File | What it is | Extent (x, y, z) | Triangles budget (L0 / L1 / L2) |
 |---|---|---|---|
-| `side` | a 4 m section: kerb of two heavy boards side by side (0.25 m high, from 0.12 m over the deck to 0.40 m over the water), a fascia of five heavy planks (0.2 m each, down to y = -0.99, so under the water 0.6 m below the deck) with seams and steps, four cross-beam ends standing 0.16 m out of the fascia, a plate across every section joint (each section has the half of it: 0.25 m at each end) with four bolts, vertical iron straps, an iron strap over the joint of the outer kerb board and the half of a plate with bolts over the kerb at each end, two posts of 0.70 m (0.14 m thick, x = +-1.0 m, z = 0.25 m) with an iron collar and a rope of 26 mm, wound once round each post, that sags between the posts and on to the next section | -2.0..2.0, -0.99..0.70, -0.12..0.42 | 700 / 220 / 60 |
+| `side` | a 4 m section: kerb of two heavy boards side by side (0.25 m high, from 0.12 m over the deck to 0.40 m over the water), a fascia of five heavy planks (0.2 m each, down to y = -0.99, so under the water 0.6 m below the deck) with seams and steps, four cross-beam ends standing 0.16 m out of the fascia, a plate across every section joint (each section has the half of it: 0.25 m at each end) with four bolts, vertical iron straps, an iron strap over the joint of the outer kerb board and the half of a plate with bolts over the kerb at each end, two posts of 0.70 m (0.14 m thick, x = +-1.0 m, z = 0.25 m) with an iron collar and a rope of 26 mm, wound once round each post, that sags between the posts and on to the next section | -2.0..2.0, -0.99..0.71, -0.12..0.43 | 700 / 220 / 60 |
 | `side_gap`, `side_patched`, `side_slack` | the same, with a plank missing in row 2 (1 m, dark behind), a lighter board over the seam of rows 0 and 1 with four bolts, a rope that sags 0.30 m instead of 0.13 m between its own two posts | same | same |
-| `side_corner_outer` | the square (0.4 m) that two sections leave open outside an outer corner of the deck: kerb block, corner fascia, a corner post at (0.25, 0.25) and two rope ends down to the sections' end height | 0..0.4, -0.99..0.70, 0..0.4 | 700 / 220 / 60 |
-| `side_corner_inner` | a post where the two ropes of an inner corner cross, at (-0.325, 0.325) | small | 700 / 220 / 60 |
-| `float_end` | the 2.5 m of a heavy, boxy float that shows beside the deck: 1.8 m wide to z = 2.0 m, then cut corners to a flat bow 1.04 m wide, root against the fascia; top y = -0.40, keel y = -1.15 (the hull narrows to 78 % in x and 90 % in z at the keel), eight boards along it with open seams, a gunwale of 0.12 m, two bolted cross battens, iron over the four corners, a bollard and a mooring rope that sags to the collar of the post of the section | -0.92..0.92, -1.15..-0.21, 0..2.51 | 500 / 150 / 40 |
-| `ramp_cheek` | the end at the bank: a sill beam (0.16 m high, 0.3 m deep) across the end of the deck, packed mud falling from the sill to a ragged foot 0.9 to 1.4 m further on, three sleepers half sunk in it, six stones, all at z >= 0 | -2.0..2.0, 0..0.21, 0..1.7 | 700 / 220 / 60 |
+| `side_corner_outer` | the square (0.4 m) that two sections leave open outside an outer corner of the deck: kerb block, corner fascia, a corner post at (0.25, 0.25) and two rope ends down to the sections' end height | 0..0.4, -0.99..0.71, 0..0.4 | 700 / 220 / 60 |
+| `side_corner_inner` | a post where the two ropes of an inner corner cross, at (-0.325, 0.325) | -0.42..-0.25, 0.24..0.71, 0.25..0.42 | 700 / 220 / 60 |
+| `float_end` | the 2.5 m of a heavy, boxy float that shows beside the deck: 1.8 m wide to z = 2.0 m, then cut corners to a flat bow 1.04 m wide, root against the fascia; top y = -0.40, keel y = -1.15 (the hull narrows to 78 % in x and 90 % in z at the keel), eight boards along it with open seams, a gunwale of 0.12 m, two bolted cross battens, iron over the four corners, a bollard and a mooring rope that sags to the collar of the post of the section | -1.01..0.93, -1.15..0.43, 0..2.53 | 500 / 150 / 40 |
+| `ramp_cheek` | the end at the bank: a sill beam (0.16 m high, 0.3 m deep) across the end of the deck, packed mud falling from the sill to a ragged foot 0.9 to 1.4 m further on, three sleepers half sunk in it, six stones, all at z >= 0 | -2.0..2.0, 0..0.17, 0..1.74 | 700 / 220 / 60 |
 
-Measured triangles (a test compares this table with the generator):
+Extents are measured at level 0 (the float's includes its bollard and rope, up to y = 0.43). Measured triangles (a test compares this table with the generator; another pins extents and counts as literals):
 
 | File | L0 | L1 | L2 |
 |---|---|---|---|
@@ -81,6 +81,11 @@ ambient occlusion, and no prop file changes. How a material is painted goes by i
 
 The images are 1024 texels wide for `side*` and `float_end`, 512 for the corners and the cheek.
 
+**Cost.** The eight files are 2.36 MB in the repository (largest 419 KB). In video memory the engine keeps every base-colour
+image as RGBA8 with its full mip chain (4/3 of the base): five 1024 images at 5.33 MiB and three 512 images at 1.33 MiB, about
+30.7 MiB for the eight if all are loaded at once (computed from the sizes, not read off a GPU). The files stay well under 6 MB,
+so `paint.side` stays at 1024.
+
 ## Limits the tests hold
 
 * Nothing reaches above 0.75 m over the deck (`max_height`; the generator panics over it), nothing lies lower than 1.2 m under it.
@@ -97,14 +102,20 @@ The images are 1024 texels wide for `side*` and `float_end`, 512 for the corners
 `the_variants_differ_where_they_should`, `the_float_end_is_a_pontoon_with_a_blunt_bow`, `nothing_reaches_over_075_m_or_far_under_the_water`,
 `only_the_kerb_lies_over_the_walkable_deck`, `the_float_rope_ends_at_the_tie_of_a_post`,
 `the_corner_ropes_meet_the_ends_of_the_sections`, `the_kerb_is_a_little_darker_than_the_deck`, `the_triangle_counts_are_the_ones_in_the_rules`,
-`the_ramp_cheek_stays_low_and_on_the_bank`. `tests/pins/bridge_kit.rs`: committed files equal a fresh run, the pack lists them,
-licence lines, the checker. `tools/sf_asset_check`: `the_parts_of_the_bridge_kit_are_decor`.
+`the_ramp_cheek_stays_low_and_on_the_bank`, `the_outer_corner_post_stands_at_250_250`,
+`the_extents_and_triangles_are_pinned_as_literals`. `tests/pins/bridge_kit.rs`: committed files equal a fresh run and are pinned by
+length and FNV-1a 64 (`PINS`), the pack lists them, licence lines, the checker. `crates/sf_render/tests/gpu/bridge_kit_pictures.rs`:
+`the_eight_files_load_and_draw_something` loads the eight files through the engine and draws each (a normal test). `tools/sf_asset_check`: `the_parts_of_the_bridge_kit_are_decor`.
 
 ## Not measured / not done
 
-* The pictures (`crates/sf_render/tests/gpu/bridge_kit_pictures.rs`) put the kit along the bridge of `assets/maps/bridge`. The
+* The two picture tests (`turntable_of_the_eight_parts`, `an_assembled_stretch`) are `#[ignore]`: they only write PNGs, with
+  `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored --test-threads 1`. Pictures of this
+  package are in `docs/screenshots/wp11.19b/`. They put the kit along the bridge of `assets/maps/bridge`. The
   engine draws deck and water at one height today, so they are put together from two renderings, with the water 0.6 m lower
   and brown-green instead of the shipped teal. No sun shadow.
+* Known weak points: the rope is drawn as dashes at zoom 0.30; the mud meets the road at the bank with a hard edge; every
+  `ramp_cheek` is the same, so a row of cheeks repeats; a metre of bare ground lies between the deck's torn end and the cheek.
 * The ground shader draws a painted beam along the deck edge (`beam_m` 0.33 m); the kerb covers 0.12 m of it, so a light strip
   stays in sight beside the kerb until the ground leaves it out (B2). The deck's torn end leaves a strip of ground before the
   cheek's sill.

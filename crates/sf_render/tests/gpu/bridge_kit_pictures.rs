@@ -4,6 +4,11 @@
 //! `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored`
 //!
 //! The parts are drawn as instances of a model set (the same files the game loads), one instance per part.
+//!
+//! `the_eight_files_load_and_draw_something` is an ordinary test (small picture, no file written). The two picture tests
+//! below are `#[ignore]`d on purpose: they only write PNGs for a person to look at (a 1920 x 1080 sheet per part and the
+//! stretch at three zooms), assert nothing about pixels, and take long on a software adapter. Run them one at a time
+//! (two renderers at once hang) with `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored --test-threads 1`.
 
 use std::path::PathBuf;
 
@@ -163,6 +168,32 @@ fn out_dir() -> PathBuf {
 /// Where the pictures are taken: cell 32, 32 of the map, in metres.
 fn mid() -> f32 {
     32.0 * METRES_PER_CELL
+}
+
+/// Every one of the eight committed files loads through the engine's loader and puts pixels on the screen: a part drawn
+/// alone differs from the same view without it in at least 300 pixels of a 480 x 270 picture.
+#[test]
+fn the_eight_files_load_and_draw_something() {
+    let mut s = Shot::new(480, 270, 1.4);
+    for (i, stem) in STEMS.iter().enumerate() {
+        let lz = match *stem {
+            "neutral_bridge_float_end" => 1.25,
+            "neutral_bridge_ramp_cheek" => 0.8,
+            s if s.contains("corner") => 0.2,
+            _ => 0.1,
+        };
+        let near = if stem.contains("corner") { 4.5 } else { 6.0 };
+        let focus = (mid(), mid() + lz);
+        let empty = s.draw(&[], focus, 0.0, near);
+        let img = s.draw(&[(i, mid(), mid(), 0)], focus, 0.0, near);
+        let differs = img
+            .pixels
+            .chunks(4)
+            .zip(empty.pixels.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(differs >= 300, "{stem}: only {differs} pixels differ");
+    }
 }
 
 #[test]
