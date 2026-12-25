@@ -121,6 +121,8 @@ struct Scene {
     looks: Looks,
     /// How far the front of the full queue is, permille, and what its factory says.
     front: (u16, FactoryStatus),
+    /// The cell the pictures look at.
+    home: (f64, f64),
 }
 
 /// The build list of `side`.
@@ -147,6 +149,19 @@ fn some_groups() -> hud_mounts::GroupCells {
 
 impl Scene {
     fn new(side: Faction) -> Scene {
+        let light = LightState::embedded(None).unwrap();
+        Scene::of(side, "match", "m1", TICK, light, (22.0, 66.0))
+    }
+
+    /// The scenario `file` on the map `map` at `tick`, seen at the cell `home`.
+    fn of(
+        side: Faction,
+        file: &str,
+        map: &str,
+        tick: u64,
+        light: LightState,
+        home: (f64, f64),
+    ) -> Scene {
         if saving() {
             // The material as it is on disk, so that a tuned number needs no build.
             let text = std::fs::read_to_string(assets().join("config/hud_material.ron")).unwrap();
@@ -154,12 +169,13 @@ impl Scene {
             let text = std::fs::read_to_string(assets().join("config/radar_look.ron")).unwrap();
             sf_game::radar_look::reload(&text).expect("radar_look.ron");
         }
-        let scenario = Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
+        let file = assets().join(format!("scenarios/{file}.ron"));
+        let scenario = Scenario::load(&file).unwrap();
         let mut world = scenario.build_world().unwrap();
-        while world.tick().0 < TICK {
+        while world.tick().0 < tick {
             world.step();
         }
-        let map = Map::load(&assets().join("maps/m1")).unwrap();
+        let map = Map::load(&assets().join("maps").join(map)).unwrap();
         let ground = Arc::new(TerrainGround::new(&map));
         let defs = UnitDefs::embedded();
         let icons = IconAtlas::load(&assets().join("icons"));
@@ -197,13 +213,14 @@ impl Scene {
             world,
             instancer,
             icons,
-            light: LightState::embedded(None).unwrap(),
+            light,
             defs,
             catalog,
             look,
             side,
             looks,
             front: (400, FactoryStatus::WaitingForMoney),
+            home,
         }
     }
 
@@ -511,7 +528,7 @@ impl Window {
         camera.set_ground(scene.ground.clone());
         camera.set_zoom(0.32);
         // The player's base in the middle of the play rectangle, as a mission's camera move puts it.
-        let base = DVec2::new(22.0 * 4.0, 66.0 * 4.0);
+        let base = DVec2::new(scene.home.0 * 4.0, scene.home.1 * 4.0);
         hud.centre_camera(&mut camera, base, size, scale, true);
         let vp = camera.view_proj();
         r.set_view_proj(vp);
@@ -740,6 +757,10 @@ fn the_sheet_of_signs() {
         Sign::Add,
         Sign::Next,
         Sign::Cancel,
+        Sign::Open,
+        Sign::Done,
+        Sign::Unfold,
+        Sign::Fold,
     ];
     let mut real = Vec::new();
     for m in [&hud.full, &hud.compact] {
@@ -1366,5 +1387,159 @@ fn the_radar_map_over_a_fight() {
         let m = minimap.image();
         let img = Rgba8::new(m.width, m.height, m.rgba.clone());
         save(&format!("radar_m2_{side}.png"), &img);
+    }
+}
+
+/// WP12.8-8: the first campaign mission as its pinned script plays it: its objectives in the upper right corner and
+/// the build deck with its roster. The start, the moment the base stands (A done, B new), a while later, folded, and
+/// the end. Every picture is one draw call.
+#[test]
+fn the_objectives_of_the_first_mission() {
+    use sf_game::mission_notes::{MissionHost, MissionView};
+    use sf_game::objectives::State;
+    let text = std::fs::read_to_string(assets().join("missions/f1_m01.ron")).unwrap();
+    let def = sf_data::mission::MissionDef::from_ron(&text).unwrap();
+    let mission = MissionView::new(MissionHost::of(&def));
+    let said = sf_bridge::mission_messages(&def);
+    let line = |start: &str| said.iter().find(|m| m.starts_with(start)).unwrap().clone();
+    let bindings = sf_engine::Bindings::builtin();
+    // Tick, name, how A and B stand, the messages.
+    let shots: [(u64, &str, [State; 2], Vec<String>); 5] = [
+        (
+            60,
+            "start",
+            [State::Open, State::Hidden],
+            vec![
+                line("MIRA: Scouts"),
+                line("CAPTAIN ELIAN: Then we"),
+                line("Objective: Establish"),
+            ],
+        ),
+        (
+            480,
+            "b_new",
+            [State::Done, State::Open],
+            vec![line("MIRA: Base is up"), line("Objective: Secure")],
+        ),
+        (2500, "a_done", [State::Done, State::Open], Vec::new()),
+        (
+            12_600,
+            "all_done",
+            [State::Done, State::Done],
+            vec![line("MIRA: Junction clear")],
+        ),
+        // The game of the player who builds nothing, a little after the loss: what was open has failed.
+        (11_800, "failed", [State::Failed, State::Hidden], Vec::new()),
+    ];
+    let only: &[usize] = if saving() { &[0, 1, 2, 3, 4] } else { &[1] };
+    for &i in only {
+        let (tick, name, states, lines) = &shots[i];
+        let light = LightState::embedded(def.light.as_deref()).unwrap();
+        let game = if *name == "failed" {
+            "f1_m01_idle"
+        } else {
+            "f1_m01_win"
+        };
+        let mut scene = Scene::of(
+            Faction::Meridian,
+            game,
+            "f1_m01",
+            *tick,
+            light,
+            (11.0, 53.0),
+        );
+        let mut build = sf_game::build_mode::BuildMode::for_faction(&scene.defs, Faction::Meridian);
+        sf_game::mission_roster::restrict(&def, &scene.defs, &mut build, &mut scene.catalog);
+        let snap = SimSnapshot::capture(&scene.world);
+        let now = mission.objectives(&snap, P0).unwrap().with_key(&bindings);
+        let got: Vec<State> = now.rows.iter().map(|r| r.1).collect();
+        assert_eq!(got, *states, "{name}");
+        let sit = Situation::read(&snap, P0, &scene.catalog, &[]);
+        let power = sidebar::power_reading(&snap, P0);
+        let (catalog, look) = (scene.catalog.clone(), SidebarLook::embedded());
+        let model = |tab| sidebar::model(&catalog, &sit, tab, None, power, &look);
+        let stats = |tab, objectives, ms| HudStats {
+            sidebar: Some(model(tab).with_tools(None)),
+            mission_lines: lines.clone(),
+            clock: Some(sf_game::match_view::clock(snap.tick().0)),
+            units: Some(hud_mounts::unit_count(&snap, P0)),
+            groups: Some(hud_mounts::GroupCells::default()),
+            objectives: Some(objectives),
+            motion_ms: Some(ms),
+            ..HudStats::default()
+        };
+        // The frame before: nothing of it had happened yet.
+        let mut before = now.clone();
+        match *name {
+            "start" => before.rows[0].1 = State::Hidden,
+            "b_new" => (before.rows[0].1, before.rows[1].1) = (State::Open, State::Hidden),
+            "all_done" => before.rows[1].1 = State::Open,
+            "failed" => before.rows[0].1 = State::Open,
+            _ => {}
+        }
+        let mut win = Window::new(&mut scene, (1920, 1080), 1.0);
+        let tab = Tab::Structures;
+        win.shoot_stats(&snap, stats(tab, before, 1000), None, "objectives_before");
+        win.shoot_stats(
+            &snap,
+            stats(tab, now.clone(), 1040),
+            None,
+            "objectives_first",
+        );
+        let at = format!("objectives_{name}");
+        win.shoot_stats(&snap, stats(tab, now.clone(), 1500), None, &at);
+        if *name == "a_done" || !saving() {
+            // Folded by a click on the head.
+            let head = win.hud.objectives().head.center();
+            for (pressed, released, ms) in [(true, false, 5000), (false, true, 5050)] {
+                let mut click = UiInput {
+                    cursor: Some(head),
+                    ..UiInput::default()
+                };
+                click.down[0] = pressed;
+                click.pressed[0] = pressed;
+                click.released[0] = released;
+                win.hud.frame_from(
+                    click,
+                    win.size,
+                    win.scale,
+                    &mut win.camera,
+                    &snap,
+                    &GhostBook::new(),
+                    stats(tab, now.clone(), ms),
+                    None,
+                );
+            }
+            win.shoot_stats(
+                &snap,
+                stats(tab, now.clone(), 5100),
+                None,
+                "objectives_folding",
+            );
+            // The list goes, then the head narrows.
+            win.shoot_stats(
+                &snap,
+                stats(tab, now.clone(), 6000),
+                None,
+                "objectives_folded",
+            );
+            win.shoot_stats(
+                &snap,
+                stats(tab, now.clone(), 6500),
+                None,
+                "objectives_folded",
+            );
+            assert!(win.hud.objectives().at.unwrap().h < 40.0);
+            win.hud.show_sidebar_tab(Tab::Vehicles);
+            let vehicles = stats(Tab::Vehicles, now.clone(), 7000);
+            win.shoot_stats(&snap, vehicles, None, "objectives_roster_vehicles");
+        }
+        if *name == "b_new" && saving() {
+            for size in [(1280, 720), (2560, 1440)] {
+                drop(win);
+                win = Window::new(&mut scene, size, 1.0);
+                win.shoot_stats(&snap, stats(tab, now.clone(), 1000), None, &at);
+            }
+        }
     }
 }

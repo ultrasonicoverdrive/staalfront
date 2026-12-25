@@ -33,6 +33,8 @@ pub struct MissionHost {
     pub messages: Vec<String>,
     /// The zones in file order: `(min, max)` cells, both included.
     pub zones: Vec<((u32, u32), (u32, u32))>,
+    /// What the player has to do.
+    pub objectives: crate::objectives::ObjectiveList,
 }
 
 impl MissionHost {
@@ -41,6 +43,7 @@ impl MissionHost {
         MissionHost {
             messages: sf_bridge::mission_messages(def),
             zones: def.zones.iter().map(|z| (z.min, z.max)).collect(),
+            objectives: crate::objectives::ObjectiveList::of(def),
         }
     }
 
@@ -142,6 +145,16 @@ impl MissionView {
             scratch: Vec::new(),
             last: None,
         }
+    }
+
+    /// The objectives as they stand in `snap` for `local`; `None` for a mission without them.
+    pub fn objectives(
+        &self,
+        snap: &crate::sim_snapshot::SimSnapshot,
+        local: PlayerId,
+    ) -> Option<crate::objectives::Objectives> {
+        let (variables, result) = (snap.trigger_variables(), snap.match_result());
+        self.host.objectives.now(variables, result, local)
     }
 
     /// The text of the newest message when it came at most `within` ticks before `end`, or after it: what the mission
@@ -290,6 +303,7 @@ mod tests {
         MissionHost {
             messages: vec!["one".into(), "two".into(), "three".into()],
             zones: vec![((64, 36), (68, 40)), ((0, 0), (0, 0))],
+            ..MissionHost::default()
         }
     }
 
@@ -396,6 +410,7 @@ mod tests {
         let look = MissionLook {
             show_ms: 1000,
             max_lines: 3,
+            ..MissionLook::embedded()
         };
         let mut b = NoteBoard::new();
         b.hold(0, 5000);
@@ -491,6 +506,7 @@ mod tests {
         let look = MissionLook {
             show_ms: 1000,
             max_lines: 2,
+            ..MissionLook::embedded()
         };
         let mut b = NoteBoard::new();
         b.apply(&[msg(0)], &host(), PlayerId(0), 0, &look);

@@ -89,6 +89,9 @@
         (name: "raid_here"),
         (name: "junction_clear"),
         (name: "evidence_m01_schedule"),
+        // How the objectives stand (0 hidden, 1 shown, 2 done, 3 failed); a lost match fails the open ones by itself.
+        (name: "objective_a"),
+        (name: "objective_b"),
     ],
     teams: [
         // T_EAST_PATROL: to the junction, joins the camp there for 90 seconds, then on to the base, round and round.
@@ -141,6 +144,7 @@
                 RevealZone(zone: "start", player: 0),
                 RevealZone(zone: "ore_ridge", player: 0),
                 Message(text: "Objective: Establish a base: build a power plant and a barracks."),
+                SetVariable(variable: "objective_a", value: 1),
             ],
         ),
         (
@@ -185,6 +189,8 @@
                 Message(text: "MIRA: Base is up. The junction camp is a hundred and forty metres east of your gate. Fourteen rifles, two light tanks, no entrenchments."),
                 RevealZone(zone: "junction", player: 0),
                 Message(text: "Objective: Secure the road junction and hold it against the eastern patrols."),
+                SetVariable(variable: "objective_a", value: 2),
+                SetVariable(variable: "objective_b", value: 1),
             ],
         ),
         // TR_04.
@@ -363,6 +369,7 @@
             actions: [
                 SetVariable(variable: "junction_clear", value: 1),
                 SetVariable(variable: "evidence_m01_schedule", value: 1),
+                SetVariable(variable: "objective_b", value: 2),
                 Message(text: "MIRA: Junction clear. I pulled their patrol schedule off the camp radio. Every group was ordered here two days ago, with our arrival time on it."),
                 Win(player: 0),
             ],
@@ -474,8 +481,31 @@
                 VariableIs(variable: "raid_down", value: 0),
             ],
             actions: [
-                Message(text: "Objective: Hold until both groups from the east are beaten. The second comes at ten minutes."),
+                Message(text: "Objective: Hold until both groups from the east are beaten: the patrol, and the group of ten minutes."),
+            ],
+        ),
+        // TR_14: the other way round: both groups have fallen and the camp still lives. `junction_clear` keeps it away
+        // from the last word of a won mission.
+        (
+            name: "camp_reminder",
+            lifetime: Persistent,
+            events: [Time(ticks: 2400)],
+            conditions: [
+                VariableIs(variable: "base_built", value: 1),
+                VariableIs(variable: "patrol_down", value: 1),
+                VariableIs(variable: "raid_down", value: 1),
+                VariableIs(variable: "junction_clear", value: 0),
+            ],
+            actions: [
+                Message(text: "Objective: Secure the road junction. Both groups from the east are beaten, the camp still stands."),
             ],
         ),
     ],
+    // What the player reads in the upper right corner: A and B of the mission document.
+    objectives: [
+        (id: "a", text: "Establish a base: build a power plant and a barracks.", variable: "objective_a"),
+        (id: "b", text: "Secure the road junction and hold it against the eastern patrols.", variable: "objective_b"),
+    ],
+    // What the sidebar offers; the harvester comes with the refinery.
+    roster: ["power_plant", "barracks", "refinery", "rifleman", "harvester"],
 )

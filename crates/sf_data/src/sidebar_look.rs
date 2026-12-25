@@ -40,6 +40,8 @@ pub struct Words {
     pub place: String,
     /// What an empty tab says when nothing is missing, there is just nothing to build.
     pub nothing: String,
+    /// What an empty tab says when the mission offers nothing of it (WP12.8-8).
+    pub not_offered: String,
     /// The label of the repeat button (WP6.10).
     pub repeat: String,
     /// The small sign on an item of a factory that repeats (WP6.10).
@@ -204,6 +206,7 @@ mod tests {
                 needs: "needs".into(),
                 place: "Place".into(),
                 nothing: "Nothing to build".into(),
+                not_offered: "Not in this mission".into(),
                 repeat: "Loop".into(),
                 repeating: "loop".into(),
                 cost: "Cost:".into(),
