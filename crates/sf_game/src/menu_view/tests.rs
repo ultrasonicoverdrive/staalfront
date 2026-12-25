@@ -1015,7 +1015,7 @@ fn the_word_covers_no_ore_on_the_shipped_maps() {
     let v = &look().skirmish.preview;
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
     let rows = crate::map_list::read_list(&assets);
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 7);
     for row in &rows {
         let info = row.info().unwrap();
         let map = sf_data::map::Map::load(&assets.join("maps").join(&row.id)).unwrap();
