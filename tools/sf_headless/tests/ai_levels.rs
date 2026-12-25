@@ -20,13 +20,16 @@ const EASY_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passiv
 const HARD_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passive_hard.expected");
 /// `Ai::digest` of player 0 at the end of each scenario.
 const EASY_DIGEST: u64 = 0x7009_aaa0_d60f_742f;
-const HARD_DIGEST: u64 = 0xff44_493e_ce1e_52e2;
-/// The same with `patience_per_cell` 0: the digests of before WP9.7a (the profile digest is part of the AI's).
+const HARD_DIGEST: u64 = 0x8fc3_3074_a04c_2912;
+/// The same with `patience_per_cell` 0 (and `max_wait` 10,750 for hard, 11,500 since WP9.7c): the digests of before
+/// WP9.7a (the profile digest is part of the AI's).
 const EASY_DIGEST_FIXED_PATIENCE: u64 = 0x9130_8fe5_42b3_4d99;
 const HARD_DIGEST_FIXED_PATIENCE: u64 = 0xf917_63ec_9efe_b277;
+/// The checksum of `ai_vs_passive_hard` with `max_wait` 10,750, as pinned from WP9.4d until WP9.7c.
+const HARD_CHECKSUM_WAIT_10750: u64 = 0x82b8_3c5f_f23a_30b5;
 /// The tick the match names the AI the winner.
 const EASY_WON: u64 = 12_167;
-const HARD_WON: u64 = 15_554;
+const HARD_WON: u64 = 15_594;
 /// The length of the scenarios: the AI must have won before it.
 const EASY_TICKS: u64 = 20_000;
 const HARD_TICKS: u64 = 16_000;
@@ -137,7 +140,7 @@ fn easy_wins_against_the_static_opponent_before_the_end_and_builds_its_whole_lis
 }
 
 #[test]
-fn hard_wins_against_the_static_opponent_before_the_end_and_builds_five_of_its_six_entries() {
+fn hard_wins_against_the_static_opponent_before_the_end_and_builds_its_whole_list() {
     let s = load("ai_vs_passive_hard");
     let won = won_at(&s);
     println!("hard won at {won:?}");
@@ -147,28 +150,31 @@ fn hard_wins_against_the_static_opponent_before_the_end_and_builds_five_of_its_s
     let b = builds(&f);
     println!("hard builds {b:?}");
     // WP9.4d: hard builds one structure at a time like normal (it built two at once before, and finished at 9,093). The
-    // shipped list has six entries (two power plants, two refineries, vehicle factory, barracks); this scenario's win
-    // comes first, so the second refinery is never started: the five entries before it, built in the order easy builds them (the second
-    // power plant before the barracks).
-    assert_eq!(b, [1, 2, 4, 1, 3]);
+    // shipped list has six entries (two power plants, two refineries, vehicle factory, barracks), all ordered here: the
+    // five that easy builds too, in the same order, and since WP9.7c (`max_wait` 11,500, a win 40 ticks later) also
+    // the second refinery, which the win came before until then.
+    assert_eq!(b, [1, 2, 4, 1, 3, 2]);
     let mut sorted = b.clone();
     sorted.sort_unstable();
-    assert_eq!(sorted, [1, 1, 2, 3, 4]);
+    assert_eq!(sorted, [1, 1, 2, 2, 3, 4]);
 }
 
 /// WP9.7a: the digests moved only because of the new number: with `patience_per_cell` 0 the two scenarios give the old
-/// digests again, and their checksums and games are the same with 45 and with 0.
+/// digests again, and their checksums and games are the same with 45 and with 0. WP9.7c moved hard's `max_wait` and with
+/// it hard's game: with the old number back too, the old checksum and digest return.
 #[test]
 fn with_the_fixed_patience_the_two_level_scenarios_give_the_digests_of_before_wp9_7a() {
-    for (name, expected, digest) in [
+    for (name, max_wait, checksum, digest) in [
         (
             "ai_vs_passive_easy",
-            EASY_EXPECTED,
+            18_000,
+            parse_checksum(EASY_EXPECTED).unwrap(),
             EASY_DIGEST_FIXED_PATIENCE,
         ),
         (
             "ai_vs_passive_hard",
-            HARD_EXPECTED,
+            10_750,
+            HARD_CHECKSUM_WAIT_10750,
             HARD_DIGEST_FIXED_PATIENCE,
         ),
     ] {
@@ -177,13 +183,10 @@ fn with_the_fixed_patience_the_two_level_scenarios_give_the_digests_of_before_wp
         let mut profile = old.profile.clone();
         assert_eq!(profile.army.patience_per_cell, 45);
         profile.army.patience_per_cell = 0;
+        profile.army.max_wait = max_wait;
         s.ais[0] = Ai::new(old.player, profile, s.ai[0].seed, old.start_sites);
         let f = go(&s);
-        assert_eq!(
-            f.outcome.final_checksum,
-            parse_checksum(expected).unwrap(),
-            "{name}"
-        );
+        assert_eq!(f.outcome.final_checksum, checksum, "{name}");
         assert_eq!(f.outcome.ai_digests, [(0, digest)], "{name}");
     }
 }
