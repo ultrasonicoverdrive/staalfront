@@ -93,7 +93,7 @@ builds its `SpriteBook` at the start.
 ## Gaps
 
 * No hit by weapon id (only by damage type), no tint on a hit by the target's armour, no damage-type streak for
-  `demolition`; the infantry death, the demolition shot, the rubble's and structures' fire numbers (seen on no picture yet) and the howitzer's wisp and
+  `demolition`; the infantry death, the demolition shot and the howitzer's wisp and
   dust are guesses. So are the motions, the strengths of the lights and the two smokes: they start from `effects.ron` and
   have not been seen on a picture.
 * **Some fire anchors hang over the model.** The `fx_fire*` nodes of the heavily damaged barracks, power plant, vehicle factory
