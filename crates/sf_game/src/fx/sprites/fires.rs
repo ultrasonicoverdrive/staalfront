@@ -5,7 +5,7 @@
 //! out from that clock and the object's own number, with no memory; the smoke of a thing that may move is let go at its
 //! place and stays behind. So the same tick shows the same fire, and in a paused game it stands still.
 //!
-//! All of it has one share of the budgets. Every piece has a worth, and over the budget the pieces of least worth shrink
+//! All of it has a share of the fill and one of the lights. Every piece has a worth, and over the budget the pieces of least worth shrink
 //! away, so that a fire that is one of many has fewer pieces and none of them jumps.
 
 use sf_data::sprite_table::{Emitter, Flames, Stage};
@@ -19,8 +19,10 @@ const LIGHT_SOFT: f32 = 0.06;
 /// second on.
 const FLAMES_TO: f32 = 0.6;
 const PIECES_FROM: f32 = 0.05;
-/// The most pieces of what lies and of flames before the share is worked out.
+/// The most pieces of what lies and of flames before the share is worked out. The first flame of each fire is not among
+/// them: it has room of its own, so that none goes without because it came late in the list.
 const MOST: usize = 2 * SPRITE_CAPACITY;
+const MOST_FIRES: usize = SPRITE_CAPACITY / 2;
 /// Steps of the worth in which the area is added up.
 const BINS: usize = 64;
 
@@ -79,6 +81,9 @@ struct Fire {
     gives: Vec<Gives>,
     /// Linear, times the strength.
     light: [f32; 3],
+    /// The share of its life from which on it gives off nothing, and how long its pieces are in the air, seconds.
+    cold_from: f32,
+    longest_s: f32,
 }
 
 /// One piece: when it was let go, its worth and how much of it there is.
@@ -101,6 +106,7 @@ pub(in crate::fx) struct Fires {
     /// One round of the looping flame, seconds.
     round_s: f32,
     share: f32,
+    light_share: f32,
     wind_times: f32,
     max_lights: usize,
     /// The clock of this frame and of the one before.
@@ -108,7 +114,8 @@ pub(in crate::fx) struct Fires {
     before: f64,
     /// Let go by what may move: they stay until they are over.
     loose: Vec<Piece>,
-    /// Of this frame only.
+    /// Of this frame only: the first flame of each fire, and the rest.
+    firsts: Vec<Piece>,
     standing: Vec<Piece>,
     glows: Vec<FxLight>,
     scored: Vec<(f32, FxLight)>,
@@ -152,6 +159,13 @@ fn stage(life: &[Stage], at: f32) -> Stage {
     }
 }
 
+/// The share of a life from which on there is neither fire nor smoke; infinite when it never is so.
+fn cold_from(life: &[Stage]) -> f32 {
+    let cold = life.iter().rev();
+    let cold = cold.take_while(|s| s.fire <= 0.0 && s.smoke <= 0.0);
+    cold.last().map_or(f32::INFINITY, |s| s.at)
+}
+
 impl Fires {
     pub(super) fn new(table: &SpriteTable, entries: &[SpriteEntry]) -> Result<Fires, String> {
         let gives = |e: &Emitter| {
@@ -173,8 +187,11 @@ impl Fires {
             })
         };
         let fire = |f: &Flames| {
+            let gives: Vec<Gives> = f.emitters.iter().map(gives).collect::<Result<_, _>>()?;
             Ok::<Fire, String>(Fire {
-                gives: f.emitters.iter().map(gives).collect::<Result<_, _>>()?,
+                cold_from: cold_from(&f.life),
+                longest_s: gives.iter().map(|g| g.time_s).fold(0.0, f32::max),
+                gives,
                 light: f
                     .light
                     .map_or([0.0; 3], |l| linear(l.colour).map(|c| c * l.strength)),
@@ -197,17 +214,19 @@ impl Fires {
             flame: flame as u8,
             round_s: (entries[flame].frames * entries[flame].frame_ms) as f32 * 0.001,
             share: f.share,
+            light_share: f.light_share,
             wind_times: f.wind_times,
             max_lights: table.lights.max_flame_lights as usize,
             // The first frame is one of another match.
             now: f64::INFINITY,
             before: 0.0,
             loose: Vec::with_capacity(SPRITE_CAPACITY),
+            firsts: Vec::with_capacity(MOST_FIRES),
             standing: Vec::with_capacity(MOST),
             glows: Vec::with_capacity(LIVE_LIGHTS),
             scored: Vec::with_capacity(LIVE_LIGHTS),
-            out: Vec::with_capacity(MOST + SPRITE_CAPACITY),
-            of: Vec::with_capacity(MOST + SPRITE_CAPACITY),
+            out: Vec::with_capacity(MOST_FIRES + MOST + SPRITE_CAPACITY),
+            of: Vec::with_capacity(MOST_FIRES + MOST + SPRITE_CAPACITY),
             px: 0.0,
             lit: Vec::with_capacity(LIVE_LIGHTS),
             lit_screens: 0.0,
@@ -218,6 +237,7 @@ impl Fires {
     #[cfg(test)]
     pub(super) fn room(&self) -> usize {
         self.loose.capacity()
+            + self.firsts.capacity()
             + self.standing.capacity()
             + self.glows.capacity()
             + self.scored.capacity()
@@ -234,8 +254,17 @@ impl Fires {
         self.now = now;
         self.loose
             .retain(|p| !back && now - p.born < f64::from(p.live.life));
+        self.firsts.clear();
         self.standing.clear();
         self.glows.clear();
+    }
+
+    /// Whether a thing that lies since `born` and for `long` seconds has burnt out: it gives off nothing more, and what it
+    /// gave off before is gone.
+    pub(in crate::fx) fn cold(&self, on: On, (born, long): (f64, f64)) -> bool {
+        let fire = &self.fires[on as usize];
+        let then = self.now - born - f64::from(fire.longest_s);
+        then / long.max(1e-3) >= f64::from(fire.cold_from)
     }
 
     /// Something burns in this frame.
@@ -251,19 +280,34 @@ impl Fires {
         let burning = b.fire * row(self.now).fire;
         let more = Dice::of(b.seed, 0, 0).next() * (t.flames_max - t.flames_min + 1) as f32;
         let count = (t.flames_min + more as u32).min(t.flames_max);
+        // The lookup of anchors goes round: the second of a model with one is the first again.
+        let [one, two] = b.fire_at;
+        let places = [one, two.filter(|_| two != one)];
         for n in 0..count {
             let worth = n as f32 / count as f32;
             let part = kept_of(burning, worth);
-            if part <= 0.0 || self.standing.len() == MOST {
+            let (list, room) = if n == 0 {
+                (&mut self.firsts, MOST_FIRES)
+            } else {
+                (&mut self.standing, MOST)
+            };
+            if part <= 0.0 || list.len() == room {
                 continue;
             }
             let mut dice = Dice::of(b.seed, 1, n);
-            let foot = b.fire_at[n as usize % 2]
-                .or(b.fire_at[0])
-                .unwrap_or(by_rule);
+            // An anchor lies on the model, and what is a step beside it may be over nothing: the first flame of each
+            // stands on it, the others close round it. Without anchors they are spread over the place of the table.
+            let anchor = places[n as usize % 2].or(one);
+            let first = places.get(n as usize).is_some_and(Option::is_some);
+            let foot = anchor.unwrap_or(by_rule);
+            let around = match anchor {
+                Some(_) if first => 0.0,
+                Some(_) => t.anchor_spread_m,
+                None => t.spread_m * big,
+            };
             // Round the place, evenly: no two stand in each other.
             let turn = (n as f32 + 0.6 * dice.next()) / count as f32 * std::f32::consts::TAU;
-            let out = t.spread_m * big * (0.4 + 0.6 * dice.next());
+            let out = around * (0.4 + 0.6 * dice.next());
             let pace = f64::from(0.8 + 0.4 * dice.next());
             let phase = f64::from(dice.next());
             // The first is the largest; a fire that burns down has smaller ones.
@@ -272,7 +316,7 @@ impl Fires {
             let hz = f64::from(1.7 + 1.9 * dice.next());
             let breath = (self.now * hz + phase * std::f64::consts::TAU).sin() as f32;
             let round = f64::from(self.round_s);
-            self.standing.push(Piece {
+            list.push(Piece {
                 born: self.now,
                 live: Live {
                     entry: self.flame,
@@ -320,7 +364,12 @@ impl Fires {
             ));
         }
         for (j, g) in fire.gives.iter().enumerate() {
-            let foot = if g.smoke { b.smoke_at } else { b.fire_at[0] }.unwrap_or(by_rule);
+            let anchor = if g.smoke { b.smoke_at } else { b.fire_at[0] };
+            // Embers come out of the flames, wherever those stand.
+            let around = match anchor {
+                Some(_) if !g.smoke => t.anchor_spread_m,
+                _ => 0.6 * t.spread_m * big,
+            };
             // What lies has let go of everything that is still in the air; what may move only of what is new.
             let (list, from) = match b.life {
                 Some((born, _)) => (&mut self.standing, born),
@@ -329,7 +378,7 @@ impl Fires {
             give(
                 g,
                 (b.seed, 3 + j),
-                (foot, 0.6 * t.spread_m * big, big, b.vel),
+                (anchor.unwrap_or(by_rule), around, big, b.vel),
                 (from, self.now),
                 &|at| {
                     let row = row(at);
@@ -356,7 +405,7 @@ impl Fires {
         );
     }
 
-    /// Writes the sprites and the lights of the frame within their share of `[fill, light]` screens and of `most` sprites.
+    /// Writes the sprites and the lights of the frame within their shares of `[fill, light]` screens and of `most` sprites.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit(
         &mut self,
@@ -371,7 +420,7 @@ impl Fires {
         self.out.clear();
         self.of.clear();
         let wind = v.wind.map(|w| w * self.wind_times);
-        for p in self.standing.iter().chain(&self.loose) {
+        for p in self.firsts.iter().chain(&self.standing).chain(&self.loose) {
             let mut live = p.live;
             let i = usize::from(live.entry);
             if !entries[i].loops {
@@ -404,7 +453,7 @@ impl Fires {
             self.px += px * part;
         }
         self.out.retain(|s| s.anim[0] >= 0.0);
-        self.light(self.share * light, v);
+        self.light(self.light_share * light, v);
     }
 
     /// The line at which all that is kept covers `budget` pixels and is `most` pieces at most.
@@ -467,8 +516,13 @@ impl Fires {
             self.lit_screens += l.fill_px(v.view_proj, size) / screen;
             self.lit.push(l);
         }
-        if self.lit_screens > screens {
-            let smaller = (screens / self.lit_screens).sqrt();
+        // Again when that was not enough: of a light that reaches over the edge of the screen only the part beyond it goes
+        // at first.
+        for _ in 0..8 {
+            if self.lit_screens <= screens {
+                break;
+            }
+            let smaller = 0.995 * (screens / self.lit_screens).sqrt();
             self.lit_screens = 0.0;
             for l in &mut self.lit {
                 l.pos_radius[3] *= smaller;

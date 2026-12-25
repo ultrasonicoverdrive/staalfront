@@ -57,7 +57,8 @@ fn level(s: &SpriteInstance, to: [f32; 2]) -> f32 {
     (s.pos_scale[0] - to[0]).hypot(s.pos_scale[2] - to[1])
 }
 
-/// A model with a place for fire and one for smoke, alive and as a wreck; the wreck has a second fire.
+/// A model with a place for fire and one for smoke, alive and as a wreck; the wreck has a second fire, on its
+/// turret, which comes first in the file.
 struct Places;
 const FIRE: [f32; 3] = [20.0, 3.0, 20.0];
 const SECOND: [f32; 3] = [26.0, 4.0, 20.0];
@@ -70,8 +71,8 @@ impl Anchors for Places {
 
     fn wreck_anchor(&self, _: usize, prefix: &str, n: usize) -> Option<[f32; 3]> {
         Some(match (prefix, n) {
-            ("fx_fire", 0) => FIRE,
-            ("fx_fire", _) => SECOND,
+            ("fx_fire_engine", _) | ("fx_fire", 1) => FIRE,
+            ("fx_fire_turret", _) | ("fx_fire", _) => SECOND,
             _ => SMOKE,
         })
     }
@@ -92,7 +93,7 @@ fn table() -> SpriteTable {
     t
 }
 
-/// Mutations: the rule in place of the anchor; the flames at the smoke's anchor; `back` to the front; the second fire of a
+/// Mutations: the rule in place of the anchor; `spread_m` round an anchor; the first flame beside it; the flames at the smoke's anchor; `back` to the front; the second fire of a
 /// wreck at the first.
 #[test]
 fn flames_stand_at_the_anchors_and_without_them_on_the_hull() {
@@ -106,10 +107,7 @@ fn flames_stand_at_the_anchors_and_without_them_on_the_hull() {
     let flames = of(&p, "flame");
     let n = flames.len() as u32;
     assert!((f.damage_vehicle.flames_min..=f.damage_vehicle.flames_max).contains(&n));
-    let reach = 2.0 * f.damage_vehicle.spread_m;
-    for s in &flames {
-        assert!(level(s, [FIRE[0], FIRE[2]]) <= reach && s.pos_scale[1] == FIRE[1]);
-    }
+    stand_on(&flames, FIRE, f.damage_vehicle.anchor_spread_m);
     let smoke = of(&p, "wisp");
     assert!(!smoke.is_empty());
     for s in &smoke {
@@ -122,6 +120,7 @@ fn flames_stand_at_the_anchors_and_without_them_on_the_hull() {
     let mut p = player_of(&t);
     run(&mut p, &mut hurt, &NoAnchors, 1, 1);
     let flames = of(&p, "flame");
+    let reach = 2.0 * f.damage_vehicle.spread_m;
     assert!(!flames.is_empty());
     let (x, z) = flames.iter().fold((0.0, 0.0), |a, s| {
         let n = flames.len() as f32;
@@ -138,8 +137,44 @@ fn flames_stand_at_the_anchors_and_without_them_on_the_hull() {
     // A wreck burns at both of its places.
     let mut p = player_of(&t);
     frame_of(&mut p, &lying(vec![wreck(6, 6, 20)], 20), &Places, &now());
-    let ys: Vec<_> = of(&p, "flame").iter().map(|s| s.pos_scale[1]).collect();
-    assert!(ys.contains(&FIRE[1]) && ys.contains(&SECOND[1]), "{ys:?}");
+    let flames = of(&p, "flame");
+    for place in [FIRE, SECOND] {
+        let here = flames.iter().filter(|s| s.pos_scale[1] == place[1]);
+        let here: Vec<_> = here.copied().collect();
+        stand_on(&here, place, f.wreck.anchor_spread_m);
+    }
+    // The one on the hull is the main one: its light is there. Mutation: the order of the file.
+    let light = p.sprites_and_lights().1[0].pos_radius;
+    assert_eq!([light[0], light[1] - 1.0, light[2]], FIRE);
+    // A structure has several at its one place, close together however large it is.
+    let (views, units) = damaged_views(&[("construction_center", 6, 6, 100)]);
+    let mut hurt = SimSnapshot::of_views(views, units);
+    let mut one = t.clone();
+    one.flames.damage_structure.spread_m = 9.0;
+    let mut p = player_of(&one);
+    run(&mut p, &mut hurt, &OneFire, 1, 1);
+    let flames = of(&p, "flame");
+    assert!(flames.len() >= f.damage_structure.flames_min as usize);
+    stand_on(&flames, FIRE, f.damage_structure.anchor_spread_m);
+}
+
+/// One of `flames` stands on `place`, no other does, and all of them are within `near` metres at its height.
+fn stand_on(flames: &[SpriteInstance], place: [f32; 3], near: f32) {
+    let away = |s: &SpriteInstance| level(s, [place[0], place[2]]);
+    let on = flames.iter().filter(|s| away(s) < 1e-3).count();
+    assert_eq!(on, 1, "{flames:?}");
+    for s in flames {
+        assert!(away(s) <= near + 1e-3 && s.pos_scale[1] == place[1]);
+    }
+}
+
+/// A model with one place for fire and none for smoke.
+struct OneFire;
+
+impl Anchors for OneFire {
+    fn anchor(&self, _: u32, prefix: &str, n: usize, _: f32) -> Option<[f32; 3]> {
+        (prefix == "fx_fire" && n == 0).then_some(FIRE)
+    }
 }
 
 /// Mutations: the flames of a merely damaged one; none for a heavily damaged one.
@@ -182,6 +217,39 @@ fn a_wreck_burns_fiercely_then_low_then_smokes_and_is_cold_at_the_end() {
     // It has no smoke older than itself.
     let young = at(2);
     assert!(young.0 > 0.0 && young.1 < 0.3 * fierce.1, "{young:?}");
+}
+
+/// Mutations: the anchors of a cold wreck are asked for; cold as soon as nothing new is let go, with the last smoke still
+/// in the air.
+#[test]
+fn a_cold_wreck_asks_for_no_anchor_and_only_when_its_last_smoke_is_gone() {
+    #[derive(Default)]
+    struct Asked(std::cell::Cell<u32>);
+    impl Anchors for Asked {
+        fn anchor(&self, _: u32, _: &str, _: usize, _: f32) -> Option<[f32; 3]> {
+            None
+        }
+        fn wreck_anchor(&self, _: usize, _: &str, _: usize) -> Option<[f32; 3]> {
+            self.0.set(self.0.get() + 1);
+            None
+        }
+    }
+    let t = roomy();
+    let row = t.flames.wreck.life.last().unwrap().at;
+    let over = (row * LONG as f32).ceil() as u64;
+    let smoke = t.flames.wreck.emitters.iter().map(|e| e.time_ms).max();
+    let gone = over + u64::from(smoke.unwrap() * sf_math::TICKS_PER_SECOND / 1000) + 1;
+    assert!(gone < LONG);
+    let at = |lain: u64| {
+        let asked = Asked::default();
+        let mut p = player_of(&t);
+        let wrecks = (0..48).map(|i| wreck(2 + 2 * (i % 12), 2 + i / 12, lain));
+        frame_of(&mut p, &lying(wrecks.collect(), lain), &asked, &now());
+        (asked.0.get(), p.sprites_and_lights().0.len())
+    };
+    let last = at(over + 1);
+    assert!(last.0 > 0 && last.1 > 0, "{last:?}");
+    assert_eq!(at(gone + 1), (0, 0));
 }
 
 /// Mutations: no question to the fog for a wreck, and none for a damaged one.
@@ -269,6 +337,82 @@ fn fifty_fires_stay_in_their_share_and_take_nothing_from_a_death() {
     assert!(lights > 0 && lights <= t.lights.max_flame_lights as usize);
 }
 
+/// Mutation: the first flame of a fire has no room of its own, and the fires at the end of the list have none.
+#[test]
+fn every_fire_has_its_first_flame_however_many_there_are() {
+    // Far more pieces than there is room for, a metre apart.
+    let wrecks: Vec<_> = (0..500)
+        .map(|i| {
+            let quarter = |n: i32| sf_math::Fx::from_int(n) / sf_math::Fx::from_int(4);
+            let mut w = wreck(0, 0, 60);
+            w.pos = sf_math::Vec2::new(quarter(188 + i % 25), quarter(190 + i / 25));
+            w
+        })
+        .collect();
+    let feet: Vec<_> = wrecks.iter().map(|w| vec2_cells_to_metres(w.pos)).collect();
+    // Each flame on the middle of its wreck, so that it can be told whose it is.
+    struct Middle(Vec<[f32; 2]>);
+    impl Anchors for Middle {
+        fn anchor(&self, _: u32, _: &str, _: usize, _: f32) -> Option<[f32; 3]> {
+            None
+        }
+        fn wreck_anchor(&self, i: usize, prefix: &str, n: usize) -> Option<[f32; 3]> {
+            (prefix == "fx_fire" && n == 0).then(|| [self.0[i][0], 1.0, self.0[i][1]])
+        }
+    }
+    let mut p = player_of(&table());
+    let snap = lying(wrecks, 60);
+    frame_of(
+        &mut p,
+        &snap,
+        &Middle(feet.clone()),
+        &play(0.3, 200.0, 200.0),
+    );
+    let flames = of(&p, "flame");
+    let without = feet
+        .iter()
+        .filter(|at| !flames.iter().any(|s| level(s, **at) < 1e-2));
+    assert_eq!(without.count(), 0);
+}
+
+/// Mutation: `share` for the lights as well.
+#[test]
+fn the_lights_of_fires_leave_room_for_that_of_a_shot() {
+    let mut t = SpriteTable::embedded();
+    let f = play(0.15, 200.0, 200.0);
+    let area = |lights: &[sf_render::sprite::FxLight]| {
+        let px = lights.iter().map(|l| l.fill_px(f.view_proj, (1920, 1080)));
+        px.sum::<f32>() / (1920.0 * 1080.0)
+    };
+    let shot = FxEvent {
+        tick: 1059,
+        pos: [200.0, 200.0],
+        ..super::tests::fire(super::tests::weapon("cannon"))
+    };
+    let run = |t: &SpriteTable, wrecks: Vec<WreckView>, shot: Option<FxEvent>| {
+        let mut p = player_of(t);
+        p.push_events(shot.as_slice());
+        frame_of(&mut p, &lying(wrecks, 60), &NoAnchors, &f);
+        p.sprites_and_lights().1.to_vec()
+    };
+    // Fires with large lights, and a budget of which the flash of the shot takes half.
+    t.flames.wreck.light.as_mut().unwrap().radius_m = 30.0;
+    let flash = run(&t, Vec::new(), Some(shot));
+    assert_eq!(flash.len(), 1);
+    t.lights.max_light_screens = 2.0 * area(&flash);
+    let fires = run(&t, many(50), None);
+    let theirs = t.flames.light_share * t.lights.max_light_screens;
+    let covered = area(&fires);
+    assert!(
+        covered > 0.7 * theirs && covered <= 1.01 * theirs,
+        "{covered} of {theirs}"
+    );
+    let both = run(&t, many(50), Some(shot));
+    assert_eq!(both.len(), fires.len() + 1);
+    assert_eq!(both[0].pos_radius, flash[0].pos_radius);
+    assert!(area(&both) <= 1.01 * t.lights.max_light_screens);
+}
+
 /// Mutations: a piece over the line that is dropped at once in place of shrinking.
 #[test]
 fn a_camera_that_pulls_out_makes_no_fire_jump() {
@@ -281,20 +425,30 @@ fn a_camera_that_pulls_out_makes_no_fire_jump() {
         let f = play(zoom, 200.0, 200.0);
         frame_of(&mut p, &snap, &NoAnchors, &f);
         let all = p.sprites_and_lights().0.to_vec();
-        let largest = all.iter().map(|s| s.pos_scale[3]).fold(0.0, f32::max);
-        if let Some(last) = &last {
+        for name in ["flame", "wisp"] {
+            let Some(last) = &last else { continue };
+            let kind = entry(name);
+            let of_kind = all.iter().filter(|s| s.anim[0] == kind);
+            let largest = of_kind.map(|s| s.pos_scale[3]).fold(0.0, f32::max);
+            assert!(largest > 0.0, "{zoom}: no {name}");
             // What is new or gone was as good as nothing.
             let gone = |a: &[SpriteInstance], b: &[SpriteInstance]| {
                 a.iter()
-                    .filter(|s| s.anim[0] == entry("flame"))
+                    .filter(|s| s.anim[0] == kind)
                     // Not what comes in over the edge of the screen; looked for in all of the other frame.
                     .filter(|s| near_the_screen(Vec3::from_slice(&s.pos_scale[..3]), -0.12, &f))
-                    .filter(|s| !b.iter().any(|q| level(q, at_of(s)) < 0.2))
+                    .filter(|s| {
+                        let same = |q: &&SpriteInstance| q.anim[0] == kind;
+                        !b.iter().filter(same).any(|q| level(q, at_of(s)) < 0.2)
+                    })
                     .map(|s| s.pos_scale[3])
                     .fold(0.0, f32::max)
             };
             let jump = gone(last, &all).max(gone(&all, last));
-            assert!(jump < 0.35 * largest, "{zoom}: {jump} of {largest}");
+            assert!(
+                jump < 0.35 * largest,
+                "{name} at {zoom}: {jump} of {largest}"
+            );
         }
         last = Some(all);
     }

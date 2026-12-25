@@ -516,7 +516,10 @@ fn life(table: &SpriteTable, events: &[FxEvent], zoom: f64) -> (f32, u64) {
 /// One death by itself is whole at every zoom of play, and so is the smoke of two vehicles that die together.
 #[test]
 fn a_lone_death_drops_nothing_over_its_whole_life() {
-    let table = SpriteTable::embedded();
+    // Also when standing fires have taken their whole share: this is what is left.
+    let mut table = SpriteTable::embedded();
+    table.fill.max_fill_screens *= 1.0 - table.flames.share;
+    let left = table.fill.max_fill_screens;
     let at = |x: f32, size, structure| FxEvent {
         pos: [x, 200.0],
         ..death(size, structure)
@@ -527,16 +530,12 @@ fn a_lone_death_drops_nothing_over_its_whole_life() {
             let (most, dropped) = life(&table, &events, zoom);
             assert_eq!(dropped, 0, "{size} m at {zoom}");
             assert!(
-                most > 0.0 && most <= 0.5 * table.fill.max_fill_screens,
-                "{most}"
+                most > 0.0 && most <= left,
+                "{size} m at {zoom}: {most} of {left}"
             );
         }
     }
     let two = [at(196.0, 6.0, false), at(206.0, 6.0, false)];
-    // Also when standing fires have taken their whole share, and then they are over what is left.
-    let mut table = table;
-    table.fill.max_fill_screens *= 1.0 - table.flames.share;
-    let left = table.fill.max_fill_screens;
     assert!(life(&roomy(), &two, 0.3).0 > left, "it is over the budget");
     let (most, dropped) = life(&table, &two, 0.3);
     assert!(dropped == 0 && most <= left, "{dropped} went, {most}");

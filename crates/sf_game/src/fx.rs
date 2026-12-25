@@ -135,6 +135,11 @@ impl Anchors for DrawnAnchors<'_> {
 /// (`sf_render::glb::ANCHOR_PREFIXES` is the loader's side of the same names).
 pub const MUZZLE_PREFIX: &str = "muzzle";
 
+/// The two fires of a burnt-out tank, by name: the one on the hull is the main one, wherever the turret has gone and
+/// whichever comes first in the file.
+const HULL_FIRE: &str = "fx_fire_engine";
+const TURRET_FIRE: &str = "fx_fire_turret";
+
 /// What a frame knows of the camera and the zoom.
 #[derive(Clone, Copy, Debug)]
 pub struct FxFrame {
@@ -1002,9 +1007,20 @@ impl FxPlayer {
                 ),
                 None => (On::Wreck, cells_to_metres(wreck.size)),
             };
+            let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
+            let life = (
+                (snap.tick().0 as f64 - lain as f64) / per_s,
+                wreck.lifetime as f64 / per_s,
+            );
+            if book.fires.cold(on, life) {
+                continue;
+            }
             let anchor = |prefix: &str, n| anchors.wreck_anchor(i, prefix, n).map(Vec3::from);
             let e = &self.damage.emitters;
-            let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
+            let fire_at = match anchor(HULL_FIRE, 0) {
+                Some(hull) => [Some(hull), anchor(TURRET_FIRE, 0)],
+                None => [0, 1].map(|n| anchor(&e.fire_anchor, n)),
+            };
             book.fires.burn(&Burn {
                 on,
                 seed: own_seed(
@@ -1015,14 +1031,11 @@ impl FxPlayer {
                 at,
                 facing: facing_of(f32::from(wreck.facing.raw())),
                 vel: Vec3::ZERO,
-                fire_at: [0, 1].map(|n| anchor(&e.fire_anchor, n)),
+                fire_at,
                 smoke_at: anchor(&e.smoke_anchor, 0),
                 fire: 1.0,
                 smoke: 1.0,
-                life: Some((
-                    (snap.tick().0 as f64 - lain as f64) / per_s,
-                    wreck.lifetime as f64 / per_s,
-                )),
+                life: Some(life),
             });
         }
     }
@@ -2167,6 +2180,52 @@ mod tests {
         // And the cut is the snapshot's: the first wreck slot is one past the last live entity.
         let snap = snapshot_at(1);
         assert_eq!(crate::looks::first_wreck_slot(&snap), 0, "an empty world");
+    }
+
+    /// The anchors of a wreck are asked by its place among the wrecks, which come after the live ones. Mutations: the
+    /// slot without the live ones before it; always the first wreck; the ground left out.
+    #[test]
+    fn a_wreck_anchor_is_that_of_the_wreck_asked_for() {
+        use sf_render::glb::{AxisConvention, DEFAULT_SWITCH_PX, load_glb_file, model_set};
+        use sf_render::{Instancer, Motion, Style, UnitId};
+        #[derive(Debug)]
+        struct Hill;
+        impl Ground for Hill {
+            fn height(&self, x: f64, _: f64) -> f64 {
+                0.1 * x
+            }
+            fn raycast(&self, _: sf_render::glam::DVec3, _: sf_render::glam::DVec3) -> Option<f64> {
+                None
+            }
+            fn max_height(&self) -> f64 {
+                100.0
+            }
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/set_v4/veyran_heavy_tank.glb");
+        let model = load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
+        let mut inst = Instancer::new(Style::embedded(), (256.0, 256.0));
+        inst.set_models(model_set(&[model], &DEFAULT_SWITCH_PX).unwrap());
+        // The live one is in slot 3, the wrecks after it.
+        inst.update_tick([(3, 5), (4, 15), (5, 25)].map(|(slot, x)| {
+            let at = sf_math::Vec2::from_ints(x, 5);
+            let east = sf_math::Facing::new(0);
+            Motion::from_fixed(0, 0, at, at, east, east).with_id(UnitId::from_parts(slot, 0))
+        }));
+        let a = DrawnAnchors {
+            instancer: &inst,
+            ground: &Hill,
+            first_wreck_slot: 4,
+        };
+        let live = a.anchor(3, MUZZLE_PREFIX, 1, 0.0).unwrap();
+        let of = |wreck| a.wreck_anchor(wreck, MUZZLE_PREFIX, 1);
+        for (wreck, east_m) in [(0, 40.0), (1, 80.0)] {
+            let at = of(wreck).expect("a wreck with this anchor");
+            assert!((at[0] - live[0] - east_m).abs() < 1e-3, "{wreck}: {at:?}");
+            assert!((at[2] - live[2]).abs() < 1e-3);
+            assert!((at[1] - live[1] - 0.1 * east_m).abs() < 1e-2, "{at:?}");
+        }
+        assert!(of(2).is_none() && a.wreck_anchor(1, "fx_none", 0).is_none());
     }
 
     /// WP11.13a and b: every shipped armed soldier, as `unit_defs.ron` names him, has his `muzzle` where his weapon ends,

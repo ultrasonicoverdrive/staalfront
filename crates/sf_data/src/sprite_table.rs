@@ -261,8 +261,11 @@ pub struct Flames {
     /// behind its middle, `-0.5..=0.5`.
     pub height: f32,
     pub back: f32,
-    /// The flames stand within this many metres of the place, `0.0..=10.0`.
+    /// There the flames stand within this many metres of the place, on a body of `body_m`, `0.0..=10.0`.
     pub spread_m: f32,
+    /// On a model with anchors the first flame of each stands on it, and the others within this many metres, whatever the
+    /// size of the body: a step further there may be no roof, `0.0..=2.0`.
+    pub anchor_spread_m: f32,
     /// The flames are drawn so much nearer to the eye, so that the hull does not cut them off, `0.0..=10.0` metres.
     #[serde(default)]
     pub nearer_m: f32,
@@ -292,9 +295,10 @@ pub struct Stage {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FlameTable {
-    /// The share of `fill.max_fill_screens` and of `lights.max_light_screens` that standing fires may take, and never
-    /// more, `0.05..=0.9`.
+    /// The share of `fill.max_fill_screens` that standing fires may take, and never more, `0.05..=0.9`.
     pub share: f32,
+    /// The same of `lights.max_light_screens`, `0.05..=0.9`.
+    pub light_share: f32,
     /// Their smoke goes with this many times the wind near the ground, `0.0..=20.0`.
     pub wind_times: f32,
     /// What a guided rocket leaves behind it.
@@ -513,6 +517,12 @@ fn check_flames(at: &str, f: &Flames) -> Result<(), String> {
     range_f(&format!("{at} height"), f.height, 0.0, 1.0)?;
     range_f(&format!("{at} back"), f.back, -0.5, 0.5)?;
     range_f(&format!("{at} spread_m"), f.spread_m, 0.0, 10.0)?;
+    range_f(
+        &format!("{at} anchor_spread_m"),
+        f.anchor_spread_m,
+        0.0,
+        2.0,
+    )?;
     range_f(&format!("{at} nearer_m"), f.nearer_m, 0.0, 10.0)?;
     for (i, s) in f.life.iter().enumerate() {
         for (name, v) in [
@@ -631,6 +641,7 @@ impl SpriteTable {
         check_flames("flames.wreck", &t.flames.wreck)?;
         check_flames("flames.rubble", &t.flames.rubble)?;
         range_f("flames.share", t.flames.share, 0.05, 0.9)?;
+        range_f("flames.light_share", t.flames.light_share, 0.05, 0.9)?;
         range_f("flames.wind_times", t.flames.wind_times, 0.0, 20.0)?;
         check_emitter("flames.trail", &t.flames.trail)?;
         Ok(t)
@@ -1400,6 +1411,7 @@ mod tests {
             height: place[1],
             back: place[2],
             spread_m: place[3],
+            anchor_spread_m: 0.5,
             nearer_m: place[4],
             emitters,
             light: Some(FlameLight {
@@ -1431,6 +1443,7 @@ mod tests {
             t.flames,
             FlameTable {
                 share: 0.75,
+                light_share: 0.4,
                 wind_times: 2.5,
                 trail: emitter(
                     ("wisp", Tint::GreySmoke),
@@ -1660,6 +1673,13 @@ mod tests {
         says("drift: 0.5", "drift: 2.0", "drift");
         says("flicker: 0.3", "flicker: 1.5", "flicker");
         says("share: 0.75", "share: 0.95", "flames.share");
+        says("light_share: 0.4", "light_share: 0.95", "light_share");
+        says("light_share: 0.4", "light_share: 0.0", "light_share");
+        says(
+            "anchor_spread_m: 0.5",
+            "anchor_spread_m: 2.5",
+            "anchor_spread_m",
+        );
         says("wind_times: 2.5", "wind_times: 21.0", "wind_times");
         says("body_m: 6.0", "body_m: 0.0", "body_m");
         says("height: 0.3", "height: 1.1", "height");
