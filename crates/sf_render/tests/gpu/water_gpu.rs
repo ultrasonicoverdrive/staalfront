@@ -365,18 +365,28 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
         assert!(r.draw_stats().water_draw_calls > 0, "{name}, zoom {zoom}");
         r.work_out_the_hidden_bed();
         let whole = r.render_to_image().unwrap();
+        // The largest difference of any channel in a pixel, for the message of a failure.
+        let mut largest = 0.0f32;
         let other = (0..(w * h) as usize)
             .filter(|i| {
                 let (a, b) = (px(&left_out, *i), px(&whole, *i));
+                let d = a
+                    .iter()
+                    .zip(b)
+                    .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+                largest = largest.max(d);
                 // A step of 255 is rounding.
-                a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1.0)
+                d > 1.0
             })
             .count();
         // From the side the bed of low water shows past an edge made clear, in a pixel on a corner; never with the shipped edge.
         let most = if edge_cover == 0.0 { 2 } else { 0 };
+        println!(
+            "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ, the largest difference of a channel is {largest} of 255"
+        );
         assert!(
             other <= most,
-            "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ"
+            "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ, the largest difference of a channel is {largest} of 255"
         );
     }
 }
@@ -868,4 +878,42 @@ fn the_water_ends_on_the_line_of_the_shore() {
     }
     assert!(wet > 50_000 && land > 10_000, "{wet}, {land}");
     assert_eq!(wrong, 0, "of {}", wet + land);
+}
+
+/// A float of a bridge has foam round it (WP11.19c, `hull.foam`): switching it off changes pixels, and only within `hull.width_m` of a float
+/// (with a little for the soft end of the foam). The floats are the ones `sf_render::bridge` places, which the ground makes the foam from.
+#[test]
+fn a_float_has_foam_round_it() {
+    let mut r = renderer();
+    let map = river(true);
+    let hulls: Vec<_> = sf_render::bridge::parts(map.terrain().unwrap(), BRIDGE, WATER)
+        .iter()
+        .filter_map(|p| p.hull())
+        .collect();
+    assert!(!hulls.is_empty(), "the bridge has floats");
+    let mut look = still();
+    assert!(
+        look.hull.foam > 0.0,
+        "the shipped look has foam round floats"
+    );
+    let with = picture(&mut r, &map, Some(look.clone()), 0.0);
+    look.hull.foam = 0.0;
+    let without = picture(&mut r, &map, Some(look.clone()), 0.0);
+    let mid = SIDE as f32 / 2.0;
+    let (mut near, mut far) = (0, 0);
+    for (_, x, z) in places().filter(|&(i, ..)| !same(&with, &without, i)) {
+        let p = [mid + x, mid + z];
+        let out = hulls.iter().map(|[min, max]| {
+            let o = [0, 1].map(|k| (min[k] - p[k]).max(p[k] - max[k]));
+            o[0].max(0.0).hypot(o[1].max(0.0))
+        });
+        let off = out.fold(f32::MAX, f32::min);
+        if off <= look.hull.width_m + 0.6 {
+            near += 1;
+        } else {
+            far += 1;
+        }
+    }
+    assert!(near > 100, "{near} pixels of foam round the floats");
+    assert_eq!(far, 0, "pixels of foam that lie far from every float");
 }

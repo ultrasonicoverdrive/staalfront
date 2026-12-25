@@ -823,3 +823,54 @@ fn flat_squares_leave_no_crack() {
     }
     assert!(saved > 100_000, "{saved}");
 }
+
+/// A square of the finest level that is drawn as one plane over a bed lies within `FLAT_ENOUGH_M` (0.07 m) of the ground at every vertex it covers:
+/// merging squares is not allowed to flatten a slope or a bank the player can see (on land and bank; under the water the shape of a hidden bed is free).
+#[test]
+fn a_merged_square_is_flat_enough() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m2");
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let (mut worst, mut covered, mut at_x) = (0.0_f32, 0_u32, (0, 0, 0.0_f32));
+    for c in &mesh.chunks {
+        let m = &c.levels[0];
+        let at = |i: u32| m.vertices[i as usize].position;
+        for t in m.surface.chunks_exact(3) {
+            let [a, b, c3] = [at(t[0]), at(t[1]), at(t[2])];
+            let d = (b[2] - c3[2]) * (a[0] - c3[0]) + (c3[0] - b[0]) * (a[2] - c3[2]);
+            let range = |k: usize| {
+                let lo = a[k].min(b[k]).min(c3[k]).ceil() as i64;
+                let hi = a[k].max(b[k]).max(c3[k]).floor() as i64;
+                lo..=hi
+            };
+            for z in range(2) {
+                for x in range(0) {
+                    let (fx, fz) = (x as f32, z as f32);
+                    let l1 = ((b[2] - c3[2]) * (fx - c3[0]) + (c3[0] - b[0]) * (fz - c3[2])) / d;
+                    let l2 = ((c3[2] - a[2]) * (fx - c3[0]) + (a[0] - c3[0]) * (fz - c3[2])) / d;
+                    let l3 = 1.0 - l1 - l2;
+                    if l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4 {
+                        continue;
+                    }
+                    // Under the water the shape of the bed is free where it is hidden (`HIDDEN_FROM_M`): look at the land and the bank only.
+                    if bed.line().at(fx, fz) > 0.0 {
+                        continue;
+                    }
+                    let drawn = l1 * a[1] + l2 * b[1] + l3 * c3[1];
+                    let off = (drawn - bed.top_height(x, z)).abs();
+                    if off > worst {
+                        (worst, at_x) = (off, (x, z, bed.line().at(fx, fz)));
+                    }
+                    covered += 1;
+                }
+            }
+        }
+    }
+    assert!(covered > 100_000, "{covered}");
+    assert!(
+        worst <= 0.07 + 1e-3,
+        "a square is {worst} m off the ground at {at_x:?}"
+    );
+}
