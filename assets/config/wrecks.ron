@@ -17,13 +17,28 @@
     // The wreck models of single unit kinds (WP11.12n-1): `(unit: "<unit id of units.ron>", faction: <Faction>,
     // model: "<glb>", ways: [turret_off, turret_twisted, barrel_droop, side_torn])`. A wreck whose unit (and
     // owner's faction) is listed takes this model instead of its size class; an entry without `faction` serves
-    // every faction without an entry of its own. The way it is broken (a hash of where and when it was made, picked
-    // from `ways`) is not drawn yet. A model that cannot be loaded is a warning and its wreck takes the size class.
+    // every faction without an entry of its own. The way it is broken is a hash of where and when it was made, picked
+    // from `ways` (`poses` below; a way the model has no turret or guns for is left out). A model that cannot be loaded is a warning and its wreck takes the size class.
     // At most 64. WP11.12n-3: the burnt-out heavy tanks of set v6, one per faction (the living tank has one each).
     by_unit: [
         (unit: "heavy_tank", faction: Some(Meridian), model: "set_v6/meridian_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
         (unit: "heavy_tank", faction: Some(Veyran), model: "set_v6/veyran_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
     ],
+    // How far each way of breaking goes (WP11.12n-4), degrees and millimetres, each a range `(from, to)`; where in it a
+    // wreck lies comes from the same hash as its way. All of it is on top of the lean and droop baked into the models.
+    // `side_torn` has no numbers: turret and guns stay as the model has them.
+    poses: (
+        // The turret slid off and leans against the hull, its far edge on the ground. `bearing`: where it lies, from the
+        // hull's front (0) to its right side (90), away from the thrown track on the left. `lean`: how far it is tipped away from the hull
+        // (above 45 the camera would look into its open underside). `splay`: how far the guns point away from the hull,
+        // else they lie along it, forwards or backwards. `gun_drop`: how far the guns hang, or less where they meet the
+        // ground. `gap_mm`: between the turret and the hull.
+        turret_off: (bearing: (72, 108), lean: (31, 39), splay: (4, 26), gun_drop: (0, 8), gap_mm: 30),
+        // The turret sits on its ring, turned to either side and tilted.
+        turret_twisted: (yaw: (20, 160), tilt: (3, 6)),
+        // The guns hang down to the deck, the turret turned a little to either side.
+        barrel_droop: (drop: (10, 13), yaw: (8, 24)),
+    ),
     // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 up to 2 x 3
     // (WP11.14l-1), the heaps of set v5 (WP11.6c) above that until they are rebuilt. A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.

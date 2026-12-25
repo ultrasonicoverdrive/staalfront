@@ -516,8 +516,8 @@ mod tests {
             );
         }
         // The digests, for both factions (their lists are the same since WP9.3c, so the digests are equal). With
-        // `patience_per_cell` 0 each is the literal of before WP9.7a; unfair has hard's numbers, so it differs from
-        // hard's by the name only (WP9.4b-2).
+        // `patience_per_cell` 0, and hard's `max_wait` back at 10750 (11500 since WP9.7c), each is the literal of before
+        // WP9.7a; unfair has hard's numbers, so it differs from hard's by the name only (WP9.4b-2).
         for faction in [Faction::Meridian, Faction::Veyran] {
             for (text, before, shipped) in [
                 (
@@ -528,18 +528,22 @@ mod tests {
                 (
                     include_str!("../../../assets/ai/hard.ron"),
                     0x1992_d558_bb7f_e8a2,
-                    0x6bcf_4aa5_069a_0ac2,
+                    0x7e84_da61_2ea1_92a3,
                 ),
                 (
                     include_str!("../../../assets/ai/unfair.ron"),
                     0x2b08_7120_2644_9d7e,
-                    0x97a9_a85e_e679_9aae,
+                    0xd93c_022a_7fa7_d1c7,
                 ),
             ] {
                 let mut p = level(text, faction);
                 assert_eq!(p.army.patience_per_cell, 45, "{} {faction:?}", p.name);
                 assert_eq!(p.digest(), shipped, "{} {faction:?}", p.name);
                 p.army.patience_per_cell = 0;
+                if p.name != "easy" {
+                    assert_eq!(p.army.max_wait, 11_500, "{} {faction:?}", p.name);
+                    p.army.max_wait = 10_750;
+                }
                 assert_eq!(p.digest(), before, "{} {faction:?}", p.name);
             }
         }

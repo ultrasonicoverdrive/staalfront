@@ -221,7 +221,14 @@ pub struct Emitter {
     /// `10..=10000` milliseconds.
     pub time_ms: u32,
     pub tint: Tint,
+    /// How many times its size at the start it is at the end, `1.0..=8.0` (left out = 1: it keeps its size).
+    #[serde(default = "one")]
+    pub grow: f32,
     pub motion: Motion,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 /// A steady glow that flickers.
@@ -245,20 +252,61 @@ pub struct Flames {
     /// Looping flames on the object, `1..=8` at least, at most `flames_max` (`<= 8`).
     pub flames_min: u32,
     pub flames_max: u32,
-    /// Times the flame's world size, `0.05..=8.0`.
+    /// Times the flame's world size, `0.05..=8.0`, on a body of `body_m`; on another body everything is as much larger
+    /// or smaller as the body is, between 0.6 and 2 times.
     pub size: f32,
+    /// `0.5..=50.0` metres.
+    pub body_m: f32,
+    /// Where it burns on a model without anchors: this share of the body's length above the ground, `0.0..=1.0`, and
+    /// behind its middle, `-0.5..=0.5`.
+    pub height: f32,
+    pub back: f32,
+    /// There the flames stand within this many metres of the place, on a body of `body_m`, `0.0..=10.0`.
+    pub spread_m: f32,
+    /// On a model with anchors the first flame of each stands on it, and the others within this many metres, whatever the
+    /// size of the body: a step further there may be no roof, `0.0..=2.0`.
+    pub anchor_spread_m: f32,
+    /// The flames are drawn so much nearer to the eye, so that the hull does not cut them off, `0.0..=10.0` metres.
+    #[serde(default)]
+    pub nearer_m: f32,
     pub emitters: Vec<Emitter>,
     #[serde(default)]
     pub light: Option<FlameLight>,
+    /// How it burns down, from the first to the last moment of a wreck; what is between two rows is between their
+    /// numbers. Empty: it burns the same all the time.
+    #[serde(default)]
+    pub life: Vec<Stage>,
+}
+
+/// How much of the fire there is at a moment of a wreck's life. All `0.0..=1.0`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    /// The share of its life that is over.
+    pub at: f32,
+    /// The share of the flames, embers and light.
+    pub fire: f32,
+    /// The share of the smoke, and how thick it is.
+    pub smoke: f32,
+    pub thick: f32,
 }
 
 /// The fire of damage and of wrecks.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FlameTable {
+    /// The share of `fill.max_fill_screens` that standing fires may take, and never more, `0.05..=0.9`.
+    pub share: f32,
+    /// The same of `lights.max_light_screens`, `0.05..=0.9`.
+    pub light_share: f32,
+    /// Their smoke goes with this many times the wind near the ground, `0.0..=20.0`.
+    pub wind_times: f32,
+    /// What a guided rocket leaves behind it.
+    pub trail: Emitter,
     pub damage_vehicle: Flames,
     pub damage_structure: Flames,
     pub wreck: Flames,
+    pub rubble: Flames,
 }
 
 /// The fill an event frame may cost and what goes first when it is over.
@@ -452,17 +500,46 @@ fn check_streak(at: &str, s: &Streak) -> Result<(), String> {
     range_u(&format!("{at} time_ms"), s.time_ms, 10, 2000)
 }
 
+fn check_emitter(at: &str, e: &Emitter) -> Result<(), String> {
+    let w = format!("{at} emitter {}", e.entry);
+    range_f(&format!("{w} per_s"), e.per_s, 0.0, 60.0)?;
+    range_f(&format!("{w} size"), e.size, 0.05, 8.0)?;
+    range_f(&format!("{w} grow"), e.grow, 1.0, 8.0)?;
+    range_u(&format!("{w} time_ms"), e.time_ms, 10, 10_000)?;
+    check_motion(&w, &e.motion)
+}
+
 fn check_flames(at: &str, f: &Flames) -> Result<(), String> {
     range_u(&format!("{at} flames_min"), f.flames_min, 1, 8)?;
     range_u(&format!("{at} flames_max"), f.flames_max, f.flames_min, 8)?;
     range_f(&format!("{at} size"), f.size, 0.05, 8.0)?;
+    range_f(&format!("{at} body_m"), f.body_m, 0.5, 50.0)?;
+    range_f(&format!("{at} height"), f.height, 0.0, 1.0)?;
+    range_f(&format!("{at} back"), f.back, -0.5, 0.5)?;
+    range_f(&format!("{at} spread_m"), f.spread_m, 0.0, 10.0)?;
+    range_f(
+        &format!("{at} anchor_spread_m"),
+        f.anchor_spread_m,
+        0.0,
+        2.0,
+    )?;
+    range_f(&format!("{at} nearer_m"), f.nearer_m, 0.0, 10.0)?;
+    for (i, s) in f.life.iter().enumerate() {
+        for (name, v) in [
+            ("at", s.at),
+            ("fire", s.fire),
+            ("smoke", s.smoke),
+            ("thick", s.thick),
+        ] {
+            range_f(&format!("{at} life {name}"), v, 0.0, 1.0)?;
+        }
+        if i > 0 && s.at <= f.life[i - 1].at {
+            return Err(format!("{at} life: the rows must be in order of `at`"));
+        }
+    }
     let mut sprites = f.flames_max as f32;
     for e in &f.emitters {
-        let w = format!("{at} emitter {}", e.entry);
-        range_f(&format!("{w} per_s"), e.per_s, 0.0, 60.0)?;
-        range_f(&format!("{w} size"), e.size, 0.05, 8.0)?;
-        range_u(&format!("{w} time_ms"), e.time_ms, 10, 10_000)?;
-        check_motion(&w, &e.motion)?;
+        check_emitter(at, e)?;
         sprites += e.per_s * e.time_ms as f32 / 1000.0;
     }
     if sprites > MAX_FIRE_SPRITES {
@@ -562,6 +639,11 @@ impl SpriteTable {
         check_flames("flames.damage_vehicle", &t.flames.damage_vehicle)?;
         check_flames("flames.damage_structure", &t.flames.damage_structure)?;
         check_flames("flames.wreck", &t.flames.wreck)?;
+        check_flames("flames.rubble", &t.flames.rubble)?;
+        range_f("flames.share", t.flames.share, 0.05, 0.9)?;
+        range_f("flames.light_share", t.flames.light_share, 0.05, 0.9)?;
+        range_f("flames.wind_times", t.flames.wind_times, 0.0, 20.0)?;
+        check_emitter("flames.trail", &t.flames.trail)?;
         Ok(t)
     }
 
@@ -593,11 +675,13 @@ impl SpriteTable {
         ]) {
             add(&mut u, format!("death {c:?}"), &b.pieces);
         }
+        u.push(("flames.trail".into(), self.flames.trail.entry.as_str()));
         u.push(("projectile".into(), self.projectile.entry.as_str()));
         for (at, f) in [
             ("flames.damage_vehicle", &self.flames.damage_vehicle),
             ("flames.damage_structure", &self.flames.damage_structure),
             ("flames.wreck", &self.flames.wreck),
+            ("flames.rubble", &self.flames.rubble),
         ] {
             for e in &f.emitters {
                 u.push((format!("{at} emitter"), e.entry.as_str()));
@@ -868,7 +952,7 @@ mod tests {
     #[test]
     fn the_shipped_fill_entries_and_lights_are_pinned() {
         let t = shipped();
-        assert_eq!(t.fill.max_fill_screens, 0.5);
+        assert_eq!(t.fill.max_fill_screens, 2.0);
         assert_eq!(
             t.fill.drop_order,
             [
@@ -1300,56 +1384,118 @@ mod tests {
                 length_m: 3.0
             }
         );
-        let emitter = |entry: &str, per_s, size, time_ms, tint, m| Emitter {
+        let emitter = |(entry, tint): (&str, Tint), per_s, size, time_ms, grow, m| Emitter {
             entry: entry.into(),
             per_s,
             size,
             time_ms,
             tint,
+            grow,
             motion: motion(m),
         };
-        // An ember that spreads and rises, and black smoke.
-        let ember = |m: [f32; 2]| {
-            emitter(
-                "ember",
-                3.0,
-                1.0,
-                800,
-                Tint::Plain,
-                [m[0], m[1], 0.0, 0.0, 0.5],
-            )
+        // An ember that spreads and rises, and black smoke that grows and goes with the wind.
+        let ember = |per_s, size, time_ms, m: [f32; 2]| {
+            let m = [m[0], m[1], 0.0, 0.0, 0.5];
+            emitter(("ember", Tint::Plain), per_s, size, time_ms, 1.0, m)
         };
-        let wisp = |size, time_ms, m: [f32; 2]| {
-            emitter(
-                "wisp",
-                2.0,
-                size,
-                time_ms,
-                Tint::BlackSmoke,
-                [m[0], m[1], 0.0, 0.0, 1.0],
-            )
+        let wisp = |per_s, size, time_ms, grow, m: [f32; 2]| {
+            let m = [m[0], m[1], 0.0, 0.0, 1.0];
+            emitter(("wisp", Tint::BlackSmoke), per_s, size, time_ms, grow, m)
         };
-        let fire = |flames_max, size, emitters| Flames {
-            flames_min: 2,
-            flames_max,
+        // `place`: body, height, back, spread, nearer.
+        let fire = |flames: [u32; 2], size, place: [f32; 5], emitters, radius_m| Flames {
+            flames_min: flames[0],
+            flames_max: flames[1],
             size,
+            body_m: place[0],
+            height: place[1],
+            back: place[2],
+            spread_m: place[3],
+            anchor_spread_m: 0.5,
+            nearer_m: place[4],
             emitters,
             light: Some(FlameLight {
-                radius_m: 5.0,
+                radius_m,
                 colour: (255, 150, 60),
                 strength: 0.8,
                 flicker: 0.3,
             }),
+            life: Vec::new(),
         };
-        let vehicle = vec![ember([0.5, 2.0]), wisp(0.8, 2400, [0.5, 2.6])];
-        let structure = vec![ember([0.8, 3.0]), wisp(1.4, 3000, [0.8, 3.2])];
-        let wreck = vec![ember([0.5, 2.0]), wisp(0.8, 2400, [0.5, 2.0])];
+        let burns_down = |f: Flames| Flames {
+            life: [
+                [0.0, 1.0, 1.0, 1.0],
+                [0.3, 1.0, 1.0, 1.0],
+                [0.5, 0.4, 0.6, 0.7],
+                [0.65, 0.0, 0.2, 0.5],
+                [0.88, 0.0, 0.0, 0.2],
+            ]
+            .map(|[at, fire, smoke, thick]| Stage {
+                at,
+                fire,
+                smoke,
+                thick,
+            })
+            .to_vec(),
+            ..f
+        };
         assert_eq!(
             t.flames,
             FlameTable {
-                damage_vehicle: fire(4, 1.0, vehicle),
-                damage_structure: fire(4, 2.0, structure),
-                wreck: fire(3, 0.8, wreck),
+                share: 0.75,
+                light_share: 0.4,
+                wind_times: 2.5,
+                trail: emitter(
+                    ("wisp", Tint::GreySmoke),
+                    22.0,
+                    0.22,
+                    1100,
+                    2.5,
+                    [0.3, 0.4, 0.0, 0.0, 0.5]
+                ),
+                damage_vehicle: fire(
+                    [1, 2],
+                    0.75,
+                    [6.0, 0.3, 0.3, 0.7, 1.5],
+                    vec![
+                        ember(3.0, 1.0, 900, [0.5, 2.4]),
+                        wisp(5.0, 0.6, 2400, 2.2, [0.2, 2.2])
+                    ],
+                    5.0
+                ),
+                damage_structure: fire(
+                    [3, 4],
+                    1.6,
+                    [12.0, 0.4, 0.0, 1.6, 1.5],
+                    vec![
+                        ember(3.0, 1.4, 1000, [0.8, 3.0]),
+                        wisp(5.0, 0.8, 2800, 2.2, [0.5, 3.2])
+                    ],
+                    7.0
+                ),
+                wreck: burns_down(fire(
+                    [3, 5],
+                    1.1,
+                    [6.0, 0.22, 0.2, 1.0, 1.5],
+                    vec![
+                        ember(4.0, 1.0, 900, [0.6, 2.6]),
+                        wisp(6.0, 0.85, 2700, 2.2, [0.3, 2.4])
+                    ],
+                    5.0
+                )),
+                rubble: Flames {
+                    anchor_spread_m: 2.0,
+                    ..burns_down(fire(
+                        [3, 5],
+                        1.3,
+                        [12.0, 0.06, 0.0, 3.0, 1.0],
+                        vec![
+                            ember(4.0, 1.2, 1000, [0.8, 2.8]),
+                            wisp(6.0, 0.85, 2800, 2.2, [0.6, 2.8])
+                        ],
+                        7.0
+                    ))
+                },
             }
         );
     }
@@ -1442,24 +1588,25 @@ mod tests {
         assert!(hit(16, 7).is_ok());
         let e = hit(16, 8).unwrap_err();
         assert!(e.contains("25 pieces"), "{e}");
-        // A burning vehicle: 4 flames, 2.4 embers in the air, and the wisps of 2.4 seconds.
-        assert!(bad("per_s: 2.0", "per_s: 10.0").is_ok());
-        says("per_s: 2.0", "per_s: 11.0", "sprites at a time");
+        // A burning vehicle: 2 flames, 12 wisps, and embers of 0.9 seconds.
+        assert!(bad("per_s: 3.0, size: 1.0", "per_s: 19.0, size: 1.0").is_ok());
+        let what = "sprites at a time";
+        says("per_s: 3.0, size: 1.0", "per_s: 21.0, size: 1.0", what);
     }
 
     #[test]
     fn a_broken_table_is_refused() {
         says(
-            "max_fill_screens: 0.5",
+            "max_fill_screens: 2.0",
             "max_fill_screens: 0.0",
             "max_fill_screens",
         );
         says(
-            "max_fill_screens: 0.5",
+            "max_fill_screens: 2.0",
             "max_fill_screens: 9.0",
             "max_fill_screens",
         );
-        assert!(bad("max_fill_screens: 0.5", "max_fill_screens: NaN").is_err());
+        assert!(bad("max_fill_screens: 2.0", "max_fill_screens: NaN").is_err());
         says("\"chunk\", \"ember\"", "\"chunk\", \"chunk\"", "twice");
         says("(\"wisp\", 0.5)", "(\"wisp\", 0.2)", "fill.shrink");
         says("(\"wisp\", 0.5)", "(\"wisp\", 1.1)", "fill.shrink");
@@ -1512,13 +1659,13 @@ mod tests {
         says("one_in: 2", "one_in: 0", "one_in");
         says("one_in: 2", "one_in: 17", "one_in");
         says(
-            "flames_min: 2, flames_max: 4, size: 1.0",
-            "flames_min: 0, flames_max: 4, size: 1.0",
+            "flames_min: 1, flames_max: 2, size: 0.75",
+            "flames_min: 0, flames_max: 2, size: 0.75",
             "flames_min",
         );
         says(
-            "flames_min: 2, flames_max: 4, size: 1.0",
-            "flames_min: 3, flames_max: 2, size: 1.0",
+            "flames_min: 1, flames_max: 2, size: 0.75",
+            "flames_min: 3, flames_max: 2, size: 0.75",
             "flames_max",
         );
         says("nearer_m: 6.0", "nearer_m: 10.5", "nearer_m");
@@ -1528,6 +1675,22 @@ mod tests {
         says("per_s: 3.0", "per_s: 99.0", "per_s");
         says("drift: 0.5", "drift: 2.0", "drift");
         says("flicker: 0.3", "flicker: 1.5", "flicker");
+        says("share: 0.75", "share: 0.95", "flames.share");
+        says("light_share: 0.4", "light_share: 0.95", "light_share");
+        says("light_share: 0.4", "light_share: 0.0", "light_share");
+        says(
+            "anchor_spread_m: 0.5",
+            "anchor_spread_m: 2.5",
+            "anchor_spread_m",
+        );
+        says("wind_times: 2.5", "wind_times: 21.0", "wind_times");
+        says("body_m: 6.0", "body_m: 0.0", "body_m");
+        says("height: 0.3", "height: 1.1", "height");
+        says("back: 0.3", "back: 0.6", "back");
+        says("spread_m: 0.7", "spread_m: 10.5", "spread_m");
+        says("grow: 2.5", "grow: 0.5", "grow");
+        says("(at: 0.3, fire: 1.0", "(at: 0.3, fire: 1.1", "life fire");
+        says("(at: 0.3, fire: 1.0", "(at: 0.0, fire: 1.0", "in order");
         says(
             "projectile: (entry: \"spark\", size: 1.0",
             "projectile: (entry: \"spark\", size: 0.0",

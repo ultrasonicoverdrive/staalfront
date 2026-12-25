@@ -28,6 +28,7 @@ use sf_render::effects::{
     Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, LifeShape, ParticlePool, ZoomBand,
     tracer_dots,
 };
+use sf_render::glam::Vec3;
 use sf_render::smoke::{SmokeInstance, SortScratch, sort_back_to_front};
 use sf_sim::ProjectileKind;
 
@@ -40,7 +41,7 @@ pub use dust::{DustInput, terrain_under};
 mod props;
 mod sprites;
 pub use sprites::SpriteBook;
-use sprites::{Place, SpriteView, event_seed};
+use sprites::{Burn, On, Place, SpriteView, event_seed, own_seed};
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
@@ -59,6 +60,11 @@ pub trait Anchors {
     /// known (WP11.11q1c). The default knows the position only.
     fn anchor_pose(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<AnchorPose> {
         self.anchor(slot, prefix, n, alpha).map(|p| (p, None))
+    }
+
+    /// [`Anchors::anchor`] of the `wreck`-th wreck of the snapshot (WP11.11q1c-2). The default knows none.
+    fn wreck_anchor(&self, _wreck: usize, _prefix: &str, _n: usize) -> Option<[f32; 3]> {
+        None
     }
 
     /// Whether the unit in `slot` has an anchor whose name starts with `prefix`, asked before the
@@ -112,6 +118,13 @@ impl Anchors for DrawnAnchors<'_> {
             .map(|(p, axis)| (p, Some(axis)))
     }
 
+    fn wreck_anchor(&self, wreck: usize, prefix: &str, n: usize) -> Option<[f32; 3]> {
+        let slot = self.first_wreck_slot + wreck as u32;
+        self.instancer.anchor_world(slot, prefix, n, 1.0, |x, z| {
+            self.ground.height(f64::from(x), f64::from(z)) as f32
+        })
+    }
+
     fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
         slot < self.first_wreck_slot && self.instancer.has_anchor(slot, prefix)
     }
@@ -121,6 +134,11 @@ impl Anchors for DrawnAnchors<'_> {
 /// part names of the glb loader it is a convention of the model files, not a tunable number, so it stays in code
 /// (`sf_render::glb::ANCHOR_PREFIXES` is the loader's side of the same names).
 pub const MUZZLE_PREFIX: &str = "muzzle";
+
+/// The two fires of a burnt-out tank, by name: the one on the hull is the main one, wherever the turret has gone and
+/// whichever comes first in the file.
+const HULL_FIRE: &str = "fx_fire_engine";
+const TURRET_FIRE: &str = "fx_fire_turret";
 
 /// What a frame knows of the camera and the zoom.
 #[derive(Clone, Copy, Debug)]
@@ -663,8 +681,18 @@ impl FxPlayer {
                 snap.shown_at_metres(pos, sf_sim::PlayerId(player))
             });
         }
+        if let Some(book) = &mut self.sprites {
+            // The picture is between the state before the last tick and the one after it.
+            let ticks = snap.tick().0 as f64 - 1.0 + f64::from(f.alpha.clamp(0.0, 1.0));
+            book.fires
+                .begin(ticks / f64::from(sf_math::TICKS_PER_SECOND));
+        }
         self.release(snap, ground, anchors, scene, f.alpha, band);
-        self.wreck_smoke(snap, ground, band, dt);
+        if self.sprites.is_some() {
+            self.wreck_fires(snap, ground, anchors, band, f);
+        } else {
+            self.wreck_smoke(snap, ground, band, dt);
+        }
         self.damage_smoke(snap, ground, anchors, band, f);
         self.exhaust_smoke(snap, ground, anchors, band, f);
         self.pool.update(dt);
@@ -947,6 +975,71 @@ impl FxPlayer {
         0.0
     }
 
+    /// Wrecks and rubble burn down as sprites (WP11.11q1c-2): the same wrecks the player sees that would smoke.
+    fn wreck_fires(
+        &mut self,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        anchors: &dyn Anchors,
+        band: ZoomBand,
+        f: &FxFrame,
+    ) {
+        let Some(book) = &mut self.sprites else {
+            return;
+        };
+        if band == ZoomBand::Strategic {
+            return;
+        }
+        let per_s = f64::from(sf_math::TICKS_PER_SECOND);
+        for (i, wreck) in snap.wrecks().iter().enumerate() {
+            if wreck.ticks_left == 0 || wreck.lifetime == 0 || !snap.wreck_shown(wreck) {
+                continue;
+            }
+            let [x, z] = vec2_cells_to_metres(wreck.pos);
+            let at = Vec3::new(x, ground.height(f64::from(x), f64::from(z)) as f32, z);
+            if !near_the_screen(at, self.damage.limits.cull_margin, f) {
+                continue;
+            }
+            let (on, length_m) = match wreck.footprint {
+                Some(fp) => (
+                    On::Rubble,
+                    f32::from(fp.width.max(fp.height)) * METRES_PER_CELL,
+                ),
+                None => (On::Wreck, cells_to_metres(wreck.size)),
+            };
+            let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
+            let life = (
+                (snap.tick().0 as f64 - lain as f64) / per_s,
+                wreck.lifetime as f64 / per_s,
+            );
+            if book.fires.cold(on, life) {
+                continue;
+            }
+            let anchor = |prefix: &str, n| anchors.wreck_anchor(i, prefix, n).map(Vec3::from);
+            let e = &self.damage.emitters;
+            let fire_at = match anchor(HULL_FIRE, 0) {
+                Some(hull) => [Some(hull), anchor(TURRET_FIRE, 0)],
+                None => [0, 1].map(|n| anchor(&e.fire_anchor, n)),
+            };
+            book.fires.burn(&Burn {
+                on,
+                seed: own_seed(
+                    wreck.born.0,
+                    (wreck.pos.x.raw() as u64) << 32 ^ (wreck.pos.y.raw() as u64),
+                ),
+                length_m,
+                at,
+                facing: facing_of(f32::from(wreck.facing.raw())),
+                vel: Vec3::ZERO,
+                fire_at,
+                smoke_at: anchor(&e.smoke_anchor, 0),
+                fire: 1.0,
+                smoke: 1.0,
+                life: Some(life),
+            });
+        }
+    }
+
     /// Wrecks and rubble give off smoke while they lie, less over the end of their life.
     fn wreck_smoke(&mut self, snap: &SimSnapshot, ground: &dyn Ground, band: ZoomBand, dt: f32) {
         if band == ZoomBand::Strategic {
@@ -1017,7 +1110,6 @@ impl FxPlayer {
             1.0
         };
         let margin = d.limits.cull_margin;
-        let (w, h) = (f.viewport[0], f.viewport[1]);
         for (i, v) in snap.views().iter().enumerate() {
             // Smoke over a thing the local player does not see would give it away (WP8.3).
             if !snap.view_shown(i) {
@@ -1053,18 +1145,7 @@ impl FxPlayer {
             );
             let y = ground.height(f64::from(x), f64::from(z)) as f32;
             // Off the screen (or behind the camera): nothing to see, so no lookup and no puffs.
-            let on_screen = sf_render::pick::project_px(
-                &f.view_proj,
-                sf_render::glam::Vec3::new(x, y, z),
-                f.viewport,
-            )
-            .is_some_and(|(p, _)| {
-                p[0] >= -margin * w
-                    && p[0] <= w * (1.0 + margin)
-                    && p[1] >= -margin * h
-                    && p[1] <= h * (1.0 + margin)
-            });
-            if !on_screen {
+            if !near_the_screen(Vec3::new(x, y, z), margin, f) {
                 continue;
             }
             if self.counters.damage_sources >= d.limits.max_sources {
@@ -1072,6 +1153,41 @@ impl FxPlayer {
                 continue;
             }
             self.counters.damage_sources += 1;
+            if let Some(book) = &mut self.sprites {
+                // As sprites (WP11.11q1c-2): the shares of a heavily damaged one's rates.
+                let anchor = |prefix: &str, n| {
+                    let slot = v.id.index();
+                    anchors.anchor(slot, prefix, n, f.alpha).map(Vec3::from)
+                };
+                let most = d.rates_of(Stage::Heavy, structure).unwrap_or(rates);
+                let share = |rate: f32, most: f32| (rate / most.max(1e-3)).clamp(0.0, 1.0);
+                let fire = share(rates.fire_per_s, most.fire_per_s);
+                let per_s = sf_math::TICKS_PER_SECOND as f32;
+                let (from, to) = (v.prev_facing.raw(), v.facing.raw());
+                let turned = f32::from(to.wrapping_sub(from) as i8) * f.alpha;
+                book.fires.burn(&Burn {
+                    on: if structure {
+                        On::Structure
+                    } else {
+                        On::Vehicle
+                    },
+                    seed: own_seed(u64::from(v.id.generation()), u64::from(v.id.index())),
+                    length_m,
+                    at: Vec3::new(x, y, z),
+                    facing: facing_of(f32::from(from) + turned),
+                    vel: Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]) * per_s,
+                    fire_at: [0, 1].map(|n| {
+                        (fire > 0.0)
+                            .then(|| anchor(&d.emitters.fire_anchor, n))
+                            .flatten()
+                    }),
+                    smoke_at: anchor(&d.emitters.smoke_anchor, 0),
+                    fire,
+                    smoke: share(rates.smoke_per_s, most.smoke_per_s),
+                    life: None,
+                });
+                continue;
+            }
             let fb = &d.fallback;
             let by_rule = [
                 x,
@@ -1284,7 +1400,11 @@ impl FxPlayer {
                 budget -= tracer_dots(tracer, head, dir, view, budget, &mut self.instances);
             }
             // The puffs of a guided one.
-            if tracer.trail_per_s > 0.0 {
+            if let Some(book) = self.sprites.as_mut().filter(|_| tracer.trail_per_s > 0.0) {
+                let seed = own_seed(u64::from(p.id.generation()), u64::from(p.id.index()));
+                let vel = Vec3::from(dir) * len * sf_math::TICKS_PER_SECOND as f32;
+                book.fires.trail(seed, head.into(), vel);
+            } else if tracer.trail_per_s > 0.0 {
                 let expected = tracer.trail_per_s * dt * density;
                 let mut n = expected.floor() as u32;
                 if self.pool.chance(expected.fract()) {
@@ -1307,11 +1427,27 @@ impl FxPlayer {
     }
 }
 
+/// The way of a facing in 256 steps, level.
+fn facing_of(steps: f32) -> Vec3 {
+    let (s, c) = (steps * (std::f32::consts::TAU / 256.0)).sin_cos();
+    Vec3::new(c, 0.0, s)
+}
+
+/// Whether `at` is on the screen or outside it by no more than `margin` of its width or height.
+fn near_the_screen(at: Vec3, margin: f32, f: &FxFrame) -> bool {
+    let (w, h) = (f.viewport[0], f.viewport[1]);
+    sf_render::pick::project_px(&f.view_proj, at, f.viewport).is_some_and(|(p, _)| {
+        p[0] >= -margin * w
+            && p[0] <= w * (1.0 + margin)
+            && p[1] >= -margin * h
+            && p[1] <= h * (1.0 + margin)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use sf_render::FlatGround;
-    use sf_render::glam::Vec3;
     use sf_sim::{ImpactCause, ProjectileKind, World, WorldConfig};
 
     fn player() -> FxPlayer {
@@ -2044,6 +2180,52 @@ mod tests {
         // And the cut is the snapshot's: the first wreck slot is one past the last live entity.
         let snap = snapshot_at(1);
         assert_eq!(crate::looks::first_wreck_slot(&snap), 0, "an empty world");
+    }
+
+    /// The anchors of a wreck are asked by its place among the wrecks, which come after the live ones. Mutations: the
+    /// slot without the live ones before it; always the first wreck; the ground left out.
+    #[test]
+    fn a_wreck_anchor_is_that_of_the_wreck_asked_for() {
+        use sf_render::glb::{AxisConvention, DEFAULT_SWITCH_PX, load_glb_file, model_set};
+        use sf_render::{Instancer, Motion, Style, UnitId};
+        #[derive(Debug)]
+        struct Hill;
+        impl Ground for Hill {
+            fn height(&self, x: f64, _: f64) -> f64 {
+                0.1 * x
+            }
+            fn raycast(&self, _: sf_render::glam::DVec3, _: sf_render::glam::DVec3) -> Option<f64> {
+                None
+            }
+            fn max_height(&self) -> f64 {
+                100.0
+            }
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/set_v4/veyran_heavy_tank.glb");
+        let model = load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
+        let mut inst = Instancer::new(Style::embedded(), (256.0, 256.0));
+        inst.set_models(model_set(&[model], &DEFAULT_SWITCH_PX).unwrap());
+        // The live one is in slot 3, the wrecks after it.
+        inst.update_tick([(3, 5), (4, 15), (5, 25)].map(|(slot, x)| {
+            let at = sf_math::Vec2::from_ints(x, 5);
+            let east = sf_math::Facing::new(0);
+            Motion::from_fixed(0, 0, at, at, east, east).with_id(UnitId::from_parts(slot, 0))
+        }));
+        let a = DrawnAnchors {
+            instancer: &inst,
+            ground: &Hill,
+            first_wreck_slot: 4,
+        };
+        let live = a.anchor(3, MUZZLE_PREFIX, 1, 0.0).unwrap();
+        let of = |wreck| a.wreck_anchor(wreck, MUZZLE_PREFIX, 1);
+        for (wreck, east_m) in [(0, 40.0), (1, 80.0)] {
+            let at = of(wreck).expect("a wreck with this anchor");
+            assert!((at[0] - live[0] - east_m).abs() < 1e-3, "{wreck}: {at:?}");
+            assert!((at[2] - live[2]).abs() < 1e-3);
+            assert!((at[1] - live[1] - 0.1 * east_m).abs() < 1e-2, "{at:?}");
+        }
+        assert!(of(2).is_none() && a.wreck_anchor(1, "fx_none", 0).is_none());
     }
 
     /// WP11.13a and b: every shipped armed soldier, as `unit_defs.ron` names him, has his `muzzle` where his weapon ends,
@@ -2824,6 +3006,8 @@ mod tests {
 mod dust_tests;
 #[cfg(test)]
 mod exhaust_tests;
+#[cfg(test)]
+mod fire_tests;
 #[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]

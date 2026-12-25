@@ -7,7 +7,7 @@
     // A think runs every `think_interval` ticks: when (tick + stagger * player) % interval == 0, so two
     // players never think on the same tick (checked: interval / gcd(interval, stagger) >= 8 players).
     // hard: 20 (normal 10) since WP9.4d: measured, a slower think makes this profile stronger (docs/rules/ai.md "Levels tuned (WP9.4d)"); with
-    // 20 and max_wait 10750 hard wins 79 to 82 % against normal on three tuning seeds, 84 % on the held-out one. 20 / gcd(20, 3) = 20 >= 8 players.
+    // 20 and max_wait 11500 hard wins 81 % of 800 fresh games against normal (WP9.7c). 20 / gcd(20, 3) = 20 >= 8 players.
     think_interval: 20,
     stagger: 3,
     economy: (
@@ -50,8 +50,9 @@
         // reached at about 10,700 in `ai_vs_passive` and 9,400 in `m1_ai`, and the first wave leaves on `attack_value` (11,150
         // and 9,717). `max_wait` ends the floor and is the fallback: a wave that leaves on `max_wait` alone carries 2,000
         // only from 12,000 on (1,900 at 11,000, 1,200 at 10,000). Measured, docs/rules/ai.md "The opening".)
-        // hard: 10750 (normal 12000) since WP9.4d (was 9000; with one build at a time 9000 won 4.7 %, 11000 won 72 % at think 10).
-        max_wait: 10750,
+        // hard: 11500 (normal 12000) since WP9.7c (was 10750: the wider harvester body of WP11.12p slowed hard's income, and at 10750
+        // its army was no larger than normal's; docs/rules/ai.md "Hard back in its band (WP9.7c)").
+        max_wait: 11500,
         min_units: 4,
         // ... but never before this tick.
         first_attack_tick: 2400,

@@ -199,6 +199,8 @@ impl Looks {
         Some(
             Motion::from_fixed(shape, WRECK_COLOUR, w.pos, w.pos, w.facing, w.facing)
                 .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
+                // How its turret and guns lie (WP11.12n-4); at rest too it neither aims nor recoils.
+                .with_wreck(roster.wreck_pose(w))
                 // A wreck lies with the shadow class of the unit it was (WP11.7a); rubble is a structure
                 // and gets none anyway.
                 .with_shadow_class(roster.shadow_class(w.unit).unwrap_or_default())
