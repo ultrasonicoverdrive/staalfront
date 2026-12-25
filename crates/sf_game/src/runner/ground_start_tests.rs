@@ -224,6 +224,8 @@ fn the_options_say_whether_the_game_opens_on_its_menu() {
         ("--sandbox", false),
         ("--bench", false),
         ("--crowd", false),
+        // A scene without menus, whatever is asked.
+        ("--crowd --menu start", false),
     ] {
         let r = runner(line);
         assert_eq!(r.menu.is_open(), menu, "{line}");
@@ -241,7 +243,8 @@ fn the_sound_comes_later_and_takes_what_the_player_chose_meanwhile() {
     chosen.sound.music = Some(7);
     let (go, gate) = std::sync::mpsc::channel::<()>();
     r.start.sound = Some(job("t", move || {
-        gate.recv().unwrap();
+        // With a limit: a game that waits for the sound fails here, and does not hang.
+        let _ = gate.recv_timeout(std::time::Duration::from_secs(20));
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let mut audio = sf_audio::AudioSystem::silent(&root);
         let (fx, warning, base) =

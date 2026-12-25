@@ -265,9 +265,9 @@ mod tests {
     use super::*;
     use std::sync::mpsc::channel;
 
-    /// Looks until `parts` gives something other than "not yet"; fails after a minute.
+    /// Looks until `parts` gives something other than "not yet"; fails after 15 seconds.
     fn wait<R, U>(parts: &mut Parts<R, U>) -> Result<(R, U), String> {
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(15);
         loop {
             if let Some(both) = parts.look()? {
                 return Ok(both);
@@ -278,7 +278,7 @@ mod tests {
     }
 
     fn finished<T>(job: &JoinHandle<T>) {
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(15);
         while !job.is_finished() {
             assert!(Instant::now() < end, "the thread is not done");
             std::thread::sleep(LOOK_EVERY);

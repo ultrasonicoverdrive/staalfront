@@ -214,15 +214,20 @@ fn the_sample_count_first_start_draws_the_picture_of_the_old_order() {
     );
 }
 
-/// The order of the game start itself (`Runner::on_start`): the sample count before the terrain, the terrain
+/// The order of the game start itself (`boot::open_renderer`, then `Runner::start_step`, whose steps are taken in the
+/// order of `Step`: `every_step_is_taken_once_and_in_order`): the surface look first, the sample count before the terrain, the terrain
 /// before the three looks, and the sample count set once. The pictures of the test above are equal either
 /// way; this pins which order the game takes, because the order is what saves the pipelines built twice.
 #[test]
 fn the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain() {
+    let opened = include_str!("../../src/runner/boot.rs");
+    assert!(
+        opened.contains("renderer.set_surface_look(surface);"),
+        "the start sets the surface look"
+    );
+    assert!(!opened.contains("set_msaa("), "nor the sample count there");
     let src = include_str!("../../src/runner.rs");
-    let from = src
-        .find("renderer.set_surface_look(surface);")
-        .expect("the start sets the surface look");
+    let from = src.find("fn start_step(").expect("the start has steps");
     let to = from
         + src[from..]
             .find("renderer.watch_shader_file(")
@@ -240,7 +245,7 @@ fn the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain() {
     };
     let order = [
         at("renderer.set_msaa("),
-        at("renderer.set_terrain(&self.map)"),
+        at("renderer.take_ground(made)"),
         at("renderer.set_ao("),
         at("renderer.set_haze("),
         at("renderer.set_bloom("),

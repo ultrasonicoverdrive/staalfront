@@ -149,7 +149,7 @@ fn a_pipeline_that_fails_is_told_and_the_other_draws_what_it_can() {
     let mut r = renderer();
     let (plain, full, gates) = gates();
     r.start_gated_ground_pipelines(1, gates);
-    r.set_terrain(&map(true));
+    let (plain, full) = unless_held((plain, full), || r.set_terrain(&map(true)));
     drop(full);
     plain.send(()).unwrap();
     let error = r.finish_ground_pipelines().expect_err("one failed");

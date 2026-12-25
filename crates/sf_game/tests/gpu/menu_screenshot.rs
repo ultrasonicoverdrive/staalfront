@@ -192,7 +192,7 @@ fn the_window_keeps_its_colour_when_the_menu_comes_before_the_scene() {
         let p = shot.pixel(x, y);
         assert!(off(p, beside) <= 3, "{p:?} against {beside:?}");
     }
-    let panel = (0..H).any(|y| off(shot.pixel(W / 2, y), canvas()) <= 8);
+    let panel = (0..H).any(|y| off(shot.pixel(W / 2, y), panel_top()) <= 8);
     assert!(panel, "the loading panel is drawn");
 }
 
