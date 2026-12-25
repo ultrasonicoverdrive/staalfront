@@ -1054,7 +1054,13 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     let mut m = Mesh::new();
     match l {
         0 => {
-            m.add(bx([-h, 0, 0], [-100, sh, sz], old, 960, PY | PZ | PX | NZ | NX));
+            m.add(bx(
+                [-h, 0, 0],
+                [-100, sh, sz],
+                old,
+                960,
+                PY | PZ | PX | NZ | NX,
+            ));
             let faces = PY | PZ | NX | NZ | PX;
             m.add(bx([-100, 0, 0], [h, sh, sz], wood, 1000, faces));
         }

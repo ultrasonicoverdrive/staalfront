@@ -295,12 +295,8 @@ fn turned(map: &Map) -> Map {
             .collect()
     };
     let t = map.terrain().expect("terrain");
-    let types = TerrainLayer::new(
-        t.height(),
-        t.width(),
-        swap(t.width(), t.height(), t.ids()),
-    )
-    .unwrap();
+    let types =
+        TerrainLayer::new(t.height(), t.width(), swap(t.width(), t.height(), t.ids())).unwrap();
     Map::from_parts(
         map.height(),
         map.width(),

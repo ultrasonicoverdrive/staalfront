@@ -507,13 +507,19 @@ fn the_end_post_covers_the_open_end_of_a_section_from_both_sides() {
             // The kerb beam: 0 to 250 high, z from -120 to 400; the iron over it reaches 280 and 430.
             for y in (0..=280).step_by(20) {
                 for z in (-120..=430).step_by(25) {
-                    assert!(covered(&end, lod, x, y, z), "level {lod} x {x}: kerb {y} {z}");
+                    assert!(
+                        covered(&end, lod, x, y, z),
+                        "level {lod} x {x}: kerb {y} {z}"
+                    );
                 }
             }
             // The fascia: 0 down to -990, z from 20 to 200; its iron reaches 240.
             for y in (-990..=0).step_by(45) {
                 for z in (20..=240).step_by(20) {
-                    assert!(covered(&end, lod, x, y, z), "level {lod} x {x}: fascia {y} {z}");
+                    assert!(
+                        covered(&end, lod, x, y, z),
+                        "level {lod} x {x}: fascia {y} {z}"
+                    );
                 }
             }
         }
@@ -713,13 +719,11 @@ fn the_extents_and_triangles_are_pinned_as_literals() {
     #[rustfmt::skip]
     let want: [Pinned; 9] = [
         ("neutral_bridge_float_end", [(-1013, 925), (-1150, 433), (0, 2532)], [250, 68, 18]),
-        // PHASE 2: height and counts of the cheek to be measured.
-        ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 0), (0, 1743)], [0, 0, 0]),
+        ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 45), (0, 1743)], [398, 80, 20]),
         ("neutral_bridge_side", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),
         ("neutral_bridge_side_corner_inner", [(-415, -247), (241, 705), (247, 415)], [32, 12, 8]),
         ("neutral_bridge_side_corner_outer", [(0, 400), (-990, 705), (0, 400)], [84, 38, 26]),
-        // PHASE 2: the end post to be measured.
-        ("neutral_bridge_side_end", [(0, 0), (0, 0), (0, 0)], [0, 0, 0]),
+        ("neutral_bridge_side_end", [(-232, 232), (-1000, 720), (-154, 480)], [108, 38, 18]),
         ("neutral_bridge_side_gap", [(-2000, 2000), (-990, 708), (-120, 430)], [464, 110, 42]),
         ("neutral_bridge_side_patched", [(-2000, 2000), (-990, 708), (-120, 430)], [484, 116, 42]),
         ("neutral_bridge_side_slack", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),

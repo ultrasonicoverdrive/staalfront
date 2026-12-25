@@ -13,11 +13,11 @@ use std::path::PathBuf;
 use sf_asset_check::{Checker, Severity, Status};
 use sf_model_gen::v6::bridge::{self, STEMS};
 
-/// PHASE 2: `ramp_cheek` and `side_end` are to be pinned from a run (0 stands for not measured).
+/// A new rule is pinned the same way: from a run of the generator.
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only bridge`.
 const PINS: [(&str, usize, u64); 9] = [
     ("neutral_bridge_float_end", 375228, 0xa0281b5630209d0d),
-    ("neutral_bridge_ramp_cheek", 0, 0),
+    ("neutral_bridge_ramp_cheek", 205304, 0x87c1240c251f0625),
     ("neutral_bridge_side", 395164, 0x48ec237173750e53),
     (
         "neutral_bridge_side_corner_inner",
@@ -29,7 +29,7 @@ const PINS: [(&str, usize, u64); 9] = [
         101688,
         0x3cf9911cf79df2a7,
     ),
-    ("neutral_bridge_side_end", 0, 0),
+    ("neutral_bridge_side_end", 141660, 0xf89fbe8b78dffa15),
     ("neutral_bridge_side_gap", 414924, 0x5f180ff39aba77b9),
     ("neutral_bridge_side_patched", 419404, 0x8f630d0d68e35ec0),
     ("neutral_bridge_side_slack", 391552, 0xf7d1253796472b5e),

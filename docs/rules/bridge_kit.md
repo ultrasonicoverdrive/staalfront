@@ -37,22 +37,22 @@ A cell is 4 m. All lengths below are millimetres in the generator and metres in 
 |---|---|---|---|
 | `side` | a 4 m section: kerb of two heavy boards side by side (0.25 m high, from 0.12 m over the deck to 0.40 m over the water), a fascia of five heavy planks (0.2 m each, down to y = -0.99, so under the water 0.6 m below the deck) with seams and steps, four cross-beam ends standing 0.16 m out of the fascia, a plate across every section joint (each section has the half of it: 0.25 m at each end) with four bolts, vertical iron straps, an iron strap over the joint of the outer kerb board and the half of a plate with bolts over the kerb at each end, two posts of 0.70 m (0.14 m thick, x = +-1.0 m, z = 0.25 m) with an iron collar and a rope of 26 mm, wound once round each post, that sags between the posts and on to the next section | -2.0..2.0, -0.99..0.71, -0.12..0.43 | 700 / 220 / 60 |
 | `side_gap`, `side_patched`, `side_slack` | the same, with a plank missing in row 2 (1 m, dark behind), a lighter board over the seam of rows 0 and 1 with four bolts, a rope that sags 0.30 m instead of 0.13 m between its own two posts | same | same |
-| `side_end` | what ends a row of sections at the bank: two squared timbers (0.43 m along the edge, 0.29 and 0.30 m across) side by side in line with the kerb, the inner one 0.42 m high, the outer one 0.72 m, down to y = -1.0 in the ground, tops with cut edges and a sawn face, an iron strap with two bolts round both over the kerb and one on the fascia, the rope wound three times round the outer timber at 0.51 m with a loose end. Closed toward both x sides over the whole end profile of kerb and fascia; open underneath | PHASE2_EXTENT | 700 / 220 / 60 |
+| `side_end` | what ends a row of sections at the bank: two squared timbers (0.43 m along the edge, 0.29 and 0.30 m across) side by side in line with the kerb, the inner one 0.42 m high, the outer one 0.72 m, down to y = -1.0 in the ground, tops with cut edges and a sawn face, an iron strap with two bolts round both over the kerb and one on the fascia, the rope wound three times round the outer timber at 0.51 m with a loose end. Closed toward both x sides over the whole end profile of kerb and fascia; open underneath | -0.23..0.23, -1.00..0.72, -0.15..0.48 | 700 / 220 / 60 |
 | `side_corner_outer` | the square (0.4 m) that two sections leave open outside an outer corner of the deck: kerb block, corner fascia, a corner post at (0.25, 0.25) and two rope ends down to the sections' end height | 0..0.4, -0.99..0.71, 0..0.4 | 700 / 220 / 60 |
 | `side_corner_inner` | a post where the two ropes of an inner corner cross, at (-0.331, 0.331) | -0.42..-0.25, 0.24..0.71, 0.25..0.42 | 700 / 220 / 60 |
 | `float_end` | the end of a heavy, boxy float, 2.5 m from the cell edge, of which about 2.3 m show outside the fascia: 1.8 m wide to z = 2.0 m, then cut corners to a flat bow 1.04 m wide, root behind the fascia; top y = -0.40, keel y = -1.15 (the hull narrows to 78 % in x and 90 % in z at the keel), eight boards along it with open seams, a gunwale of 0.12 m, two bolted cross battens, iron over the four corners, a bollard and a mooring rope that sags to the collar of the post of the section | -1.01..0.93, -1.15..0.43, 0..2.53 | 500 / 150 / 40 |
-| `ramp_cheek` | the end at the bank: a sill beam (0.045 m high, 0.3 m deep) across the end of the deck, packed mud falling from the sill to a ragged foot 0.9 to 1.4 m further on, three sleepers half sunk in it, six flat stones, all at z >= 0 and nowhere over 0.05 m (see Height at the bank) | PHASE2_EXTENT | 700 / 220 / 60 |
+| `ramp_cheek` | the end at the bank: a sill beam (0.045 m high, 0.3 m deep) across the end of the deck, packed mud falling from the sill to a ragged foot 0.9 to 1.4 m further on, three sleepers half sunk in it, six flat stones, all at z >= 0 and nowhere over 0.05 m (see Height at the bank) | -2.0..2.0, 0..0.045, 0..1.74 | 700 / 220 / 60 |
 
 Extents are measured at level 0 (the float's includes its bollard and rope, up to y = 0.43). Measured triangles (a test compares this table with the generator; another pins extents and counts as literals):
 
 | File | L0 | L1 | L2 |
 |---|---|---|---|
 | `neutral_bridge_float_end` | 250 | 68 | 18 |
-| `neutral_bridge_ramp_cheek` | PHASE2 | PHASE2 | PHASE2 |
+| `neutral_bridge_ramp_cheek` | 398 | 80 | 20 |
 | `neutral_bridge_side` | 458 | 106 | 42 |
 | `neutral_bridge_side_corner_inner` | 32 | 12 | 8 |
 | `neutral_bridge_side_corner_outer` | 84 | 38 | 26 |
-| `neutral_bridge_side_end` | PHASE2 | PHASE2 | PHASE2 |
+| `neutral_bridge_side_end` | 108 | 38 | 18 |
 | `neutral_bridge_side_gap` | 464 | 110 | 42 |
 | `neutral_bridge_side_patched` | 484 | 116 | 42 |
 | `neutral_bridge_side_slack` | 458 | 106 | 42 |
@@ -104,7 +104,7 @@ ambient occlusion, and no prop file changes. How a material is painted goes by i
 
 The images are 1024 texels wide for `side*` and `float_end`, 512 for the corners, the end post and the cheek.
 
-**Cost.** The nine files are PHASE2 MB in the repository (largest 419 KB). In video memory the engine keeps every base-colour
+**Cost.** The nine files are 2.4 MB (2503888 bytes) in the repository (largest 419 KB). In video memory the engine keeps every base-colour
 image as RGBA8 with its full mip chain (4/3 of the base): five 1024 images at 5.33 MiB and four 512 images at 1.33 MiB, about
 32.0 MiB for the nine if all are loaded at once (computed from the sizes, not read off a GPU). The end post has an image of its own because
 the engine does not share images between files. The files stay well under 6 MB, so `paint.side` stays at 1024.
