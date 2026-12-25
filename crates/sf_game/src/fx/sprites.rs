@@ -22,6 +22,9 @@ use super::*;
 mod fires;
 use fires::Fires;
 pub(super) use fires::{Burn, On};
+mod collapse;
+use collapse::Clouds;
+pub(super) use collapse::Falling;
 
 /// The most lights that are alive before the budget chooses.
 const LIVE_LIGHTS: usize = 256;
@@ -236,6 +239,8 @@ pub struct SpriteBook {
     dropped: u64,
     /// What burns while it stands.
     pub(super) fires: Fires,
+    /// The dust of structures that come down.
+    clouds: Clouds,
 }
 
 /// A number from an event: its tick and its place in the tick, which a replay repeats.
@@ -411,6 +416,7 @@ impl SpriteBook {
             lit: Vec::with_capacity(LIVE_LIGHTS),
             dropped: 0,
             fires: Fires::new(table, entries)?,
+            clouds: Clouds::new(&crate::wreck_looks::WreckLooks::shipped().collapse, entries)?,
             entries: entries.to_vec(),
         })
     }
@@ -432,7 +438,7 @@ impl SpriteBook {
 
     /// The room of every list that is kept from frame to frame.
     #[cfg(test)]
-    pub(super) fn rooms(&self) -> [usize; 9] {
+    pub(super) fn rooms(&self) -> [usize; 10] {
         [
             self.live.capacity(),
             self.lights.capacity(),
@@ -443,12 +449,64 @@ impl SpriteBook {
             self.newest.capacity(),
             self.lit.capacity(),
             self.fires.room(),
+            self.clouds.room(),
         ]
     }
 
     /// What earth and dust from the ground of a terrain type are multiplied by.
     pub(super) fn ground_colour(&self, terrain: Option<u8>) -> [f32; 3] {
         self.ground[terrain.map_or(256, usize::from)]
+    }
+
+    /// Begins the dust of the collapses of a frame.
+    pub(super) fn begin_clouds(&mut self) {
+        self.clouds.begin();
+    }
+
+    /// Whether a structure that died `age` seconds ago still has dust in the air.
+    pub(super) fn has_cloud(&self, age: f32) -> bool {
+        self.clouds.lasts(age)
+    }
+
+    /// Counts the dust of a structure that comes down; all of them before the first [`SpriteBook::cloud`].
+    pub(super) fn want_cloud(&mut self, half: [f32; 2]) {
+        self.clouds.want(half);
+    }
+
+    /// Where each piece of the dust of collapses belongs and started.
+    #[cfg(test)]
+    pub(super) fn cloud_places(&self) -> Vec<([f32; 2], Vec3)> {
+        self.clouds.places()
+    }
+
+    /// The pixels of the standing fires and of the dust of collapses.
+    #[cfg(test)]
+    pub(super) fn standing_and_dust_px(&self) -> [f32; 2] {
+        [self.fires.sprites().1, self.clouds.sprites().1]
+    }
+
+    /// The pixels the sprites of the frame cover on the screen, at the size they are drawn.
+    #[cfg(test)]
+    pub(super) fn drawn_px(&self, f: &FxFrame) -> f32 {
+        let v = SpriteView {
+            view_proj: f.view_proj,
+            focal_px: f.focal_px,
+            viewport: f.viewport,
+            weight: 1.0,
+            light: [1.0; 3],
+            wind: [0.0; 2],
+        };
+        let size = (f.viewport[0] as u32, f.viewport[1] as u32);
+        let px = |s: &SpriteInstance| {
+            let e = &self.entries[s.anim[0] as usize];
+            s.fill_px(e, v.view_proj, size) * on_screen(e, s, &v)
+        };
+        self.out.iter().map(px).sum()
+    }
+
+    /// The dust of a structure that comes down.
+    pub(super) fn cloud(&mut self, f: &Falling<'_>) {
+        self.clouds.add(f, &self.entries);
     }
 
     /// A shot: the row of its weapon at the muzzle.
@@ -621,13 +679,18 @@ impl SpriteBook {
         }
         let size = (v.viewport[0] as u32, v.viewport[1] as u32);
         let eye = eye_of(v.view_proj);
+        self.clouds.emit(&self.entries, eye, v);
+        let (clouds, clouds_px) = self.clouds.sprites();
+        // The dust of a collapse comes out of the share of the standing fires, so that shots and hits keep theirs.
+        let screens = clouds_px / (v.viewport[0] * v.viewport[1]);
+        let fires_fill = (self.max_fill_screens - screens / self.fires.share()).max(0.0);
         // The standing fires have a share of their own and take nothing beyond it.
         self.fires.emit(
             &self.entries,
             &self.px,
             &self.smokes,
-            [self.max_fill_screens, self.max_light_screens],
-            SPRITE_CAPACITY - self.flying.len(),
+            [fires_fill, self.max_light_screens],
+            SPRITE_CAPACITY.saturating_sub(self.flying.len() + clouds.len()),
             eye,
             v,
         );
@@ -647,8 +710,9 @@ impl SpriteBook {
         let (entry, projectile_size, length_m) = self.projectile;
         let e = &self.entries[usize::from(entry)];
         // The renderer takes so many and no more: the oldest of the rest make room for the projectiles.
-        let over =
-            (self.out.len() + self.flying.len() + standing.len()).saturating_sub(SPRITE_CAPACITY);
+        let over = (self.out.len() + self.flying.len() + standing.len() + clouds.len())
+            .saturating_sub(SPRITE_CAPACITY)
+            .min(self.out.len());
         self.out.drain(..over);
         self.of.drain(..over);
         for f in &self.flying {
@@ -663,7 +727,8 @@ impl SpriteBook {
                 self.of.push((u32::MAX, entry, px));
             }
         }
-        let budget = self.max_fill_screens * v.viewport[0] * v.viewport[1] - standing_px;
+        let budget =
+            self.max_fill_screens * v.viewport[0] * v.viewport[1] - standing_px - clouds_px;
         let mut fill: f32 = self.of.iter().map(|o| o.2).sum();
         // Over the budget: first some are drawn smaller, as much as is needed, and grow back later.
         // A hair under it, so that rounding drops nothing.
@@ -708,6 +773,8 @@ impl SpriteBook {
             }
         }
         self.out.retain(|s| s.anim[0] >= 0.0);
+        // The dust of a collapse lies behind what flies and burns in it.
+        self.out.splice(..0, clouds.iter().copied());
         self.out.extend_from_slice(standing);
         self.newest.clear();
         self.newest.extend(
