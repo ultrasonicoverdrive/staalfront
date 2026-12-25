@@ -157,10 +157,6 @@ fn the_smallest_tree_in_the_far_corner_keeps_its_finest_level_at_the_start_zoom(
     let file = pack_file();
     let side = widest_map_up_to(MAP);
     assert_eq!(side, MAP, "m2 and m5 are the widest maps of 448 m");
-    assert!(
-        side >= MAP,
-        "the widest map is at least the 448 m of m2 and m5"
-    );
     let play = camera_on(side, 0.30);
     assert_eq!(play.config().start_zoom, 0.30, "the zoom a match starts at");
     let mut close = camera_on(side, 0.12);
