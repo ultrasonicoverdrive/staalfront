@@ -160,8 +160,8 @@ fn tops(m: &Model, h: &Heap, w: &Corner, axis: usize) -> Vec<(i32, i32)> {
     out.into_values().collect()
 }
 
-/// Of every brick arm of the heap: how far the step from one piece to the next differs from the step before it, and the
-/// slope of the steepest top, both at most.
+/// Of every brick arm of the heap: how far the step from one piece to the next differs from the step before it (per
+/// mille of the wall's height), and the slope of the steepest top, both at most.
 fn broken(m: &Model, h: &Heap) -> Vec<(i32, i32)> {
     let teeth = Config::shipped().ruin.wall.teeth.0 as usize;
     let mut out = Vec::new();
@@ -171,6 +171,8 @@ fn broken(m: &Model, h: &Heap) -> Vec<(i32, i32)> {
             assert_eq!(t.len(), teeth, "{} {w:?} {axis}: {t:?}", h.stem());
             let bend = |k: usize| (t[k].0 - 2 * t[k + 1].0 + t[k + 2].0).abs();
             let jag = (0..teeth - 2).map(bend).max().unwrap();
+            // Per mille of the height of the wall.
+            let jag = jag * 1000 / w.2;
             out.push((jag, t.iter().map(|y| (y.0 - y.1).abs()).max().unwrap()));
         }
     }
@@ -187,7 +189,7 @@ fn the_tops_of_the_walls_are_broken_unevenly() {
         let b = broken(&m, &h);
         println!("{}: {b:?}", h.stem());
         assert!(
-            b.iter().all(|b| b.0 >= 100 && b.1 >= 100),
+            b.iter().all(|b| b.0 >= 50 && b.1 >= 100),
             "{} {b:?}",
             h.stem()
         );

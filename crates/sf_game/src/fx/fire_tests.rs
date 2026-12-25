@@ -597,7 +597,7 @@ fn the_flames_of_a_small_heap_stay_off_its_rim() {
             w.kind = WreckKind::Rubble;
             w.size = sf_math::Fx::ZERO;
             w.footprint = Some(Footprint { width, height });
-            w.anchor = Some(Cell::new(3 + i, 5));
+            w.anchor = Some(Cell::new(3 + i as u32, 5));
             w
         });
         let mut p = player_of(&t);
