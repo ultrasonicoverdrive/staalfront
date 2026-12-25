@@ -3,7 +3,8 @@
 Flames, fountains of earth, smoke wisps and muzzle flashes are pictures of the sprite atlas
 ([`fx_gen.md`](../pipeline/fx_gen.md)) on cards in the world, and a flash throws a short light on what is round it.
 Presentation only: `sf_sim` does not know of it. This package is the renderer's side (`sf_render::sprite`,
-`assets/shaders/sprite.wgsl`); no weapon uses it yet, only `--fx-full`. The caller decides what is drawn, how long and
+`assets/shaders/sprite.wgsl`); no weapon uses it yet, only `--fx-full`. What each event
+will show is in [`sprite_look.md`](sprite_look.md). The caller decides what is drawn, how long and
 within which budget.
 
 ## Rules
@@ -13,7 +14,7 @@ within which budget.
 | Nothing is drawn, and nothing changes, until a sheet and a sprite or a light are given: the picture is the old one bit for bit, with no draw call and no stored depth. | `without_sprites_and_lights_the_picture_is_the_old_one_bit_for_bit` |
 | One pass after the scene pass and the smoke, into the resolved single-sample target: one call for the lights, then one for the sprites. The scene's depth is read at 1 or 4 samples (sample 0). | `without_sprites_...`, `it_follows_a_resize_and_the_sample_count_and_cuts_what_is_too_much` |
 | At most 2,048 sprites and 64 lights a frame; the setters say how many were cut. Sprites are drawn far to near by their pivot, whatever the order they came in; one that is nowhere (NaN) or names no entry is left out. | `it_follows_a_resize_...`, `a_near_sprite_lies_over_a_far_one_whatever_the_order`, `the_farthest_is_drawn_first_and_what_is_nowhere_is_not` |
-| The sheet is checked against its picture: whole cells, a gutter of at least 4 px, 1 to 16 entries, cells inside the picture, columns, frames, sizes and pivots that make sense, a time a frame for what loops. A bad one is refused with the reason and the old one stays. | `a_sheet_that_does_not_fit_its_picture_is_refused`, `it_follows_a_resize_...` |
+| The sheet is the atlas of `sf_data::sprites` with its picture (`SpriteSheet::load`). It is checked against its picture: whole cells, the size of the manifest, a gutter of at least 4 px, 1 to 16 entries, cells inside the picture, columns, frames, sizes and pivots that make sense, a time a frame for what loops. A bad one is refused with the reason and the old one stays. | `a_sheet_that_does_not_fit_its_picture_is_refused`, `it_follows_a_resize_...` |
 | The texel is premultiplied light and is multiplied by the instance's colour on **all four channels**, then blended `One, OneMinusSrcAlpha`. Light without alpha adds, soot covers, and a colour with alpha 0 makes anything add. Light of sun and sky is put in by the caller, for the `lit` entries (`SpriteEntry::colour`). | `fire_adds_and_soot_covers_and_a_fade_fades_both`, `the_light_of_the_scene_falls_on_the_lit_ones_only` |
 | A book blends the two frames next to each other; it stops at its last frame or comes round. | `a_frame_and_a_half_is_the_mean_of_the_two_in_light`, `a_book_stops_at_its_last_frame_or_comes_round` |
 | Three levels of the atlas, averaged in light; no farther, so nothing of a neighbour is seen. | `a_far_sprite_shows_nothing_of_its_neighbours` |
@@ -46,7 +47,8 @@ the same frame without, in ms; three pairs by turns of 300 frames
 
 **Lights cost what they cover.** Sixteen lights of 7 m cost 0.81 ms at zoom 0.12, where they lie over each other across the
 whole screen. A caller must have a budget for them as for the sprites (`FxLight::fill_px`, `SpriteInstance::fill_px`);
-with half a screen for each the load stays under 0.3 ms. Discarding the pixels outside the ball saves nothing.
+with half a screen for each the load stays under 0.3 ms. The count in
+`sprites.ron` (`lights.max_lights`) is no such budget. Discarding the pixels outside the ball saves nothing.
 
 ## Known gaps
 

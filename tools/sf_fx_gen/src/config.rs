@@ -230,47 +230,14 @@ impl CratersCfg {
     }
 }
 
-/// What a sprite of the atlas shows (WP11.12s).
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum SpriteKind {
-    Dot,
-    Fireball,
-    Flame,
-    Earth,
-    Wisp,
-    Dust,
-    Chunk,
-    Spark,
-    Ember,
-    MuzzleRifle,
-    MuzzleMachineGun,
-    MuzzleCannon,
-}
+/// What a sprite shows and how the engine may turn it: the types are `sf_data`'s (WP11.11q1a), which also
+/// reads the manifest the generator writes.
+pub use sf_data::sprites::{SpriteKind, Turn};
 
-impl SpriteKind {
-    /// True when the frames are moments of one thing, not variants to choose from.
-    pub fn is_book(self) -> bool {
-        matches!(
-            self,
-            Self::Fireball | Self::Flame | Self::Earth | Self::Wisp | Self::Dust
-        )
-    }
-
-    /// True when it is looked through in slices: it needs `thick_pct`, or nothing is drawn.
-    pub fn is_cloud(self) -> bool {
-        matches!(self, Self::Fireball | Self::Earth | Self::Wisp | Self::Dust)
-    }
-}
-
-/// How the engine may turn a sprite.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum Turn {
-    /// Any way.
-    Free,
-    /// It stands up; only mirrored left and right.
-    Upright,
-    /// Its +x lies along a direction on the screen (the barrel, the velocity).
-    Along,
+/// True for what is looked through in slices: it needs `thick_pct`, or nothing is drawn.
+pub fn is_cloud(kind: SpriteKind) -> bool {
+    use SpriteKind::{Dust, Earth, Fireball, Wisp};
+    matches!(kind, Fireball | Earth | Wisp | Dust)
 }
 
 /// One entry of the sprite atlas.
@@ -363,7 +330,7 @@ impl SpritesCfg {
                     "sprite {n}: frames, frame_ms and kind do not agree"
                 ));
             }
-            if e.kind.is_cloud() && e.thick_pct == 0 {
+            if is_cloud(e.kind) && e.thick_pct == 0 {
                 return Err(format!("sprite {n}: a cloud needs thick_pct"));
             }
             for i in 0..e.frames {

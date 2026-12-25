@@ -11,6 +11,8 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 
+use sf_data::sprites::SpriteAtlas;
+
 use crate::effects::EffectInstance;
 use crate::smoke::{camera_axes, depth_terms};
 use crate::texture::{BaseTexture, MipLevel, to_linear};
@@ -33,16 +35,7 @@ pub const MIP_LEVELS: u32 = 3;
 /// The least gutter that does so.
 pub const LEAST_GUTTER: u32 = 1 << (MIP_LEVELS - 1);
 
-/// How a sprite is turned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Turn {
-    /// Its +x along a direction of the world.
-    Along,
-    /// It stands up, facing the camera, and may lean in the wind.
-    Upright,
-    /// Flat on the screen, any angle.
-    Free,
-}
+pub use sf_data::sprites::Turn;
 
 /// One entry of the sheet: the numbers of the manifest's `sprite_atlas`.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +98,47 @@ pub struct SpriteSheet {
 }
 
 impl SpriteSheet {
+    /// The picture `rgba` with the table of `atlas`, checked ([`check`](Self::check)).
+    pub fn new(atlas: &SpriteAtlas, size: (u32, u32), rgba: Vec<u8>) -> Result<Self, String> {
+        if atlas.size != size {
+            return Err(format!(
+                "sprites: the picture is {size:?}, the manifest says {:?}",
+                atlas.size
+            ));
+        }
+        let entry = |e: &sf_data::sprites::SpriteEntry| SpriteEntry {
+            name: e.name.clone(),
+            cell: e.cell,
+            span: e.span,
+            columns: e.columns,
+            frames: e.frames,
+            frame_ms: e.frame_ms,
+            loops: e.loops,
+            world_m: [e.world_mm.0 as f32 / 1000.0, e.world_mm.1 as f32 / 1000.0],
+            pivot: [e.pivot_pct.0 as f32 / 100.0, e.pivot_pct.1 as f32 / 100.0],
+            turn: e.turn,
+            lit: e.lit,
+        };
+        let sheet = SpriteSheet {
+            size,
+            cell_px: atlas.cell_px,
+            gutter: atlas.gutter,
+            entries: atlas.entries.iter().map(entry).collect(),
+            rgba,
+        };
+        sheet.check().map(|()| sheet)
+    }
+
+    /// The shipped table with its picture, read from `fx/` under `assets`.
+    pub fn load(assets: &std::path::Path) -> Result<Self, String> {
+        let atlas = SpriteAtlas::embedded();
+        let path = assets.join("fx").join(&atlas.file);
+        let png = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let p = BaseTexture::decode(&png, Some("image/png"))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::new(&atlas, (p.width(), p.height()), p.rgba().to_vec())
+    }
+
     /// The index of an entry by its name.
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.entries.iter().position(|e| e.name == name)

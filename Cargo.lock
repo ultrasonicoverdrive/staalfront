@@ -2506,6 +2506,7 @@ dependencies = [
  "png",
  "ron",
  "serde",
+ "sf_data",
 ]
 
 [[package]]

@@ -275,8 +275,16 @@ fn every_entry() {
     let mut grey = Vec::new();
     for light in LIGHTS {
         s.light(light);
-        for zoom in [0.12, 0.30, 0.60] {
-            s.view([0.0, 0.0], zoom);
+        // Close by the rows do not fit: four views.
+        for (zoom, off, part) in [
+            (0.12, [-13.0, -10.0], "_a"),
+            (0.12, [12.0, -10.0], "_b"),
+            (0.12, [-13.0, 9.0], "_c"),
+            (0.12, [12.0, 9.0], "_d"),
+            (0.30, [0.0, 0.0], ""),
+            (0.60, [0.0, 0.0], ""),
+        ] {
+            s.view(off, zoom);
             let mut sprites = Vec::new();
             let mut z = -15.0;
             for (k, e) in s.sheet.entries.clone().iter().enumerate() {
@@ -317,7 +325,8 @@ fn every_entry() {
                     sprites.push(sprite);
                 }
             }
-            let name = |ground: &str| format!("entries_{ground}_{light}_{:03.0}.png", zoom * 100.0);
+            let name =
+                |ground: &str| format!("entries_{ground}_{light}_{:03.0}{part}.png", zoom * 100.0);
             let img = s.shot(&sprites, &[]);
             write_png(&dir.join(name("ground")), &img).unwrap();
             grey.push((name("grey"), s.vp, sprites));

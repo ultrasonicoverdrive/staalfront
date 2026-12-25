@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use glam::camera::rh;
 use glam::{Mat4, Vec3};
-use serde::Deserialize;
 use sf_data::bloom_look::BloomLook;
 use sf_data::map::Map;
 use sf_render::camera::DVec2;
@@ -18,7 +17,6 @@ use sf_render::smoke::camera_axes;
 use sf_render::sprite::{
     FxLight, LIGHT_CAPACITY, SPRITE_CAPACITY, SpriteEntry, SpriteInstance, SpriteSheet, Turn,
 };
-use sf_render::texture::BaseTexture;
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
 const SIZE: u32 = 256;
@@ -26,74 +24,9 @@ const SAMPLES: [u32; 2] = [1, 4];
 
 // ---------------------------------------------------------------- the sheet
 
-#[derive(Deserialize)]
-struct Manifest {
-    sprite_atlas: Atlas,
-}
-
-#[derive(Deserialize)]
-struct Atlas {
-    file: String,
-    size: (u32, u32),
-    cell_px: u32,
-    gutter: u32,
-    entries: Vec<Entry>,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    name: String,
-    cell: (u32, u32),
-    span: (u32, u32),
-    columns: u32,
-    frames: u32,
-    frame_ms: u32,
-    loops: bool,
-    world_mm: (u32, u32),
-    pivot_pct: (u32, u32),
-    turn: ManifestTurn,
-    lit: bool,
-}
-
-#[derive(Deserialize)]
-enum ManifestTurn {
-    Along,
-    Upright,
-    Free,
-}
-
 /// The shipped atlas with the table of its manifest.
 pub fn shipped_sheet() -> SpriteSheet {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fx");
-    let text = std::fs::read_to_string(dir.join("fx_manifest.ron")).unwrap();
-    let atlas = ron::from_str::<Manifest>(&text).unwrap().sprite_atlas;
-    let png = std::fs::read(dir.join(&atlas.file)).unwrap();
-    let picture = BaseTexture::decode(&png, Some("image/png")).unwrap();
-    assert_eq!((picture.width(), picture.height()), atlas.size);
-    let entries = atlas.entries.into_iter().map(|e| SpriteEntry {
-        name: e.name,
-        cell: e.cell,
-        span: e.span,
-        columns: e.columns,
-        frames: e.frames,
-        frame_ms: e.frame_ms,
-        loops: e.loops,
-        world_m: [e.world_mm.0 as f32 / 1000.0, e.world_mm.1 as f32 / 1000.0],
-        pivot: [e.pivot_pct.0 as f32 / 100.0, e.pivot_pct.1 as f32 / 100.0],
-        turn: match e.turn {
-            ManifestTurn::Along => Turn::Along,
-            ManifestTurn::Upright => Turn::Upright,
-            ManifestTurn::Free => Turn::Free,
-        },
-        lit: e.lit,
-    });
-    SpriteSheet {
-        size: atlas.size,
-        cell_px: atlas.cell_px,
-        gutter: atlas.gutter,
-        entries: entries.collect(),
-        rgba: picture.rgba().to_vec(),
-    }
+    SpriteSheet::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap()
 }
 
 /// Cells of 32 px in a row, each one colour inside its gutter of 4 px, as one book of one-metre pictures.
@@ -480,8 +413,16 @@ fn a_far_sprite_shows_nothing_of_its_neighbours() {
         // From 24 px a side (the texels one to one) to 2 px.
         for scale in [1.0, 0.5, 0.25, 0.12, 0.08] {
             let s = |k| SpriteInstance::free(k, Vec3::ZERO, scale, 0.0);
-            let empty = changes(&draw(&mut r, &[s(1)], &[]), &bare);
-            assert!(empty.is_empty(), "{samples}, scale {scale}: {empty:?}");
+            // By parts of a pixel, so that some pixel is read close to the edge of the cell.
+            for step in 0..8 {
+                let mut at = s(1);
+                at.pos_scale[0] = step as f32 * 0.006;
+                let empty = changes(&draw(&mut r, &[at], &[]), &bare);
+                assert!(
+                    empty.is_empty(),
+                    "{samples}, scale {scale}, {step}: {empty:?}"
+                );
+            }
             assert!(!changes(&draw(&mut r, &[s(0)], &[]), &bare).is_empty());
         }
     }

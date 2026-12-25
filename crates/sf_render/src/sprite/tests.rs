@@ -234,7 +234,8 @@ fn the_glow_of_a_standing_flame_is_where_the_flame_is_seen() {
     let s = SpriteInstance::upright(0, at, 4.0, false, 0.0);
     let g = glow_of(&s, &e, &fire.glows()[0], &v).unwrap();
     let y = |p: Vec3| vp.project_point3(p).y * 540.0;
-    // The top comes a little nearer to the eye, so a few per cent more. Half of the 4 m picture over its foot, on the screen, whatever the pitch.
+    // Half of the 4 m picture over its foot, on the screen, whatever the pitch; a few per cent more because the top is a
+    // little nearer to the eye.
     let up = y(Vec3::from_array(g.position)) - y(at);
     let metre = (s.fill_px(&e, vp, size) / 32.0).sqrt();
     assert!((up / (2.0 * metre) - 1.0).abs() < 0.1, "{up} of {metre}");
