@@ -123,6 +123,14 @@ pub fn turret_roof(style: Style) -> (Vec<[i32; 2]>, Vec<[i32; 2]>, i32) {
     }
 }
 
+/// The outline of [`cast_turret`] at the turret ring, `Y = 0`.
+pub fn turret_base(lod: Lod, style: Style) -> Vec<[i32; 2]> {
+    match style {
+        Style::Round => shifted(&chamfer_rect(1650, 1250, lod.bevel(480)), 150, 0),
+        Style::Angular => facets(1450, 760, 990, 1280, 350),
+    }
+}
+
 /// The cast turret shell: a rounded cast form for Meridian, a faceted wedge for Veyran, from `Y = 0` up to
 /// the roof, centred on the turret ring and reaching forward; the roof is flat paint (the recipe lays the team
 /// band on it). Level 2 keeps the bottom and top rings only.
@@ -135,7 +143,7 @@ pub fn cast_turret(k: &VehicleConfig, lod: Lod, style: Style) -> Mesh {
     // faceted shell for Veyran (five rings of eight corners).
     let rings: Vec<(Vec<[i32; 2]>, i32)> = match style {
         Style::Round => vec![
-            (shifted(&chamfer_rect(1650, 1250, c(480)), 150, 0), 0),
+            (turret_base(lod, style), 0),
             (shifted(&chamfer_rect(1760, 1360, c(520)), 150, 0), 320),
             (shifted(&chamfer_rect(1680, 1300, c(540)), 150, 0), 680),
             (shifted(&chamfer_rect(1500, 1100, c(520)), 150, 0), 900),
@@ -146,7 +154,7 @@ pub fn cast_turret(k: &VehicleConfig, lod: Lod, style: Style) -> Mesh {
             ),
         ],
         Style::Angular => vec![
-            (facets(1450, 760, 990, 1280, 350), 0),
+            (turret_base(lod, style), 0),
             (facets(1500, 700, 930, 1370, 380), 400),
             (facets(1450, 600, 840, 1300, 350), 740),
             (facets(1270, 490, 700, 1100, 290), 920),
