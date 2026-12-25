@@ -5,9 +5,11 @@
 //!
 //! * [`vehicles`]: the 16 painted vehicles and vessels of WP11.12b (unchanged until 11.12h).
 //! * [`structures`], [`props`]: the painted structures and map props.
+//! * [`bridge`]: the wooden pontoon bridge kit (WP11.19b).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
+pub mod bridge;
 pub mod heavy_tank;
 pub mod infantry;
 pub mod kit;
@@ -30,15 +32,17 @@ pub enum Category {
     Structures,
     Infantry,
     Props,
+    Bridge,
 }
 
 impl Category {
     /// Every category, in the order a plain `--set v6` runs them.
-    pub const ALL: [Category; 4] = [
+    pub const ALL: [Category; 5] = [
         Category::Vehicles,
         Category::Structures,
         Category::Infantry,
         Category::Props,
+        Category::Bridge,
     ];
 
     /// The name on the command line.
@@ -48,6 +52,7 @@ impl Category {
             Category::Structures => "structures",
             Category::Infantry => "infantry",
             Category::Props => "props",
+            Category::Bridge => "bridge",
         }
     }
 
@@ -75,6 +80,7 @@ impl Category {
             Category::Structures => structures::files(),
             Category::Infantry => infantry::files(),
             Category::Props => props::files(),
+            Category::Bridge => bridge::files(),
         }
     }
 }
