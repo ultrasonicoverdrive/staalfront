@@ -1,4 +1,4 @@
-//! WP11.12n-2: the two files of the burnt-out heavy tanks. Each is what a fresh run writes, pinned by length and FNV-1a
+//! WP11.12n-2 and WP11.12n-5: the files of the burnt-out heavy and light tanks. Each is what a fresh run writes, pinned by length and FNV-1a
 //! 64, passes the checker with no finding and loads through the engine with the parts a pose needs and no team mask.
 
 use std::path::PathBuf;
@@ -6,14 +6,15 @@ use std::sync::OnceLock;
 
 use sf_asset_check::{Checker, Status};
 use sf_model_gen::Vehicle;
-use sf_model_gen::units::Style;
 use sf_model_gen::v6::wreck::{self, STEMS};
 use sf_render::glb::{self, AxisConvention};
 
 /// `(stem, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
-const PINS: [(&str, usize, u64); 2] = [
-    ("meridian_wreck_heavy_tank", 819648, 0x03d7_31d4_0f2e_896f),
-    ("veyran_wreck_heavy_tank", 808220, 0x9257_7b0e_a5f2_baa4),
+const PINS: [(&str, usize, u64); 4] = [
+    ("meridian_wreck_heavy_tank", 827224, 0xa1ae_1ae6_c172_5649),
+    ("veyran_wreck_heavy_tank", 795312, 0xfc4a_b5c6_70f9_0585),
+    ("meridian_wreck_light_tank", 735164, 0x4983_8dd4_18b3_e670),
+    ("veyran_wreck_light_tank", 719228, 0x1c07_bf45_81f2_4d07),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -31,13 +32,14 @@ fn committed(stem: &str) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{stem}: {e}"))
 }
 
-fn fresh() -> &'static [Vehicle; 2] {
-    static V: OnceLock<[Vehicle; 2]> = OnceLock::new();
-    V.get_or_init(|| [Style::Round, Style::Angular].map(wreck::vehicle))
+fn fresh() -> &'static [Vehicle] {
+    static V: OnceLock<Vec<Vehicle>> = OnceLock::new();
+    V.get_or_init(|| wreck::all().map(|(k, s)| wreck::vehicle(k, s)).collect())
 }
 
 #[test]
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
+    assert_eq!(fresh().len(), PINS.len());
     for (v, (stem, len, hash)) in fresh().iter().zip(PINS) {
         assert_eq!(v.model.stem, stem);
         let bytes = committed(stem);
@@ -52,7 +54,9 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    for (v, again) in fresh().iter().zip(wreck::files()) {
+    let files = wreck::files();
+    assert_eq!(files.len(), STEMS.len());
+    for (v, again) in fresh().iter().zip(files) {
         assert_eq!(again.0, format!("{}.glb", v.model.stem));
         assert!(again.1 == v.painted.glb, "{}", v.model.stem);
     }

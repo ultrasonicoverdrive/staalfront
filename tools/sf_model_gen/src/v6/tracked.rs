@@ -260,10 +260,10 @@ pub(super) fn flipped(mut m: Mesh) -> Mesh {
 
 /// A turret or casemate shell of rings: the rings and the wall `(height, half width)` points the flank stripes
 /// follow, and the roof height.
-struct Shell {
-    rings: Vec<(Vec<[i32; 2]>, i32)>,
+pub(super) struct Shell {
+    pub(super) rings: Vec<(Vec<[i32; 2]>, i32)>,
     wall: Vec<(i32, i32)>,
-    roof: i32,
+    pub(super) roof: i32,
 }
 
 /// The barrel of a look: the lathe of its profile, with the muzzle brake when it has one, in the barrel frame.
@@ -438,7 +438,44 @@ pub(super) fn lod_stripes(stripes: &[(i32, i32)], lod: Lod) -> Stripes {
 
 // ---- Light tank --------------------------------------------------------------------------
 
-const L_DECK: i32 = 1150;
+pub(super) const L_DECK: i32 = 1150;
+/// Where its turret sits on the hull and its gun on the turret.
+pub(super) const L_TURRET_AT: P = [-100, L_DECK, 0];
+pub(super) const L_GUN_AT: P = [1250, 420, 0];
+
+/// The hull's body of the light tank (its wreck is built on the same one, `v6::wreck`).
+pub(super) fn light_body(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
+    let b = Body {
+        back: 2550,
+        front: 2600,
+        floor: 260,
+        low_hz: 850,
+        lip_hz: 1400,
+        lip_out: 1520,
+        lip_y: (800, 860),
+        deck: L_DECK,
+        deck_hz: 1350,
+        deck_front: (2150, 1900),
+    };
+    body(k, style, lod, &b)
+}
+
+/// The gun of the light tank with its mantlet, in the barrel frame (RON: `units.<stem>.barrel`).
+pub(super) fn light_gun(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
+    let look = k.unit(&format!("{}_light_tank", style.faction()));
+    let mut m = barrel_mesh(k, look, lod);
+    if style == Style::Round {
+        let b = lod.bevel(80);
+        let (lo, hi) = ([-60, -230, -520], [300, 230, 520]);
+        m.add(bevel_box(lo, hi, b, PAINT2, PAINT2));
+    } else {
+        m.add(plain_box([-60, -240, -540], [320, 260, 540], PAINT2));
+        if lod.has(0) {
+            m.add(cuboid([321, -50, -400], [340, 90, 400], PAINT2).toned(crate::kit::RECESS));
+        }
+    }
+    m
+}
 
 fn light_tank(
     k: &VehicleConfig,
@@ -448,7 +485,6 @@ fn light_tank(
     lod: Lod,
 ) -> Vec<Node> {
     let round = style == Style::Round;
-    let c = |v: i32| lod.bevel(v);
     let chassis = Chassis {
         sprocket_x: -2200,
         idler_x: 2200,
@@ -459,23 +495,7 @@ fn light_tank(
         covered: (-1650, 1650),
     };
     let mut hull = both_sides(side(g, lod, &chassis));
-    hull.add(body(
-        k,
-        style,
-        lod,
-        &Body {
-            back: 2550,
-            front: 2600,
-            floor: 260,
-            low_hz: 850,
-            lip_hz: 1400,
-            lip_out: 1520,
-            lip_y: (800, 860),
-            deck: L_DECK,
-            deck_hz: 1350,
-            deck_front: (2150, 1900),
-        },
-    ));
+    hull.add(light_body(k, style, lod));
     hull.add(both_sides(skirts(
         k,
         lod,
@@ -607,24 +627,13 @@ fn light_tank(
         (fx - 150, fx + 150),
         (380, 500),
     )));
-    // The gun: a mantlet and the barrel of the file (RON: `units.<stem>.barrel`).
-    let mut barrel = barrel_mesh(k, look, lod);
-    barrel.add(if round {
-        bevel_box([-60, -230, -520], [300, 230, 520], c(80), PAINT2, PAINT2)
-    } else {
-        let mut m = plain_box([-60, -240, -540], [320, 260, 540], PAINT2);
-        if lod.has(0) {
-            m.add(cuboid([321, -50, -400], [340, 90, 400], PAINT2).toned(crate::kit::RECESS));
-        }
-        m
-    });
-    let barrel = Node::part("barrel", [1250, 420, 0], barrel)
+    let barrel = Node::part("barrel", L_GUN_AT, light_gun(k, style, lod))
         .child(Node::empty("muzzle", [look.muzzle_x, 0, 0]));
-    let turret = Node::part("turret", [-100, L_DECK, 0], t).child(barrel);
+    let turret = Node::part("turret", L_TURRET_AT, t).child(barrel);
     vec![Node::part("hull", [0, 0, 0], hull).child(turret)]
 }
 
-fn light_shell(round: bool, lod: Lod) -> Shell {
+pub(super) fn light_shell(round: bool, lod: Lod) -> Shell {
     use super::kit::plates::facets;
     let c = |v: i32| lod.bevel(v);
     let (rings, wall, roof) = if round {

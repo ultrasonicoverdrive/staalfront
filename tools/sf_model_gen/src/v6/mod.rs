@@ -8,7 +8,7 @@
 //! * [`bridge`]: the wooden pontoon bridge kit (WP11.19b).
 //! * [`outcrop`]: the rock outcrop kit (WP11.20d-1).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
-//! * [`wreck`]: the burnt-out heavy tanks (WP11.12n-2).
+//! * [`wreck`]: the burnt-out heavy and light tanks (WP11.12n-2, WP11.12n-5).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
 pub mod bridge;
@@ -25,6 +25,7 @@ pub mod vehicles;
 pub mod vessels;
 pub mod wheeled;
 pub mod wreck;
+mod wreck_plan;
 
 /// Where set v6 is written by default.
 pub const DIR: &str = "assets/set_v6";

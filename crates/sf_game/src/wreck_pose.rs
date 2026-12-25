@@ -75,7 +75,7 @@ impl PoseLooks {
         let (o, t, b) = (self.turret_off, self.turret_twisted, self.barrel_droop);
         for (name, (from, to), (least, most)) in [
             ("turret_off.bearing", o.bearing, (0, 180)),
-            // Flatter and it would slide away for metres; steeper and its open underside shows.
+            // Flatter and it would slide away for metres; steeper and its flat underside shows.
             ("turret_off.lean", o.lean, (15, 45)),
             ("turret_off.splay", o.splay, (-45, 90)),
             ("turret_off.gun_drop", o.gun_drop, (0, 30)),

@@ -1,4 +1,4 @@
-//! Pictures of the burnt-out heavy tanks of art set v6 (WP11.12n-2) in the ground, the light and the shadows of the game:
+//! Pictures of the burnt-out tanks of art set v6 (WP11.12n-2, WP11.12n-5) in the ground, the light and the shadows of the game:
 //! a turntable of each and both beside the living tanks at three zooms in two lights.
 //!
 //! `the_wrecks_draw_and_are_no_living_tank` is an ordinary test. The others are `#[ignore]`d: they write PNGs. Run them
@@ -28,11 +28,15 @@ use sf_render::{
 };
 
 /// Each wreck after its living tank.
-const STEMS: [&str; 4] = [
+const STEMS: [&str; 8] = [
     "meridian_heavy_tank",
     "meridian_wreck_heavy_tank",
     "veyran_heavy_tank",
     "veyran_wreck_heavy_tank",
+    "meridian_light_tank",
+    "meridian_wreck_light_tank",
+    "veyran_light_tank",
+    "veyran_wreck_light_tank",
 ];
 
 /// Which model, where in metres from [`LAWN`] (x east, z south), facing.
@@ -180,6 +184,28 @@ fn the_wrecks_beside_the_living_tanks() {
     }
 }
 
+/// Heavy and light wrecks side by side, most with the torn side to the camera: `sizes_<zoom>.png`.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_light_wrecks_beside_the_heavy_ones() {
+    let dir = out_dir();
+    let mut s = Stage::any(1920, 1080);
+    s.light("clear_day");
+    let puts = [
+        (1, -9.5, -4.5, 140),
+        (5, 0.0, -4.5, 140),
+        (3, 9.5, -4.5, 120),
+        (7, -9.5, 4.5, 120),
+        (3, 0.0, 4.5, 20),
+        (7, 9.5, 4.5, 20),
+    ];
+    for (zoom, near) in [(0.0, 26.0), (0.17, 0.0)] {
+        let img = s.shot(&puts, zoom, near);
+        let name = format!("sizes_{:03}.png", (zoom * 100.0_f64).round() as u32);
+        sf_render::image::write_png(&dir.join(name), &img).unwrap();
+    }
+}
+
 /// Every wreck draws at every level, and otherwise than its living tank.
 #[test]
 fn the_wrecks_draw_and_are_no_living_tank() {
@@ -193,7 +219,7 @@ fn the_wrecks_draw_and_are_no_living_tank() {
     };
     for zoom in [0.0, 0.3, 0.6] {
         let bare = s.shot(&[], zoom, 0.0);
-        for wreck in [1, 3] {
+        for wreck in [1, 3, 5, 7] {
             let img = s.shot(&[(wreck, 0.0, 0.0, 20)], zoom, 0.0);
             let living = s.shot(&[(wreck - 1, 0.0, 0.0, 20)], zoom, 0.0);
             let (a, b) = (differing(&img, &bare), differing(&img, &living));
