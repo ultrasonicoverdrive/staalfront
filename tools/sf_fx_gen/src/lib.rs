@@ -1,10 +1,12 @@
 //! `sf_fx_gen` (WP11.12f): the effect textures of `assets/fx`, made procedurally and byte for byte
-//! the same on every platform (integer noise, fixed point, no floats).
+//! the same on every platform (integer noise, fixed point; floats only in `craters`, see there).
 //!
 //! * `ground_decals.png`: an atlas of building aprons, scorch marks, shell craters and a tileable
 //!   track strip (RGBA8 sRGB, straight alpha, colour bled into the transparent texels).
 //! * `ground_decals_nrm.png` (WP11.12r): the same layout as a linear normal atlas (RG = normal,
 //!   B = 255, A = the decal alpha); relief on the craters and the track strip only.
+//! * `ground_craters.png` (WP11.20c): shell craters as relief (RG = normal, B = height, A = cover), without
+//!   colour: the engine draws them in the colour of the ground.
 //! * `smoke_puff.png`, `dust_puff.png`, `explosion_smoke.png`: flipbook sheets, RGB = baked normal,
 //!   A = density.
 //! * `fx_manifest.ron`: names, rectangles, world sizes and frame grids.
@@ -12,6 +14,7 @@
 //! Every number lives in `assets/config/fx_gen.ron`.
 
 pub mod config;
+pub mod craters;
 pub mod decals;
 pub mod flipbook;
 pub mod image;
@@ -28,6 +31,8 @@ pub struct Rendered {
     pub atlas: Atlas,
     /// The normal atlas of the decals (WP11.12r).
     pub normals: Image,
+    /// The relief craters (WP11.20c).
+    pub craters: craters::CraterAtlas,
     /// One sheet per flipbook, in config order.
     pub sheets: Vec<Image>,
 }
@@ -38,6 +43,7 @@ pub fn render(config: &Config) -> Rendered {
     Rendered {
         normals: decals::build_normal_atlas(config, &atlas),
         atlas,
+        craters: craters::build(&config.craters),
         sheets: config.flipbooks.iter().map(flipbook::build_sheet).collect(),
     }
 }
@@ -50,13 +56,14 @@ pub fn files_of(config: &Config, r: &Rendered) -> Vec<(String, Vec<u8>)> {
             config.decals.normals.file.clone(),
             r.normals.to_png_linear(),
         ),
+        (config.craters.file.clone(), r.craters.image.to_png_linear()),
     ];
     for (f, sheet) in config.flipbooks.iter().zip(&r.sheets) {
         out.push((f.file.clone(), sheet.to_png()));
     }
     out.push((
         "fx_manifest.ron".to_owned(),
-        manifest::to_ron(config, &r.atlas).into_bytes(),
+        manifest::to_ron(config, r).into_bytes(),
     ));
     out
 }

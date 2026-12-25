@@ -3776,6 +3776,34 @@ fn layer_margins() -> Vec<LayerMargin> {
     out
 }
 
+/// The stripes of both palettes in the world, lit and graded.
+fn player_stripes(light: &Lighting, look: &GradeParams) -> Vec<[f64; 3]> {
+    let palette = |file: &str| {
+        let text = std::fs::read_to_string(assets().join(file)).unwrap();
+        text.split("srgb: (")
+            .skip(1)
+            .take(4)
+            .map(|t| {
+                let v: Vec<u8> = t
+                    .split(')')
+                    .next()
+                    .unwrap()
+                    .split(',')
+                    .map(|x| x.trim().parse().unwrap())
+                    .collect();
+                [v[0], v[1], v[2]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut cache = ColourMap::default();
+    let mut colours = palette("config/units.ron");
+    colours.extend(palette("config/palette_colour_blind.ron"));
+    colours
+        .into_iter()
+        .map(|c| graded(look, &mut cache, team_shown(light, c)))
+        .collect()
+}
+
 /// The smallest dE of a player's stripe and of a unit's body on every ground at both ends of its slow noise, `name end`, in one
 /// light: the grass family's fields, and the light and dark of ore, road and rock (`vary_amount`).
 fn end_margins(light: &Lighting, look: &GradeParams) -> Vec<(String, f64, f64)> {
@@ -3807,30 +3835,8 @@ fn end_margins(light: &Lighting, look: &GradeParams) -> Vec<(String, f64, f64)> 
             grounds.push((format!("{name} {end}"), px.collect()));
         }
     }
-    let palette = |file: &str| {
-        let text = std::fs::read_to_string(assets().join(file)).unwrap();
-        text.split("srgb: (")
-            .skip(1)
-            .take(4)
-            .map(|t| {
-                let v: Vec<u8> = t
-                    .split(')')
-                    .next()
-                    .unwrap()
-                    .split(',')
-                    .map(|x| x.trim().parse().unwrap())
-                    .collect();
-                [v[0], v[1], v[2]]
-            })
-            .collect::<Vec<_>>()
-    };
     let mut cache = ColourMap::default();
-    let mut colours = palette("config/units.ron");
-    colours.extend(palette("config/palette_colour_blind.ron"));
-    let stripes: Vec<[f64; 3]> = colours
-        .into_iter()
-        .map(|c| graded(look, &mut cache, team_shown(light, c)))
-        .collect();
+    let stripes = player_stripes(light, look);
     let bodies = graded_bodies(light, look, Veil::CLEAR);
     grounds
         .into_iter()
@@ -3910,6 +3916,138 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// WP11.20c: what a crater shows of the earth it is dug in, linear and lit: every fourth texel of a shipped picture inside
+/// `reach` radii of its rim, with the tones, the normal and the lost sky light of `decal.wgsl` (its rim shadow is left
+/// out: that is the shade the pinned test above is about).
+fn crater_texels(light: &Lighting, earth: [f64; 3], open: bool, reach: f64) -> Vec<[f64; 3]> {
+    use sf_render::decal::{DecalAtlas, ReliefParams};
+    let look = sf_data::decal_look::DecalLook::embedded();
+    let atlas = DecalAtlas::load(&look, &assets()).0;
+    let r = atlas.craters.expect("the shipped relief");
+    let p = ReliefParams::new(&r);
+    // Open ground is greyer under a red sun, as in the shader.
+    let grey = if open {
+        let warm = ((0.75 - f64::from(light.color.z / light.color.x)) / 0.75).clamp(0.0, 1.0);
+        warm * f64::from(p.edge[1])
+    } else {
+        0.0
+    };
+    let luma = 0.2126 * earth[0] + 0.7152 * earth[1] + 0.0722 * earth[2];
+    let earth = earth.map(|c| c + (luma - c) * grey);
+    let [x0, y0, w, h] = r.entries[2].1;
+    let smooth = |v: f64| {
+        let v = v.clamp(0.0, 1.0);
+        v * v * (3.0 - 2.0 * v)
+    };
+    let mut out = Vec::new();
+    for y in (0..h).step_by(2) {
+        for x in (0..w).step_by(2) {
+            let i = 4 * ((y0 + y) * r.width + x0 + x) as usize;
+            let t = [0, 1, 2, 3].map(|k| f64::from(r.rgba[i + k]));
+            let off = |v: u32, n: u32| (f64::from(v) + 0.5) / f64::from(n) * 2.0 - 1.0;
+            let far = off(x, w).hypot(off(y, h)) * f64::from(r.spread);
+            if far > reach || t[3] < 128.0 {
+                continue;
+            }
+            let z = (t[2] / 255.0 - f64::from(p.shape[0])) * f64::from(p.shape[1]);
+            let deep = smooth(-z / f64::from(p.shade[2]));
+            let high = (z / f64::from(p.shade[3])).clamp(0.0, 1.0);
+            let tone = (1.0 + (f64::from(p.tone[0]) - 1.0) * deep)
+                * (1.0 + (f64::from(p.tone[1]) - 1.0) * high);
+            let (nx, nz) = ((t[0] - 128.0) / 127.0, (t[1] - 128.0) / 127.0);
+            let up = (1.0 - nx * nx - nz * nz).max(0.05).sqrt();
+            let sky = 1.0 - f64::from(p.shade[1]) * deep;
+            let dim = Lighting {
+                ambient: light.ambient * sky as f32,
+                ambient_ground: light.ambient_ground * sky as f32,
+                ..*light
+            };
+            out.push(shown(&dim, earth.map(|c| c * tone), [nx, up, nz]));
+        }
+    }
+    out
+}
+
+/// WP11.20c: a unit in a crater keeps the three limits: against the mean colour of the whole crater (not of its bowl alone, see
+/// `docs/rules/decal_look.md`), in every earth it can be dug in and in
+/// every shipped light with its grade. On mud the bodies are under the limit without any crater; there the crater takes
+/// next to nothing from them, and the stripes keep theirs. (body mean dE, stripe dE, close share) of the worst are printed.
+#[test]
+fn no_unit_loses_against_a_crater() {
+    let look = sf_data::decal_look::DecalLook::embedded().relief;
+    let text =
+        std::fs::read_to_string(assets().join(sf_render::terrain_splat::SPLAT_MANIFEST_PATH));
+    let splat = sf_render::terrain_splat::SplatManifest::from_ron(&text.unwrap()).unwrap();
+    let lin = |c: [u8; 3], k: f32| c.map(|v| srgb_to_lin(f64::from(v) / 255.0) * f64::from(k));
+    let mut earths: Vec<(String, [f64; 3])> = [
+        ("soil", look.soil),
+        ("road", look.road),
+        ("rock", look.rock),
+        ("ore", look.ore),
+    ]
+    .map(|(n, c)| (n.to_owned(), lin([c.0, c.1, c.2], 1.0)))
+    .to_vec();
+    for l in splat.layers.iter().skip(2) {
+        earths.push((l.name.clone(), lin(l.far_mean, look.own)));
+    }
+    let (mut missed, mut checked) = (Vec::new(), 0);
+    for (name, light, grade) in shipped_pairs() {
+        let bodies = graded_bodies(&light, &grade, Veil::CLEAR);
+        let stripes = player_stripes(&light, &grade);
+        for (earth, colour) in &earths {
+            let mut cache = ColourMap::default();
+            let open = !["road", "rock", "ore"].contains(&earth.as_str());
+            let px: Vec<[f64; 3]> = crater_texels(&light, *colour, open, 1.6)
+                .into_iter()
+                .map(|c| graded(&grade, &mut cache, c))
+                .collect();
+            let ground = mean_px(&px);
+            let (mut body, mut close) = (f64::MAX, 0.0f64);
+            let mut who = String::new();
+            for (b, case) in bodies.iter().zip(body_cases()) {
+                let d = de(b.mean, ground);
+                if d < body {
+                    (body, who) = (d, case.0);
+                }
+                close = close.max(b.close_share(lab(ground)));
+                checked += 1;
+            }
+            let stripe = stripes
+                .iter()
+                .map(|s| de(*s, ground))
+                .fold(f64::MAX, f64::min);
+            let line = format!(
+                "{name:9} {earth:12} body {body:5.1} ({who}) stripe {stripe:5.1} close {close:.2} ground {:?}",
+                ground.map(|v| (v * 255.0).round() as u8)
+            );
+            println!("{line}");
+            let low = if earth == "mud" {
+                // The same mud, not dug.
+                let bare = shown(
+                    &light,
+                    colour.map(|c| c / f64::from(look.own)),
+                    [0.0, 1.0, 0.0],
+                );
+                let bare = graded(&grade, &mut cache, bare);
+                let of = |b: &GradedBody| de(b.mean, bare);
+                let bare = bodies.iter().map(of).fold(f64::MAX, f64::min);
+                assert!(
+                    bare < MIN_MEAN_DE,
+                    "{name}: mud has room now, hold the limit on it"
+                );
+                body < bare - 0.3
+            } else {
+                body < MIN_MEAN_DE || close > MAX_CLOSE_SHARE
+            };
+            if low || stripe < MIN_STRIPE_DE {
+                missed.push(line);
+            }
+        }
+    }
+    assert_eq!(checked, 7 * earths.len() * body_cases().len());
+    assert!(missed.is_empty(), "{missed:#?}");
 }
 
 /// The mean colour of moving water (WP11.19a) as the game camera sees it `from_shore` metres out, graded: the sun is out, so its

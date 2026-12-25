@@ -299,15 +299,34 @@ impl TuftInstance {
     }
 }
 
-/// A rectangle on the ground without tufts, metres, `[x, z]`.
+/// A rectangle on the ground without tufts, metres, `[x, z]`, or the ellipse in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TuftBlocker {
     pub min: [f32; 2],
     pub max: [f32; 2],
+    /// Only the ellipse that fits the rectangle (a crater, WP11.20c).
+    pub round: bool,
 }
 
 impl TuftBlocker {
+    /// The disc of `radius` round `at`.
+    pub fn disc(at: [f32; 2], radius: f32) -> Self {
+        Self {
+            min: at.map(|v| v - radius),
+            max: at.map(|v| v + radius),
+            round: true,
+        }
+    }
+
     fn contains(&self, x: f32, z: f32) -> bool {
+        if self.round {
+            let off = |v: f32, i: usize| {
+                let half = (self.max[i] - self.min[i]) * 0.5;
+                (v - self.min[i] - half) / half.max(1e-6)
+            };
+            let (dx, dz) = (off(x, 0), off(z, 1));
+            return dx * dx + dz * dz <= 1.0;
+        }
         (self.min[0]..=self.max[0]).contains(&x) && (self.min[1]..=self.max[1]).contains(&z)
     }
 
@@ -705,8 +724,11 @@ impl TuftField {
                 continue;
             }
             let mut moved = false;
+            // A shelled field has hundreds of blockers, a chunk a few.
+            let near: Vec<&TuftBlocker> =
+                blockers.iter().filter(|b| b.touches(&c.bounds)).collect();
             for t in &mut self.instances[c.range.start as usize..c.range.end as usize] {
-                let hide = blockers.iter().any(|b| b.contains(t.root[0], t.root[2]));
+                let hide = near.iter().any(|b| b.contains(t.root[0], t.root[2]));
                 if hide != t.hidden() {
                     t.packed ^= HIDDEN;
                     moved = true;

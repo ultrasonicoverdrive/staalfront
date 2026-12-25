@@ -329,6 +329,60 @@ fn an_unseen_structure_hides_no_tufts() {
             40.0 + f32::from(w) * 4.0 + grow,
             48.0 + f32::from(h) * 4.0 + grow,
         ],
+        round: false,
     };
     assert_eq!(feed().tuft_blockers(&snap), [want]);
+    // WP11.20c: and none in a crater with relief.
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let (atlas, why) = DecalAtlas::load(&look(), &assets);
+    assert_eq!(why, None);
+    let mut f = DecalFeed::new(&look(), &atlas);
+    let flat = FlatGround { y: 0.0 };
+    f.book_mut().add_crater([90.0, 70.0], 5.4, 0.0, &flat);
+    f.book_mut().build(0.0, None);
+    let got = f.tuft_blockers(&snap);
+    assert_eq!((got.len(), got[0], got[1].round), (2, want, true));
+    assert!((got[1].min[0] + got[1].max[0] - 180.0).abs() < 1e-3);
+}
+
+/// WP11.20c: on the ground of a map a shell in the water makes no crater: no mark, no tuft less, and the crater on the bank
+/// beside it is not deepened. The flat craters of before fall where they fell.
+#[test]
+fn a_shell_in_the_water_leaves_nothing_in_the_book() {
+    use sf_data::terrain::{TerrainLayer, TerrainTypes};
+    let types = TerrainTypes::embedded();
+    let id = |n: &str| types.id_of(n).unwrap();
+    // 16 x 16 cells, water from x = 32 m.
+    let ids = (0..256).map(|i| id(if i % 16 < 8 { "grass" } else { "water" }));
+    let layer = TerrainLayer::new(16, 16, ids.collect()).unwrap();
+    let heights = vec![0; 65 * 65];
+    let map =
+        sf_data::map::Map::from_parts(64, 64, 0.0, vec!["grass".into()], heights, vec![0; 4096]);
+    let map = map.unwrap().with_terrain(layer, &types).unwrap();
+    let ground = sf_render::TerrainGround::new(&map);
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let snap = snapshot(&[]);
+    let shell = |x: f32| FxEvent {
+        pos: [x, 34.0],
+        ..impact(6.0)
+    };
+    let mut l = look();
+    for (relief, in_water) in [(true, 0), (false, 1)] {
+        l.relief.enabled = relief;
+        let (atlas, why) = DecalAtlas::load(&l, &assets);
+        assert_eq!(why, None);
+        let mut f = DecalFeed::new(&l, &atlas);
+        let mut fire = |x: f32, now: f64| {
+            f.frame(&snap, &ground, &[shell(x)], 1.0, now, &|_| false, None);
+            let sizes: Vec<f32> = f.book().marks().iter().map(|m| m.size).collect();
+            (sizes, f.tuft_blockers(&snap).len())
+        };
+        let (marks, bare) = fire(32.3, 0.0);
+        assert_eq!((marks.len(), bare), (in_water, 0), "relief {relief}");
+        if relief {
+            let bank = fire(31.7, 1.0);
+            assert_eq!((bank.0.len(), bank.1), (1, 1));
+            assert_eq!(fire(32.3, 2.0), bank);
+        }
+    }
 }

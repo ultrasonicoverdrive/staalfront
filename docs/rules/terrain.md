@@ -641,6 +641,9 @@ The block `tufts` of `assets/config/terrain_look.ron`:
 * **Structures.** `Renderer::set_tuft_blockers` hides the tufts in the footprint of every structure the player
   **sees**, grown by `apron.margin_m` of `decal_look.ron` (`DecalFeed::tuft_blockers`). One that is not seen hides
   nothing: a bare patch would give it away. Units do not remove tufts.
+* **Craters (WP11.20c).** The same list holds a disc for every living relief crater, `relief.bare` (1.5) times its rim's radius
+  (`decal_look.ron`): no tuft stands in a shell hole, and the grass is back when the crater is gone. Only marks of what the
+  player saw are in the list. Flat craters (relief off) remove no tufts.
 * **Edges.** With 4 samples the alpha becomes coverage, with 1 it is cut at `cutoff`. Every mip down to 8 texels
   keeps the share of opaque texels of the full picture (`guarded_mips`).
 * **No depth (WP11.11j2b).** Tufts are tested against the depth (`Less`) and write none, in the same place of
