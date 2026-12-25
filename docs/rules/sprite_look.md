@@ -3,9 +3,9 @@
 The sprite atlas `assets/fx/fx_atlas.png` (WP11.12s) holds the pictures of fire, smoke, earth, sparks and muzzle
 flashes. This package is the **data side** of drawing them: `sf_data::sprites` reads and checks the atlas part
 (`sprite_atlas`) of `assets/fx/fx_manifest.ron`, and `sf_data::sprite_table` reads and checks
-`assets/config/sprites.ron`, which says what each event shows. **Nothing reads either in the game yet.** The
-renderer (q1b) draws sprites from the atlas; the mapping of game events to them (q1c) reads the table; until then
-the game looks as before. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
+`assets/config/sprites.ron`, which says what each event shows. **No weapon reads the table yet.** The
+renderer (q1b, [`sprite_pass.md`](sprite_pass.md)) draws sprites from the atlas, but only `--fx-full` calls it; the mapping of
+game events to them (q1c) reads the table; until then a match looks as before. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
 start values, to be tuned with pictures (q1d). A rule for flashing or reduced motion is **not** decided and not in
 the file.
 

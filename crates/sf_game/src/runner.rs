@@ -570,6 +570,8 @@ pub struct Runner {
     decal_note: Option<String>,
     /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
     decals_filled: bool,
+    /// `--fx-full` (a benchmark switch, WP11.11q1b).
+    fx_load: crate::fx_load::FxLoad,
     /// The soft smoke (WP11.11f): the look and the flipbook while it is on (`--smoke off` or `enabled:
     /// false` in the look: `None`, and the smoke is flat discs).
     smoke: Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
@@ -989,6 +991,7 @@ impl Runner {
             wear,
             decal_note: decals.1,
             decals_filled: false,
+            fx_load: Default::default(),
             fx: Self::make_fx(smoke.as_ref()),
             smoke,
             smoke_note,
@@ -1465,6 +1468,7 @@ impl Runner {
             wear: fresh_wear,
             decal_note: _,
             decals_filled: _,
+            fx_load: _,
             smoke: _,
             smoke_note: _,
             grade_pinned: _,
@@ -1488,6 +1492,7 @@ impl Runner {
         {
             renderer.set_lighting(self.light.lighting());
             renderer.set_haze_light(self.light.haze_colours());
+            renderer.set_flash(self.light.flash());
             renderer.set_bloom_light(self.light.bloom_light());
             renderer.set_grade(*self.grade.params());
         }
@@ -3418,6 +3423,7 @@ impl Runner {
             if light_changed {
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_flash(self.light.flash());
                 renderer.set_bloom_light(self.light.bloom_light());
             }
             if light_changed || shadows_switched {
@@ -3883,6 +3889,12 @@ impl Runner {
             renderer.set_effects_with_tracers(instances, first_tracer);
             renderer.set_ground_effects(self.fx.ground_dust());
             renderer.set_smoke(self.fx.puffs());
+            if self.options.fx_full {
+                let assets = sf_engine::AssetRoot::resolve();
+                let ground = self.camera.focus_height() as f32;
+                self.fx_load
+                    .frame(renderer, assets.root(), self.camera.view_proj(), ground);
+            }
         }
     }
 
@@ -5266,6 +5278,7 @@ impl Runner {
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_flash(self.light.flash());
                 renderer.set_bloom_light(self.light.bloom_light());
                 renderer.set_sun_shadow(self.sun_shadow());
                 if crate::look_reload::watch_allowed(

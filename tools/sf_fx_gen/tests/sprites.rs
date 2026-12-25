@@ -231,6 +231,11 @@ fn a_broken_atlas_is_refused() {
     };
     bad("size: (2048, 1024)", "size: (4096, 1024)", "out of range");
     bad("gutter: 4", "gutter: 0", "out of range");
+    bad("gutter: 4", "gutter: 3", "out of range");
+    for thick in ["300", "1300", "1100", "900"] {
+        let had = format!(", thick_pct: {thick})");
+        bad(&had, ")", "a cloud needs thick_pct");
+    }
     bad("cell: (8, 5)", "cell: (7, 5)", "a cell is taken");
     bad("cell: (14, 7)", "cell: (16, 7)", "outside the atlas");
     bad("name: \"ember\"", "name: \"spark\"", "twice");
@@ -449,12 +454,17 @@ fn the_dot_is_the_particle_of_before() {
 
 /// How far a silhouette is from a disc: its outline squared over its area, 1 for a disc.
 fn raggedness(img: &Image) -> f64 {
+    raggedness_over(img, 0.12)
+}
+
+/// The same for everything of which more than `least` is seen.
+fn raggedness_over(img: &Image, least: f64) -> f64 {
     let on = |x: i64, y: i64| {
         x >= 0
             && y >= 0
             && x < i64::from(img.w)
             && y < i64::from(img.h)
-            && seen(img.get(x as u32, y as u32)) > 0.12
+            && seen(img.get(x as u32, y as u32)) > least
     };
     let (mut area, mut edge) = (0.0, 0.0);
     for y in 0..i64::from(img.h) {
@@ -477,7 +487,8 @@ fn raggedness(img: &Image) -> f64 {
     }
 }
 
-/// The point of the package: nothing reads as a round blob, not even a quarter of the size.
+/// The point of the package: nothing reads as a round blob, not even a quarter of the size. Stones and embers are lumps
+/// of a few pixels: they only may not be discs.
 #[test]
 fn nothing_but_the_dot_is_round() {
     let dot = raggedness(&frame(entry("dot"), 0));
@@ -492,6 +503,8 @@ fn nothing_but_the_dot_is_round() {
         ("muzzle_rifle", 2.0, 1.5),
         ("muzzle_machine_gun", 2.0, 1.5),
         ("muzzle_cannon", 2.0, 1.4),
+        ("chunk", 1.1, 1.0),
+        ("ember", 2.0, 1.4),
     ] {
         let all = frames(entry(name));
         let big: Vec<f64> = all.iter().map(raggedness).collect();
@@ -512,10 +525,15 @@ fn dust_is_torn_and_the_burst_is_no_star() {
     // A smooth haze gives 30 to 50 here, a plain lens under 2.2, a star of spikes 9 and more.
     assert!(earth[4..10].iter().all(|r| *r > 55.0), "earth {earth:?}");
     assert!(dust.iter().all(|r| *r > 2.6), "dust {dust:?}");
+    // The rays are seen in the first four frames; the first three are torn as well.
     assert!(
-        burst[..3].iter().all(|r| (3.0..8.0).contains(r)),
+        burst[..4].iter().all(|r| *r < 8.0) && burst[..3].iter().all(|r| *r > 3.0),
         "fireball {burst:?}"
     );
+    // The rays of the fourth are dim: they show in a lower cut only. With all the rays it gives 5 there.
+    let dim = raggedness_over(&frame(entry("fireball"), 3), 0.03);
+    println!("the fourth frame of the burst, dim parts too: {dim:.2}");
+    assert!(dim < 2.6, "the fourth frame is a star of spikes: {dim}");
 }
 
 /// The box of what is bright: left, right, top, bottom, in shares of the frame.

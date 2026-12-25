@@ -505,6 +505,10 @@ mod tests {
             ),
             ("decal", include_str!("../../../assets/shaders/decal.wgsl")),
             ("smoke", include_str!("../../../assets/shaders/smoke.wgsl")),
+            (
+                "sprite",
+                include_str!("../../../assets/shaders/sprite.wgsl"),
+            ),
             ("tufts", include_str!("../../../assets/shaders/tufts.wgsl")),
             ("water", include_str!("../../../assets/shaders/water.wgsl")),
         ];

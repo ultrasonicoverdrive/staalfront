@@ -168,6 +168,9 @@ pub struct Options {
     /// `--smoke-full` (a benchmark switch): fills the particle pool with smoke in a block round the middle of
     /// the map at the start and keeps it for an hour, so that `--bench` measures a full smoke load.
     pub smoke_full: bool,
+    /// `--fx-full` (a benchmark switch): half a screen of effect sprites and their lights in every frame, so that
+    /// `--bench` measures a full load of them (WP11.11q1b, `crate::fx_load`).
+    pub fx_full: bool,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -331,6 +334,7 @@ impl Options {
             decals_full: false,
             smoke: true,
             smoke_full: false,
+            fx_full: false,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -607,6 +611,7 @@ impl Options {
                 },
                 "--decals-full" => o.decals_full = true,
                 "--smoke-full" => o.smoke_full = true,
+                "--fx-full" => o.fx_full = true,
                 "--smoke" => match value(&mut o.warnings).as_deref() {
                     Some("on") => o.smoke = true,
                     Some("off") => o.smoke = false,
@@ -1015,6 +1020,8 @@ mod tests {
         assert!(parse(Preset::Game, "--smoke on").smoke);
         assert!(!parse(Preset::Game, "").smoke_full);
         assert!(parse(Preset::Game, "--smoke-full").smoke_full);
+        assert!(!parse(Preset::Game, "").fx_full);
+        assert!(parse(Preset::Game, "--fx-full").fx_full);
         let o = parse(Preset::Game, "--smoke maybe");
         assert!(o.smoke && o.warnings.iter().any(|w| w.contains("--smoke")));
     }

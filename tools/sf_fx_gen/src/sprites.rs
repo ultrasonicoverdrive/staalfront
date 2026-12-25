@@ -431,7 +431,11 @@ fn fireball(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
     let burn = 1.80 - 8.6 * t + 10.0 * t * t - 4.0 * t * t * t;
     let mut rays = rays_of(e.seed + 40, 26, 1.5, 0.062);
     // The first moments are a torn burst with a few thin streaks, not a star; `burst` = how uneven it is.
-    let burst = [1.0, 0.8, 0.45].get(frame as usize).copied().unwrap_or(0.0);
+    // It lasts as long as the rays are seen (`flash`; at frame 4 they are under a hundredth of the light).
+    let burst = [1.0, 0.8, 0.45, 0.2]
+        .get(frame as usize)
+        .copied()
+        .unwrap_or(0.0);
     if burst > 0.0 {
         let mut d = Dice::new(e.seed + 43);
         rays.retain_mut(|r| {
@@ -667,12 +671,15 @@ fn spark(e: &SpriteCfg, n: &Plate<'_>, variant: u32) -> Vec<Texel> {
             return Texel::default();
         }
         let y = y + bend * s * (1.0 - s) + 0.12 * (noise(seed, [x, 0.0, 0.0], 3.0, 2) - 0.5);
-        let half = wide * s * step(1.0, 0.94, s);
+        // A round head and a thin tail.
+        let end = clamp01((s - 0.72) / 0.28);
+        let half = wide * s * (1.0 - end * end).sqrt();
         let v = (y / half.max(1e-4)).abs();
         let broken =
             0.55 + 0.45 * step(0.25, 0.5, noise(seed + 1, [x, 0.0, 0.0], 7.0, 2) + 0.4 * s);
         let heat = clamp01(1.0 - v) * broken * (0.4 + 1.3 * s);
-        let lit = step(0.0, 0.3, heat);
+        // The light runs out towards the tail.
+        let lit = step(0.0, 0.3, heat) * (0.06 + 0.94 * s * s);
         Texel {
             c: fire(0.35 + heat).map(|c| c * lit),
             a: 0.05 * lit,

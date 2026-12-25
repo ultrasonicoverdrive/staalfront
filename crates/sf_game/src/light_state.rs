@@ -55,6 +55,11 @@ impl LightState {
         self.preset().bloom
     }
 
+    /// How strong the light of flashes and fires is in the light in force (WP11.11q1b).
+    pub fn flash(&self) -> f32 {
+        self.preset().flash
+    }
+
     /// The sun shadow of the light in force with the file's map settings (WP11.11c).
     pub fn sun_shadow(&self) -> sf_render::sun_shadow::SunShadow {
         sf_render::sun_shadow::SunShadow::from_params(&self.preset().shadow, &self.look.shadow_map)
