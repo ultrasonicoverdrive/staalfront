@@ -100,7 +100,7 @@ fn march(map: &str, site: u8, per_cell: u32) -> March {
     let mut wanted = Vec::new();
     while world.tick().0 < CAP && result.hit.is_none() && result.gave_up.is_none() {
         let tick = world.tick().0;
-        if tick % TURN == 0 {
+        if tick.is_multiple_of(TURN) {
             wanted.clear();
             let obs = Observation::build(&world, me, &BTreeMap::new());
             let mut lens = Lens::new(&world, me);
