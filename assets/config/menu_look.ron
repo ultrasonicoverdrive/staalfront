@@ -274,6 +274,7 @@
             (action: ReplayWatch, label: "Whose view"),
         ]),
         (title: "Window and tools", rows: [
+            (action: ToggleObjectives, label: "Objectives, open or folded"),
             (action: ToggleFullscreen, label: "Fullscreen"),
             (action: ToggleDebug, label: "Debug panels"),
             (action: PlayTestSound, label: "Test sound"),

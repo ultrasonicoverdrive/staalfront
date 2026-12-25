@@ -11,7 +11,9 @@
 //!   has won (`victory`, **all** goals must hold); left out it is today's rule ([`Goals::default`]);
 //! * `zones`: named rectangles of cells; `variables`: named integers; `teams`: scripted groups (a
 //!   composition and an order list, not alliances); `triggers`: event, condition and action lists;
-//! * per object an optional `name`, which a trigger can refer to.
+//! * per object an optional `name`, which a trigger can refer to;
+//! * `objectives`: what the player reads that he has to do, and `roster`: what his sidebar offers (WP12.8-8). Both
+//!   are for the game alone: the simulation reads neither.
 //!
 //! **What this module does.** It defines the types, reads them ([`MissionDef::from_ron`]) and checks every
 //! reference and range ([`MissionDef::from_ron`] for what the file alone can say, [`MissionDef::check`]
@@ -73,6 +75,12 @@ pub const MAX_TICKS: u32 = 1_000_000;
 pub const MAX_VALUE: i32 = 1_000_000;
 /// The longest a message can be, in characters.
 pub const MAX_MESSAGE: usize = 200;
+/// The most objectives a mission can have.
+pub const MAX_OBJECTIVES: usize = 8;
+/// The longest the text of an objective can be, in characters.
+pub const MAX_OBJECTIVE_TEXT: usize = 120;
+/// The values the variable of an objective takes: hidden, shown, done, failed.
+pub const OBJECTIVE_STATES: std::ops::RangeInclusive<i32> = 0..=3;
 
 /// Why a mission file was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -526,6 +534,19 @@ pub struct Trigger {
     pub actions: Vec<Action>,
 }
 
+/// An objective as the player reads it (WP12.8-8). Its state is a variable that the triggers write, so a save, a load
+/// and a replay carry it like every other: 0 hidden, 1 shown, 2 done, 3 failed.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Objective {
+    /// Unique id.
+    pub id: String,
+    /// 1 to [`MAX_OBJECTIVE_TEXT`] characters.
+    pub text: String,
+    /// The variable with its state.
+    pub variable: String,
+}
+
 /// The file as written.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -560,6 +581,14 @@ pub struct MissionDef {
     /// (`sf_data::light_look::LightLook::for_mission`), not here.
     #[serde(default)]
     pub light: Option<String>,
+    /// What the player has to do, in the order of the panel. Presentation only: the simulation knows the
+    /// variables and not the objectives.
+    #[serde(default)]
+    pub objectives: Vec<Objective>,
+    /// The roles the sidebar of the player at the keyboard offers; empty = everything its faction has.
+    /// Presentation only: no rule of the simulation reads it.
+    #[serde(default)]
+    pub roster: Vec<String>,
 }
 
 /// The names a reference can point at.
@@ -782,6 +811,7 @@ impl MissionDef {
             ("variables", self.variables.len(), MAX_VARIABLES),
             ("teams", self.teams.len(), MAX_TEAMS),
             ("triggers", self.triggers.len(), MAX_TRIGGERS),
+            ("objectives", self.objectives.len(), MAX_OBJECTIVES),
         ];
         for (field, n, max) in sizes {
             if n > max {
@@ -820,6 +850,62 @@ impl MissionDef {
         }
         for (i, t) in self.triggers.iter().enumerate() {
             check_trigger(&format!("triggers[{i}] \"{}\"", t.name), t, &names)?;
+        }
+        self.check_objectives(&names)?;
+        let mut roles = BTreeSet::new();
+        for (i, role) in self.roster.iter().enumerate() {
+            unique(&mut roles, &format!("roster[{i}]"), "role", role)?;
+        }
+        Ok(())
+    }
+
+    /// The objectives, and that nothing writes a value into the variable of one that is no state.
+    fn check_objectives(&self, names: &Names) -> Result<(), MissionError> {
+        let mut ids = BTreeSet::new();
+        let mut states = BTreeSet::new();
+        for (i, o) in self.objectives.iter().enumerate() {
+            unique(&mut ids, &format!("objectives[{i}]"), "id", &o.id)?;
+            let at = format!("objectives[{i}] \"{}\"", o.id);
+            if o.text.trim().is_empty() {
+                return err(format!("{at}: text must not be empty"));
+            }
+            let length = o.text.chars().count() as i64;
+            in_range(&at, "text length", length, 1, MAX_OBJECTIVE_TEXT as i64)?;
+            names.variable(&at, &o.variable)?;
+            states.insert(o.variable.as_str());
+        }
+        let state = |at: String, variable: &str, value: i32| {
+            if states.contains(variable) && !OBJECTIVE_STATES.contains(&value) {
+                return err(format!(
+                    "{at}: {value} is no state of the objective of \"{variable}\" \
+                     (0 hidden, 1 shown, 2 done, 3 failed)"
+                ));
+            }
+            Ok(())
+        };
+        for v in &self.variables {
+            state(format!("variable \"{}\"", v.name), &v.name, v.start)?;
+        }
+        for t in &self.teams {
+            for o in &t.orders {
+                if let TeamOrder::SetVariable { variable, value } = o {
+                    state(format!("team \"{}\"", t.name), variable, *value)?;
+                }
+            }
+        }
+        for t in &self.triggers {
+            let at = format!("trigger \"{}\"", t.name);
+            for a in &t.actions {
+                match a {
+                    Action::SetVariable { variable, value } => state(at.clone(), variable, *value)?,
+                    Action::AddVariable { variable, .. } if states.contains(variable.as_str()) => {
+                        return err(format!(
+                            "{at}: AddVariable on \"{variable}\", the state of an objective: use SetVariable"
+                        ));
+                    }
+                    _ => {}
+                }
+            }
         }
         Ok(())
     }
@@ -1002,6 +1088,15 @@ impl MissionDef {
                         t.name
                     ));
                 }
+            }
+        }
+        for (i, role) in self.roster.iter().enumerate() {
+            let at = format!("roster[{i}]: role \"{role}\"");
+            let Some(d) = defs.unit(role) else {
+                return err(format!("{at} is not in unit_defs.ron"));
+            };
+            if d.cost.is_none() || d.category == Category::Object {
+                return err(format!("{at} is nothing a player can build"));
             }
         }
         Ok(())

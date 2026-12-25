@@ -80,6 +80,12 @@ impl BuildMode {
         }
     }
 
+    /// Leaves only the structures whose role `offered` accepts (the roster of a mission).
+    pub fn keep(&mut self, offered: impl Fn(&str) -> bool) {
+        self.choices.retain(|c| offered(&c.id));
+        self.chosen = None;
+    }
+
     /// No structures on offer: the scenes without a build menu (the crowd).
     pub fn empty() -> BuildMode {
         BuildMode {
