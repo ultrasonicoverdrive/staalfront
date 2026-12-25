@@ -392,7 +392,9 @@ mod tests {
     #[test]
     fn the_direction_free_switches_of_wp9_6a_are_hashed_only_when_on_and_pinned_as_literals() {
         // All off (the shipped profile): the digest is the one the shipped profile had before WP9.6a.
-        let off = resolved(Faction::Meridian);
+        let mut off = resolved(Faction::Meridian);
+        // WP9.7a's number is hashed too when set; these literals are those of the profile without it.
+        off.army.patience_per_cell = 0;
         assert!(!off.economy.placement_facing && !off.army.facing_on());
         let d = off.digest();
         let with = |p: bool, g: bool, s: bool| {
@@ -430,6 +432,25 @@ mod tests {
             "scout only"
         );
         assert_eq!(with(true, true, true), 0xc997_e618_552e_4b0f, "all three");
+    }
+
+    #[test]
+    fn the_march_patience_of_wp9_7a_is_hashed_only_when_it_is_not_0() {
+        let shipped = resolved(Faction::Meridian);
+        assert_eq!(shipped.army.patience_per_cell, 45);
+        let with = |n: u32| {
+            let mut p = shipped.clone();
+            p.army.patience_per_cell = n;
+            p.digest()
+        };
+        // Literals: with 0 nothing is hashed; with 45 the tag (0x99) and the number are.
+        assert_eq!(with(0), 0x3342_3391_c77b_23b0, "off");
+        assert_eq!(
+            with(45),
+            0x09b2_42f2_1ad7_78ec,
+            "shipped: tag 0x99 and the number"
+        );
+        assert_ne!(with(46), with(45));
     }
 
     #[test]
@@ -494,24 +515,33 @@ mod tests {
                 unfair.digest()
             );
         }
-        // The digests, for both factions (their lists are the same since WP9.3c, so the digests are equal).
+        // The digests, for both factions (their lists are the same since WP9.3c, so the digests are equal). With
+        // `patience_per_cell` 0 each is the literal of before WP9.7a; unfair has hard's numbers, so it differs from
+        // hard's by the name only (WP9.4b-2).
         for faction in [Faction::Meridian, Faction::Veyran] {
-            assert_eq!(
-                level(include_str!("../../../assets/ai/easy.ron"), faction).digest(),
-                0xe146_7707_e3f4_bf99,
-                "easy {faction:?}"
-            );
-            assert_eq!(
-                level(include_str!("../../../assets/ai/hard.ron"), faction).digest(),
-                0x1992_d558_bb7f_e8a2,
-                "hard {faction:?}"
-            );
-            // Hard's numbers, so the digest differs from hard's by the name only (WP9.4b-2).
-            assert_eq!(
-                level(include_str!("../../../assets/ai/unfair.ron"), faction).digest(),
-                0x2b08_7120_2644_9d7e,
-                "unfair {faction:?}"
-            );
+            for (text, before, shipped) in [
+                (
+                    include_str!("../../../assets/ai/easy.ron"),
+                    0xe146_7707_e3f4_bf99,
+                    0xcba1_e8ff_9865_8d75,
+                ),
+                (
+                    include_str!("../../../assets/ai/hard.ron"),
+                    0x1992_d558_bb7f_e8a2,
+                    0x6bcf_4aa5_069a_0ac2,
+                ),
+                (
+                    include_str!("../../../assets/ai/unfair.ron"),
+                    0x2b08_7120_2644_9d7e,
+                    0x97a9_a85e_e679_9aae,
+                ),
+            ] {
+                let mut p = level(text, faction);
+                assert_eq!(p.army.patience_per_cell, 45, "{} {faction:?}", p.name);
+                assert_eq!(p.digest(), shipped, "{} {faction:?}", p.name);
+                p.army.patience_per_cell = 0;
+                assert_eq!(p.digest(), before, "{} {faction:?}", p.name);
+            }
         }
     }
 }

@@ -1758,4 +1758,129 @@ mod tests {
         );
         assert!(state.strike().is_none());
     }
+
+    /// A strike of one member far from its target (a known structure nobody sees), started at tick 10, with
+    /// `per_cell` on the shipped profile; returns the state and the cell its target is at.
+    fn marching(
+        per_cell: u32,
+        gather: Cell,
+        member: EntityId,
+        enemy: EntityId,
+        at: Cell,
+    ) -> (AiState, Cell) {
+        let profile = Profile::resolve(
+            &AiProfile::embedded(),
+            Faction::Meridian,
+            &UnitDefs::embedded(),
+        )
+        .unwrap();
+        let mut state = AiState::new(PlayerId(0), profile, 5, Vec::new());
+        state.profile.army.patience_per_cell = per_cell;
+        state.known_structures.insert(
+            enemy,
+            Known {
+                kind: Kind(2),
+                owner: PlayerId(1),
+                anchor: at,
+                width: 2,
+                height: 2,
+                seen_tick: Tick(0),
+            },
+        );
+        let w = open_world(64, 64);
+        let goal = target(&state, &Lens::new(&w, PlayerId(0)), gather).unwrap();
+        state.add_group(
+            vec![member],
+            goal,
+            GroupStage::Advancing,
+            Tick(10),
+            800,
+            None,
+            None,
+        );
+        state.attack_started = Tick(10);
+        (state, goal)
+    }
+
+    /// The member away from the target and nothing in sight: the march of WP9.7a.
+    fn on_the_way(tick: u64, member: EntityId, enemy: EntityId, at: Cell) -> Observation {
+        let mut o = obs(tick, member, enemy, at);
+        o.own[0].cell = Cell::new(2, 60);
+        o.visible.clear();
+        o
+    }
+
+    /// WP9.7a: the patience is `attack_patience` plus `patience_per_cell` for each cell (Chebyshev) from the gather
+    /// cell to the target, to the tick; 0 is the old fixed patience.
+    #[test]
+    fn the_patience_grows_with_the_distance_from_the_gather_cell_to_the_target() {
+        let (member, enemy, at) = (EntityId::new(1, 0), EntityId::new(2, 0), Cell::new(40, 10));
+        let w = open_world(64, 64);
+        let lens = Lens::new(&w, PlayerId(0));
+        // Two gather cells at different distances; the member stands at neither of them.
+        for gather in [Cell::new(5, 25), Cell::new(20, 55)] {
+            for per_cell in [0u32, 7, 45] {
+                let (state, goal) = marching(per_cell, gather, member, enemy, at);
+                let march = u64::from(cheb(gather, goal));
+                assert!(march > 10, "a march to measure: {march}");
+                let patience = u64::from(state.profile.army.attack_patience);
+                let end = 10 + patience + u64::from(per_cell) * march;
+                for (tick, on) in [(end - 1, true), (end, false)] {
+                    let mut state = state.clone();
+                    let o = on_the_way(tick, member, enemy, at);
+                    decide(&mut state, &o, &lens, gather);
+                    assert_eq!(
+                        state.strike().is_some(),
+                        on,
+                        "gather {gather:?} per_cell {per_cell} tick {tick}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// WP9.7a: the march does not lengthen `stuck` (no damage on a victim in sight), and a gone target still ends the
+    /// attack at once.
+    #[test]
+    fn the_march_does_not_lengthen_stuck_and_no_target_still_ends_the_attack() {
+        let (member, enemy, at, gather) = (
+            EntityId::new(1, 0),
+            EntityId::new(2, 0),
+            Cell::new(40, 10),
+            Cell::new(5, 25),
+        );
+        let w = open_world(64, 64);
+        let lens = Lens::new(&w, PlayerId(0));
+        let (mut state, _) = marching(1000, gather, member, enemy, at);
+        let patience = u64::from(state.profile.army.attack_patience);
+        // At the target from tick 10, the victim in sight and its hit points still.
+        decide(&mut state, &obs(10, member, enemy, at), &lens, gather);
+        decide(
+            &mut state,
+            &obs(9 + patience, member, enemy, at),
+            &lens,
+            gather,
+        );
+        assert!(state.strike().is_some());
+        decide(
+            &mut state,
+            &obs(10 + patience, member, enemy, at),
+            &lens,
+            gather,
+        );
+        assert!(
+            state.strike().is_none(),
+            "stuck keeps plain attack_patience"
+        );
+
+        let (mut state, _) = marching(1000, gather, member, enemy, at);
+        state.known_structures.clear();
+        decide(
+            &mut state,
+            &on_the_way(11, member, enemy, at),
+            &lens,
+            gather,
+        );
+        assert!(state.strike().is_none());
+    }
 }
