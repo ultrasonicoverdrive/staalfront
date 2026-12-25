@@ -1,0 +1,29 @@
+// The skirmish map m6 against the computer opponent (WP15.1d, docs/rules/maps.md "m6"): the open land
+// `assets/maps/m6` (224 x 224 cells). The human (player 0, Meridian) starts in the south-west with a
+// construction centre on (48, 172) and 4000 credits, the opponent (player 1, Veyran) in the north-east on
+// (172, 48), the half turn of the human's site, also 4000 credits, under `controller: Ai(profile: "normal")`.
+// Start it with `sf_game --match m6_ai`. It is on the map list of the start menu too.
+(
+    name: "m6_ai",
+    map: "m6",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (48, 172)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (172, 48)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)
