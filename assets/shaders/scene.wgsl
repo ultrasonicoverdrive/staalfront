@@ -569,48 +569,85 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     return out;
 }
 
+// The cure of WP11.20w-1 (docs/rules/foliage_look.md "What a wood costs"), set by the cutout pipeline from
+// foliage_look.ron. The values here are "no cure".
+override LEAF_SHADOW_TAPS: u32 = 9u;
+
+// `sun_visibility` for a leaf, with the number of taps of the look. Nine is that function itself. Four stand at
+// the corners of a square of 2 x sqrt(2/3) steps, which spreads the shadow's edge as wide as the nine do. The way
+// to the shadow map is the one of `sun_visibility`: keep the two in step.
+fn leaf_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (LEAF_SHADOW_TAPS >= 9u) {
+        return sun_visibility(world, n);
+    }
+    if (globals.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    if (LEAF_SHADOW_TAPS < 4u) {
+        let one = textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv, p.z);
+        return 1.0 - globals.shadow.x * (1.0 - one);
+    }
+    let o = globals.shadow.y * globals.shadow.z * 0.8165;
+    let sum = textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(-o, -o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(o, -o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(-o, o), p.z)
+        + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + vec2<f32>(o, o), p.z);
+    return 1.0 - globals.shadow.x * (1.0 - sum * 0.25);
+}
+
+// The normal of a leaf as the viewer at `v` meets it. The leaves carry the normal of the crown they hang on, not of
+// the flat card, so which face of the card is seen says nothing: a normal that points away from the viewer is
+// mirrored in the plane across the view, which changes smoothly where a flip would jump. Straight on to the back of
+// a flat card it is the flipped normal.
+fn towards_viewer(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    return n - 2.0 * min(dot(n, v), 0.0) * v;
+}
+
 // The shared body of the two scene fragment entries: the alpha test is the callers' (`keep` = the
 // texel's coverage reached the cutoff), the colour is the rigid path's with the team mask off (the
-// alpha channel is coverage here) and the normal turned to the viewer's side for a back face.
-fn cutout_colour(in: CutoutOut, sample: vec4<f32>, front: bool) -> vec4<f32> {
+// alpha channel is coverage here) and the normal turned to the viewer's side ([towards_viewer]).
+fn cutout_colour(in: CutoutOut, sample: vec4<f32>) -> vec4<f32> {
     let texel = sample.rgb;
     let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
     let albedo = in.color * base;
     if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
         discard;
     }
-    var n = normalize(in.normal);
-    if (!front) {
-        n = -n;
-    }
+    let n = towards_viewer(normalize(in.normal), normalize(globals.eye.xyz - in.world));
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
+    let lit = ambient + globals.light_color.rgb * (diffuse * leaf_visibility(in.world, n));
     return vec4<f32>(albedo * lit, 1.0);
 }
 
 @fragment
-fn fs_cutout(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
+fn fs_cutout(in: CutoutOut) -> SceneOut {
     let sample = textureSample(base_color, base_sampler, in.uv);
     if (sample.a < in.cutoff) {
         discard;
     }
-    return SceneOut(cutout_colour(in, sample, front), 0.0);
+    return SceneOut(cutout_colour(in, sample), 0.0);
 }
 
 // Alpha to coverage: no discard, the coverage of the sample is the alpha the fragment writes, sharpened
 // to the width of one pixel so that the edge is anti-aliased and not blurred. A vertex with cutoff 0
 // (not foliage) is covered whole.
 @fragment
-fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
+fn fs_cutout_a2c(in: CutoutOut) -> SceneOut {
     let sample = textureSample(base_color, base_sampler, in.uv);
-    var c = cutout_colour(in, sample, front);
     let width = max(fwidth(sample.a), 1.0 / 256.0);
     var coverage = clamp((sample.a - in.cutoff) / width + 0.5, 0.0, 1.0);
     if (in.cutoff <= 0.0) {
         coverage = 1.0;
     }
+    var c = cutout_colour(in, sample);
     c.a = coverage;
     return SceneOut(c, 0.0);
 }

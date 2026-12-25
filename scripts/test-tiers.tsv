@@ -112,12 +112,14 @@ sf_render	gpu::foliage_cost	gpu	-	-
 sf_render	gpu::foliage_gpu	gpu	-	-
 sf_render	gpu::gear_gpu	gpu	-	-
 sf_render	gpu::gizmo_gpu	gpu	-	-
+sf_render	cpu::foliage_levels	fast	-	-
 sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
 sf_render	gpu::ground_cost	gpu	-	-
 sf_render	gpu::ground_in_use_gpu	gpu	-	-
+sf_render	gpu::ground_start_gpu	gpu	-	-
 sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
@@ -232,6 +234,7 @@ sf_game	logic::storage_snapshot	fast	-	-
 sf_game	logic::trigger_match	fast	-	-
 sf_game	logic::vehicle_body_sizes	fast	-	-
 sf_game	logic::vehicle_trial_look	fast	-	-
+sf_game	logic::wood_bench	fast	-	-
 sf_headless	ai_army	fast	-	-
 sf_headless	ai_base	fast	-	-
 sf_headless	ai_bonus	fast	-	-

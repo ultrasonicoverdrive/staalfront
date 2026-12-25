@@ -11,6 +11,7 @@
 //! target in the crate's `Cargo.toml` instead (docs/conventions.md section 10).
 
 mod detail_asset;
+mod foliage_levels;
 mod glb_color0;
 mod makehuman_load;
 mod ore_look;

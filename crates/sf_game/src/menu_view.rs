@@ -4,11 +4,12 @@
 //! menu is dimmed and takes the pointer ([`sf_ui::Ui::block_rect`]), so no click beside the panel
 //! is the game's.
 
-use sf_ui::{Anchor, Color, Rect, Ui, UiInput};
+use sf_ui::{Anchor, Color, Cut, Rect, Ui, UiInput};
 
+use crate::hud_material::fill_bar;
 use crate::map_list::MapPreview;
-use crate::menu::{Fit, Item, Kind, Menu, Model, Row};
-use crate::menu_look::MenuLook;
+use crate::menu::{Fit, Item, Kind, Menu, Model, Progress, Row};
+use crate::menu_look::{LoadingBar, MenuLook};
 
 fn color(c: (u8, u8, u8, u8)) -> Color {
     Color(c.0, c.1, c.2, c.3)
@@ -42,6 +43,8 @@ pub struct Layout {
     pub tabs: Vec<Rect>,
     pub rows: Vec<RowLayout>,
     pub notice: Option<Rect>,
+    /// The bar of the loading screen.
+    pub progress: Option<Rect>,
     pub footer: Vec<Rect>,
     /// The frame of the map picture of the setup screen (WP15.1b-2), square, at the right of the rows.
     pub preview: Option<Rect>,
@@ -162,6 +165,7 @@ pub fn layout(
     let mut tabs = Vec::new();
     let mut rows = Vec::new();
     let mut notice = None;
+    let mut progress = None;
     let mut footer = Vec::new();
     let mut preview = None;
     let mut caption = None;
@@ -170,6 +174,15 @@ pub fn layout(
 
     match model.kind {
         Kind::Buttons => {
+            // The loading screen: the bar and what it says, over the button.
+            if model.progress.is_some() {
+                let h = px(look.loading.bar.height_px, scale);
+                progress = Some(Rect::new(x0, y, inner_w, h));
+                y += h + gap;
+                let h = px(p.notice_height_px, scale);
+                notice = Some(Rect::new(x0, y, inner_w, h));
+                y += h + gap;
+            }
             let w = px(look.button.width_px, scale).min(inner_w);
             let (mut h, mut step) = (px(look.button.height_px, scale), gap);
             // A window too low for the column (six buttons at a large UI scale): the buttons and the
@@ -190,7 +203,7 @@ pub fn layout(
                 y += h + step;
             }
             // A line under the buttons says what a save or a load did (WP13.3a); the panel grows by it only then.
-            if model.notice.is_some() {
+            if model.notice.is_some() && notice.is_none() {
                 let h = px(p.notice_height_px, scale);
                 notice = Some(Rect::new(x0, y, inner_w, h));
                 y += h + gap;
@@ -374,6 +387,7 @@ pub fn layout(
             })
             .collect(),
         notice: notice.map(at),
+        progress: progress.map(at),
         footer: footer.into_iter().map(at).collect(),
         preview: preview.map(at),
         preview_caption: caption.map(at),
@@ -555,6 +569,32 @@ fn draw_preview(
     }
 }
 
+/// Draws the bar of the loading screen: a part for each step, the ones that are done light, and the mark on the next.
+fn draw_progress(ui: &mut Ui, bar: &LoadingBar, rect: Rect, p: Progress) {
+    let line = ui.scale().round().max(1.0);
+    ui.painted(rect, &bar.bed, Cut::None);
+    let inner = rect.inset(2.0 * line);
+    let parts = u32::from(p.of.max(1));
+    let done = u32::from(p.done).min(parts);
+    fill_bar(ui, inner, 1000, &bar.rest, parts);
+    fill_bar(
+        ui,
+        inner,
+        (done * 1000).div_ceil(parts) as u16,
+        &bar.done,
+        parts,
+    );
+    if done < parts {
+        let part = inner.w / parts as f32;
+        let w = px(bar.mark_px, ui.scale()).min(part);
+        // Clear of the gap at the end of the part.
+        let way = (part - w - 2.0 * line).max(0.0);
+        let x = inner.x + part * done as f32 + way * f32::from(p.mark) / 1000.0;
+        let mark = Rect::new(x.round(), inner.y, w, inner.h);
+        ui.painted(mark, &bar.mark, Cut::None);
+    }
+}
+
 /// Draws `model` on `ui` and returns the button that was clicked this frame, if one was. The caller
 /// has already given the UI the real pointer input (the game's panels were built blind).
 pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
@@ -683,15 +723,23 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
             ui.theme().text.heading,
         );
     }
+    if let (Some(rect), Some(progress)) = (lay.progress, model.progress) {
+        draw_progress(ui, &look.loading.bar, rect, progress);
+    }
     if let (Some(rect), Some(notice)) = (lay.notice, &model.notice) {
-        let (_, th) = ui.measure(&notice.text);
+        let (tw, th) = ui.measure(&notice.text);
+        // In the middle under the bar it belongs to; else at the left, as the rows are.
+        let left = match lay.progress {
+            Some(_) => ((rect.w - tw) * 0.5).max(0.0).round(),
+            None => 0.0,
+        };
         let tone = if notice.warn {
             look.panel.notice
         } else {
             look.panel.hint
         };
         ui.text_px_at(
-            rect.x,
+            rect.x + left,
             rect.y + ((rect.h - th) * 0.5).round(),
             &notice.text,
             text_px,

@@ -306,6 +306,9 @@ pub struct SimConfig {
     /// [`SimHandle::step_held`], [`SimHandle::run_to`] and [`SimHandle::watch`] work only when this is on, which
     /// the runner sets for a replay. A normal match ignores those messages, so a stray one cannot speed it up.
     pub speed_control: bool,
+    /// The snapshots carry the whole map from the start (`--reveal`, WP11.20w-1), as after
+    /// [`SimHandle::watch`] with `None`. Only what the picture shows; the world is the same.
+    pub reveal: bool,
 }
 
 impl SimConfig {
@@ -326,6 +329,7 @@ impl SimConfig {
             saves: false,
             feed: None,
             speed_control: false,
+            reveal: false,
         }
     }
 
@@ -740,7 +744,10 @@ impl SimHandle {
             ais.clear();
         }
         ais.sort_by_key(sf_ai::Ai::player);
-        let statics = Statics::new(&world);
+        let mut statics = Statics::new(&world);
+        if config.reveal {
+            statics.set_local(None);
+        }
         let mut first = SimSnapshot::blank();
         first.fill(&world, &statics, Pace::now());
         let shared = Arc::new(Shared {

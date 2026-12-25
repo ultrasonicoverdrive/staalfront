@@ -25,6 +25,14 @@ picture is the one of before.
    `no_glint_is_bright_enough_to_bloom`) and fades out where a pixel is as large as a ripple, so that it does not flicker.
 5. The debug views (level tint, cell grid) show the bed.
 
+## Who makes it
+
+What belongs to the map (the wave tile, the map of the water, the uniform) is made with the ground by `GroundJob::make`, on its thread. The pipeline belongs to the renderer:
+it is the third one of `sf_render::terrain_pipelines` ([`terrain.md`](terrain.md)), made on a thread from the start on, kept from map to map and made again only for another sample count
+(`the_pipeline_of_the_water_is_kept_from_map_to_map`). A map with moving water has **no ground at all until it is there**, because the bed is left out where the water hides it
+(`a_map_with_moving_water_waits_for_the_pipeline_of_the_water`). A dry map, and any map without the splat or with `--water off`, does not wait for it. If it cannot be made, the start says so and names it, as for the
+other two (`a_pipeline_of_the_water_that_fails_is_told_and_a_dry_map_is_drawn`).
+
 ## Where it runs
 
 `sf_render::water_map` works out one RGBA8 texel a metre, once per map: the distance to the shore (4 m onto the land to 12 m out) and the current.
@@ -114,8 +122,8 @@ Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 
 
 On the way of the bench of `sf_demo` it is 0 to +0.33 (`what_the_water_costs_on_the_way_of_the_bench`): its map has a narrow river. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
 
-At the start of a map (`SF_GPU_TRACE=1`, `m2`, the same card): `build_water` 0.34 to 0.37 s the first time after a change of the shader, of which its pipeline (`water build_pipeline`) 0.32 to 0.35 s; 0.03 s when the
-driver knows the shader.
+At the start of a map (`SF_GPU_TRACE=1`, `m2`, the same card, measured before both went to threads): the pipeline (`water build_pipeline`) 0.32 to 0.35 s the first time after a change of the shader, a few hundredths when the
+driver knows it; the rest (`water made`) about 0.02 s.
 
 ## Gaps
 

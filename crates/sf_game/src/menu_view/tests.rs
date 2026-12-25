@@ -43,9 +43,81 @@ fn screens() -> Vec<(&'static str, Menu)> {
         out.push((name, m));
     }
     out.push(("campaign", ten_missions()));
+    out.push(("loading", loading(5, 700)));
     out.push(("mission won", mission_over(true)));
     out.push(("mission lost", mission_over(false)));
     out
+}
+
+/// The loading screen with `done` of its 9 parts done, at `ms` of the frames' clock.
+fn loading(done: u8, ms: u64) -> Menu {
+    let mut m = menu();
+    m.open_loading();
+    m.set_loading(done, 9, ms);
+    m
+}
+
+/// The bar of the loading screen has a light part for every step that is done and no more, whatever the time, and its mark
+/// moves over the next part only. "Reduce motion" holds it still. The bar, the centred line and the button stand under
+/// each other.
+#[test]
+fn the_loading_bar_shows_the_steps_that_are_done() {
+    let bar = &look().loading.bar;
+    let draw = |m: &Menu| {
+        let mut ui = Ui::new(UiConfig::default());
+        let real = UiInput::default();
+        begin_frame(&mut ui, real, (1920, 1080), 1.0, true);
+        finish_frame(&mut ui, real, Some(m));
+        ui
+    };
+    let ui = draw(&loading(0, 0));
+    let model = loading(0, 0).model(fit(ui.screen(), 1.0, look())).unwrap();
+    let lay = layout(&model, look(), ui.screen(), 1.0, &|t: &str| ui.measure(t).0);
+    let (place, line) = (lay.progress.unwrap(), lay.notice.unwrap());
+    assert!(lay.title.bottom() <= place.y && place.bottom() <= line.y);
+    assert!(line.bottom() <= lay.buttons[0].y);
+    let boxes = ui.text_boxes().iter();
+    let on_the_line: Vec<_> = boxes
+        .filter(|b| b.y >= line.y && b.bottom() <= line.bottom())
+        .collect();
+    let [text] = on_the_line[..] else {
+        panic!("{on_the_line:?}");
+    };
+    let middle = |r: Rect| r.x + r.w * 0.5;
+    assert!((middle(*text) - middle(lay.panel)).abs() <= 1.0, "{text:?}");
+    let inner = place.inset(2.0);
+    let part = inner.w / 9.0;
+    for done in 0..=9_u8 {
+        let mut marks = Vec::new();
+        for ms in [0, 800, 1000] {
+            let ui = draw(&loading(done, ms));
+            assert_eq!(ui.boxes_of(&bar.bed), [place]);
+            let light: f32 = ui.boxes_of(&bar.done).iter().map(|b| b.w).sum();
+            let want = part * f32::from(done);
+            assert!((light - want).abs() <= 1.0, "{done}: {light} of {want}");
+            marks.extend(ui.boxes_of(&bar.mark));
+        }
+        if done == 9 {
+            assert!(marks.is_empty(), "nothing is being made");
+            continue;
+        }
+        assert_eq!(marks.len(), 3);
+        assert!(marks[1].x > marks[2].x && marks[2].x > marks[0].x);
+        for m in marks {
+            assert!(m.x >= inner.x + part * f32::from(done) - 1.0);
+            assert!(m.right() <= inner.x + part * f32::from(done + 1) + 1.0);
+        }
+    }
+    let mut still = menu();
+    let mut settings = still.settings().clone();
+    settings.reduce_motion = true;
+    still.set_settings(settings);
+    still.open_loading();
+    let mut at = |ms| {
+        still.set_loading(8, 9, ms);
+        draw(&still).boxes_of(&bar.mark)
+    };
+    assert_eq!(at(0), at(800));
 }
 
 /// The campaign screen with ten missions, all their texts as long as the campaign file lets them be.

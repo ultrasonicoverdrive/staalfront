@@ -58,6 +58,8 @@ pub enum Screen {
     /// How a mission of the campaign ended (WP12.8-6), over the held game. Nothing lies under it: it is left by one
     /// of its buttons.
     MissionResult,
+    /// A game was started and the ground cannot be drawn yet (WP11.11v): the game waits; Back and Esc give it up.
+    Loading,
 }
 
 /// What a click can mean: the identity of every button.
@@ -452,6 +454,16 @@ pub struct Model {
     /// The colours of the radar's dots the player has (`palette::minimap_dots`); `None` = the standard ones. The start
     /// places on the picture take them.
     pub dots: Option<Vec<sf_ui::Color>>,
+    /// The bar under the title of the loading screen; the notice then stands between it and the buttons.
+    pub progress: Option<Progress>,
+}
+
+/// How far the start of the game is: `done` of `of` parts, and where the mark is over the part that is being made, permille.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub done: u8,
+    pub of: u8,
+    pub mark: u16,
 }
 
 /// The menu state.
@@ -497,6 +509,8 @@ pub struct Menu {
     /// until the player touches the switch (WP11.5b).
     sound_base: SoundBase,
     cli_ra: Option<String>,
+    /// What the loading screen shows ([`Menu::set_loading`]).
+    loading: Progress,
 }
 
 impl Menu {
@@ -531,6 +545,7 @@ impl Menu {
             live: Live::default(),
             sound_base: SoundBase::default(),
             cli_ra: None,
+            loading: Progress::default(),
         }
     }
 
@@ -601,6 +616,20 @@ impl Menu {
     /// The start menu, over nothing else.
     pub fn open_start(&mut self) {
         self.stack = vec![Screen::Start];
+        self.reset_transients();
+    }
+
+    /// How far the start of the game is, for the loading screen: `done` of `of` steps. `now_ms` is the clock of the frames,
+    /// which moves the mark; it stands still with "Reduce motion".
+    pub fn set_loading(&mut self, done: u8, of: u8, now_ms: u64) {
+        let clock = (!self.settings.reduce_motion).then_some(now_ms);
+        let mark = self.look.loading.bar.mark_at(clock);
+        self.loading = Progress { done, of, mark };
+    }
+
+    /// A game was started before its ground can be drawn: the screen that waits for it, over nothing else.
+    pub fn open_loading(&mut self) {
+        self.stack = vec![Screen::Loading];
         self.reset_transients();
     }
 
@@ -789,9 +818,10 @@ impl Menu {
     }
 
     /// Says `text` on the list of buttons that is open (the pause or the start menu): what a save or a load did
-    /// (WP13.3a). `warn` is a refusal, in the notice colour. Nothing when no menu is open.
+    /// (WP13.3a). `warn` is a refusal, in the notice colour. Nothing when no menu is open, nor on the loading screen,
+    /// which has a line of its own.
     pub fn say(&mut self, text: impl Into<String>, warn: bool) {
-        if self.is_open() {
+        if self.is_open() && self.screen() != Some(Screen::Loading) {
             self.message = Some(Notice {
                 text: text.into(),
                 warn,
@@ -834,6 +864,10 @@ impl Menu {
             Some(Screen::Pause) => {
                 self.close();
                 vec![Outcome::Resumed]
+            }
+            Some(Screen::Loading) => {
+                self.open_start();
+                vec![Outcome::MainMenu]
             }
             // The mission is over: there is no game to go back to, so its result is left by a button.
             Some(Screen::Start | Screen::MissionResult) | None => Vec::new(),
@@ -1160,6 +1194,17 @@ impl Menu {
             Screen::Skirmish => self.skirmish_model(fit),
             Screen::Campaign => self.campaign_model(fit),
             Screen::MissionResult => self.mission_result_model(fit),
+            Screen::Loading => {
+                let look = &self.look.loading;
+                let back = vec![Control::new(&words.back, Item::MainMenu)];
+                let mut model = Model::buttons(&look.title, back);
+                model.notice = Some(Notice {
+                    text: look.line.clone(),
+                    warn: false,
+                });
+                model.progress = Some(self.loading);
+                model
+            }
         };
         if matches!(model.kind, Kind::Buttons | Kind::List) {
             model.notice = self.message.clone().or(model.notice.take());
@@ -1188,6 +1233,7 @@ impl Menu {
             preview: None,
             preview_name: None,
             dots: None,
+            progress: None,
         };
         if self.saves.is_empty() {
             model.rows.push(Row::Note(if self.no_saves_folder {
@@ -1306,6 +1352,7 @@ impl Menu {
             preview,
             preview_name,
             dots: crate::palette::minimap_dots(self.settings.palette),
+            progress: None,
         }
     }
 
@@ -1452,6 +1499,7 @@ impl Menu {
             preview: None,
             preview_name: None,
             dots: None,
+            progress: None,
         }
     }
 
@@ -1686,6 +1734,7 @@ impl Menu {
             preview: None,
             preview_name: None,
             dots: None,
+            progress: None,
         };
         match page {
             Page::Keys => self.keys_page_model(&mut model, fit),
@@ -2025,6 +2074,7 @@ impl Model {
             preview: None,
             preview_name: None,
             dots: None,
+            progress: None,
         }
     }
 }

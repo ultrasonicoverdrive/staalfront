@@ -91,7 +91,8 @@ impl Runner {
             .map(|m| campaign_list::file_of(m, sf_engine::AssetRoot::resolve().root()));
         let started =
             file.is_some_and(|file| self.begin_with(Some(Scene::Match), None, Some(file)));
-        if !started {
+        // Without a ground the start menu says that already.
+        if !started && self.start.error.is_none() {
             self.menu.open_start();
             let mut out = vec![crate::menu::Outcome::MainMenu];
             out.extend(self.menu.open_campaign());

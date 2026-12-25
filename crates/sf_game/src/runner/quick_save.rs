@@ -141,7 +141,7 @@ impl Runner {
         match self.load(&path) {
             Ok(()) => {
                 // The loaded game runs; a pause menu that was open over the old one closes.
-                self.menu.close_over_load();
+                self.close_menu_over_load();
                 self.say_notice(w.load_done.clone(), false);
                 println!("quick load: {}", path.display());
                 Ok(())
@@ -232,6 +232,7 @@ impl Runner {
         let mut options = self.options.clone();
         options.match_file = None;
         options.ai_level = None;
+        options.waves = None;
         options.load = None;
         options.scene = crate::args::Scene::Match;
         options.replay = Some(path.to_path_buf());
@@ -256,8 +257,10 @@ impl Runner {
         self.replace_scene(fresh, options);
         self.attach_scene();
         self.apply_look_settings();
-        self.sim.start();
         self.pristine = false;
+        if !self.play() {
+            return Err(MenuLook::embedded().loading.failed.clone());
+        }
         if let Some(replay) = self.replay.as_mut() {
             replay.from_menu = true;
         }
@@ -270,7 +273,7 @@ impl Runner {
         let w = &MenuLook::embedded().words;
         match self.watch(path) {
             Ok(()) => {
-                self.menu.close_over_load();
+                self.close_menu_over_load();
                 println!("watch: {}", path.display());
             }
             Err(e) => {
@@ -343,7 +346,7 @@ impl Runner {
         }
         match self.load(&path) {
             Ok(()) => {
-                self.menu.close_over_load();
+                self.close_menu_over_load();
                 self.say_notice(w.load_done.clone(), false);
                 println!("load: {}", path.display());
             }

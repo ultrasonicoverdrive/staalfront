@@ -31,6 +31,7 @@ mod glb_texture;
 mod grade_gpu;
 mod ground_cost;
 mod ground_in_use_gpu;
+mod ground_start_gpu;
 mod haze_gpu;
 mod icon_atlas_screenshot;
 mod instancing_screenshot;

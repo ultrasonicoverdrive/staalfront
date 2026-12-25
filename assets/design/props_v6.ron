@@ -71,9 +71,6 @@
         // of the lower half kept (per mille), and the tone of the clumps of a damaged and a heavily damaged tree (per mille).
         "tree.jitter": 220,
         "tree.below": 600,
-        // How much a clump grows at level 1 and 2 (per mille of its radius), where the smaller clumps are left out.
-        "tree.grow1": 1180,
-        "tree.grow2": 1550,
         "tree.tone_damaged": 900,
         "tree.tone_heavy": 780,
         // Leaf cards (round 3) of a crown clump: a dark core lump in clumps of at least `core_min_r` (radius per mille
@@ -81,6 +78,16 @@
         // `card_len` per mille of the clump radius long on either side of its centre and `card_wide` wide.
         // The lowest a leaf card may reach (mm above the ground).
         "tree.card_floor": 20,
+        // Level 1 and 2 (WP11.20w-1): the jitter of a crossed card about its branch (sixty-fourths of a turn, from end to
+        // end), the corners of the ground patch of level 2 and its size (per mille of the patch), the rows of
+        // `hedge.clumps` that level 2 has.
+        "tree.full_jitter": 12,
+        "tree.far_patch_segs": 8,
+        "tree.far_patch_grow": 1030,
+        "hedge.far_rows": 23,
+        // The coarsest level at which a standing crown has core lumps.
+        "oak.core_last": 0,
+        "sapling.core_last": 1,
         "oak.core_min_r": 700,
         "oak.core": 640,
         "oak.card_rise": 10,
@@ -129,6 +136,11 @@
         // The oak (the kind `broadleaf`).
         "oak.squash": 880,
         "oak.fork_y": 3500,
+        // Where the trunk of a heavily damaged tree is broken off; where the limbs leave the trunk, their radii.
+        "oak.break_y": 3900,
+        "oak.limb_y": 3400,
+        "oak.limb_r0": 200,
+        "oak.limb_r1": 60,
         "oak.root_y": 520,
         "oak.root_r0": 260,
         "oak.root_r1": 80,
@@ -138,6 +150,7 @@
         // The sapling.
         "sapling.squash": 800,
         "sapling.fork_y": 1900,
+        "sapling.break_y": 2300,
         "sapling.root_y": 250,
         "sapling.root_r0": 80,
         "sapling.root_r1": 30,
@@ -241,9 +254,11 @@
         "tank_trap.r": 85,
     },
     tables: {
-        // ---- the oak: trunk (radius, height); crown clumps [x, y, z, radius, last level, dropped from stage]; roots
+        // ---- the oak: trunk (radius, height); crown clumps [x, y, z, radius, last level with a core, dropped from stage]; roots
         // [x, z] where they end on the ground; patch [rx, rz, tufts, tuft height]
-        "oak.trunk": [[720, 0], [540, 300], [430, 1000], [390, 2200], [340, 3300], [290, 3900]],
+        "oak.trunk": [[720, 0], [540, 300], [430, 1000], [390, 2200], [340, 3300], [290, 3900], [60, 6700]],
+        // The limbs, where they end [x, y, z].
+        "oak.limbs": [[-1200, 6000, 900], [1300, 5900, -800], [2300, 4900, 1900], [-2700, 4900, -1750], [500, 4900, -1900]],
         "oak.crown": [
             [0, 6900, 0, 1150, 2, 2],
             [-1200, 6300, 900, 1000, 2, 0],
@@ -289,6 +304,10 @@
             [-3048, 4729, -254, 546, 0, 1],
             [2625, 4497, -1793, 573, 1, 0],
             [-370, 4421, 1834, 578, 0, 1],
+            // Over the middle, so that no hole shows the trunk from above (WP11.20w-1).
+            [250, 5700, 1300, 900, 1, 0],
+            [1750, 5900, 250, 760, 0, 0],
+            [-1450, 5900, -850, 760, 0, 0],
         ],
         "oak.roots": [[1050, 200], [-900, 500], [300, 1000], [-400, -1000], [850, -700], [-1100, -100]],
         "oak.patch": [[2000, 1800, 6, 350]],
@@ -303,18 +322,36 @@
         "sapling.roots": [[400, 100], [-350, 250], [100, -400]],
         "sapling.patch": [[900, 800, 3, 250]],
         // Splinters of a broken trunk [x, z, length, radius].
-        // Leaf cards per level of a clump (round 3), and the share of dry cards per damage stage (per mille).
-        "oak.cards": [[6, 3, 1]],
-        "sapling.cards": [[4, 3, 2]],
-        "oak_fallen.cards": [[4, 2, 2]],
-        "sapling_fallen.cards": [[3, 2, 2]],
-        "pine_fallen.cards": [[4, 2, 2]],
-        "hedge.cards": [[5, 3, 1]],
-        "hedge_fallen.cards": [[3, 2, 1]],
+        // Leaf cards of a clump at level 0 (round 3), and the share of dry cards per damage stage (per mille).
+        "oak.cards": [[6]],
+        "sapling.cards": [[4]],
+        "oak_fallen.cards": [[4]],
+        "sapling_fallen.cards": [[3]],
+        "pine_fallen.cards": [[4]],
+        "hedge.cards": [[5]],
+        "hedge_fallen.cards": [[3]],
+        // Level 1 and 2 (WP11.20w-1): fewer cards with the full pictures, that cover what level 0 covers.
+        // `level_cards`: nearly level cards [level, height, half length, half width (per mille of the clump's radius),
+        // least distance of the clump from the tree's axis (mm)]; `level_lean`: fall to the tip from, to, tilt across
+        // (per mille), turn (sixty-fourths). 150 one way and 60 the other lean a card by 9 degrees at most; the camera
+        // looks down at 45 or more, so no card is seen at less than 35. `level_grow`: their size per damage stage (per mille).
+        "oak.level_cards": [[1, 450, 895, 875, 0], [1, -900, 860, 840, 2300], [2, 0, 970, 950, 0]],
+        "sapling.level_cards": [[1, 600, 945, 925, 0], [1, -1000, 515, 505, 300], [2, 350, 855, 835, 0], [2, -750, 630, 620, 300]],
+        "tree.level_lean": [[30, 150, 60, 20]],
+        "tree.level_grow": [[1000, 1035, 1055]],
+        // `full`, a row for level 1 and one for level 2: crossed cards, half length and half width (per mille of the
+        // clump's radius), rise and turn of the branch (sixty-fourths; the turn stands last), a core lump or not.
+        "hedge.full": [[2, 960, 860, 14, 1, 0], [1, 1250, 1100, 14, 0, 8]],
+        "oak_fallen.full": [[2, 1150, 950, 12, 1, 0], [2, 1150, 950, 12, 1, 0]],
+        "sapling_fallen.full": [[2, 1000, 800, 12, 1, 0], [2, 1000, 800, 12, 1, 0]],
+        "pine_fallen.full": [[2, 1050, 750, 6, 1, 0], [2, 1050, 750, 6, 1, 0]],
+        "hedge_fallen.full": [[2, 1000, 900, 4, 1, 0], [2, 1000, 900, 4, 1, 0]],
         "tree.dry_share": [[0, 350, 650]],
-        // The pine's branches per tier and level, and whether a level crosses each with an upright card.
-        "pine.branches": [[7, 4, 3]],
-        "pine.crossed": [[1, 0, 0]],
+        // The pine's branches per tier at level 0; for level 1 and 2 [least last level of a tier, branches, their root and
+        // the height of it (per mille, as `pine.branch_root` and `_root_h`), width, radius of the one core cone (per
+        // mille of the lowest tier's)].
+        "pine.branches": [[7]],
+        "pine.full": [[0, 6, 535, 290, 257, 705], [1, 7, 380, 440, 310, 600]],
         "tree.splinters": [[120, 80, 900, 90], [-100, 110, 1200, 80], [60, -130, 700, 70], [-130, -60, 1000, 85], [0, 0, 1500, 60]],
         // ---- the fallen oak: trunk (radius, along x); roots [x, y, z, end x, y, z, radius]; crown clumps lying
         // [x, y, z, rx, ry, rz, last level]
@@ -367,7 +404,7 @@
             [8600, 745, 890, 0, 2],
             [9400, 540, 850, 1, 2],
         ],
-        "pine.detail": [[6], [4], [3]],
+        "pine.detail": [[6]],
         "pine.patch": [[1800, 1700, 5, 350]],
         "pine_fallen.stump": [[360, 0], [310, 900], [280, 1500]],
         "pine_fallen.splinters": [[170, 40, 1500, 140], [-150, 100, 1100, 130], [90, -170, 1900, 120], [-110, -120, 800, 120], [0, 10, 2200, 110], [190, -90, 900, 110], [-180, -10, 1500, 120], [40, 180, 1200, 110]],
