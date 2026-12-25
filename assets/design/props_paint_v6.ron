@@ -80,6 +80,27 @@
                 stain_cell: 300, stain_depth: 220),
         metal: (cell: 110, depth: 320, streak_cell: 70, streak_len: 900, streak_depth: 440),
         plain: (cell: 150, depth: 260),
+        // The mound of a ruin (WP11.14l-1, v6/structures/rubble_paint.rs): layers of pieces from the bottom up (cell, half
+        // length, share of cells), their colours, light and shadow at their edges, dust in clouds, earth at the foot.
+        rubble: (
+            layers: [(120, (45, 85), 800), (210, (80, 135), 620), (470, (130, 230), 300)],
+            brick: [(122, 72, 56), (106, 60, 47), (136, 86, 66), (88, 53, 44), (130, 96, 80)],
+            concrete: [(142, 134, 120), (124, 117, 104), (156, 148, 132), (106, 100, 90)],
+            dark: [(52, 44, 38), (66, 50, 40), (40, 36, 34)],
+            dark_share: 130,
+            patch_mm: 2300,
+            brick_share: (220, 820),
+            edge_mm: 14,
+            edge_depth: 300,
+            shadow_mm: 26,
+            shadow_depth: 480,
+            dust: (126, 114, 97),
+            dust_cell: 900,
+            dust_from: 470,
+            dust_depth: 600,
+            earth: (102, 84, 60),
+            earth_mm: (30, 240),
+        ),
     ),
     // Leaf cards (round 3; v6/props/leafpaint.rs): `cells` square pictures across the top of a foliage prop's image (side
     // / cells each), `pad` texels round each picture left transparent, the card corners `inset` texels into the cell;

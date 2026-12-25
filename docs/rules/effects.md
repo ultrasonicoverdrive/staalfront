@@ -419,6 +419,7 @@ tests `fx/fire_tests.rs`.
 | A cold wreck, whose last smoke is gone too, costs nothing: its anchors are not looked up. | `a_cold_wreck_asks_for_no_anchor_and_only_when_its_last_smoke_is_gone` |
 | The anchors of a wreck are those of its own slot, after the live ones. | `a_wreck_anchor_is_that_of_the_wreck_asked_for` (`fx::tests`) |
 | Rubble has a row of its own, low on the ground: over its footprint, or within 2 m of its fire anchor (all shipped rubble has one). | `rubble_burns_low_on_the_ground_and_as_wide_as_it_is` |
+| Beside an anchor of rubble a flame stands no further off than a quarter of the shorter side of the footprint, if that is less than `anchor_spread_m`: 1 m on 1x1, where 2 m is over the rim. | `the_flames_of_a_small_heap_stay_off_its_rim` |
 | What the player does not see gives off nothing, by the same questions as the puffs (`view_shown`, `wreck_shown`). Smoke a damaged one has let go drifts on for its few seconds, as the puffs did. | `what_burns_out_of_sight_is_not_shown` |
 | Standing fires have `flames.share` (0.75) of the fill and of the number of sprites, and never more; at least the rest is for shots, hits and deaths. | `fifty_fires_stay_in_their_share_and_take_nothing_from_a_death` |
 | Of the area of the lights they have a smaller share, `flames.light_share` (0.4 of 0.5 screens), so that a shot keeps 0.3 screens for its flash. | `the_lights_of_fires_leave_room_for_that_of_a_shot` |
