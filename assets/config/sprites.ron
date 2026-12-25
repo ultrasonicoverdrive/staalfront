@@ -112,6 +112,9 @@
             "demolition": (
                 pieces: [(entry: "dust", count: 1, size: 0.3, time_ms: 400, spread_m: 0.3, tint: Ground, motion: (spread_mps: 0.5, rise_mps: 0.3, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2))],
             ),
+            "charge": (
+                pieces: [(entry: "dust", count: 1, size: 0.3, time_ms: 400, spread_m: 0.3, tint: Ground, motion: (spread_mps: 0.5, rise_mps: 0.3, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2))],
+            ),
         },
         by_weapon: {
             // A machine gun: the tower and the automated gun, every shot of the burst.
@@ -178,6 +181,15 @@
             light: Some((radius_m: 10.0, colour: (255, 160, 70), strength: 2.5, time_ms: 150)),
         ),
         "demolition": (
+            pieces: [
+                (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "chunk", count: 8, size: 1.0, time_ms: 1000, spread_m: 2.5, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 5.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 1.2, time_ms: 400, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "wisp", count: 2, size: 0.8, time_ms: 1800, spread_m: 1.5, tint: Ground, motion: (spread_mps: 2.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.7)),
+            ],
+            light: Some((radius_m: 10.0, colour: (255, 160, 70), strength: 2.5, time_ms: 150)),
+        ),
+        "charge": (
             pieces: [
                 (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "chunk", count: 8, size: 1.0, time_ms: 1000, spread_m: 2.5, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 5.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
