@@ -78,8 +78,8 @@ picks at the look of tick N can fire at tick N.
 
 ## What a unit picks
 
-**Candidates** are the units and structures of **another player** (there are no alliances yet: every other
-owner is an enemy, and every owner a friend of itself) that have hit points left (an object that cannot be
+**Candidates** are the units and structures of **another player** that is not neutral (below; there are no
+alliances yet: every other owner is an enemy, and every owner a friend of itself) that have hit points left (an object that cannot be
 damaged has none, and a unit shot down has none), that some weapon of the unit **hurts** (the armor table gives
 the weapon's damage type more than zero percent against the candidate's armor type: a sniper does not pick a
 tank) and that the weapon could **fire at now**: not farther than its range and not nearer than its minimum
@@ -122,6 +122,23 @@ same point are split by slot index), so the slot-ordered tie is no new dependenc
 **Finding them.** A scan uses the crowd pass's spatial index (`crowd::Index`, buckets of four cells), built
 once in a tick in which some unit looks round, from everything that can be shot at, and queries the rectangle
 that holds the unit's longest range plus the widest body. A tick without a scanner builds nothing.
+
+## Neutral players (WP12.9-2)
+
+A world can be told which players are **neutral** (`World::with_neutrals`, before it starts; none by default;
+a mission says it per player, [`mission.md`](mission.md)).
+
+* No unit, structure or defence picks a thing of a neutral player by itself: not the look round of an idle unit,
+  a hold, a guard or an attack-move, not a turret, not return fire.
+* A neutral player's things pick nothing by themselves and do not fire back.
+* An explicit `Attack` and force fire work as for anyone, and damage, splash included, and death are normal.
+* The list is in the checksum (section `n`) and the rules digest of a save **only when it is not empty**, so no
+  pinned value moved. It is a rule of the world, not saved state: a load builds the world from the mission.
+
+Tests: `tests/targeting.rs` ("neutral players"), `tests/defences.rs`.
+
+**Known gap:** the computer player (`sf_ai`) does not know neutrals: it may treat their things as targets and
+order attacks on them, and a neutral that owned a construction centre would count as a start site.
 
 ## The cooldown, and keeping a target
 
@@ -316,8 +333,8 @@ WP5.6.
   commands for those; here a unit prefers what its weapon does most to, and the nearest.
 * **Seeing before shooting** (WP8.2a): done, behind a switch that is **off** everywhere it ships: see "The sight gate" above and
   [`vision.md`](vision.md). Not done: dropping a target that has been chosen when it steps into fog.
-* **Alliances and neutrals**: every other player is an enemy; `friendly_fire` and the choice of targets both
-  mean "the same player".
+* **Alliances**: every other player that is not neutral is an enemy; `friendly_fire` and the choice of targets
+  both mean "the same player".
 * **Switching to a better target**, and **returning to where an idle unit stood** after a chase.
 * A unit that resumes an attack-move or a guard is **routed again on its own**: it does not rejoin the flowfield
   group of the order that started it.

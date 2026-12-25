@@ -860,3 +860,78 @@ fn a_neutral_structure_may_be_given_to_any_player_and_nothing_else_of_another_fa
         assert!(e.contains("not open to the faction"), "{role}: {e}");
     }
 }
+
+// ---- neutral players ---------------------------------------------------------------------------------
+
+/// [`mission`] with a third, neutral player 2: `fields` goes before its objects.
+fn with_neutral(fields: &str, objects: &str, extra: &str) -> String {
+    mission(extra).replace(
+        "name: Some(\"plant\"))])], ",
+        &format!(
+            "name: Some(\"plant\"))]),\
+             (id: 2, faction: Neutral, neutral: true, credits: 0, {fields} objects: [{objects}])], "
+        ),
+    )
+}
+
+const TECH: &str = "(role: \"technician\", cell: (30, 30), name: Some(\"tech\"))";
+
+fn checked(text: &str) -> Result<(), String> {
+    let def = MissionDef::from_ron(text).map_err(|e| e.to_string())?;
+    def.check(&UnitDefs::embedded(), (80, 80))
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_neutral_player_starts_with_neutral_units_and_structures_and_no_construction_center() {
+    let objects = format!("{TECH}, (role: \"relay_transmitter\", cell: (40, 40))");
+    let text = with_neutral("", &objects, "");
+    assert_eq!(checked(&text), Ok(()));
+    let def = MissionDef::from_ron(&text).unwrap();
+    assert_eq!(
+        def.players.iter().map(|p| p.neutral).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+}
+
+#[test]
+fn the_goals_of_a_neutral_player_are_not_checked_against_its_start() {
+    let goals =
+        "goals: (defeat: [NoStandingRoles(roles: [\"barracks\"])], victory: [LastInMatch]),";
+    assert_eq!(checked(&with_neutral(goals, TECH, "")), Ok(()));
+}
+
+#[test]
+fn a_neutral_player_still_keeps_to_the_roles_of_its_faction() {
+    let text = with_neutral("", "(role: \"rifleman\", cell: (30, 30))", "");
+    let e = checked(&text).unwrap_err();
+    assert!(e.contains("not open to the faction Neutral"), "{e}");
+}
+
+#[test]
+fn a_player_that_is_not_neutral_cannot_have_the_faction_neutral() {
+    let text = with_neutral("", TECH, "").replace("neutral: true", "neutral: false");
+    refused_with(&text, &["player 2", "Neutral"]);
+}
+
+#[test]
+fn nobody_plays_a_neutral_player() {
+    let ai = "controller: Ai(profile: \"normal\"),";
+    refused_with(&with_neutral(ai, TECH, ""), &["player 2", "controller"]);
+}
+
+#[test]
+fn two_players_that_are_not_neutral_are_needed() {
+    let text = mission("").replace("faction: Veyran,", "faction: Veyran, neutral: true,");
+    refused_with(&text, &["not neutral"]);
+}
+
+#[test]
+fn a_neutral_player_has_no_team_and_no_verdict() {
+    let team = "teams: [(name: \"t1\", owner: 2, members: [(\"technician\", 1)])],";
+    refused_with(&with_neutral("", TECH, team), &["t1", "neutral"]);
+    for verdict in ["Win(player: 2)", "Lose(player: 2)"] {
+        let t = trigger(&format!("events: [Always], actions: [{verdict}]"));
+        refused_with(&with_neutral("", TECH, &t), &["tr", "neutral"]);
+    }
+}

@@ -86,6 +86,12 @@ pub fn check(
             p.id, p.controller
         ));
     }
+    if def.players.iter().any(|p| p.id == local.0 && p.neutral) {
+        return Err(format!(
+            "player {} is the local player: it cannot be neutral",
+            local.0
+        ));
+    }
     for p in &def.players {
         if sandbox::faction_of_owner(p.id) != Some(p.faction) {
             return Err(format!(
@@ -96,6 +102,18 @@ pub fn check(
                 p.faction
             ));
         }
+    }
+    // The cursor, the map and the panel know a neutral by its seat: only the seat of the neutral
+    // faction can be neutral.
+    if let Some(p) = def
+        .players
+        .iter()
+        .find(|p| p.neutral && p.faction != sf_data::units::Faction::Neutral)
+    {
+        return Err(format!(
+            "player {} is neutral: the game shows only the seat of the faction Neutral as neutral",
+            p.id
+        ));
     }
     def.check(defs, cells).map_err(|e| e.to_string())?;
     // The roster is what the sidebar of this player offers, so it must be able to have it.
@@ -305,6 +323,94 @@ mod tests {
         )
         .unwrap();
         configure(world, def, defs).unwrap()
+    }
+
+    /// The first map with a third, neutral player: a technician beside a rifleman of player 0, and a
+    /// trigger that counts its death.
+    const WITH_CIVILIAN: &str = r#"(name: "civ", map: "m1", seed: 3, players: [
+        (id: 0, faction: Meridian, credits: 0, objects: [
+            (role: "construction_center", cell: (12, 68)),
+            (role: "rifleman", cell: (20, 66), name: Some("guard"))]),
+        (id: 1, faction: Veyran, credits: 0, objects: [(role: "construction_center", cell: (72, 14))]),
+        (id: 2, faction: Neutral, neutral: true, credits: 0, objects: [
+            (role: "technician", cell: (22, 66), name: Some("tech"))])],
+        variables: [(name: "civilians_killed", start: 0)],
+        triggers: [(name: "civilian", lifetime: Once, events: [Destroyed(object: "tech")],
+            actions: [AddVariable(variable: "civilians_killed", amount: 1)])])"#;
+
+    #[test]
+    fn a_civilian_is_left_alone_until_told_to_shoot_and_its_death_is_counted() {
+        let def = MissionDef::from_ron(WITH_CIVILIAN).unwrap();
+        let (_, defs, map) = m1();
+        check(&def, &defs, map.size_in_cells(), PlayerId(0)).unwrap();
+        let mut world = world(&def, &defs, &map);
+        assert_eq!(world.neutral_players(), &[PlayerId(2)]);
+        assert_eq!(world.match_players(), &[PlayerId(0), PlayerId(1)]);
+        schedule(&mut world, &def, &defs).unwrap();
+        for _ in 0..100 {
+            world.step();
+        }
+        let (guard, tech) = (
+            world.trigger_object(0).unwrap(),
+            world.trigger_object(1).unwrap(),
+        );
+        assert_eq!(
+            world.hp_of(tech),
+            Some(25),
+            "the guard shot a civilian by itself"
+        );
+        assert_eq!(world.trigger_variables(), [0]);
+        let attack = sf_sim::Command::Order {
+            ids: vec![guard],
+            order: sf_sim::Order::Attack(tech),
+            queued: false,
+        };
+        world.schedule(world.tick(), PlayerId(0), attack).unwrap();
+        for _ in 0..200 {
+            world.step();
+        }
+        assert!(world.get(tech).is_none(), "an attack order kills it");
+        assert_eq!(world.trigger_variables(), [1]);
+        assert_eq!(world.match_result(), None, "a civilian decides nothing");
+    }
+
+    #[test]
+    fn only_the_neutral_seat_can_be_neutral_in_the_game() {
+        // Player 1 (Veyran) is made neutral, with a third player so two others are left.
+        let text = WITH_CIVILIAN
+            .replace(
+                "id: 1, faction: Veyran,",
+                "id: 1, faction: Veyran, neutral: true,",
+            )
+            .replace("faction: Neutral, neutral: true,", "faction: Veyran,")
+            .replace("\"technician\"", "\"rifleman\"");
+        let def = MissionDef::from_ron(&text).unwrap();
+        let (_, defs, map) = m1();
+        let cells = map.size_in_cells();
+        // Seat 2 is refused for its faction first, so take it out of the way.
+        let mut def = def;
+        def.players.retain(|p| p.id != 2);
+        let e = check(&def, &defs, cells, PlayerId(0)).unwrap_err();
+        assert!(e.contains("faction Neutral as neutral"), "{e}");
+    }
+
+    #[test]
+    fn the_local_player_cannot_be_neutral() {
+        let text = WITH_CIVILIAN.replace(
+            "id: 0, faction: Meridian,",
+            "id: 0, faction: Meridian, neutral: true,",
+        );
+        let text = text.replace(
+            "id: 2, faction: Neutral, neutral: true,",
+            "id: 2, faction: Neutral,",
+        );
+        // Two players that are not neutral are still needed, so player 2 stands in as one.
+        let text = text.replace("id: 2, faction: Neutral,", "id: 2, faction: Veyran,");
+        let text = text.replace("\"technician\"", "\"rifleman\"");
+        let def = MissionDef::from_ron(&text).unwrap();
+        let (_, defs, map) = m1();
+        let e = check(&def, &defs, map.size_in_cells(), PlayerId(0)).unwrap_err();
+        assert!(e.contains("cannot be neutral"), "{e}");
     }
 
     #[test]
