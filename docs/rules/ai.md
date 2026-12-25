@@ -1650,7 +1650,7 @@ What it shows. The march does what it was built for: the first launcher's wave r
 
 ### The profiles (start values, all kept after the ladder)
 
-*Moved by WP9.4d (08-12-2026): easy `harvesters_per_refinery` 2; hard `think_interval` 20, `max_parallel_builds` 1, `max_wait` 10750. The table is the start values; see "Levels tuned (WP9.4d)".*
+*Moved by WP9.4d (08-12-2026): easy `harvesters_per_refinery` 2; hard `think_interval` 20, `max_parallel_builds` 1, `max_wait` 10750 (repaired in WP9.7c: 11500). The table is the start values; see "Levels tuned (WP9.4d)".*
 
 | Number | easy | normal | hard |
 |---|---|---|---|
@@ -2001,6 +2001,8 @@ in sight) and [`m6_ai_tick13200_attack.png`](../screenshots/wp9.7a/m6_ai_tick132
 | m6 | 3002, 458758, 777, 999 | 800 | 92 : 670 | 12.1 % (10.5 to 12.8 per seed) | 7, 31 (before 26, 21) |
 | m7 | 3002, 3003, 458758, 777, 999 | 1,000 | 484 : 510 | 48.7 % (46.7 to 50.0 per seed) | 1, 5 (before 2, 11) |
 
+*(WP15.1g: the 58.1 % of `m4` was one run of 200 games; over 800 fresh games it is 53.9 %, [`maps.md`](maps.md).)*
+
 *(WP15.1e: the layout of `m6` was searched again with this rule and is even, 48.8 % over 800 fresh games; [`maps.md`](maps.md). The `m6` numbers of this
 section are of the layout before that.)*
 
@@ -2015,7 +2017,7 @@ Why the north-east site profits on `m6` once the armies arrive was not looked in
 | normal against easy | 83.5 % (582 : 115) | 83.1 % (572 : 116) | 7, 16 |
 
 **Hard against normal is below its band, already on main before this package** (84.2 % when WP9.4d measured it; other work has changed the game since;
-which was not looked into). This package hardly moves it, and the levels were not tuned.
+which was not looked into; repaired in WP9.7c, see "Hard back in its band (WP9.7c)"). This package hardly moves it, and the levels were not tuned.
 
 **Gaps.**
 
@@ -2039,7 +2041,8 @@ which was not looked into). This package hardly moves it, and the levels were no
 
 **Decision (Tijmen, 25-12-2026).** Hard beats normal in 75 to 85 % of the games again, without another cheat. It had dropped to 67.2 % of all games (67.8 % of the decided).
 
-**Cause: the collision bodies of WP11.12p (#244), which came to `main` with #276.** The same 704 games (`m1_duel`, seed 999, 352 per seating) on old versions of the tool, share of the decided games:
+**Cause: the collision bodies of WP11.12p (#244), which came to `main` with #276.** The same 704 games (`m1_duel`, seed 999, 352 per seating) on old versions of the tool, share of the decided games. Commits: the parent of WP11.12p is `3187fd5d`, its last one `bcaec863`; each was played with its own `assets/`:
+`sf_headless tournament assets/matches/m1_duel.ron --assets assets --games 352 --seed 999 --profiles hard,normal`, and the same with `--profiles normal,hard`.
 
 | Version | hard : normal | hard wins | undecided |
 |---|---|---|---|
@@ -2067,19 +2070,19 @@ The bodies are wanted (vehicles no longer stand in each other), so they stay.
 | `max_wait` 11750 | 80.1 | 81.7 | 80.7 |
 
 **Proof (seeds 4001 and 4002, fixed before any repair was tried; 800 games, 400 from each start site).** Hard wins **647 of 800 = 80.9 %** (Wilson 78.0 to 83.5), normal 139, 14 undecided; 82.3 % of the decided games.
-From the south-west 346 of 400, from the north-east 301 of 400. This was the first repair put to the proof.
+From the south-west 346 of 400, from the north-east 301 of 400. This was the first repair put to the proof. The command is the one above with `--games 200 --seed 4001` and `--seed 4002`.
 
 **The other levels and maps.**
 
 * Unfair against hard (seed 999, 704 games): 640 : 60, 4 undecided = 90.9 % of all games, inside its 85 to 95; 653 : 50 and 1 undecided with the old number.
-* Normal against normal cannot change (`normal.ron` is untouched). Measured on seeds 4001 and 4002, 400 games each, site 0 : site 1: `m6` 189 : 198 = 48.8 %, 13 undecided; `m2` with its props, as it is played, 182 : 186 = 49.5 %, 32 undecided.
-  `m2_duel` as shipped has no props, and there `m2` is outside 45 to 55 %: 233 : 144 = 61.8 %, 23 undecided. Only reported here.
+* Normal against normal cannot change (`normal.ron` is untouched). Measured on seeds 4001 and 4002, 400 games each, site 0 : site 1, share of the decided games: `m6` 189 : 198 = 48.8 %, 13 undecided; `m2` with its props, as it is played, 182 : 186 = 49.5 % of the decided, 32 undecided.
+  `m2_duel` as shipped has no props, and there `m2` is outside 45 to 55 %: 233 : 144 = 61.8 % of the decided games, 23 undecided. Looked into in WP15.1g: [`match.md`](match.md), "Why the bare map leans".
 
 **Pins.** `ai_vs_passive_hard`: checksum `0x82b8_3c5f_f23a_30b5` to `0xd939_5f36_977c_cab5`, win at 15,594 of 16,000 ticks (was 15,554) with the second refinery of its list ordered now too, AI digest `0xff44_493e_ce1e_52e2` to `0x8fc3_3074_a04c_2912`.
 Profile digests: hard `0x6bcf_4aa5_069a_0ac2` to `0x7e84_da61_2ea1_92a3`, unfair `0x97a9_a85e_e679_9aae` to `0xd93c_022a_7fa7_d1c7`. The tests put `max_wait` 10750 back and get the old values. A save with a
 computer player on hard or unfair made before this change does not load any more (its profile digest differs); replays were not looked at.
 
-**Not done.** Easy against normal was not measured again; the same bodies are in its games. The gap between hard's tick 15,594 and the 16,000 of its scenario is now 406 ticks.
+**Not done.** Easy against normal needs no new measurement: WP9.7a measured it with the bodies in the game (normal won 572 of 704 = 81.2 % of all games, inside its band) and this package changes neither profile. The gap between hard's tick 15,594 and the 16,000 of its scenario is now 406 ticks.
 
 ## Not done
 
