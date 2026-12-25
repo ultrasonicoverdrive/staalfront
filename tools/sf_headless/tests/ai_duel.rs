@@ -141,6 +141,9 @@ fn the_frozen_profile_is_the_shipped_one_with_the_numbers_of_wp9_2a_off() {
     assert_eq!(new.army.patience_per_cell, 45);
     // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
     new.army.patience_per_cell = 0;
+    // WP9.7b: so is the wider rescue's switch (off in the frozen file).
+    assert!(new.economy.rescue_wide);
+    new.economy.rescue_wide = false;
     assert_eq!(old, new);
 }
 

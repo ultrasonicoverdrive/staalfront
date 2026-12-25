@@ -67,5 +67,8 @@ fn the_frozen_opponent_is_the_shipped_profile_but_for_the_numbers_this_wp_moved(
     assert_eq!(shipped.army.patience_per_cell, 45);
     // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
     shipped.army.patience_per_cell = 0;
+    // WP9.7b: so is the wider rescue's switch (off in the frozen file).
+    assert!(shipped.economy.rescue_wide);
+    shipped.economy.rescue_wide = false;
     assert_eq!(frozen(), shipped);
 }
