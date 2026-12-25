@@ -399,6 +399,8 @@ lies between them.
 `terrain_readability.rs` measures; the old column is the same measurement on the file of main). The shore
 band is a pale grey-green foam (linear (0.34, 0.42, 0.40) at 0.30; it was (0.80, 0.93, 0.96) at 0.40).
 
+* **Water since WP11.19a** is moving water, murky brown-green, drawn over the colour below; its colours, margins and exceptions are in
+  `docs/rules/water_look.md`. What this chapter says of water is the flat look (`--water off`) and the bed.
 * **Why these colours.** Grass is the reference olive. Water is a dark grey-teal rather than blue
   because the Veyran hulls are cool grey-blue. On a first, greyer blue-green water a Veyran
   transport truck sat at dE 8 from the water, and 90 % of the gunboat's body lay within 12 of it.

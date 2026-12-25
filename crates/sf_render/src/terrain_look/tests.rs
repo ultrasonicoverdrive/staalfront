@@ -760,5 +760,7 @@ fn a_look_without_a_tufts_block_has_no_tufts() {
     assert_eq!(without.tufts(), None);
     let mut shipped = TerrainLooks::embedded();
     shipped.tufts = None;
+    // The shipped water block stands after the tufts block, so the cut drops it too.
+    shipped.water = None;
     assert_eq!(without, shipped, "nothing else changes");
 }

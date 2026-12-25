@@ -250,6 +250,8 @@ pub struct DrawStats {
     pub tuft_draw_calls: u32,
     /// Tufts in those calls, hidden and faded ones included.
     pub tuft_instances: u32,
+    /// Draw calls of the moving water (WP11.19a): one per run of neighbouring chunks that hold water.
+    pub water_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -267,6 +269,7 @@ impl DrawStats {
             + self.haze_island_draw_calls
             + self.gizmo_draw_calls
             + self.tuft_draw_calls
+            + self.water_draw_calls
     }
 }
 
@@ -336,6 +339,12 @@ pub struct Renderer {
     tuft_blockers: Vec<crate::tufts::TuftBlocker>,
     /// The tufts of the terrain in force; `None` without a set, without the splat, or with no tuft.
     tufts: Option<crate::tufts_gpu::TuftsGpu>,
+    /// The moving water for the next `set_terrain` (WP11.19a); `None` = off (test default).
+    terrain_water: Option<crate::water::WaterLook>,
+    /// The moving water of the terrain in force; `None` without a look, without the splat, or with no water on the map.
+    water: Option<crate::water_gpu::WaterGpu>,
+    /// The clock of the water, seconds ([`Renderer::set_water_time`]).
+    water_time_s: f64,
     meshes: Vec<GpuMesh>,
     /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
     materials: crate::material_gpu::Materials,
@@ -586,6 +595,11 @@ pub struct DebugView {
 }
 
 impl DebugView {
+    /// The level tint and the cell grid are drawn on the bed: no moving water lies over it then (WP11.19a).
+    pub(crate) fn shows_the_bed(self) -> bool {
+        self.lod_tint || self.grid_alpha > 0.0
+    }
+
     /// Camera distance in cells up to which the grid is fully visible, and
     /// from which it is gone. They are cells, not metres, so that they follow
     /// the cell size (B12: 40 and 140 when a cell was a metre, now 160 m and
@@ -1025,6 +1039,9 @@ impl Renderer {
             terrain_tuft_look: None,
             tuft_blockers: Vec::new(),
             tufts: None,
+            terrain_water: None,
+            water: None,
+            water_time_s: 0.0,
             meshes,
             materials,
             instances,
@@ -1526,6 +1543,7 @@ impl Renderer {
         }
         self.rebuild_decal_pipeline();
         self.rebuild_tuft_pipeline();
+        self.rebuild_water_pipeline();
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
@@ -2918,6 +2936,67 @@ impl Renderer {
         );
     }
 
+    /// The moving water for the terrain that the next [`Renderer::set_terrain`] builds (WP11.19a); `None`, the default,
+    /// leaves the flat look of the type, bit for bit. It needs an active splat ([`Renderer::set_terrain_splat`]), whose
+    /// shore and bridge decks it is drawn against. A look with `enabled: false` is drawn all the same: that switch is the
+    /// caller's.
+    pub fn set_terrain_water(&mut self, look: Option<crate::water::WaterLook>) {
+        self.terrain_water = look;
+    }
+
+    /// Where the moving water is: seconds on the caller's clock (the game gives its game clock). The same time gives the
+    /// same picture. Stays until replaced; 0 is the default.
+    pub fn set_water_time(&mut self, time_s: f64) {
+        self.water_time_s = time_s;
+    }
+
+    /// GPU bytes of the wave tile (with mips) and the map of the water; 0 without moving water.
+    pub fn terrain_water_bytes(&self) -> u64 {
+        self.water.as_ref().map_or(0, |w| w.gpu_bytes())
+    }
+
+    /// Make the moving water of the terrain just built.
+    fn build_water(&mut self, map: &sf_data::map::Map, types: &sf_data::terrain::TerrainTypes) {
+        self.water = None;
+        let (Some(look), Some(terrain), Some(layer)) =
+            (&self.terrain_water, &mut self.terrain, map.terrain())
+        else {
+            return;
+        };
+        let Some(id) = types.id_of(&look.terrain).filter(|_| terrain.splat_on()) else {
+            return;
+        };
+        let _lap = crate::gpu::Lap::new("build_water");
+        let joins: Vec<u8> = look.joins.iter().filter_map(|n| types.id_of(n)).collect();
+        let Some(water) = crate::water_map::build(layer, id, &joins) else {
+            return;
+        };
+        // The foam that lies still in the picture of the bed makes way for the one that moves.
+        terrain.lies_under_moving_water(&self.gpu.queue, look.hides_from_m());
+        self.water = Some(crate::water_gpu::WaterGpu::new(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &terrain.planner,
+            look,
+            &water,
+        ));
+        self.rebuild_water_pipeline();
+    }
+
+    /// Make the water pipeline again (a new terrain, a new sample count).
+    fn rebuild_water_pipeline(&mut self) {
+        let (Some(water), Some(t)) = (&mut self.water, &self.terrain) else {
+            return;
+        };
+        water.rebuild_pipeline(
+            &self.gpu.device,
+            [&self.globals_layout, &t.layout],
+            HDR_FORMAT,
+            DEPTH_FORMAT,
+            self.samples,
+        );
+    }
+
     /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
     /// Returns 14 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
     pub fn terrain_splat_bytes(&self) -> u64 {
@@ -2936,6 +3015,18 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_use_rect(&self.gpu.queue, rect, wear, ruts);
         }
+    }
+
+    /// A check for tests: the terrain works out all of its bed, also where moving water hides it, until the next map.
+    pub fn work_out_the_hidden_bed(&mut self) {
+        if let Some(t) = &mut self.terrain {
+            t.work_out_the_hidden_bed(&self.gpu.queue);
+        }
+    }
+
+    /// Whether the terrain leaves its bed out where moving water hides it (WP11.19a).
+    pub fn leaves_out_the_hidden_bed(&self) -> bool {
+        (self.terrain.as_ref()).is_some_and(|t| t.leaves_out_the_hidden_bed())
     }
 
     /// A check for tests: every chunk drawn with the shader that has shores and bridges, or only those with one of them.
@@ -2988,6 +3079,7 @@ impl Renderer {
         self.lowest_ground = lowest_ground(map);
         self.rebuild_decal_pipeline();
         self.build_tufts(map, &types, &looks);
+        self.build_water(map, &types);
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
         self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
         self.rebuild_smoke_depth();
@@ -3038,6 +3130,7 @@ impl Renderer {
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
         self.tufts = None;
+        self.water = None;
         self.lowest_ground = 0.0;
         self.haze_fog.clear();
     }
@@ -3205,6 +3298,9 @@ impl Renderer {
                 let eye = crate::surface::eye_from_view_proj(view_proj);
                 tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
             }
+            if let Some(water) = &mut self.water {
+                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
+            }
         }
     }
 
@@ -3290,6 +3386,21 @@ impl Renderer {
                 pass.set_pipeline(pipeline);
                 for range in waterside {
                     pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
+                }
+            }
+            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground. The debug views
+            // of the terrain show the bed.
+            let plain = !self.debug_view.shows_the_bed();
+            if let Some(water) = self
+                .water
+                .as_ref()
+                .filter(|w| plain && !w.draws().is_empty())
+                && let Some(pipeline) = water.pipeline()
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(2, water.bind_group());
+                for range in water.draws() {
+                    pass.draw(DrawGroup::Water, range.clone(), 0..1);
                 }
             }
             // The cell grid overlay over the same chunk draws, blended.
@@ -3878,6 +3989,8 @@ enum DrawGroup {
     Gizmos,
     /// Grass tufts (WP11.11j2).
     Tufts,
+    /// Moving water (WP11.19a).
+    Water,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -3965,6 +4078,7 @@ impl<'a> CountedPass<'a> {
                 s.icon_instances += n;
             }
             DrawGroup::CellOverlay => s.cell_overlay_draw_calls += 1,
+            DrawGroup::Water => s.water_draw_calls += 1,
             DrawGroup::Effects => {
                 s.effect_draw_calls += 1;
                 s.effect_instances += n;

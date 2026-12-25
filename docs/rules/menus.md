@@ -29,7 +29,7 @@ Back a plain one; every row of a list has a band behind it. No screen has a styl
 * **HUD position** (WP11.17i part two): a row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
   On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
 * **Reduce motion** (WP11.17m-3): the last row of the Accessibility page, "Off" or "On", saved as `reduce_motion` (default off; a file without it loads off, `reduce_motion_is_saved_and_an_old_file_loads_with_it_off`).
-  The beam of the radar map does not turn, and everything in the HUD that moves is at its end at once (`docs/rules/hud.md`, "Motion").
+  It does two things: the beam of the radar map does not turn and everything in the HUD that moves is at its end at once (`docs/rules/hud.md`, "Motion"); and the water stands still (WP11.19a, `reduce_motion_holds_the_water`).
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
   Red Alert audio switch, WP11.5b). It opens from either menu and **Back** (or Esc) returns to the one it came from.
   Every change is applied at once and written to the user's settings file.
@@ -131,8 +131,8 @@ back one level (to the start menu); Start closes the menu and plays the map. The
 listing is never shown, whatever it is called: the test, duel, demo and bench matches (`m1`, `m1_duel`, `m2_duel`, `m1_props`,
 `props_demo`) have none. A new map is added by its listing file and nothing else (its match file and map are the ones it names).
 The list is sorted by `order`, then by the listing file's name. `read_list` reads the folder once, when the screen opens
-(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`) are our own
-plain descriptions.
+(`Outcome::ListMaps`, `Runner::refresh_maps`), never per frame. The names (Lakeside Ridges `m1`, Two Bridges `m2`, Ring Road Fields `m3`, Three Passes `m4`, River Island `m5`, Longridge Flats `m6`,
+Twin Eyot Reach `m7`) are our own plain descriptions.
 
 **What a row shows.** The size and the number of seats come from the match file and its map, not from the listing. Each listed
 match is checked as the game starts it: the match file reads, its map loads, `matchplay::check` passes for the local player
@@ -182,7 +182,7 @@ The one engine constant in code: the folder name `skirmish` under assets.
 **Tests** (run, filtered `sf_game` lib; the picture test `gpu::menu_screenshot` draws the screen at five windows): `map_list/tests.rs` (the shipped list pinned: ids, names, sizes, seats; every listed map playable by the local player; no unlisted file shows;
 appears by its listing only; sort order; a broken listing or match is a row that cannot start, nine cases; empty folder; a broken props file; the picture of each shipped map is its own ground with its start places);
 `menu/tests.rs` (the screen's model, the default choice, a remembered map gone or broken, a broken row has no button, an empty list, Start only on the screen, Back and Esc, the level, ten maps by pages, the picture only where it fits);
-`menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, covering no ore cell on the five shipped maps, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
+`menu_view/tests.rs` (ten maps at six windows from 800x480 to 3440x1440 and every offered scale: inside the panel, no overlaps, every playable map has a button on some page; the picture beside the rows; the ground, the players' marks and the word on it in the draw list, covering no ore cell on the shipped maps, in both sets of colours; a press and a release on Choose; the clicks of `scripts/menus_e2e.py`);
 `runner/map_choice_tests.rs` (**Start equals `--match <file> --ai <level>`: options and checksum at tick 40, every listed map at easy and unfair**; the pristine scene; the whole way by clicks with the setting saved at once; a start for a row that is gone starts nothing).
 
 **Not done, on purpose:** credits, keyboard focus, the backdrop, motion and sound of the menu plan's package 3 (`11.17c-menu-flow`); a faction choice; the number of
