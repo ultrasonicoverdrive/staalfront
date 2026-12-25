@@ -1971,6 +1971,10 @@ the game, the launch at about 800):
 45 is well above what these four need: a scratch probe in steps of 3 found the centre reached with 3, 6, 3 and 0. The patience at 112 cells is
 2,400 + 45 x 112 = 7,440 ticks.
 
+In the game (`sf_game --match m6_ai`, the human idle; software renderer): the computer's army at the human's construction centre on `m6`,
+[`m6_ai_tick12300_before_arrival.png`](../screenshots/wp9.7a/m6_ai_tick12300_before_arrival.png) (tick 12,300, the centre untouched and no enemy
+in sight) and [`m6_ai_tick13200_attack.png`](../screenshots/wp9.7a/m6_ai_tick13200_attack.png) (tick 13,200, the attackers at the burning centre).
+
 **Measured, before and after** (release, `sf_headless tournament`, cap 60,000; main 34667956 against this package).
 
 `m1_duel` to `m7_duel`, 200 games each, `--profiles normal,normal`, seed 3002. "Site 0 : site 1" counts the winner's start site (`winner_seat` xor
