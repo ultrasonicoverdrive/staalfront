@@ -3914,9 +3914,15 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
 }
 
 /// WP11.20c: what a crater shows of the earth it is dug in, linear and lit: every fourth texel of a shipped picture inside
-/// `reach` radii of its rim, with the tones, the normal and the lost sky light of `decal.wgsl` (its rim shadow is left
-/// out: that is the shade the pinned test above is about).
-fn crater_texels(light: &Lighting, earth: [f64; 3], open: bool, reach: f64) -> Vec<[f64; 3]> {
+/// `reach` radii of its rim, with the tones, the normal and the lost sky light of `decal.wgsl`. The shadow of the rim lies on
+/// all of it when `shaded`, else on none.
+fn crater_texels(
+    light: &Lighting,
+    earth: [f64; 3],
+    open: bool,
+    reach: f64,
+    shaded: bool,
+) -> Vec<[f64; 3]> {
     use sf_render::decal::{DecalAtlas, ReliefParams};
     let look = sf_data::decal_look::DecalLook::embedded();
     let atlas = DecalAtlas::load(&look, &assets()).0;
@@ -3955,6 +3961,7 @@ fn crater_texels(light: &Lighting, earth: [f64; 3], open: bool, reach: f64) -> V
             let up = (1.0 - nx * nx - nz * nz).max(0.05).sqrt();
             let sky = 1.0 - f64::from(p.shade[1]) * deep;
             let dim = Lighting {
+                color: light.color * if shaded { 1.0 - p.shade[0] } else { 1.0 },
                 ambient: light.ambient * sky as f32,
                 ambient_ground: light.ambient_ground * sky as f32,
                 ..*light
@@ -3965,8 +3972,9 @@ fn crater_texels(light: &Lighting, earth: [f64; 3], open: bool, reach: f64) -> V
     out
 }
 
-/// WP11.20c: a unit in a crater keeps the three limits: against the whole crater, in every earth it can be dug in and in
-/// every shipped light with its grade. On mud the bodies are under the limit without any crater; there the crater takes
+/// WP11.20c: a unit in a crater keeps the three limits: against the mean colour of the whole crater (within 1.6 radii of its
+/// rim), of its bowl (within 0.7) in the sun and of its bowl wholly in the shadow of the rim, in every earth it can be dug in
+/// and in every shipped light with its grade. On mud the bodies are under the limit without any crater; there the crater takes
 /// next to nothing from them, and the stripes keep theirs. (body mean dE, stripe dE, close share) of the worst are printed.
 #[test]
 fn no_unit_loses_against_a_crater() {
@@ -3990,10 +3998,18 @@ fn no_unit_loses_against_a_crater() {
     for (name, light, grade) in shipped_pairs() {
         let bodies = graded_bodies(&light, &grade, Veil::CLEAR);
         let stripes = player_stripes(&light, &grade);
-        for (earth, colour) in &earths {
+        let parts = [
+            ("whole", 1.6, false),
+            ("bowl", 0.7, false),
+            ("shaded", 0.7, true),
+        ];
+        for ((earth, colour), (part, reach, shaded)) in earths
+            .iter()
+            .flat_map(|e| parts.iter().map(move |p| (e, *p)))
+        {
             let mut cache = ColourMap::default();
             let open = !["road", "rock", "ore"].contains(&earth.as_str());
-            let px: Vec<[f64; 3]> = crater_texels(&light, *colour, open, 1.6)
+            let px: Vec<[f64; 3]> = crater_texels(&light, *colour, open, reach, shaded)
                 .into_iter()
                 .map(|c| graded(&grade, &mut cache, c))
                 .collect();
@@ -4013,7 +4029,7 @@ fn no_unit_loses_against_a_crater() {
                 .map(|s| de(*s, ground))
                 .fold(f64::MAX, f64::min);
             let line = format!(
-                "{name:9} {earth:12} body {body:5.1} ({who}) stripe {stripe:5.1} close {close:.2} ground {:?}",
+                "{name:9} {earth:12} {part:6} body {body:5.1} ({who}) stripe {stripe:5.1} close {close:.2} ground {:?}",
                 ground.map(|v| (v * 255.0).round() as u8)
             );
             println!("{line}");
@@ -4040,6 +4056,6 @@ fn no_unit_loses_against_a_crater() {
             }
         }
     }
-    assert_eq!(checked, 7 * earths.len() * body_cases().len());
+    assert_eq!(checked, 7 * 3 * earths.len() * body_cases().len());
     assert!(missed.is_empty(), "{missed:#?}");
 }

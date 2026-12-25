@@ -111,9 +111,13 @@ impl<T> Ring<T> {
         self.head = 0;
     }
 
-    /// The entries to change, in no order.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        self.items.iter_mut()
+    /// Makes the oldest entry that `is_it` accepts the newest one, and gives it to change.
+    pub fn renew(&mut self, is_it: impl FnMut(&T) -> bool) -> Option<&mut T> {
+        let at = self.iter().position(is_it)?;
+        self.items.rotate_left(self.head);
+        self.head = 0;
+        self.items[at..].rotate_left(1);
+        self.items.last_mut()
     }
 
     /// The entries, oldest first.
@@ -385,7 +389,7 @@ impl DecalBook {
     }
 
     /// Digs a crater of `size` metres across at `pos` at game time `now`: with relief when the atlas has it, and then
-    /// one that falls into an older one deepens that.
+    /// one that falls into an older one deepens that, and one on water or a bridge ([`Ground::can_dig`]) leaves nothing.
     pub fn add_crater(&mut self, pos: [f32; 2], size: f32, now: f64, ground: &dyn Ground) {
         if self.relief_uv.is_empty() {
             self.add_mark(DecalKind::Crater, pos, size, now, ground);
@@ -399,6 +403,7 @@ impl DecalBook {
             || !size.is_finite()
             || size <= 0.0
             || !pos.iter().all(|v| v.is_finite())
+            || !ground.can_dig(f64::from(pos[0]), f64::from(pos[1]))
         {
             return;
         }
@@ -411,7 +416,8 @@ impl DecalBook {
         let rim =
             (size * r.rim_share * (1.0 + r.vary * (2.0 * part(0x2f1d) - 1.0))).min(r.max_rim_m);
         let spread = self.spread;
-        let old = self.marks.iter_mut().find(|m| {
+        // Renewed it is the newest of the ring too, so that it is not the next to drop out.
+        let old = self.marks.renew(|m| {
             let (dx, dz) = (m.pos[0] - pos[0], m.pos[1] - pos[1]);
             m.relief
                 && ((now - m.born) as f32) < lifetime

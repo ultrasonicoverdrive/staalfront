@@ -4336,7 +4336,7 @@ impl App for Runner {
                 self.wear.resend();
                 renderer.set_terrain_lod(self.lod);
                 if let Some(why) = &self.decal_note {
-                    println!("decals: {why}; drawing the placeholder atlas");
+                    println!("decals: {why}");
                 }
                 self.hand_decal_atlas(&mut renderer);
                 if let Some(why) = &self.smoke_note {

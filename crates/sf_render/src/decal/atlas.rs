@@ -305,7 +305,7 @@ impl DecalAtlas {
 
     /// The atlas `look` names under `assets`, or the placeholder and the reason for it: the look names no
     /// atlas, a file cannot be read, or the files do not agree. When only the relief of the craters fails, the atlas
-    /// without it and the reason.
+    /// without it and the reason. The reason ends with what is drawn instead.
     pub fn load(look: &DecalLook, assets: &Path) -> (DecalAtlas, Option<String>) {
         let Some(files) = &look.atlas else {
             return (DecalAtlas::placeholder(&look.placeholder), None);
@@ -328,14 +328,17 @@ impl DecalAtlas {
             if look.relief.enabled {
                 match craters(&manifest) {
                     Ok(relief) => atlas.craters = Some(relief),
-                    Err(e) => why = Some(format!("flat craters: {e}")),
+                    Err(e) => why = Some(format!("{e}; the craters are drawn flat")),
                 }
             }
             Ok((atlas, why))
         };
         match read() {
             Ok(read) => read,
-            Err(why) => (DecalAtlas::placeholder(&look.placeholder), Some(why)),
+            Err(e) => (
+                DecalAtlas::placeholder(&look.placeholder),
+                Some(format!("{e}; drawing the placeholder atlas")),
+            ),
         }
     }
 

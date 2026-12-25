@@ -662,13 +662,16 @@ fn load_falls_back_to_the_placeholder_and_says_why() {
     // Nothing there: the placeholder, with the reason.
     let (a, why) = DecalAtlas::load(&l, &dir);
     assert_eq!(a.entries.len(), 6);
-    assert!(why.unwrap().contains("ground_decals.png"));
+    let why = why.unwrap();
+    assert!(why.contains("ground_decals.png") && why.ends_with("drawing the placeholder atlas"));
     // The files there, but no relief for the craters: the atlas of the files with flat craters, and the reason.
     std::fs::write(dir.join("fx/ground_decals.png"), fx_gen_png()).unwrap();
     std::fs::write(dir.join("fx/fx_manifest.ron"), FX_GEN_MANIFEST).unwrap();
     let (a, why) = DecalAtlas::load(&l, &dir);
     assert!(a.entries.len() == 4 && a.craters.is_none());
-    assert!(why.unwrap().contains("crater_atlas"));
+    let why = why.unwrap();
+    assert!(why.contains("crater_atlas") && why.ends_with("the craters are drawn flat"));
+    assert!(!why.contains("placeholder"), "{why}");
     // Relief switched off: no reason to give.
     let mut flat = l.clone();
     flat.relief.enabled = false;
@@ -879,8 +882,10 @@ fn a_shell_in_an_older_crater_deepens_it_and_one_beside_it_does_not() {
     for _ in 0..50 {
         b.add_crater([10.0, 10.0], 5.4, 60.0, &FLAT);
     }
-    let rim = b.marks().iter().next().unwrap().size / atlas.craters.as_ref().unwrap().spread;
-    assert!(rim <= l.relief.max_rim_m + 1e-4, "{rim}");
+    let last = b.marks().iter().last().unwrap();
+    assert_eq!(last.pos, first.pos, "the renewed one is the newest");
+    let rim = last.size / atlas.craters.as_ref().unwrap().spread;
+    assert!((rim - l.relief.max_rim_m).abs() < 1e-4, "{rim}");
     // One that is gone is not deepened.
     b.add_crater(
         [10.0, 10.0],
@@ -889,6 +894,62 @@ fn a_shell_in_an_older_crater_deepens_it_and_one_beside_it_does_not() {
         &FLAT,
     );
     assert_eq!(b.marks().len(), 3);
+}
+
+#[test]
+fn a_renewed_crater_is_the_last_to_drop_out_of_a_full_ring() {
+    let mut l = look();
+    l.marks.capacity = 3;
+    let mut b = DecalBook::new(&l, &shipped());
+    let mut dig = |x: f32, now: f64| {
+        b.add_crater([x, 0.0], 5.4, now, &FLAT);
+        b.marks().iter().map(|m| m.pos[0]).collect::<Vec<_>>()
+    };
+    // The ring has come round once: its oldest entry is not the first in memory.
+    for (k, x) in [0.0, 30.0, 60.0, 90.0].into_iter().enumerate() {
+        dig(x, k as f64);
+    }
+    assert_eq!(dig(30.0, 10.0), [60.0, 90.0, 30.0], "renewed");
+    assert_eq!(dig(120.0, 11.0), [90.0, 30.0, 120.0]);
+    assert_eq!(dig(150.0, 12.0), [30.0, 120.0, 150.0]);
+    assert_eq!(dig(180.0, 13.0), [120.0, 150.0, 180.0]);
+    assert_eq!(b.stats().marks_overwritten, 4);
+}
+
+/// Water at x under 10, a bridge from 40, flat land between.
+#[derive(Debug)]
+struct Banks;
+
+impl Ground for Banks {
+    fn height(&self, _x: f64, _z: f64) -> f64 {
+        0.0
+    }
+    fn raycast(&self, _o: glam::DVec3, _d: glam::DVec3) -> Option<f64> {
+        None
+    }
+    fn max_height(&self) -> f64 {
+        0.0
+    }
+    fn can_dig(&self, x: f64, _z: f64) -> bool {
+        (10.0..40.0).contains(&x)
+    }
+}
+
+#[test]
+fn a_shell_on_water_or_a_bridge_is_not_in_the_book() {
+    let atlas = shipped();
+    let mut b = DecalBook::new(&look(), &atlas);
+    b.add_crater([9.8, 0.0], 5.4, 0.0, &Banks);
+    b.add_crater([40.2, 0.0], 5.4, 0.0, &Banks);
+    b.build(0.0, None);
+    assert_eq!((b.marks().len(), b.bare_discs().count()), (0, 0));
+    // One on the bank is dug, as if the two had never fallen; one in the water beside it does not deepen it.
+    b.add_crater([10.2, 0.0], 5.4, 1.0, &Banks);
+    let mut alone = DecalBook::new(&look(), &atlas);
+    alone.add_crater([10.2, 0.0], 5.4, 1.0, &Banks);
+    b.add_crater([9.8, 0.0], 5.4, 2.0, &Banks);
+    assert_eq!(b.marks().len(), 1);
+    assert!(b.marks().iter().eq(alone.marks().iter()));
 }
 
 #[test]

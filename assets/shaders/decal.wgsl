@@ -324,7 +324,8 @@ fn vs_main(in: VertexIn) -> VertexOut {
             let x = i % 3u;
             let z = i / 3u;
             if (x != 1u && z != 1u) {
-                h[i] = 0.235 * 0.5 * (old[z * 3u + 1u] + old[3u + x]) + 0.765 * old[i];
+                // 0.235 is 1 - 0.765: between the middle, the two edge middles and the corner, so that a slope stays a plane.
+                h[i] = 0.235 * 0.235 * old[4] + 0.235 * 0.765 * (old[z * 3u + 1u] + old[3u + x]) + 0.765 * 0.765 * old[i];
             } else {
                 h[i] = old[4] + (old[i] - old[4]) * 1.083;
             }
@@ -340,8 +341,10 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let dz = s * along + c * across;
     let y = in.centre.y + h[b * 3u + a];
     // The slope of the lattice, for the light: across the middle row and column, rotated to the world.
-    let ga = (h[5] - h[3]) / (2.0 * max(in.shape.x, 0.001));
-    let gc = (h[7] - h[1]) / (2.0 * max(in.shape.y, 0.001));
+    // Of a crater these points lie further out.
+    let out_to = select(1.0, 1.083, in.shape.w < 0.0);
+    let ga = (h[5] - h[3]) / (2.0 * max(in.shape.x, 0.001) * out_to);
+    let gc = (h[7] - h[1]) / (2.0 * max(in.shape.y, 0.001) * out_to);
     let gx = ga * c - gc * s;
     let gz = ga * s + gc * c;
     var out: VertexOut;
