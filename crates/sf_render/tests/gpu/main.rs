@@ -16,6 +16,7 @@ mod bridge_kit_pictures;
 mod bridge_look_pictures;
 mod camera_screenshot;
 mod concept_views;
+mod crater_pictures;
 mod debug_overlay;
 mod decal_gpu;
 mod deck_gpu;

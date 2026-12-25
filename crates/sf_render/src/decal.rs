@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use sf_data::decal_look::DecalLook;
 
-pub use atlas::{AtlasEntry, DecalAtlas, DecalKind};
+pub use atlas::{AtlasEntry, CraterClass, CraterRelief, DecalAtlas, DecalKind};
 
 use crate::frustum::{Aabb, Frustum};
 use crate::ground::Ground;
@@ -44,6 +44,9 @@ pub const INDICES: [u16; 24] = [
     0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 3, 4, 7, 3, 7, 6, 4, 5, 8, 4, 8, 7,
 ];
 
+/// `shape[3]` of a relief crater (a repeat is over 0).
+pub const RELIEF_MARK: f32 = -1.0;
+
 /// One decal as the shader reads it: six `vec4` (the layout is at the top of `decal.wgsl`; a test pins
 /// the size).
 #[repr(C)]
@@ -51,7 +54,7 @@ pub const INDICES: [u16; 24] = [
 pub struct DecalInstance {
     /// The middle of the quad (lifted over the ground), and the opacity.
     pub centre: [f32; 4],
-    /// Half along, half across (metres), the angle (radians), the repeats along (0 = none).
+    /// Half along, half across (metres), the angle (radians), the repeats along (0 = none, -1 = a relief crater).
     pub shape: [f32; 4],
     /// The atlas rectangle `u0 v0 u1 v1`.
     pub uv: [f32; 4],
@@ -106,6 +109,11 @@ impl<T> Ring<T> {
     pub fn clear(&mut self) {
         self.items.clear();
         self.head = 0;
+    }
+
+    /// The entries to change, in no order.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.items.iter_mut()
     }
 
     /// The entries, oldest first.
@@ -210,8 +218,10 @@ pub struct Mark {
     /// Metres across.
     pub size: f32,
     pub angle: f32,
-    /// The atlas entry.
+    /// The atlas entry; of a relief crater the picture of [`CraterRelief`], twice, plus 1 when mirrored.
     pub entry: u32,
+    /// A crater with relief (WP11.20c); `size` is that of the whole picture.
+    pub relief: bool,
     /// Game time it was made, seconds.
     pub born: f64,
     pub base_y: f32,
@@ -278,6 +288,13 @@ pub struct DecalBook {
     stats: BookStats,
     /// The camera's zoom of [`DecalBook::set_zoom`].
     zoom: f32,
+    /// The relief craters: the rectangles of every picture and of its mirror image, and the pictures of each class.
+    relief_uv: Vec<[f32; 4]>,
+    relief_of: [Vec<u32>; 3],
+    /// Half a relief picture's side over the radius of its rim.
+    spread: f32,
+    /// The game time of the last build.
+    now: f64,
 }
 
 fn kind_slot(kind: DecalKind) -> usize {
@@ -297,7 +314,21 @@ impl DecalBook {
         for kind in DecalKind::ALL {
             by_kind[kind_slot(kind)] = atlas.of_kind(kind).map(|i| i as u32).collect();
         }
+        let craters = atlas.craters.as_ref().filter(|_| look.relief.enabled);
+        let class = |c: CraterClass| {
+            let all = craters.iter().flat_map(|r| r.entries.iter().enumerate());
+            all.filter(|(_, e)| e.0 == c)
+                .map(|(i, _)| i as u32)
+                .collect()
+        };
         DecalBook {
+            relief_uv: craters
+                .iter()
+                .flat_map(|r| (0..2 * r.entries.len()).map(|i| r.uv_rect(i / 2, i % 2 == 1)))
+                .collect(),
+            relief_of: [CraterClass::Small, CraterClass::Medium, CraterClass::Large].map(class),
+            spread: craters.map_or(1.0, |r| r.spread),
+            now: 0.0,
             look: look.clone(),
             atlas: atlas.entries.clone(),
             uv: (0..atlas.entries.len()).map(|i| atlas.uv_rect(i)).collect(),
@@ -353,9 +384,76 @@ impl DecalBook {
         self.add_mark(DecalKind::Scorch, pos, size, now, ground);
     }
 
-    /// Digs a crater of `size` metres across at `pos` at game time `now`.
+    /// Digs a crater of `size` metres across at `pos` at game time `now`: with relief when the atlas has it, and then
+    /// one that falls into an older one deepens that.
     pub fn add_crater(&mut self, pos: [f32; 2], size: f32, now: f64, ground: &dyn Ground) {
-        self.add_mark(DecalKind::Crater, pos, size, now, ground);
+        if self.relief_uv.is_empty() {
+            self.add_mark(DecalKind::Crater, pos, size, now, ground);
+        } else {
+            self.dig(pos, size, now, ground);
+        }
+    }
+
+    fn dig(&mut self, pos: [f32; 2], size: f32, now: f64, ground: &dyn Ground) {
+        if !self.look.enabled
+            || !size.is_finite()
+            || size <= 0.0
+            || !pos.iter().all(|v| v.is_finite())
+        {
+            return;
+        }
+        let r = self.look.relief;
+        let lifetime = self.look.crater.lifetime_s;
+        self.counter = self.counter.wrapping_add(1);
+        let seed = self.counter ^ (pos[0].to_bits().rotate_left(7)) ^ pos[1].to_bits();
+        // -1 to 1 and 0 to 1, each from a hash of its own.
+        let part = |salt: u32| mix_bits(seed ^ salt) as f32 / u32::MAX as f32;
+        let rim =
+            (size * r.rim_share * (1.0 + r.vary * (2.0 * part(0x2f1d) - 1.0))).min(r.max_rim_m);
+        let spread = self.spread;
+        let old = self.marks.iter_mut().find(|m| {
+            let (dx, dz) = (m.pos[0] - pos[0], m.pos[1] - pos[1]);
+            m.relief
+                && ((now - m.born) as f32) < lifetime
+                && dx.hypot(dz) < r.merge * 0.5 * m.size / spread
+        });
+        if let Some(m) = old {
+            let wider = (m.size / spread * r.grow).max(rim).min(r.max_rim_m);
+            m.size = wider * spread;
+            m.born = now;
+            (m.base_y, m.rel) = sample_lattice(ground, m.pos, [m.size * 0.5; 2], m.angle);
+            return;
+        }
+        let class = usize::from(size >= r.medium_m) + usize::from(size >= r.large_m);
+        let list = &self.relief_of[class];
+        let picture = list[mix_bits(seed) as usize % list.len()];
+        let side = rim * spread;
+        let angle = part(0x51ed) * std::f32::consts::TAU;
+        let (base_y, rel) = sample_lattice(ground, pos, [side * 0.5; 2], angle);
+        let mark = Mark {
+            kind: DecalKind::Crater,
+            pos,
+            size: side,
+            angle,
+            entry: 2 * picture + (mix_bits(seed ^ 0x77a3) & 1),
+            relief: true,
+            born: now,
+            base_y,
+            rel,
+        };
+        if self.marks.push(mark) {
+            self.stats.marks_overwritten += 1;
+        }
+    }
+
+    /// The relief craters that lay there at the last [`DecalBook::build`]: the middle and how far round it no
+    /// grass stands, metres. None while the craters are flat.
+    pub fn bare_discs(&self) -> impl Iterator<Item = ([f32; 2], f32)> + '_ {
+        let bare = self.look.relief.bare * 0.5 / self.spread;
+        self.marks
+            .iter()
+            .filter(|m| m.relief && ((self.now - m.born) as f32) < self.look.crater.lifetime_s)
+            .map(move |m| (m.pos, m.size * bare))
     }
 
     fn add_mark(&mut self, kind: DecalKind, pos: [f32; 2], size: f32, now: f64, g: &dyn Ground) {
@@ -377,6 +475,7 @@ impl DecalBook {
             size,
             angle,
             entry: self.pick(kind, seed),
+            relief: false,
             born: now,
             base_y,
             rel,
@@ -510,6 +609,7 @@ impl DecalBook {
     /// Valid until the next call.
     pub fn build(&mut self, now: f64, cull: Option<&Frustum>) -> &[DecalInstance] {
         self.instances.clear();
+        self.now = now;
         if !self.look.enabled {
             self.stats.drawn = 0;
             return &self.instances;
@@ -595,7 +695,10 @@ impl DecalBook {
             );
         }
         let marks = if mark_zoom > 0.0 { self.marks.len() } else { 0 };
-        for m in self.marks.iter().take(marks) {
+        // The holes with relief lie over every burnt patch: a flat patch on one would fill it in.
+        let flat = self.marks.iter().take(marks).filter(|m| !m.relief);
+        let holes = self.marks.iter().take(marks).filter(|m| m.relief);
+        for m in flat.chain(holes) {
             let (opacity, lifetime, fade_s) = match m.kind {
                 DecalKind::Crater => (
                     look.crater.opacity,
@@ -615,10 +718,14 @@ impl DecalBook {
                 &m.rel,
                 [m.size * 0.5; 2],
                 m.angle,
-                0.0,
+                if m.relief { RELIEF_MARK } else { 0.0 },
                 0.0,
                 opacity * k,
-                self.uv[m.entry as usize],
+                if m.relief {
+                    self.relief_uv[m.entry as usize]
+                } else {
+                    self.uv[m.entry as usize]
+                },
             );
         }
         self.stats.drawn = out.len() as u32;
@@ -631,7 +738,49 @@ const DECAL_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4
 ];
 
-/// The bind group layout of the atlas (group 2): the picture and its sampler.
+/// How the relief craters are drawn, as `decal.wgsl` `ReliefParams` reads it. Colours are linear.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ReliefParams {
+    /// The earth from under grass, and the factor on the colour of bare ground.
+    pub soil: [f32; 4],
+    pub road: [f32; 4],
+    pub rock: [f32; 4],
+    pub ore: [f32; 4],
+    /// The height byte of the ground, the range of the byte in half sides, the slope, the parallax.
+    pub shape: [f32; 4],
+    /// The colour factor of the bottom and of the rim, the grain, the fray.
+    pub tone: [f32; 4],
+    /// The shadow of the rim, the sky light lost, and the depth and height at which the tones are whole (half sides).
+    pub shade: [f32; 4],
+}
+
+impl ReliefParams {
+    pub fn new(r: &CraterRelief) -> ReliefParams {
+        let l = &r.look;
+        let c = |c: sf_data::decal_look::Rgb, w: f32| {
+            let [x, y, z] = [c.0, c.1, c.2].map(crate::texture::to_linear);
+            [x, y, z, w]
+        };
+        ReliefParams {
+            soil: c(l.soil, l.own),
+            road: c(l.road, 0.0),
+            rock: c(l.rock, 0.0),
+            ore: c(l.ore, 0.0),
+            shape: [
+                r.low / (r.low + r.high),
+                r.low + r.high,
+                l.normal,
+                l.parallax,
+            ],
+            tone: [l.bowl, l.rim, l.grain, l.fray],
+            shade: [l.shadow, l.occlusion, r.low * 0.7, r.high * 0.5],
+        }
+    }
+}
+
+/// The bind group layout of the atlas (group 2): the picture and its sampler, the relief of the craters and how it is
+/// drawn.
 pub(crate) fn atlas_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
@@ -654,32 +803,45 @@ pub(crate) fn atlas_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 1,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
+            entry(
+                2,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                3,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
         ],
     })
 }
 
-/// The atlas on the GPU: its mip chain and the bind group.
-pub(crate) fn atlas_group(
+/// A texture of `format` with the levels `chain`.
+fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    atlas: &DecalAtlas,
-) -> Result<wgpu::BindGroup, String> {
-    let base =
-        crate::texture::BaseTexture::from_rgba(atlas.width, atlas.height, atlas.rgba.clone())
-            .map_err(|e| e.to_string())?;
-    let chain = base.mip_chain();
+    label: &str,
+    chain: &[crate::texture::MipLevel],
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("decal atlas"),
+        label: Some(label),
         size: wgpu::Extent3d {
-            width: atlas.width,
-            height: atlas.height,
+            width: chain[0].width,
+            height: chain[0].height,
             depth_or_array_layers: 1,
         },
         mip_level_count: chain.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -704,7 +866,51 @@ pub(crate) fn atlas_group(
             },
         );
     }
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// The atlas on the GPU: its mip chain and the bind group.
+pub(crate) fn atlas_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    atlas: &DecalAtlas,
+) -> Result<wgpu::BindGroup, String> {
+    let base =
+        crate::texture::BaseTexture::from_rgba(atlas.width, atlas.height, atlas.rgba.clone())
+            .map_err(|e| e.to_string())?;
+    let chain = base.mip_chain();
+    let view = upload(
+        device,
+        queue,
+        "decal atlas",
+        &chain,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+    // Without relief a texel nobody reads.
+    let (craters, params) = match &atlas.craters {
+        Some(r) => (
+            crate::terrain_splat::rgba8_linear_mips(r.width, r.height, &r.rgba),
+            ReliefParams::new(r),
+        ),
+        None => (
+            crate::terrain_splat::rgba8_linear_mips(1, 1, &[128, 128, 128, 0]),
+            ReliefParams::default(),
+        ),
+    };
+    let relief = upload(
+        device,
+        queue,
+        "crater relief",
+        &craters,
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+    use wgpu::util::DeviceExt;
+    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("crater relief params"),
+        contents: bytemuck::bytes_of(&params),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("decal atlas sampler"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -725,6 +931,14 @@ pub(crate) fn atlas_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&relief),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: params.as_entire_binding(),
             },
         ],
     }))

@@ -1,6 +1,7 @@
 // Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.
 // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.
 // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.
+// Craters: RGBA8 linear, RG = normal x and y, B = height, A = cover.
 (
     decal_atlas: (
         file: "ground_decals.png",
@@ -20,6 +21,24 @@
             (name: "crater_medium_b", kind: Crater, rect: (x: 748, y: 268, w: 192, h: 192), world_mm: (4000, 4000), tile_y: false),
             (name: "crater_large", kind: Crater, rect: (x: 4, y: 468, w: 256, h: 256), world_mm: (6000, 6000), tile_y: false),
             (name: "track_strip", kind: Track, rect: (x: 268, y: 468, w: 64, h: 128), world_mm: (3200, 6400), tile_y: true),
+        ],
+    ),
+    crater_atlas: (
+        file: "ground_craters.png",
+        size: (1024, 512),
+        padding: 8,
+        spread_pct: 215,
+        low_pct: 24,
+        high_pct: 14,
+        entries: [
+            (name: "small_a", class: Small, rect: (x: 8, y: 8, w: 240, h: 240)),
+            (name: "small_b", class: Small, rect: (x: 264, y: 8, w: 240, h: 240)),
+            (name: "medium_a", class: Medium, rect: (x: 520, y: 8, w: 240, h: 240)),
+            (name: "medium_b", class: Medium, rect: (x: 776, y: 8, w: 240, h: 240)),
+            (name: "medium_c", class: Medium, rect: (x: 8, y: 264, w: 240, h: 240)),
+            (name: "medium_d", class: Medium, rect: (x: 264, y: 264, w: 240, h: 240)),
+            (name: "large_a", class: Large, rect: (x: 520, y: 264, w: 240, h: 240)),
+            (name: "large_b", class: Large, rect: (x: 776, y: 264, w: 240, h: 240)),
         ],
     ),
     flipbooks: [

@@ -188,6 +188,43 @@ pub struct Crater {
     pub fade_s: f32,
 }
 
+/// The craters as relief (WP11.20c): a shape in the colour of the ground, lit by the sun.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relief {
+    /// Off: the flat craters of before.
+    pub enabled: bool,
+    /// The rim across, as a share of the size [`Crater`] gives, and how much that varies from one to the next.
+    pub rim_share: f32,
+    pub vary: f32,
+    /// From which size the medium and the large pictures are taken, metres.
+    pub medium_m: f32,
+    pub large_m: f32,
+    /// A shell within this many radii of an older crater deepens that one, which grows by `grow`, up to `max_rim_m`.
+    pub merge: f32,
+    pub grow: f32,
+    pub max_rim_m: f32,
+    /// No tuft within this many radii of the rim.
+    pub bare: f32,
+    /// What comes out of the ground, by the ground; `own` is the factor on the colour of bare earth, mud and stones.
+    pub soil: Rgb,
+    pub road: Rgb,
+    pub rock: Rgb,
+    pub ore: Rgb,
+    pub own: f32,
+    /// The colour factor at the bottom of the bowl and on the rim.
+    pub bowl: f32,
+    pub rim: f32,
+    pub normal: f32,
+    pub parallax: f32,
+    /// The share of the sun the rim keeps from the bowl, and of the sky light the bowl loses.
+    pub shadow: f32,
+    pub occlusion: f32,
+    /// How much of the grain of the earth tile is seen, and how far it tears the outline.
+    pub grain: f32,
+    pub fray: f32,
+}
+
 /// The ring of scorch marks and craters.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +268,7 @@ pub struct DecalLook {
     pub apron: Apron,
     pub scorch: Scorch,
     pub crater: Crater,
+    pub relief: Relief,
     pub marks: Marks,
     pub tracks: Tracks,
     pub wear: Wear,
@@ -325,6 +363,24 @@ impl DecalLook {
         range("crater.opacity", c.opacity, 0.0, 1.0)?;
         range("crater.lifetime_s", c.lifetime_s, 1.0, 3600.0)?;
         range("crater.fade_s", c.fade_s, 0.0, c.lifetime_s)?;
+        let r = look.relief;
+        range("relief.rim_share", r.rim_share, 0.2, 1.0)?;
+        range("relief.vary", r.vary, 0.0, 0.5)?;
+        range("relief.medium_m", r.medium_m, 0.0, 20.0)?;
+        range("relief.large_m", r.large_m, r.medium_m, 20.0)?;
+        range("relief.merge", r.merge, 0.0, 1.0)?;
+        range("relief.grow", r.grow, 1.0, 1.5)?;
+        range("relief.max_rim_m", r.max_rim_m, 0.5, 20.0)?;
+        range("relief.bare", r.bare, 0.0, 3.0)?;
+        range("relief.own", r.own, 0.0, 2.0)?;
+        range("relief.bowl", r.bowl, 0.0, 1.0)?;
+        range("relief.rim", r.rim, 1.0, 2.0)?;
+        range("relief.normal", r.normal, 0.0, 3.0)?;
+        range("relief.parallax", r.parallax, 0.0, 1.5)?;
+        range("relief.shadow", r.shadow, 0.0, 1.0)?;
+        range("relief.occlusion", r.occlusion, 0.0, 1.0)?;
+        range("relief.grain", r.grain, 0.0, 1.0)?;
+        range("relief.fray", r.fray, 0.0, 4.0)?;
         count("marks.capacity", look.marks.capacity, 1, MAX_RING)?;
         range("marks.far_at", look.marks.far_at, 0.0, 1.0)?;
         range("marks.fade_band", look.marks.fade_band, 0.01, 1.0)?;
@@ -462,6 +518,33 @@ mod tests {
             }
         );
         assert_eq!(
+            look.relief,
+            Relief {
+                enabled: true,
+                rim_share: 0.62,
+                vary: 0.22,
+                medium_m: 3.6,
+                large_m: 5.7,
+                merge: 0.75,
+                grow: 1.08,
+                max_rim_m: 5.0,
+                bare: 1.5,
+                soil: (118, 88, 55),
+                road: (128, 104, 72),
+                rock: (150, 141, 124),
+                ore: (98, 56, 32),
+                own: 1.3,
+                bowl: 0.48,
+                rim: 1.22,
+                normal: 1.0,
+                parallax: 0.9,
+                shadow: 0.80,
+                occlusion: 0.40,
+                grain: 1.0,
+                fray: 1.2
+            }
+        );
+        assert_eq!(
             look.marks,
             Marks {
                 capacity: 256,
@@ -503,6 +586,9 @@ mod tests {
         assert!(err(bad("opacity: 0.80", "opacity: 1.5")).contains("tracks.opacity"));
         assert!(err(bad("max_m: 7.0", "max_m: 1.0")).contains("scorch.max_m"));
         assert!(err(bad("fade_s: 40.0", "fade_s: 400.0")).contains("crater.fade_s"));
+        assert!(err(bad("merge: 0.75", "merge: 1.5")).contains("relief.merge"));
+        assert!(err(bad("large_m: 5.7", "large_m: 1.0")).contains("relief.large_m"));
+        assert!(err(bad("grow: 1.08", "grow: 0.5")).contains("relief.grow"));
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
         for (from, to, key) in [
             ("cap: 0.42", "cap: 1.1", "wear.cap"),

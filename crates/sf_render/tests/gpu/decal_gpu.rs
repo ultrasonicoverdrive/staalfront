@@ -405,3 +405,109 @@ fn day() -> SunShadow {
     let look = sf_data::light_look::LightLook::embedded();
     SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map)
 }
+
+/// One relief crater (WP11.20c) and the picture's atlas of it.
+fn relief_crater(at: [f32; 2], map: &Map) -> (DecalAtlas, Vec<DecalInstance>) {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let (atlas, why) = DecalAtlas::load(&look(), &assets);
+    assert_eq!(why, None);
+    let mut book = DecalBook::new(&look(), &atlas);
+    book.add_crater(at, 9.0, 0.0, &TerrainGround::new(map));
+    let d = book.build(0.0, None).to_vec();
+    (atlas, d)
+}
+
+#[test]
+fn a_relief_crater_is_lit_from_the_side_of_the_sun_and_dark_in_its_bowl() {
+    let map = test_map();
+    let (atlas, d) = relief_crater([32.0, 32.0], &map);
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decal_atlas(&atlas).unwrap();
+    // The mean light over a patch of the ground, metres.
+    let patch = |img: &Rgba8, x0: f32, x1: f32| {
+        let mut v = Vec::new();
+        for i in 0..12 {
+            for j in 0..12 {
+                let x = x0 + (x1 - x0) * i as f32 / 11.0;
+                let (px, py) = pixel_of(&map, x, 31.3 + 1.4 * j as f32 / 11.0);
+                v.push(luma(img, px, py));
+            }
+        }
+        v.iter().sum::<f32>() / v.len() as f32
+    };
+    let mut from = |x: f32| {
+        r.set_lighting(Lighting {
+            direction: Vec3::new(x, -0.45, 0.0).normalize(),
+            ..Lighting::default()
+        });
+        r.set_decals(&[]);
+        let bare = render_checked(&mut r);
+        r.set_decals(&d);
+        let img = render_checked(&mut r);
+        [
+            patch(&img, 30.2, 31.4),
+            patch(&img, 32.6, 33.8),
+            patch(&img, 30.2, 33.8),
+            patch(&bare, 30.2, 33.8),
+        ]
+    };
+    // Light that travels east falls on the east wall of the bowl; the west wall lies in its own shade.
+    let east = from(1.0);
+    let west = from(-1.0);
+    println!("{east:?} {west:?}");
+    assert!(east[1] > east[0] * 1.15, "{east:?}");
+    assert!(west[0] > west[1] * 1.15, "{west:?}");
+    for m in [east, west] {
+        assert!(
+            m[2] < m[3] * 0.9,
+            "the bowl is darker than the ground: {m:?}"
+        );
+    }
+}
+
+#[test]
+fn no_relief_crater_on_water_or_on_a_bridge() {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let map = Map::load(&assets.join("maps/m2")).unwrap();
+    let mut r = renderer();
+    let set = sf_render::terrain_splat::SplatSet::load(
+        &assets,
+        sf_render::terrain_splat::SPLAT_MANIFEST_PATH,
+    );
+    r.set_terrain_splat(Some(set.unwrap()));
+    r.set_terrain(&map);
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let t = map.terrain().unwrap();
+    for (kind, dug) in [("water", false), ("bridge", false), ("grass", true)] {
+        let id = types.id_of(kind).unwrap();
+        // A cell with its own kind all round it, the last of them.
+        let w = t.width() as usize;
+        let i = (0..t.ids().len())
+            .rev()
+            .find(|i| {
+                let (x, z) = (i % w, i / w);
+                x > 8
+                    && z > 8
+                    && x < w - 8
+                    && z + 8 < t.height() as usize
+                    && [i - w - 1, i - w + 1, *i, i + w - 1, i + w + 1]
+                        .iter()
+                        .all(|j| t.ids()[*j] == id)
+            })
+            .unwrap_or_else(|| panic!("no {kind}"));
+        let at = [(i % w) as f32 * 4.0 + 2.0, (i / w) as f32 * 4.0 + 2.0];
+        let (atlas, d) = relief_crater(at, &map);
+        r.set_decal_atlas(&atlas).unwrap();
+        let mut c = map_camera(&map, SIZE, SIZE);
+        c.set_zoom(0.1);
+        c.set_focus(DVec2::new(f64::from(at[0]), f64::from(at[1])));
+        r.set_view_proj(c.view_proj());
+        r.set_decals(&[]);
+        let bare = render_checked(&mut r);
+        r.set_decals(&d);
+        let n = differing(&bare, &render_checked(&mut r));
+        assert_eq!(n > 200, dug, "{kind}: {n} pixels");
+        assert!(dug || n == 0, "{kind}: {n} pixels");
+    }
+}

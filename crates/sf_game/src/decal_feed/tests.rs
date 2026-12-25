@@ -329,6 +329,18 @@ fn an_unseen_structure_hides_no_tufts() {
             40.0 + f32::from(w) * 4.0 + grow,
             48.0 + f32::from(h) * 4.0 + grow,
         ],
+        round: false,
     };
     assert_eq!(feed().tuft_blockers(&snap), [want]);
+    // WP11.20c: and none in a crater with relief.
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let (atlas, why) = DecalAtlas::load(&look(), &assets);
+    assert_eq!(why, None);
+    let mut f = DecalFeed::new(&look(), &atlas);
+    let flat = FlatGround { y: 0.0 };
+    f.book_mut().add_crater([90.0, 70.0], 5.4, 0.0, &flat);
+    f.book_mut().build(0.0, None);
+    let got = f.tuft_blockers(&snap);
+    assert_eq!((got.len(), got[0], got[1].round), (2, want, true));
+    assert!((got[1].min[0] + got[1].max[0] - 180.0).abs() < 1e-3);
 }

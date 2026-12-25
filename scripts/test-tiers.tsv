@@ -102,6 +102,7 @@ sf_render	gpu::bloom_gpu	gpu	-	-
 sf_render	gpu::bridge_look_pictures	gpu	-	-
 sf_render	gpu::camera_screenshot	gpu	-	-
 sf_render	gpu::concept_views	gpu	-	-
+sf_render	gpu::crater_pictures	gpu	-	-
 sf_render	gpu::debug_overlay	gpu	-	-
 sf_render	gpu::decal_gpu	gpu	-	-
 sf_render	gpu::deck_gpu	gpu	-	-

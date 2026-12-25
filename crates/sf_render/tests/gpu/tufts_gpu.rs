@@ -619,6 +619,7 @@ fn a_blocker_clears_its_rectangle() {
         blockers: vec![TuftBlocker {
             min: [29.0, 21.0],
             max: [34.0, 26.0],
+            round: false,
         }],
         ..on()
     };

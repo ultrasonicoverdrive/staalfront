@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-use crate::config::{Config, DecalKind, FlipKind};
-use crate::decals::Atlas;
+use crate::Rendered;
+use crate::config::{Config, CraterClass, DecalKind, FlipKind};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Rect {
@@ -43,6 +43,28 @@ pub struct DecalAtlas {
     pub entries: Vec<DecalEntry>,
 }
 
+/// One relief crater (WP11.20c).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CraterEntry {
+    pub name: String,
+    pub class: CraterClass,
+    pub rect: Rect,
+}
+
+/// The relief craters: RGBA8 linear, RG = normal, B = height, A = cover.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CraterAtlas {
+    pub file: String,
+    pub size: (u32, u32),
+    pub padding: u32,
+    /// Half a picture's side over the radius of the rim in it, percent.
+    pub spread_pct: u32,
+    /// The range of B under and over the ground, percent of half a picture's side.
+    pub low_pct: u32,
+    pub high_pct: u32,
+    pub entries: Vec<CraterEntry>,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct FlipbookEntry {
     pub name: String,
@@ -60,16 +82,19 @@ pub struct FlipbookEntry {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Manifest {
     pub decal_atlas: DecalAtlas,
+    pub crater_atlas: CraterAtlas,
     pub flipbooks: Vec<FlipbookEntry>,
 }
 
 /// The manifest as RON text, written by hand so the bytes are fixed.
-pub fn to_ron(config: &Config, atlas: &Atlas) -> String {
+pub fn to_ron(config: &Config, r: &Rendered) -> String {
+    let atlas = &r.atlas;
     let mut s = String::new();
     s.push_str(
         "// Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.\n\
          // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.\n\
-         // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.\n(\n",
+         // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.\n\
+         // Craters: RGBA8 linear, RG = normal x and y, B = height, A = cover.\n(\n",
     );
     let d = &config.decals;
     let _ = writeln!(
@@ -82,6 +107,25 @@ pub fn to_ron(config: &Config, atlas: &Atlas) -> String {
             s,
             "            (name: \"{}\", kind: {:?}, rect: (x: {}, y: {}, w: {}, h: {}), world_mm: ({}, {}), tile_y: {}),",
             e.name, e.kind, e.x, e.y, e.w, e.h, e.world_mm.0, e.world_mm.1, e.tile_y
+        );
+    }
+    let c = &config.craters;
+    let _ = writeln!(
+        s,
+        "        ],\n    ),\n    crater_atlas: (\n        file: \"{}\",\n        size: ({}, {}),\n        padding: {},\n        spread_pct: {},\n        low_pct: {},\n        high_pct: {},\n        entries: [",
+        c.file,
+        r.craters.image.w,
+        r.craters.image.h,
+        c.padding,
+        c.spread_pct,
+        c.low_pct,
+        c.high_pct
+    );
+    for e in &r.craters.entries {
+        let _ = writeln!(
+            s,
+            "            (name: \"{}\", class: {:?}, rect: (x: {}, y: {}, w: {}, h: {})),",
+            e.name, e.class, e.x, e.y, e.side, e.side
         );
     }
     s.push_str("        ],\n    ),\n    flipbooks: [\n");
