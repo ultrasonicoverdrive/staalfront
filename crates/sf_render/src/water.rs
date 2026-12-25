@@ -190,7 +190,8 @@ pub struct WaterFrame {
     pub flow: [f32; 4],
     /// The offsets of the wave tile of the two stretches, in repeats.
     pub jump: [f32; 4],
-    /// Metres the large waves have drifted along x and z, wrapped at their tile; the rest is zero.
+    /// Metres the large waves have drifted along x and z, wrapped at their tile; and the same wrapped at the tile of the ripples,
+    /// which go with them on a pond.
     pub drift: [f32; 4],
 }
 
@@ -214,7 +215,8 @@ impl WaterFrame {
         let wrapped = |v: f64, at: f32| v.rem_euclid(f64::from(at)) as f32;
         let way = Vec2::from_angle(look.drift.direction_deg.to_radians());
         let gone = time_s * f64::from(look.drift.speed);
-        let drifted = |k: f32| wrapped(gone * f64::from(k), look.swell.tile_m);
+        let drifted = |k: f32, tile: f32| wrapped(gone * f64::from(k), tile);
+        let (large, small) = (look.swell.tile_m, look.ripple.tile_m);
         let run = time_s * f64::from(look.fronts.speed) / f64::from(look.fronts.spacing_m);
         Self {
             // A stretch is not seen (share 0) at the moment it is laid anew.
@@ -225,7 +227,12 @@ impl WaterFrame {
                 run.rem_euclid(1.0) as f32,
             ],
             jump: [ax, az, bx, bz],
-            drift: [drifted(way.x), drifted(way.y), 0.0, 0.0],
+            drift: [
+                drifted(way.x, large),
+                drifted(way.y, large),
+                drifted(way.x, small),
+                drifted(way.y, small),
+            ],
         }
     }
 }

@@ -506,8 +506,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // The ripples go with the current in two stretches that blend, each laid anew while it is not seen. The swell drifts.
     let current = (here.gb * 255.0 - vec2<f32>(128.0)) / 127.0;
     let small = water.waves.x;
-    let a = textureSampleGrad(wave_tile, wave_sampler, (p - current * water.flow.x) * small + water.jump.xy, dpx * small, dpy * small);
-    let b = textureSampleGrad(wave_tile, wave_sampler, (p - current * water.flow.y) * small + water.jump.zw, dpx * small, dpy * small);
+    // A pond has no current: its ripples go with the drift of the swell.
+    let carried = p - select(vec2<f32>(0.0), water.drift.zw, dot(current, current) < 1e-5);
+    let a = textureSampleGrad(wave_tile, wave_sampler, (carried - current * water.flow.x) * small + water.jump.xy, dpx * small, dpy * small);
+    let b = textureSampleGrad(wave_tile, wave_sampler, (carried - current * water.flow.y) * small + water.jump.zw, dpx * small, dpy * small);
     let ripple = mix(a, b, water.flow.z);
     let large = water.waves.z;
     let swell = textureSampleGrad(wave_tile, wave_sampler, (p - water.drift.xy) * large, dpx * large, dpy * large);

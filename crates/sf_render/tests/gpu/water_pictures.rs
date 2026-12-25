@@ -332,6 +332,35 @@ fn shipped_water() {
     }
 }
 
+/// The lake of `m1` over 3 s, six pictures 0.6 s apart in two rows of three: does its water go somewhere, or does it breathe in place?
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn a_pond_over_three_seconds() {
+    let dir = PathBuf::from(
+        std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    let size = [560, 400];
+    let mut r = Renderer::headless(size[0], size[1], &GpuOptions::software())
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    ground(&mut r);
+    r.set_terrain_water(Some(shipped()));
+    let map = Map::load(&assets().join("maps/m1")).unwrap();
+    r.set_terrain(&map);
+    light(&mut r, "clear_day");
+    look_at(&mut r, &map, 0.12, [186.0, 178.0], size);
+    let taken: Vec<Rgba8> = (0..6)
+        .map(|k| {
+            r.set_water_time(10.0 + 0.6 * f64::from(k));
+            r.render_to_image().expect("render")
+        })
+        .collect();
+    let (mut strip, below) = (sheet(&taken[..3]), sheet(&taken[3..]));
+    strip.height *= 2;
+    strip.pixels.extend(below.pixels);
+    save(&dir, "pond_3s", &strip);
+}
+
 /// Two gunboats and an amphibious transport on the river of `m2` by the south bridge, at zoom 0.12 and 0.30.
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]

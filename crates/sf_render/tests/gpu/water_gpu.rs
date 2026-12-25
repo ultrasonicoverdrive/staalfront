@@ -13,12 +13,13 @@ use glam::camera::rh;
 use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_data::terrain_weights::WeightMask;
+use sf_render::camera::DVec2;
 use sf_render::image::Rgba8;
 use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::water::WaterLook;
-use sf_render::{DebugView, FogShading, GpuOptions, Renderer};
+use sf_render::{Camera, CameraConfig, DebugView, FogShading, GpuOptions, Renderer};
 
 const SIZE: u32 = 480;
 /// Pixels per metre: the pictures show 24 m each way, from straight above round the middle of the map.
@@ -68,25 +69,31 @@ fn level_map(ids: Vec<u8>) -> Map {
 }
 
 fn renderer() -> Renderer {
-    let mut r = if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
-        Renderer::headless(SIZE, SIZE, &GpuOptions::test_hardware())
-    } else {
-        Renderer::headless(SIZE, SIZE, &GpuOptions::software()).or_else(|e| {
-            if std::env::var_os("CI").is_some() {
-                return Err(e);
-            }
-            Renderer::headless(SIZE, SIZE, &GpuOptions::test_hardware())
-        })
-    }
-    .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
-    r.set_scene(&[]);
+    let mut r = renderer_of(SIZE, SIZE);
     r.set_terrain_splat_weights(Some(WeightMask::from_raw(
         SIDE,
         SIDE,
         vec![0; (SIDE * SIDE * 4) as usize],
     )));
-    r.set_terrain_splat(Some(SPLAT.clone()));
     look_down(&mut r, 1.0 / PX_PER_M);
+    r
+}
+
+/// A renderer of `w` x `h` pixels with the splat, nothing in the scene and no camera yet.
+fn renderer_of(w: u32, h: u32) -> Renderer {
+    let mut r = if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
+        Renderer::headless(w, h, &GpuOptions::test_hardware())
+    } else {
+        Renderer::headless(w, h, &GpuOptions::software()).or_else(|e| {
+            if std::env::var_os("CI").is_some() {
+                return Err(e);
+            }
+            Renderer::headless(w, h, &GpuOptions::test_hardware())
+        })
+    }
+    .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    r.set_scene(&[]);
+    r.set_terrain_splat(Some(SPLAT.clone()));
     r
 }
 
@@ -306,6 +313,43 @@ fn the_bed_that_is_left_out_is_hidden() {
     assert!(!r.leaves_out_the_hidden_bed());
 }
 
+/// The same as the game shows it: the river of `m2` and its south bridge, on the real slope of the land, from the camera of the
+/// game and with 4 samples, where the levels of detail and the edges of the triangles come in. Not a byte differs.
+#[test]
+fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
+    let [w, h] = [1280, 720];
+    let mut r = renderer_of(w, h);
+    if r.set_msaa(4) != 4 {
+        println!("the adapter has no 4 samples");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m2");
+    let map = Map::load(&dir).unwrap();
+    let cfg = CameraConfig {
+        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+        ..CameraConfig::default()
+    };
+    let mut cam = Camera::new(cfg, w, h);
+    let mut clear = shipped();
+    clear.edge_cover = 0.0;
+    for look in [shipped(), clear] {
+        for zoom in [0.12, 0.30] {
+            cam.set_zoom(zoom);
+            cam.set_focus(DVec2::new(224.0, 330.0));
+            r.set_view_proj(cam.view_proj());
+            let left_out = picture(&mut r, &map, Some(look.clone()), 1.0);
+            assert!(r.leaves_out_the_hidden_bed());
+            assert!(r.draw_stats().water_draw_calls > 0, "zoom {zoom}");
+            r.work_out_the_hidden_bed();
+            let whole = r.render_to_image().unwrap();
+            let other = (0..(w * h) as usize)
+                .filter(|i| !same(&left_out, &whole, *i))
+                .count();
+            assert_eq!(other, 0, "zoom {zoom}: pixels that differ");
+        }
+    }
+}
+
 /// The bed's own foam lies still, so it is not drawn under moving water: the picture is the one of a bed that never had any. The
 /// shipped water hides its bed; here its edge is clear, so that the bed shows.
 #[test]
@@ -357,6 +401,43 @@ fn the_ripples_go_down_the_current() {
     let want = 0.4 * speed * way * PX_PER_M;
     println!("moved {best} px, the current goes {want:.1} px");
     assert!((best as f32 - want).abs() <= 1.5, "{best} against {want}");
+}
+
+/// A pond has no current; there the drift of the swell carries the ripples, or they would stand still and only fade into others.
+#[test]
+fn the_ripples_of_a_pond_go_with_the_drift() {
+    let mut r = renderer();
+    // 8 cells of water each way, land all round.
+    let pond = |i: u32| (4..12).contains(&(i % CELLS)) && (4..12).contains(&(i / CELLS));
+    let map = level_map(
+        (0..CELLS * CELLS)
+            .map(|i| if pond(i) { WATER } else { GRASS })
+            .collect(),
+    );
+    let mut look = still();
+    look.ripple.slope = 0.4;
+    look.sky.gain = 1.0;
+    // Round the middle of a period one stretch of ripples is alone in the picture.
+    let mid = f64::from(look.flow.period_s) / 2.0;
+    let way = glam::Vec2::from_angle(look.drift.direction_deg.to_radians());
+    let want = way * 0.8 * look.drift.speed * PX_PER_M;
+    let before = picture(&mut r, &map, Some(look), mid - 0.4);
+    r.set_water_time(mid + 0.4);
+    let after = r.render_to_image().unwrap();
+    let at = |img: &Rgba8, x: i32, z: i32| luma(px(img, (z * SIZE as i32 + x) as usize));
+    let unlike = |dx: i32, dz: i32| -> f64 {
+        (140..340)
+            .flat_map(|z| (140..340).map(move |x| (x, z)))
+            .map(|(x, z)| f64::from(at(&after, x + dx, z + dz) - at(&before, x, z)).powi(2))
+            .sum()
+    };
+    let (dx, dz) = (-10..=10)
+        .flat_map(|dz| (-10..=10).map(move |dx| (dx, dz)))
+        .min_by(|a, b| unlike(a.0, a.1).total_cmp(&unlike(b.0, b.1)))
+        .unwrap();
+    println!("moved {dx}, {dz} px, the drift goes {want:.1} px");
+    let off = glam::Vec2::new(dx as f32, dz as f32) - want;
+    assert!(off.abs().max_element() <= 1.5, "{dx} {dz} against {want}");
 }
 
 /// The lines of foam lie along the shore and run in to it, on both banks, at their speed.
