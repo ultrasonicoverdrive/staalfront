@@ -215,6 +215,7 @@ pub fn build(cx: &Ctx) -> Built {
             ridge: top + ridge,
             floor: c.sill_mm,
             wall: t,
+            vault: false,
             loft: false,
         });
         if cx.bare {

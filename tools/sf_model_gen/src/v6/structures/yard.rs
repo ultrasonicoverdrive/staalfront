@@ -114,6 +114,29 @@ pub fn vault_roof(
     m
 }
 
+/// The inner faces of a vault's brick gables (`vault_roof` draws them from outside only): a building broken open shows
+/// them.
+pub fn gable_backs(
+    v: &Vault,
+    lod: Lod,
+    (x0, x1): (i32, i32),
+    (z0, z1): (i32, i32),
+    (y, rise): (i32, i32),
+    gable: Mat,
+) -> Mesh {
+    let mut m = Mesh::new();
+    let n = per_level(v.segs, lod);
+    for (z, o) in [(z0, 1i64), (z1, -1)] {
+        let arc = |i: i32| {
+            let u = 1000 * i / n;
+            [x0 + (x1 - x0) * u / 1000, y + arc_y(rise, u), z]
+        };
+        let pts: Vec<P> = (0..=n).map(arc).collect();
+        m.face(&pts, gable, [0, 0, o]);
+    }
+    m
+}
+
 /// The bare steel portal frames of a vault going up (the scaffolding): `count` frames along `z0..z1`, each two columns
 /// from the ground to the springing `y` and the arc over `x0..x1`.
 pub fn vault_ribs(
@@ -854,25 +877,34 @@ pub fn silo(
     } else if let SiloForm::Torn(_) = form {
         // Open at the top (the tube's open end), closed below; dark inside under the rim.
         m.add(tube([0, top, 0], [0, legs, 0], r, r, sides, paint, PLAIN));
-        let inner: Vec<P> = (0..16)
+        let inner: Vec<P> = (0..sides as i32)
             .map(|i| {
-                let p = crate::kit::on_circle(r - 30, i * 4, 64);
+                let p = crate::kit::on_circle(r - 30, i * 64 / sides as i32 + 16, 64);
                 [p[0], top - 600, p[1]]
             })
             .collect();
         m.face(&inner, dark, [0, 1, 0]);
         if lod.0 < 2 {
-            for i in 0..s.teeth {
-                let a = i * 64 / s.teeth.max(1);
-                let hh =
-                    s.tooth_mm * (300 + crate::stages::hash(97 + i as u32) as i32 * 7 / 10) / 1000;
-                let p = crate::kit::on_circle(r - 40, a, 64);
-                m.add(block(
-                    [p[0] - 160, top - 20, p[1] - 160],
-                    [p[0] + 160, top + hh, p[1] + 160],
-                    paint,
-                    PLAIN,
-                ));
+            // The rim runs up and down from corner to corner of the cylinder, seen from outside and from inside.
+            let n = sides as i32;
+            let corner = |i: i32, r: i32, y: i32| {
+                let p = crate::kit::on_circle(r, (i % n) * 64 / n + 16, 64);
+                [p[0], y, p[1]]
+            };
+            let rag = |i: i32| {
+                top + s.tooth_mm * (80 + crate::stages::hash(97 + (i % n) as u32) as i32 * 9 / 10)
+                    / 1000
+            };
+            for i in 0..n {
+                let (a, b) = (corner(i, r, rag(i)), corner(i + 1, r, rag(i + 1)));
+                let out = [i64::from(a[0] + b[0]), 0, i64::from(a[2] + b[2])];
+                let (c, d) = (corner(i + 1, r, top), corner(i, r, top));
+                m.face(&[a, b, c, d], paint, out);
+                let (c, d) = (
+                    corner(i + 1, r - 30, top - 600),
+                    corner(i, r - 30, top - 600),
+                );
+                m.face(&[a, b, c, d], paint, out.map(|v| -v));
             }
         }
     } else {

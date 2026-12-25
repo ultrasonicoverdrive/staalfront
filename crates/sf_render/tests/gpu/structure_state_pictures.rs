@@ -49,3 +49,28 @@ fn the_states_before_and_after() {
         write_png(&dir.join(format!("turn_{stem}.png")), &sheet).unwrap();
     }
 }
+
+/// One sheet: every structure of `SF_STEMS` heavily damaged, from the files of `SF_AFTER`, at zoom 0.30.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_heavy_states_together() {
+    let dir = out_dir();
+    let after = PathBuf::from(std::env::var_os("SF_AFTER").expect("set SF_AFTER"));
+    let stems = std::env::var("SF_STEMS").expect("set SF_STEMS");
+    let files: Vec<PathBuf> = stems
+        .split(',')
+        .map(|s| after.join(format!("{s}_heavily_damaged.glb")))
+        .collect();
+    let (w, h) = (480, 405);
+    let mut s = Stage::with(&files, w, h, &GpuOptions::software())
+        .or_else(|| Stage::with(&files, w, h, &GpuOptions::test_hardware()))
+        .expect("NO GPU ADAPTER AVAILABLE");
+    s.light("clear_day");
+    let rows = (files.len() as u32).div_ceil(4);
+    let mut sheet = Rgba8::new(w * 4, h * rows, vec![0; (w * h * 4 * rows * 4) as usize]);
+    for i in 0..files.len() as u32 {
+        let img = s.shot(&[(i as usize, 0.0, 0.0, 0)], 0.30, 0.0);
+        blit(&mut sheet, &img, i % 4 * w, i / 4 * h);
+    }
+    write_png(&dir.join("all_heavy_030.png"), &sheet).unwrap();
+}

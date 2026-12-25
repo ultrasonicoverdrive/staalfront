@@ -31,6 +31,16 @@ pub struct TeamRules {
     pub paint: crate::v6::props::paint::TeamPaint,
 }
 
+/// What a broken building leaves inside its walls.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum Wreck {
+    /// Brick, plaster and concrete: `Wreckage::heavy`.
+    #[default]
+    Masonry,
+    /// Planks, beams and roof sheets: `Wreckage::timber`.
+    Timber,
+}
+
 /// How a foundation is laid.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum Foundation {
@@ -52,6 +62,9 @@ pub struct Record {
     pub foundation: Foundation,
     /// Triangle aim per level.
     pub tris: (usize, usize, usize),
+    /// What it falls to when it is heavily damaged (WP11.14l-4).
+    #[serde(default)]
+    pub wreck: Wreck,
 }
 
 /// The rules of the states.
@@ -106,6 +119,20 @@ pub struct Wreckage {
     /// How far the rubble of the heavily damaged state spills past the walls, and its heap in every volume.
     pub spill_mm: i32,
     pub heavy: Loose,
+    /// The same of a timber building, and the roof sheets hanging from or leaning on the walls of each of its volumes
+    /// (per level), their size (width, length).
+    pub timber: Loose,
+    pub sheets: (u32, u32, u32),
+    pub sheet_mm: (i32, i32),
+    /// The tone (per mille) of the earth its rubble lies in.
+    pub dust_tone: u16,
+    /// The steel ribs of a vault: pitch per level (0: none), half thickness.
+    pub rib_pitch_mm: (i32, i32, i32),
+    pub rib_half_mm: i32,
+    /// The teeth on the broken wall tops (level 0): pitch, and width and height at most, of masonry and of planks.
+    pub tooth_pitch_mm: i32,
+    pub tooth_mm: (i32, i32),
+    pub splinter_mm: (i32, i32),
     /// The half side of the heap under the blown-out corner, and its pieces.
     pub breach_heap_mm: i32,
     pub damaged: Loose,
@@ -716,6 +743,8 @@ pub struct Factory {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryDetail {
+    /// The cloth over the generator at wear 2: width, length, how far back from its middle (WP11.14l-4).
+    pub machine_cloth_mm: (i32, i32, i32),
     pub hull_mm: (i32, i32, i32, i32),
     pub pilaster_in_mm: i32,
     pub band_mm: (i32, i32),
@@ -940,6 +969,8 @@ pub struct PowerPlant {
     pub band_patches: Vec<(i32, i32)>,
     pub team_band_mm: i32,
     pub tank_band: (i32, i32, i32),
+    /// The cloth over the first barrier at wear 2: how far from its front end, how long (WP11.14l-4).
+    pub barrier_cloth_mm: (i32, i32),
     pub stripes_mm: (i32, i32, i32, i32),
     pub cloth_mm: (i32, i32, i32),
     /// The vault holes of wear 1 and 2 (hall 0, z range, arc range per mille).
@@ -958,6 +989,8 @@ pub struct Radar {
     pub round_sides: [u32; 3],
     /// Where the torn flag lies at wear 2 (x0, z0, x1, z1 on the apron; WP11.12l-6: the flag falls with the roof).
     pub fallen_flag_mm: (i32, i32, i32, i32),
+    /// Its height over the apron: it hangs over a sandbag wall (WP11.14l-4).
+    pub fallen_flag_up_mm: i32,
     /// The fire anchor over the fallen dish: height over the apron, offset along z.
     pub fire_dish_mm: (i32, i32),
     pub radome_tip_permille: i32,
@@ -1360,6 +1393,19 @@ impl Config {
             ("rafter_proud_mm", w.rafter_proud_mm, 0, 2000),
             ("spill_mm", w.spill_mm, 0, 2000),
             ("heavy.peak_mm", w.heavy.peak_mm, 100, 3000),
+            ("timber.peak_mm", w.timber.peak_mm, 100, 3000),
+            ("dust_tone", w.dust_tone.into(), 600, 1000),
+            ("sheet_mm.0", w.sheet_mm.0, 200, 3000),
+            ("sheet_mm.1", w.sheet_mm.1, 200, 4000),
+            ("rib_pitch_mm.0", w.rib_pitch_mm.0, 0, 5000),
+            ("rib_pitch_mm.1", w.rib_pitch_mm.1, 0, 5000),
+            ("rib_pitch_mm.2", w.rib_pitch_mm.2, 0, 5000),
+            ("rib_half_mm", w.rib_half_mm, 20, 200),
+            ("tooth_pitch_mm", w.tooth_pitch_mm, 300, 10_000),
+            ("tooth_mm.0", w.tooth_mm.0, 50, 1000),
+            ("tooth_mm.1", w.tooth_mm.1, 50, 1000),
+            ("splinter_mm.0", w.splinter_mm.0, 50, 1000),
+            ("splinter_mm.1", w.splinter_mm.1, 50, 1500),
             ("breach_heap_mm", w.breach_heap_mm, 600, 4000),
             ("damaged.peak_mm", w.damaged.peak_mm, 100, 3000),
         ] {
@@ -2372,6 +2418,28 @@ fn check_l5(c: &Config) -> Vec<String> {
     for (i, &n) in r.round_sides.iter().enumerate() {
         within(&format!("radar.round_sides[{i}]"), n.into(), 3, 32);
     }
+    let (cw, cl, cb) = c.vehicle_factory.detail.machine_cloth_mm;
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.0",
+        cw.into(),
+        100,
+        cap,
+    );
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.1",
+        cl.into(),
+        100,
+        1900,
+    );
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.2",
+        cb.into(),
+        0,
+        1000,
+    );
+    let (pb, pl) = c.power_plant.barrier_cloth_mm;
+    within("power_plant.barrier_cloth_mm.0", pb.into(), 0, 5000);
+    within("power_plant.barrier_cloth_mm.1", pl.into(), 100, 5000);
     let (fx0, fz0, fx1, fz1) = r.fallen_flag_mm;
     within(
         "radar.fallen_flag_mm.2",

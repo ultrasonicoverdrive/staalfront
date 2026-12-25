@@ -22,10 +22,11 @@ use crate::stages::{chunk, hash};
 use crate::v6::kit::arch_config::ArchConfig;
 use crate::v6::props::geo::{block, tri, tube};
 
-use super::config::{Foundation, Loose};
+use super::config::{Foundation, Loose, Wreck};
 use super::geom::{
     Plane, Spot, bounds, centroid, clip_capped, hull_centre, roof_level, team_share,
 };
+use super::yard::arc_y;
 use super::{Built, Config, Ctx, Frame, Palette, Structure, ruin};
 
 /// A state of a structure.
@@ -1098,7 +1099,8 @@ fn open_roof(m: &mut Mesh, set: &Setup, frames: &[Frame], vols: &[(P, P)]) {
     m.tris.retain(|t| {
         let (p, n) = (centroid(t), t.normal());
         t.mat != dark
-            || !frames.iter().any(|f| {
+            // The dark sheet under a vault lies only where its sheets still do: that is their underside.
+            || !frames.iter().filter(|f| !f.vault).any(|f| {
                 let (lo, hi) = vols[f.vol];
                 let over = |k: usize| p[k] > lo[k] - REACH && p[k] < hi[k] + REACH;
                 // The stove pipe is dark too: it stands upright.
@@ -1120,7 +1122,7 @@ fn frame(set: &Setup, b: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod, grou
     }
     let (wood, char) = (set.m("arch_timber"), set.m("ruin_char"));
     let half = w.rafter_half_mm;
-    for f in &b.frames {
+    for f in b.frames.iter().filter(|f| !f.vault) {
         let (lo, hi) = vols[f.vol];
         let across = f.axis ^ 2;
         let mid = (lo[across] + hi[across]) / 2;
@@ -1177,6 +1179,260 @@ fn frame(set: &Setup, b: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod, grou
     m
 }
 
+/// The steel ribs under the vaults: an arc every `rib_pitch_mm` where the vault is open, each arm from its wall up to
+/// `rafter_proud_mm` over the break, joined by purlins where two neighbours stand; where the wall is gone some have
+/// fallen in, bent.
+fn ribs(set: &Setup, b: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod, ground: i32) -> Mesh {
+    /// Pieces of an arc from wall to wall.
+    const N: usize = 6;
+    let w = &set.c.states.wreckage;
+    let mut m = Mesh::new();
+    let p = w.rib_pitch_mm;
+    let pitch = [p.0, p.1, p.2][usize::from(lod.0)];
+    if pitch == 0 {
+        return m;
+    }
+    let (rust, half) = (set.m("ruin_rust"), w.rib_half_mm);
+    for f in b.frames.iter().filter(|f| f.vault) {
+        let (lo, hi) = vols[f.vol];
+        let across = f.axis ^ 2;
+        let long = hi[f.axis] - lo[f.axis] - 4 * half;
+        let n = ((long + pitch / 2) / pitch).max(1);
+        let mut before = [false; N + 1];
+        for i in 0..=n {
+            let a = lo[f.axis] + 2 * half + long * i / n;
+            let span = hi[across] - lo[across] - f.wall;
+            let at = |i: i32, j: usize| {
+                let u = 1000 * j as i32 / N as i32;
+                let mut p = [0; 3];
+                p[f.axis] = lo[f.axis] + 2 * half + long * i / n;
+                p[across] = lo[across] + f.wall / 2 + span * u / 1000;
+                p[1] = f.eave - 2 * half + arc_y(f.ridge - f.eave, u);
+                p
+            };
+            let limit = |p: P| break_height(cells, vols, p).unwrap_or(i32::MAX);
+            let open = (0..=N).any(|j| limit(at(i, j)) < at(i, j)[1] + 4 * half)
+                || b.scars.iter().any(|(c, r)| {
+                    (a - c[f.axis]).abs() < r + long / n / 2
+                        && c[across] > lo[across]
+                        && c[across] < hi[across]
+                });
+            if !open {
+                before = [false; N + 1];
+                continue;
+            }
+            let r =
+                |salt: u32| hash(set.seed() ^ (i as u32 * 131 + f.vol as u32 * 977) ^ salt) as i32;
+            let proud = w.rafter_proud_mm * r(3) / 1000;
+            let up = |j: usize| at(i, j)[1] <= limit(at(i, j)).saturating_add(proud);
+            // Each arm stands as far as it is unbroken from its own wall.
+            let (left, right) = (
+                (0..=N).take_while(|&j| up(j)).count(),
+                (0..=N).rev().take_while(|&j| up(j)).count(),
+            );
+            let stands: [bool; N + 1] = std::array::from_fn(|j| j < left || j + right > N);
+            for j in 0..N {
+                if stands[j] && stands[j + 1] {
+                    m.add(tube(at(i, j), at(i, j + 1), half, half, 3, rust, PLAIN));
+                }
+            }
+            for j in [1, 2, 4, 5] {
+                if stands[j] && before[j] {
+                    m.add(tube(
+                        at(i - 1, j),
+                        at(i, j),
+                        half * 2 / 3,
+                        half * 2 / 3,
+                        3,
+                        rust,
+                        PLAIN,
+                    ));
+                }
+            }
+            before = stands;
+            for (s, k, stood) in [(1, 0, left), (-1, N, right)] {
+                if stood > 1 || (i + s) % 3 == 0 {
+                    continue;
+                }
+                // Fallen: from the top of the wall, bent over, down into the shell.
+                let mut top = at(i, k);
+                top[1] = limit(top).min(f.eave) + half;
+                let (mut knee, mut low) = (top, top);
+                knee[across] += s * span * (180 + r(5) / 8) / 1000;
+                knee[1] = (top[1] + 300).min(f.eave);
+                low[across] += s * span * (420 + r(7) / 5) / 1000;
+                low[f.axis] = (a + (r(9) - 500) * pitch / 500)
+                    .clamp(lo[f.axis] + 4 * half, hi[f.axis] - 4 * half);
+                low[1] = ground + f.floor + 350;
+                m.add(tube(top, knee, half, half, 3, rust, PLAIN));
+                m.add(tube(knee, low, half, half, 3, rust, PLAIN));
+            }
+        }
+    }
+    m
+}
+
+/// The teeth of a broken wall: every `tooth_pitch_mm` along the walls a wedge of what the wall is made of stands on its
+/// broken top. Only where the finished break `m` has a wall top there (not over a door, not under a roof).
+fn teeth(set: &Setup, m: &Mesh, b: &Built, vols: &[(P, P)], cells: &[Cell]) -> Mesh {
+    let w = &set.c.states.wreckage;
+    let planks = ["arch_planks", "arch_planks_old"].map(|n| set.m(n));
+    let stone = [
+        "arch_brick",
+        "arch_plaster",
+        "arch_plaster_dark",
+        "arch_stone",
+        "st_concrete",
+    ]
+    .map(|n| set.m(n));
+    let mut out = Mesh::new();
+    // A recipe without volumes breaks off level: no teeth on that.
+    let vols = if b.volumes.is_empty() { &[] } else { vols };
+    for (vi, (lo, hi)) in vols.iter().enumerate() {
+        let wall = b.frames.iter().find(|f| f.vol == vi).map(|f| f.wall);
+        let thick = wall.unwrap_or_else(|| set.k.d("wall.thick"));
+        for side in 0..4 {
+            // The wall runs along `k`; `edge` is its middle across.
+            let (k, o) = (if side < 2 { 0 } else { 2 }, if side < 2 { 2 } else { 0 });
+            let edge = if side % 2 == 0 {
+                lo[o] + thick / 2
+            } else {
+                hi[o] - thick / 2
+            };
+            let n = (hi[k] - lo[k]) / w.tooth_pitch_mm;
+            for i in 0..n {
+                let r = |salt: u32| {
+                    hash(set.seed() ^ ((vi * 512 + side * 64) as u32 + i as u32) ^ (salt << 12))
+                        as i32
+                };
+                let mut at = [0; 3];
+                at[k] = lo[k]
+                    + (hi[k] - lo[k]) * (2 * i + 1) / (2 * n)
+                    + (r(1) - 500) * w.tooth_pitch_mm / 2000;
+                at[o] = edge;
+                let Some(h) = break_height(cells, vols, at) else {
+                    continue;
+                };
+                let near = |t: &&Tri| {
+                    t.normal()[1] > 0
+                        && t.v.iter().all(|p| (p[1] - h).abs() < 1200)
+                        && ruin::surface_at(std::slice::from_ref(*t), at[0], at[2])
+                            .is_some_and(|y| (y - h).abs() < 40)
+                };
+                let Some(mat) = m.tris.iter().find(near).map(|t| t.mat) else {
+                    continue;
+                };
+                let (wide, high) = if planks.contains(&mat) {
+                    w.splinter_mm
+                } else if stone.contains(&mat) {
+                    w.tooth_mm
+                } else {
+                    continue;
+                };
+                let (hw, hh) = (
+                    wide * (400 + r(2) * 6 / 10) / 2000,
+                    high * (300 + r(3) * 7 / 10) / 1000,
+                );
+                let (mut a, mut c) = (at, at);
+                (a[k], a[o], a[1]) = (at[k] - hw, at[o] - thick / 2 + 8, h - 260);
+                (c[k], c[o], c[1]) = (at[k] + hw, at[o] + thick / 2 - 8, h + hh);
+                let mut t = block(a, c, mat, PLAIN);
+                t.tris.retain(|t| t.normal()[1] >= 0);
+                // Its top falls to one side.
+                let low = if r(4) < 500 { a[k] } else { c[k] };
+                for v in t.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
+                    if v[1] == c[1] && v[k] == low {
+                        v[1] = h + hh / 4;
+                    }
+                }
+                out.add(t);
+            }
+        }
+    }
+    out
+}
+
+/// The rusty roof sheets of a broken timber building: some lean from the top of a wall into the shell, every third
+/// hangs down its outside (never into the space between two volumes).
+fn sheets(set: &Setup, whole: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod) -> Mesh {
+    let w = &set.c.states.wreckage;
+    let mat = set.m("arch_corrugated");
+    let foot = set.half();
+    let (wide, long) = w.sheet_mm;
+    let mut m = Mesh::new();
+    for f in &whole.frames {
+        let (lo, hi) = vols[f.vol];
+        let across = f.axis ^ 2;
+        for i in 0..per_level(w.sheets, lod) as i32 {
+            let r = |salt: u32| {
+                hash(set.seed() ^ (i as u32 * 61 + f.vol as u32 * 401) ^ (salt << 11)) as i32
+            };
+            // The outer wall: the one away from the other volumes.
+            let outer = if in_other(vols, f.vol, hi[0] + 900, (lo[2] + hi[2]) / 2, 0) {
+                -1
+            } else {
+                1
+            };
+            let hangs = i % 3 == 2;
+            let s = if hangs || i % 2 == 0 { outer } else { -outer };
+            let wall = if s > 0 { hi[across] } else { lo[across] };
+            let n = w.sheets.0 as i32;
+            let mid = lo[f.axis]
+                + (hi[f.axis] - lo[f.axis]) * (2 * (i * 2 % n) + 1) / (2 * n)
+                + (r(1) - 500) * wide / 1000;
+            let mid = mid.clamp(lo[f.axis] + wide / 2, hi[f.axis] - wide / 2);
+            let mut head = [0; 3];
+            (head[f.axis], head[across]) = (mid, wall);
+            let Some(h) = break_height(cells, vols, head) else {
+                continue;
+            };
+            let h = h.min(f.eave) + 60;
+            // Out over the wall and down, or in and down on the rubble.
+            let (dir, floor) = if hangs {
+                (s, 40)
+            } else {
+                (-s, whole.ground + f.floor + 700)
+            };
+            let drop = (h - floor).min(long * 9 / 10);
+            let run = if hangs { long / 4 } else { long * 3 / 4 };
+            let skew = (r(2) - 500) * wide / 1200;
+            let p = |side: i32, t: i32| {
+                let mut p = [0; 3];
+                p[f.axis] = mid + side * wide / 2 + skew * t / 2;
+                p[across] = wall - dir * 120 + dir * (run + 120) * t / 2;
+                // It sags between its ends, and one corner lies lower.
+                p[1] = h - drop * t / 2 - if t == 1 { long / 14 } else { 0 } - (side + 1) * 45 * t;
+                let lim = [foot.0, 0, foot.1];
+                for k in [0, 2] {
+                    p[k] = p[k].clamp(-lim[k], lim[k]);
+                }
+                p[1] = p[1].max(20);
+                p
+            };
+            for t in 0..2 {
+                let q = [p(-1, t), p(1, t), p(1, t + 1), p(-1, t + 1)];
+                for up in [1, -1] {
+                    m.face(&q, mat, [0, up, 0]);
+                }
+            }
+        }
+    }
+    m
+}
+
+/// The concrete floor inside the halls, which only an open vault shows.
+fn floors(set: &Setup, b: &Built, vols: &[(P, P)], ground: i32) -> Mesh {
+    let mut m = Mesh::new();
+    for f in b.frames.iter().filter(|f| f.vault) {
+        let (lo, hi) = vols[f.vol];
+        let (t, y) = (f.wall / 2, ground + f.floor + 20);
+        let (x0, x1, z0, z1) = (lo[0] + t, hi[0] - t, lo[2] + t, hi[2] - t);
+        let q = [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]];
+        m.face(&q, set.m("st_concrete"), [0, 1, 0]);
+    }
+    m
+}
+
 /// The floors a whole roof hides: planks on the wall tops under a loft.
 fn lofts(set: &Setup, b: &Built, vols: &[(P, P)]) -> Mesh {
     let mut m = Mesh::new();
@@ -1220,6 +1476,9 @@ fn heap(p: &Loose, seed: u32, peak_mm: i32, walls: Vec<ruin::Corner>) -> ruin::H
         steel: p.steel,
         timber: p.timber,
         fires: Vec::new(),
+        grow_permille: 1000,
+        humps: Vec::new(),
+        rings: Vec::new(),
     }
 }
 
@@ -1239,16 +1498,33 @@ fn set_down(mut m: Mesh, at: [i32; 2], ground: i32, foot: (i32, i32)) -> Mesh {
 fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
     let w = &set.c.states.wreckage;
     let foot = set.half();
+    let wreck = set.c.record(set.s.record).wreck;
+    let kind = match wreck {
+        Wreck::Masonry => &w.heavy,
+        Wreck::Timber => &w.timber,
+    };
     let mut m = Mesh::new();
     for (vi, (lo, hi)) in vols.iter().enumerate() {
         let frame = whole.frames.iter().find(|f| f.vol == vi);
         let floor = frame.map_or(0, |f| f.floor);
-        // The ground it covers: `spill_mm` past every wall, inside the footprint.
+        // The ground it covers: `spill_mm` past every wall, inside the footprint; towards another volume a quarter of
+        // the gap, so an alley between two huts stays open.
         let span = |k: usize, foot: i32| {
-            let (a, b) = (
-                (lo[k] - w.spill_mm).max(-foot),
-                (hi[k] + w.spill_mm).min(foot),
-            );
+            let o = k ^ 2;
+            let spill = |s: i32| {
+                let gaps = vols
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, (l, h))| *i != vi && l[o] < hi[o] && h[o] > lo[o]);
+                gaps.map(|(_, (l, h))| if s < 0 { lo[k] - h[k] } else { l[k] - hi[k] })
+                    // A slit between two walls fills up.
+                    .filter(|&g| g >= 800)
+                    .map(|g| g / 4)
+                    .min()
+                    .unwrap_or(w.spill_mm)
+                    .min(w.spill_mm)
+            };
+            let (a, b) = ((lo[k] - spill(-1)).max(-foot), (hi[k] + spill(1)).min(foot));
             ((a + b) / 2, (b - a) / 2)
         };
         let ((mx, hx), (mz, hz)) = (span(0, foot.0), span(2, foot.1));
@@ -1259,10 +1535,24 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
             let at = ((x[0] - mx) * 1000 / hx, (z[2] - mz) * 1000 / hz);
             (at.0, at.1, 600, arms.0, arms.1, true)
         });
+        // A smaller volume leaves less.
+        let area = |(lo, hi): &(P, P)| i64::from(hi[0] - lo[0]) * i64::from(hi[2] - lo[2]);
+        let share = area(&vols[vi]) * 1500 / vols.iter().map(area).sum::<i64>().max(1);
+        let part = |n: (u32, u32, u32)| {
+            let of = |n: u32| ((i64::from(n) * share.min(1000) + 999) / 1000) as u32;
+            (of(n.0), of(n.1), of(n.2))
+        };
+        let loose = Loose {
+            shards: part(kind.shards),
+            lumps: part(kind.lumps),
+            timber: part(kind.timber),
+            steel: part(kind.steel),
+            ..*kind
+        };
         let h = heap(
-            &w.heavy,
+            &loose,
             set.seed().wrapping_add(vi as u32 * 211),
-            w.heavy.peak_mm + floor,
+            loose.peak_mm + floor,
             walls.to_vec(),
         );
         let pile = ruin::rubble_bed(&set.c.ruin, &h, set.pal, half, lod);
@@ -1274,6 +1564,13 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
             set.m("ruin_rubble"),
             [0, 1, 0],
         );
+    }
+    if wreck == Wreck::Timber {
+        // No brick dust under planks.
+        let (dust, earth) = (set.m("ruin_rubble"), set.m("st_earth"));
+        for t in m.tris.iter_mut().filter(|t| t.mat == dust) {
+            (t.mat, t.tone) = (earth, w.dust_tone);
+        }
     }
     in_own_materials(set, m, &whole.rubble)
 }
@@ -1326,6 +1623,7 @@ fn damaged(set: &Setup, lod: Lod) -> Parts {
         if lod.0 == 0 {
             m.add(lofts(set, &b, &vols));
         }
+        m.add(floors(set, &b, &vols, whole.ground));
         m = apply_break(&m, &cells, &vols, &centres(&b), broken_cap(set, &b));
         open_roof(&mut m, set, &b.frames, &vols);
     }
@@ -1333,6 +1631,7 @@ fn damaged(set: &Setup, lod: Lod) -> Parts {
     burn(&mut m, &spots(set, State::Damaged), team, burnt);
     if lod.0 == 0 {
         m.add(frame(set, &b, &vols, &cells, lod, whole.ground));
+        m.add(ribs(set, &b, &vols, &cells, lod, whole.ground));
     }
     if !cells.is_empty() {
         // Level 1 takes the heap's coarsest form.
@@ -1478,8 +1777,20 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         boards = planks;
     } else {
         open_roof(&mut m, set, &b.frames, &vols);
+        if lod.0 == 0 {
+            m.add(teeth(set, &m, &b, &vols, &cut_cells));
+        }
         m.add(frame(set, &b, &vols, &cut_cells, lod, whole.ground));
+        m.add(ribs(set, &b, &vols, &cut_cells, lod, whole.ground));
+        if set.c.record(set.s.record).wreck == Wreck::Timber {
+            m.add(sheets(set, &whole, &vols, &cut_cells, lod));
+        }
         m.add(rubble(set, &whole, &vols, lod));
+    }
+    if lod.0 >= 2 {
+        // The undersides on the ground are never seen.
+        m.tris
+            .retain(|t| t.normal()[1] >= 0 || t.v.iter().any(|p| p[1] != 0));
     }
     let mut cands: Vec<Mesh> = b
         .team

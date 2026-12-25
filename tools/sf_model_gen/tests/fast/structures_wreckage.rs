@@ -4,7 +4,9 @@
 use sf_model_gen::kit::{Lod, Mat, Mesh, Tri};
 use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::kit::plain_box;
-use sf_model_gen::v6::structures::geom::{Plane, centroid, clip_capped, shade_of};
+use sf_model_gen::v6::structures::geom::{
+    Plane, bounds, centroid, clip_capped, shade_of, team_share,
+};
 use sf_model_gen::v6::structures::states::{
     Setup, State, breach_cells, break_cells, break_height, level, spots,
 };
@@ -33,6 +35,17 @@ impl Fixture {
             pal: &self.pal,
             s,
         })
+    }
+
+    fn all(&self) -> Vec<Setup<'_>> {
+        SET.iter()
+            .map(|s| Setup {
+                k: &self.k,
+                c: &self.c,
+                pal: &self.pal,
+                s,
+            })
+            .collect()
     }
 
     fn built(&self, set: &Setup, wear: u8) -> Built {
@@ -212,11 +225,11 @@ fn the_breach_leaves_the_other_volumes_whole() {
     }
 }
 
-/// Every state of the two structures fits the budget of buildings.
+/// Every state of all seven fits the budget of buildings.
 #[test]
 fn the_broken_states_fit_the_budget() {
     let f = fixture();
-    for set in f.both() {
+    for set in f.all() {
         for state in [State::Damaged, State::Heavy] {
             for (lod, most) in [(0, 8000), (1, 2400), (2, 500)] {
                 let n = level(&set, state, Lod(lod)).0.tris.len();
@@ -274,3 +287,85 @@ const UNCHANGED: [(&str, u64); 7] = [
     ("meridian_radar", 0xe8ce6c553201075a),
     ("meridian_ore_silo", 0x4364a4ce09c88ac5),
 ];
+
+/// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.
+#[test]
+fn every_broken_state_shows_its_owner() {
+    let f = fixture();
+    let floor = f.c.team.floor_permille;
+    assert_eq!(floor, 2);
+    for set in f.all() {
+        for state in [State::Damaged, State::Heavy] {
+            for lod in 0..3 {
+                let (body, _) = level(&set, state, Lod(lod));
+                let share = team_share(&body.tris, f.pal.team(), 200);
+                assert!(
+                    share >= floor,
+                    "{} {state:?} LOD{lod}: {share}",
+                    set.s.stem()
+                );
+            }
+        }
+    }
+}
+
+/// Nothing of a broken building lies outside its footprint.
+#[test]
+fn the_broken_states_stay_in_the_footprint() {
+    let f = fixture();
+    for set in f.all() {
+        let (hx, hz) = set.half();
+        for state in [State::Damaged, State::Heavy] {
+            for lod in 0..3 {
+                let (lo, hi) = bounds(&level(&set, state, Lod(lod)).0.tris);
+                assert_eq!(
+                    (lo[0], lo[2], hi[0], hi[2]),
+                    (-hx, -hz, hx, hz),
+                    "{} {state:?} LOD{lod}",
+                    set.s.stem()
+                );
+            }
+        }
+    }
+}
+
+/// The alley between the two broken huts stays open: its middle line has nothing over knee height but the duckboards'
+/// ends and the flag pole.
+#[test]
+fn the_alley_of_the_broken_barracks_stays_open() {
+    let f = fixture();
+    let [barracks, _] = f.both();
+    let vols = f.built(&barracks, 0).volumes;
+    let (body, _) = level(&barracks, State::Heavy, Lod(0));
+    let x = (vols[0].1[0] + vols[1].0[0]) / 2;
+    for z in (-3800..2800).step_by(200) {
+        let y = sf_model_gen::v6::structures::ruin::surface_at(&body.tris, x, z).unwrap_or(0);
+        assert!(y <= 300, "{y} at {z}");
+    }
+}
+
+/// The vaults of the factory, the power plant and the radar hut show rusty ribs where they are open, a gable none.
+#[test]
+fn open_vaults_show_their_ribs() {
+    let f = fixture();
+    let rust = f.pal.mat("ruin_rust");
+    for set in f.all() {
+        let vault = f.built(&set, 0).frames.iter().any(|f| f.vault);
+        let named = [
+            "meridian_vehicle_factory",
+            "meridian_power_plant",
+            "meridian_radar",
+        ]
+        .contains(&set.s.stem().as_str());
+        assert_eq!(vault, named, "{}", set.s.stem());
+        for state in [State::Damaged, State::Heavy] {
+            let n = level(&set, state, Lod(0))
+                .0
+                .tris
+                .iter()
+                .filter(|t| t.mat == rust)
+                .count();
+            assert_eq!(n > 0, vault, "{} {state:?}: {n}", set.s.stem());
+        }
+    }
+}

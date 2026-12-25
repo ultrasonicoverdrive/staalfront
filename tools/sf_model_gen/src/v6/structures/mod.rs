@@ -169,6 +169,8 @@ pub struct Frame {
     pub floor: i32,
     /// How thick the walls are: the width of the top a break gives them.
     pub wall: i32,
+    /// A barrel vault on steel ribs, not a gable on rafters.
+    pub vault: bool,
     /// Whether a plank floor lies on the wall tops (a house with a loft).
     pub loft: bool,
 }

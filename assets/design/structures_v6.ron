@@ -57,7 +57,7 @@
     records: [
         (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (7000, 2400, 500)),
         (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 90, foundation: Earthwork, tris: (6700, 2400, 450)),
-        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500)),
+        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500), wreck: Timber),
         (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 85, foundation: Slab, tris: (7000, 2400, 500)),
         // 11.12l-5: the power plant, the radar and the ore silo (aims and triangles set from the measured models).
         (kind: 1, id: "power_plant", cells: (2, 3), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
@@ -103,8 +103,18 @@
             rafter_proud_mm: 700,
             spill_mm: 1600,
             heavy: (peak_mm: 900, shards: (4, 1, 0), lumps: (56, 3, 0), steel: (0, 0, 0), timber: (6, 1, 0)),
+            // A timber building (records: wreck) leaves planks, beams and rusty roof sheets, not brick.
+            timber: (peak_mm: 420, shards: (0, 0, 0), lumps: (14, 2, 0), steel: (0, 0, 0), timber: (16, 3, 0)),
+            sheets: (5, 2, 1),
+            sheet_mm: (1300, 2100),
+            dust_tone: 700,
+            rib_pitch_mm: (1700, 0, 0),
+            rib_half_mm: 60,
+            tooth_pitch_mm: 1500,
+            tooth_mm: (520, 380),
+            splinter_mm: (190, 620),
             breach_heap_mm: 1800,
-            damaged: (peak_mm: 650, shards: (2, 0, 0), lumps: (19, 0, 0), steel: (0, 0, 0), timber: (3, 0, 0)),
+            damaged: (peak_mm: 650, shards: (2, 0, 0), lumps: (14, 0, 0), steel: (0, 0, 0), timber: (3, 0, 0)),
         ),
         // A building going up or broken down carries the aim divided by this (the yard's edge lines or a marker).
         build_aim_div: 4,
@@ -337,6 +347,7 @@
         // bare stack share, anchors (door light up/out, smoke, steam, flood lamp), lifts, seeds, track links, cloth.
         detail: (
             hull_mm: (1300, 4200, 900, 1700),
+            machine_cloth_mm: (900, 1000, 250),
             pilaster_in_mm: 10,
             band_mm: (60, 25),
             vent_sink_mm: 60,
@@ -377,7 +388,7 @@
         stove_mm: (100, 900),
         holes_0: [(0, 1, 1200, 2200, 0, 3), (1, -1, -2600, -1600, 0, 3)],
         holes_1: [(0, 1, 800, 2600, 0, 6), (0, -1, -3000, -1600, 0, 6), (1, 1, -1000, 800, 0, 6)],
-        holes_2: [(0, 1, -3600, 3600, 0, 9), (0, -1, -1000, 3600, 0, 9), (1, -1, -3800, 0, 0, 9)],
+        holes_2: [(0, 1, -3600, 2700, 0, 9), (0, -1, -1000, 2300, 0, 9), (1, -1, -3800, 0, 0, 9)],
         tarp_x_mm: (-430, 430),
         tarp_z_mm: (-3600, 2700),
         tarp_y_mm: 2810,
@@ -581,6 +592,7 @@
         band_patches: [(60, 260), (400, 600), (740, 940)],
         team_band_mm: 250,
         tank_band: (720, 300, 8),
+        barrier_cloth_mm: (900, 2200),
         stripes_mm: (180, 650, 900, 400),
         cloth_mm: (1100, 1000, 1250),
         holes_1: [(0, 800, 2200, 250, 450)],
@@ -592,7 +604,8 @@
     // reads only `muzzle` and `fx_` anchors of a structure): its pose is fixed here. Footprint 8 x 8 m.
     radar: (
         round_sides: (12, 8, 6),
-        fallen_flag_mm: (900, 2500, 1600, 3100),
+        fallen_flag_mm: (900, 3300, 1900, 3750),
+        fallen_flag_up_mm: 700,
         // The fire anchor over the fallen dish: up, toward +z (WP11.12l-6, literals to RON).
         fire_dish_mm: (300, 600),
         radome_tip_permille: 200,
@@ -621,7 +634,7 @@
         // Where the fallen dish lies: x of its middle, its nearest z (past the bunker's break reach of 700).
         fallen_dish_mm: (-1300, 2500),
         fallen_tilt: 12,
-        fallen_turn: 48,
+        fallen_turn: 16,
         hut_x_mm: (1700, 3400),
         hut_z_mm: (-1300, 2300),
         hut_wall_mm: 1800,

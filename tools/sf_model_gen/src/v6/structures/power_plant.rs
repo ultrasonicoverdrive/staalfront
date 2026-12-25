@@ -22,10 +22,10 @@ use crate::v6::props::geo::{block, tube, turned};
 
 use super::vehicle_factory::vault_strip;
 use super::yard::{
-    SiloForm, StackForm, arc_y, dirt, flag_pole, flat, pipe_run, ring_band, roller_door, silo,
-    stack, stain, upright_tank, vault_ribs, vault_roof, wire,
+    SiloForm, StackForm, arc_y, dirt, flag_pole, flat, gable_backs, pipe_run, ring_band,
+    roller_door, silo, stack, stain, upright_tank, vault_ribs, vault_roof, wire,
 };
-use super::{Built, Ctx, Faction, Structure};
+use super::{Built, Ctx, Faction, Frame, Structure};
 
 /// The power plant on its record.
 pub const POWER_PLANT: Structure = Structure {
@@ -225,7 +225,7 @@ pub fn build(cx: &Ctx) -> Built {
             steel,
         ));
     } else if cx.wear < 2 {
-        body.add(vault_roof(
+        let mut vault = vault_roof(
             &y.vault,
             lod,
             vx,
@@ -233,7 +233,23 @@ pub fn build(cx: &Ctx) -> Built {
             (c.eave_mm, c.rise_mm),
             &holes,
             (corr, dark, Some(brick), steel),
-        ));
+        );
+        if cx.wear > 0 {
+            // The harness shows the ribs where the vault is open (`Built::frames`); the rest are never seen.
+            vault.tris.retain(|t| t.mat != steel);
+        }
+        body.add(vault);
+        if cx.wear > 0 && lod.0 < 2 {
+            let arch = (c.eave_mm, c.rise_mm);
+            body.add(gable_backs(
+                &y.vault,
+                lod,
+                (x0, x1),
+                (z0 + t / 2, z1 - t / 2),
+                arch,
+                brick,
+            ));
+        }
     }
     // WP11.12l-6: wear 2 caves the vault in. Its `holes_2` took every sheet course over the cell the harness keeps
     // whole, so only the vault's end trim stood there, a thin arc over the gable; now no vault stands, its sheets lie
@@ -485,6 +501,17 @@ pub fn build(cx: &Ctx) -> Built {
                     .moved([x, 0, z]),
             );
         }
+        if cx.wear >= 2 {
+            // A cloth thrown over the first barrier: seen from above at every level.
+            let (bx0, _, bx1, bz1) = c.barriers_mm[0];
+            let (back, l) = c.barrier_cloth_mm;
+            cands.push(flat(
+                (bx0, bz1 - back - l, bx1, bz1 - back),
+                c.barrier_h_mm + lr,
+                team,
+                PLAIN,
+            ));
+        }
         let (sh_, sy, seg, gap) = c.stripes_mm;
         for &(bx0, bz0, bx1, bz1) in &c.barriers_mm {
             let along_x = bx1 - bx0 > bz1 - bz0;
@@ -545,6 +572,15 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing,
         rubble: vec![brick, corr, k.mat("arch_stone")],
-        frames: Vec::new(),
+        frames: vec![Frame {
+            vol: 0,
+            axis: 2,
+            eave: c.eave_mm,
+            ridge: c.eave_mm + c.rise_mm,
+            floor: 0,
+            wall: t,
+            vault: true,
+            loft: false,
+        }],
     }
 }

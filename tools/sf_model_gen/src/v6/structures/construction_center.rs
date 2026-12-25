@@ -673,6 +673,7 @@ pub fn build(cx: &Ctx) -> Built {
             ridge: wall_h + roof.ridge(),
             floor: 0,
             wall: t,
+            vault: false,
             loft: true,
         }],
     }

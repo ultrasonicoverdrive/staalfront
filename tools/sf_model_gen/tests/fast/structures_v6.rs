@@ -11,14 +11,14 @@ use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::props::geo::block;
 use sf_model_gen::v6::props::paint::TeamPaint;
 use sf_model_gen::v6::structures::config::{
-    Foundation, Loose, Record, States, TeamRules, Wreckage,
+    Foundation, Loose, Record, States, TeamRules, Wreck, Wreckage,
 };
 use sf_model_gen::v6::structures::geom::{
     Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
 };
 use sf_model_gen::v6::structures::paint::paint_set;
 use sf_model_gen::v6::structures::probe::PROBE;
-use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, spots};
+use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, level, spots};
 use sf_model_gen::v6::structures::{Config, Palette};
 
 const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
@@ -107,6 +107,11 @@ fn the_shipped_file_has_these_numbers() {
         team_aim_permille: aim,
         foundation,
         tris,
+        wreck: if id == "barracks" {
+            Wreck::Timber
+        } else {
+            Wreck::Masonry
+        },
     };
     assert_eq!(
         c.records,
@@ -200,11 +205,26 @@ fn the_shipped_file_has_these_numbers() {
                     steel: (0, 0, 0),
                     timber: (6, 1, 0)
                 },
+                timber: Loose {
+                    peak_mm: 420,
+                    shards: (0, 0, 0),
+                    lumps: (14, 2, 0),
+                    steel: (0, 0, 0),
+                    timber: (16, 3, 0)
+                },
+                sheets: (5, 2, 1),
+                sheet_mm: (1300, 2100),
+                dust_tone: 700,
+                rib_pitch_mm: (1700, 0, 0),
+                rib_half_mm: 60,
+                tooth_pitch_mm: 1500,
+                tooth_mm: (520, 380),
+                splinter_mm: (190, 620),
                 breach_heap_mm: 1800,
                 damaged: Loose {
                     peak_mm: 650,
                     shards: (2, 0, 0),
-                    lumps: (19, 0, 0),
+                    lumps: (14, 0, 0),
                     steel: (0, 0, 0),
                     timber: (3, 0, 0)
                 },
@@ -1216,6 +1236,24 @@ fn write_some_structures() {
         let (models, set) = sf_model_gen::v6::structures::paint_structure(&f.k, &f.c, &f.pal, &s);
         for m in &models {
             println!("{}: {:?}", m.stem, m.triangles());
+        }
+        let team = f.pal.team();
+        let setup = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s: &s,
+        };
+        for state in State::SHARED {
+            let share = [0, 1, 2].map(|l| {
+                let (body, _) = level(&setup, state, Lod(l));
+                team_share(&body.tris, team, 200)
+            });
+            println!(
+                "team {} {state:?}: {share:?} (floor {})",
+                s.stem(),
+                f.c.team.floor_permille
+            );
         }
         std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
         for (name, bytes) in &set.glbs {

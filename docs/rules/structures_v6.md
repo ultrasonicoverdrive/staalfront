@@ -47,6 +47,21 @@ gable roofs stand (`Built::frames`): there the dark sheet under a roof hole is d
 open, up to `rafter_proud_mm` over the break, or lie fallen from the wall top into the shell. The rubble is the mound, the
 shards, the lumps and the beams of `ruin_models.md` (`ruin::rubble_bed`), in the recipe's own materials when it names them.
 
+- **Vaults** (`Frame::vault`: factory halls, power plant, radar hut): rusty steel ribs every `rib_pitch_mm` with purlins
+  between neighbours that stand; an arm whose wall is gone may lie bent in the shell. The kit's own ribs go, since they
+  are hidden. The gables show brick on the inside too, and an open hall has a concrete floor.
+- **Rubble per volume** falls with its share of the ground area. Towards another volume it spills a quarter of the gap
+  when that gap is 800 mm or wider (the alley of the barracks), else as elsewhere.
+- **Timber** (`wreck: Timber` on the record: the barracks): `wreckage.timber` in place of `heavy`, earth in place of brick
+  dust, and `sheets` rusty roof sheets per hut leaning on or hanging from the walls. The first hut keeps a piece of roof
+  over its kept cells.
+- **Teeth** (heavily damaged, level 0): wedges of the wall's own material on the broken tops (`tooth_mm`, planks
+  `splinter_mm`), only where a wall top lies in the break.
+- **Torn silos and tanks** end in one ragged rim, inside and outside; no loose blocks stand on it.
+- **Owner**: every damaged and heavily damaged state keeps `team.floor_permille` at every level, on standing parts: the
+  factory's generator, the power plant's first barrier and the radar's sandbag wall carry a cloth at wear 2.
+- Level 2 of the heavily damaged state drops the faces that lie on the ground looking down.
+
 **Soot** is painted per texel. `states::spots` gives a state's soot: a ball round every scar (`char_permille` at the
 centre, none at the reach) and, for a break, a band (`char_permille` at the plane, none `break_band_mm` below). A
 triangle a spot touches is charted for that state alone and its texels are darkened by the strongest spot; every

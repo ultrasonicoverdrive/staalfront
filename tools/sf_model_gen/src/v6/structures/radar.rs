@@ -22,9 +22,10 @@ use super::config::Mast;
 use super::pieces::{dish, mast};
 use super::vehicle_factory::vault_strip;
 use super::yard::{
-    StackForm, arc_y, dirt, flag_pole, flat, pipe_run, stack, stain, vault_ribs, vault_roof,
+    StackForm, arc_y, dirt, flag_pole, flat, gable_backs, pipe_run, stack, stain, vault_ribs,
+    vault_roof,
 };
-use super::{Built, Ctx, Faction, Structure};
+use super::{Built, Ctx, Faction, Frame, Structure};
 
 /// The radar on its record.
 pub const RADAR: Structure = Structure {
@@ -360,7 +361,7 @@ pub fn build(cx: &Ctx) -> Built {
             steel,
         ));
     } else {
-        body.add(vault_roof(
+        let mut vault = vault_roof(
             &y.vault,
             lod,
             vx,
@@ -368,7 +369,23 @@ pub fn build(cx: &Ctx) -> Built {
             (hw, c.hut_rise_mm),
             &holes,
             (corr, dark, Some(plaster), steel),
-        ));
+        );
+        if cx.wear > 0 {
+            // The harness shows the ribs where the vault is open (`Built::frames`); the rest are never seen.
+            vault.tris.retain(|t| t.mat != steel);
+        }
+        body.add(vault);
+        if cx.wear > 0 && lod.0 < 2 {
+            let arch = (hw, c.hut_rise_mm);
+            body.add(gable_backs(
+                &y.vault,
+                lod,
+                (hx0, hx1),
+                (hz0 + t / 2, hz1 - t / 2),
+                arch,
+                plaster,
+            ));
+        }
         for &(z0, z1, u0, u1) in &holes {
             let u = (u0 + u1) / 2;
             scars.push((
@@ -472,7 +489,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     for &(x, z, len, q) in &c.sandbags_mm {
-        if lod.0 < 2 || cx.wear < 2 {
+        {
             body.add(
                 sandbag_run(k, lod, len, c.sandbag_courses)
                     .turned_y(q)
@@ -513,10 +530,10 @@ pub fn build(cx: &Ctx) -> Built {
         body.add(pole.moved([fx, fy, fz]));
         cands.push(cloth.moved([fx, fy, fz]));
     } else {
-        // The torn flag lies on the apron in front of the bunker (x0, z0, x1, z1), the one team mark of the ruin
+        // The torn flag lies over the sandbags in front of the bunker (x0, z0, x1, z1), the one team mark of the ruin
         // besides the harness's fallen boards.
         let (x0, z0, x1, z1) = c.fallen_flag_mm;
-        let yy = apron_h + c.tarp_lift_mm;
+        let yy = apron_h + c.fallen_flag_up_mm;
         let mut m = Mesh::new();
         m.face(
             &[[x0, yy, z0], [x1, yy, z0], [x1, yy, z1], [x0, yy, z1]],
@@ -592,6 +609,15 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing,
         rubble: vec![concrete, plaster, corr],
-        frames: Vec::new(),
+        frames: vec![Frame {
+            vol: 1,
+            axis: 2,
+            eave: hw,
+            ridge: hw + c.hut_rise_mm,
+            floor: 0,
+            wall: t,
+            vault: true,
+            loft: false,
+        }],
     }
 }
