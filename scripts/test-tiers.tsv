@@ -249,6 +249,7 @@ sf_headless	ai_groups	fast	-	-
 sf_headless	ai_launch	fast	-	-
 sf_headless	ai_levels	fast	-	-
 sf_headless	ai_march	fast	-	-
+sf_headless	ai_patience	fast	-	-
 sf_headless	ai_perf	fast	timing	-
 sf_headless	ai_production	fast	-	-
 sf_headless	ai_rows	fast	-	-
@@ -362,3 +363,6 @@ sf_render	gpu::structure_upload	gpu	-	-
 sf_terrain_gen	terrain	fast	-	-
 sf_terrain_gen	tufts	fast	-	-
 sf_render	gpu::bridge_kit_pictures	gpu	-	-
+sf_render	gpu::outcrop_kit_pictures	gpu	-	-
+sf_model_gen	fast::outcrop_kit	fast	-	-
+sf_model_gen	pins::outcrop_kit	long	pin	paints and compares 6 files; pins what the generator writes (WP11.20d-1)

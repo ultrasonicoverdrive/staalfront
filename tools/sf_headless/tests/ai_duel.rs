@@ -138,6 +138,9 @@ fn the_frozen_profile_is_the_shipped_one_with_the_numbers_of_wp9_2a_off() {
     );
     new.factions[0].build_order = old.factions[0].build_order.clone();
     new.factions[1].build_order = old.factions[1].build_order.clone();
+    assert_eq!(new.army.patience_per_cell, 45);
+    // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
+    new.army.patience_per_cell = 0;
     assert_eq!(old, new);
 }
 

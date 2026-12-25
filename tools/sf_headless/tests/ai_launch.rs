@@ -63,6 +63,9 @@ fn the_frozen_opponent_has_the_goal_lists_and_launch_numbers_of_wp9_3c() {
 fn the_frozen_opponent_is_the_shipped_profile_but_for_the_numbers_this_wp_moved() {
     // Byte copy: the fixture parses to exactly the shipped profile (its name, "normal", is the shipped one). If a later work
     // package changes the shipped file, it must copy the old numbers into `shipped` here, as `ai_duel.rs` does, and say why.
-    let shipped = AiProfile::embedded();
+    let mut shipped = AiProfile::embedded();
+    assert_eq!(shipped.army.patience_per_cell, 45);
+    // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
+    shipped.army.patience_per_cell = 0;
     assert_eq!(frozen(), shipped);
 }

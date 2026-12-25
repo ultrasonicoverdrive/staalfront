@@ -5,7 +5,7 @@
 //! and nothing else, or with `--vehicles` write (or check) the painted vehicles of set v6 to
 //! `assets/set_v6` (WP11.12b) and print their numbers.
 //! `--set v6 [--only <category>]` writes (or with `--check` compares) the categories of set v6 (WP11.12g:
-//! vehicles, structures, infantry, props, bridge) to `assets/set_v6`; `--only` picks one. The vehicles are
+//! vehicles, structures, infantry, props, bridge, outcrop) to `assets/set_v6`; `--only` picks one. The vehicles are
 //! the same bytes as `--vehicles` writes.
 //! Deterministic: running it twice changes nothing.
 

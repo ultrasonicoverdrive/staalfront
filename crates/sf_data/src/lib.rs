@@ -54,6 +54,8 @@ pub mod sidebar_look;
 pub mod sim_settings;
 pub mod skirmish;
 pub mod smoke_look;
+pub mod sprite_table;
+pub mod sprites;
 pub mod storage_look;
 pub mod surface_look;
 pub mod terrain;

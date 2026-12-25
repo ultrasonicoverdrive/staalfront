@@ -306,6 +306,9 @@ fn the_frozen_duel_opponent_is_the_shipped_profile_after_wp9_2b_1_without_the_ne
     );
     new.factions[0].build_order = old.factions[0].build_order.clone();
     new.factions[1].build_order = old.factions[1].build_order.clone();
+    assert_eq!(new.army.patience_per_cell, 45);
+    // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
+    new.army.patience_per_cell = 0;
     assert_eq!(old, new);
     assert!(!old.army.escalate_on() && !old.army.harvester_threat);
     // The mix and the counter mix of the profile after #135.

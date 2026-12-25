@@ -207,14 +207,21 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     let names: Vec<&str> = Category::ALL.iter().map(|c| c.name()).collect();
     assert_eq!(
         names,
-        ["vehicles", "structures", "infantry", "props", "bridge"]
+        [
+            "vehicles",
+            "structures",
+            "infantry",
+            "props",
+            "bridge",
+            "outcrop"
+        ]
     );
     for c in Category::ALL {
         assert_eq!(Category::parse(c.name()), Ok(c));
     }
     let err = Category::parse("tanks").unwrap_err();
     assert!(
-        err.contains("vehicles, structures, infantry, props, bridge"),
+        err.contains("vehicles, structures, infantry, props, bridge, outcrop"),
         "{err}"
     );
     // WP11.19b: the parts of the pontoon bridge (tests/pins/bridge_kit.rs pins them).
@@ -225,6 +232,10 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
             .iter()
             .all(|f| f.0.starts_with("neutral_bridge_") && f.0.ends_with(".glb"))
     );
+    // WP11.20d-1: the pieces of the rock outcrop kit (tests/pins/outcrop_kit.rs pins them).
+    let outcrop: Vec<String> = Category::Outcrop.files().into_iter().map(|f| f.0).collect();
+    let want = sf_model_gen::v6::outcrop::STEMS.map(|s| format!("{s}.glb"));
+    assert_eq!(outcrop, want);
     // WP11.12l-2: the structures have their first files, the Meridian construction center's five states.
     let st: Vec<String> = Category::Structures
         .files()

@@ -1,0 +1,45 @@
+// The pieces of the rock outcrop kit (WP11.20d-1, docs/rules/ground_dress.md) as the placing on a map reads them. Measured
+// from the models: tools/sf_model_gen/tests/fast/outcrop_kit.rs holds every number equal to them and prints the rows
+// when a model changes. Presentation only: nothing here reaches the simulation. Millimetres.
+//
+// The sixteen numbers go by the turn of the piece: facing 0, 16, 32 .. 240.
+// - south_mm: how far it reaches south of its origin. To the east: 4 turns further on in the list, north 8, west 12.
+// - clear_north_mm: how far south of the north border of the rock its origin has to stand (or further) to hide no ground
+//   beyond that border along a view ray that falls at 45 degrees or steeper. The rays in the upper part of the screen are
+//   flatter below zoom 0.60 (22.5 degrees at the top edge at zoom 0, 30 at zoom 0.30): there a piece at exactly this
+//   distance hides up to 3.0 m (knoll), 2.4 m (ledge_b) or 1.9 m (cap) beyond the border at zoom 0, about half that at
+//   0.30. Table and the open choice: docs/rules/ground_dress.md, "What a rock hides to the north".
+(
+    pieces: [
+        (
+            file: "set_v6/neutral_outcrop_cap.glb", height_mm: 1500,
+            south_mm: (3951, 4596, 5187, 4989, 4922, 5089, 4914, 4495, 4529, 4397, 5026, 5147, 4544, 5302, 5694, 5220),
+            clear_north_mm: (5255, 5450, 5985, 5791, 5347, 5850, 6212, 5728, 4680, 5227, 5778, 5903, 5378, 5821, 5700, 5370),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_corner.glb", height_mm: 928,
+            south_mm: (2022, 2300, 2367, 2417, 2473, 2489, 2305, 2030, 1731, 2069, 2434, 2447, 2389, 2507, 2479, 2093),
+            clear_north_mm: (2458, 2443, 2622, 2626, 2599, 2847, 2839, 2478, 2417, 2552, 2622, 2761, 2949, 2806, 2524, 2502),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_knoll.glb", height_mm: 2350,
+            south_mm: (2683, 3281, 3576, 4214, 4314, 3856, 3401, 2759, 2667, 3190, 3612, 3983, 3786, 3510, 3592, 3258),
+            clear_north_mm: (3527, 3959, 4463, 4580, 4496, 4420, 4447, 3988, 3641, 4133, 4657, 4778, 4884, 4797, 4667, 4053),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_ledge_a.glb", height_mm: 1025,
+            south_mm: (1912, 2693, 3736, 4210, 4508, 4407, 3872, 3092, 2151, 2349, 3508, 4279, 4399, 4304, 3690, 2837),
+            clear_north_mm: (2549, 3061, 3909, 4452, 4551, 4338, 3977, 3231, 2553, 3002, 4036, 4511, 4905, 4803, 4267, 3419),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_ledge_b.glb", height_mm: 1700,
+            south_mm: (1832, 2197, 2723, 3070, 3595, 3587, 3436, 2843, 1817, 2470, 3127, 3308, 3187, 3098, 2833, 2303),
+            clear_north_mm: (2870, 3181, 3514, 3802, 3893, 3704, 3469, 2977, 2355, 2876, 3492, 3962, 4017, 4094, 3774, 3229),
+        ),
+        (
+            file: "set_v6/neutral_outcrop_scree.glb", height_mm: 251,
+            south_mm: (1540, 1631, 1878, 1970, 2073, 1877, 1421, 915, 628, 1084, 1639, 2049, 2311, 2248, 2300, 2049),
+            clear_north_mm: (747, 1246, 1768, 2127, 2390, 2332, 2350, 2096, 1583, 1684, 1934, 2094, 2195, 2002, 1533, 997),
+        ),
+    ],
+)
