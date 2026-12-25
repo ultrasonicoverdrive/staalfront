@@ -164,15 +164,15 @@ fn skirmish_is_unchanged_an_engineer_alone_is_nothing_left_and_nobody_can_build_
     let weapons = sf_bridge::weapon_table(&defs).unwrap();
     assert!(weapons.loadout(kind("engineer")).is_empty());
     for (role, over) in [("engineer", true), ("demolition_engineer", false)] {
-        let def = MissionDef::from_ron(&format!(
-            "(name: \"t\", map: \"m1\", seed: 1, players: [\
-             (id: 0, faction: Meridian, credits: 0, goals: (defeat: [NothingLeft], victory: [LastInMatch]), \
-              objects: [(role: \"construction_center\", cell: (2, 2))]),\
-             (id: 1, faction: Veyran, credits: 0, goals: (defeat: [NothingLeft]), \
-              objects: [(role: \"barracks\", cell: (50, 50)), (role: \"engineer\", cell: (40, 40))])])"
-        ))
+        let def = MissionDef::from_ron(
+            r#"(name: "t", map: "m1", seed: 1, players: [
+                (id: 0, faction: Meridian, credits: 0, goals: (defeat: [NothingLeft], victory: [LastInMatch]),
+                 objects: [(role: "construction_center", cell: (2, 2))]),
+                (id: 1, faction: Veyran, credits: 0, goals: (defeat: [NothingLeft]),
+                 objects: [(role: "barracks", cell: (50, 50)), (role: "engineer", cell: (40, 40))])])"#,
+        )
         .unwrap();
-        // The new role is Meridian's: swap the sides' one unit in for it.
+        // The role to try stands where the engineer stands; the new role is Meridian's only.
         let mut def = def;
         def.players[1].objects[1].role = role.to_string();
         if role == "demolition_engineer" {

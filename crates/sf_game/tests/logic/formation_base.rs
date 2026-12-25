@@ -110,7 +110,12 @@ fn base_start() -> (World, Vec<EntityId>) {
         .filter(|v| {
             world
                 .stats_of(v.id)
+                // The units a player can build: the sandbox also places the mission-only
+                // demolition_engineer (WP12.9-1), which this measurement leaves where he stands.
                 .is_some_and(|s| s.class() == UnitClass::Mobile)
+                && defs
+                    .unit_by_kind(v.kind.0)
+                    .is_some_and(|d| d.cost.is_some())
         })
         .map(|v| v.id)
         .collect();

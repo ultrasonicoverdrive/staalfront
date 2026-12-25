@@ -1757,7 +1757,7 @@ mod tests {
                 "ore_silo"
             ]
         );
-        assert_eq!(defs.units().len() - without.len(), 39);
+        assert_eq!(defs.units().len() - without.len(), 40);
         for d in defs.units() {
             if let Some(name) = &d.icon {
                 assert!(atlas.lookup(name).is_some(), "{}: no icon {name}", d.id);

@@ -38,7 +38,7 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
 const PAINTED: [&str; 4] = ["rifleman", "rocket_trooper", "engineer", "scout"];
 
 /// And those of one side (WP11.13b-2): one file each, the generic model, so whoever owns them.
-const ONE_SIDE: [&str; 7] = [
+const ONE_SIDE: [&str; 8] = [
     "sniper",
     "medic",
     "combat_engineer",
@@ -46,6 +46,8 @@ const ONE_SIDE: [&str; 7] = [
     "heavy_gun_team",
     "civilian",
     "technician",
+    // WP12.9-1: drawn with the Meridian engineer's file.
+    "demolition_engineer",
 ];
 
 /// No infantry role is left without clips: the two lists together are the whole category.

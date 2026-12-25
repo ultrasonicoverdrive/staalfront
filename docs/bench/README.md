@@ -120,7 +120,7 @@ The simulation's checksum after every 100th tick is in `sim.checksums`. The head
 (`crates/sf_game/tests/bench_scene.rs`, no window, no GPU) pins them, so a run on any machine must show the same list for
 the ticks it reached:
 
-* **`sf_demo --bench --fight`** (M0c): the list `FIGHT` of that test, ending `0x85a8c4745daa6b01` at tick 1500;
+* **`sf_demo --bench --fight`** (M0c): the list `FIGHT` of that test, ending `0xf593ea444bfcfa9b` at tick 1500;
 * **`sf_demo --bench`** (the plain benchmark, as the game builds it today): the list `PLAIN`, ending
   `0x8e57352fc4bdec7b` at tick 1500.
 
@@ -151,6 +151,8 @@ weapons, so nothing in this scene is a defence. `PLAIN` did not move.
 **`FIGHT` re-pinned at WP7.3b** (`0x2b829617a5151fdf` to `0x0f215774d484c93a` at tick 1500). Measured cause: the shipped unit table and building table gained the `ore_silo` record (kind 43), and both digests are hashed every tick in this scene. With the silo record taken out of `unit_defs.ron` the old list is back (the test passes unchanged), and the building-table digest is the old `0x53aeb53ab44157d1` again. The crowd, the skirmish and the simulation did not change; `PLAIN` did not move (it has no unit table).
 
 **`FIGHT` re-pinned at WP11.12p** (`0x0f215774d484c93a` to `0x85a8c4745daa6b01` at tick 1500; checkpoints 200 to 1500 move, the first stays `0x29d8c41de00ce519`). Measured cause: nine v6 vehicle roles got a collision `body` in `unit_defs.ron` (a disc that covers the hull; only the crowd pass and the slot spacing use it), which moves every vehicle of the fight once they touch. Without the `body` values the old list returns; the plain benchmark did not move.
+
+**`FIGHT` re-pinned at WP12.9-1** (`0x85a8c4745daa6b01` to `0xf593ea444bfcfa9b` at tick 1500; all 15 checkpoints move). Measured cause: the weapon table is in the checksum, and it gained the `transmitter_charge`, the demolition_engineer's loadout and a row and a column of the armor table. With `unit_classes.ron`, `weapon_defs.ron` and `unit_defs.ron` from before, the old list returns, and the shots, hits and deaths of every hundred ticks are the same with and without; `PLAIN` did not move (it has no weapons). An M0c run of an older build shows the old list.
 
 **WP6.11 (build speed 3 / 2, sandbox power, silo in the sandbox): `PLAIN` and `FIGHT` did not move.** Measured: with the shipped
 `production.ron` at 3 / 2, with the sandbox's extra power plants and with the silo in the sandbox, `bench_scene.rs` passes unchanged
