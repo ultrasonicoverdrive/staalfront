@@ -32,7 +32,7 @@
     poses: (
         // The turret slid off and leans against the hull, its far edge on the ground. `bearing`: where it lies, from the
         // hull's front (0) to its right side (90), away from the thrown track on the left. `lean`: how far it is tipped away from the hull
-        // (above 45 the camera would look into its open underside). `splay`: how far the guns point away from the hull,
+        // (above 45 the camera would look at its flat underside). `splay`: how far the guns point away from the hull,
         // else they lie along it, forwards or backwards. `gun_drop`: how far the guns hang, or less where they meet the
         // ground. `gap_mm`: between the turret and the hull.
         turret_off: (bearing: (72, 108), lean: (31, 39), splay: (4, 26), gun_drop: (0, 8), gap_mm: 30),

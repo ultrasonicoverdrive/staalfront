@@ -373,7 +373,7 @@ fn the_ring_under_the_turret_is_open_and_has_a_floor() {
 }
 
 /// A turret that lies tipped has an underside. Catches: the plate left out (one looks into the shell), the ring in it
-/// left out or its dark roof missing, a plate that does not meet the shell.
+/// left out or its dark roof missing.
 #[test]
 fn the_turret_has_an_underside_with_a_dark_ring() {
     for (kind, style, stem) in wrecks() {
