@@ -487,6 +487,21 @@ fn nothing_but_the_dot_is_round() {
     }
 }
 
+/// The dust between the clods has holes and torn edges, the ground dust too, and the burst is not a star of spikes.
+#[test]
+fn dust_is_torn_and_the_burst_is_no_star() {
+    let rag = |name: &str| -> Vec<f64> { frames(entry(name)).iter().map(raggedness).collect() };
+    let (earth, dust, burst) = (rag("earth"), rag("dust"), rag("fireball"));
+    println!("{earth:.1?}\n{dust:.1?}\n{burst:.1?}");
+    // A smooth haze gives 30 to 50 here, a plain lens under 2.2, a star of spikes 9 and more.
+    assert!(earth[4..10].iter().all(|r| *r > 55.0), "earth {earth:?}");
+    assert!(dust.iter().all(|r| *r > 2.6), "dust {dust:?}");
+    assert!(
+        burst[..3].iter().all(|r| (3.0..8.0).contains(r)),
+        "fireball {burst:?}"
+    );
+}
+
 /// The box of what is bright: left, right, top, bottom, in shares of the frame.
 fn bright_box(img: &Image) -> [f64; 4] {
     let mut b = [1.0f64, 0.0, 1.0, 0.0];

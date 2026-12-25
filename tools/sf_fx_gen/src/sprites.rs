@@ -297,14 +297,14 @@ fn look_through(
 }
 
 /// The lobes of torn smoke: longer than high, strewn along the wind (+x), the thin ones carried farther.
-fn drifting(seed: u32, count: u32, flat: f64) -> Vec<Lobe> {
+fn drifting(seed: u32, count: u32) -> Vec<Lobe> {
     let mut d = Dice::new(seed);
     (0..count)
         .map(|k| {
             let along = (f64::from(k) + 0.5) / f64::from(count) * 2.0 - 1.0;
             let from = [
                 along * 0.42 - 0.1 + d.between(-0.08, 0.08),
-                (d.between(-0.22, 0.22) + along * 0.12) * flat,
+                d.between(-0.22, 0.22) + along * 0.12,
                 d.between(-0.25, 0.25),
             ];
             let thin = d.next();
@@ -312,12 +312,12 @@ fn drifting(seed: u32, count: u32, flat: f64) -> Vec<Lobe> {
                 from,
                 to: [
                     from[0] + 0.1 + 0.22 * thin,
-                    from[1] + 0.16 * flat * thin + 0.04,
+                    from[1] + 0.16 * thin + 0.04,
                     from[2],
                 ],
                 size: [
                     d.between(0.30, 0.46),
-                    d.between(0.17, 0.30) * flat,
+                    d.between(0.17, 0.30),
                     d.between(0.25, 0.4),
                 ],
             }
@@ -325,12 +325,10 @@ fn drifting(seed: u32, count: u32, flat: f64) -> Vec<Lobe> {
         .collect()
 }
 
-/// Torn smoke and ground dust.
+/// Torn smoke.
 fn wisp(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
-    let dust = e.kind == SpriteKind::Dust;
-    let (flat, torn) = if dust { (0.85, 0.75) } else { (1.0, 1.0) };
     let t = f64::from(frame) / f64::from(e.frames - 1);
-    let lobes = drifting(e.seed, if dust { 8 } else { 5 }, flat);
+    let lobes = drifting(e.seed, 5);
     let cloud = Cloud {
         seed: e.seed,
         lobes: &lobes,
@@ -339,14 +337,59 @@ fn wisp(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
         churn: t * 0.45,
         freq: 3.3,
         long: 2.1,
-        bite: 1.45 * torn,
+        bite: 1.45,
         gone: 0.04 + 0.20 * t * t,
-        holes: (0.42 + 0.33 * t) * torn,
+        holes: 0.42 + 0.33 * t,
     };
     let stuff = e.colour.map(|v| n.curve.decode(v));
     n.paint(1, |x, y| {
         // Sheared by the wind: the top runs ahead.
         look_through(&cloud, x - 0.35 * y, y, e.thick(), |_, _| (stuff, 0.0)).faded(1.0 - 0.35 * t)
+    })
+}
+
+/// Dust that rolls over the ground: small billows side by side, low and wide, torn at their edges.
+fn dust(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
+    const BILLOWS: u32 = 13;
+    let t = f64::from(frame) / f64::from(e.frames - 1);
+    let mut d = Dice::new(e.seed);
+    let lobes: Vec<Lobe> = (0..BILLOWS)
+        .map(|k| {
+            let along = (f64::from(k) + d.next()) / f64::from(BILLOWS) * 2.0 - 1.0;
+            let high = d.next() * (1.0 - 0.6 * along * along);
+            let size = d.between(0.13, 0.25) * (1.0 - 0.25 * along.abs());
+            let from = [along * 0.44, 0.16 * high - 0.16, d.between(-0.3, 0.3)];
+            Lobe {
+                from,
+                to: [along * 0.66, from[1] + 0.05 + 0.24 * high, from[2]],
+                size: [size * 1.25, size, size * 1.2],
+            }
+        })
+        .collect();
+    let cloud = Cloud {
+        seed: e.seed,
+        lobes: &lobes,
+        carried: t,
+        grown: 0.95 + 0.35 * t,
+        churn: t * 0.5,
+        freq: 4.8,
+        long: 1.35,
+        bite: 1.25,
+        gone: 0.02 + 0.16 * t * t,
+        holes: 0.30 + 0.38 * t,
+    };
+    let stuff = e.colour.map(|v| n.curve.decode(v));
+    n.paint(1, |x, y| {
+        // Grains of soil in it, more of them seen as it thins.
+        let grain = noise(e.seed + 8, [x, y - 0.1 * t, t * 0.3], 26.0, 2);
+        look_through(&cloud, x - 0.12 * y, y, e.thick(), |_, _| {
+            (stuff.map(|v| v * (0.80 + 0.5 * grain)), 0.0)
+        })
+        .faded(
+            (1.0 - 0.35 * t) * mix(1.0, step(0.15, 0.6, grain), 0.30 + 0.25 * t)
+                // It lies on the ground.
+                * step(-0.36, -0.20, y - 0.05 * t + 0.10 * (grain - 0.5)),
+        )
     })
 }
 
@@ -386,10 +429,32 @@ fn fireball(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
     };
     let soot = e.colour.map(|v| n.curve.decode(v));
     let burn = 1.80 - 8.6 * t + 10.0 * t * t - 4.0 * t * t * t;
-    let rays = rays_of(e.seed + 40, 26, 1.5, 0.062);
+    let mut rays = rays_of(e.seed + 40, 26, 1.5, 0.062);
+    // The first moments are a torn burst with a few thin streaks, not a star; `burst` = how uneven it is.
+    let burst = [1.0, 0.8, 0.45].get(frame as usize).copied().unwrap_or(0.0);
+    if burst > 0.0 {
+        let mut d = Dice::new(e.seed + 43);
+        rays.retain_mut(|r| {
+            r.long = (r.long * d.between(0.6, 2.3)).min(0.95);
+            r.wide *= d.between(0.22, 0.50);
+            d.next() < 0.36
+        });
+    }
     let flash = step(0.30, 0.04, t);
     n.paint(1, |x, y| {
-        let fumes = look_through(&cloud, x, y, e.thick(), |p, dense| {
+        // It has gone farther one way than another.
+        let (dx, dy) = (x, y + 0.2);
+        let far = (dx * dx + dy * dy).sqrt().max(1e-6);
+        let way = [dx / far, dy / far, 0.5 * far];
+        let push =
+            noise(e.seed + 44, way, 1.7, 2) - 0.5 + 0.55 * (noise(e.seed + 45, way, 5.5, 3) - 0.5);
+        let k = 1.0 - 0.95 * burst * push * step(0.0, 0.2, far);
+        let at = if burst > 0.0 {
+            [dx * k, dy * k - 0.2]
+        } else {
+            [x, y]
+        };
+        let fumes = look_through(&cloud, at[0], at[1], e.thick(), |p, dense| {
             let q = [p[0], p[1] - 0.4 * t, p[2] + t];
             let uneven = noise(e.seed + 9, q, 3.4, 3);
             (soot, burn + (uneven - 0.5) * 1.9 + 0.7 * dense - 0.25)
@@ -885,6 +950,9 @@ fn earth(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
     let soil = e.colour.map(|v| n.curve.decode(v));
     let pale = mix3(soil, [0.50, 0.41, 0.29], 0.68);
     let dark = soil.map(|v| v * 0.62);
+    // From the fifth frame on the dust is torn: ragged at its sides, full of holes and grains, thin outside.
+    let torn = step(0.3125, 0.46, life);
+    let paler = mix3(pale, [0.60, 0.50, 0.36], 0.50 * torn);
     let flash = step(0.27, 0.05, life);
     let mut rays = rays_of(e.seed + 70, 20, 1.05, 0.055);
     for p in &mut rays {
@@ -899,7 +967,15 @@ fn earth(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
             noise(e.seed + 2, q, 4.0, 3) - 0.5,
         ];
         let k = 0.35 + 1.0 * step(0.1, 0.7, life);
-        let p = [x + 0.17 * k * w[0], y + 0.21 * k * w[1]];
+        let mut p = [x + 0.17 * k * w[0], y + 0.21 * k * w[1]];
+        let (mut hole, mut crumb) = (0.5, 0.5);
+        if torn > 0.0 {
+            let v = [x, y - 0.5 * t, q[2]];
+            p[0] += 0.20 * torn * (noise(e.seed + 6, v, 10.0, 4) - 0.5);
+            p[1] += 0.20 * torn * (noise(e.seed + 7, v, 10.0, 4) - 0.5);
+            hole = noise(e.seed + 8, [p[0], p[1] - 0.5 * t, q[2]], 5.0, 5);
+            crumb = noise(e.seed + 9, [x, y - 0.9 * t, q[2]], 30.0, 2);
+        }
         if p[1] < -0.07 {
             return Texel::default();
         }
@@ -919,16 +995,37 @@ fn earth(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
         // Fine soil in the air, not a skin.
         let fine = noise(e.seed + 5, [x, y - 0.9 * t, q[2]], 19.0, 3);
         let g = (depth * (0.35 + 1.3 * fine) * (0.12 + 2.0 * step(0.25, 0.85, grain))
-            - thin * (1.25 - grain))
+            - thin * (1.0 - 0.45 * torn) * (1.25 - grain))
             .max(0.0);
         // The ground it stands on is seen from above: its near side is a torn bow, not a line.
         let bow = 0.13 * x * x - 0.06 + 0.16 * w[0];
-        let a = cover(g * e.thick() * (1.0 - 0.45 * life)) * step(bow, bow + 0.05 + 0.12 * life, y);
+        let bow = bow + torn * (0.05 + 0.34 * (hole - 0.5));
+        let soft = 0.05 + 0.12 * life + 0.10 * torn;
+        let mut a = cover(g * e.thick() * (1.0 - 0.45 * life)) * step(bow, bow + soft, y);
+        if torn > 0.0 {
+            // Where little hangs the holes are wide, in the thick of it they are small.
+            let much = step(0.05, 1.5, depth);
+            let open = step(
+                0.36,
+                0.62,
+                0.62 * hole + 0.38 * crumb + 0.30 * much - 0.08 * life,
+            );
+            a *= mix(
+                1.0,
+                open * (0.58 + 0.42 * much) * (0.60 + 0.80 * crumb).min(1.0),
+                torn,
+            );
+        }
         let over = cover(haze.at(p[0], p[1] + 0.12) * 1.6 + haze.at(p[0], p[1] + 0.3));
         let up = step(0.0, 0.9, y);
         let light = (1.0 - 0.62 * over * (1.0 - 0.4 * up)) * (0.62 + 0.75 * grain);
         let mut here = Texel {
-            c: mix3(dark, pale, up * 0.8 + 0.2 * life).map(|v| v * light * a),
+            c: mix3(
+                dark,
+                paler,
+                up * 0.8 + 0.2 * life + 0.15 * torn * (1.0 - up),
+            )
+            .map(|v| v * light * a),
             a,
         };
         if flash > 0.0 {
@@ -943,7 +1040,7 @@ fn earth(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
                 a: 0.0,
             });
         }
-        here.faded(1.0 - 0.7 * step(0.7, 1.0, life))
+        here.faded(1.0 - (0.7 - 0.45 * torn) * step(0.7, 1.0, life))
     });
     // The soil and the stones themselves, in front of the dust.
     for k in 0..4200 {
@@ -969,7 +1066,9 @@ fn earth(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
             stone,
         };
         let p = g.at(t);
-        if p[1] >= 0.10 * p[0] * p[0] - 0.02 {
+        // Seen from above they come down nearer and farther, not on one line.
+        let near = f64::from(hash(e.seed + 10, k, 0, 0) >> 8) / 16_777_216.0;
+        if p[1] >= 0.10 * p[0] * p[0] - 0.02 + 0.13 * torn * near * near {
             n.streak(&mut out, &g, t, soil);
         }
     }
@@ -1098,7 +1197,8 @@ fn frame(s: &SpritesCfg, e: &SpriteCfg, i: u32, curve: &Curve) -> Vec<Texel> {
         SpriteKind::Fireball => fireball(e, &n, i),
         SpriteKind::Flame => flame(e, &n, i),
         SpriteKind::Earth => earth(e, &n, i),
-        SpriteKind::Wisp | SpriteKind::Dust => wisp(e, &n, i),
+        SpriteKind::Wisp => wisp(e, &n, i),
+        SpriteKind::Dust => dust(e, &n, i),
         SpriteKind::Chunk => chunk(e, &n, i),
         SpriteKind::Spark => spark(e, &n, i),
         SpriteKind::Ember => ember(e, &n, i),

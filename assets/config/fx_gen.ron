@@ -106,7 +106,7 @@
             (name: "wisp", kind: Wisp, cell: (0, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 200,
              world_mm: (3000, 3000), pivot_pct: (50, 50), turn: Upright, lit: true, seed: 2401, colour: (196, 192, 186), thick_pct: 1100),
             (name: "dust", kind: Dust, cell: (8, 5), span: (1, 1), columns: 8, frames: 8, frame_ms: 80,
-             world_mm: (3000, 3000), pivot_pct: (50, 60), turn: Upright, lit: true, seed: 2501, colour: (124, 110, 88), thick_pct: 620),
+             world_mm: (3000, 3000), pivot_pct: (50, 60), turn: Upright, lit: true, seed: 2501, colour: (124, 110, 88), thick_pct: 900),
             (name: "chunk", kind: Chunk, cell: (0, 6), span: (1, 1), columns: 8, frames: 8, frame_ms: 0,
              world_mm: (400, 400), pivot_pct: (50, 50), turn: Free, lit: true, seed: 2601, colour: (72, 62, 52)),
             (name: "spark", kind: Spark, cell: (8, 6), span: (1, 1), columns: 4, frames: 4, frame_ms: 0,
