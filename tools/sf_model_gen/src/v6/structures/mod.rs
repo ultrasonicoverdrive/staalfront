@@ -154,6 +154,10 @@ pub struct Built {
     pub rubble: Vec<Mat>,
     /// The timber frame under each gable roof (WP11.14l-4): the damaged states show it where the roof is gone.
     pub frames: Vec<Frame>,
+    /// What stands on a roof or before a wall as one thing (a dish, a radome, a flag pole): its foot and where its
+    /// triangles lie in `body`. The blown-out corner of the damaged state never slices one: it stands whole, or it is
+    /// gone where its foot is.
+    pub fixtures: Vec<(P, std::ops::Range<usize>)>,
 }
 
 /// The timber frame of a gable roof.

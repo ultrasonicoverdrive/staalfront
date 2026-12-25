@@ -23,7 +23,7 @@ use crate::v6::props::geo::{block, tube, turned};
 use super::vehicle_factory::vault_strip;
 use super::yard::{
     SiloForm, StackForm, arc_y, dirt, flag_pole, flat, gable_backs, pipe_run, ring_band,
-    roller_door, silo, stack, stain, upright_tank, vault_ribs, vault_roof, wire,
+    roller_door, silo, stack, stain, torn_floor, upright_tank, vault_ribs, vault_roof, wire,
 };
 use super::{Built, Ctx, Faction, Frame, Structure};
 
@@ -331,7 +331,9 @@ pub fn build(cx: &Ctx) -> Built {
             );
             let hy = tl + th * c.torn_tank.1 / 1000;
             scars.push(([x, hy, z], tr));
-            anchors.push((format!("fx_fire_tank_{i}"), [x, hy, z]));
+            // It burns on the floor of what is left of the tank.
+            let fire = torn_floor(&y.silo, th, tl, c.torn_tank.1) + c.tank_anchor_mm.1;
+            anchors.push((format!("fx_fire_tank_{i}"), [x, fire, z]));
             continue;
         }
         body.add(
@@ -562,6 +564,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     Built {
+        fixtures: Vec::new(),
         body,
         team: cands,
         anchors,

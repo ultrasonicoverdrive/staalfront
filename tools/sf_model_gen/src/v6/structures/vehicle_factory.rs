@@ -579,7 +579,9 @@ pub fn build(cx: &Ctx) -> Built {
     // ---- Team, muted and small: the flag first, then the vault tarps and edge bands, the crate cloth.
     let (fx, fz) = c.flag_mm;
     let (pole, cloth) = flag_pole(&y.flag, lod, cx.wear >= 2, (k.mat("arch_timber"), team));
+    let from = body.tris.len();
     body.add(pole.moved([fx, apron_h, fz]));
+    let fixtures = vec![([fx, apron_h, fz], from..body.tris.len())];
     let mut cands = vec![cloth.moved([fx, apron_h, fz])];
     if !cx.bare {
         for &(hi, tz, u0, u1) in &c.tarps {
@@ -628,6 +630,7 @@ pub fn build(cx: &Ctx) -> Built {
         ));
     }
     Built {
+        fixtures,
         body,
         team: cands,
         anchors,

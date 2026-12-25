@@ -212,6 +212,13 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Finished | State::Damaged => set.aim(),
         _ => set.aim() / set.c.states.build_aim_div,
     };
+    // The smoke and fire of a hole stand on what the state leaves there, the same at every level.
+    let anchors = match state {
+        State::Damaged if lod.0 > 0 => seated(set, &damaged(set, Lod(0)).0, anchors),
+        State::Heavy if lod.0 > 0 => seated(set, &broken(set, Lod(0), false).0, anchors),
+        State::Damaged | State::Heavy => seated(set, &body, anchors),
+        _ => anchors,
+    };
     fit(&mut body, cands, team, aim);
     body.add(corner_marks(set));
     let anchors = anchors
@@ -1109,6 +1116,11 @@ fn open_roof(m: &mut Mesh, set: &Setup, frames: &[Frame], vols: &[(P, P)]) {
     });
 }
 
+/// A share of its least and up to so much more, by the hash `r` (0..1000).
+fn share((least, more): (i32, i32), r: i32) -> i32 {
+    least + more * r / 1000
+}
+
 /// The timber frame under the roofs: a pair of rafters every `rafter_pitch_mm` where the roof is open (a scar or the
 /// break), broken off up to `rafter_proud_mm` over the break; where its wall is gone the rafter has fallen in, one end
 /// on what is left of the wall.
@@ -1236,17 +1248,11 @@ fn ribs(set: &Setup, b: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod, groun
                     m.add(tube(at(i, j), at(i, j + 1), half, half, 3, rust, PLAIN));
                 }
             }
-            for j in [1, 2, 4, 5] {
+            let (j0, j1, j2, j3) = w.purlins_at;
+            let thin = half * w.purlin_permille / 1000;
+            for j in [j0, j1, j2, j3] {
                 if stands[j] && before[j] {
-                    m.add(tube(
-                        at(i - 1, j),
-                        at(i, j),
-                        half * 2 / 3,
-                        half * 2 / 3,
-                        3,
-                        rust,
-                        PLAIN,
-                    ));
+                    m.add(tube(at(i - 1, j), at(i, j), thin, thin, 3, rust, PLAIN));
                 }
             }
             before = stands;
@@ -1258,12 +1264,12 @@ fn ribs(set: &Setup, b: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod, groun
                 let mut top = at(i, k);
                 top[1] = limit(top).min(f.eave) + half;
                 let (mut knee, mut low) = (top, top);
-                knee[across] += s * span * (180 + r(5) / 8) / 1000;
-                knee[1] = (top[1] + 300).min(f.eave);
-                low[across] += s * span * (420 + r(7) / 5) / 1000;
+                knee[across] += s * span * share(w.rib_knee_permille, r(5)) / 1000;
+                knee[1] = (top[1] + w.rib_rise_mm.0).min(f.eave);
+                low[across] += s * span * share(w.rib_end_permille, r(7)) / 1000;
                 low[f.axis] = (a + (r(9) - 500) * pitch / 500)
                     .clamp(lo[f.axis] + 4 * half, hi[f.axis] - 4 * half);
-                low[1] = ground + f.floor + 350;
+                low[1] = ground + f.floor + w.rib_rise_mm.1;
                 m.add(tube(top, knee, half, half, 3, rust, PLAIN));
                 m.add(tube(knee, low, half, half, 3, rust, PLAIN));
             }
@@ -1330,11 +1336,11 @@ fn teeth(set: &Setup, m: &Mesh, b: &Built, vols: &[(P, P)], cells: &[Cell]) -> M
                     continue;
                 };
                 let (hw, hh) = (
-                    wide * (400 + r(2) * 6 / 10) / 2000,
-                    high * (300 + r(3) * 7 / 10) / 1000,
+                    wide * share(w.tooth_wide_permille, r(2)) / 2000,
+                    high * share(w.tooth_high_permille, r(3)) / 1000,
                 );
                 let (mut a, mut c) = (at, at);
-                (a[k], a[o], a[1]) = (at[k] - hw, at[o] - thick / 2 + 8, h - 260);
+                (a[k], a[o], a[1]) = (at[k] - hw, at[o] - thick / 2 + 8, h - w.tooth_sink_mm);
                 (c[k], c[o], c[1]) = (at[k] + hw, at[o] + thick / 2 - 8, h + hh);
                 let mut t = block(a, c, mat, PLAIN);
                 t.tris.retain(|t| t.normal()[1] >= 0);
@@ -1342,7 +1348,7 @@ fn teeth(set: &Setup, m: &Mesh, b: &Built, vols: &[(P, P)], cells: &[Cell]) -> M
                 let low = if r(4) < 500 { a[k] } else { c[k] };
                 for v in t.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
                     if v[1] == c[1] && v[k] == low {
-                        v[1] = h + hh / 4;
+                        v[1] = h + hh * w.tooth_low_permille / 1000;
                     }
                 }
                 out.add(t);
@@ -1391,17 +1397,21 @@ fn sheets(set: &Setup, whole: &Built, vols: &[(P, P)], cells: &[Cell], lod: Lod)
             let (dir, floor) = if hangs {
                 (s, 40)
             } else {
-                (-s, whole.ground + f.floor + 700)
+                (-s, whole.ground + f.floor + w.sheet_lift_mm)
             };
-            let drop = (h - floor).min(long * 9 / 10);
-            let run = if hangs { long / 4 } else { long * 3 / 4 };
+            let drop = (h - floor).min(long * w.sheet_drop_permille / 1000);
+            let (out, inward) = w.sheet_run_permille;
+            let run = long * if hangs { out } else { inward } / 1000;
             let skew = (r(2) - 500) * wide / 1200;
             let p = |side: i32, t: i32| {
                 let mut p = [0; 3];
                 p[f.axis] = mid + side * wide / 2 + skew * t / 2;
                 p[across] = wall - dir * 120 + dir * (run + 120) * t / 2;
                 // It sags between its ends, and one corner lies lower.
-                p[1] = h - drop * t / 2 - if t == 1 { long / 14 } else { 0 } - (side + 1) * 45 * t;
+                p[1] = h
+                    - drop * t / 2
+                    - if t == 1 { w.sheet_sag_mm.0 } else { 0 }
+                    - (side + 1) * w.sheet_sag_mm.1 * t;
                 let lim = [foot.0, 0, foot.1];
                 for k in [0, 2] {
                     p[k] = p[k].clamp(-lim[k], lim[k]);
@@ -1518,8 +1528,8 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
                     .filter(|(i, (l, h))| *i != vi && l[o] < hi[o] && h[o] > lo[o]);
                 gaps.map(|(_, (l, h))| if s < 0 { lo[k] - h[k] } else { l[k] - hi[k] })
                     // A slit between two walls fills up.
-                    .filter(|&g| g >= 800)
-                    .map(|g| g / 4)
+                    .filter(|&g| g >= w.spill_gap_mm)
+                    .map(|g| g * w.spill_gap_permille / 1000)
                     .min()
                     .unwrap_or(w.spill_mm)
                     .min(w.spill_mm)
@@ -1537,7 +1547,8 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
         });
         // A smaller volume leaves less.
         let area = |(lo, hi): &(P, P)| i64::from(hi[0] - lo[0]) * i64::from(hi[2] - lo[2]);
-        let share = area(&vols[vi]) * 1500 / vols.iter().map(area).sum::<i64>().max(1);
+        let share = area(&vols[vi]) * i64::from(w.share_permille)
+            / vols.iter().map(area).sum::<i64>().max(1);
         let part = |n: (u32, u32, u32)| {
             let of = |n: u32| ((i64::from(n) * share.min(1000) + 999) / 1000) as u32;
             (of(n.0), of(n.1), of(n.2))
@@ -1620,12 +1631,25 @@ fn damaged(set: &Setup, lod: Lod) -> Parts {
     };
     let mut m = b.body.clone();
     if !cells.is_empty() {
+        // What stands on the roof as one thing is not sliced: whole where its foot still stands, else gone.
+        let mut whole_ones = Mesh::new();
+        for (foot, part) in &b.fixtures {
+            if break_height(&cells, &vols, *foot).is_none_or(|h| h >= foot[1]) {
+                whole_ones
+                    .tris
+                    .extend_from_slice(&b.body.tris[part.clone()]);
+            }
+        }
+        for (_, part) in b.fixtures.iter().rev() {
+            m.tris.drain(part.clone());
+        }
         if lod.0 == 0 {
             m.add(lofts(set, &b, &vols));
         }
         m.add(floors(set, &b, &vols, whole.ground));
         m = apply_break(&m, &cells, &vols, &centres(&b), broken_cap(set, &b));
         open_roof(&mut m, set, &b.frames, &vols);
+        m.add(whole_ones);
     }
     let burnt = set.m("arch_dark");
     burn(&mut m, &spots(set, State::Damaged), team, burnt);
@@ -1671,6 +1695,31 @@ fn damage_anchors(
     }
     if heavy && !anchors.iter().any(|a| a.0.starts_with("fx_fire")) {
         anchors.push(("fx_fire_break".into(), at));
+    }
+    anchors
+}
+
+/// `anchors` with the damage smoke and fire on what `body` leaves under them, `wreckage.anchor_mm` over it: those of a
+/// hole in a volume or high over the ground (its own middle hangs in the air once the roof round it is gone, or lies
+/// under the rubble), and every one that something covers from close by.
+fn seated(set: &Setup, body: &Mesh, mut anchors: Vec<(String, P)>) -> Vec<(String, P)> {
+    let w = &set.c.states.wreckage;
+    let vols = volumes(&set.build(Lod(0), 0));
+    for (n, p) in &mut anchors {
+        if !n.starts_with("fx_smoke") && !n.starts_with("fx_fire") {
+            continue;
+        }
+        let Some(y) = ruin::surface_at(&body.tris, p[0], p[2]) else {
+            continue;
+        };
+        let hole = n == "fx_smoke_scar" || n == "fx_fire_break";
+        let inside = |(lo, hi): &(P, P)| [0, 2].iter().all(|&k| p[k] > lo[k] && p[k] < hi[k]);
+        let over = p[1] - y;
+        if hole && (vols.iter().any(inside) || over > w.anchor_far_mm)
+            || over < 0 && -over < w.anchor_far_mm
+        {
+            p[1] = y + w.anchor_mm;
+        }
     }
     anchors
 }

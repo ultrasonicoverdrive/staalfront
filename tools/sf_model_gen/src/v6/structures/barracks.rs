@@ -538,6 +538,7 @@ pub fn build(cx: &Ctx) -> Built {
         cands.push(nest_cloth);
         cands.extend(board_cands);
         return Built {
+            fixtures: Vec::new(),
             body,
             team: cands,
             anchors,
@@ -556,6 +557,7 @@ pub fn build(cx: &Ctx) -> Built {
     let (pole, cloth) = flag_pole(&y.flag, lod, false, (timber, team));
     body.add(pole.moved([fx, 0, fz]));
     Built {
+        fixtures: Vec::new(),
         body,
         team: vec![cloth.moved([fx, 0, fz])],
         anchors,

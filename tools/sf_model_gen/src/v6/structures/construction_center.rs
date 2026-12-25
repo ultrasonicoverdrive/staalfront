@@ -647,6 +647,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     Built {
+        fixtures: Vec::new(),
         body,
         team: team_cands,
         anchors,

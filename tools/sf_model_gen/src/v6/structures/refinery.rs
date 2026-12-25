@@ -25,7 +25,7 @@ use super::construction_center::lean_to;
 use super::pieces::tank;
 use super::yard::{
     Belt, SiloForm, StackForm, cone_band, conveyor, crusher, dirt, flag_pole, flat, hopper_ramp,
-    pipe_run, silo, stack, stain,
+    pipe_run, silo, stack, stain, torn_floor,
 };
 use super::{Built, Ctx, Faction, Structure};
 
@@ -318,7 +318,7 @@ pub fn build(cx: &Ctx) -> Built {
         if let SiloForm::Torn(keep) = form {
             anchors.push((
                 format!("fx_smoke_silo_{i}"),
-                [x, legs + h * keep / 1000 + d.smoke_mm.1, z],
+                [x, torn_floor(&y.silo, h, legs, keep) + d.smoke_mm.1, z],
             ));
         }
         if !holes.is_empty() && lod.0 < 2 {
@@ -518,7 +518,9 @@ pub fn build(cx: &Ctx) -> Built {
     let (fx, fz) = c.flag_mm;
     let fy = if cx.bare { apron_h } else { roof_top };
     let (pole, cloth) = flag_pole(&y.flag, lod, cx.wear >= 2, (k.mat("arch_timber"), team));
+    let from = body.tris.len();
     body.add(pole.moved([fx, fy, fz]));
+    let fixtures = vec![([fx, fy, fz], from..body.tris.len())];
     cands.push(cloth.moved([fx, fy, fz]));
     if !cx.bare {
         for &(x0, z0, x1, z1) in &c.roof_tarps_mm {
@@ -568,6 +570,7 @@ pub fn build(cx: &Ctx) -> Built {
     }
     let _ = fit;
     Built {
+        fixtures,
         body,
         team: cands,
         anchors,

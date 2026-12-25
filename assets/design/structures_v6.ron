@@ -102,17 +102,36 @@
             rafter_half_mm: 65,
             rafter_proud_mm: 700,
             spill_mm: 1600,
+            // An alley of this width or wider gets only a share of its width from either side.
+            spill_gap_mm: 800,
+            spill_gap_permille: 250,
+            share_permille: 1500,
+            anchor_mm: 300,
+            anchor_far_mm: 1500,
             heavy: (peak_mm: 900, shards: (4, 1, 0), lumps: (56, 3, 0), steel: (0, 0, 0), timber: (6, 1, 0)),
             // A timber building (records: wreck) leaves planks, beams and rusty roof sheets, not brick.
             timber: (peak_mm: 420, shards: (0, 0, 0), lumps: (14, 2, 0), steel: (0, 0, 0), timber: (16, 3, 0)),
             sheets: (5, 2, 1),
             sheet_mm: (1300, 2100),
+            sheet_lift_mm: 700,
+            sheet_drop_permille: 900,
+            sheet_run_permille: (250, 750),
+            sheet_sag_mm: (150, 45),
             dust_tone: 700,
             rib_pitch_mm: (1700, 0, 0),
             rib_half_mm: 60,
+            purlins_at: (1, 2, 4, 5),
+            purlin_permille: 667,
+            rib_knee_permille: (180, 125),
+            rib_end_permille: (420, 200),
+            rib_rise_mm: (300, 350),
             tooth_pitch_mm: 1500,
             tooth_mm: (520, 380),
             splinter_mm: (190, 620),
+            tooth_wide_permille: (400, 600),
+            tooth_high_permille: (300, 700),
+            tooth_low_permille: 250,
+            tooth_sink_mm: 260,
             breach_heap_mm: 1800,
             damaged: (peak_mm: 650, shards: (2, 0, 0), lumps: (14, 0, 0), steel: (0, 0, 0), timber: (3, 0, 0)),
         ),
@@ -268,12 +287,13 @@
         duck: (slat_mm: 260, w_mm: 700),
         wire: (sag_mm: 600, w_mm: 18, segs: 6),
         // The refinery's pieces (11.12l-4): a silo (sides per level, legs, leg size, ring beam, ladder and walkway
-        // width, the staves going up: count and share of the height, the torn rim: teeth and their height), a belt
+        // width, the staves going up: count and share of the height, the torn rim: teeth, their height, the tear on one side), a belt
         // conveyor in a box truss (width, depth, chord radius, panel, roller pitch, a torn belt's sag), a crusher (frame
         // w/d/h, post, drum radius and length, flywheel radius and thickness, motor w/h/d) and a dumping hopper (wall,
         // the lip over the ramp, ramp rail height, rib pitch, ore chunks spilt on the ramp and their size).
         silo: (sides: (16, 8, 6), legs: 6, leg_mm: 220, ring_mm: 300, ladder_mm: 420, walkway_mm: 900, staves: 12,
-               staves_permille: 600, teeth: 7, tooth_mm: 1400),
+               staves_permille: 600, teeth: 14, tooth_mm: 520,
+               rim: (tooth_permille: (550, 1000), narrow_permille: 200, dip_at: 11, dip_half: 16, dip_mm: 1200, thick_mm: 30, inner_mm: 600)),
         conveyor: (w_mm: 900, depth_mm: 700, chord_mm: 45, panel_mm: 1400, roller_mm: 600, sag_mm: 900),
         crusher: (frame_mm: (2600, 2400, 3000), post_mm: 220, drum_mm: (1100, 1800), wheel_mm: (900, 160), motor_mm: (900, 900, 1300)),
         hopper: (wall_mm: 300, lip_mm: 250, rail_mm: 700, rib_mm: 450, spill: 6, chunk_mm: 260),
@@ -606,8 +626,8 @@
         round_sides: (12, 8, 6),
         fallen_flag_mm: (900, 3300, 1900, 3750),
         fallen_flag_up_mm: 700,
-        // The fire anchor over the fallen dish: up, toward +z (WP11.12l-6, literals to RON).
-        fire_dish_mm: (300, 600),
+        // The fire anchor behind the fallen dish, over the rubble between it and the bunker: up, toward +z.
+        fire_dish_mm: (300, -350),
         radome_tip_permille: 200,
         pedestal_tip_permille: 800,
         bunker_x_mm: (-3600, 900),

@@ -11,7 +11,7 @@ use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::props::geo::block;
 use sf_model_gen::v6::props::paint::TeamPaint;
 use sf_model_gen::v6::structures::config::{
-    Foundation, Loose, Record, States, TeamRules, Wreck, Wreckage,
+    Foundation, Loose, Record, Rim, States, TeamRules, Wreck, Wreckage,
 };
 use sf_model_gen::v6::structures::geom::{
     Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
@@ -198,6 +198,11 @@ fn the_shipped_file_has_these_numbers() {
                 rafter_half_mm: 65,
                 rafter_proud_mm: 700,
                 spill_mm: 1600,
+                spill_gap_mm: 800,
+                spill_gap_permille: 250,
+                share_permille: 1500,
+                anchor_mm: 300,
+                anchor_far_mm: 1500,
                 heavy: Loose {
                     peak_mm: 900,
                     shards: (4, 1, 0),
@@ -214,12 +219,25 @@ fn the_shipped_file_has_these_numbers() {
                 },
                 sheets: (5, 2, 1),
                 sheet_mm: (1300, 2100),
+                sheet_lift_mm: 700,
+                sheet_drop_permille: 900,
+                sheet_run_permille: (250, 750),
+                sheet_sag_mm: (150, 45),
                 dust_tone: 700,
                 rib_pitch_mm: (1700, 0, 0),
                 rib_half_mm: 60,
+                purlins_at: (1, 2, 4, 5),
+                purlin_permille: 667,
+                rib_knee_permille: (180, 125),
+                rib_end_permille: (420, 200),
+                rib_rise_mm: (300, 350),
                 tooth_pitch_mm: 1500,
                 tooth_mm: (520, 380),
                 splinter_mm: (190, 620),
+                tooth_wide_permille: (400, 600),
+                tooth_high_permille: (300, 700),
+                tooth_low_permille: 250,
+                tooth_sink_mm: 260,
                 breach_heap_mm: 1800,
                 damaged: Loose {
                     peak_mm: 650,
@@ -232,6 +250,20 @@ fn the_shipped_file_has_these_numbers() {
             build_aim_div: c.states.build_aim_div,
             // These two are pinned by `the_site_numbers_are_these`.
             site: c.states.site,
+        }
+    );
+    let silo = &c.yard.silo;
+    assert_eq!((silo.teeth, silo.tooth_mm), (14, 520));
+    assert_eq!(
+        silo.rim,
+        Rim {
+            tooth_permille: (550, 1000),
+            narrow_permille: 200,
+            dip_at: 11,
+            dip_half: 16,
+            dip_mm: 1200,
+            thick_mm: 30,
+            inner_mm: 600,
         }
     );
     assert_eq!(c.paint.side, 2048);
@@ -275,6 +307,18 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "ruin_cut_permille: 700",
             "states.ruin_cut_permille",
         ),
+        (
+            "purlins_at: (1, 2, 4, 5)",
+            "purlins_at: (1, 2, 4, 7)",
+            "states.wreckage.purlins_at.3",
+        ),
+        (
+            "tooth_sink_mm: 260",
+            "tooth_sink_mm: 0",
+            "states.wreckage.tooth_sink_mm",
+        ),
+        ("dip_at: 11", "dip_at: 64", "yard.silo.rim.dip_at"),
+        ("teeth: 14", "teeth: 2", "yard.silo.teeth"),
         (
             "char_permille: 500",
             "char_permille: 110",

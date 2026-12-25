@@ -57,7 +57,14 @@ shards, the lumps and the beams of `ruin_models.md` (`ruin::rubble_bed`), in the
   over its kept cells.
 - **Teeth** (heavily damaged, level 0): wedges of the wall's own material on the broken tops (`tooth_mm`, planks
   `splinter_mm`), only where a wall top lies in the break.
-- **Torn silos and tanks** end in one ragged rim, inside and outside; no loose blocks stand on it.
+- **Torn silos and tanks** end in one ragged rim (`yard.silo`: `teeth`, `tooth_mm`, `rim`), inside and outside; no loose
+  blocks stand on it. The teeth differ in width and height, and on the side `dip_at` the wall is torn `dip_mm` deeper. The
+  three sizes in the set give three different rims.
+- **Fixtures** (`Built::fixtures`: the radar's dish, radome and flag pole, the flag poles of the factory and the refinery)
+  are never sliced by the breach: one stands whole where the ground or roof under its foot does, else it is gone.
+- **Damage smoke and fire** (`fx_smoke*`, `fx_fire*`) stand on the wreck, at the same place at every level. The harness sets
+  an anchor `anchor_mm` over the surface under it when it belongs to a hole in a volume, hangs more than `anchor_far_mm`
+  over the ground, or is covered from nearer than that. In a torn silo they stand over its floor.
 - **Owner**: every damaged and heavily damaged state keeps `team.floor_permille` at every level, on standing parts: the
   factory's generator, the power plant's first barrier and the radar's sandbag wall carry a cloth at wear 2.
 - Level 2 of the heavily damaged state drops the faces that lie on the ground looking down.

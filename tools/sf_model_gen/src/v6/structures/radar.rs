@@ -102,6 +102,7 @@ pub fn build(cx: &Ctx) -> Built {
     let mut standing = Mesh::new();
     let mut anchors: Vec<(String, P)> = Vec::new();
     let mut scars: Vec<(P, i32)> = Vec::new();
+    let mut fixtures = Vec::new();
     let ((bx0, bx1), (bz0, bz1), bh) = (c.bunker_x_mm, c.bunker_z_mm, c.bunker_h_mm);
     let bxm = (bx0 + bx1) / 2;
     let fit = !cx.bare;
@@ -211,6 +212,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
         let (rx, rz, rr, rd, rh) = c.radome_mm;
+        let from = body.tris.len();
         let sides = c.round_sides[usize::from(lod.0.min(2))];
         body.add(tube(
             [rx, bh, rz],
@@ -230,10 +232,12 @@ pub fn build(cx: &Ctx) -> Built {
             k.mat("arch_canvas"),
             PLAIN,
         ));
+        fixtures.push(([rx, bh, rz], from..body.tris.len()));
     }
     let (dxx, dzz) = c.dish_at_mm;
     let (pr, ph) = c.pedestal_mm;
     if fit {
+        let from = body.tris.len();
         let sides = c.round_sides[usize::from(lod.0.min(2))];
         body.add(tube(
             [dxx, bh, dzz],
@@ -246,6 +250,7 @@ pub fn build(cx: &Ctx) -> Built {
         ));
         if cx.wear < 2 {
             body.add(dish(k, &c.dish, lod).moved([dxx, bh + ph, dzz]));
+            fixtures.push(([dxx, bh, dzz], from..body.tris.len()));
         } else {
             // Fallen on its rim in the front yard: the dish's own head tipped over (`fallen_tilt` from up, turned
             // `fallen_turn`), its post left on the pedestal; its lowest point on the apron, its nearest edge at
@@ -527,7 +532,9 @@ pub fn build(cx: &Ctx) -> Built {
     let mut cands = Vec::new();
     if cx.wear < 2 {
         let (pole, cloth) = flag_pole(&y.flag, lod, false, (k.mat("arch_timber"), team));
+        let from = body.tris.len();
         body.add(pole.moved([fx, fy, fz]));
+        fixtures.push(([fx, fy, fz], from..body.tris.len()));
         cands.push(cloth.moved([fx, fy, fz]));
     } else {
         // The torn flag lies over the sandbags in front of the bunker (x0, z0, x1, z1), the one team mark of the ruin
@@ -596,6 +603,7 @@ pub fn build(cx: &Ctx) -> Built {
         body.add(awning(steel).moved([0, -30, 0]));
     }
     Built {
+        fixtures,
         body,
         team: cands,
         anchors,

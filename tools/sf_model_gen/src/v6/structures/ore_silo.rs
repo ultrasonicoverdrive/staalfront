@@ -19,7 +19,7 @@ use crate::v6::props::geo::block;
 use super::construction_center::lean_to;
 use super::pieces::tank;
 use super::yard::{
-    Belt, SiloForm, cone_band, conveyor, dirt, flag_pole, flat, pipe_run, silo, stain,
+    Belt, SiloForm, cone_band, conveyor, dirt, flag_pole, flat, pipe_run, silo, stain, torn_floor,
 };
 use super::{Built, Ctx, Faction, Structure};
 
@@ -112,7 +112,10 @@ pub fn build(cx: &Ctx) -> Built {
         }
         if let SiloForm::Torn(keep) = form {
             let top = legs + h * keep / 1000;
-            anchors.push((format!("fx_smoke_silo_{i}"), [x, top + c.anchor_mm.0, z]));
+            anchors.push((
+                format!("fx_smoke_silo_{i}"),
+                [x, torn_floor(&y.silo, h, legs, keep) + c.anchor_mm.0, z],
+            ));
             scars.push(([x, top, z], r));
         }
         let (sr, sh, seed) = c.spill_mm;
@@ -360,6 +363,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     Built {
+        fixtures: Vec::new(),
         body,
         team: cands,
         anchors,
