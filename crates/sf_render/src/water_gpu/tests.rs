@@ -18,7 +18,7 @@ fn shaders() -> (String, String) {
 }
 
 /// What the water has from the terrain is the terrain's, word for word: the structs, the shadow, the noises and the
-/// deck. The line of the shore is the one line below that is laid out anew; its parts are compared one by one.
+/// deck, and the tear of the shore, whose line both read from the one map.
 #[test]
 fn the_copies_in_the_water_shader_are_the_ones_of_the_terrain() {
     let (water, terrain) = shaders();
@@ -45,7 +45,7 @@ fn the_copies_in_the_water_shader_are_the_ones_of_the_terrain() {
         "no_deck",
         "is_deck",
         "deck_at",
-        "without_deck",
+        "shore_tear",
     ] {
         let head = format!("fn {name}(");
         assert_eq!(
@@ -54,31 +54,6 @@ fn the_copies_in_the_water_shader_are_the_ones_of_the_terrain() {
             "{name}"
         );
     }
-}
-
-/// The line of the shore: every formula that places it stands in both shaders.
-#[test]
-fn the_water_ends_on_the_line_of_the_terrain() {
-    let (water, terrain) = shaders();
-    for formula in [
-        "let near = 1.0 - smoothstep(0.1, 0.4, footprint);",
-        "f + (n - vec2<f32>(0.5, 0.5)) * 2.0 * params.wobble * near * window,",
-        "let r = clamp(max(params.ramp, 0.5 * footprint), 0.001, 0.5);",
-        "smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);",
-        "let along = 0.5 - sin(asin(clamp(1.0 - 2.0 * liquid, -1.0, 1.0)) / 3.0);",
-        "let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));",
-        "let near = 1.0 - smoothstep(0.4, 1.4, px);",
-        "let tear = (0.65 * value_noise(askew * 0.9 + vec2<f32>(3.0, 61.0)) + 0.35 * value_noise(askew * 3.1) - 0.5) * near;",
-        "let out_m = (along * 2.0 - 1.0) * reach;",
-        "let room = 1.0 - (out_m / reach) * (out_m / reach);",
-        "out_m + 2.0 * params.shore_foam.w * tear * room",
-    ] {
-        assert!(terrain.contains(formula), "terrain: {formula}");
-        assert!(water.contains(formula), "water: {formula}");
-    }
-    // The edge of the water is softer than the one of the bed (look round 2), on purpose.
-    assert!(terrain.contains("smoothstep(-0.08 - px, 0.08 + px, "));
-    assert!(water.contains("let covers = smoothstep(-soft, soft, out_m);"));
 }
 
 #[test]
@@ -117,15 +92,20 @@ fn the_params_have_the_layout_of_the_shader() {
 
 #[test]
 fn the_numbers_both_sides_know_are_the_same() {
-    let (water, _) = shaders();
+    let (water, terrain) = shaders();
     for (name, value) in [
         ("LAND_M", crate::water_map::LAND_M),
         ("FAR_M", crate::water_map::FAR_M),
+        ("SOFT_PX_M", crate::water::SOFT_PX_M),
         ("WATER_F0", crate::water::WATER_F0),
     ] {
         let head = format!("const {name}: f32 = ");
         let text = part(&water, &head, ";").strip_prefix(&head).unwrap();
         assert_eq!(text.parse::<f32>().unwrap(), value, "{name}");
+        // How soft the edge of the water is concerns the water alone.
+        if name.ends_with("_M") && name != "SOFT_PX_M" {
+            assert_eq!(part(&water, &head, ";"), part(&terrain, &head, ";"));
+        }
     }
 }
 

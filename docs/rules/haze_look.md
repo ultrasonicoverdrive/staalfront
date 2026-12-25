@@ -44,8 +44,8 @@ are hazed by the composite (right for a far flash); bloom, when it comes, is add
 
 **The frame skip (WP11.18b).** A frame the haze cannot reach records nothing of it: the state is that of "haze off" (the occlusion alone,
 or nothing), no clear islands are drawn and the mask is neither resolved nor kept. `haze::shows` decides it on the CPU: the farthest
-ground of the screen is that of its four corners on the plane at the height of the map's lowest vertex (`haze::farthest_ground`; higher
-ground lies nearer along the same ray); a corner whose ray misses the plane is infinitely far, so the haze stays. `sky_amount` above 0
+ground of the screen is that of its four corners on the plane at the lowest height of the chunks in view (`LodPlanner::lowest_in_view`, WP11.19c; the map's lowest vertex
+when none is), see `haze::farthest_ground`; higher ground lies nearer along the same ray; a corner whose ray misses the plane is infinitely far, so the haze stays. `sky_amount` above 0
 keeps it too. The uniform is written all the same, so a puff of smoke keeps its own haze.
 
 The haze reads its own copy of the explored map (`haze::HazeFog`, written by `Renderer::set_fog`, resized by `set_terrain`, off after
@@ -157,7 +157,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
 | WP11.18b: on no screen of the game is anything hazed: zooms 0, 0.12, 0.30, 0.50 at 16:9, 21:9, 32:9, the picture without haze bit for bit, no haze pass, no island; the CPU amount is 0 there and at zoom 1 | `haze_look.ron`, `haze::shows` | `no_screen_of_the_game_is_hazed_by_the_shipped_look`, `terrain_readability::the_shipped_haze_is_0_on_every_screen_of_the_game`, `the_shipped_look_records_no_haze_pass_at_a_pitch_of_the_game` |
 | WP11.18b: a low camera (pitch 25) keeps the haze, within 2/255 of the CPU copy | the same | `the_shipped_haze_stays_for_a_low_camera_and_is_the_cpu_copy` |
-| WP11.18b: the skip measures to the map's own lowest vertex, takes a missed corner as infinitely far, and stays off while the sky is hazed | `haze::farthest_ground`, `haze::shows`, `Renderer::lowest_ground` | `the_farthest_ground_is_a_top_corners_...`, `a_frame_is_skipped_only_when_the_haze_reaches_none_of_it`, `the_frame_skip_measures_to_the_lowest_ground_of_the_map` |
+| WP11.18b, WP11.19c: the skip measures to the lowest ground in view, takes a missed corner as infinitely far, and stays off while the sky is hazed | `haze::farthest_ground`, `haze::shows`, `LodPlanner::lowest_in_view`, `Renderer::lowest_ground` | `the_farthest_ground_is_a_top_corners_...`, `a_frame_is_skipped_only_when_the_haze_reaches_none_of_it`, `the_frame_skip_measures_to_the_lowest_ground_of_the_map` |
 | WP11.18b: the tests of the mechanism use a fixed look with haze at every camera, the numbers shipped before | `HazeLook::test_look` | `haze_gpu`, `haze::tests`, `gizmo_gpu`, `tufts_gpu`, `terrain_readability`, `sf_game` `damage_screenshot` |
 | Golden | `tests/golden/haze_256.png` | `the_hazed_scene_matches_the_golden` |
 | `--haze on|off` | `sf_game::args` | `the_distance_haze_is_on_unless_switched_off` |
@@ -245,6 +245,7 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | WP11.18b: the skip decided at the focus distance | `the_shipped_haze_stays_for_a_low_camera_...`, `the_frame_skip_measures_...`, `no_screen_of_the_game_...` (its control with the test look), `a_frame_is_skipped_only_when_...` |
 | WP11.18b: no skip (`focus.is_some()`) | `no_screen_of_the_game_is_hazed_...`, `the_shipped_look_records_no_haze_pass_...`, `the_frame_skip_measures_...` |
 | WP11.18b: the lowest ground taken as 0, or as `ground_range.0` | `the_frame_skip_measures_to_the_lowest_ground_of_the_map` (each alone) |
+| WP11.19c: the lowest ground of the whole map, also out of view | `the_frame_skip_does_not_measure_to_ground_out_of_view` |
 | WP11.18b: a corner that misses the ground counts as distance 0 | `the_farthest_ground_is_a_top_corners_...`, `a_frame_is_skipped_only_when_...` |
 | WP11.11k-2: `units.clear_strength` 0.6 in `haze_look.ron` | `terrain_readability::every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0` (24 to 80 of 3060 cases under a limit per light and case, neutral and day measured) |
 | swapping near and far in the formula | not detectable: the two layers combine symmetrically, so only the values of the two layers matter; the pins are on the values |

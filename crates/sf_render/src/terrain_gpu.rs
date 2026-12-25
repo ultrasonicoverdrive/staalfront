@@ -39,7 +39,7 @@ struct TerrainParams {
     wobble: f32,
     shore_amount: f32,
     shore_color: [f32; 3],
-    /// 1 = moving water hides the bed from half a cell out ([`TerrainGpu::lies_under_moving_water`]).
+    /// From how far out moving water hides the bed, 0 = nowhere ([`TerrainGpu::lies_under_moving_water`]).
     bed_hidden: f32,
     /// Fog of war (WP8.3): 0 = off (a world without vision rules; the shader then does exactly what it
     /// did before), 1 = the fog texture is read.
@@ -130,6 +130,13 @@ struct TerrainParams {
     shore: [[f32; 4]; 4],
     /// The ruts of vehicles in the open ground, offset 1216 (see [`rut_numbers`]).
     ruts: [[f32; 4]; 2],
+    /// The mud before the ends of a bridge, offset 1248 (see [`mud_numbers`]).
+    mud: [[f32; 4]; 2],
+    /// The one line of the shore under moving water, offset 1280: whether there is one, its fine tear, the width of the mud and its tear.
+    shore_line: [f32; 4],
+    /// Offset 1296: how much further out than `bed_hidden` the bed is left out for every metre the look goes aside while it goes a metre down,
+    /// and that ratio where there is no eye ([`crate::water::BedCut`]).
+    bed_view: [f32; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -157,6 +164,9 @@ pub struct TerrainGpu {
     pub bind_group: wgpu::BindGroup,
     /// All chunks at all levels (see [`terrain::PackedTerrain`]).
     pub vertices: wgpu::Buffer,
+    /// The surface of the water where it lies lower than the land (WP11.19c): its vertices and its indices
+    /// ([`LodPlanner::water_draws_of`]).
+    pub water_mesh: Option<[wgpu::Buffer; 2]>,
     pub indices: wgpu::Buffer,
     /// The `TerrainParams` uniform, rewritten by [`TerrainGpu::write_debug_view`].
     params: wgpu::Buffer,
@@ -183,6 +193,8 @@ pub struct TerrainGpu {
     pub weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (16 B dummies when off).
     splat_bytes: u64,
+    /// Where the dry land of each chunk begins, over a bed ([`LodPlanner::dry_from`]).
+    dry_from: Option<Vec<Vec<u32>>>,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
 }
@@ -200,6 +212,8 @@ impl TerrainGpu {
         assert!(own.contains(&true), "no shore or bridge on this map");
         self.planner
             .set_waterside(own.into_iter().map(|w| w || all).collect());
+        // The dry land of a chunk at the waterside too.
+        self.planner.dry_from = self.dry_from.clone().filter(|_| !all);
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -347,13 +361,18 @@ impl TerrainGpu {
     }
 
     /// Moving water lies over the bed (WP11.19a). It brings its own foam, so none lies still along the shores; and where it
-    /// hides all of its bed from `hides_from_m` metres off the shore, the bed is not worked out further out than half a cell.
-    pub fn lies_under_moving_water(&mut self, queue: &wgpu::Queue, hides_from_m: f32) {
+    /// hides all of its bed from the eye (`cut`), the bed is not worked out.
+    pub(crate) fn lies_under_moving_water(
+        &mut self,
+        queue: &wgpu::Queue,
+        cut: crate::water::BedCut,
+    ) {
         self.base_params.shore_amount = 0.0;
-        // The map of the distances is in steps of 6 cm.
-        let least = 0.5 * self.base_params.index_meters - 0.1;
-        let hidden = self.has_waterside && hides_from_m <= least;
-        self.base_params.bed_hidden = f32::from(u8::from(hidden));
+        self.base_params.bed_hidden = match self.has_waterside {
+            true => cut.from_m,
+            false => 0.0,
+        };
+        self.base_params.bed_view = [cut.aside_m, crate::water::ASIDE_PER_M, 0.0, 0.0];
         let chunks = self.waterside_chunks();
         self.planner.set_waterside(chunks);
         self.write_params(queue, self.current_flags);
@@ -440,6 +459,10 @@ pub struct TerrainSource<'a> {
     pub map: &'a sf_data::map::Map,
     pub types: &'a sf_data::terrain::TerrainTypes,
     pub looks: &'a TerrainLooks,
+    /// The water that lies lower than the land (WP11.19c), or none.
+    pub bed: Option<&'a crate::water_bed::WaterBed>,
+    /// The moving water over it and the texture of its map (WP11.19c), or none.
+    pub water: Option<(&'a crate::water::WaterLook, &'a wgpu::TextureView)>,
     /// Photo tiles for some types (WP11.10-0), or none.
     pub photo: Option<&'a crate::terrain_photo::PhotoSet>,
     /// Grass-family splat tiles (WP11.11j1), or none.
@@ -601,12 +624,23 @@ fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
 
 /// `deck_tile`, `deck_beam`, `deck_post`, `deck_worn`, `deck_damp` and `deck_wear` of `terrain.wgsl`: `id` is the terrain layer
 /// of the bridge, `layer` that of its tile in the texture arrays.
-fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f32; 4]; 6] {
+/// `kit`: the wooden kit stands on its sides (WP11.19c).
+fn deck_numbers(
+    d: &crate::terrain_look::DeckLook,
+    id: u8,
+    layer: usize,
+    kit: bool,
+) -> [[f32; 4]; 6] {
     let [br, bg, bb] = d.beam_tint;
     let [wr, wg, wb] = d.worn_tint;
+    let (spill, beam) = if kit {
+        (NO_SPILL, d.kit.beam_m)
+    } else {
+        (d.spill_m, d.beam_m)
+    };
     [
-        [f32::from(id), layer as f32, d.spill_m, d.min_roughness],
-        [br, bg, bb, d.beam_m],
+        [f32::from(id), layer as f32, spill, d.min_roughness],
+        [br, bg, bb, beam],
         [d.post_m, d.post_side_m / 2.0, d.shade, d.shade_m],
         [wr, wg, wb, d.worn_rough],
         [d.damp, d.damp_m, d.lift, d.relief],
@@ -616,17 +650,32 @@ fn deck_numbers(d: &crate::terrain_look::DeckLook, id: u8, layer: usize) -> [[f3
 
 /// `shore_bank`, `shore_bed`, `shore_foam` and `shore_ramp` of `terrain.wgsl`; all 0 = no shore is drawn. `ramp_m` is half the
 /// width of the blend between two cells.
-fn shore_numbers(bank: Option<crate::terrain_look::Bank>, ramp_m: f32) -> [[f32; 4]; 4] {
+fn shore_numbers(
+    bank: Option<crate::terrain_look::Bank>,
+    ramp_m: f32,
+    low: bool,
+    lit_level: f32,
+) -> [[f32; 4]; 4] {
     let Some(b) = bank else {
         return [[0.0; 4]; 4];
     };
     let ([r, g, bl], [sr, sg, sb]) = (b.color, b.shallow);
     [
         [r, g, bl, b.amount],
-        [sr, sg, sb, b.shallow_amount],
+        // Under low water the bed is seen past the edge from the side: mud, not a shine of water.
+        [sr, sg, sb, if low { 0.0 } else { b.shallow_amount }],
         [b.foam_share, b.foam_m / 2.0, b.foam_off_m, b.ragged_m],
-        [b.roughness, ramp_m, 0.0, 0.0],
+        [b.roughness, ramp_m, f32::from(u8::from(low)), lit_level],
     ]
+}
+
+/// The earth over the ends of the deck ends before it begins: the shader works none out.
+const NO_SPILL: f32 = -1.0;
+
+/// `deck_mud` and `deck_foot` of `terrain.wgsl`.
+fn mud_numbers(k: &crate::terrain_look::DeckKit) -> [[f32; 4]; 2] {
+    let [r, g, b] = k.mud;
+    [[r, g, b, k.mud_amount], [k.mud_m, k.torn_m, k.soft_m, 0.0]]
 }
 
 /// `rut_band` and `rut_look` of `terrain.wgsl`.
@@ -873,6 +922,15 @@ pub(crate) fn ground_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                     multisampled: false,
                 },
             ),
+            // The map of the water (WP11.19c).
+            entry(
+                13,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
         ],
     })
 }
@@ -890,6 +948,8 @@ pub fn build(
         map,
         types,
         looks,
+        bed,
+        water,
         photo,
         splat,
         splat_look,
@@ -899,8 +959,9 @@ pub fn build(
     // Chunk meshes of all levels in one vertex and one index buffer.
     let lap = |what: &str| crate::gpu::Lap::new(&format!("terrain_gpu: {what}"));
     let part = lap("mesh");
-    let mesh = terrain::build_mesh_with(
+    let mesh = terrain::build_mesh_on(
         map,
+        bed,
         MeshOptions {
             skirts: config.seams,
         },
@@ -911,12 +972,34 @@ pub fn build(
         contents: bytemuck::cast_slice(&packed.vertices),
         usage: wgpu::BufferUsages::VERTEX,
     });
+    let water_mesh = bed.map(|bed| {
+        let buffer = |label, contents, usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let vertices = terrain::water_surface(&mesh, bed);
+        let vertices = bytemuck::cast_slice(&vertices);
+        let indices = bytemuck::cast_slice(&packed.water);
+        [
+            buffer("water vertices", vertices, wgpu::BufferUsages::VERTEX),
+            buffer("water indices", indices, wgpu::BufferUsages::INDEX),
+        ]
+    });
     let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain indices"),
         contents: bytemuck::cast_slice(&packed.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
     let mut planner = LodPlanner::new(&mesh, packed.ranges);
+    let dry_from = bed.map(|_| packed.dry_from);
+    if bed.is_some() {
+        planner.water_ranges = Some(packed.water_ranges);
+        planner.open_ranges = Some(packed.open_ranges);
+        planner.dry_from = dry_from.clone();
+    }
     drop(part);
     let part = lap("materials");
 
@@ -1144,7 +1227,12 @@ pub fn build(
         .and_then(|(set, _)| set.deck_layer())
         .and_then(|layer| {
             let look = looks.deck()?;
-            Some(deck_numbers(look, types.id_of(&look.terrain)?, layer))
+            Some(deck_numbers(
+                look,
+                types.id_of(&look.terrain)?,
+                layer,
+                bed.is_some(),
+            ))
         });
     let ground_fill = ground_fills(
         ore_ground,
@@ -1522,8 +1610,21 @@ pub fn build(
         lane_wet: lanes.map_or([[1.0; 4]; 4], |l| lane_wet_numbers(&l)),
         seams: rock_ground.map_or([[1.0; 4]; 3], |(r, _)| seam_numbers(&r.seams)),
         deck: deck.unwrap_or(NO_DECK),
-        shore: shore_numbers(surface.bank, surface.ramp * surface.index_meters),
+        shore: shore_numbers(
+            surface.bank,
+            surface.ramp * surface.index_meters,
+            bed.is_some(),
+            water.map_or(0.0, |(w, _)| w.line.lit_level),
+        ),
         ruts: splat_active.map_or([[0.0; 4]; 2], |(_, sl)| rut_numbers(&sl.ruts)),
+        mud: looks
+            .deck()
+            .filter(|_| bed.is_some() && deck.is_some())
+            .map_or([[0.0; 4]; 2], |d| mud_numbers(&d.kit)),
+        shore_line: water.map_or([0.0; 4], |(w, _)| {
+            [1.0, w.line.tear_m, w.line.mud_m, w.line.mud_torn_m]
+        }),
+        bed_view: [0.0; 4],
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1587,6 +1688,11 @@ pub fn build(
                 binding: 12,
                 resource: wgpu::BindingResource::TextureView(&road_view),
             },
+            wgpu::BindGroupEntry {
+                binding: 13,
+                // Without moving water nothing reads it: any texture will do.
+                resource: wgpu::BindingResource::TextureView(water.map_or(&road_view, |w| w.1)),
+            },
         ],
     });
 
@@ -1603,6 +1709,7 @@ pub fn build(
         layout: layout.clone(),
         bind_group,
         vertices,
+        water_mesh,
         indices,
         params,
         base_params,
@@ -1619,6 +1726,7 @@ pub fn build(
         wear_map,
         weights,
         splat_bytes,
+        dry_from,
         current_flags: crate::renderer::DebugView::default(),
     }
 }
@@ -1630,6 +1738,19 @@ mod photo_tests {
     fn shipped_set() -> crate::terrain_photo::PhotoSet {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         crate::terrain_photo::PhotoSet::load(&root).unwrap()
+    }
+
+    /// WP11.19c: the ground under a deck is left out only where the deck covers all of the pixel. At its torn ends and its sides, where it covers a
+    /// part, the ground is seen between: too few pixels for the pictures to miss it, so the text is held.
+    #[test]
+    fn the_ground_is_left_out_only_under_the_whole_deck() {
+        let shader = EMBEDDED_TERRAIN_SHADER;
+        assert!(shader.contains("let closed = deck.cover >= 1.0;"));
+        assert_eq!(shader.matches("closed =").count(), 1);
+        // What lies on such a pixel is the deck alone.
+        let lay_deck = shader.split("fn lay_deck(").nth(1).unwrap();
+        let lay_deck = lay_deck.split("\n}").next().unwrap();
+        assert!(lay_deck.contains("deck.cover"));
     }
 
     /// WP11.18c6: what made the ground dear (docs/rules/terrain.md, "What makes this shader dear"). A local array that is
@@ -1661,6 +1782,7 @@ mod photo_tests {
             ("sample_layer", 5),
             ("ground_visibility", 1),
             ("deck_at", 1),
+            ("bank_at", 1),
             ("press_ruts", 1),
             ("wash_shore", 1),
             ("lay_deck", 1),
@@ -1770,7 +1892,9 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1248);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1312);
+        assert_eq!(offset_of!(TerrainParams, bed_view), 1296);
+        assert_eq!(offset_of!(TerrainParams, shore_line), 1280);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
         assert_eq!(offset_of!(TerrainParams, splat_on), 256);
@@ -1791,6 +1915,7 @@ mod photo_tests {
         assert_eq!(offset_of!(TerrainParams, deck), 1056);
         assert_eq!(offset_of!(TerrainParams, shore), 1152);
         assert_eq!(offset_of!(TerrainParams, ruts), 1216);
+        assert_eq!(offset_of!(TerrainParams, mud), 1248);
         // The style bits of a cell.
         for (name, bit) in [
             ("STYLE_LIQUID", crate::terrain_look::STYLE_LIQUID),
@@ -1853,6 +1978,10 @@ mod photo_tests {
                 "shore_ramp: vec4<f32>,",
                 "rut_band: vec4<f32>,",
                 "rut_look: vec4<f32>,",
+                "deck_mud: vec4<f32>,",
+                "deck_foot: vec4<f32>,",
+                "shore_line: vec4<f32>,",
+                "bed_view: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

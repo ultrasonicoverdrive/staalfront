@@ -11,13 +11,12 @@ picture is the one of before.
 
 1. **The bed** is the terrain as it was, without the foam that lies still along the shore
    (`no_foam_lies_still_under_the_moving_water`). The radar map has colours of its own ([`terrain.md`](terrain.md)).
-2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
-   terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. It uses the
-   terrain's own mesh at the level the terrain chose, so it lies on the bed at every zoom (`the_draw_list_of_some_chunks_covers_those_and_no_other`), writes no depth and leaves the haze
-   mask alone. It is **not lower than the land yet**: see the gaps.
-3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_terrain`). From there it
-   reaches 0.05 to 1.15 m further over the bank, by noise on two scales that lie crossways to the cells, so that nothing of the bed's own water shows beside it. The edge is soft over `edge.soft_m`
-   to each side, and outside it a dark wet line runs along the bank (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
+2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha: the open part of low water before the terrain ("What it costs"), its edge and all level water right after it, and
+   both before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only where water may be seen, up to 1.5 m from the line onto the land and not under a deck (`water_triangles`), and it writes depth. The haze
+   mask is left alone. See "The water lies lower".
+3. **Its edge** follows the one line of the shore that is worked out once per map (`water_map::ShoreLine`, the red channel of the map of the water): the terrain reads the same texel for its bed, bank and mud, so no line is
+   worked out twice (`the_water_ends_on_the_line_of_the_shore`). On top of it comes a fine tear of at most `line.tear_m` (`shore_tear`, the same function in both shaders), which goes where a pixel is larger than it and beside a bridge. The edge is soft over `edge.soft_m`
+   to each side. Water at the height of the land has a dark wet line along the bank outside it (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`); low water ends at a bank of mud that the terrain draws (`the_bank_of_low_water_is_dark_mud`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
 4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). When the sun stands lower than `full_sun` the
    waves take less of their slope from its light, by the square of the share: else their far sides, lit by the blue sky alone, are dark blue dots
    (`a_low_sun_makes_no_dents_in_the_water`). On top of its own colour come the sky, greyed by `sky.grey`,
@@ -55,7 +54,7 @@ other two (`a_pipeline_of_the_water_that_fails_is_told_and_a_dry_map_is_drawn`).
 
 ## Numbers: `terrain_look.ron` `water`
 
-Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused_by_name`); the shipped ones are pinned (`the_shipped_water_is_pinned`).
+Refused by name when out of range, and for low water also when they do not fit together: the water must hide its bed within 0.5 m of the line (`edge.soft_m`, or `cover_m` when `edge_cover` is under 1, with `line.tear_m`), and the mud (`mud_m` + `mud_torn_m` + `tear_m`) must end within 4 m (`a_water_block_with_a_wrong_number_is_refused_by_name`); the shipped ones are pinned (`the_shipped_water_is_pinned`).
 
 | Key | Shipped | Range | Meaning |
 |---|---|---|---|
@@ -107,12 +106,38 @@ The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a 
 * These tests take the water from `water::open_water`, the copy of the shader's colour on the CPU. The shader draws the same mean, within 6 % a channel, and the same spread of light, within 8 %, in three lights
   (`the_shader_draws_the_colour_of_the_copy_on_the_processor`).
 
+## The water lies lower (WP11.19c)
+
+Presentation only. `water_bed::WaterBed` and `water_map::ShoreLine` are described in [`terrain.md`](terrain.md) ("Bank, bed and flat squares"): the water is `bed.drop_m` 0.6 m under the land, the bank falls
+to it over 3 m, the bed has a shelf, and one baked line serves the waterline, bed, mud and foam. What is new in the water itself:
+
+* The water pass draws a mesh of its own at the surface. Its depth is written, so a hull or a post is cut off at the surface. On the bank it lies on the ground, a little nearer so that rounding never hides it.
+* **Foam round floats** (`hull.foam` 0.45, `hull.width_m` 0.5): the alpha channel of the shore map holds the distance to the nearest float of a bridge (`WaterMap::stand_in`, `the_map_knows_how_far_the_floats_are`).
+  Only a map with a bridge and a drop gets them. The ground makes the foam from the floats `sf_render::bridge` places (`a_float_has_foam_round_it`: with the foam off, pixels change, and only within its width of a float).
+* The wet line on the bank is 0.25 to 0.5 m wide (was 0.6 to 1.4 m): the bank now falls away, so the line follows it.
+* A dry map still gets no water pipeline or texture (`a_dry_map_draws_no_water`).
+* A bridge stays level: the water is dark beside the deck and the kit stands in it. The pictures are made by `the_bridges_and_the_banks` (ignored, writes PNGs only; nothing in it asserts).
+
 ## What it costs
 
-Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
-and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
+**Open water goes first** (WP11.19c, low water only). Where the water is opaque in every pixel (`WaterBed::is_open`: 0.925 m from the line with the shipped numbers, a cell from a bridge) its triangles are drawn before the
+ground, and the depth test keeps the bed under them from being worked out at all; the edge of the water is drawn after the ground as before. No picture changes by the order (`the_open_water_goes_before_the_ground`, and with the camera of the game the two tests below). It costs: water behind a hill or a bridge is worked out and then covered.
+For it the softness of the edge no longer grows for pixels over 1 m (`SOFT_PX_M`). No test holds that it is quicker; measured by hand it takes 0.15 to 0.2 ms off a view of the lake of `m1` and 0.12 off the river of `m2` at zoom 0.30, and nothing off a view close to a bridge.
 
-Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
+**Dry land goes with the dry chunks**: of a chunk with a shore the triangles further than 6 m from the line and two cells from a bridge are drawn with the shader without the code for shores (`WaterBed::is_dry`, `the_parts_of_the_mesh_are_open_water_and_dry_land`, `the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks`), for some more draw calls. It takes 0.16 ms off the view of the bridge of `m2` at zoom 0.30 (three rounds, 5.02 to 5.18 without it) and nothing off a closer view or the lake.
+
+**Under the closed deck no ground** is worked out (`closed` in `terrain.wgsl`): no blend of cells, no earth, ruts, road or bank, since the deck covers it whole. This is the largest gain of all, 0.8 ms with the camera low over a bridge.
+The bank is laid on as a few numbers (`bank_at`) and not as a whole surface kept over a branch, and its noise is left out where the mud is whole: 0.16 ms there.
+
+What is left of the bed between the two:
+
+Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out` out. That is where the torn edge hides all of it and
+0.15 m to spare (0.475 m from the line with the shipped numbers), and for low water so much further as the eye looks in under the edge from the side, worked out for every pixel from its own view (`bed_cut`): the depth of the bed (`bed.deep_m`), times how far the look goes aside for every
+metre down, times 2.1 because the line of the shore can rise more than a metre a metre: about 1.95 by its formula, at most 1.54 measured away from a deck; the 2.06 on `m7` lies at a deck, where the bed is always worked out (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 1.3 m, in the upper corners of a window of 32:9 5.4 m. A picture without an eye
+takes 4.4 aside for a metre down, the flattest look there is in the game (`the_bed_is_left_out_only_where_no_view_reaches_it` holds it to the camera at 32:9). Only for pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`; with the camera of the game and 4 samples on `m2` and the lake of `m1`
+`the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game` and, at 32:9, `the_bed_that_is_left_out_is_hidden_in_the_widest_window`; both also see that nowhere on the map the colour behind the ground shows). The chunks with nothing but water are drawn with that code for it.
+
+Milliseconds of the scene pass more than the flat look, measured on level water before WP11.19c, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
 
 | View | zoom 0.12 | zoom 0.30 |
 |---|---|---|
@@ -125,9 +150,40 @@ On the way of the bench of `sf_demo` it is 0 to +0.33 (`what_the_water_costs_on_
 At the start of a map (`SF_GPU_TRACE=1`, `m2`, the same card, measured before both went to threads): the pipeline (`water build_pipeline`) 0.32 to 0.35 s the first time after a change of the shader, a few hundredths when the
 driver knows it; the rest (`water made`) about 0.02 s.
 
+### Cost of the lower water and the kit (WP11.19c)
+
+GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, no units, the middle of five rounds (the ignored test `what_the_bridge_costs`):
+
+| View | Level water | Low water | Low water with the kit |
+|---|---|---|---|
+| the bridge, zoom 0.12 | 3.94 | 4.08 | 4.46 |
+| the bridge, zoom 0.30 | 4.40 | 4.38 | 4.50 |
+| the bridge, zoom 0.60 | 3.74 | 3.77 | 3.81 |
+| the bank, zoom 0.12 | 4.14 | 3.68 | 3.74 |
+
+The fight bench (`sf_demo --bench --fight`, the same card and size), GPU p99 with the mean in brackets, four rounds turn about, the range of the p99:
+
+| | close_up | low_pass |
+|---|---|---|
+| level water without kit (`main` before this package) | 8.16 to 8.19 (7.25) | 8.38 to 8.46 (4.96) in three rounds |
+| low water with the kit | 8.63 to 8.66 (7.36) | 8.37 to 8.65 (4.80) |
+
+So 0.47 ms more close up and 0.1 in the low pass; the goal is at most 0.5. The other phases are not dearer. Rounds in which another program used the card are left out (two of six).
+
+What it was made of, p99 in the bench and, for the still camera low over the bridge of the bench, the whole frame (7.6 on `main`, 9.0 before the changes, 8.0 after):
+
+| Part | Costs |
+|---|---|
+| the ground worked out under the closed deck | 0.8, gone (`closed`) |
+| the bank: its mud, and a whole surface kept over a branch | 0.64, now 0.45 |
+| the kit | 0.5: 0.05 of it the sun's shadow |
+| the haze, switched on by the low bed of a river out of view (low pass) | 3.3 in the frames it ran in, gone: [`haze_look.md`](haze_look.md), "The frame skip" |
+
 ## Gaps
 
-* **The water lies at the height of the land.** Lowering it needs a mesh with a dip and a `Ground` that knows it; both belong with the bank.
+* A boat that crosses a bridge cell steps up onto the deck; a structure on a cell at the shore stands over the bank; where the line rounds a corner the bank is not dressed.
+* Boats and vessels still pass through the cells of a bridge in the sim; the floats do not stop them.
+* The deck is cleaner than the look planned for it: no mud, tracks or wear. No reeds on the banks. The one-cell creek stays, because `most_m` + `tear_m` (1 m) keeps the line near the border of the cells.
 * The CPU copy is compared with the shader for open water only: not its shallows, its slow light and dark, its foam or its edge.
 * That the sun's shadow lies on the water is held by the text of the shader, not in a picture.
 * Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.
