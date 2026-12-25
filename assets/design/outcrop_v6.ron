@@ -15,7 +15,7 @@
     dims: {
         "cap.max_height": 1600, "cap_b.max_height": 1600, "ledge_a.max_height": 1150, "ledge_b.max_height": 1850, "corner.max_height": 1200, "knoll.max_height": 2500,
         "scree.max_height": 300,
-        "cap.seed": 63, "cap_b.seed": 82, "rock_small.seed": 41, "rock_large.seed": 57, "ledge_a.seed": 11, "ledge_b.seed": 27, "corner.seed": 35, "knoll.seed": 48, "scree.seed": 59,
+        "cap.seed": 63, "cap_b.seed": 82, "rock_small.seed": 41, "rock_small.scale": 400, "rock_large.scale": 1000, "rock_large.seed": 57, "ledge_a.seed": 11, "ledge_b.seed": 27, "corner.seed": 35, "knoll.seed": 48, "scree.seed": 59,
         // The side of a tier.
         "side.tone": 60,         // spread of the tone from face to face
         "tier.out": 130,         // a stretch of the side stands in or out of the line by up to this
@@ -78,15 +78,14 @@
             [-1700, 3280, 330, 230, -30, 300, 6, -60, 140, 0],
         ],
         // The loose boulders of the maps (props `rock_small` and `rock_large`): their footprints and heights are those of the
-        // boulders they came for.
+        // boulders they came for. Before `scale` (per mille).
         "rock_small.tiers": [
-            [-40, -20, 700, 560, -40, 640, -40, 45, 11, 110, 2],
-            [-170, -70, 460, 380, 480, 920, 50, -30, 9, 0, 2],
+            [-150, -50, 1850, 1500, -40, 1500, -40, 45, 13, 280, 2],
+            [-420, -260, 1250, 980, 1250, 2300, 50, -30, 11, 90, 2],
         ],
         "rock_small.blocks": [
-            [860, 380, 400, 330, -30, 470, 5, 60, -50, 1],
-            [-700, -500, 330, 290, -30, 370, 5, -60, 40, 1],
-            [330, -720, 230, 180, -30, 230, 5, 40, 90, 0],
+            [2100, 950, 950, 780, -30, 1050, 6, 60, -50, 1],
+            [900, -1900, 620, 500, -30, 560, 5, 40, 90, 0],
         ],
         "rock_large.tiers": [
             [0, 0, 2150, 1750, -40, 1600, -25, 18, 15, 260, 2],

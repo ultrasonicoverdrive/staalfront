@@ -21,7 +21,7 @@ use sf_render::glb::{self, LoadedPack};
 use sf_render::ground_dress::{Dress, Kit, PIECES, Put, place};
 use sf_render::model::ModelSet;
 use sf_render::{FallPose, IconId, Instancer, Motion, UnitId};
-use sf_sim::{Cell, Visibility};
+use sf_sim::{Cell, PlayerId, Visibility};
 
 use crate::looks::DRESS_SLOT_BASE;
 use crate::sim_snapshot::SimSnapshot;
@@ -44,15 +44,20 @@ impl Placed {
         let mut out = Placed::default();
         for p in place(map, dress, &kit) {
             let (w, h) = map.size_in_cells();
-            let inside = |c: &(i32, i32)| (0..w as i32).contains(&c.0) && (0..h as i32).contains(&c.1);
+            let inside =
+                |c: &(i32, i32)| (0..w as i32).contains(&c.0) && (0..h as i32).contains(&c.1);
             let cells = kit.cells(&p).into_iter().filter(inside);
-            out.cells.extend(cells.map(|(x, y)| Cell::new(x, y)));
+            out.cells
+                .extend(cells.map(|(x, y)| Cell::new(x as u32, y as u32)));
             out.ends.push(out.cells.len() as u32);
             out.puts.push(p);
         }
         out
     }
 }
+
+/// The version of the fog and whose it is.
+type Fog = (Option<u64>, Option<PlayerId>);
 
 /// The outcrops of a scene and the motions of their pieces.
 #[derive(Debug, Default)]
@@ -64,7 +69,7 @@ pub struct DressBook {
     first_shape: Option<u8>,
     motions: Vec<Motion>,
     /// The fog version the motions were made with; `None` before the first time.
-    fog: Option<Option<u64>>,
+    fog: Option<Fog>,
 }
 
 /// The models of the kit, in the order of [`PIECES`].
@@ -164,7 +169,7 @@ impl DressBook {
 
     /// Brings the motions up to what the local player knows in `snap`; it costs one comparison while that does not change.
     pub fn update(&mut self, snap: &SimSnapshot) {
-        let fog = snap.fog_version();
+        let fog = (snap.fog_version(), snap.watching());
         if self.fog == Some(fog) {
             return;
         }
@@ -226,7 +231,6 @@ fn motion(p: &Put, first_shape: u8) -> Motion {
         .with_size(f32::from(p.size) / 1000.0)
         .with_fall(sunk, sunk)
 }
-
 
 #[cfg(test)]
 mod tests;

@@ -376,7 +376,9 @@ fn painted(model: &Model, c: &Config) -> Painted {
         srgb: [255; 3],
     };
     let white: Vec<Material> = model.materials.iter().map(blank).collect();
-    let small = ["corner", "scree", "rock_small"].iter().any(|s| model.stem.contains(s));
+    let small = ["corner", "scree", "rock_small"]
+        .iter()
+        .any(|s| model.stem.contains(s));
     let px = if small { s.side_small } else { s.side };
     let mut pc = paint::Config::shipped();
     pc.side = px;

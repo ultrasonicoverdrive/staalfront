@@ -16,7 +16,7 @@ fn tracked_motion(r: &Runner) -> Option<sf_render::Motion> {
 fn the_default_game_tracks_the_skinned_roles_and_no_other() {
     use sf_data::units::Faction;
     use sf_render::AnimSource;
-    let mut r = runner("--sandbox");
+    let mut r = runner("--sandbox --dress off");
     step_to(&mut r, 3);
     step_to(&mut r, 6);
     assert!(r.anims.active());

@@ -77,19 +77,15 @@ impl Grid {
     }
 
     /// How far a point lies from the nearest rock or the outside of the map, metres, at most 9.
-    fn from_rock(&self, x: f64, z: f64) -> f64 {
-        let free = |x, z| matches!(self.at(x, z), Some(c) if c != b'#');
-        if !free(x, z) {
-            return 0.0;
-        }
-        let far = |k: i32| {
-            let (s, c) = (f64::from(k) / 32.0 * TAU).sin_cos();
-            (1..=90)
-                .map(|i| f64::from(i) * 0.1)
-                .find(|d| !free(x + s * d, z + c * d))
-                .unwrap_or(9.0)
+    fn off_rock(&self, x: f64, z: f64) -> f64 {
+        let (cx, cz) = ((x / 4.0).floor(), (z / 4.0).floor());
+        let gap = |v: f64, c: f64| (c * 4.0 - v).max(v - (c + 1.0) * 4.0).max(0.0);
+        let near = |i: i32| {
+            let (nx, nz) = (cx + f64::from(i % 5 - 2), cz + f64::from(i / 5 - 2));
+            let free = matches!(self.at(nx * 4.0 + 2.0, nz * 4.0 + 2.0), Some(c) if c != b'#');
+            (!free).then(|| gap(x, nx).hypot(gap(z, nz)))
         };
-        (0..32).map(far).fold(9.0, f64::min)
+        (0..25).filter_map(near).fold(9.0, f64::min)
     }
 }
 
@@ -125,7 +121,7 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                     Some(b'#' | b'.') => {}
                     c => bad(format!("scree on {c:?}")),
                 }
-                let off = g.from_rock(x, z);
+                let off = g.off_rock(x, z);
                 if off > f64::from(d.scree.over as i32) / 1000.0 + 0.11 {
                     bad(format!("a stone {off:.2} m from the rock"));
                 }
@@ -141,21 +137,22 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                 bad(format!("stands on {:?}", g.at(x, z)));
             }
             for (e, n) in &at_30 {
+                let y = y.max(0.0);
                 for part in [0.3, 0.6, 1.0] {
                     let (x, z) = (x + e * y * part, z - n * y * part + SLACK);
-                    if g.from_rock(x, z) > 0.06 {
+                    if g.off_rock(x, z) > 0.06 {
                         bad(format!("hides ground at zoom 0.30 along ({e:.2}, {n:.2})"));
                     }
                 }
             }
             for (e, n) in &at_0 {
-                let hidden = g.from_rock(x + e * y, z - n * y);
+                let hidden = g.off_rock(x + e * y, z - n * y);
                 if hidden > 2.0 {
                     bad(format!("hides {hidden:.2} m of ground at zoom 0"));
                 }
                 // A soldier's waist.
                 let y = y - 0.9;
-                if y > 0.0 && g.from_rock(x + e * y, z - n * y) > 0.06 {
+                if y > 0.0 && g.off_rock(x + e * y, z - n * y) > 0.06 {
                     bad(format!("hides a soldier above the waist at zoom 0, {y:.2}"));
                 }
             }
@@ -175,7 +172,10 @@ fn cover(g: &Grid, puts: &[Put]) -> [f64; 2] {
         .iter()
         .map(|p| {
             let on = |q: &P2| p.on_map(*q, i64::from(p.size));
-            (p.piece == SCREE, kit.form(p).foot.iter().map(on).collect())
+            (
+                p.piece == SCREE,
+                outline(kit.form(p).foot.iter().map(on).collect()),
+            )
         })
         .collect();
     for (cz, row) in g.rows.iter().enumerate() {
@@ -185,7 +185,8 @@ fn cover(g: &Grid, puts: &[Put]) -> [f64; 2] {
                     cx as i64 * CELL + i % 8 * 500 + 250,
                     cz as i64 * CELL + i / 8 * 500 + 250,
                 );
-                let on = |v: &Vec<P2>| (0..v.len()).all(|k| cross(v[k], v[(k + 1) % v.len()], at) >= 0);
+                let on =
+                    |v: &Vec<P2>| (0..v.len()).all(|k| cross(v[k], v[(k + 1) % v.len()], at) >= 0);
                 all += 1;
                 under[0] += i32::from(forms.iter().any(|(scree, v)| !scree && on(v)));
                 under[1] += i32::from(forms.iter().any(|(_, v)| on(v)));
@@ -204,19 +205,86 @@ fn outlines() -> Vec<(&'static str, Grid, f64)> {
     large.insert(0, empty);
     large.push(empty);
     vec![
-        ("one cell", g(&[".....", ".....", "..#..", ".....", "....."]), 0.20),
-        ("strip east", g(&["..........", ".########.", ".........."]), 0.20),
-        ("strip south", g(&["...", ".#.", ".#.", ".#.", ".#.", ".#.", ".#.", "..."]), 0.20),
-        ("2 wide east", g(&["..........", ".########.", ".########.", ".........."]), 0.45),
-        ("2 wide south", g(&["....", ".##.", ".##.", ".##.", ".##.", ".##.", "...."]), 0.40),
-        ("3 wide", g(&[".......", ".#####.", ".#####.", ".#####.", "......."]), 0.55),
+        (
+            "one cell",
+            g(&[".....", ".....", "..#..", ".....", "....."]),
+            0.20,
+        ),
+        (
+            "strip east",
+            g(&["..........", ".########.", ".........."]),
+            0.20,
+        ),
+        (
+            "strip south",
+            g(&["...", ".#.", ".#.", ".#.", ".#.", ".#.", ".#.", "..."]),
+            0.20,
+        ),
+        (
+            "2 wide east",
+            g(&["..........", ".########.", ".########.", ".........."]),
+            0.45,
+        ),
+        (
+            "2 wide south",
+            g(&["....", ".##.", ".##.", ".##.", ".##.", ".##.", "...."]),
+            0.40,
+        ),
+        (
+            "3 wide",
+            g(&[".......", ".#####.", ".#####.", ".#####.", "......."]),
+            0.55,
+        ),
         ("2 x 2", g(&["....", ".##.", ".##.", "...."]), 0.40),
-        ("L", g(&["........", ".##.....", ".##.....", ".##.....", ".######.", ".######.", "........"]), 0.45),
-        ("ring", g(&["..........", ".########.", ".########.", ".##....##.", ".##....##.", ".########.", ".########.", ".........."]), 0.40),
-        ("diagonal", g(&["#.....", ".#....", "..#...", "...#..", "....#."]), 0.10),
+        (
+            "L",
+            g(&[
+                "........", ".##.....", ".##.....", ".##.....", ".######.", ".######.", "........",
+            ]),
+            0.45,
+        ),
+        (
+            "ring",
+            g(&[
+                "..........",
+                ".########.",
+                ".########.",
+                ".##....##.",
+                ".##....##.",
+                ".########.",
+                ".########.",
+                "..........",
+            ]),
+            0.40,
+        ),
+        (
+            "diagonal",
+            g(&["#.....", ".#....", "..#...", "...#..", "....#."]),
+            0.10,
+        ),
+        (
+            "across the edge",
+            g(&["##....", "##....", "##....", "......", "...###"]),
+            0.25,
+        ),
+        (
+            "bays",
+            g(&[
+                "#.#.#.#.", "........", "#..#..#.", "#..#..#.", "........", "##.##.##",
+            ]),
+            0.20,
+        ),
         ("whole map", g(&["######"; 6]), 0.80),
-        ("edge", g(&["###...", "####..", "###...", "......", "..####", "..####"]), 0.50),
-        ("by water, road and ore", g(&["~~~~~~~~", "~####~~~", "~####~..", "~####~..", "~~~~~~.."]), 0.55),
+        (
+            "edge",
+            g(&["###...", "####..", "###...", "......", "..####", "..####"]),
+            0.50,
+        ),
+        (
+            "by water, road and ore",
+            g(&["~~~~~~~~", "~####~~~", "~####~..", "~####~..", "~~~~~~.."]),
+            0.55,
+        ),
         ("large", Grid::new(&large), 0.85),
     ]
 }
@@ -229,8 +297,14 @@ fn the_rules_hold_on_every_outline() {
         let bad = faults(&g, &puts, &d);
         assert!(bad.is_empty(), "{name}: {bad:#?}");
         let [stone, any] = cover(&g, &puts);
-        println!("{name}: {} pieces, {stone:.2} covered, {any:.2} with scree", puts.len());
-        assert!(stone >= least, "{name}: only {stone:.2} of the rock is covered");
+        println!(
+            "{name}: {} pieces, {stone:.2} covered, {any:.2} with scree",
+            puts.len()
+        );
+        assert!(
+            stone >= least,
+            "{name}: only {stone:.2} of the rock is covered"
+        );
         assert_eq!(puts, g.place(&d), "{name}: the same rock, the same list");
     }
 }
@@ -247,13 +321,13 @@ fn map(name: &str) -> Map {
 #[test]
 fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
     const PINS: [(&str, usize, u64); 7] = [
-        ("m1", 0, 0),
-        ("m2", 0, 0),
-        ("m3", 0, 0),
-        ("m4", 0, 0),
-        ("m5", 0, 0),
-        ("m6", 0, 0),
-        ("m7", 0, 0),
+        ("m1", 427, 0x4121_ac3e_61c6_c9a0),
+        ("m2", 703, 0xc576_e25d_b67c_ffd5),
+        ("m3", 180, 0x94f0_4fc0_dd3d_380d),
+        ("m4", 832, 0xec31_2203_2b55_5899),
+        ("m5", 120, 0x653e_ea27_9afd_4c81),
+        ("m6", 3443, 0x28e3_10b7_f0b8_d4bf),
+        ("m7", 1024, 0x85e9_a120_5be5_05b0),
     ];
     let d = Dress::embedded();
     let kit = Kit::new(&d);
@@ -265,11 +339,22 @@ fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
         let bad = faults(&g, &puts, &d);
         assert!(bad.is_empty(), "{name}: {bad:#?}");
         if name != "m6" {
-            println!("{name}: {} pieces, {:.2?} covered", puts.len(), cover(&g, &puts));
+            println!(
+                "{name}: {} pieces, {:.2?} covered",
+                puts.len(),
+                cover(&g, &puts)
+            );
         }
         let mut h = 0xcbf2_9ce4_8422_2325_u64;
         for p in &puts {
-            for v in [i32::from(p.piece), p.x, p.z, i32::from(p.turn), i32::from(p.size), i32::from(p.sunk)] {
+            for v in [
+                i32::from(p.piece),
+                p.x,
+                p.z,
+                i32::from(p.turn),
+                i32::from(p.size),
+                i32::from(p.sunk),
+            ] {
                 h = (h ^ u64::from(v as u32)).wrapping_mul(0x0100_0000_01b3);
             }
         }
@@ -283,16 +368,24 @@ fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
 fn the_rays_are_the_corners_of_the_screen_at_zoom_030() {
     let ((fe, fn_), (ne, nn)) = Dress::embedded().rays;
     let mm = |v: f64| (v * 1000.0).round() as i64;
-    for (at, want) in [((1.0, 1.0), (fe, fn_)), ((1.0, -1.0), (ne, nn))] {
-        let (e, n) = ray(0.30, at);
-        assert!((mm(e) - want.0).abs() <= 2 && (mm(n) - want.1).abs() <= 2, "{at:?}: {e} {n}");
-    }
+    let (up, down, out) = (
+        ray(0.30, (1.0, 1.0)),
+        ray(0.30, (1.0, -1.0)),
+        ray(1.0, (1.0, -1.0)),
+    );
+    let real = [up.0, up.1, down.0, out.1].map(mm);
+    let same = real
+        .iter()
+        .zip([fe, fn_, ne, nn])
+        .all(|(a, b)| (a - b).abs() <= 2);
+    assert!(same, "{real:?}");
     let hides = outline(vec![(0, 0), (-fe, -fn_), (fe, -fn_), (-ne, -nn), (ne, -nn)]);
     for zoom in [0.30, 0.45, 0.60, 0.80, 1.0] {
         for (e, n) in edge_rays(zoom) {
             // The outline of the rays, a finger wider.
             let at = (mm(e) * 990 / 1000, -mm(n) * 990 / 1000 - 3);
-            let inside = (0..hides.len()).all(|k| cross(hides[k], hides[(k + 1) % hides.len()], at) >= 0);
+            let inside =
+                (0..hides.len()).all(|k| cross(hides[k], hides[(k + 1) % hides.len()], at) >= 0);
             assert!(inside, "zoom {zoom}: ({e:.3}, {n:.3})");
         }
     }
@@ -319,8 +412,16 @@ fn a_large_rock_is_put_together_by_the_rules() {
     let puts = g.place(&d);
     let of = |k: u8| puts.iter().filter(move |p| p.piece == k);
     let apart = |p: &Put, x: i32, z: i32| f64::from(p.x - x).hypot(f64::from(p.z - z));
-    for (x, z) in [(12_000, 4000), (92_000, 4000), (12_000, 68_000), (92_000, 68_000)] {
-        assert!(of(CORNER).any(|p| apart(p, x, z) < 6500.0), "no corner at {x} {z}");
+    for (x, z) in [
+        (12_000, 4000),
+        (92_000, 4000),
+        (12_000, 68_000),
+        (92_000, 68_000),
+    ] {
+        assert!(
+            of(CORNER).any(|p| apart(p, x, z) < 6500.0),
+            "no corner at {x} {z}"
+        );
     }
     for (i, p) in puts.iter().enumerate() {
         for q in &puts[..i] {
@@ -343,10 +444,20 @@ fn a_large_rock_is_put_together_by_the_rules() {
         .collect();
     south.sort_by_key(|p| p.x);
     assert!(south.len() >= 10, "{} ledges", south.len());
-    let turns = south.windows(2).filter(|w| w[0].piece != w[1].piece).count();
-    assert!(turns * 10 >= (south.len() - 1) * 7, "{turns} changes in {}", south.len());
+    let turns = south
+        .windows(2)
+        .filter(|w| w[0].piece != w[1].piece)
+        .count();
+    assert!(
+        turns * 10 >= (south.len() - 1) * 7,
+        "{turns} changes in {}",
+        south.len()
+    );
     let both = [of(CAP).count(), of(CAP_B).count()];
-    assert!(both[0] * 3 > both[1] && both[1] * 3 > both[0], "caps {both:?}");
+    assert!(
+        both[0] * 3 > both[1] && both[1] * 3 > both[0],
+        "caps {both:?}"
+    );
     let sizes: std::collections::BTreeSet<u16> = of(CAP).chain(of(CAP_B)).map(|p| p.size).collect();
     assert!(sizes.len() >= 3, "{sizes:?}");
     // Scree: some along every border, not a closed ring.
@@ -358,7 +469,10 @@ fn a_large_rock_is_put_together_by_the_rules() {
 fn a_map_without_rock_and_a_switched_off_dress_give_nothing() {
     let d = Dress::embedded();
     assert!(Grid::new(&["....", "...."]).place(&d).is_empty());
-    let off = Dress { enabled: false, ..d };
+    let off = Dress {
+        enabled: false,
+        ..d
+    };
     assert!(Grid::new(&["####"; 4]).place(&off).is_empty());
 }
 
@@ -371,7 +485,7 @@ fn a_bad_file_is_refused_with_the_name_of_the_field() {
     for (from, to, name) in [
         ("rock: \"rock\"", "rock: \"granite\"", "granite"),
         ("foot_on: [\"grass\"]", "foot_on: [\"rock\"]", "foot_on"),
-        ("((1360, 1735)", "((1360, -1)", "rays"),
+        ("((1358, 1728)", "((1358, -1001)", "rays"),
         ("[1000, 900,", "[900, 1000,", "sizes"),
         ("[1000, 900, 800, 700, 600, 500]", "[]", "sizes"),
         ("600, 500]", "600, 100]", "sizes"),
@@ -380,9 +494,14 @@ fn a_bad_file_is_refused_with_the_name_of_the_field() {
         ("step: (4000, 5500)", "step: (5500, 4000)", "ledges.step"),
         ("apart: 11000", "apart: 10", "knolls.apart"),
         ("over: 1500", "over: 1501", "scree.over"),
-        ("middle: (-900, 500)", "middle: (500, -900)", "scree.middle"),
+        (
+            "middle: (-1900, 500)",
+            "middle: (500, -900)",
+            "scree.middle",
+        ),
         ("sunk: 110", "sunk: 900", "scree.sunk"),
-        ("gaps: 240", "gap: 240", "gap"),
+        ("gaps: 330", "gap: 330", "gap"),
+        ("sunk: 480", "sunk: 4800", "caps.sunk"),
         ("enabled: true,", "", "enabled"),
     ] {
         let e = bad(from, to);
@@ -405,6 +524,9 @@ fn time_of_the_placing() {
             ms.push(t.elapsed().as_secs_f64() * 1e3);
         }
         ms.sort_by(f64::total_cmp);
-        println!("{name}: {n} pieces, median {:.2} ms, worst {:.2} ms", ms[7], ms[14]);
+        println!(
+            "{name}: {n} pieces, median {:.2} ms, worst {:.2} ms",
+            ms[7], ms[14]
+        );
     }
 }

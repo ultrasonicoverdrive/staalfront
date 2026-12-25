@@ -20,8 +20,8 @@ fn the_outcrops_change_no_checksum_and_are_never_picked() {
         let sum = snap.expect("ticks run").checksum().expect("a checksum");
         (r, sum)
     };
-    let (mut with, a) = sum("--match m2_ai --ai easy --reveal --dress on");
-    let (without, b) = sum("--match m2_ai --ai easy --reveal --dress off");
+    let (mut with, a) = sum("--match m2_ai --ai easy --gpu-times --reveal --dress on");
+    let (without, b) = sum("--match m2_ai --ai easy --gpu-times --reveal --dress off");
     assert_eq!(a, b);
     assert!(without.dress.motions().is_empty());
     let n = with.dress.motions().len();
@@ -36,7 +36,8 @@ fn the_outcrops_change_no_checksum_and_are_never_picked() {
     let vp = with.camera.view_proj();
     let map = with.map.clone();
     let frustum = Frustum::from_view_proj(vp);
-    with.instancer.build(&frustum, 0.0, |x, z| map.height_at(x, z));
+    with.instancer
+        .build(&frustum, 0.0, |x, z| map.height_at(x, z));
     let mut found = Vec::new();
     with.instancer.pick_rect(
         &RectQuery {

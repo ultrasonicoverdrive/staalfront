@@ -174,13 +174,15 @@ fn the_corners_of_a_piece_hide_what_the_piece_hides() {
     for m in &models() {
         let points: Vec<[i32; 3]> = m.lods[0].world_tris().iter().flat_map(|t| t.v).collect();
         let corners = outcrop::hull(&points);
-        assert!(corners.len() < 120, "{}: {} corners", m.stem, corners.len());
-        for i in 0..64 {
-            let a = f64::from(i) / 64.0 * std::f64::consts::TAU;
+        assert!(corners.len() < 160, "{}: {} corners", m.stem, corners.len());
+        for i in 0..128 {
+            let a = f64::from(i) / 128.0 * std::f64::consts::TAU;
             for slant in [0.0, 0.3, 0.8, 1.36, 1.73, 2.2, 2.4] {
                 let far = |of: &[[i32; 3]]| {
                     let at = |v: &[i32; 3]| {
-                        f64::from(v[0]) * a.sin() + f64::from(v[2]) * a.cos() + f64::from(v[1]) * slant
+                        f64::from(v[0]) * a.sin()
+                            + f64::from(v[2]) * a.cos()
+                            + f64::from(v[1]) * slant
                     };
                     of.iter().map(at).fold(f64::MIN, f64::max)
                 };
@@ -195,5 +197,8 @@ fn the_corners_of_a_piece_hide_what_the_piece_hides() {
 fn the_generator_reads_every_number() {
     let c = outcrop::config();
     let _ = outcrop::all(&c);
+    for name in ["rock_small", "rock_large"] {
+        let _ = outcrop::boulder(&c, name, name);
+    }
     assert_eq!(c.unused(), Vec::<String>::new());
 }

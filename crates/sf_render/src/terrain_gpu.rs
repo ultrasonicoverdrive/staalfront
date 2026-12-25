@@ -600,8 +600,7 @@ fn rock_line_view(
     let line = layer
         .zip(rock)
         .and_then(|(layer, (look, id))| crate::rock_line::build(layer, id, &look.line));
-    let (width, height, share) =
-        line.map_or((1, 1, vec![0]), |l| (l.width, l.height, l.share));
+    let (width, height, share) = line.map_or((1, 1, vec![0]), |l| (l.width, l.height, l.share));
     let size = wgpu::Extent3d {
         width,
         height,

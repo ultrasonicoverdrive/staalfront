@@ -99,8 +99,8 @@ pub fn build(layer: &TerrainLayer, rock: u8, look: &RockLine) -> Option<RockShar
         let q = [p[0] * 0.64 - p[1] * 0.77, p[0] * 0.77 + p[1] * 0.64].map(|v| v / look.wave_m);
         let slow = 0.6 * value_noise(q[0] + 23.0, q[1] + 7.0)
             + 0.4 * value_noise(q[0] * 2.6 + 3.0, q[1] * 2.6 + 57.0);
-        let at = (l + 2.0 * look.wander_m * (slow - 0.5))
-            .clamp(cell - look.most_m, cell + look.most_m);
+        let at =
+            (l + 2.0 * look.wander_m * (slow - 0.5)).clamp(cell - look.most_m, cell + look.most_m);
         ((0.5 + 0.5 * at / look.soft_m).clamp(0.0, 1.0) * 255.0).round() as u8
     });
     Some(RockShare {
@@ -164,6 +164,9 @@ mod tests {
             }
         }
         // The square corners at least are gone.
-        assert!(moved >= 8, "{moved} square metres on the other side of the line");
+        assert!(
+            moved >= 8,
+            "{moved} square metres on the other side of the line"
+        );
     }
 }

@@ -86,8 +86,16 @@ fn the_kit_goes_after_the_shapes_of_the_scene() {
         enabled: false,
         ..Dress::embedded()
     };
+    let grass = {
+        let types = sf_data::terrain::TerrainTypes::embedded();
+        let m2 = map("m2");
+        let (w, h) = m2.size_in_cells();
+        let ids = vec![types.id_of("grass").unwrap(); (w * h) as usize];
+        let layer = sf_data::terrain::TerrainLayer::new(w, h, ids).unwrap();
+        m2.with_terrain(layer, &types).unwrap()
+    };
     for mut none in [
-        DressBook::new(&map("test64"), Dress::embedded()),
+        DressBook::new(&grass, Dress::embedded()),
         DressBook::new(&map("m2"), off),
     ] {
         none.add_kit(&mut inst, Path::new("nowhere")).unwrap();

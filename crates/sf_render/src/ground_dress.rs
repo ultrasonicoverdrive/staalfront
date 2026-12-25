@@ -53,6 +53,7 @@ pub struct Caps {
     pub step: (i64, i64),
     pub wander: i64,
     pub least: i64,
+    pub sunk: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -116,15 +117,16 @@ impl Dress {
         let (ledge, heap, middle) = (d.ledges.step, d.scree.step, d.scree.middle);
         for (name, v, lo, hi) in [
             ("rays", fx, 0, 3000),
-            ("rays", fz, 0, 3000),
+            ("rays", fz, -1000, 3000),
             ("rays", nx, 0, 3000),
-            ("rays", nz, 0, 3000),
+            ("rays", nz, -1000, 3000),
             ("same.apart", d.same.apart, 0, 20_000),
             ("same.turns", d.same.turns, 0, 4),
             ("caps.step", d.caps.step.0, 2000, 20_000),
             ("caps.step", d.caps.step.1, 2000, 20_000),
             ("caps.wander", d.caps.wander, 0, 2000),
             ("caps.least", d.caps.least, 100, 10_000),
+            ("caps.sunk", d.caps.sunk, 0, 700),
             ("ledges.step", ledge.0, 2000, 10_000),
             ("ledges.step", ledge.1, ledge.0, 10_000),
             ("ledges.deepest", d.ledges.deepest, 1000, 8000),
@@ -174,6 +176,8 @@ type P2 = (i64, i64);
 /// origin of the piece, x east and z south).
 #[derive(Clone, Debug, Default)]
 struct Form {
+    /// Every point of the kit file, on the ground.
+    points: Vec<P2>,
     foot: Vec<P2>,
     hides: Vec<P2>,
 }
@@ -242,10 +246,15 @@ impl Kit {
                     hides.extend([(at.0 - e, at.1 - n), (at.0 + e, at.1 - n)]);
                 }
             }
+            let points = foot.clone();
             let foot = outline(foot);
             hides.extend(&foot);
             let hides = outline(hides);
-            Form { foot, hides }
+            Form {
+                points,
+                foot,
+                hides,
+            }
         };
         let turns = |p: &KitRow| (0..16).map(|t| form(p, t)).collect();
         Kit {
@@ -334,25 +343,27 @@ fn between((lo, hi): (i64, i64), dice: i64) -> i64 {
 
 /// Asks `visit` for every cell the outline `form` of `p` lies on, until it says no. Whether it never did.
 fn cells_under(form: &[P2], p: &Put, mut visit: impl FnMut(i64, i64) -> bool) -> bool {
-    let v: Vec<P2> = form
-        .iter()
-        .map(|q| p.on_map(*q, i64::from(p.size)))
-        .collect();
+    // In micrometres, so that nothing is rounded: an outline rounded to millimetres is no longer quite convex, and a side of
+    // a millimetre then seems to keep a cell metres away apart.
+    const CELL_UM: i64 = CELL * 1000;
+    let (px, pz) = (i64::from(p.x) * 1000, i64::from(p.z) * 1000);
+    let size = i64::from(p.size);
+    let at = |q: &P2| (px + q.0 * size, pz + q.1 * size);
+    let v: Vec<P2> = form.iter().map(at).collect();
     let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
     for o in &v {
         lo = (lo.0.min(o.0), lo.1.min(o.1));
         hi = (hi.0.max(o.0), hi.1.max(o.1));
     }
-    for z in lo.1.div_euclid(CELL)..=(hi.1 - 1).div_euclid(CELL) {
-        for x in lo.0.div_euclid(CELL)..=(hi.0 - 1).div_euclid(CELL) {
+    for z in lo.1.div_euclid(CELL_UM)..=(hi.1 - 1).div_euclid(CELL_UM) {
+        for x in lo.0.div_euclid(CELL_UM)..=(hi.0 - 1).div_euclid(CELL_UM) {
             // The square lies outside when all of it is beyond one side of the outline.
             let apart = (0..v.len()).any(|i| {
                 let (a, b) = (v[i], v[(i + 1) % v.len()]);
                 let (dx, dz) = (b.0 - a.0, b.1 - a.1);
                 // The corner of the square that lies farthest in.
-                let cx = if dz > 0 { x } else { x + 1 } * CELL;
-                let cz = if dx > 0 { z + 1 } else { z } * CELL;
-                cross(a, b, (cx, cz)) <= 0
+                let cell = (x + i64::from(dz <= 0), z + i64::from(dx > 0));
+                cross(a, b, (cell.0 * CELL_UM, cell.1 * CELL_UM)) <= 0
             });
             if !apart && !visit(x, z) {
                 return false;
@@ -419,7 +430,8 @@ impl Placer<'_> {
                 })
             })
         };
-        form.foot.iter().all(near)
+        // Not the outline alone: in a bay of the rock a stone inside it may lie farther off than every corner.
+        form.points.iter().all(near)
             && cells_under(&form.foot, p, |x, z| {
                 self.kind(x, z).is_some_and(|k| k != OTHER)
             })
@@ -640,7 +652,8 @@ impl Placer<'_> {
                         z: z as i32,
                         turn: ((dice + k * 5) % 16) as u8,
                         size: size as u16,
-                        sunk: 0,
+                        // What it hides is counted as if it stood on the ground, so sinking it only takes from that.
+                        sunk: (dice / 64 % 4 * c.sunk / 3) as u16,
                     };
                     if self.fits(&p) && !self.twin(&p) && self.gain(&p) * 100 >= c.least {
                         self.put(p);
@@ -676,7 +689,10 @@ impl Placer<'_> {
                 }
                 let dice = self.dice(cx, cz, 50 + n);
                 let mut best: Option<(i64, Put)> = None;
-                for (k, piece) in [CAP, CAP_B, LEDGE_B, LEDGE_A, CORNER].into_iter().enumerate() {
+                for (k, piece) in [CAP, CAP_B, LEDGE_B, LEDGE_A, CORNER]
+                    .into_iter()
+                    .enumerate()
+                {
                     let tries = kit.sizes.iter().flat_map(|s| (0..4).map(move |t| (*s, t)));
                     let found = tries
                         .map(|(size, t)| Put {
@@ -879,7 +895,6 @@ pub fn place(map: &Map, d: &Dress, kit: &Kit) -> Vec<Put> {
     };
     place_on(layer.width(), layer.height(), cell, d, kit)
 }
-
 
 #[cfg(test)]
 mod tests;

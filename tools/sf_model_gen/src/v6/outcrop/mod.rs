@@ -1,21 +1,14 @@
-//! Set v6, category `outcrop` (WP11.20d-1): the models of a rock mass that rises out of the grass, built by our own
+//! Set v6, category `outcrop` (WP11.20d-1, 11.20d-2): the models of a rock mass that rises out of the grass, built by our own
 //! generator (`docs/rules/ground_dress.md`). `ledge_a` and `ledge_b` are long steps of layered stone (the outer, lower one
 //! and the inner, higher one), `corner` a rounded nose for the ends and outer corners, `cap` the broad flat middle, `knoll`
 //! the high spot on it and `scree` the low stones round the foot. Every piece stands on the ground by itself (y = 0), closed on all sides, with
 //! broken ends: pieces join by standing in one another, not edge to edge.
 //!
-//! How pieces join, for whoever places them (`assets/config/outcrop_kit.ron` has the distances; `Placer` in
-//! `crates/sf_render/tests/gpu/outcrop_kit_pictures.rs` follows a part of it, `docs/rules/ground_dress.md` says which):
-//! - turn in steps of a sixteenth, the outer side toward the nearest border, a step or two off the line of the border;
-//! - along a border `ledge_a` and `ledge_b` by turns, origins 4 to 5.5 m apart, so each stands 1 to 3 m in the next and no
-//!   joint shows; a `corner` at every outer corner and where a run ends;
-//! - every piece but the scree keeps inside the rock (`south_mm`) and clear of its north border ([`clear_north`]);
-//! - the middle first: as many a `cap` as it takes to leave no bare tile, each over the edge of the next, turned any way; a
-//!   gap between pieces shows as a pit, so ledges and corners fill what a cap leaves;
-//! - a `knoll` on the caps where the rock is at least 6 m wide to every side, 11 m or more from the next and in no row; at
-//!   2 x 2 cells two ledges or corners in one another are the whole rock;
-//! - never the same piece at the same turn within 8 m;
-//! - `scree` along the foot, its large stones (-z) against the rock, over the border and onto the grass.
+//! `cap_b` (WP11.20d-2) is a second cap, against repetition.
+//!
+//! `sf_render::ground_dress` puts the pieces on the rock of a map; its rules are in `docs/rules/ground_dress.md`, and what it
+//! reads of a piece is `hull_mm` in `assets/config/outcrop_kit.ron` ([`hull`]). A gap between pieces shows as a pit, so they
+//! stand 1 to 3 m in one another. The large stones of the scree lie at -z, against the rock.
 //!
 //! Frame (millimetres): +y is up, y = 0 the ground, +z the outward side of a ledge, a corner and the scree, x along it.
 //!
@@ -428,17 +421,17 @@ pub fn reach(m: &Model) -> Reach {
     }
 }
 
-/// The points that lie farthest out in some direction, sorted: thirty-two ways round, each from level to so steep that a view ray
+/// The points that lie farthest out in some direction, sorted: sixty-four ways round, each from level to so steep that a view ray
 /// of 22 degrees above the ground is in it. The shadow a piece throws along any such ray is as wide as that of these points, to
 /// a few centimetres (a test measures it).
 pub fn hull(points: &[P]) -> Vec<P> {
     // Shares of the height in the direction, per mille.
-    const LEANS: [i64; 5] = [0, 500, 1100, 1800, 2400];
+    const LEANS: [i64; 8] = [0, 400, 800, 1100, 1400, 1700, 2100, 2400];
     let one = i64::from(crate::kit::ONE);
-    let mut out: Vec<P> = (0..32)
+    let mut out: Vec<P> = (0..64)
         .flat_map(|k| LEANS.map(|lean| (k, lean)))
         .filter_map(|(k, lean)| {
-            let (s, c) = (crate::kit::sin64(k * 2), crate::kit::cos64(k * 2));
+            let (s, c) = (crate::kit::sin64(k), crate::kit::cos64(k));
             let far = |v: &P| {
                 (i64::from(v[0]) * i64::from(s) + i64::from(v[2]) * i64::from(c)) * 1000
                     + i64::from(v[1]) * lean * one
@@ -500,11 +493,16 @@ fn materials(c: &Config) -> Vec<Material> {
 }
 
 /// A loose boulder of the maps (WP11.20d-2): the prop `name` (`rock_small`, `rock_large`), of the same tiers and blocks and in
-/// the same paint as the kit, under the file `stem` of the props.
+/// the same paint as the kit, under the file `stem` of the props. The numbers are for a rock of the size of the kit; `scale`
+/// (per mille) makes it as small as it is, its broken edges with it, or a small one is all splinters.
 pub fn boulder(c: &Config, stem: &str, name: &str) -> Model {
     let mut m = Model::new(stem, materials(c), |lod| {
         let mut mesh = tiers(c, name, lod);
         mesh.add(blocks(c, name, lod));
+        let scale = c.d(&format!("{name}.scale"));
+        for v in mesh.tris.iter_mut().flat_map(|t| t.v.iter_mut()).flatten() {
+            *v = *v * scale / 1000;
+        }
         vec![Node::part("body", [0, 0, 0], mesh)]
     });
     compact(&mut m);

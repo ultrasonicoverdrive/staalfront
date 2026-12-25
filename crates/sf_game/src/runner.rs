@@ -26,9 +26,9 @@ mod campaign;
 mod campaign_tests;
 #[cfg(test)]
 mod command_tests;
-pub(crate) mod ground_start;
 #[cfg(test)]
 mod ground_dress_tests;
+pub(crate) mod ground_start;
 #[cfg(test)]
 mod ground_start_tests;
 #[cfg(test)]
@@ -5246,9 +5246,6 @@ impl Runner {
     }
 }
 
-/// Draw the units with the placeholder shapes of `base` and, with a pack,
-/// the pack's models after them (shape `PLACEHOLDER_SHAPES + i` is model
-/// `i`), with the palette and settings of `base`.
 /// The rules of the rock outcrops for this run (`--dress`).
 fn scene_dress(options: &Options) -> sf_render::ground_dress::Dress {
     let mut dress = sf_render::ground_dress::Dress::embedded();
@@ -5263,6 +5260,9 @@ fn add_dress(dress: &mut crate::ground_dress::DressBook, instancer: &mut Instanc
     }
 }
 
+/// Draw the units with the placeholder shapes of `base` and, with a pack,
+/// the pack's models after them (shape `PLACEHOLDER_SHAPES + i` is model
+/// `i`), with the palette and settings of `base`.
 /// Put the look of the scene on the instancer: the crowd's placeholder shapes
 /// and model pack, or the sandbox's size variants and role models.
 fn apply_looks(

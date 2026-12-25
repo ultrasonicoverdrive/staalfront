@@ -475,7 +475,13 @@ impl RockLine {
             ("wander_m", self.wander_m, 0.0, 3.0),
             ("wave_m", self.wave_m, 1.0, 40.0),
             // The blend of the cells ends half a cell in: farther off, the line would be cut there.
-            ("most_m", self.most_m, 0.0, 1.0),
+            ("most_m", self.most_m, 0.0, 1.5),
+            (
+                "most_m and soft_m together",
+                self.most_m + self.soft_m,
+                0.2,
+                1.95,
+            ),
             ("soft_m", self.soft_m, 0.2, 1.0),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {

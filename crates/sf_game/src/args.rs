@@ -582,9 +582,7 @@ impl Options {
                 "--dress" => match value(&mut o.warnings).as_deref() {
                     Some("on") => o.dress = true,
                     Some("off") => o.dress = false,
-                    Some(v) => o
-                        .warnings
-                        .push(format!("--dress {v}: expected on or off")),
+                    Some(v) => o.warnings.push(format!("--dress {v}: expected on or off")),
                     None => {}
                 },
                 "--surface" => match value(&mut o.warnings).as_deref() {
