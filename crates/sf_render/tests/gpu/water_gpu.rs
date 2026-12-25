@@ -1131,11 +1131,13 @@ fn a_boat_on_low_water_has_its_shadow_from_afar() {
 #[test]
 fn the_open_water_goes_before_the_ground() {
     let mut r = renderer();
-    let map = sea();
-    let first = picture(&mut r, &map, Some(shipped()), 0.0);
-    let calls = r.draw_stats().water_draw_calls;
-    // The colour behind the ground never comes through, also where a pixel is metres: the open water is opaque.
-    for px_m in [1.0 / PX_PER_M, 0.5, 3.0] {
+    // The colour behind the ground never comes through, also where a pixel is metres: the open water is opaque. With pixels of 10 m the ones of the
+    // river have their middle 3 m from its shore, well within half a pixel.
+    let river = river(false);
+    let sea = sea();
+    let views = [(&river, 10.0), (&sea, 3.0), (&sea, 0.5)];
+    for (map, px_m) in views {
+        picture(&mut r, map, Some(shipped()), 0.0);
         look_down(&mut r, px_m);
         let pictures = [[255, 0, 255], [0, 255, 0]].map(|colour| {
             r.set_background(colour);
@@ -1151,6 +1153,8 @@ fn the_open_water_goes_before_the_ground() {
         assert_eq!(holes, 0, "{px_m} m a pixel");
     }
     look_down(&mut r, 1.0 / PX_PER_M);
+    let first = r.render_to_image().unwrap();
+    let calls = r.draw_stats().water_draw_calls;
     r.draw_open_water_last(true);
     assert!(first == r.render_to_image().unwrap());
     assert_eq!(r.draw_stats().water_draw_calls, calls);

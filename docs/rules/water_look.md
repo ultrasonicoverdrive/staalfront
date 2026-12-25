@@ -156,8 +156,18 @@ GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, 
 | zoom 0.30 | 4.40 | 4.71 | 4.82 |
 | zoom 0.12 | 4.25 | 4.64 | 5.02 |
 
-Measured before the open water went first and the dry land went with the dry chunks, before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The fight bench (`sf_demo --bench --fight`) has not been run for this package: it needs a game window and the laptop was locked, so there is no number for a
-full fight with low water. The numbers are from one machine; a second builder used the GPU at times, so read them as relative.
+Measured before the open water went first and the dry land went with the dry chunks, before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The numbers are from one machine; a second builder used the GPU at times, so read them as relative.
+
+The fight bench (`sf_demo --bench --fight`, the same card and size), GPU p99 with the mean in brackets, measured before the open water went first and the dry land went with the dry chunks; not measured again since:
+
+| | close_up | low_pass |
+|---|---|---|
+| before the moving water (WP11.19a) | 7.6 (6.9) | 8.2 (4.8) |
+| moving water, level | 8.2 (7.2) | 8.2 (4.9) |
+| low water with the kit | 9.4 (7.75) | 11.1 (5.1) |
+| the same with `--water off` | 8.3 (7.2) | 8.4 (4.8) |
+
+The other phases do not differ. The goal is at most 0.5 ms over the moving water alone in both.
 
 ## Gaps
 

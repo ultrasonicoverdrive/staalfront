@@ -464,3 +464,15 @@ fn the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to() {
         );
     }
 }
+
+/// What is drawn before the ground is opaque in the worst pixel: the line torn towards the water as far as it goes, and the edge as soft as the
+/// largest pixel makes it (`water.wgsl`: opaque from `edge.soft_m` and half a pixel beyond the torn line).
+#[test]
+fn the_open_water_is_opaque_in_every_pixel() {
+    let look = shipped();
+    let torn = look.opaque_from_m() - look.line.tear_m;
+    assert!(torn > look.edge.soft_m + 0.5 * SOFT_PX_M, "{torn}");
+    let mut wider = look.clone();
+    wider.edge.soft_m += 0.2;
+    assert!((wider.opaque_from_m() - look.opaque_from_m() - 0.2).abs() < 1e-4);
+}
