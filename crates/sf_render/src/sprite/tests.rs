@@ -109,6 +109,8 @@ fn a_table_entry_holds_the_picture_inside_its_gutter() {
     assert_eq!(t.grid, [0.25, 1.0, 3.0, 3.0]);
     assert_eq!(t.size, [2.0, 1.0, 0.25, 0.75]);
     assert_eq!(t.play, [1.0, 1.0, 0.0, 0.0]);
+    s.entries[0].lit = true;
+    assert_eq!(TableEntry::of(&s, &s.entries[0]).play[2], 1.0);
 }
 
 #[test]
@@ -247,7 +249,7 @@ fn a_full_load_covers_what_is_asked_and_its_lights_half_a_screen() {
     let screen = (size.0 * size.1) as f32;
     let mut all = sheet([255; 4]);
     all.entries = vec![entry("wisp"), entry("dust")];
-    let (sprites, lights) = full_load(&all, vp, size, 0.0, 0.5);
+    let (sprites, lights) = full_load(&all, vp, size, 0.0, 0.5, 0.5);
     let filled: f32 = sprites
         .iter()
         .map(|s| s.fill_px(&all.entries[s.entry()], vp, size))
@@ -259,7 +261,7 @@ fn a_full_load_covers_what_is_asked_and_its_lights_half_a_screen() {
     );
     let lit: f32 = lights.iter().map(|l| l.fill_px(vp, size)).sum();
     assert!(!lights.is_empty() && lit <= 0.5 * screen);
-    assert_eq!(full_load(&all, vp, size, 0.0, 0.5).0, sprites);
+    assert_eq!(full_load(&all, vp, size, 0.0, 0.5, 0.5).0, sprites);
     // A light behind the eye costs nothing, one round the eye no more than the screen.
     let (_, _, forward) = camera_axes(vp);
     let eye = crate::surface::eye_from_view_proj(vp);

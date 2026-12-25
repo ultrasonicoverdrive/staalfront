@@ -253,7 +253,7 @@ const STORED: f32 = 0.01;
 impl FrameGlow {
     fn of(sheet: &SpriteSheet, [x0, y0, w, h]: [u32; 4], light: &[f32]) -> FrameGlow {
         let (mut all, mut over) = (Vec3::ZERO, Vec3::ZERO);
-        // The sums of the light, of its places and of their squares.
+        // The sums of the light squared, of its places and of their squares.
         let mut m = [0.0f32; 4];
         for y in 0..h {
             for x in 0..w {
@@ -265,6 +265,8 @@ impl FrameGlow {
                 let v = c.element_sum();
                 let px = (x as f32 + 0.5) / w as f32 - 0.5;
                 let py = (y as f32 + 0.5) / h as f32 - 0.5;
+                // The place counts what is brightest most: the head of a tracer, the root of a muzzle flash.
+                let v = v * v;
                 m[0] += v;
                 m[1] += v * px;
                 m[2] += v * py;
@@ -430,7 +432,7 @@ impl TableEntry {
                 e.frames as f32,
             ],
             size: [e.world_m[0], e.world_m[1], e.pivot[0], e.pivot[1]],
-            play: [flag(e.loops), flag(e.is_book()), 0.0, 0.0],
+            play: [flag(e.loops), flag(e.is_book()), flag(e.lit), 0.0],
         }
     }
 }
@@ -442,6 +444,7 @@ pub struct FxParams {
     /// The camera's axes; `right.w` and `up.w` turn clip units into metres at a depth of 1.
     pub right: [f32; 4],
     pub up: [f32; 4],
+    /// `forward.w` = the lights times this.
     pub forward: [f32; 4],
     pub eye: [f32; 4],
     /// The depth terms `a`, `b` ([`depth_terms`]) and the target's size.

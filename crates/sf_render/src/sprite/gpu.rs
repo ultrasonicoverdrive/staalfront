@@ -189,13 +189,15 @@ impl FxGpu {
         queue: &wgpu::Queue,
         view_proj: Mat4,
         size: (u32, u32),
+        flash: f32,
     ) -> u32 {
         self.glow.clear();
         self.sorted.clear();
         if !self.drawn() {
             return 0;
         }
-        let params = FxParams::new(view_proj, size, &self.table);
+        let mut params = FxParams::new(view_proj, size, &self.table);
+        params.forward[3] = flash;
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         sort_into(
             &self.given,

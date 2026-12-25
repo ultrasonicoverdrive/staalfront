@@ -15,18 +15,18 @@ const MIX: [&str; 8] = [
     "fireball",
     "muzzle_cannon",
 ];
-/// Lights in the load, at most, and the screens they cover together.
+/// Lights in the load, at most.
 const LIGHTS: u32 = 16;
-const LIGHT_SCREENS: f32 = 0.5;
 
 /// Sprites spread over the picture until their cards cover `screens` screens (or [`SPRITE_CAPACITY`] is reached), and up to
-/// 16 lights of a cannon that cover half a screen together. `ground` is the height of the ground the camera looks at. The same for the same camera.
+/// 16 lights of a cannon that cover `light_screens` screens together. `ground` is the height of the ground the camera looks at. The same for the same camera.
 pub fn full_load(
     sheet: &SpriteSheet,
     view_proj: Mat4,
     size: (u32, u32),
     ground: f32,
     screens: f32,
+    light_screens: f32,
 ) -> (Vec<SpriteInstance>, Vec<FxLight>) {
     let inverse = view_proj.inverse();
     let eye = crate::surface::eye_from_view_proj(view_proj);
@@ -63,7 +63,7 @@ pub fn full_load(
         filled += s.fill_px(e, view_proj, size);
         sprites.push(s);
     }
-    let mut left = LIGHT_SCREENS * size.0 as f32 * size.1 as f32;
+    let mut left = light_screens * size.0 as f32 * size.1 as f32;
     let lights = (0..LIGHTS)
         .filter_map(|i| place(9000 + i))
         .map(|at| FxLight::new(at + Vec3::Y, 7.0, [2.0, 1.2, 0.5]))

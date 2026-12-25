@@ -397,6 +397,8 @@ pub struct Renderer {
     smokes: DynamicInstances,
     /// The effect sprites and lights (WP11.11q1b): `None` until [`Renderer::set_sprite_sheet`].
     fx: Option<crate::sprite::FxGpu>,
+    /// The share of the light in force in the short lights ([`Renderer::set_flash`]).
+    flash: f32,
     /// The ambient occlusion (WP11.11i): `None` until [`Renderer::set_ao`] gives it a look.
     ao: Option<crate::ao::AoGpu>,
     /// Whether this frame records the occlusion passes (decided in `prepare_frame`: the look is on and the
@@ -1084,6 +1086,7 @@ impl Renderer {
             smoke_book_layout,
             smokes: DynamicInstances::default(),
             fx: None,
+            flash: 1.0,
             ao: None,
             ao_active: false,
             ao_debug: false,
@@ -2578,6 +2581,11 @@ impl Renderer {
         Ok(())
     }
 
+    /// The short lights times this from now on (`flash` of the preset in `light_look.ron`); 1 until it is set.
+    pub fn set_flash(&mut self, flash: f32) {
+        self.flash = flash;
+    }
+
     /// Whether a sheet is in place.
     pub fn has_sprite_sheet(&self) -> bool {
         self.fx.is_some()
@@ -3389,8 +3397,9 @@ impl Renderer {
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
         // The effect sprites (WP11.11q1b): sorted for this camera; those that give light glow.
-        let (queue, size) = (&self.gpu.queue, self.size);
-        let sprite_glow = (self.fx.as_mut()).map_or(0, |fx| fx.prepare(queue, view_proj, size));
+        let (queue, size, flash) = (&self.gpu.queue, self.size, self.flash);
+        let sprite_glow =
+            (self.fx.as_mut()).map_or(0, |fx| fx.prepare(queue, view_proj, size, flash));
         // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
         // adds nothing (strength 0) and reads nothing of it. A light whose scene blooms (WP11.18a) needs no source.
         self.bloom_active = self.bloom.is_some()

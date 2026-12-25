@@ -671,12 +671,15 @@ fn spark(e: &SpriteCfg, n: &Plate<'_>, variant: u32) -> Vec<Texel> {
             return Texel::default();
         }
         let y = y + bend * s * (1.0 - s) + 0.12 * (noise(seed, [x, 0.0, 0.0], 3.0, 2) - 0.5);
-        let half = wide * s * step(1.0, 0.94, s);
+        // A round head and a thin tail.
+        let end = clamp01((s - 0.72) / 0.28);
+        let half = wide * s * (1.0 - end * end).sqrt();
         let v = (y / half.max(1e-4)).abs();
         let broken =
             0.55 + 0.45 * step(0.25, 0.5, noise(seed + 1, [x, 0.0, 0.0], 7.0, 2) + 0.4 * s);
         let heat = clamp01(1.0 - v) * broken * (0.4 + 1.3 * s);
-        let lit = step(0.0, 0.3, heat);
+        // The light runs out towards the tail.
+        let lit = step(0.0, 0.3, heat) * (0.06 + 0.94 * s * s);
         Texel {
             c: fire(0.35 + heat).map(|c| c * lit),
             a: 0.05 * lit,

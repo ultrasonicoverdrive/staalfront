@@ -458,18 +458,22 @@ fn a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside() {
         r.set_instances(MeshKind::Cube, &[cube(on)]);
         let bare = draw(&mut r, &[], &[]);
         let middle = g.at(32.0, 1.0, 32.0);
-        let light = FxLight::new(middle, 5.0, [1.0, 0.5, 0.0]);
+        let light = FxLight::new(middle, 5.0, [3.0, 1.5, 0.0]);
         let lit = draw(&mut r, &[], &[light]);
         assert_eq!(r.draw_stats().fx_light_instances, 1);
-        // Times 1 + L (1 - d2 / r2)^2: the ground at the middle, and the model's near side.
+        // Times 1 + L (1 - d2 / r2)^2 / (1 + 6 d2 / r2): the ground at the middle, and the model's near side.
         let gain = |p: Vec3| {
             let p = g.px(p).map(|v| v as u32);
             let (a, b) = (bare.pixel(p[0], p[1]), lit.pixel(p[0], p[1]));
             [0, 1, 2].map(|k| linear(b[k]) / linear(a[k]).max(1e-4))
         };
         let got = gain(g.at(32.0, 0.0, 32.0));
-        let full = (1.0f32 - 1.0 / 25.0).powi(2);
-        let want = [1.0 + full, 1.0 + 0.5 * full, 1.0];
+        let fall = |p: Vec3| {
+            let far = (p - middle).length_squared() / 25.0;
+            (1.0 - far).powi(2) / (1.0 + 6.0 * far)
+        };
+        let full = fall(middle - Vec3::Y);
+        let want = [1.0 + 3.0 * full, 1.0 + 1.5 * full, 1.0];
         for k in 0..3 {
             assert!(
                 (got[k] / want[k] - 1.0).abs() < 0.08,
@@ -479,9 +483,9 @@ fn a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside() {
         // The cube stands on its place: its top is 2 m up.
         let top = on + Vec3::Y * 2.0;
         let model = gain(top);
-        let there = 1.0 + (1.0 - (top - middle).length_squared() / 25.0).powi(2);
+        let there = 1.0 + 3.0 * fall(top);
         assert!(
-            (model[0] / there - 1.0).abs() < 0.05 && there > 1.1,
+            (model[0] / there - 1.0).abs() < 0.05 && there > 1.05,
             "{model:?}, not {there}"
         );
         assert!((model[2] - 1.0).abs() < 0.02, "{samples}: {model:?}");
@@ -495,15 +499,54 @@ fn a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside() {
             .map(|(p, _)| (p[0] - from[0]).hypot(p[1] - from[1]))
             .fold(0.0, f32::max);
         assert!(
-            far <= radius && far > radius * 0.6,
+            far <= radius && far > radius * 0.5,
             "{samples}: {far} of {radius}"
         );
         assert!(c.iter().all(|c| c.1 > 0.0), "nothing gets darker");
+        // A light of less share is less light; none is the old picture.
+        r.set_flash(0.5);
+        let half = draw(&mut r, &[], &[light]);
+        let p = g.px(g.at(32.0, 0.0, 32.0)).map(|v| v as u32);
+        let [a, b, c] = [&bare, &half, &lit].map(|i| linear(i.pixel(p[0], p[1])[0]));
+        assert!(((b - a) / (c - a) - 0.5).abs() < 0.06, "{a} {b} {c}");
+        r.set_flash(0.0);
+        assert!(bare.pixels == draw(&mut r, &[], &[light]).pixels);
+        r.set_flash(1.0);
         // High over the ground the ball reaches nothing: no disc in the air.
         let high = FxLight::new(g.at(32.0, 9.0, 32.0), 4.0, [5.0; 3]);
         r.set_instances(MeshKind::Cube, &[]);
         let bare = draw(&mut r, &[], &[]);
         assert!(bare.pixels == draw(&mut r, &[], &[high]).pixels);
+    }
+}
+
+#[test]
+fn a_lit_sprite_is_lighter_on_the_side_of_the_sun() {
+    for samples in SAMPLES {
+        let mut r = renderer(samples);
+        before_nothing(&mut r, 0);
+        r.set_lighting(sf_render::scene::Lighting {
+            direction: Vec3::X,
+            ..Default::default()
+        });
+        let mut sheet = plain_sheet(&[[128, 128, 128, 255]], 1);
+        let mut sides = |lit: bool, angle: f32| {
+            sheet.entries[0].lit = lit;
+            r.set_sprite_sheet(Some(&sheet)).unwrap();
+            let img = draw(
+                &mut r,
+                &[SpriteInstance::free(0, Vec3::ZERO, 4.0, angle)],
+                &[],
+            );
+            [100, 156].map(|x| light_at(&img, x, 128))
+        };
+        let [left, right] = sides(false, 0.0);
+        assert!((left - right).abs() < 0.01, "{left} {right}");
+        // The sun stands on the left, however the card is turned.
+        for angle in [0.0, 1.0, 3.0] {
+            let [left, right] = sides(true, angle);
+            assert!(left > right * 1.3, "{samples}, {angle}: {left} {right}");
+        }
     }
 }
 

@@ -1457,6 +1457,7 @@ impl Runner {
         {
             renderer.set_lighting(self.light.lighting());
             renderer.set_haze_light(self.light.haze_colours());
+            renderer.set_flash(self.light.flash());
             renderer.set_bloom_light(self.light.bloom_light());
             renderer.set_grade(*self.grade.params());
         }
@@ -3334,6 +3335,7 @@ impl Runner {
             if light_changed {
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_flash(self.light.flash());
                 renderer.set_bloom_light(self.light.bloom_light());
             }
             if light_changed || shadows_switched {
@@ -5174,6 +5176,7 @@ impl Runner {
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_flash(self.light.flash());
                 renderer.set_bloom_light(self.light.bloom_light());
                 renderer.set_sun_shadow(self.sun_shadow());
                 if crate::look_reload::watch_allowed(

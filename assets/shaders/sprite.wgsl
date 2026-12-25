@@ -53,7 +53,7 @@ struct Entry {
     grid: vec4<f32>,
     // Width and height in metres, the pivot from the left and from the top (shares).
     size: vec4<f32>,
-    // 1 = a looping book, 1 = a book (two frames are blended), 0, 0.
+    // 1 = a looping book, 1 = a book (two frames are blended), 1 = lit, 0.
     play: vec4<f32>,
 };
 
@@ -62,6 +62,7 @@ struct FxParams {
     // The camera's axes in the world. right.w, up.w: clip units to metres at depth 1, across and up.
     right: vec4<f32>,
     up: vec4<f32>,
+    // forward.w: the lights times this.
     forward: vec4<f32>,
     eye: vec4<f32>,
     // x, y: the depth buffer's terms (view depth = y / (z - x)), z, w: the target's size in pixels.
@@ -104,6 +105,8 @@ struct HazeParams {
 
 const ALONG: f32 = 0.0;
 const UPRIGHT: f32 = 1.0;
+// How much lighter the edge of a lit sprite is towards the sun.
+const SIDE_LIGHT: f32 = 0.7;
 
 // The haze between the eye and `world` (before the explored factor): the same function as composite.wgsl and
 // `sf_render::haze::amount`.
@@ -176,6 +179,8 @@ struct SpriteOut {
     @location(5) @interpolate(flat) colour: vec4<f32>,
     // The haze at the pivot: its colour and how much.
     @location(6) @interpolate(flat) hazed: vec4<f32>,
+    // How much more or less light falls on this side of it (1 = the middle).
+    @location(7) shade: f32,
 };
 
 // From the first frame to frame `i` of `e`, in uv.
@@ -193,6 +198,8 @@ fn vs_sprite(in: SpriteIn) -> SpriteOut {
     let size = e.size.xy * in.pos_scale.w;
     // From the pivot, metres in the picture: right and up.
     var at = vec2<f32>(share.x - e.size.z, e.size.w - share.y) * size;
+    // The same from the middle of the picture, -1 to 1.
+    var side = vec2<f32>(share.x * 2.0 - 1.0, 1.0 - share.y * 2.0);
     var x = fx.right.xyz;
     var y = fx.up.xyz;
     var lean = vec3<f32>(0.0);
@@ -218,6 +225,7 @@ fn vs_sprite(in: SpriteIn) -> SpriteOut {
         let c = cos(in.anim.z);
         let s = sin(in.anim.z);
         at = vec2<f32>(at.x * c - at.y * s, at.x * s + at.y * c);
+        side = vec2<f32>(side.x * c - side.y * s, side.x * s + side.y * c);
     }
     let world = pivot + x * at.x + y * at.y + lean;
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
@@ -237,6 +245,8 @@ fn vs_sprite(in: SpriteIn) -> SpriteOut {
     out.frames = vec4<f32>(frame_offset(e, first), frame_offset(e, second));
     out.blend = (frame - floor(frame)) * e.play.y;
     out.colour = in.colour;
+    // The side of a cloud that looks at the sun is lighter, the other darker: it reads as a body, not as a smear.
+    out.shade = 1.0 + e.play.z * SIDE_LIGHT * dot(x * side.x + normalize(y) * side.y, globals.light_dir.xyz);
     out.hazed = vec4<f32>(0.0);
     if (haze.sun_tint.w > 0.5) {
         let amount = haze_amount(pivot) * fog_explored(pivot);
@@ -257,7 +267,7 @@ fn fs_sprite(in: SpriteOut) -> @location(0) vec4<f32> {
     if (in.blend > 0.0) {
         tex = mix(tex, textureSampleGrad(atlas, atlas_sampler, in.uv + in.frames.zw, dx, dy), in.blend);
     }
-    let c = tex * in.colour * (gap * gap * (3.0 - 2.0 * gap));
+    let c = tex * in.colour * vec4<f32>(vec3<f32>(max(in.shade, 0.0)), 1.0) * (gap * gap * (3.0 - 2.0 * gap));
     // The haze hides the light of the sprite and gives its own where the sprite hides what is behind it.
     return vec4<f32>(mix(c.rgb, in.hazed.rgb * c.a, in.hazed.a), c.a);
 }
@@ -293,7 +303,7 @@ fn vs_light(in: LightIn) -> LightOut {
     let r = in.pos_radius.w;
     let w = dot(at, fx.forward.xyz);
     out.at = vec4<f32>(at, r);
-    out.light = in.light.rgb;
+    out.light = in.light.rgb * fx.forward.w;
     let across = span(dot(at, fx.right.xyz), w, r, fx.right.w);
     let up = span(dot(at, fx.up.xyz), w, r, fx.up.w);
     let share = corner_of(in.vertex);
@@ -307,6 +317,8 @@ fn vs_light(in: LightIn) -> LightOut {
 @fragment
 fn fs_light(in: LightOut) -> @location(0) vec4<f32> {
     let to = in.ray * scene_w(in.clip.xy) - in.at.xyz;
-    let near = max(1.0 - dot(to, to) / (in.at.w * in.at.w), 0.0);
-    return vec4<f32>(in.light * (near * near), 0.0);
+    // Strong at the flash and thin long before the edge, so lights beside each other stay apart and no rim is seen.
+    let far = dot(to, to) / (in.at.w * in.at.w);
+    let near = max(1.0 - far, 0.0);
+    return vec4<f32>(in.light * (near * near / (1.0 + 6.0 * far)), 0.0);
 }

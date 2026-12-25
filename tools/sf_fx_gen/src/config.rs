@@ -234,12 +234,6 @@ impl CratersCfg {
 /// reads the manifest the generator writes.
 pub use sf_data::sprites::{SpriteKind, Turn};
 
-/// True for what is looked through in slices: it needs `thick_pct`, or nothing is drawn.
-pub fn is_cloud(kind: SpriteKind) -> bool {
-    use SpriteKind::{Dust, Earth, Fireball, Wisp};
-    matches!(kind, Fireball | Earth | Wisp | Dust)
-}
-
 /// One entry of the sprite atlas.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -330,7 +324,7 @@ impl SpritesCfg {
                     "sprite {n}: frames, frame_ms and kind do not agree"
                 ));
             }
-            if is_cloud(e.kind) && e.thick_pct == 0 {
+            if e.kind.is_cloud() && e.thick_pct == 0 {
                 return Err(format!("sprite {n}: a cloud needs thick_pct"));
             }
             for i in 0..e.frames {

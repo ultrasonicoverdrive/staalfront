@@ -1,5 +1,5 @@
 //! `--fx-full` (a benchmark switch, WP11.11q1b): every frame as many effect sprites as `sprites.ron` lets cover the
-//! screen (`fill`), and short lights, so that `--bench` measures a full load of them (`docs/rules/sprite_pass.md`).
+//! screen, and as many short lights, so that `--bench` measures a full load of them (`docs/rules/sprite_pass.md`).
 
 use std::path::Path;
 
@@ -12,7 +12,8 @@ use sf_render::sprite::{SpriteSheet, full_load};
 #[derive(Default)]
 pub struct FxLoad {
     sheet: Option<Result<SpriteSheet, String>>,
-    screens: f32,
+    /// The screens the sprites and the lights cover.
+    screens: [f32; 2],
 }
 
 impl FxLoad {
@@ -27,7 +28,8 @@ impl FxLoad {
                 }
                 Err(e) => eprintln!("sf_game: --fx-full: {e}"),
             }
-            self.screens = SpriteTable::embedded().fill.max_fill_screens;
+            let table = SpriteTable::embedded();
+            self.screens = [table.fill.max_fill_screens, table.lights.max_light_screens];
             read
         });
         let Ok(sheet) = sheet else {
@@ -40,7 +42,14 @@ impl FxLoad {
             self.sheet = Some(Err(e));
             return;
         }
-        let (sprites, lights) = full_load(sheet, view_proj, renderer.size(), ground, self.screens);
+        let (sprites, lights) = full_load(
+            sheet,
+            view_proj,
+            renderer.size(),
+            ground,
+            self.screens[0],
+            self.screens[1],
+        );
         renderer.set_sprites(&sprites);
         renderer.set_fx_lights(&lights);
     }

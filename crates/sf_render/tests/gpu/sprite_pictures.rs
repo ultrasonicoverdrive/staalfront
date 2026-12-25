@@ -122,6 +122,7 @@ impl Stage {
             .set_sun_shadow(Some(SunShadow::from_params(&p.shadow, &look.shadow_map)));
         self.r.set_haze_light(p.haze);
         self.r.set_bloom_light(p.bloom);
+        self.r.set_flash(p.flash);
     }
 
     /// Units at metres from the middle: shape, player, place, facing.
@@ -235,9 +236,10 @@ fn grass(map: &Map) -> [f32; 2] {
 }
 
 const LIGHTS: [&str; 2] = ["clear_day", "low_dusk"];
-/// The light of a cannon and of a rifle at their middle.
-const CANNON: [f32; 3] = [4.0, 2.5, 1.1];
-const RIFLE: [f32; 3] = [2.2, 1.4, 0.65];
+/// The light of a cannon, of a rifle and of a fire at their middle: `sprites.ron`, colour in linear light x strength.
+const CANNON: [f32; 3] = [2.0, 1.16, 0.31];
+const RIFLE: [f32; 3] = [1.0, 0.72, 0.30];
+const FIRE: [f32; 3] = [0.8, 0.24, 0.04];
 
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
@@ -411,7 +413,7 @@ fn fight(s: &Stage) -> (Vec<SpriteInstance>, Vec<FxLight>) {
         }
         if fire {
             sprites.push(s.free("fireball", at + Vec3::Y * 0.7, 0.8, 0.4, age / 0.05));
-            lights.push(FxLight::new(at + Vec3::Y, 9.0, CANNON));
+            lights.push(FxLight::new(at + Vec3::Y, 10.0, CANNON));
         } else {
             let brown = s.colour("wisp", [0.42, 0.35, 0.27], 0.6);
             sprites.push(
@@ -461,7 +463,7 @@ fn fight(s: &Stage) -> (Vec<SpriteInstance>, Vec<FxLight>) {
         puff.anim[2] = if k % 2 == 0 { 1.0 } else { -1.0 };
         sprites.push(puff);
     }
-    lights.push(FxLight::new(on + Vec3::Y, 6.0, [2.4, 1.1, 0.35]));
+    lights.push(FxLight::new(on + Vec3::Y, 5.0, FIRE));
     (sprites, lights)
 }
 
@@ -594,7 +596,7 @@ fn what_a_full_load_costs() {
     let mut tag = 0;
     for zoom in [0.12, 0.30] {
         s.view([0.0, 0.0], zoom);
-        let (sprites, lights) = full_load(&s.sheet, s.vp, (W, H), s.middle.y, 0.5);
+        let (sprites, lights) = full_load(&s.sheet, s.vp, (W, H), s.middle.y, 0.5, 0.5);
         println!(
             "zoom {zoom:.2}: {} sprites, {} lights",
             sprites.len(),
