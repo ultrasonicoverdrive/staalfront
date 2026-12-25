@@ -19,8 +19,11 @@ const P0: PlayerId = PlayerId(0);
 const EASY_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passive_easy.expected");
 const HARD_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passive_hard.expected");
 /// `Ai::digest` of player 0 at the end of each scenario.
-const EASY_DIGEST: u64 = 0x7009_aaa0_d60f_742f;
-const HARD_DIGEST: u64 = 0xff44_493e_ce1e_52e2;
+const EASY_DIGEST: u64 = 0xef7c_2995_46d5_5c3f;
+const HARD_DIGEST: u64 = 0x9903_d6bd_b3d7_4dc0;
+/// The same with `rescue_wide` off: the digests of WP9.7a.
+const EASY_DIGEST_NARROW_RESCUE: u64 = 0x7009_aaa0_d60f_742f;
+const HARD_DIGEST_NARROW_RESCUE: u64 = 0xff44_493e_ce1e_52e2;
 /// The same with `patience_per_cell` 0: the digests of before WP9.7a (the profile digest is part of the AI's).
 const EASY_DIGEST_FIXED_PATIENCE: u64 = 0x9130_8fe5_42b3_4d99;
 const HARD_DIGEST_FIXED_PATIENCE: u64 = 0xf917_63ec_9efe_b277;
@@ -177,6 +180,40 @@ fn with_the_fixed_patience_the_two_level_scenarios_give_the_digests_of_before_wp
         let mut profile = old.profile.clone();
         assert_eq!(profile.army.patience_per_cell, 45);
         profile.army.patience_per_cell = 0;
+        // WP9.7b's switch is part of the digest too.
+        profile.economy.rescue_wide = false;
+        s.ais[0] = Ai::new(old.player, profile, s.ai[0].seed, old.start_sites);
+        let f = go(&s);
+        assert_eq!(
+            f.outcome.final_checksum,
+            parse_checksum(expected).unwrap(),
+            "{name}"
+        );
+        assert_eq!(f.outcome.ai_digests, [(0, digest)], "{name}");
+    }
+}
+
+/// WP9.7b: the digests moved only because of the switch (and the checksums did not move): with `rescue_wide` off the
+/// two scenarios give the digests of WP9.7a again.
+#[test]
+fn with_the_narrow_rescue_the_two_level_scenarios_give_the_digests_of_wp9_7a() {
+    for (name, expected, digest) in [
+        (
+            "ai_vs_passive_easy",
+            EASY_EXPECTED,
+            EASY_DIGEST_NARROW_RESCUE,
+        ),
+        (
+            "ai_vs_passive_hard",
+            HARD_EXPECTED,
+            HARD_DIGEST_NARROW_RESCUE,
+        ),
+    ] {
+        let mut s = load(name);
+        let old = s.ais[0].state().clone();
+        let mut profile = old.profile.clone();
+        assert!(profile.economy.rescue_wide);
+        profile.economy.rescue_wide = false;
         s.ais[0] = Ai::new(old.player, profile, s.ai[0].seed, old.start_sites);
         let f = go(&s);
         assert_eq!(

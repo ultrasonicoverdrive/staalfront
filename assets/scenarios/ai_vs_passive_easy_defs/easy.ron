@@ -29,6 +29,8 @@
         // preview fails, with 5,000 entities on the map, took 2.4 to 4.9 ms at 256 and 0.36 to 0.82 ms at 32
         // (tools/sf_headless/tests/ai_perf.rs), and a think may take 1 ms.
         placement_cap: 32,
+        // WP9.7b: the wider rescue (cancel queued units, rescue a lost harvester; docs/rules/ai.md).
+        rescue_wide: true,
         // Free cells kept between a new structure and every own structure (traffic between them).
         lane: 1,
         // Cells in front of the exit kept free of structures, (width centred on the exit cell, depth out
