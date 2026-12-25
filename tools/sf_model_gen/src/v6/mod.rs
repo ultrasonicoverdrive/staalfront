@@ -6,6 +6,7 @@
 //! * [`vehicles`]: the 16 painted vehicles and vessels of WP11.12b (unchanged until 11.12h).
 //! * [`structures`], [`props`]: the painted structures and map props.
 //! * [`bridge`]: the wooden pontoon bridge kit (WP11.19b).
+//! * [`outcrop`]: the rock outcrop kit (WP11.20d-1).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
@@ -14,6 +15,7 @@ pub mod heavy_tank;
 pub mod infantry;
 pub mod kit;
 pub mod load;
+pub mod outcrop;
 pub mod props;
 pub mod sheet;
 pub mod structures;
@@ -33,16 +35,18 @@ pub enum Category {
     Infantry,
     Props,
     Bridge,
+    Outcrop,
 }
 
 impl Category {
     /// Every category, in the order a plain `--set v6` runs them.
-    pub const ALL: [Category; 5] = [
+    pub const ALL: [Category; 6] = [
         Category::Vehicles,
         Category::Structures,
         Category::Infantry,
         Category::Props,
         Category::Bridge,
+        Category::Outcrop,
     ];
 
     /// The name on the command line.
@@ -53,6 +57,7 @@ impl Category {
             Category::Infantry => "infantry",
             Category::Props => "props",
             Category::Bridge => "bridge",
+            Category::Outcrop => "outcrop",
         }
     }
 
@@ -81,6 +86,7 @@ impl Category {
             Category::Infantry => infantry::files(),
             Category::Props => props::files(),
             Category::Bridge => bridge::files(),
+            Category::Outcrop => outcrop::files(),
         }
     }
 }

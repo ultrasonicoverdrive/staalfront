@@ -66,6 +66,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`mission_f1_m01.md`](mission_f1_m01.md) | Campaign mission F1-M01, version 1: its map and the generator with natural outlines, the ways into the camp, the patrol and the later groups, the triggers, the win and the loss, and where it differs from the mission document. | WP12.8-1, WP12.8-5 |
 | [`light_look.md`](light_look.md) | The light of the world (`light_look.ron`), presentation only. | WP11.11b |
 | [`msaa.md`](msaa.md) | MSAA 4x on the scene pass, presentation only. | WP11.11d |
+| [`ground_dress.md`](ground_dress.md) | The rock outcrop kit: six models, sizes and heights, joining rules for a placer, triangle budgets, colour and light limits, cost; nothing places them in a match yet. | WP11.20d-1 |
 | [`decal_look.md`](decal_look.md) | Ground decals: aprons, scorch marks, craters and tracks drawn on the terrain. | WP11.11e |
 | [`smoke_look.md`](smoke_look.md) | Soft, lit smoke and dust puffs from a flipbook. | WP11.11f |
 | [`ao_look.md`](ao_look.md) | Screen-space ambient occlusion, presentation only. | WP11.11i |

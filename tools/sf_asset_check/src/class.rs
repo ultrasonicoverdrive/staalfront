@@ -178,7 +178,8 @@ pub const fn texture_budget(class: Class) -> TextureBudget {
 ///   structure's role in `unit_defs.ron` and keeps the building budget.
 /// - `bridge`: the parts of the pontoon bridge kit (WP11.19b), which hang
 ///   below the deck top on purpose (`BRIDGE_DEPTH` in `check.rs`).
-const DECOR_ROLES: [&str; 7] = [
+/// - `outcrop`: the pieces of the rock outcrop kit (WP11.20d-1).
+const DECOR_ROLES: [&str; 8] = [
     "tree",
     "rock",
     "fence",
@@ -186,6 +187,7 @@ const DECOR_ROLES: [&str; 7] = [
     "rubble",
     "prop",
     "bridge",
+    "outcrop",
 ];
 
 /// Whether `role` is `name` or `name_<more>`.
@@ -251,7 +253,7 @@ pub fn classify(role: &str, defs: &UnitDefs) -> Result<Classified, String> {
     }
     Err(format!(
         "cannot tell the budget class of role {role:?}: it is not a role in unit_defs.ron \
-         and not wreck_*, tree_*, rock_*, rubble_*, prop_*, bridge_*, fence or cliff_edge"
+         and not wreck_*, tree_*, rock_*, rubble_*, prop_*, bridge_*, outcrop_*, fence or cliff_edge"
     ))
 }
 
@@ -346,6 +348,16 @@ mod tests {
             assert_eq!(c.class, Class::Decor, "{role}");
         }
         assert!(classify("bridgeside", &d).is_err());
+    }
+
+    #[test]
+    fn the_pieces_of_the_outcrop_kit_are_decor() {
+        let d = defs();
+        for role in ["outcrop_ledge_a", "outcrop_knoll", "outcrop_scree"] {
+            let c = classify(role, &d).unwrap_or_else(|e| panic!("{role}: {e}"));
+            assert_eq!(c.class, Class::Decor, "{role}");
+        }
+        assert!(classify("outcropping", &d).is_err());
     }
 
     #[test]
