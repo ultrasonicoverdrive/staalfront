@@ -693,7 +693,7 @@
         bend_permille: 450,
     ),
     // What a destroyed building leaves (WP11.14l-1, src/v6/structures/ruin.rs, docs/rules/ruin_models.md): the mound, the
-    // walls still standing, slab shards, lumps, beams, and the three neutral heaps by footprint. Places per mille of the
+    // walls still standing, slab shards, lumps, beams, and the six neutral heaps by footprint. Places per mille of the
     // footprint's half side, counts per level.
     ruin: (
         materials: [
@@ -755,7 +755,7 @@
                      (-570, -570, 2200, 650), (580, -600, 2200, 550)],
              rings: [820, 620, 420, 220],
              shards: (10, 3, 1), lumps: (22, 10, 0), steel: (4, 1, 0), timber: (5, 1, 0),
-             fires: [(0, 0), (220, -290), (-300, 200), (270, 380)]),
+             fires: [(-300, 200), (270, 380), (-320, -320), (220, -290)]),
             (cells: (4, 5), seed: 47, peak_mm: 900, grow_permille: 1900,
              walls: [(-560, -620, 3000, 6500, 5200, true), (580, -600, 2200, 3200, 6000, true),
                      (560, 600, 1200, 2400, 3600, false), (-580, 540, 2000, 5200, 2600, true),
@@ -764,7 +764,7 @@
                      (-560, -620, 2400, 650), (580, -600, 2400, 550), (-580, 540, 2200, 500)],
              rings: [840, 660, 480, 250],
              shards: (10, 3, 1), lumps: (20, 10, 0), steel: (3, 1, 0), timber: (3, 1, 0),
-             fires: [(200, 100), (-250, -320), (-100, 200), (300, 400), (-500, 100)]),
+             fires: [(200, 100), (-250, -320), (-100, 200), (300, 400), (-440, 120)]),
         ],
     ),
     paint: (

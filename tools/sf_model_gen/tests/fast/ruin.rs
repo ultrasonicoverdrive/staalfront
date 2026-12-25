@@ -359,38 +359,79 @@ fn every_beam_has_an_end_in_the_heap() {
     }
 }
 
-/// Catches: a fire of a large heap on a thin beam, under or beside a wall, or on an edge it burns off (WP11.14l-2): in a
-/// ring of 0.8 m round it the surface of the finest level drops by no more than 0.5 m, and it stands 1.2 m from a wall's
-/// foot. The game lights only the first two fires, so those are as open as the rest.
-#[test]
-fn the_fires_of_the_large_heaps_stand_on_open_ground() {
-    for (h, m) in heaps().into_iter().filter(|(h, _)| h.cells.0 >= 3) {
-        let t = tris(&m, 0);
-        let walls = of(&m, 0, "arch_brick");
-        let body = &m.lods[0].children[0];
-        for n in body
-            .children
-            .iter()
-            .filter(|n| n.name.starts_with("fx_fire"))
-        {
-            let [x, y, z] = n.at;
-            for k in 0..8 {
-                let [dx, dz] = sf_model_gen::kit::on_circle(800, k, 8);
-                let low = surface_at(&t, x + dx, z + dz).unwrap_or(0);
-                assert!(
-                    y - low <= 500,
-                    "{} {}: drops to {low} from {y}",
-                    h.stem(),
-                    n.name
-                );
+/// The nearest place in plan to `(x, z)`, on the face of a wall of the heap that is there higher than `over`: its distance
+/// (mm) and the wall. Brick and concrete alike; an arm counts only as far along as it is that high.
+fn nearest_wall(h: &Heap, walls: &[Tri], [x, z]: [i32; 2], over: i32) -> Option<(i32, Corner)> {
+    let thick = Config::shipped().ruin.wall.thick_mm;
+    let (hx, hz) = half(h);
+    let mut best: Option<(i64, Corner)> = None;
+    for w in &h.walls {
+        let corner = [w.0 * hx / 1000, w.1 * hz / 1000];
+        for (axis, len) in [(0, w.3), (1, w.4)] {
+            let place = |along: i32, across: i32| {
+                let mut q = corner;
+                q[axis] -= corner[axis].signum() * along;
+                q[1 - axis] -= corner[1 - axis].signum() * across;
+                q
+            };
+            for along in (0..=len).step_by(20).filter(|_| len > 0) {
+                let mid = place(along, thick / 2);
+                if surface_at(walls, mid[0], mid[1]).is_none_or(|y| y <= over) {
+                    continue;
+                }
+                for across in [0, thick / 2, thick] {
+                    let q = place(along, across);
+                    let (dx, dz) = (i64::from(q[0] - x), i64::from(q[1] - z));
+                    let d = dx * dx + dz * dz;
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, *w));
+                    }
+                }
             }
-            let near_wall = walls
-                .iter()
-                .flat_map(|t| t.v)
-                .any(|p| (p[0] - x).abs() < 1200 && (p[2] - z).abs() < 1200 && p[1] > y + 300);
-            assert!(!near_wall, "{} {}: a wall at its side", h.stem(), n.name);
         }
     }
+    best.map(|(d, w)| (d.isqrt() as i32, w))
+}
+
+/// Catches: a fire of a large heap on a thin beam, under or beside a wall of brick or of concrete, or on an edge it burns
+/// off (WP11.14l-2): in a ring of 0.8 m round it the surface of the finest level drops by no more than 0.5 m (0.2 m round
+/// the first two, which the game lights), and no wall within 1.2 m of it is there more than 0.3 m higher.
+#[test]
+fn the_fires_of_the_large_heaps_stand_on_open_ground() {
+    let (c, pal) = setup(&ArchConfig::shipped(), &Config::shipped());
+    let mut wrong = Vec::new();
+    for (h, m) in heaps().into_iter().filter(|(h, _)| h.cells.0 >= 3) {
+        let t = tris(&m, 0);
+        // The same heap with nothing on it but its walls: what is left of brick and concrete is wall.
+        let bare = Heap {
+            shards: (0, 0, 0),
+            lumps: (0, 0, 0),
+            steel: (0, 0, 0),
+            timber: (0, 0, 0),
+            ..h.clone()
+        };
+        let bare = model(&c, &pal, &bare).0;
+        let mut walls = of(&bare, 0, "arch_brick");
+        walls.extend(of(&bare, 0, "ruin_concrete"));
+        let fires = m.lods[0].children[0].children.iter();
+        let fires = fires.filter(|n| n.name.starts_with("fx_fire"));
+        for (i, n) in fires.enumerate() {
+            let [x, y, z] = n.at;
+            let ring = (0..8).map(|k| {
+                let [dx, dz] = sf_model_gen::kit::on_circle(800, k, 8);
+                y - surface_at(&t, x + dx, z + dz).unwrap_or(0)
+            });
+            let drop = ring.max().unwrap();
+            let near = nearest_wall(&h, &walls, [x, z], y + 300);
+            let line = format!("{} {}: drops {drop}, wall {near:?}", h.stem(), n.name);
+            println!("{line}");
+            let most = if i < 2 { 200 } else { 500 };
+            if drop > most || near.is_none_or(|(d, _)| d < 1200) {
+                wrong.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Catches: the corner stones left out (the game would then stretch the heap to the footprint), a lump thrown outside
@@ -448,7 +489,32 @@ fn a_bad_block_is_refused() {
         ("ragged_permille: 260", "ragged_permille: -60", "ragged"),
         ("rough_permille: 650", "rough_permille: 1650", "mound.rough"),
         ("hump_mm: 1100", "hump_mm: 0", "mound.hump_mm"),
-        ("(-740, -740, 2600,", "(-740, -740, 3100,", "2x2"),
+        // A small heap's walls end at 2600, a large one's at 3000.
+        (
+            "(-740, -740, 2600,",
+            "(-740, -740, 2700,",
+            "2x2: a wall stands 600 to 2600",
+        ),
+        (
+            "(-570, -570, 3000,",
+            "(-570, -570, 3100,",
+            "4x4: a wall stands 600 to 3000",
+        ),
+        (
+            "grow_permille: 1500",
+            "grow_permille: 3100",
+            "3x4: grow_permille",
+        ),
+        (
+            "(-300, -200, 3000, 700)",
+            "(-300, -200, 0, 700)",
+            "3x4: humps",
+        ),
+        (
+            "rings: [820, 620, 420, 220]",
+            "rings: [820, 860, 420, 220]",
+            "3x4: its rings",
+        ),
         ("2600, 2300, 1900, true", "2600, 9300, 1900, true", "an arm"),
         ("fires: [(150, -80)]", "fires: []", "1x1"),
         ("fires: [(150, -80)]", "fires: [(1500, -80)]", "1x1"),

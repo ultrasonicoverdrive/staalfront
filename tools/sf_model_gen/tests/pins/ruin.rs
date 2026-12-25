@@ -34,17 +34,17 @@ const PINS: [(&str, usize, u64); 12] = [
         953699,
         0xbd8a_78a3_4de7_2ce6,
     ),
-    ("neutral_rubble_4x4.glb", 301476, 0xcdaf_f85e_5d91_e3e5),
+    ("neutral_rubble_4x4.glb", 301524, 0x23d7_35c4_22f6_241b),
     (
         "neutral_rubble_4x4_basecolor.png",
-        1022162,
-        0xe148_1c8c_ff5c_e4e5,
+        1000025,
+        0x52a3_4e00_65fb_6873,
     ),
-    ("neutral_rubble_4x5.glb", 303852, 0x902c_cc24_abcd_3a35),
+    ("neutral_rubble_4x5.glb", 303884, 0x5628_5c9b_ca49_f953),
     (
         "neutral_rubble_4x5_basecolor.png",
-        1019204,
-        0xe652_990b_82a6_6f03,
+        1012464,
+        0xb728_0a34_a129_c4e7,
     ),
 ];
 

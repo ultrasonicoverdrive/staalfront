@@ -253,21 +253,30 @@ pub fn check(r: &Ruin, cell_mm: i32) -> Vec<String> {
         if !(100..=3000).contains(&h.peak_mm) {
             bad("peak_mm 100 to 3000");
         }
+        // Only a large heap carries a wall over 2.6 m.
+        let tallest = if h.grow_permille > 1000 { 3000 } else { 2600 };
         if h.walls
             .iter()
-            .any(|w| !(600..=3000).contains(&w.2) || !inside(w.0, w.1))
+            .any(|w| !(600..=tallest).contains(&w.2) || !inside(w.0, w.1))
         {
-            bad("a wall stands 600 to 3000 mm, in the footprint");
+            bad(&format!(
+                "a wall stands 600 to {tallest} mm, in the footprint"
+            ));
         }
-        if !(1000..=3000).contains(&h.grow_permille)
-            || h.humps
-                .iter()
-                .any(|u| !inside(u.0, u.1) || u.2 < 500 || u.3.abs() > 2500)
-            || h.rings.iter().any(|&q| !(1..1000).contains(&q))
+        if !(1000..=3000).contains(&h.grow_permille) {
+            bad("grow_permille 1000 to 3000");
+        }
+        if h.humps
+            .iter()
+            .any(|u| !inside(u.0, u.1) || u.2 < 500 || u.3.abs() > 2500)
         {
-            bad(
-                "grow_permille 1000 to 3000, humps in the footprint, radius 500 up, rings under 1000",
-            );
+            bad("humps in the footprint, radius 500 up, height 2500 at most either way");
+        }
+        // As the block's own: a ring outside the one before it folds the mound over itself.
+        if h.rings.iter().any(|q| !(1..1000).contains(q))
+            || h.rings.windows(2).any(|w| w[1] >= w[0])
+        {
+            bad("its rings: falling, 999 to 1");
         }
         let arm = |len: i32, half: i32| (0..=2 * half).contains(&len);
         if h.walls

@@ -1,5 +1,6 @@
-//! Pictures of the rubble of set v6 (WP11.14l-1) in the ground, the light and the shadows of the game: a turntable of
-//! each, and all three beside the heaps of set v5 they replace at three zooms.
+//! Pictures of the rubble of set v6 (WP11.14l-1, WP11.14l-2) in the ground, the light and the shadows of the game: a
+//! turntable of each of the six, the three small ones beside the heaps of set v5 they replace, and the three large ones
+//! beside the 2 x 3, at three zooms.
 //!
 //! `the_rubble_draws_and_is_not_the_old_heap` is an ordinary test. The others are `#[ignore]`d: they write PNGs. Run them
 //! one at a time:

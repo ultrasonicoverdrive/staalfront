@@ -12,7 +12,7 @@ structure leaves rubble and how long it lies is `destruction.md`. Six models, ea
 
 * **The mound**: a low uneven dome. Its outline is torn (every point pulled in by a hash, three of every four a little more), and it runs
   out to the ground at the rim. There is no plate under it.
-* **Walls**: the corners of the building that still stand, 600 to 3000 mm high, each with an arm along x and one along z that
+* **Walls**: the corners of the building that still stand, 600 to 2600 mm high (to 3000 mm on a large heap), each with an arm along x and one along z that
   falls away to about a third. The top is broken in teeth of different heights. Brick outside and plaster inside, or concrete.
 * **Shards** of floor slab, tilted, their low edge in the heap.
 * **Lumps** of brick, concrete and charred wood; most lie along the walls, thinning outwards, the rest anywhere on the heap.
@@ -29,7 +29,7 @@ first three leave out (and so keep their bytes):
   girder sections likewise). Slabs of a grown heap are also darker (tone 640 to 890 against 820 to 986): the first three were
   too smooth and light.
 * `humps`: (x, z per mille, radius mm, height mm): two big hills and, between them, a hollow (negative height), and a hill at
-  the foot of each of two corners so that a wall stands in the heap and not beside it. Added to the mound's own relief; the
+  the foot of two corners (three on 4x5) so that a wall stands in the heap and not beside it. Added to the mound's own relief; the
   mound never falls under 60 mm.
 * The outline: a large heap's rim is rounder (the circle counts 70 per cent, not 40, against the rectangle) and is a line of
   lobes of uneven size: pulls (30 to 140 per mille of the radius) at eight anchors 3 to 5 points apart, a place that depends
@@ -37,13 +37,13 @@ first three leave out (and so keep their bytes):
   neighbours are drawn in. No corner of the outline is sharper than about 110 degrees at any level
   (`the_outline_of_a_large_heap_has_no_sharp_corner_at_any_level`). The first three keep their torn rim. Not yet: an earth band of
   uneven width and loose bricks over it onto the grass.
-* `rings`: one ring more at the finest level (four, so a hill of 4 m radius has the facets to show), the others as the block.
-* Walls up to 3000 mm (the check allows 600 to 3000): arms of 4 to 6.5 m, one corner of two arms that stands over 2.5 m, and
-  one free wall (a single arm). Corners lie at 560 to 600 per mille of the half side, inside the torn outline.
+* `rings`: one ring more at the finest level (four, so a hill of 4 m radius has the facets to show; falling, as the block's own), the others as the block.
+* Walls up to 3000 mm (the check allows that only with `grow_permille` over 1000, else 2600): arms of 4 to 6.5 m, one corner of two arms that stands over 2.5 m, and
+  one free wall (a single arm). Corners lie at 540 to 620 per mille of the half side, inside the torn outline.
 
-Fires: three, four and five, each on a spot where in a ring of 0.8 m round it the surface drops by at most 0.5 m and no wall
-stands within 1.2 m that is more than 0.3 m higher (`the_fires_of_the_large_heaps_stand_on_open_ground`). The game lights the
-first two, so those are two of the flattest.
+Fires: three, four and five, each on a spot where in a ring of 0.8 m round it the surface drops by at most 0.5 m and no wall,
+brick or concrete, stands within 1.2 m of it (to the wall's face) that is more than 0.3 m higher there. The game lights the
+first two; round those the surface drops by at most 0.2 m (`the_fires_of_the_large_heaps_stand_on_open_ground`).
 
 A coarser level takes the same outline points and the same walls, fewer of them, and keeps the largest shards.
 
