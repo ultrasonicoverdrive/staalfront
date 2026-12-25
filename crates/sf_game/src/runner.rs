@@ -817,14 +817,14 @@ impl Runner {
         take_props(&sim, &mut props);
         props.update(&snap, &looks);
         // The water lies lower when the ground will be drawn with it (`terrain_sets`).
-        let began = Instant::now();
+        let laying = Instant::now();
         let (bed, mut bridges) = crate::bridge_view::lay_water(
             &map,
             terrain_water_look(&options, options.splat && !options.terrain_photo).as_ref(),
             &mut instancer,
             sf_engine::AssetRoot::resolve().root(),
         );
-        lap("the bed of the water and the bridges", began);
+        lap("the bed of the water and the bridges", laying);
         bridges.update(&snap);
         instancer.update_tick(
             motions_of(&looks, &snap)

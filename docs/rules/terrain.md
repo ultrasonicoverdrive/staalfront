@@ -744,10 +744,18 @@ units' feet read through `Ground`.
 * **One line for the shore** (`water_map::ShoreLine`, keys `line` in `terrain_look.ron`): the steps of the cells rounded off over `round_m`, wandering by `wander_m` on waves of `wave_m`, never
   more than `most_m` (0.6 m) from the border of the cells, plus the fine tear of the edge (`tear_m` 0.2 m), so at most 1 m together (validated; `the_line_of_every_map_keeps_to_its_cells`). Waterline, bed, mud and foam
   all read this one baked line, so they agree (`the_water_ends_on_the_line_of_the_shore`). Near a bridge it blends back to the border of the cells (2 to 7 m), so that the line ends square at the deck.
-* **Ground height.** `TerrainGround::height` (cursor, camera, decals, effects, units on a vessel) reads `top`, so a ray at the water finds the cell it is drawn in (`a_ray_at_the_water_finds_the_cell_it_is_drawn_in`).
-  The edge of a bridge belongs to it from every side (`ON_THE_EDGE_M`).
+* **Ground height.** `TerrainGround::height` (cursor, camera, decals, effects, units and vessels) reads `top`, so a ray at the water finds the cell it is drawn in (`a_ray_at_the_water_finds_the_cell_it_is_drawn_in`).
+  The edge of a bridge belongs to it from every side (`ON_THE_EDGE_M`, `the_edge_of_a_bridge_belongs_to_it`), a low ray stops at its side (`a_low_ray_meets_the_side_of_a_bridge`), and it all holds on land that
+  is not flat (`water_lies_in_sloping_land`). The grass goes down with the bank (`the_tufts_go_down_with_the_bank`).
+* **All of it or nothing.** `bridge_view::lay_water` decides when the scene is made: a bed, low water and the kit on the bridges, or level water (or none), no kit and the painted deck of before. It is low when
+  the water is drawn moving (`--water`, `--splat`, no photo), `drop_m` is over 0, the map has water and the models of the kit load (`the_kit_and_the_low_water_come_together`). When the tiles of the ground do not load
+  after that, all of it is taken back (`without_the_tiles_the_low_water_is_taken_back`). In `sf_render` the bed, the moving water and the splat hang on one condition (`GroundSources::splat_lies`), and the ground paints for the
+  kit where there is a bed (`the_deck_is_painted_for_the_kit_only_over_low_water`). The type of the deck is `deck.terrain`, and `water.joins` must be that type alone (`a_join_that_is_not_the_deck_is_refused`).
+* **Worked out once.** The line and the bed are made with the scene, which at the start of the game is on the thread of the scene, and shared with the thread of the ground (`GroundSources::bed`, `a_bed_that_is_given_serves_one_ground`). A scene chosen later is made on
+  the main thread, bed included, as its models and its simulation are.
 * **The mesh.** Where a bridge cell has level land under it, its top is one quad, not 16 (`deck_quads`: flat only if all 25 vertices of the cell have the same height). Over a bed the finest level merges level squares into fans only where the ground is within `FLAT_ENOUGH_M` (0.07 m) of them on land and bank (`a_merged_square_is_flat_enough`). Skirts close the seams between the bed and the
-  chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). Water is its own mesh (`water_draws_of`): drawn only over cells that are water or touch it, with the depth written, so
+  chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). Water is its own mesh (`water_triangles`, `water_draws_of`): it reaches 1.5 m from the line onto the land (`WATER_OVER_M`; a square counts
+  whole when one of its corners does) and is left out under a deck, with the depth written, so
   that what stands in the water is cut at its surface.
 * **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged). Other costs: see `water_look.md` and `bridge_kit.md`.
 
@@ -756,6 +764,9 @@ units' feet read through `Ground`.
 * Vessels still pass through bridge cells in the sim (`collision.md`): a boat can drive through a bridge's floats.
 * The deck is cleaner than the look planned for it: no mud, no tracks, no wear on the planks.
 * No reeds on the banks.
+* A boat that crosses a bridge cell steps up onto the deck, because `height` there is that of the deck.
+* A structure on a cell at the shore stands over the bank, which falls away under its outer edge.
+* The dressing of the ground (stones, tufts by type) follows the cells, so where the line rounds a corner it does not cover the bank that comes free.
 * The one-cell creek stays: the limit of 1 m from the border of the cells (`most_m` + `tear_m`) keeps it, so the line cannot widen it.
 
 ## Occupancy

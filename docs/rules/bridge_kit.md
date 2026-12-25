@@ -142,7 +142,9 @@ length and FNV-1a 64 (`PINS`), the pack lists them, licence lines, the checker w
 `sf_render::bridge::parts(layer, deck, water)` works out which parts stand where from the terrain layer alone, for a bridge of any width, length and staircase shape (`a_staircase_has_its_corners`,
 `a_bridge_of_one_cell_is_whole`, `nothing_stands_beyond_the_map`). A section stands on every edge of a bridge cell with water beside it (one of four looks by a hash), an end post where a row
 does not meet the next section, a corner piece at a corner, a float under every second section counted from the west or north (so both sides agree) and a cheek on every edge with land beside it.
-`sf_game::bridge_view::BridgeBook` turns them into motions. They are not props and no sim object: never picked, hovered or shown as an icon, true size at every zoom, id generation `BRIDGE_GENERATION`.
+`sf_game::bridge_view::BridgeBook` turns them into motions. They are not props and no sim object: never picked, hovered or shown as an icon, true size at every zoom, id generation `BRIDGE_GENERATION`, slots of their own
+after every slot a prop can have (`BRIDGE_SLOT_BASE`, `the_slots_of_the_parts_are_no_props`). It stands only where the water lies low, see [`terrain.md`](terrain.md) "All of it or nothing"; it stays after a reload of
+`units.ron` (`the_kit_stays_after_a_reload_of_the_unit_style`). The foam round a float is made for its size (`a_float_is_as_large_as_its_model`).
 
 * **Fog.** A part is drawn when the cell it belongs to (for a cheek: the cell of land it lies on) is explored, dimmed by `fog_dim` when it is not in sight, and left out in the shroud
   (`the_parts_are_ground_and_hide_in_the_fog`, `the_mud_at_an_end_shares_the_fog_of_the_land`).
@@ -165,4 +167,6 @@ does not meet the next section, a corner piece at a corner, a float under every 
 * No placement, water or shader work; the inner corner is a post only (the kerb overlap is handled by B2, see above).
 * The mud and wet band are painted, not animated.
 * Not done in WP11.19c: vessels still pass through bridge cells in the sim; the deck is cleaner than the look planned for it (no mud, tracks or wear); no reeds; the one-cell creek stays because the 1 m limit of the shore line keeps it.
+* A boat that crosses a bridge cell steps up onto the deck.
+* The nine models are read where those of the units are: on the thread of the scene at the start of the game, on the main thread for a scene chosen later, which finds them decoded (`glb::cache`).
 * The fight bench has not been run with the kit and the low water (no game window available).

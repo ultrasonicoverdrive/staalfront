@@ -12,9 +12,9 @@ picture is the one of before.
 1. **The bed** is the terrain as it was, without the foam that lies still along the shore
    (`no_foam_lies_still_under_the_moving_water`). The radar map has colours of its own ([`terrain.md`](terrain.md)).
 2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
-   terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only over cells that are water or touch it (`water_draws_of`), and it writes depth. The haze
+   terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only where water may be seen, up to 1.5 m from the line onto the land and not under a deck (`water_triangles`), and it writes depth. The haze
    mask is left alone. See "The water lies lower".
-3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_terrain`). From there it
+3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_shore`). From there it
    reaches 0.05 to 1.15 m further over the bank, by noise on two scales that lie crossways to the cells, so that nothing of the bed's own water shows beside it. The edge is soft over `edge.soft_m`
    to each side, and outside it a dark wet line runs along the bank (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
 4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). When the sun stands lower than `full_sun` the
@@ -120,8 +120,9 @@ to it over 3 m, the bed has a shelf, and one baked line serves the waterline, be
 
 ## What it costs
 
-Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
-and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
+Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out_from_m` out: where the torn edge hides all of it,
+and 3.5 m further for every metre the bed lies under the surface, because the camera looks in under the edge from the side (2.43 m from the line with the shipped numbers; `the_bed_is_left_out_only_where_no_view_reaches_it` holds the 3.5 to the camera), for
+pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
 
 Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
 
@@ -150,6 +151,7 @@ full fight with low water. The numbers are from one machine; a second builder us
 
 ## Gaps
 
+* A boat that crosses a bridge cell steps up onto the deck; a structure on a cell at the shore stands over the bank; where the line rounds a corner the bank is not dressed.
 * Boats and vessels still pass through the cells of a bridge in the sim; the floats do not stop them.
 * The deck is cleaner than the look planned for it: no mud, tracks or wear. No reeds on the banks. The one-cell creek stays, because `most_m` + `tear_m` (1 m) keeps the line near the border of the cells.
 * The CPU copy is compared with the shader for open water only: not its shallows, its slow light and dark, its foam or its edge.
