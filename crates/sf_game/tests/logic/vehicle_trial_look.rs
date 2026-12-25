@@ -147,6 +147,8 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "neutral_ferry",
             "neutral_rubble_1x1",
             "neutral_rubble_2x2",
+            // Twice: it is also the nearest for a second footprint, a look of its own.
+            "neutral_rubble_2x3",
             "neutral_rubble_2x3",
             "neutral_supply_truck",
             "neutral_technician",
