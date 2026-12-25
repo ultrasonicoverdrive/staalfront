@@ -1054,3 +1054,18 @@ fn the_parts_of_the_mesh_are_open_water_and_dry_land() {
         );
     }
 }
+
+/// A square is merged only if it also stays within the limits when a square beside it has a vertex on its rim: the fan then goes up to that vertex, and
+/// takes the ground inside with it.
+#[test]
+fn a_square_with_a_vertex_of_its_neighbour_on_the_rim_keeps_to_the_limits() {
+    // Flat ground with one vertex raised, in the middle of the west side. A step inside, the fan is raised by half of it.
+    let side = |raised: f32| {
+        let height = |x: u32, z: u32| if (x, z) == (0, 2) { raised } else { 0.0 };
+        let value = |x: u32, z: u32| Vec3::new(height(x, z), 0.0, 0.0);
+        let limits = [FLAT_ENOUGH_M, OVER_GROUND_M];
+        Squares::cut((4, 4), limits, value, |_, _| None).side_at(0, 0)
+    };
+    assert_eq!(side(0.05), Some(4), "0.025 m over the ground inside");
+    assert_eq!(side(0.068), Some(1), "0.034 m over the ground inside");
+}
