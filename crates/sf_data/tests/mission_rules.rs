@@ -825,3 +825,38 @@ fn reveal_zone_and_camera_to_name_a_listed_player() {
         assert!(e.contains("player"), "{action}: {e}");
     }
 }
+
+/// WP12.9-1: a mission may give a neutral structure (the transmitter of F1-M02) to a player, so that the other
+/// side can destroy it; a structure or a unit of the other side and a neutral unit stay refused.
+#[test]
+fn a_neutral_structure_may_be_given_to_any_player_and_nothing_else_of_another_faction() {
+    let defs = UnitDefs::embedded();
+    let cells = (384, 384);
+    let check = |role: &str, player: u8| {
+        let extra = format!(", (role: \"{role}\", cell: (20, 20))");
+        let mut text = mission("");
+        let at = if player == 0 {
+            "name: Some(\"hq\"))"
+        } else {
+            "name: Some(\"plant\"))"
+        };
+        text = text.replace(at, &format!("{at}{extra}"));
+        MissionDef::from_ron(&text)
+            .unwrap()
+            .check(&defs, cells)
+            .map_err(|e| e.to_string())
+    };
+    // Meridian (player 0) and Veyran (player 1) alike.
+    for player in [0, 1] {
+        check("relay_transmitter", player).unwrap();
+    }
+    for (role, player) in [
+        ("civilian", 1),
+        ("supply_truck", 0),
+        ("fortified_bunker", 0),
+        ("demolition_engineer", 1),
+    ] {
+        let e = check(role, player).unwrap_err();
+        assert!(e.contains("not open to the faction"), "{role}: {e}");
+    }
+}

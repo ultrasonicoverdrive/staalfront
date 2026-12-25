@@ -15,7 +15,7 @@ after the work package's name for it.
 ## The armor types
 
 Every unit has one armor type, the `armor` field of its record in `unit_defs.ron` (WP3.1; it is checked
-against `unit_classes.ron` when the files load). The set is five names with permanent numbers, in
+against `unit_classes.ron` when the files load). The set is six names with permanent numbers, in
 `unit_classes.ron`:
 
 | kind | name | what wears it |
@@ -24,10 +24,11 @@ against `unit_classes.ron` when the files load). The set is five names with perm
 | 1 | `infantry` | every person: riflemen, rocket throwers, engineers, the sniper, civilians |
 | 2 | `light` | light vehicles, vessels and small objects: the light tank, the artillery, the trucks, the gunboat, the evidence crate |
 | 3 | `heavy` | heavy vehicles: the heavy tank and the harvester |
-| 4 | `structure` | every building, the bridge segment, the defences |
+| 4 | `structure` | every building (but the transmitter), the bridge segment, the defences |
+| 5 | `transmitter` | the `relay_transmitter` (WP12.9-1): only explosives made for it hurt it |
 
 Five are enough to tell the weapons of the first set apart (a rifle, a rocket, a shell and a satchel have
-four different opinions about them) and a unit that is neither fits the nearest one. A sixth (the
+four different opinions about them) and a unit that is neither fits the nearest one. Another (the
 suggested `medium`, for a main battle tank between the light tank and the heavy one) is a data change, not
 a Rust one: a record in `armor_types`, a cell for it in every row of the table, and the new `armor:` in the
 units that wear it. The numbers are permanent like every other list of `unit_classes.ron`
@@ -241,14 +242,19 @@ with weapons were re-pinned, and **measured** (`docs/progress.md`, WP5.3 notes, 
 All invented, for the balance rounds of phase 15, consistent with the 4 m cell. The percent table of
 `assets/config/unit_classes.ron` (damage type down, armor type across):
 
-| | none | infantry | light | heavy | structure |
-|---|---|---|---|---|---|
-| `bullet` (rifle, pistol, carbine, the gun and tower machine guns) | 0 | 100 | 40 | 10 | 20 |
-| `precision` (long rifle) | 0 | 100 | 0 | 0 | 0 |
-| `rocket` (rocket thrower) | 0 | 40 | 130 | 100 | 70 |
-| `cannon` (tank guns, the anti-tank gun, the naval cannon, the emplacement) | 0 | 40 | 100 | 85 | 60 |
-| `shell` (howitzer, battery) | 0 | 100 | 75 | 50 | 150 |
-| `demolition` (satchel) | 0 | 100 | 100 | 100 | 100 |
+| | none | infantry | light | heavy | structure | transmitter |
+|---|---|---|---|---|---|---|
+| `bullet` (rifle, pistol, carbine, the gun and tower machine guns) | 0 | 100 | 40 | 10 | 20 | 0 |
+| `precision` (long rifle) | 0 | 100 | 0 | 0 | 0 | 0 |
+| `rocket` (rocket thrower) | 0 | 40 | 130 | 100 | 70 | 0 |
+| `cannon` (tank guns, the anti-tank gun, the naval cannon, the emplacement) | 0 | 40 | 100 | 85 | 60 | 0 |
+| `shell` (howitzer, battery) | 0 | 100 | 75 | 50 | 150 | 0 |
+| `demolition` (satchel) | 0 | 100 | 100 | 100 | 100 | 100 |
+| `charge` (transmitter charge, WP12.9-1) | 0 | 0 | 0 | 0 | 0 | 100 |
+
+A transmitter is therefore hurt by the satchel and the transmitter charge only, and a weapon that does 0 percent
+takes no such target (`only_explosives_made_for_it_hurt_a_transmitter`, `sf_data/tests/armor.rs`; the behaviour:
+`sf_game/tests/logic/demolition_charge.rs`). Every destructible map prop takes 0 percent of `charge`.
 
 The intent: rifles are poor against heavy armor (and nearly useless against buildings), the sniper hurts
 infantry and nothing else (and is the case of an immune armor), rockets are good against vehicles and a
