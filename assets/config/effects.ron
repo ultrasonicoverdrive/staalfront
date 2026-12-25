@@ -120,6 +120,7 @@
         "cannon":     (fire: ["flash_cannon", "smoke_muzzle"],       impact: ["blast_cannon"]),
         "shell":      (fire: ["flash_shell", "smoke_muzzle"],        impact: ["blast_shell", "smoke_blast"]),
         "demolition": (fire: ["flash_demolition"],                   impact: ["blast_demolition", "smoke_blast"]),
+        "charge":     (fire: ["flash_demolition"],                   impact: ["blast_demolition", "smoke_blast"]),
     },
 
     // A weapon (its id in weapon_defs.ron) that looks different from its damage type. A list left empty (or out)

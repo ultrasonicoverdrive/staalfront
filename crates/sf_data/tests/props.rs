@@ -112,10 +112,15 @@ fn shipped_definitions_are_pinned() {
             ("rocket", 80),
             ("cannon", 80),
             ("shell", 150),
-            ("demolition", 300)
+            ("demolition", 300),
+            ("charge", 0)
         ]
     );
     assert_eq!(defs.get("house_large").unwrap().percent("shell"), Some(150));
+    // WP12.9-1: a transmitter charge does nothing to any destructible prop.
+    for p in defs.props.iter().filter(|p| p.destructible()) {
+        assert_eq!(p.percent("charge"), Some(0), "{}", p.id);
+    }
     assert_eq!(defs.get("rock_large").unwrap().percent("shell"), None);
 }
 
@@ -161,7 +166,7 @@ fn the_shipped_definitions_match_unit_classes() {
 
 #[test]
 fn the_armor_table_and_the_weapon_digest_inputs_are_untouched() {
-    // The multipliers live in prop_defs.ron: unit_classes.ron has the same six damage types and five armor types.
+    // The multipliers live in prop_defs.ron: unit_classes.ron has seven damage types and six armor types.
     let c = classes();
     let d: Vec<&str> = c.damage_types.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(
@@ -172,10 +177,11 @@ fn the_armor_table_and_the_weapon_digest_inputs_are_untouched() {
             "rocket",
             "cannon",
             "shell",
-            "demolition"
+            "demolition",
+            "charge"
         ]
     );
-    assert_eq!(c.armor_types.len(), 5);
+    assert_eq!(c.armor_types.len(), 6);
 }
 
 #[test]
@@ -302,7 +308,7 @@ fn a_misspelt_field_is_refused() {
 #[test]
 fn check_refuses_an_unknown_class_or_damage_type_or_a_missing_one() {
     let c = classes();
-    let full = "(\"bullet\", 1), (\"precision\", 1), (\"rocket\", 1), (\"cannon\", 1), (\"shell\", 1), (\"demolition\", 1)";
+    let full = "(\"bullet\", 1), (\"precision\", 1), (\"rocket\", 1), (\"cannon\", 1), (\"shell\", 1), (\"demolition\", 1), (\"charge\", 1)";
     let good = format!("durability: Hp(10), blocks: All, leaves: Stump, damage_percent: [{full}]");
     PropDefs::parse(&one(&good)).unwrap().check(&c).unwrap();
     let bad_class = one(&format!("{good}, crushable_by: [\"hovercraft\"]"));

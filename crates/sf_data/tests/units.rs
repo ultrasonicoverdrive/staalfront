@@ -167,6 +167,11 @@ fn kind_numbers_are_the_shipped_ones() {
     }
     assert_eq!(classes.armor_kind("structure"), Some(4));
     assert_eq!(classes.damage_kind("demolition"), Some(5));
+    // WP12.9-1: the demolition charge of F1-M02.
+    assert_eq!(classes.armor_kind("transmitter"), Some(5));
+    assert_eq!(classes.damage_kind("charge"), Some(6));
+    assert_eq!(defs.kind_of("demolition_engineer"), Some(44));
+    assert_eq!(defs.weapon("transmitter_charge").unwrap().kind, 15);
 }
 
 #[test]
@@ -536,7 +541,7 @@ fn factions_follow_the_tech_tree_of_units_md() {
 
 const EXTRA_UNIT: &str = r#"
         (
-            kind: 44, id: "hover_scout", factions: [Meridian], category: Vehicle,
+            kind: 60, id: "hover_scout", factions: [Meridian], category: Vehicle,
             cost: 450, build_seconds: 12, hp: 120, armor: "light",
             movement: "hover", speed: 3.5, water_speed: 3, turn_rate: 12, size: 0.9, sight: 9,
             weapons: ["rifle"],
@@ -559,7 +564,7 @@ fn a_role_added_to_the_file_needs_no_rust_change() {
     .expect("the file with one more unit loads");
     assert_eq!(defs.units().len(), base.units().len() + 1);
     let kind = defs.kind_of("hover_scout").unwrap();
-    assert_eq!(kind, 44);
+    assert_eq!(kind, 60);
     // Every earlier kind kept its number and its numbers.
     assert_eq!(&defs.sim_units()[..base.units().len()], base.sim_units());
     let sim = defs.sim_unit(kind).unwrap();
@@ -580,7 +585,7 @@ fn a_new_weapon_damage_type_and_movement_class_are_data_too() {
     let base = shipped();
     let extra = r#"
         (
-            kind: 44, id: "plasma_walker", factions: [Veyran], category: Vehicle,
+            kind: 60, id: "plasma_walker", factions: [Veyran], category: Vehicle,
             cost: 2000, build_seconds: 60, hp: 700, armor: "heavy",
             movement: "strider", speed: 0.9, turn_rate: 5, size: 1.6, sight: 8,
             weapons: ["plasma_lance"],
@@ -601,21 +606,21 @@ fn a_new_weapon_damage_type_and_movement_class_are_data_too() {
             )
             .replacen(
                 "(kind: 5, name: \"demolition\"),",
-                "(kind: 5, name: \"demolition\"), (kind: 6, name: \"plasma\"),",
+                "(kind: 5, name: \"demolition\"), (kind: 40, name: \"plasma\"),",
                 1,
             )
             // A new damage type needs its row in the armor table (the table is complete or refused).
             .replacen(
                 "        (damage: \"demolition\", percent: [",
                 "        (damage: \"plasma\", percent: [(\"none\", 0), (\"infantry\", 100), (\"light\", 100), \
-                 (\"heavy\", 100), (\"structure\", 100)]),\n        (damage: \"demolition\", percent: [",
+                 (\"heavy\", 100), (\"structure\", 100), (\"transmitter\", 100)]),\n        (damage: \"demolition\", percent: [",
                 1,
             )
         },
         |t| {
             with_extra(
                 t,
-                "        (kind: 15, id: \"plasma_lance\", range: 6, reload: 3, damage: 150, damage_type: \"plasma\", projectile: Falling, splash_radius: 2),\n",
+                "        (kind: 60, id: \"plasma_lance\", range: 6, reload: 3, damage: 150, damage_type: \"plasma\", projectile: Falling, splash_radius: 2),\n",
             )
         },
         |t| with_extra(t, extra),
@@ -627,7 +632,7 @@ fn a_new_weapon_damage_type_and_movement_class_are_data_too() {
         .unwrap();
     assert_eq!(sim.movement_class, Some(6));
     let lance = defs.sim_weapon(sim.weapons[0]).unwrap();
-    assert_eq!(lance.damage_type, 6);
+    assert_eq!(lance.damage_type, 40);
     assert_eq!(lance.projectile, Projectile::Falling);
     assert_eq!(lance.reload_ticks, 60);
     assert_eq!(lance.splash_radius, Fx::from_int(2));
@@ -939,9 +944,10 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.13a: and the rifleman of both factions (2 more, out of the v3 count).
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
     // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
+    // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1,
         "the set v6 files"
     );
     assert_eq!(
@@ -1376,7 +1382,7 @@ fn shuffle_unit_records(text: &str) -> String {
             }
         }
     }
-    assert_eq!(records.len(), 44);
+    assert_eq!(records.len(), 45);
     records.reverse();
     records.rotate_left(7);
     let mut out: Vec<&str> = lines[..first.unwrap()].to_vec();

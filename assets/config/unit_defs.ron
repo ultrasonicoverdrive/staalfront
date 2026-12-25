@@ -489,7 +489,7 @@
         (
             kind: 32, id: "relay_transmitter", factions: [Neutral], category: Structure,
             building: (),
-            hp: 400, armor: "structure", footprint: (width: 2, height: 2), sight: 5,
+            hp: 400, armor: "transmitter", footprint: (width: 2, height: 2), sight: 5,
             model: Glb("set_v5/neutral_relay_transmitter.glb"), strategic_icon: Square,
             icon: "relay_transmitter",
             // placeholder: footprint, sight, model.
@@ -573,6 +573,17 @@
             hp: 0, armor: "none", size: 1, sight: 0,
             model: Glb("set_v5/neutral_ore_field_stage_04.glb"), strategic_icon: Square,
             // placeholder: size, model. A terrain resource: no hit points ("—" in units.md).
+        ),
+        (
+            kind: 44, id: "demolition_engineer", factions: [Meridian], category: Infantry,
+            hp: 25, armor: "infantry",
+            movement: "foot", speed: 0.7, turn_rate: 16, size: 0.4, sight: 5,
+            weapons: ["transmitter_charge"],
+            flags: (can_capture: true, repairs_structures: true, places_charges: true),
+            model: Glb("set_v6/meridian_engineer.glb"), strategic_icon: Circle,
+            icon: "engineer",
+            // Mission only (F1-M02): the engineer with a charge for a transmitter. No cost, so nobody
+            // builds it; the model, icon and numbers are the Meridian engineer's. Reusable.
         ),
     ],
     // Tombstones of removed roles, as (kind: <number>, name: "<old id>"). A number
