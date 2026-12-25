@@ -110,11 +110,11 @@ arm runs down the west side of base A and east below it (its half turn serves ba
 shipyard. Each base has two ore fields to its north, and there are eleven contested fields and their images (24
 fields, one of them on each island). Roads run from base to base over an island, with branches to the direct bridges.
 
-Terrain cells: grass 38328, road 2098, water 7094, rock 632, ore 1218, bridge 806.
+Terrain cells: grass 38504, road 2078, water 7006, rock 626, ore 1180, bridge 782.
 
 **Ships.** River and arms are one water; water that the noise or a road would cut off is turned into grass. A test
 walks a body 8 cells wide on water and under bridges from the western edge of the river to the eastern one, past each
-island on both sides, and down each arm. By the game's placement rule base A has 22 shipyard places and base B 122
+island on both sides, and down each arm. By the game's placement rule base A has 46 shipyard places and base B 139
 (pinned): the exit side of a shipyard is east for both, so the half turn does not give the two the same places. The
 computer player builds no shipyard.
 

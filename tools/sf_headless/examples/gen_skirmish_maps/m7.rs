@@ -20,7 +20,7 @@ use super::{Canvas, Crossing, Disc, Layout, Rect, Symmetry};
 const W: u32 = 224;
 const H: u32 = 224;
 /// The noise seed of the committed outlines.
-pub const SEED: u32 = 32;
+pub const SEED: u32 = 7;
 /// The column of the middle of the western island (its half turn is the eastern one).
 const ISLAND_X: u32 = 84;
 /// The radius of the round field each ore patch has as many cells as (the islands' fields are smaller).
@@ -39,7 +39,7 @@ pub fn layout() -> Layout {
     let symmetry = Symmetry::Rot;
     let (bx, by) = (56, 160);
     let centre_a = (bx as u32, by as u32);
-    let own = vec![disc(bx + 2, by - 18, ORE_R), disc(bx + 2, by + 12, ORE_R)];
+    let own = vec![disc(bx - 8, by - 16, ORE_R), disc(bx + 15, by - 12, ORE_R)];
     let ix = i64::from(ISLAND_X);
     let side = [
         disc(bx + 34, by + 26, ORE_R),

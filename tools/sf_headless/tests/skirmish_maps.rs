@@ -92,8 +92,8 @@ const PINS: &[Pins] = &[
         size: (224, 224),
         sides: LARGE,
         symmetry: Symmetry::Rot,
-        counts: [38328, 2098, 7094, 632, 1218, 806],
-        digest: 0x8fa1_09c1_41b4_58f5,
+        counts: [38504, 2078, 7006, 626, 1180, 782],
+        digest: 0xa9a3_5436_43bf_34ff,
         centres: [(56, 160), (164, 60)],
         crossings: &["west", "west island", "east island", "east"],
     },
@@ -457,7 +457,7 @@ const PROTECTED: &[(&str, &[Rect], u64)] = &[
             Rect::new(50, 98, 57, 125),
             Rect::new(80, 84, 87, 139),
         ],
-        0xb310_6fb1_f870_4cf5,
+        0x6eed_d3de_60b7_bebd,
     ),
 ];
 
@@ -949,7 +949,7 @@ fn m7_has_one_water_and_room_for_a_shipyard_by_each_base() {
         [&[], &[]],
     );
     // The exit side of a shipyard is east for both players, so the half turn does not give them the same places.
-    assert_eq!(places, [22, 122]);
+    assert_eq!(places, [46, 139]);
 }
 
 #[test]
