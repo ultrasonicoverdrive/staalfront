@@ -385,6 +385,7 @@
                 (file: "neutral_bridge_side.glb", icon: Square),
                 (file: "neutral_bridge_side_corner_inner.glb", icon: Square),
                 (file: "neutral_bridge_side_corner_outer.glb", icon: Square),
+                (file: "neutral_bridge_side_end.glb", icon: Square),
                 (file: "neutral_bridge_side_gap.glb", icon: Square),
                 (file: "neutral_bridge_side_patched.glb", icon: Square),
                 (file: "neutral_bridge_side_slack.glb", icon: Square),

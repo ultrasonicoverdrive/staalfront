@@ -326,7 +326,7 @@ sf_model_gen	fast::arch_kit	fast	-	-
 sf_model_gen	fast::bridge_kit	fast	-	-
 sf_model_gen	fast::harvester_load	fast	-	-
 sf_model_gen	cutout	gpu	-	-
-sf_model_gen	pins::bridge_kit	long	pin	paints and compares 8 files; pins what the generator writes (WP11.19b, not yet timed)
+sf_model_gen	pins::bridge_kit	long	pin	paints and compares 9 files; pins what the generator writes (WP11.19b, not yet timed)
 sf_model_gen	pins::decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes

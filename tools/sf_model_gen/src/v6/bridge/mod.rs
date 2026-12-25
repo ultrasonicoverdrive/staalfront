@@ -1,12 +1,13 @@
 //! Set v6, category `bridge` (WP11.19b): the models of a wooden pontoon bridge, built by our own generator
 //! (`docs/rules/bridge_kit.md`). The deck top itself is drawn by the ground shader; the kit is what stands beside and
 //! under its edge: the `side` section (kerb beam, fascia of heavy planks, cross-beam ends, iron plates and bolts, two
-//! posts and a sagging rope) in four variants, the two corner pieces, the visible end of a boat-shaped float and the
-//! cheek where the deck meets the bank.
+//! posts and a sagging rope) in four variants, the heavy post that closes the end of a row of sections, the two corner
+//! pieces, the visible end of a boxy float with a blunt bow and the cheek where the deck meets the bank.
 //!
 //! Frame (millimetres): x runs along the deck edge, +z is the outward normal (over the water, or onto the bank for the
-//! cheek), +y is up, y = 0 is the deck top and z = 0 the cell edge. Every number is in `assets/design/bridge_v6.ron`
-//! and read by name through the props' [`Config`]; the meshes are painted by [`paint`].
+//! cheek), +y is up, y = 0 is the deck top and z = 0 the cell edge. The sizes, places and colours are in
+//! `assets/design/bridge_v6.ron` and read by name through the props' [`Config`]; the small steps of a recipe (the tone of
+//! one face, a bolt's distance to its plate's edge, the seeds) stand in the recipe. The meshes are painted by [`paint`].
 
 use crate::paint::noise::fbm;
 
@@ -56,12 +57,13 @@ impl Variant {
 }
 
 /// The stems of every model, sorted.
-pub const STEMS: [&str; 8] = [
+pub const STEMS: [&str; 9] = [
     "neutral_bridge_float_end",
     "neutral_bridge_ramp_cheek",
     "neutral_bridge_side",
     "neutral_bridge_side_corner_inner",
     "neutral_bridge_side_corner_outer",
+    "neutral_bridge_side_end",
     "neutral_bridge_side_gap",
     "neutral_bridge_side_patched",
     "neutral_bridge_side_slack",
@@ -547,6 +549,119 @@ pub fn side(cx: &Ctx, v: Variant) -> Mesh {
     m
 }
 
+// ---- end of a row ----------------------------------------------------------------------------------------------
+
+/// Where the rope of the last section arrives in the frame of the end post, whose origin is the end of that section
+/// (x = +-`section_half` there, x = 0 here).
+pub fn end_tie(c: &Config) -> P {
+    let y = rope_y(c, c.d("section_half"), c.d("rope.sag"));
+    [0, y, rope_z(c)]
+}
+
+/// An upright squared timber whose top edges are cut off by `cut`; `sides` are the side faces it has (as in [`bx`]),
+/// `mats` the wood of its sides and of its sawn top.
+fn timber(lo: P, hi: P, cut: i32, sides: u8, mats: [Mat; 2], tn: Tone) -> Mesh {
+    let ([x0, _, z0], [x1, top, z1]) = (lo, hi);
+    let y = top - cut;
+    let mut m = bx(lo, [x1, y, z1], mats[0], tn, sides);
+    let foot = [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]];
+    let head = [
+        [x0 + cut, top, z0 + cut],
+        [x1 - cut, top, z0 + cut],
+        [x1 - cut, top, z1 - cut],
+        [x0 + cut, top, z1 - cut],
+    ];
+    let outs = [[0, 1, -1], [1, 1, 0], [0, 1, 1], [-1, 1, 0]];
+    let mut cap = Mesh::new();
+    for (k, out) in outs.into_iter().enumerate() {
+        let j = (k + 1) % 4;
+        cap.face(&[foot[k], foot[j], head[j], head[k]], mats[0], out);
+    }
+    cap.face(&head, mats[1], [0, 1, 0]);
+    m.add(cap.toned(tn));
+    m
+}
+
+/// What ends a row of sections at the bank: two heavy squared timbers side by side, driven into the ground in line with
+/// the kerb, iron straps round both, and the rope of the section wound round the taller, outer one. It is centred on the
+/// section's end (x = 0) and the same toward both sides of it, so one model serves every end of a bridge, turned and
+/// never mirrored. Its sides are closed over the whole end of the kerb and the fascia, which the section leaves open.
+pub fn side_end(cx: &Ctx) -> Mesh {
+    let c = cx.c;
+    let l = cx.lod.0;
+    let (hx, y0) = (c.d("end.half_x"), c.d("end.y_bot"));
+    let (zi, zs, zo) = (c.d("end.z_in"), c.d("end.z_seam"), c.d("end.z_out"));
+    let (low, high) = (c.d("end.top_in"), c.d("end.top"));
+    let cut = if l == 0 { c.d("end.cut") } else { 0 };
+    let mats = [c.mat("post"), c.mat("wood_end")];
+    let mut m = Mesh::new();
+    for (z0, z1, top, side, tn) in [(zi, zs, low, NZ, 930), (zs, zo, high, PZ, 1000)] {
+        let (lo, hi) = ([-hx, y0, z0], [hx, top, z1]);
+        let sides = NX | PX | side;
+        m.add(if cut > 0 {
+            timber(lo, hi, cut, sides, mats, tn)
+        } else {
+            bx(lo, hi, mats[0], tn, sides | PY)
+        });
+    }
+    // The taller timber shows its inner side over the lower one.
+    m.add(bx(
+        [-hx, low - cut, zs],
+        [hx, high - cut, zo],
+        mats[0],
+        960,
+        NZ,
+    ));
+    // Iron straps round both timbers: one over the kerb, one on the fascia (which has the deck behind it).
+    let (t, iron) = (c.d("kerb.iron_t"), c.mat("iron"));
+    let straps = [2, 1, 0][l as usize];
+    for (k, s) in c.t("end.strap").iter().take(straps).enumerate() {
+        let faces = NX | PX | PZ | PY | if k == 0 { NZ } else { 0 };
+        let (lo, hi) = ([-hx - t, s[0], zi - t], [hx + t, s[1], zo + t]);
+        m.add(bx(lo, hi, iron, 930, faces));
+        if l == 0 {
+            for x in [-c.d("end.bolt_x"), c.d("end.bolt_x")] {
+                m.add(bolt(c, [x, (s[0] + s[1]) / 2, zo + t], 2));
+            }
+        }
+    }
+    // The rope, wound round the outer timber at the height where the section's rope arrives.
+    let (tie, r, rope) = (end_tie(c), c.d("rope.r"), c.mat("rope"));
+    let turns = c.t("end.turns");
+    let turn = |ya: i32, yb: i32, out: i32, tn: Tone| {
+        bx(
+            [-hx - out, ya, zs - out],
+            [hx + out, yb, zo + out],
+            rope,
+            tn,
+            PY | NX | PX | NZ | PZ,
+        )
+    };
+    match l {
+        0 => {
+            for (k, s) in turns.iter().enumerate() {
+                let y = tie[1] + s[0];
+                m.add(turn(y - r, y + r, s[1], tone(960, 97, k as u32, 60)));
+            }
+            // Its loose end hangs from the knot in the middle of the outer side.
+            m.add(bx(
+                [-r, c.d("end.tail_y"), zo],
+                [r, tie[1] + r, zo + 2 * r],
+                rope,
+                1000,
+                NX | PX | PZ | PY | NY,
+            ));
+        }
+        1 => {
+            let (a, b) = (&turns[0], &turns[turns.len() - 1]);
+            m.add(turn(tie[1] + a[0] - r, tie[1] + b[0] + r, a[1], 960));
+        }
+        _ => {}
+    }
+    check_height(c, &m);
+    m
+}
+
 // ---- corners ------------------------------------------------------------------------------------------------
 
 /// The piece that fills the square outside an outer corner of the deck: the two sections that meet at the corner end
@@ -923,7 +1038,8 @@ pub fn float_end(cx: &Ctx) -> Mesh {
 // ---- ramp cheek ---------------------------------------------------------------------------------------------
 
 /// The end at the bank: a sill beam across the end of the deck, an apron of earth that falls from the sill to the
-/// ground, sleepers half buried in it and stones at its foot. Nothing of it lies at z < 0 (over the deck).
+/// ground, sleepers half buried in it and flat stones at its foot. Nothing of it lies at z < 0 (over the deck), and
+/// nothing rises over `cheek.lane_max`: units drive over its whole width with their feet at y = 0.
 pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     let c = cx.c;
     let l = cx.lod.0;
@@ -938,8 +1054,9 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     let mut m = Mesh::new();
     match l {
         0 => {
-            m.add(bx([-h, 0, 0], [-100, sh, sz], old, 960, PY | PZ | PX | NZ));
-            m.add(bx([-100, 0, 0], [h, sh, sz], wood, 1000, PY | PZ | NX | NZ));
+            m.add(bx([-h, 0, 0], [-100, sh, sz], old, 960, PY | PZ | PX | NZ | NX));
+            let faces = PY | PZ | NX | NZ | PX;
+            m.add(bx([-100, 0, 0], [h, sh, sz], wood, 1000, faces));
         }
         1 => {
             m.add(bx([-h, 0, 0], [h, sh, sz], old, 980, PY | PZ | NZ));
@@ -952,7 +1069,12 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     // that the next cheek joins it.
     let (cols, rows) = [(24, 5), (8, 3), (4, 1)][l as usize];
     let soil = c.mat("soil");
-    let amp = if l == 0 { c.d("cheek.lump") } else { 0 };
+    let lane = c.d("cheek.lane_max");
+    let (amp, amp_y) = if l == 0 {
+        (c.d("cheek.lump"), c.d("cheek.lump_y"))
+    } else {
+        (0, 0)
+    };
     let inner = |i: i32| i > 0 && i < cols;
     let vert = |i: i32, j: i32| -> P {
         let x = -h + i * 2 * h / cols;
@@ -962,8 +1084,8 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
         let mut p = [x, mud_y(aj, t), sz + (foot - sz) * t / 1000];
         if inner(i) && j > 0 && j < rows {
             let k = (i * 16 + j) as u32;
-            p = add(p, [jit(46, k, amp), jit(41, k, amp), jit(47, k, amp)]);
-            p[1] = p[1].max(8);
+            p = add(p, [jit(46, k, amp), jit(41, k, amp_y), jit(47, k, amp)]);
+            p[1] = p[1].clamp(5, lane);
         }
         p
     };
@@ -1008,7 +1130,13 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
             tone: 1000,
         }));
     }
-    check_height(c, &m);
+    let top = m
+        .tris
+        .iter()
+        .flat_map(|t| t.v.iter().map(|v| v[1]))
+        .max()
+        .unwrap_or(0);
+    assert!(top <= lane, "the cheek reaches {top} mm into the lane");
     m
 }
 
@@ -1075,6 +1203,7 @@ pub fn all(c: &Config) -> Vec<Model> {
         one(c, Variant::Plain.stem(), |x| side(x, Variant::Plain)),
         one(c, STEMS[3], corner_inner),
         one(c, STEMS[4], corner_outer),
+        one(c, STEMS[5], side_end),
         one(c, Variant::Gap.stem(), |x| side(x, Variant::Gap)),
         one(c, Variant::Patched.stem(), |x| side(x, Variant::Patched)),
         one(c, Variant::Slack.stem(), |x| side(x, Variant::Slack)),

@@ -1,13 +1,13 @@
-//! Pictures of the bridge kit of art set v6 (WP11.19b): a turntable of the eight parts over a flat map, and the kit along
-//! the bridge of `assets/maps/bridge`, drawn by the engine's renderer offscreen. Ignored unless asked, because it only writes pictures:
+//! Pictures of the bridge kit of art set v6 (WP11.19b): a turntable of the nine parts over a flat map, and the kit along
+//! the bridge of `assets/maps/bridge` (as it is, and turned to run north to south), drawn by the engine's renderer offscreen. Ignored unless asked, because it only writes pictures:
 //!
 //! `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored`
 //!
 //! The parts are drawn as instances of a model set (the same files the game loads), one instance per part.
 //!
-//! `the_eight_files_load_and_draw_something` is an ordinary test (small picture, no file written). The two picture tests
+//! `the_nine_files_load_and_draw_something` is an ordinary test (small picture, no file written). The three picture tests
 //! below are `#[ignore]`d on purpose: they only write PNGs for a person to look at (a 1920 x 1080 sheet per part and the
-//! stretch at three zooms), assert nothing about pixels, and take long on a software adapter. Run them one at a time
+//! stretches at three zooms), assert nothing about pixels, and take long on a software adapter. Run them one at a time
 //! (two renderers at once hang) with `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored --test-threads 1`.
 
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
 
-const STEMS: [&str; 8] = [
+const STEMS: [&str; 9] = [
     "neutral_bridge_side",
     "neutral_bridge_side_gap",
     "neutral_bridge_side_patched",
@@ -39,6 +39,7 @@ const STEMS: [&str; 8] = [
     "neutral_bridge_side_corner_inner",
     "neutral_bridge_float_end",
     "neutral_bridge_ramp_cheek",
+    "neutral_bridge_side_end",
 ];
 
 fn assets() -> PathBuf {
@@ -165,15 +166,20 @@ fn out_dir() -> PathBuf {
     dir
 }
 
+/// The parts of less than half a metre, which the camera goes closer to.
+fn is_small(stem: &str) -> bool {
+    stem.contains("corner") || stem == "neutral_bridge_side_end"
+}
+
 /// Where the pictures are taken: cell 32, 32 of the map, in metres.
 fn mid() -> f32 {
     32.0 * METRES_PER_CELL
 }
 
-/// Every one of the eight committed files loads through the engine's loader and puts pixels on the screen: a part drawn
+/// Every one of the nine committed files loads through the engine's loader and puts pixels on the screen: a part drawn
 /// alone differs from the same view without it in at least 300 pixels of a 480 x 270 picture.
 #[test]
-fn the_eight_files_load_and_draw_something() {
+fn the_nine_files_load_and_draw_something() {
     let mut s = Shot::new(480, 270, 1.4);
     for (i, stem) in STEMS.iter().enumerate() {
         let lz = match *stem {
@@ -182,7 +188,7 @@ fn the_eight_files_load_and_draw_something() {
             s if s.contains("corner") => 0.2,
             _ => 0.1,
         };
-        let near = if stem.contains("corner") { 4.5 } else { 6.0 };
+        let near = if is_small(stem) { 4.5 } else { 6.0 };
         let focus = (mid(), mid() + lz);
         let empty = s.draw(&[], focus, 0.0, near);
         let img = s.draw(&[(i, mid(), mid(), 0)], focus, 0.0, near);
@@ -198,7 +204,7 @@ fn the_eight_files_load_and_draw_something() {
 
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
-fn turntable_of_the_eight_parts() {
+fn turntable_of_the_nine_parts() {
     let dir = out_dir();
     // The deck top 1.4 m over the ground, so the fascia and the float show whole (the deck top is y = 0).
     let mut s = Shot::new(960, 540, 1.4);
@@ -215,7 +221,7 @@ fn turntable_of_the_eight_parts() {
             let t = f64::from(f) / 256.0 * std::f64::consts::TAU;
             let (c, sn) = (t.cos() as f32, t.sin() as f32);
             let focus = (mid() + lx * c - lz * sn, mid() + lx * sn + lz * c);
-            let near = if stem.contains("corner") { 4.5 } else { 6.0 };
+            let near = if is_small(stem) { 4.5 } else { 6.0 };
             let img = s.draw(&[(i, mid(), mid(), f)], focus, 0.0, near);
             blit(&mut sheet, &img, (k as u32 % 2) * 960, (k as u32 / 2) * 540);
         }
@@ -280,19 +286,47 @@ fn renderer(map: &Map, w: u32, h: u32) -> Renderer {
     r
 }
 
-/// The kit along the real bridge (cells x 44 to 49, z 31 to 33) with the water 0.6 m under the deck. The engine draws
-/// deck and water at one height today, so the picture is put together from two: the whole map at the height of the
-/// deck, and at the height of the water; a pixel whose line of sight meets the height of the deck over a dry cell or
-/// the deck is taken from the first, any other from the second. The kit stands at the same place in both.
+/// The same map with east-west and north-south exchanged, so its bridge runs north to south: cells x 31 to 33, z 44 to 49.
+fn turned(map: &Map) -> Map {
+    let swap = |w: u32, h: u32, v: &[u8]| -> Vec<u8> {
+        (0..w)
+            .flat_map(|x| (0..h).map(move |z| (z * w + x) as usize))
+            .map(|i| v[i])
+            .collect()
+    };
+    let t = map.terrain().expect("terrain");
+    let types = TerrainLayer::new(
+        t.height(),
+        t.width(),
+        swap(t.width(), t.height(), t.ids()),
+    )
+    .unwrap();
+    Map::from_parts(
+        map.height(),
+        map.width(),
+        map.height_scale(),
+        map.materials().to_vec(),
+        // Level, so every vertex has the height of the first.
+        vec![map.heights()[0]; map.heights().len()],
+        swap(map.width(), map.height(), map.cells()),
+    )
+    .expect("turned copy")
+    .with_terrain(types, &TerrainTypes::embedded())
+    .expect("terrain")
+}
+
+/// The index behind `STEMS` of the vehicle that shows the height of the bank.
+const TANK: usize = STEMS.len();
+
+/// A picture: name, zoom, the closest eye distance (0 for the game's own), what the camera looks at (metres).
+type View = (&'static str, f64, f64, (f64, f64));
+
+/// The kit along the real bridge (cells x 44 to 49, z 31 to 33).
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
 fn an_assembled_stretch() {
-    let dir = out_dir();
-    const W: u32 = 1920;
-    const H: u32 = 1080;
-    const HIGH_M: f32 = 2.0;
     let (west, east, north, south) = (176.0f32, 200.0, 124.0, 136.0);
-    // Indices into STEMS: 0 side, 1 gap, 2 patched, 3 slack, 6 float, 7 cheek.
+    // Indices into STEMS: 0 side, 1 gap, 2 patched, 3 slack, 6 float, 7 cheek, 8 end post.
     let mut puts: Vec<Put> = Vec::new();
     for (i, look) in [0, 1, 0, 2, 3, 0].into_iter().enumerate() {
         let x = west + 2.0 + 4.0 * i as f32;
@@ -308,8 +342,71 @@ fn an_assembled_stretch() {
         puts.push((7, east, z, 192));
         puts.push((7, west, z, 64));
     }
+    for x in [west, east] {
+        puts.push((8, x, south, 0));
+        puts.push((8, x, north, 128));
+    }
+    let views = [
+        ("stretch_close", 0.0, 11.0, (190.0, 135.6)),
+        ("stretch_bank", 0.0, 11.0, (199.0, 133.0)),
+        ("stretch_zoom012", 0.12, 0.0, (188.0, 132.0)),
+        ("stretch_zoom030", 0.30, 0.0, (188.0, 132.0)),
+    ];
+    put_together(&puts, &views, false);
+}
+
+/// The kit along the same bridge turned to run north to south, its south end (z = 200) toward the camera, with a heavy
+/// tank standing at y = 0 on the bank, half on the sill and the mud, to show how far they reach up its tracks.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_south_end_of_a_north_south_bridge() {
+    let (west, east, north, south) = (124.0f32, 136.0, 176.0, 200.0);
+    let mut puts: Vec<Put> = Vec::new();
+    for (i, look) in [0, 2, 0, 3, 1, 0].into_iter().enumerate() {
+        let z = north + 2.0 + 4.0 * i as f32;
+        puts.push((look, east, z, 192));
+        puts.push(([1, 0, 3, 0, 2, 0][i], west, z, 64));
+        if i % 2 == 1 {
+            puts.push((6, east, z, 192));
+            puts.push((6, west, z, 64));
+        }
+    }
+    for i in 0..3 {
+        let x = west + 2.0 + 4.0 * i as f32;
+        puts.push((7, x, south, 0));
+        puts.push((7, x, north, 128));
+    }
+    for z in [north, south] {
+        puts.push((8, east, z, 192));
+        puts.push((8, west, z, 64));
+    }
+    puts.push((TANK, 130.0, 202.5, 192));
+    let views = [
+        ("south_end_zoom012", 0.12, 0.0, (130.0, 197.0)),
+        ("south_end_zoom030", 0.30, 0.0, (130.0, 197.0)),
+        ("south_end_post", 0.0, 6.0, (135.5, 199.8)),
+        ("south_end_bank", 0.0, 9.0, (130.0, 201.0)),
+    ];
+    put_together(&puts, &views, true);
+}
+
+/// Draw `puts` along the bridge with the water 0.6 m under the deck, one picture per view. The engine draws deck and
+/// water at one height today, so a picture is put together from two: the whole map at the height of the deck, and at the
+/// height of the water; a pixel whose line of sight meets the height of the deck over a dry cell or the deck is taken from
+/// the first, any other from the second. The kit stands at the same place in both.
+fn put_together(puts: &[Put], shots: &[View; 4], north_south: bool) {
+    let dir = out_dir();
+    const W: u32 = 1920;
+    const H: u32 = 1080;
+    const HIGH_M: f32 = 2.0;
+    let map_at = |height_m: f32| {
+        let map = level_map(height_m);
+        if north_south { turned(&map) } else { map }
+    };
     let models: Vec<_> = STEMS
         .iter()
+        .copied()
+        .chain(["meridian_heavy_tank"])
         .map(|s| {
             glb::load_glb_file(
                 &assets().join(format!("set_v6/{s}.glb")),
@@ -319,7 +416,7 @@ fn an_assembled_stretch() {
         })
         .collect();
     let set = glb::model_set(&models, &[60.0, 30.0]).unwrap();
-    let types = level_map(HIGH_M).terrain().unwrap().clone();
+    let types = map_at(HIGH_M).terrain().unwrap().clone();
     let water = TerrainTypes::embedded().id_of("water").unwrap();
     let motions: Vec<Motion> = puts
         .iter()
@@ -331,16 +428,14 @@ fn an_assembled_stretch() {
                 .with_id(UnitId::from_parts(i as u32 + 1, 0))
         })
         .collect();
-    let shots = [
-        ("close", 0.0, 11.0, (190.0, 135.6)),
-        ("bank", 0.0, 11.0, (199.0, 133.0)),
-        ("zoom012", 0.12, 0.0, (188.0, 132.0)),
-        ("zoom030", 0.30, 0.0, (188.0, 132.0)),
-    ];
-    let vps = shots.map(|(_, zoom, near, focus)| {
+    let vps = (*shots).map(|(_, zoom, near, focus)| {
         let defaults = CameraConfig::default();
         let cfg = CameraConfig {
-            map_size: DVec2::new(384.0, 256.0),
+            map_size: if north_south {
+                DVec2::new(256.0, 384.0)
+            } else {
+                DVec2::new(384.0, 256.0)
+            },
             far_margin: 0.25,
             min_distance: if near > 0.0 {
                 near
@@ -359,7 +454,7 @@ fn an_assembled_stretch() {
     let layers: Vec<Vec<Rgba8>> = [HIGH_M, HIGH_M - DROP_M]
         .into_iter()
         .map(|ground| {
-            let map = level_map(ground);
+            let map = map_at(ground);
             let mut r = renderer(&map, W, H);
             let mut inst =
                 Instancer::new(Style::embedded(), (map.width() as f32, map.height() as f32));
@@ -375,7 +470,7 @@ fn an_assembled_stretch() {
                 .collect()
         })
         .collect();
-    for (k, (name, zoom, ..)) in shots.into_iter().enumerate() {
+    for (k, &(name, zoom, ..)) in shots.iter().enumerate() {
         let (vp, img) = (vps[k], [&layers[0][k], &layers[1][k]]);
         let back = vp.inverse();
         let mut out = img[1].clone();
@@ -400,7 +495,7 @@ fn an_assembled_stretch() {
                 out.pixels[i * 4..i * 4 + 4].copy_from_slice(&img[0].pixels[i * 4..i * 4 + 4]);
             }
         }
-        sf_render::image::write_png(&dir.join(format!("stretch_{name}.png")), &out).unwrap();
+        sf_render::image::write_png(&dir.join(format!("{name}.png")), &out).unwrap();
         if zoom > 0.2 {
             // The kit alone, at twice its size.
             let (cw, ch) = (W / 2, H / 2);
@@ -410,7 +505,7 @@ fn an_assembled_stretch() {
                 let j = (y * W + x) as usize * 4;
                 big.pixels[i * 4..i * 4 + 4].copy_from_slice(&out.pixels[j..j + 4]);
             }
-            sf_render::image::write_png(&dir.join(format!("stretch_{name}_2x.png")), &big).unwrap();
+            sf_render::image::write_png(&dir.join(format!("{name}_2x.png")), &big).unwrap();
         }
     }
 }

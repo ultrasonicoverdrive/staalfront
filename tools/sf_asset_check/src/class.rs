@@ -338,6 +338,7 @@ mod tests {
         for role in [
             "bridge_side",
             "bridge_side_corner_outer",
+            "bridge_side_end",
             "bridge_float_end",
             "bridge_ramp_cheek",
         ] {

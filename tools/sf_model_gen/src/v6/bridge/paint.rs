@@ -4,7 +4,8 @@
 //! iron), the tone of the face is the tone of that board. The charts, the packing and the ambient occlusion are the
 //! props' painter's ([`props::bake`] over a white model); the colour is multiplied in afterwards.
 //!
-//! Every number is a `paint.*` entry of `assets/design/bridge_v6.ron`.
+//! The numbers one turns to change the look are the `paint.*` entries of `assets/design/bridge_v6.ron`. The cells and
+//! depths of the small noise in [`colour`] stand there; the byte pins of the files hold both.
 
 use std::collections::BTreeMap;
 
@@ -344,7 +345,9 @@ pub fn glb(model: &Model, c: &Config) -> Vec<u8> {
             srgb: [255; 3],
         })
         .collect();
-    let small = model.stem.contains("corner") || model.stem.contains("cheek");
+    let small = ["corner", "cheek", "side_end"]
+        .iter()
+        .any(|s| model.stem.contains(s));
     let px = if small { s.side_small } else { s.side };
     let mut pc = paint::Config::shipped();
     pc.side = px;

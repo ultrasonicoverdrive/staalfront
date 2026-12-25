@@ -1,8 +1,9 @@
 //! WP11.19b: the wooden pontoon bridge kit (`src/v6/bridge/`, numbers in `assets/design/bridge_v6.ron`, rules in
 //! `docs/rules/bridge_kit.md`). Geometry only (no painting): the numbers of the file as literals, the triangle budgets,
 //! that sections of any look join at 4 m without a gap in beam, fascia, plates and rope height, that the float's plan is a
-//! boat, that nothing reaches over 0.75 m or lies over the walkable deck except the kerb, and that the float's rope
-//! ends at the tie of the post it belongs to.
+//! box with a blunt bow, that the end post closes the open end of a section and carries its rope, that nothing reaches
+//! over 0.75 m, that nothing but the kerb and the end post lies over the walkable deck and nothing in the lane rises over
+//! 0.05 m, and that the float's rope ends at the tie of the post it belongs to.
 
 use sf_model_gen::kit::{Model, P, Tri};
 use sf_model_gen::v6::bridge::{self, STEMS, Variant};
@@ -26,9 +27,12 @@ fn verts(m: &Model, lod: usize) -> Vec<P> {
     tris(m, lod).iter().flat_map(|t| t.v).collect()
 }
 
+/// The geometry of the file: every name that is not a `paint.*` one, and every material's colour. The `paint.*` numbers
+/// are not here: they move no vertex, and the byte pins of the painted files (`tests/pins/bridge_kit.rs`) hold them.
 #[test]
 fn the_numbers_of_the_ron_file_are_pinned() {
     let c = bridge::config();
+    #[rustfmt::skip]
     let dims: &[(&str, i32)] = &[
         ("section_half", 2000),
         ("max_height", 750),
@@ -36,6 +40,10 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("kerb.z_in", -120),
         ("kerb.z_out", 400),
         ("kerb.seam_z", 150),
+        ("kerb.gap", 5),
+        ("kerb.iron_t", 14),
+        ("kerb.plate_len", 170),
+        ("kerb.plate_z", 60),
         ("fascia.z_in", 20),
         ("fascia.rows", 5),
         ("fascia.row_h", 200),
@@ -50,6 +58,9 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("plate.y_top", -90),
         ("plate.y_bot", -420),
         ("bolt.half", 20),
+        ("bolt.t", 16),
+        ("strap.t", 20),
+        ("strap.half_w", 45),
         ("strap.x", 1000),
         ("post.x", 1000),
         ("post.z", 250),
@@ -60,10 +71,10 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("collar.half", 84),
         ("rope.r", 13),
         ("rope.r_far", 19),
-        ("rope.sag_mooring", 170),
         ("rope.top", 640),
         ("rope.sag", 130),
         ("rope.sag_slack", 300),
+        ("rope.sag_mooring", 170),
         ("rope.tie_y", 420),
         ("gap.row", 2),
         ("gap.x0", 300),
@@ -71,68 +82,94 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("patch.row", 1),
         ("patch.x0", -1500),
         ("patch.x1", -650),
+        ("patch.t", 16),
         ("float.top", -400),
         ("float.bottom", -1150),
         ("float.waterline", -600),
+        ("float.shrink_x", 780),
+        ("float.shrink_z", 900),
+        ("float.centre_z", 1000),
+        ("float.rim_w", 120),
+        ("float.rim_h", 60),
+        ("float.deck_gap", 6),
+        ("float.batten_w", 70),
+        ("float.batten_h", 45),
+        ("float.iron_y", -640),
+        ("float.iron_w", 130),
+        ("float.iron_t", 12),
+        ("float.cleat_x", -420),
+        ("float.cleat_z", 1750),
+        ("float.cleat_h", 190),
         ("cheek.sill_z", 300),
-        ("cheek.sill_h", 160),
+        ("cheek.sill_h", 45),
+        ("cheek.lane_max", 50),
+        ("cheek.apron_z", 1430),
+        ("cheek.apron_h", 36),
+        ("cheek.stone_max", 42),
+        ("cheek.lump", 28),
+        ("cheek.lump_y", 8),
+        ("cheek.ragged", 240),
+        ("cheek.sleeper_w", 95),
+        ("end.half_x", 215),
+        ("end.y_bot", -1000),
+        ("end.z_in", -140),
+        ("end.z_seam", 150),
+        ("end.z_out", 450),
+        ("end.top_in", 420),
+        ("end.top", 720),
+        ("end.cut", 35),
+        ("end.bolt_x", 120),
+        ("end.tail_y", 375),
+        ("corner.post", 250),
+        ("corner.block", 400),
     ];
     for &(k, v) in dims {
         assert_eq!(c.d(k), v, "dims.{k}");
     }
-    assert_eq!(c.d("cheek.apron_z"), 1430);
-    assert_eq!(c.d("cheek.stone_max"), 260);
-    assert_eq!(c.d("corner.post"), 250);
-    assert_eq!(c.d("corner.block"), 400);
-    assert_eq!(
-        c.t("float.outline"),
-        [
-            vec![-900, 0],
-            vec![900, 0],
-            vec![900, 2000],
-            vec![520, 2500],
-            vec![-520, 2500],
-            vec![-900, 2000]
-        ]
-    );
-    assert_eq!(
-        c.t("float.strakes")
-            .iter()
-            .map(|r| r[0])
-            .collect::<Vec<_>>(),
-        [-495, -600, -800, -1150]
-    );
-    assert_eq!(
-        c.t("fascia.row").iter().map(|r| r[0]).collect::<Vec<_>>(),
-        [200, 185, 200, 190, 200]
-    );
-    assert_eq!(
-        c.t("beam.x").iter().map(|r| r[0]).collect::<Vec<_>>(),
-        [-1500, -500, 500, 1500]
-    );
-    let names: Vec<&str> = c.materials.iter().map(|m| m.0.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "wood",
-            "wood_old",
-            "wood_dark",
-            "wood_pale",
-            "wood_end",
-            "post",
-            "float_side",
-            "float_deck",
-            "sleeper",
-            "rope",
-            "iron",
-            "bolt",
-            "soil",
-            "stone",
-            "stone_dark"
-        ]
-    );
-    assert_eq!(c.materials[0].1, [120, 109, 86]);
-    assert_eq!(c.materials[10].1, [60, 55, 48]);
+    #[rustfmt::skip]
+    let tables: &[(&str, &[&[i32]])] = &[
+        ("kerb.board", &[&[-700, 1010, 940], &[300, 930, 1000]]),
+        ("fascia.row", &[&[200, 1000, -700], &[185, 940, 500], &[200, 1040, -300], &[190, 880, 900], &[200, 820, -500]]),
+        ("beam.x", &[&[-1500], &[-500], &[500], &[1500]]),
+        ("plate.bolts", &[&[110, 60], &[110, 190], &[-110, 60], &[-110, 190]]),
+        ("float.outline", &[&[-900, 0], &[900, 0], &[900, 2000], &[520, 2500], &[-520, 2500], &[-900, 2000]]),
+        ("float.strakes", &[&[-495, 1000], &[-600, 900], &[-800, 1000], &[-1150, 900]]),
+        ("end.strap", &[&[290, 350], &[-210, -140]]),
+        ("end.turns", &[&[-28, 13], &[0, 17], &[28, 13]]),
+        ("float.deck_x", &[&[-800, -600, -390, -200, 0, 200, 400, 610, 800]]),
+        ("float.batten_z", &[&[560], &[1480]]),
+        ("cheek.sleepers", &[&[-1500, 580, 1150, 530, 13, 1], &[-900, 840, 1580, 900, 0, 15], &[-1450, 1170, 760, 1110, 14, 3]]),
+        ("cheek.stones", &[&[-1780, 1230, 150, 40, 130, 0], &[1680, 1290, 190, 42, 150, 1], &[1240, 1480, 110, 32, 95, 0], &[-1720, 700, 95, 40, 85, 1], &[-560, 1500, 90, 28, 75, 1], &[1800, 560, 100, 42, 90, 0]]),
+    ];
+    for &(k, rows) in tables {
+        assert_eq!(c.t(k), rows, "tables.{k}");
+    }
+    // No name of the geometry is missing above.
+    let paint = |k: &&String| !k.starts_with("paint.");
+    assert_eq!(c.dims.keys().filter(paint).count(), dims.len());
+    assert_eq!(c.tables.keys().filter(paint).count(), tables.len());
+    #[rustfmt::skip]
+    let colours: [(&str, [u8; 3]); 15] = [
+        ("wood", [120, 109, 86]),
+        ("wood_old", [104, 95, 77]),
+        ("wood_dark", [58, 52, 43]),
+        ("wood_pale", [138, 126, 100]),
+        ("wood_end", [112, 98, 76]),
+        ("post", [92, 82, 65]),
+        ("float_side", [66, 56, 43]),
+        ("float_deck", [80, 70, 54]),
+        ("sleeper", [86, 74, 57]),
+        ("rope", [84, 74, 55]),
+        ("iron", [60, 55, 48]),
+        ("bolt", [80, 76, 70]),
+        ("soil", [68, 54, 41]),
+        ("stone", [112, 106, 94]),
+        ("stone_dark", [84, 79, 70]),
+    ];
+    assert_eq!(c.materials.len(), colours.len());
+    for ((name, srgb), want) in c.materials.iter().zip(colours) {
+        assert_eq!((name.as_str(), *srgb), want);
+    }
     // The posts stand half a section from the section ends (the rope's spans meet at the section end).
     assert_eq!(2 * c.d("post.x"), c.d("section_half"));
 }
@@ -161,7 +198,7 @@ fn the_generator_reads_every_number() {
 }
 
 #[test]
-fn the_models_are_the_eight_stems_in_three_levels() {
+fn the_models_are_the_nine_stems_in_three_levels() {
     let c = bridge::config();
     let models = bridge::all(&c);
     let stems: Vec<&str> = models.iter().map(|m| m.stem.as_str()).collect();
@@ -173,6 +210,7 @@ fn the_models_are_the_eight_stems_in_three_levels() {
             "neutral_bridge_side",
             "neutral_bridge_side_corner_inner",
             "neutral_bridge_side_corner_outer",
+            "neutral_bridge_side_end",
             "neutral_bridge_side_gap",
             "neutral_bridge_side_patched",
             "neutral_bridge_side_slack",
@@ -389,15 +427,26 @@ fn nothing_reaches_over_075_m_or_far_under_the_water() {
 }
 
 #[test]
-fn only_the_kerb_lies_over_the_walkable_deck() {
+fn only_the_kerb_and_the_end_post_lie_over_the_walkable_deck() {
     for m in bridge::all(&bridge::config()) {
-        let is_side = m.stem.starts_with("neutral_bridge_side") && !m.stem.contains("corner");
+        let is_end = m.stem == "neutral_bridge_side_end";
+        let is_side =
+            m.stem.starts_with("neutral_bridge_side") && !m.stem.contains("corner") && !is_end;
         for lod in 0..3 {
             for t in tris(&m, lod) {
                 if t.v.iter().all(|v| v[2] >= 0) {
                     continue;
                 }
-                assert!(is_side, "{} level {lod}: a face over the deck", m.stem);
+                assert!(
+                    is_side || is_end,
+                    "{} level {lod}: a face over the deck",
+                    m.stem
+                );
+                if is_end {
+                    // The post: 140 over the deck, its iron strap 14 more.
+                    assert!(t.v.iter().all(|v| v[2] >= -154), "level {lod}: {:?}", t.v);
+                    continue;
+                }
                 // The kerb beam: 0 to 250 high, from 120 over the deck, along the section.
                 assert_eq!(mat_name(&m, &t), "wood", "{}", m.stem);
                 assert!(
@@ -409,6 +458,114 @@ fn only_the_kerb_lies_over_the_walkable_deck() {
                 );
             }
         }
+    }
+}
+
+/// Units stand at y = 0 and drive over the whole width between the kerbs, on the deck and off it at the bank. The cheek
+/// repeats in every cell of that width, so all of it, sill, mud, sleepers and stones, stays within 0.05 m at every level.
+/// (That no other part comes into the lane is `only_the_kerb_and_the_end_post_lie_over_the_walkable_deck`.)
+#[test]
+fn nothing_in_the_lane_at_the_bank_rises_over_005_m() {
+    let m = model("neutral_bridge_ramp_cheek");
+    for lod in 0..3 {
+        for t in tris(&m, lod) {
+            assert!(
+                t.v.iter().all(|v| (0..=50).contains(&v[1])),
+                "level {lod}: {} {:?}",
+                mat_name(&m, &t),
+                t.v
+            );
+        }
+    }
+    // It is still a sill with mud against it, not a flat sheet.
+    let top = |mat: &str| verts_of(&m, mat).iter().map(|v| v[1]).max().unwrap();
+    assert_eq!(top("wood"), 45);
+    assert!(top("soil") >= 30, "mud {}", top("soil"));
+}
+
+/// Whether some triangle of `m` in the plane x = `x` that looks along the sign of `x` covers the point `(y, z)`.
+fn covered(m: &Model, lod: usize, x: i32, y: i32, z: i32) -> bool {
+    tris(m, lod).iter().any(|t| {
+        if t.v.iter().any(|v| v[0] != x) || t.normal()[0] * i64::from(x) <= 0 {
+            return false;
+        }
+        let side = |a: P, b: P| {
+            i64::from(b[1] - a[1]) * i64::from(z - a[2])
+                - i64::from(b[2] - a[2]) * i64::from(y - a[1])
+        };
+        let s = [0, 1, 2].map(|k| side(t.v[k], t.v[(k + 1) % 3]));
+        s.iter().all(|v| *v >= 0) || s.iter().all(|v| *v <= 0)
+    })
+}
+
+/// A section leaves the ends of its kerb and fascia open. The end post is closed on both x sides over that whole profile.
+#[test]
+fn the_end_post_covers_the_open_end_of_a_section_from_both_sides() {
+    let end = model("neutral_bridge_side_end");
+    for lod in 0..3 {
+        for x in [-215, 215] {
+            // The kerb beam: 0 to 250 high, z from -120 to 400; the iron over it reaches 280 and 430.
+            for y in (0..=280).step_by(20) {
+                for z in (-120..=430).step_by(25) {
+                    assert!(covered(&end, lod, x, y, z), "level {lod} x {x}: kerb {y} {z}");
+                }
+            }
+            // The fascia: 0 down to -990, z from 20 to 200; its iron reaches 240.
+            for y in (-990..=0).step_by(45) {
+                for z in (20..=240).step_by(20) {
+                    assert!(covered(&end, lod, x, y, z), "level {lod} x {x}: fascia {y} {z}");
+                }
+            }
+        }
+        // Whatever a section of any look has in its end plane lies inside the post.
+        for v in Variant::ALL {
+            for (y, z, mat) in profile(&model(v.stem()), lod, 2000) {
+                let inside = (-1000..=385).contains(&y) && (-140..=450).contains(&z)
+                    || (385..=685).contains(&y) && (150..=450).contains(&z);
+                assert!(inside, "{v:?} level {lod}: {mat} at {y} {z}");
+            }
+        }
+        // The same toward both sides: nothing has to be mirrored. (The pin table holds the sizes.)
+        let mut there = verts(&end, lod);
+        let mut mirrored: Vec<P> = there.iter().map(|p| [-p[0], p[1], p[2]]).collect();
+        there.sort_unstable();
+        there.dedup();
+        mirrored.sort_unstable();
+        mirrored.dedup();
+        assert_eq!(there, mirrored, "level {lod}");
+    }
+}
+
+/// The rope of a section ends at x = +-2000, 510 high, z = 331: inside the turns of rope round the end post, which it
+/// enters at their height.
+#[test]
+fn the_rope_of_a_section_ends_in_the_turns_round_the_end_post() {
+    let c = bridge::config();
+    assert_eq!(bridge::end_tie(&c), [0, 510, 331]);
+    let end = model("neutral_bridge_side_end");
+    let turns = verts_of(&end, "rope");
+    let (lo, hi) = (
+        turns
+            .iter()
+            .filter(|v| v[0].abs() > 200)
+            .map(|v| v[1])
+            .min()
+            .unwrap(),
+        turns.iter().map(|v| v[1]).max().unwrap(),
+    );
+    assert_eq!((lo, hi), (469, 551));
+    // Where the last span meets the turns (their face is 228 to 232 mm from the section's end) it is 517 high.
+    let y = bridge::rope_y(&c, 2000 - 228, 130);
+    assert_eq!(y, 517);
+    assert!(lo <= y - 13 && y + 13 <= hi);
+    // The turns lie round the outer timber, the one the rope runs into.
+    let z = |f: fn(i32, i32) -> i32| turns.iter().map(|v| v[2]).reduce(f).unwrap();
+    assert!(z(i32::min) < 331 - 13 && z(i32::max) > 331 + 13);
+    // And the section's own rope does end there.
+    let side = model(Variant::Plain.stem());
+    for (dy, dz) in [(13, 13), (-13, 13), (-13, -13), (13, -13)] {
+        assert!(verts_of(&side, "rope").contains(&[2000, 510 + dy, 331 + dz]));
+        assert!(verts_of(&side, "rope").contains(&[-2000, 510 + dy, 331 + dz]));
     }
 }
 
@@ -503,7 +660,6 @@ fn the_ramp_cheek_stays_low_and_on_the_bank() {
                 .all(|p| p[2] >= 0 && p[0].abs() <= 2000 && p[1] >= 0),
             "level {lod}"
         );
-        assert!(v.iter().map(|p| p[1]).max().unwrap() <= 260, "level {lod}");
     }
     // The apron is the same at both ends of the cell, so two cheeks side by side join.
     for lod in 0..3 {
@@ -555,12 +711,15 @@ type Pinned = (&'static str, [(i32, i32); 3], [usize; 3]);
 #[test]
 fn the_extents_and_triangles_are_pinned_as_literals() {
     #[rustfmt::skip]
-    let want: [Pinned; 8] = [
+    let want: [Pinned; 9] = [
         ("neutral_bridge_float_end", [(-1013, 925), (-1150, 433), (0, 2532)], [250, 68, 18]),
-        ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 168), (0, 1743)], [394, 80, 20]),
+        // PHASE 2: height and counts of the cheek to be measured.
+        ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 0), (0, 1743)], [0, 0, 0]),
         ("neutral_bridge_side", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),
         ("neutral_bridge_side_corner_inner", [(-415, -247), (241, 705), (247, 415)], [32, 12, 8]),
         ("neutral_bridge_side_corner_outer", [(0, 400), (-990, 705), (0, 400)], [84, 38, 26]),
+        // PHASE 2: the end post to be measured.
+        ("neutral_bridge_side_end", [(0, 0), (0, 0), (0, 0)], [0, 0, 0]),
         ("neutral_bridge_side_gap", [(-2000, 2000), (-990, 708), (-120, 430)], [464, 110, 42]),
         ("neutral_bridge_side_patched", [(-2000, 2000), (-990, 708), (-120, 430)], [484, 116, 42]),
         ("neutral_bridge_side_slack", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),

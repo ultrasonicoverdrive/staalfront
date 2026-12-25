@@ -1,12 +1,15 @@
-// The wooden pontoon bridge kit of art set v6 (WP11.19b, docs/rules/bridge_kit.md): every number tools/sf_model_gen's
-// `--set v6 --only bridge` uses. Read by tools/sf_model_gen/src/v6/bridge (compiled in) through the same `Config` type
-// as the props (assets/design/props_v6.ron), checked when it loads, pinned by tools/sf_model_gen/tests/fast/bridge_kit.rs.
+// The wooden pontoon bridge kit of art set v6 (WP11.19b, docs/rules/bridge_kit.md): the sizes, places, colours and
+// main paint numbers of tools/sf_model_gen's `--set v6 --only bridge`. Read by tools/sf_model_gen/src/v6/bridge (compiled in) through the same `Config` type
+// as the props (assets/design/props_v6.ron), checked when it loads. tools/sf_model_gen/tests/fast/bridge_kit.rs pins
+// the geometry and the material colours as literals; the `paint.*` numbers are held by the byte pins of the files.
 // Presentation only: nothing here reaches the simulation.
 //
 // Lengths are millimetres. Frame of `side`, `side_corner_*` and `ramp_cheek`: x runs along the deck edge (a section is
 // 4000 long, x = -2000..2000), +z is the outward normal (away from the deck, over the water), +y is up, y = 0 is the top
-// of the deck (the ground mesh), the cell edge is the plane z = 0. Frame of `float_end`: the same, its root against the
-// fascia at z = 0 and its bow at z = 2500.
+// of the deck (the ground mesh), the cell edge is the plane z = 0. Frame of `side_end`: the same,
+// x = 0 at the end of the section it closes. Frame of `float_end`: the same as the section's, so its origin is the
+// section's origin (z = 0 is the cell edge, not the face of the fascia); its bow is at z = 2500, and about 2300 of it show
+// outside the fascia.
 //
 // The colours are the kit's own, a grey-brown a little darker than the deck of terrain_look.ron (mean about 131, 123, 96).
 // What a material looks like (boards, iron, rope, mud, stone) goes by its name, in src/v6/bridge/paint.rs, with the
@@ -111,13 +114,26 @@
         "float.cleat_h": 190,
         // Ramp cheek.
         "cheek.sill_z": 300,
-        "cheek.sill_h": 160,
+        "cheek.sill_h": 45,
+        "cheek.lane_max": 50,        // nothing of the cheek is higher: units drive over all of it at y = 0
         "cheek.apron_z": 1430,
-        "cheek.apron_h": 135,
-        "cheek.stone_max": 260,
-        "cheek.lump": 28,
+        "cheek.apron_h": 36,
+        "cheek.stone_max": 42,
+        "cheek.lump": 28,            // of a point of the mud, sideways
+        "cheek.lump_y": 8,           // and up or down
         "cheek.ragged": 240,
         "cheek.sleeper_w": 95,
+        // End post (`side_end`): two timbers side by side, wide enough to hide the open end of kerb and fascia.
+        "end.half_x": 215,
+        "end.y_bot": -1000,
+        "end.z_in": -140,            // 20 further over the deck than the kerb, its strap 34
+        "end.z_seam": 150,           // between the two timbers
+        "end.z_out": 450,
+        "end.top_in": 420,           // the inner, lower timber
+        "end.top": 720,              // the outer one, which carries the rope
+        "end.cut": 35,               // the cut edges of the tops
+        "end.bolt_x": 120,
+        "end.tail_y": 375,           // how far the loose end of the rope hangs down
         // Corner pieces.
         "corner.post": 250,          // x and z of the corner post
         "corner.block": 400,
@@ -168,12 +184,16 @@
         "float.outline": [[-900, 0], [900, 0], [900, 2000], [520, 2500], [-520, 2500], [-900, 2000]],
         // Float strakes from the gunwale down: [y_bottom, tone]; those over the water line are `float_side`.
         "float.strakes": [[-495, 1000], [-600, 900], [-800, 1000], [-1150, 900]],
+        // Iron straps round the end post: [y_bottom, y_top], the one over the kerb first.
+        "end.strap": [[290, 350], [-210, -140]],
+        // The turns of the rope round the end post, from below: [dy from the height of the rope, how far it stands out].
+        "end.turns": [[-28, 13], [0, 17], [28, 13]],
         // The edges of the boards of the float's top, and the cross battens over them.
         "float.deck_x": [[-800, -600, -390, -200, 0, 200, 400, 610, 800]],
         "float.batten_z": [[560], [1480]],
         // Sleepers in the ramp cheek: [x, z of one end, x, z of the other, how far each end stands out of the mud].
-        "cheek.sleepers": [[-1500, 580, 1150, 530, 55, 5], [-900, 840, 1580, 900, 0, 60], [-1450, 1170, 760, 1110, 50, 12]],
+        "cheek.sleepers": [[-1500, 580, 1150, 530, 13, 1], [-900, 840, 1580, 900, 0, 15], [-1450, 1170, 760, 1110, 14, 3]],
         // Ramp cheek stones: [x, z, radius_x, radius_y, radius_z, material 0 stone 1 stone_dark].
-        "cheek.stones": [[-1780, 1230, 150, 120, 130, 0], [1680, 1290, 190, 140, 150, 1], [1240, 1480, 110, 80, 95, 0], [-1720, 700, 95, 150, 85, 1], [-560, 1500, 90, 60, 75, 1], [1800, 560, 100, 170, 90, 0]],
+        "cheek.stones": [[-1780, 1230, 150, 40, 130, 0], [1680, 1290, 190, 42, 150, 1], [1240, 1480, 110, 32, 95, 0], [-1720, 700, 95, 40, 85, 1], [-560, 1500, 90, 28, 75, 1], [1800, 560, 100, 42, 90, 0]],
     },
 )
