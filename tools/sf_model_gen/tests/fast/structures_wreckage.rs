@@ -396,10 +396,7 @@ fn pieces(m: &Mesh) -> Vec<Mesh> {
     }
     let mut out: std::collections::BTreeMap<usize, Mesh> = std::collections::BTreeMap::new();
     for (i, t) in m.tris.iter().enumerate() {
-        out.entry(find(&mut root, i))
-            .or_insert_with(Mesh::new)
-            .tris
-            .push(*t);
+        out.entry(find(&mut root, i)).or_default().tris.push(*t);
     }
     out.into_values().collect()
 }
@@ -425,6 +422,9 @@ fn no_fixture_is_sliced_by_the_breach() {
                     set.s.stem(),
                     all.len()
                 );
+                // Nor does a sliced copy stand in the whole one.
+                let part_of = |t: &&Tri| all.iter().any(|u| u.v == t.v && u.mat == t.mat);
+                assert!(body.tris.iter().filter(part_of).count() <= all.len());
                 if n > 0 && lod == 0 {
                     kept.push((set.s.stem(), all.len()));
                 }
@@ -527,6 +527,13 @@ fn a_torn_silo_has_one_uneven_rim() {
             );
             let (least, most) = far(&gaps);
             assert!(most * 2 >= least * 3, "{name} LOD{lod}: regular {gaps:?}");
+            if lod == 0 {
+                // Not only where the deep side swallows a tooth: the middle half of the gaps differs by a quarter.
+                let mut v = gaps.clone();
+                v.sort_unstable();
+                let (a, b) = (v[v.len() / 4], v[v.len() * 3 / 4]);
+                assert!(b * 4 >= a * 5, "{name}: regular {gaps:?}");
+            }
             let ys: Vec<i32> = rim.iter().map(|p| p.1).collect();
             let (low, high) = (*ys.iter().min().unwrap(), *ys.iter().max().unwrap());
             assert!(
@@ -664,22 +671,20 @@ fn a_timber_building_leaves_no_brick() {
         let (body, _) = level(&center, State::Heavy, Lod(lod));
         assert!(of(&body, "ruin_rubble") > 0, "LOD{lod}: no dust");
     }
-    let (body, _) = level(&barracks, State::Heavy, Lod(0));
-    let own = f.built(&barracks, 2).body;
-    let wood = |m: &Mesh| {
-        [
-            "arch_timber",
-            "arch_planks",
-            "arch_planks_old",
-            "ruin_char",
-            "ruin_timber",
-        ]
-        .iter()
-        .filter(|n| f.pal.materials.iter().any(|m| m.name == **n))
-        .map(|n| of(m, n))
-        .sum::<usize>()
+    // Its heap is `wreckage.timber` with its beams, not `wreckage.heavy`: only the first changes it.
+    let count = |change: &dyn Fn(&mut Config)| {
+        let mut c = f.c.clone();
+        change(&mut c);
+        let set = Setup { c: &c, ..barracks };
+        level(&set, State::Heavy, Lod(0)).0.tris.len()
     };
-    assert!(wood(&body) > wood(&own), "{} {}", wood(&body), wood(&own));
+    let shipped = count(&|_| {});
+    assert_eq!(
+        count(&|c| c.states.wreckage.heavy.lumps = (0, 0, 0)),
+        shipped
+    );
+    let beams = shipped - count(&|c| c.states.wreckage.timber.timber = (0, 0, 0));
+    assert!(beams >= 200, "{beams} triangles of beams");
 }
 
 /// The first hit of a ray from `p` along `k` (0 x, 1 y, 2 z) towards `s`, in millimetres.
