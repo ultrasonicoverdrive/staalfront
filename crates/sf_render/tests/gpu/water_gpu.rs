@@ -377,6 +377,13 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
                     .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
                 largest = largest.max(d);
                 // A step of 255 is rounding.
+                if d > 1.0 {
+                    println!(
+                        "{name}: pixel {}, {}: {a:?}, not {b:?}",
+                        i % w as usize,
+                        i / w as usize
+                    );
+                }
                 d > 1.0
             })
             .count();
@@ -930,7 +937,7 @@ fn a_bed_that_is_given_serves_one_ground() {
     let own = picture(&mut r, &bridge, Some(shipped()), 0.0);
     r.set_terrain_bed(bed_of(&bridge));
     assert!(own == picture(&mut r, &bridge, Some(shipped()), 0.0));
-    // Another map's bed shows: it is the given one that is drawn.
+    // The bed of another map shows: it is the given one that is drawn.
     r.set_terrain_bed(bed_of(&open));
     assert!(own != picture(&mut r, &bridge, Some(shipped()), 0.0));
     assert!(own == picture(&mut r, &bridge, Some(shipped()), 0.0));

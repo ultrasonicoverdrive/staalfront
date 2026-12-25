@@ -35,17 +35,20 @@ fn lies_level(r: &Runner) {
     assert_eq!((r.bridges.motions().len(), parts_drawn(r)), (0, 0));
 }
 
-const M2: &str = "--match assets/matches/m2_ai.ron --reveal";
+fn m2(more: &str) -> String {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/matches/m2_ai.ron");
+    format!("--match {} --reveal {more}", file.display())
+}
 
 #[test]
 fn the_runner_has_the_low_water_or_nothing_of_it() {
-    let mut r = runner(M2);
+    let mut r = runner(&m2(""));
     lies_low(&r);
     r.attach_scene();
     lies_low(&r);
     assert_eq!(drop_handed(&r), Some(0.6));
     for more in ["--water off", "--splat off", "--terrain-photo"] {
-        let mut r = runner(&format!("{M2} {more}"));
+        let mut r = runner(&m2(more));
         lies_level(&r);
         r.attach_scene();
         lies_level(&r);
@@ -56,7 +59,7 @@ fn the_runner_has_the_low_water_or_nothing_of_it() {
 /// The scene is made before its tiles are read. When they do not load there is no moving water, and what was made for it goes, at once.
 #[test]
 fn without_the_tiles_the_low_water_is_taken_back() {
-    let mut r = runner(M2);
+    let mut r = runner(&m2(""));
     step_to(&mut r, 2);
     assert!(parts_drawn(&r) > 0);
     r.terrain_water = None;
@@ -72,7 +75,7 @@ fn without_the_tiles_the_low_water_is_taken_back() {
 /// A kit that does not load leaves the bed out ([`crate::bridge_view::lay_water`]); then the renderer is handed level water too.
 #[test]
 fn the_renderer_is_handed_the_water_as_the_scene_has_it() {
-    let mut r = runner(M2);
+    let mut r = runner(&m2(""));
     r.bed = None;
     r.decide_terrain_photo();
     assert_eq!(drop_handed(&r), Some(0.0));
@@ -81,10 +84,9 @@ fn the_renderer_is_handed_the_water_as_the_scene_has_it() {
 /// A new scene brings its own bed.
 #[test]
 fn a_new_scene_brings_its_own_water() {
-    let mut r = runner(M2);
-    let level = format!("{M2} --water off");
-    for (line, low) in [(level.as_str(), false), (M2, true)] {
-        let fresh = runner(line);
+    let mut r = runner(&m2(""));
+    for (more, low) in [("--water off", false), ("", true)] {
+        let fresh = runner(&m2(more));
         let options = fresh.options.clone();
         r.replace_scene(fresh, options);
         r.attach_scene();
@@ -95,7 +97,7 @@ fn a_new_scene_brings_its_own_water() {
 /// `units.ron` read again: the parts of the bridges stand after the models of the units as before.
 #[test]
 fn the_kit_stays_after_a_reload_of_the_unit_style() {
-    let mut r = runner(M2);
+    let mut r = runner(&m2(""));
     step_to(&mut r, 2);
     let shapes = |r: &Runner| {
         r.bridges

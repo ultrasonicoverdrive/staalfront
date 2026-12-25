@@ -691,7 +691,8 @@ fn the_tufts_go_down_with_the_bank() {
     let bed =
         crate::water_bed::WaterBed::new(&map, &TerrainTypes::embedded(), looks.water().unwrap())
             .unwrap();
-    let mut field = scatter(&map, &own_mask(&map), &look());
+    // Grass up to the water: the mud of a real bank has hardly any.
+    let mut field = scatter(&map, &uniform(&map, [0; 4]), &look());
     let before = field.instances.iter().map(|i| i.root).collect::<Vec<_>>();
     field.lay_on(&map, &bed);
     let ground = crate::ground::TerrainGround::with_water(&map, Some(&bed));

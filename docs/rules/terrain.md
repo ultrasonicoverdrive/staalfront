@@ -754,7 +754,7 @@ units' feet read through `Ground`.
 * **Worked out once.** The line and the bed are made with the scene, which at the start of the game is on the thread of the scene, and shared with the thread of the ground (`GroundSources::bed`, `a_bed_that_is_given_serves_one_ground`). A scene chosen later is made on
   the main thread, bed included, as its models and its simulation are.
 * **The mesh.** Where a bridge cell has level land under it, its top is one quad, not 16 (`deck_quads`: flat only if all 25 vertices of the cell have the same height). Over a bed the finest level merges level squares into fans only where the ground is within `FLAT_ENOUGH_M` (0.07 m) of them on land and bank (`a_merged_square_is_flat_enough`). Skirts close the seams between the bed and the
-  chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). Water is its own mesh (`water_triangles`, `water_draws_of`): it reaches 1.5 m from the line onto the land (`WATER_OVER_M`; a square counts
+  chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). The skirts of the bed and of the water hang from the very edges of their own surface (`the_skirts_hang_from_the_edges_of_their_surface`). Water is its own mesh (`water_triangles`, `water_draws_of`): it reaches 1.5 m from the line onto the land (`WATER_OVER_M`; a square counts
   whole when one of its corners does) and is left out under a deck, with the depth written, so
   that what stands in the water is cut at its surface.
 * **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged). Other costs: see `water_look.md` and `bridge_kit.md`.

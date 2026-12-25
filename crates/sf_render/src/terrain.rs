@@ -663,25 +663,18 @@ fn water_triangles(bed: &WaterBed, origin: (u32, u32), step: u32, size: (u32, u3
     out
 }
 
-/// Cuts an edge of steps with these heights at its vertices into runs as long as it stays straight, of the steps to `keep`.
-fn straight_runs(heights: &[f32], keep: &dyn Fn(usize) -> bool, run: &mut dyn FnMut(usize, usize)) {
-    let straight = |from: usize, to: usize| {
-        let by = (heights[to] - heights[from]) / (to - from) as f32;
-        (from..to).all(|k| (heights[k] - heights[from] - by * (k - from) as f32).abs() < FLAT_M)
-    };
-    let mut from = 0;
-    while from + 1 < heights.len() {
-        if !keep(from) {
-            from += 1;
-            continue;
+/// The edges of `triangles` that lie along a side of the grid, `tops` its vertices in order: each as a pair of places in `tops`, the lower first.
+fn edges_along(tops: &[u32], triangles: &[u32]) -> Vec<(usize, usize)> {
+    let place = |v: u32| tops.binary_search(&v).ok();
+    let mut out = Vec::new();
+    for t in triangles.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            if let (Some(a), Some(b)) = (place(a), place(b)) {
+                out.push((a.min(b), a.max(b)));
+            }
         }
-        let mut to = from + 1;
-        while to + 1 < heights.len() && keep(to) && straight(from, to + 1) {
-            to += 1;
-        }
-        run(from, to);
-        from = to;
     }
+    out
 }
 
 /// How far over the line of the shore the water of the shader may reach, with the softness of its edge in a pixel of a metre.
@@ -814,6 +807,7 @@ fn build_level(
     let mut water = map
         .bed
         .map_or(Vec::new(), |b| water_triangles(b, origin, step, (cw, ch)));
+    let water_surface = water.len();
     let mut skirt = Vec::new();
     let mut skirt_bottom = [None; 4];
     if skirts.enabled {
@@ -849,19 +843,18 @@ fn build_level(
                     out.extend_from_slice(&[t0, b0, b1, t0, b1, t1]);
                 }
             };
-            let Some(bed) = map.bed else {
+            if map.bed.is_none() {
                 (1..tops.len()).for_each(|k| hang(k - 1, k, &mut skirt));
                 continue;
-            };
-            let place = |k: usize| vertices[tops[k] as usize].position;
-            let ground: Vec<f32> = (0..tops.len()).map(|k| place(k)[1]).collect();
-            straight_runs(&ground, &|_| true, &mut |a, b| hang(a, b, &mut skirt));
-            // The water hangs from its own surface, and only where there is some.
-            let top = |k: usize| bed.top_height(place(k)[0] as i64, place(k)[2] as i64);
-            let level: Vec<f32> = (0..tops.len()).map(top).collect();
-            let wet = |k: usize| bed.line().at(place(k)[0], place(k)[2]) > -WATER_OVER_M;
-            let keep = |k: usize| wet(k) || wet(k + 1);
-            straight_runs(&level, &keep, &mut |a, b| hang(a, b, &mut water));
+            }
+            // Merged squares leave corners out, and the next chunk others than this one. From edge to edge of its own surface the skirt leaves no
+            // sample between the two, whatever the edge of the next chunk is rounded to. Bed and water have skirts of their own.
+            for (a, b) in edges_along(&tops, &surface) {
+                hang(a, b, &mut skirt);
+            }
+            for (a, b) in edges_along(&tops, &water[..water_surface]) {
+                hang(a, b, &mut water);
+            }
         }
     }
 

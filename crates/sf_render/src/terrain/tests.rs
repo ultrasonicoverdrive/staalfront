@@ -542,6 +542,53 @@ fn skirts_close_the_seams_of_the_bed() {
     }
 }
 
+/// The skirts of a bed and of its water hang from the very edges of their own surface, for every edge at a seam: an edge cut elsewhere is rounded another
+/// way, and between the two a sample of a pixel shows what lies behind.
+#[test]
+fn the_skirts_hang_from_the_edges_of_their_surface() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m1");
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let mut seen = 0;
+    for m in mesh.chunks.iter().flat_map(|c| &c.levels) {
+        let of_grid = |i: &u32| *i < m.grid.0 * m.grid.1;
+        let (last_x, last_z) = (m.grid.0 - 1, m.grid.1 - 1);
+        let seam = |side: Side, i: u32| match side {
+            Side::North => i / m.grid.0 == 0,
+            Side::South => i / m.grid.0 == last_z,
+            Side::West => i % m.grid.0 == 0,
+            Side::East => i % m.grid.0 == last_x,
+        };
+        let (wet, wet_skirt): (Vec<_>, Vec<_>) =
+            m.water.chunks_exact(3).partition(|t| t.iter().all(of_grid));
+        let surface: Vec<&[u32]> = m.surface.chunks_exact(3).collect();
+        let skirt: Vec<&[u32]> = m.skirt.chunks_exact(3).collect();
+        for (surface, skirt) in [(surface, skirt), (wet, wet_skirt)] {
+            for side in Side::ALL {
+                if m.skirt_bottom[side.index()].is_none() {
+                    continue;
+                }
+                let edges = |of: &[&[u32]]| {
+                    let mut out: Vec<(u32, u32)> = of
+                        .iter()
+                        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+                        .filter(|(a, b)| [a, b].iter().all(|i| of_grid(i) && seam(side, **i)))
+                        .map(|(a, b)| (a.min(b), a.max(b)))
+                        .collect();
+                    out.sort_unstable();
+                    out
+                };
+                let own = edges(&surface);
+                assert_eq!(own, edges(&skirt));
+                seen += own.len();
+            }
+        }
+    }
+    assert!(seen > 1000, "{seen}");
+}
+
 /// The probe: the same measurement on a mesh built without skirts must find
 /// gaps, otherwise the test above could not fail.
 #[test]
