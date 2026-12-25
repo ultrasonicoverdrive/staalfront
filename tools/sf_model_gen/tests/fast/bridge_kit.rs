@@ -547,12 +547,15 @@ fn extent(m: &Model) -> [(i32, i32); 3] {
     [ax(|p| p[0]), ax(|p| p[1]), ax(|p| p[2])]
 }
 
+/// `(stem, extent, triangles)`.
+type Pinned = (&'static str, [(i32, i32); 3], [usize; 3]);
+
 /// The size (level 0, millimetres, x then y then z) and the triangles of every part, as literals: a change of a recipe
 /// that moves a part or a count has to touch this table and the rules page.
 #[test]
 fn the_extents_and_triangles_are_pinned_as_literals() {
     #[rustfmt::skip]
-    let want: [(&str, [(i32, i32); 3], [usize; 3]); 8] = [
+    let want: [Pinned; 8] = [
         ("neutral_bridge_float_end", [(-1013, 925), (-1150, 433), (0, 2532)], [250, 68, 18]),
         ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 168), (0, 1743)], [394, 80, 20]),
         ("neutral_bridge_side", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),

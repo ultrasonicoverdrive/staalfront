@@ -14,8 +14,16 @@ const PINS: [(&str, usize, u64); 8] = [
     ("neutral_bridge_float_end", 375228, 0xa0281b5630209d0d),
     ("neutral_bridge_ramp_cheek", 204128, 0x10478dbac302624d),
     ("neutral_bridge_side", 395164, 0x48ec237173750e53),
-    ("neutral_bridge_side_corner_inner", 58964, 0x83b63d9f6234c55f),
-    ("neutral_bridge_side_corner_outer", 101688, 0x3cf9911cf79df2a7),
+    (
+        "neutral_bridge_side_corner_inner",
+        58964,
+        0x83b63d9f6234c55f,
+    ),
+    (
+        "neutral_bridge_side_corner_outer",
+        101688,
+        0x3cf9911cf79df2a7,
+    ),
     ("neutral_bridge_side_gap", 414924, 0x5f180ff39aba77b9),
     ("neutral_bridge_side_patched", 419404, 0x8f630d0d68e35ec0),
     ("neutral_bridge_side_slack", 391552, 0xf7d1253796472b5e),
@@ -56,7 +64,10 @@ fn the_committed_files_are_what_a_fresh_run_writes() {
     sorted.sort_unstable();
     assert_eq!(sorted, PINS.iter().map(|p| p.0).collect::<Vec<_>>());
     for (name, bytes) in &fresh {
-        let (_, len, hash) = PINS.iter().find(|p| format!("{}.glb", p.0) == *name).unwrap();
+        let (_, len, hash) = PINS
+            .iter()
+            .find(|p| format!("{}.glb", p.0) == *name)
+            .unwrap();
         assert_eq!(bytes.len(), *len, "{name}: length");
         assert_eq!(fnv1a(bytes), *hash, "{name}: hash");
     }
