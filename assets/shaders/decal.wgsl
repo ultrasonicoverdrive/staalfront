@@ -229,6 +229,7 @@ struct ReliefParams {
     shape: vec4<f32>,
     tone: vec4<f32>,
     shade: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 // Same function as terrain.wgsl and scene.wgsl: keep in step (a test compares the three texts).
@@ -315,8 +316,23 @@ fn vs_main(in: VertexIn) -> VertexOut {
         in.ground2.x,
     );
     let local = vec2<f32>(f32(a) - 1.0, f32(b) - 1.0);
-    let along = local.x * in.shape.x;
-    let across = local.y * in.shape.y;
+    if (in.shape.w < 0.0) {
+        // A crater is round: the eight-sided shape round its circle, a sixth smaller than the square. The heights of the lattice
+        // are taken at the places its corners have now.
+        let old = h;
+        for (var i = 0u; i < 9u; i = i + 1u) {
+            let x = i % 3u;
+            let z = i / 3u;
+            if (x != 1u && z != 1u) {
+                h[i] = 0.235 * 0.5 * (old[z * 3u + 1u] + old[3u + x]) + 0.765 * old[i];
+            } else {
+                h[i] = old[4] + (old[i] - old[4]) * 1.083;
+            }
+        }
+    }
+    let round = select(1.0, select(1.083, 0.765, a != 1u && b != 1u), in.shape.w < 0.0);
+    let along = local.x * round * in.shape.x;
+    let across = local.y * round * in.shape.y;
     let c = cos(in.shape.z);
     let s = sin(in.shape.z);
     // Along the axis is (c, s) in (x, z); across it is (-s, c): the columns of `model_matrix`.
@@ -331,7 +347,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var out: VertexOut;
     let world = vec3<f32>(in.centre.x + dx, y, in.centre.z + dz);
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
-    out.local = local;
+    out.local = local * round;
     out.world = world;
     out.opacity = in.centre.w;
     out.normal = normalize(vec3<f32>(-gx, 1.0, -gz));
@@ -431,6 +447,9 @@ fn earth_at(p: vec2<f32>) -> Earth {
         open = mix(open, params.splat_far_mean[3].rgb * dug.soil.w,
             smoothstep(params.splat_wear_mud_start * 0.95, params.splat_cool.w, wear));
     }
+    // Under a red sun brown earth is as orange as ore: there it is greyer.
+    let warm = clamp((0.75 - globals.light_color.b / max(globals.light_color.r, 1e-4)) / 0.75, 0.0, 1.0);
+    open = mix(open, vec3<f32>(dot(open, vec3<f32>(0.2126, 0.7152, 0.0722))), warm * dug.edge.y);
     if (one) {
         return Earth(open, 1.0, 0.0);
     }
@@ -488,6 +507,10 @@ fn height_at(in: VertexOut, at: vec2<f32>, level: f32) -> vec2<f32> {
 fn crater(in: VertexOut, gx: vec2<f32>, gy: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(relief));
     let level = log2(max(max(length(gx * size), length(gy * size)), 1.0));
+    let far = length(in.local);
+    if (far >= 1.0) {
+        discard;
+    }
     let first = height_at(in, in.local, level);
     // Half the picture is bare ground round the crater: left out, for a clear pixel costs its blending too.
     if (first.y <= 0.004 && abs(first.x) < 0.01) {
@@ -505,9 +528,14 @@ fn crater(in: VertexOut, gx: vec2<f32>, gy: vec2<f32>, dpx: vec2<f32>, dpy: vec2
         let over = look.xz / max(-look.y, 0.35 * length(look));
         slide = -vec2<f32>(dot(over, along), dot(over, across)) * dug.shape.w;
     }
-    // Two steps towards the place that is really seen.
-    let second = height_at(in, in.local + slide * first.x, level);
-    let at = in.local + slide * mix(first.x, second.x, 0.6);
+    // Two steps towards the place that is really seen; outside the rim nothing is deep enough to need them.
+    var at = in.local;
+    if (far < dug.edge.x) {
+        let second = height_at(in, in.local + slide * first.x, level);
+        at = at + slide * mix(first.x, second.x, 0.6);
+    } else {
+        at = at + slide * first.x * smoothstep(0.0, 1.0, (1.0 - far) / (1.0 - dug.edge.x));
+    }
     let r = relief_at(in, at, gx, gy);
     if (r.w <= 0.03) {
         discard;
@@ -519,7 +547,13 @@ fn crater(in: VertexOut, gx: vec2<f32>, gy: vec2<f32>, dpx: vec2<f32>, dpy: vec2
     let p = in.middle + (along * at.x + across * at.y) * in.axis.z;
     let ground = earth_at(p);
     var albedo = ground.color;
-    var cover = r.w * ground.there;
+    // The earth thrown out thins into the ground: near the rim it is whole, further out the lumps are left.
+    let lump = clamp(r.z / (dug.shade.w * 0.5), 0.0, 1.0);
+    let thin = smoothstep(dug.edge.x, dug.edge.x + (1.0 - dug.edge.x) * 0.75, far) * (1.0 - lump);
+    var cover = r.w * ground.there * (1.0 - thin) * (1.0 - smoothstep(0.93, 1.0, far));
+    if (cover <= 0.03) {
+        discard;
+    }
     var fine = vec2<f32>(0.0);
     if (params.splat_on != 0u) {
         // The grain of the earth tile, of broken stone on rock, at the scale and in the place it has on the ground round it.
@@ -563,7 +597,7 @@ fn crater(in: VertexOut, gx: vec2<f32>, gy: vec2<f32>, dpx: vec2<f32>, dpy: vec2
     let reach = min((dug.shade.w - min(r.z, 0.0)) / max(rise, 0.05), 0.9);
     let faces = max(dot(n, sun), 0.0);
     var over = 0.0;
-    if (faces > 0.0 && r.z < dug.shade.w * 0.5) {
+    if (faces > 0.0 && far < dug.edge.x && r.z < dug.shade.w * 0.5) {
         for (var i = 1; i <= 2; i = i + 1) {
             let t = reach * f32(i) * 0.4;
             over = max(over, height_at(in, at + to_sun * t, level).x - r.z - t * rise);

@@ -71,7 +71,7 @@ pub struct CraterRelief {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
-    /// Class and `[x, y, w, h]` in texels of every picture.
+    /// Class and `[x, y, w, h]` in texels of every picture, cut off where `look.fringe` ends.
     pub entries: Vec<(CraterClass, [u32; 4])>,
     /// Half a picture's side over the radius of its rim.
     pub spread: f32,
@@ -100,7 +100,7 @@ impl CraterRelief {
         if (base.width(), base.height()) != file.size {
             return Err("craters: the picture has not the size of the manifest".to_owned());
         }
-        let entries: Vec<_> = file
+        let mut entries: Vec<_> = file
             .entries
             .iter()
             .map(|e| (e.class, [e.rect.x, e.rect.y, e.rect.w, e.rect.h]))
@@ -122,14 +122,29 @@ impl CraterRelief {
         if file.spread_pct < 100 || file.low_pct == 0 || file.high_pct == 0 {
             return Err("craters: spread or height range out of range".to_owned());
         }
+        // Only the middle is drawn, as far as the earth reaches: every pixel of a quad costs.
+        let whole = file.spread_pct as f32 / 100.0;
+        let side = entries[0].1[2];
+        if entries
+            .iter()
+            .any(|(_, [_, _, w, h])| *w != side || *h != side)
+        {
+            return Err("craters: the pictures are not all of one size".to_owned());
+        }
+        let off = (side as f32 * 0.5 * (1.0 - look.fringe.1 / whole)).max(0.0) as u32;
+        for (_, rect) in &mut entries {
+            let [x, y, w, h] = *rect;
+            *rect = [x + off, y + off, w - 2 * off, h - 2 * off];
+        }
+        let kept = (side - 2 * off) as f32 / side as f32;
         Ok(CraterRelief {
             width: base.width(),
             height: base.height(),
             rgba: base.rgba().to_vec(),
             entries,
-            spread: file.spread_pct as f32 / 100.0,
-            low: file.low_pct as f32 / 100.0,
-            high: file.high_pct as f32 / 100.0,
+            spread: whole * kept,
+            low: file.low_pct as f32 / 100.0 / kept,
+            high: file.high_pct as f32 / 100.0 / kept,
             look: *look,
         })
     }

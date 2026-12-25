@@ -408,10 +408,14 @@ fn day() -> SunShadow {
 
 /// One relief crater (WP11.20c) and the picture's atlas of it.
 fn relief_crater(at: [f32; 2], map: &Map) -> (DecalAtlas, Vec<DecalInstance>) {
+    relief_crater_of(&look(), at, map)
+}
+
+fn relief_crater_of(look: &DecalLook, at: [f32; 2], map: &Map) -> (DecalAtlas, Vec<DecalInstance>) {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let (atlas, why) = DecalAtlas::load(&look(), &assets);
+    let (atlas, why) = DecalAtlas::load(look, &assets);
     assert_eq!(why, None);
-    let mut book = DecalBook::new(&look(), &atlas);
+    let mut book = DecalBook::new(look, &atlas);
     book.add_crater(at, 9.0, 0.0, &TerrainGround::new(map));
     let d = book.build(0.0, None).to_vec();
     (atlas, d)
@@ -510,4 +514,116 @@ fn no_relief_crater_on_water_or_on_a_bridge() {
         assert_eq!(n > 200, dug, "{kind}: {n} pixels");
         assert!(dug || n == 0, "{kind}: {n} pixels");
     }
+}
+
+#[test]
+fn soil_is_greyer_under_a_red_sun_and_the_same_under_a_white_one() {
+    let map = test_map();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    // The mean of red over blue in the picture of the crater, with the greying and without.
+    let mut redness = |grey: f32, sun: Vec3| {
+        let mut l = look();
+        l.relief.warm_grey = grey;
+        let (atlas, d) = relief_crater_of(&l, [32.0, 32.0], &map);
+        r.set_decal_atlas(&atlas).unwrap();
+        r.set_lighting(Lighting {
+            color: sun,
+            ..Lighting::default()
+        });
+        r.set_decals(&d);
+        let img = render_checked(&mut r);
+        let mut sum = [0.0f32; 2];
+        for i in 0..40 {
+            let turn = i as f32 / 40.0 * std::f32::consts::TAU;
+            let (x, z) = (32.0 + 2.8 * turn.cos(), 32.0 + 2.8 * turn.sin());
+            let (px, py) = pixel_of(&map, x, z);
+            let p = img.pixel(px, py);
+            sum = [sum[0] + f32::from(p[0]), sum[1] + f32::from(p[2])];
+        }
+        sum[0] / sum[1]
+    };
+    let red = Vec3::new(1.2, 0.8, 0.5);
+    let white = Vec3::new(1.0, 0.95, 0.87);
+    let (plain, grey) = (redness(0.0, red), redness(1.0, red));
+    println!("red over blue: {plain:.2}, greyed {grey:.2}");
+    assert!(grey < plain * 0.9, "{plain} {grey}");
+    assert_eq!(redness(0.0, white), redness(1.0, white));
+}
+
+#[test]
+fn a_crater_ends_at_its_fringe() {
+    let map = test_map();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decals(&[]);
+    let bare = render_checked(&mut r);
+    let (atlas, d) = relief_crater([32.0, 32.0], &map);
+    r.set_decal_atlas(&atlas).unwrap();
+    r.set_decals(&d);
+    let img = render_checked(&mut r);
+    let half = d[0].shape[0];
+    // How many of 64 places on a ring of `far` half sides are changed.
+    let changed = |far: f32| {
+        (0..64)
+            .filter(|i| {
+                let turn = *i as f32 / 64.0 * std::f32::consts::TAU;
+                let (x, z) = (
+                    32.0 + far * half * turn.cos(),
+                    32.0 + far * half * turn.sin(),
+                );
+                let (px, py) = pixel_of(&map, x, z);
+                bare.pixel(px, py) != img.pixel(px, py)
+            })
+            .count()
+    };
+    println!("{} {} {}", changed(0.45), changed(0.85), changed(1.12));
+    assert!(changed(0.45) >= 55, "nearly whole at the rim");
+    assert!(changed(0.85) < 40, "only lumps are left further out");
+    assert_eq!(changed(1.12), 0, "nothing past the end");
+}
+
+#[test]
+fn the_fringe_and_the_dark_of_the_bowl_are_the_ones_of_the_file() {
+    let map = test_map();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decals(&[]);
+    let bare = render_checked(&mut r);
+    let mut picture = |change: &dyn Fn(&mut DecalLook)| {
+        let mut l = look();
+        change(&mut l);
+        let (atlas, d) = relief_crater_of(&l, [32.0, 32.0], &map);
+        r.set_decal_atlas(&atlas).unwrap();
+        r.set_decals(&d);
+        (render_checked(&mut r), d[0].shape[0])
+    };
+    let (shipped, half) = picture(&|_| ());
+    let (thick, _) = picture(&|l| l.relief.fringe.0 = 1.95);
+    let (light, _) = picture(&|l| l.relief.bowl = 1.0);
+    // How far a ring at three quarters of the way out differs from the bare ground.
+    let earth = |img: &Rgba8| {
+        (0..64)
+            .map(|i| {
+                let turn = i as f32 / 64.0 * std::f32::consts::TAU;
+                let (x, z) = (
+                    32.0 + 0.75 * half * turn.cos(),
+                    32.0 + 0.75 * half * turn.sin(),
+                );
+                let (px, py) = pixel_of(&map, x, z);
+                let (a, b) = (bare.pixel(px, py), img.pixel(px, py));
+                (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum::<u32>()
+            })
+            .sum::<u32>()
+    };
+    println!(
+        "thrown earth: {} against {}",
+        earth(&shipped),
+        earth(&thick)
+    );
+    assert!(earth(&shipped) * 10 < earth(&thick) * 7, "it does not thin");
+    let (px, py) = pixel_of(&map, 32.0, 32.0);
+    let (dark, plain) = (shipped.pixel(px, py), light.pixel(px, py));
+    println!("bowl: {dark:?} against {plain:?}");
+    assert!(u32::from(dark[0]) * 10 < u32::from(plain[0]) * 9);
 }

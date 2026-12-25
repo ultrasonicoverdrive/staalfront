@@ -3916,12 +3916,21 @@ fn the_ends_of_the_fields_keep_the_body_limit() {
 /// WP11.20c: what a crater shows of the earth it is dug in, linear and lit: every fourth texel of a shipped picture inside
 /// `reach` radii of its rim, with the tones, the normal and the lost sky light of `decal.wgsl` (its rim shadow is left
 /// out: that is the shade the pinned test above is about).
-fn crater_texels(light: &Lighting, earth: [f64; 3], reach: f64) -> Vec<[f64; 3]> {
+fn crater_texels(light: &Lighting, earth: [f64; 3], open: bool, reach: f64) -> Vec<[f64; 3]> {
     use sf_render::decal::{DecalAtlas, ReliefParams};
     let look = sf_data::decal_look::DecalLook::embedded();
     let atlas = DecalAtlas::load(&look, &assets()).0;
     let r = atlas.craters.expect("the shipped relief");
     let p = ReliefParams::new(&r);
+    // Open ground is greyer under a red sun, as in the shader.
+    let grey = if open {
+        let warm = ((0.75 - f64::from(light.color.z / light.color.x)) / 0.75).clamp(0.0, 1.0);
+        warm * f64::from(p.edge[1])
+    } else {
+        0.0
+    };
+    let luma = 0.2126 * earth[0] + 0.7152 * earth[1] + 0.0722 * earth[2];
+    let earth = earth.map(|c| c + (luma - c) * grey);
     let [x0, y0, w, h] = r.entries[2].1;
     let smooth = |v: f64| {
         let v = v.clamp(0.0, 1.0);
@@ -3983,7 +3992,8 @@ fn no_unit_loses_against_a_crater() {
         let stripes = player_stripes(&light, &grade);
         for (earth, colour) in &earths {
             let mut cache = ColourMap::default();
-            let px: Vec<[f64; 3]> = crater_texels(&light, *colour, 1.6)
+            let open = !["road", "rock", "ore"].contains(&earth.as_str());
+            let px: Vec<[f64; 3]> = crater_texels(&light, *colour, open, 1.6)
                 .into_iter()
                 .map(|c| graded(&grade, &mut cache, c))
                 .collect();

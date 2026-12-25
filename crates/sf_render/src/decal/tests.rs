@@ -950,5 +950,43 @@ fn a_crater_file_that_does_not_fit_is_refused() {
     assert!(err("class: Large", "class: Small").contains("Large"));
     assert!(err("size: (1024, 512)", "size: (1024, 1024)").contains("size"));
     assert!(err("x: 8,", "x: 1000,").contains("outside"));
+    assert!(err("w: 240, h: 240", "w: 240, h: 200").contains("one size"));
     assert!(CraterRelief::from_parts(b"no", &text, &look().relief).is_err());
+}
+
+#[test]
+fn a_crater_picture_is_cut_off_where_its_earth_ends_and_keeps_its_scale() {
+    let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fx");
+    let png = std::fs::read(fx.join("ground_craters.png")).unwrap();
+    let text = std::fs::read_to_string(fx.join("fx_manifest.ron")).unwrap();
+    let read = |end: f32| {
+        let mut l = look().relief;
+        l.fringe.1 = end;
+        CraterRelief::from_parts(&png, &text, &l).unwrap()
+    };
+    let (whole, cut) = (read(4.0), read(look().relief.fringe.1));
+    assert_eq!(whole.spread, 2.15);
+    assert_eq!(whole.entries[0].1, [8, 8, 240, 240]);
+    // Within a texel of the end, about the same middle.
+    assert!((cut.spread - 2.0).abs() < 0.02, "{}", cut.spread);
+    for (a, b) in whole.entries.iter().zip(&cut.entries) {
+        let mid = |r: [u32; 4]| [2 * r[0] + r[2], 2 * r[1] + r[3]];
+        assert_eq!(mid(a.1), mid(b.1));
+        assert!((b.1[2] as f32 / a.1[2] as f32 - cut.spread / whole.spread).abs() < 1e-5);
+    }
+    // A height is the same number of metres.
+    assert!((whole.low * whole.spread - cut.low * cut.spread).abs() < 1e-5);
+    assert!((whole.high * whole.spread - cut.high * cut.spread).abs() < 1e-5);
+}
+
+#[test]
+fn the_eight_sides_of_a_crater_lie_round_its_circle() {
+    let shader = include_str!("../../../../assets/shaders/decal.wgsl");
+    let line = "select(1.0, select(1.083, 0.765, a != 1u && b != 1u), in.shape.w < 0.0)";
+    assert!(shader.contains(line));
+    // The nearest a side comes to the middle: the pictures reach to 1.
+    let (p, q) = ([1.083f32, 0.0], [0.765f32, 0.765]);
+    let cross = p[0] * q[1] - p[1] * q[0];
+    let near = cross / (q[0] - p[0]).hypot(q[1] - p[1]);
+    assert!((1.0..1.01).contains(&near), "{near}");
 }

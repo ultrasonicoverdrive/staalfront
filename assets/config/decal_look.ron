@@ -65,6 +65,12 @@
         // How light the earth is at the bottom of the bowl and on top of the rim, 1 = as it is.
         bowl: 0.48,
         rim: 1.22,
+        // What was thrown out thins from this many radii of the rim, its lumps last; at the second the picture is cut off.
+        fringe: (1.05, 2.0),
+        // How much of its colour the soil loses under a red sun, so that it does not come near the orange of ore: all of this at
+        // a sun without blue, nothing at one with three quarters as much blue as red. More of it hides the soldiers in drab: the
+        // least body dE in `low_dusk` was 13.0 at 0.5 and 10.0 when soil lost a third of its colour there (now a quarter).
+        warm_grey: 0.55,
         // The slope of the relief, and how far it is shifted by the way one looks at it (0 = flat, 1 = as deep as it is).
         normal: 1.0,
         parallax: 0.9,

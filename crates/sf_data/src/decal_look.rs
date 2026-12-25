@@ -215,6 +215,10 @@ pub struct Relief {
     /// The colour factor at the bottom of the bowl and on the rim.
     pub bowl: f32,
     pub rim: f32,
+    /// From and to where what was thrown out thins to nothing, radii of the rim.
+    pub fringe: (f32, f32),
+    /// How much colour the soil loses under a sun without blue.
+    pub warm_grey: f32,
     pub normal: f32,
     pub parallax: f32,
     /// The share of the sun the rim keeps from the bowl, and of the sky light the bowl loses.
@@ -375,6 +379,9 @@ impl DecalLook {
         range("relief.own", r.own, 0.0, 2.0)?;
         range("relief.bowl", r.bowl, 0.0, 1.0)?;
         range("relief.rim", r.rim, 1.0, 2.0)?;
+        range("relief.fringe.0", r.fringe.0, 1.0, 4.0)?;
+        range("relief.fringe.1", r.fringe.1, r.fringe.0 + 0.05, 5.0)?;
+        range("relief.warm_grey", r.warm_grey, 0.0, 1.0)?;
         range("relief.normal", r.normal, 0.0, 3.0)?;
         range("relief.parallax", r.parallax, 0.0, 1.5)?;
         range("relief.shadow", r.shadow, 0.0, 1.0)?;
@@ -536,6 +543,8 @@ mod tests {
                 own: 1.3,
                 bowl: 0.48,
                 rim: 1.22,
+                fringe: (1.05, 2.0),
+                warm_grey: 0.55,
                 normal: 1.0,
                 parallax: 0.9,
                 shadow: 0.80,
@@ -588,6 +597,9 @@ mod tests {
         assert!(err(bad("fade_s: 40.0", "fade_s: 400.0")).contains("crater.fade_s"));
         assert!(err(bad("merge: 0.75", "merge: 1.5")).contains("relief.merge"));
         assert!(err(bad("large_m: 5.7", "large_m: 1.0")).contains("relief.large_m"));
+        assert!(err(bad("fringe: (1.05, 2.0)", "fringe: (0.9, 2.0)")).contains("relief.fringe.0"));
+        assert!(err(bad("fringe: (1.05, 2.0)", "fringe: (1.05, 1.0)")).contains("relief.fringe.1"));
+        assert!(err(bad("warm_grey: 0.55", "warm_grey: 2.0")).contains("relief.warm_grey"));
         assert!(err(bad("grow: 1.08", "grow: 0.5")).contains("relief.grow"));
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
         for (from, to, key) in [

@@ -753,6 +753,8 @@ pub struct ReliefParams {
     pub tone: [f32; 4],
     /// The shadow of the rim, the sky light lost, and the depth and height at which the tones are whole (half sides).
     pub shade: [f32; 4],
+    /// From where the thrown earth thins (half sides), how much colour the soil loses in warm light.
+    pub edge: [f32; 4],
 }
 
 impl ReliefParams {
@@ -775,6 +777,7 @@ impl ReliefParams {
             ],
             tone: [l.bowl, l.rim, l.grain, l.fray],
             shade: [l.shadow, l.occlusion, r.low * 0.7, r.high * 0.5],
+            edge: [l.fringe.0 / r.spread, l.warm_grey, 0.0, 0.0],
         }
     }
 }
