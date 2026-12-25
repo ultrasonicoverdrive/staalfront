@@ -455,6 +455,22 @@ fn nothing_is_drawn_when_the_effects_have_no_weight_left() {
     p.frame(&snapshot_at(1), &FlatGround::default(), &frame(0.0, 200.0));
     let (s, l) = p.sprites_and_lights();
     assert_eq!((s.len(), l.len(), p.counters().sprites_dropped), (0, 0, 0));
+    // What is alive from the frames before is not written either, and nothing of it is dropped for the budget.
+    let mut p = player_of(&SpriteTable::embedded());
+    p.push_events(&vec![death(8.0, true); 20]);
+    p.frame(&snapshot_at(1), &FlatGround::default(), &frame(1.0, 200.0));
+    let (s, l) = p.sprites_and_lights();
+    assert!(
+        !s.is_empty() && !l.is_empty(),
+        "with weight there is something to hide"
+    );
+    let dropped = p.counters().sprites_dropped;
+    p.frame(&snapshot_at(1), &FlatGround::default(), &frame(0.0, 200.0));
+    let (s, l) = p.sprites_and_lights();
+    assert_eq!(
+        (s.len(), l.len(), p.counters().sprites_dropped),
+        (0, 0, dropped)
+    );
 }
 
 /// The camera of the game at `zoom` over (`x`, `z`), in a window of 1920 x 1080.
