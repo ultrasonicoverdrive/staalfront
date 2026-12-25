@@ -244,8 +244,8 @@ the same quad count with 0 and with 5,000 extra entities) and has an `--ignored`
 ## What a mission offers (WP12.8-8)
 
 A mission file may have a `roster` (`mission.md`): then the catalog and the build key keep only those roles
-(`mission_roster::restrict`, called where the match scene is made; `Catalog::keep`, `BuildMode::keep`), the command buttons and the
-announcer ask `Catalog::offers`, and what is held back keeps its name for what was queued before (`only_the_roster_is_on_offer`).
+(`mission_roster::restrict`, called where the match scene is made; `Catalog::keep`, `BuildMode::keep`), the command buttons ask `Catalog::offers`, the
+announcer reads the entries that are left (`Catalog::entries`), and what is held back keeps its name for what was queued before (`only_the_roster_is_on_offer`).
 A tab with nothing of the roster says **"Not in this mission"** (`words.not_offered`, `sidebar.ron`) instead of "Needs a barracks" or "Nothing to build",
 also when a factory of its function would stand but nothing of the roster comes out of it
 (`a_tab_the_mission_has_nothing_for_says_so`). Units already in a queue go on. The roster is not in a save: a load and a replay take it from the mission again

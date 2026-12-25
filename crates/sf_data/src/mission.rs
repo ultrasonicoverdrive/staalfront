@@ -79,7 +79,7 @@ pub const MAX_MESSAGE: usize = 200;
 pub const MAX_OBJECTIVES: usize = 8;
 /// The longest the text of an objective can be, in characters.
 pub const MAX_OBJECTIVE_TEXT: usize = 120;
-/// The values the variable of an objective takes: hidden, shown, done, failed.
+/// The values the variable of an objective takes: hidden, open, done, failed.
 pub const OBJECTIVE_STATES: std::ops::RangeInclusive<i32> = 0..=3;
 
 /// Why a mission file was refused.
@@ -535,7 +535,7 @@ pub struct Trigger {
 }
 
 /// An objective as the player reads it (WP12.8-8). Its state is a variable that the triggers write, so a save, a load
-/// and a replay carry it like every other: 0 hidden, 1 shown, 2 done, 3 failed.
+/// and a replay carry it like every other: 0 hidden, 1 open, 2 done, 3 failed.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Objective {
@@ -878,7 +878,7 @@ impl MissionDef {
             if states.contains(variable) && !OBJECTIVE_STATES.contains(&value) {
                 return err(format!(
                     "{at}: {value} is no state of the objective of \"{variable}\" \
-                     (0 hidden, 1 shown, 2 done, 3 failed)"
+                     (0 hidden, 1 open, 2 done, 3 failed)"
                 ));
             }
             Ok(())

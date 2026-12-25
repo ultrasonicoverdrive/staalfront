@@ -67,15 +67,15 @@ is out of their way. Teams and their orders: [`triggers.md`](triggers.md).
 
 | trigger | when | does | document |
 |---|---|---|---|
-| `opening` | the start | MSG_01, MSG_02, reveals start and ore, objective A | TR_01 |
+| `opening` | the start | MSG_01, MSG_02, reveals start and ore, objective A (`objective_a` 1) | TR_01 |
 | `power_built`, `barracks_built` | a power plant, a barracks is finished | remembers it | TR_03 |
 | `tutorial` | 3:00 (3600 ticks) and no power plant built | MSG_03 | TR_02 |
-| `base_ready` | both built | `base_built`, MSG_04, reveals the junction, objective B | TR_03 |
+| `base_ready` | both built | `base_built`, MSG_04, reveals the junction, objective B (`objective_a` 2, `objective_b` 1) | TR_03 |
 | `early_contact` | a player unit in the junction before the base stands | reveals the junction | TR_04 |
 | `patrol_comes` | 5:00 (6000 ticks) | the patrol, MSG_05, MSG_06, reveals the east road | TR_05 |
 | `patrol_falls` | the last of the patrol falls | `patrol_down` | TR_06 |
 | `camp_1_down` .. `camp_16_down` | that one falls | counts it | TR_06 |
-| `junction_clear` | base built, sixteen of the camp, the patrol and the first later group down, in any order | MSG_07, `evidence_m01_schedule`, win | TR_06 |
+| `junction_clear` | base built, sixteen of the camp, the patrol and the first later group down, in any order | MSG_07, `evidence_m01_schedule`, `objective_b` 2, win | TR_06 |
 | `overrun` | the construction centre falls and no barracks was built | MSG_08 | TR_07, TR_08 |
 | `patrol_marches_on` | the patrol leaves the junction | MSG_09 | TR_09 |
 | `raids_begin`, `raid_comes` | 10:00 (12000 ticks), then every 6000 ticks | a later group, unless the last one still lives | TR_10 |
@@ -84,14 +84,17 @@ is out of their way. Teams and their orders: [`triggers.md`](triggers.md).
 | `one_more` | camp and patrol are down before 10:00 | MSG_11 | TR_11 |
 | `base_reminder` | 3:30 (4200 ticks) and every 3:30 after it, while the base is not built | objective A again | TR_12 |
 | `hold_reminder` | base and camp are done and `raid_down` is not: as soon as that is so (from 2:00 on), then every 2:00 (2400 ticks) | what the player waits for | TR_13 |
+| `camp_reminder` | base, patrol and `raid_down` are done and the camp is not: as soon as that is so (from 2:00 on), then every 2:00 (2400 ticks) | the camp is what is left | TR_14 |
 
-**Reminders.** A message stands for eight seconds and there is no list of objectives, so the two things a player can wait
-for without knowing it are said again (`a_player_who_took_the_camp_early_hears_what_he_waits_for`,
-`a_player_who_beat_camp_and_patrol_is_not_left_in_silence`, `a_player_without_a_base_hears_what_is_missing`). A
+**Reminders.** A message stands for eight seconds. The list of objectives says what to do, not what is still missing for it, so the three things
+a player can wait for without knowing it are said again: the base that is not built, the groups that still come, and the camp that still
+stands when both groups are beaten (`a_player_who_took_the_camp_early_hears_what_he_waits_for`,
+`a_player_who_beat_camp_and_patrol_is_not_left_in_silence`, `a_player_without_a_base_hears_what_is_missing`,
+`a_player_who_beat_both_groups_hears_that_the_camp_is_left`). A
 reminder is one line under the others (up to four stand at once), and it does not take the place of a message that comes
 with it, such as MSG_05 and MSG_06. The first reminder comes half a minute after MSG_03 and does not share its ticks with the patrol or
 a later group in the first half hour. The second can come together with MSG_11, under it, as an objective stands under MSG_04. It stops when
-the group of 10:00 has fallen, so the last word of a won mission is MSG_07.
+the group of 10:00 has fallen; the third begins there and stops with the win. So the last word of a won mission is MSG_07.
 
 **A group is announced when it is there.** `raid_comes` fires every five minutes whatever lives, and `SpawnTeam` does
 nothing while the last group lives; the message hangs on the group's own first order
@@ -116,12 +119,12 @@ Where version 1 differs from the document:
   `patrol_down` can only be set once the patrol came.
 * The camp counts as cleared when its sixteen are dead, wherever they fell; the document looks at who stands in the
   junction.
-* Objectives are messages that start with "Objective: ". There is no list of objectives yet.
+* An objective is said as a message that starts with "Objective: " when it comes, and stands in the list of objectives (below).
 * The speaker is written in front of the text ("MIRA: ..."). The texts are the document's, word for word.
 * The loss is simpler than TR_07 and TR_08: credits and living soldiers are not looked at.
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
   loses the centre after having lost a barracks loses without MSG_08. That is the usual defeat, so most losses end without a
-  word; the package with the list of objectives is the place to mend it.
+  spoken word; since WP12.8-8 the list shows the open objectives as failed. A message for every loss is still open.
 * The camp radio is a hut without a rule, and the two barns of the farm are whole.
 * What can be built (WP12.8-8): the roster of the mission file is the power plant, the barracks, the refinery, the rifleman and the harvester, as
   the document has it; the rest of the faction (the vehicle factory and the advanced defences among them) is not offered
@@ -161,5 +164,4 @@ Against the patrol alone five riflemen kept at the base, with the fallen replace
 four (measured once, no test).
 
 **Known limits.** A reminder that comes in the last two seconds before a defeat without MSG_08 is the closing line of the
-result screen. No trigger condition says "the mission is being lost", so it is left to the package with the list of
-objectives.
+result screen. No trigger condition says "the mission is being lost", and WP12.8-8 added none: this is still open.

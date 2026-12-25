@@ -143,7 +143,8 @@ depends on them but through the variables the triggers write.
   state, written by the triggers like any other: **0 hidden, 1 open, 2 done, 3 failed** (`OBJECTIVE_STATES`). At most 8
   objectives (`MAX_OBJECTIVES`), a text of 1 to 120 characters that is not blank (`MAX_OBJECTIVE_TEXT`), a unique id, and a
   variable that exists. Nothing may write a value outside 0 to 3 into such a variable (its `start`, a `SetVariable` of a
-  trigger or of a team order), and `AddVariable` on it is refused: `SetVariable` is how a state is set. Test:
+  trigger or of a team order), and `AddVariable` on it is refused: `SetVariable` is how a state is set. Two objectives may
+  read the same variable; they then change together. Test:
   `a_wrong_objective_or_roster_is_refused_with_the_reason` (`sf_data/tests/mission_files.rs`), each refusal naming the
   place.
 * **`roster`**: the roles the build deck, the build key, the command buttons and the announcer of the player at the keyboard
