@@ -134,6 +134,7 @@ pub mod fx_events;
 pub mod fx_sound;
 pub mod gear_book;
 pub mod grade_state;
+pub mod ground_dress;
 pub mod hitch;
 pub mod hud;
 pub mod hud_layout;

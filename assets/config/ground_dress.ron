@@ -1,0 +1,26 @@
+// The rock outcrops the picture puts on the rock cells of a map (WP11.20d-2, docs/rules/ground_dress.md). Read by
+// sf_render::ground_dress. Presentation only: nothing here reaches the simulation. Lengths in millimetres, shares per mille.
+(
+    enabled: true,
+    // The terrain types (by name) that are dressed, and those the loose stones of the foot may lie on beside it.
+    rock: "rock",
+    foot_on: ["grass"],
+    // The view rays a piece may hide no ground along: how far (east or west, north) a ray goes on beyond a point a metre high.
+    // They are those through the upper and the lower corners of a 16:9 screen at zoom 0.30; every other ray of that screen, and
+    // of any zoom farther out, lies between them. A test holds them equal to the camera.
+    rays: ((1360, 1735), (705, 268)),
+    // The sizes a piece may have, the best first.
+    sizes: [1000, 900, 800, 700, 600, 500],
+    // The same piece within `apart` differs by at least `turns` sixteenths.
+    same: (apart: 8000, turns: 3),
+    // The broad pieces of the middle: the mesh they stand on, how far they wander off it, and the least bare rock (dm2) one
+    // covers.
+    caps: (step: (6200, 5400), wander: 900, least: 1100),
+    // Along a border: the distance between two ledges, how far in one may stand and the least bare rock (dm2) it covers.
+    ledges: (step: (4000, 5500), deepest: 5200, least: 250),
+    // The high spots: how far apart, and how far from the border.
+    knolls: (apart: 11000, wide: 6000),
+    // The foot: the distance between two heaps, the share of them that is left out, how far a stone may lie over the border,
+    // how far off the border a heap has its middle (out is more), and how deep it is sunk: feet and tracks go over it.
+    scree: (step: (2600, 5000), gaps: 240, over: 1500, middle: (-900, 500), sunk: 110),
+)

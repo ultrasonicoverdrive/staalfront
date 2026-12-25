@@ -38,8 +38,9 @@ pub mod paint;
 pub const OUTCROP_RON: &str = include_str!("../../../../../assets/design/outcrop_v6.ron");
 
 /// The stems of every model, sorted.
-pub const STEMS: [&str; 6] = [
+pub const STEMS: [&str; 7] = [
     "neutral_outcrop_cap",
+    "neutral_outcrop_cap_b",
     "neutral_outcrop_corner",
     "neutral_outcrop_knoll",
     "neutral_outcrop_ledge_a",
@@ -403,6 +404,8 @@ pub struct Reach {
     pub south_mm: [i32; 16],
     /// [`clear_north`] for each of the sixteen turns.
     pub clear_north_mm: [i32; 16],
+    /// The corners of the piece ([`hull`]): what it covers and what it hides from any eye follows from these.
+    pub hull_mm: Vec<[i32; 3]>,
 }
 
 /// `assets/config/outcrop_kit.ron`: the pieces as the placing reads them.
@@ -421,7 +424,31 @@ pub fn reach(m: &Model) -> Reach {
         height_mm: points().map(|v| v[1]).max().unwrap_or(0),
         south_mm: std::array::from_fn(|k| points().map(|v| south(v, k as u32)).max().unwrap_or(0)),
         clear_north_mm: std::array::from_fn(|k| clear_north(&tris, k as u32)),
+        hull_mm: hull(&points().collect::<Vec<_>>()),
     }
+}
+
+/// The points that lie farthest out in some direction, sorted: thirty-two ways round, each from level to so steep that a view ray
+/// of 22 degrees above the ground is in it. The shadow a piece throws along any such ray is as wide as that of these points, to
+/// a few centimetres (a test measures it).
+pub fn hull(points: &[P]) -> Vec<P> {
+    // Shares of the height in the direction, per mille.
+    const LEANS: [i64; 5] = [0, 500, 1100, 1800, 2400];
+    let one = i64::from(crate::kit::ONE);
+    let mut out: Vec<P> = (0..32)
+        .flat_map(|k| LEANS.map(|lean| (k, lean)))
+        .filter_map(|(k, lean)| {
+            let (s, c) = (crate::kit::sin64(k * 2), crate::kit::cos64(k * 2));
+            let far = |v: &P| {
+                (i64::from(v[0]) * i64::from(s) + i64::from(v[2]) * i64::from(c)) * 1000
+                    + i64::from(v[1]) * lean * one
+            };
+            points.iter().copied().max_by_key(|v| (far(v), *v))
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// How far a piece needs to stand from the north border of the rock when it is turned by `turn` sixteenths (the engine's
@@ -465,6 +492,18 @@ fn materials(c: &Config) -> Vec<Material> {
         srgb: *srgb,
     };
     c.materials.iter().map(slot).collect()
+}
+
+/// A loose boulder of the maps (WP11.20d-2): the prop `name` (`rock_small`, `rock_large`), of the same tiers and blocks and in
+/// the same paint as the kit, under the file `stem` of the props.
+pub fn boulder(c: &Config, stem: &str, name: &str) -> Model {
+    let mut m = Model::new(stem, materials(c), |lod| {
+        let mut mesh = tiers(c, name, lod);
+        mesh.add(blocks(c, name, lod));
+        vec![Node::part("body", [0, 0, 0], mesh)]
+    });
+    compact(&mut m);
+    m
 }
 
 /// Every model of the category, sorted by stem (the order of [`STEMS`]).

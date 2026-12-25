@@ -450,6 +450,40 @@ pub struct RockGround {
     pub terrain: String,
     pub ground: GroundLay,
     pub seams: Seams,
+    pub line: RockLine,
+}
+
+/// The line rock ends on ([`crate::rock_line`], WP11.20d-2), metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RockLine {
+    /// How round the corners of the cells become.
+    pub round_m: u8,
+    /// How far the line wanders and on what wave.
+    pub wander_m: f32,
+    pub wave_m: f32,
+    /// The farthest it may lie from the border of the cells.
+    pub most_m: f32,
+    /// Half the width over which the slabs thin out.
+    pub soft_m: f32,
+}
+
+impl RockLine {
+    fn validate(&self) -> Result<(), String> {
+        for (name, v, lo, hi) in [
+            ("round_m", f32::from(self.round_m), 0.0, 2.0),
+            ("wander_m", self.wander_m, 0.0, 3.0),
+            ("wave_m", self.wave_m, 1.0, 40.0),
+            // The blend of the cells ends half a cell in: farther off, the line would be cut there.
+            ("most_m", self.most_m, 0.0, 1.0),
+            ("soft_m", self.soft_m, 0.2, 1.0),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                return Err(format!("line.{name} must be {lo}..={hi}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Seams of dark, damp earth and moss through rock (WP11.18c2, `terrain.wgsl` `lay_ground`): they run where the slow noise
@@ -885,6 +919,7 @@ impl TerrainLooks {
             r.ground
                 .validate()
                 .and_then(|()| r.seams.validate())
+                .and_then(|()| r.line.validate())
                 .map_err(|e| LookError(format!("{}: {e}", r.terrain)))?;
         }
         if let Some(d) = &file.deck {

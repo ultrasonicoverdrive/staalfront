@@ -589,6 +589,40 @@ fn lane_wet_numbers(l: &crate::terrain_look::Lanes) -> [[f32; 4]; 4] {
     ]
 }
 
+/// The line the rock ends on (`rock_line` of `terrain.wgsl`, [`crate::rock_line`]); one empty texel without rock.
+fn rock_line_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layer: Option<&sf_data::terrain::TerrainLayer>,
+    rock: Option<(&crate::terrain_look::RockGround, u8)>,
+) -> wgpu::TextureView {
+    let _lap = crate::gpu::Lap::new("terrain_gpu: rock line");
+    let line = layer
+        .zip(rock)
+        .and_then(|(layer, (look, id))| crate::rock_line::build(layer, id, &look.line));
+    let (width, height, share) =
+        line.map_or((1, 1, vec![0]), |l| (l.width, l.height, l.share));
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let desc = wgpu::TextureDescriptor {
+        label: Some("terrain rock line"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    };
+    let order = wgpu::util::TextureDataOrder::LayerMajor;
+    device
+        .create_texture_with_data(queue, &desc, order, &share)
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// `seam`, `seam_moss` and `seam_wet` of `terrain.wgsl`.
 fn seam_numbers(s: &crate::terrain_look::Seams) -> [[f32; 4]; 3] {
     let [r, g, b] = s.moss_tint;
@@ -867,6 +901,14 @@ pub(crate) fn ground_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             ),
             entry(
                 12,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                14,
                 wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension: wgpu::TextureViewDimension::D2,
@@ -1204,6 +1246,7 @@ pub fn build(
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
     drop(part);
+    let rock_line_view = rock_line_view(device, queue, map.terrain(), rock_ground);
     let splat_family_mask = grass_family_mask | ground_mask;
 
     let mut weights = None;
@@ -1586,6 +1629,10 @@ pub fn build(
             wgpu::BindGroupEntry {
                 binding: 12,
                 resource: wgpu::BindingResource::TextureView(&road_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 14,
+                resource: wgpu::BindingResource::TextureView(&rock_line_view),
             },
         ],
     });

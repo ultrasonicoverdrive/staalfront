@@ -28,6 +28,8 @@ mod campaign_tests;
 mod command_tests;
 pub(crate) mod ground_start;
 #[cfg(test)]
+mod ground_dress_tests;
+#[cfg(test)]
 mod ground_start_tests;
 #[cfg(test)]
 mod last_match_tests;
@@ -350,6 +352,8 @@ pub struct Runner {
     ghosts: crate::fog_view::GhostBook,
     /// The map props and what was last seen of each (WP11.14i); empty in a world without props.
     props: crate::prop_view::PropBook,
+    /// The rock outcrops of the map (WP11.20d-2).
+    dress: crate::ground_dress::DressBook,
     /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
@@ -809,7 +813,14 @@ impl Runner {
         let mut props = crate::prop_view::PropBook::new();
         take_props(&sim, &mut props);
         props.update(&snap, &looks);
-        instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
+        let mut dress = crate::ground_dress::DressBook::new(&map, scene_dress(&options));
+        add_dress(&mut dress, &mut instancer);
+        dress.update(&snap);
+        instancer.update_tick(
+            motions_of(&looks, &snap)
+                .chain(props.motions().iter().copied())
+                .chain(dress.motions().iter().copied()),
+        );
         let camera_settings = sf_render::CameraSettings::embedded();
         let ground = Arc::new(TerrainGround::new(&map));
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
@@ -938,6 +949,7 @@ impl Runner {
             ),
             ghosts,
             props,
+            dress,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
             gear: crate::gear_book::GearBook::with_switch(options.gear),
@@ -1317,6 +1329,7 @@ impl Runner {
             ore_view,
             ghosts,
             props,
+            dress,
             anims,
             recoils,
             gear: _,
@@ -1473,6 +1486,7 @@ impl Runner {
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
         self.props = props;
+        self.dress = dress;
         self.anims = anims;
         self.recoils = recoils;
         // A new game starts every wheel at phase 0 (WP11.11o).
@@ -3040,12 +3054,14 @@ impl Runner {
         self.ghosts.update(&self.snap, &self.looks);
         take_props(&self.sim, &mut self.props);
         self.props.update(&self.snap, &self.looks);
+        self.dress.update(&self.snap);
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
         self.anims.feed_deaths(
             &mut self.instancer,
-            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props)),
+            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props))
+                .chain(self.dress.motions().iter().copied()),
             deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
@@ -3214,6 +3230,16 @@ impl Runner {
                     Ok(()) => println!("look reloaded: {}", path.display()),
                     Err(e) => {
                         eprintln!("sf_game: radar_look.ron rejected, keeping the old one: {e}")
+                    }
+                },
+                Target::Dress => match sf_render::ground_dress::Dress::parse(&text) {
+                    Ok(mut dress) => {
+                        dress.enabled &= self.options.dress;
+                        self.dress.replace(dress);
+                        println!("look reloaded: {}", path.display());
+                    }
+                    Err(e) => {
+                        eprintln!("sf_game: ground_dress.ron rejected, keeping the old one: {e}")
                     }
                 },
                 other => match self.reload_looks.take(other, &text) {
@@ -3872,6 +3898,7 @@ impl Runner {
                 crate::palette::remember_standard(&style);
                 // Keep the models; take the new palette and settings.
                 apply_looks(&mut self.instancer, &self.looks, self.pack.as_ref(), style);
+                add_dress(&mut self.dress, &mut self.instancer);
                 // The player's own set of colours goes back over the new palette (WP11.5a).
                 let choice = self.menu.settings().palette;
                 self.apply_palette(choice, false);
@@ -5222,6 +5249,20 @@ impl Runner {
 /// Draw the units with the placeholder shapes of `base` and, with a pack,
 /// the pack's models after them (shape `PLACEHOLDER_SHAPES + i` is model
 /// `i`), with the palette and settings of `base`.
+/// The rules of the rock outcrops for this run (`--dress`).
+fn scene_dress(options: &Options) -> sf_render::ground_dress::Dress {
+    let mut dress = sf_render::ground_dress::Dress::embedded();
+    dress.enabled &= options.dress;
+    dress
+}
+
+/// Puts the models of the outcrops after the shapes `instancer` has; what does not load is reported.
+fn add_dress(dress: &mut crate::ground_dress::DressBook, instancer: &mut Instancer) {
+    if let Err(e) = dress.add_kit(instancer, sf_engine::AssetRoot::resolve().root()) {
+        eprintln!("sf_game: the rock is drawn without its outcrops: {e}");
+    }
+}
+
 /// Put the look of the scene on the instancer: the crowd's placeholder shapes
 /// and model pack, or the sandbox's size variants and role models.
 fn apply_looks(

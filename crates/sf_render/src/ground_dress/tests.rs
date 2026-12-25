@@ -1,0 +1,410 @@
+use super::*;
+use crate::camera::{Camera, CameraConfig, DVec2};
+use std::f64::consts::TAU;
+use std::path::Path;
+
+fn kit_rows() -> Vec<KitRow> {
+    ron::from_str::<KitFile>(EMBEDDED_KIT).unwrap().pieces
+}
+
+/// The way along the ground (east, north) of a view ray for each metre it comes down, from the camera itself: `at` is the
+/// place on a 16:9 screen, -1 to 1, y up.
+fn ray(zoom: f64, at: (f64, f64)) -> (f64, f64) {
+    let base = CameraConfig::default();
+    let cfg = CameraConfig {
+        map_size: DVec2::new(512.0, 512.0),
+        ..base
+    };
+    let mut cam = Camera::new(cfg, 1920, 1080);
+    cam.set_zoom(zoom);
+    cam.set_focus(DVec2::new(256.0, 256.0));
+    let px = DVec2::new((at.0 + 1.0) * 960.0, (1.0 - at.1) * 540.0);
+    let hit = cam.ground_point(px).expect("the ray meets the ground");
+    let eye = cam.eye();
+    ((hit.x - eye.x) / eye.y, (eye.z - hit.y) / eye.y)
+}
+
+/// The rays through the edge of the screen.
+fn edge_rays(zoom: f64) -> Vec<(f64, f64)> {
+    let steps = || (0..=8).map(|i| f64::from(i) / 4.0 - 1.0);
+    let sides = steps().flat_map(|v| [(-1.0, v), (1.0, v), (v, -1.0), (v, 1.0)]);
+    sides.map(|at| ray(zoom, at)).collect()
+}
+
+/// A map drawn with `#` rock, `.` grass and `~` anything else.
+struct Grid {
+    rows: Vec<Vec<u8>>,
+}
+
+impl Grid {
+    fn new(rows: &[&str]) -> Grid {
+        Grid {
+            rows: rows.iter().map(|r| r.as_bytes().to_vec()).collect(),
+        }
+    }
+
+    fn of(map: &Map) -> Grid {
+        let types = TerrainTypes::embedded();
+        let (rock, grass) = (types.id_of("rock"), types.id_of("grass"));
+        let layer = map.terrain().unwrap();
+        let cell = |x, z| match layer.get(x, z) {
+            id if id == rock => b'#',
+            id if id == grass => b'.',
+            _ => b'~',
+        };
+        let row = |z| (0..layer.width()).map(|x| cell(x, z)).collect();
+        Grid {
+            rows: (0..layer.height()).map(row).collect(),
+        }
+    }
+
+    /// What lies at a point in metres; `None` outside the map.
+    fn at(&self, x: f64, z: f64) -> Option<u8> {
+        let (cx, cz) = ((x / 4.0).floor(), (z / 4.0).floor());
+        if cx < 0.0 || cz < 0.0 {
+            return None;
+        }
+        self.rows.get(cz as usize)?.get(cx as usize).copied()
+    }
+
+    fn place(&self, d: &Dress) -> Vec<Put> {
+        let (w, h) = (self.rows[0].len() as u32, self.rows.len() as u32);
+        let cell = |x: u32, z: u32| {
+            let c = self.rows[z as usize][x as usize];
+            (c == b'#', c == b'.')
+        };
+        place_on(w, h, cell, d, &Kit::new(d))
+    }
+
+    /// How far a point lies from the nearest rock or the outside of the map, metres, at most 9.
+    fn from_rock(&self, x: f64, z: f64) -> f64 {
+        let free = |x, z| matches!(self.at(x, z), Some(c) if c != b'#');
+        if !free(x, z) {
+            return 0.0;
+        }
+        let far = |k: i32| {
+            let (s, c) = (f64::from(k) / 32.0 * TAU).sin_cos();
+            (1..=90)
+                .map(|i| f64::from(i) * 0.1)
+                .find(|d| !free(x + s * d, z + c * d))
+                .unwrap_or(9.0)
+        };
+        (0..32).map(far).fold(9.0, f64::min)
+    }
+}
+
+/// The corners of a piece on the map: (east, height, south) in metres. The turn as `Motion` turns a model.
+fn corners(p: &Put, rows: &[KitRow]) -> Vec<(f64, f64, f64)> {
+    let (s, c) = (f64::from(p.turn) / 16.0 * TAU).sin_cos();
+    let k = f64::from(p.size) / 1e6;
+    let at = |&(x, y, z): &(i64, i64, i64)| {
+        let (x, y, z) = (x as f64 * k, y as f64 * k, z as f64 * k);
+        (
+            f64::from(p.x) / 1000.0 + x * c - z * s,
+            y - f64::from(p.sunk) / 1000.0,
+            f64::from(p.z) / 1000.0 + x * s + z * c,
+        )
+    };
+    rows[usize::from(p.piece)].hull_mm.iter().map(at).collect()
+}
+
+/// The rules of `docs/rules/ground_dress.md` for every piece of a map, worked out anew from the camera and the corners of the
+/// models; what is wrong, in words.
+fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
+    let rows = kit_rows();
+    let at_30 = edge_rays(0.30);
+    let at_0 = edge_rays(0.0);
+    let mut out = Vec::new();
+    // Rounding of the outline to whole millimetres.
+    const SLACK: f64 = 0.01;
+    for p in puts {
+        let mut bad = |what: String| out.push(format!("{what}: {p:?}"));
+        for (x, y, z) in corners(p, &rows) {
+            if p.piece == SCREE {
+                match g.at(x, z) {
+                    Some(b'#' | b'.') => {}
+                    c => bad(format!("scree on {c:?}")),
+                }
+                let off = g.from_rock(x, z);
+                if off > f64::from(d.scree.over as i32) / 1000.0 + 0.11 {
+                    bad(format!("a stone {off:.2} m from the rock"));
+                }
+                if off > 0.0 && y > 0.16 {
+                    bad(format!("a stone {y:.2} m high where units walk"));
+                }
+                continue;
+            }
+            // Nudged to the middle of the piece, so that a side on the border itself passes.
+            let nudge = |v: f64, mid: i32| v + (f64::from(mid) / 1000.0 - v).signum() * SLACK;
+            let (x, z) = (nudge(x, p.x), nudge(z, p.z));
+            if g.at(x, z) != Some(b'#') {
+                bad(format!("stands on {:?}", g.at(x, z)));
+            }
+            for (e, n) in &at_30 {
+                for part in [0.3, 0.6, 1.0] {
+                    let (x, z) = (x + e * y * part, z - n * y * part + SLACK);
+                    if g.from_rock(x, z) > 0.06 {
+                        bad(format!("hides ground at zoom 0.30 along ({e:.2}, {n:.2})"));
+                    }
+                }
+            }
+            for (e, n) in &at_0 {
+                let hidden = g.from_rock(x + e * y, z - n * y);
+                if hidden > 2.0 {
+                    bad(format!("hides {hidden:.2} m of ground at zoom 0"));
+                }
+                // A soldier's waist.
+                let y = y - 0.9;
+                if y > 0.0 && g.from_rock(x + e * y, z - n * y) > 0.06 {
+                    bad(format!("hides a soldier above the waist at zoom 0, {y:.2}"));
+                }
+            }
+        }
+    }
+    out.truncate(12);
+    out
+}
+
+/// The share of the rock (points half a metre apart) that a piece other than scree, and that any piece, stands on.
+fn cover(g: &Grid, puts: &[Put]) -> [f64; 2] {
+    let d = Dress::embedded();
+    let kit = Kit::new(&d);
+    let mut all = 0;
+    let mut under = [0; 2];
+    let forms: Vec<(bool, Vec<P2>)> = puts
+        .iter()
+        .map(|p| {
+            let on = |q: &P2| p.on_map(*q, i64::from(p.size));
+            (p.piece == SCREE, kit.form(p).foot.iter().map(on).collect())
+        })
+        .collect();
+    for (cz, row) in g.rows.iter().enumerate() {
+        for cx in (0..row.len()).filter(|&x| row[x] == b'#') {
+            for i in 0..64 {
+                let at = (
+                    cx as i64 * CELL + i % 8 * 500 + 250,
+                    cz as i64 * CELL + i / 8 * 500 + 250,
+                );
+                let on = |v: &Vec<P2>| (0..v.len()).all(|k| cross(v[k], v[(k + 1) % v.len()], at) >= 0);
+                all += 1;
+                under[0] += i32::from(forms.iter().any(|(scree, v)| !scree && on(v)));
+                under[1] += i32::from(forms.iter().any(|(_, v)| on(v)));
+            }
+        }
+    }
+    under.map(|n| f64::from(n) / f64::from(all))
+}
+
+/// Outlines, each with the least share of it that pieces other than scree cover.
+fn outlines() -> Vec<(&'static str, Grid, f64)> {
+    let g = Grid::new;
+    let big = "...####################...";
+    let empty = "..........................";
+    let mut large = vec![big; 16];
+    large.insert(0, empty);
+    large.push(empty);
+    vec![
+        ("one cell", g(&[".....", ".....", "..#..", ".....", "....."]), 0.20),
+        ("strip east", g(&["..........", ".########.", ".........."]), 0.20),
+        ("strip south", g(&["...", ".#.", ".#.", ".#.", ".#.", ".#.", ".#.", "..."]), 0.20),
+        ("2 wide east", g(&["..........", ".########.", ".########.", ".........."]), 0.45),
+        ("2 wide south", g(&["....", ".##.", ".##.", ".##.", ".##.", ".##.", "...."]), 0.40),
+        ("3 wide", g(&[".......", ".#####.", ".#####.", ".#####.", "......."]), 0.55),
+        ("2 x 2", g(&["....", ".##.", ".##.", "...."]), 0.40),
+        ("L", g(&["........", ".##.....", ".##.....", ".##.....", ".######.", ".######.", "........"]), 0.45),
+        ("ring", g(&["..........", ".########.", ".########.", ".##....##.", ".##....##.", ".########.", ".########.", ".........."]), 0.40),
+        ("diagonal", g(&["#.....", ".#....", "..#...", "...#..", "....#."]), 0.10),
+        ("whole map", g(&["######"; 6]), 0.80),
+        ("edge", g(&["###...", "####..", "###...", "......", "..####", "..####"]), 0.50),
+        ("by water, road and ore", g(&["~~~~~~~~", "~####~~~", "~####~..", "~####~..", "~~~~~~.."]), 0.55),
+        ("large", Grid::new(&large), 0.85),
+    ]
+}
+
+#[test]
+fn the_rules_hold_on_every_outline() {
+    let d = Dress::embedded();
+    for (name, g, least) in outlines() {
+        let puts = g.place(&d);
+        let bad = faults(&g, &puts, &d);
+        assert!(bad.is_empty(), "{name}: {bad:#?}");
+        let [stone, any] = cover(&g, &puts);
+        println!("{name}: {} pieces, {stone:.2} covered, {any:.2} with scree", puts.len());
+        assert!(stone >= least, "{name}: only {stone:.2} of the rock is covered");
+        assert_eq!(puts, g.place(&d), "{name}: the same rock, the same list");
+    }
+}
+
+fn assets() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+fn map(name: &str) -> Map {
+    Map::load(&assets().join("maps").join(name)).unwrap()
+}
+
+/// The maps of the game, and that the list is the same on every machine: a number over every field of every piece.
+#[test]
+fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
+    const PINS: [(&str, usize, u64); 7] = [
+        ("m1", 0, 0),
+        ("m2", 0, 0),
+        ("m3", 0, 0),
+        ("m4", 0, 0),
+        ("m5", 0, 0),
+        ("m6", 0, 0),
+        ("m7", 0, 0),
+    ];
+    let d = Dress::embedded();
+    let kit = Kit::new(&d);
+    let mut real = Vec::new();
+    for (name, ..) in PINS {
+        let map = map(name);
+        let puts = place(&map, &d, &kit);
+        let g = Grid::of(&map);
+        let bad = faults(&g, &puts, &d);
+        assert!(bad.is_empty(), "{name}: {bad:#?}");
+        if name != "m6" {
+            println!("{name}: {} pieces, {:.2?} covered", puts.len(), cover(&g, &puts));
+        }
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        for p in &puts {
+            for v in [i32::from(p.piece), p.x, p.z, i32::from(p.turn), i32::from(p.size), i32::from(p.sunk)] {
+                h = (h ^ u64::from(v as u32)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        real.push((name, puts.len(), h));
+    }
+    assert_eq!(real, PINS, "{real:#x?}");
+}
+
+/// The rays of the file are those of the camera, and no ray of the screen at zoom 0.30 or farther out goes on farther.
+#[test]
+fn the_rays_are_the_corners_of_the_screen_at_zoom_030() {
+    let ((fe, fn_), (ne, nn)) = Dress::embedded().rays;
+    let mm = |v: f64| (v * 1000.0).round() as i64;
+    for (at, want) in [((1.0, 1.0), (fe, fn_)), ((1.0, -1.0), (ne, nn))] {
+        let (e, n) = ray(0.30, at);
+        assert!((mm(e) - want.0).abs() <= 2 && (mm(n) - want.1).abs() <= 2, "{at:?}: {e} {n}");
+    }
+    let hides = outline(vec![(0, 0), (-fe, -fn_), (fe, -fn_), (-ne, -nn), (ne, -nn)]);
+    for zoom in [0.30, 0.45, 0.60, 0.80, 1.0] {
+        for (e, n) in edge_rays(zoom) {
+            // The outline of the rays, a finger wider.
+            let at = (mm(e) * 990 / 1000, -mm(n) * 990 / 1000 - 3);
+            let inside = (0..hides.len()).all(|k| cross(hides[k], hides[(k + 1) % hides.len()], at) >= 0);
+            assert!(inside, "zoom {zoom}: ({e:.3}, {n:.3})");
+        }
+    }
+}
+
+/// What [`Placer::fits`] counts on when it lets a piece deep in the rock pass unseen.
+#[test]
+fn no_piece_reaches_farther_than_two_cells() {
+    let d = Dress::embedded();
+    for form in Kit::new(&d).forms[..usize::from(SCREE)].iter().flatten() {
+        for &(x, z) in form.foot.iter().chain(&form.hides) {
+            let far = x.abs().max(z.abs()) * d.sizes[0] / 1000;
+            assert!(far <= 2 * CELL, "{far} mm");
+        }
+    }
+}
+
+/// The ways a rock is put together: a corner at every outer corner of a rock that is broad enough, the two ledges by turns, no
+/// piece beside its twin, knolls far apart, scree with gaps.
+#[test]
+fn a_large_rock_is_put_together_by_the_rules() {
+    let d = Dress::embedded();
+    let (_, g, _) = outlines().pop().unwrap();
+    let puts = g.place(&d);
+    let of = |k: u8| puts.iter().filter(move |p| p.piece == k);
+    let apart = |p: &Put, x: i32, z: i32| f64::from(p.x - x).hypot(f64::from(p.z - z));
+    for (x, z) in [(12_000, 4000), (92_000, 4000), (12_000, 68_000), (92_000, 68_000)] {
+        assert!(of(CORNER).any(|p| apart(p, x, z) < 6500.0), "no corner at {x} {z}");
+    }
+    for (i, p) in puts.iter().enumerate() {
+        for q in &puts[..i] {
+            let turns = i32::from(p.turn).abs_diff(i32::from(q.turn));
+            let twin = p.piece == q.piece && p.piece != KNOLL && turns.min(16 - turns) < 3;
+            assert!(!twin || apart(p, q.x, q.z) >= 8000.0, "{p:?} beside {q:?}");
+        }
+    }
+    let knolls: Vec<&Put> = of(KNOLL).collect();
+    assert!((2..=30).contains(&knolls.len()), "{} knolls", knolls.len());
+    for (i, p) in knolls.iter().enumerate() {
+        for q in &knolls[..i] {
+            assert!(apart(p, q.x, q.z) >= 11_000.0, "{p:?} {q:?}");
+        }
+    }
+    // Along the south border the two ledges take turns, 3 to 8 m apart.
+    let mut south: Vec<&Put> = puts
+        .iter()
+        .filter(|p| [LEDGE_A, LEDGE_B].contains(&p.piece) && p.z > 63_500)
+        .collect();
+    south.sort_by_key(|p| p.x);
+    assert!(south.len() >= 10, "{} ledges", south.len());
+    let turns = south.windows(2).filter(|w| w[0].piece != w[1].piece).count();
+    assert!(turns * 10 >= (south.len() - 1) * 7, "{turns} changes in {}", south.len());
+    let both = [of(CAP).count(), of(CAP_B).count()];
+    assert!(both[0] * 3 > both[1] && both[1] * 3 > both[0], "caps {both:?}");
+    let sizes: std::collections::BTreeSet<u16> = of(CAP).chain(of(CAP_B)).map(|p| p.size).collect();
+    assert!(sizes.len() >= 3, "{sizes:?}");
+    // Scree: some along every border, not a closed ring.
+    let foot = of(SCREE).filter(|p| p.z > 66_000).count();
+    assert!((8..24).contains(&foot), "{foot} heaps along 80 m");
+}
+
+#[test]
+fn a_map_without_rock_and_a_switched_off_dress_give_nothing() {
+    let d = Dress::embedded();
+    assert!(Grid::new(&["....", "...."]).place(&d).is_empty());
+    let off = Dress { enabled: false, ..d };
+    assert!(Grid::new(&["####"; 4]).place(&off).is_empty());
+}
+
+#[test]
+fn a_bad_file_is_refused_with_the_name_of_the_field() {
+    let bad = |from: &str, to: &str| {
+        assert!(EMBEDDED_GROUND_DRESS.contains(from), "{from}");
+        Dress::parse(&EMBEDDED_GROUND_DRESS.replacen(from, to, 1)).unwrap_err()
+    };
+    for (from, to, name) in [
+        ("rock: \"rock\"", "rock: \"granite\"", "granite"),
+        ("foot_on: [\"grass\"]", "foot_on: [\"rock\"]", "foot_on"),
+        ("((1360, 1735)", "((1360, -1)", "rays"),
+        ("[1000, 900,", "[900, 1000,", "sizes"),
+        ("[1000, 900, 800, 700, 600, 500]", "[]", "sizes"),
+        ("600, 500]", "600, 100]", "sizes"),
+        ("turns: 3", "turns: 9", "same.turns"),
+        ("wander: 900", "wander: 9000", "caps.wander"),
+        ("step: (4000, 5500)", "step: (5500, 4000)", "ledges.step"),
+        ("apart: 11000", "apart: 10", "knolls.apart"),
+        ("over: 1500", "over: 1501", "scree.over"),
+        ("middle: (-900, 500)", "middle: (500, -900)", "scree.middle"),
+        ("sunk: 110", "sunk: 900", "scree.sunk"),
+        ("gaps: 240", "gap: 240", "gap"),
+        ("enabled: true,", "", "enabled"),
+    ] {
+        let e = bad(from, to);
+        assert!(e.contains(name), "{to}: {e}");
+    }
+}
+
+/// How long the placing takes; a measurement (`--ignored --nocapture`, in release).
+#[test]
+#[ignore = "measures"]
+fn time_of_the_placing() {
+    for name in ["m2", "m6", "playfield256"] {
+        let map = map(name);
+        let d = Dress::embedded();
+        let mut ms = Vec::new();
+        let mut n = 0;
+        for _ in 0..15 {
+            let t = std::time::Instant::now();
+            n = place(&map, &d, &Kit::new(&d)).len();
+            ms.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        ms.sort_by(f64::total_cmp);
+        println!("{name}: {n} pieces, median {:.2} ms, worst {:.2} ms", ms[7], ms[14]);
+    }
+}

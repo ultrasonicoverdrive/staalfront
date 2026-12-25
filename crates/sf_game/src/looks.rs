@@ -38,6 +38,10 @@ pub const PROP_COLOUR_BASE: u8 = 6;
 /// the whole game (the instancer keeps one level of detail per slot).
 pub const PROP_SLOT_BASE: u32 = sf_sim::MAX_ENTITIES;
 
+/// The slot of the id of the first piece of a rock outcrop (WP11.20d-2): past every slot a prop can have, and past as many
+/// again for the parts of bridges (WP11.19c).
+pub const DRESS_SLOT_BASE: u32 = PROP_SLOT_BASE + 2 * sf_sim::props::MAX_PROPS as u32;
+
 /// The generation the picture gives the id of a prop; the slot keeps it apart from every entity.
 pub const PROP_GENERATION: u32 = u32::MAX - 2;
 

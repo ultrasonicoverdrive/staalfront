@@ -15,6 +15,7 @@ pub mod leafpaint;
 pub mod paint;
 pub mod plants;
 
+use super::outcrop;
 use crate::kit::{Lod, Material, Mesh, Model, Node};
 pub use config::Config;
 
@@ -160,8 +161,8 @@ pub fn standing(c: &Config, id: &str, stage: Stage) -> Model {
         "stone_wall" => one(c, &name, s, built::stone_wall),
         "house_small" => one(c, &name, s, |x| built::house(x, "house_small")),
         "house_large" => one(c, &name, s, |x| built::house(x, "house_large")),
-        "rock_small" => one(c, &name, s, |x| built::rock(x, "rock_small")),
-        "rock_large" => one(c, &name, s, |x| built::rock(x, "rock_large")),
+        // Of the same stone as the outcrops (WP11.20d-2).
+        "rock_small" | "rock_large" => outcrop::boulder(&outcrop::config(), &name, id),
         "cliff" => one(c, &name, s, built::cliff),
         "tank_trap" => one(c, &name, s, built::tank_trap),
         other => panic!("no prop kind `{other}`"),
@@ -208,6 +209,12 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     let p = paint::PaintCfg::shipped();
     all(&c)
         .iter()
-        .map(|m| (format!("{}.glb", m.stem), paint::paint(m, &p).glb))
+        .map(|m| {
+            let glb = match m.stem.starts_with("neutral_prop_rock_") {
+                true => outcrop::paint::glb(m, &outcrop::config()),
+                false => paint::paint(m, &p).glb,
+            };
+            (format!("{}.glb", m.stem), glb)
+        })
         .collect()
 }

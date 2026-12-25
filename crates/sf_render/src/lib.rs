@@ -66,6 +66,7 @@ pub mod gpu_timer;
 pub mod grade;
 pub mod grade_gpu;
 pub mod ground;
+pub mod ground_dress;
 mod ground_make;
 pub mod haze;
 pub mod haze_mask;
@@ -82,6 +83,7 @@ pub mod overlay;
 pub mod pick;
 pub mod renderer;
 pub mod road_map;
+pub mod rock_line;
 pub mod scene;
 #[cfg(debug_assertions)]
 mod shader_watch;
