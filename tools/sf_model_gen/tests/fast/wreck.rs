@@ -1,5 +1,5 @@
-//! WP11.12n-2: the burnt-out heavy tanks (`v6/wreck.rs`): the two mesh tools they are made with, the node tree, how much
-//! of the living tank's outline is left, what is open and what lies beside them, the triangles, and the paint (no team
+//! WP11.12n-2 and WP11.12n-5: the burnt-out heavy and light tanks (`v6/wreck.rs`): the two mesh tools they are made with,
+//! the node tree, how much of the living tank's outline is left, what is open, the ring under the turret and what lies beside them, the triangles, and the paint (no team
 //! mask, far from the living tank's colour, soot, rust and light edges all there). `tests/pins/wreck.rs` pins the files.
 
 use std::sync::OnceLock;
@@ -9,16 +9,37 @@ use sf_model_gen::kit::{Lod, Mesh, Model, Node, TEAM, Tri};
 use sf_model_gen::paint::{Config, Painter};
 use sf_model_gen::palette::slot::PAINT;
 use sf_model_gen::units::Style;
-use sf_model_gen::v6::heavy_tank;
 use sf_model_gen::v6::kit::{VehicleConfig, plain_box};
-use sf_model_gen::v6::wreck::{self, STEMS, WRECK_RON, WreckConfig};
+use sf_model_gen::v6::wreck::{self, Kind, STEMS, WRECK_RON, WreckConfig};
+use sf_model_gen::v6::{heavy_tank, tracked};
 
-const STYLES: [Style; 2] = [Style::Round, Style::Angular];
+/// Every wreck with its stem.
+fn wrecks() -> impl Iterator<Item = (Kind, Style, &'static str)> {
+    wreck::all().zip(STEMS).map(|((k, s), stem)| (k, s, stem))
+}
 
-/// The living tank and the wreck of each style, painted once.
-fn pairs() -> &'static [(Vehicle, Vehicle); 2] {
-    static V: OnceLock<[(Vehicle, Vehicle); 2]> = OnceLock::new();
-    V.get_or_init(|| STYLES.map(|s| (heavy_tank::vehicle(s), wreck::vehicle(s))))
+fn living_model(kind: Kind, style: Style) -> Model {
+    match kind {
+        Kind::HeavyTank => heavy_tank::model(style),
+        Kind::LightTank => tracked::model(tracked::Kind::LightTank, style),
+    }
+}
+
+fn living_vehicle(kind: Kind, style: Style) -> Vehicle {
+    match kind {
+        Kind::HeavyTank => heavy_tank::vehicle(style),
+        Kind::LightTank => tracked::vehicle(tracked::Kind::LightTank, style),
+    }
+}
+
+/// The living tank and the wreck of each, painted once.
+fn pairs() -> &'static [(Vehicle, Vehicle)] {
+    static V: OnceLock<Vec<(Vehicle, Vehicle)>> = OnceLock::new();
+    V.get_or_init(|| {
+        wreck::all()
+            .map(|(k, s)| (living_vehicle(k, s), wreck::vehicle(k, s)))
+            .collect()
+    })
 }
 
 fn volume6(m: &Mesh) -> i128 {
@@ -95,23 +116,47 @@ fn tree(n: &Node) -> Vec<(String, [i32; 3], bool, usize)> {
 
 #[test]
 fn the_wrecks_have_the_nodes_of_the_living_tank_and_the_fire_anchors() {
-    for (style, stem) in STYLES.into_iter().zip(STEMS) {
-        let (m, living) = (wreck::model(style), heavy_tank::model(style));
+    for (kind, style, stem) in wrecks() {
+        let (m, living) = (wreck::model(kind, style), living_model(kind, style));
         assert_eq!(m.stem, stem);
-        assert_eq!(wreck::style_of(stem), Some(style));
-        assert_eq!(wreck::style_of(&living.stem), None);
+        assert_eq!(wreck::parts_of(stem), Some((kind, style)));
+        assert_eq!(wreck::parts_of(&living.stem), None);
+        let round = style == Style::Round;
+        // Where the turret, the guns and the three fires are.
+        let (turret, barrel, hatch, engine, smoke) = match kind {
+            Kind::HeavyTank => {
+                let roof = if round { 1160 } else { 1060 };
+                let hatch = [-250, roof, 260];
+                (
+                    [-300, 1550, 0],
+                    [1700, 450, 0],
+                    hatch,
+                    [-2420, 1400, 0],
+                    [-2420, 1750, 0],
+                )
+            }
+            Kind::LightTank => {
+                let hatch = [-250, 840, 250];
+                (
+                    [-100, 1150, 0],
+                    [1250, 420, 0],
+                    hatch,
+                    [-1700, 1050, 0],
+                    [-1700, 1350, 0],
+                )
+            }
+        };
         for (lod, was) in m.lods.iter().zip(&living.lods) {
-            let roof = if style == Style::Round { 1160 } else { 1060 };
             let row = |n: &str, at, empty, kids| (n.to_owned(), at, empty, kids);
             assert_eq!(
                 tree(&lod.children[0]),
                 [
                     row("hull", [0, 0, 0], false, 3),
-                    row("turret", [-300, 1550, 0], false, 2),
-                    row("barrel", [1700, 450, 0], false, 0),
-                    row("fx_fire_turret", [-250, roof, 260], true, 0),
-                    row("fx_fire_engine", [-2420, 1400, 0], true, 0),
-                    row("fx_smoke_0", [-2420, 1750, 0], true, 0),
+                    row("turret", turret, false, 2),
+                    row("barrel", barrel, false, 0),
+                    row("fx_fire_turret", hatch, true, 0),
+                    row("fx_fire_engine", engine, true, 0),
+                    row("fx_smoke_0", smoke, true, 0),
                 ],
                 "{stem}"
             );
@@ -149,30 +194,36 @@ fn from_above(m: &Model, lod: usize) -> std::collections::BTreeSet<(i32, i32)> {
 
 #[test]
 fn from_above_the_outline_is_still_that_tank() {
-    for (i, style) in STYLES.into_iter().enumerate() {
-        let (living, dead) = (heavy_tank::model(style), wreck::model(style));
-        for (lod, want) in OUTLINE[i].into_iter().enumerate() {
+    let mut got = [[(0, 0); 3]; 4];
+    for (i, (kind, style, _)) in wrecks().enumerate() {
+        let (living, dead) = (living_model(kind, style), wreck::model(kind, style));
+        for (lod, got) in got[i].iter_mut().enumerate() {
             let (a, b) = (from_above(&living, lod), from_above(&dead, lod));
             // Per cent of the living tank's cells the wreck still covers, and of the wreck's cells that lie outside it (the
             // thrown track, the wheel and the plates on the ground).
             let kept = a.intersection(&b).count() * 100 / a.len();
             let beside = b.difference(&a).count() * 100 / b.len();
             println!("{} LOD{lod}: {kept} % kept, {beside} % beside", dead.stem);
-            assert_eq!((kept, beside), want, "{} LOD{lod}", dead.stem);
+            *got = (kept, beside);
             assert!(kept >= 85, "{} LOD{lod}: {kept}", dead.stem);
         }
     }
+    assert_eq!(got, OUTLINE);
 }
 
 /// `(kept, beside)` per wreck and level.
-const OUTLINE: [[(usize, usize); 3]; 2] = [
-    [(99, 14), (99, 13), (99, 11)],
-    [(98, 13), (98, 13), (98, 11)],
+const OUTLINE: [[(usize, usize); 3]; 4] = [
+    [(99, 15), (99, 15), (99, 11)],
+    [(98, 15), (98, 15), (98, 11)],
+    [(98, 17), (99, 17), (99, 10)],
+    [(97, 18), (98, 18), (99, 11)],
 ];
 
 #[test]
 fn the_triangles_are_these_and_inside_the_vehicle_budget() {
-    let counts = STYLES.map(|s| wreck::model(s).triangles());
+    let counts: Vec<Vec<usize>> = wreck::all()
+        .map(|(k, s)| wreck::model(k, s).triangles())
+        .collect();
     println!("{counts:?}");
     for t in &counts {
         assert!(t[0] <= 4000 && t[1] <= 1200 && t[2] <= 300, "{t:?}");
@@ -180,7 +231,12 @@ fn the_triangles_are_these_and_inside_the_vehicle_budget() {
     assert_eq!(counts, TRIANGLES);
 }
 
-const TRIANGLES: [[usize; 3]; 2] = [[3930, 1191, 166], [3853, 1117, 188]];
+const TRIANGLES: [[usize; 3]; 4] = [
+    [3955, 1193, 186],
+    [3843, 1096, 212],
+    [3435, 1012, 154],
+    [3313, 958, 182],
+];
 
 /// The highest face over a point of the ground: its index and height.
 fn top(tris: &[Tri], x: i32, z: i32) -> Option<(usize, i32)> {
@@ -206,34 +262,170 @@ fn top(tris: &[Tri], x: i32, z: i32) -> Option<(usize, i32)> {
 
 #[test]
 fn the_hatches_the_engine_deck_and_the_side_are_open_and_dark_inside() {
-    for style in STYLES {
-        for lod in Lod::ALL {
-            let m = wreck::model(style);
-            let tris = m.lods[usize::from(lod.0)].world_tris();
-            // The commander's and the loader's hatch in the turret roof, the drivers' in the front deck, the tear in the
-            // left side: what is seen from above there is the dark of a hole (at level 0 well under the plate round it).
-            for (name, x, z, plate) in [
+    for (kind, style, stem) in wrecks() {
+        // The commander's and the loader's hatch in the turret roof, the drivers' in the front deck, the tear in the left
+        // side: what is seen from above there is the dark of a hole (at level 0 well under the plate round it).
+        let holes = match kind {
+            Kind::HeavyTank => [
                 ("commander", -550, 300, 2500),
                 ("loader", -550, -350, 2500),
                 ("driver right", 1830, 900, 1500),
                 ("driver left", 1830, -900, 1450),
-                ("tear", 900, -1450, 1450),
-            ] {
+                ("tear", 750, -1450, 1450),
+            ],
+            Kind::LightTank => [
+                ("commander", -350, 290, 1900),
+                ("loader", -400, -290, 1900),
+                ("driver right", 1400, 760, 1100),
+                ("driver left", 1400, -760, 1050),
+                ("tear", -1000, -1180, 1050),
+            ],
+        };
+        for lod in Lod::ALL {
+            let tris = wreck::model(kind, style).lods[usize::from(lod.0)].world_tris();
+            for (name, x, z, plate) in holes {
                 let (i, y) = top(&tris, x, z).unwrap();
                 let dark = tris[i].tone <= WreckConfig::shipped().burnt.hole_tone;
-                // Through the tear one looks past the hull's floor at the axles as well.
-                let open = dark || name == "tear" && y < 700;
-                assert!(open, "{} {lod:?}: {name} at {y}", m.stem);
-                assert!(!lod.has(0) || y < plate - 250, "{} {name}: {y}", m.stem);
+                assert!(dark, "{stem} {lod:?}: {name} at {y}");
+                assert!(!lod.has(0) || y < plate - 250, "{stem} {name}: {y}");
             }
         }
     }
 }
 
+/// The tear is over a fifth of the hull wide, in the strip beside the turret that the game camera sees, and torn plate
+/// hangs out of it over the thrown track. Catches: the tear of WP11.12n-2 (1.2 m of 6 m), a lighter floor in it, the
+/// strips of the sponson left out or bent the other way.
+#[test]
+fn the_tear_in_the_side_reads_from_above() {
+    for (kind, style, stem) in wrecks() {
+        // The strip between the turret and the edge of the deck; how far out the plate has to reach; the hull's length.
+        let (strip, out, long) = match kind {
+            Kind::HeavyTank => (-1500, -2500, 6200),
+            Kind::LightTank => (-1180, -2000, 5150),
+        };
+        for lod in 0..2 {
+            let tris = wreck::model(kind, style).lods[lod].world_tris();
+            let hole = WreckConfig::shipped().burnt.hole_tone;
+            let run = |z: i32, f: &dyn Fn(&Tri, i32) -> bool| {
+                (-3000..=3000)
+                    .step_by(50)
+                    .filter(|&x| top(&tris, x, z).is_some_and(|(i, y)| f(&tris[i], y)))
+                    .count() as i32
+                    * 50
+            };
+            let dark = run(strip, &|t, _| t.tone <= hole);
+            let plate = run(out, &|t, y| t.mat == PAINT && y > 250);
+            println!("{stem} LOD{lod}: dark {dark} mm, plate over the track {plate} mm");
+            assert!(dark * 100 >= long * 20, "{stem} LOD{lod}: dark {dark}");
+            assert!(plate >= 700, "{stem} LOD{lod}: plate {plate}");
+        }
+    }
+}
+
+/// Under the turret the hull is open. Catches: the cut of the deck left out (the deck covers the ring), the lining or its
+/// floor left out (one looks through the hull), a floor on the deck, a collar that closes the hole.
+#[test]
+fn the_ring_under_the_turret_is_open_and_has_a_floor() {
+    for (kind, style, stem) in wrecks() {
+        let ([cx, deck, cz], r) = kind.ring();
+        for lod in 0..3 {
+            let hull = &wreck::model(kind, style).lods[lod].children[0].mesh;
+            let hole = WreckConfig::shipped().burnt.hole_tone;
+            let inside = r * 85 / 100;
+            for dx in (-inside..=inside).step_by(100) {
+                for dz in (-inside..=inside).step_by(100) {
+                    if dx * dx + dz * dz > inside * inside {
+                        continue;
+                    }
+                    let (i, y) = top(&hull.tris, cx + dx, cz + dz).expect("a floor");
+                    let t = &hull.tris[i];
+                    if lod == 2 {
+                        assert!(t.tone <= hole, "{stem}: LOD2 {dx} {dz} is plate");
+                    } else {
+                        assert!(y < deck - 100, "{stem} LOD{lod}: covered at {dx} {dz}, {y}");
+                        assert!(
+                            y > deck - 600,
+                            "{stem} LOD{lod}: no floor at {dx} {dz}, {y}"
+                        );
+                        assert!(t.tone < 500, "{stem} LOD{lod}: {dx} {dz} is not dark");
+                    }
+                }
+            }
+            // The deck round it is still there, and the wall of the ring under it.
+            let (_, y) = top(&hull.tris, cx + r + 190, cz).unwrap();
+            assert!((y - deck).abs() < 60, "{stem} LOD{lod}: {y}");
+            let wall = |t: &&Tri| {
+                let n = t.normal();
+                let mid = t.v.iter().map(|p| i64::from(p[0] - cx)).sum::<i64>() * n[0]
+                    + t.v.iter().map(|p| i64::from(p[2] - cz)).sum::<i64>() * n[2];
+                n[1].abs() * 4 < n[0].abs() + n[2].abs()
+                    && mid < 0
+                    && t.v.iter().all(|p| {
+                        let d = (p[0] - cx).pow(2) + (p[2] - cz).pow(2);
+                        d < (r + 60).pow(2) && d > (r - 60).pow(2)
+                    })
+            };
+            let walls = hull.tris.iter().filter(wall).count();
+            assert!(lod == 2 || walls >= 16, "{stem} LOD{lod}: {walls}");
+        }
+    }
+}
+
+/// A turret that lies tipped has an underside. Catches: the plate left out (one looks into the shell), the ring in it
+/// left out or its dark roof missing.
+#[test]
+fn the_turret_has_an_underside_with_a_dark_ring() {
+    for (kind, style, stem) in wrecks() {
+        let (_, r) = kind.ring();
+        for lod in 0..3 {
+            let hull = &wreck::model(kind, style).lods[lod].children[0];
+            let turret = &hull.children[0].mesh;
+            // Upside down: the highest face over a point is now the lowest one that looks down.
+            let over: Vec<Tri> = turret.clone().turned(0, 1, 0).tris;
+            let hole = WreckConfig::shipped().burnt.hole_tone;
+            for k in 0..16 {
+                let at = |d: i32| {
+                    let [x, z] = sf_model_gen::kit::on_circle(d, k, 16);
+                    top(&over, x, z).map(|(i, y)| (over[i].tone, -y))
+                };
+                let (tone, y) = at(r / 2).expect("a roof in the ring");
+                assert!(tone <= hole, "{stem} LOD{lod}: {tone} in the ring");
+                assert!(lod > 0 || y > 150, "{stem} LOD{lod}: the ring is {y} deep");
+                let (tone, y) = at(r + 40).expect("a plate round it");
+                assert!(tone > 500 && y.abs() < 80, "{stem} LOD{lod}: {tone} at {y}");
+            }
+        }
+    }
+}
+
+/// The light tank's wreck is clearly the smaller, and broken elsewhere. Catches: a wreck made from the wrong tank, and one
+/// plan used for both.
+#[test]
+fn the_light_wreck_is_smaller_and_broken_elsewhere() {
+    for style in [Style::Round, Style::Angular] {
+        let [heavy, light] = Kind::ALL.map(|k| wreck::model(k, style));
+        let (a, b) = (from_above(&heavy, 0), from_above(&light, 0));
+        assert!(b.len() * 100 < a.len() * 75, "{} {}", b.len(), a.len());
+        // The middle of the dark in the strip beside the turret, from the hull's middle: before it and behind it.
+        let middle = |m: &Model, z: i32| {
+            let tris = m.lods[0].world_tris();
+            let hole = WreckConfig::shipped().burnt.hole_tone;
+            let xs: Vec<i32> = (-2800..=2800)
+                .step_by(50)
+                .filter(|&x| top(&tris, x, z).is_some_and(|(i, _)| tris[i].tone <= hole))
+                .collect();
+            xs.iter().sum::<i32>() / xs.len() as i32
+        };
+        let (h, l) = (middle(&heavy, -1500), middle(&light, -1180));
+        assert!(h > 300 && l < -300, "{h} {l}");
+    }
+}
+
 #[test]
 fn one_track_lies_beside_the_hull_and_the_other_is_still_on() {
-    for style in STYLES {
-        let tris = wreck::model(style).lods[0].world_tris();
+    for (kind, style, stem) in wrecks() {
+        let tris = wreck::model(kind, style).lods[0].world_tris();
         let track = |x: i32, z: i32| {
             tris.iter()
                 .filter(|t| t.mat == sf_model_gen::palette::slot::RUBBER)
@@ -248,12 +440,14 @@ fn one_track_lies_beside_the_hull_and_the_other_is_still_on() {
                     r(0).0 <= Some(x) && r(0).1 >= Some(x) && r(2).0 <= Some(z) && r(2).1 >= Some(z)
                 })
         };
-        assert!(
-            track(0, -2500),
-            "the thrown track, clear of the hull (1990)"
-        );
-        assert!(track(0, 1550), "the right track under its wheels");
-        assert!(!track(0, -1550), "none under the left wheels");
+        // Clear of the hull (1990 and 1520), and the band under the wheels.
+        let (beside, under) = match kind {
+            Kind::HeavyTank => (-2500, 1550),
+            Kind::LightTank => (-2080, 1130),
+        };
+        assert!(track(0, beside), "{stem}: the thrown track");
+        assert!(track(0, under), "{stem}: the right track under its wheels");
+        assert!(!track(0, -under), "{stem}: none under the left wheels");
     }
 }
 
@@ -283,22 +477,26 @@ fn lab(rgb: [f64; 3]) -> [f64; 3] {
 
 /// The colours a player sees from above: the painter's own colour at the highest point of level 0 over a grid of 60 mm over
 /// the hull, without the team mask.
-fn from_the_sky(style: Style, dead: bool) -> Vec<[f64; 3]> {
+fn from_the_sky(kind: Kind, style: Style, dead: bool) -> Vec<[f64; 3]> {
     let (m, cfg) = if dead {
-        (wreck::model(style), wreck::paint_config(style))
+        (wreck::model(kind, style), wreck::paint_config(kind, style))
     } else {
-        let m = heavy_tank::model(style);
+        let m = living_model(kind, style);
         let kit = VehicleConfig::shipped();
         let cfg = Config::shipped()
             .for_model(&m.stem)
             .with_vehicle_look(&m.stem, kit.paint);
         (m, cfg)
     };
+    let (hx, hz) = match kind {
+        Kind::HeavyTank => (3200, 1950),
+        Kind::LightTank => (2640, 1500),
+    };
     let p = Painter::new(&m, &cfg);
     let tris = m.lods[0].world_tris();
     let mut out = Vec::new();
-    for x in (-3200..=3200).step_by(60) {
-        for z in (-1950..=1950).step_by(60) {
+    for x in (-hx..=hx).step_by(60) {
+        for z in (-hz..=hz).step_by(60) {
             if let Some((i, y)) = top(&tris, x, z) {
                 let c = p.colour_at(0, i, [x, y, z]);
                 if c[3] == 255 {
@@ -311,9 +509,13 @@ fn from_the_sky(style: Style, dead: bool) -> Vec<[f64; 3]> {
     out
 }
 
-fn skies() -> &'static [[Vec<[f64; 3]>; 2]; 2] {
-    static V: OnceLock<[[Vec<[f64; 3]>; 2]; 2]> = OnceLock::new();
-    V.get_or_init(|| STYLES.map(|s| [from_the_sky(s, false), from_the_sky(s, true)]))
+fn skies() -> &'static [[Vec<[f64; 3]>; 2]] {
+    static V: OnceLock<Vec<[Vec<[f64; 3]>; 2]>> = OnceLock::new();
+    V.get_or_init(|| {
+        wreck::all()
+            .map(|(k, s)| [from_the_sky(k, s, false), from_the_sky(k, s, true)])
+            .collect()
+    })
 }
 
 #[test]

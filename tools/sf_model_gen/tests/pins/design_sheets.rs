@@ -238,7 +238,7 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     let outcrop: Vec<String> = Category::Outcrop.files().into_iter().map(|f| f.0).collect();
     let want = sf_model_gen::v6::outcrop::STEMS.map(|s| format!("{s}.glb"));
     assert_eq!(outcrop, want);
-    // WP11.12n-2: the burnt-out heavy tanks (tests/pins/wreck.rs pins them).
+    // WP11.12n-2 and WP11.12n-5: the burnt-out heavy and light tanks (tests/pins/wreck.rs pins them).
     let wrecks: Vec<String> = Category::Wrecks.files().into_iter().map(|f| f.0).collect();
     let want = sf_model_gen::v6::wreck::STEMS.map(|s| format!("{s}.glb"));
     assert_eq!(wrecks, want);

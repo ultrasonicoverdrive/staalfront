@@ -1,17 +1,20 @@
-//! The burnt-out heavy tanks of set v6 (WP11.12n-2): what is left of [`super::heavy_tank`]. The hull's body, the wheels,
-//! the turret shell and the guns are the living tank's own pieces, so its shape stays; the recipe opens the hatches,
-//! tears one side, blows the engine deck out, throws one track beside the hull and lets the other hang slack, and
-//! leaves the stowage, the aerials and the player's colour out. Nodes `hull` > `turret` > `barrel` like the living tank;
-//! `fx_fire_engine` and `fx_smoke_0` on the hull and `fx_fire_turret` on the turret say where it burns.
+//! The burnt-out tanks of set v6: what is left of [`super::heavy_tank`] (WP11.12n-2) and of the light tank of
+//! [`super::tracked`] (WP11.12n-5). The hull's body, the wheels, the turret shell and the guns are the living tank's own
+//! pieces, so its shape stays; the recipe opens the hatches, tears one side, blows the engine deck out, throws one track
+//! beside the hull and lets the other hang slack, and leaves the stowage, the aerials and the player's colour out. The
+//! hull is open under its turret and the turret has an underside with the same ring in it, for a wreck whose turret lies
+//! beside it. Nodes `hull` > `turret` > `barrel` like the living tank; `fx_fire_engine` and `fx_smoke_0` on the hull and
+//! `fx_fire_turret` on the turret say where it burns.
 //!
-//! How it is painted and how far it leans is in `assets/design/wreck_v6.ron` ([`WreckConfig`]); see
-//! `docs/rules/wreck_models.md`.
+//! Where each tank is broken is in `v6/wreck_plan.rs`. How it is painted and how far it leans is in
+//! `assets/design/wreck_v6.ron` ([`WreckConfig`]); see `docs/rules/wreck_models.md`.
 
 use serde::Deserialize;
 
-use super::heavy_tank::{self as living, BAND_Z, DECK, GUN_AT, TURRET_AT};
 use super::kit::running_gear as gear;
 use super::kit::{VehicleConfig, plain_box, plates, stowage};
+use super::wreck_plan::{HEAVY, Hang, Hatch, LIGHT, Plan};
+use super::{heavy_tank, tracked};
 use crate::kit::{Lod, Mat, Mesh, Model, Node, P, extrude_z1, frame, lathe, loft, ngon, shifted};
 use crate::paint::burnt::Burnt;
 use crate::palette::{Palette, slot::*};
@@ -20,8 +23,41 @@ use crate::units::Style;
 /// The shipped file.
 pub const WRECK_RON: &str = include_str!("../../../../assets/design/wreck_v6.ron");
 
-/// The stems of the wrecks, Meridian first.
-pub const STEMS: [&str; 2] = ["meridian_wreck_heavy_tank", "veyran_wreck_heavy_tank"];
+/// The stems of the wrecks, Meridian first within each kind.
+pub const STEMS: [&str; 4] = [
+    "meridian_wreck_heavy_tank",
+    "veyran_wreck_heavy_tank",
+    "meridian_wreck_light_tank",
+    "veyran_wreck_light_tank",
+];
+
+/// The tanks that have a burnt-out model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    HeavyTank,
+    LightTank,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::HeavyTank, Kind::LightTank];
+
+    fn plan(self) -> &'static Plan {
+        match self {
+            Kind::HeavyTank => &HEAVY,
+            Kind::LightTank => &LIGHT,
+        }
+    }
+
+    /// The file stem of its wreck in `style`.
+    pub fn stem(self, style: Style) -> String {
+        format!("{}_wreck_{}", style.faction(), self.plan().role)
+    }
+
+    /// The middle of the turret ring in the hull's deck, in model space, and its radius.
+    pub fn ring(self) -> (P, i32) {
+        (self.plan().turret_at, self.plan().ring_r)
+    }
+}
 
 /// The paint left on one wreck.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -29,6 +65,8 @@ pub const STEMS: [&str; 2] = ["meridian_wreck_heavy_tank", "veyran_wreck_heavy_t
 pub struct Look {
     pub stem: String,
     pub paint: [u8; 3],
+    /// Added to the painter's seed: another number lays the rust and the soot elsewhere.
+    pub seed: u32,
 }
 
 /// How far the soot of each fire reaches, in millimetres.
@@ -101,98 +139,123 @@ impl WreckConfig {
     }
 }
 
-/// The style of a stem of [`STEMS`], `None` for any other model.
-pub fn style_of(stem: &str) -> Option<Style> {
-    match stem {
-        "meridian_wreck_heavy_tank" => Some(Style::Round),
-        "veyran_wreck_heavy_tank" => Some(Style::Angular),
-        _ => None,
-    }
+/// The kind and style of a stem of [`STEMS`], `None` for any other model.
+pub fn parts_of(stem: &str) -> Option<(Kind, Style)> {
+    all().find(|(k, s)| k.stem(*s) == stem)
+}
+
+/// Every wreck, in the order of [`STEMS`].
+pub fn all() -> impl Iterator<Item = (Kind, Style)> {
+    Kind::ALL
+        .into_iter()
+        .flat_map(|k| [(k, Style::Round), (k, Style::Angular)])
 }
 
 /// `<stem>.glb` of every wreck.
 pub fn files() -> Vec<(String, Vec<u8>)> {
-    [Style::Round, Style::Angular]
-        .into_iter()
-        .map(|s| {
-            let v = vehicle(s);
+    all()
+        .map(|(k, s)| {
+            let v = vehicle(k, s);
             (format!("{}.glb", v.model.stem), v.painted.glb)
         })
         .collect()
 }
 
-/// The wreck of the heavy tank of `style`, unpainted.
-pub fn model(style: Style) -> Model {
-    let k = VehicleConfig::shipped();
-    let w = WreckConfig::shipped();
-    let stem = format!("{}_wreck_heavy_tank", style.faction());
+/// The wreck of `kind` in `style`, unpainted.
+pub fn model(kind: Kind, style: Style) -> Model {
+    let p = kind.plan();
+    let parts = Parts {
+        p,
+        k: p.geared(&VehicleConfig::shipped()),
+        w: WreckConfig::shipped(),
+        kind,
+        style,
+    };
     let mut materials = Palette::shipped().materials_with_stowage(style.faction());
     // No player colour: the third slot is one more plain paint.
     materials[2].name = "paint3".to_owned();
-    Model::new(&stem, materials, |lod| {
+    Model::new(&kind.stem(style), materials, |lod| {
         vec![
-            Node::part("hull", [0, 0, 0], hull(&k, &w, style, lod))
-                .child(turret(&k, &w, style, lod))
-                .child(Node::empty("fx_fire_engine", ENGINE))
-                .child(Node::empty("fx_smoke_0", [ENGINE[0], 1750, 0])),
+            Node::part("hull", [0, 0, 0], parts.hull(lod))
+                .child(parts.turret(lod))
+                .child(Node::empty("fx_fire_engine", p.engine))
+                .child(Node::empty("fx_smoke_0", [p.engine[0], p.smoke_y, 0])),
         ]
     })
 }
 
 /// The painter's numbers for a wreck: the shipped ones with the burnt paint and the track links of the kit.
-pub fn paint_config(style: Style) -> crate::paint::Config {
+pub fn paint_config(kind: Kind, style: Style) -> crate::paint::Config {
     let k = VehicleConfig::shipped();
     let w = WreckConfig::shipped();
-    let stem = format!("{}_wreck_heavy_tank", style.faction());
+    let p = kind.plan();
+    let stem = kind.stem(style);
     let mut cfg = crate::paint::Config::shipped()
         .for_model(&stem)
         .with_vehicle(k.paint);
     cfg.side = w.side;
     cfg.hide_inner_node = "hull".to_owned();
-    cfg.hide_inner_z_mm = 900;
-    cfg.hide_inner_top_mm = Some(960);
+    cfg.hide_inner_z_mm = p.hide.0;
+    cfg.hide_inner_top_mm = Some(p.hide.1);
     let mut burnt = w.burnt;
     let look = w.looks.iter().find(|l| l.stem == stem);
-    burnt.paint = look.expect("checked on load").paint;
-    let roof = TURRET_AT[1] + plates::roof_height(style);
+    let look = look.expect("checked on load");
+    burnt.paint = look.paint;
+    cfg.seed = cfg.seed.wrapping_add(look.seed);
+    let x = p.turret_at[0];
+    let roof = p.deck + roof_height(kind, style);
     let s = w.soot_reach;
+    let hatch = |[hx, z]: [i32; 2]| [x + hx, roof, z];
     burnt.spots = vec![
-        (ENGINE, s.engine),
-        ([TURRET_AT[0] + CUPOLA.0[0], roof, CUPOLA.0[1]], s.commander),
-        ([TURRET_AT[0] + LOADER.0[0], roof, LOADER.0[1]], s.loader),
-        ([950, 1350, -1500], s.tear),
-        ([DRIVER.0[0], DECK, DRIVER.0[1]], s.driver),
-        ([DRIVER.0[0], DECK, -DRIVER.0[1]], s.driver),
+        (p.engine, s.engine),
+        (hatch(p.commander.0), s.commander),
+        (hatch(p.loader.0), s.loader),
+        (p.tear_at, s.tear),
     ];
+    for ([x, z], _, _) in p.drivers {
+        burnt.spots.push(([x, p.deck, z], s.driver));
+    }
     // Flames came out all round under the turret.
-    let ring = ngon(1400, 16, false).into_iter();
+    let ring = ngon(p.ring_r * 7 / 5, 16, false).into_iter();
     burnt
         .spots
-        .extend(ring.map(|p| ([TURRET_AT[0] + p[0], DECK, p[1]], s.ring)));
+        .extend(ring.map(|o| ([x + o[0], p.deck, o[1]], s.ring)));
+    for (_, reach) in &mut burnt.spots {
+        *reach = *reach * p.soot_permille / 1000;
+    }
+    // Under the turret all is black down to the floor.
+    let floor = p.deck - p.ring_depth;
+    burnt.spots.push(([x, floor, 0], p.ring_r * 13 / 10));
+    // The turret's underside is seen when it lies tipped.
+    burnt.under = Some(("turret".to_owned(), p.deck + p.ring_up + 60));
     cfg.burnt = Some(burnt);
     cfg
 }
 
-/// The painted wreck of the heavy tank of `style`.
-pub fn vehicle(style: Style) -> crate::Vehicle {
-    let model = model(style);
-    let painted = crate::paint::paint_named(&model, &paint_config(style), &model.stem);
+/// The painted wreck of `kind` in `style`.
+pub fn vehicle(kind: Kind, style: Style) -> crate::Vehicle {
+    let model = model(kind, style);
+    let painted = crate::paint::paint_named(&model, &paint_config(kind, style), &model.stem);
     crate::Vehicle { model, painted }
+}
+
+/// The turret's roof over its ring.
+fn roof_height(kind: Kind, style: Style) -> i32 {
+    match kind {
+        Kind::HeavyTank => plates::roof_height(style),
+        Kind::LightTank => tracked::light_shell(style == Style::Round, Lod(0)).roof,
+    }
 }
 
 // ---- Holes, lids and bent plate -----------------------------------------------------------
 
-/// The middle of the blown engine deck.
-const ENGINE: P = [-2420, 1400, 0];
-/// The holes of the hatches, `(x, z)` and radius: the two in the turret roof (turret frame) and the drivers' in the front
-/// deck (one each side).
-const CUPOLA: ([i32; 2], i32) = ([-250, 260], 260);
-const LOADER: ([i32; 2], i32) = ([-250, -400], 200);
-const DRIVER: ([i32; 2], i32) = ([1830, 900], 210);
-
 /// The tone of the inside of a hole (`burnt.hole_tone` of the file or darker) and of what sticks out of the dark.
 const DARK: u16 = 90;
 const DIM: u16 = 420;
+/// Torn plate: lighter than what stayed in its place, and with less soot on it (`burnt.torn_soot`).
+const TORN: u16 = 1250;
+/// The wall and the floor under the turret ring: sooty steel, lighter than the dark of a hole, so that it has a bottom.
+const RING_TONE: u16 = 300;
 
 /// The lining of a hole: the walls over the `edges` of a convex `outline`, seen from inside, and the floor.
 fn lining(outline: &[[i32; 2]], edges: &[usize], y: (i32, i32), floor: bool) -> Mesh {
@@ -221,9 +284,10 @@ fn lining(outline: &[[i32; 2]], edges: &[usize], y: (i32, i32), floor: bool) -> 
 }
 
 /// A hatch blown open on the plane `y` of `shell`: the hole with its dark lining, a collar `h` high and the lid, hinged
-/// at the back and thrown `lean` (a half-angle tangent) round it. Far levels draw the hole as a dark lid.
-fn open_hatch(shell: &mut Mesh, lod: Lod, at: ([i32; 2], i32), y: i32, h: i32, lean: (i32, i32)) {
-    let ([x, z], r) = at;
+/// at the back and thrown `lean` (a half-angle tangent) round it. Far levels draw the hole as a dark lid; `kept`
+/// keeps the thrown one in the last level too.
+fn open_hatch(shell: &mut Mesh, lod: Lod, at: Hatch, y: i32, h: i32, kept: bool) {
+    let ([x, z], r, lean) = at;
     let ring = |r: i32| shifted(&ngon(r, 8, true), x, z);
     let hole = ring(r);
     if lod.has(0) {
@@ -238,7 +302,7 @@ fn open_hatch(shell: &mut Mesh, lod: Lod, at: ([i32; 2], i32), y: i32, h: i32, l
         shell.add(m.toned(DARK));
     }
     // The far level keeps the commander's lid, the highest thing on the wreck.
-    if lod.has(1) || at == CUPOLA {
+    if lod.has(1) || kept {
         let r = r + 45;
         let t = 55;
         let lid = if lod.has(0) {
@@ -261,8 +325,10 @@ fn open_hatch(shell: &mut Mesh, lod: Lod, at: ([i32; 2], i32), y: i32, h: i32, l
     }
 }
 
-/// A piece of plate bent out of its place: from the edge `a`-`b` to the torn edge `c`-`d`, both faces.
-fn bent(a: P, b: P, c: P, d: P, out: [i64; 3], mat: Mat) -> Mesh {
+/// A piece of plate bent out of its place: from the edge `a`-`b` to the torn edge `c`-`d`, both faces (the outer one alone
+/// when it hangs flat over the ground).
+fn bent([a, b, c, d]: [P; 4], out: [i64; 3], mat: Mat) -> Mesh {
+    let flat = out[0] == 0 && out[1] > 0;
     let mut m = Mesh::new();
     for (pts, out, off) in [
         ([a, b, c], out, 0),
@@ -270,192 +336,12 @@ fn bent(a: P, b: P, c: P, d: P, out: [i64; 3], mat: Mat) -> Mesh {
         ([a, b, c], out.map(|v| -v), 1),
         ([a, c, d], out.map(|v| -v), 1),
     ] {
+        if flat && off == 1 {
+            continue;
+        }
         // The inner face lies 14 mm behind the outer one, so the two do not share their edges' paint.
         let pts = pts.map(|p| [0, 1, 2].map(|k| p[k] + off * 14 * out[k].signum() as i32));
         m.face(&pts, mat, out);
-    }
-    m
-}
-
-// ---- The hull -----------------------------------------------------------------------------
-
-/// The tear in the left side (`-Z`): the great hole and a rip at each end of it, seen from above. It goes through the
-/// deck's edge, the side and the fender.
-const TEAR: [[i32; 2]; 5] = [
-    [330, -2100],
-    [1560, -2100],
-    [1430, -1330],
-    [960, -1010],
-    [420, -1240],
-];
-const RIP_FRONT: [[i32; 2]; 3] = [[1540, -2100], [2130, -2100], [1300, -1500]];
-const RIP_REAR: [[i32; 2]; 3] = [[-160, -2100], [340, -2100], [430, -1420]];
-/// The blown engine deck.
-const BAY: [[i32; 2]; 5] = [
-    [-2840, -560],
-    [-2060, -720],
-    [-1960, 120],
-    [-2090, 690],
-    [-2790, 640],
-];
-
-fn hull(k: &VehicleConfig, w: &WreckConfig, style: Style, lod: Lod) -> Mesh {
-    let (p, q) = w.hull_list;
-    // The body leans to the side that has no track any more; the wheels and what lies on the ground do not.
-    body(k, style, lod)
-        .turned(0, -p, q)
-        .with(right_side(k, lod))
-        .with(left_side(k, lod))
-        .with(ground(k, lod))
-}
-
-fn body(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
-    let rings = living::body_rings(style, lod);
-    let bands = vec![PAINT; rings.len() - 1];
-    let mut m = loft(&rings, &bands, Some(PAINT), None);
-    for z in [(1850, 1990), (-1990, -1850)] {
-        m.add(plates::skirt_panel(
-            k,
-            lod,
-            [-2900, 985, z.0],
-            [2900, 1050, z.1],
-            PAINT,
-        ));
-    }
-    if lod.has(1) {
-        m = m.cut(&TEAR, 700, DECK + 100).cut(&BAY, 950, DECK + 100);
-        if lod.has(0) {
-            for (rip, inner) in [(&RIP_FRONT, 1), (&RIP_REAR, 2)] {
-                m = m.cut(rip, 700, DECK + 100);
-                m.add(lining(rip, &[inner], (1005, DECK), false));
-            }
-        }
-        m.add(lining(&TEAR, &[1, 4], (1005, DECK), false));
-        m.add(lining(&TEAR, &[2, 3], (700, DECK), false));
-        m.add(lining(
-            &[[450, -1290], [1400, -1290], [960, -1010]],
-            &[],
-            (700, DECK),
-            true,
-        ));
-        m.add(lining(&BAY, &[0, 1, 2, 3, 4], (950, DECK), true));
-        m.add(torn_plate(lod));
-        m.add(engine_bay(lod));
-    } else {
-        for (o, y) in [(&TEAR[..], DECK + 12), (&BAY[..], DECK + 12)] {
-            let pts: Vec<P> = o.iter().map(|p| [p[0], y, p[1].max(-1800)]).collect();
-            let mut dark = Mesh::new();
-            dark.face(&pts, PAINT, [0, 1, 0]);
-            m.add(dark.toned(DARK));
-        }
-    }
-    m.add(plates::sloped_plate(
-        k,
-        lod,
-        [2090, DECK, -640],
-        [2330, DECK + 110, 640],
-        PAINT,
-    ));
-    for (side, lean) in [(1, (3, 2)), (-1, (12, 5))] {
-        let ([x, z], r) = DRIVER;
-        open_hatch(&mut m, lod, ([x, z * side], r), DECK, 45, lean);
-    }
-    m.add(plates::headlight(k, lod, [3190, 1060, 1380]));
-    // One drum is still there, burst and knocked askew.
-    let r = k.stowage.drum.0;
-    m.add(
-        stowage::drum(k, lod, [0, r, 0])
-            .turned(1, 1, 14)
-            .moved([-2800, DECK - 10, 1300]),
-    );
-    m
-}
-
-/// The plate the blast bent out round the tear, and two frames of the hull standing in the dark.
-fn torn_plate(lod: Lod) -> Mesh {
-    let mut m = Mesh::new();
-    let y = DECK;
-    m.add(bent(
-        [1430, y, -1330],
-        [1530, y, -1790],
-        [1880, y + 330, -1900],
-        [1700, y + 420, -1480],
-        [-1, 2, 0],
-        PAINT,
-    ));
-    m.add(bent(
-        [420, y, -1300],
-        [360, y, -1790],
-        [20, y + 260, -1960],
-        [130, y + 380, -1420],
-        [1, 2, 0],
-        PAINT,
-    ));
-    m.add(bent(
-        [1500, 1060, -1850],
-        [1490, 1480, -1800],
-        [1790, 1420, -2330],
-        [1840, 1120, -2290],
-        [1, 0, -1],
-        PAINT,
-    ));
-    m.add(bent(
-        [380, 1060, -1850],
-        [390, 1490, -1800],
-        [60, 1380, -2290],
-        [90, 1000, -2380],
-        [-1, 0, -1],
-        PAINT,
-    ));
-    if lod.has(0) {
-        m.add(bent(
-            [560, 1020, -1860],
-            [1120, 1010, -1860],
-            [1010, 790, -2300],
-            [700, 700, -2240],
-            [0, 2, -1],
-            PAINT,
-        ));
-        for x in [660, 1130] {
-            m.add(
-                plain_box([0, 0, -40], [70, 800, 40], PAINT)
-                    .turned(0, -1, 9)
-                    .moved([x, 700, -1270])
-                    .toned(DIM),
-            );
-        }
-        m.add(
-            plain_box([330, 1330, -1700], [1150, 1390, -1640], PAINT)
-                .toned(DIM + 200)
-                .turned(1, 1, 60),
-        );
-    }
-    m
-}
-
-/// What is left in the engine bay: the block, three louvres that sagged into the hole and the cover, thrown back.
-fn engine_bay(lod: Lod) -> Mesh {
-    let mut m = plain_box([-2680, 950, -330], [-2180, 1340, 330], METAL).toned(DIM);
-    m.add(bent(
-        [-2790, DECK, 620],
-        [-2100, DECK, 680],
-        [-2040, DECK + 420, 960],
-        [-2720, DECK + 340, 980],
-        [0, 2, -1],
-        PAINT,
-    ));
-    if lod.has(0) {
-        for (i, x) in [-2690, -2430, -2200].into_iter().enumerate() {
-            m.add(
-                plain_box([-28, 0, -640], [28, 40, 640], METAL)
-                    .turned(1, i as i32 - 1, 12)
-                    .turned(0, 1 - i as i32, 14)
-                    .moved([x, DECK - 60, 20]),
-            );
-        }
-        for z in [-190, 0, 190] {
-            m.add(plain_box([-2620, 1340, z - 55], [-2240, 1410, z + 55], METAL).toned(700));
-        }
     }
     m
 }
@@ -486,271 +372,580 @@ fn band(line: &[[i32; 2]], t: i32, z: (i32, i32), tone: u16) -> Mesh {
     m.toned(tone)
 }
 
-/// The right side: its track is still on but slack, lying on the wheels; one skirt is gone and one hangs.
-fn right_side(k: &VehicleConfig, lod: Lod) -> Mesh {
-    let l = living::layout(k);
-    let t = k.gear.track.thickness_mm;
-    let z = BAND_Z.1;
-    let mut m = wheels(k, lod, t, WheelSet::All);
-    m.add(gear::sprocket(k, lod).moved([l.rear.0, l.rear.1, z]));
-    m.add(gear::idler(k, lod).moved([l.front.0, l.front.1, z]));
-    if lod.has(0) {
-        // Along the ground, up round the idler, then back over the wheels, sagging between them.
-        let mut line = vec![[-2800, 0], [2800, 0], [3120, 130], [3240, 440], [3090, 760]];
-        for i in (0..living::WHEELS).rev() {
-            let x = living::WHEEL_X0 + i * living::WHEEL_STEP;
-            line.push([x + 395, if i == living::WHEELS - 1 { 860 } else { 690 }]);
-            line.push([x, 880]);
+// ---- The turret ring ----------------------------------------------------------------------
+
+/// A flat plate between a convex `outline` and a convex `hole` inside it, at `y`, facing up or down.
+fn annulus(outline: &[[i32; 2]], hole: &[[i32; 2]], y: i32, up: i64, mat: Mat) -> Mesh {
+    let ccw = |o: &[[i32; 2]]| -> Vec<[i32; 2]> {
+        let turn: i64 = (0..o.len())
+            .map(|i| {
+                let (a, b) = (o[i], o[(i + 1) % o.len()]);
+                i64::from(a[0]) * i64::from(b[1]) - i64::from(b[0]) * i64::from(a[1])
+            })
+            .sum();
+        let mut v = o.to_vec();
+        if turn < 0 {
+            v.reverse();
         }
-        line.extend([
-            [-2430, 800],
-            [-2800, 960],
-            [-3180, 780],
-            [-3270, 440],
-            [-3140, 130],
-            [-2800, 0],
-        ]);
-        m.add(band(&line, t, (BAND_Z.0, BAND_Z.1), k.paint.links.tone));
-        for x in [-2650, -1900, 2350, 2900] {
-            m.add(plain_box([x, 850, BAND_Z.0 + 20], [x + 260, 985, z - 20], RUBBER).toned(600));
-        }
-    } else {
-        m.add(gear::track_run(k, lod, &l));
-    }
-    m.add(skirt(k, lod, 0, 1855));
-    m.add(skirt(k, lod, 2, 1855));
-    // The last one hangs from its rear bolt.
-    m.add(
-        skirt(k, lod, 3, 0)
-            .moved([-1430, -1330, 0])
-            .turned(2, -1, 9)
-            .turned(0, 1, 16)
-            .moved([1430, 1330, 1880]),
-    );
-    m
-}
-
-/// Skirt panel `i` of the living tank with its inner face at `z` (one per panel in every level that has skirts).
-fn skirt(k: &VehicleConfig, lod: Lod, i: i32, z: i32) -> Mesh {
-    let gap = k.plates.skirt_gap_mm;
-    let (x, y) = (living::SKIRT_X, living::SKIRT_Y);
-    let width = (x.1 - x.0 - (living::SKIRTS - 1) * gap) / living::SKIRTS;
-    let x0 = x.0 + i * (width + gap);
-    plates::skirt_panel(
-        k,
-        lod,
-        [x0, y.0, z],
-        [x0 + width, y.1, z + k.plates.skirt_mm],
-        PAINT,
-    )
-}
-
-/// Which of a side's road wheels are still on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WheelSet {
-    All,
-    /// The left side: the wheel under the tear is off.
-    Left,
-}
-
-const LOST_WHEEL: i32 = 3;
-
-fn wheels(k: &VehicleConfig, lod: Lod, stand: i32, set: WheelSet) -> Mesh {
+        v
+    };
+    let (o, h) = (ccw(outline), ccw(hole));
+    let edge = |v: &[[i32; 2]], i: usize| {
+        let (a, b) = (v[i % v.len()], v[(i + 1) % v.len()]);
+        [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])]
+    };
+    let cross = |a: [i64; 2], b: [i64; 2]| a[0] * b[1] - a[1] * b[0];
+    // The corner of the outline that lies furthest out over the hole's first edge.
+    let first = edge(&h, 0);
+    let far = |p: [i32; 2]| cross([i64::from(p[0]), i64::from(p[1])], first);
+    let n = o.len();
+    let start = (0..n)
+        .find(|&i| far(o[i]) > far(o[(i + n - 1) % n]) && far(o[i]) >= far(o[(i + 1) % n]))
+        .unwrap_or(0);
+    // Round both at once, always along the edge whose direction comes first.
+    let (mut i, mut j) = (0, 0);
     let mut m = Mesh::new();
-    for i in 0..living::WHEELS {
-        if set == WheelSet::Left && i == LOST_WHEEL {
-            continue;
-        }
-        m.add(gear::road_wheel(k, lod).moved([
-            living::WHEEL_X0 + i * living::WHEEL_STEP,
-            stand + k.gear.road_wheel.radius_mm,
-            BAND_Z.1,
-        ]));
+    let at = |p: [i32; 2]| [p[0], y, p[1]];
+    while i < h.len() || j < n {
+        let (p, q) = (h[i % h.len()], o[(start + j) % n]);
+        let hole_first = j == n || i < h.len() && cross(edge(&h, i), edge(&o, start + j)) >= 0;
+        let r = if hole_first {
+            i += 1;
+            h[i % h.len()]
+        } else {
+            j += 1;
+            o[(start + j) % n]
+        };
+        m.face(&[at(p), at(q), at(r)], mat, [0, up, 0]);
     }
     m
 }
 
-/// The left side: no track, the wheels on the bare ground, the skirt panels behind the tear left.
-fn left_side(k: &VehicleConfig, lod: Lod) -> Mesh {
-    let l = living::layout(k);
-    let z = BAND_Z.1;
-    let mut m = wheels(k, lod, 0, WheelSet::Left);
-    m.add(gear::sprocket(k, lod).moved([l.rear.0, l.rear.1 - 40, z]));
-    m.add(gear::idler(k, lod).moved([l.front.0, l.front.1 - 40, z]));
-    // The arms and axles behind the wheels, one dark beam.
-    m.add(plain_box([-2700, 250, 1300], [2700, 520, z], METAL).toned(DIM));
-    m.add(skirt(k, lod, 0, 1855).moved([0, -60, 0]));
-    m.add(
-        skirt(k, lod, 1, 0)
-            .moved([1415, -1330, 0])
-            .turned(2, 1, 22)
-            .turned(0, 1, 7)
-            .moved([-1415, 1270, 1870]),
-    );
-    m.mirrored_z()
-}
-
-/// The path of the thrown track, `(x, z)` of its middle and the height it lies at.
-const THROWN: [[i32; 3]; 15] = [
-    [-3050, -1980, 0],
-    [-2700, -2230, 0],
-    [-2270, -2330, 0],
-    [-1820, -2310, 30],
-    [-1370, -2370, 0],
-    [-920, -2480, 0],
-    [-470, -2530, 0],
-    [-20, -2500, 60],
-    [430, -2560, 110],
-    [880, -2650, 50],
-    [1330, -2640, 0],
-    [1780, -2540, 0],
-    [2210, -2380, 0],
-    [2560, -2130, 90],
-    [2740, -1790, 160],
+/// How high the collar of the turret ring stands and how far its edge is bent out, round the ring from the front.
+const COLLAR: [(i32, i32); 16] = [
+    (70, 0),
+    (62, 8),
+    (40, 45),
+    (18, 70),
+    (55, 20),
+    (72, 0),
+    (74, -6),
+    (66, 0),
+    (90, -30),
+    (108, -55),
+    (60, 10),
+    (30, 60),
+    (12, 80),
+    (48, 30),
+    (70, 0),
+    (74, 0),
 ];
 
-/// What lies round the hull: the thrown track, a road wheel and three pieces of plate.
-fn ground(k: &VehicleConfig, lod: Lod) -> Mesh {
+/// The open ring in the hull's deck, seen once the turret is off it: a sooty wall, a floor, and a thin collar that was
+/// bent when the turret tore loose. The far level draws it as a dark disc.
+fn open_ring(shell: &mut Mesh, lod: Lod, p: &Plan) {
+    let (r, y, x) = (p.ring_r, p.deck, p.turret_at[0]);
+    let segs = if lod.has(0) { 16 } else { 8 };
+    let ring = |r: i32| shifted(&ngon(r, segs, true), x, 0);
+    let hole = ring(r);
+    if !lod.has(1) {
+        let mut disc = Mesh::new();
+        let pts: Vec<P> = hole.iter().map(|q| [q[0], y + 8, q[1]]).collect();
+        disc.face(&pts, PAINT, [0, 1, 0]);
+        shell.add(disc.toned(DARK));
+        return;
+    }
+    *shell = std::mem::take(shell).cut(&hole, y - 30, y + 30);
+    let all: Vec<usize> = (0..hole.len()).collect();
+    let floor = y - p.ring_depth;
+    if !lod.has(0) {
+        shell.add(lining(&hole, &all, (floor, y), true).toned(RING_TONE));
+        return;
+    }
+    shell.add(lining(&hole, &[], (floor, y), true).toned(RING_TONE));
+    let foot = ring(r + 140);
+    let top: Vec<P> = COLLAR
+        .iter()
+        .enumerate()
+        .map(|(i, &(h, out))| {
+            let q = ring(r + 18 + out)[i];
+            [q[0], y + h, q[1]]
+        })
+        .collect();
     let mut m = Mesh::new();
-    let step = if lod.has(0) {
-        1
-    } else if lod.has(1) {
-        2
-    } else {
-        7
-    };
-    let line: Vec<[i32; 3]> = THROWN.iter().step_by(step).copied().collect();
-    let half = 165;
-    // The two edges of the track at a point: across the way it runs there.
-    let across = |i: usize| -> [[i32; 2]; 2] {
-        let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
-        let d = [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])];
-        let len = (d[0] * d[0] + d[1] * d[1]).isqrt().max(1);
-        let n = [(-d[1] * half / len) as i32, (d[0] * half / len) as i32];
-        let p = line[i];
-        [[p[0] + n[0], p[1] + n[1]], [p[0] - n[0], p[1] - n[1]]]
-    };
-    for i in 0..line.len() - 1 {
-        let ([a, b], [d, c]) = (across(i), across(i + 1));
-        let (ya, yb) = (line[i][2] + 75, line[i + 1][2] + 75);
-        let mut link = Mesh::new();
-        let at = |p: [i32; 2], y: i32| [p[0], y, p[1]];
-        link.face(
-            &[at(a, ya), at(d, yb), at(c, yb), at(b, ya)],
-            RUBBER,
-            [0, 1, 0],
-        );
-        for (p, q, s) in [(a, d, 1), (b, c, -1)] {
-            link.face(
-                &[at(p, 0), at(q, 0), at(q, yb), at(p, ya)],
-                RUBBER,
-                [0, 0, i64::from(s)],
-            );
-        }
-        m.add(link.toned(k.paint.links.tone));
-        if lod.has(0) {
-            // A cleat across the middle of the link.
-            let mid =
-                |p: [i32; 2], q: [i32; 2], f: i32| [0, 1].map(|j| p[j] + (q[j] - p[j]) * f / 8);
-            let o = [mid(a, d, 3), mid(a, d, 5), mid(b, c, 5), mid(b, c, 3)];
-            let y = (ya + yb) / 2;
-            m.add(
-                loft(
-                    &[(o.to_vec(), y - 20), (o.to_vec(), y + 45)],
-                    &[RUBBER],
-                    Some(RUBBER),
-                    None,
-                )
-                .toned(k.gear.track.shoe_tone),
-            );
+    for i in 0..COLLAR.len() {
+        let j = (i + 1) % COLLAR.len();
+        let out = [
+            i64::from(foot[i][0] + foot[j][0] - 2 * x),
+            i64::from(foot[i][1] + foot[j][1]),
+        ];
+        let at = |o: &[[i32; 2]], k: usize, y: i32| [o[k][0], y, o[k][1]];
+        // Outside the collar alone; inside one plate from its edge down to the floor.
+        let (a, b) = (at(&foot, i, y), at(&foot, j, y));
+        let mut collar = Mesh::new();
+        collar.face(&[a, b, top[j], top[i]], METAL, [out[0], 0, out[1]]);
+        m.add(collar.toned(TORN));
+        let (a, b) = (at(&hole, i, floor), at(&hole, j, floor));
+        let mut wall = Mesh::new();
+        wall.face(&[a, b, top[j], top[i]], PAINT, [-out[0], 0, -out[1]]);
+        m.add(wall.toned(RING_TONE));
+    }
+    shell.add(m);
+    // What fell off the turret basket.
+    shell.add(
+        plain_box([-r / 4, 0, -r / 9], [r / 4, 60, r / 9], METAL)
+            .turned(2, 1, 14)
+            .turned(1, 1, 5)
+            .moved([x - r / 3, floor, r / 4])
+            .toned(DIM),
+    );
+}
+
+/// The underside of a turret with the outline `base` at its ring: a plate with the same ring open in it, dark inside.
+fn underside(lod: Lod, p: &Plan, base: &[[i32; 2]]) -> Mesh {
+    let hole = ngon(p.ring_r - 60, if lod.has(0) { 16 } else { 8 }, true);
+    let mut m = annulus(base, &hole, 0, -1, PAINT);
+    let up = if lod.has(0) { p.ring_up } else { 0 };
+    if lod.has(0) {
+        let all: Vec<usize> = (0..hole.len()).collect();
+        m.add(lining(&hole, &all, (0, up), false).toned(RING_TONE));
+    }
+    let mut roof = Mesh::new();
+    let pts: Vec<P> = hole.iter().map(|q| [q[0], up, q[1]]).collect();
+    roof.face(&pts, PAINT, [0, -1, 0]);
+    m.add(roof.toned(DARK));
+    m
+}
+
+// ---- The hull and the turret -----------------------------------------------------------------
+
+/// What every piece of one wreck is built from.
+struct Parts {
+    p: &'static Plan,
+    /// The kit with the wheels of this tank.
+    k: VehicleConfig,
+    w: WreckConfig,
+    kind: Kind,
+    style: Style,
+}
+
+impl Parts {
+    fn hull(&self, lod: Lod) -> Mesh {
+        let (p, q) = self.w.hull_list;
+        // The body leans to the side that has no track any more; the wheels and what lies on the ground do not.
+        self.body(lod)
+            .turned(0, -p, q)
+            .with(self.right_side(lod))
+            .with(self.left_side(lod))
+            .with(self.ground(lod))
+    }
+
+    /// The hull's body as the living tank has it, with the lips of its fenders.
+    fn shell(&self, lod: Lod) -> Mesh {
+        match self.kind {
+            Kind::HeavyTank => {
+                let rings = heavy_tank::body_rings(self.style, lod);
+                let bands = vec![PAINT; rings.len() - 1];
+                let mut m = loft(&rings, &bands, Some(PAINT), None);
+                for z in [(1850, 1990), (-1990, -1850)] {
+                    let (lo, hi) = ([-2900, 985, z.0], [2900, 1050, z.1]);
+                    m.add(plates::skirt_panel(&self.k, lod, lo, hi, PAINT));
+                }
+                m
+            }
+            Kind::LightTank => tracked::light_body(&self.k, self.style, lod),
         }
     }
-    if lod.has(1) {
+
+    fn body(&self, lod: Lod) -> Mesh {
+        let (p, k) = (self.p, &self.k);
+        let deck = p.deck;
+        let mut m = self.shell(lod);
+        if lod.has(1) {
+            m = m
+                .cut(&p.tear, p.tear_floor, deck + 100)
+                .cut(&p.bay, p.bay_floor, deck + 100);
+            if lod.has(0) {
+                for (rip, inner) in &p.rips {
+                    m = m.cut(rip, p.tear_floor, deck + 100);
+                    m.add(lining(rip, &[*inner], (p.lip_top, deck), false));
+                }
+            }
+            m.add(lining(&p.tear, &[1, 4], (p.lip_top, deck), false));
+            m.add(lining(&p.tear, &[2, 3], (p.tear_floor, deck), false));
+            let floor = p.tear.map(|q| [q[0], q[1].max(p.floor_z)]);
+            m.add(lining(&floor, &[], (p.tear_floor, deck), true));
+            m.add(lining(&p.bay, &[0, 1, 2, 3, 4], (p.bay_floor, deck), true));
+            m.add(self.torn_plate(lod));
+            m.add(self.engine_bay(lod));
+        } else {
+            let edge = p.side.skirt_z - 55;
+            for o in [&p.tear, &p.bay] {
+                let pts: Vec<P> = o
+                    .iter()
+                    .map(|q| [q[0], deck + 12, q[1].max(-edge)])
+                    .collect();
+                let mut dark = Mesh::new();
+                dark.face(&pts, PAINT, [0, 1, 0]);
+                m.add(dark.toned(DARK));
+            }
+        }
+        open_ring(&mut m, lod, p);
+        let (lo, hi) = p.nose_plate;
+        m.add(plates::sloped_plate(k, lod, lo, hi, PAINT));
+        for hatch in p.drivers {
+            open_hatch(&mut m, lod, hatch, deck, 45, false);
+        }
+        m.add(plates::headlight(k, lod, p.headlight));
+        // One drum is still there, burst and knocked askew.
+        let (at, turn) = p.drum;
         m.add(
-            gear::road_wheel(k, lod)
-                .turned(0, -1, 1)
-                .turned(0, 1, 16)
-                .moved([1250, 60, -3130]),
+            stowage::drum(k, lod, [0, k.stowage.drum.0, 0])
+                .turned(1, turn.0, turn.1)
+                .moved(at),
         );
-        for (at, half, turn, tilt) in [
-            ([-3420, 40, -900], (270, 190), (1, 4), 12),
-            ([330, 50, -3050], (240, 330), (1, 7), 10),
-            ([-650, 30, 2420], (330, 170), (-1, 5), 18),
-        ] {
-            let o = vec![
-                [half.0, -half.1],
-                [half.0 * 2 / 3, half.1],
-                [-half.0, half.1 * 3 / 4],
-                [-half.0 * 3 / 4, -half.1 * 2 / 3],
-            ];
+        m
+    }
+
+    /// The plate the blast bent out round the tear, and the frames of the hull standing in the dark.
+    fn torn_plate(&self, lod: Lod) -> Mesh {
+        let p = self.p;
+        let mut m = Mesh::new();
+        for (pts, out) in p.bent {
+            m.add(bent(*pts, *out, PAINT).toned(TORN));
+        }
+        if lod.has(0) {
+            for x in p.frames.0 {
+                m.add(
+                    plain_box([0, 0, -40], [70, p.deck - p.tear_floor - 50, 40], PAINT)
+                        .turned(0, -1, 9)
+                        .moved([*x, p.tear_floor, p.frames.1])
+                        .toned(DIM),
+                );
+            }
             m.add(
-                loft(&[(o.clone(), 0), (o, 28)], &[PAINT], Some(PAINT), None)
-                    .turned(2, 1, tilt)
-                    .turned(1, turn.0, turn.1)
+                plain_box(p.stringer.0, p.stringer.1, PAINT)
+                    .toned(DIM + 200)
+                    .turned(1, 1, 60),
+            );
+        }
+        m
+    }
+
+    /// What is left in the engine bay: the block, three louvres that sagged into the hole and the cover, thrown back.
+    fn engine_bay(&self, lod: Lod) -> Mesh {
+        let p = self.p;
+        let (lo, hi) = p.block;
+        let mut m = plain_box(lo, hi, METAL).toned(DIM);
+        m.add(bent(p.cover.0, p.cover.1, PAINT).toned(TORN));
+        if lod.has(0) {
+            let (xs, hz) = p.louvres;
+            for (i, x) in xs.into_iter().enumerate() {
+                m.add(
+                    plain_box([-28, 0, -hz], [28, 40, hz], METAL)
+                        .turned(1, i as i32 - 1, 12)
+                        .turned(0, 1 - i as i32, 14)
+                        .moved([x, p.deck - 60, 20]),
+                );
+            }
+            for i in [-1, 0, 1] {
+                let z = (lo[2] + hi[2]) / 2 + i * (hi[2] - lo[2]) * 2 / 7;
+                let top = [hi[0] - 60, hi[1] + 70, z + 55];
+                m.add(plain_box([lo[0] + 60, hi[1], z - 55], top, METAL).toned(700));
+            }
+        }
+        m
+    }
+
+    /// The line of the slack track in the side view: along the ground, up round the idler, then back over the wheels,
+    /// sagging between them, and round the sprocket.
+    fn slack_track(&self) -> Vec<[i32; 2]> {
+        let s = &self.p.side;
+        let g = |v: i32| v * s.gear_permille / 1000;
+        let (rear, front) = (s.sprocket_x, s.idler_x);
+        let mut line = vec![[rear, 0], [front, 0]];
+        line.extend([[320, 130], [440, 440], [290, 760]].map(|p| [front + g(p[0]), g(p[1])]));
+        for i in (0..s.wheels).rev() {
+            let x = s.wheel_x0 + i * s.wheel_step;
+            let sag = if i == s.wheels - 1 { 860 } else { 690 };
+            line.push([x + s.wheel_step / 2, g(sag)]);
+            line.push([x, g(880)]);
+        }
+        line.push([(rear + s.wheel_x0) / 2, g(800)]);
+        line.extend(
+            [[0, 960], [-380, 780], [-470, 440], [-340, 130]].map(|p| [rear + g(p[0]), g(p[1])]),
+        );
+        line.push([rear, 0]);
+        line
+    }
+
+    /// The right side: its track is still on but slack, lying on the wheels; one skirt is gone and one hangs.
+    fn right_side(&self, lod: Lod) -> Mesh {
+        let (k, s) = (&self.k, &self.p.side);
+        let t = k.gear.track.thickness_mm;
+        let (z0, z) = s.band;
+        let (rear, front) = (k.gear.sprocket.radius_mm, k.gear.idler.radius_mm);
+        let mut m = self.wheels(lod, t, None);
+        m.add(self.sprocket(lod, 4).moved([s.sprocket_x, t + rear, z]));
+        m.add(gear::idler(k, lod).moved([s.idler_x, t + front, z]));
+        if lod.has(0) {
+            m.add(band(&self.slack_track(), t, s.band, k.paint.links.tone));
+            // What still hangs behind the fender, at both ends.
+            for x in s.links_x {
+                let (y0, y1) = s.links_y;
+                m.add(plain_box([x, y0, z0 + 20], [x + 260, y1, z - 20], RUBBER).toned(600));
+            }
+        } else {
+            let l = gear::TrackLayout {
+                rear: (s.sprocket_x, t + rear, rear),
+                front: (s.idler_x, t + front, front),
+                z0,
+                z1: z,
+                covered: s.skirt_x,
+            };
+            m.add(gear::track_run(k, lod, &l));
+        }
+        for i in s.right_skirts {
+            m.add(self.skirt(lod, *i, s.skirt_z));
+        }
+        m.add(self.hanging(lod, &s.right_hang));
+        m
+    }
+
+    /// Skirt panel `i` of the living tank with its inner face at `z` (one per panel in every level that has skirts).
+    fn skirt(&self, lod: Lod, i: i32, z: i32) -> Mesh {
+        let (k, s) = (&self.k, &self.p.side);
+        let gap = k.plates.skirt_gap_mm;
+        let (x, y) = (s.skirt_x, s.skirt_y);
+        let panels = heavy_tank::SKIRTS;
+        let width = (x.1 - x.0 - (panels - 1) * gap) / panels;
+        let x0 = x.0 + i * (width + gap);
+        let (lo, hi) = ([x0, y.0, z], [x0 + width, y.1, z + k.plates.skirt_mm]);
+        plates::skirt_panel(k, lod, lo, hi, PAINT)
+    }
+
+    fn hanging(&self, lod: Lod, h: &Hang) -> Mesh {
+        self.skirt(lod, h.panel, 0)
+            .moved([-h.bolt[0], -h.bolt[1], 0])
+            .turned(2, h.turn.0, h.turn.1)
+            .turned(0, h.lean.0, h.lean.1)
+            .moved(h.at)
+    }
+
+    /// The road wheels of a side standing at `stand`, without the one that is off.
+    fn wheels(&self, lod: Lod, stand: i32, lost: Option<i32>) -> Mesh {
+        let (k, s) = (&self.k, &self.p.side);
+        let mut m = Mesh::new();
+        for i in (0..s.wheels).filter(|i| Some(*i) != lost) {
+            m.add(gear::road_wheel(k, lod).moved([
+                s.wheel_x0 + i * s.wheel_step,
+                stand + k.gear.road_wheel.radius_mm,
+                s.band.1,
+            ]));
+        }
+        m
+    }
+
+    /// The sprocket with the teeth it has left.
+    fn sprocket(&self, lod: Lod, teeth: u32) -> Mesh {
+        let mut k = self.k.clone();
+        k.gear.sprocket.teeth = teeth;
+        gear::sprocket(&k, lod)
+    }
+
+    /// The left side: no track, the wheels on the bare ground, some of the skirts left.
+    fn left_side(&self, lod: Lod) -> Mesh {
+        let (k, s) = (&self.k, &self.p.side);
+        let z = s.band.1;
+        // Lower than with a track under them.
+        let low = k.gear.track.thickness_mm - 40;
+        let mut m = self.wheels(lod, 0, Some(s.lost_wheel));
+        let rear = low + k.gear.sprocket.radius_mm;
+        m.add(self.sprocket(lod, 8).moved([s.sprocket_x, rear, z]));
+        m.add(gear::idler(k, lod).moved([s.idler_x, low + k.gear.idler.radius_mm, z]));
+        // The arms and axles behind the wheels, one dark beam.
+        let (y0, y1, z0) = s.arms;
+        let (lo, hi) = ([s.sprocket_x + 100, y0, z0], [s.idler_x - 100, y1, z]);
+        m.add(plain_box(lo, hi, METAL).toned(DIM));
+        for i in s.left_skirts {
+            m.add(self.skirt(lod, *i, s.skirt_z).moved([0, -60, 0]));
+        }
+        m.add(self.hanging(lod, &s.left_hang));
+        m.mirrored_z()
+    }
+
+    /// What lies round the hull: the thrown track, a road wheel and three pieces of plate.
+    fn ground(&self, lod: Lod) -> Mesh {
+        let (k, plan) = (&self.k, self.p);
+        let mut m = Mesh::new();
+        let step = if lod.has(0) {
+            1
+        } else if lod.has(1) {
+            2
+        } else {
+            7
+        };
+        let line: Vec<[i32; 3]> = plan.thrown.iter().step_by(step).copied().collect();
+        let half = i64::from(plan.thrown_half);
+        // The two edges of the track at a point: across the way it runs there.
+        let across = |i: usize| -> [[i32; 2]; 2] {
+            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+            let d = [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])];
+            let len = (d[0] * d[0] + d[1] * d[1]).isqrt().max(1);
+            let n = [(-d[1] * half / len) as i32, (d[0] * half / len) as i32];
+            let p = line[i];
+            [[p[0] + n[0], p[1] + n[1]], [p[0] - n[0], p[1] - n[1]]]
+        };
+        for i in 0..line.len() - 1 {
+            let ([a, b], [d, c]) = (across(i), across(i + 1));
+            let (ya, yb) = (line[i][2] + 75, line[i + 1][2] + 75);
+            let mut link = Mesh::new();
+            let at = |p: [i32; 2], y: i32| [p[0], y, p[1]];
+            link.face(
+                &[at(a, ya), at(d, yb), at(c, yb), at(b, ya)],
+                RUBBER,
+                [0, 1, 0],
+            );
+            for (p, q, s) in [(a, d, 1), (b, c, -1)] {
+                // The side towards the hull is not seen from far off.
+                if s > 0 && !lod.has(0) {
+                    continue;
+                }
+                link.face(
+                    &[at(p, 0), at(q, 0), at(q, yb), at(p, ya)],
+                    RUBBER,
+                    [0, 0, i64::from(s)],
+                );
+            }
+            m.add(link.toned(k.paint.links.tone));
+            if lod.has(0) {
+                // A cleat across the middle of the link.
+                let mid =
+                    |p: [i32; 2], q: [i32; 2], f: i32| [0, 1].map(|j| p[j] + (q[j] - p[j]) * f / 8);
+                let o = [mid(a, d, 3), mid(a, d, 5), mid(b, c, 5), mid(b, c, 3)];
+                let y = (ya + yb) / 2;
+                // Its top and its two long sides.
+                let up = o.map(|p| at(p, y + 45));
+                let low = o.map(|p| at(p, y - 20));
+                let d = [0, 1].map(|j| i64::from(o[1][j] - o[0][j]));
+                let mut cleat = Mesh::new();
+                cleat.face(&up, RUBBER, [0, 1, 0]);
+                cleat.face(&[low[1], low[2], up[2], up[1]], RUBBER, [d[0], 0, d[1]]);
+                cleat.face(&[low[3], low[0], up[0], up[3]], RUBBER, [-d[0], 0, -d[1]]);
+                m.add(cleat.toned(k.gear.track.shoe_tone));
+            }
+        }
+        if lod.has(1) {
+            m.add(
+                gear::road_wheel(k, lod)
+                    .turned(0, -1, 1)
+                    .turned(0, 1, 16)
+                    .moved(plan.wheel_at),
+            );
+            for (at, half, turn, tilt) in plan.scrap {
+                let o = vec![
+                    [half.0, -half.1],
+                    [half.0 * 2 / 3, half.1],
+                    [-half.0, half.1 * 3 / 4],
+                    [-half.0 * 3 / 4, -half.1 * 2 / 3],
+                ];
+                let piece = if lod.has(0) {
+                    loft(&[(o.clone(), 0), (o, 28)], &[PAINT], Some(PAINT), None)
+                } else {
+                    let mut top = Mesh::new();
+                    let pts: Vec<P> = o.iter().map(|q| [q[0], 28, q[1]]).collect();
+                    top.face(&pts, PAINT, [0, 1, 0]);
+                    top
+                };
+                m.add(piece.turned(2, 1, tilt).turned(1, turn.0, turn.1).moved(at));
+            }
+        } else {
+            let mut disc = Mesh::new();
+            let pts: Vec<P> = ngon(k.gear.road_wheel.radius_mm, 8, true)
+                .iter()
+                .map(|p| [plan.wheel_at[0] + p[0], 150, plan.wheel_at[2] + p[1]])
+                .collect();
+            disc.face(&pts, METAL, [0, 1, 0]);
+            // The plate furthest out on the other side.
+            disc.face(&plan.far_scrap, PAINT, [0, 1, 0]);
+            m.add(disc);
+        }
+        m
+    }
+
+    /// The shell of the living turret, the outline of its ring and where its smoke dischargers sit.
+    fn turret_shell(&self, lod: Lod) -> (Mesh, Vec<[i32; 2]>, P) {
+        let (style, roof) = (self.style, roof_height(self.kind, self.style));
+        let round = style == Style::Round;
+        match self.kind {
+            Kind::HeavyTank => {
+                let (outer, inner, _) = plates::turret_roof(style);
+                let t = plates::cast_turret(&self.k, lod, style).with(frame(
+                    &outer,
+                    &inner,
+                    roof - 10,
+                    roof + 40,
+                    PAINT,
+                ));
+                let x = if round { 700 } else { 650 };
+                (t, plates::turret_base(lod, style), [x, roof, 320])
+            }
+            Kind::LightTank => {
+                let rings = tracked::light_shell(round, lod).rings;
+                let t = loft(&rings, &vec![PAINT; rings.len() - 1], Some(PAINT), None);
+                let x = if round { 500 } else { 450 };
+                (t, rings[0].0.clone(), [x, roof - 40, 330])
+            }
+        }
+    }
+
+    fn turret(&self, lod: Lod) -> Node {
+        let (p, k) = (self.p, &self.k);
+        let roof = roof_height(self.kind, self.style);
+        let (mut t, base, smoke) = self.turret_shell(lod);
+        open_hatch(&mut t, lod, p.commander, roof, k.stowage.cupola_mm.1, true);
+        open_hatch(&mut t, lod, p.loader, roof, 50, false);
+        t.add(underside(lod, p, &base));
+        t.add(stowage::smoke_dischargers(k, lod, smoke, 2));
+        // The rack at the back without what it carried: a bent rail on posts, a charred crate, the stump of an aerial.
+        if lod.has(1) {
+            let (x, x1, hz) = p.rack;
+            t.add(plain_box([x, 40, -hz], [x1 - 50, 80, hz], METAL).toned(DIM));
+            let mut rail = plain_box([x, 330, -hz], [x + 45, 375, hz], METAL);
+            if lod.has(0) {
+                for z in [-hz, hz - 45] {
+                    rail.add(plain_box([x, 330, z], [x1 + 50, 375, z + 45], METAL));
+                    rail.add(plain_box([x, 60, z], [x + 45, 330, z + 45], METAL));
+                }
+            }
+            t.add(rail.turned(0, p.rack_turn.0, p.rack_turn.1));
+            if p.rack_crate && lod.has(0) {
+                t.add(
+                    stowage::crate_box(k, lod, [-380, 0, -260])
+                        .turned(1, 1, 6)
+                        .moved([x + 420, 80, 330])
+                        .toned(DIM + 100),
+                );
+            }
+        }
+        if lod.has(0) {
+            let (at, turn) = p.aerial;
+            t.add(
+                stowage::antenna(k, lod, [0, 0, 0], 420)
+                    .turned(2, turn.0, turn.1)
                     .moved(at),
             );
         }
-    } else {
-        let mut disc = Mesh::new();
-        let pts: Vec<P> = ngon(k.gear.road_wheel.radius_mm, 8, true)
-            .iter()
-            .map(|p| [1250 + p[0], 150, p[1] - 3130])
-            .collect();
-        disc.face(&pts, METAL, [0, 1, 0]);
-        // The plate furthest out on the other side.
-        let plate = [
-            [-980, 50, 2270],
-            [-900, 50, 2620],
-            [-430, 50, 2600],
-            [-330, 50, 2230],
-        ];
-        disc.face(&plate, PAINT, [0, 1, 0]);
-        m.add(disc);
+        let (tp, tq) = self.w.turret_list;
+        let (dp, dq) = self.w.gun_droop;
+        let guns = match self.kind {
+            Kind::HeavyTank => heavy_tank::guns(k, self.style, lod),
+            Kind::LightTank => tracked::light_gun(k, self.style, lod),
+        };
+        let guns = guns.turned(2, -dp, dq).turned(0, -tp, tq);
+        let [x, z] = p.commander.0;
+        Node::part("turret", p.turret_at, t.turned(0, -tp, tq))
+            .child(Node::part("barrel", p.gun_at, guns))
+            .child(Node::empty("fx_fire_turret", [x, roof + 60, z]))
     }
-    m
-}
-
-// ---- The turret ---------------------------------------------------------------------------
-
-fn turret(k: &VehicleConfig, w: &WreckConfig, style: Style, lod: Lod) -> Node {
-    let (outer, inner, roof) = plates::turret_roof(style);
-    let mut t = plates::cast_turret(k, lod, style);
-    t.add(frame(&outer, &inner, roof - 10, roof + 40, PAINT));
-    open_hatch(&mut t, lod, CUPOLA, roof, k.stowage.cupola_mm.1, (6, 5));
-    open_hatch(&mut t, lod, LOADER, roof, 50, (4, 1));
-    let smoke_x = if style == Style::Round { 700 } else { 650 };
-    t.add(stowage::smoke_dischargers(k, lod, [smoke_x, roof, 320], 2));
-    // The rack at the back without what it carried: a bent rail on posts, one charred crate, the stump of an aerial.
-    if lod.has(1) {
-        let x = if style == Style::Round { -2250 } else { -2200 };
-        t.add(plain_box([x, 40, -760], [-1400, 80, 760], METAL).toned(DIM));
-        let mut rail = plain_box([x, 330, -760], [x + 45, 375, 760], METAL);
-        for z in [-760, 715] {
-            rail.add(plain_box([x, 330, z], [-1300, 375, z + 45], METAL));
-            rail.add(plain_box([x, 60, z], [x + 45, 330, z + 45], METAL));
-        }
-        t.add(rail.turned(0, 1, 40));
-        t.add(
-            stowage::crate_box(k, lod, [-380, 0, -260])
-                .turned(1, 1, 6)
-                .moved([x + 420, 80, 330])
-                .toned(DIM + 100),
-        );
-    }
-    if lod.has(0) {
-        t.add(
-            stowage::antenna(k, lod, [0, 0, 0], 420)
-                .turned(2, 1, 4)
-                .moved([-1350, 700, -560]),
-        );
-    }
-    let (p, q) = w.turret_list;
-    let (dp, dq) = w.gun_droop;
-    let guns = living::guns(k, style, lod).turned(2, -dp, dq);
-    Node::part("turret", TURRET_AT, t.turned(0, -p, q))
-        .child(Node::part("barrel", GUN_AT, guns.turned(0, -p, q)))
-        .child(Node::empty(
-            "fx_fire_turret",
-            [CUPOLA.0[0], roof + 60, CUPOLA.0[1]],
-        ))
 }

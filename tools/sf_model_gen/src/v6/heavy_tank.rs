@@ -29,7 +29,7 @@ pub fn style_of(stem: &str) -> Option<Style> {
 
 /// Rear (sprocket) and front (idler) wheel x, and the road wheels' first x and spacing.
 pub(super) const SPROCKET_X: i32 = -2800;
-const IDLER_X: i32 = 2800;
+pub(super) const IDLER_X: i32 = 2800;
 pub(super) const WHEEL_X0: i32 = -2000;
 pub(super) const WHEEL_STEP: i32 = 790;
 pub(super) const WHEELS: i32 = 6;

@@ -174,6 +174,19 @@ tool), on the committed files. Site 0 is the start of player 0 in the match file
 
 (The two `m3` rows with 92 : 99 are different games with the same totals.)
 
+**`m4` measured again (WP15.1g, 25-12-2026)**, because one run of 200 games with the computer player of WP9.7a had given 58.1 % (seed 3002, `ai.md`).
+The same command on `main` at `2ee33c87`; the four seeds were fixed before the first was played, and all four count:
+
+| map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median length (decided) |
+|---|---|---|---|---|---|---|---|---|
+| m4 | 6001 | 200 | 199 | 105 : 94 | 52.8 % [45.8, 59.6] | 102 | 1 (0, 1) | 33,261 ticks |
+| m4 | 6002 | 200 | 197 | 104 : 93 | 52.8 % [45.8, 59.6] | 92 | 3 (0, 3) | 32,793 ticks |
+| m4 | 6003 | 200 | 192 | 105 : 87 | 54.7 % [47.6, 61.6] | 91 | 8 (0, 8) | 33,455 ticks |
+| m4 | 6004 | 200 | 197 | 109 : 88 | 55.3 % [48.4, 62.1] | 92 | 3 (0, 3) | 34,315 ticks |
+
+Together 423 : 362, **53.9 %** [50.4, 57.3], 15 of 800 undecided (1.9 %). Inside the target of 45 to 55 %, so the map stays as it is. A small advantage for
+the south start is likely (it is above half in every run of `m4` in this file), and a true share above 55 % is not excluded.
+
 **Result.** `m3` and `m4` are inside the target on the fresh seed. **`m5` is not.** On its last fresh seed (2003) site 0
 won 61.2 % and 22 of 200 games stayed undecided. The run before it (2002) was inside on the share and just out on the
 undecided games (10.0 %, the target is under 10 %). The two fresh seeds together are 205 : 153, 57.3 % [52.1, 62.3], 42 of

@@ -157,8 +157,21 @@ impl Heap {
     }
 }
 
-/// What is wrong with the block (empty: nothing).
-pub fn check(r: &Ruin) -> Vec<String> {
+/// The materials the pieces are made of: `materials` has each of them.
+const MATERIALS: [&str; 6] = [
+    "ruin_rubble",
+    "ruin_brick",
+    "ruin_concrete",
+    "ruin_plaster",
+    "ruin_rust",
+    "ruin_char",
+];
+
+/// How much longer a lump is on the coarser levels, in tenths.
+const LUMP_FAR: i32 = 13;
+
+/// What is wrong with the block, on cells of `cell_mm` (empty: nothing).
+pub fn check(r: &Ruin, cell_mm: i32) -> Vec<String> {
     let mut e = Vec::new();
     for m in &r.materials {
         if m.surface == "team" || !SURFACES.contains(&m.surface.as_str()) {
@@ -168,6 +181,11 @@ pub fn check(r: &Ruin) -> Vec<String> {
             ));
         }
     }
+    for name in MATERIALS {
+        if r.materials.iter().filter(|m| m.name == name).count() != 1 {
+            e.push(format!("ruin.materials: `{name}` must be there once"));
+        }
+    }
     let p = r.mound.points;
     if p.0 < 8 || p.1 < 6 || p.2 < 5 || 64 % p.0 != 0 || p.0 % p.1 != 0 || p.0 % p.2 != 0 {
         e.push(format!(
@@ -175,30 +193,71 @@ pub fn check(r: &Ruin) -> Vec<String> {
         ));
     }
     for ring in [&r.mound.rings.0, &r.mound.rings.1, &r.mound.rings.2] {
-        if ring.is_empty() || ring[0] >= 1000 || ring.windows(2).any(|w| w[1] >= w[0]) {
-            e.push(format!("ruin.mound.rings {ring:?}: falling, under 1000"));
+        let falls = ring.windows(2).all(|w| w[1] < w[0]);
+        if !falls || ring.first().is_none_or(|&v| v >= 1000) || ring.last().is_none_or(|&v| v < 1) {
+            e.push(format!("ruin.mound.rings {ring:?}: falling, 999 to 1"));
         }
     }
-    if !(0..=600).contains(&(r.mound.ragged_permille + r.mound.bite_permille)) {
+    let (ragged, bite) = (r.mound.ragged_permille, r.mound.bite_permille);
+    if !(0..=600).contains(&ragged) || !(0..=600 - ragged).contains(&bite) {
         e.push("ruin.mound: ragged and bite together 0 to 600".into());
     }
-    let teeth = r.wall.teeth;
-    if !(100..=1000).contains(&r.wall.thick_mm) || teeth.2 < 1 || teeth.0 < teeth.1 {
-        e.push("ruin.wall: thick_mm 100 to 1000, teeth falling, at least 1".into());
+    let mut within = |name: &str, v: i32, lo: i32, hi: i32| {
+        if !(lo..=hi).contains(&v) {
+            e.push(format!("ruin.{name} = {v}: must be {lo} to {hi}"));
+        }
+    };
+    within("mound.rough_permille", r.mound.rough_permille, 0, 1000);
+    within("mound.hump_mm", r.mound.hump_mm, 100, 10_000);
+    let w = &r.wall;
+    within("wall.thick_mm", w.thick_mm, 100, 1000);
+    within("wall.teeth.0", w.teeth.0, 1, 16);
+    within("wall.teeth.1", w.teeth.1, 1, w.teeth.0);
+    within("wall.teeth.2", w.teeth.2, 1, w.teeth.1);
+    within("wall.end_permille", w.end_permille, 0, 1000);
+    within("wall.jag_permille", w.jag_permille, 0, 1000);
+    within("wall.slope_mm", w.slope_mm, 0, 1000);
+    let mut pair = |name: &str, (least, most): (i32, i32), lo: i32, hi: i32| {
+        within(name, least, lo, hi);
+        within(name, most, least, hi);
+    };
+    pair("shard.radius_mm", r.shard.radius_mm, 100, 3000);
+    pair("lump.length_mm", r.lump.length_mm, 50, 2000);
+    pair("beam.length_mm", r.beam.length_mm, 200, 8000);
+    within("shard.thick_mm", r.shard.thick_mm, 20, 600);
+    within("shard.tilt", r.shard.tilt, 0, 15);
+    within("lump.roll_mm", r.lump.roll_mm, 0, 5000);
+    within("lump.by_wall_permille", r.lump.by_wall_permille, 0, 1000);
+    within("lump.brick_permille", r.lump.brick_permille, 0, 1000);
+    for (name, (wide, high)) in [
+        ("beam.steel_mm", r.beam.steel_mm),
+        ("beam.timber_mm", r.beam.timber_mm),
+    ] {
+        within(name, wide, 20, 600);
+        within(name, high, 20, 600);
     }
-    if !(256..=2048).contains(&r.side) || r.corner_mm.0 < 40 {
-        e.push("ruin: side 256 to 2048, corner_mm at least 40".into());
-    }
+    within("beam.bend_mm", r.beam.bend_mm, 0, 1000);
+    within("soot radius", r.soot.0, 1, 10_000);
+    within("soot tone", r.soot.1.into(), 1, 1000);
+    within("side", r.side as i32, 256, 2048);
+    within("corner_mm.0", r.corner_mm.0, 40, 1000);
+    within("corner_mm.1", r.corner_mm.1, 0, 50);
     for h in &r.heaps {
+        let mut bad = |what: &str| e.push(format!("ruin.heaps {}: {what}", h.stem()));
+        if !(1..=8).contains(&h.cells.0) || !(1..=8).contains(&h.cells.1) {
+            bad("cells 1 to 8 each way");
+            continue;
+        }
+        let half = (h.cells.0 * cell_mm / 2, h.cells.1 * cell_mm / 2);
         let inside = |x: i32, z: i32| x.abs() <= 1000 && z.abs() <= 1000;
+        if !(100..=3000).contains(&h.peak_mm) {
+            bad("peak_mm 100 to 3000");
+        }
         if h.walls
             .iter()
             .any(|w| !(600..=3000).contains(&w.2) || !inside(w.0, w.1))
         {
-            e.push(format!(
-                "ruin.heaps {}: a wall stands 600 to 3000 mm, in the footprint",
-                h.stem()
-            ));
+            bad("a wall stands 600 to 3000 mm, in the footprint");
         }
         if !(1000..=3000).contains(&h.grow_permille)
             || h.humps
@@ -206,16 +265,27 @@ pub fn check(r: &Ruin) -> Vec<String> {
                 .any(|u| !inside(u.0, u.1) || u.2 < 500 || u.3.abs() > 2500)
             || h.rings.iter().any(|&q| !(1..1000).contains(&q))
         {
-            e.push(format!(
-                "ruin.heaps {}: grow_permille 1000 to 3000, humps in the footprint, radius 500 up, rings under 1000",
-                h.stem()
-            ));
+            bad(
+                "grow_permille 1000 to 3000, humps in the footprint, radius 500 up, rings under 1000",
+            );
+        }
+        let arm = |len: i32, half: i32| (0..=2 * half).contains(&len);
+        if h.walls
+            .iter()
+            .any(|w| !arm(w.3, half.0) || !arm(w.4, half.1))
+        {
+            bad("an arm is 0 or longer and no longer than the footprint");
+        }
+        if h.lumps != (0, 0, 0) {
+            if h.walls.is_empty() {
+                bad("lumps fall off walls, and `walls` is empty");
+            }
+            if r.lump.length_mm.1 * LUMP_FAR / 10 > half.0.min(half.1) {
+                bad("a lump is longer than the half side");
+            }
         }
         if h.fires.is_empty() || !h.fires.iter().all(|f| inside(f.0, f.1)) {
-            e.push(format!(
-                "ruin.heaps {}: at least one fire, in the footprint",
-                h.stem()
-            ));
+            bad("at least one fire, in the footprint");
         }
     }
     e
@@ -549,7 +619,7 @@ impl Yard<'_> {
             let s = self.h.seed.wrapping_mul(13).wrapping_add(i * 61 + 900);
             let at = self.spot(s, 700);
             // The first are the biggest: a coarser level keeps those.
-            let r = c.radius_mm.1 - (c.radius_mm.1 - c.radius_mm.0) * i as i32 / 10;
+            let r = c.radius_mm.1 - (c.radius_mm.1 - c.radius_mm.0) * i.min(10) as i32 / 10;
             let r = (r * self.h.grow_permille / 1000).min(self.half.0 * 2 / 5);
             let ring = |share: i32| -> Vec<[i32; 2]> {
                 (0..sides)
@@ -609,7 +679,7 @@ impl Yard<'_> {
             let s = self.h.seed.wrapping_mul(29).wrapping_add(i * 83 + 3000);
             let l = span(s ^ 0x47, c.length_mm) * (1000 + self.h.grow_permille) / 2000;
             // Fewer and a little bigger from further off.
-            let l = if self.lod.0 > 0 { l * 13 / 10 } else { l };
+            let l = if self.lod.0 > 0 { l * LUMP_FAR / 10 } else { l };
             let [x, z] = self.lump_at(i, s);
             let at = [
                 x.clamp(-self.half.0 + l, self.half.0 - l),
@@ -635,9 +705,10 @@ impl Yard<'_> {
         out
     }
 
-    fn beams(&self, mound: &Mesh) -> Mesh {
+    /// Each beam by itself.
+    fn beams(&self, mound: &Mesh) -> Vec<Mesh> {
         let c = &self.r.beam;
-        let mut out = Mesh::new();
+        let mut out = Vec::new();
         for (steel, count) in [(true, self.h.steel), (false, self.h.timber)] {
             for i in 0..pick(count, self.lod) {
                 let salt = i * 97 + 7000 + u32::from(steel) * 501;
@@ -656,12 +727,17 @@ impl Yard<'_> {
                 };
                 // One end lies in the heap, the other sticks out of it.
                 let tilt = 2 + h(s ^ 0x62) * 4 / 1000;
-                let y = self.ground(mound, at) + len * tilt / 26;
                 let wide = (1000 + self.h.grow_permille) / 2;
                 let section = (section.0 * wide / 1000, section.1 * wide / 1000);
                 let m = girder(&line, section, self.pal.mat(mat));
                 let tilts = (h(s ^ 0x63) / 250, tilt);
-                out.add(put(m, tilts, s ^ 0x64, [at[0], y, at[1]]));
+                let m = put(m, tilts, s ^ 0x64, [at[0], 0, at[1]]);
+                // The heap falls away under it: its lowest point is in the heap where that point is.
+                let points = m.tris.iter().flat_map(|t| t.v);
+                let low = points.min_by_key(|p| p[1]).unwrap_or_default();
+                let bite = self.ground(mound, [low[0], low[2]]) - low[1] - section.1 / 3;
+                let y = (self.ground(mound, at) + len * tilt / 26).min(bite);
+                out.push(m.moved([0, y, 0]));
             }
         }
         out
@@ -703,7 +779,12 @@ fn girder(line: &[(i32, i32)], (w, h): (i32, i32), mat: Mat) -> Mesh {
 /// What [`rubble_heap`] makes.
 pub struct Pile {
     pub mesh: Mesh,
-    /// `fx_fire_<n>` and `fx_smoke_<n>`, each on the surface of the finest level.
+    /// The mound of this level, and with the slab shards on it: what a fire stands on.
+    pub mound: Mesh,
+    pub bed: Mesh,
+    /// Each beam of this level by itself.
+    pub beams: Vec<Mesh>,
+    /// `fx_fire_<n>` and `fx_smoke_<n>`, each on the bed of the finest level: never on the tip of a wall or a beam.
     pub anchors: Vec<(String, P)>,
     /// The soot round the fires.
     pub soot: Vec<Spot>,
@@ -720,35 +801,47 @@ pub fn rubble_heap(r: &Ruin, h: &Heap, pal: &Palette, half: (i32, i32), lod: Lod
             half,
         };
         let mound = y.mound();
+        let shards = y.shards(&mound);
+        let beams = y.beams(&mound);
+        let bed = mound.clone().with(shards.clone());
         let mut m = y.walls();
-        m.add(y.shards(&mound));
+        m.add(shards);
         m.add(y.lumps(&mound));
-        m.add(y.beams(&mound));
+        for b in &beams {
+            m.add(b.clone());
+        }
         m.add(y.corners());
         // Nothing reaches under the ground.
         for v in m.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
             v[1] = v[1].max(0);
         }
         m.tris.retain(|t| t.normal() != [0, 0, 0]);
-        mound.with(m)
+        Pile {
+            mesh: mound.clone().with(m),
+            mound,
+            bed,
+            beams,
+            anchors: Vec::new(),
+            soot: Vec::new(),
+        }
     };
     let whole = at(Lod(0));
     let mut anchors = Vec::new();
     let mut soot = Vec::new();
     for (i, f) in h.fires.iter().enumerate() {
         let (x, z) = (f.0 * half.0 / 1000, f.1 * half.1 / 1000);
-        let c = [x, surface_at(&whole.tris, x, z).unwrap_or(0), z];
+        let c = [x, surface_at(&whole.bed.tris, x, z).unwrap_or(0), z];
         anchors.push((format!("fx_fire_{i}"), c));
         anchors.push((format!("fx_smoke_{i}"), c));
         // On the smallest heap it leaves the rim as it is.
         let (r, tone) = (r.soot.0.min(half.0 * 11 / 20), r.soot.1);
         soot.push(Spot::Ball { c, r, tone });
     }
-    let mesh = if lod.0 == 0 { whole } else { at(lod) };
+    let pile = if lod.0 == 0 { whole } else { at(lod) };
     Pile {
-        mesh,
         anchors,
         soot,
+        ..pile
     }
 }
 

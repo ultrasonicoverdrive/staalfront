@@ -50,6 +50,8 @@ pub(in crate::fx) struct Burn {
     /// The anchors of its model for flames and for smoke.
     pub fire_at: [Option<Vec3>; 2],
     pub smoke_at: Option<Vec3>,
+    /// The most a flame may stand beside an anchor, whatever the table says: the thing is no wider.
+    pub reach_m: f32,
     /// The share of the flames and of the smoke there is.
     pub fire: f32,
     pub smoke: f32,
@@ -283,6 +285,7 @@ impl Fires {
         // The lookup of anchors goes round: the second of a model with one is the first again.
         let [one, two] = b.fire_at;
         let places = [one, two.filter(|_| two != one)];
+        let beside = t.anchor_spread_m.min(b.reach_m);
         for n in 0..count {
             let worth = n as f32 / count as f32;
             let part = kept_of(burning, worth);
@@ -302,7 +305,7 @@ impl Fires {
             let foot = anchor.unwrap_or(by_rule);
             let around = match anchor {
                 Some(_) if first => 0.0,
-                Some(_) => t.anchor_spread_m,
+                Some(_) => beside,
                 None => t.spread_m * big,
             };
             // Round the place, evenly: no two stand in each other.
@@ -367,7 +370,7 @@ impl Fires {
             let anchor = if g.smoke { b.smoke_at } else { b.fire_at[0] };
             // Embers come out of the flames, wherever those stand.
             let around = match anchor {
-                Some(_) if !g.smoke => t.anchor_spread_m,
+                Some(_) if !g.smoke => beside,
                 _ => 0.6 * t.spread_m * big,
             };
             // What lies has let go of everything that is still in the air; what may move only of what is new.

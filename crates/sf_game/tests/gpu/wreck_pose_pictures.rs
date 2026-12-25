@@ -1,4 +1,4 @@
-//! Pictures of the four ways a heavy tank is broken (WP11.12n-4), both sides, in the ground, the light and the shadows of
+//! Pictures of the four ways a tank is broken (WP11.12n-4, WP11.12n-5), both sides, in the ground, the light and the shadows of
 //! the game. All `#[ignore]`d: they write PNGs. Run them one at a time:
 //!
 //! `SF_SAVE_SHOTS=<dir> cargo test -p sf_game --test gpu wreck_pose_pictures -- --ignored --test-threads 1`
@@ -26,8 +26,13 @@ use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
 
-/// The wrecks, Meridian first.
-const STEMS: [&str; 2] = ["meridian_wreck_heavy_tank", "veyran_wreck_heavy_tank"];
+/// The wrecks, Meridian first within each kind (the light tanks since WP11.12n-5).
+const STEMS: [&str; 4] = [
+    "meridian_wreck_heavy_tank",
+    "veyran_wreck_heavy_tank",
+    "meridian_wreck_light_tank",
+    "veyran_wreck_light_tank",
+];
 
 /// The four ways, in the order of the columns.
 const WAYS: [WreckWay; 4] = [
@@ -164,14 +169,21 @@ fn the_four_ways_side_by_side() {
         (0..4).map(|k| (i, at(k), z, 60, WAYS[k], v)).collect()
     };
     for v in [2, 5] {
-        for (i, side) in ["meridian", "veyran"].iter().enumerate() {
+        for (i, stem) in STEMS.iter().enumerate() {
             let img = s.shot(&row(i, 0.0, v), 0.12, 0.0);
-            let name = format!("ways_{side}_{v}_012.png");
+            let name = format!("ways_{stem}_{v}_012.png");
             sf_render::image::write_png(&dir.join(name), &img).unwrap();
         }
-        let both = [row(0, -7.0, v), row(1, 7.0, v)].concat();
-        let img = s.shot(&both, 0.30, 0.0);
-        sf_render::image::write_png(&dir.join(format!("ways_{v}_030.png")), &img).unwrap();
+        for (i, kind) in ["heavy", "light"].iter().enumerate() {
+            let both = [row(2 * i, -7.0, v), row(2 * i + 1, 7.0, v)].concat();
+            let img = s.shot(&both, 0.30, 0.0);
+            sf_render::image::write_png(&dir.join(format!("ways_{kind}_{v}_030.png")), &img)
+                .unwrap();
+        }
+        // Heavy over light, at the zoom the game is played at.
+        let sizes = [row(1, -5.0, v), row(3, 5.0, v)].concat();
+        let img = s.shot(&sizes, 0.17, 0.0);
+        sf_render::image::write_png(&dir.join(format!("sizes_{v}_017.png")), &img).unwrap();
     }
 }
 

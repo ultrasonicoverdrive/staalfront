@@ -8,7 +8,7 @@ structure leaves rubble and how long it lies is `destruction.md`. Six models, ea
 ## What a heap is made of
 
 `rubble_heap` in `tools/sf_model_gen/src/v6/structures/ruin.rs` is the shared piece; every number is in the `ruin` block of
-`assets/design/structures_v6.ron` and checked on load.
+`assets/design/structures_v6.ron` and checked on load; a bad one is refused by name.
 
 * **The mound**: a low uneven dome. Its outline is torn (every point pulled in by a hash, three of every four a little more), and it runs
   out to the ground at the rim. There is no plate under it.
@@ -16,7 +16,7 @@ structure leaves rubble and how long it lies is `destruction.md`. Six models, ea
   falls away to about a third. The top is broken in teeth of different heights. Brick outside and plaster inside, or concrete.
 * **Shards** of floor slab, tilted, their low edge in the heap.
 * **Lumps** of brick, concrete and charred wood; most lie along the walls, thinning outwards, the rest anywhere on the heap.
-* **Beams**: bent girders and straight charred timbers, one end in the heap.
+* **Beams**: bent girders and straight charred timbers, their lowest end in the heap at the place of that end.
 * **Corner stones**: four flat stones on the corners of the footprint, so that a heap is exactly as large as its footprint and
   the game does not stretch it.
 
@@ -56,8 +56,11 @@ there. The alpha is 255 everywhere: rubble shows no player colour.
 
 ## Fires
 
-`fx_fire_<n>` and `fx_smoke_<n>`, one pair per entry of `fires`, on the highest surface at that spot: one on 1x1, two on 2x2,
-three on 2x3, 3x4, four on 4x4, five on 4x5. They are the same in every level. The game takes the first of each kind (`damage.ron`, `effects.md`).
+`fx_fire_<n>` and `fx_smoke_<n>`, one pair per entry of `fires`: one on 1x1, two on 2x2, three on 2x3 and 3x4, four on 4x4,
+five on 4x5. They are the same in every level. Each stands on the mound or on a slab shard at that spot, never on the tip of a
+wall, a beam or a lump. The game (`wreck_fires` in `crates/sf_game/src/fx.rs`, `effects.md`) burns at the first two `fx_fire`
+and lets the smoke rise from the first `fx_smoke`. The other flames stand round those two, no further off than a quarter of
+the shorter side of the heap, and never more than `anchor_spread_m` (2 m, `sprites.ron`).
 
 ## Budget
 
@@ -70,17 +73,21 @@ That of decor, 1500 / 500 / 150 triangles.
 | 2x3 | 1338 | 470 | 128 |
 | 3x4 | 1324 | 454 | 118 |
 | 4x4 | 1374 | 478 | 128 |
-| 4x5 | 1358 | 480 | 128 |
+| 4x5 | 1386 | 480 | 128 |
 
 ## What is pinned
 
 * `tests/fast/ruin.rs`: the outline is ragged at every level (`the_outline_is_ragged_and_no_rectangle_at_any_level`); no
-  plate (`no_plate_lies_under_the_heap`); walls over 1.5 m, two on the larger ones, at every level, with uneven tops
-  (`walls_of_the_building_still_stand_with_broken_tops`); no player colour (`a_heap_has_no_player_colour`); every fire within
-  0.2 m of the surface and 1.5 m from the next (`every_fire_stands_on_the_surface_and_big_heaps_have_more_than_one`); the extent
+  plate (`no_plate_lies_under_the_heap`); walls over 1.5 m, two on the larger ones, at every level
+  (`walls_of_the_building_still_stand`), their tops in uneven steps and slanted (`the_tops_of_the_walls_are_broken_unevenly`); no player colour (`a_heap_has_no_player_colour`); every fire on the mound and
+  shards, within 0.3 m of them at the coarser levels, at most 0.5 m above them on a ring of 0.8 m, and 1.5 m from the next
+  (`every_fire_stands_on_the_surface_and_big_heaps_have_more_than_one`); every beam with an end in the heap
+  (`every_beam_has_an_end_in_the_heap`); the extent
   (`a_heap_reaches_exactly_as_far_as_its_footprint_at_every_level`); the triangles (`the_heaps_fit_the_budget_of_decor`); a bad
-  block refused (`a_bad_block_is_refused`).
-* `the_fires_of_the_large_heaps_stand_on_open_ground` (WP11.14l-2), see above.
+  block refused (`a_bad_block_is_refused`, `a_bad_paint_of_the_mound_is_refused`).
+* On the large heaps: no corner of the outline sharper than 110 degrees
+  (`the_outline_of_a_large_heap_has_no_sharp_corner_at_any_level`, at every level) and every fire on open ground
+  (`the_fires_of_the_large_heaps_stand_on_open_ground`).
 * `tests/pins/ruin.rs`: the bytes, two equal runs, the checker without a finding, no texel under alpha 255, the fires the engine
   loads, the rows of `wrecks.ron`.
 * `crates/sf_game/src/wreck_looks.rs`: which footprint takes which file.
@@ -92,6 +99,8 @@ That of decor, 1500 / 500 / 150 triangles.
 * The image of a large heap is 1024 texels over 12 to 16 m by 16 to 20 m: coarser than on 2x3. Judged at zoom 0.12 (closest)
   the bricks of 4x4 and 4x5 are visibly blocky; tiling the surface or a 2048 image is the open fix.
 * No window holes in the tall walls; the walls are slabs with broken tops.
+* Only the first two fires of a heap burn: the third and later anchors of 2x3 and up are unused.
+* The rim of a large heap is one even brown with few loose stones beyond it.
 * Fire spots and girders are placed by hand against the built mesh; a changed seed or count needs them looked at again.
 * A heap always lies the same way round: two destroyed buildings of one size look the same.
 * The rubble is the same for every building of a footprint; a ruin of its own per structure is a later package.

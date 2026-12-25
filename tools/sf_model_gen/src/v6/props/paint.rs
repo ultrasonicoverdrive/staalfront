@@ -340,6 +340,7 @@ impl PaintCfg {
                 return Err(format!("kinds: `{k}` is no surface"));
             }
         }
+        c.surfaces.rubble.check()?;
         c.cards.check()?;
         Ok(c)
     }

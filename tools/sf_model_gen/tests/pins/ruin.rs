@@ -10,41 +10,41 @@ use sf_render::glb::{self, AxisConvention};
 
 /// `(file, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only rubble`.
 const PINS: [(&str, usize, u64); 12] = [
-    ("neutral_rubble_1x1.glb", 299900, 0xdf65_3d36_38b6_a038),
+    ("neutral_rubble_1x1.glb", 299900, 0x0c72_c64a_0d45_c7e4),
     (
         "neutral_rubble_1x1_basecolor.png",
-        687682,
-        0x48cc_db68_5f5d_ba9c,
+        695254,
+        0x3836_4727_a6c0_0bd6,
     ),
-    ("neutral_rubble_2x2.glb", 296320, 0xb570_e1ee_3d84_7014),
+    ("neutral_rubble_2x2.glb", 296320, 0x7a64_dd4e_e27a_a698),
     (
         "neutral_rubble_2x2_basecolor.png",
-        801016,
-        0xb031_06ad_0b62_13dd,
+        802863,
+        0x62e3_7eea_ea1c_515f,
     ),
-    ("neutral_rubble_2x3.glb", 294568, 0x5d88_9608_41cc_8d13),
+    ("neutral_rubble_2x3.glb", 294560, 0x29d9_8247_1081_2e42),
     (
         "neutral_rubble_2x3_basecolor.png",
-        866025,
-        0x83a0_a8c9_fa7a_546f,
+        832986,
+        0x751b_95c3_fba5_0aed,
     ),
-    ("neutral_rubble_3x4.glb", 288540, 0xe514_90ad_80de_f7fa),
+    ("neutral_rubble_3x4.glb", 288576, 0x5972_c91f_cf82_5cfd),
     (
         "neutral_rubble_3x4_basecolor.png",
-        953757,
-        0x8cdf_93af_a03d_5133,
+        953699,
+        0xbd8a_78a3_4de7_2ce6,
     ),
-    ("neutral_rubble_4x4.glb", 301460, 0xe75d_7162_6674_effb),
+    ("neutral_rubble_4x4.glb", 301476, 0xcdaf_f85e_5d91_e3e5),
     (
         "neutral_rubble_4x4_basecolor.png",
-        917807,
-        0x1e84_d14c_6f0e_85a5,
+        1022162,
+        0xe148_1c8c_ff5c_e4e5,
     ),
-    ("neutral_rubble_4x5.glb", 303868, 0x3aff_390e_bd07_b687),
+    ("neutral_rubble_4x5.glb", 303852, 0x902c_cc24_abcd_3a35),
     (
         "neutral_rubble_4x5_basecolor.png",
-        1044824,
-        0x3b87_327a_9c39_f8a4,
+        1019204,
+        0xe652_990b_82a6_6f03,
     ),
 ];
 

@@ -92,7 +92,8 @@ an occupant of a cell. It has no slot and no id, takes no order, cannot be shot,
 crowd pass, and a unit walks straight over it; the rubble's cells are free the moment the structure falls.
 Reasons: it is the simplest rule that cannot trap anyone (a field of wrecks after a big fight must not become a
 maze), it keeps the pathfinding graphs as they are, and it costs nothing per tick. The price is that a unit can
-stand on top of a wreck, which is what the picture shows (the models are low). A slowing or blocking wreck would
+stand on top of a wreck, which is what the picture shows (a vehicle wreck is low; the walls of rubble are not, see
+Deferred, 6). A slowing or blocking wreck would
 be a data field of the settings and a use of the occupancy; nothing needs it yet.
 
 **A building clears what lies under it.** `place_footprint` removes the rubble that overlaps the new footprint
@@ -180,6 +181,8 @@ that turn in one tick.
 4. **Accumulated credit** (above).
 5. **Visual effects** (explosions, smoke): done in WP5.6a ([`effects.md`](effects.md)). A fade of the wreck itself is not
    built; the wreck gives off smoke while it lies.
+6. **A unit in the walls of rubble.** A unit may stand on rubble, and since WP11.14l-1 up to 2.6 m of the walls of a building still
+   stands there: the unit then sticks through them. Nothing keeps it out or moves the walls aside.
 
 ## The game (`sf_game`)
 
@@ -205,7 +208,7 @@ they have an id no entity has, so a click on one selects nothing. The `fx` nodes
 checker's finding); WP5.6a's smoke does not need them (the fallback of `effects.md`), WP5.6b reads them. The
 screenshots are in `docs/screenshots/wp5.5/`.
 
-**A wreck by unit kind (WP11.12n-1, n-3).** `wrecks.ron` also has the table `by_unit: [(unit, faction, model, ways)]`. Since WP11.12n-3 it lists the burnt-out heavy tank once per faction (`faction: Some(Meridian)` / `Some(Veyran)`; the faction is that of the owner, found as for the living tank by `faction_of_owner`; an entry without `faction` serves any faction without its own; unit and faction together are unique), every other unit still takes its size class. A wreck whose `WreckView::unit` is listed
+**A wreck by unit kind (WP11.12n-1, n-3).** `wrecks.ron` also has the table `by_unit: [(unit, faction, model, ways)]`. It lists the burnt-out heavy tank (WP11.12n-3) and light tank (WP11.12n-5), each once per faction (`faction: Some(Meridian)` / `Some(Veyran)`; the faction is that of the owner, found as for the living tank by `faction_of_owner`; an entry without `faction` serves any faction without its own; unit and faction together are unique), every other unit still takes its size class. A wreck whose `WreckView::unit` is listed
 takes that entry's model (its own look kind `0xFF00 + index`, at most 64 entries, one more shape in the style per model file not used yet);
 an unlisted unit falls back to its size class; rubble is never remapped. `ways` is the list of ways of breaking
 (`turret_off`, `turret_twisted`, `barrel_droop`, `side_torn`; how each is drawn: [`wreck_models.md`](wreck_models.md), "The four ways"); the way of a wreck is

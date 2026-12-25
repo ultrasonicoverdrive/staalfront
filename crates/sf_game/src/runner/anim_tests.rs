@@ -232,7 +232,7 @@ fn trial_role_shapes(r: &Runner) -> (u16, u16) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 73] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 75] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -279,6 +279,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 73] = [
     "meridian_vehicle_factory_heavily_damaged",
     "meridian_vehicle_factory_scaffolding",
     "meridian_wreck_heavy_tank",
+    "meridian_wreck_light_tank",
     "neutral_civilian",
     "neutral_ferry",
     "neutral_rubble_1x1",
@@ -307,6 +308,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 73] = [
     "veyran_siege_artillery",
     "veyran_transport_truck",
     "veyran_wreck_heavy_tank",
+    "veyran_wreck_light_tank",
 ];
 
 /// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
