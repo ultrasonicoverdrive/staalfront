@@ -451,3 +451,26 @@ fn the_shipped_bloom_of_every_light_is_pinned_and_range_checked() {
             .is_err()
     );
 }
+
+#[test]
+fn a_flash_shows_little_by_day_and_more_at_dusk() {
+    let look = LightLook::embedded();
+    let f = |n: &str| look.preset(n).unwrap().flash;
+    assert_eq!(
+        [
+            "neutral",
+            "day",
+            "overcast",
+            "dusk",
+            "clear_day",
+            "low_dusk",
+            "grey_day"
+        ]
+        .map(f),
+        [0.3, 0.3, 0.4, 1.0, 0.18, 1.5, 0.3]
+    );
+    for bad in ["flash: 4.1", "flash: -0.1", "flash: NaN", "flush: 1.0"] {
+        let text = EMBEDDED_LIGHT_LOOK.replacen("flash: 1.5", bad, 1);
+        assert!(LightLook::parse(&text).is_err(), "{bad}");
+    }
+}

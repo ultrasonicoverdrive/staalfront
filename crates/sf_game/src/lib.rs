@@ -132,6 +132,7 @@ pub mod decal_feed;
 pub mod fog_view;
 pub mod fx;
 pub mod fx_events;
+pub mod fx_load;
 pub mod fx_sound;
 pub mod gear_book;
 pub mod grade_state;

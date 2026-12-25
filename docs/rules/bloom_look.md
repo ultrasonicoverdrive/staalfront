@@ -8,7 +8,7 @@ How strong it is belongs to the light: `bloom: (strength, gain)` per preset in `
 
 1. **Emissive target.** `bloom::BloomGpu::record` draws batches of glow instances (`EmissiveBatch`: buffer, range, `Source`) into a
    quarter-size `Rgba16Float` target (`effect.wgsl`: `vs_emissive`, `fs_emissive`, additive). This is the shared service: WP11.11l has
-   one caller (the effect buffer: particles, and tracer dots from `first_tracer` on); the flames of 11.11q and the lamps and cones of
+   one caller (the effect buffer: particles, and tracer dots from `first_tracer` on); the flames of 11.11q1b are the second, and the lamps and cones of
    11.11r add batches with their own `Source` and share, not a redesign.
 2. **Only glow enters.** `vs_emissive` drops every instance with blend alpha above 0 (smoke class); nothing is thresholded, so a lit
    white wall adds nothing. A quad is at least `min_px` bloom pixels (12 full pixels shipped) and keeps its light by area (a one-pixel
@@ -49,7 +49,7 @@ too strong; for a low camera (mission `CameraTo`) a flash at haze 0.4 would keep
 
 The plan had global `strength` 0.6 and `gain` 2.0; first looked at, they were faint (a 28 px bullet flash left a sum of 14/765 at 8 px, a
 whole explosion a soft haze), so they went per light as asked and up once (look pictures: `docs/screenshots/wp11.11l/`). `karis_knee` and
-`min_px` are RON, not constants: they tune what is seen. `flames`, `lamps`, `cones` have no caller yet; they are read, range-checked and pinned.
+`min_px` are RON, not constants: they tune what is seen. `flames` is the share of the effect sprites (WP11.11q1b); `lamps` and `cones` have no caller yet; they are read, range-checked and pinned.
 
 ## Pins
 
@@ -125,6 +125,6 @@ measured: a frame with a large explosion in view. VRAM 2.76 MB at 1920 x 1080.
 
 * Bloom is not hazed (see above) and not hidden by smoke puffs in front of a glow (the target is tested against the scene depth only).
 * Sun glints on surfaces do not bloom in any shipped light (see "Light of the scene"). Only glow-class effect instances do.
-* `flames`, `lamps`, `cones` have no caller (11.11q, 11.11r).
+* `lamps`, `cones` have no caller (11.11r).
 * The Karis average takes about 8 % of the energy of a texel of 0.7 on the first step and more above (knee 4); halos of very bright cores are a little weaker.
 * Day and overcast: no halo room under the occlusion's mean without the haze mask (above); with the mask of WP11.11k-2 the budget 0.0002 holds there.

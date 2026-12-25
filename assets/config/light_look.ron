@@ -40,6 +40,10 @@
 // No shipped light uses `scene`: at (1.6, 0.5, 0.25) by day and (1.3, 0.5, 0.25) at dusk it changed nothing one can
 // see in the game, and at dusk the sunlit side of a soldier lies over its threshold (docs/rules/bloom_look.md).
 //
+// flash (WP11.11q1b, docs/rules/sprite_pass.md): the light of a muzzle flash, a hit or a fire on what is round it, times
+// this (0..4). A flash is as strong at noon as at dusk, but the eye sees it against the light that is there: by day
+// a rifle lights nothing that is seen and a cannon a little of the ground before its muzzle.
+//
 // `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
 // `clear_day`, `low_dusk` and `grey_day` (WP11.18a) are the looks of 2026: deeper, longer shadows and the tone
 // curve of their grades. `day`, `overcast` and `dusk` are the looks of before, kept bit for bit.
@@ -70,6 +74,7 @@
             shadow: (strength: 0.6, softness: 1.0),
             haze: (colour: (0.28, 0.31, 0.36), sun_tint: (0.36, 0.33, 0.28)),
             bloom: (strength: 0.8, gain: 2.5),
+            flash: 0.3,
         ),
         (
             name: "day",
@@ -85,6 +90,7 @@
             shadow: (strength: 0.6, softness: 1.0),
             haze: (colour: (0.14, 0.15, 0.18), sun_tint: (0.38, 0.35, 0.30)),
             bloom: (strength: 0.8, gain: 2.5),
+            flash: 0.3,
         ),
         (
             name: "overcast",
@@ -100,6 +106,7 @@
             shadow: (strength: 0.35, softness: 3.0),
             haze: (colour: (0.14, 0.145, 0.155), sun_tint: (0.32, 0.32, 0.32)),
             bloom: (strength: 0.6, gain: 2.5),
+            flash: 0.4,
         ),
         (
             name: "dusk",
@@ -115,6 +122,7 @@
             shadow: (strength: 0.6, softness: 1.5),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
             bloom: (strength: 1.0, gain: 3.0),
+            flash: 1.0,
         ),
         (
             name: "clear_day",
@@ -130,6 +138,7 @@
             shadow: (strength: 0.66, softness: 1.0, ground: Some((strength: 0.72, softness: 6.0))),
             haze: (colour: (0.14, 0.15, 0.18), sun_tint: (0.38, 0.35, 0.30)),
             bloom: (strength: 0.8, gain: 2.5),
+            flash: 0.18,
         ),
         (
             name: "low_dusk",
@@ -145,6 +154,7 @@
             shadow: (strength: 0.52, softness: 1.5, ground: Some((strength: 0.56, softness: 9.0))),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
             bloom: (strength: 1.0, gain: 3.0),
+            flash: 1.5,
         ),
         (
             name: "grey_day",
@@ -160,6 +170,7 @@
             shadow: (strength: 0.40, softness: 2.5, ground: Some((strength: 0.50, softness: 14.0))),
             haze: (colour: (0.14, 0.145, 0.155), sun_tint: (0.32, 0.32, 0.32)),
             bloom: (strength: 0.6, gain: 2.5),
+            flash: 0.3,
         ),
     ],
 )

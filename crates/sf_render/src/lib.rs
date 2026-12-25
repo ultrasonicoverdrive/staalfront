@@ -91,6 +91,7 @@ mod skin_gpu;
 pub mod smoke;
 pub use skin_gpu::AnimationStats;
 pub mod bridge;
+pub mod sprite;
 pub mod style;
 pub mod sun_shadow;
 pub mod surface;

@@ -277,7 +277,7 @@ pub struct SpritesCfg {
     pub file: String,
     pub size: (u32, u32),
     pub cell_px: u32,
-    /// Clear texels inside every side of a frame.
+    /// Clear texels inside every side of a frame; at least 4, which keeps two mip levels clean of the neighbours.
     pub gutter: u32,
     pub entries: Vec<SpriteCfg>,
 }
@@ -293,7 +293,7 @@ impl SpritesCfg {
             || !(32..=512).contains(&self.cell_px)
             || w % self.cell_px != 0
             || h % self.cell_px != 0
-            || !(2..=8).contains(&self.gutter)
+            || !(4..=8).contains(&self.gutter)
         {
             return Err("sprites: the atlas is out of range".into());
         }
@@ -323,6 +323,9 @@ impl SpritesCfg {
                 return Err(format!(
                     "sprite {n}: frames, frame_ms and kind do not agree"
                 ));
+            }
+            if e.kind.is_cloud() && e.thick_pct == 0 {
+                return Err(format!("sprite {n}: a cloud needs thick_pct"));
             }
             for i in 0..e.frames {
                 let x = e.cell.0 + i % e.columns * e.span.0;

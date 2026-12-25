@@ -56,6 +56,8 @@ pub struct LightPreset {
     pub haze: HazeColours,
     /// How strong the bloom is in this light (WP11.11l).
     pub bloom: BloomLight,
+    /// The short lights of flashes and fires times this, `0.0..=4.0` (WP11.11q1b): little by day, more at dusk.
+    pub flash: f32,
 }
 
 /// The bloom of one light preset (WP11.11l, `docs/rules/bloom_look.md`): `gain` times the glow written into the
@@ -347,6 +349,13 @@ impl LightLook {
                 .and_then(|()| p.shadow.check())
                 .and_then(|()| p.haze.check())
                 .and_then(|()| p.bloom.check())
+                .and_then(|()| {
+                    if (0.0..=4.0).contains(&p.flash) {
+                        Ok(())
+                    } else {
+                        Err(format!("flash must be 0 to 4, not {}", p.flash))
+                    }
+                })
                 .map_err(|e| format!("preset \"{}\": {e}", p.name))?;
         }
         if look.preset("neutral").is_none() {
