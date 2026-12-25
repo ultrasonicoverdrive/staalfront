@@ -420,7 +420,9 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 | `generate_cells(64, 64, 7)` | `0x61d81903a8840b04` | `[518, 246, 133, 70, 31]` | `[533, 231, 130, 73, 31]` | `[731, 102, 67, 66, 31]` |
 | `assets/maps/test64` | `0xa1be2d72908d7077` | `[300, 120, 286, 176, 116]` | `[316, 122, 278, 166, 116]` | `[423, 65, 242, 152, 116]` |
 | `assets/maps/m1` | `0xe1f682ed4f2bfb27` | `[603, 240, 110, 44, 0]` | `[624, 228, 104, 41, 0]` | `[781, 126, 54, 37, 0]` |
-| `assets/maps/m2` | `0x89e69cf528ff4685` | `[574, 223, 113, 89, 0]` | `[590, 219, 102, 86, 0]` | `[738, 123, 55, 82, 0]` |
+| `assets/maps/m2` | `0xbc6f6c987f9c21d1` | `[573, 223, 113, 89, 0]` | `[590, 219, 102, 86, 0]` | `[738, 123, 55, 82, 0]` |
+
+The two "before" columns of `m2` are of its older ore layout (one ore field of each base moved two cells in WP15.1f).
 
 Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **173 ms** once per map load with the turned noises on up to 8 threads (WP11.18c3); on one thread 687 ms once per map load with the broken ground of WP11.18c1 (FNV
 `0x96da891057d792ef`, shares `[671, 195, 87, 26, 19]`), 1038 ms before two layers on one noise shared its lookup; WP11.11j1 measured

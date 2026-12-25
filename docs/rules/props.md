@@ -219,8 +219,9 @@ there on the first m1 (pine wood at (34, 51)): of 100 games between two computer
 Without that one wood it was 55, 42 and 3, as on the bare map (55, 43, 2). So that ground stays open on every map. It is not the only place that counts: with another seed one
 broadleaf wood 17 cells south of the other base made it 92 against 8. **A new layout is therefore played** (`sf_headless tournament`, 100 games, a duel file with the
 `props` line) before it is kept: 40 to 60 of 100 for each site, at most 10 without a winner.
-**m2 does not meet that rule**: 71 against 24 and 5 without a winner. The bare map is one-sided too (64, 26, 10) although it is point symmetric, so the props are not what
-makes it so. It is an exception until its own investigation, which is open, has said what does.
+**m2 meets that rule since WP15.1f**: one ore field of each base moved two cells, and with the props the north-west site wins 53.5 % of the decided games of 800, 6.6 %
+without a winner ([`match.md`](match.md) "The map m2"). Before, it was 71 against 24 and 5 without a winner, and one-sided on the bare map too (64, 26, 10), so the props were
+not what made it so. Open: which rule of the computer player puts its first refinery on another place on the two sites.
 
 **Ploughed ground.** Seven in ten fields (`field.ploughed`) are ploughed: the props file lists the plot under `ploughed` (cell, size, way of the furrows). Picture only: the terrain
 type stays grass, the simulation is not told, no checksum counts it. The game writes the furrows into the wear map of the ground (`terrain.md` "Ground in use").

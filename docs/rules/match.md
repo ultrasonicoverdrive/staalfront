@@ -150,7 +150,7 @@ bank in a far corner and has the bridge on its own side as the short way: A (nor
 bridge, B (south-east) the south bridge, and the way to the enemy base goes over either of the two.
 
 **Props.** `m2_ai` has the props of the map, point symmetric like the ground (WP11.14g, `props.md` "Props on the maps"); `m2_duel` has none, so the
-measurements below are of the bare map.
+measurements of WP15.1a below are of the bare map; those of WP15.1f are with the props.
 
 **Point symmetry.** Every feature is drawn through one function that writes the cell and its half turn
 (180 degrees round the centre: cell (x, y) equals (W-1-x, H-1-y)), so the map is symmetric by construction;
@@ -158,7 +158,8 @@ measurements below are of the bare map.
 (x 12..15, y 10..13 and x 96..99, y 98..101); the anchor cells are not (the half turn of (12, 10) is (99, 101)).
 
 **Ore.** Each base has two ore discs of radius 3 (29 cells each, 58 per base, counted by
-`each_base_has_two_ore_fields_...`), round (27, 14) and (10, 30) for A and (84, 97) and (101, 81) for B;
+`each_base_has_two_ore_fields_...`), round (27, 14) and (8, 32) for A and (84, 97) and (103, 79) for B
+(the second of each moved two cells in WP15.1f, from (10, 30) and (101, 81));
 and the contested neutral fields round (40, 56) on the west bank and (71, 55) on the east bank, 29 cells each.
 Totals pinned by `the_layout_is_pinned`: grass 10,970, road 96, water 848, rock 408, ore 174, bridge 48.
 
@@ -167,7 +168,46 @@ the movement costs of `unit_classes.ron` for `foot`, `wheeled` and `tracked`: A 
 does with either bridge closed alone; with both closed the river cuts the map (the control that shows the test
 can fail).
 
-**Measured** (release build, `sf_headless tournament assets/matches/m2_duel.ron --profiles normal,normal`,
+**Fair between the start sites (WP15.1f, 25-12-2026).** With the computer player of WP9.7a the north-west site won 70.6 % (262 : 109 over 400 games of
+seeds 458758 and 777, with the props). One change repairs it: **the far ore field of each base moved two cells west and two south** (its half turn:
+east and north), (10, 30) to (8, 32) and (101, 81) to (103, 79). River, bridges, rock, starts, the other ore and all 1,012 props are the same, cell by cell. Plot:
+[`m2.png`](../screenshots/wp15.1f/m2.png).
+
+Measured with the props (`normal` against `normal`, release build, cap 60,000 ticks). Site 0 is the north-west one.
+
+| map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
+|---|---|---|---|---|---|---|---|---|
+| m2 | 3002 | 200 | 189 | 104 : 85 | 55.0 % [47.9, 61.9] | 98 | 11 (1, 10) | 18,468 / 56,538 |
+| m2 | 3003 | 200 | 191 | 103 : 88 | 53.9 % [46.8, 60.8] | 88 | 9 (1, 8) | 18,166 / 57,436 |
+| m2 | 5001 | 200 | 184 | 93 : 91 | 50.5 % [43.4, 57.7] | 98 | 16 (2, 14) | 17,934 / 46,774 |
+| m2 | 5002 | 200 | 183 | 100 : 83 | 54.6 % [47.4, 61.7] | 97 | 17 (0, 17) | 19,173 / 57,233 |
+| m2 | 458758 | 200 | 187 | 100 : 87 | 53.5 % [46.3, 60.5] | 97 | 13 (4, 9) | 17,154 / 58,758 |
+| m2 | 777 | 200 | 187 | 88 : 99 | 47.1 % [40.0, 54.2] | 96 | 13 (3, 10) | 16,827 / 59,516 |
+| m2 | 999 | 200 | 188 | 105 : 83 | 55.9 % [48.7, 62.8] | 86 | 12 (1, 11) | 18,627 / 48,752 |
+
+* **Fresh seeds** (3002, 3003, 5001, 5002; chosen before the first was played, all four count): 400 : 347, **53.5 %** [50.0, 57.1], 53 of 800 undecided
+  (6.6 %, 4 stalemates). Inside the target of 45 to 55 % and under 8 % undecided. A small advantage for the north-west is likely, and a true share above
+  55 % is not excluded.
+* Search seeds (458758, 777, 999): 293 : 269, 52.1 %, 38 of 600 undecided (6.3 %).
+* **Why the north-west won.** 96 games of seed 458758 were followed tick by tick. The computer builds the same things at the same time on both sites, but
+  not on the same places: seen from its own corner the first refinery stands on (18, 10) in the north-west and on (21, 14) in the south-east. The
+  south-east then delivers less ore from the start (at tick 6,000: 1,913 against 2,171, 12 % less) and has the smaller army when the first attacks go
+  out (at tick 8,000: 3.7 against 5.0 armed units). With the moved field the buildings stand where they stood, the gap in ore is 8 % and that in the army
+  is nearly closed (4.8 against 5.0). Which rule picks the other place was not taken apart: the exits of all buildings face east on both sites, but
+  turning them west did not make the map fair either (the rows below).
+* **The search.** Only the place of one of the two own ore fields was varied (187 places that leave at least 98 % of the props as they are): 24 games
+  each, the 63 nearest to even 48 more, the best 12 with 200 on each search seed. Two were within 47 to 53 % and under 8 % undecided: the near field on
+  (26, 18) (51.0 %, 47 of 600 undecided) and this one. This one was taken for its fewer undecided games, the smaller move and the untouched
+  props; it is the only one that saw a fresh seed.
+* **The balance hangs on small things:** in the 24-game round the cell beside this one, (9, 32), gave 86 %, and places of the near field gave 0 to 96 %. Measure again after a
+  change of the computer player, the units, the ore or the props.
+* On the bare map (`m2_duel` as it stands) the same layout gives 214 : 162 on seeds 3002 and 3003 (56.9 %, 24 of 400 undecided). The game is played with
+  the props, so the map was searched with them.
+
+To repeat it: copy `assets/` to a scratch directory, add `props: Some("props.ron"),` before the closing bracket of `matches/m2_duel.ron` there, and run
+`sf_headless tournament <scratch>/matches/m2_duel.ron --assets <scratch> --games 200 --profiles normal,normal --seed <seed>`.
+
+**Measured in WP15.1a** (the older ore and the older computer player; release build, `sf_headless tournament assets/matches/m2_duel.ron --profiles normal,normal`,
 cap 60,000 ticks, 2 x 200 games on seeds 458,758 and 999, i.e. 400 mirror games with the factions and start
 sites on the 8-cycle of the tool, so every seat and faction played from both sites; the machine was busy with
 another build, load average 5 to 6 on 4 cores, which changes the wall time, not the games). Site 0 is the
@@ -179,8 +219,7 @@ north-west one.
 | seed 999 | 200 | 179 | 110 : 69 | 61.5 % | 84 | 21 (1 stalemate, 20 capped) | 23,630 ticks |
 | **together** | 400 | 369 | **220 : 149** | **59.6 % [54.5, 64.5]** | 181 | 31 | 23,630 to 23,866 |
 
-*25-12-2026 (WP9.7a): measured again on seed 3002, 200 games, the north-west site won 71.8 % before and 72.9 % after that package; see
-[`ai.md`](ai.md), "Attack patience by distance (WP9.7a)". The table above is the older game.*
+*This table and the rows up to "How to repeat it" are of the older layout; the numbers of now are above.*
 
 Against `m1` (docs/rules/ai.md "WP9.6a", the same profiles, 1,600 games): the south-west : north-east split
 there is 738 : 825, the north-east share 52.8 % [50.3, 55.2], 37 undecided of 1,600. So `m2` is **not** fairer
