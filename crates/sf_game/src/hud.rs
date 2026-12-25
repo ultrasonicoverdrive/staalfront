@@ -2637,7 +2637,13 @@ mod tests {
             ..sidebar_stats()
         };
         let mut hud = hud_with_minimap();
-        run(&mut hud, size, 1.0, UiInput::default(), with(Some(two_objectives())));
+        run(
+            &mut hud,
+            size,
+            1.0,
+            UiInput::default(),
+            with(Some(two_objectives())),
+        );
         assert!(hud.objectives().at.is_some() && !hud.objectives_folded());
         hud.objectives_key(&press(KeyCode::KeyK));
         assert!(!hud.objectives_folded(), "another key");
