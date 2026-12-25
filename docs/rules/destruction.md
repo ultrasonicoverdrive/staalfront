@@ -195,7 +195,7 @@ across, or with the `--fight` option of `sf_game` (every armed mobile unit attac
 base), which `--shots-tick N` waits for before taking the screenshots of `--shots`.
 
 The wrecks and rubble are drawn from the models of the art sets (the vehicle wrecks `neutral_wreck_light_vehicle`,
-`..._medium_...` and `..._heavy_...` of set v5 since WP11.6d, set v3 before (it lacked the LOD2 nodes), and `neutral_rubble_1x1` to `4x5` of set v5 since WP11.6c, set v4 before): a
+`..._medium_...` and `..._heavy_...` of set v5 since WP11.6d, set v3 before (it lacked the LOD2 nodes), and the rubble: `neutral_rubble_1x1`, `2x2` and `2x3` of set v6 since WP11.14l-1 (`ruin_models.md`), `3x4`, `4x4` and `4x5` of set v5 since WP11.6c): a
 vehicle's by its size (in the shipped data up to 1.2 cells light, up to 1.3 medium, the rest heavy), rubble by the nearest footprint
 area, scaled to fit the structure's real footprint; a dark primitive of the right size stands in if a model does
 not load (with a warning). The model files, the size bounds and the colour are data in

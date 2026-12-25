@@ -41,6 +41,7 @@ mod ore_ground_gpu;
 mod outcrop_kit_pictures;
 mod painted_tank_pictures;
 mod road_rock_gpu;
+mod rubble_pictures;
 mod screenshot;
 mod set_v5_load;
 mod smoke_gpu;

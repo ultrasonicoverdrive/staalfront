@@ -1192,10 +1192,14 @@ pub struct Config {
     pub power_plant: PowerPlant,
     pub radar: Radar,
     pub ore_silo: OreSilo,
+    /// What a destroyed building leaves (WP11.14l-1).
+    pub ruin: super::ruin::Ruin,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
-pub const SURFACES: [&str; 6] = ["team", "earth", "plain", "metal", "concrete", "plate"];
+pub const SURFACES: [&str; 7] = [
+    "team", "earth", "plain", "metal", "concrete", "plate", "rubble",
+];
 
 impl Config {
     /// Parse and check a file.
@@ -1653,6 +1657,7 @@ impl Config {
         e.extend(check_l3(&c));
         e.extend(check_l4(&c));
         e.extend(check_l5(&c));
+        e.extend(super::ruin::check(&c.ruin));
         if e.is_empty() {
             Ok(c)
         } else {

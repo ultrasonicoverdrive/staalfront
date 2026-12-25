@@ -18,6 +18,8 @@ use crate::paint::{self, out};
 use crate::v6::kit::arch_config::ArchConfig;
 use crate::v6::kit::arch_paint::{self, ArchKind};
 
+use crate::v6::structures::rubble_paint::{self, Rubble};
+
 use super::cards::{FULL_VARIANTS, VARIANTS, card_of, corner_uv};
 use super::leafpaint::{CardKind, Cards, full_picture, picture};
 
@@ -209,6 +211,8 @@ pub struct Surfaces {
     pub brick: Tiles,
     pub metal: Metal,
     pub plain: Plain,
+    /// The mound of a ruin (WP11.14l-1).
+    pub rubble: Rubble,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -384,6 +388,7 @@ enum Kind {
     Brick,
     Metal,
     Plain,
+    Rubble,
     /// A leaf card: painted from its cell, not by [`Skin::surface`].
     Card(CardKind),
     /// A material of the architecture and prop kit (WP11.12i), painted by `v6::kit::arch_paint`.
@@ -410,6 +415,7 @@ impl Kind {
             "brick" => Kind::Brick,
             "metal" => Kind::Metal,
             "plain" => Kind::Plain,
+            "rubble" => Kind::Rubble,
             "team" => Kind::Team,
             "concrete" => Kind::Arch(ArchKind::Concrete),
             "plate" => Kind::Arch(ArchKind::Plate),
@@ -832,6 +838,7 @@ impl<'a> Skin<'a> {
                 let a = nz(sq(pl.cell), 3, 23);
                 mul(base, 1000 + (a - 512) * pl.depth / 512)
             }
+            Kind::Rubble => rubble_paint::surface(&s.rubble, seed, base, p),
             Kind::Arch(a) => arch_paint::surface(ArchConfig::shipped_layers(), seed, a, base, p, n),
             // Never charted (`paint` takes the cards out first).
             Kind::Card(_) => base,

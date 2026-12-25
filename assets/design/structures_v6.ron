@@ -692,6 +692,52 @@
         spill_mm: (700, 350, 71),
         bend_permille: 450,
     ),
+    // What a destroyed building leaves (WP11.14l-1, src/v6/structures/ruin.rs, docs/rules/ruin_models.md): the mound, the
+    // walls still standing, slab shards, lumps, beams, and the three neutral heaps by footprint. Places per mille of the
+    // footprint's half side, counts per level.
+    ruin: (
+        materials: [
+            (name: "ruin_rubble", srgb: (112, 98, 82), surface: "rubble"),
+            (name: "ruin_brick", srgb: (116, 70, 55), surface: "plain"),
+            (name: "ruin_concrete", srgb: (148, 141, 127), surface: "concrete"),
+            (name: "ruin_plaster", srgb: (142, 128, 106), surface: "plain"),
+            (name: "ruin_rust", srgb: (96, 62, 44), surface: "metal"),
+            (name: "ruin_char", srgb: (58, 46, 38), surface: "plain"),
+        ],
+        side: 1024,
+        mound: (
+            points: (32, 16, 8),
+            rings: ([800, 560, 300], [680, 340], [560]),
+            ragged_permille: 260,
+            bite_permille: 90,
+            rough_permille: 650,
+            hump_mm: 1100,
+        ),
+        wall: (thick_mm: 360, teeth: (5, 3, 1), end_permille: 300, jag_permille: 210, slope_mm: 420),
+        shard: (radius_mm: (420, 1000), thick_mm: 170, tilt: 5),
+        lump: (length_mm: (200, 480), roll_mm: 1300, by_wall_permille: 640, brick_permille: 620),
+        beam: (length_mm: (2000, 3600), steel_mm: (75, 190), timber_mm: (85, 150), bend_mm: 380),
+        soot: (1700, 280),
+        corner_mm: (120, 4),
+        // Walls: place (x, z), height, arm along x, arm along z, brick (else concrete).
+        heaps: [
+            (cells: (1, 1), seed: 11, peak_mm: 420,
+             walls: [(-640, -640, 1700, 1300, 1000, true), (640, 620, 900, 800, 1000, true)],
+             shards: (5, 3, 1), lumps: (84, 22, 0), steel: (2, 1, 0), timber: (3, 1, 0),
+             fires: [(150, -80)]),
+            (cells: (2, 2), seed: 22, peak_mm: 720,
+             walls: [(-740, -740, 2600, 2300, 1900, true), (740, -720, 1700, 1500, 2100, true),
+                     (720, 740, 1050, 1900, 1300, false), (-720, 720, 1900, 1200, 1700, true)],
+             shards: (8, 4, 2), lumps: (48, 11, 0), steel: (3, 1, 0), timber: (5, 1, 0),
+             fires: [(-250, -200), (380, 300)]),
+            (cells: (2, 3), seed: 23, peak_mm: 780,
+             walls: [(-740, -800, 2200, 2100, 2300, true), (740, -800, 2600, 1700, 2400, true),
+                     (740, 800, 900, 1900, 1500, false), (-740, 800, 1700, 1500, 2200, true),
+                     (740, 260, 1300, 0, 2200, true)],
+             shards: (9, 4, 1), lumps: (38, 8, 0), steel: (4, 1, 0), timber: (5, 1, 0),
+             fires: [(-200, -420), (250, 60), (-150, 520)]),
+        ],
+    ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).
         side: 2048,

@@ -371,3 +371,6 @@ sf_render	gpu::bridge_kit_pictures	gpu	-	-
 sf_render	gpu::outcrop_kit_pictures	gpu	-	-
 sf_model_gen	fast::outcrop_kit	fast	-	-
 sf_model_gen	pins::outcrop_kit	long	pin	paints and compares 6 files; pins what the generator writes (WP11.20d-1)
+sf_model_gen	fast::ruin	fast	-	-
+sf_model_gen	pins::ruin	long	pin	paints and compares 3 models; pins what the generator writes (WP11.14l-1)
+sf_render	gpu::rubble_pictures	gpu	-	-
