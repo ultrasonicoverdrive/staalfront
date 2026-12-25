@@ -427,7 +427,7 @@ fn the_float_rope_ends_at_the_tie_of_a_post() {
     let c = bridge::config();
     let float = model("neutral_bridge_float_end");
     let tie = bridge::tie_point(&c, -1);
-    assert_eq!(tie, [-1000, 325, 420]);
+    assert_eq!(tie, [-1000, 420, 325]);
     // The rope's end ring is centred on the tie point (its four corners at +-20 in x and y, at the tie's z).
     let rope = verts_of(&float, "sandbag_dark");
     for (dx, dy) in [(20, 20), (-20, 20), (-20, -20), (20, -20)] {

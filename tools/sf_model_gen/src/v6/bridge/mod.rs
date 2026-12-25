@@ -189,13 +189,13 @@ pub fn rope_y(c: &Config, x: i32, sag_in: i32) -> i32 {
     top - sag * (px * px - u * u) / (px * px)
 }
 
-/// Where the rope is tied on the outside of a post collar: `(x, z, y)` of the tie for the post at `sign * post.x`. The
+/// Where the rope is tied on the outside of a post collar: `[x, y, z]` of the tie for the post at `sign * post.x`. The
 /// float's mooring rope ends here.
 pub fn tie_point(c: &Config, sign: i32) -> P {
     [
         sign * c.d("post.x"),
-        c.d("post.z") + c.d("collar.half"),
         c.d("rope.tie_y"),
+        c.d("post.z") + c.d("collar.half"),
     ]
 }
 

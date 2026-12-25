@@ -28,7 +28,7 @@
         (stem: "neutral_bridge_float_end", tris: (500, 150, 40)),
         (stem: "neutral_bridge_*", tris: (700, 220, 60)),
     ],
-    clump_detail: [(3, 6), (2, 5), (2, 4)],
+    clump_detail: ((3, 6), (2, 5), (2, 4)),
     dims: {
         // Section.
         "section_half": 2000,        // half the length of a section along the edge
