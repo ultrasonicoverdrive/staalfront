@@ -143,4 +143,7 @@ Measured on a GTX 1650 at 1920 x 1080 (test `gpu_time_of_two_rocks`): about 0.11
 
 * Every cap has about the same share of moss: it is painted into the model, and an instance can only be made darker.
 * In a broad open middle the ground tile of the rock can be seen to repeat.
+* On `m4` a wide bare stretch of rock shows where the ground tile repeats: the middle is open ground and carries no piece.
+* The narrow parts of the long rock of `m6` are dressed all over: no part of it is left bare.
+* Placing takes about 0.2 s on `m6` and about 1 s on `playfield256`, on its own thread.
 * A straight side of ten cells and more still reads as straight from zoom 0.60 out.

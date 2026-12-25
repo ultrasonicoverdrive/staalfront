@@ -8,6 +8,26 @@ fn shipped() -> WaterLook {
 #[test]
 fn the_shipped_water_is_pinned() {
     let want = WaterLook {
+        line: Line {
+            round_m: 2,
+            wave_m: 11.0,
+            wander_m: 0.9,
+            most_m: 0.6,
+            tear_m: 0.2,
+            mud_m: 1.5,
+            mud_torn_m: 0.8,
+            lit_level: 0.6,
+        },
+        bed: Bed {
+            drop_m: 0.6,
+            bank_m: 3.0,
+            deep_m: 0.6,
+            shelf_m: 1.2,
+        },
+        hull: Hull {
+            foam: 0.45,
+            width_m: 0.50,
+        },
         enabled: true,
         terrain: "water".into(),
         joins: vec!["bridge".into()],
@@ -73,6 +93,7 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
     let (before, block) = text.split_at(at);
     for (from, to, key) in [
         ("deep_m: 9.0", "deep_m: 13.0", "deep_m"),
+        ("most_m: 0.6", "most_m: 0.9", "line.most_m"),
         ("edge_cover: 1.0", "edge_cover: 1.1", "edge_cover"),
         ("cover_m: 1.6", "cover_m: 0.0", "cover_m"),
         ("(soft_m: 0.125", "(soft_m: 1.5", "edge.soft_m"),
@@ -107,11 +128,68 @@ fn a_water_block_with_a_wrong_number_is_refused_by_name() {
         ("width_m: 0.45", "width_m: 1.0", "fronts.width_m"),
         ("reach_m: 1.8", "reach_m: 0.1", "fronts.reach_m"),
         ("share: 0.35", "share: 1.1", "fronts.share"),
+        ("round_m: 2", "round_m: 5", "line.round_m"),
+        ("wave_m: 11.0", "wave_m: 3.0", "line.wave_m"),
+        ("wander_m: 0.9", "wander_m: 3.1", "line.wander_m"),
+        ("tear_m: 0.2", "tear_m: 0.6", "line.tear_m"),
+        ("mud_m: 1.5", "mud_m: 0.1", "line.mud_m"),
+        ("mud_torn_m: 0.8", "mud_torn_m: 1.6", "line.mud_torn_m"),
+        ("lit_level: 0.6", "lit_level: 1.1", "line.lit_level"),
+        ("drop_m: 0.6", "drop_m: 1.1", "bed.drop_m"),
+        ("drop_m: 0.6", "drop_m: -0.1", "bed.drop_m"),
+        ("bank_m: 3.0", "bank_m: 0.4", "bed.bank_m"),
+        ("bank_m: 3.0", "bank_m: 4.1", "bed.bank_m"),
+        ("deep_m: 0.6", "deep_m: 0.0", "bed.deep_m"),
+        ("deep_m: 0.6", "deep_m: 2.1", "bed.deep_m"),
+        ("shelf_m: 1.2", "shelf_m: 0.1", "bed.shelf_m"),
+        ("shelf_m: 1.2", "shelf_m: 3.1", "bed.shelf_m"),
+        ("foam: 0.45", "foam: -0.1", "hull.foam"),
+        ("foam: 0.45", "foam: 1.1", "hull.foam"),
+        ("width_m: 0.50", "width_m: 0.01", "hull.width_m"),
+        ("width_m: 0.50", "width_m: 2.1", "hull.width_m"),
     ] {
         assert!(block.contains(from), "{from}");
         let bad = format!("{before}{}", block.replacen(from, to, 1));
         let e = TerrainLooks::from_ron(&bad).expect_err(to);
         assert!(e.0.contains(&format!("water.{key} ")), "{to}: {e}");
+    }
+    // Numbers that are each in range and together are not, for low water; level water may have them.
+    for (changes, name) in [
+        (
+            vec![("(soft_m: 0.125", "(soft_m: 0.31")],
+            "water.edge_cover ",
+        ),
+        (
+            vec![("edge_cover: 1.0", "edge_cover: 0.9")],
+            "water.edge_cover ",
+        ),
+        (
+            vec![
+                ("(soft_m: 0.125", "(soft_m: 0.2"),
+                ("tear_m: 0.2", "tear_m: 0.31"),
+            ],
+            "water.edge_cover ",
+        ),
+        (
+            vec![
+                (" mud_m: 1.5", " mud_m: 2.6"),
+                ("mud_torn_m: 0.8", "mud_torn_m: 1.3"),
+            ],
+            "water.line.mud_m ",
+        ),
+    ] {
+        let with = |more: &[(&str, &str)]| {
+            let all = changes.iter().chain(more);
+            let block = all.fold(block.to_owned(), |b, (from, to)| {
+                assert!(b.contains(from), "{from}");
+                b.replacen(from, to, 1)
+            });
+            TerrainLooks::from_ron(&format!("{before}{block}"))
+        };
+        let e = with(&[]).expect_err(name);
+        assert!(e.0.contains(name), "{changes:?}: {e}");
+        let level = with(&[("drop_m: 0.6", "drop_m: 0.0")]);
+        assert!(level.is_ok(), "{changes:?}: {:?}", level.err());
     }
     let unknown = format!(
         "{before}{}",
@@ -304,4 +382,97 @@ fn the_sun_glitters_on_its_own_side() {
     let (to, from) = (bright(Vec3::new(-sun.x, sun.y, -sun.z)), bright(sun));
     println!("towards the sun {to:.3}, away from it {from:.3}");
     assert!(to > from * 1.1);
+}
+
+/// The planks are painted, the kit stands and the floats have their foam on one type: another one in `joins` is refused.
+#[test]
+fn a_join_that_is_not_the_deck_is_refused() {
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let text = EMBEDDED_TERRAIN_LOOK.replace("\r\n", "\n");
+    let (before, block) = text.split_at(text.find("    water: (\n").unwrap());
+    for joins in [
+        "joins: [\"road\"]",
+        "joins: []",
+        "joins: [\"bridge\", \"road\"]",
+    ] {
+        let bad = format!(
+            "{before}{}",
+            block.replacen("joins: [\"bridge\"]", joins, 1)
+        );
+        let looks = TerrainLooks::from_ron(&bad).unwrap();
+        let e = looks.check_names(&types).expect_err(joins);
+        assert!(e.0.contains("water.joins"), "{joins}: {e}");
+    }
+}
+
+/// `ASIDE_PER_M` belongs to the camera: the flattest look at the ground there is in the game, in an upper corner of a window of 32:9,
+/// sees a point of the bed less far aside than that. The bed is left out from where the torn edge hides it and so much on.
+#[test]
+fn the_bed_is_left_out_only_where_no_view_reaches_it() {
+    use crate::camera::{Camera, DVec2};
+    let settings = crate::zoom::CameraSettings::embedded();
+    let cfg = settings.camera_config(DVec2::new(512.0, 512.0));
+    let (up, side) = {
+        let t = (cfg.fov_y / 2.0).tan();
+        (t, t * 32.0 / 9.0)
+    };
+    let cam = Camera::new(cfg, 3840, 1080);
+    let aside = (0..=100)
+        .map(|z| {
+            let (sin, cos) = cam.pitch_at(f64::from(z) / 100.0).sin_cos();
+            (cos + up * sin).hypot(side) / (sin - up * cos)
+        })
+        .fold(0.0, f64::max);
+    println!("a metre down is seen {aside:.2} m aside");
+    assert!((4.0..=f64::from(ASIDE_PER_M)).contains(&aside), "{aside}");
+    let look = shipped();
+    let near = |cut: BedCut, from: f32, more: f32| {
+        assert!((cut.from_m - from).abs() < 1e-5, "{cut:?}");
+        assert!((cut.aside_m - more).abs() < 1e-5, "{cut:?}");
+    };
+    near(look.leaves_bed_out(), 0.125 + 0.2 + 0.15, 0.6 * 2.1);
+    // Water at the height of its land lies on its bed: nothing is seen past its edge.
+    near(look.level().leaves_bed_out(), 0.125 + 0.2 + 1.0, 0.0);
+}
+
+/// `LINE_RISE` belongs to the line of the shore: on no map of the game does it rise faster, over the stretch in which the bed can be seen.
+#[test]
+fn the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to() {
+    let look = shipped();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let id = |n: &str| types.id_of(n).unwrap();
+    for name in ["m1", "m2", "m5", "m7"] {
+        let map = crate::terrain::tests::shipped_map(name);
+        let layer = map.terrain().unwrap();
+        let line =
+            crate::water_map::ShoreLine::new(layer, id(&look.terrain), &[id("bridge")], &look.line);
+        let (mut most, mut seen) = (0.0_f32, 0);
+        for z in 0..map.height() - 1 {
+            for x in 0..map.width() - 1 {
+                let at = |dx: f32, dz: f32| line.at(x as f32 + 0.5 + dx, z as f32 + 0.5 + dz);
+                let here = at(0.0, 0.0);
+                if (0.0..4.0).contains(&here) {
+                    most = most.max((at(1.0, 0.0) - here).hypot(at(0.0, 1.0) - here));
+                    seen += 1;
+                }
+            }
+        }
+        println!("{name}: the line rises {most:.2} a metre at the most, over {seen} square metres");
+        assert!(
+            seen > 1000 && most > 1.0 && most <= LINE_RISE,
+            "{name}: {most}, {seen}"
+        );
+    }
+}
+
+/// What is drawn before the ground is opaque in the worst pixel: the line torn towards the water as far as it goes, and the edge as soft as the
+/// largest pixel makes it (`water.wgsl`: opaque from `edge.soft_m` and half a pixel beyond the torn line).
+#[test]
+fn the_open_water_is_opaque_in_every_pixel() {
+    let look = shipped();
+    let torn = look.opaque_from_m() - look.line.tear_m;
+    assert!(torn > look.edge.soft_m + 0.5 * SOFT_PX_M, "{torn}");
+    let mut wider = look.clone();
+    wider.edge.soft_m += 0.2;
+    assert!((wider.opaque_from_m() - look.opaque_from_m() - 0.2).abs() < 1e-4);
 }

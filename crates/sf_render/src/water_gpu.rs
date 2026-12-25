@@ -82,7 +82,12 @@ impl WaterParams {
                 1.0 / look.edge.light_m,
                 look.sky.grey,
             ],
-            wet: [look.edge.wet_m, look.edge.wet, 0.0, 0.0],
+            wet: [
+                look.edge.wet_m,
+                look.edge.wet,
+                look.hull.foam,
+                look.hull.width_m,
+            ],
         }
     }
 }
@@ -93,6 +98,8 @@ pub(crate) struct WaterGpu {
     /// Per chunk of the terrain whether it holds water.
     chunks: Vec<bool>,
     draws: Vec<Range<u32>>,
+    /// The open water, which goes before the ground: it is opaque and hides its bed, which is then never worked out.
+    open: Vec<Range<u32>>,
     base: WaterParams,
     params: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -108,6 +115,7 @@ impl WaterGpu {
         planner: &LodPlanner,
         look: &WaterLook,
         map: &WaterMap,
+        shore: &wgpu::TextureView,
     ) -> Self {
         let chunks = (0..planner.chunk_count())
             .map(|i| {
@@ -123,16 +131,6 @@ impl WaterGpu {
         });
         let tile = rgba8_linear_mips(TILE_SIDE as u32, TILE_SIDE as u32, &wave_tile());
         let waves = texture(device, queue, "wave tile", &tile);
-        let shore = texture(
-            device,
-            queue,
-            "water map",
-            &[MipLevel {
-                width: map.width,
-                height: map.height,
-                rgba: map.rgba.clone(),
-            }],
-        );
         let bytes = tile.iter().map(|m| m.rgba.len() as u64).sum::<u64>() + map.rgba.len() as u64;
         let sampler = |label, address, anisotropy_clamp| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -164,7 +162,7 @@ impl WaterGpu {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&shore),
+                    resource: wgpu::BindingResource::TextureView(shore),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -184,6 +182,7 @@ impl WaterGpu {
             look: look.clone(),
             chunks,
             draws: Vec::new(),
+            open: Vec::new(),
             base,
             params,
             bind_group,
@@ -193,16 +192,23 @@ impl WaterGpu {
 
     /// Choose this frame's draws from what the terrain draws, and write where the water is at `time_s` seconds.
     pub fn prepare(&mut self, queue: &wgpu::Queue, planner: &LodPlanner, time_s: f64) {
-        planner.draws_of(&self.chunks, &mut self.draws);
+        planner.water_draws_of(&self.chunks, &mut self.draws);
+        planner.open_draws_of(&self.chunks, &mut self.open);
         let frame = WaterFrame::new(&self.look, time_s);
-        if !self.draws.is_empty() && frame != self.base.frame {
+        if !(self.draws.is_empty() && self.open.is_empty()) && frame != self.base.frame {
             self.base.frame = frame;
             queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.base));
         }
     }
 
+    /// What is drawn after the ground, over its bed and its bank.
     pub fn draws(&self) -> &[Range<u32>] {
         &self.draws
+    }
+
+    /// What is drawn before the ground.
+    pub fn open_draws(&self) -> &[Range<u32>] {
+        &self.open
     }
 
     pub fn bind_group(&self) -> &wgpu::BindGroup {
@@ -212,6 +218,24 @@ impl WaterGpu {
     pub fn gpu_bytes(&self) -> u64 {
         self.bytes
     }
+}
+
+/// The texture of [`WaterMap`], which the ground reads too.
+pub(crate) fn map_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    map: &WaterMap,
+) -> wgpu::TextureView {
+    texture(
+        device,
+        queue,
+        "water map",
+        &[MipLevel {
+            width: map.width,
+            height: map.height,
+            rgba: map.rgba.clone(),
+        }],
+    )
 }
 
 /// An RGBA8 texture of plain numbers with the mips given.
@@ -292,8 +316,9 @@ pub(crate) fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// The surface the terrain draws, once more: straight alpha over it, depth tested but not written (what reads the depth later sees
-/// the bed, which lies in the same place), a little nearer than the terrain so that rounding never hides it. The haze mask is
+/// The surface of the water (`terrain::water_surface`): straight alpha over its bed, depth tested and written, so that what stands
+/// in the water is cut off at its surface and what reads the depth later sees the water; on the bank it lies on the ground, a
+/// little nearer so that rounding never hides it. The haze mask is
 /// left alone: water is ground.
 pub(crate) fn build_pipeline(
     device: &wgpu::Device,
@@ -329,7 +354,7 @@ pub(crate) fn build_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: Some(false),
+            depth_write_enabled: Some(true),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState {

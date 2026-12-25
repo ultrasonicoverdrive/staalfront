@@ -64,7 +64,7 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    // 1 = moving water hides the bed from half a cell out (WP11.19a): the bed is not worked out there.
+    // From so many metres out, and more as `bed_view` says, moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
     bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
@@ -188,6 +188,12 @@ struct TerrainParams {
     // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
     rut_band: vec4<f32>,
     rut_look: vec4<f32>,
+    deck_mud: vec4<f32>,
+    deck_foot: vec4<f32>,
+    // The one line of the shore under moving water (WP11.19c): 1 where there is one, its fine tear, the width of the mud, how torn (m).
+    shore_line: vec4<f32>,
+    // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
+    bed_view: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -267,6 +273,8 @@ fn ground_visibility(world: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
 @group(1) @binding(12) var road_map: texture_2d<f32>;
 // How much of the ground is rock by the line of the rock (WP11.20d-2, sf_render::rock_line), one texel a metre.
 @group(1) @binding(14) var rock_line: texture_2d<f32>;
+// The map of the water (sf_render::water_map::WaterMap): red is the distance to the line of the shore. Read only where there is moving water.
+@group(1) @binding(13) var water_map: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -342,9 +350,20 @@ override PHOTO: bool = false;
 // Whether the shader has the code of shores and bridges (WP11.18c4). It costs in every pixel, also where it does not run, so
 // only the chunks of the map with a shore or a bridge in them are drawn with it (`terrain_gpu::waterside`).
 override WATERSIDE: bool = true;
-// The largest pixel (metres) at which moving water hides its bed half a cell from the shore. The pixel beside it is hidden then too:
-// the glint of the bed takes the change of the normal from it.
+// The largest pixel (metres) at which moving water hides its bed so near to the shore.
 const BED_HIDDEN_PX_M: f32 = 1.0;
+// So many pixels further out it is left out: half a one for the soft edge, and the pixel beside the last that shows is worked out too, because
+// the glint of the bed takes the change of the normal from it.
+const BED_BESIDE_PX: f32 = 1.5;
+
+// From how far out the bed is left out in this pixel: the eye looks in under the edge of the water from the side, the further the flatter it looks.
+fn bed_cut(world: vec3<f32>) -> f32 {
+    var aside = params.bed_view.y;
+    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        aside = length(globals.eye.xz - world.xz) / max(globals.eye.y - world.y, 0.01);
+    }
+    return params.bed_hidden + params.bed_view.x * aside;
+}
 
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
@@ -1247,6 +1266,46 @@ fn wash_shore(ground: Surface, p: vec2<f32>, liquid: f32, px: f32) -> Surface {
     return out;
 }
 
+// The distances the water map holds: this far onto the land and this far out.
+const LAND_M: f32 = 4.0;
+const FAR_M: f32 = 12.0;
+
+// The fine tear of the line of the shore, as a share of its most: the same in terrain.wgsl and water.wgsl, so that all lies on one line.
+// Seen from far it is smaller than a pixel and goes.
+fn shore_tear(p: vec2<f32>, px: f32) -> f32 {
+    let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
+    let noise = 0.6 * value_noise(askew * 0.9 + vec2<f32>(3.0, 61.0)) + 0.4 * value_noise(askew * 3.1);
+    return (2.0 * noise - 1.0) * (1.0 - smoothstep(0.4, 1.4, px));
+}
+
+// The mud on the bank of moving water: its colour and how much of it lies on the ground, how much of the pixel is mud and how wet that is.
+struct Bank {
+    colour: vec4<f32>,
+    lies: f32,
+    wet: f32,
+};
+
+// Mud along the line of the shore, wet beside the water, its side to the land torn. `at` is how far out over the water the pixel lies,
+// negative on the land. Small, and laid on by the caller: a whole surface kept over a branch costs in every pixel.
+fn bank_at(p: vec2<f32>, at: f32, px: f32, fade: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> Bank {
+    // Nearer to the water than the far side is ever torn, all is mud: no noise is worked out for it.
+    var lies = 1.0;
+    if (at < params.shore_line.w - params.shore_line.z + 0.12 + px) {
+        let torn = 0.6 * value_noise(p * 0.7 + vec2<f32>(51.0, 13.0)) + 0.4 * value_noise(p * 2.9 + vec2<f32>(7.0, 88.0));
+        let end = params.shore_line.z + params.shore_line.w * (2.0 * torn - 1.0);
+        lies = smoothstep(-end - 0.12 - px, -end + 0.12 + px, at);
+    }
+    let wet = smoothstep(-0.9, -0.1, at);
+    // The clods and stones of the earth, in the colour of the bank.
+    let k = params.splat_inv_tile;
+    let earth = textureSampleGrad(splat_albedo, material_sampler, p * k, 2, dpx * k, dpy * k).rgb / max(params.splat_far_mean[2].rgb, vec3<f32>(0.01));
+    let grain = mix(clamp(earth, vec3<f32>(0.3), vec3<f32>(2.4)), vec3<f32>(1.0), fade);
+    let tone = 0.7 + 0.6 * value_noise(p * 1.7 + vec2<f32>(44.0, 6.0));
+    // Away from the water it dries to the colour of the bare earth.
+    let mud = mix(mix(params.shore_bank.rgb, params.splat_far_mean[2].rgb, 0.3), params.shore_bank.rgb, smoothstep(-1.4, -0.1, at));
+    return Bank(vec4<f32>(mud * tone * grain, mix(params.shore_bank.w, 1.0, wet) * lies), lies, wet * f32(lies > 0.0));
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = in.world_xz / params.tile_meters;
@@ -1288,12 +1347,24 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let liquid4 = vec4<f32>(
         f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
         f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
-    // Between four cells of water the shore is at least half a cell away, and there water.wgsl covers all of the bed as long as
-    // a pixel is not so large that its edge is soft that far out.
-    if (WATERSIDE && params.bed_hidden > 0.0 && !by_deck && all(liquid4 > vec4<f32>(0.0))
-        && footprint * params.index_meters < BED_HIDDEN_PX_M) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    // How far out over moving water, and where that hides the bed: a pixel must not be so large that the edge is soft that far out.
+    let moving = WATERSIDE && params.shore_line.x > 0.0;
+    var line = -LAND_M;
+    if (moving) {
+        line = textureSampleLevel(water_map, splat_mask_sampler,
+            in.world_xz / (vec2<f32>(params.index_size) * params.index_meters), 0.0).r * (LAND_M + FAR_M) - LAND_M;
+        let px_m = footprint * params.index_meters;
+        if (params.bed_hidden > 0.0 && !by_deck && px_m < BED_HIDDEN_PX_M && line > bed_cut(world) + BED_BESIDE_PX * px_m) {
+            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
     }
+    let px = footprint * params.index_meters + 1e-4;
+    var deck = no_deck();
+    if (by_deck) {
+        deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
+    }
+    // Under the closed deck nothing of the ground shows, so none of it is worked out (WP11.19c).
+    let closed = deck.cover >= 1.0;
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);
@@ -1313,7 +1384,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
     // The share of each of the four cells. Inside a uniform stretch it is all of the first: one sample, no weights.
     var w = vec2<f32>(0.0);
-    if (!one_kind) {
+    if (!one_kind && !closed) {
         var f = fract(q);
         // The border (f = 0.5) wanders by up to `wobble` texels; far away,
         // where a pixel covers a good part of a cell, it stays put.
@@ -1341,8 +1412,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         w4 = without_deck(w4, fract(q), deck4, liquid4 > vec4<f32>(0.0));
     }
     // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
-    var flat_weight = dot(w4, flat4);
     let liquid_weight = dot(w4, liquid4);
+    // Beside moving water the ground of the land runs on under its line, which is not the border of the cells.
+    if (moving && liquid_weight > 0.0 && liquid_weight < 1.0) {
+        w4 = w4 * (vec4<f32>(1.0) - liquid4);
+        w4 = w4 / max(dot(w4, vec4<f32>(1.0)), 1e-6);
+    }
+    var flat_weight = dot(w4, flat4);
 
     let fam00 = params.splat_on != 0u && is_splat_family(c00.x);
     let fam10 = params.splat_on != 0u && is_splat_family(c10.x);
@@ -1351,14 +1427,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let any_fam = fam00 || fam10 || fam01 || fam11;
     // The middle of a full field of ore, of a road or of rock: the earth is hidden, so it is not worked out. Only in
     // the seams of rock something of it shows: there one sample of the earth does.
-    let covered = one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL;
+    let covered = closed || (one_kind && of4.x >= 0.0 && of4.x - 2.0 * floor(of4.x * 0.5) >= GROUND_COVERS_ALL);
     // The large parts stand in the shader once: what is written out twice costs in every pixel, also where it does not run.
     var family: SplatEval;
     if (covered) {
         family.albedo = params.splat_far_mean[2].rgb;
         family.rough = 1.0;
         family.detail_fade = splat_detail_fade(world);
-        if (u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
+        if (!closed && u32(of4.x * 0.5) == GROUND_ROCK && abs(slow * 2.0 - 1.0) < 0.62 && family.detail_fade < 1.0) {
             let earth = textureSampleGrad(splat_albedo, material_sampler, in.world_xz * params.splat_inv_tile, 2,
                 dpx * params.splat_inv_tile, dpy * params.splat_inv_tile).rgb;
             family.albedo = mix(earth, family.albedo, family.detail_fade);
@@ -1366,13 +1442,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if (any_fam) {
         family = eval_splat(in.world_xz, world, dpx, dpy, wear, slow, keep, rock);
     }
-    if (one_kind) {
+    if (one_kind || closed) {
         // Inside a uniform stretch: one sample, no weights. This way out is worth a branch of its own: most pixels take it.
-        if (any_fam) {
+        if (any_fam || closed) {
             albedo = family.albedo;
             splat_weight = 1.0;
         } else {
             albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+            if (moving && liquid4.x > 0.0) { albedo = params.shore_bank.rgb; }
         }
     } else {
         // Group matching materials (all grass-family corners together, and duplicate
@@ -1438,10 +1515,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     s.wet = family.wet;
     // Ruts are pressed into open ground, and go with its detail; a road has its own.
     let pressed = splat_weight * (1.0 - over) * (1.0 - family.detail_fade);
-    if (track.y > 0.02 && pressed > 0.0) {
+    if (!closed && track.y > 0.02 && pressed > 0.0) {
         s = press_ruts(s, in.world_xz, track.x, track.y, pressed);
     }
-    if (splat_weight > 0.0 && over > 0.0) {
+    if (!closed && splat_weight > 0.0 && over > 0.0) {
         let kind4 = floor(of4 * 0.5);
         let fill4 = of4 - 2.0 * kind4;
         // Written out and not a loop: with its number fixed, each keeps only the code of its own ground.
@@ -1449,15 +1526,38 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         s = lay_ground(s, GROUND_ROAD, in.world_xz, share_of(1.0, kind4, fill4, b4, one_kind), slow, splat_weight, family.detail_fade, dpx, dpy);
         s = lay_ground(s, GROUND_ROCK, in.world_xz, vec2<f32>(rock, share_of(2.0, kind4, fill4, b4, one_kind).y), slow, splat_weight, family.detail_fade, dpx, dpy);
     }
-    let px = footprint * params.index_meters + 1e-4;
-    if (WATERSIDE && liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
+    if (WATERSIDE && !moving && liquid_weight > 0.0 && liquid_weight < 1.0 && params.shore_ramp.y > 0.0) {
         s = wash_shore(s, in.world_xz, liquid_weight, px);
     }
+    var bank = Bank(vec4<f32>(0.0), 0.0, 0.0);
+    if (moving && !closed && line > -min(LAND_M - 0.1, params.shore_line.y + params.shore_line.z + params.shore_line.w + 0.15 + px)) {
+        // Under water, further out than the tear reaches back, the mud is the same whatever the line does.
+        var at = line;
+        if (line < params.shore_line.y) {
+            at = line + params.shore_line.y * shore_tear(in.world_xz, px) * smoothstep(0.0, 0.5 * params.index_meters, deck.outside);
+        }
+        bank = bank_at(in.world_xz, at, px, splat_detail_fade(world), dpx, dpy);
+    }
+    if (WATERSIDE) {
+        s.albedo = mix(s.albedo, bank.colour.rgb, bank.colour.a);
+        s.rough = mix(s.rough, params.shore_ramp.x, bank.wet);
+        s.mud = max(s.mud, params.shore_bank.w * bank.lies);
+        // Under a low sun the side that falls away from it would be black: the bank is lit half as level ground.
+        flat_weight = max(flat_weight, params.shore_ramp.w * bank.lies);
+    }
     if (by_deck) {
-        let deck = deck_at(in.world_xz, fract(q), px, c00, c10, c01, c11);
         // The water is dark right beside the deck.
         let dark = 1.0 - smoothstep(0.0, params.deck_post.w, deck.outside);
         s.albedo = s.albedo * (1.0 - params.deck_post.z * dark * liquid_weight);
+        // The mud of the cheek runs on over the ground to a torn edge of its own, so the model has none.
+        if (params.deck_mud.w > 0.0 && deck.outside < 2.0) {
+            let torn = 0.6 * value_noise(in.world_xz * 0.9 + vec2<f32>(19.0, 73.0)) + 0.4 * value_noise(in.world_xz * 3.3 + vec2<f32>(8.0, 27.0));
+            let end = params.deck_foot.x + params.deck_foot.y * torn;
+            let lies = params.deck_mud.w * (1.0 - liquid_weight) * (1.0 - smoothstep(end - params.deck_foot.z, end, deck.outside));
+            let tone = 0.75 + 0.5 * value_noise(in.world_xz * 1.7 + vec2<f32>(44.0, 6.0));
+            s.albedo = mix(s.albedo, params.deck_mud.rgb * tone, lies);
+            s.mud = max(s.mud, lies);
+        }
         if (deck.cover > 0.0) {
             let fade = splat_detail_fade(world);
             s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);

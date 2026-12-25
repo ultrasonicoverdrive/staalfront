@@ -4,7 +4,7 @@
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::TerrainCost;
-use sf_render::terrain_look::{DeckLook, GroundLay, Lanes, Seams, TerrainLooks};
+use sf_render::terrain_look::{DeckKit, DeckLook, GroundLay, Lanes, Seams, TerrainLooks};
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 
 fn text() -> String {
@@ -253,6 +253,14 @@ fn the_shipped_deck_is_pinned() {
             spill_m: 0.90,
             relief: 1.0,
             min_roughness: 0.45,
+            kit: DeckKit {
+                beam_m: 0.12,
+                mud: [0.070, 0.046, 0.032],
+                mud_amount: 0.92,
+                mud_m: 1.50,
+                torn_m: 0.48,
+                soft_m: 0.55,
+            },
         }
     );
 }

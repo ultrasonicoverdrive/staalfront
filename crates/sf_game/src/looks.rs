@@ -38,8 +38,12 @@ pub const PROP_COLOUR_BASE: u8 = 6;
 /// the whole game (the instancer keeps one level of detail per slot).
 pub const PROP_SLOT_BASE: u32 = sf_sim::MAX_ENTITIES;
 
-/// The slot of the id of the first piece of a rock outcrop (WP11.20d-2): past every slot a prop can have, and past as many
-/// again for the parts of bridges (WP11.19c).
+/// The slot of the id of the first part of a bridge (WP11.19c): past every slot a prop can have, so the parts keep theirs whatever table of
+/// props the sim hands over, and when.
+pub const BRIDGE_SLOT_BASE: u32 = PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32;
+
+/// The slot of the id of the first piece of a rock outcrop (WP11.20d-2): past every slot a prop can have and past as many
+/// again for the parts of bridges (WP11.19c), so no slot of a prop, a bridge part and a piece is the same.
 pub const DRESS_SLOT_BASE: u32 = PROP_SLOT_BASE + 2 * sf_sim::props::MAX_PROPS as u32;
 
 /// The generation the picture gives the id of a prop; the slot keeps it apart from every entity.
@@ -212,9 +216,23 @@ impl Looks {
     }
 }
 
+// The ranges of slots of props, bridge parts and rock pieces follow each other and each holds `MAX_PROPS` (WP11.20d-2).
+const _: () = {
+    assert!(PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 <= BRIDGE_SLOT_BASE);
+    assert!(BRIDGE_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 <= DRESS_SLOT_BASE);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slot_ranges_are_stated_literally_and_do_not_meet() {
+        let n = sf_sim::props::MAX_PROPS as u32;
+        assert_eq!(BRIDGE_SLOT_BASE, PROP_SLOT_BASE + n);
+        assert_eq!(DRESS_SLOT_BASE, PROP_SLOT_BASE + 2 * n);
+        assert_eq!(n, 20_000);
+    }
     use sf_math::{Facing, Vec2};
     use sf_sim::{EntityId, Kind, PlayerId};
 

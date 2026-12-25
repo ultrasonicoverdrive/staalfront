@@ -21,7 +21,7 @@ fn the_default_game_tracks_the_skinned_roles_and_no_other() {
     step_to(&mut r, 6);
     assert!(r.anims.active());
     let motions: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts).collect();
-    assert_eq!(r.instancer.len(), motions.len());
+    assert_eq!(r.instancer.len(), motions.len() + r.bridges.motions().len());
     // Every unit drawn with a skinned model has a pose, and only those.
     let skinned = |shape: u8| r.instancer.skin_clips_of_shape(shape).is_some();
     let (mut with, mut without) = (0, 0);

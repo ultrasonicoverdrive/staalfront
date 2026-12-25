@@ -800,13 +800,92 @@ fn the_draw_list_of_some_chunks_covers_those_and_no_other() {
     want.sort_unstable();
     // What stood in the list before is gone.
     let mut out = vec![0..7, 9..12];
-    p.draws_of(&these, &mut out);
+    p.water_draws_of(&these, &mut out);
     let mut got: Vec<u32> = out.iter().cloned().flatten().collect();
     got.sort_unstable();
     assert!(!want.is_empty() && got == want);
     // All chunks together are the terrain's own list.
-    p.draws_of(&vec![true; p.chunk_count()], &mut out);
+    p.water_draws_of(&vec![true; p.chunk_count()], &mut out);
     assert_eq!(out, sel.draws);
-    p.draws_of(&vec![false; p.chunk_count()], &mut out);
+    p.water_draws_of(&vec![false; p.chunk_count()], &mut out);
     assert!(out.is_empty());
+}
+
+/// WP11.19c: the dry land of a chunk at the waterside is drawn with the dry chunks, the rest of it with the code for shores, and all of it once.
+#[test]
+fn the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks() {
+    let map = crate::terrain::tests::shipped_map("m2");
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let bed = crate::water_bed::WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = crate::terrain::build_mesh_on(&map, Some(&bed), Default::default());
+    let packed = pack(&mesh);
+    let mut p = LodPlanner::new(&mesh, packed.ranges.clone());
+    let wet: Vec<bool> = (mesh.chunks.iter())
+        .map(|c| c.levels.iter().any(|l| !l.water.is_empty()))
+        .collect();
+    p.set_waterside(wet.clone());
+    let (view, fr) = view_of(&camera(&map, 0.5, (224.0, 330.0)));
+    let indices = |draws: &[Range<u32>]| {
+        let mut out: Vec<u32> = draws.iter().cloned().flatten().collect();
+        out.sort_unstable();
+        out
+    };
+    let whole = p.select(&view, &fr, &config(2.0, 0.25), None).clone();
+    p.dry_from = Some(packed.dry_from.clone());
+    let split = p.select(&view, &fr, &config(2.0, 0.25), None).clone();
+    assert_eq!(whole.level, split.level);
+    assert_eq!(indices(&whole.draws), indices(&split.draws));
+    // What moved over to the plain shader is exactly the dry land of the chunks with water.
+    let of = |s: &Selection| indices(&s.draws[s.waterside_from..]);
+    let mut dry: Vec<u32> = (0..p.chunk_count())
+        .filter(|&i| wet[i] && split.level[i] != NOT_DRAWN)
+        .flat_map(|i| {
+            let level = usize::from(split.level[i]);
+            packed.dry_from[level][i]..packed.ranges[level][i].end
+        })
+        .collect();
+    assert!(dry.len() > 300, "{}", dry.len());
+    dry.extend(of(&split));
+    dry.sort_unstable();
+    assert_eq!(of(&whole), dry);
+    println!(
+        "{} of {} triangles at the waterside keep the code for shores; {} draw calls, {} in one piece",
+        of(&split).len() / 3,
+        of(&whole).len() / 3,
+        split.draws.len(),
+        whole.draws.len()
+    );
+}
+
+/// WP11.19c: the haze measures to the lowest ground of the chunks in view, not to that of the whole map: here the bed of a river beside the picture.
+#[test]
+fn the_lowest_ground_in_view_is_that_of_the_chunks_in_view() {
+    let map = crate::terrain::tests::shipped_map("m2");
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let bed = crate::water_bed::WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = crate::terrain::build_mesh_on(&map, Some(&bed), Default::default());
+    let mut p = LodPlanner::new(&mesh, crate::terrain::pack(&mesh).ranges);
+    assert_eq!(p.lowest_in_view(), None, "nothing drawn yet");
+    let mut seen = [f32::MAX, f32::MIN];
+    for at in [(224.0, 330.0), (60.0, 224.0)] {
+        let (view, fr) = view_of(&camera(&map, 0.12, at));
+        let level = p.select(&view, &fr, &config(2.0, 0.25), None).level.clone();
+        let lowest = p.lowest_in_view().unwrap();
+        let drawn = || (mesh.chunks.iter().zip(&level)).filter(|(_, l)| **l != NOT_DRAWN);
+        // No ground in view lies lower (the skirts do, but they stand behind it), and one chunk goes down to it.
+        let ground = drawn().flat_map(|(c, _)| {
+            let level = &c.levels[0];
+            (level.surface.iter()).map(|&i| level.vertices[i as usize].position[1])
+        });
+        let least = ground.fold(f32::MAX, f32::min);
+        assert!(lowest <= least && drawn().any(|(c, _)| c.aabb.min.y == lowest));
+        seen = [seen[0].min(lowest), seen[1].max(lowest)];
+    }
+    println!(
+        "lowest ground in view: {seen:?}, of the bed {}",
+        bed.lowest()
+    );
+    assert!(seen[0] < seen[1] - 0.5, "the views do not differ: {seen:?}");
 }

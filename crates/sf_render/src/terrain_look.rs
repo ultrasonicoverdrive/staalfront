@@ -409,6 +409,20 @@ pub struct DeckLook {
     /// The part of the tile's slopes that is drawn, and the least roughness it is lit with.
     pub relief: f32,
     pub min_roughness: f32,
+    pub kit: DeckKit,
+}
+
+/// How the ground makes room for the wooden kit (WP11.19c): the width left of the painted beam, and the mud before the ends of the
+/// bridge: its colour (linear), amount, least reach, how much further its torn edge goes and how soft that is, metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeckKit {
+    pub beam_m: f32,
+    pub mud: [f32; 3],
+    pub mud_amount: f32,
+    pub mud_m: f32,
+    pub torn_m: f32,
+    pub soft_m: f32,
 }
 
 impl DeckLook {
@@ -430,10 +444,23 @@ impl DeckLook {
             ("spill_m", self.spill_m, 0.0, 1.0),
             ("relief", self.relief, 0.0, 2.0),
             ("min_roughness", self.min_roughness, 0.04, 1.0),
+            ("kit.beam_m", self.kit.beam_m, 0.0, 0.14),
+            ("kit.mud_amount", self.kit.mud_amount, 0.0, 1.0),
+            ("kit.mud_m", self.kit.mud_m, 0.3, 1.9),
+            ("kit.torn_m", self.kit.torn_m, 0.0, 1.0),
+            ("kit.soft_m", self.kit.soft_m, 0.02, 1.0),
+            // The ground knows of a bridge half a cell away.
+            (
+                "kit.mud_m + torn_m",
+                self.kit.mud_m + self.kit.torn_m,
+                0.0,
+                2.0,
+            ),
         ];
+        let mud = self.kit.mud.map(|t| ("kit.mud", t, 0.0, 1.0));
         let beam = self.beam_tint.map(|t| ("beam_tint", t, 0.3, 2.0));
         let worn = self.worn_tint.map(|t| ("worn_tint", t, 0.3, 2.0));
-        for (name, v, lo, hi) in numbers.into_iter().chain(beam).chain(worn) {
+        for (name, v, lo, hi) in numbers.into_iter().chain(beam).chain(worn).chain(mud) {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 return Err(format!("deck.{name} must be {lo}..={hi}"));
             }
@@ -1034,6 +1061,15 @@ impl TerrainLooks {
             .find(|n| types.id_of(n).is_none())
         {
             return Err(LookError(format!("{bad}: no such terrain type")));
+        }
+        // The planks, the kit that stands on them and the floats in the water are those of one type.
+        if let Some((d, w)) = self.deck.as_ref().zip(self.water.as_ref())
+            && w.joins != [d.terrain.clone()]
+        {
+            return Err(LookError(format!(
+                "water.joins must be the type of the deck alone ({})",
+                d.terrain
+            )));
         }
         // Moving water leaves its bed out, and only `water.terrain` gets water over it: another liquid would be a dark hole.
         if let Some(w) = &self.water

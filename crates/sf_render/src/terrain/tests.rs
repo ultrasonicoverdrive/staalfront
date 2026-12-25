@@ -1,4 +1,5 @@
 use super::*;
+use crate::ground::Ground;
 use sf_data::map::generate::generate;
 
 // ---------------------------------------------------------------------------
@@ -47,7 +48,10 @@ fn lod_height(c: &TerrainChunk, level: u8, x: f64, z: f64) -> f64 {
     let i = (((x - f64::from(c.origin.0)) / step).floor() as u32).min(cw - 1);
     let j = (((z - f64::from(c.origin.1)) / step).floor() as u32).min(ch - 1);
     let base = ((j * cw + i) * 6) as usize;
-    for tri in m.surface[base..base + 6].chunks(3) {
+    // Over a bed the flat squares are fans and the order is another: look through all of it. A fan round every vertex of its rim has as
+    // many triangles as the regular grid, so the count does not tell.
+    let near = &m.surface[base.min(m.surface.len())..(base + 6).min(m.surface.len())];
+    for tri in near.chunks(3).chain(m.surface.chunks(3)) {
         let p = |k: usize| {
             let v = m.vertices[tri[k] as usize].position;
             (f64::from(v[0]), f64::from(v[1]), f64::from(v[2]))
@@ -512,6 +516,80 @@ fn skirts_close_every_gap_between_every_pair_of_levels() {
     }
 }
 
+/// A shipped map by its name.
+pub(crate) fn shipped_map(name: &str) -> Map {
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps");
+    Map::load(&maps.join(name)).unwrap()
+}
+
+/// With the water low (WP11.19c) the bed has relief on a flat map: its seams are closed too.
+#[test]
+fn skirts_close_the_seams_of_the_bed() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    for name in ["m2", "m5"] {
+        let map = shipped_map(name);
+        let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+        let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+        let (uncovered, raw) = seam_report(&mesh);
+        assert!(raw > 0.1, "{name}: no gap to close, {raw}");
+        assert_eq!(uncovered, 0.0, "{name}");
+        let decks: usize = mesh.chunks.iter().map(|c| c.levels[0].deck.len() / 6).sum();
+        assert_eq!(
+            decks,
+            if name == "m2" { 48 } else { 180 },
+            "{name}: one quad a cell"
+        );
+    }
+}
+
+/// The skirts of a bed and of its water hang from the very edges of their own surface, for every edge at a seam: an edge cut elsewhere is rounded another
+/// way, and between the two a sample of a pixel shows what lies behind.
+#[test]
+fn the_skirts_hang_from_the_edges_of_their_surface() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m1");
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let mut seen = 0;
+    for m in mesh.chunks.iter().flat_map(|c| &c.levels) {
+        let of_grid = |i: &u32| *i < m.grid.0 * m.grid.1;
+        let (last_x, last_z) = (m.grid.0 - 1, m.grid.1 - 1);
+        let seam = |side: Side, i: u32| match side {
+            Side::North => i / m.grid.0 == 0,
+            Side::South => i / m.grid.0 == last_z,
+            Side::West => i.is_multiple_of(m.grid.0),
+            Side::East => i % m.grid.0 == last_x,
+        };
+        let (wet, wet_skirt): (Vec<_>, Vec<_>) =
+            m.water.chunks_exact(3).partition(|t| t.iter().all(of_grid));
+        let surface: Vec<&[u32]> = m.surface.chunks_exact(3).collect();
+        let skirt: Vec<&[u32]> = m.skirt.chunks_exact(3).collect();
+        for (surface, skirt) in [(surface, skirt), (wet, wet_skirt)] {
+            for side in Side::ALL {
+                if m.skirt_bottom[side.index()].is_none() {
+                    continue;
+                }
+                let edges = |of: &[&[u32]]| {
+                    let mut out: Vec<(u32, u32)> = of
+                        .iter()
+                        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+                        .filter(|(a, b)| [a, b].iter().all(|i| of_grid(i) && seam(side, **i)))
+                        .map(|(a, b)| (a.min(b), a.max(b)))
+                        .collect();
+                    out.sort_unstable();
+                    out
+                };
+                let own = edges(&surface);
+                assert_eq!(own, edges(&skirt));
+                seen += own.len();
+            }
+        }
+    }
+    assert!(seen > 1000, "{seen}");
+}
+
 /// The probe: the same measurement on a mesh built without skirts must find
 /// gaps, otherwise the test above could not fail.
 #[test]
@@ -736,4 +814,258 @@ fn mip_chain_reaches_one_texel() {
     assert_eq!(levels.len(), 8);
     assert_eq!(levels.last().unwrap().len(), 4);
     assert_eq!(levels[3].len(), 16 * 16 * 4);
+}
+
+/// Over a bed the flat squares are fans: the surface of every level still covers its chunk once, facing up, and every inner edge has a
+/// triangle on both sides (no vertex of one lies in the middle of an edge of another).
+#[test]
+fn flat_squares_leave_no_crack() {
+    use std::collections::BTreeMap;
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m2");
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let mut saved = 0;
+    for c in &mesh.chunks {
+        for m in &c.levels {
+            let at = |i: u32| m.vertices[i as usize].position;
+            let mut edges = BTreeMap::new();
+            let mut area = 0.0;
+            for t in m.surface.chunks_exact(3) {
+                let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+                let twice = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+                assert!(twice > 0.0, "a triangle faces down");
+                area += twice / 2.0;
+                for (p, q) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((p, q)).or_insert(0) += 1;
+                }
+            }
+            assert_eq!(area, (c.cells.0 * c.cells.1) as f32);
+            let (x0, z0) = (c.origin.0 as f32, c.origin.1 as f32);
+            let (x1, z1) = (x0 + c.cells.0 as f32, z0 + c.cells.1 as f32);
+            for (&(p, q), &n) in &edges {
+                let (a, b) = (at(p), at(q));
+                let rim = |k: usize, v: f32| a[k] == v && b[k] == v;
+                let on_rim = rim(0, x0) || rim(0, x1) || rim(2, z0) || rim(2, z1);
+                assert_eq!(n, 1);
+                assert!(
+                    on_rim || edges.contains_key(&(q, p)),
+                    "an open edge {a:?} {b:?}"
+                );
+                if on_rim {
+                    // The next chunk has the same border: what an edge there leaves out lies on it.
+                    let (from, to) = (p.min(q), p.max(q));
+                    let next = if to - from < m.grid.0 { 1 } else { m.grid.0 };
+                    let steps = (to - from) / next;
+                    for t in 1..steps {
+                        let (lo, hi) = (at(from)[1], at(to)[1]);
+                        let on = lo + (hi - lo) * t as f32 / steps as f32;
+                        let there = at(from + t * next)[1];
+                        assert!((there - on).abs() < 1e-3, "a bend left out at {a:?} {b:?}");
+                    }
+                }
+            }
+            saved += (2 * (m.grid.0 - 1) * (m.grid.1 - 1)) as usize - m.surface.len() / 3;
+        }
+    }
+    assert!(saved > 100_000, "{saved}");
+}
+
+/// A square of the finest level that is drawn as one plane over a bed lies at most `FLAT_ENOUGH_M` (0.07 m) under the ground at every vertex it covers
+/// and `OVER_GROUND_M` (0.03 m) over it: merging squares is not allowed to flatten a slope or a bank the player can see (on land and bank; under the
+/// water the shape of a hidden bed is free), nor to bury a contact shadow or a track, which lie 0.04 m and more over the ground. In the middle of a
+/// square metre, where the ground bends too, it stays under those 0.04 m.
+#[test]
+fn a_merged_square_is_flat_enough() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m2");
+    let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let ground = crate::ground::TerrainGround::with_water(&map, Some(&bed));
+    // Under and over the ground, at the vertices and in the middles of the square metres.
+    let (mut worst, mut covered) = ([[(0.0_f32, [0.0_f32; 2]); 2]; 2], 0_u32);
+    for c in &mesh.chunks {
+        let m = &c.levels[0];
+        let at = |i: u32| m.vertices[i as usize].position;
+        for t in m.surface.chunks_exact(3) {
+            let [a, b, c3] = [at(t[0]), at(t[1]), at(t[2])];
+            let d = (b[2] - c3[2]) * (a[0] - c3[0]) + (c3[0] - b[0]) * (a[2] - c3[2]);
+            let range = |k: usize| {
+                let lo = a[k].min(b[k]).min(c3[k]) as i64;
+                let hi = a[k].max(b[k]).max(c3[k]) as i64;
+                2 * lo..=2 * hi
+            };
+            for z in range(2) {
+                for x in range(0).filter(|x| (x + z) % 2 == 0) {
+                    let (fx, fz) = (x as f32 / 2.0, z as f32 / 2.0);
+                    let l1 = ((b[2] - c3[2]) * (fx - c3[0]) + (c3[0] - b[0]) * (fz - c3[2])) / d;
+                    let l2 = ((c3[2] - a[2]) * (fx - c3[0]) + (a[0] - c3[0]) * (fz - c3[2])) / d;
+                    let l3 = 1.0 - l1 - l2;
+                    if l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4 {
+                        continue;
+                    }
+                    // Under the water the shape of the bed is free where it is hidden (`HIDDEN_FROM_M`): look at the land and the bank only.
+                    // A middle counts when none of its corners is hidden.
+                    let r = (x % 2) as f32 / 2.0;
+                    let mut round = [(-r, -r), (r, -r), (-r, r), (r, r)].into_iter();
+                    if bed.line().at(fx, fz) > 0.0
+                        || round.any(|(a, b)| bed.line().at(fx + a, fz + b) > HIDDEN_FROM_M)
+                    {
+                        continue;
+                    }
+                    let drawn = l1 * a[1] + l2 * b[1] + l3 * c3[1];
+                    // The mesh has the bed under a deck too, and the deck over it.
+                    if ground.on_deck(fx.into(), fz.into()) {
+                        continue;
+                    }
+                    let real = Ground::height(&ground, fx.into(), fz.into()) as f32;
+                    let of = &mut worst[(x % 2) as usize];
+                    for (of, off) in of.iter_mut().zip([real - drawn, drawn - real]) {
+                        if off > of.0 {
+                            *of = (off, [fx, fz]);
+                        }
+                    }
+                    covered += 1;
+                }
+            }
+        }
+    }
+    assert!(covered > 100_000, "{covered}");
+    let triangles: usize = mesh
+        .chunks
+        .iter()
+        .map(|c| c.levels[0].surface.len() / 3)
+        .sum();
+    println!("merged ground of m2: {triangles} triangles; under and over the ground: {worst:?}");
+    let [vertices, middles] = worst;
+    assert!(vertices[0].0 <= 0.07 + 1e-3, "{worst:?}");
+    assert!(vertices[1].0 <= 0.03 + 1e-3, "{worst:?}");
+    assert!(middles[1].0 < 0.04, "{worst:?}");
+    // The limit under the ground is used, or the one over it would say nothing.
+    assert!(vertices[0].0 > 0.04, "{worst:?}");
+}
+
+/// The box a chunk is culled by holds the water that is drawn over it, not its bed alone: a chunk that is all water has a flat bed far under
+/// the water, and would be left out while its water is still in the picture.
+#[test]
+fn the_box_of_a_chunk_holds_its_water() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    for name in ["m1", "m7"] {
+        let map = shipped_map(name);
+        let bed = WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+        let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+        let packed = pack(&mesh);
+        let water = water_surface(&mesh, &bed);
+        let (mut seen, mut all_water) = (0, 0);
+        for (i, c) in mesh.chunks.iter().enumerate() {
+            let bed_top = c.levels[0].vertices.iter().map(|v| v.position[1]);
+            let bed_top = bed_top.fold(f32::MIN, f32::max);
+            let mut over = false;
+            for level in packed.water_ranges.iter().chain(&packed.open_ranges) {
+                for v in &packed.water[level[i].start as usize..level[i].end as usize] {
+                    let p = Vec3::from(water[*v as usize].position);
+                    assert!(
+                        p.cmpge(c.aabb.min - 1e-4).all() && p.cmple(c.aabb.max + 1e-4).all(),
+                        "{name}, chunk {:?}: water at {p} outside {:?}",
+                        c.chunk,
+                        c.aabb
+                    );
+                    seen += 1;
+                    over |= p.y > bed_top + 0.1;
+                }
+            }
+            all_water += u32::from(over);
+        }
+        println!(
+            "{name}: {seen} corners of water, {all_water} chunks with all of the bed under it"
+        );
+        assert!(seen > 1000 && all_water > 0, "{name}: {seen}, {all_water}");
+    }
+}
+
+/// What is drawn before the ground is open water and nothing else, and what is drawn without the code for shores has none: over every triangle the
+/// line of the shore is far enough out, or far enough on the land, and no bridge is near. Both are a good part of what there is.
+#[test]
+fn the_parts_of_the_mesh_are_open_water_and_dry_land() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let look = looks.water().unwrap();
+    for name in ["m1", "m2"] {
+        let map = shipped_map(name);
+        let bed = WaterBed::new(&map, &types, look).unwrap();
+        let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+        // Square metres: open water, other water, dry land, other ground.
+        let mut area = [0.0_f32; 4];
+        for m in mesh.chunks.iter().flat_map(|c| &c.levels) {
+            let at = |i: u32| Vec3::from(m.vertices[i as usize].position);
+            // The least and the most of the line over a triangle, by steps of half a metre, and whether a deck is within 2 m of one.
+            let over = |t: &[u32]| {
+                let p = [at(t[0]), at(t[1]), at(t[2])];
+                let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+                let steps = |k: usize| (2.0 * lo[k]) as i32..=(2.0 * hi[k]) as i32;
+                let (mut least, mut most, mut deck) = (f32::MAX, f32::MIN, false);
+                for (x, z) in steps(2).flat_map(|z| steps(0).map(move |x| (x, z))) {
+                    let (x, z) = (x as f32 / 2.0, z as f32 / 2.0);
+                    let out = bed.line().at(x, z);
+                    (least, most) = (least.min(out), most.max(out));
+                    deck |= [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)]
+                        .iter()
+                        .map(|(a, b)| ((x + a) as usize, (z + b) as usize))
+                        .any(|(x, z)| {
+                            x < map.width() as usize
+                                && z < map.height() as usize
+                                && bed.is_deck(x, z)
+                        });
+                }
+                let flat = |v: Vec3| glam::Vec2::new(v.x, v.z);
+                let twice = (flat(p[1]) - flat(p[0])).perp_dot(flat(p[2]) - flat(p[0]));
+                (least, most, deck, twice.abs() / 2.0)
+            };
+            let first = usize::from(m.level > 0);
+            for (k, t) in m.water.chunks_exact(3).enumerate() {
+                let open = 3 * k < m.open_water;
+                if !open && first > 0 {
+                    continue;
+                }
+                let (least, _, deck, size) = over(t);
+                // Hidden bed 0.125 m, tear 0.2 m, half a pixel of 1 m.
+                assert!(!open || (least > 0.825 && !deck), "{name}: {least}, {deck}");
+                area[usize::from(!open)] += if first == 0 { size } else { 0.0 };
+            }
+            for (k, t) in m.surface.chunks_exact(3).enumerate() {
+                let dry = 3 * k >= m.dry_from;
+                if !dry && first > 0 {
+                    continue;
+                }
+                let (_, most, deck, size) = over(t);
+                assert!(!dry || (most < -5.5 && !deck), "{name}: {most}, {deck}");
+                area[2 + usize::from(!dry)] += if first == 0 { size } else { 0.0 };
+            }
+        }
+        println!(
+            "{name}: square metres of open water, other water, dry land and other ground: {area:?}"
+        );
+        assert!(
+            2.0 * area[0] > area[1] && area[2] > area[3],
+            "{name}: {area:?}"
+        );
+    }
+}
+
+/// A square is merged only if it also stays within the limits when a square beside it has a vertex on its rim: the fan then goes up to that vertex, and
+/// takes the ground inside with it.
+#[test]
+fn a_square_with_a_vertex_of_its_neighbour_on_the_rim_keeps_to_the_limits() {
+    // Flat ground with one vertex raised, in the middle of the west side. A step inside, the fan is raised by half of it.
+    let side = |raised: f32| {
+        let height = |x: u32, z: u32| if (x, z) == (0, 2) { raised } else { 0.0 };
+        let value = |x: u32, z: u32| Vec3::new(height(x, z), 0.0, 0.0);
+        let limits = [FLAT_ENOUGH_M, OVER_GROUND_M];
+        Squares::cut((4, 4), limits, value, |_, _| None).side_at(0, 0)
+    };
+    assert_eq!(side(0.05), Some(4), "0.025 m over the ground inside");
+    assert_eq!(side(0.068), Some(1), "0.034 m over the ground inside");
 }

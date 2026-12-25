@@ -25,6 +25,8 @@ as a model, in `build_frame`), `renderer.rs` (one buffer, one draw), `assets/sha
 
 ## On a slope and on bumpy ground
 
+On a bridge over lower water a corner that hangs out over the edge takes the height of the deck there, so the decal lies flat to the edge (`Ground::height_beside`, `a_sheet_on_a_deck_lies_flat_to_the_edge`); the part past the edge hangs over the water at that height.
+
 The decal is one quad, but **each of its four corners is lifted to the terrain height under it**: the instancer samples the terrain at
 the four corners of the ellipse's bounding rectangle (in the unit's frame, so it turns with the facing) and the centre, and the shader
 puts each corner at that height. A hillside is followed exactly; the quad's two triangles bend with the ground at the corners. When the
@@ -56,7 +58,7 @@ opacity is capped by each class's `opacity`, not by the sum.
 
 One instanced draw for all shadows (`DrawGroup::Shadows`, counted in `DrawStats::shadow_draw_calls`, 1 when there are any). The pass
 order is: terrain, shadows, static scene, units, icons, effects. Shadows are drawn with straight alpha blending, depth tested against
-the terrain (`LessEqual`) and not written, so a unit drawn after it covers it where it stands in front.
+the terrain (`LessEqual`, with the depth bias of the ground decals, -2 / -1: low water writes its depth with the same one, and without it a boat far off has no shadow, `a_boat_on_low_water_has_its_shadow_from_afar`) and not written, so a unit drawn after it covers it where it stands in front.
 
 ## Data: `assets/config/shadow_look.ron`
 

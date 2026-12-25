@@ -178,7 +178,8 @@ pub fn mix_bits(mut x: u32) -> u32 {
 
 /// The terrain height at the 3 x 3 lattice points of a decal centred at `centre`, with half extents
 /// `half`, turned by `angle`: the height at the middle (absolute), and the others relative to it, kept
-/// within [`crate::shadow::MAX_SLOPE`] of their distance (a cliff edge does not stand the decal up). A
+/// within [`crate::shadow::MAX_SLOPE`] of their distance (a cliff edge does not stand the decal up). A decal
+/// on a bridge lies flat to the edge ([`Ground::height_beside`]). A
 /// height that is not finite counts as flat.
 pub fn sample_lattice(
     ground: &dyn Ground,
@@ -187,13 +188,14 @@ pub fn sample_lattice(
     angle: f32,
 ) -> (f32, [f32; 9]) {
     let (s, c) = angle.sin_cos();
+    let from = (f64::from(centre[0]), f64::from(centre[1]));
     let at = |p: [f32; 2]| {
         let (along, across) = (p[0] * half[0], p[1] * half[1]);
         let (x, z) = (
             centre[0] + c * along - s * across,
             centre[1] + s * along + c * across,
         );
-        ground.height(f64::from(x), f64::from(z)) as f32
+        ground.height_beside(f64::from(x), f64::from(z), from) as f32
     };
     let heights = LATTICE.map(at);
     let base = if heights[4].is_finite() {

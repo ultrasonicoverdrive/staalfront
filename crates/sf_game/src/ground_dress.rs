@@ -193,7 +193,12 @@ impl DressBook {
         let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
         let placed = &self.placed;
         let mut from = 0;
-        for ((slot, p), &end) in (DRESS_SLOT_BASE..).zip(&placed.puts).zip(&placed.ends) {
+        // At most as many pieces as the slots a range has (`looks::DRESS_SLOT_BASE` and the ranges before it).
+        for ((slot, p), &end) in (DRESS_SLOT_BASE..)
+            .zip(&placed.puts)
+            .zip(&placed.ends)
+            .take(sf_sim::props::MAX_PROPS)
+        {
             let cells = &placed.cells[from as usize..end as usize];
             from = end;
             let mut dim = fogged;

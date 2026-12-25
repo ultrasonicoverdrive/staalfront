@@ -435,7 +435,8 @@ pub struct Renderer {
     /// The lowest and highest ground height of the terrain (metres), for fitting the map.
     ground_range: (f32, f32),
     /// The height of the map's lowest vertex (metres), 0 without terrain: how far down the ground on the screen
-    /// can lie ([`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
+    /// can lie when no chunk is in view; else the lowest of those counts ([`LodPlanner::lowest_in_view`],
+    /// [`crate::haze::shows`]). `ground_range` reads every second vertex and can miss it.
     lowest_ground: f32,
     /// Where the sun's shadow map was fitted this frame (WP1.18: [`Renderer::sun_light_frame`]); `None`
     /// while the sun shadow is off. One frame behind the picture it fits, like the shadow map itself.
@@ -457,6 +458,8 @@ pub struct Renderer {
     last_stats: Cell<DrawStats>,
     /// Terrain debug visualisations (LOD tint, cell grid).
     debug_view: DebugView,
+    /// See [`Renderer::draw_open_water_last`].
+    open_water_last: bool,
     /// The cell grid overlay (WP2.4), once [`Renderer::set_cell_layer`] gave
     /// it a map; drawn only while [`DebugView::cells`] is on.
     cell_overlay: Option<crate::cell_overlay::CellOverlayGpu>,
@@ -1112,6 +1115,7 @@ impl Renderer {
             lighting,
             last_stats: Cell::new(DrawStats::default()),
             debug_view: DebugView::default(),
+            open_water_last: false,
             cell_overlay: None,
             overlay: None,
             #[cfg(debug_assertions)]
@@ -2991,10 +2995,24 @@ impl Renderer {
         self.ground_sources.water = look;
     }
 
+    /// The bed of the moving water in the map of the next [`Renderer::set_terrain`], when it is worked out already; `None`, the default:
+    /// it is made then. It serves that one map.
+    pub fn set_terrain_bed(&mut self, bed: Option<std::sync::Arc<crate::water_bed::WaterBed>>) {
+        self.ground_sources.bed = bed;
+    }
+
     /// Where the moving water is: seconds on the caller's clock (the game gives its game clock). The same time gives the
     /// same picture. Stays until replaced; 0 is the default.
     pub fn set_water_time(&mut self, time_s: f64) {
         self.water_time_s = time_s;
+    }
+
+    /// How many chunks of the terrain are drawn with the pipeline that knows of water.
+    pub fn waterside_chunks(&self) -> usize {
+        let of = |t: &crate::terrain_gpu::TerrainGpu| {
+            t.planner.waterside().iter().filter(|w| **w).count()
+        };
+        self.terrain.as_ref().map_or(0, of)
     }
 
     /// GPU bytes of the wave tile (with mips) and the map of the water; 0 without moving water.
@@ -3027,6 +3045,11 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.work_out_the_hidden_bed(&self.gpu.queue);
         }
+    }
+
+    /// A check for tests: the open water drawn after its bed, like its edge, or before it. The picture is the same.
+    pub fn draw_open_water_last(&mut self, last: bool) {
+        self.open_water_last = last;
     }
 
     /// Whether the terrain leaves its bed out where moving water hides it (WP11.19a).
@@ -3367,6 +3390,19 @@ impl Renderer {
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             ao.write_params(&self.gpu.queue, view_proj);
         }
+        if let Some(t) = &mut self.terrain {
+            let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
+            let frustum = Frustum::from_view_proj(view_proj);
+            t.planner
+                .select(&view, &frustum, &t.config.lod, t.level_override.as_deref());
+            if let Some(tufts) = &mut self.tufts {
+                let eye = crate::surface::eye_from_view_proj(view_proj);
+                tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
+            }
+            if let Some(water) = &mut self.water {
+                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
+            }
+        }
         // The distance haze (WP11.11k): its uniform is this frame's camera, the light's colours and the focus.
         // Written while a look is in force only: until then the buffer is zero and the smoke keeps its colour.
         self.haze_active = false;
@@ -3389,21 +3425,15 @@ impl Renderer {
                 .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
             // WP11.18b: a frame the haze cannot reach records nothing of it (no pass, no islands, no mask resolve).
             // The uniform above is written all the same: a puff of smoke is hazed at its own distance.
+            // The ground in view decides, not a valley elsewhere on the map: on a hill the plane at the lowest vertex of the map lies far enough
+            // away for haze at the top corners, and the islands and the mask cost milliseconds for nothing (WP11.19c).
+            let lowest = self
+                .terrain
+                .as_ref()
+                .and_then(|t| t.planner.lowest_in_view())
+                .map_or(self.lowest_ground, |y| y.max(self.lowest_ground));
             self.haze_active =
-                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, self.lowest_ground));
-        }
-        if let Some(t) = &mut self.terrain {
-            let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
-            let frustum = Frustum::from_view_proj(view_proj);
-            t.planner
-                .select(&view, &frustum, &t.config.lod, t.level_override.as_deref());
-            if let Some(tufts) = &mut self.tufts {
-                let eye = crate::surface::eye_from_view_proj(view_proj);
-                tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
-            }
-            if let Some(water) = &mut self.water {
-                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
-            }
+                focus.is_some_and(|f| crate::haze::shows(look, view_proj, f, lowest));
         }
     }
 
@@ -3472,14 +3502,31 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         }));
+        // The debug views of the terrain show the bed.
+        let shows_water = !self.debug_view.shows_the_bed();
         // The ground and all that lies on it, once its pipelines are there (WP11.11v): the whole map or nothing.
         if let Some(t) = &self.terrain
             && let Some(needs) = self.ground_needs()
             && let Some(pipelines) = self.terrain_pipelines.pair(needs)
         {
-            pass.set_pipeline(pipelines.dry);
             pass.set_bind_group(0, &self.bind_group);
             pass.set_bind_group(1, &t.bind_group);
+            // Open water first (WP11.19c): it is opaque and lies over its bed, so the depth test keeps that bed from being worked out.
+            let water = self.water.as_ref().filter(|_| shows_water);
+            if let Some(water) =
+                water.filter(|w| !w.open_draws().is_empty() && !self.open_water_last)
+                && let (Some(pipeline), Some([vertices, indices])) =
+                    (pipelines.water, &t.water_mesh)
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(2, water.bind_group());
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                for range in water.open_draws() {
+                    pass.draw(DrawGroup::Water, range.clone(), 0..1);
+                }
+            }
+            pass.set_pipeline(pipelines.dry);
             pass.set_vertex_buffer(0, t.vertices.slice(..));
             pass.set_index_buffer(t.indices.slice(..), wgpu::IndexFormat::Uint32);
             // One call per run of chunks with the same level (see `lod`).
@@ -3495,23 +3542,29 @@ impl Renderer {
                     pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
                 }
             }
-            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground. The debug views
-            // of the terrain show the bed.
-            let plain = !self.debug_view.shows_the_bed();
-            if let Some(water) = self
-                .water
-                .as_ref()
-                .filter(|w| plain && !w.draws().is_empty())
+            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground.
+            if let Some(water) = water.filter(|w| !w.draws().is_empty() || self.open_water_last)
                 && let Some(pipeline) = pipelines.water
             {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(2, water.bind_group());
-                for range in water.draws() {
+                if let Some([vertices, indices]) = &t.water_mesh {
+                    pass.set_vertex_buffer(0, vertices.slice(..));
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                let last = if self.open_water_last {
+                    water.open_draws()
+                } else {
+                    &[]
+                };
+                for range in last.iter().chain(water.draws()) {
                     pass.draw(DrawGroup::Water, range.clone(), 0..1);
                 }
             }
             // The cell grid overlay over the same chunk draws, blended.
             if let (true, Some(o)) = (self.debug_view.cells, &self.cell_overlay) {
+                pass.set_vertex_buffer(0, t.vertices.slice(..));
+                pass.set_index_buffer(t.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(&o.pipeline);
                 pass.set_bind_group(1, &o.bind_group);
                 for range in &t.planner.selection().draws {
