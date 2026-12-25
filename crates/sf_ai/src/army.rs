@@ -22,7 +22,8 @@
 //!    attack trigger (A4) on the units gathered that are no guard ([`hold_back`], G1: the strike that remains
 //!    must meet the trigger), which makes the strike, staging at a cell short of the target when
 //!    `stage_distance` is set ([`staging_cell`], G2); with a strike out, the staging exit, its end (no member
-//!    left, no target, or `attack_patience` without a member at the target) and the reinforcement
+//!    left, no target, or `attack_patience`, plus `patience_per_cell` for each cell from the gather cell to the
+//!    target, without a member at the target and a victim in sight) and the reinforcement
 //!    ([`reinforce`], G3: a second group that merges into the strike near its meeting point).
 //! (4) **Orders** ([`operations`]): the defence (G4: the units at home that [`defenders`] picks, to the
 //!    threat cell), then for each group out the staging, the march and the finishing `Attack`, the survivors
@@ -755,7 +756,8 @@ fn decide(state: &mut AiState, obs: &Observation, lens: &Lens<'_>, gather: Cell)
             .and_then(|t| finishing_target(state, obs, lens, t))
             .and_then(|id| obs.visible.iter().find(|s| s.id == id).map(|s| (id, s.hp)));
         // Fix round 2: the patience clock moves only while an attacker is near *and* a victim is in sight;
-        // attackers standing there seeing nothing run `attack_patience` out and go home.
+        // attackers standing there seeing nothing run the patience out (`attack_patience` plus the march, below) and
+        // go home.
         if victim.is_some() {
             state.attack_started = now;
         }
@@ -770,7 +772,13 @@ fn decide(state: &mut AiState, obs: &Observation, lens: &Lens<'_>, gather: Cell)
         let stuck = state.groups[si]
             .target_hp
             .is_some_and(|(_, _, since)| now.0 >= since.0 + u64::from(a.attack_patience));
-        let patience_out = now.0 >= state.attack_started.0 + u64::from(a.attack_patience);
+        // WP9.7a: the march to the target adds to the patience that waits for a victim in sight, not to `stuck` (which
+        // is about hitting). Without a target the attack ends whatever the patience says.
+        let march = tgt.map_or(0, |t| u64::from(cheb(gather, t)));
+        let patience_out = now.0
+            >= state.attack_started.0
+                + u64::from(a.attack_patience)
+                + u64::from(a.patience_per_cell) * march;
         if tgt.is_none() || patience_out || stuck {
             // R2: a gone target resets the ledger; any other end is a failed strike (read before `end_attack`).
             if tgt.is_none() {

@@ -160,6 +160,11 @@ impl Profile {
             h.write_u8(u8::from(a.gather_facing));
             h.write_u8(u8::from(a.scout_facing));
         }
+        // The march patience of WP9.7a, only when it is not 0 (off keeps the digest).
+        if a.patience_per_cell != 0 {
+            h.write_u8(0x99);
+            h.write_u32(a.patience_per_cell);
+        }
         for list in [&self.build_order, &self.unit_mix] {
             h.write_u32(list.len() as u32);
             for (kind, n) in list {
