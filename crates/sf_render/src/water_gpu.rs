@@ -1,6 +1,7 @@
-//! Moving water on the GPU (WP11.19a): the wave tile, the map of the shore and the current, the uniform and the pipeline of
-//! `water.wgsl`. Made by `Renderer::set_terrain` from [`crate::water`] and [`crate::water_map`]; it draws chunks of the
-//! terrain's own mesh, chosen from the terrain's selection, so the water lies on the bed at every level of detail.
+//! Moving water on the GPU (WP11.19a): the wave tile, the map of the shore and the current, the uniform and how the pipeline of
+//! `water.wgsl` is built. Made with the ground (`ground_make`) from [`crate::water`] and [`crate::water_map`]; it draws chunks of the
+//! terrain's own mesh, chosen from the terrain's selection, so the water lies on the bed at every level of detail. The pipeline belongs to the renderer
+//! and is kept from map to map (`terrain_pipelines`).
 
 use std::ops::Range;
 
@@ -94,17 +95,16 @@ pub(crate) struct WaterGpu {
     draws: Vec<Range<u32>>,
     base: WaterParams,
     params: wgpu::Buffer,
-    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
-    pipeline: Option<wgpu::RenderPipeline>,
     bytes: u64,
 }
 
 impl WaterGpu {
-    /// Upload the water of a map. The pipeline comes with [`WaterGpu::rebuild_pipeline`].
+    /// Upload the water of a map. `layout` is that of [`bind_layout`].
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
         planner: &LodPlanner,
         look: &WaterLook,
         map: &WaterMap,
@@ -134,7 +134,6 @@ impl WaterGpu {
             }],
         );
         let bytes = tile.iter().map(|m| m.rgba.len() as u64).sum::<u64>() + map.rgba.len() as u64;
-        let layout = bind_layout(device);
         let sampler = |label, address, anisotropy_clamp| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -149,7 +148,7 @@ impl WaterGpu {
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water bind group"),
-            layout: &layout,
+            layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -187,9 +186,7 @@ impl WaterGpu {
             draws: Vec::new(),
             base,
             params,
-            layout,
             bind_group,
-            pipeline: None,
             bytes,
         }
     }
@@ -204,32 +201,8 @@ impl WaterGpu {
         }
     }
 
-    /// Make the pipeline for a scene pass of `samples` samples; `shared` are the layouts of the globals and of the terrain.
-    pub fn rebuild_pipeline(
-        &mut self,
-        device: &wgpu::Device,
-        shared: [&wgpu::BindGroupLayout; 2],
-        format: wgpu::TextureFormat,
-        depth_format: wgpu::TextureFormat,
-        samples: u32,
-    ) {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("water pipeline layout"),
-            bind_group_layouts: &[Some(shared[0]), Some(shared[1]), Some(&self.layout)],
-            immediate_size: 0,
-        });
-        self.pipeline = Some(
-            build_pipeline(device, &layout, format, depth_format, samples)
-                .unwrap_or_else(|e| panic!("embedded shader water.wgsl is invalid: {e}")),
-        );
-    }
-
     pub fn draws(&self) -> &[Range<u32>] {
         &self.draws
-    }
-
-    pub fn pipeline(&self) -> Option<&wgpu::RenderPipeline> {
-        self.pipeline.as_ref()
     }
 
     pub fn bind_group(&self) -> &wgpu::BindGroup {
@@ -287,7 +260,7 @@ fn texture(
 }
 
 /// Group 2: the wave tile, the map of the water, their samplers and the parameters.
-fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(crate) fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -322,7 +295,7 @@ fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// The surface the terrain draws, once more: straight alpha over it, depth tested but not written (what reads the depth later sees
 /// the bed, which lies in the same place), a little nearer than the terrain so that rounding never hides it. The haze mask is
 /// left alone: water is ground.
-fn build_pipeline(
+pub(crate) fn build_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,

@@ -20,6 +20,11 @@
 //! definitions (`unit_defs.ron`) and the combat of the world ([`crate::playfield::with_combat`]); nothing writes
 //! to the world directly.
 //!
+//! # In a match
+//!
+//! `--match FILE --waves FILE` (WP11.20w-1) puts the waves of another file of the same format into a match
+//! ([`from_file`], [`schedule_waves`]): `assets/bench/m2_wood_fight.ron` is a fight beside two woods.
+//!
 //! # Where the crowd is
 //!
 //! The wanderers are the demo's own, spawned exactly as in the plain benchmark (the same seed, kinds and
@@ -47,13 +52,25 @@ pub fn schedule(world: &mut World, defs: &UnitDefs, cells: (u32, u32)) -> u32 {
     skirmish
         .check_against(defs)
         .unwrap_or_else(|e| panic!("the skirmish matches the unit definitions: {e}"));
+    schedule_waves(world, &skirmish, defs, cells)
+}
+
+/// Schedules every wave of every site of `skirmish` on `world`, the first on the tick the world is about to run
+/// (WP11.20w-1: a match has run its first tick when `--waves` comes in). As [`schedule`] for the rest.
+pub fn schedule_waves(
+    world: &mut World,
+    skirmish: &Skirmish,
+    defs: &UnitDefs,
+    cells: (u32, u32),
+) -> u32 {
+    let first = world.tick().0;
     let mut scheduled = 0;
     for site in &skirmish.sites {
         // The camera path scales with the map; so does the fight.
         let cx = site.at.0 * cells.0 as i32 / PATH_MAP_CELLS;
         let cy = site.at.1 * cells.1 as i32 / PATH_MAP_CELLS;
         for wave in 0..skirmish.waves() {
-            let tick = Tick(wave * skirmish.wave_every_ticks);
+            let tick = Tick(first + wave * skirmish.wave_every_ticks);
             // A little sideways shift per wave (`wave_shift_tenths`), so a survivor of the last wave is not stood on.
             let shift = skirmish.wave_shift(wave);
             for side in &skirmish.sides {
@@ -72,13 +89,25 @@ pub fn schedule(world: &mut World, defs: &UnitDefs, cells: (u32, u32)) -> u32 {
                     };
                     world
                         .schedule(tick, PlayerId(side.owner), command)
-                        .expect("a world that has not started takes commands for any tick");
+                        .expect("a tick that has not run takes commands");
                     scheduled += 1;
                 }
             }
         }
     }
     scheduled
+}
+
+/// The waves of the file at `path`, checked against `defs`.
+///
+/// # Errors
+/// What is wrong with the file, with its path.
+pub fn from_file(path: &std::path::Path, defs: &UnitDefs) -> Result<Skirmish, String> {
+    let wrong = |e: String| format!("--waves {}: {e}", path.display());
+    let text = std::fs::read_to_string(path).map_err(|e| wrong(e.to_string()))?;
+    let skirmish = Skirmish::from_ron(&text).map_err(|e| wrong(e.0))?;
+    skirmish.check_against(defs).map_err(|e| wrong(e.0))?;
+    Ok(skirmish)
 }
 
 #[cfg(test)]

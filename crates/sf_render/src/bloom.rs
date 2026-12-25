@@ -304,6 +304,7 @@ impl BloomGpu {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
+        let lap = crate::gpu::Lap::new("bloom emissive pipeline");
         let emissive = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("bloom emissive pipeline"),
             layout: Some(&emissive_pl),
@@ -336,6 +337,7 @@ impl BloomGpu {
             multiview_mask: None,
             cache: None,
         });
+        drop(lap);
 
         // The chain.
         let levels = look.levels;

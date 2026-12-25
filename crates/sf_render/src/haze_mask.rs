@@ -212,6 +212,7 @@ pub(crate) fn build_island_pipeline(
     samples: u32,
     look: &HazeLook,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let _lap = crate::gpu::Lap::new("haze island pipeline");
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("haze_island.wgsl"),

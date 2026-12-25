@@ -1,0 +1,30 @@
+// The waves of the bench "a fight beside a wood" (WP11.20w-1), in the format of `assets/config/skirmish.ron` (what
+// the numbers mean is written there): the same wave as the combat benchmark, on the open strip just south of the two
+// pine woods in the north of the map m2. `sf_game --match assets/bench/m2_wood.ron --waves <this file>`.
+//
+// The site is written for a map of 256 cells and scales with the map: (174, 48) is cell (76, 21) of m2. Pinned by
+// `sf_game` `logic::wood_bench`.
+(
+    // Three minutes of fight: longer than a measurement lasts.
+    wave_every_ticks: 100,
+    last_wave_tick: 3600,
+    gap_tenths: 36,
+    wave_shift_tenths: [-4, 0, 4],
+    sides: [
+        (owner: 0, direction: -1),
+        (owner: 1, direction: 1),
+    ],
+    sites: [
+        (name: "beside_the_pines", at: (174, 48)),
+    ],
+    wave: [
+        (role: "rifleman",       along: 0,  across: -12),
+        (role: "rifleman",       along: 0,  across: 0),
+        (role: "rifleman",       along: 0,  across: 12),
+        (role: "rocket_trooper", along: 0,  across: -24),
+        (role: "rocket_trooper", along: 0,  across: 24),
+        (role: "heavy_tank",     along: 16, across: 0),
+        (role: "light_tank",     along: 16, across: -28),
+        (role: "light_tank",     along: 16, across: 28),
+    ],
+)
