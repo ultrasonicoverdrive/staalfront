@@ -220,7 +220,7 @@ they were; only the noise seed of the outlines changed (15 to 1). Released build
 * **The search.** The 124 layouts of `m6` that pass the structure tests: 16 games each on 458758; the 21 within 34 to 66 % 48 more on 777; the best 10
   with few undecided 200 on each search seed. Gate as before (47 to 53 %, under 8 % undecided). Two passed, seed 1 and seed 20 of the same ore places;
   the one nearer to even (51.2 % against 48.0 %) was taken and is the only one that saw a fresh seed.
-* **The balance hangs on small things.** Outlines that differ only in the noise seed give shares from under 10 % to over 90 % in the 16-game round. So a
+* **The balance hangs on small things.** Outlines that differ only in the noise seed give shares from 12 to 94 % in the 16-game round (same ore places, 16 seeds). So a
   change of the computer player, of the units or of the map (props) can tip `m6` again; measure it after each.
 * The stalemates (10 of 800) were not looked into; those of WP15.1d were bankrupt computer players.
 
