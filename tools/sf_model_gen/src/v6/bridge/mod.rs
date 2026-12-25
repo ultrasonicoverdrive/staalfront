@@ -912,7 +912,7 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
                 vert(i, j + 1),
             );
             let k = (i * 16 + j) as u32;
-            let mat = if hm(43, k) > 780 { moss } else { soil };
+            let mat = if hm(43, k) > 920 { moss } else { soil };
             let tn = (880 + hm(44, k) * 220 / 1000) as Tone;
             tri(&mut m, a, d, cc, mat, tn, [0, 1000, 0]);
             tri(&mut m, a, cc, b, mat, tn, [0, 1000, 0]);

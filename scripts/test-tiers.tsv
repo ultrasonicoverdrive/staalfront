@@ -353,3 +353,4 @@ sf_model_gen	fast::structures_v6	fast	-	-
 sf_render	gpu::structure_upload	gpu	-	-
 sf_terrain_gen	terrain	fast	-	-
 sf_terrain_gen	tufts	fast	-	-
+sf_render	gpu::bridge_kit_pictures	gpu	-	-
