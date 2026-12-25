@@ -147,6 +147,89 @@ pub struct FlipbookCfg {
     pub max_frame_delta: u32,
 }
 
+/// Which shells a relief crater is of.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum CraterClass {
+    Small,
+    Medium,
+    Large,
+}
+
+/// One relief crater (WP11.20c). Percent fields are of the radius of its rim.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CraterCfg {
+    pub name: String,
+    pub class: CraterClass,
+    pub seed: u32,
+    /// Depth of the bowl and mean height of the rim.
+    pub depth_pct: u32,
+    pub rim_pct: u32,
+    /// How far the outline wanders in and out.
+    pub ragged_pct: u32,
+    /// Sprays of thrown earth, and lumps of it.
+    pub streaks: u32,
+    pub clods: u32,
+}
+
+/// The atlas of relief craters: normal, height and cover, no colour.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CratersCfg {
+    pub file: String,
+    pub cell_px: u32,
+    pub padding: u32,
+    pub columns: u32,
+    /// Half the side of a picture, percent of the radius of the rim: the room for what is thrown out.
+    pub spread_pct: u32,
+    /// The range of the height channel under and over the ground, percent of half the side of a picture.
+    pub low_pct: u32,
+    pub high_pct: u32,
+    pub entries: Vec<CraterCfg>,
+}
+
+impl CratersCfg {
+    fn validate(&self) -> Result<(), String> {
+        let rows = (self.entries.len() as u32).div_ceil(self.columns.max(1));
+        if !(32..=512).contains(&self.cell_px)
+            || self.columns == 0
+            || self.columns * self.cell_px > MAX_SIDE
+            || rows * self.cell_px > MAX_SIDE
+            || !(1..=16).contains(&self.padding)
+        {
+            return Err("craters: the atlas is out of range".into());
+        }
+        if !(130..=400).contains(&self.spread_pct)
+            || !(1..=100).contains(&self.low_pct)
+            || !(1..=100).contains(&self.high_pct)
+        {
+            return Err("craters: spread or height range out of range".into());
+        }
+        for class in [CraterClass::Small, CraterClass::Medium, CraterClass::Large] {
+            if !self.entries.iter().any(|e| e.class == class) {
+                return Err(format!("craters: none of class {class:?}"));
+            }
+        }
+        let mut names = BTreeSet::new();
+        for e in &self.entries {
+            if !names.insert(&e.name) {
+                return Err(format!("crater {} twice", e.name));
+            }
+            if !(5..=80).contains(&e.depth_pct)
+                || e.rim_pct > e.depth_pct
+                || e.ragged_pct > 40
+                || e.streaks > 32
+                || e.clods > 400
+                // The deepest point must fit the height channel.
+                || e.depth_pct * 100 > self.low_pct * self.spread_pct
+            {
+                return Err(format!("crater {}: a value is out of range", e.name));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Only used by the preview pictures, never by the engine.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -172,6 +255,7 @@ pub struct PreviewCfg {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub decals: DecalsCfg,
+    pub craters: CratersCfg,
     pub flipbooks: Vec<FlipbookCfg>,
     pub preview: PreviewCfg,
 }
@@ -265,9 +349,13 @@ impl Config {
                 return Err(format!("decal {n}: not square"));
             }
         }
+        self.craters.validate()?;
         let mut files = BTreeSet::new();
         files.insert(d.file.clone());
         files.insert(nm.file.clone());
+        if !files.insert(self.craters.file.clone()) {
+            return Err("craters: file twice".into());
+        }
         for f in &self.flipbooks {
             let n = &f.name;
             if !names.insert(n.clone()) || !files.insert(f.file.clone()) {

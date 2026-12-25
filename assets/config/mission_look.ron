@@ -9,4 +9,29 @@
     show_ms: 8000,
     // The most lines at once.
     max_lines: 4,
+    // The objectives of a mission (WP12.8-8, docs/rules/hud.md, "Objectives"): a plate in the upper right corner.
+    // What it is made of and its inks are `hud_material.ron`.
+    objectives: (
+        title: "OBJECTIVES",
+        // The most lines an objective has.
+        max_lines: 3,
+        // One that is new, done or failed is lit this long: a bar of this width before it, and its row this strong
+        // (of 255) at first.
+        emphasis_ms: 2600,
+        emphasis_px: 3,
+        emphasis_alpha: 20,
+        // How long the list takes to fold, to open and to grow; then its head takes as long to narrow.
+        fold_ms: 180,
+        // In logical pixels, for a large and for a small window. The width of the open panel and what it keeps in a
+        // narrow one; the head; the text of an objective; the heading and its key; the mark of the state; beside the
+        // text; over and under a row; to the other parts of the HUD.
+        full: (
+            width_px: 340, least_px: 220, head_px: 32, text_px: 16, small_px: 14, mark_px: 14, pad_px: 11, row_px: 8,
+            gap_px: 8,
+        ),
+        compact: (
+            width_px: 270, least_px: 180, head_px: 26, text_px: 14, small_px: 12, mark_px: 12, pad_px: 9, row_px: 6,
+            gap_px: 6,
+        ),
+    ),
 )

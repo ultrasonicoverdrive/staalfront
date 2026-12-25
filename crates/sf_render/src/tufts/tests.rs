@@ -277,6 +277,7 @@ fn a_blocker_hides_only_what_stands_in_it() {
     let b = TuftBlocker {
         min: [6.0, 8.0],
         max: [14.0, 20.0],
+        round: false,
     };
     assert_eq!(field.set_blockers(&[b]), [0], "only the chunk it stands in");
     let hidden = field.instances().iter().filter(|i| i.hidden()).count();
@@ -288,6 +289,22 @@ fn a_blocker_hides_only_what_stands_in_it() {
     assert!(field.set_blockers(&[b]).is_empty(), "the same list again");
     assert_eq!(field.set_blockers(&[]), [0]);
     assert_eq!(field.instances(), before);
+}
+
+#[test]
+fn a_disc_hides_the_tufts_in_it_and_not_those_in_its_corners() {
+    let map = grass(16);
+    let mut field = scatter(&map, &uniform(&map, [0; 4]), &look());
+    assert_eq!(
+        field.set_blockers(&[TuftBlocker::disc([12.0, 14.0], 6.0)]),
+        [0]
+    );
+    let hidden = field.instances().iter().filter(|i| i.hidden()).count();
+    assert!(hidden > 60, "{hidden}");
+    for i in field.instances() {
+        let inside = (i.root[0] - 12.0).hypot(i.root[2] - 14.0) <= 6.0;
+        assert_eq!(i.hidden(), inside, "{:?}", i.root);
+    }
 }
 
 fn camera(eye: Vec3, target: Vec3) -> Frustum {

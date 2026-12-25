@@ -28,6 +28,8 @@ pub enum Action {
     CameraDrag,
     /// Switch the strategic icons over the far zoom off and on (models only when off).
     ToggleIcons,
+    /// Fold the list of a mission's objectives, or open it (WP12.8-8).
+    ToggleObjectives,
     ToggleFullscreen,
     ToggleDebug,
     /// Quick save: the running match is saved to the quick-save file (WP13.3a).
@@ -154,6 +156,7 @@ impl Action {
             | Action::CameraRotateRight
             | Action::CameraDrag
             | Action::ToggleIcons
+            | Action::ToggleObjectives
             | Action::ToggleFullscreen
             | Action::ToggleDebug
             | Action::QuickSave
@@ -206,7 +209,7 @@ impl Action {
         Action::Group9,
     ];
 
-    pub const ALL: [Action; 48] = [
+    pub const ALL: [Action; 49] = [
         Action::CameraZoomIn,
         Action::CameraZoomOut,
         Action::CameraPanLeft,
@@ -217,6 +220,7 @@ impl Action {
         Action::CameraRotateRight,
         Action::CameraDrag,
         Action::ToggleIcons,
+        Action::ToggleObjectives,
         Action::ToggleFullscreen,
         Action::ToggleDebug,
         Action::QuickSave,
@@ -730,7 +734,7 @@ mod tests {
         assert_eq!(b.for_action(Action::ReplayJumpLong), [key(KeyCode::End)]);
         assert_eq!(b.for_action(Action::ReplayRestart), [key(KeyCode::Home)]);
         assert_eq!(b.for_action(Action::ReplayWatch), [key(KeyCode::Tab)]);
-        assert_eq!(Action::ALL.len(), 48);
+        assert_eq!(Action::ALL.len(), 49);
     }
 
     #[test]

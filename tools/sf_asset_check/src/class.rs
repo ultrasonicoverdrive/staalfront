@@ -176,7 +176,17 @@ pub const fn texture_budget(class: Class) -> TextureBudget {
 ///   neutral and static like a rock; the decor budget is far more than a
 ///   heap needs. A structure's own rubble state (`generator_rubble`) is that
 ///   structure's role in `unit_defs.ron` and keeps the building budget.
-const DECOR_ROLES: [&str; 6] = ["tree", "rock", "fence", "cliff_edge", "rubble", "prop"];
+/// - `bridge`: the parts of the pontoon bridge kit (WP11.19b), which hang
+///   below the deck top on purpose (`BRIDGE_DEPTH` in `check.rs`).
+const DECOR_ROLES: [&str; 7] = [
+    "tree",
+    "rock",
+    "fence",
+    "cliff_edge",
+    "rubble",
+    "prop",
+    "bridge",
+];
 
 /// Whether `role` is `name` or `name_<more>`.
 fn role_is(role: &str, name: &str) -> bool {
@@ -241,7 +251,7 @@ pub fn classify(role: &str, defs: &UnitDefs) -> Result<Classified, String> {
     }
     Err(format!(
         "cannot tell the budget class of role {role:?}: it is not a role in unit_defs.ron \
-         and not wreck_*, tree_*, rock_*, rubble_*, prop_*, fence or cliff_edge"
+         and not wreck_*, tree_*, rock_*, rubble_*, prop_*, bridge_*, fence or cliff_edge"
     ))
 }
 
@@ -320,6 +330,22 @@ mod tests {
         let vessel = classify("wreck_vessel", &d).unwrap();
         assert_eq!((vessel.class, vessel.vessel), (Class::Wreck, true));
         assert!(classify("spaceship", &d).is_err());
+    }
+
+    #[test]
+    fn the_parts_of_the_bridge_kit_are_decor() {
+        let d = defs();
+        for role in [
+            "bridge_side",
+            "bridge_side_corner_outer",
+            "bridge_side_end",
+            "bridge_float_end",
+            "bridge_ramp_cheek",
+        ] {
+            let c = classify(role, &d).unwrap_or_else(|e| panic!("{role}: {e}"));
+            assert_eq!(c.class, Class::Decor, "{role}");
+        }
+        assert!(classify("bridgeside", &d).is_err());
     }
 
     #[test]

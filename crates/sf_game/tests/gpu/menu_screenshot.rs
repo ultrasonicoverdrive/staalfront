@@ -618,7 +618,7 @@ fn the_campaign_and_the_result_of_a_mission_are_drawn_at_several_windows() {
             title: shipped.missions[0].title.clone(),
             won,
             closing: won.then(|| {
-                "MIRA: Junction clear. Both groups were ordered here two days ago, with our arrival time on it."
+                "MIRA: Junction clear. I pulled their patrol schedule off the camp radio. Every group was ordered here two days ago, with our arrival time on it."
                     .to_owned()
             }),
             time: "11:42".to_owned(),

@@ -286,3 +286,61 @@ fn the_readme_quotes_the_pinned_end_values() {
         );
     }
 }
+
+/// WP11.20c: how many craters the fight benchmark has in view, along its own camera flight. A count to read, without a window:
+/// `cargo test -p sf_game --test logic craters_in_view -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints a count; asserts only that the fight has impacts"]
+fn craters_in_view_of_the_fight_benchmark() {
+    use sf_render::camera::DVec2;
+    use sf_render::decal::{DecalAtlas, RELIEF_MARK};
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let look = sf_data::decal_look::DecalLook::embedded();
+    let (atlas, why) = DecalAtlas::load(&look, &assets);
+    assert_eq!(why, None);
+    let mut feed = sf_game::decal_feed::DecalFeed::new(&look, &atlas);
+    let mut world = scene(true, true).world;
+    let ground = sf_render::FlatGround { y: 0.0 };
+    let metres = (1024.0, 1024.0);
+    let cfg = sf_render::CameraConfig {
+        map_size: DVec2::new(metres.0, metres.1),
+        ..Default::default()
+    };
+    let (mut worst, mut most, mut events) = ((0, 0, "", 0.0), 0, Vec::new());
+    // The splash radius in decimetres of every impact, and how many had it.
+    let mut splashes = std::collections::BTreeMap::new();
+    // 75 s at 20 ticks a second.
+    for tick in 0..1500u32 {
+        world.step();
+        events.clear();
+        sf_game::fx_events::record(&world, &mut events);
+        for e in &events {
+            if let sf_game::fx_events::FxKind::Impact { .. } = e.kind {
+                *splashes
+                    .entry((e.size * 10.0).round() as u32)
+                    .or_insert(0u32) += 1;
+            }
+        }
+        let snap = sf_game::sim_snapshot::SimSnapshot::capture(&world);
+        let pose = sf_game::bench::pose_at(f64::from(tick) / 1500.0, metres);
+        let mut cam = sf_render::Camera::new(cfg, 1920, 1080);
+        cam.set_zoom(pose.zoom);
+        cam.set_focus(DVec2::new(pose.focus.0, pose.focus.1));
+        feed.book_mut().set_zoom(pose.zoom as f32);
+        let view = sf_render::Frustum::from_view_proj(cam.view_proj());
+        let now = f64::from(tick) / 20.0;
+        let seen = feed
+            .frame(&snap, &ground, &events, 1.0, now, &|_| false, Some(&view))
+            .iter()
+            .filter(|d| d.shape[3] == RELIEF_MARK)
+            .count();
+        most = most.max(feed.book().marks().iter().filter(|m| m.relief).count());
+        if seen > worst.0 {
+            let name = sf_game::bench::SEGMENTS[pose.segment].name;
+            worst = (seen, tick, name, pose.zoom);
+        }
+    }
+    println!("most in view: {worst:?} (count, tick, segment, zoom); most on the map: {most}");
+    println!("impacts by splash radius in dm: {splashes:?}");
+    assert!(!splashes.is_empty());
+}

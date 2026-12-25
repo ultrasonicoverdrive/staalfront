@@ -119,7 +119,7 @@ fn one(c: &Config, stem: &str, stage: u8, build: impl Fn(&Ctx) -> Mesh) -> Model
 
 /// Keep only the materials some triangle of some level uses (in palette order) and renumber the triangles: the shared
 /// palette has 30 slots, one model uses a handful, and the checker counts what a file declares.
-fn compact(m: &mut Model) {
+pub(crate) fn compact(m: &mut Model) {
     fn mark(n: &Node, used: &mut [bool]) {
         for t in &n.mesh.tris {
             used[usize::from(t.mat.0)] = true;

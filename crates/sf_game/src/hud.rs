@@ -127,6 +127,8 @@ pub struct HudStats {
     pub replay: Option<ReplayHud>,
     /// The mission's messages that stand now, oldest first (WP10.3a, [`crate::mission_notes`]).
     pub mission_lines: Vec<String>,
+    /// The mission's objectives (WP12.8-8, [`crate::objectives`]); `None` without them.
+    pub objectives: Option<crate::objectives::Objectives>,
     /// The time of the match, for the plate at the top; `None` = no plate.
     pub clock: Option<String>,
     /// How many units the player has; `None` where nobody plays (a replay).
@@ -177,6 +179,9 @@ pub struct Hud {
     world_scale: f32,
     /// Which mission lines of the last frame the panel cut ([`crate::mission_notes::Drawn::cut`]).
     mission_cut: u32,
+    /// The list of objectives is folded to its head, and the panel of the last frame.
+    objectives_folded: bool,
+    objectives: crate::objectives::Drawn,
     /// The kind whose portrait stood for the group in the last frame ([`crate::selection_panel::Group::leader`]).
     leader: Option<sf_sim::Kind>,
     /// The blocks of the last frame.
@@ -284,6 +289,8 @@ impl Hud {
             layout: None,
             frame_mode: FrameMode::default(),
             mission_cut: 0,
+            objectives_folded: false,
+            objectives: crate::objectives::Drawn::default(),
             leader: None,
             hidden: false,
         }
@@ -486,6 +493,7 @@ impl Hud {
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
         let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
         self.mission_cut = 0;
+        self.objectives = crate::objectives::Drawn::default();
         if self.hidden {
             // `--no-hud`: only the menu is drawn, with the real pointer.
             self.layout = Some(hud);
@@ -513,7 +521,7 @@ impl Hud {
         if let Some(clock) = &stats.clock {
             crate::hud_mounts::centre(&mut self.ui, &hud, clock, stats.units, self.edge_band);
         }
-        self.notice_strip(&stats, &hud);
+        let mut above = self.notice_strip(&stats, &hud);
         let ui = &mut self.ui;
         // While the slot shows a readout, the mission lines over it leave it room for two rows.
         let readout = stats.selected > 0 || stats.inspecting || !stats.production.is_empty();
@@ -542,6 +550,14 @@ impl Hud {
             max_bottom,
         );
         self.mission_cut = mission.cut;
+        if let Some(objectives) = &stats.objectives {
+            above.extend(mission.at);
+            above.extend(stats.clock.is_some().then_some(hud.centre));
+            let folded = self.objectives_folded;
+            let drawn = crate::objectives::draw(ui, &input, objectives, &hud, folded, &above);
+            self.objectives_folded ^= drawn.clicked;
+            self.objectives = drawn;
+        }
         self.draw_panels(&input, &stats, &hud, mission.at);
         let ui = &mut self.ui;
         let mut menu_actions = Vec::new();
@@ -657,11 +673,16 @@ impl Hud {
     /// built (WP6.2), and what a save or a load did (WP13.3a), one line each on a plate as wide as its
     /// text, one under the other. The height of a row, the most it is wide, the size of its text and the
     /// space between two are `hud.ron`.
-    fn notice_strip(&mut self, stats: &HudStats, hud: &HudLayout) {
+    ///
+    /// Returns where the plates stand. They keep to the left of the objectives while their text allows it.
+    fn notice_strip(&mut self, stats: &HudStats, hud: &HudLayout) -> Vec<Rect> {
         let ui = &mut self.ui;
         let m = material();
         let sizes = PlateSizes::of(&hud.metrics.notice, hud.scale);
         let first = hud.notice;
+        let mut plates = Vec::new();
+        let panel = stats.objectives.as_ref().filter(|o| o.shown());
+        let clear = panel.map(|_| crate::objectives::columns(hud).0 - sizes.gap);
         let mut y = first.y;
         // A line is shortened (with an ellipsis) to the most a plate is wide, never drawn over its edge.
         let mut say = |ui: &mut Ui, line: &str, px: f32, ink: Color, most: f32| {
@@ -681,10 +702,16 @@ impl Hud {
             if w > first.w && w <= hi - lo {
                 x = x.min(hi - w).max(lo);
             }
+            if let Some(clear) = clear
+                && w <= clear - lo
+            {
+                x = x.min(clear - w).max(lo).floor();
+            }
             let screen = ui.screen();
             let x = x.min(screen.right() - w).max(0.0);
             let at = text_plate(ui, (x, y), &[line], look, &s);
             ui.block_rect(at);
+            plates.push(at);
             y = at.bottom() + s.gap;
         };
         if let Some(replay) = &stats.replay {
@@ -709,6 +736,7 @@ impl Hud {
         {
             say(ui, line, sizes.text_px, m.ink.bone, hi - lo);
         }
+        plates
     }
 
     /// Where every block stands in a window of `window` physical pixels at DPI factor `scale_factor`;
@@ -773,7 +801,30 @@ impl Hud {
     pub fn reset_sidebar(&mut self) {
         self.sidebar = crate::sidebar_view::SidebarState::default();
         self.leader = None;
+        self.objectives_folded = false;
         self.ui.set_motion(None);
+    }
+
+    /// The key that folds the objectives or opens them; it does nothing while there are none on the screen.
+    pub fn objectives_key(&mut self, actions: &sf_engine::ActionState) {
+        self.objectives_folded ^=
+            self.objectives.at.is_some() && actions.pressed(sf_engine::Action::ToggleObjectives);
+    }
+
+    /// Folds the list, as its key does.
+    #[cfg(test)]
+    pub(crate) fn fold_objectives_for_test(&mut self) {
+        self.objectives_folded = true;
+    }
+
+    /// Whether the list of objectives is folded to its head.
+    pub fn objectives_folded(&self) -> bool {
+        self.objectives_folded
+    }
+
+    /// The panel of the objectives in the last frame.
+    pub fn objectives(&self) -> crate::objectives::Drawn {
+        self.objectives
     }
 
     /// All that the last frame drew but the map with its beam: every quad, and the box of those that have one.
@@ -2551,6 +2602,93 @@ mod tests {
                 assert_eq!(plate.w > l.notice.w, *hint == wide, "{what}: {plate:?}");
             }
         }
+    }
+
+    /// Two objectives, one done and one open, and the key that folds them.
+    fn two_objectives() -> crate::objectives::Objectives {
+        use crate::objectives::State;
+        crate::objectives::Objectives {
+            rows: vec![
+                ("Establish a base".to_owned(), State::Done),
+                ("Secure the road junction".to_owned(), State::Open),
+            ],
+            key: Some("M".to_owned()),
+        }
+    }
+
+    /// WP12.8-8: the panel of the objectives stands clear of every notice plate, however long the notices are, at
+    /// every window size.
+    #[test]
+    fn the_objectives_stand_clear_of_the_notices() {
+        let long = " and a very long reason why this place will not do".repeat(12);
+        let stats = HudStats {
+            build_line: Some(format!("Power plant: choose a place{long}")),
+            notice_line: Some(format!("Game saved{long}")),
+            objectives: Some(two_objectives()),
+            ..sidebar_stats()
+        };
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((1280, 720), 1.5),
+            ((3440, 1440), 1.0),
+        ] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, dpi, UiInput::default(), stats.clone());
+            let panel = hud.objectives().at.expect("the panel is drawn");
+            let plates = hud.ui.boxes_of(&material().notice);
+            assert_eq!(plates.len(), 2, "{size:?}: both notices");
+            for plate in plates {
+                let apart = panel.x >= plate.right()
+                    || plate.x >= panel.right()
+                    || panel.y >= plate.bottom()
+                    || plate.y >= panel.bottom();
+                assert!(apart, "{size:?}: {panel:?} over {plate:?}");
+            }
+        }
+    }
+
+    /// WP12.8-8: the key of the objectives folds the list and opens it again, it is the bound key and no other that
+    /// does it, and it does nothing while no panel is on the screen.
+    #[test]
+    fn the_key_folds_the_objectives_and_opens_them_again() {
+        use sf_engine::winit::event::ElementState;
+        use sf_engine::winit::keyboard::KeyCode;
+        use sf_engine::{ActionState, Bindings, InputState};
+        let bindings = Bindings::builtin();
+        let press = |key: KeyCode| {
+            let mut input = InputState::new();
+            input.set_window_size(800, 600);
+            input.key_event(key, ElementState::Pressed, false);
+            let mut state = ActionState::default();
+            state.update(&input, &bindings);
+            state
+        };
+        let size = (1920, 1080);
+        let with = |objectives| HudStats {
+            objectives,
+            ..sidebar_stats()
+        };
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            size,
+            1.0,
+            UiInput::default(),
+            with(Some(two_objectives())),
+        );
+        assert!(hud.objectives().at.is_some() && !hud.objectives_folded());
+        hud.objectives_key(&press(KeyCode::KeyK));
+        assert!(!hud.objectives_folded(), "another key");
+        hud.objectives_key(&press(KeyCode::KeyM));
+        assert!(hud.objectives_folded());
+        hud.objectives_key(&press(KeyCode::KeyM));
+        assert!(!hud.objectives_folded(), "and open again");
+        // No panel in the frame: the key has nothing to fold.
+        let mut bare = hud_with_minimap();
+        run(&mut bare, size, 1.0, UiInput::default(), with(None));
+        bare.objectives_key(&press(KeyCode::KeyM));
+        assert!(!bare.objectives_folded());
     }
 
     /// The notice strip: every line of it, however long, is drawn, and stays between the two top

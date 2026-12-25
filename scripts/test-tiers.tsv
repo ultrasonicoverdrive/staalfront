@@ -102,6 +102,7 @@ sf_render	gpu::bloom_gpu	gpu	-	-
 sf_render	gpu::bridge_look_pictures	gpu	-	-
 sf_render	gpu::camera_screenshot	gpu	-	-
 sf_render	gpu::concept_views	gpu	-	-
+sf_render	gpu::crater_pictures	gpu	-	-
 sf_render	gpu::debug_overlay	gpu	-	-
 sf_render	gpu::decal_gpu	gpu	-	-
 sf_render	gpu::deck_gpu	gpu	-	-
@@ -328,8 +329,10 @@ sf_sound_gen	generator	fast	-	-
 sf_music_gen	generator	fast	-	-
 sf_voice_gen	generator	fast	-	-
 sf_model_gen	fast::arch_kit	fast	-	-
+sf_model_gen	fast::bridge_kit	fast	-	-
 sf_model_gen	fast::harvester_load	fast	-	-
 sf_model_gen	cutout	gpu	-	-
+sf_model_gen	pins::bridge_kit	long	pin	paints and compares 9 files; pins what the generator writes (WP11.19b, not yet timed)
 sf_model_gen	pins::decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
@@ -356,3 +359,4 @@ sf_model_gen	fast::structures_v6	fast	-	-
 sf_render	gpu::structure_upload	gpu	-	-
 sf_terrain_gen	terrain	fast	-	-
 sf_terrain_gen	tufts	fast	-	-
+sf_render	gpu::bridge_kit_pictures	gpu	-	-

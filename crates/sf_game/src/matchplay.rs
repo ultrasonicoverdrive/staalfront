@@ -97,7 +97,20 @@ pub fn check(
             ));
         }
     }
-    def.check(defs, cells).map_err(|e| e.to_string())
+    def.check(defs, cells).map_err(|e| e.to_string())?;
+    // The roster is what the sidebar of this player offers, so it must be able to have it.
+    let faction = def.players.iter().find(|p| p.id == local.0);
+    let faction = faction.map(|p| p.faction);
+    for role in &def.roster {
+        let open = |f| defs.unit(role).is_some_and(|d| d.factions.contains(&f));
+        if !faction.is_some_and(open) {
+            return Err(format!(
+                "roster: player {} is not of a side that has the role \"{role}\"",
+                local.0
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `world` (made on the map of the match) with every rule a match is played by: the unit table, the

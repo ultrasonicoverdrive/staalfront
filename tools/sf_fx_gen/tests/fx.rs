@@ -374,13 +374,14 @@ fn pins() -> Vec<(String, usize, u64)> {
 
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels.
-const PINS: [(&str, usize, u64); 11] = [
+const PINS: [(&str, usize, u64); 12] = [
     ("ground_decals.png", 630191, 0xef57b1b7b5e893cd),
     ("ground_decals_nrm.png", 211059, 0xcfaf215bf3654eb3),
+    ("ground_craters.png", 710476, 0x0883822c1bb19deb),
     ("smoke_puff.png", 287012, 0x92011f98e35a041e),
     ("dust_puff.png", 121886, 0x78dfbf6b889231bd),
     ("explosion_smoke.png", 350385, 0x0b1958a62ac48c22),
-    ("fx_manifest.ron", 2501, 0xa2548bc695faf334),
+    ("fx_manifest.ron", 3455, 0x5d16893aaf5f19b8),
     ("atlas.rgba", 4194304, 0x5d7a9c8128ee99c8),
     ("normals.rgba", 4194304, 0xb8bb269973673f18),
     ("smoke_puff.rgba", 4194304, 0xba1b5a293020afe1),
@@ -549,7 +550,7 @@ fn transparent_texels_next_to_opaque_ones_are_not_black() {
 #[test]
 fn manifest_rects_are_inside_and_apart() {
     let (c, r) = shipped();
-    let text = sf_fx_gen::manifest::to_ron(c, &r.atlas);
+    let text = sf_fx_gen::manifest::to_ron(c, r);
     let m: Manifest = ron::from_str(&text).expect("manifest parses");
     let a = &m.decal_atlas;
     assert_eq!(a.size, (r.atlas.image.w, r.atlas.image.h));
@@ -1093,7 +1094,7 @@ fn an_older_manifest_reader_still_parses_the_manifest() {
         decal_atlas: OldAtlas,
     }
     let (c, r) = shipped();
-    let text = sf_fx_gen::manifest::to_ron(c, &r.atlas);
+    let text = sf_fx_gen::manifest::to_ron(c, r);
     let old: OldManifest = ron::from_str(&text).expect("old reader");
     assert_eq!(old.decal_atlas.size, (1024, 1024));
     assert_eq!(old.decal_atlas.entries.len(), 12);
@@ -1102,4 +1103,48 @@ fn an_older_manifest_reader_still_parses_the_manifest() {
         new.decal_atlas.normal_file.as_deref(),
         Some("ground_decals_nrm.png")
     );
+}
+
+// ---------------------------------------------------------------- craters with relief (WP11.20c)
+
+#[test]
+fn a_crater_has_a_bowl_a_rim_and_bare_ground_round_it() {
+    let (c, r) = shipped();
+    let k = &c.craters;
+    let img = &r.craters.image;
+    // The byte of the level ground.
+    let zero = (255 * k.low_pct / (k.low_pct + k.high_pct)) as i32;
+    let mut all = Vec::new();
+    let n = k.cell_px - 2 * k.padding;
+    for e in &r.craters.entries {
+        let mid = n as f32 / 2.0;
+        let (mut bowl, mut rim) = ((0i64, 0i64), (0i64, 0i64));
+        for y in 0..n {
+            for x in 0..n {
+                let p = img.get(e.x + x, e.y + y);
+                let d = (x as f32 + 0.5 - mid).hypot(y as f32 + 0.5 - mid) / mid;
+                let at = d * k.spread_pct as f32 / 100.0;
+                let h = i64::from(i32::from(p[2]) - zero);
+                if at < 0.5 {
+                    bowl = (bowl.0 + h, bowl.1 + 1);
+                    assert!(p[3] > 250, "{}: a hole in the bowl", e.name);
+                }
+                if (0.95..1.1).contains(&at) {
+                    rim = (rim.0 + h, rim.1 + 1);
+                }
+                if x == 0 || y == 0 || x == n - 1 || y == n - 1 {
+                    assert!(p[3] <= 8, "{}: cut off at its side", e.name);
+                }
+            }
+        }
+        let (bowl, rim) = (bowl.0 / bowl.1, rim.0 / rim.1);
+        assert!(bowl < -30 && rim > 10, "{}: bowl {bowl}, rim {rim}", e.name);
+        let px: Vec<_> = (0..n)
+            .flat_map(|y| (0..n).map(move |x| (x, y)))
+            .map(|(x, y)| img.get(e.x + x, e.y + y))
+            .collect();
+        assert!(!all.contains(&px), "{} is a copy", e.name);
+        all.push(px);
+    }
+    assert_eq!(all.len(), 8);
 }
