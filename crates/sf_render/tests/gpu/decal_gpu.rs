@@ -674,7 +674,7 @@ fn seen_at(c: &Camera, map: &Map, x: f32, z: f32) -> Option<(u32, u32)> {
     let p = c.view_proj() * Vec3::new(x, map.height_at(x, z), z).extend(1.0);
     let (x, y) = (p.x / p.w * 0.5 + 0.5, 0.5 - p.y / p.w * 0.5);
     let inside = (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y);
-    inside.then(|| ((x * SIZE as f32) as u32, (y * SIZE as f32) as u32))
+    inside.then_some(((x * SIZE as f32) as u32, (y * SIZE as f32) as u32))
 }
 
 /// WP11.20c: a crater on the bank stops before the water and before a bridge, on whichever side they lie, and a shell in the
@@ -734,6 +734,8 @@ fn a_crater_beside_water_or_a_bridge_stays_on_the_land() {
 fn the_earth_of_a_crater_is_that_of_its_own_ground() {
     let mut l = look();
     l.crater.opacity = 1.0;
+    // The bare earth between the grass keeps its own colour: black here.
+    l.relief.own = 0.0;
     l.relief.soil = (0, 0, 230);
     l.relief.road = (0, 230, 0);
     l.relief.rock = (230, 0, 0);

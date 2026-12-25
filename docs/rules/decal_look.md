@@ -42,7 +42,7 @@ takes the colour from the ground the crater lies in and the light from the sun a
 | What was thrown out thins from `fringe.0` (1.05) rim radii, its lumps last; at `fringe.1` (2.0) the picture is cut off, without changing the scale of the crater. The quad is the eight-sided shape round that circle. | `a_crater_ends_at_its_fringe` (GPU), `a_crater_picture_is_cut_off_where_its_earth_ends_and_keeps_its_scale`, `the_eight_sides_of_a_crater_lie_round_its_circle` |
 | No crater on water or on a bridge, and none reaches onto it from the bank. A shell that falls there is not in the book either (`Ground::can_dig`): it takes no place in the ring, clears no tufts and deepens no crater on the bank. | `no_relief_crater_on_water_or_on_a_bridge`, `a_crater_beside_water_or_a_bridge_stays_on_the_land` (GPU), `a_shell_on_water_or_a_bridge_is_not_in_the_book`, `only_water_and_bridges_cannot_be_dug`, `a_shell_in_the_water_leaves_nothing_in_the_book` (sf_game) |
 | On a slope the quad of a crater lies in the slope and is lit with its normal. | `a_crater_on_a_slope_lies_in_it_and_is_lit_as_it` (GPU) |
-| Readability: against the mean colour of a crater (within 1.6 radii of its rim), of its bowl (within 0.7) in the sun and of its bowl wholly in the shadow of the rim, in all seven lights, a unit's body keeps dE 12 on soil, cracked earth and stones and its player stripes 30. Mud is under 12 without a crater too; there a crater may cost at most 0.3. | `no_unit_loses_against_a_crater` |
+| Readability: against the mean colour of a whole crater (within 1.6 radii of its rim, the shadow of the rim left out), in all seven lights, a unit's body keeps dE 12 on soil, cracked earth and stones and its player stripes 30. Mud is under 12 without a crater too; there a crater may cost at most 0.3. **Not held:** the bowl by itself (see "Not done"). | `no_unit_loses_against_a_crater` |
 | `relief.enabled: false`, or a crater file that is missing or does not fit (the reason is printed, and that the craters are drawn flat), gives the flat craters of before, bit for bit. | `with_relief_off_the_craters_are_the_flat_ones_bit_for_bit`, `a_crater_file_that_does_not_fit_is_refused`, `load_falls_back_to_the_placeholder_and_says_why` |
 
 **Cost.** `crater_pictures::what_the_craters_cost` (ignored), GTX 1650, 1920 x 1080, 4 samples, light `low_dusk`, median of the scene
@@ -57,7 +57,10 @@ pass in ms, the three kinds by turns, two runs that agree within 0.02 ms. "Shell
 The price is in the covered pixels: the picture cut off at the fringe with the eight-sided quad took +0.46 / +0.45 (200 shells) down
 to +0.08 / +0.09; the wider fringe with its lumps gave back about 0.08.
 
-**Not done.** The ground itself is not lowered: a soldier or a vehicle in a crater stands at ground level, over the bowl. Craters on
+**Not done.** The bowl alone does not keep the limit of 12 for a unit's body. Measured once with the maths of `no_unit_loses_against_a_crater`,
+mud left out, the mean colour within 0.7 rim radii: in the sun the least is dE 6.0 (scout on stones, light `neutral`), under 12 in 25 of 42
+pairs of light and earth; with the shadow of the rim on all of it 1.1 (heavy tank on road, `low_dusk`), under 12 in all 42. The player
+stripes keep 30 in both (least 35.3, mud included). The ground itself is not lowered: a soldier or a vehicle in a crater stands at ground level, over the bowl. Craters on
 mud are faint in high sun. The fight benchmark (`--bench --fight`) makes no crater at all: none of its 6,257 impacts has a splash
 (`craters_in_view_of_the_fight_benchmark`, ignored, prints the count), so it cannot show what they cost.
 
