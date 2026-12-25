@@ -9,6 +9,7 @@
 //! * [`outcrop`]: the rock outcrop kit (WP11.20d-1).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
 //! * [`wreck`]: the burnt-out heavy and light tanks (WP11.12n-2, WP11.12n-5).
+//! * [`structures::ruin`]: the rubble of destroyed buildings (WP11.14l-1).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
 pub mod bridge;
@@ -40,11 +41,12 @@ pub enum Category {
     Bridge,
     Outcrop,
     Wrecks,
+    Rubble,
 }
 
 impl Category {
     /// Every category, in the order a plain `--set v6` runs them.
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 8] = [
         Category::Vehicles,
         Category::Structures,
         Category::Infantry,
@@ -52,6 +54,7 @@ impl Category {
         Category::Bridge,
         Category::Outcrop,
         Category::Wrecks,
+        Category::Rubble,
     ];
 
     /// The name on the command line.
@@ -64,6 +67,7 @@ impl Category {
             Category::Bridge => "bridge",
             Category::Outcrop => "outcrop",
             Category::Wrecks => "wrecks",
+            Category::Rubble => "rubble",
         }
     }
 
@@ -94,6 +98,7 @@ impl Category {
             Category::Bridge => bridge::files(),
             Category::Outcrop => outcrop::files(),
             Category::Wrecks => wreck::files(),
+            Category::Rubble => structures::ruin::files(),
         }
     }
 }

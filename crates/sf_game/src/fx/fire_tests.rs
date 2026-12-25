@@ -583,3 +583,36 @@ fn rubble_burns_low_on_the_ground_and_as_wide_as_it_is() {
         assert!((s.pos_scale[1] - t.flames.rubble.height * 12.0).abs() < 1e-3);
     }
 }
+
+/// Mutations: `anchor_spread_m` alone, the longer side in place of the shorter, a limit on the large heap too.
+#[test]
+fn the_flames_of_a_small_heap_stay_off_its_rim() {
+    let mut t = table();
+    // Many of them, so that some stand far out.
+    (t.flames.rubble.flames_min, t.flames.rubble.flames_max) = (8, 8);
+    let spread = t.flames.rubble.anchor_spread_m;
+    let farthest = |width: u8, height: u8| {
+        let wrecks = (0..20).map(|i| {
+            let mut w = wreck(3 + i, 5, 60);
+            w.kind = WreckKind::Rubble;
+            w.size = sf_math::Fx::ZERO;
+            w.footprint = Some(Footprint { width, height });
+            w.anchor = Some(Cell::new(3 + i as u32, 5));
+            w
+        });
+        let mut p = player_of(&t);
+        frame_of(&mut p, &lying(wrecks.collect(), 60), &Places, &now());
+        // Each flame from the anchor it belongs to, told by the height.
+        let away = |s: &SpriteInstance| {
+            let at = [FIRE, SECOND].into_iter().find(|a| a[1] == s.pos_scale[1]);
+            let at = at.expect("at the height of an anchor");
+            level(s, [at[0], at[2]])
+        };
+        of(&p, "flame").iter().map(away).fold(0.0, f32::max)
+    };
+    // A quarter of 4 m, of the shorter side; from 2 x 2 on it is the number of the table.
+    for (w, h, most) in [(1, 1, 1.0), (1, 3, 1.0), (2, 2, spread), (4, 5, spread)] {
+        let far = farthest(w, h);
+        assert!(far <= most + 1e-3 && far > 0.8 * most, "{w} x {h}: {far}");
+    }
+}

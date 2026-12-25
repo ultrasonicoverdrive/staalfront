@@ -21,6 +21,8 @@ pub mod power_plant;
 pub mod probe;
 pub mod radar;
 pub mod refinery;
+pub mod rubble_paint;
+pub mod ruin;
 pub mod states;
 pub mod vehicle_factory;
 pub mod yard;

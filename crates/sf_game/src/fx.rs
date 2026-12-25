@@ -1064,6 +1064,10 @@ impl FxPlayer {
                 ),
                 None => (On::Wreck, cells_to_metres(wreck.size)),
             };
+            // On a small heap the flames stay off its rim.
+            let reach_m = wreck.footprint.map_or(f32::INFINITY, |fp| {
+                f32::from(fp.width.min(fp.height)) * METRES_PER_CELL / 4.0
+            });
             let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
             // Rubble burns when the dust of the collapse has thinned, and from small: before that nothing of it is seen.
             let after = match on {
@@ -1103,6 +1107,7 @@ impl FxPlayer {
                 vel: Vec3::ZERO,
                 fire_at,
                 smoke_at: anchor(&e.smoke_anchor, 0),
+                reach_m,
                 fire: share,
                 smoke: share,
                 life: Some(life),
@@ -1252,6 +1257,7 @@ impl FxPlayer {
                             .flatten()
                     }),
                     smoke_at: anchor(&d.emitters.smoke_anchor, 0),
+                    reach_m: f32::INFINITY,
                     fire,
                     smoke: share(rates.smoke_per_s, most.smoke_per_s),
                     life: None,

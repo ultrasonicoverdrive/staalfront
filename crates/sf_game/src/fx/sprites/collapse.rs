@@ -12,7 +12,8 @@ use super::*;
 /// to `THINNED_TO` of the room: the choice is even in each row of a cloud, but not exact.
 const MOST: usize = SPRITE_CAPACITY / 4;
 const THINNED_TO: f32 = 0.95;
-/// A cloud takes its room from the standing fires over so many seconds, and gives it back over as many.
+/// A piece, and all of a cloud, grows into its room on the screen over so many seconds, and gives it back over as many: the
+/// standing fires make that room, and would change size at once with it.
 const EASE_S: f32 = 0.5;
 
 /// A wisp of the atlas is a flat streak in the middle of its cell. As a puff it is drawn this much narrower, so that it is
@@ -56,8 +57,6 @@ pub(super) struct Clouds {
     wanted: u32,
     /// How far the clouds of the frame have come in, together: 1 and more is wholly.
     come_in: f32,
-    /// The pixels the standing fires give up for them.
-    taken_px: f32,
 }
 
 /// From 0 to 1 at the start of a life and back at its end, over [`EASE_S`] or half of a short life.
@@ -95,7 +94,6 @@ impl Clouds {
             px: 0.0,
             wanted: 0,
             come_in: 0.0,
-            taken_px: 0.0,
         })
     }
 
@@ -218,7 +216,6 @@ impl Clouds {
         self.drawn.clear();
         self.out.clear();
         self.px = 0.0;
-        self.taken_px = 0.0;
         for (l, ground) in &self.live {
             let limits = [1.0, self.looks.dust_max_px];
             let e = &entries[usize::from(l.entry)];
@@ -244,15 +241,15 @@ impl Clouds {
                 }
                 let far = (v.view_proj * Vec3::from_slice(&sprite.pos_scale[..3]).extend(1.0)).w;
                 self.drawn.push((far, sprite));
-                self.px += px;
-                self.taken_px += px * ease(l.age, l.life);
+                let grown = ease(l.age, l.life);
+                sprite.pos_scale[3] *= grown.sqrt();
+                self.px += px * grown;
             }
         }
         self.drawn.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let budget = self.looks.dust_fill_screens * v.viewport[0] * v.viewport[1];
-        let area = (budget / self.px.max(1.0)).min(1.0);
+        let area = (budget * self.come_in.min(1.0) / self.px.max(1.0)).min(1.0);
         self.px *= area;
-        self.taken_px = self.taken_px.min(budget * self.come_in.min(1.0));
         self.out.extend(self.drawn.iter().map(|(_, sprite)| {
             let mut s = *sprite;
             s.pos_scale[3] *= area.sqrt();
@@ -263,12 +260,6 @@ impl Clouds {
     /// The sprites of the frame and the pixels they cover.
     pub(super) fn sprites(&self) -> (&[SpriteInstance], f32) {
         (&self.out, self.px)
-    }
-
-    /// The pixels the standing fires give up for the dust: it comes and goes with the ages of the pieces and the clouds, so
-    /// the fires do not change size from one frame to the next when a structure falls.
-    pub(super) fn taken_px(&self) -> f32 {
-        self.taken_px
     }
 }
 

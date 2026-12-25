@@ -92,7 +92,8 @@ an occupant of a cell. It has no slot and no id, takes no order, cannot be shot,
 crowd pass, and a unit walks straight over it; the rubble's cells are free the moment the structure falls.
 Reasons: it is the simplest rule that cannot trap anyone (a field of wrecks after a big fight must not become a
 maze), it keeps the pathfinding graphs as they are, and it costs nothing per tick. The price is that a unit can
-stand on top of a wreck, which is what the picture shows (the models are low). A slowing or blocking wreck would
+stand on top of a wreck, which is what the picture shows (a vehicle wreck is low; the walls of rubble are not, see
+Deferred, 6). A slowing or blocking wreck would
 be a data field of the settings and a use of the occupancy; nothing needs it yet.
 
 **A building clears what lies under it.** `place_footprint` removes the rubble that overlaps the new footprint
@@ -180,6 +181,8 @@ that turn in one tick.
 4. **Accumulated credit** (above).
 5. **Visual effects** (explosions, smoke): done in WP5.6a ([`effects.md`](effects.md)). Rubble sinks away at its
    end (below, "How a structure comes down"); the wreck of a vehicle still goes from one frame to the next.
+6. **A unit in the walls of rubble.** A unit may stand on rubble, and since WP11.14l-1 up to 2.6 m of the walls of a building still
+   stands there: the unit then sticks through them. Nothing keeps it out or moves the walls aside.
 
 ## The game (`sf_game`)
 
@@ -195,7 +198,7 @@ across, or with the `--fight` option of `sf_game` (every armed mobile unit attac
 base), which `--shots-tick N` waits for before taking the screenshots of `--shots`.
 
 The wrecks and rubble are drawn from the models of the art sets (the vehicle wrecks `neutral_wreck_light_vehicle`,
-`..._medium_...` and `..._heavy_...` of set v5 since WP11.6d, set v3 before (it lacked the LOD2 nodes), and `neutral_rubble_1x1` to `4x5` of set v5 since WP11.6c, set v4 before): a
+`..._medium_...` and `..._heavy_...` of set v5 since WP11.6d, set v3 before (it lacked the LOD2 nodes), and the rubble: `neutral_rubble_1x1`, `2x2` and `2x3` of set v6 since WP11.14l-1 (`ruin_models.md`), `3x4`, `4x4` and `4x5` of set v5 since WP11.6c): a
 vehicle's by its size (in the shipped data up to 1.2 cells light, up to 1.3 medium, the rest heavy), rubble by the nearest footprint
 area, scaled to fit the structure's real footprint; a dark primitive of the right size stands in if a model does
 not load (with a warning). The model files, the size bounds and the colour are data in

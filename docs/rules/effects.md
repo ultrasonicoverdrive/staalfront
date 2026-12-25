@@ -419,6 +419,7 @@ tests `fx/fire_tests.rs`.
 | A cold wreck, whose last smoke is gone too, costs nothing: its anchors are not looked up. | `a_cold_wreck_asks_for_no_anchor_and_only_when_its_last_smoke_is_gone` |
 | The anchors of a wreck are those of its own slot, after the live ones. | `a_wreck_anchor_is_that_of_the_wreck_asked_for` (`fx::tests`) |
 | Rubble has a row of its own, low on the ground: over its footprint, or within 2 m of its fire anchor (all shipped rubble has one). | `rubble_burns_low_on_the_ground_and_as_wide_as_it_is` |
+| Beside an anchor of rubble a flame stands no further off than a quarter of the shorter side of the footprint, if that is less than `anchor_spread_m`: 1 m on 1x1, where 2 m is over the rim. | `the_flames_of_a_small_heap_stay_off_its_rim` |
 | What the player does not see gives off nothing, by the same questions as the puffs (`view_shown`, `wreck_shown`). Smoke a damaged one has let go drifts on for its few seconds, as the puffs did. | `what_burns_out_of_sight_is_not_shown` |
 | Standing fires have `flames.share` (0.75) of the fill and of the number of sprites, and never more; at least the rest is for shots, hits and deaths. | `fifty_fires_stay_in_their_share_and_take_nothing_from_a_death` |
 | Of the area of the lights they have a smaller share, `flames.light_share` (0.4 of 0.5 screens), so that a shot keeps 0.3 screens for its flash. | `the_lights_of_fires_leave_room_for_that_of_a_shot` |
@@ -486,9 +487,9 @@ and 3.1 without. How many frames meet such a wait differs from run to run, on bo
   dust of collapses covers at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
   of the 1.5 screens of the standing fires (so a number over 1.4 is refused), and shots, hits and deaths keep their 0.5. One
   collapse of 2 x 3 cells reaches that limit at the zooms 0.12 to 0.30.
-- **The fires make room little by little**: over the first half second of a cloud and of each piece, and they get it back over
-  the last half second. That follows from the ages alone. Until the fires have made room, dust and fires together cover more
-  than their share, by 1.3 screens at most.
+- **The fires make room little by little**: each piece, and each cloud, grows into its share of the pixels over its first half
+  second and gives it back over its last. That follows from the ages alone. Dust and fires together stay within the 1.5
+  screens at every moment.
 - **Pieces.** 512 at most for all clouds. A collapse that cannot reach the screen (16 m past its footprint) has none. When the
   others want more, every cloud leaves out the same share, evenly along each row. The share follows from the whole number of
   pieces of all clouds, so a piece is in or out all its life while the number of clouds stays the same.
@@ -502,7 +503,7 @@ outward, one number for every footprint), `a_second_ring_follows_and_after_the_l
 `what_the_dust_covers` (ignored) prints the fill by age and zoom.
 
 **Gaps.** The GPU time of a collapse is not measured. The dust throws no shadow and takes none. Two collapses side by side share
-the limit, so each has a smaller cloud, and the pieces of the first get smaller at once when the second falls. Earth dust
+the limit, so each has a smaller cloud. Earth dust
 also rises from the water at a shipyard. The dark smoke of the blast is drawn over the dust, not in it.
 
 ## Dust behind moving vehicles (WP11.11p)

@@ -244,7 +244,7 @@ fn what_falls_off_the_screen_takes_no_room() {
     assert_eq!(run(6), run(0));
 }
 
-/// Mutations: the fires give up what the dust covers at once; they do not get it back; they give up nothing.
+/// Mutations: the dust is there at full size at once, or goes at once; the fires give up nothing for it.
 #[test]
 fn the_standing_fires_make_room_for_dust_little_by_little() {
     let mut table = SpriteTable::embedded();
@@ -266,7 +266,7 @@ fn the_standing_fires_make_room_for_dust_little_by_little() {
             // Nothing is kept from frame to frame.
             let mut p = player_of(&table);
             show(&mut p, all, 100 + lain, &FlatGround::default(), &f);
-            let [a, b] = p.sprites.as_ref().unwrap().standing_and_taken_px();
+            let [a, b] = p.sprites.as_ref().unwrap().standing_and_dust_px();
             fires.push(a / screen);
             taken.push(b / screen);
         }
@@ -282,6 +282,8 @@ fn the_standing_fires_make_room_for_dust_little_by_little() {
             .windows(2)
             .all(|t| (t[1] - t[0]).abs() < 0.2 * fires[0])
     );
+    let share = table.fill.max_fill_screens * table.flames.share;
+    assert!(fires.iter().zip(&taken).all(|(a, b)| a + b < 1.001 * share));
     let least = fires.iter().copied().fold(f32::MAX, f32::min);
     assert!(least < 0.6 * fires[0]);
     assert!(fires[fires.len() - 1] > 0.8 * fires[0]);
