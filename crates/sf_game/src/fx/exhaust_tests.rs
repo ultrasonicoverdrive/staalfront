@@ -319,7 +319,7 @@ fn a_model_with_an_exhaust_node_puffs_at_the_drawn_node() {
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            Motion::from_fixed(i as u8, 0, v.prev_pos, v.pos, v.prev_facing, v.facing)
+            Motion::from_fixed(i as u16, 0, v.prev_pos, v.pos, v.prev_facing, v.facing)
                 .with_id(UnitId::from_parts(v.id.index(), v.id.generation()))
         })
         .collect();

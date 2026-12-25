@@ -26,6 +26,9 @@
     // it, the share of them left out, the share that is a ledge or two alone, the share of ledges left out of the border where
     // the open ground comes near it, how big the groups are, and how deep the deepest are sunk.
     groups: (from: (1500, 9500), step: 13000, wander: 4500, gaps: 120, small: 300, rim: 750, sizes: (650, 1400), sunk: 1000),
+    // The openings to that open ground are closed with low pieces: no tank, a disc of `wide`, gets from beside the rock to open
+    // ground `deep` from the border. A piece less high than `stops` does not hold it up. The pieces put there have these sizes.
+    rim: (wide: 4000, deep: 5000, stops: 250, sizes: (500, 850)),
     // The foot: the distance between two heaps, the share of them that is left out, how far a stone may lie over the border,
     // how far off the border a heap has its middle (out is more), and how deep it is sunk: feet and tracks go over it.
     scree: (step: (2600, 6000), gaps: 330, over: 1500, middle: (-1900, 500), sunk: 110),

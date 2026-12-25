@@ -140,7 +140,7 @@ pub use renderer::{
     PresentInfo, Renderer, SceneSamples,
 };
 pub use shadow::{ShadowClass, ShadowInstance};
-pub use style::Style;
+pub use style::{MAX_SHAPES, Style};
 /// Re-exported so callers can name wgpu types (e.g. `SurfaceTarget`) without a second dependency.
 pub use wgpu;
 pub use zoom::{CameraSettings, ZoomBands};

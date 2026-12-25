@@ -33,7 +33,7 @@ const PLACEHOLDER_WEIGHT: u32 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindSpec {
     /// Shape index in the instancer's style.
-    pub shape: u8,
+    pub shape: u16,
     /// Wanders (units) or stands still (buildings).
     pub mobile: bool,
     /// Relative share among the mobile units.
@@ -60,7 +60,7 @@ impl Population {
     pub fn with_pack_shapes_from(pack: Option<&LoadedPack>, first_pack_shape: usize) -> Self {
         let mut kinds: Vec<KindSpec> = (0..PLACEHOLDER_SHAPES)
             .map(|i| KindSpec {
-                shape: i as u8,
+                shape: i as u16,
                 mobile: true,
                 weight: PLACEHOLDER_WEIGHT,
             })
@@ -69,7 +69,7 @@ impl Population {
             for (i, icon) in pack.icons.iter().enumerate() {
                 let building = *icon == IconId::from(IconShape::Square);
                 kinds.push(KindSpec {
-                    shape: (first_pack_shape + i).min(255) as u8,
+                    shape: (first_pack_shape + i) as u16,
                     mobile: !building,
                     weight: 1,
                 });
@@ -83,10 +83,10 @@ impl Population {
     }
 
     /// The shape an entity kind is drawn as.
-    pub fn shape_of(&self, kind: Kind) -> u8 {
+    pub fn shape_of(&self, kind: Kind) -> u16 {
         self.kinds
             .get(usize::from(kind.0))
-            .map_or(kind.0 as u8, |k| k.shape)
+            .map_or(kind.0, |k| k.shape)
     }
 
     /// Number of buildings for `units` entities: every building model

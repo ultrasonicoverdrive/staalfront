@@ -25,7 +25,7 @@ fn cells(x: f32, z: f32) -> Vec2 {
 }
 
 /// A unit standing still at `(x, z)` facing `facing` steps.
-fn unit(shape: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
+fn unit(shape: u16, id: u32, at: (f32, f32), facing: u8) -> Motion {
     Motion::from_fixed(
         shape,
         0,

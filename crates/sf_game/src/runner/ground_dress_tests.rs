@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use sf_sim::Tick;
 
-use super::save_tests::runner;
+use super::save_tests::{runner, step_to};
 use super::*;
 use crate::ground_dress::DRESS_GENERATION;
 
@@ -60,4 +60,60 @@ fn the_outcrops_change_no_checksum_and_are_never_picked() {
         }
     }
     assert!(found.iter().all(|id| id.generation() != DRESS_GENERATION));
+}
+
+/// Every motion of the scene is with the instancer: units, props, outcrops and the parts of the bridges.
+fn all_drawn(r: &Runner) -> [usize; 2] {
+    let others = scene_motions_with(&r.looks, &r.snap, &r.ghosts, Some(&r.props)).count();
+    let kits = r.dress.motions().len() + r.bridges.motions().len();
+    [r.instancer.len(), others + kits]
+}
+
+fn m2() -> Runner {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m2");
+    let r = runner(&format!("--sandbox --map {}", dir.display()));
+    let parts = r.bridges.motions().len();
+    assert!(r.dress.motions().len() > 100 && parts > 0, "{parts} parts");
+    let [drawn, all] = all_drawn(&r);
+    assert_eq!(drawn, all);
+    r
+}
+
+/// The outcrops and the bridges of one map are both drawn, from the start and after every tick.
+#[test]
+fn the_outcrops_and_the_bridges_stand_together() {
+    let mut r = m2();
+    let parts = r.bridges.motions().len();
+    // What the runner does when the fog has moved on.
+    r.bridges.forget();
+    step_to(&mut r, 3);
+    assert_eq!(r.bridges.motions().len(), parts);
+    let [drawn, all] = all_drawn(&r);
+    assert_eq!(drawn, all);
+}
+
+/// The water of a held game goes back up: the outcrops stay, without a tick.
+#[test]
+fn the_outcrops_stay_when_the_low_water_is_taken_back() {
+    let mut r = m2();
+    let stones = r.dress.motions().len();
+    r.terrain_water = None;
+    r.fit_ground();
+    assert!(!r.bridges.stands());
+    let [drawn, all] = all_drawn(&r);
+    assert_eq!((drawn, r.dress.motions().len()), (all, stones));
+}
+
+/// The same after a reload of the unit style without the models of the bridges: `restyle` has just emptied the list.
+#[test]
+fn the_outcrops_stay_after_a_reload_without_the_bridge_kit() {
+    let mut r = m2();
+    let stones = r.dress.motions().len();
+    r.restyle(
+        placeholder_style(Style::embedded()),
+        std::path::Path::new("nowhere"),
+    );
+    assert!(!r.bridges.stands());
+    let [drawn, all] = all_drawn(&r);
+    assert_eq!((drawn, r.dress.motions().len()), (all, stones));
 }

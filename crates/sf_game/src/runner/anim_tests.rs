@@ -16,14 +16,17 @@ fn tracked_motion(r: &Runner) -> Option<sf_render::Motion> {
 fn the_default_game_tracks_the_skinned_roles_and_no_other() {
     use sf_data::units::Faction;
     use sf_render::AnimSource;
-    let mut r = runner("--sandbox --dress off");
+    let mut r = runner("--sandbox");
     step_to(&mut r, 3);
     step_to(&mut r, 6);
     assert!(r.anims.active());
     let motions: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts).collect();
-    assert_eq!(r.instancer.len(), motions.len() + r.bridges.motions().len());
+    assert_eq!(
+        r.instancer.len(),
+        motions.len() + r.bridges.motions().len() + r.dress.motions().len()
+    );
     // Every unit drawn with a skinned model has a pose, and only those.
-    let skinned = |shape: u8| r.instancer.skin_clips_of_shape(shape).is_some();
+    let skinned = |shape: u16| r.instancer.skin_clips_of_shape(shape).is_some();
     let (mut with, mut without) = (0, 0);
     for m in &motions {
         assert_eq!(r.anims.pose(m.id).is_some(), skinned(m.shape), "{:?}", m.id);
@@ -76,7 +79,7 @@ fn the_trial_look_makes_the_book_track_its_units() {
 }
 
 /// The shapes of the trial role (the rifleman) for the generic look and both factions in the runner's roster.
-fn rifleman_shapes(r: &Runner) -> Vec<u8> {
+fn rifleman_shapes(r: &Runner) -> Vec<u16> {
     use sf_data::units::Faction;
     let kind = sf_sim::Kind(
         sf_data::units::UnitDefs::embedded()
@@ -154,7 +157,7 @@ fn a_loaded_game_starts_with_no_unit_dying() {
     // A unit lies dying in the picture when the game is saved. The match has no infantry this early,
     // so a unit drawn with the trial rig is added to its picture for two ticks, the second with its
     // death.
-    let rig = (0..=u8::MAX)
+    let rig = (0..r.instancer.style().shape_count() as u16)
         .find(|&s| r.instancer.skin_clips_of_shape(s).is_some())
         .expect("the trial look has a skinned shape");
     let mut all: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts).collect();
@@ -211,7 +214,7 @@ fn textured_models(r: &Runner) -> Vec<String> {
 }
 
 /// The heavy tank's shapes for Meridian and Veyran in the runner's roster.
-fn trial_role_shapes(r: &Runner) -> (u8, u8) {
+fn trial_role_shapes(r: &Runner) -> (u16, u16) {
     use sf_data::units::Faction;
     let role = sf_data::vehicle_trial::VehicleTrial::embedded().role;
     let def = sf_data::units::UnitDefs::embedded();

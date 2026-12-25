@@ -56,17 +56,23 @@ the same list on every machine (`the_rules_hold_on_the_maps_and_the_lists_are_pi
 4. **Groups in the middle of a big rock** ("The middle of a big rock" below).
 5. **What is still bare:** the piece that covers most of it, down to half its size (`sizes`).
 6. **Knolls** where the rock is at least 6 m wide to every side, 11 m from the next.
-7. **Scree** along the foot with gaps (`scree.gaps`), and on rock where no other piece fits: thin strips, the north border.
+7. **The openings of the rim** of a big rock are closed ("The middle of a big rock" below).
+8. **Scree** along the foot with gaps (`scree.gaps`), and on rock where no other piece fits: thin strips, the north border.
 
 A piece stands with its outer side to the border, or one sixteenth off it, as big and as near to the border as it fits. The same
 piece never stands within 8 m at about the same turn (`same`).
 
-What holds for every piece, on fifteen outlines (one cell, strips, L, ring, diagonal, bays, the edge of a map, rock by water,
-road and ore) and on the seven maps, worked out anew by the tests from the camera and the corners of the models:
+What holds for every piece, on sixteen outlines (one cell, strips, L, ring, diagonal, bays, the edge of a map, rock by water,
+road and ore) and on eight maps (m1 to m7, and `f1_m01`, which has relief), worked out anew by the tests from the camera and the corners of the models:
 
 * All of it but the scree stands on rock cells of the map.
 * Scree lies on rock and grass only (`foot_on`), never on a road, water, ore or a bridge; no stone more than 1.5 m over the
-  border. Beside the rock it is at most 0.16 m high, because it is sunk by 0.11 m: feet and tracks go through no more than that.
+  border. Beside the rock it is at most 0.16 m above the ground there, because it is sunk by 0.11 m: feet and tracks go through
+  no more than that.
+* On a slope a piece stands level and is sunk further, by as much as the ground falls from its origin to the lowest point of all
+  it covers and hides (`lower`; scree: of what it lies on). So no side of it hangs in the air, and what it hides holds on
+  a slope as on level ground. The price: on a steep bit a low piece or a heap of scree can lie in the ground for the greater part
+  or all of it.
 * What it hides: below.
 * A least share of the rock is covered by pieces other than scree (`outlines` in the test names it per outline). Measured with
   and without scree: other pieces cover 36 % (one cell) to 93 % (a whole map of 6 by 6 cells) of the rock, 63 to 97 % with scree
@@ -85,6 +91,11 @@ of pieces on it (`groups` in `ground_dress.ron`).
   stones before it. Three in ten are a ledge or two alone. Each has its own turn, size (0.65 to 1.4 times the models) and depth
   (up to 1 m, 1.2 m for the smaller caps beside it): of the deepest only an edge shows.
 * A piece bigger than its model stands only 12 m or more from every border: nearer it would hide more at zoom 0 than below.
+* **All of it stays impassable**, the open ground too: it is rock on the map. No rule of the simulation reads the pieces.
+* **It must not look like a way.** No opening of the rim, seen from beside the rock, lets a tank through to the open ground: a
+  disc of 4 m, one cell (`rim.wide`), gets no farther than 5 m from the border (`rim.deep`). Where one could, a low ledge or
+  block (0.5 to 0.85 times the models) is put in its way, then the next, so a broad opening becomes a loose row of blocks and
+  no wall. A narrower opening stays. (`no_tank_finds_a_way_into_a_big_rock`: m4, m6, m7, `f1_m01` and the big outline.)
 * The other pieces are not counted as missing there: steps 3, 5 and 6 leave the open ground alone.
 * What lies 12 m or more from every border is a quarter to six tenths under pieces (`the_middle_of_a_big_rock_is_open_ground_with_groups`;
   measured m4 43 %, m6 51 %, counted by outline, the sunk ones too).
@@ -107,7 +118,8 @@ The room this takes is why the north border has scree and low pieces, and the so
 ## The line of the ground
 
 The rock tile no longer ends in the squares of its cells. `rock_line` makes one map of the rock, a byte a square metre: the outline of
-the cells rounded off and wandering, at most `most_m` from their border either way, blended over `soft_m`. `terrain.wgsl`
+the cells rounded off and wandering, at most `most_m` from their border either way and along a straight side at most `in_m` inward (so no
+grass shows between the stones farther in than half a metre), blended over `soft_m`. `terrain.wgsl`
 `rock_share` lays the rock by it. It is the method of the shore line of the water, with a shorter sight.
 
 ## In a match
@@ -116,7 +128,9 @@ the cells rounded off and wandering, at most `most_m` from their border either w
   no stone shows in or over the shroud.
 * **No contact.** The pieces are no units: a click, a frame, an order and the placing of a building do not find them
   (`the_outcrops_change_no_checksum_and_are_never_picked`; the same test runs the match with and without them to the same checksum).
-* **Time.** The list is made on a thread of its own from the moment the map is known: measured in release, median of 15: m2 703 pieces 25 ms, m6 3305 pieces 196 ms
+* **Time.** The list is made on a thread of its own from the moment the map is known, while the water is laid. The start of the match
+  waits for what is left of it then (the lap `the wait for the outcrops` with `SF_LAPS` set): the player never sees a map half
+  dressed, but the start stands still that long. The placing, measured in release, median of 15: m2 703 pieces 25 ms, m6 3305 pieces 196 ms
   (worst 212 ms), the 256-square test field 13564 pieces 931 ms (worst 992 ms; 3.3 s was seen on a busy machine; a gap). `time_of_the_placing` (ignored, measures).
 
 ## Colour and light
@@ -135,9 +149,9 @@ the shadow pass costs 0.11 ms where it cost 0.51. In a match, at the view of m6 
 three rounds on and off by turns): the 99th percentile
 of the frame rises by 0.10, 0.13 and 0.27 ms. An earlier three gave 0.11, 0.13 and one outlier of 1.70 whose shadow pass was no dearer (0.10 ms).
 
-Measured on a GTX 1650 at 1920 x 1080 (test `gpu_time_of_two_rocks`): about 0.11 ms per 100,000 covered pixels at zoom
+Measured on a GTX 1650 at 1920 x 1080 (test `gpu_time_of_the_outcrops`): about 0.11 ms per 100,000 covered pixels at zoom
 0.30 (0.09 ms of that in the scene pass, no dearer than the ground it covers), and about 0.2 ms per 100 pieces at zoom
-0.60. This is the budget the placement package has to keep to.
+0.60. The match above keeps to it.
 
 ## Known gaps
 
@@ -145,5 +159,7 @@ Measured on a GTX 1650 at 1920 x 1080 (test `gpu_time_of_two_rocks`): about 0.11
 * In a broad open middle the ground tile of the rock can be seen to repeat.
 * On `m4` a wide bare stretch of rock shows where the ground tile repeats: the middle is open ground and carries no piece.
 * The narrow parts of the long rock of `m6` are dressed all over: no part of it is left bare.
-* Placing takes about 0.2 s on `m6` and about 1 s on `playfield256`, on its own thread.
+* The start of a match waits for the placing: up to 0.2 s on `m6`, 1 to 3 s on `playfield256`, less what the water took meanwhile.
+* The open middle of a big rock is impassable, but only the closed rim and the cursor say so: seen alone, bare rock looks like
+  ground to drive on.
 * A straight side of ten cells and more still reads as straight from zoom 0.60 out.

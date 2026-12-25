@@ -77,8 +77,8 @@
             [4700, 1500, 380, 300, -30, 430, 5, 150, 60, 1],
             [-1700, 3280, 330, 230, -30, 300, 6, -60, 140, 0],
         ],
-        // The loose boulders of the maps (props `rock_small` and `rock_large`): their footprints and heights are those of the
-        // boulders they came for. Before `scale` (per mille).
+        // The loose boulders of the maps (props `rock_small` and `rock_large`): the large one is as wide as the
+        // boulder it came for, the small one stands on 2.08 x 1.70 m where the older one took 2.94 x 2.50 m. Before `scale` (per mille).
         "rock_small.tiers": [
             [-150, -50, 1850, 1500, -40, 1500, -40, 45, 13, 280, 2],
             [-420, -260, 1250, 980, 1250, 2300, 50, -30, 11, 90, 2],

@@ -109,6 +109,10 @@ impl fmt::Display for StyleError {
 
 impl std::error::Error for StyleError {}
 
+/// The most shapes a style may have. The models of the units, the pieces of the outcrops and the parts of the bridges come
+/// after each other in one table.
+pub const MAX_SHAPES: usize = 1024;
+
 /// Palette and shapes, ready for rendering.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
@@ -227,8 +231,8 @@ impl Style {
     /// glTF model of a pack, WP1.10). The shapes get no placeholder level
     /// chains: their models bring their own.
     pub fn with_shapes(&self, shapes: Vec<Shape>) -> Result<Style, StyleError> {
-        if shapes.is_empty() || shapes.len() > 255 {
-            return Err(StyleError::Invalid("1 to 255 shapes"));
+        if shapes.is_empty() || shapes.len() > MAX_SHAPES {
+            return Err(StyleError::Invalid("1 to 1024 shapes"));
         }
         if shapes
             .iter()
@@ -250,19 +254,21 @@ impl Style {
     /// (a cube) becomes a building of several footprints, or a cone of several
     /// sizes, without losing its chain of facets: [`ModelSet::from_style`]
     /// builds the variants' chains from the copies. The result may have no
-    /// more than 255 shapes.
+    /// more than [`MAX_SHAPES`] shapes.
     ///
     /// [`ModelSet::from_style`]: crate::model::ModelSet::from_style
     pub fn with_variants(&self, variants: &[(u8, Shape)]) -> Result<Style, StyleError> {
-        if self.shapes.len() + variants.len() > 255 {
-            return Err(StyleError::Invalid("more than 255 shapes"));
+        if self.shapes.len() + variants.len() > MAX_SHAPES {
+            return Err(StyleError::Invalid("more than 1024 shapes"));
         }
         let mut style = self.clone();
         for (chain_of, shape) in variants {
             if !shape.size.iter().all(|v| v.is_finite() && *v > 0.0) {
                 return Err(StyleError::Invalid("a shape size is not positive"));
             }
-            style.lods.push(self.lod_specs(*chain_of).to_vec());
+            style
+                .lods
+                .push(self.lod_specs(u16::from(*chain_of)).to_vec());
             style.shapes.push(*shape);
         }
         Ok(style)
@@ -291,7 +297,7 @@ impl Style {
     }
 
     /// The shape with this index (wraps around).
-    pub fn shape(&self, index: u8) -> Shape {
+    pub fn shape(&self, index: u16) -> Shape {
         self.shapes[usize::from(index) % self.shapes.len()]
     }
 
@@ -301,7 +307,7 @@ impl Style {
 
     /// The level-of-detail chain written for a shape (index wraps around as
     /// in [`Style::shape`]); empty = a single full-detail level.
-    pub fn lod_specs(&self, index: u8) -> &[LodSpec] {
+    pub fn lod_specs(&self, index: u16) -> &[LodSpec] {
         &self.lods[usize::from(index) % self.lods.len()]
     }
 
@@ -408,11 +414,11 @@ mod tests {
         let style = base.with_variants(&[(cone, big), (0, big)]).unwrap();
         assert_eq!(style.shape_count(), base.shape_count() + 2);
         assert_eq!(&style.shapes()[..base.shape_count()], base.shapes());
-        let n = base.shape_count() as u8;
+        let n = base.shape_count() as u16;
         assert_eq!(style.shape(n), big);
         // The first took the cone's chain of facets, the second the cube's
         // (none: one level).
-        assert_eq!(style.lod_specs(n), base.lod_specs(cone));
+        assert_eq!(style.lod_specs(n), base.lod_specs(u16::from(cone)));
         assert!(!style.lod_specs(n).is_empty());
         assert_eq!(style.lod_specs(n + 1), base.lod_specs(0));
         // The rest of the style is the same.
@@ -435,9 +441,9 @@ mod tests {
             size: [1.0; 3],
             ..flat
         };
-        let many = vec![(0, ok); 253];
-        assert!(base.with_variants(&many).is_err(), "3 + 253 is over 255");
-        assert!(base.with_variants(&many[..252]).is_ok());
+        let many = vec![(0, ok); 1022];
+        assert!(base.with_variants(&many).is_err(), "3 + 1022 is over 1024");
+        assert!(base.with_variants(&many[..1021]).is_ok());
     }
 
     #[test]
@@ -458,7 +464,7 @@ mod tests {
     fn indices_wrap_around() {
         let s = Style::embedded();
         assert_eq!(s.srgb(s.color_count() as u8), s.srgb(0));
-        assert_eq!(s.shape(s.shape_count() as u8), s.shape(0));
+        assert_eq!(s.shape(s.shape_count() as u16), s.shape(0));
     }
 
     #[test]

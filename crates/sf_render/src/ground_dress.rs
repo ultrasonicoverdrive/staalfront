@@ -7,7 +7,10 @@
 //!   from closer by, the top of the screen looks flatter, and there a piece can cover a strip of ground.
 //!
 //! The order: a corner at every outer corner, ledges of the two kinds by turns along every border, caps over the middle, on a
-//! big rock groups of pieces with open ground between them, what is still bare with the piece that covers most of it, knolls, and scree along the foot and where no piece fits.
+//! big rock groups of pieces with open ground between them, what is still bare with the piece that covers most of it, knolls, low
+//! pieces in the openings a tank could take to that open ground, and scree along the foot and where no piece fits.
+//!
+//! On a slope a piece is sunk until it stands as it would on level ground as low as the lowest it hides ([`lower`]).
 //!
 //! Presentation only: nothing here reaches the simulation.
 
@@ -85,6 +88,16 @@ pub struct Groups {
     pub sunk: i64,
 }
 
+/// The openings in the rim of a big rock that are closed.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rim {
+    pub wide: i64,
+    pub deep: i64,
+    pub stops: i64,
+    pub sizes: (i64, i64),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scree {
@@ -109,6 +122,7 @@ pub struct Dress {
     pub ledges: Ledges,
     pub knolls: Knolls,
     pub groups: Groups,
+    pub rim: Rim,
     pub scree: Scree,
 }
 
@@ -159,6 +173,11 @@ impl Dress {
             ("groups.sizes", g.sizes.0, 400, 1500),
             ("groups.sizes", g.sizes.1, g.sizes.0, 1500),
             ("groups.sunk", g.sunk, 0, 1200),
+            ("rim.wide", d.rim.wide, 1000, 12_000),
+            ("rim.deep", d.rim.deep, 1000, 10_000),
+            ("rim.stops", d.rim.stops, 0, 2000),
+            ("rim.sizes", d.rim.sizes.0, 400, 1100),
+            ("rim.sizes", d.rim.sizes.1, d.rim.sizes.0, 1100),
             ("scree.step", heap.0, 1000, 20_000),
             ("scree.step", heap.1, heap.0, 20_000),
             ("scree.gaps", d.scree.gaps, 0, 1000),
@@ -204,6 +223,8 @@ type P2 = (i64, i64);
 struct Form {
     /// Every point of the kit file, on the ground.
     points: Vec<P2>,
+    /// The height of the highest of them.
+    high: i64,
     foot: Vec<P2>,
     hides: Vec<P2>,
 }
@@ -278,6 +299,7 @@ impl Kit {
             let hides = outline(hides);
             Form {
                 points,
+                high: row.hull_mm.iter().map(|p| p.1).max().unwrap_or(0),
                 foot,
                 hides,
             }
@@ -291,7 +313,7 @@ impl Kit {
     /// The cells a piece stands on, also those outside the map.
     pub fn cells(&self, p: &Put) -> Vec<(i32, i32)> {
         let mut out = Vec::new();
-        cells_under(&self.form(p).foot, p, |x, z| {
+        cells_under(&self.form(p).foot, p, CELL, |x, z| {
             out.push((x as i32, z as i32));
             true
         });
@@ -369,11 +391,11 @@ fn between((lo, hi): (i64, i64), dice: i64) -> i64 {
     lo + dice % (hi - lo + 1)
 }
 
-/// Asks `visit` for every cell the outline `form` of `p` lies on, until it says no. Whether it never did.
-fn cells_under(form: &[P2], p: &Put, mut visit: impl FnMut(i64, i64) -> bool) -> bool {
+/// Asks `visit` for every square of `side` the outline `form` of `p` lies on, until it says no. Whether it never did.
+fn cells_under(form: &[P2], p: &Put, side: i64, mut visit: impl FnMut(i64, i64) -> bool) -> bool {
     // In micrometres, so that nothing is rounded: an outline rounded to millimetres is no longer quite convex, and a side of
     // a millimetre then seems to keep a cell metres away apart.
-    const CELL_UM: i64 = CELL * 1000;
+    let cell_um = side * 1000;
     let (px, pz) = (i64::from(p.x) * 1000, i64::from(p.z) * 1000);
     let size = i64::from(p.size);
     let at = |q: &P2| (px + q.0 * size, pz + q.1 * size);
@@ -383,15 +405,15 @@ fn cells_under(form: &[P2], p: &Put, mut visit: impl FnMut(i64, i64) -> bool) ->
         lo = (lo.0.min(o.0), lo.1.min(o.1));
         hi = (hi.0.max(o.0), hi.1.max(o.1));
     }
-    for z in lo.1.div_euclid(CELL_UM)..=(hi.1 - 1).div_euclid(CELL_UM) {
-        for x in lo.0.div_euclid(CELL_UM)..=(hi.0 - 1).div_euclid(CELL_UM) {
+    for z in lo.1.div_euclid(cell_um)..=(hi.1 - 1).div_euclid(cell_um) {
+        for x in lo.0.div_euclid(cell_um)..=(hi.0 - 1).div_euclid(cell_um) {
             // The square lies outside when all of it is beyond one side of the outline.
             let apart = (0..v.len()).any(|i| {
                 let (a, b) = (v[i], v[(i + 1) % v.len()]);
                 let (dx, dz) = (b.0 - a.0, b.1 - a.1);
                 // The corner of the square that lies farthest in.
                 let cell = (x + i64::from(dz <= 0), z + i64::from(dx > 0));
-                cross(a, b, (cell.0 * CELL_UM, cell.1 * CELL_UM)) <= 0
+                cross(a, b, (cell.0 * cell_um, cell.1 * cell_um)) <= 0
             });
             if !apart && !visit(x, z) {
                 return false;
@@ -438,9 +460,9 @@ impl Placer<'_> {
         }
         let form = self.kit.form(p);
         // Nobody stands outside the map: ground may be hidden there, but no piece stands on it.
-        cells_under(&form.hides, p, |x, z| {
+        cells_under(&form.hides, p, CELL, |x, z| {
             self.kind(x, z).is_none_or(|k| k == ROCK)
-        }) && cells_under(&form.foot, p, |x, z| self.rock(x, z))
+        }) && cells_under(&form.foot, p, CELL, |x, z| self.rock(x, z))
     }
 
     /// Whether a heap of scree may lie here: on rock and the ground of `foot_on`, no stone more than `over` past the rock.
@@ -461,7 +483,7 @@ impl Placer<'_> {
         };
         // Not the outline alone: in a bay of the rock a stone inside it may lie farther off than every corner.
         form.points.iter().all(near)
-            && cells_under(&form.foot, p, |x, z| {
+            && cells_under(&form.foot, p, CELL, |x, z| {
                 self.kind(x, z).is_some_and(|k| k != OTHER)
             })
     }
@@ -661,6 +683,7 @@ impl Placer<'_> {
         self.groups();
         self.fill(&rock);
         self.knolls();
+        self.close(&rock);
         self.foot(&runs, &rock);
     }
 
@@ -944,6 +967,170 @@ impl Placer<'_> {
         }
     }
 
+    /// How far a point lies from the nearest cell that is no rock, the outside of the map not counted; at most two cells.
+    fn off_border(&self, (x, z): P2) -> i64 {
+        let (cx, cz) = (x.div_euclid(CELL), z.div_euclid(CELL));
+        let gap = |v: i64, c: i64| (c * CELL - v).max(v - (c + 1) * CELL).max(0);
+        let near = (-2..=2)
+            .flat_map(|dz| (-2..=2).map(move |dx| (cx + dx, cz + dz)))
+            .filter(|c| self.kind(c.0, c.1).is_some_and(|k| k != ROCK))
+            .map(|c| (gap(x, c.0).pow(2) + gap(z, c.1).pow(2)).isqrt());
+        near.min().unwrap_or(2 * CELL).min(2 * CELL)
+    }
+
+    /// Closes the rim of a big rock: where a tank could drive from the ground beside it to the open middle, a low piece is put in
+    /// its way, until there is no such way. A tank is a disc of `rim.wide`, and it is in once its middle is `rim.deep` from the
+    /// border and on open ground. What is lower than `rim.stops` does not count as in the way.
+    fn close(&mut self, rock: &[P2]) {
+        /// Points on the side of a cell.
+        const N: i64 = 8;
+        const STEP: i64 = CELL / N;
+        let r = self.d.rim;
+        if self.open.iter().all(|o| *o == 0) {
+            return;
+        }
+        let (w, h) = (self.w * N, self.h * N);
+        let index = |x: i64, z: i64| (z * w + x) as usize;
+        let middle = |i: usize| {
+            let (x, z) = (i as i64 % w, i as i64 / w);
+            (x * STEP + STEP / 2, z * STEP + STEP / 2)
+        };
+        // The disc is taken half the step to a corner of the mesh smaller, so that none slips through between the points.
+        let reach = r.wide / 2 - STEP * 71 / 100;
+        let disc: Vec<P2> = (-N..=N)
+            .flat_map(|z| (-N..=N).map(move |x| (x, z)))
+            .filter(|(x, z)| (x * x + z * z) * STEP * STEP <= reach * reach)
+            .collect();
+        // Where the middle of a tank cannot be for the pieces that stand there.
+        let mut shut = vec![false; (w * h) as usize];
+        let bar = |shut: &mut Vec<bool>, kit: &Kit, p: &Put| {
+            let form = kit.form(p);
+            if p.piece == SCREE
+                || form.high * i64::from(p.size) / 1000 - i64::from(p.sunk) < r.stops
+            {
+                return;
+            }
+            let foot: Vec<P2> = form
+                .foot
+                .iter()
+                .map(|q| p.on_map(*q, i64::from(p.size)))
+                .collect();
+            let (lo, hi) = bounds(&foot);
+            for z in lo.1.div_euclid(STEP).max(0)..=hi.1.div_euclid(STEP).min(h - 1) {
+                for x in lo.0.div_euclid(STEP).max(0)..=hi.0.div_euclid(STEP).min(w - 1) {
+                    let at = (x * STEP + STEP / 2, z * STEP + STEP / 2);
+                    if !inside(&foot, at) {
+                        continue;
+                    }
+                    for (dx, dz) in &disc {
+                        let (x, z) = (x + dx, z + dz);
+                        if (0..w).contains(&x) && (0..h).contains(&z) {
+                            shut[index(x, z)] = true;
+                        }
+                    }
+                }
+            }
+        };
+        for p in &self.puts {
+            bar(&mut shut, self.kit, p);
+        }
+        // Where a tank comes on the rock: the points of its cells next to a cell that is none.
+        let mut starts = Vec::new();
+        for &(cx, cz) in rock.iter().filter(|c| self.deep[self.index(c.0, c.1)] == 1) {
+            for b in 0..N * N {
+                let (x, z) = (cx * N + b % N, cz * N + b / N);
+                if self.off_border((x * STEP + STEP / 2, z * STEP + STEP / 2)) <= STEP / 2 {
+                    starts.push(index(x, z));
+                }
+            }
+        }
+        const NONE: u32 = u32::MAX;
+        // Every round closes each opening once; a broad one takes more than one piece.
+        for round in 0..40 {
+            let mut from = vec![NONE; shut.len()];
+            let mut queue: Vec<usize> = Vec::new();
+            for &s in starts.iter().filter(|s| !shut[**s]) {
+                from[s] = s as u32;
+                queue.push(s);
+            }
+            let mut at = 0;
+            let mut put = false;
+            let first = self.puts.len();
+            while at < queue.len() {
+                let i = queue[at];
+                at += 1;
+                if shut[i] {
+                    // Closed since it was reached.
+                    continue;
+                }
+                let p = middle(i);
+                if self.open_at(p) && self.off_border(p) >= r.deep {
+                    let mut way = vec![i];
+                    while from[way[way.len() - 1]] as usize != way[way.len() - 1] {
+                        way.push(from[way[way.len() - 1]] as usize);
+                    }
+                    if way.iter().any(|k| shut[*k]) {
+                        continue;
+                    }
+                    way.reverse();
+                    if let Some(p) =
+                        self.stopper(&way.iter().map(|k| middle(*k)).collect::<Vec<_>>(), round)
+                    {
+                        bar(&mut shut, self.kit, &p);
+                        self.put(p);
+                        put = true;
+                    }
+                    continue;
+                }
+                let (x, z) = (i as i64 % w, i as i64 / w);
+                for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                    let (x, z) = (x + dx, z + dz);
+                    if x < 0 || z < 0 || x >= w || z >= h || !self.rock(x / N, z / N) {
+                        continue;
+                    }
+                    let k = index(x, z);
+                    if from[k] == NONE && !shut[k] {
+                        from[k] = i as u32;
+                        queue.push(k);
+                    }
+                }
+            }
+            debug_assert_eq!(put, self.puts.len() > first);
+            if !put {
+                break;
+            }
+        }
+    }
+
+    /// A low piece on the way of a tank from the border inward, as near to the border as one fits.
+    fn stopper(&self, way: &[P2], round: i64) -> Option<Put> {
+        let r = self.d.rim;
+        for (n, &(x, z)) in way.iter().enumerate() {
+            let dice = self.dice(x, z, 110 + round);
+            // Not in one line along the border.
+            if n % 2 == 1 || self.off_border((x, z)) < 700 + dice % 1500 {
+                continue;
+            }
+            for k in 0..24 {
+                let dice = self.dice(x, z, 200 + k);
+                // The later ones smaller.
+                let most = r.sizes.1 - (r.sizes.1 - r.sizes.0) * k / 24;
+                let p = Put {
+                    piece: [LEDGE_A, CORNER, LEDGE_B, CORNER, LEDGE_A, CAP_B][(dice % 6) as usize],
+                    x: x as i32,
+                    z: z as i32,
+                    turn: (dice / 8 % 16) as u8,
+                    size: between((r.sizes.0, most), dice / 128) as u16,
+                    sunk: 0,
+                };
+                if self.fits(&p) && !self.twin(&p) {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
     fn foot(&mut self, runs: &[(P2, i64, i64)], rock: &[P2]) {
         let s = self.d.scree;
         for run in runs {
@@ -998,6 +1185,54 @@ impl Placer<'_> {
             }
         }
     }
+}
+
+/// The corners of the box round some points.
+fn bounds(v: &[P2]) -> (P2, P2) {
+    v.iter().fold(
+        ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN)),
+        |(lo, hi), q| {
+            (
+                (lo.0.min(q.0), lo.1.min(q.1)),
+                (hi.0.max(q.0), hi.1.max(q.1)),
+            )
+        },
+    )
+}
+
+fn inside(form: &[P2], at: P2) -> bool {
+    (0..form.len()).all(|k| cross(form[k], form[(k + 1) % form.len()], at) >= 0)
+}
+
+/// Sinks a piece on a slope as deep as the ground falls from its origin to the lowest point of what it hides (scree: of what it
+/// lies on). So no side of it hangs above the ground, and it hides nothing it would not hide on level ground: a view ray over its
+/// top is down at that lowest level inside the same outline.
+fn lower(p: &mut Put, map: &Map, kit: &Kit) {
+    // Micrometres of a vertex; the vertices stand a metre apart.
+    let scale = (f64::from(map.height_scale()) * 1e6).round() as i64;
+    let vertex = |x: i64, z: i64| i64::from(map.raw_height(x, z)) * scale / 65535;
+    let form = kit.form(p);
+    let hides = if p.piece == SCREE {
+        &form.foot
+    } else {
+        &form.hides
+    };
+    let mut low = i64::MAX;
+    cells_under(hides, p, 1000, |x, z| {
+        for (x, z) in [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)] {
+            low = low.min(vertex(x, z));
+        }
+        true
+    });
+    let (x, z) = (i64::from(p.x), i64::from(p.z));
+    let (vx, vz) = (x.div_euclid(1000), z.div_euclid(1000));
+    let (u, v) = (x.rem_euclid(1000), z.rem_euclid(1000));
+    let row = |z: i64| vertex(vx, z) * (1000 - u) + vertex(vx + 1, z) * u;
+    let at = (row(vz) * (1000 - v) + row(vz + 1) * v) / 1_000_000;
+    let drop = (at - low).max(0) / 1000;
+    p.sunk = p
+        .sunk
+        .saturating_add(u16::try_from(drop).unwrap_or(u16::MAX));
 }
 
 /// The point `along` millimetres from the beginning of a stretch of border.
@@ -1091,7 +1326,11 @@ pub fn place(map: &Map, d: &Dress, kit: &Kit) -> Vec<Put> {
         let id = layer.get(x, z);
         (id == rock, id.is_some() && foot.contains(&id))
     };
-    place_on(layer.width(), layer.height(), cell, d, kit)
+    let mut puts = place_on(layer.width(), layer.height(), cell, d, kit);
+    for p in &mut puts {
+        lower(p, map, kit);
+    }
+    puts
 }
 
 #[cfg(test)]

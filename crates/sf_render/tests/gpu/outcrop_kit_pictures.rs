@@ -62,7 +62,7 @@ fn load(stem: &str) -> glb::LoadedModel {
 
 fn motion(i: usize, (shape, x, z, f): Put) -> Motion {
     let p = Vec2::new(metres_to_cells(x), metres_to_cells(z));
-    Motion::from_fixed(shape as u8, 0, p, p, Facing::new(f), Facing::new(f))
+    Motion::from_fixed(shape as u16, 0, p, p, Facing::new(f), Facing::new(f))
         .with_structure(shape != TANK && shape != MAN)
         .with_no_icon(true)
         .with_id(UnitId::from_parts(i as u32 + 1, 0))

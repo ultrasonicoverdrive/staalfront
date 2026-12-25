@@ -81,7 +81,7 @@ fn instancer(map: &Map, shadows: bool) -> Instancer {
     inst
 }
 
-fn unit(shape: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
+fn unit(shape: u16, id: u32, at: (f32, f32), facing: u8) -> Motion {
     let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
     Motion::from_fixed(shape, 0, p, p, Facing::new(facing), Facing::new(facing))
         .with_id(UnitId::from_parts(id, 0))
@@ -217,7 +217,7 @@ fn the_shadow_darkens_the_ground_under_the_unit_and_only_there() {
 #[test]
 fn the_size_follows_the_footprint_and_the_facing_turns_it() {
     let map = test_map();
-    let extent = |shape: u8, facing: u8| {
+    let extent = |shape: u16, facing: u8| {
         let m = [unit(shape, 1, (32.0, 32.0), facing)];
         let (on, _, _) = render(&map, 0.05, true, &m);
         let (off, _, _) = render(&map, 0.05, false, &m);

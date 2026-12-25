@@ -81,7 +81,7 @@ fn vehicles_of_both_factions_on_the_bridge() {
             .map(|(i, (_, player))| {
                 let (x, y) = at(i);
                 let p = Vec2::new(metres_to_cells(x * cell), metres_to_cells(y * cell));
-                Motion::from_fixed(i as u8, *player, p, p, Facing::new(64), Facing::new(64))
+                Motion::from_fixed(i as u16, *player, p, p, Facing::new(64), Facing::new(64))
                     .with_id(UnitId::from_parts(i as u32 + 1, 0))
             })
             .collect();

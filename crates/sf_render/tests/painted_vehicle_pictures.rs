@@ -83,7 +83,7 @@ fn draw_each(
         let mid = (b.min + b.max) * 0.5;
         let centre = Vec3::new(at.0 + mid.x, mid.y, at.1 + mid.z);
         let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
-        let unit = Motion::from_fixed(shape as u8, 0, p, p, Facing::new(0), Facing::new(0))
+        let unit = Motion::from_fixed(shape as u16, 0, p, p, Facing::new(0), Facing::new(0))
             .with_id(UnitId::from_parts(1, 0));
         inst.update_tick([unit]);
         let vp = view(centre, d(model), elevation, w as f32 / h as f32);

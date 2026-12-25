@@ -8,7 +8,7 @@
 //   beyond that border along a view ray that falls at 45 degrees or steeper. The rays in the upper part of the screen are
 //   flatter below zoom 0.60 (22.5 degrees at the top edge at zoom 0, 30 at zoom 0.30): there a piece at exactly this
 //   distance hides up to 3.0 m (knoll), 2.4 m (ledge_b) or 1.9 m (cap) beyond the border at zoom 0, about half that at
-//   0.30. Table and the open choice: docs/rules/ground_dress.md, "What a rock hides to the north".
+//   0.30. Table and the open choice: docs/rules/ground_dress.md, "What a rock hides".
 // - hull_mm: the corners of the piece (x east, y up, z south at turn 0): the points that lie farthest out one way or another.
 //   What a piece covers and what it hides along any view ray follows from them (sf_render::ground_dress).
 (

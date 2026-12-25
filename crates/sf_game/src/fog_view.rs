@@ -77,7 +77,7 @@ pub struct Ghost {
     /// How damaged it looked.
     pub stage: Stage,
     /// The shape the picture drew it with (the model of its stage of damage or construction).
-    pub shape: u8,
+    pub shape: u16,
 }
 
 impl Ghost {
@@ -140,7 +140,7 @@ impl GhostBook {
     }
 
     /// Reads a new snapshot. `look` says which shape a view is drawn with and how damaged it is.
-    pub fn update_with(&mut self, snap: &SimSnapshot, look: &dyn Fn(&EntityView) -> (u8, Stage)) {
+    pub fn update_with(&mut self, snap: &SimSnapshot, look: &dyn Fn(&EntityView) -> (u16, Stage)) {
         if snap.fog_version().is_none() {
             self.clear();
             return;

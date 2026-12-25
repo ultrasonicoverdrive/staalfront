@@ -222,7 +222,7 @@ fn frame_scaled(zoom: f64, blend: Blend, scale: f32) -> Frame {
     instancer.set_height_range(0.0, 1.0);
     instancer.update_tick(views.iter().map(|v| {
         Motion::from_fixed(
-            (v.kind.0 % 3) as u8,
+            (v.kind.0 % 3) as u16,
             v.owner.0,
             v.prev_pos,
             v.pos,

@@ -61,7 +61,7 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
 
 /// The stride speed of every shape whose model file has an entry in `stride_speeds` of `anim_look.ron` (WP11.13c). A
 /// shape that is not in the list walks at `stride_speed`.
-pub fn model_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+pub fn model_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u16, f32)> {
     roster
         .model_files()
         .filter_map(|(shape, file)| Some((shape, *look.stride_speeds.get(file)?)))
@@ -165,7 +165,7 @@ pub struct AnimBook {
     ticks_read: u64,
     /// Stride speed by shape for the models that have their own (`anim_look.ron` `stride_speeds`); a shape
     /// not here walks at `look.stride_speed`.
-    strides: std::collections::BTreeMap<u8, f32>,
+    strides: std::collections::BTreeMap<u16, f32>,
     /// How many deaths [`AnimBook::feed_deaths`] has been given, in any game: a death must be fed once (WP13.2b).
     deaths_fed: u64,
 }
@@ -191,12 +191,12 @@ impl AnimBook {
     }
 
     /// Gives shapes the stride speed of their own model (replaces what was set before).
-    pub fn set_strides(&mut self, strides: impl IntoIterator<Item = (u8, f32)>) {
+    pub fn set_strides(&mut self, strides: impl IntoIterator<Item = (u16, f32)>) {
         self.strides = strides.into_iter().collect();
     }
 
     /// The speed the `walk` clip of `shape` is planted at, metres per second.
-    pub fn stride_of(&self, shape: u8) -> f32 {
+    pub fn stride_of(&self, shape: u16) -> f32 {
         self.strides
             .get(&shape)
             .copied()
@@ -226,7 +226,7 @@ impl AnimBook {
             return;
         }
         self.models_revision = Some(revision);
-        self.caps = (0..=u8::MAX)
+        self.caps = (0..instancer.style().shape_count() as u16)
             .map(|shape| {
                 instancer.skin_clips_of_shape(shape).map(|c| Caps {
                     seconds: AnimState::ALL.map(|s| c.table.seconds(s)),
@@ -238,7 +238,7 @@ impl AnimBook {
         self.dying.clear();
     }
 
-    fn caps_of(&self, shape: u8) -> Option<&Caps> {
+    fn caps_of(&self, shape: u16) -> Option<&Caps> {
         self.caps.get(usize::from(shape)).and_then(Option::as_ref)
     }
 

@@ -491,6 +491,8 @@ pub struct RockLine {
     pub wave_m: f32,
     /// The farthest it may lie from the border of the cells.
     pub most_m: f32,
+    /// The farthest it wanders into the rock; a corner that is rounded off goes in farther.
+    pub in_m: f32,
     /// Half the width over which the slabs thin out.
     pub soft_m: f32,
 }
@@ -503,6 +505,7 @@ impl RockLine {
             ("wave_m", self.wave_m, 1.0, 40.0),
             // The blend of the cells ends half a cell in: farther off, the line would be cut there.
             ("most_m", self.most_m, 0.0, 1.5),
+            ("in_m", self.in_m, 0.0, self.most_m),
             (
                 "most_m and soft_m together",
                 self.most_m + self.soft_m,

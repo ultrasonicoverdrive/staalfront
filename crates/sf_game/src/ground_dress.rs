@@ -69,7 +69,7 @@ pub struct DressBook {
     making: Option<JoinHandle<Placed>>,
     placed: Placed,
     /// The shape of the first piece; the others follow in the order of [`PIECES`].
-    first_shape: Option<u8>,
+    first_shape: Option<u16>,
     motions: Vec<Motion>,
     /// The fog version the motions were made with; `None` before the first time.
     fog: Option<Fog>,
@@ -146,9 +146,9 @@ impl DressBook {
         }
         let kit = load_kit(assets)?;
         let first = instancer.style().shape_count();
-        let first_shape = u8::try_from(first)
+        let first_shape = u16::try_from(first)
             .ok()
-            .filter(|f| usize::from(*f) + PIECES.len() <= 255)
+            .filter(|_| first + PIECES.len() <= sf_render::MAX_SHAPES)
             .ok_or_else(|| format!("no room for the outcrops after {first} shapes"))?;
         let style = kit
             .style_after(instancer.style())
@@ -226,7 +226,7 @@ impl DressBook {
 }
 
 /// How a piece is drawn, with the shape of the first piece of the kit.
-fn motion(p: &Put, first_shape: u8) -> Motion {
+fn motion(p: &Put, first_shape: u16) -> Motion {
     let cells = |mm: i32| Fx::from_int(mm) / Fx::from_int(4000);
     let at = Vec2::new(cells(p.x), cells(p.z));
     let way = Facing::new(p.turn * 16);
@@ -234,7 +234,7 @@ fn motion(p: &Put, first_shape: u8) -> Motion {
         sink: f32::from(p.sunk) / 1000.0,
         ..FallPose::default()
     };
-    Motion::from_fixed(first_shape + p.piece, 0, at, at, way, way)
+    Motion::from_fixed(first_shape + u16::from(p.piece), 0, at, at, way, way)
         .with_structure(true)
         .with_no_icon(true)
         .with_inert(true)

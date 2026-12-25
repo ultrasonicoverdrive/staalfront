@@ -181,8 +181,9 @@
             half: 0.03, soft: 0.28, piece_m: 7.0, gone: 0.80, lift: 1.11, dark: 0.70, roughness: 0.45,
             moss_tint: (0.66, 0.78, 0.45), moss_amount: 0.40, moss_reach: 0.34,
         ),
-        // The line it ends on (WP11.20d-2): the corners of its cells rounded off, wandering, at most `most_m` from their border.
-        line: (round_m: 2, wander_m: 2.6, wave_m: 8.0, most_m: 1.35, soft_m: 0.6),
+        // The line it ends on (WP11.20d-2): the corners of its cells rounded off, wandering, at most `most_m` from their border
+        // and, but for a corner, `in_m` inside it.
+        line: (round_m: 2, wander_m: 2.6, wave_m: 8.0, most_m: 1.35, in_m: 0.3, soft_m: 0.6),
     ),
     // The deck of a bridge (WP11.18c4): with the splat tiles it is planks (assets/terrain/splat/deck_*.png) across the
     // bridge, a worn beam with posts, hardly lighter than the planks, along each side over water, and wheel lanes over the planks that run on from the road,

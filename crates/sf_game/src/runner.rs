@@ -824,7 +824,6 @@ impl Runner {
         props.update(&snap, &looks);
         let mut dress = crate::ground_dress::DressBook::new(&map, scene_dress(&options));
         add_dress(&mut dress, &mut instancer);
-        dress.update(&snap);
         // The water lies lower when the ground will be drawn with it (`terrain_sets`).
         let laying = Instant::now();
         let (bed, mut bridges) = crate::bridge_view::lay_water(
@@ -835,6 +834,10 @@ impl Runner {
         );
         lap("the bed of the water and the bridges", laying);
         bridges.update(&snap);
+        // Waits for the list, made meanwhile on a thread of its own.
+        let placing = Instant::now();
+        dress.update(&snap);
+        lap("the wait for the outcrops", placing);
         instancer.update_tick(
             motions_of(&looks, &snap)
                 .chain(props.motions().iter().copied())
@@ -1725,12 +1728,10 @@ impl Runner {
             .set_height_range(range.0 as f32, range.1 as f32);
         self.bridges = crate::bridge_view::BridgeBook::default();
         // The parts go now, not with the next tick: a held game has none.
-        self.instancer.update_tick(scene_motions_with(
-            &self.looks,
-            &self.snap,
-            &self.ghosts,
-            Some(&self.props),
-        ));
+        self.instancer.update_tick(
+            scene_motions_with(&self.looks, &self.snap, &self.ghosts, Some(&self.props))
+                .chain(self.dress.motions().iter().copied()),
+        );
         true
     }
 
@@ -3121,6 +3122,7 @@ impl Runner {
         take_props(&self.sim, &mut self.props);
         self.props.update(&self.snap, &self.looks);
         self.dress.update(&self.snap);
+        self.bridges.update(&self.snap);
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
@@ -3955,6 +3957,8 @@ impl Runner {
     fn restyle(&mut self, style: Style, assets: &std::path::Path) {
         apply_looks(&mut self.instancer, &self.looks, self.pack.as_ref(), style);
         add_dress(&mut self.dress, &mut self.instancer);
+        // Before the kit: without it the scene is drawn anew at once, with these.
+        self.dress.update(&self.snap);
         if let Err(e) = self.bridges.add_kit(&mut self.instancer, assets) {
             eprintln!("sf_game: the water is level and the bridges have no sides: {e}");
             if self.raise_water() {

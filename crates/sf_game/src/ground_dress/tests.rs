@@ -29,7 +29,7 @@ fn the_pieces_are_ground() {
         assert!(m.is_inert() && m.has_no_icon() && m.is_structure());
         assert_eq!((m.id.index(), m.id.generation()), (first + i, 0xffff_fffb));
         assert_eq!(crate::prop_view::prop_index_of(m.id), None);
-        assert_eq!(m.shape, 100 + p.piece);
+        assert_eq!(m.shape, 100 + u16::from(p.piece));
         assert_eq!(m.dim(), 1.0);
     }
 }
@@ -77,7 +77,7 @@ fn the_kit_goes_after_the_shapes_of_the_scene() {
     let mut book = DressBook::new(&map("m2"), Dress::embedded());
     book.add_kit(&mut inst, &assets()).unwrap();
     assert_eq!(shapes(&inst), (before.0 + 7, before.1 + 7));
-    assert_eq!(book.first_shape, Some(before.0 as u8));
+    assert_eq!(book.first_shape, Some(before.0 as u16));
     assert!(book.add_kit(&mut inst, Path::new("nowhere")).is_err());
     book.update_with(&|_| Visibility::Visible);
     assert!(book.motions().is_empty(), "no models, no pieces");

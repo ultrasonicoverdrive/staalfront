@@ -14,11 +14,11 @@ fn fx2(x: f32, z: f32) -> Vec2 {
 }
 
 /// A unit standing still at `at`.
-fn still(shape: u8, player: u8, id: u32, at: (f32, f32)) -> Motion {
+fn still(shape: u16, player: u8, id: u32, at: (f32, f32)) -> Motion {
     moving(shape, player, id, at, at)
 }
 
-fn moving(shape: u8, player: u8, id: u32, from: (f32, f32), to: (f32, f32)) -> Motion {
+fn moving(shape: u16, player: u8, id: u32, from: (f32, f32), to: (f32, f32)) -> Motion {
     Motion::from_fixed(
         shape,
         player,
@@ -157,7 +157,7 @@ fn the_draws_are_one_per_mesh_kind_and_level() {
     let motions: Vec<_> = (0..600)
         .map(|i| {
             still(
-                (i % 3) as u8,
+                (i % 3) as u16,
                 (i % 4) as u8,
                 i,
                 (5.0 + (i / 3) as f32 * 1.2, 128.0),
@@ -182,7 +182,7 @@ fn the_draws_are_one_per_mesh_kind_and_level() {
     // Lower levels submit fewer triangles than the same crowd at level 0.
     let full: u64 = (0..600)
         .map(|i| {
-            let kind = inst.style().shape((i % 3) as u8).mesh;
+            let kind = inst.style().shape((i % 3) as u16).mesh;
             u64::from(inst.models().mesh_triangles(MeshId::of(kind)))
         })
         .sum();
@@ -299,7 +299,7 @@ fn the_hysteresis_state_follows_the_entity_slot() {
 #[test]
 fn the_blend_decides_what_is_built() {
     let motions: Vec<_> = (0..30)
-        .map(|i| still((i % 3) as u8, (i % 4) as u8, i, (100.0 + i as f32, 100.0)))
+        .map(|i| still((i % 3) as u16, (i % 4) as u8, i, (100.0 + i as f32, 100.0)))
         .collect();
     let mut inst = instancer(&motions);
     let cam = camera(0.3, (110.0, 100.0));
@@ -375,7 +375,7 @@ fn icons_sit_over_the_ground_with_the_shape_and_color_of_their_unit() {
             (icon.position[1] - (0.1 * x + lift)).abs() < 1e-4,
             "on the hill"
         );
-        assert_eq!(icon.icon(), style.shape(i as u8).icon);
+        assert_eq!(icon.icon(), style.shape(i as u16).icon);
         assert_eq!(icon.color[..3], style.linear([0, 1, 3][i]));
         assert!(!icon.highlighted());
     }
@@ -1376,7 +1376,7 @@ fn the_icon_band_position_decides_the_click_volume() {
 #[test]
 fn every_unit_is_a_model_at_every_zoom_and_the_icons_come_only_in_the_far_band() {
     let motions: Vec<_> = (0..30)
-        .map(|i| still((i % 3) as u8, (i % 4) as u8, i, (120.0 + i as f32, 128.0)))
+        .map(|i| still((i % 3) as u16, (i % 4) as u8, i, (120.0 + i as f32, 128.0)))
         .collect();
     let mut inst = instancer(&motions);
     let bands = crate::CameraSettings::embedded().zoom;

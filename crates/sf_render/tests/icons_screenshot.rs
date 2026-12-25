@@ -72,7 +72,7 @@ fn fx2(x: f32, z: f32) -> Vec2 {
     Vec2::new(metres_to_cells(x), metres_to_cells(z))
 }
 
-fn still(shape: u8, player: u8, id: u32, at: (f32, f32)) -> Motion {
+fn still(shape: u16, player: u8, id: u32, at: (f32, f32)) -> Motion {
     Motion::from_fixed(
         shape,
         player,
@@ -212,7 +212,7 @@ fn classify(blob: &Blob) -> Shape {
 /// 4 players (columns) by 3 shapes (rows), 8 m apart around the map centre.
 fn grid() -> Vec<Motion> {
     let mut out = Vec::new();
-    for shape in 0..3u8 {
+    for shape in 0..3u16 {
         for player in 0..4u8 {
             let at = (
                 32.0 + (f32::from(player) - 1.5) * 8.0,
@@ -633,7 +633,7 @@ fn ten_thousand_units_at_close_mid_and_strategic_zoom() {
                 (i % per_row) as f32 * step + jitter(5),
                 (i / per_row) as f32 * step + jitter(3),
             );
-            still((i % 3) as u8, ((i / 3) % 4) as u8, i as u32, at)
+            still((i % 3) as u16, ((i / 3) % 4) as u8, i as u32, at)
         })
         .collect();
     inst.update_tick(motions);

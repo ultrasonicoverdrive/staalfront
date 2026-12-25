@@ -25,7 +25,7 @@ fn pack() -> LoadedPack {
     }
 }
 
-fn unit(shape: u8, id: u32, at: (f32, f32)) -> Motion {
+fn unit(shape: u16, id: u32, at: (f32, f32)) -> Motion {
     let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
     Motion::from_fixed(shape, 0, p, p, Facing::new(0), Facing::new(0))
         .with_id(UnitId::from_parts(id, 0))

@@ -99,14 +99,14 @@ pub enum Looks {
 
 impl Looks {
     /// The shape (an index into the instancer's style) of an entity.
-    pub fn shape_of(&self, v: &EntityView) -> u8 {
+    pub fn shape_of(&self, v: &EntityView) -> u16 {
         self.shape_at(v, None)
     }
 
     /// The shape of an entity that is `building` thousandths built (WP6.3), `None` when it is
     /// complete or no structure. Which stage that is, and what it looks like, is data
     /// (`build_stages.ron`); a role without stage looks keeps its finished one.
-    pub fn shape_at(&self, v: &EntityView, building: Option<u16>) -> u8 {
+    pub fn shape_at(&self, v: &EntityView, building: Option<u16>) -> u16 {
         if let (Looks::Roster { roster, .. }, Some(permille), true) = (self, building, v.has_stats)
             && let Some(shape) =
                 roster.shape_under_construction(v.kind, faction_of_owner(v.owner.0), permille)
@@ -145,7 +145,7 @@ impl Looks {
     /// heavily damaged is drawn with that stage's model where its role has one; without one (or
     /// intact, or still under construction, which has its own stage models) it keeps the shape
     /// `shape_at` gives. A missing damaged model is never an error.
-    pub fn shape_in_state(&self, v: &EntityView, building: Option<u16>, stage: DamageStage) -> u8 {
+    pub fn shape_in_state(&self, v: &EntityView, building: Option<u16>, stage: DamageStage) -> u16 {
         if let (Looks::Roster { roster, .. }, None, true) = (self, building, v.has_stats)
             && stage != DamageStage::Intact
             && let Some(shape) = roster.shape_damaged(v.kind, faction_of_owner(v.owner.0), stage)

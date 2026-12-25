@@ -34,12 +34,15 @@ fn edge_rays(zoom: f64) -> Vec<(f64, f64)> {
 /// A map drawn with `#` rock, `.` grass and `~` anything else.
 struct Grid {
     rows: Vec<Vec<u8>>,
+    /// The map the heights are read from; level without one.
+    relief: Option<Map>,
 }
 
 impl Grid {
     fn new(rows: &[&str]) -> Grid {
         Grid {
             rows: rows.iter().map(|r| r.as_bytes().to_vec()).collect(),
+            relief: None,
         }
     }
 
@@ -55,7 +58,26 @@ impl Grid {
         let row = |z| (0..layer.width()).map(|x| cell(x, z)).collect();
         Grid {
             rows: (0..layer.height()).map(row).collect(),
+            // A level map is told apart here: the tests ask for a height very often.
+            relief: (!map.heights().iter().all(|h| *h == map.heights()[0])).then(|| map.clone()),
         }
+    }
+
+    /// The height of the ground, metres.
+    fn height(&self, x: f64, z: f64) -> f64 {
+        let at = |m: &Map| f64::from(m.height_at(x as f32, z as f32));
+        self.relief.as_ref().map_or(0.0, at)
+    }
+
+    /// How far a view ray along (`e`, `n`) comes down from a point before it meets the ground.
+    fn falls(&self, (x, y, z): (f64, f64, f64), (e, n): (f64, f64)) -> f64 {
+        let over = |s: f64| y - s - self.height(x + e * s, z - n * s);
+        let level = over(0.0).max(0.0);
+        if self.relief.is_none() {
+            return level;
+        }
+        let steps = (0..400).map(|i| f64::from(i) * 0.02);
+        steps.into_iter().find(|s| over(*s) <= 0.0).unwrap_or(8.0)
     }
 
     /// What lies at a point in metres; `None` outside the map.
@@ -89,7 +111,7 @@ impl Grid {
     }
 }
 
-/// The corners of a piece on the map: (east, height, south) in metres. The turn as `Motion` turns a model.
+/// The corners of a piece on the map: (east, height, south) in metres, the height over that of the ground at its origin. The turn as `Motion` turns a model.
 fn corners(p: &Put, rows: &[KitRow]) -> Vec<(f64, f64, f64)> {
     let (s, c) = (f64::from(p.turn) / 16.0 * TAU).sin_cos();
     let k = f64::from(p.size) / 1e6;
@@ -115,7 +137,15 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
     const SLACK: f64 = 0.01;
     for p in puts {
         let mut bad = |what: String| out.push(format!("{what}: {p:?}"));
+        let base = g.height(f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0);
         for (x, y, z) in corners(p, &rows) {
+            // Over the ground right there.
+            let up = y + base - g.height(x, z);
+            // The under side of the models lies 3 cm and more below their origin.
+            let k = f64::from(p.size) / 1000.0;
+            if y < -0.029 * k - f64::from(p.sunk) / 1000.0 + 1e-6 && up > 0.01 {
+                bad(format!("hangs {up:.2} m above the ground"));
+            }
             if p.piece == SCREE {
                 match g.at(x, z) {
                     Some(b'#' | b'.') => {}
@@ -125,8 +155,8 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                 if off > f64::from(d.scree.over as i32) / 1000.0 + 0.11 {
                     bad(format!("a stone {off:.2} m from the rock"));
                 }
-                if off > 0.0 && y > 0.16 {
-                    bad(format!("a stone {y:.2} m high where units walk"));
+                if off > 0.0 && up > 0.16 {
+                    bad(format!("a stone {up:.2} m high where units walk"));
                 }
                 continue;
             }
@@ -137,7 +167,7 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                 bad(format!("stands on {:?}", g.at(x, z)));
             }
             for (e, n) in &at_30 {
-                let y = y.max(0.0);
+                let y = g.falls((x, y + base, z), (*e, *n));
                 for part in [0.3, 0.6, 1.0] {
                     let (x, z) = (x + e * y * part, z - n * y * part + SLACK);
                     if g.off_rock(x, z) > 0.06 {
@@ -146,6 +176,7 @@ fn faults(g: &Grid, puts: &[Put], d: &Dress) -> Vec<String> {
                 }
             }
             for (e, n) in &at_0 {
+                let y = g.falls((x, y + base, z), (*e, *n));
                 let hidden = g.off_rock(x + e * y, z - n * y);
                 if hidden > 2.0 {
                     bad(format!("hides {hidden:.2} m of ground at zoom 0"));
@@ -358,6 +389,112 @@ fn the_middle_of_a_big_rock_is_open_ground_with_groups() {
     }
 }
 
+/// A place in the open middle of a big rock a tank gets to from the ground beside it, if there is one: metres. Worked out from the
+/// models on a mesh of half a metre. A tank is a disc four metres wide; what is less than 0.25 m high does not hold it up. It is
+/// in when it stands 5 m or more from the border with twice the room it needs round it.
+fn way_in(g: &Grid, puts: &[Put]) -> Option<(f64, f64)> {
+    let rows = kit_rows();
+    let (w, h) = (g.rows[0].len() * 8, g.rows.len() * 8);
+    let point = |i: usize| ((i % w) as f64 / 2.0 + 0.1, (i / w) as f64 / 2.0 + 0.1);
+    // Metres from each point to the nearest piece, as far as 4.
+    let mut room = vec![4.0_f64; w * h];
+    for p in puts.iter().filter(|p| p.piece != SCREE) {
+        let v = corners(p, &rows);
+        if v.iter().all(|c| c.1 < 0.25) {
+            continue;
+        }
+        let mm = |c: &(f64, f64, f64)| ((c.0 * 1e3) as i64, (c.2 * 1e3) as i64);
+        let o: Vec<(f64, f64)> = outline(v.iter().map(mm).collect())
+            .iter()
+            .map(|q| (q.0 as f64 / 1e3, q.1 as f64 / 1e3))
+            .collect();
+        let (cx, cz) = (f64::from(p.x) / 1e3, f64::from(p.z) / 1e3);
+        for i in 0..32 * 32 * 4 {
+            let (dx, dz) = (i % 64, i / 64);
+            let (x, z) = ((cx * 2.0) as i64 - 32 + dx, (cz * 2.0) as i64 - 32 + dz);
+            if x < 0 || z < 0 || x >= w as i64 || z >= h as i64 {
+                continue;
+            }
+            let k = z as usize * w + x as usize;
+            let at = point(k);
+            let mut in_it = true;
+            let mut far = f64::MAX;
+            for (n, a) in o.iter().enumerate() {
+                let b = o[(n + 1) % o.len()];
+                let (ux, uz) = (b.0 - a.0, b.1 - a.1);
+                let (vx, vz) = (at.0 - a.0, at.1 - a.1);
+                in_it &= ux * vz - uz * vx >= 0.0;
+                let t = ((ux * vx + uz * vz) / (ux * ux + uz * uz)).clamp(0.0, 1.0);
+                far = far.min((vx - ux * t).hypot(vz - uz * t));
+            }
+            room[k] = room[k].min(if in_it { 0.0 } else { far });
+        }
+    }
+    let rock = |k: usize| g.at(point(k).0, point(k).1) == Some(b'#');
+    // From the border inward, outside the map not counted.
+    let border = |k: usize| {
+        let (x, z) = point(k);
+        let (cx, cz) = ((x / 4.0).floor(), (z / 4.0).floor());
+        let gap = |v: f64, c: f64| (c * 4.0 - v).max(v - (c + 1.0) * 4.0).max(0.0);
+        let cells = (0..25).map(|i| (cx + f64::from(i % 5 - 2), cz + f64::from(i / 5 - 2)));
+        cells
+            .filter(|c| matches!(g.at(c.0 * 4.0 + 2.0, c.1 * 4.0 + 2.0), Some(t) if t != b'#'))
+            .map(|c| gap(x, c.0).hypot(gap(z, c.1)))
+            .fold(9.0, f64::min)
+    };
+    let mut been = vec![false; w * h];
+    let mut stack: Vec<usize> = (0..w * h)
+        .filter(|&k| rock(k) && room[k] >= 2.0 && border(k) <= 0.5)
+        .collect();
+    while let Some(k) = stack.pop() {
+        if std::mem::replace(&mut been[k], true) {
+            continue;
+        }
+        if room[k] >= 4.0 && border(k) >= 5.0 {
+            return Some(point(k));
+        }
+        let (x, z) = (k % w, k / w);
+        let mut go = |to: usize| {
+            if !been[to] && rock(to) && room[to] >= 2.0 {
+                stack.push(to);
+            }
+        };
+        if x > 0 {
+            go(k - 1)
+        }
+        if x + 1 < w {
+            go(k + 1)
+        }
+        if z > 0 {
+            go(k - w)
+        }
+        if z + 1 < h {
+            go(k + w)
+        }
+    }
+    None
+}
+
+/// A big rock is impassable, and looks it: seen from the ground beside it no opening of the rim is wide enough for a tank. On the
+/// shipped maps with a big rock (`m4` at its north border and `m6` at its right one had such openings) and on a bare one.
+#[test]
+fn no_tank_finds_a_way_into_a_big_rock() {
+    let d = Dress::embedded();
+    let large = outlines().pop().unwrap().1;
+    // The measure itself: without pieces there is a way in.
+    assert!(way_in(&large, &[]).is_some());
+    let mut all = vec![("large", large)];
+    all.extend(["m4", "m6", "m7", "f1_m01"].map(|m| (m, Grid::of(&map(m)))));
+    for (name, g) in all {
+        // As the game places them.
+        let puts = match name {
+            "large" => g.place(&d),
+            m => place(&map(m), &d, &Kit::new(&d)),
+        };
+        assert_eq!(way_in(&g, &puts), None, "{name}: a way in, metres");
+    }
+}
+
 fn assets() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
@@ -369,7 +506,8 @@ fn map(name: &str) -> Map {
 /// The maps of the game, and that the list is the same on every machine: a number over every field of every piece.
 #[test]
 fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
-    const PINS: [(&str, usize, u64); 7] = [
+    const PINS: [(&str, usize, u64); 8] = [
+        ("f1_m01", 0, 0),
         ("m1", 427, 0x4121_ac3e_61c6_c9a0),
         ("m2", 703, 0xc576_e25d_b67c_ffd5),
         ("m3", 180, 0x94f0_4fc0_dd3d_380d),
@@ -387,6 +525,12 @@ fn the_rules_hold_on_the_maps_and_the_lists_are_pinned() {
         let g = Grid::of(&map);
         let bad = faults(&g, &puts, &d);
         assert!(bad.is_empty(), "{name}: {bad:#?}");
+        let sunk = |k: u8| puts.iter().filter(|p| p.piece == k).map(|p| p.sunk).max();
+        println!(
+            "{name}: {} pieces, deepest scree {:?}",
+            puts.len(),
+            sunk(SCREE)
+        );
         if name != "m6" {
             println!(
                 "{name}: {} pieces, {:.2?} covered",
@@ -554,6 +698,8 @@ fn a_bad_file_is_refused_with_the_name_of_the_field() {
         ("wander: 4500", "wander: 6501", "groups.wander"),
         ("rim: 750", "rim: 1001", "groups.rim"),
         ("sizes: (650, 1400)", "sizes: (650, 1501)", "groups.sizes"),
+        ("wide: 4000", "wide: 400", "rim.wide"),
+        ("sizes: (500, 850)", "sizes: (850, 500)", "rim.sizes"),
         ("sunk: 480", "sunk: 4800", "caps.sunk"),
         ("enabled: true,", "", "enabled"),
     ] {

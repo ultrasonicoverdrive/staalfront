@@ -593,7 +593,7 @@ impl ModelSet {
         let mut extra: Vec<(MeshKind, u32, MeshData)> = Vec::new();
         let mut models = Vec::new();
         for (i, shape) in style.shapes().iter().enumerate() {
-            let specs = style.lod_specs(i as u8);
+            let specs = style.lod_specs(i as u16);
             let default = [LodSpec {
                 segments: None,
                 min_px: 0.0,
@@ -783,7 +783,7 @@ impl ModelSet {
     }
 
     /// The chain of a shape (index wraps around as in `Style::shape`).
-    pub fn model(&self, shape: u8) -> &ModelLods {
+    pub fn model(&self, shape: u16) -> &ModelLods {
         &self.models[usize::from(shape) % self.models.len()]
     }
 
@@ -1021,7 +1021,7 @@ mod tests {
         let cube = set.model(0);
         assert_eq!(cube.len(), 1);
         assert_eq!(cube.level(0).mesh, MeshId::of(MeshKind::Cube));
-        for shape in [1u8, 2] {
+        for shape in [1u16, 2] {
             let m = set.model(shape);
             assert!(m.len() >= 3, "shape {shape}: {} levels", m.len());
             // Level 0 is the full-detail built-in mesh, the rest are extra
@@ -1156,7 +1156,7 @@ mod tests {
         let all = ModelSet::concat_all([&a, &b, &c]).unwrap();
         assert_eq!(all.models().len(), folded.models().len());
         assert_eq!(all.extra_meshes(), folded.extra_meshes());
-        for i in 0..u8::try_from(folded.models().len()).unwrap() {
+        for i in 0..u16::try_from(folded.models().len()).unwrap() {
             assert_eq!(all.model(i), folded.model(i), "model {i}");
         }
         // c's meshes 5 and 6 are behind a's one and b's two extra meshes: 5 + 3 and 6 + 3, in its level

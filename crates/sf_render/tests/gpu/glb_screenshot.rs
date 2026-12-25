@@ -52,7 +52,7 @@ fn renderer(w: u32, h: u32) -> Renderer {
     r
 }
 
-fn unit(shape: u8, player: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
+fn unit(shape: u16, player: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
     let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
     Motion::from_fixed(
         shape,
@@ -297,7 +297,7 @@ fn test_pack_models_at_close_zoom() {
     inst.set_height_range(-2.0, 10.0);
     // Five vehicles in a row in red and blue, turrets aimed at a point
     // behind the camera's right.
-    let kinds = [0u8, 3, 4, 6, 7];
+    let kinds = [0u16, 3, 4, 6, 7];
     let motions: Vec<Motion> = kinds
         .iter()
         .enumerate()

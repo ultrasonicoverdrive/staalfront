@@ -395,7 +395,7 @@ fn vessels_on_the_water() {
     let motions = vessels.iter().enumerate().map(|(i, (_, player, at, way))| {
         let p = Vec2::new(metres_to_cells(at[0]), metres_to_cells(at[1]));
         let way = Facing::new(*way);
-        Motion::from_fixed(i as u8, *player, p, p, way, way)
+        Motion::from_fixed(i as u16, *player, p, p, way, way)
             .with_id(UnitId::from_parts(i as u32 + 1, 0))
     });
     inst.update_tick(motions);
