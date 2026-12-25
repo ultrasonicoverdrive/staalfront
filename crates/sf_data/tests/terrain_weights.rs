@@ -223,7 +223,7 @@ fn the_shipped_maps_keep_green_in_the_lead() {
         let map = Map::load(&map_path(name)).expect("load map");
         let shares = generate(&map, &types, &rules).shares();
         println!("{name} shares: {shares:?}");
-        // 600 until WP11.18c1 broke the ground: m2 has 574, more than all the rest together.
+        // 600 until WP11.18c1 broke the ground: m2 has 573, more than all the rest together.
         assert!(shares[0] >= 550, "{name}: green share {} < 550", shares[0]);
         assert!(
             (60..=250).contains(&shares[1]),
