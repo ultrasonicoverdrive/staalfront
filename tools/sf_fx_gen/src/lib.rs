@@ -1,5 +1,5 @@
 //! `sf_fx_gen` (WP11.12f): the effect textures of `assets/fx`, made procedurally and byte for byte
-//! the same on every platform (integer noise, fixed point; floats only in `craters`, see there).
+//! the same on every platform (integer noise, fixed point; floats only in `craters` and `sprites`, see there).
 //!
 //! * `ground_decals.png`: an atlas of building aprons, scorch marks, shell craters and a tileable
 //!   track strip (RGBA8 sRGB, straight alpha, colour bled into the transparent texels).
@@ -9,6 +9,8 @@
 //!   colour: the engine draws them in the colour of the ground.
 //! * `smoke_puff.png`, `dust_puff.png`, `explosion_smoke.png`: flipbook sheets, RGB = baked normal,
 //!   A = density.
+//! * `fx_atlas.png` (WP11.12s): the sprites of the fight, premultiplied light: muzzle flashes, fireballs, flames,
+//!   thrown earth, torn smoke, dust, stones, sparks, embers.
 //! * `fx_manifest.ron`: names, rectangles, world sizes and frame grids.
 //!
 //! Every number lives in `assets/config/fx_gen.ron`.
@@ -21,6 +23,7 @@ pub mod image;
 pub mod manifest;
 pub mod noise;
 pub mod preview;
+pub mod sprites;
 
 use config::Config;
 use decals::Atlas;
@@ -33,6 +36,8 @@ pub struct Rendered {
     pub normals: Image,
     /// The relief craters (WP11.20c).
     pub craters: craters::CraterAtlas,
+    /// The sprites of the fight (WP11.12s).
+    pub sprites: Image,
     /// One sheet per flipbook, in config order.
     pub sheets: Vec<Image>,
 }
@@ -44,6 +49,7 @@ pub fn render(config: &Config) -> Rendered {
         normals: decals::build_normal_atlas(config, &atlas),
         atlas,
         craters: craters::build(&config.craters),
+        sprites: sprites::render(&config.sprites),
         sheets: config.flipbooks.iter().map(flipbook::build_sheet).collect(),
     }
 }
@@ -58,6 +64,7 @@ pub fn files_of(config: &Config, r: &Rendered) -> Vec<(String, Vec<u8>)> {
         ),
         (config.craters.file.clone(), r.craters.image.to_png_linear()),
     ];
+    out.push((config.sprites.file.clone(), r.sprites.to_png()));
     for (f, sheet) in config.flipbooks.iter().zip(&r.sheets) {
         out.push((f.file.clone(), sheet.to_png()));
     }
