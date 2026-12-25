@@ -6,13 +6,14 @@
 //!
 //! Frame (millimetres): x runs along the deck edge, +z is the outward normal (over the water, or onto the bank for the
 //! cheek), +y is up, y = 0 is the deck top and z = 0 the cell edge. Every number is in `assets/design/bridge_v6.ron`
-//! and read by name through the props' [`Config`]; the meshes are painted by the props' painter (`props/paint.rs`).
+//! and read by name through the props' [`Config`]; the meshes are painted by [`paint`].
 
 use crate::kit::{Lod, Mat, Material, Mesh, Model, Node, P, Tone};
 
-use super::props::geo::{Lump, hm, jit, lump, stone, tri};
-use super::props::paint;
+use super::props::geo::{Lump, jit, lump, stone, tri};
 use super::props::{Config, compact};
+
+pub mod paint;
 
 /// The shipped numbers.
 pub const BRIDGE_RON: &str = include_str!("../../../../../assets/design/bridge_v6.ron");
@@ -219,69 +220,73 @@ fn check_height(c: &Config, m: &Mesh) {
 
 // ---- side ---------------------------------------------------------------------------------------------------
 
+/// A square bolt head on a face that looks along `axis` (1 up, 2 outward), its foot at `p`.
+fn bolt(c: &Config, p: P, axis: usize) -> Mesh {
+    let (h, t) = (c.d("bolt.half"), c.d("bolt.t"));
+    let (mut lo, mut hi) = (add(p, [-h; 3]), add(p, [h; 3]));
+    (lo[axis], hi[axis]) = (p[axis], p[axis] + t);
+    let faces = if axis == 1 { NX | PX } else { 0 };
+    bx(lo, hi, c.mat("bolt"), 1000, faces | PY | PZ)
+}
+
 fn kerb(cx: &Ctx, m: &mut Mesh) {
     let c = cx.c;
     let h = c.d("section_half");
-    let (top, zi, zo, jx) = (
+    let (top, zi, zo, zm, g) = (
         c.d("kerb.top"),
         c.d("kerb.z_in"),
         c.d("kerb.z_out"),
-        c.d("kerb.joint_x"),
+        c.d("kerb.seam_z"),
+        c.d("kerb.gap"),
     );
-    let (wood, rust) = (c.mat("wood"), c.mat("rust"));
-    match cx.lod.0 {
-        0 => {
-            m.add(bx(
-                [-h, 0, zi],
-                [jx, top, zo],
-                wood,
-                1000,
-                PX | PY | NY | NZ | PZ,
-            ));
-            m.add(bx(
-                [jx, 0, zi],
-                [h, top, zo],
-                wood,
-                960,
-                NX | PY | NY | NZ | PZ,
-            ));
-            // An iron strap over the joint of the two lengths, down the outer face.
-            m.add(bx(
-                [jx - 60, top, 0],
-                [jx + 60, top + 16, zo + 16],
-                rust,
-                900,
-                PY | NX | PX | NZ | PZ,
-            ));
-            m.add(bx(
-                [jx - 60, 40, zo],
-                [jx + 60, top + 16, zo + 16],
-                rust,
-                900,
-                PZ | NX | PX | NY,
-            ));
-        }
-        1 => {
-            m.add(bx([-h, 0, zi], [h, top, zo], wood, 980, PY | NZ | PZ | NY));
-        }
-        _ => {
-            m.add(bx([-h, 0, zi], [h, top, zo], wood, 980, PY | NZ | PZ));
-        }
+    let wood = c.mat("wood");
+    if cx.lod.0 > 0 {
+        let faces = PY | NZ | PZ | if cx.lod.0 == 1 { NY } else { 0 };
+        m.add(bx([-h, 0, zi], [h, top, zo], wood, 960, faces));
+        return;
+    }
+    // Two heavy boards side by side, each in two lengths; what shows in the seams is dark.
+    for (z0, z1, row) in [(zi, zm - g, 0), (zm + g, zo, 1)] {
+        let r = &c.t("kerb.board")[row];
+        let (jx, a, b) = (r[0], r[1] as Tone, r[2] as Tone);
+        let side = PY | if row == 0 { NZ } else { PZ | NY };
+        m.add(bx([-h, 0, z0], [jx - g, top, z1], wood, a, PX | side));
+        m.add(bx([jx + g, 0, z0], [h, top, z1], wood, b, NX | side));
+    }
+    let dark = c.mat("wood_dark");
+    m.add(bx([-h, 0, zm - g], [h, top - 50, zm + g], dark, 500, PY));
+    // An iron strap over the joint of the outer board, and the half of a plate at each end of the section.
+    let (t, pl, z0) = (
+        c.d("kerb.iron_t"),
+        c.d("kerb.plate_len"),
+        c.d("kerb.plate_z"),
+    );
+    let jx = c.t("kerb.board")[1][0];
+    let (sw, zs, iron) = (c.d("strap.half_w") + 15, zm + g + 20, c.mat("iron"));
+    for (x0, x1, za, ends, tn) in [
+        (jx - sw, jx + sw, zs, NX | PX, 960),
+        (-h, -h + pl, z0, PX, 1000),
+        (h - pl, h, z0, NX, 1000),
+    ] {
+        let hi = [x1, top + t, zo + t];
+        m.add(bx([x0, top, za], hi, iron, tn, PY | NZ | ends));
+        m.add(bx([x0, 50, zo], hi, iron, tn, PZ | NY | ends));
+        let x = (x0 + x1) / 2;
+        m.add(bolt(c, [x, top + t, za + 60], 1));
+        m.add(bolt(c, [x, top + t, zo - 60], 1));
+        m.add(bolt(c, [x, 110, zo + t], 2));
     }
 }
 
-/// The material of fascia row `i`: grey above the water, dark and wet at the waterline, mud at the foot.
+/// The material of fascia row `i`: grey above the water, dark under it (the damp is the painter's).
 fn row_mat(c: &Config, i: usize) -> Mat {
-    let (rows, wr) = (
-        c.d("fascia.rows") as usize,
-        c.d("fascia.water_row") as usize,
-    );
-    c.mat(if i < wr {
-        if i % 2 == 0 { "wood_old" } else { "wood" }
-    } else if i == rows - 1 {
-        "soil"
-    } else {
+    let wr = c.d("fascia.water_row") as usize;
+    c.mat(if i >= wr {
         "wood_dark"
+    } else if i % 2 == 0 {
+        "wood_old"
+    } else {
+        "wood"
     })
 }
 
@@ -373,21 +378,10 @@ fn fascia(cx: &Ctx, v: Variant, m: &mut Mesh) {
             PZ | PY | NY | NX | PX,
         ));
         if l == 0 {
-            let s = c.mat("steel");
-            let hb = c.d("bolt.half");
-            for (bxp, byp) in [
-                (x0 + 110, y1 - 60),
-                (x1 - 110, y1 - 60),
-                (x0 + 110, y0 + 60),
-                (x1 - 110, y0 + 60),
-            ] {
-                m.add(bx(
-                    [bxp - hb, byp - hb, z1],
-                    [bxp + hb, byp + hb, z1 + 14],
-                    s,
-                    1000,
-                    PZ | PY,
-                ));
+            for x in [x0 + 110, x1 - 110] {
+                for y in [y1 - 60, y0 + 60] {
+                    m.add(bolt(c, [x, y, z1], 2));
+                }
             }
         }
     }
@@ -407,18 +401,11 @@ fn beams(cx: &Ctx, m: &mut Mesh) {
     let zmax = c.t("fascia.row").iter().map(|r| r[0]).max().unwrap_or(0);
     let mat = c.mat("wood_old");
     for (k, r) in c.t("beam.x").iter().enumerate() {
-        let faces = if cx.lod.0 == 0 {
-            PZ | PY | NX | PX
-        } else {
-            PZ | PY
-        };
-        m.add(bx(
-            [r[0] - hw, yb, 100],
-            [r[0] + hw, yt, zmax + out],
-            mat,
-            tone(900, 7, k as u32, 60),
-            faces,
-        ));
+        let faces = if cx.lod.0 == 0 { PY | NX | PX } else { PY };
+        let (lo, hi) = ([r[0] - hw, yb, 100], [r[0] + hw, yt, zmax + out]);
+        let tn = tone(900, 7, k as u32, 60);
+        m.add(bx(lo, hi, mat, tn, faces));
+        m.add(bx(lo, hi, c.mat("wood_end"), tn, PZ));
     }
 }
 
@@ -436,7 +423,7 @@ fn iron(cx: &Ctx, m: &mut Mesh) {
     );
     let zmax = c.t("fascia.row").iter().map(|r| r[0]).max().unwrap_or(0);
     let (z0, z1) = (150, zmax + t);
-    let (rust, steel) = (c.mat("rust"), c.mat("steel"));
+    let rust = c.mat("iron");
     for s in [-1, 1] {
         let (x0, x1) = if s < 0 { (-h, -h + len) } else { (h - len, h) };
         let faces = if cx.lod.0 == 0 {
@@ -446,16 +433,8 @@ fn iron(cx: &Ctx, m: &mut Mesh) {
         };
         m.add(bx([x0, yb, z0], [x1, yt, z1], rust, 900, faces));
         if cx.lod.0 == 0 {
-            let hb = c.d("bolt.half");
             for b in c.t("plate.bolts") {
-                let (bxp, byp) = (s * (h - b[1]), (yt + yb) / 2 + b[0]);
-                m.add(bx(
-                    [bxp - hb, byp - hb, z1],
-                    [bxp + hb, byp + hb, z1 + 14],
-                    steel,
-                    1050,
-                    PZ | PY,
-                ));
+                m.add(bolt(c, [s * (h - b[1]), (yt + yb) / 2 + b[0], z1], 2));
             }
         }
     }
@@ -485,7 +464,7 @@ fn posts_and_rope(cx: &Ctx, v: Variant, m: &mut Mesh) {
         c.d("post.top"),
         c.d("kerb.top"),
     );
-    let (wood, rust) = (c.mat("wood_old"), c.mat("rust"));
+    let (wood, rust) = (c.mat("post"), c.mat("iron"));
     assert_eq!(
         2 * px,
         h,
@@ -521,6 +500,7 @@ fn posts_and_rope(cx: &Ctx, v: Variant, m: &mut Mesh) {
                 900,
                 PY | NX | PX | NZ | PZ,
             ));
+            m.add(rope_turn(c, x, pz));
         }
     }
     let sag_in = if v == Variant::Slack {
@@ -528,15 +508,28 @@ fn posts_and_rope(cx: &Ctx, v: Variant, m: &mut Mesh) {
     } else {
         c.d("rope.sag")
     };
-    let step = if l == 0 { 500 } else { 1000 };
+    let step = if l == 0 { 250 } else { 1000 };
     let z = rope_z(c);
-    let mat = c.mat("sandbag_dark");
+    let mat = c.mat("rope");
     for k in 0..(2 * h / step) {
         let (x0, x1) = (-h + k * step, -h + (k + 1) * step);
         let a = [x0, rope_y(c, x0, sag_in), z];
         let b = [x1, rope_y(c, x1, sag_in), z];
         m.add(rope_part(cx, a, b, mat, 1000));
     }
+}
+
+/// The rope wound once round a post.
+fn rope_turn(c: &Config, x: i32, z: i32) -> Mesh {
+    let (r, half, y) = (c.d("rope.r"), c.d("post.half"), c.d("rope.top"));
+    let o = half + r;
+    bx(
+        [x - o, y - 2 * r, z - o],
+        [x + o, y + r, z + o],
+        c.mat("rope"),
+        940,
+        PY | NX | PX | NZ | PZ,
+    )
 }
 
 /// One 4 m section of the deck edge.
@@ -568,7 +561,14 @@ pub fn corner_outer(cx: &Ctx) -> Mesh {
     } else {
         PY | PX | PZ
     };
-    m.add(bx([0, 0, 0], [blk, top, blk], wood, 1000, faces));
+    if l == 0 {
+        let (zm, g, dark) = (c.d("kerb.seam_z"), c.d("kerb.gap"), c.mat("wood_dark"));
+        m.add(bx([0, 0, 0], [blk, top, zm - g], wood, 1010, PY | PX | NY));
+        m.add(bx([0, 0, zm + g], [blk, top, blk], wood, 930, faces));
+        m.add(bx([0, 0, zm - g], [blk, top - 50, zm + g], dark, 500, PY));
+    } else {
+        m.add(bx([0, 0, 0], [blk, top, blk], wood, 960, faces));
+    }
     let (rows, rh, gap) = (c.d("fascia.rows"), c.d("fascia.row_h"), c.d("fascia.gap"));
     let tab = c.t("fascia.row");
     if l == 0 {
@@ -592,7 +592,7 @@ pub fn corner_outer(cx: &Ctx) -> Mesh {
         ));
     }
     corner_post(cx, cp, cp, &mut m);
-    let (z, mat) = (rope_z(c), c.mat("sandbag_dark"));
+    let (z, mat) = (rope_z(c), c.mat("rope"));
     let ye = rope_y(c, c.d("section_half"), c.d("rope.sag"));
     m.add(rope_part(
         cx,
@@ -627,7 +627,7 @@ fn corner_post(cx: &Ctx, x: i32, z: i32, m: &mut Mesh) {
     let c = cx.c;
     let l = cx.lod.0;
     let (k0, ptop, half) = (c.d("kerb.top"), c.d("post.top"), c.d("post.half"));
-    let wood = c.mat("wood_old");
+    let wood = c.mat("post");
     if l <= 1 {
         m.add(stone(
             [x, (k0 + ptop) / 2, z],
@@ -651,10 +651,11 @@ fn corner_post(cx: &Ctx, x: i32, z: i32, m: &mut Mesh) {
         m.add(bx(
             [x - ch, c0, z - ch],
             [x + ch, c1, z + ch],
-            c.mat("rust"),
+            c.mat("iron"),
             900,
             PY | NX | PX | NZ | PZ,
         ));
+        m.add(rope_turn(c, x, z));
     }
 }
 
@@ -718,7 +719,7 @@ fn rim(c: &Config, m: &mut Mesh, full: bool) {
         c.d("float.rim_h"),
         c.d("float.centre_z"),
     );
-    let mat = c.mat("wood_old");
+    let mat = c.mat("float_side");
     for i in 1..o.len() {
         let j = (i + 1) % o.len();
         let (a, b) = (&o[i], &o[j]);
@@ -756,11 +757,51 @@ fn rim(c: &Config, m: &mut Mesh, full: bool) {
                 [-out[0], 0, -out[2]],
             );
         }
-        m.add(r.toned(tone(900, 77, i as u32, 60)));
+        m.add(r.toned(tone(1080, 77, i as u32, 70)));
     }
 }
 
-/// The visible 2.5 m of a boat-shaped float beside the deck.
+/// An iron angle down each corner of the hull, over both sides.
+fn corner_irons(c: &Config, m: &mut Mesh) {
+    let o = c.t("float.outline");
+    let (y1, y0, w, t) = (
+        c.d("float.top") + c.d("float.rim_h") + 4,
+        c.d("float.iron_y"),
+        c.d("float.iron_w"),
+        c.d("float.iron_t"),
+    );
+    for i in 2..o.len() {
+        for j in [i - 1, (i + 1) % o.len()] {
+            let len = f64::from(o[j][0] - o[i][0]).hypot(f64::from(o[j][1] - o[i][1]));
+            let f = f64::from(w) / len;
+            let q: Vec<i32> = (0..2)
+                .map(|k| o[i][k] + (f64::from(o[j][k] - o[i][k]) * f).round() as i32)
+                .collect();
+            let (a1, a0) = (hull_pt(c, &o[i], y1, t), hull_pt(c, &o[i], y0, t));
+            let (b1, b0) = (hull_pt(c, &q, y1, t), hull_pt(c, &q, y0, t));
+            let out = [
+                i64::from(a1[0] + b1[0]),
+                0,
+                i64::from(a1[2] + b1[2] - 2 * c.d("float.centre_z")),
+            ];
+            let mut p = Mesh::new();
+            p.face(&[a1, b1, b0, a0], c.mat("iron"), out);
+            m.add(p.toned(tone(960, 91, i as u32, 40)));
+        }
+    }
+}
+
+/// How far the float reaches (z) at `x` from its middle.
+fn bow_z(c: &Config, x: i32) -> i32 {
+    let o = c.t("float.outline");
+    let (p, q) = (&o[2], &o[3]);
+    if x <= q[0] {
+        return q[1];
+    }
+    q[1] + (p[1] - q[1]) * (x - q[0]) / (p[0] - q[0])
+}
+
+/// The visible 2.5 m of a heavy, boxy float beside the deck: a flat bow with cut corners.
 pub fn float_end(cx: &Ctx) -> Mesh {
     let c = cx.c;
     let l = cx.lod.0;
@@ -771,91 +812,97 @@ pub fn float_end(cx: &Ctx) -> Mesh {
         c.d("float.waterline"),
     );
     let mut m = Mesh::new();
-    // The sides, by strakes (planks): grey above the water, dark and wet at and under it, moss and mud at the keel.
+    // The sides, by strakes (planks): brown above the water, dark under it; the wet band is the painter's.
     let strakes = c.t("float.strakes");
-    assert_eq!(strakes[0][0], wl, "the first strake ends at the waterline");
-    let names = ["wood_old", "wood_dark", "moss", "soil"];
+    let (dry, wet) = (c.mat("float_side"), c.mat("wood_dark"));
+    assert!(
+        strakes.iter().any(|s| s[0] == wl),
+        "a strake ends at the waterline"
+    );
     match l {
         0 => {
             let mut ya = top;
             for (k, s) in strakes.iter().enumerate() {
-                hull_band(
-                    c,
-                    &mut m,
-                    ya,
-                    s[0],
-                    0,
-                    c.mat(names[s[1] as usize]),
-                    s[2],
-                    5 + k as u32,
-                );
+                let mat = if s[0] >= wl { dry } else { wet };
+                hull_band(c, &mut m, ya, s[0], 0, mat, s[1], 5 + k as u32);
                 ya = s[0];
             }
         }
         1 => {
-            hull_band(c, &mut m, top, wl, 0, c.mat("wood_old"), 960, 5);
-            hull_band(c, &mut m, wl, bot, 0, c.mat("wood_dark"), 700, 6);
+            hull_band(c, &mut m, top, wl, 0, dry, 960, 5);
+            hull_band(c, &mut m, wl, bot, 0, wet, 900, 6);
         }
-        _ => hull_band(c, &mut m, top, bot, 0, c.mat("wood_old"), 800, 5),
+        _ => hull_band(c, &mut m, top, bot, 0, dry, 900, 5),
     }
-    // The top: a planked deck.
-    let pts: Vec<P> = o.iter().map(|p| [p[0], top, p[1]]).collect();
-    m.face(&pts, c.mat("wood"), [0, 1, 0]);
-    // Iron bands round the hull.
-    let st = c.d("float.strap_t");
-    for (k, b) in c.t("float.straps").iter().enumerate() {
-        if l <= 1 && (k == 0 || l == 0) {
-            hull_band(c, &mut m, b[0], b[1], st, c.mat("rust"), 900, 90 + k as u32);
+    // The top: heavy boards along the float over a dark bottom, cut to the bow.
+    let deck = c.mat("float_deck");
+    let floor = top - if l == 0 { 30 } else { 0 };
+    let pts: Vec<P> = o.iter().map(|p| [p[0], floor, p[1]]).collect();
+    if l == 0 {
+        m.face(&pts, c.mat("wood_dark"), [0, 1, 0]);
+        let (g, rw) = (c.d("float.deck_gap"), c.d("float.rim_w"));
+        let end = |x: i32| bow_z(c, x.abs() + rw / 2) - rw / 2;
+        for (k, w) in c.t("float.deck_x")[0].windows(2).enumerate() {
+            let (x0, x1) = (w[0] + g, w[1] - g);
+            let q = [
+                [x0, top, 0],
+                [x1, top, 0],
+                [x1, top, end(x1)],
+                [x0, top, end(x0)],
+            ];
+            let mut b = Mesh::new();
+            b.face(&q, deck, [0, 1, 0]);
+            m.add(b.toned(tone(980, 33, k as u32, 110)));
         }
+    } else {
+        m.face(&pts, deck, [0, 1, 0]);
     }
     if l <= 1 {
         rim(c, &mut m, l == 0);
     }
-    if l == 0 {
-        let (rw, rm) = (c.d("float.rim_w"), c.mat("wood_old"));
-        for (k, z) in [400, 800, 1200, 1600, 2000].into_iter().enumerate() {
-            let hw = half_width(c, z) - rw - 20;
-            m.add(bx(
-                [-hw, top, z - 40],
-                [hw, top + 20, z + 40],
-                rm,
-                tone(900, 8, k as u32, 50),
-                PY | PZ | NZ,
-            ));
-        }
-        // The stem post at the bow.
-        m.add(bx(
-            [-45, top, 2400],
-            [45, top + 190, 2500],
-            c.mat("wood_dark"),
-            800,
-            PY | PZ | NZ | NX | PX,
-        ));
-    }
-    // The cleat and the mooring rope to the post of the section.
     let (cx0, cz0, ch) = (
         c.d("float.cleat_x"),
         c.d("float.cleat_z"),
         c.d("float.cleat_h"),
     );
-    if l <= 1 {
-        m.add(bx(
-            [cx0 - 60, top, cz0 - 80],
-            [cx0 + 60, top + ch, cz0 + 80],
-            c.mat("rust"),
-            900,
-            PY | NX | PX | NZ | PZ,
-        ));
+    if l == 0 {
+        corner_irons(c, &mut m);
+        // Cross battens with a bolt at each end.
+        let (bw, bh) = (c.d("float.batten_w"), c.d("float.batten_h"));
+        for (k, r) in c.t("float.batten_z").iter().enumerate() {
+            let hw = half_width(c, r[0] + bw) - c.d("float.rim_w") - 10;
+            m.add(bx(
+                [-hw, top, r[0] - bw],
+                [hw, top + bh, r[0] + bw],
+                c.mat("float_side"),
+                tone(1060, 8, k as u32, 60),
+                PY | PZ | NZ,
+            ));
+            for x in [-hw + 70, hw - 70] {
+                m.add(bolt(c, [x, top + bh, r[0]], 1));
+            }
+        }
+        // The bollard: a short iron post with a bar through it.
+        let (iron, faces) = (c.mat("iron"), PY | NX | PX | NZ | PZ);
+        let (lo, hi) = ([cx0 - 35, top, cz0 - 35], [cx0 + 35, top + ch, cz0 + 35]);
+        m.add(bx(lo, hi, iron, 950, faces));
+        let (lo, hi) = (
+            [cx0 - 110, top + ch - 60, cz0 - 18],
+            [cx0 + 110, top + ch - 25, cz0 + 18],
+        );
+        m.add(bx(lo, hi, iron, 1000, faces));
     }
-    let tie = tie_point(c, cx0.signum());
-    let from = [cx0, top + ch - 20, cz0];
-    m.add(strand(
-        from,
-        tie,
-        c.d("rope.r"),
-        c.mat("sandbag_dark"),
-        1000,
-    ));
+    // The mooring rope to the post of the section, hanging a little.
+    let (from, tie) = ([cx0, top + ch - 80, cz0], tie_point(c, cx0.signum()));
+    let n = [8, 3, 1][l as usize];
+    let at = |k: i32| -> P {
+        let drop = 4 * c.d("rope.sag_mooring") * k * (n - k) / (n * n);
+        let p = [0, 1, 2].map(|i| from[i] + (tie[i] - from[i]) * k / n);
+        [p[0], p[1] - drop, p[2]]
+    };
+    for k in 0..n {
+        m.add(rope_part(cx, at(k), at(k + 1), c.mat("rope"), 1000));
+    }
     check_height(c, &m);
     m
 }
@@ -888,46 +935,52 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
             m.add(bx([-h, 0, 0], [h, sh, sz], old, 980, PY | PZ));
         }
     }
-    // The earth apron: a lumpy sheet that is level with the sill at its top and with the ground at its foot, and
-    // flat at its two ends so that the next cheek joins it.
-    let (cols, rows) = [(8, 3), (4, 2), (1, 1)][l as usize];
-    let (soil, moss) = (c.mat("soil"), c.mat("moss"));
-    let amp = aj / 6;
+    // The mud: a lumpy sheet that falls from the sill to a ragged foot on the ground. Its two ends are level across, so
+    // that the next cheek joins it.
+    let (cols, rows) = [(16, 5), (6, 3), (3, 1)][l as usize];
+    let soil = c.mat("soil");
+    let (amp, ragged) = (c.d("cheek.lump"), c.d("cheek.ragged"));
+    let inner = |i: i32| i > 0 && i < cols;
     let vert = |i: i32, j: i32| -> P {
-        let (x, z) = (-h + i * 2 * h / cols, sz + j * (az - sz) / rows);
-        let base = sh * (az - z) / (az - sz);
-        let lump_y = if i > 0 && i < cols && j > 0 && j < rows {
-            jit(41, (i * 16 + j) as u32, amp)
-        } else {
-            0
-        };
-        [x, base + lump_y, z]
+        let foot = az
+            + if inner(i) {
+                jit(45, i as u32, ragged)
+            } else {
+                0
+            };
+        let t = j * 1000 / rows;
+        let mut p = [
+            -h + i * 2 * h / cols,
+            mud_y(aj, t),
+            sz + (foot - sz) * t / 1000,
+        ];
+        if inner(i) && j > 0 && j < rows {
+            let k = (i * 16 + j) as u32;
+            p = add(p, [jit(46, k, amp), jit(41, k, amp), jit(47, k, amp)]);
+            p[1] = p[1].max(8);
+        }
+        p
     };
+    let mut mud = Mesh::new();
     for i in 0..cols {
         for j in 0..rows {
-            let (a, b, cc, d) = (
+            let q = [
                 vert(i, j),
                 vert(i + 1, j),
                 vert(i + 1, j + 1),
                 vert(i, j + 1),
-            );
-            let k = (i * 16 + j) as u32;
-            let mat = if hm(43, k) > 920 { moss } else { soil };
-            let tn = (880 + hm(44, k) * 220 / 1000) as Tone;
-            tri(&mut m, a, d, cc, mat, tn, [0, 1000, 0]);
-            tri(&mut m, a, cc, b, mat, tn, [0, 1000, 0]);
+            ];
+            tri(&mut mud, q[0], q[3], q[2], soil, 1000, [0, 1000, 0]);
+            tri(&mut mud, q[0], q[2], q[1], soil, 1000, [0, 1000, 0]);
         }
     }
+    m.add(mud.lathed());
     if l <= 1 {
-        let bh = c.d("cheek.beam_h");
-        for s in [-1, 1] {
-            m.add(bx(
-                [s * 1100 - 80, 0, sz + 20],
-                [s * 1100 + 80, bh, az - 200],
-                old,
-                880,
-                PY | PX | NX | PZ,
-            ));
+        for (k, r) in c.t("cheek.sleepers").iter().enumerate() {
+            let end =
+                |x: i32, z: i32| -> P { [x, mud_y(aj, (z - sz) * 1000 / (az - sz)) + r[4], z] };
+            let tn = tone(940, 48, k as u32, 80);
+            sleeper(c, &mut m, end(r[0], r[1]), end(r[2], r[3]), tn);
         }
     }
     let stones = c.t("cheek.stones");
@@ -935,25 +988,51 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     let keep = [stones.len(), 4, 2][l as usize];
     for (k, s) in stones.iter().take(keep).enumerate() {
         assert!(s[3] <= c.d("cheek.stone_max"), "a stone is too tall");
-        let mats = if s[5] == 0 {
-            [c.mat("stone_dark"), c.mat("stone"), moss]
-        } else {
-            [c.mat("stone_dark"), c.mat("stone_dark"), c.mat("stone")]
-        };
+        let mat = c.mat(if s[5] == 0 { "stone" } else { "stone_dark" });
         m.add(lump(&Lump {
             c: [s[0], 0, s[1]],
             r: [s[2], s[3], s[4]],
             seed: 11 + k as u32,
             rings,
             segs,
-            jitter: 100,
+            jitter: 160,
             below: 0,
-            mats,
+            mats: [mat; 3],
             tone: 1000,
         }));
     }
     check_height(c, &m);
     m
+}
+
+/// The height of the mud at `t` per mille of the way from the sill to its foot: steeper toward the foot.
+fn mud_y(high: i32, t: i32) -> i32 {
+    high * (1000 - t) / 1000 * (1000 + t / 2) / 1000
+}
+
+/// A squared timber from `a` to `b` (the middle of its top at each end), down to the ground.
+fn sleeper(c: &Config, m: &mut Mesh, a: P, b: P, tn: Tone) {
+    let hw = f64::from(c.d("cheek.sleeper_w"));
+    let (dx, dz) = (f64::from(b[0] - a[0]), f64::from(b[2] - a[2]));
+    let len = dx.hypot(dz);
+    let s = [
+        (-dz / len * hw).round() as i32,
+        0,
+        (dx / len * hw).round() as i32,
+    ];
+    let low = |p: P| [p[0], 0, p[2]];
+    let n = s.map(|v| -v);
+    let (a0, a1, b0, b1) = (add(a, n), add(a, s), add(b, n), add(b, s));
+    let side = s.map(i64::from);
+    let end = [i64::from(b[0] - a[0]), 0, i64::from(b[2] - a[2])];
+    let (wood, sawn) = (c.mat("sleeper"), c.mat("wood_end"));
+    let mut t = Mesh::new();
+    t.face(&[a0, a1, b1, b0], wood, [0, 1, 0]);
+    t.face(&[a1, b1, low(b1), low(a1)], wood, side);
+    t.face(&[a0, b0, low(b0), low(a0)], wood, side.map(|v| -v));
+    t.face(&[a0, a1, low(a1), low(a0)], sawn, end.map(|v| -v));
+    t.face(&[b0, b1, low(b1), low(b0)], sawn, end);
+    m.add(t.toned(tn));
 }
 
 // ---- models -------------------------------------------------------------------------------------------------
@@ -978,6 +1057,8 @@ fn one(c: &Config, stem: &str, build: impl Fn(&Ctx) -> Mesh) -> Model {
 
 /// Every model of the category, sorted by stem (the order of [`STEMS`]).
 pub fn all(c: &Config) -> Vec<Model> {
+    // The painter's numbers are part of the file: a missing one fails here, not in the painting.
+    let _ = paint::Nums::new(c);
     let out = vec![
         one(c, STEMS[0], float_end),
         one(c, STEMS[1], ramp_cheek),
@@ -995,9 +1076,8 @@ pub fn all(c: &Config) -> Vec<Model> {
 /// The files of this category: `(file name, GLB bytes)`, every model painted.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let c = config();
-    let p = paint::PaintCfg::shipped();
     all(&c)
         .iter()
-        .map(|m| (format!("{}.glb", m.stem), paint::paint(m, &p).glb))
+        .map(|m| (format!("{}.glb", m.stem), paint::glb(m, &c)))
         .collect()
 }

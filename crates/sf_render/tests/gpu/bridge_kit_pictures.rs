@@ -1,5 +1,5 @@
-//! Pictures of the bridge kit of art set v6 (WP11.19b): a turntable of the eight parts and one assembled stretch,
-//! drawn by the engine's renderer offscreen over a flat map. Ignored unless asked, because it only writes pictures:
+//! Pictures of the bridge kit of art set v6 (WP11.19b): a turntable of the eight parts over a flat map, and the kit along
+//! the bridge of `assets/maps/bridge`, drawn by the engine's renderer offscreen. Ignored unless asked, because it only writes pictures:
 //!
 //! `SF_SAVE_SHOTS=<dir> cargo test -p sf_render --test gpu bridge_kit_pictures -- --ignored`
 //!
@@ -10,12 +10,16 @@ use std::path::PathBuf;
 use sf_data::grade_look::GradeLook;
 use sf_data::light_look::LightLook;
 use sf_data::map::Map;
+use sf_data::terrain::TerrainTypes;
+use sf_data::terrain_weights::WeightMask;
 use sf_math::render_bridge::{METRES_PER_CELL, metres_to_cells};
 use sf_math::{Facing, Vec2};
 use sf_render::camera::DVec2;
+use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::{self, AxisConvention};
 use sf_render::image::Rgba8;
 use sf_render::scene::Lighting;
+use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
@@ -187,43 +191,181 @@ fn turntable_of_the_eight_parts() {
     }
 }
 
+/// How far the water lies under the deck, metres.
+const DROP_M: f32 = 0.6;
+
+/// The shipped bridge map with every vertex at `height_m`.
+fn level_map(height_m: f32) -> Map {
+    let map = Map::load(&assets().join("maps/bridge")).expect("bridge map");
+    let h = (height_m / map.height_scale() * 65535.0).round() as u16;
+    Map::from_parts(
+        map.width(),
+        map.height(),
+        map.height_scale(),
+        map.materials().to_vec(),
+        vec![h; map.heights().len()],
+        map.cells().to_vec(),
+    )
+    .expect("flat copy")
+    .with_terrain(
+        map.terrain().expect("terrain").clone(),
+        &TerrainTypes::embedded(),
+    )
+    .expect("terrain")
+}
+
+fn renderer(map: &Map, w: u32, h: u32) -> Renderer {
+    let mut r = Renderer::headless(w, h, &GpuOptions::software())
+        .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    let preset = LightLook::embedded().preset("day").unwrap().clone();
+    r.set_scene(&[]);
+    let (mw, mh) = (map.width(), map.height());
+    r.set_terrain_splat_weights(Some(WeightMask::from_raw(
+        mw,
+        mh,
+        vec![0; (mw * mh * 4) as usize],
+    )));
+    r.set_terrain_splat(Some(
+        SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).expect("the splat tiles"),
+    ));
+    r.set_terrain(map);
+    r.set_lighting(Lighting::from_params(&preset.light));
+    r.set_grade(*GradeLook::embedded().preset(&preset.grade).unwrap());
+    r
+}
+
+/// The kit along the real bridge (cells x 44 to 49, z 31 to 33) with the water 0.6 m under the deck. The engine draws
+/// deck and water at one height today, so the picture is put together from two: the whole map at the height of the
+/// deck, and at the height of the water; a pixel whose line of sight meets the height of the deck over a dry cell or
+/// the deck is taken from the first, any other from the second. The kit stands at the same place in both.
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
 fn an_assembled_stretch() {
     let dir = out_dir();
-    let (cx, cz) = (mid(), mid());
-    let at = |i: usize, x: f32, z: f32, f: u8| -> Put { (i, cx + x, cz + z, f) };
-    // Indices into STEMS: 0 side, 1 gap, 2 patched, 3 slack, 4 outer corner, 5 inner corner, 6 float, 7 cheek.
-    let puts: Vec<Put> = vec![
-        // The south edge, water to the south (+z of the part points south: facing 0).
-        at(1, -4.0, 0.0, 0),
-        at(0, 0.0, 0.0, 0),
-        at(2, 4.0, 0.0, 0),
-        at(6, -4.0, 0.0, 0),
-        at(6, 4.0, 0.0, 0),
-        // Outer corner at the east end, then the east edge going north, water to the east.
-        at(4, 6.0, 0.0, 0),
-        at(3, 6.0, -2.0, 192),
-        at(0, 6.0, -6.0, 192),
-        // The bank at the end of that edge: the cheek, +z onto the bank (north).
-        at(7, 6.0, -10.0, 128),
-        // Inner corner to the west: an edge A (outward south) and an edge B going south (outward west).
-        at(0, -8.0, 0.0, 0),
-        at(5, -6.0, 0.0, 0),
-        at(0, -6.0, 2.0, 64),
-        at(7, -6.0, 4.0, 0),
+    const W: u32 = 1920;
+    const H: u32 = 1080;
+    const HIGH_M: f32 = 2.0;
+    let (west, east, north, south) = (176.0f32, 200.0, 124.0, 136.0);
+    // Indices into STEMS: 0 side, 1 gap, 2 patched, 3 slack, 6 float, 7 cheek.
+    let mut puts: Vec<Put> = Vec::new();
+    for (i, look) in [0, 1, 0, 2, 3, 0].into_iter().enumerate() {
+        let x = west + 2.0 + 4.0 * i as f32;
+        puts.push((look, x, south, 0));
+        puts.push(([2, 0, 3, 0, 1, 0][i], x, north, 128));
+        if i % 2 == 1 {
+            puts.push((6, x, south, 0));
+            puts.push((6, x, north, 128));
+        }
+    }
+    for i in 0..3 {
+        let z = north + 2.0 + 4.0 * i as f32;
+        puts.push((7, east, z, 192));
+        puts.push((7, west, z, 64));
+    }
+    let models: Vec<_> = STEMS
+        .iter()
+        .map(|s| {
+            glb::load_glb_file(
+                &assets().join(format!("set_v6/{s}.glb")),
+                &AxisConvention::ENGINE,
+            )
+            .unwrap()
+        })
+        .collect();
+    let set = glb::model_set(&models, &[60.0, 30.0]).unwrap();
+    let types = level_map(HIGH_M).terrain().unwrap().clone();
+    let water = TerrainTypes::embedded().id_of("water").unwrap();
+    let motions: Vec<Motion> = puts
+        .iter()
+        .enumerate()
+        .map(|(i, &(shape, x, z, f))| {
+            let p = Vec2::new(metres_to_cells(x), metres_to_cells(z));
+            Motion::from_fixed(shape as u8, 0, p, p, Facing::new(f), Facing::new(f))
+                .with_structure(true)
+                .with_id(UnitId::from_parts(i as u32 + 1, 0))
+        })
+        .collect();
+    let shots = [
+        ("close", 0.0, 11.0, (190.0, 135.6)),
+        ("bank", 0.0, 11.0, (199.0, 133.0)),
+        ("zoom012", 0.12, 0.0, (188.0, 132.0)),
+        ("zoom030", 0.30, 0.0, (188.0, 132.0)),
     ];
-    for (drop, tag) in [(0.0, "bank"), (1.4, "water")] {
-        let mut s = Shot::new(1920, 1080, drop);
-        for (zoom, name) in [(0.0, "close"), (0.30, "zoom030"), (0.12, "zoom012")] {
-            let near = if zoom > 0.0 {
-                CameraConfig::default().min_distance
+    let vps = shots.map(|(_, zoom, near, focus)| {
+        let defaults = CameraConfig::default();
+        let cfg = CameraConfig {
+            map_size: DVec2::new(384.0, 256.0),
+            far_margin: 0.25,
+            min_distance: if near > 0.0 {
+                near
             } else {
-                12.0
+                defaults.min_distance
+            },
+            ..defaults
+        };
+        let mut cam = Camera::new(cfg, W, H);
+        cam.set_zoom(zoom);
+        cam.set_focus(DVec2::new(focus.0, focus.1));
+        // The camera looks at height 0: lift it with the deck.
+        cam.view_proj() * Mat4::from_translation(Vec3::new(0.0, -HIGH_M, 0.0))
+    });
+    // One renderer at a time.
+    let layers: Vec<Vec<Rgba8>> = [HIGH_M, HIGH_M - DROP_M]
+        .into_iter()
+        .map(|ground| {
+            let map = level_map(ground);
+            let mut r = renderer(&map, W, H);
+            let mut inst =
+                Instancer::new(Style::embedded(), (map.width() as f32, map.height() as f32));
+            inst.set_models(set.clone());
+            inst.update_tick(motions.clone());
+            vps.iter()
+                .map(|vp| {
+                    r.set_view_proj(*vp);
+                    inst.build(&Frustum::from_view_proj(*vp), 0.0, |_, _| HIGH_M);
+                    r.upload_units(&inst);
+                    r.render_to_image().expect("render")
+                })
+                .collect()
+        })
+        .collect();
+    for (k, (name, zoom, ..)) in shots.into_iter().enumerate() {
+        let (vp, img) = (vps[k], [&layers[0][k], &layers[1][k]]);
+        let back = vp.inverse();
+        let mut out = img[1].clone();
+        for i in 0..(W * H) as usize {
+            let (px, py) = ((i as u32 % W) as f32 + 0.5, (i as u32 / W) as f32 + 0.5);
+            let at = |depth: f32| {
+                back.project_point3(Vec3::new(
+                    px / W as f32 * 2.0 - 1.0,
+                    1.0 - py / H as f32 * 2.0,
+                    depth,
+                ))
             };
-            let img = s.draw(&puts, (cx + 0.0, cz - 2.0), zoom, near);
-            sf_render::image::write_png(&dir.join(format!("stretch_{tag}_{name}.png")), &img)
-                .unwrap();
+            let (a, b) = (at(0.2), at(0.8));
+            let p = a + (b - a) * ((HIGH_M - a.y) / (b.y - a.y));
+            let (cx, cz) = ((p.x / 4.0).floor(), (p.z / 4.0).floor());
+            let dry = cx < 0.0
+                || cz < 0.0
+                || cx >= types.width() as f32
+                || cz >= types.height() as f32
+                || types.get(cx as u32, cz as u32) != Some(water);
+            if dry {
+                out.pixels[i * 4..i * 4 + 4].copy_from_slice(&img[0].pixels[i * 4..i * 4 + 4]);
+            }
+        }
+        sf_render::image::write_png(&dir.join(format!("stretch_{name}.png")), &out).unwrap();
+        if zoom > 0.2 {
+            // The kit alone, at twice its size.
+            let (cw, ch) = (W / 2, H / 2);
+            let mut big = Rgba8::new(W, H, vec![0; (W * H * 4) as usize]);
+            for i in 0..(W * H) as usize {
+                let (x, y) = (i as u32 % W / 2 + cw / 2, i as u32 / W / 2 + ch / 2);
+                let j = (y * W + x) as usize * 4;
+                big.pixels[i * 4..i * 4 + 4].copy_from_slice(&out.pixels[j..j + 4]);
+            }
+            sf_render::image::write_png(&dir.join(format!("stretch_{name}_2x.png")), &big).unwrap();
         }
     }
 }
