@@ -39,15 +39,15 @@
         // The guns hang down to the deck, the turret turned a little to either side.
         barrel_droop: (drop: (10, 13), yaw: (8, 24)),
     ),
-    // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 up to 2 x 3
-    // (WP11.14l-1), the heaps of set v5 (WP11.6c) above that until they are rebuilt. A structure of another
+    // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 (WP11.14l-1 up
+    // to 2 x 3, WP11.14l-2 the large ones). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.
     rubble: [
         (footprint: (1, 1), model: "set_v6/neutral_rubble_1x1.glb"),
         (footprint: (2, 2), model: "set_v6/neutral_rubble_2x2.glb"),
         (footprint: (2, 3), model: "set_v6/neutral_rubble_2x3.glb"),
-        (footprint: (3, 4), model: "set_v5/neutral_rubble_3x4.glb"),
-        (footprint: (4, 4), model: "set_v5/neutral_rubble_4x4.glb"),
-        (footprint: (4, 5), model: "set_v5/neutral_rubble_4x5.glb"),
+        (footprint: (3, 4), model: "set_v6/neutral_rubble_3x4.glb"),
+        (footprint: (4, 4), model: "set_v6/neutral_rubble_4x4.glb"),
+        (footprint: (4, 5), model: "set_v6/neutral_rubble_4x5.glb"),
     ],
 )

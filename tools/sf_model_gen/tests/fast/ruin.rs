@@ -62,7 +62,12 @@ fn the_outline_is_ragged_and_no_rectangle_at_any_level() {
             println!("{} LOD{lod}: reach {lo} to {hi}, jumps {jumps}", h.stem());
             assert!(lo >= 350 && hi <= 1000, "{} LOD{lod}: {r:?}", h.stem());
             assert!(hi - lo >= 200, "{} LOD{lod}: {r:?}", h.stem());
-            let least = [1500, 1200, 500][lod];
+            // A large heap has a smooth outline of lobes on purpose (WP11.14l-2).
+            let least = if h.cells.0 >= 3 {
+                [800, 600, 250][lod]
+            } else {
+                [1500, 1200, 500][lod]
+            };
             assert!(jumps >= least, "{} LOD{lod}: {jumps}", h.stem());
         }
     }
@@ -181,6 +186,78 @@ fn every_fire_stands_on_the_surface_and_big_heaps_have_more_than_one() {
     }
 }
 
+/// Catches: a rim that shoots out in long sharp points, a cut-out star (WP11.14l-2): on a large heap no corner of the
+/// outline, seen along 16 rays at every level, is sharper than 110 degrees.
+#[test]
+fn the_outline_of_a_large_heap_has_no_sharp_corner_at_any_level() {
+    for (h, m) in heaps().into_iter().filter(|(h, _)| h.cells.0 >= 3) {
+        let (hx, hz) = half(&h);
+        for lod in 0..3 {
+            let r = reach(&h, &of(&m, lod, "ruin_rubble"));
+            let pts: Vec<[i64; 2]> = (0..32)
+                .step_by(2)
+                .map(|k| {
+                    let [x, z] = sf_model_gen::kit::on_circle(10_000, k as i32, 32);
+                    let f = (x.abs() * 1000 / hx).max(z.abs() * 1000 / hz);
+                    let s = i64::from(r[k]);
+                    [
+                        i64::from(x) * s / i64::from(f),
+                        i64::from(z) * s / i64::from(f),
+                    ]
+                })
+                .collect();
+            let n = pts.len();
+            for i in 0..n {
+                let (p, a, b) = (pts[i], pts[(i + n - 1) % n], pts[(i + 1) % n]);
+                let (u, v) = ([a[0] - p[0], a[1] - p[1]], [b[0] - p[0], b[1] - p[1]]);
+                let dot = u[0] * v[0] + u[1] * v[1];
+                let len = |w: [i64; 2]| ((w[0] * w[0] + w[1] * w[1]) as f64).sqrt();
+                // cos 110 degrees = -0.342
+                let cos = dot as f64 / (len(u) * len(v));
+                assert!(
+                    cos <= -0.342,
+                    "{} LOD{lod}: point {i}, cos {cos:.2}",
+                    h.stem()
+                );
+            }
+        }
+    }
+}
+
+/// Catches: a fire of a large heap on a thin beam, under or beside a wall, or on an edge it burns off (WP11.14l-2): in a
+/// ring of 0.8 m round it the surface of the finest level drops by no more than 0.5 m, and it stands 1.2 m from a wall's
+/// foot. The game lights only the first two fires, so those are as open as the rest.
+#[test]
+fn the_fires_of_the_large_heaps_stand_on_open_ground() {
+    for (h, m) in heaps().into_iter().filter(|(h, _)| h.cells.0 >= 3) {
+        let t = tris(&m, 0);
+        let walls = of(&m, 0, "arch_brick");
+        let body = &m.lods[0].children[0];
+        for n in body
+            .children
+            .iter()
+            .filter(|n| n.name.starts_with("fx_fire"))
+        {
+            let [x, y, z] = n.at;
+            for k in 0..8 {
+                let [dx, dz] = sf_model_gen::kit::on_circle(800, k, 8);
+                let low = surface_at(&t, x + dx, z + dz).unwrap_or(0);
+                assert!(
+                    y - low <= 500,
+                    "{} {}: drops to {low} from {y}",
+                    h.stem(),
+                    n.name
+                );
+            }
+            let near_wall = walls
+                .iter()
+                .flat_map(|t| t.v)
+                .any(|p| (p[0] - x).abs() < 1200 && (p[2] - z).abs() < 1200 && p[1] > y + 300);
+            assert!(!near_wall, "{} {}: a wall at its side", h.stem(), n.name);
+        }
+    }
+}
+
 /// Catches: the corner stones left out (the game would then stretch the heap to the footprint), a lump thrown outside
 /// the footprint, and anything under the ground.
 #[test]
@@ -225,7 +302,7 @@ fn a_bad_block_is_refused() {
             "rings: ([800, 860, 300]",
             "rings",
         ),
-        ("(-740, -740, 2600,", "(-740, -740, 2700,", "2x2"),
+        ("(-740, -740, 2600,", "(-740, -740, 3100,", "2x2"),
         ("fires: [(150, -80)]", "fires: []", "1x1"),
         ("fires: [(150, -80)]", "fires: [(1500, -80)]", "1x1"),
         ("thick_mm: 360", "thick_mm: 60", "ruin.wall"),

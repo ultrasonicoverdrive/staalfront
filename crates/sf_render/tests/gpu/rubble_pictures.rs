@@ -27,14 +27,20 @@ use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
 
-/// Each heap of set v6 after the one of set v5 it replaces.
-const FILES: [&str; 6] = [
+/// Each heap of set v6 after the one of set v5 it replaces (WP11.14l-2: the three large ones too).
+const FILES: [&str; 12] = [
     "set_v5/neutral_rubble_1x1.glb",
     "set_v6/neutral_rubble_1x1.glb",
     "set_v5/neutral_rubble_2x2.glb",
     "set_v6/neutral_rubble_2x2.glb",
     "set_v5/neutral_rubble_2x3.glb",
     "set_v6/neutral_rubble_2x3.glb",
+    "set_v5/neutral_rubble_3x4.glb",
+    "set_v6/neutral_rubble_3x4.glb",
+    "set_v5/neutral_rubble_4x4.glb",
+    "set_v6/neutral_rubble_4x4.glb",
+    "set_v5/neutral_rubble_4x5.glb",
+    "set_v6/neutral_rubble_4x5.glb",
 ];
 
 /// Which model, where in metres from [`LAWN`] (x east, z south), facing.
@@ -147,7 +153,14 @@ fn turntable_of_the_rubble() {
     let dir = out_dir();
     let mut s = Stage::any(960, 540);
     s.light("clear_day");
-    for (i, near) in [(1, 11.0), (3, 18.0), (5, 22.0)] {
+    for (i, near) in [
+        (1, 11.0),
+        (3, 18.0),
+        (5, 22.0),
+        (7, 30.0),
+        (9, 36.0),
+        (11, 42.0),
+    ] {
         let mut sheet = Rgba8::new(1920, 1080, vec![0; 1920 * 1080 * 4]);
         for k in 0..4u32 {
             let img = s.shot(&[(i, 0.0, 0.0, (k * 64 + 24) as u8)], 0.0, near);
@@ -181,6 +194,27 @@ fn the_new_rubble_beside_the_old() {
     }
 }
 
+/// The 2 x 3 heap and the three large ones in a row, at three zooms: `large_<zoom>.png` (WP11.14l-2). Zoom 0.12 beside
+/// the 2 x 3 is where a large heap's picture is judged for blur.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_large_rubble_beside_the_2x3() {
+    let dir = out_dir();
+    let mut s = Stage::any(1920, 1080);
+    s.light("clear_day");
+    let puts = [
+        (5, -27.0, 0.0, 0),
+        (7, -13.0, 0.0, 0),
+        (9, 5.0, 0.0, 0),
+        (11, 25.0, 0.0, 0),
+    ];
+    for zoom in [0.12, 0.17, 0.30] {
+        let name = format!("large_{:03}.png", (zoom * 100.0_f64).round() as u32);
+        let img = s.shot(&puts, zoom, 0.0);
+        sf_render::image::write_png(&dir.join(name), &img).unwrap();
+    }
+}
+
 /// Every heap draws at every level (a level that is empty or under the ground draws nothing), and otherwise than the
 /// heap it replaces (the old file copied over the new name).
 #[test]
@@ -195,7 +229,7 @@ fn the_rubble_draws_and_is_not_the_old_heap() {
     };
     for zoom in [0.0, 0.3, 0.6] {
         let bare = s.shot(&[], zoom, 0.0);
-        for heap in [1, 3, 5] {
+        for heap in [1, 3, 5, 7, 9, 11] {
             let img = s.shot(&[(heap, 0.0, 0.0, 0)], zoom, 0.0);
             let old = s.shot(&[(heap - 1, 0.0, 0.0, 0)], zoom, 0.0);
             let (a, b) = (differing(&img, &bare), differing(&img, &old));
