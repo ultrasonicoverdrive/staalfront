@@ -116,6 +116,10 @@ fn on_area(puts: &[Put]) -> Vec<Put> {
     puts.iter().map(at).collect()
 }
 
+fn m2() -> Map {
+    Map::load(&assets().join("maps/m2")).unwrap()
+}
+
 struct Stage {
     r: Renderer,
     inst: Instancer,
@@ -123,18 +127,7 @@ struct Stage {
 }
 
 impl Stage {
-    /// The map m2 with the ground, the tufts and the picture effects of the game.
-    fn new(w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
-        Stage::on(
-            Map::load(&assets().join("maps/m2")).unwrap(),
-            w,
-            h,
-            options,
-            false,
-        )
-    }
-
-    /// `flat`: the kit without its image, to measure what that costs.
+    /// A map with the ground, the tufts and the picture effects of the game. `flat`: the kit without its image, to measure what that costs.
     fn on(map: Map, w: u32, h: u32, options: &GpuOptions, flat: bool) -> Option<Stage> {
         let mut r = Renderer::headless(w, h, options).ok()?;
         r.set_scene(&[]);
@@ -163,9 +156,10 @@ impl Stage {
         Some(Stage { r, inst, map })
     }
 
-    fn any(w: u32, h: u32) -> Stage {
-        Stage::new(w, h, &GpuOptions::test_hardware())
-            .or_else(|| Stage::new(w, h, &GpuOptions::software()))
+    /// On the software adapter, else on the video card (docs/conventions.md, "Test GPU options").
+    fn any(map: &Map, w: u32, h: u32) -> Stage {
+        Stage::on(map.clone(), w, h, &GpuOptions::software(), false)
+            .or_else(|| Stage::on(map.clone(), w, h, &GpuOptions::test_hardware(), false))
             .expect("NO GPU ADAPTER AVAILABLE")
     }
 
@@ -229,7 +223,7 @@ const LAWN: (f32, f32) = (164.0, 180.0);
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
 fn turntable_of_the_pieces() {
     let dir = out_dir();
-    let mut s = Stage::any(960, 540);
+    let mut s = Stage::any(&m2(), 960, 540);
     s.light("clear_day");
     for (i, stem) in KIT.iter().enumerate() {
         let mut sheet = Rgba8::new(1920, 1080, vec![0; 1920 * 1080 * 4]);
@@ -251,7 +245,7 @@ fn turntable_of_the_pieces() {
 fn a_dressed_rock_on_m2() {
     let dir = out_dir();
     let (w, h) = (1920, 1080);
-    let mut s = Stage::any(w, h);
+    let mut s = Stage::any(&m2(), w, h);
     let mut before = props();
     before.extend(on_area(&SCALE));
     let mut after = before.clone();
@@ -295,36 +289,56 @@ struct Piece {
     clear_north_mm: [i32; 16],
 }
 
-/// Ledges, corners and knolls stand inside the rock area and hide no ground north of it: units stand and drive there. The
-/// low scree may lie over the border.
+/// On four rocks: caps, ledges, corners and knolls stand inside the rock and `clear_north_mm` from its north border (what
+/// that hides on which part of the screen: `docs/rules/ground_dress.md`), and there are enough of them to cover the rock.
+/// The low scree may lie over the border.
 #[test]
 fn the_placing_keeps_to_the_rock() {
     let text = std::fs::read_to_string(assets().join("config/outcrop_kit.ron")).unwrap();
     let kit: Kit = ron::from_str(&text).unwrap();
-    let (w, d) = (AREA[2] - AREA[0], AREA[3] - AREA[1]);
+    // The least pieces beside the scree, and the most points in a hundred that may lie bare (`covers` counts only the
+    // inner 80 % of a piece). Measured: 23 and 22, 4 and 44, 19 and 30, 55 and 14.
+    let want = [(20, 25), (4, 47), (16, 33), (48, 17)];
     let mut bad = Vec::new();
-    for put @ &(shape, x, z, f) in Placer::new(&BENCH).place().iter().filter(|p| p.0 != SCREE) {
-        assert_eq!(f % 16, 0, "{put:?}: the file knows sixteen turns");
-        let file = format!("set_v6/{}.glb", KIT[shape]);
-        let p = kit.pieces.iter().find(|p| p.file == file).unwrap();
-        let turn = usize::from(f / 16);
-        let m = |mm: i32| mm as f32 / 1000.0;
-        let reach = |more: usize| m(p.south_mm[(turn + more) % 16]);
-        let room = [
-            ("south", d - z - reach(0)),
-            ("east", w - x - reach(4)),
-            ("north", z - reach(8).max(m(p.clear_north_mm[turn]))),
-            ("west", x - reach(12)),
-        ];
-        bad.extend(room.into_iter().filter(|r| r.1 < 0.0).map(|r| (*put, r)));
+    for (rock, (least, most_bare)) in std::iter::once(&BENCH).chain(&ROCKS).zip(want) {
+        let mut placer = Placer::new(rock);
+        let points = std::mem::take(&mut placer.bare);
+        let all = Placer::new(rock).place();
+        let puts: Vec<&Put> = all.iter().filter(|p| p.0 != SCREE).collect();
+        let open = |at: &&(f32, f32)| !puts.iter().any(|p| placer.covers(**p, **at));
+        let bare = points.iter().filter(open).count() * 100 / points.len();
+        println!("{}: {} pieces, {bare} % bare", rock.name, puts.len());
+        if puts.len() < least || bare > most_bare {
+            bad.push(format!(
+                "{}: {} pieces, {bare} % bare",
+                rock.name,
+                puts.len()
+            ));
+        }
+        for put @ &&(shape, x, z, f) in &puts {
+            assert_eq!(f % 16, 0, "{put:?}: the file knows sixteen turns");
+            let file = format!("set_v6/{}.glb", KIT[shape]);
+            let p = kit.pieces.iter().find(|p| p.file == file).unwrap();
+            let turn = usize::from(f / 16);
+            let m = |mm: i32| mm as f32 / 1000.0;
+            let reach = |more: usize| m(p.south_mm[(turn + more) % 16]);
+            let ends = [
+                ("south", x, z + reach(0)),
+                ("east", x + reach(4), z),
+                ("north", x, z - reach(8).max(m(p.clear_north_mm[turn]))),
+                ("west", x - reach(12), z),
+            ];
+            let off = ends.iter().filter(|e| !rock.on(e.1, e.2));
+            bad.extend(off.map(|e| format!("{}: {put:.2?} over the {} border", rock.name, e.0)));
+        }
     }
-    assert!(bad.is_empty(), "{bad:#.2?}");
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// Every piece draws at every level: something else than the bare ground where it stands.
 #[test]
 fn the_files_load_and_draw_something() {
-    let mut s = Stage::any(480, 270);
+    let mut s = Stage::any(&m2(), 480, 270);
     s.light("clear_day");
     let focus = (f64::from(LAWN.0), f64::from(LAWN.1));
     for zoom in [0.0, 0.3, 0.6] {
@@ -372,7 +386,6 @@ fn median(mut v: Vec<f64>) -> f64 {
 #[test]
 #[ignore = "measures the GPU; run alone with --ignored --nocapture"]
 fn gpu_time_of_two_rocks() {
-    let map = || Map::load(&assets().join("maps/m2")).unwrap();
     let without = props();
     let rock = Placer::new(&BENCH).place();
     let mut with = without.clone();
@@ -385,7 +398,7 @@ fn gpu_time_of_two_rocks() {
         ("no sun shadow", false, false),
     ] {
         let options = GpuOptions::test_hardware();
-        let Some(mut s) = Stage::on(map(), 1920, 1080, &options, flat) else {
+        let Some(mut s) = Stage::on(m2(), 1920, 1080, &options, flat) else {
             println!("no hardware adapter: no GPU time measured");
             return;
         };
@@ -475,8 +488,9 @@ impl Rock {
     }
 }
 
-/// The joining rules of the kit (module comment of `tools/sf_model_gen/src/v6/outcrop/mod.rs`) as a plain greedy cover, to
-/// see that they hold on any outline. Directions are sixteenths counted from south over east.
+/// The joining rules of the kit (module comment of `tools/sf_model_gen/src/v6/outcrop/mod.rs`) as a plain greedy cover, for
+/// the pictures. It follows a part of them (`docs/rules/ground_dress.md` says which). Directions are sixteenths counted from
+/// south over east.
 struct Placer<'a> {
     kit: Kit,
     rock: &'a Rock,
@@ -509,7 +523,7 @@ impl Placer<'_> {
         self.kit.pieces.iter().find(|p| p.file == file).unwrap()
     }
 
-    /// Whether a piece keeps to the rock and hides no ground north of it.
+    /// Whether a piece keeps to the rock and `clear_north_mm` from its north border.
     fn fits(&self, (shape, x, z, f): Put) -> bool {
         let p = self.piece(shape);
         let turn = usize::from(f / 16);
@@ -617,7 +631,7 @@ impl Placer<'_> {
 
 /// m2 with grass where the bench of rocks is, and the rock of [`ROCKS`] in it.
 fn map_with_rocks() -> Map {
-    let map = Map::load(&assets().join("maps/m2")).unwrap();
+    let map = m2();
     let types = sf_data::terrain::TerrainTypes::embedded();
     let layer = map.terrain().unwrap();
     let (w, h) = (layer.width(), layer.height());
@@ -640,14 +654,13 @@ fn map_with_rocks() -> Map {
     map.with_terrain(layer, &types).unwrap()
 }
 
-/// The joining rules on three outlines: `<area>_<light>_<zoom>.png`, a tank and a man beside each.
+/// What the placer makes of three outlines (pictures only, nothing is asserted): `<area>_<light>_<zoom>.png`, a tank
+/// and a man beside each.
 #[test]
 #[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
 fn rocks_of_other_outlines() {
     let dir = out_dir();
-    let map = map_with_rocks();
-    let mut s =
-        Stage::on(map, 1920, 1080, &GpuOptions::test_hardware(), false).expect("NO GPU ADAPTER");
+    let mut s = Stage::any(&map_with_rocks(), 1920, 1080);
     for rock in &ROCKS {
         let (w, d) = (
             rock.cells[0].len() as f32 * 4.0,
