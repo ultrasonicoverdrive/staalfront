@@ -929,3 +929,33 @@ fn the_direction_free_switches_are_off_when_left_out_and_read_as_written() {
     .unwrap();
     assert!((p.army.gather_facing, p.army.scout_facing) == (false, true) && p.army.facing_on());
 }
+
+/// WP9.7a: `patience_per_cell` is 45 in the four shipped profiles, 0 (off) when a profile leaves it out, and 0 to 1000.
+#[test]
+fn the_march_patience_of_wp9_7a_is_shipped_at_45_off_when_left_out_and_range_checked() {
+    for text in [
+        include_str!("../../../../assets/ai/normal.ron"),
+        include_str!("../../../../assets/ai/easy.ron"),
+        include_str!("../../../../assets/ai/hard.ron"),
+        include_str!("../../../../assets/ai/unfair.ron"),
+    ] {
+        let a = AiProfile::from_ron(text).unwrap().army;
+        assert_eq!((a.attack_patience, a.patience_per_cell), (2400, 45));
+    }
+    let frozen = include_str!("../../../../assets/scenarios/ai_vs_passive_defs/normal.ron");
+    assert_eq!(
+        AiProfile::from_ron(frozen).unwrap().army.patience_per_cell,
+        0
+    );
+    let with = |n: &str| {
+        edited(
+            "patience_per_cell: 45,",
+            &format!("patience_per_cell: {n},"),
+        )
+    };
+    for n in [0u32, 1000] {
+        let p = AiProfile::from_ron(&with(&n.to_string())).unwrap();
+        assert_eq!(p.army.patience_per_cell, n);
+    }
+    refused(&with("1001"), "patience_per_cell");
+}

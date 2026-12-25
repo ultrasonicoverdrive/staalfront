@@ -69,6 +69,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`ground_dress.md`](ground_dress.md) | The rock outcrop kit: six models, sizes and heights, joining rules for a placer, triangle budgets, colour and light limits, cost; nothing places them in a match yet. | WP11.20d-1 |
 | [`decal_look.md`](decal_look.md) | Ground decals: aprons, scorch marks, craters and tracks drawn on the terrain. | WP11.11e |
 | [`smoke_look.md`](smoke_look.md) | Soft, lit smoke and dust puffs from a flipbook. | WP11.11f |
+| [`sprite_look.md`](sprite_look.md) | What the animated effect sprites show for each event (data only, not wired yet). | WP11.11q1a |
 | [`ao_look.md`](ao_look.md) | Screen-space ambient occlusion, presentation only. | WP11.11i |
 | [`haze_look.md`](haze_look.md) | Distance haze with a height term, sun-side tint and the clear island round units, presentation only. | WP11.11k, WP11.11k-2 |
 | [`water_look.md`](water_look.md) | Moving water, presentation only: the pass over the bed, the map of shore and current, the game clock, the numbers of `terrain_look.ron` `water`, what is held by tests, the gaps. | WP11.19a |

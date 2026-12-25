@@ -660,7 +660,8 @@ stands there **and** `finishing_target` sees a structure to finish; attackers th
 `attackers_at_the_target_that_see_nothing_close_in_once_and_the_attack_still_ends`); or (*fix round 1, decision of 12-11-2026*) `attack_patience` ticks
 in which the structure being finished (`finishing_target`, seen) has not lost hit points while an attacker stands at the target (`target_hp`;
 units there that cannot kill it no longer keep the attack alive for ever,
-`an_attack_ends_when_the_target_stops_losing_hit_points_for_attack_patience`). The survivors get one `Move(gather)` and the posture is `Gather`.
+`an_attack_ends_when_the_target_stops_losing_hit_points_for_attack_patience`). The survivors get one `Move(gather)` and the posture is `Gather`. *(WP9.7a, 25-12-2026: the first of the two, the wait for a victim in sight, grows with
+the march; see "Attack patience by distance (WP9.7a)".)*
 **That `Move` is a retreat on purpose**: a `Move` never fights, so the survivors walk home without stopping for what shoots at them; an
 `AttackMove` home would stop them at every enemy on the way, the fight the attack just gave up. They are gathered again and go with the next wave
 (`an_attack_ends_with_its_attackers_its_target_or_its_patience_and_the_survivors_go_home`). The target is worked out again every turn, so a
@@ -1939,6 +1940,94 @@ Not touched, on purpose: `exit_side` in `assets/config/unit_defs.ron` (east for 
 * With more than two players `Facing::of` picks the nearest other start site, the lowest player id among equals; the quarter order and the ring order then use that one direction. Not tested beyond the duel.
 * The symmetric map and the exit-west copy of the definitions are scratch copies; they are described here, not stored (the numbers cannot be re-run from the repository alone).
 * Not measured: the switches in pairs on hard and easy, the 'away from the enemy' sign of the tie rule, other maps (there is no second map with a match file), other seeds.
+
+## Attack patience by distance (WP9.7a, 25-12-2026)
+
+**The fault (read-only diagnosis on main 34667956, before this package).** `attack_patience` was a fixed 2,400 ticks. On `m6` (224 x 224) a foot group that had
+done its staging leg restarted the clock and ran out of it about 200 ticks short of its target, walked home, and did the same for the rest of the game.
+`tools/sf_headless/tests/ai_patience.rs` shows the fault on a built situation (8 riflemen, the launch set to tick 800): with a fixed patience the strike is
+given up at tick 5,000 on `m6` from either site, before the enemy centre has lost a hit point.
+
+**The rule.** New profile number `army.patience_per_cell` (whole ticks, 0 to 1,000, default 0 = the old rule; the upper bound is a guard against a typing
+mistake, more than twenty times what a rifleman needs for a cell). The strike is given up for want of a victim in sight when
+`now >= attack_started + attack_patience + patience_per_cell * d`, where `d` is the Chebyshev distance in cells from the **gather cell** to the **target cell
+of this turn** (integers in `u64`). `stuck` (the victim's hit points do not fall) keeps plain `attack_patience`: it is about hitting, not marching. With no
+target the attack ends at once, as before. No new state; the save format and `AI_FORMAT_VERSION` (1) are unchanged. The number is in the profile digest only
+when it is not 0 (tag `0x99`).
+
+**Numbers.** `patience_per_cell` 45 in `easy`, `normal`, `hard` and `unfair` (a rifleman needs about 42 ticks for a cell of a diagonal route). The frozen
+profiles leave it out (0), except the copies of `easy` and `hard`, which must equal the shipped files. It was not tuned on win rates.
+
+**Verification.** 8 riflemen launched by the AI's own army turn reach the enemy construction centre and damage it (`ai_patience.rs`, ticks from the start of
+the game, the launch at about 800):
+
+| map | start site | gather to target (cells) | centre first damaged, 45 | fixed patience (0) |
+|---|---|---|---|---|
+| m6 | 0 | 112 | 5,364 | gives up at 5,000 |
+| m6 | 1 | 112 | 5,412 | gives up at 5,000 |
+| m7 | 0 | 95 | 5,063 | not asserted |
+| m7 | 1 | 96 | 5,039 | not asserted |
+
+45 is well above what these four need: a scratch probe in steps of 3 found the centre reached with 3, 6, 3 and 0. The patience at 112 cells is
+2,400 + 45 x 112 = 7,440 ticks.
+
+In the game (`sf_game --match m6_ai`, the human idle; software renderer): the computer's army at the human's construction centre on `m6`,
+[`m6_ai_tick12300_before_arrival.png`](../screenshots/wp9.7a/m6_ai_tick12300_before_arrival.png) (tick 12,300, the centre untouched and no enemy
+in sight) and [`m6_ai_tick13200_attack.png`](../screenshots/wp9.7a/m6_ai_tick13200_attack.png) (tick 13,200, the attackers at the burning centre).
+
+**Measured, before and after** (release, `sf_headless tournament`, cap 60,000; main 34667956 against this package).
+
+`m1_duel` to `m7_duel`, 200 games each, `--profiles normal,normal`, seed 3002. "Site 0 : site 1" counts the winner's start site (`winner_seat` xor
+`sites_swapped`); the median is of the decided games.
+
+| map | site 0 : site 1 before | after | site 0 share after | stalemate, capped before | after | median ticks before | after |
+|---|---|---|---|---|---|---|---|
+| m1 | 116 : 80 | 114 : 79 | 59.1 % | 0, 4 | 0, 7 | 24,731 | 24,507 |
+| m2 | 130 : 51 | 137 : 51 | 72.9 % | 3, 16 | 3, 9 | 28,149 | 28,250 |
+| m3 | 88 : 97 | 88 : 97 | 47.6 % | 3, 12 | 3, 12 | 36,595 | 36,507 |
+| m4 | 116 : 82 | 115 : 83 | 58.1 % | 0, 2 | 0, 2 | 33,941 | 33,750 |
+| m5 | 99 : 84 | 96 : 86 | 52.7 % | 0, 17 | 0, 18 | 33,008 | 32,571 |
+| m6 | 100 : 89 | **24 : 167** | **12.6 %** | 6, 5 | 1, 8 | 27,995 | 17,462 |
+| m7 | 109 : 87 | 99 : 99 | 50.0 % | 0, 4 | 0, 2 | 18,711 | 17,938 |
+
+`m6` and `m7` on their other seeds, after (before: the tables of [`maps.md`](maps.md)):
+
+| map | seeds | games | site 0 : site 1 | site 0 share | stalemate, capped |
+|---|---|---|---|---|---|
+| m6 | 3002, 458758, 777, 999 | 800 | 92 : 670 | 12.1 % (10.5 to 12.8 per seed) | 7, 31 (before 26, 21) |
+| m7 | 3002, 3003, 458758, 777, 999 | 1,000 | 484 : 510 | 48.7 % (46.7 to 50.0 per seed) | 1, 5 (before 2, 11) |
+
+So `m6` is now strongly unfair between its start sites (the north-east site wins about seven decided games in eight) and `m7` is not.
+Why the north-east site profits on `m6` once the armies arrive was not looked into.
+
+**The level bands** (`m1_duel`, seed 999, 352 games for each seating, share of the decided games, as in "Levels tuned (WP9.4d)"; target 75 to 85 %):
+
+| pair | before | after | undecided of 704 before, after |
+|---|---|---|---|
+| hard against normal | 67.9 % (473 : 224) | 67.8 % (473 : 225) | 7, 6 |
+| normal against easy | 83.5 % (582 : 115) | 83.1 % (572 : 116) | 7, 16 |
+
+**Hard against normal is below its band, already on main before this package** (84.2 % when WP9.4d measured it; other work has changed the game since;
+which was not looked into). This package hardly moves it, and the levels were not tuned.
+
+**Gaps.**
+
+* The patience is longer everywhere, not only on the way: a strike that stands at its target with no structure in sight now waits
+  2,400 + 45 per cell (about six minutes at 112 cells, against two) before it goes home.
+* The distance is the straight Chebyshev one. A route much longer than that (round a lake or a ridge) can still run the patience out; only `m6` and `m7`
+  were checked, and with foot only.
+* The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
+* `m6` and `m7` had their layouts searched with the fixed patience. `m6` is no longer fair between its start sites (12.1 % for site 0), until its layout
+  is searched again; `m7` still is.
+* `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002, and already 71.8 % before this package. The
+  cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
+* Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.
+* A target that cannot be reached (across water, for example) keeps the strike out for the same longer time, and no new strike starts meanwhile. It
+  always ends.
+* A saved game with a computer player on a shipped level from before this package does not load: the format is the same, but the profile digest is
+  not (`save.md`, a save made with other assets).
+* On `m7` site 1 the group arrives with 0 too, so that part of `ai_patience.rs` shows the arrival, not the effect of the rule; `m6` shows the effect.
+* The test builds the situation with riflemen only and an enemy that does nothing; it is not a full game. Nobody has played it.
 
 ## Not done
 

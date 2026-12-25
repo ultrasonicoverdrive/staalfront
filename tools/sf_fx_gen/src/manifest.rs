@@ -1,7 +1,7 @@
 //! The manifest `fx_manifest.ron` written next to the images: every atlas entry and flipbook by
-//! name, so the engine reads data and not code constants. The types here are what an engine
-//! package deserialises (no matching loader pattern exists yet in `sf_data`; the first engine
-//! package that reads it may move these types there).
+//! name, so the engine reads data and not code constants. The types of the sprite
+//! atlas, their reader and its checks are in `sf_data::sprites` (WP11.11q1a); the decal, crater and
+//! flipbook types are still here.
 
 use std::fmt::Write as _;
 
@@ -9,6 +9,10 @@ use serde::Deserialize;
 
 use crate::Rendered;
 use crate::config::{Config, CraterClass, DecalKind, FlipKind};
+
+/// The sprite part of the manifest is read and checked by `sf_data` (WP11.11q1a); the generator writes it
+/// and the tests read it back with the same types.
+pub use sf_data::sprites::{Alpha, SpriteAtlas, SpriteEntry};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Rect {
@@ -83,6 +87,7 @@ pub struct FlipbookEntry {
 pub struct Manifest {
     pub decal_atlas: DecalAtlas,
     pub crater_atlas: CraterAtlas,
+    pub sprite_atlas: SpriteAtlas,
     pub flipbooks: Vec<FlipbookEntry>,
 }
 
@@ -94,7 +99,8 @@ pub fn to_ron(config: &Config, r: &Rendered) -> String {
         "// Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.\n\
          // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.\n\
          // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.\n\
-         // Craters: RGBA8 linear, RG = normal x and y, B = height, A = cover.\n(\n",
+         // Craters: RGBA8 linear, RG = normal x and y, B = height, A = cover.\n\
+         // Sprites: RGBA8 sRGB, PREMULTIPLIED in linear light (rgb = the light, a = the cover).\n(\n",
     );
     let d = &config.decals;
     let _ = writeln!(
@@ -126,6 +132,30 @@ pub fn to_ron(config: &Config, r: &Rendered) -> String {
             s,
             "            (name: \"{}\", class: {:?}, rect: (x: {}, y: {}, w: {}, h: {})),",
             e.name, e.class, e.x, e.y, e.side, e.side
+        );
+    }
+    let p = &config.sprites;
+    let _ = writeln!(
+        s,
+        "        ],\n    ),\n    sprite_atlas: (\n        file: \"{}\",\n        size: ({}, {}),\n        cell_px: {},\n        gutter: {},\n        alpha: Premultiplied,\n        entries: [",
+        p.file, p.size.0, p.size.1, p.cell_px, p.gutter
+    );
+    for e in &p.entries {
+        let _ = writeln!(
+            s,
+            "            (name: \"{}\", kind: {:?}, cell: {:?}, span: {:?}, columns: {}, frames: {}, frame_ms: {}, loops: {}, world_mm: {:?}, pivot_pct: {:?}, turn: {:?}, lit: {}),",
+            e.name,
+            e.kind,
+            e.cell,
+            e.span,
+            e.columns,
+            e.frames,
+            e.frame_ms,
+            e.loops,
+            e.world_mm,
+            e.pivot_pct,
+            e.turn,
+            e.lit
         );
     }
     s.push_str("        ],\n    ),\n    flipbooks: [\n");

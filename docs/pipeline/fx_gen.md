@@ -1,7 +1,7 @@
 # Effect texture generator (WP11.12f)
 
 `tools/sf_fx_gen` writes the textures the later effect packages need, procedurally and byte for byte the
-same on every platform: no `powf`, no trigonometry and no floats (but for the craters with relief, see there); its own integer value noise
+same on every platform: no `powf`, no trigonometry and no floats (but for the craters with relief and the sprites, see there); its own integer value noise
 (`src/noise.rs`) and fixed point (Q12 values, Q8 lattice coordinates). Nothing in the game uses the files
 yet (WP11.11e and WP11.11f will).
 
@@ -14,7 +14,7 @@ cargo run -p sf_fx_gen -- --preview docs/screenshots/wp11.12f   # also the conta
 cargo test -p sf_fx_gen
 ```
 
-About 4.5 s for all four images plus the PNG encoding (dev profile; the crate is built with
+About 4.5 s for all images plus the PNG encoding (dev profile; the crate is built with
 `opt-level = 3` like `sf_model_gen`). Every number is in `assets/config/fx_gen.ron`; changing one changes
 the pictures, so run the tool and update the pins in `tools/sf_fx_gen/tests/fx.rs` (the test prints the
 new table). Output location: `assets/fx/` (no effect texture existed before; the particle config
@@ -27,6 +27,7 @@ new table). Output location: `assets/fx/` (no effect texture existed before; the
 | `ground_decals.png` | 1024 x 1024 | atlas of 12 decals (3 aprons, 3 scorch marks, 5 craters, 1 track strip) |
 | `ground_decals_nrm.png` | 1024 x 1024 | the decals' normal atlas (WP11.12r): same rectangles, relief on the craters and the track strip |
 | `ground_craters.png` | 1024 x 512 | 8 shell craters of 256 px as relief (WP11.20c): 2 small, 4 medium, 2 large |
+| `fx_atlas.png` | 2048 x 1024 | 12 kinds of sprites: flashes, fire, thrown earth, smoke, dust, stones, sparks (WP11.12s) |
 | `smoke_puff.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 100 ms each, billowing smoke |
 | `dust_puff.png` | 768 x 768 | 8 x 8 frames of 96 px, 64 frames, 80 ms each, a flat ground dust puff (150 % wide) |
 | `explosion_smoke.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 50 ms each, a burst that starts dense and goes cold |
@@ -35,11 +36,13 @@ new table). Output location: `assets/fx/` (no effect texture existed before; the
 GPU cost, RGBA8 with a full mip chain (a third more than the base level): 5.33 + 5.33 + 3.00 + 5.33 =
 about 19.0 MiB uncompressed. A block-compressed format would cut this to a quarter; nothing here depends on it. The normal atlas of WP11.12r adds 5.33 MiB: 24.3 MiB
 together. `gpu_byte_cost_is_modest` bounds each term on its own (colour atlas and normal atlas 5.5 MiB each,
-the flipbooks 14 MiB), so a new image adds its own term instead of loosening one total.
+the flipbooks 14 MiB; the sprite atlas, 10.7 MiB with mips, 11 MiB in `tests/sprites.rs`), so a new image adds its own term instead of loosening one total.
 
 The manifest types (`sf_fx_gen::manifest::{Manifest, DecalEntry, FlipbookEntry}`) are what an engine
-package deserialises; `sf_data` has no loader for it yet, because no engine package reads it. The first one
-may move the types into `sf_data`.
+package deserialises. The sprite atlas types live in `sf_data::sprites` (WP11.11q1a), which reads and checks that part
+of the manifest; the generator uses them to write and test it. The decal, crater and flipbook types are still here.
+`sf_data` compiles the shipped manifest in, so the generator does not build when `assets/fx/fx_manifest.ron` is missing:
+restore the file from git first.
 
 ## Decals (`ground_decals.png`)
 
@@ -94,6 +97,58 @@ may move the types into `sf_data`.
   out. `a_crater_has_a_bowl_a_rim_and_bare_ground_round_it` holds the shape and that no two are alike.
 * The generator uses floats here, but only `+ - * /`, `floor`, comparisons and the square root, which are rounded the same way on
   every platform; the noise is the integer noise of the other pictures. The bytes are pinned as for every file.
+
+## Sprites (`fx_atlas.png`, WP11.12s)
+
+RGBA8, sRGB, **premultiplied in linear light**: `rgb = encode(light)`, `a` = how much of what is behind is hidden. Fire
+and soot so share one draw: a flame has much light and little alpha (it adds), soot has alpha and little light (it covers).
+`sprite_atlas` in the manifest holds all of the table below. Nothing in the game draws it yet (WP11.11q1 will).
+
+* Grid: 16 x 8 cells of 128 px. Frame `i` starts at cell `(cell.0 + i % columns * span.0, cell.1 + i / columns * span.1)`.
+  The picture is that room less a **gutter of 4 px** on every side; the gutter is clear.
+* `world_mm` is the size of the picture inside the gutter; `pivot_pct` is the point of it (from the left and from the top)
+  that lies on the place of the effect.
+
+| Entry | Frame, cells | Frames | ms a frame | Metres | Pivot % | Turn | Lit |
+|---|---|---|---|---|---|---|---|
+| `earth` | 2 x 2 | 12 | 100 | 6.5 x 6.5 | 50, 95 | Upright | yes |
+| `flame` | 1 x 1 | 16, loops | 60 | 1.5 x 2.5 | 50, 95 | Upright | no |
+| `fireball` | 1 x 1 | 16 | 50 | 3.5 x 3.5 | 50, 60 | Free | no |
+| `wisp` | 1 x 1 | 8 | 200 | 3.0 x 3.0 | 50, 50 | Upright | yes |
+| `dust` | 1 x 1 | 8 | 80 | 3.0 x 3.0 | 50, 60 | Upright | yes |
+| `chunk` | 1 x 1 | 8 variants | - | 0.4 x 0.4 | 50, 50 | Free | yes |
+| `spark` | 1 x 1 | 4 variants | - | 0.6 x 0.1 | 90, 50 | Along | no |
+| `ember` | 1 x 1 | 4 variants | - | 0.15 x 0.15 | 50, 50 | Free | no |
+| `muzzle_rifle` | 1 x 1 | 4 variants | - | 0.9 x 0.9 | 4, 50 | Along | no |
+| `muzzle_machine_gun` | 1 x 1 | 4 variants | - | 1.1 x 1.1 | 4, 50 | Along | no |
+| `muzzle_cannon` | 2 x 1 | 3 variants | - | 3.6 x 1.8 | 2, 50 | Along | no |
+| `dot` | 1 x 1 | 1 | - | 1.0 x 1.0 | 50, 50 | Free | no |
+
+`frame_ms` 0 means variants: pick one, do not play them. `dot` is the round particle of `effect.wgsl`, for effects without
+a picture.
+
+**Rule: RGB <= A in linear light** for all matter (`lit` entries and `dot`), within a rounding step
+(`colours_are_premultiplied`). Exempt: the entries that give light themselves (`lit: false`), and the first three frames of
+`earth`, which have a hot heart.
+
+What the engine must do to draw it:
+
+* Load it as an **sRGB** texture and blend `One, OneMinusSrcAlpha` for colour and alpha. Do not multiply by alpha again.
+* Make mips by averaging in **linear light** (all four channels as stored light, no division by alpha). The gutter keeps
+  **two levels** below the base clean of the neighbours; clamp the level there.
+* Play a book by blending **two frames**: `mix(frame i, frame i + 1, fraction)` of the sampled texels. A looping book goes on to
+  frame 0, the others end after the last.
+* Turn: `Along` = +x of the picture along a direction on the screen (barrel, velocity); `Upright` = stands up, only
+  mirrored left and right; `Free` = any angle.
+* Lit entries: multiply RGB by the light of sun and sky; no sun is baked in, only less sky where more cloud lies over it.
+  Unlit entries are drawn as they are. Fading is a factor on all four channels; a tint is a factor on RGB only.
+* A muzzle flash is **shown 40 to 80 ms**, one variant, on the muzzle.
+* `wisp` is pale and nearly without colour: the engine **tints** it (black for oil smoke, grey for powder, brown for soil).
+
+Build and check it with the commands above; `--preview <dir>` writes `sprites_contact_sheet.png` (black, grey and
+ground). Tests: `tools/sf_fx_gen/tests/sprites.rs` (rules) and the pins in `tests/fx.rs`. The generator uses floats as the craters
+do, and its sRGB curve is made without `powf`, so the bytes are the same on every platform. Pictures:
+`docs/screenshots/wp11.12s`.
 
 ## Flipbooks
 
