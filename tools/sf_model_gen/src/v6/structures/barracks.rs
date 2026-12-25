@@ -24,7 +24,7 @@ use super::config::Barracks;
 use super::construction_center::lean_to;
 use super::pieces::dish;
 use super::yard::{duckboard, flag_pole, flat, log_stack, sandbag_ring, wire};
-use super::{Built, Ctx, Faction, Structure};
+use super::{Built, Ctx, Faction, Frame, Structure};
 
 /// The barracks on its record.
 pub const BARRACKS: Structure = Structure {
@@ -142,6 +142,7 @@ pub fn build(cx: &Ctx) -> Built {
     let mut scars: Vec<(P, i32)> = Vec::new();
     let mut volumes = Vec::new();
     let mut hearts = Vec::new();
+    let mut frames = Vec::new();
     let mut roof_cands: Vec<Mesh> = Vec::new();
     let mut board_cands: Vec<Mesh> = Vec::new();
     let top = c.sill_mm + c.eave_mm;
@@ -207,6 +208,15 @@ pub fn build(cx: &Ctx) -> Built {
         }
         let roof = roof_of(k, c, hi, cx.wear, lod, cx.bare);
         let ridge = roof.ridge();
+        frames.push(Frame {
+            vol: hi,
+            axis: 2,
+            eave: top,
+            ridge: top + ridge,
+            floor: c.sill_mm,
+            wall: t,
+            loft: false,
+        });
         if cx.bare {
             // The stud frames along the sides and the bare rafters, standing full height (not cut).
             let pitch = match lod.0 {
@@ -537,6 +547,7 @@ pub fn build(cx: &Ctx) -> Built {
             ground: 0,
             standing,
             rubble: vec![old, k.mat("arch_planks"), corr],
+            frames,
         };
     }
     // The scaffolding: the flag stands already (the site is claimed), nothing else of the yard.
@@ -554,5 +565,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: 0,
         standing,
         rubble: vec![old, k.mat("arch_planks"), corr],
+        frames,
     }
 }

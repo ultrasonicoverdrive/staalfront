@@ -129,7 +129,7 @@ fn the_shipped_files_have_these_new_numbers() {
     // The scar numbers of l0 re-pinned (soot was subtle at the concept camera): reach 1600 -> 2200, char 160 -> 110.
     assert_eq!(
         (c.states.scar_reach_permille, c.states.char_permille),
-        (2200, 110)
+        (1500, 500)
     );
 }
 

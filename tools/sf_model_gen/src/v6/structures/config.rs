@@ -76,10 +76,50 @@ pub struct States {
     pub break_soot_permille: u16,
     pub debris_damaged: (u32, u32, u32),
     pub debris_heavy: (u32, u32, u32),
+    /// How the damaged and the heavily damaged state break and what lies round them (WP11.14l-4).
+    pub wreckage: Wreckage,
     /// The building going up or broken down carries the record's aim divided by this (WP11.12l-4: was `/ 4` in code).
     pub build_aim_div: i32,
     /// The foundation's site furniture and the corner marks (WP11.12l-4: moved out of `states.rs`, files unchanged).
     pub site: Site,
+}
+
+/// The break of the two damaged states and the rubble in and round them (WP11.14l-4). Shares are per mille.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Wreckage {
+    /// The heavy break falls this share of the wall's height from the back to the front (from -x to +x for a volume
+    /// that lies along z), half of it either side of the middle.
+    pub lean_permille: i32,
+    /// The corner blown out of the damaged state: the height left at the corner (share of the volume's height), how far
+    /// it runs along the volume (share of its length) in how many cells, how far a tooth stands out or is bitten in.
+    pub breach_low_permille: i32,
+    pub breach_len_permille: i32,
+    pub breach_cells: i32,
+    pub breach_jag_mm: i32,
+    /// No soot of a scar reaches further than this.
+    pub soot_max_mm: i32,
+    /// Rafters: pitch per level (0: none), half thickness, how far they stand out over the break at most.
+    pub rafter_pitch_mm: (i32, i32, i32),
+    pub rafter_half_mm: i32,
+    pub rafter_proud_mm: i32,
+    /// How far the rubble of the heavily damaged state spills past the walls, and its heap in every volume.
+    pub spill_mm: i32,
+    pub heavy: Loose,
+    /// The half side of the heap under the blown-out corner, and its pieces.
+    pub breach_heap_mm: i32,
+    pub damaged: Loose,
+}
+
+/// A heap's height and its pieces per level.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Loose {
+    pub peak_mm: i32,
+    pub shards: (u32, u32, u32),
+    pub lumps: (u32, u32, u32),
+    pub steel: (u32, u32, u32),
+    pub timber: (u32, u32, u32),
 }
 
 /// The foundation's site furniture and the corner marks. Millimetres.
@@ -1298,23 +1338,38 @@ impl Config {
         );
         within("states.cap_mm", s.cap_mm.into(), 50, 1000);
         within("states.soot_permille", s.soot_permille.into(), 100, 1000);
-        within(
-            "states.char_permille",
-            s.char_permille.into(),
-            50,
-            s.soot_permille.into(),
-        );
+        within("states.char_permille", s.char_permille.into(), 350, 900);
         within(
             "states.scar_reach_permille",
             s.scar_reach_permille.into(),
             1000,
             4000,
         );
+        let w = &s.wreckage;
+        for (name, v, lo, hi) in [
+            ("lean_permille", w.lean_permille, 0, 600),
+            ("breach_low_permille", w.breach_low_permille, 50, 900),
+            ("breach_len_permille", w.breach_len_permille, 100, 900),
+            ("breach_cells", w.breach_cells, 1, 6),
+            ("breach_jag_mm", w.breach_jag_mm, 0, 1500),
+            ("soot_max_mm", w.soot_max_mm, 100, 10_000),
+            ("rafter_pitch_mm.0", w.rafter_pitch_mm.0, 0, 5000),
+            ("rafter_pitch_mm.1", w.rafter_pitch_mm.1, 0, 5000),
+            ("rafter_pitch_mm.2", w.rafter_pitch_mm.2, 0, 5000),
+            ("rafter_half_mm", w.rafter_half_mm, 20, 200),
+            ("rafter_proud_mm", w.rafter_proud_mm, 0, 2000),
+            ("spill_mm", w.spill_mm, 0, 2000),
+            ("heavy.peak_mm", w.heavy.peak_mm, 100, 3000),
+            ("breach_heap_mm", w.breach_heap_mm, 600, 4000),
+            ("damaged.peak_mm", w.damaged.peak_mm, 100, 3000),
+        ] {
+            within(&format!("states.wreckage.{name}"), v.into(), lo, hi);
+        }
         within("states.break_band_mm", s.break_band_mm.into(), 0, 3000);
         within(
             "states.break_soot_permille",
             s.break_soot_permille.into(),
-            s.char_permille.into(),
+            500,
             1000,
         );
         let (pc, cc) = (&c.pieces, &c.construction_center);

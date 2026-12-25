@@ -74,22 +74,38 @@
         // The heavily damaged state breaks off jagged: every volume is cut in cells (along x, along z), each at its own
         // height between these shares of the roof level (hashed), the first cell of the first volume keeps its roof;
         // the ruin (API only, 11.14l) breaks off level at its own share.
-        heavy_cells: (4, 2),
-        heavy_jag_permille: (350, 900),
+        heavy_cells: (6, 2),
+        heavy_jag_permille: (260, 900),
         ruin_cut_permille: 250,
         // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
         cap_mm: 260,
         // Soot is painted per texel into the state's own charts (debris and rubble chunks carry it as COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
         // radius, and in a band of `break_band_mm` under a break; the darkest char right at the edge.
         soot_permille: 300,
-        char_permille: 110,
-        scar_reach_permille: 2200,
+        char_permille: 500,
+        scar_reach_permille: 1500,
         break_band_mm: 900,
         // The soot under a break: lighter than the char round a scar, and only inside the volumes.
-        break_soot_permille: 520,
+        break_soot_permille: 760,
         // Debris chunks round a damaged and a heavily damaged state, per level.
         debris_damaged: (6, 2, 0),
         debris_heavy: (10, 4, 1),
+        // How the damaged states break and the rubble in and round them (WP11.14l-4), pieces of `ruin` below.
+        wreckage: (
+            lean_permille: 260,
+            breach_low_permille: 420,
+            breach_len_permille: 380,
+            breach_cells: 4,
+            breach_jag_mm: 420,
+            soot_max_mm: 2400,
+            rafter_pitch_mm: (900, 3000, 0),
+            rafter_half_mm: 65,
+            rafter_proud_mm: 700,
+            spill_mm: 1600,
+            heavy: (peak_mm: 900, shards: (4, 1, 0), lumps: (56, 3, 0), steel: (0, 0, 0), timber: (6, 1, 0)),
+            breach_heap_mm: 1800,
+            damaged: (peak_mm: 650, shards: (2, 0, 0), lumps: (19, 0, 0), steel: (0, 0, 0), timber: (3, 0, 0)),
+        ),
         // A building going up or broken down carries the aim divided by this (the yard's edge lines or a marker).
         build_aim_div: 4,
         // The foundation's site furniture and every state's corner marks (11.12l-4: moved out of states.rs).

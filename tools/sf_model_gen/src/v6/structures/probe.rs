@@ -159,5 +159,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: 0,
         standing: Mesh::new(),
         rubble: Vec::new(),
+        frames: Vec::new(),
     }
 }

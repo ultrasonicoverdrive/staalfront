@@ -48,6 +48,7 @@ mod smoke_gpu;
 mod sprite_gpu;
 mod sprite_pictures;
 mod structure_upload;
+mod structure_state_pictures;
 mod sun_shadow_gpu;
 mod surface_gpu;
 mod terrain_fields_gpu;

@@ -10,7 +10,9 @@ use sf_model_gen::kit::{Lod, Mesh, Model, PLAIN, Tri};
 use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::props::geo::block;
 use sf_model_gen::v6::props::paint::TeamPaint;
-use sf_model_gen::v6::structures::config::{Foundation, Record, States, TeamRules};
+use sf_model_gen::v6::structures::config::{
+    Foundation, Loose, Record, States, TeamRules, Wreckage,
+};
 use sf_model_gen::v6::structures::geom::{
     Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
 };
@@ -169,19 +171,46 @@ fn the_shipped_file_has_these_numbers() {
             earthwork_mm: 220,
             inset_mm: 250,
             scaffold_cut_permille: 600,
-            heavy_cells: (4, 2),
-            heavy_jag_permille: (350, 900),
+            heavy_cells: (6, 2),
+            heavy_jag_permille: (260, 900),
             ruin_cut_permille: 250,
             cap_mm: 260,
             soot_permille: 300,
-            char_permille: 110,
-            scar_reach_permille: 2200,
+            char_permille: 500,
+            scar_reach_permille: 1500,
             break_band_mm: 900,
-            break_soot_permille: 520,
+            break_soot_permille: 760,
             debris_damaged: (6, 2, 0),
             debris_heavy: (10, 4, 1),
-            // Pinned by `the_site_numbers_are_these`.
+            wreckage: Wreckage {
+                lean_permille: 260,
+                breach_low_permille: 420,
+                breach_len_permille: 380,
+                breach_cells: 4,
+                breach_jag_mm: 420,
+                soot_max_mm: 2400,
+                rafter_pitch_mm: (900, 3000, 0),
+                rafter_half_mm: 65,
+                rafter_proud_mm: 700,
+                spill_mm: 1600,
+                heavy: Loose {
+                    peak_mm: 900,
+                    shards: (4, 1, 0),
+                    lumps: (56, 3, 0),
+                    steel: (0, 0, 0),
+                    timber: (6, 1, 0)
+                },
+                breach_heap_mm: 1800,
+                damaged: Loose {
+                    peak_mm: 650,
+                    shards: (2, 0, 0),
+                    lumps: (19, 0, 0),
+                    steel: (0, 0, 0),
+                    timber: (3, 0, 0)
+                },
+            },
             build_aim_div: c.states.build_aim_div,
+            // These two are pinned by `the_site_numbers_are_these`.
             site: c.states.site,
         }
     );
@@ -227,8 +256,8 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "states.ruin_cut_permille",
         ),
         (
+            "char_permille: 500",
             "char_permille: 110",
-            "char_permille: 900",
             "states.char_permille",
         ),
         (
@@ -309,13 +338,13 @@ fn the_panel_cap_test_sees_a_wide_panel() {
 }
 
 #[test]
-fn no_state_has_more_triangles_than_its_finished_model() {
+fn every_state_of_the_probe_fits_the_budget_of_buildings() {
+    // WP11.14l-4: a broken state may have more triangles than the whole one (its rubble is loose pieces), never more
+    // than a building may have.
     let f = fixture();
-    let all = derive_all(&setup(&f));
-    let fin = all[0].triangles();
-    for m in &all[1..] {
-        for (lod, (n, cap)) in m.triangles().iter().zip(&fin).enumerate() {
-            assert!(n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
+    for m in derive_all(&setup(&f)) {
+        for (lod, (n, cap)) in m.triangles().iter().zip([8000, 2400, 500]).enumerate() {
+            assert!(*n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
         }
     }
 }
@@ -650,7 +679,7 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
     use sf_render::glb::{AxisConvention, load_glb_in};
     let f = fixture();
     let models = derive_all(&setup(&f));
-    let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 256);
+    let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 512);
     let checker = Checker::embedded();
     let mut rules = Vec::new();
     // The files name their image beside them: load and check them from a folder that holds it.
@@ -1168,5 +1197,29 @@ fn the_team_marks_are_muted_worn_and_soft_edged() {
         g.sort_unstable();
         let spread = g[g.len() * 9 / 10] - g[g.len() / 10];
         assert!(spread >= 8, "{stem}: team texels flat (spread {spread})");
+    }
+}
+
+/// Writes the files of some structures of the set, for looking at a change without the whole run:
+/// `SF_OUT=<dir> SF_STEMS=meridian_barracks,...`.
+#[test]
+#[ignore = "writes files only; run with SF_OUT=<dir> and --ignored"]
+fn write_some_structures() {
+    let dir = std::path::PathBuf::from(std::env::var_os("SF_OUT").expect("set SF_OUT"));
+    let stems = std::env::var("SF_STEMS").expect("set SF_STEMS");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = fixture();
+    for s in sf_model_gen::v6::structures::SET {
+        if !stems.split(',').any(|x| x == s.stem()) {
+            continue;
+        }
+        let (models, set) = sf_model_gen::v6::structures::paint_structure(&f.k, &f.c, &f.pal, &s);
+        for m in &models {
+            println!("{}: {:?}", m.stem, m.triangles());
+        }
+        std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
+        for (name, bytes) in &set.glbs {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
     }
 }

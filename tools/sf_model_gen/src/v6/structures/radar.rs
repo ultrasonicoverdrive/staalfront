@@ -592,5 +592,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing,
         rubble: vec![concrete, plaster, corr],
+        frames: Vec::new(),
     }
 }

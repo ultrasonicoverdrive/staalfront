@@ -69,14 +69,16 @@ impl Palette {
             })
             .collect();
         let kit_len = materials.len();
-        materials.extend(c.materials.iter().map(|m| Material {
+        // The rubble's own materials last (a broken state lies in the pieces of `ruin.rs`).
+        let extra = || c.materials.iter().chain(&c.ruin.materials);
+        materials.extend(extra().map(|m| Material {
             name: m.name.clone(),
             srgb: m.srgb,
         }));
         Self {
             materials,
             kit_len,
-            extra: c.materials.iter().map(|m| m.name.clone()).collect(),
+            extra: extra().map(|m| m.name.clone()).collect(),
         }
     }
 
@@ -150,6 +152,25 @@ pub struct Built {
     /// The materials of the rubble and debris chunks, in turn (the walls' own: brick, planks, sheet; WP11.12l-3).
     /// Empty: plaster, stone and tile.
     pub rubble: Vec<Mat>,
+    /// The timber frame under each gable roof (WP11.14l-4): the damaged states show it where the roof is gone.
+    pub frames: Vec<Frame>,
+}
+
+/// The timber frame of a gable roof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The volume it stands on (`Built::volumes`).
+    pub vol: usize,
+    /// The ridge runs along x (0) or z (2).
+    pub axis: usize,
+    /// The heights of the wall tops, of the ridge and of the floor inside the walls.
+    pub eave: i32,
+    pub ridge: i32,
+    pub floor: i32,
+    /// How thick the walls are: the width of the top a break gives them.
+    pub wall: i32,
+    /// Whether a plank floor lies on the wall tops (a house with a loft).
+    pub loft: bool,
 }
 
 /// One structure: faction, record id of `structures_v6.ron` and the recipe.

@@ -599,5 +599,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing,
         rubble: vec![brick, corr, k.mat("arch_stone")],
+        frames: Vec::new(),
     }
 }
