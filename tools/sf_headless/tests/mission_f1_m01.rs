@@ -574,7 +574,7 @@ fn the_messages_are_the_documents_word_for_word() {
         .partition(|m| m.starts_with("Objective: "));
     // In the order of the file, which is the order of the document but for MSG_03 (its trigger stands before).
     assert_eq!(said, wanted);
-    // Objective A, objective B, then the two reminders: A again, and what is still to come.
+    // Objective A, objective B, then the reminders: A again, what is still to come, and the camp.
     let table = std::fs::read_to_string(assets().join("../content/missions/F1-M01.md")).unwrap();
     let objective = |id: &str| {
         let row = table.lines().find(|l| l.starts_with(&format!("| {id} | ")));
@@ -583,8 +583,17 @@ fn the_messages_are_the_documents_word_for_word() {
     };
     let (a, b) = (objective("A"), objective("B"));
     let hold = objective("B, reminder (TR_13)");
-    assert_eq!(objectives, [a.clone(), b, a, hold]);
+    let camp = objective("B, reminder (TR_14)");
+    assert_eq!(objectives, [a.clone(), b.clone(), a.clone(), hold, camp]);
     assert!(objectives[2].starts_with(BASE_AGAIN) && objectives[3].starts_with(HOLD));
+    assert!(objectives[4].starts_with(CAMP_AGAIN));
+    // The list on the screen has the same two texts.
+    let list = mission().objectives;
+    let listed: Vec<String> = list
+        .iter()
+        .map(|o| format!("Objective: {}", o.text))
+        .collect();
+    assert_eq!(listed, [a, b]);
 }
 
 // --- Played on the shipped data -----------------------------------------------------------------------------
@@ -723,6 +732,8 @@ const ONE_MORE: &str = "MIRA: The junction is ours for now,";
 /// The two reminders: objective A again, and what the player still waits for.
 const BASE_AGAIN: &str = "Objective: Establish a base:";
 const HOLD: &str = "Objective: Hold until both groups";
+/// The third: both groups have fallen and the camp has not.
+const CAMP_AGAIN: &str = "Objective: Secure the road junction. Both groups";
 /// A reminder of the base every 3:30, one of the wait every 2:00.
 const BASE_REMINDER: u64 = 4_200;
 const HOLD_REMINDER: u64 = 2_400;
@@ -1148,6 +1159,82 @@ fn the_last_word_of_a_win_by_the_camp_is_the_missions_own() {
     p.run(TAKEN + 10 - p.g.world.tick().0);
     assert_eq!((p.verdict(), p.heard(HOLD)), (Some(Verdict::Won(P0)), 0));
     assert!(p.said.last().unwrap().1.starts_with(CLEAR), "{:?}", p.said);
+}
+
+/// WP12.8-8: both groups have fallen, the base stands and the camp lives: every two minutes the player hears that
+/// the camp is what is left, until it falls; the last word of the win is the mission's own.
+#[test]
+fn a_player_who_beat_both_groups_hears_that_the_camp_is_left() {
+    const TAKEN: u64 = RAID_COMES + 3 * HOLD_REMINDER + 100;
+    let mut p = Play::with_triggers(&camp_falls_at(TAKEN));
+    p.build_base_until(PATROL_COMES + 300);
+    falls(&mut p, 0);
+    p.run(RAID_COMES + 10 - p.g.world.tick().0);
+    assert_eq!(p.heard(CAMP_AGAIN), 0, "a group is still on its way");
+    falls(&mut p, 1);
+    p.run(TAKEN + 10 - p.g.world.tick().0);
+    let said = p.when(CAMP_AGAIN);
+    assert!((3..=4).contains(&said.len()), "{said:?}");
+    let steady = said
+        .windows(2)
+        .skip(1)
+        .all(|w| w[1] - w[0] == HOLD_REMINDER);
+    assert!(steady, "{said:?}");
+    assert_eq!((p.verdict(), p.heard(HOLD)), (Some(Verdict::Won(P0)), 0));
+    assert!(p.said.last().unwrap().1.starts_with(CLEAR), "{:?}", p.said);
+}
+
+/// WP12.8-8: the camp falls in the very step in which the reminder of the camp is due: the win has the last word, never
+/// the reminder. `junction_clear` is what keeps it away. The due ticks are measured first, in a game where the camp
+/// lives.
+#[test]
+fn a_camp_that_falls_in_the_step_of_its_reminder_leaves_the_last_word_to_the_win() {
+    // Both groups fall, the base stands, the camp falls at `taken` (never, for the measuring game).
+    let play = |taken: u64, until: u64| {
+        let mut p = Play::with_triggers(&camp_falls_at(taken));
+        p.build_base_until(PATROL_COMES + 300);
+        falls(&mut p, 0);
+        p.run(RAID_COMES + 10 - p.g.world.tick().0);
+        falls(&mut p, 1);
+        p.run(until - p.g.world.tick().0);
+        p
+    };
+    let due = play(900_000, RAID_COMES + 3 * HOLD_REMINDER).when(CAMP_AGAIN);
+    assert_eq!(due.len(), 3, "{due:?}");
+    let reminder = due[2];
+    for taken in [reminder - 1, reminder, reminder + 1] {
+        let p = play(taken, reminder + 10);
+        assert_eq!(p.verdict(), Some(Verdict::Won(P0)), "{taken}");
+        let last = p.said.last().unwrap();
+        assert!(last.1.starts_with(CLEAR), "{taken}: {last:?}");
+    }
+}
+
+/// WP12.8-8: the states of the two objectives through a won game: A from the opening, done when the base stands and B
+/// with it, B done in the step of the win.
+#[test]
+fn the_objectives_follow_the_mission() {
+    let mut p = Play::with_triggers(&camp_falls_at(RAID_COMES + 200));
+    let state = |p: &Play| ["objective_a", "objective_b"].map(|v| p.variable(v));
+    p.run(1);
+    assert_eq!(state(&p), [1, 0]);
+    let mut builder = p.base();
+    while p.variable("base_built") == 0 {
+        assert_eq!(state(&p), [1, 0]);
+        let mut cmds = Vec::new();
+        builder.think(&p.g.world, &p.g.defs, &mut cmds);
+        p.step(&cmds);
+    }
+    assert_eq!(state(&p), [2, 1], "in the step of `base_ready`");
+    p.run(PATROL_COMES + 300 - p.g.world.tick().0);
+    falls(&mut p, 0);
+    p.run(RAID_COMES + 10 - p.g.world.tick().0);
+    falls(&mut p, 1);
+    while p.verdict().is_none() {
+        assert_eq!(state(&p), [2, 1]);
+        p.step(&[]);
+    }
+    assert_eq!((state(&p), p.verdict()), ([2, 2], Some(Verdict::Won(P0))));
 }
 
 /// Camp and both groups beaten without a base: no win, and objective A comes back every three and a half minutes to

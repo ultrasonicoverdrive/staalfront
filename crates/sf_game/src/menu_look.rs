@@ -1224,7 +1224,7 @@ mod tests {
             ]
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
-        assert_eq!(rows, 42);
+        assert_eq!(rows, 43);
         // The replay's viewer (WP13.2b): the jumps, the names of the speeds in the order of `Speed::ALL`, the
         // verdict and its words.
         let r = &l.replay;

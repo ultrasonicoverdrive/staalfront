@@ -73,6 +73,8 @@
         // On the structure that is chosen: the next click on the field places it.
         place: "Place",
         nothing: "Nothing to build",
+        // In place of the hint of an empty tab when the mission's roster has nothing for it (WP12.8-8).
+        not_offered: "Not in this mission",
         // The repeat button next to Repair and Sell (WP6.10), and the sign on an item of a factory
         // that repeats.
         repeat: "Loop",

@@ -463,6 +463,7 @@ fn only_the_kerb_and_the_end_post_lie_over_the_walkable_deck() {
 
 /// Units stand at y = 0 and drive over the whole width between the kerbs, on the deck and off it at the bank. The cheek
 /// repeats in every cell of that width, so all of it, sill, mud, sleepers and stones, stays within 0.05 m at every level.
+/// The one exception is the end post, which stands up to 0.034 m inside the kerb line on each side.
 /// (That no other part comes into the lane is `only_the_kerb_and_the_end_post_lie_over_the_walkable_deck`.)
 #[test]
 fn nothing_in_the_lane_at_the_bank_rises_over_005_m() {

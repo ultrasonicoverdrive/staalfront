@@ -324,3 +324,89 @@ fn an_inspected_enemy_is_given_its_owners_faction_and_colour() {
         assert_eq!(one.other.is_some(), owner == 1);
     }
 }
+
+/// The objectives of the first mission as the frame of `r` has them.
+fn objectives(r: &mut super::Runner) -> Vec<crate::objectives::State> {
+    let stats = r.frame_stats(Instant::now(), 1.0);
+    let shown = stats.objectives.expect("the mission has objectives");
+    shown.rows.iter().map(|row| row.1).collect()
+}
+
+/// WP12.8-8: the objectives and the roster of the first mission through the real runner: the panel's states come out
+/// of the snapshot at the start, after a load in the middle and in a replay; what the player can build is the roster,
+/// after the load too; a restart and a load open a list that was folded.
+#[test]
+fn the_objectives_and_the_roster_come_back_with_a_save_and_a_replay() {
+    use crate::objectives::State::{Done, Failed, Hidden, Open};
+    use sf_sim::{Cell, Command, PlayerId, Verdict};
+    let dir = scratch("f1_m01_objectives");
+    let (middle, late) = (dir.join("middle.sfsave"), dir.join("late.sfsave"));
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/missions/f1_m01.ron")
+        .canonicalize()
+        .unwrap();
+    let defs = sf_data::units::UnitDefs::embedded();
+    let kind = |id: &str| sf_sim::Kind(defs.kind_of(id).unwrap());
+    let offer = |r: &super::Runner| {
+        let catalog = r.catalog.as_ref().unwrap();
+        let mut ids: Vec<String> = catalog.entries().iter().map(|e| e.id.clone()).collect();
+        ids.sort_unstable();
+        let mut build: Vec<String> = r.build.choices().iter().map(|c| c.id.clone()).collect();
+        build.sort_unstable();
+        let trains = r.production_menu(sf_sim::BuildingFunction::InfantryFactory);
+        (ids.join(" "), build.join(" "), trains)
+    };
+    let roster = (
+        "barracks harvester power_plant refinery rifleman".to_owned(),
+        "barracks power_plant refinery".to_owned(),
+        vec![kind("rifleman")],
+    );
+
+    let mut first = runner(&format!("--match {}", mission.display()));
+    assert_eq!(objectives(&mut first), [Hidden, Hidden]);
+    step_to(&mut first, 2);
+    assert_eq!(objectives(&mut first), [Open, Hidden]);
+    assert_eq!(offer(&first), roster);
+    for (tick, id, cell) in [(3, "power_plant", (3, 54)), (240, "barracks", (7, 50))] {
+        step_to(&mut first, tick);
+        let (kind, cell) = (kind(id), Cell::new(cell.0, cell.1));
+        crate::commands::issue(&first.sim, Command::BuildStructure { kind, cell });
+    }
+    step_to(&mut first, 600);
+    assert_eq!(objectives(&mut first), [Done, Open]);
+    save_now(&mut first, &middle).expect("the save is written");
+    // Nobody at the controls: the patrol and the groups after it take the base.
+    let mut end = 600;
+    while first.snap.match_result().is_none() {
+        end += 200;
+        assert!(end < 40_000, "the mission is lost in the end");
+        step_to(&mut first, end);
+    }
+    let result = first.snap.match_result().unwrap();
+    assert_eq!(result.verdict, Verdict::Won(PlayerId(1)));
+    assert_eq!(objectives(&mut first), [Done, Failed], "lost");
+    save_now(&mut first, &late).expect("the late save is written");
+
+    // The list was folded in the running game; the loaded one is open, with the same states and the same offer.
+    first.hud.fold_objectives_for_test();
+    first.load(&middle).expect("the save loads");
+    assert!(!first.hud.objectives_folded());
+    assert_eq!(objectives(&mut first), [Done, Open]);
+    assert_eq!(offer(&first), roster);
+
+    let mut watch = runner(&format!("--match --replay {}", late.display()));
+    step_to(&mut watch, 2);
+    assert_eq!(objectives(&mut watch), [Open, Hidden]);
+    step_to(&mut watch, 600);
+    assert_eq!(objectives(&mut watch), [Done, Open]);
+    step_to(&mut watch, end);
+    assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+    assert_eq!(objectives(&mut watch), [Done, Failed]);
+
+    // A match without either: no panel, and all of the faction.
+    let mut plain = runner("--match m1_ai");
+    assert_eq!(plain.frame_stats(Instant::now(), 1.0).objectives, None);
+    let all = plain.catalog.as_ref().unwrap().entries().len();
+    assert!(all > 20, "{all}");
+    std::fs::remove_dir_all(&*dir).ok();
+}

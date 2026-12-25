@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use sf_asset_check::{Checker, Severity, Status};
 use sf_model_gen::v6::bridge::{self, STEMS};
 
-/// A new rule is pinned the same way: from a run of the generator.
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only bridge`.
 const PINS: [(&str, usize, u64); 9] = [
     ("neutral_bridge_float_end", 375228, 0xa0281b5630209d0d),
