@@ -732,13 +732,12 @@ fn a_crater_beside_water_or_a_bridge_stays_on_the_land() {
 /// WP11.20c: the earth of a crater is that of the ground it is dug in: with a marker colour for each, every ground shows its own.
 #[test]
 fn the_earth_of_a_crater_is_that_of_its_own_ground() {
-    use sf_data::decal_look::Rgb;
     let mut l = look();
     l.crater.opacity = 1.0;
-    l.relief.soil = Rgb(0, 0, 230);
-    l.relief.road = Rgb(0, 230, 0);
-    l.relief.rock = Rgb(230, 0, 0);
-    l.relief.ore = Rgb(230, 0, 230);
+    l.relief.soil = (0, 0, 230);
+    l.relief.road = (0, 230, 0);
+    l.relief.rock = (230, 0, 0);
+    l.relief.ore = (230, 0, 230);
     let mut r = renderer_with_tiles();
     for (kind, want) in [
         ("grass", [false, false, true]),
