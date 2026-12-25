@@ -89,7 +89,7 @@ pub struct WreckLooks {
     pub colour: (u8, u8, u8),
     /// The vehicle wreck classes, light to heavy.
     pub vehicles: Vec<VehicleWreck>,
-    /// The wreck models of single unit kinds; a unit not listed takes its size class. Ships empty.
+    /// The wreck models of single unit kinds; a unit not listed takes its size class.
     pub by_unit: Vec<ByUnit>,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
@@ -414,7 +414,22 @@ mod tests {
             }]
         );
         assert_eq!(with_by_unit(&many(64)).expect("64 fit").by_unit.len(), 64);
+        let of = |faction: &str| {
+            BY_UNIT_OK.replace(
+                "\"heavy_tank\",",
+                &format!("\"heavy_tank\", faction: Some({faction}),"),
+            )
+        };
+        let each = format!("{}, {}, {BY_UNIT_OK}", of("Meridian"), of("Veyran"));
+        assert_eq!(
+            with_by_unit(&each).expect("one per faction").by_unit.len(),
+            3
+        );
         let bad = [
+            (
+                format!("{}, {}", of("Meridian"), of("Meridian")),
+                "by_unit[1]: unit \"heavy_tank\" empty or twice",
+            ),
             (many(65), "by_unit: 65 entries, at most 64"),
             (
                 BY_UNIT_OK.replace("heavy_tank", ""),

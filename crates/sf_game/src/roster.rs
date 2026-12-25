@@ -647,9 +647,9 @@ impl Roster {
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, class.id.clone());
         }
-        // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown or
-        // the model cannot be loaded. Without models the table is not read at all: every wreck takes its size
-        // class, so the shapes-only roster the game falls back to never fails on it.
+        // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown; a model
+        // that cannot be loaded is a warning and its wreck takes the size class. Without models the table is not
+        // read at all: every wreck takes its size class, so the shapes-only roster never fails on it.
         let mut wreck_by_unit: BTreeMap<(u16, Option<Faction>), u16> = BTreeMap::new();
         let mut wreck_ways: BTreeMap<u16, Vec<WreckWay>> = BTreeMap::new();
         let by_unit = if use_models {
@@ -2506,7 +2506,7 @@ mod tests {
         }
     }
 
-    /// WP11.12n-1: with the shipped (empty) `by_unit` every wreck takes its size class as before; a unit
+    /// WP11.12n-1: without models `by_unit` is not read and every wreck takes its size class; a unit
     /// listed in the map takes its own look kind, others still fall back; rubble is never remapped.
     #[test]
     fn a_wreck_takes_the_look_of_its_unit_when_listed_else_its_size_class() {
@@ -2530,6 +2530,36 @@ mod tests {
         );
         assert_eq!(by_unit_wreck_kind(0), Kind(0xFF00));
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
+    }
+
+    /// WP11.12n-3: the entry of the owner's own faction goes before the one for all; an owner without a faction
+    /// takes only the one for all; without either the size class.
+    #[test]
+    fn the_wreck_of_the_own_faction_goes_before_the_one_for_all() {
+        let defs = UnitDefs::embedded();
+        let of = |owner: u8| {
+            let mut w = wreck_view(&defs, "heavy_tank", false);
+            w.owner = sf_sim::PlayerId(owner);
+            w
+        };
+        let (meridian, veyran, nobody) = (of(sandbox::MERIDIAN), of(sandbox::VEYRAN), of(255));
+        assert_eq!(faction_of_owner(255), None);
+        let own = (
+            (meridian.unit.0, Some(Faction::Meridian)),
+            by_unit_wreck_kind(5).0,
+        );
+        let all = ((meridian.unit.0, None), by_unit_wreck_kind(6).0);
+        let both = BTreeMap::from([own, all]);
+        assert_eq!(wreck_kind_with(&both, &meridian), by_unit_wreck_kind(5));
+        assert_eq!(wreck_kind_with(&both, &veyran), by_unit_wreck_kind(6));
+        assert_eq!(wreck_kind_with(&both, &nobody), by_unit_wreck_kind(6));
+        let one = BTreeMap::from([own]);
+        for w in [&veyran, &nobody] {
+            assert_eq!(
+                wreck_kind_with(&one, w),
+                wreck_kind_with(&BTreeMap::new(), w)
+            );
+        }
     }
 
     /// A roster built with these `(unit, model)` entries as the `by_unit` table of `wrecks.ron`.
