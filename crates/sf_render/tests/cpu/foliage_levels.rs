@@ -155,7 +155,8 @@ fn levels_on(side: f32, set: &ModelSet, size: f32, at: DVec2, cameras: &[&Camera
 #[test]
 fn the_smallest_tree_in_the_far_corner_keeps_its_finest_level_at_the_start_zoom() {
     let file = pack_file();
-    let side = widest_map();
+    let side = widest_map_up_to(MAP);
+    assert_eq!(side, MAP, "m2 and m5 are the widest maps of 448 m");
     assert!(
         side >= MAP,
         "the widest map is at least the 448 m of m2 and m5"
