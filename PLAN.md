@@ -570,6 +570,7 @@ Layered (analysis §12, §22G):
   *27-11-2026 (Tijmen, after the WP9.6a measurement, "accepteren de scheefheid"): **the north-east/south-west bias of the AI on `m1` is accepted; `exit_side` and the seat order in a tick stay as they are; 9.6b is cancelled; the three switches stay off as a measuring instrument** (merged off, no shipped profile changed). Measured in WP9.6a (`docs/rules/ai.md` "Direction-free rules (WP9.6a)", 1,600 mirror games per row): on a symmetric map the three together make normal fair (NE 50.5 % [48.0, 53.0]); on `m1` they do not. **The level tuning (hard wins 99.3 % against normal) and 9.4b resume now**; they are measured in pairs with the seats swapped (site and seat balanced), so the bias is not measured along.*
 
 - WP9.7a The AI's attack patience grows with the distance it has to march (`army.patience_per_cell` 45 in the four levels; `docs/rules/ai.md` "Attack patience by distance (WP9.7a)"). `m6` is no longer fair between its start sites (temporary); searching the layouts of `m6` and `m7` again is left to a later package.
+- WP9.7b The computer player gets out of more money deadlocks (`economy.rescue_wide` in the four levels: queued units are cancelled for their money, a lost harvester is rescued; `docs/rules/ai.md` "The wider rescue (WP9.7b)"). Open: `m7` is uneven between its start sites with it (site 0 about 60 %).
 
 **Done when:** the normal AI beats a passive player and loses to a good one; headless tournament runs without hangs.
 

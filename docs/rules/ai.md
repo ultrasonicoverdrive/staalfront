@@ -325,8 +325,8 @@ counted by the construction turn. Mutations (each fails the named tests, see the
 removed, a refused sale spending the rescue, the largest instead of the smallest sufficient refund, `have` counting a structure being sold, the
 refund ignoring hit points, the sale ticks left out of the digest.
 
-**Not covered.** A rescue for anything but a stalled emergency build (a harvester that cannot be paid, a goal entry that waits for ever) is not
-made. A sale that is refused for a reason the observation cannot show (the structure was hit to 0) simply looks like a refusal and is tried
+**Not covered.** Without `rescue_wide` (the frozen profiles) only a stalled emergency build is rescued. With it (the shipped levels, "The wider
+rescue" below) a lost harvester is too; a goal entry that waits for ever while income can still arrive is not rescued in either case. A sale that is refused for a reason the observation cannot show (the structure was hit to 0) simply looks like a refusal and is tried
 again after `blocked_ticks`. The refund is counted at the hit points seen when the sale is sent; a structure that is hurt during the 100 ticks of
 the sale pays less, and the rescue may then fall short without noticing (the build stays stalled and no second rescue is made).
 
@@ -2019,8 +2019,8 @@ which was not looked into). This package hardly moves it, and the levels were no
 * The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
 * `m6` and `m7` had their layouts searched with the fixed patience. `m6` is no longer fair between its start sites (12.1 % for site 0), until its layout
   is searched again; `m7` still is.
-* `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002, and already 71.8 % before this package. The
-  cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
+* `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002 (73.9 % with WP9.7b), and already 71.8 % before
+  WP9.7a. The cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
 * Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.
 * A target that cannot be reached (across water, for example) keeps the strike out for the same longer time, and no new strike starts meanwhile. It
   always ends.
@@ -2028,6 +2028,103 @@ which was not looked into). This package hardly moves it, and the levels were no
   not (`save.md`, a save made with other assets).
 * On `m7` site 1 the group arrives with 0 too, so that part of `ai_patience.rs` shows the arrival, not the effect of the rule; `m6` shows the effect.
 * The test builds the situation with riflemen only and an enemy that does nothing; it is not a full game. Nobody has played it.
+
+## The wider rescue (WP9.7b, 25-12-2026)
+
+**Why.** Measured on main before WP9.7a, in 32 games that stood still (`m2`, `m3`, `m6`, both players looked at in the end state, credits 0 to 2): 33
+players had no complete refinery and a new one placed and unpaid, with barracks and factory (950) short of its 1,200 and in most cases 200 to 979
+credits sitting in a half-paid harvester; 13 had a complete refinery, no harvester and a harvester queued and partly paid, which the rescue did not
+look at; 17 had only a barracks left (beyond saving).
+
+**The rule.** New profile switch `economy.rescue_wide` (boolean; left out: false, the rescue above exactly). It is in the profile digest only when on
+(tag `0x9a`). On in `easy`, `normal`, `hard` and `unfair`; the frozen profiles leave it out, except the copies of `easy` and `hard`, which must equal
+the shipped files, and `ai_rescue_defs`. The triggers still wait for **two stalled economy turns** and only act when no income is possible. A
+**cancellation is not a sale**: it gives back exactly what was paid (`production.md`) and works after the rescue is spent; sales stay once per match.
+The anchor and power plants are never sold. No new state; the save format is unchanged.
+
+| case | when | what is done |
+|---|---|---|
+| A: refinery stalled | the stalled emergency build is the refinery, no income | credits plus the money paid into the front items of the own factories cover what is owed: every ordered unit is cancelled (`CancelUnit`, from the back of each queue), nothing is sold. They do not, but the eligible refunds cover the rest: cancel, then sell (`pick_sales` on the rest). Neither: nothing is touched. |
+| B: harvester lost | a complete refinery, no own harvester, none coming free, the harvester queued or wanted costs more (less what is paid into it, plus what is owed on structures going up) than the credits | acts once the harvester is in a queue. The other ordered units are cancelled and, if needed, structures sold that cover the rest, never the factory that holds the harvester and nothing it needs. |
+| B, second choice | no such sale covers it | with one refinery, nothing going up, an anchor, the refinery in the goal list with its requirements standing, and credits, queue money, the refinery's refund and other refunds covering a new refinery: cancel everything, sell the refinery and what is needed. |
+
+* **Every** ordered unit of every factory is cancelled when a rescue acts, not only those with money in them (except the harvester kept in B): an
+  unpaid one would take the freed money from the build.
+* The order latch of a cancelled unit is dropped (production would read it as a refusal), and a cancelled scout is not counted against `scouts_max`.
+* The free harvester of a refinery is never cancelled (the simulation refuses it).
+* **A refinery being sold does not count for the emergency rule** of the construction turn (switch on only), so the new one is ordered at once and
+  holds the money; without this, production would spend it during the 100 ticks of the sale.
+* A second refinery going up that can be paid brings a harvester, so B does not trigger then.
+
+**Scenarios** (`ai_rescue_defs/`, a copy of `ai_rebuild_defs` with the switch on; the scripts are in the files).
+
+* `ai_rescue_queue` (case A): the credits are drained into tanks (0 credits, 650 in the front tank), then refinery and harvesters are removed at tick
+  7650. At 7760 three `CancelUnit` and the sale of the vehicle factory; the new refinery and its harvester bring ore again (delivered 3,200 at 7700,
+  4,200 at 12000). Checksum `0x003ebe30db323f60`.
+* `ai_rescue_harvester` (case B): the same with only the harvesters removed. At 7720 the queue (tanks and harvester) is cancelled and the refinery
+  sold (the other refunds cannot pay the harvester); the new refinery stands with a free harvester and ore arrives again (3,200 to 4,200).
+  Checksum `0x098332087691f009`.
+
+Both end with AI digest `0x967cc5f35f374b88`. The tests are in `tools/sf_headless/tests/ai_economy.rs`.
+
+**Saves.** A shipped profile with the switch has another digest, so **a saved game with a computer player on a shipped level from before this package
+does not load** (`save.md`, a save made with other assets). The format is the same.
+
+**Pins that moved** (no scenario checksum did; with the switch off every old value comes back, asserted next to the new one):
+
+| pin | before | after |
+|---|---|---|
+| profile digest `normal` | `0x09b2_42f2_1ad7_78ec` | `0x50f3_d0d3_edac_a114` |
+| profile digest `easy` | `0xcba1_e8ff_9865_8d75` | `0x0100_9371_e619_eb75` |
+| profile digest `hard` | `0x6bcf_4aa5_069a_0ac2` | `0x0b36_cfa7_fcee_a61a` |
+| profile digest `unfair` | `0x97a9_a85e_e679_9aae` | `0x3a12_846b_30b0_6f0e` |
+| AI state digest, shipped profile | `0xc5db_1d2c_874a_3fde` | `0x7d6e_1295_bc5d_d7f6` |
+| AI digest `ai_vs_passive_easy` | `0x7009_aaa0_d60f_742f` | `0xef7c_2995_46d5_5c3f` |
+| AI digest `ai_vs_passive_hard` | `0xff44_493e_ce1e_52e2` | `0x9903_d6bd_b3d7_4dc0` |
+
+**Measured** (release, `sf_headless tournament`, 200 games, `--profiles normal,normal`, cap 60,000; before = the head of WP9.7a). "Site 0 : site 1"
+counts the winner's start site.
+
+| map, seed | site 0 : site 1 before | after | site 0 share after | stalemate, capped before | after | median ticks before | after |
+|---|---|---|---|---|---|---|---|
+| m1, 3002 | 114 : 79 | 115 : 75 | 60.5 % | 0, 7 | 0, 10 | 24,507 | 24,256 |
+| m2, 3002 | 137 : 51 | 139 : 49 | 73.9 % | 3, 9 | 3, 9 | 28,250 | 28,306 |
+| m3, 3002 | 88 : 97 | 91 : 86 | 51.4 % | 3, 12 | 2, 21 | 36,507 | 37,549 |
+| m4, 3002 | 115 : 83 | 115 : 83 | 58.1 % | 0, 2 | 0, 2 | 33,750 | 33,750 |
+| m5, 3002 | 96 : 86 | 94 : 88 | 51.6 % | 0, 18 | 0, 18 | 32,571 | 32,791 |
+| m6, 3002 | 24 : 167 | 30 : 162 | 15.6 % | 1, 8 | 0, 8 | 17,462 | 17,442 |
+| m6, 458758 | 24 : 169 | 26 : 170 | 13.3 % | 0, 7 | 0, 4 | 17,469 | 17,467 |
+| m6, 777 | 24 : 163 | 28 : 169 | 14.2 % | 6, 7 | 2, 1 | 17,420 | 17,434 |
+| m6, 999 | 20 : 171 | 36 : 160 | 18.4 % | 0, 9 | 1, 3 | 17,478 | 17,487 |
+| m7, 3002 | 99 : 99 | **121 : 72** | **62.7 %** | 0, 2 | 0, 7 | 17,938 | 17,957 |
+| m7, 458758 | 95 : 103 | **111 : 81** | **57.8 %** | 1, 1 | 1, 7 | 17,728 | 18,162 |
+| m7, 777 | 93 : 106 | **114 : 79** | **59.1 %** | 0, 1 | 0, 7 | 17,653 | 17,716 |
+| m7, 999 | 100 : 100 | **115 : 79** | **59.3 %** | 0, 0 | 1, 5 | 18,047 | 17,689 |
+
+**The goal of at most 1 % stalemates on `m2`, `m3` and `m6`** is met on `m3` (2 of 200) and `m6` (3 of 800), and **missed on `m2`** (3 of 200,
+1.5 %, as before). The eight stalemates left in those runs were played again and their end states looked at. In all of them both players are without
+income, each for one of two reasons: the one rescue is already spent and the base was hit a second time, or barracks and factory (950, or the factory
+alone, 750) cannot pay a refinery (1,200) and no money is left in the queue. (In one, `m6` seed 777, one player still mines and has not finished the
+other.)
+
+**Level bands** (`m1_duel`, seed 999, 352 games for each seating, share of decided games; target 75 to 85 %, not tuned): hard against normal 67.8 %
+before and 67.9 % after (475 : 225, 4 undecided); **normal against easy 83.1 % before and 85.4 % after** (589 : 101, 14 undecided), just above the band.
+
+**Gaps.**
+
+* **`m7` is no longer even between its start sites** (site 0 wins 58 to 63 % on four seeds, before 47 to 50 %). Cause, measured with builds that
+  switch one part off each, on the same four seeds: without case B the shares are 49 to 53 %; without the second choice of B they are as with
+  everything on (57 to 63 %); without the queue money of A they are 52 to 58 %. All rescues on `m7` seed 3002 were by the player on site 1. In its
+  24 games with a first-choice sale of B, **no ore was delivered afterwards**: the barracks was sold and the harvester built, but the raid went on to
+  the refinery, the harvester stood with its load and no dock, and the one sale of the match was already spent, so the refinery could not be rescued.
+  15 games of that run that site 1 won without case B are won by site 0 with it, all with such a sale. So the first choice of B works in the built
+  situations but not under an ongoing raid. Whether to keep it, to make it cancellations only, or to spend the sale differently is open.
+* The queue money of A lengthens some games on `m3` (capped 12 to 21 of 200).
+* A second loss after the rescue is not rescued (once per match).
+* 750 or 950 of sellable structures and an empty queue cannot pay a refinery.
+* A refinery with no harvester and no factory is not sold for a new one (nothing is wanted or queued).
+* While a refinery going up cannot be paid and no income exists, B includes what is owed on it but does not sell to finish it instead.
+* The exchange of the second choice was rare (5 rescues in 200 games on `m7` seed 3002, ore again after 1).
 
 ## Not done
 

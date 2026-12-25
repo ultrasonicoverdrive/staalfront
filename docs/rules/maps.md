@@ -257,10 +257,11 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
-- `m6` is not fair between its start sites with the computer player of WP9.7a; its layout (and `m7`'s, searched under the old rule) has to be
-  searched again (see above).
-- On `m6` 7 of 800 games still stand still since WP9.7a (26 before; in 25 of those both computer players were bankrupt,
-  above; the 7 were not looked into). The computer builds no shipyard, so the water of `m7` is untested in play.
+- `m6` is not fair between its start sites with the computer player of WP9.7a (with WP9.7b: site 0 wins 15.4 % of the decided games, 120 : 661 over
+  the same four seeds); its layout (and `m7`'s, searched under the old rule) has to be searched again (see above). With WP9.7b `m7` is uneven too
+  (site 0 about 60 %, [`ai.md`](ai.md) "The wider rescue").
+- On `m6` 3 of 800 games still stand still with WP9.7b (7 with WP9.7a; 26 before that, in 25 of which both computer players were bankrupt, above).
+  The computer builds no shipyard, so the water of `m7` is untested in play.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
 - For the props: `gen_map_props` knows the half turn and both mirrors ([`props.md`](props.md)), so `m4` can get
