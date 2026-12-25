@@ -1,4 +1,4 @@
-//! Making the ground of a map: the meshes, the textures and the grass tufts (WP11.11v). It takes a second or more, nearly
+//! Making the ground of a map: the meshes, the textures, the grass tufts and the moving water (WP11.11v). It takes a second or more, nearly
 //! all of it on the processor, and needs nothing of the renderer but its device, so the start of the game does it on a thread
 //! ([`crate::Renderer::ground_job`]) and gives the renderer what came out ([`crate::Renderer::take_ground`]);
 //! [`crate::Renderer::set_terrain`] does the same two steps in one call.
@@ -12,8 +12,10 @@ use crate::terrain_gpu::{TerrainGpu, TerrainSource};
 use crate::terrain_look::{GroundLay, SplatLook, TerrainLooks, TuftLook};
 use crate::tufts::{TuftBlocker, TuftField};
 use crate::tufts_gpu::TuftsGpu;
+use crate::water::WaterLook;
+use crate::water_gpu::WaterGpu;
 
-/// What a ground is made from beside its map. The default is the generated look without splat and tufts.
+/// What a ground is made from beside its map. The default is the generated look without splat, tufts and moving water.
 #[derive(Clone, Default)]
 pub struct GroundSources {
     /// Photo tiles (WP11.10-0, a dev switch).
@@ -22,6 +24,8 @@ pub struct GroundSources {
     pub splat: Option<crate::terrain_splat::SplatSet>,
     /// The grass tuft atlas (WP11.11j2).
     pub tufts: Option<crate::tufts::TuftSet>,
+    /// The moving water (WP11.19a); it needs the splat.
+    pub water: Option<WaterLook>,
     /// The rest stands in for the shipped looks, for GPU tests: `TerrainLooks::splat()`,
     pub(crate) splat_look: Option<SplatLook>,
     /// how the ore ground is laid,
@@ -39,6 +43,7 @@ pub struct GroundJob {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     pub(crate) layout: wgpu::BindGroupLayout,
+    pub(crate) water_layout: wgpu::BindGroupLayout,
     pub(crate) blockers: Vec<TuftBlocker>,
     /// What the renderer was given so far; the tiles may be put in later, on the thread.
     pub sources: GroundSources,
@@ -48,6 +53,7 @@ pub struct GroundJob {
 pub struct MadeGround {
     pub(crate) terrain: TerrainGpu,
     pub(crate) tufts: Option<TuftsGpu>,
+    pub(crate) water: Option<WaterGpu>,
     pub(crate) size_in_cells: (u32, u32),
     pub(crate) range: (f32, f32),
     pub(crate) lowest: f32,
@@ -79,17 +85,39 @@ impl GroundJob {
             ore_ground: s.ore_ground,
             splat_weights: s.splat_weights.as_ref(),
         };
-        let terrain =
+        let mut terrain =
             crate::terrain_gpu::build(&self.device, &self.queue, &self.layout, &source, config);
         let tufts = self.tufts(map, &types, looks, terrain.weights.as_ref());
+        let water = self.water(map, &types, &mut terrain);
         MadeGround {
             terrain,
             tufts,
+            water,
             size_in_cells: map.size_in_cells(),
             range: crate::renderer::ground_range(map),
             lowest: crate::renderer::lowest_ground(map),
             sources: self.sources,
         }
+    }
+
+    /// The moving water over `terrain`, which then leaves its own out; `None` without a look, without the splat, or with no
+    /// water on the map. Its pipeline is the renderer's.
+    fn water(&self, map: &Map, types: &TerrainTypes, terrain: &mut TerrainGpu) -> Option<WaterGpu> {
+        let (look, layer) = (self.sources.water.as_ref()?, map.terrain()?);
+        let id = types.id_of(&look.terrain).filter(|_| terrain.splat_on())?;
+        let _lap = crate::gpu::Lap::new("water made");
+        let joins: Vec<u8> = look.joins.iter().filter_map(|n| types.id_of(n)).collect();
+        let water = crate::water_map::build(layer, id, &joins)?;
+        // The foam that lies still in the picture of the bed makes way for the one that moves.
+        terrain.lies_under_moving_water(&self.queue, look.hides_from_m());
+        Some(WaterGpu::new(
+            &self.device,
+            &self.queue,
+            &self.water_layout,
+            &terrain.planner,
+            look,
+            &water,
+        ))
     }
 
     /// The tufts scattered from the weight mask of the terrain; `None` without a set, without the splat, or with no tuft.

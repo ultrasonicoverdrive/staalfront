@@ -358,6 +358,11 @@ impl LodPlanner {
         self.waterside = chunks;
     }
 
+    /// The chunks last given to [`LodPlanner::set_waterside`].
+    pub fn waterside(&self) -> &[bool] {
+        &self.waterside
+    }
+
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
@@ -503,6 +508,35 @@ impl LodPlanner {
         stats.draw_calls = self.selection.draws.len() as u32;
         self.selection.stats = stats;
         &self.selection
+    }
+
+    /// The draw list of the last selection for the chunks of `these` only (WP11.19a: those that hold water), written
+    /// to `out`. The levels are the terrain's own, so what is drawn lies exactly on it.
+    pub fn draws_of(&self, these: &[bool], out: &mut Vec<Range<u32>>) {
+        runs_of(&self.ranges, &self.selection.level, |id| these[id], out);
+    }
+}
+
+/// The index ranges of the chunks `takes` says yes to, each at its level; chunks whose ranges follow each other become one.
+fn runs_of(
+    ranges: &[Vec<Range<u32>>],
+    levels: &[u8],
+    takes: impl Fn(usize) -> bool,
+    out: &mut Vec<Range<u32>>,
+) {
+    out.clear();
+    for (level, ranges) in ranges.iter().enumerate() {
+        let mut run: Option<Range<u32>> = None;
+        for (id, range) in ranges.iter().enumerate() {
+            if usize::from(levels[id]) != level || !takes(id) {
+                continue;
+            }
+            match &mut run {
+                Some(r) if r.end == range.start => r.end = range.end,
+                _ => out.extend(run.replace(range.clone())),
+            }
+        }
+        out.extend(run);
     }
 }
 

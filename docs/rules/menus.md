@@ -29,7 +29,7 @@ Back a plain one; every row of a list has a band behind it. No screen has a styl
 * **HUD position** (WP11.17i part two): a row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
   On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
 * **Reduce motion** (WP11.17m-3): the last row of the Accessibility page, "Off" or "On", saved as `reduce_motion` (default off; a file without it loads off, `reduce_motion_is_saved_and_an_old_file_loads_with_it_off`).
-  The beam of the radar map does not turn, and everything in the HUD that moves is at its end at once (`docs/rules/hud.md`, "Motion").
+  It does two things: the beam of the radar map does not turn and everything in the HUD that moves is at its end at once (`docs/rules/hud.md`, "Motion"); and the water stands still (WP11.19a, `reduce_motion_holds_the_water`).
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
   Red Alert audio switch, WP11.5b). It opens from either menu and **Back** (or Esc) returns to the one it came from.
   Every change is applied at once and written to the user's settings file.
@@ -52,7 +52,7 @@ the game at a tick) and hold it there. In a scene without menus (`--crowd`, a be
 
 ## While the ground is made
 
-The graphics driver takes seconds over the two pipelines of the ground (`docs/rules/terrain.md`), so the start does not wait for them (WP11.11v, `runner/ground_start.rs`).
+The graphics driver takes seconds over the three pipelines of the ground (dry land, shores and bridges, moving water; `docs/rules/terrain.md`), so the start does not wait for them (WP11.11v, `runner/ground_start.rs`).
 
 * **The window comes first** (`runner/boot.rs`). Reading the map and the models, opening the sound and compiling the UI's shader take seconds, so each has a thread of its own from the start of the
   program (the UI from the moment there is a graphics device). When the scene and the UI are there the runner takes the window over (`Boot`, `Parts`); the sound is taken when it comes, at the latest
@@ -60,13 +60,13 @@ The graphics driver takes seconds over the two pipelines of the ground (`docs/ru
   has then been open for a moment. What the options, the settings file, `--load` and `--replay` say is still checked before there is a window.
 * The window shows one dark colour as soon as there is a graphics device (`MenuLook::dimmed_fill`: the `loading.fill` of `menu_look.ron` through the menu's `dim`), then the menu
   on that same colour. The menu works. The rest of the renderer's set-up is done one step after each frame (`Step`), so a frame there can take as long as its step. The two
-  long ones only take over what a thread made: the ground (`sf_render::GroundJob`: meshes, textures, tufts) and the mip chains of the models (`ModelMips`).
+  long ones only take over what a thread made: the ground (`sf_render::GroundJob`: meshes, textures, tufts, the map of the water) and the mip chains of the models (`ModelMips`).
 * The scene behind the menu appears when all of it can be drawn. Until then the HUD's panels are not drawn.
 * A game that is started, loaded or watched before that stands ready but its sim is not started: the **loading screen** (`Screen::Loading`) waits for the ground. **Back** or Esc gives it up and
   opens the start menu. When the ground is there the screen closes and the game runs from its first tick (or the tick it was saved at).
 * If a pipeline fails, or is not done after ten minutes, the reason goes to stderr, the menu says "The ground cannot be drawn", no game starts and the program's exit code is not 0. Closing the window
   never waits for the driver.
-* Only a start with the start menu goes this way. `--match`, `--sandbox`, `--shots`, `--bench`, `--gpu-times` and the demo do all of it and wait for both pipelines before the first frame, so pictures and
+* Only a start with the start menu goes this way. `--match`, `--sandbox`, `--shots`, `--bench`, `--gpu-times` and the demo do all of it and wait for all three pipelines before the first frame, so pictures and
   measurements are what they were. `--loading-screen` gives a start without a menu the loading screen too (not with `--shots`, `--bench` or `--gpu-times`).
 * `SF_GPU_TRACE=1` prints `sf_render start: <what> at <ms> ms` for the first frame, the menu, the ground, the scene behind the menu and the match.
 

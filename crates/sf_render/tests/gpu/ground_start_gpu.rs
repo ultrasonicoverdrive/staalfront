@@ -4,6 +4,8 @@
 //! Same adapter rules as `terrain_types_screenshot.rs`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -12,6 +14,8 @@ use glam::camera::rh;
 use sf_data::map::Map;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_render::image::Rgba8;
+use sf_render::terrain_look::TerrainLooks;
+use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{Gates, GpuOptions, GroundState, Renderer};
 
 const SIZE: u32 = 320;
@@ -62,10 +66,22 @@ fn renderer() -> Renderer {
     r
 }
 
+/// Gates for the two pipelines of a map without moving water.
 fn gates() -> (Sender<()>, Sender<()>, Gates) {
     let (plain, plain_gate) = channel();
     let (full, full_gate) = channel();
-    (plain, full, [Some(plain_gate), Some(full_gate)])
+    (plain, full, [Some(plain_gate), Some(full_gate), None])
+}
+
+/// The splat and the moving water, as the game hands them over.
+fn moving_water(r: &mut Renderer) {
+    static SPLAT: LazyLock<SplatSet> = LazyLock::new(|| {
+        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        SplatSet::load(&assets, SPLAT_MANIFEST_PATH).expect("the splat tiles")
+    });
+    r.set_terrain_splat(Some(SPLAT.clone()));
+    r.set_terrain_water(TerrainLooks::embedded().water().cloned());
+    r.set_water_time(3.0);
 }
 
 /// How long a call that must not wait for a pipeline may take: far more than the work it does itself.
@@ -189,7 +205,7 @@ fn another_sample_count_never_leaves_a_drawn_map_without_its_ground() {
         let (plain, full) = unless_held((plain, full), || r.set_terrain(&map(false)));
         plain.send(()).unwrap();
         wait_until_ready(&mut r);
-        assert_eq!(r.ground_pipelines_taken(), [true, false]);
+        assert_eq!(r.ground_pipelines_taken()[..2], [true, false]);
         if release_first {
             full.send(()).unwrap();
         }
@@ -210,15 +226,113 @@ fn the_later_pipeline_is_taken_by_the_frames() {
     let (plain, full) = unless_held((plain, full), || r.set_terrain(&map(false)));
     full.send(()).unwrap();
     wait_until_ready(&mut r);
-    assert_eq!(r.ground_pipelines_taken(), [false, true]);
+    assert_eq!(r.ground_pipelines_taken()[..2], [false, true]);
     let with_full = r.render_to_image().expect("render");
     plain.send(()).unwrap();
     let end = Instant::now() + 6 * LIMIT;
     let mut last = with_full.clone();
-    while r.ground_pipelines_taken() != [true, true] {
+    while r.ground_pipelines_taken()[..2] != [true, true] {
         assert!(Instant::now() < end, "no frame took the plain pipeline");
         std::thread::sleep(Duration::from_millis(20));
         last = r.render_to_image().expect("render");
     }
     assert_eq!(last.pixels, with_full.pixels, "the same picture");
+}
+
+/// Moving water leaves the bed out where it hides it, so a ground without the pipeline of the water would have black holes:
+/// there is none until it is there. A map that has no moving water does not wait for it.
+#[test]
+fn a_map_with_moving_water_waits_for_the_pipeline_of_the_water() {
+    let wanted = {
+        let mut r = renderer();
+        assert_eq!(r.set_msaa(SAMPLES), SAMPLES);
+        moving_water(&mut r);
+        r.set_terrain(&map(true));
+        let wet = r.render_to_image().expect("render");
+        assert!(r.draw_stats().water_draw_calls > 0, "it shows moving water");
+        assert!(r.leaves_out_the_hidden_bed());
+        wet
+    };
+    let mut r = renderer();
+    let (water, water_gate) = channel();
+    r.start_gated_ground_pipelines(SAMPLES, [None, None, Some(water_gate)]);
+    let water = unless_held(water, || {
+        r.set_msaa(SAMPLES);
+        moving_water(&mut r);
+        r.set_terrain(&map(true));
+    });
+    let end = Instant::now() + 30 * LIMIT;
+    while r.ground_pipelines_taken() != [true, true, false] {
+        assert!(
+            Instant::now() < end,
+            "the pipelines of the ground never came"
+        );
+        assert_eq!(r.poll_ground(), GroundState::Waiting);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(r.poll_ground(), GroundState::Waiting);
+    let none = r.render_to_image().expect("render");
+    assert!(spread(&none) <= 2, "no ground yet: {}", spread(&none));
+
+    // The same map without the moving water (`--water off`), and a dry one.
+    r.set_terrain_water(None);
+    let water = unless_held(water, || r.set_terrain(&map(true)));
+    assert_eq!(r.poll_ground(), GroundState::Ready);
+    moving_water(&mut r);
+    let water = unless_held(water, || r.set_terrain(&map(false)));
+    assert_eq!(r.poll_ground(), GroundState::Ready);
+    let dry = r.render_to_image().expect("render");
+    assert_ne!(dry.pixel(9, 9), none.pixel(9, 9), "the dry map is drawn");
+
+    // A ground was drawn, so nobody asks for it any more: the next map comes whole, however late the pipeline is.
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        water.send(()).unwrap();
+    });
+    r.set_terrain(&map(true));
+    let wet = r.render_to_image().expect("render");
+    late.join().unwrap();
+    assert!(r.leaves_out_the_hidden_bed());
+    assert_eq!(
+        wet.pixels, wanted.pixels,
+        "the water of a renderer that waited"
+    );
+}
+
+#[test]
+fn a_pipeline_of_the_water_that_fails_is_told_and_a_dry_map_is_drawn() {
+    let mut r = renderer();
+    let (water, water_gate) = channel::<()>();
+    r.start_gated_ground_pipelines(1, [None, None, Some(water_gate)]);
+    moving_water(&mut r);
+    let water = unless_held(water, || r.set_terrain(&map(true)));
+    drop(water);
+    let error = r.finish_ground_pipelines().expect_err("one failed");
+    assert!(error.contains("moving water"), "{error}");
+    assert_eq!(r.poll_ground(), GroundState::Failed(error));
+    let none = r.render_to_image().expect("render");
+    assert!(spread(&none) <= 2, "a bed with holes: {}", spread(&none));
+    r.set_terrain(&map(false));
+    assert_eq!(r.poll_ground(), GroundState::Ready);
+}
+
+/// The pipelines are the renderer's: another map with water uses them again, and only another sample count makes new ones.
+#[test]
+fn the_pipeline_of_the_water_is_kept_from_map_to_map() {
+    let mut r = renderer();
+    moving_water(&mut r);
+    r.set_terrain(&map(true));
+    let first = r.render_to_image().expect("render");
+    assert_eq!(r.ground_pipelines_started(), 3);
+    r.set_terrain(&map(false));
+    r.set_terrain(&map(true));
+    assert_eq!(r.ground_pipelines_started(), 3, "for the next maps");
+    assert_eq!(r.render_to_image().expect("render").pixels, first.pixels);
+    for (samples, made) in [(SAMPLES, 6), (1, 9)] {
+        assert_eq!(r.set_msaa(samples), samples);
+        assert_eq!(r.ground_pipelines_started(), made);
+        let again = r.render_to_image().expect("render");
+        assert!(r.draw_stats().water_draw_calls > 0, "{samples} samples");
+        assert!(samples != 1 || again.pixels == first.pixels);
+    }
 }

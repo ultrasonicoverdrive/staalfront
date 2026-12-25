@@ -151,6 +151,8 @@ sf_render	gpu::terrain_splat_gpu	gpu	-	-
 sf_render	gpu::terrain_types_screenshot	gpu	-	-
 sf_render	gpu::tufts_cost	gpu	-	-
 sf_render	gpu::tufts_gpu	gpu	-	-
+sf_render	gpu::water_gpu	gpu	-	-
+sf_render	gpu::water_pictures	gpu	-	-
 sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/ dir; names GpuOptions::software only in its doc comment and message
 sf_render	texture_cost	gpu	timing	-
 sf_render	cpu::unit_clips	fast	-	-

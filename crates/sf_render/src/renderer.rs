@@ -25,6 +25,7 @@ use crate::scene::{
     Globals, Instance, Lighting, MeshKind, PlaceholderCamera, SceneObject, test_scene,
 };
 use crate::terrain::LOD_LEVELS;
+use crate::terrain_pipelines::{ALL, Needs};
 
 /// The shader embedded at build time. Release builds always use this; debug
 /// builds start from it and may hot-reload from disk (see
@@ -250,6 +251,8 @@ pub struct DrawStats {
     pub tuft_draw_calls: u32,
     /// Tufts in those calls, hidden and faded ones included.
     pub tuft_instances: u32,
+    /// Draw calls of the moving water (WP11.19a): one per run of neighbouring chunks that hold water.
+    pub water_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -267,6 +270,7 @@ impl DrawStats {
             + self.haze_island_draw_calls
             + self.gizmo_draw_calls
             + self.tuft_draw_calls
+            + self.water_draw_calls
     }
 }
 
@@ -318,12 +322,18 @@ pub struct Renderer {
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
     /// What draws the ground, made on threads of their own and kept from map to map (WP11.11v).
     terrain_pipelines: crate::terrain_pipelines::TerrainPipelines,
-    /// What the next `set_terrain` makes the ground from; by default no tiles and no tufts.
+    /// A ground could be drawn before: from then on another one is waited for ([`Renderer::make_ground_pipelines`]).
+    ground_was_there: bool,
+    /// What the next `set_terrain` makes the ground from; by default no tiles, no tufts and no moving water.
     ground_sources: crate::GroundSources,
     /// Where no tuft is drawn (structures), kept over a new terrain.
     tuft_blockers: Vec<crate::tufts::TuftBlocker>,
     /// The tufts of the terrain in force; `None` without a set, without the splat, or with no tuft.
     tufts: Option<crate::tufts_gpu::TuftsGpu>,
+    /// The moving water of the terrain in force; `None` without a look, without the splat, or with no water on the map.
+    water: Option<crate::water_gpu::WaterGpu>,
+    /// The clock of the water, seconds ([`Renderer::set_water_time`]).
+    water_time_s: f64,
     meshes: Vec<GpuMesh>,
     /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
     materials: crate::material_gpu::Materials,
@@ -574,6 +584,11 @@ pub struct DebugView {
 }
 
 impl DebugView {
+    /// The level tint and the cell grid are drawn on the bed: no moving water lies over it then (WP11.19a).
+    pub(crate) fn shows_the_bed(self) -> bool {
+        self.lod_tint || self.grid_alpha > 0.0
+    }
+
     /// Camera distance in cells up to which the grid is fully visible, and
     /// from which it is gone. They are cells, not metres, so that they follow
     /// the cell size (B12: 40 and 140 when a cell was a metre, now 160 m and
@@ -1016,9 +1031,12 @@ impl Renderer {
             globals_layout: bind_group_layout,
             terrain: None,
             terrain_pipelines,
+            ground_was_there: false,
             ground_sources: crate::GroundSources::default(),
             tuft_blockers: Vec::new(),
             tufts: None,
+            water: None,
+            water_time_s: 0.0,
             meshes,
             materials,
             instances,
@@ -2943,6 +2961,25 @@ impl Renderer {
         );
     }
 
+    /// The moving water for the terrain that the next [`Renderer::set_terrain`] builds (WP11.19a); `None`, the default,
+    /// leaves the flat look of the type, bit for bit. It needs an active splat ([`Renderer::set_terrain_splat`]), whose
+    /// shore and bridge decks it is drawn against. A look with `enabled: false` is drawn all the same: that switch is the
+    /// caller's.
+    pub fn set_terrain_water(&mut self, look: Option<crate::water::WaterLook>) {
+        self.ground_sources.water = look;
+    }
+
+    /// Where the moving water is: seconds on the caller's clock (the game gives its game clock). The same time gives the
+    /// same picture. Stays until replaced; 0 is the default.
+    pub fn set_water_time(&mut self, time_s: f64) {
+        self.water_time_s = time_s;
+    }
+
+    /// GPU bytes of the wave tile (with mips) and the map of the water; 0 without moving water.
+    pub fn terrain_water_bytes(&self) -> u64 {
+        self.water.as_ref().map_or(0, |w| w.gpu_bytes())
+    }
+
     /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
     /// Returns 14 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
     pub fn terrain_splat_bytes(&self) -> u64 {
@@ -2961,6 +2998,18 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_use_rect(&self.gpu.queue, rect, wear, ruts);
         }
+    }
+
+    /// A check for tests: the terrain works out all of its bed, also where moving water hides it, until the next map.
+    pub fn work_out_the_hidden_bed(&mut self) {
+        if let Some(t) = &mut self.terrain {
+            t.work_out_the_hidden_bed(&self.gpu.queue);
+        }
+    }
+
+    /// Whether the terrain leaves its bed out where moving water hides it (WP11.19a).
+    pub fn leaves_out_the_hidden_bed(&self) -> bool {
+        (self.terrain.as_ref()).is_some_and(|t| t.leaves_out_the_hidden_bed())
     }
 
     /// A check for tests: every chunk drawn with the shader that has shores and bridges, or only those with one of them.
@@ -2997,6 +3046,7 @@ impl Renderer {
             device: self.gpu.device.clone(),
             queue: self.gpu.queue.clone(),
             layout: self.terrain_pipelines.layout.clone(),
+            water_layout: self.terrain_pipelines.water_layout.clone(),
             blockers: self.tuft_blockers.clone(),
             sources,
         }
@@ -3011,6 +3061,8 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
+        // Before the pipelines: whether the map has moving water says which it needs.
+        self.water = made.water;
         self.make_ground_pipelines();
         self.ground_range = made.range;
         self.lowest_ground = made.lowest;
@@ -3028,7 +3080,7 @@ impl Renderer {
     /// (WP11.11v): call it before [`Renderer::set_msaa`] and [`Renderer::set_terrain`], which then do not wait either. No
     /// ground is drawn, and nothing that lies on it, until [`Renderer::poll_ground`] says it is ready.
     pub fn start_ground_pipelines(&mut self, samples: u32) {
-        self.start_gated_ground_pipelines(samples, [None, None]);
+        self.start_gated_ground_pipelines(samples, [None, None, None]);
     }
 
     /// [`Renderer::start_ground_pipelines`] with gates, for tests that hold a pipeline back or let its thread fail. Drop the
@@ -3045,13 +3097,23 @@ impl Renderer {
             photo: self.ground_sources.photo.is_some(),
         };
         self.terrain_pipelines
-            .start(&self.gpu.device, key, true, gates);
+            .start(&self.gpu.device, key, ALL, gates);
     }
 
     /// Whether the ground can be drawn; takes the pipelines that became ready. Never waits: call it every frame.
     pub fn poll_ground(&mut self) -> crate::GroundState {
-        let needs_full = self.terrain.as_ref().is_none_or(|t| t.has_waterside);
-        self.terrain_pipelines.poll(needs_full)
+        let needs = self.ground_needs();
+        let state = self.terrain_pipelines.poll(needs.unwrap_or(ALL));
+        self.ground_was_there |= needs.is_some() && state == crate::GroundState::Ready;
+        state
+    }
+
+    /// What the ground in force needs beside the plain pipeline; `None` = there is no ground.
+    fn ground_needs(&self) -> Option<Needs> {
+        self.terrain.as_ref().map(|t| Needs {
+            full: t.has_waterside,
+            water: self.water.is_some(),
+        })
     }
 
     /// Waits for every pipeline that was started, so that measurements and pictures are those of a game that has them all.
@@ -3059,20 +3121,26 @@ impl Renderer {
         self.terrain_pipelines.finish()
     }
 
-    /// Which pipelines of the ground are there, the plain one and the one with shores and bridges (tests).
+    /// Which pipelines of the ground are there: the plain one, the one with shores and bridges, that of the water (tests).
     #[doc(hidden)]
-    pub fn ground_pipelines_taken(&self) -> [bool; 2] {
+    pub fn ground_pipelines_taken(&self) -> [bool; 3] {
         self.terrain_pipelines.taken()
     }
 
-    /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work and no ground has
-    /// been drawn it only makes sure they work on the right thing; otherwise it waits for what the ground needs. So another
-    /// sample count in the middle of a match never leaves the match without ground: nobody would wait for it there.
+    /// How many pipelines of the ground this renderer has made or begun (tests).
+    #[doc(hidden)]
+    pub fn ground_pipelines_started(&self) -> u32 {
+        self.terrain_pipelines.started
+    }
+
+    /// The pipelines of the ground for the terrain and the sample count in force. While threads are at work and no ground was
+    /// there yet it only makes sure they work on the right thing; otherwise it waits for what the ground needs. So another
+    /// sample count or another map after the start never leaves a match without ground: nobody would wait for it there.
     ///
     /// # Panics
     /// Without a window, if a pipeline cannot be made. In a window the game is told ([`Renderer::poll_ground`]).
     fn make_ground_pipelines(&mut self) {
-        let Some(t) = &self.terrain else {
+        let (Some(t), Some(needs)) = (&self.terrain, self.ground_needs()) else {
             return;
         };
         let key = crate::terrain_pipelines::Key {
@@ -3081,15 +3149,15 @@ impl Renderer {
         };
         let pipelines = &mut self.terrain_pipelines;
         // An answer nobody has taken is not work under way.
-        let _ = pipelines.poll(t.has_waterside);
+        let _ = pipelines.poll(needs);
         let busy = pipelines.busy();
-        let drawn = pipelines.pair(t.has_waterside).is_some() && !pipelines.are_for(key);
-        pipelines.start(&self.gpu.device, key, busy || t.has_waterside, [None, None]);
-        if busy && !drawn {
+        let wanted = if busy { ALL } else { needs };
+        pipelines.start(&self.gpu.device, key, wanted, [None, None, None]);
+        if busy && !self.ground_was_there {
             return;
         }
-        pipelines.wait_for_pair(t.has_waterside);
-        if pipelines.pair(t.has_waterside).is_none() {
+        pipelines.wait_for_pair(needs);
+        if pipelines.pair(needs).is_none() {
             let e = pipelines.finish().err().unwrap_or_default();
             assert!(self.headless_slot.is_none(), "{e}");
             eprintln!("sf_render: {e}");
@@ -3139,6 +3207,7 @@ impl Renderer {
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
         self.tufts = None;
+        self.water = None;
         self.lowest_ground = 0.0;
         self.haze_fog.clear();
     }
@@ -3186,6 +3255,8 @@ impl Renderer {
     /// globals and the terrain's level selection and culling.
     fn prepare_frame(&mut self) {
         self.terrain_pipelines.take_finished();
+        let needs = self.ground_needs();
+        self.ground_was_there |= needs.is_some_and(|n| self.terrain_pipelines.pair(n).is_some());
         let view_proj = self.current_view_proj();
         let mut globals = Globals::new(view_proj, &self.lighting);
         globals.wind = self.wind.wind;
@@ -3307,6 +3378,9 @@ impl Renderer {
                 let eye = crate::surface::eye_from_view_proj(view_proj);
                 tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
             }
+            if let Some(water) = &mut self.water {
+                water.prepare(&self.gpu.queue, &t.planner, self.water_time_s);
+            }
         }
     }
 
@@ -3377,10 +3451,10 @@ impl Renderer {
         }));
         // The ground and all that lies on it, once its pipelines are there (WP11.11v): the whole map or nothing.
         if let Some(t) = &self.terrain
-            && let Some((dry_pipeline, waterside_pipeline)) =
-                self.terrain_pipelines.pair(t.has_waterside)
+            && let Some(needs) = self.ground_needs()
+            && let Some(pipelines) = self.terrain_pipelines.pair(needs)
         {
-            pass.set_pipeline(dry_pipeline);
+            pass.set_pipeline(pipelines.dry);
             pass.set_bind_group(0, &self.bind_group);
             pass.set_bind_group(1, &t.bind_group);
             pass.set_vertex_buffer(0, t.vertices.slice(..));
@@ -3393,9 +3467,24 @@ impl Renderer {
             }
             // The chunks with a shore or a bridge: the same shader with the code for them.
             if !waterside.is_empty() {
-                pass.set_pipeline(waterside_pipeline);
+                pass.set_pipeline(pipelines.waterside);
                 for range in waterside {
                     pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
+                }
+            }
+            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground. The debug views
+            // of the terrain show the bed.
+            let plain = !self.debug_view.shows_the_bed();
+            if let Some(water) = self
+                .water
+                .as_ref()
+                .filter(|w| plain && !w.draws().is_empty())
+                && let Some(pipeline) = pipelines.water
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(2, water.bind_group());
+                for range in water.draws() {
+                    pass.draw(DrawGroup::Water, range.clone(), 0..1);
                 }
             }
             // The cell grid overlay over the same chunk draws, blended.
@@ -3984,6 +4073,8 @@ enum DrawGroup {
     Gizmos,
     /// Grass tufts (WP11.11j2).
     Tufts,
+    /// Moving water (WP11.19a).
+    Water,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -4071,6 +4162,7 @@ impl<'a> CountedPass<'a> {
                 s.icon_instances += n;
             }
             DrawGroup::CellOverlay => s.cell_overlay_draw_calls += 1,
+            DrawGroup::Water => s.water_draw_calls += 1,
             DrawGroup::Effects => {
                 s.effect_draw_calls += 1;
                 s.effect_instances += n;

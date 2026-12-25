@@ -108,7 +108,7 @@ are not involved.
 |---|---|---|
 | grass | dark olive patches, low contrast | |
 | road | packed dry earth: tan, low contrast; with the splat tiles packed earth with wheel bands, see "Road and rock" | |
-| water | dark grey-teal with thin light wave crests | flat, liquid |
+| water | dark grey-teal with thin light wave crests: the bed; the moving water over it is murky brown-green ([`water_look.md`](water_look.md)) | flat, liquid |
 | rock | warm light grey with dark cracks; with the splat tiles slabs and rubble, see "Road and rock" | |
 | ore | dark copper-brown with muted copper flecks; with the splat tiles orange stone, see "Ore ground" | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps; with the splat tiles old grey-brown planks, see "The deck of a bridge" | flat |
@@ -157,7 +157,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   lighter (162, 174, 188) made it worse (11.82); warmer (156, 162, 172) 12.47, (158, 162, 170) 12.71,
   (160, 162, 168) 12.86. With (158, 162, 170) every gunboat case on every ground in every shipped light,
   plain and at 0.85, is at least 12.5 (`the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground`),
-  and no other set v6 file changed.
+  and no other set v6 file changed. Since WP11.19a its base is (186, 190, 218), a pale cool grey, for the moving water
+  ([`water_look.md`](water_look.md)).
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral
@@ -191,7 +192,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **Water.** A `flat` style is lit as level ground: the slope of the river bed does
   not shade the water (the mesh is not changed, there is no level offset). A `liquid`
   gets a shore. The bridge is flat as well, and so lies like
-  a deck over water. Water is not animated (later polish).
+  a deck over water. This is the bed; the moving water over it is a pass of its own
+  ([`water_look.md`](water_look.md), WP11.19a), and then the foam that lies still is left out.
 * **The shore (WP11.18c4)**, numbers in `edge.bank`, `edge.shore` and `edge.shore_amount`. It was a light rim all along. Now the land beside the water is wet dark
   earth, the bed shows through the water at its edge, and the foam is a thin line in pieces, over about `foam_share` of the length; nothing there is lighter than the foam.
   A noise moves all three together by up to `ragged_m`, and nothing where the blend of the two cells ends, so the open water and the land beyond stay what they
@@ -212,7 +214,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     the sun; and no darker, because of the men in a structure's shadow (`MEN_IN_SHADE_DE`).
     The colour the body tests take for it (`SplatSet::deck_texels`) is the one the shader draws (`the_deck_has_the_colour_the_body_tests_take_for_it`), but without the damp strip of 0.9 m along the
     beam: that is darker, and no test measures men on it.
-  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair. A bridge is told by its planks, its beams and its place over water, not by
+  * **One exception to "ground types are 15 dE apart"**: the deck and **rock**, 8 (`DECK_FROM_ROCK_DE`), and no other pair of grounds; moving water has limits of its own ([`water_look.md`](water_look.md), "What is held"). A bridge is told by its planks, its beams and its place over water, not by
     its colour, and rock lies under no bridge and nobody crosses it. With 15 from both road and rock, a search over the colours up to the lightness of the road found none that keeps
     the men in a structure's shadow apart.
 
@@ -554,10 +556,10 @@ blue and alpha are the ruts of vehicles in the open ground (WP11.18c4): how far 
      cells and the ring of one cell round them, last in the draw list (`terrain_gpu::waterside`, `LodPlanner::set_waterside`). The picture is the one of a map drawn with it everywhere
      (`the_chunks_without_a_shore_need_no_code_for_it`, `no_pixel_of_a_shore_or_bridge_is_drawn_without_its_code`). What only water, a shore or a bridge needs goes behind it.
      **They are made on threads of their own (WP11.11v)**, `sf_render::terrain_pipelines`: the driver takes seconds over each. The renderer keeps them from map to map; a map
-     that finds none there waits for what it needs, unless `Renderer::start_ground_pipelines` was called before, which makes both and lets nobody wait. Then
+     that finds none there waits for what it needs, unless `Renderer::start_ground_pipelines` was called before, which makes all three and lets nobody wait. The third draws the moving water ([`water_look.md`](water_look.md)). Then
      nothing of the ground is drawn, nor what lies on it, until all of it can be (`choose`: the one with shores and bridges draws every map alone, the plain one only a map
-     without either; the pictures are the same, `ground_start_gpu`). The one that comes when the ground is drawn already is taken by the next frame (`the_later_pipeline_is_taken_by_the_frames`). Another sample
-     count in the middle of a match (the F1 panel) waits until the ground can be drawn with it (`another_sample_count_never_leaves_a_drawn_map_without_its_ground`). A thread that panics, dies or is not done after ten minutes comes out as an error text. DX12 compiles
+     without either; a map with moving water needs the one of the water beside them, because its bed is left out under it; the pictures are the same, `ground_start_gpu`). The one that comes when the ground is drawn already is taken by the next frame (`the_later_pipeline_is_taken_by_the_frames`). Once a ground was
+     there, another map waits for what it needs, and another sample count in the middle of a match (the F1 panel) until the ground can be drawn with it (`another_sample_count_never_leaves_a_drawn_map_without_its_ground`). A thread that panics, dies or is not done after ten minutes comes out as an error text. DX12 compiles
      with FXC by name (`Gpu::backend_options`). `SF_GPU_TRACE=1` prints the time of each. **Measured, provisional** (GTX 1650, release, DX12, other builds running on the processor; the driver's cache warm after the first run; four alternating runs of this package and `main`): the plain pipeline took 4.5 to 7.8 s and the one with shores and bridges 6.9 to 10.7 s, **in parallel**. On the menu the window showed its first frame 1.2 to 1.7 s after the program began, the menu was usable at 2.5 to 2.9 s and the scene stood behind it at 8.8 to 11.0 s; `main` showed its first frame, menu and scene together, at 17.1 to 28.1 s. A match from the command line showed its first frame at 9.5 to 15.7 s against 15.6 to 29.8 s. The longest frame while the set-up goes on behind the menu is 0.5 to 0.8 s: `set_model_meshes`, which creates the textures and buffers of the models. It was 4.6 to 6.8 s in one step before the mip chains of the base textures took their sRGB steps from a table (`texture.rs`, the same bytes) and moved to a thread. The fight's GPU p99 is 7.13 to 7.24 ms against 7.08 to 7.14 on `main` in alternating runs: the shader is the same, the cost is the 0.1 ms of dry ground drawn by the dearer pipeline while only that one exists, and none once both are there.
      **Code that is present costs, not only code that runs**: measured by leaving parts out and by a condition that is never true (which saved nothing). A screen of grass took 2.183 ms before
      the shores and bridges, 2.507 with them in the one shader and 2.212 with the second pipeline. The ruts still cost the fight about 0.2 ms this way.

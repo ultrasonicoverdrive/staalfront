@@ -39,7 +39,8 @@ struct TerrainParams {
     wobble: f32,
     shore_amount: f32,
     shore_color: [f32; 3],
-    _pad: f32,
+    /// 1 = moving water hides the bed from half a cell out ([`TerrainGpu::lies_under_moving_water`]).
+    bed_hidden: f32,
     /// Fog of war (WP8.3): 0 = off (a world without vision rules; the shader then does exactly what it
     /// did before), 1 = the fog texture is read.
     fog_on: u32,
@@ -195,12 +196,7 @@ impl TerrainGpu {
     /// Draws every chunk with the code for shores and bridges (`all`), or only those that have one. The picture is the same.
     /// Needs a map with one of them.
     pub fn draw_all_as_waterside(&mut self, all: bool) {
-        let own = waterside(
-            &self.index,
-            self.index_width,
-            self.base_params.index_meters,
-            self.base_params.deck[0][0],
-        );
+        let own = self.waterside_chunks();
         assert!(own.contains(&true), "no shore or bridge on this map");
         self.planner
             .set_waterside(own.into_iter().map(|w| w || all).collect());
@@ -258,6 +254,11 @@ impl TerrainGpu {
     }
 
     fn write_params(&self, queue: &wgpu::Queue, view: crate::renderer::DebugView) {
+        let params = self.params_for(view);
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+    }
+
+    fn params_for(&self, view: crate::renderer::DebugView) -> TerrainParams {
         let mut params = TerrainParams {
             flags: if view.lod_tint { FLAG_LOD_TINT } else { 0 },
             grid_alpha: view.grid_alpha.clamp(0.0, 1.0),
@@ -270,7 +271,11 @@ impl TerrainGpu {
             params.shroud = f.shroud;
         }
         params.fog_size = [self.fog_size.0 as f32, self.fog_size.1 as f32];
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        // The debug views show the bed.
+        if view.shows_the_bed() {
+            params.bed_hidden = 0.0;
+        }
+        params
     }
 
     /// Show the fill of resource cells (WP7.1): each `(x, y, level)` makes cell `(x, y)` use the
@@ -334,6 +339,58 @@ impl TerrainGpu {
         (x < self.index_width)
             .then(|| self.index.get(at..at + 2).map(|t| [t[0], t[1]]))
             .flatten()
+    }
+
+    /// Whether the splat ground is drawn, with its shore and its bridge decks.
+    pub fn splat_on(&self) -> bool {
+        self.base_params.splat_on != 0
+    }
+
+    /// Moving water lies over the bed (WP11.19a). It brings its own foam, so none lies still along the shores; and where it
+    /// hides all of its bed from `hides_from_m` metres off the shore, the bed is not worked out further out than half a cell.
+    pub fn lies_under_moving_water(&mut self, queue: &wgpu::Queue, hides_from_m: f32) {
+        self.base_params.shore_amount = 0.0;
+        // The map of the distances is in steps of 6 cm.
+        let least = 0.5 * self.base_params.index_meters - 0.1;
+        let hidden = self.has_waterside && hides_from_m <= least;
+        self.base_params.bed_hidden = f32::from(u8::from(hidden));
+        let chunks = self.waterside_chunks();
+        self.planner.set_waterside(chunks);
+        self.write_params(queue, self.current_flags);
+    }
+
+    /// A check for tests: work out all of the bed, also where the moving water hides it. The picture is the same.
+    pub fn work_out_the_hidden_bed(&mut self, queue: &wgpu::Queue) {
+        self.base_params.bed_hidden = 0.0;
+        self.write_params(queue, self.current_flags);
+    }
+
+    /// Whether the bed is left out where the moving water hides it, in every chunk that has water.
+    pub fn leaves_out_the_hidden_bed(&self) -> bool {
+        let flag = self.params_for(self.current_flags).bed_hidden > 0.0;
+        flag && self.planner.waterside() == self.waterside_chunks()
+    }
+
+    /// The chunks drawn with the code for shores and bridges: those that have one, and where the bed is hidden those with
+    /// nothing but water, because only that code leaves it out.
+    fn waterside_chunks(&self) -> Vec<bool> {
+        let mut own = waterside(
+            &self.index,
+            self.index_width,
+            self.base_params.index_meters,
+            self.base_params.deck[0][0],
+        );
+        if self.base_params.bed_hidden > 0.0 {
+            // A chunk that is not at the waterside is all water or all land: its first cell tells which.
+            let side = (terrain::CHUNK_CELLS as f32 / self.base_params.index_meters) as u32;
+            let across = self.index_width.div_ceil(side);
+            for (id, own) in own.iter_mut().enumerate() {
+                let (cx, cz) = (id as u32 % across, id as u32 / across);
+                let first = 2 * (cz * side * self.index_width + cx * side) as usize;
+                *own |= self.index[first + 1] & crate::terrain_look::STYLE_LIQUID != 0;
+            }
+        }
+        own
     }
 
     /// Update the debug visualisation flags in the terrain uniform.
@@ -1379,7 +1436,7 @@ pub fn build(
         wobble: surface.wobble,
         shore_amount: surface.shore_amount,
         shore_color: surface.shore,
-        _pad: 0.0,
+        bed_hidden: 0.0,
         fog_on: 0,
         fog_dim: 0.0,
         fog_size: [0.0, 0.0],

@@ -193,6 +193,9 @@ pub struct Options {
     /// `--tufts on|off` (WP11.11j2): the grass tufts on the splatted ground, on unless `off` is given or
     /// `terrain_look.ron` `tufts.enabled` is false. Without the splat there are none.
     pub tufts: bool,
+    /// `--water on|off` (WP11.19a): the moving water, on unless `off` is given or `terrain_look.ron`
+    /// `water.enabled` is false. Without the splat the water is the flat look.
+    pub water: bool,
     /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
@@ -320,6 +323,7 @@ impl Options {
             terrain_photo: false,
             splat: true,
             tufts: true,
+            water: true,
             vehicle_trial: false,
             gear_trial: false,
             match_file: None,
@@ -620,6 +624,12 @@ impl Options {
                     Some("on") => o.tufts = true,
                     Some("off") => o.tufts = false,
                     Some(v) => o.warnings.push(format!("--tufts {v}: expected on or off")),
+                    None => {}
+                },
+                "--water" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.water = true,
+                    Some("off") => o.water = false,
+                    Some(v) => o.warnings.push(format!("--water {v}: expected on or off")),
                     None => {}
                 },
                 "--vehicle-trial" => o.vehicle_trial = true,
@@ -1305,6 +1315,15 @@ mod tests {
             parse(Preset::Game, "--terrain-photo").menu,
             parse(Preset::Game, "").menu
         );
+    }
+
+    #[test]
+    fn the_water_flag_is_on_by_default_and_accepts_on_or_off() {
+        assert!(parse(Preset::Game, "").water);
+        assert!(parse(Preset::Game, "--water on").water);
+        assert!(!parse(Preset::Game, "--water off").water);
+        let o = parse(Preset::Game, "--water maybe");
+        assert!(o.water && o.warnings.iter().any(|w| w.contains("--water")));
     }
 
     #[test]

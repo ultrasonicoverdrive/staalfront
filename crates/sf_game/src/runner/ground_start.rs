@@ -1,10 +1,10 @@
 //! The start of the game while the ground cannot be drawn yet (WP11.11v, `docs/rules/menus.md` "While the ground is made").
 //!
-//! The driver takes seconds over the terrain shader, so its pipelines are made on threads of their own
+//! The driver takes seconds over the shaders of the ground, so its pipelines are made on threads of their own
 //! (`sf_render`'s `terrain_pipelines`). With the start menu open the window shows the menu on one colour meanwhile, and the
 //! other set-up of the renderer is done in steps, one after each frame. The scene is drawn when all of it can be drawn. A
 //! game that is started before that waits, unstepped, behind the loading screen. Everything that is measured or pictured
-//! (`--shots`, `--bench`, `--gpu-times`, any start without a menu) does all of it at once and waits for both pipelines first.
+//! (`--shots`, `--bench`, `--gpu-times`, any start without a menu) does all of it at once and waits for all pipelines first.
 
 use std::thread::JoinHandle;
 
@@ -146,7 +146,7 @@ pub(crate) fn opens_on_menu(options: &Options) -> bool {
 }
 
 impl Runner {
-    /// Everything the start still has to do, now, and both pipelines of the ground.
+    /// Everything the start still has to do, now, and all pipelines of the ground.
     pub(super) fn start_at_once(&mut self, root: &std::path::Path) -> Result<(), String> {
         while self.start.step < Step::Pipelines {
             self.start_step(root, true);

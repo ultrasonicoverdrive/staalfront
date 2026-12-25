@@ -1,10 +1,11 @@
-//! The two pipelines of the ground, made on threads of their own (WP11.11v). The driver takes seconds over the terrain
+//! The three pipelines of the ground, made on threads of their own (WP11.11v). The driver takes seconds over the terrain
 //! shader, so a game with a menu starts them ([`TerrainPipelines::start`]), shows its menu and looks every frame whether they
 //! are there ([`TerrainPipelines::poll`]); one that comes when the ground is drawn already is taken by the next
 //! frame ([`TerrainPipelines::take_finished`]). Everybody else waits for them ([`TerrainPipelines::finish`]).
 //!
 //! `plain` draws the chunks without a shore or a bridge, `full` has the code for those too (`override WATERSIDE`, WP11.18c4).
-//! They belong to the renderer and not to a map: the next map with the same sample count uses them again.
+//! `water` draws the moving water over its bed (`water.wgsl`, WP11.19a). They belong to the renderer and not to a map: the
+//! next map with the same sample count uses them again.
 //!
 //! A thread that panics (a wrong shader panics in wgpu), one that ends without an answer and one that is not done after
 //! [`PATIENCE`] all come out as an error text, never as a wait without end.
@@ -15,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::terrain_gpu::{ShaderCode, build_pipeline};
+use crate::water_gpu;
 
 /// How long a pipeline may take. Far over the slowest seen (under a minute, a software adapter with other work beside it): it
 /// only ends a driver that hangs.
@@ -122,20 +124,49 @@ impl<T: Send + 'static> Slot<T> {
     }
 }
 
-/// What draws the dry chunks and what draws those with a shore or a bridge, from what is there; `None` = the ground cannot
-/// be drawn yet. The full pipeline alone draws everything (the picture is the same, WP11.18c4); the plain one alone draws only
-/// a map that has no shore and no bridge.
-fn choose<'a, P>(
-    plain: Option<&'a P>,
-    full: Option<&'a P>,
-    needs_full: bool,
-) -> Option<(&'a P, &'a P)> {
-    match (plain, full) {
-        (Some(p), Some(f)) => Some((p, f)),
-        (None, Some(f)) => Some((f, f)),
-        (Some(p), None) if !needs_full => Some((p, p)),
-        _ => None,
-    }
+/// What the ground of a map needs beside the plain pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Needs {
+    /// The map has a shore or a bridge.
+    pub full: bool,
+    /// Moving water lies on the map.
+    pub water: bool,
+}
+
+/// Every pipeline: what a start that does not know its map yet begins with.
+pub(crate) const ALL: Needs = Needs {
+    full: true,
+    water: true,
+};
+
+/// The pipelines the ground is drawn with.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Chosen<'a, P> {
+    /// For the chunks without a shore or a bridge, and for those with one.
+    pub dry: &'a P,
+    pub waterside: &'a P,
+    /// For the moving water; `None` = there is none on the map.
+    pub water: Option<&'a P>,
+}
+
+/// What draws the ground, from `[plain, full, water]` as far as they are there; `None` = it cannot be drawn yet. The full
+/// pipeline alone draws everything (the picture is the same, WP11.18c4); the plain one alone draws only a map that has no
+/// shore and no bridge. With moving water on the map there is no ground at all without its pipeline: the bed is left out where
+/// the water hides it, so the bed alone would show black.
+fn choose<'a, P>(there: [Option<&'a P>; 3], needs: Needs) -> Option<Chosen<'a, P>> {
+    let [plain, full, water] = there;
+    let (dry, waterside) = match (plain, full) {
+        (Some(p), Some(f)) => (p, f),
+        (None, Some(f)) => (f, f),
+        (Some(p), None) if !needs.full => (p, p),
+        _ => return None,
+    };
+    let water = if needs.water { Some(water?) } else { None };
+    Some(Chosen {
+        dry,
+        waterside,
+        water,
+    })
 }
 
 /// Whether the ground can be drawn ([`crate::Renderer::poll_ground`]).
@@ -158,18 +189,24 @@ pub(crate) struct Key {
 }
 
 /// A pipeline's thread waits for a message on its gate before it starts, so a GPU test can hold it back; a gate whose sender
-/// is dropped makes the thread panic. `[plain, full]`.
-pub type Gates = [Option<Receiver<()>>; 2];
+/// is dropped makes the thread panic. `[plain, full, water]`.
+pub type Gates = [Option<Receiver<()>>; 3];
 
 pub(crate) struct TerrainPipelines {
     /// The layout of group 1, shared with every terrain and with what draws on it (decals, tufts).
     pub layout: wgpu::BindGroupLayout,
+    /// The layout of group 2 of the moving water, shared with the water of every map.
+    pub water_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
+    water_pipeline_layout: wgpu::PipelineLayout,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
     join: bool,
     key: Option<Key>,
     plain: Slot<wgpu::RenderPipeline>,
     full: Slot<wgpu::RenderPipeline>,
+    water: Slot<wgpu::RenderPipeline>,
+    /// How many threads were started so far (tests).
+    pub started: u32,
     /// Threads that still work for a key nobody wants any more, joined when the renderer goes (only with `join`).
     left: Vec<JoinHandle<()>>,
 }
@@ -196,62 +233,89 @@ impl TerrainPipelines {
             bind_group_layouts: &[Some(globals_layout), Some(&layout)],
             immediate_size: 0,
         });
+        let water_layout = water_gpu::bind_layout(device);
+        let water_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("water pipeline layout"),
+                bind_group_layouts: &[Some(globals_layout), Some(&layout), Some(&water_layout)],
+                immediate_size: 0,
+            });
         Self {
             layout,
+            water_layout,
             pipeline_layout,
+            water_pipeline_layout,
             formats,
             join,
             key: None,
             plain: Slot::Empty,
             full: Slot::Empty,
+            water: Slot::Empty,
+            started: 0,
             left: Vec::new(),
         }
     }
 
-    /// Starts the threads for what is not there yet for `key`: the plain pipeline and, if asked for, the full one. Those of
+    /// Starts the threads for what is not there yet for `key`: the plain pipeline and those of `wanted`. Those of
     /// another key are dropped. One that failed is not tried again.
-    pub fn start(&mut self, device: &wgpu::Device, key: Key, full: bool, gates: Gates) {
+    pub fn start(&mut self, device: &wgpu::Device, key: Key, wanted: Needs, gates: Gates) {
         if self.key != Some(key) {
             self.key = Some(key);
             self.left.retain(|thread| !thread.is_finished());
-            for slot in [&mut self.plain, &mut self.full] {
+            for slot in [&mut self.plain, &mut self.full, &mut self.water] {
                 // Not waited for here: what is wanted now is another one.
                 self.left.extend(slot.empty());
             }
         }
-        let [plain_gate, full_gate] = gates;
+        let [plain_gate, full_gate, water_gate] = gates;
+        let ground = |waterside| {
+            Some(ShaderCode {
+                photo: key.photo,
+                waterside,
+            })
+        };
+        // `None` = the shader of the moving water.
         let slots = [
-            (&mut self.plain, true, false, plain_gate),
-            (&mut self.full, full, true, full_gate),
+            (&mut self.plain, true, ground(false), plain_gate),
+            (&mut self.full, wanted.full, ground(true), full_gate),
+            (&mut self.water, wanted.water, None, water_gate),
         ];
-        for (slot, wanted, waterside, gate) in slots {
+        for (slot, wanted, code, gate) in slots {
             if !wanted || !matches!(slot, Slot::Empty) {
                 continue;
             }
-            let (device, layout) = (device.clone(), self.pipeline_layout.clone());
-            let (format, depth) = self.formats;
-            let code = ShaderCode {
-                photo: key.photo,
-                waterside,
+            let device = device.clone();
+            let layout = match code {
+                Some(_) => self.pipeline_layout.clone(),
+                None => self.water_pipeline_layout.clone(),
             };
+            let (format, depth) = self.formats;
+            self.started += 1;
             *slot = Slot::start("terrain pipeline", self.join, move || {
                 if let Some(gate) = gate {
                     gate.recv().expect("the gate of the pipeline was dropped");
                 }
-                build_pipeline(&device, &layout, format, depth, key.samples, code)
+                match code {
+                    Some(code) => {
+                        build_pipeline(&device, &layout, format, depth, key.samples, code)
+                    }
+                    None => water_gpu::build_pipeline(&device, &layout, format, depth, key.samples)
+                        .unwrap_or_else(|e| panic!("embedded shader water.wgsl is invalid: {e}")),
+                }
             });
         }
     }
 
     /// Whether a thread is at work whose answer has not been taken.
     pub fn busy(&self) -> bool {
-        matches!(self.plain, Slot::Making(_)) || matches!(self.full, Slot::Making(_))
+        let slots = [&self.plain, &self.full, &self.water];
+        slots.iter().any(|slot| matches!(slot, Slot::Making(_)))
     }
 
-    /// Takes what is ready, without waiting. `needs_full`: the map has a shore or a bridge.
-    pub fn poll(&mut self, needs_full: bool) -> GroundState {
+    /// Takes what is ready, without waiting, and says whether the ground of a map with these needs can be drawn.
+    pub fn poll(&mut self, needs: Needs) -> GroundState {
         self.settle(false);
-        if self.pair(needs_full).is_some() {
+        if self.pair(needs).is_some() {
             GroundState::Ready
         } else if self.busy() {
             GroundState::Waiting
@@ -276,28 +340,24 @@ impl TerrainPipelines {
     fn settle(&mut self, wait: bool) {
         self.plain.settle(wait, PATIENCE);
         self.full.settle(wait, PATIENCE);
+        self.water.settle(wait, PATIENCE);
     }
 
     /// Waits until the ground can be drawn, or until everything that was started has ended without that. What is not needed
     /// for it goes on being made.
-    pub fn wait_for_pair(&mut self, needs_full: bool) {
+    pub fn wait_for_pair(&mut self, needs: Needs) {
         self.settle(false);
-        if self.pair(needs_full).is_none() {
-            self.plain.settle(true, PATIENCE);
-        }
-        if self.pair(needs_full).is_none() {
-            self.full.settle(true, PATIENCE);
+        for slot in 0..3 {
+            if self.pair(needs).is_some() {
+                return;
+            }
+            [&mut self.plain, &mut self.full, &mut self.water][slot].settle(true, PATIENCE);
         }
     }
 
-    /// Which are there: the plain one and the full one.
-    pub fn taken(&self) -> [bool; 2] {
-        [&self.plain, &self.full].map(|slot| slot.ready().is_some())
-    }
-
-    /// Whether they are made for `key`.
-    pub fn are_for(&self, key: Key) -> bool {
-        self.key == Some(key)
+    /// Which are there: the plain one, the full one and that of the water.
+    pub fn taken(&self) -> [bool; 3] {
+        [&self.plain, &self.full, &self.water].map(|slot| slot.ready().is_some())
     }
 
     /// Waits for everything that was started.
@@ -314,6 +374,7 @@ impl TerrainPipelines {
         let all: Vec<String> = [
             of("plain", &self.plain),
             of("shores and bridges", &self.full),
+            of("moving water", &self.water),
         ]
         .into_iter()
         .flatten()
@@ -321,9 +382,10 @@ impl TerrainPipelines {
         (!all.is_empty()).then(|| all.join("; "))
     }
 
-    /// The pipelines of the dry chunks and of those with a shore or a bridge; `None` = draw no ground.
-    pub fn pair(&self, needs_full: bool) -> Option<(&wgpu::RenderPipeline, &wgpu::RenderPipeline)> {
-        choose(self.plain.ready(), self.full.ready(), needs_full)
+    /// The pipelines the ground of a map with these needs is drawn with; `None` = draw no ground.
+    pub fn pair(&self, needs: Needs) -> Option<Chosen<'_, wgpu::RenderPipeline>> {
+        let there = [self.plain.ready(), self.full.ready(), self.water.ready()];
+        choose(there, needs)
     }
 }
 
@@ -335,14 +397,28 @@ mod tests {
 
     #[test]
     fn the_ground_is_drawn_whole_or_not_at_all() {
-        let (p, f) = (&"plain", &"full");
-        for needs in [false, true] {
-            assert_eq!(choose::<&str>(None, None, needs), None);
-            assert_eq!(choose(None, Some(f), needs), Some((f, f)));
-            assert_eq!(choose(Some(p), Some(f), needs), Some((p, f)));
+        let (p, f, w) = (Some(&"plain"), Some(&"full"), Some(&"water"));
+        // What is drawn for the dry chunks, those with a shore and the water; `there` is the pipeline of the water.
+        let of = |plain, full, there, needs_full, needs_water| {
+            let needs = Needs {
+                full: needs_full,
+                water: needs_water,
+            };
+            choose([plain, full, there], needs).map(|c| (Some(c.dry), Some(c.waterside), c.water))
+        };
+        for needs_full in [false, true] {
+            for (there, needs_water) in [(None, false), (w, false), (None, true), (w, true)] {
+                let whole = there.is_some() || !needs_water;
+                let water = there.filter(|_| needs_water);
+                let want = |dry, waterside| whole.then_some((dry, waterside, water));
+                assert_eq!(of(None, None, there, needs_full, needs_water), None);
+                assert_eq!(of(None, f, there, needs_full, needs_water), want(f, f));
+                assert_eq!(of(p, f, there, needs_full, needs_water), want(p, f));
+                // Never half a map: a shore needs the full one.
+                let alone = if needs_full { None } else { want(p, p) };
+                assert_eq!(of(p, None, there, needs_full, needs_water), alone);
+            }
         }
-        assert_eq!(choose(Some(p), None, false), Some((p, p)));
-        assert_eq!(choose(Some(p), None, true), None, "never half a map");
     }
 
     #[test]
