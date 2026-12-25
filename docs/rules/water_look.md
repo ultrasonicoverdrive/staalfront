@@ -151,7 +151,7 @@ full fight with low water. The numbers are from one machine; a second builder us
 ## Gaps
 
 * Boats and vessels still pass through the cells of a bridge in the sim; the floats do not stop them.
-* The deck is cleaner than the goal picture: no mud, tracks or wear. No reeds on the banks. The one-cell creek stays, because `most_m` + `tear_m` (1 m) keeps the line near the border of the cells.
+* The deck is cleaner than the look planned for it: no mud, tracks or wear. No reeds on the banks. The one-cell creek stays, because `most_m` + `tear_m` (1 m) keeps the line near the border of the cells.
 * The CPU copy is compared with the shader for open water only: not its shallows, its slow light and dark, its foam or its edge.
 * That the sun's shadow lies on the water is held by the text of the shader, not in a picture.
 * Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.

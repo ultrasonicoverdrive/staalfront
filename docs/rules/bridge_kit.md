@@ -164,5 +164,5 @@ does not meet the next section, a corner piece at a corner, a float under every 
   cheek's sill.
 * No placement, water or shader work; the inner corner is a post only (the kerb overlap is handled by B2, see above).
 * The mud and wet band are painted, not animated.
-* Not done in WP11.19c: vessels still pass through bridge cells in the sim; the deck is cleaner than the goal picture (no mud, tracks or wear); no reeds; the one-cell creek stays because the 1 m limit of the shore line keeps it.
+* Not done in WP11.19c: vessels still pass through bridge cells in the sim; the deck is cleaner than the look planned for it (no mud, tracks or wear); no reeds; the one-cell creek stays because the 1 m limit of the shore line keeps it.
 * The fight bench has not been run with the kit and the low water (no game window available).

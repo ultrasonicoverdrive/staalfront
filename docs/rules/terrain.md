@@ -754,7 +754,7 @@ units' feet read through `Ground`.
 ### Not done
 
 * Vessels still pass through bridge cells in the sim (`collision.md`): a boat can drive through a bridge's floats.
-* The deck is cleaner than the goal picture: no mud, no tracks, no wear on the planks.
+* The deck is cleaner than the look planned for it: no mud, no tracks, no wear on the planks.
 * No reeds on the banks.
 * The one-cell creek stays: the limit of 1 m from the border of the cells (`most_m` + `tear_m`) keeps it, so the line cannot widen it.
 
