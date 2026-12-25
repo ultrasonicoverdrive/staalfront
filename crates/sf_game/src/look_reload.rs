@@ -299,7 +299,7 @@ pub fn apply_to_renderer(
             renderer.set_surface_look(next);
         }
         Change::Foliage(look) => {
-            renderer.set_foliage_look(*look);
+            renderer.set_foliage_look(options.woods.look(*look));
         }
         Change::Shadow(_) | Change::Smoke(_) | Change::Decal(_) | Change::EffectsDust(_) => {}
         // Read fresh from `looks.gizmos` by `debug_gizmos::fill` every frame; nothing to push here.

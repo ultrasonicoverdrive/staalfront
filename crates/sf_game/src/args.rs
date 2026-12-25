@@ -247,6 +247,17 @@ pub struct Options {
     /// `--gpu-times` (WP11.14g): the exit summary also gives the GPU time of the frames, in every scene but the
     /// benchmark (which reports its own): what a place on a map costs, with `--focus`, `--zoom` and `--exit-after`.
     pub gpu_times: bool,
+    /// `--reveal` (WP11.20w-1, only with `--shots` or `--gpu-times`): the picture shows the whole map, as a replay does
+    /// when the viewer asks for it. In a match that is played it would be a cheat, so it is refused there. The
+    /// simulation knows nothing of it.
+    pub reveal: bool,
+    /// `--woods LIST` (WP11.20w-1): which cures of a wood's cost are on (`all`, the default, `none`, or names with
+    /// commas; [`crate::woods`]). For a measurement.
+    pub woods: crate::woods::WoodCures,
+    /// `--waves FILE` (WP11.20w-1, only with `--match`): waves of units fight in the match at the sites of this file,
+    /// which has the format of `skirmish.ron`. Not with a record, a replay, a save or a load, whose files know
+    /// nothing of the waves.
+    pub waves: Option<PathBuf>,
     /// `--replay FILE` (WP1.16a, only with `--match`): play a save file or a record (`--record`) from the
     /// match's start, without anyone at the keyboard. Since WP13.2a it is tick-exact: the sim thread feeds each
     /// command at the tick it arrived at, runs no AI, takes no command and holds at the end of the log. A save
@@ -340,6 +351,9 @@ impl Options {
             record: None,
             hitch_log: None,
             gpu_times: false,
+            reveal: false,
+            woods: crate::woods::WoodCures::ALL,
+            waves: None,
             replay: None,
             save_at: None,
             load: None,
@@ -673,6 +687,16 @@ impl Options {
                 "--record" => o.record = value(&mut o.warnings).map(PathBuf::from),
                 "--hitch-log" => o.hitch_log = value(&mut o.warnings).map(PathBuf::from),
                 "--gpu-times" => o.gpu_times = true,
+                "--reveal" => o.reveal = true,
+                "--woods" => {
+                    if let Some(list) = value(&mut o.warnings) {
+                        match crate::woods::WoodCures::parse(&list) {
+                            Ok(cures) => o.woods = cures,
+                            Err(e) => o.warnings.push(format!("--woods {list}: {e}")),
+                        }
+                    }
+                }
+                "--waves" => o.waves = value(&mut o.warnings).map(PathBuf::from),
                 "--replay" => o.replay = value(&mut o.warnings).map(PathBuf::from),
                 "--save-at" => {
                     let tick = value(&mut o.warnings);
@@ -766,6 +790,22 @@ impl Options {
                     .to_owned(),
             );
         }
+        let world_file =
+            o.record.is_some() || o.replay.is_some() || o.save_at.is_some() || o.load.is_some();
+        if o.waves.is_some() && (o.scene != Scene::Match || world_file) {
+            o.warnings.push(
+                "--waves needs --match, without --record, --replay, --save-at or --load: no waves"
+                    .to_owned(),
+            );
+            o.waves = None;
+        }
+        if o.reveal && o.shots.is_none() && !o.gpu_times {
+            o.warnings.push(
+                "--reveal is only for pictures and measurements (--shots, --gpu-times): the fog stays"
+                    .to_owned(),
+            );
+            o.reveal = false;
+        }
         // The viewer's crowd is the old 2,000 placeholder units.
         if !demo && o.scene == Scene::Crowd && !units_given {
             o.units = GAME_UNITS;
@@ -812,6 +852,62 @@ mod tests {
 
     fn parse(preset: Preset, line: &str) -> Options {
         Options::parse(preset, line.split_whitespace().map(str::to_owned))
+    }
+
+    #[test]
+    fn the_cures_of_the_woods_are_on_unless_a_list_says_otherwise() {
+        use crate::woods::WoodCures;
+        assert_eq!(parse(Preset::Game, "").woods, WoodCures::ALL);
+        assert_eq!(parse(Preset::Game, "--woods none").woods, WoodCures::NONE);
+        let two = parse(Preset::Game, "--woods levels,taps").woods;
+        assert!(two.levels && two.taps && !two.shadow);
+        let o = parse(Preset::Game, "--woods oak");
+        assert_eq!(o.woods, WoodCures::ALL);
+        assert!(o.warnings.iter().any(|w| w.contains("--woods oak")));
+    }
+
+    #[test]
+    fn the_whole_map_is_shown_only_to_a_picture_or_a_measurement() {
+        for line in [
+            "--match --reveal --shots out",
+            "--gpu-times --match --reveal",
+        ] {
+            let o = parse(Preset::Game, line);
+            assert!(
+                o.reveal && o.warnings.is_empty(),
+                "{line}: {:?}",
+                o.warnings
+            );
+        }
+        for line in [
+            "--match --reveal",
+            "--reveal",
+            "--match --reveal --exit-after 5",
+        ] {
+            let o = parse(Preset::Game, line);
+            assert!(!o.reveal, "{line}");
+            assert_eq!(o.warnings.len(), 1, "{line}: {:?}", o.warnings);
+            assert!(o.warnings[0].contains("--reveal is only for"), "{line}");
+        }
+        assert!(!parse(Preset::Game, "--match --shots out").reveal);
+    }
+
+    #[test]
+    fn waves_need_a_match_that_no_file_describes() {
+        let o = parse(Preset::Game, "--match m2_ai --waves w.ron");
+        assert_eq!(o.waves, Some(PathBuf::from("w.ron")));
+        assert!(o.warnings.is_empty(), "{:?}", o.warnings);
+        for line in [
+            "--waves w.ron",
+            "--match --waves w.ron --record a.ron",
+            "--match --waves w.ron --replay a.ron",
+            "--match --waves w.ron --save-at 20 a.sav",
+            "--waves w.ron --load a.sav",
+        ] {
+            let o = parse(Preset::Game, line);
+            assert_eq!(o.waves, None, "{line}");
+            assert_eq!(o.warnings.len(), 1, "{line}: {:?}", o.warnings);
+        }
     }
 
     #[test]

@@ -104,6 +104,8 @@ pub(super) fn open_renderer(ctx: &Context, options: &Options) -> Result<Renderer
     let mut surface = crate::look_reload::Looks::embedded().surface;
     surface.enabled &= options.surface;
     renderer.set_surface_look(surface);
+    // The cures of a wood's cost that `--woods` leaves on (WP11.20w-1).
+    renderer.set_foliage_look(options.woods.look(*renderer.foliage_look()));
     // The driver starts on the ground at once, on threads of its own (WP11.11v).
     renderer.start_ground_pipelines(options.msaa);
     Ok(renderer)

@@ -3,7 +3,7 @@
 //! * The loader reads `alphaMode` `MASK` + `alphaCutoff` and `COLOR_0` alpha as the sway weight, and
 //!   refuses what cannot be drawn (cutoff out of range, no texture, an opaque texture in the same part).
 //! * The cutout pipeline drops the texels under the cutoff (the background shows through), draws both
-//!   faces and lights the back face by its flipped normal.
+//!   faces and lights a leaf by the normal of its crown turned to the viewer.
 //! * The sun shadow of a leaf card has the holes of the card, and sways with it.
 //! * The wind moves a vertex by its weight (the picture agrees with `foliage::sway_offset`), a vertex
 //!   without a weight stays put, a calm wind is the still picture.
@@ -17,8 +17,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
-use sf_data::foliage_look::FoliageLook;
+use sf_data::foliage_look::{Cost, FoliageLook};
 use sf_data::light_look::LightLook;
+use sf_math::render_bridge::metres_to_cells;
+use sf_math::{Facing, Vec2};
 use sf_render::foliage::{WindFrame, sway_offset};
 use sf_render::glb::writer::{self, Colors, Image, Node, Prim, Scene};
 use sf_render::glb::{self, AxisConvention, GlbError, LoadedModel, load_glb};
@@ -26,7 +28,9 @@ use sf_render::image::{self, Rgba8, Tolerance, compare};
 use sf_render::model::{BUILTIN_MESHES, MeshId};
 use sf_render::scene::{Instance, Lighting, MeshKind, SceneObject};
 use sf_render::sun_shadow::SunShadow;
-use sf_render::{GpuOptions, Renderer, texture};
+use sf_render::{
+    FrameView, Frustum, GpuOptions, Instancer, ModelSet, Motion, Renderer, Style, texture,
+};
 
 const SIZE: u32 = 64;
 const BIG: u32 = 256;
@@ -329,10 +333,6 @@ fn front_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
     draw_with(r, model, Vec3::new(0.0, 1.0, 10.0), Mat4::IDENTITY)
 }
 
-fn back_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
-    draw_with(r, model, Vec3::new(0.0, 1.0, -10.0), Mat4::IDENTITY)
-}
-
 fn rgb(img: &Rgba8, x: u32, y: u32) -> [u8; 3] {
     let p = img.pixel(x, y);
     [p[0], p[1], p[2]]
@@ -393,11 +393,29 @@ fn the_cutoff_of_the_file_decides_which_texels_stay() {
     );
 }
 
+/// Draw `model` at the origin from `eye` towards `(0, 1, 0)` with a perspective camera that shows `1.3` m to the
+/// view's edge at 10 m: the shader's eye is the point the picture is taken from, as in the game.
+fn perspective_view(r: &mut Renderer, model: &LoadedModel, eye: Vec3) -> Rgba8 {
+    let set = glb::model_set(std::slice::from_ref(model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 1.0, 0.0), Vec3::Y);
+    let fov = 2.0 * (1.3f32 / 10.0).atan();
+    let proj = glam::camera::rh::proj::directx::perspective(fov, 1.0, 0.1, 40.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    r.render_to_image().unwrap()
+}
+
 #[test]
-fn both_faces_are_drawn_and_the_back_is_lit_by_its_flipped_normal() {
+fn both_faces_are_drawn_and_the_normal_of_the_crown_is_turned_to_the_viewer() {
     let mut r = renderer_of(SIZE, SIZE);
-    // The sun travels along -z: it hits the card's +z face; the back face, whose normal is flipped to -z,
-    // looks away from it and gets the ambient only (0.1 against 1.1).
+    // The sun travels along -z: it lights a normal that points to +z (1.1 against the ambient 0.1).
     r.set_lighting(Lighting {
         direction: Vec3::new(0.0, 0.0, -1.0),
         color: Vec3::ONE,
@@ -405,21 +423,28 @@ fn both_faces_are_drawn_and_the_back_is_lit_by_its_flipped_normal() {
         ambient_ground: Vec3::splat(0.1),
         ..Lighting::default()
     });
-    let model = cutout_card(None);
-    let front = front_view(&mut r, &model);
-    let back = back_view(&mut r, &model);
     let (cx, cy) = at_px(0.0, 1.0);
-    let (f, b) = (rgb(&front, cx, cy), rgb(&back, cx, cy));
-    assert!(is_leaf_green(f), "front {f:?}");
-    assert!(
-        is_leaf_green(b),
-        "the back face is drawn (no culling): {b:?}"
-    );
-    assert!(
-        f[1] > 150 && u32::from(b[1]) * 2 < u32::from(f[1]),
-        "front {f:?}, back {b:?}"
-    );
-    assert!(b[1] > 10, "the back is dim, not black: {b:?}");
+    let (front_eye, back_eye) = (Vec3::new(0.0, 1.0, 10.0), Vec3::new(0.0, 1.0, -10.0));
+    // The leaves carry the normal of the crown, not of the card: whether the normal points to the viewer says which
+    // light a leaf gets, and which face of the card is seen says nothing. `sun` is the card's normal sign.
+    let seen = |r: &mut Renderer, sign: f32, eye: Vec3| {
+        let prim = card(|s, t| [s, t, 0.0], [0.0, 0.0, sign], true);
+        let model = load(&model_scene(prim, disc_image(), Some(None))).unwrap();
+        rgb(&perspective_view(r, &model, eye), cx, cy)
+    };
+    let lit = |p: [u8; 3]| is_leaf_green(p) && p[1] > 150;
+    let dim = |p: [u8; 3]| is_leaf_green(p) && p[1] > 10 && p[1] < 80;
+    // A normal to +z (the sun side): bright from the front; from behind it points away from the viewer, is turned
+    // to -z and gets the ambient only.
+    let (a, b) = (seen(&mut r, 1.0, front_eye), seen(&mut r, 1.0, back_eye));
+    assert!(lit(a), "+z normal seen from +z: {a:?}");
+    assert!(dim(b), "+z normal seen from -z: {b:?}");
+    // A normal to -z (the crown turns its back to the sun): the face the viewer sees at +z is lit all the same,
+    // because the normal points away from the viewer and is turned to him; from -z it points at the viewer and
+    // stays, so it is dim. The flip of the back face (the old rule) says the opposite.
+    let (c, d) = (seen(&mut r, -1.0, front_eye), seen(&mut r, -1.0, back_eye));
+    assert!(dim(d), "-z normal seen from -z: {d:?}");
+    assert!(lit(c), "-z normal seen from +z: {c:?}");
 }
 
 #[test]
@@ -826,6 +851,267 @@ fn the_wind_changes_the_grove_and_calm_is_the_still_picture() {
     assert!(calm.pixels != windy.pixels && windy.pixels != later.pixels);
 }
 
+// ---------------------------------------------------------------------------------------------
+// What a wood costs (WP11.20w-1): the cures of `foliage_look.ron`, `cost`
+
+/// The shipped look with every cure off, then changed by `f`.
+fn with_cost(f: impl Fn(&mut Cost)) -> FoliageLook {
+    let mut look = FoliageLook::embedded();
+    look.cost = Cost::NONE;
+    f(&mut look.cost);
+    look
+}
+
+/// The right half leaf (alpha 255), the left half transparent magenta: [`halves_image`] the other way round.
+fn other_halves_image() -> Image {
+    png(64, 64, |x, _| {
+        if x < 32 {
+            [MAGENTA[0], MAGENTA[1], MAGENTA[2], 0]
+        } else {
+            [LEAF[0], LEAF[1], LEAF[2], 255]
+        }
+    })
+}
+
+/// A card in the plane `x = 0` whose finest level has its leaf half at `z < 0` and whose coarser level has it at
+/// `z > 0`, so that a picture says which of the two drew it and which cast its shadow.
+fn two_level_card() -> ModelSet {
+    let leaf_plane = || card(|s, t| [0.0, t, s], [1.0, 0.0, 0.0], true);
+    let level = |image| {
+        load(&model_scene(leaf_plane(), image, Some(None)))
+            .unwrap()
+            .levels
+            .remove(0)
+    };
+    let model = LoadedModel {
+        name: "two".into(),
+        levels: vec![level(halves_image()), level(other_halves_image())],
+    };
+    glb::model_set(&[model], &glb::DEFAULT_SWITCH_PX).unwrap()
+}
+
+/// The two-level card on the ground of [`shadow_picture`], drawn by an instancer at its finest level with the look
+/// `look`: from above (its shadow) and from the west (the card itself).
+fn two_level_pictures(r: &mut Renderer, look: FoliageLook) -> (Rgba8, Rgba8) {
+    let middle = Vec3::new(32.0, 0.0, 32.0);
+    r.set_foliage_look(look);
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Plane,
+        transform: Mat4::from_translation(middle) * Mat4::from_scale(Vec3::new(30.0, 1.0, 30.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.6, -0.8, 0.0),
+        ..Lighting::default()
+    });
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_wind(WindFrame::CALM);
+    let mut units = Instancer::new(Style::embedded(), (64.0, 64.0));
+    units.set_models(two_level_card());
+    let at = Vec2::new(metres_to_cells(middle.x), metres_to_cells(middle.z));
+    // A structure, like a map prop: no contact shadow under it.
+    let still =
+        Motion::from_fixed(0, 0, at, at, Facing::new(0), Facing::new(0)).with_structure(true);
+    units.update_tick([still]);
+    let mut shot = |r: &mut Renderer, view_proj: Mat4| {
+        let frustum = Frustum::from_view_proj(view_proj);
+        // No eye: the finest level.
+        units.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.5);
+        assert_eq!(units.stats().per_lod[0], 1);
+        r.upload_units(&units);
+        r.set_view_proj(view_proj);
+        render_checked(r)
+    };
+    let proj = |h: f32| glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.1, 30.0);
+    let above = glam::camera::rh::view::look_at_mat4(middle + Vec3::Y * 12.0, middle, Vec3::NEG_Z);
+    let card = middle + Vec3::Y * 1.5;
+    let west = glam::camera::rh::view::look_at_mat4(card - Vec3::X * 12.0, card, Vec3::Y);
+    (shot(r, proj(4.0) * above), shot(r, proj(1.3) * west))
+}
+
+#[test]
+fn a_coarser_level_casts_the_shadow_and_the_finest_is_still_the_one_you_see() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let own = two_level_pictures(&mut r, with_cost(|_| {}));
+    let coarse = two_level_pictures(&mut r, with_cost(|c| c.shadow_level = 1));
+    // On the ground at x = 1.1: the leaf half of the finest level is at z = -0.5, that of the coarser at +0.5. The
+    // half that is a hole casts nothing in both.
+    for (picture, leaf, hole) in [(&own.0, -0.5, 0.5), (&coarse.0, 0.5, -0.5)] {
+        let open = ground_level(picture, -2.0, -0.5);
+        let (dark, lit) = (
+            ground_level(picture, 1.1, leaf),
+            ground_level(picture, 1.1, hole),
+        );
+        println!("leaf at z {leaf}: {dark:.1}, hole {lit:.1}, open {open:.1}");
+        assert!(dark < open * 0.85, "z {leaf}: {dark} against {open}");
+        assert!((lit - open).abs() < open * 0.05, "z {hole}: {lit}");
+    }
+    // The card itself, seen from the west (screen right is +z): the finest level's leaf half in both.
+    for picture in [&own.1, &coarse.1] {
+        let left = rgb(picture, SIZE / 4, SIZE / 2);
+        let right = rgb(picture, 3 * SIZE / 4, SIZE / 2);
+        assert!(is_leaf_green(left), "z < 0: {left:?}");
+        assert!(!is_leaf_green(right), "z > 0: {right:?}");
+    }
+    // And back: the look is followed without a new model set.
+    let again = two_level_pictures(&mut r, with_cost(|_| {}));
+    assert!(again.0.pixels == own.0.pixels);
+}
+
+#[test]
+fn fewer_shadow_taps_keep_the_grove_and_reach_the_shader() {
+    let mut r = renderer_of(BIG, BIG);
+    let mut with = |taps: u8| {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        grove(&mut r, 4, 0.8, true)
+    };
+    let (nine, four, one) = (with(9), with(4), with(1));
+    // Four taps: nearly the same leaves, the mean brightness kept; but not the same picture, so the number
+    // arrives. One tap is another picture again.
+    assert!(nine.pixels != four.pixels && four.pixels != one.pixels);
+    let diff = compare(&nine, &four, TOLERANCE.channel).unwrap();
+    println!(
+        "9 against 4 taps: {} of {} pixels differ, max channel {}",
+        diff.differing, diff.total, diff.max_channel
+    );
+    assert!(diff.within(TOLERANCE), "{diff:?}");
+    let mean = |img: &Rgba8| {
+        let mut sum = 0.0;
+        for y in 0..BIG {
+            for x in 0..BIG {
+                sum += rgb(img, x, y).iter().map(|&c| f64::from(c)).sum::<f64>();
+            }
+        }
+        sum / f64::from(3 * BIG * BIG)
+    };
+    let (a, b) = (mean(&nine), mean(&four));
+    assert!((a - b).abs() < 0.5, "mean brightness {a} against {b}");
+}
+
+/// The edge of a shadow on a leaf says how often the map is asked: with the taps three texels apart (`softness` 3, as
+/// `grey_day`), nine leave two steps in it (a third and two thirds of the shadow), four one step (the half) and one
+/// tap no step at all.
+#[test]
+fn the_steps_in_the_edge_of_a_shadow_on_a_leaf_are_those_of_the_number_of_taps() {
+    let mut r = renderer_of(BIG, BIG);
+    let flat = card(|s, t| [s, 1.0, t - 1.0], [0.0, 1.0, 0.0], true);
+    let model = load(&model_scene(flat, disc_image(), Some(None))).unwrap();
+    // A roof 1 m above the leaf, up to x = -0.5; the sun comes in under it.
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(Vec3::new(-2.5, 2.05, 0.0))
+            * Mat4::from_scale(Vec3::new(4.0, 0.1, 6.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.6, -0.8, 0.0),
+        ..Lighting::default()
+    });
+    // A coarse map, texels of 6 cm (four to five pixels), so that a step is seen; the offset keeps the leaf out of
+    // its own shadow at that size.
+    let mut sun = day_shadow();
+    sun.softness = 3.0;
+    sun.map.size = 128;
+    sun.map.extent_step = 8.0;
+    sun.map.normal_offset = 4.0;
+    r.set_sun_shadow(Some(sun));
+    r.set_wind(WindFrame::CALM);
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let view =
+        glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 12.0, 0.0), Vec3::ZERO, Vec3::NEG_Z);
+    let proj =
+        glam::camera::rh::proj::directx::perspective(2.0 * (2.0f32 / 12.0).atan(), 1.0, 0.1, 30.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    // The leaf's row through its middle from beside the roof to its lit side, as the share of the shadow (1 = dark).
+    let mut edge = |taps: u8| -> Vec<f32> {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        let img = render_checked(&mut r);
+        let column = |x: f32| ((x / (2.0 * 11.0 / 12.0) * 0.5 + 0.5) * BIG as f32) as u32;
+        let light: Vec<f32> = (column(-0.4)..column(0.7))
+            .map(|x| {
+                let c = f32::from(img.pixel(x, BIG / 2)[1]) / 255.0;
+                ((c + 0.055) / 1.055).powf(2.4)
+            })
+            .collect();
+        let (dark, lit) = (light[0], light[light.len() - 1]);
+        assert!(dark < lit * 0.85, "a shadow: {dark} against {lit}");
+        light.iter().map(|l| (lit - l) / (lit - dark)).collect()
+    };
+    let near = |edge: &[f32], share: f32| -> usize {
+        edge.iter().filter(|&&e| (e - share).abs() < 0.07).count()
+    };
+    let steps = |edge: &[f32]| [1.0 / 3.0, 0.5, 2.0 / 3.0].map(|share| near(edge, share));
+    // How many pixels are neither dark nor lit.
+    let width = |edge: &[f32]| edge.iter().filter(|e| (0.07..0.93).contains(*e)).count();
+    let edges = [edge(9), edge(4), edge(1)];
+    let [nine, four, one] = [&edges[0], &edges[1], &edges[2]].map(|e| steps(e));
+    let widths = [&edges[0], &edges[1], &edges[2]].map(|e| width(e));
+    println!("pixels of the edge at 9, 4 and 1 taps: {widths:?}");
+    println!("pixels at a third, half and two thirds: 9 {nine:?}, 4 {four:?}, 1 {one:?}");
+    assert!(
+        nine[0] >= 6 && nine[2] >= 6 && nine[1] <= 4,
+        "nine {nine:?}"
+    );
+    assert!(
+        four[1] >= 10 && four[0] <= 4 && four[2] <= 4,
+        "four {four:?}"
+    );
+    assert!(one.iter().all(|&n| n <= 3), "one {one:?}");
+    // The four blur nearly as wide as the nine (2 x 2.45 + 1 texels against 2 x 3 + 1).
+    assert!(widths[1] * 10 >= widths[0] * 7, "{widths:?}");
+}
+
+/// A leaf in the open takes no part of the sun away at any number of taps: the four taps weigh a quarter each and
+/// the nine a ninth, so a card with nothing over it is as bright with 1, 4 and 9.
+#[test]
+fn a_leaf_in_the_open_is_as_bright_at_every_number_of_shadow_taps() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let flat = card(|s, t| [s, 1.0, t - 1.0], [0.0, 1.0, 0.0], true);
+    let model = load(&model_scene(flat, disc_image(), Some(None))).unwrap();
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    r.set_scene(&[]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.0, -1.0, 0.0),
+        ..Lighting::default()
+    });
+    r.set_sun_shadow(Some(day_shadow()));
+    // A perspective camera: the leaf is turned to the viewer by the point the picture is taken from.
+    let view =
+        glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 12.0, 0.0), Vec3::ZERO, Vec3::NEG_Z);
+    let proj =
+        glam::camera::rh::proj::directx::perspective(2.0 * (2.0f32 / 12.0).atan(), 1.0, 0.1, 30.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    let mut centre = Vec::new();
+    for taps in [9u8, 4, 1] {
+        r.set_foliage_look(with_cost(|c| c.shadow_taps = taps));
+        let img = r.render_to_image().unwrap();
+        centre.push(rgb(&img, SIZE / 2, SIZE / 2));
+    }
+    println!("leaf at 9, 4, 1 taps: {centre:?}");
+    assert!(is_leaf_green(centre[0]), "{centre:?}");
+    for c in &centre[1..] {
+        for i in 0..3 {
+            assert!(c[i].abs_diff(centre[0][i]) <= 2, "{centre:?}");
+        }
+    }
+}
+
 /// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).
 #[test]
 fn the_pictures() {
@@ -842,5 +1128,237 @@ fn the_pictures() {
     ] {
         let img = grove(&mut r, samples, t, wind);
         image::write_png(&dir.join(name), &img).unwrap();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A tree changes level while the camera zooms
+
+/// A shipped tree in the middle of a map of 448 m, seen by the match camera, as the game draws it: the instancer keeps
+/// its level from frame to frame and its shadow comes from the caster of the shipped look.
+struct ZoomedTree {
+    units: Instancer,
+    camera: sf_render::Camera,
+    /// The diameter of the tree's box and the height of its middle, metres.
+    diameter: f32,
+    middle: f32,
+}
+
+const TREE_AT: f32 = 224.0;
+
+impl ZoomedTree {
+    /// The tree of `neutral_prop_<name>.glb`.
+    fn new(name: &str) -> ZoomedTree {
+        use sf_render::glam::DVec2;
+        use sf_render::icons::IconShape;
+        use sf_render::zoom::CameraSettings;
+        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
+        let file = glb::parse_pack_file(&text).unwrap();
+        let path = format!("set_v6/neutral_prop_{name}.glb");
+        let set = glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
+            .unwrap()
+            .set;
+        let bounds = set.models()[0].bounds().copied().unwrap();
+        let mut units = Instancer::new(Style::embedded(), (2.0 * TREE_AT, 2.0 * TREE_AT));
+        units.set_models(set);
+        let at = Vec2::new(metres_to_cells(TREE_AT), metres_to_cells(TREE_AT));
+        let tree = Motion::from_fixed(0, 0, at, at, Facing::new(0), Facing::new(0));
+        units.update_tick([tree.with_structure(true)]);
+        let size = DVec2::splat(f64::from(2.0 * TREE_AT));
+        let config = CameraSettings::embedded().camera_config(size);
+        ZoomedTree {
+            units,
+            camera: sf_render::Camera::new(config, 1920, 1080),
+            diameter: (bounds.max - bounds.min).length(),
+            middle: 0.5 * bounds.max.y,
+        }
+    }
+
+    /// The next frame, at `zoom`: the level it is drawn at and the projected size of its diameter in pixels.
+    /// Nothing is drawn yet.
+    fn frame(&mut self, zoom: f64) -> (u8, f32) {
+        self.camera.set_zoom(zoom);
+        let view_proj = self.camera.view_proj();
+        let frustum = Frustum::from_view_proj(view_proj);
+        let eye = sf_render::EyeView::from_view_proj(view_proj, 1080.0);
+        let view = FrameView::new(&frustum, 1.0, eye, sf_render::Blend::MODELS, 1.0);
+        let stats = self.units.build_frame(&view, |_, _| 0.0);
+        let level = stats.per_lod.iter().position(|&n| n == 1).unwrap();
+        let middle = Vec3::new(TREE_AT, self.middle, TREE_AT);
+        let px = eye.projected_px(self.diameter, (middle - eye.eye).length());
+        (level as u8, px)
+    }
+}
+
+/// Pictures of the plants (pine, oak, sapling, hedge, left to right) at zoom 0.12, 0.30 and 0.60, each on the level its
+/// switch sizes give, from the assets of `SF_ASSETS_BEFORE` (a checkout of main) and from these: written to
+/// `SF_SAVE_SHOTS` as `plants_<before|after>_<zoom>.png`. Nothing to check, only for the pictures of the PR.
+#[test]
+fn the_pictures_of_the_plants_before_and_after() {
+    use sf_render::glam::DVec2;
+    use sf_render::icons::IconShape;
+    use sf_render::model::EyeView;
+    use sf_render::zoom::CameraSettings;
+    use sf_render::{Camera, CameraConfig};
+    let (Some(dir), Some(before)) = (
+        std::env::var_os("SF_SAVE_SHOTS").map(PathBuf::from),
+        std::env::var_os("SF_ASSETS_BEFORE").map(PathBuf::from),
+    ) else {
+        return;
+    };
+    let after = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let hysteresis = Style::embedded().lod_settings().hysteresis;
+    let mut r = renderer_of(1920, 1080);
+    r.set_msaa(4);
+    for (which, assets) in [("before", before), ("after", after)] {
+        let text = std::fs::read_to_string(assets.join(glb::MODELS_CONFIG)).unwrap();
+        let file = glb::parse_pack_file(&text).unwrap();
+        let mut set: Option<ModelSet> = None;
+        for name in ["pine", "broadleaf", "sapling", "hedge"] {
+            let path = format!("set_v6/neutral_prop_{name}.glb");
+            let one =
+                glb::load_pack_model_in(&file, &path, IconShape::Square.into(), &assets, None)
+                    .unwrap()
+                    .set;
+            set = Some(match set {
+                Some(all) => all.concat(&one).unwrap(),
+                None => one,
+            });
+        }
+        let set = set.unwrap();
+        r.set_model_meshes(set.extra_meshes());
+        let cfg: CameraConfig = CameraSettings::embedded().camera_config(DVec2::new(448.0, 448.0));
+        let mut camera = Camera::new(cfg, 1920, 1080);
+        camera.set_focus(DVec2::new(224.0, 224.0));
+        r.set_scene(&[SceneObject {
+            mesh: MeshKind::Plane,
+            transform: Mat4::from_translation(Vec3::new(224.0, 0.0, 224.0))
+                * Mat4::from_scale(Vec3::new(300.0, 1.0, 300.0)),
+            color: [0.22, 0.30, 0.14],
+        }]);
+        r.set_background([150, 175, 200]);
+        let look = LightLook::embedded();
+        r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
+        r.set_sun_shadow(Some(day_shadow()));
+        for zoom in [0.12, 0.30, 0.60] {
+            camera.set_zoom(zoom);
+            r.set_view_proj(camera.view_proj());
+            let view = EyeView::new(camera.eye().as_vec3(), 1080.0, camera.config().fov_y as f32);
+            // The spacing grows with the size of what is on the ground at that zoom: the plants stand 7 m apart.
+            for (i, chain) in set.models().iter().enumerate() {
+                let b = chain.bounds().copied().unwrap();
+                let (diameter, middle) = ((b.max - b.min).length(), 0.5 * (b.max.y + b.min.y));
+                let distance = (camera.eye().y - f64::from(middle)) / camera.pitch().sin();
+                let px = view.projected_px(diameter, distance as f32);
+                let level = chain.select(px, None, hysteresis);
+                let x = 224.0 + (i as f32 - 1.5) * 7.0;
+                r.set_mesh_instances(
+                    chain.level(level).mesh,
+                    &[Instance {
+                        model: Mat4::from_translation(Vec3::new(x, 0.0, 224.0)).to_cols_array_2d(),
+                        color: [1.0; 4],
+                    }],
+                );
+            }
+            let img = r.render_to_image().unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            image::write_png(&dir.join(format!("plants_{which}_{zoom:.2}.png")), &img).unwrap();
+            for chain in set.models() {
+                for l in 0..3u8.min(chain.len() as u8) {
+                    r.set_mesh_instances(chain.level(l).mesh, &[]);
+                }
+            }
+        }
+    }
+}
+
+/// The share of the square round the tree's projected disc (its side is the diameter of the tree's box) that is
+/// covered, and the mean colour of what covers it.
+fn crown_numbers(img: &Rgba8, px: f32) -> (f32, [f32; 3]) {
+    let (mut n, mut sum) = (0u64, [0u64; 3]);
+    for p in img.pixels.chunks_exact(4) {
+        if p[..3].iter().any(|&c| c > 6) {
+            n += 1;
+            for i in 0..3 {
+                sum[i] += u64::from(p[i]);
+            }
+        }
+    }
+    let mean = sum.map(|s| s as f32 / n.max(1) as f32);
+    (n as f32 / (px * px), mean)
+}
+
+/// Six steps of zoom round the zoom at which a tree changes level: how much the crown's mean colour (per channel, of
+/// 255) and its cover (share of the square of the tree's diameter) differ between two steps, in the light of `day`
+/// with its sun shadow, on black. Pictures with `SF_SAVE_SHOTS`, as a strip. Measured (software adapter): across the change
+/// the oak's mean colour moves 1.6 and its cover 0.008, the pine's 1.3 and 0.002; between steps on one level at most
+/// 0.7 and 0.002.
+#[test]
+fn a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover() {
+    let mut r = renderer_of(1920, 1080);
+    r.set_msaa(4);
+    let look = LightLook::embedded();
+    r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_wind(WindFrame::CALM);
+    for (name, colour_jump, cover_jump) in [("broadleaf", 3.0, 0.01), ("pine", 3.0, 0.01)] {
+        // Where the level changes: the first of the fine steps of 0.005 on level 1. Nothing is drawn for it.
+        let mut tree = ZoomedTree::new(name);
+        let scan: Vec<f64> = (0..=60).map(|i| 0.30 + f64::from(i) * 0.005).collect();
+        let change = scan
+            .iter()
+            .position(|&z| tree.frame(z).0 == 1)
+            .expect("a level change");
+        assert!(change > 0, "{name}: on level 1 already at zoom 0.30");
+        let z = scan[change];
+        let mut tree = ZoomedTree::new(name);
+        let steps: Vec<(u8, Rgba8, f32)> = [-0.075, -0.045, -0.015, 0.015, 0.045, 0.075]
+            .iter()
+            .map(|d| {
+                let (level, px) = tree.frame(z + d);
+                r.upload_units(&tree.units);
+                r.set_view_proj(tree.camera.view_proj());
+                (level, r.render_to_image().unwrap(), px)
+            })
+            .collect();
+        assert_eq!(
+            steps.iter().map(|s| s.0).collect::<Vec<_>>(),
+            [0, 0, 0, 1, 1, 1],
+            "{name} z {z}"
+        );
+        let numbers: Vec<(f32, [f32; 3])> =
+            steps.iter().map(|s| crown_numbers(&s.1, s.2)).collect();
+        let mut line = format!("{name}: change at zoom {z:.3}");
+        let (mut worst_colour, mut worst_cover) = (0.0f32, 0.0f32);
+        for pair in numbers.windows(2) {
+            let colour = (0..3)
+                .map(|i| (pair[0].1[i] - pair[1].1[i]).abs())
+                .fold(0.0, f32::max);
+            let cover = (pair[0].0 - pair[1].0).abs();
+            line += &format!(" | d colour {colour:.1} d cover {cover:.3}");
+            worst_colour = worst_colour.max(colour);
+            worst_cover = worst_cover.max(cover);
+        }
+        println!("{line}");
+        if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+            // A strip of the six steps, each cut to 360 x 360 round the middle of what is drawn.
+            let (w, h) = (360usize, 360usize);
+            let mut strip = vec![0u8; w * 6 * h * 4];
+            for (k, (_, img, _)) in steps.iter().enumerate() {
+                let (x0, y0) = (960 - w / 2, 540 - h / 2 - 40);
+                for y in 0..h {
+                    let from = ((y0 + y) * 1920 + x0) * 4;
+                    let to = (y * w * 6 + k * w) * 4;
+                    strip[to..to + w * 4].copy_from_slice(&img.pixels[from..from + w * 4]);
+                }
+            }
+            let strip = Rgba8::new((w * 6) as u32, h as u32, strip);
+            let dir = PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            image::write_png(&dir.join(format!("level_change_{name}.png")), &strip).unwrap();
+        }
+        assert!(worst_colour <= colour_jump, "{name}: colour {worst_colour}");
+        assert!(worst_cover <= cover_jump, "{name}: cover {worst_cover}");
     }
 }

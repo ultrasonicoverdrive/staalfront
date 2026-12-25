@@ -190,6 +190,7 @@ pub mod unit_voice;
 pub mod vehicle_trial;
 pub mod vision_view;
 pub mod wear_feed;
+pub mod woods;
 pub mod wreck_looks;
 
 use std::sync::Arc;

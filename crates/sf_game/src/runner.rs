@@ -279,12 +279,14 @@ fn sim_config(options: &Options) -> SimConfig {
 
 /// The sim thread of the scene `options` describes, from the base `sim` (the game's [`sim_config`] or a test's
 /// manual one): a match that no `--replay` feeds can be saved, so it keeps the full command log
-/// (WP13.1e-2, [`SimConfig::saves`]); every other scene keeps what `sim` says and refuses a save.
+/// (WP13.1e-2, [`SimConfig::saves`]); every other scene keeps what `sim` says and refuses a save. So does a match
+/// with `--waves` (WP11.20w-1): its log does not hold the waves, so its file would play another match.
 fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
     SimConfig {
-        saves: options.scene == Scene::Match && options.replay.is_none(),
+        saves: options.scene == Scene::Match && options.replay.is_none() && options.waves.is_none(),
         // The viewer's controls (speed, hold, step, jump, whose fog) are for a replay alone (WP13.2b).
         speed_control: options.replay.is_some(),
+        reveal: options.reveal,
         ..sim.clone()
     }
 }
@@ -308,6 +310,9 @@ pub struct Runner {
     ticks: u32,
     frames: u32,
     exit_after: Option<Duration>,
+    /// When the first frame was begun: with `--gpu-times`, `--exit-after` counts from here, so that the loading does
+    /// not eat the samples (WP11.20w-1).
+    first_frame: Option<Instant>,
     renderer: Option<Renderer>,
     /// The strategic icons (WP3.6), read from `assets/icons` at start and
     /// uploaded once when the renderer exists.
@@ -565,6 +570,9 @@ pub struct Runner {
     gpu_passes: Option<sf_render::PassTimes>,
     /// The GPU time of every frame that came back, for the exit summary (`--gpu-times`).
     gpu_ms: Samples,
+    /// Of those, the sun shadow pass and the scene pass alone (WP11.20w-1).
+    gpu_shadow_ms: Samples,
+    gpu_scene_ms: Samples,
 }
 
 /// The light and the grade the game starts with (WP11.11b): the light is the preset `--light` names, or the
@@ -908,6 +916,7 @@ impl Runner {
             ticks: 0,
             frames: 0,
             exit_after: options.exit_after,
+            first_frame: None,
             renderer: None,
             icons,
             audio: None,
@@ -954,6 +963,8 @@ impl Runner {
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             gpu_ms: Samples::default(),
+            gpu_shadow_ms: Samples::default(),
+            gpu_scene_ms: Samples::default(),
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -1216,11 +1227,13 @@ impl Runner {
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
-        // A replay is not a scene that a menu entry may start as it stands: it is built anew below.
+        // A replay is not a scene that a menu entry may start as it stands, nor is a match with the waves of a
+        // measurement (`--waves`): it is built anew below.
         if self.pristine
             && scene == Some(self.options.scene)
             && same_ai
             && self.options.replay.is_none()
+            && self.options.waves.is_none()
         {
             return self.play();
         }
@@ -1232,6 +1245,8 @@ impl Runner {
             // A match or sandbox started from a menu is a game that is played, not the replay the session began with
             // (a restart, with no scene, stays what it is).
             options.replay = None;
+            // The same for the waves of a measurement (WP11.20w-1).
+            options.waves = None;
         }
         options.menu = false;
         options.open_menu = None;
@@ -1357,6 +1372,7 @@ impl Runner {
             ticks: _,
             frames: _,
             exit_after: _,
+            first_frame: _,
             renderer: _,
             icons: _,
             audio: _,
@@ -1419,6 +1435,8 @@ impl Runner {
             grade_pinned: _,
             gpu_passes: _,
             gpu_ms: _,
+            gpu_shadow_ms: _,
+            gpu_scene_ms: _,
             reload_looks: _,
             pending_looks: _,
             gizmos: _,
@@ -1592,9 +1610,10 @@ impl Runner {
     }
 
     /// The landmarks the scene shows on the ground (a grid of pillars and a few blocks, development
-    /// scenery). A world with vision rules has none (WP8.3): they would stand out of the shroud.
+    /// scenery). A world with vision rules has none (WP8.3): they would stand out of the shroud. Nor has a match
+    /// shown without its fog (`--reveal`).
     fn scene_markers(&self) -> Vec<sf_render::scene::SceneObject> {
-        if self.snap.fog_version().is_some() {
+        if self.snap.fog_version().is_some() || self.snap.watching().is_none() {
             return Vec::new();
         }
         let (ground, map) = (&self.ground, &self.map);
@@ -4304,6 +4323,7 @@ impl App for Runner {
     fn render(&mut self, ctx: &mut Context, _engine_alpha: f32) {
         self.frames += 1;
         let now = Instant::now();
+        let first_frame = *self.first_frame.get_or_insert(now);
         // The hitch log: one comparison for a frame that was not slow (`docs/rules/hitch_log.md`).
         let sim = &self.sim;
         self.hitch.begin_frame(now, |from| {
@@ -4560,6 +4580,8 @@ impl App for Runner {
                 for (_, times) in renderer.take_gpu_pass_times() {
                     if self.options.gpu_times {
                         self.gpu_ms.0.push(times.frame_ms);
+                        self.gpu_shadow_ms.0.push(times.shadow_ms);
+                        self.gpu_scene_ms.0.push(times.scene_ms);
                     }
                     self.gpu_passes = Some(times);
                 }
@@ -4679,7 +4701,16 @@ impl App for Runner {
             ctx.request_exit();
         }
         if let Some(limit) = self.exit_after
-            && self.started.is_some_and(|s| now.duration_since(s) >= limit)
+            && self
+                .started
+                .map(|s| {
+                    if self.options.gpu_times {
+                        first_frame
+                    } else {
+                        s
+                    }
+                })
+                .is_some_and(|s| now.duration_since(s) >= limit)
         {
             println!("--exit-after reached");
             ctx.request_exit();
@@ -4840,10 +4871,16 @@ impl App for Runner {
             self.frame_ms.describe(WARMUP_FRAMES)
         );
         if self.options.gpu_times {
-            println!(
-                "summary: GPU frame ms {} (first {WARMUP_FRAMES} skipped)",
-                self.gpu_ms.describe(WARMUP_FRAMES)
-            );
+            for (what, samples) in [
+                ("frame", &self.gpu_ms),
+                ("shadow", &self.gpu_shadow_ms),
+                ("scene", &self.gpu_scene_ms),
+            ] {
+                println!(
+                    "summary: GPU {what} ms {} (first {WARMUP_FRAMES} skipped)",
+                    samples.describe(WARMUP_FRAMES)
+                );
+            }
         }
         println!(
             "summary: build+cull+LOD+icons ms {}",
@@ -5312,6 +5349,7 @@ fn load_roster(
             );
             String::new()
         });
+    let models_ron = options.woods.models_ron(models_ron);
     let use_models = options.role_models && !models_ron.is_empty();
     // `--anim-trial` (WP11.7e-2): one role is drawn with the skinned trial rig. Only the picture's copy of
     // the definitions changes; the world was built from the original.
@@ -5530,7 +5568,25 @@ fn match_scene(
     match (&options.load, &options.replay) {
         (Some(path), _) => match_restored(fresh, path, options),
         (None, Some(path)) => match_replayed(fresh, path, options),
-        (None, None) => match_start(fresh),
+        (None, None) => {
+            let waves = match &options.waves {
+                Some(path) => Some((
+                    crate::skirmish::from_file(path, &fresh.defs)?,
+                    fresh.defs.clone(),
+                )),
+                None => None,
+            };
+            let mut start = match_start(fresh)?;
+            if let Some((waves, defs)) = waves {
+                let n = crate::skirmish::schedule_waves(&mut start.world, &waves, &defs, cells);
+                println!("match: {n} units in {} waves (--waves)", waves.waves());
+                start.skirmish_units = n;
+                // No file can hold this match (`scene_sim_config`), so it is none that F5, the autosave or the last
+                // match may write, nor a mission of the campaign that can be won.
+                start.identity = None;
+            }
+            Ok(start)
+        }
     }
 }
 
@@ -6075,7 +6131,12 @@ mod tests {
             !scene("--match").record_commands,
             "--record output unchanged"
         );
-        for line in ["--sandbox", "--crowd", "--match --replay play.ron"] {
+        for line in [
+            "--sandbox",
+            "--crowd",
+            "--match --replay play.ron",
+            "--match --waves waves.ron",
+        ] {
             let c = scene(line);
             assert!(!c.saves && !c.keeps_log(), "{line:?}");
         }
@@ -6091,6 +6152,9 @@ mod tests {
         ] {
             assert!(scene(line).speed_control, "{line}");
         }
+        // The whole map (WP11.20w-1): for a measurement, never for a match that is played.
+        assert!(scene("--match --gpu-times --reveal").reveal);
+        assert!(!scene("--match --reveal").reveal && !scene("--match --gpu-times").reveal);
     }
 
     use super::*;

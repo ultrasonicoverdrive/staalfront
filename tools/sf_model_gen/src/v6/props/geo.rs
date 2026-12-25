@@ -414,6 +414,36 @@ pub fn patch(rx: i32, rz: i32, seed: u32, segs: u32, soil: Mat, grass: Mat) -> M
     m
 }
 
+/// The [`patch`] of level 2: the same outline with fewer corners (`segs`), `grow` per mille as large, as two flat fans
+/// of soil and grass one above the other.
+pub fn far_patch(
+    rx: i32,
+    rz: i32,
+    seed: u32,
+    (segs, grow): (u32, i32),
+    soil: Mat,
+    grass: Mat,
+) -> Mesh {
+    let mut m = Mesh::new();
+    for (f, y, salt, mat) in [(1000, 8, 0, soil), (580, 46, 100, grass)] {
+        let ring: Vec<P> = (0..segs)
+            .map(|j| {
+                let k = (j * 64 / segs) as i32;
+                let r = f * (780 + hm(seed, salt + j) * 220 / 1000) / 1000 * grow / 1000;
+                [
+                    scale(rx * r / 1000, cos64(k)),
+                    y,
+                    scale(rz * r / 1000, sin64(k)),
+                ]
+            })
+            .collect();
+        for j in 1..segs as usize - 1 {
+            tri(&mut m, ring[0], ring[j], ring[j + 1], mat, 900, [0, 1, 0]);
+        }
+    }
+    m
+}
+
 /// A tuft of grass: `blades` thin leaning spikes of three triangles each, up to `h` high, round `c`.
 pub fn tuft(c: P, h: i32, blades: u32, seed: u32, mat: Mat) -> Mesh {
     let mut m = Mesh::new();

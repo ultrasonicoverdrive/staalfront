@@ -225,6 +225,11 @@ fn the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain() {
         opened.contains("renderer.set_surface_look(surface);"),
         "the start sets the surface look"
     );
+    // Without this line `--woods` would do nothing (WP11.20w-1).
+    let woods = "renderer.set_foliage_look(options.woods.look(*renderer.foliage_look()));";
+    let at = |line: &str| opened.find(line).unwrap_or_else(|| panic!("no {line}"));
+    assert!(at("renderer.set_surface_look(surface);") < at(woods));
+    assert!(at(woods) < at("renderer.start_ground_pipelines("));
     assert!(!opened.contains("set_msaa("), "nor the sample count there");
     let src = include_str!("../../src/runner.rs");
     let from = src.find("fn start_step(").expect("the start has steps");

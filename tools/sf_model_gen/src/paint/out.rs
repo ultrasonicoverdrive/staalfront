@@ -159,6 +159,7 @@ pub fn glb_bytes_skinned(
         crease_cos,
         None,
         Some(skin),
+        None,
     )
 }
 
@@ -190,11 +191,42 @@ pub fn glb_bytes_with(
     detail: Option<&[u8]>,
 ) -> Vec<u8> {
     write_glb(
-        stem, levels, uv_of, colour, alpha, image, crease_cos, detail, None,
+        stem, levels, uv_of, colour, alpha, image, crease_cos, detail, None, None,
     )
 }
 
-/// The writer itself. `skin` is what [`glb_bytes_skinned`] adds; without it the bytes are those of before.
+/// Normals for the corners of a triangle in place of the computed ones, per level; `None` leaves those.
+pub type NormalFn<'a> = &'a dyn Fn(usize, &FlatTri) -> Option<[[f32; 3]; 3]>;
+
+/// [`glb_bytes_with`] with an embedded image, a `COLOR_0` and normals of its own for some triangles (the leaf cards of
+/// WP11.20w-1 that light as a round clump).
+#[allow(clippy::too_many_arguments)]
+pub fn glb_bytes_bent(
+    stem: &str,
+    levels: &[FlatLevel],
+    uv_of: CornerFn<[f32; 2]>,
+    colour: CornerFn<[f32; 4]>,
+    alpha: &str,
+    png: &[u8],
+    crease_cos: f32,
+    normal: NormalFn<'_>,
+) -> Vec<u8> {
+    write_glb(
+        stem,
+        levels,
+        uv_of,
+        Some(colour),
+        alpha,
+        ImageSrc::Embed(png),
+        crease_cos,
+        None,
+        None,
+        Some(normal),
+    )
+}
+
+/// The writer itself. `skin` is what [`glb_bytes_skinned`] adds; without it the bytes are those of before; so with
+/// `normal` and [`glb_bytes_bent`].
 #[allow(clippy::too_many_arguments)]
 fn write_glb(
     stem: &str,
@@ -206,6 +238,7 @@ fn write_glb(
     crease_cos: f32,
     detail: Option<&[u8]>,
     skin: Option<&Skin<'_>>,
+    normal: Option<NormalFn<'_>>,
 ) -> Vec<u8> {
     // The joint nodes come after the nodes of all levels.
     let first_joint: usize = levels.iter().map(|l| l.nodes.len()).sum();
@@ -261,12 +294,13 @@ fn write_glb(
             for (ti, t) in level.tris.iter().enumerate().filter(|(_, t)| t.node == ni) {
                 let uv = uv_of(lod, ti, t);
                 let col = colour.map(|f| f(lod, ti, t));
+                let own = normal.and_then(|f| f(lod, t)).unwrap_or(normals[ti]);
                 if let Some(s) = skin {
                     hung.extend((s.influence)(lod, ti, t));
                 }
                 for c in 0..3 {
                     pos.push([0, 1, 2].map(|k| metres(t.v[c][k] - node.origin[k])));
-                    nrm.push(normals[ti][c]);
+                    nrm.push(own[c]);
                     uvs.push(uv[c]);
                     if let Some(col) = col {
                         cols.push(col[c]);

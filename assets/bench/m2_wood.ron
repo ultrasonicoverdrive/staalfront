@@ -1,0 +1,29 @@
+// The place of the bench "a fight beside a wood" (WP11.20w-1, docs/rules/foliage_look.md "What a wood costs"): the
+// map m2 with its props, a construction centre for each seat on the sites of `m2_ai.ron` and nobody who plays. It is
+// not in assets/matches because it is no match for a player. The fight is `m2_wood_fight.ron` beside this file:
+//
+//   sf_game --match assets/bench/m2_wood.ron --waves assets/bench/m2_wood_fight.ron --focus 300,72 --zoom 0.30
+(
+    name: "m2_wood",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (12, 10)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+        ),
+    ],
+    props: Some("props.ron"),
+)
