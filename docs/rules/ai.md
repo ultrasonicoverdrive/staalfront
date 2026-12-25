@@ -2019,7 +2019,14 @@ which was not looked into). This package hardly moves it, and the levels were no
 * The clock restarts when the staging leg ends, while `d` counts the whole march from the gather cell, so the slack grows with the distance.
 * `m6` and `m7` had their layouts searched with the fixed patience. `m6` is no longer fair between its start sites (12.1 % for site 0), until its layout
   is searched again; `m7` still is.
+* `m2` is far outside 45 to 55 %: site 0 (north-west) wins 72.9 % of the decided games of seed 3002, and already 71.8 % before this package. The
+  cause was not looked into; [`match.md`](match.md) "The map m2" has the older measurement (59.6 %).
 * Hard against normal is outside the band of 75 to 85 % (67.8 %), as it was before this package.
+* A target that cannot be reached (across water, for example) keeps the strike out for the same longer time, and no new strike starts meanwhile. It
+  always ends.
+* A saved game with a computer player on a shipped level from before this package does not load: the format is the same, but the profile digest is
+  not (`save.md`, a save made with other assets).
+* On `m7` site 1 the group arrives with 0 too, so that part of `ai_patience.rs` shows the arrival, not the effect of the rule; `m6` shows the effect.
 * The test builds the situation with riflemen only and an enemy that does nothing; it is not a full game. Nobody has played it.
 
 ## Not done
