@@ -13,6 +13,7 @@ use crate::terrain_look::{GroundLay, SplatLook, TerrainLooks, TuftLook};
 use crate::tufts::{TuftBlocker, TuftField};
 use crate::tufts_gpu::TuftsGpu;
 use crate::water::WaterLook;
+use crate::water_bed::WaterBed;
 use crate::water_gpu::WaterGpu;
 
 /// What a ground is made from beside its map. The default is the generated look without splat, tufts and moving water.
@@ -75,10 +76,17 @@ impl GroundJob {
             .or(shipped.as_ref())
             .expect("one of the two");
         debug_assert!(looks.check_names(&types).is_ok());
+        // The water lies in the land only where it is drawn moving (`water` below).
+        let bed = s
+            .water
+            .as_ref()
+            .filter(|_| s.splat.is_some() && s.photo.is_none())
+            .and_then(|look| WaterBed::new(map, &types, looks, look));
         let source = TerrainSource {
             map,
             types: &types,
             looks,
+            bed: bed.as_ref(),
             photo: s.photo.as_ref(),
             splat: s.splat.as_ref(),
             splat_look: s.splat_look.as_ref(),
@@ -87,15 +95,20 @@ impl GroundJob {
         };
         let mut terrain =
             crate::terrain_gpu::build(&self.device, &self.queue, &self.layout, &source, config);
-        let tufts = self.tufts(map, &types, looks, terrain.weights.as_ref());
+        let tufts = self.tufts(map, bed.as_ref(), &types, looks, terrain.weights.as_ref());
         let water = self.water(map, &types, &mut terrain);
+        let range = crate::renderer::ground_range(map);
+        let lowest = crate::renderer::lowest_ground(map);
         MadeGround {
             terrain,
             tufts,
             water,
             size_in_cells: map.size_in_cells(),
-            range: crate::renderer::ground_range(map),
-            lowest: crate::renderer::lowest_ground(map),
+            range: match &bed {
+                Some(bed) => (range.0.min(bed.lowest()), range.1),
+                None => range,
+            },
+            lowest: bed.as_ref().map_or(lowest, |b| lowest.min(b.lowest())),
             sources: self.sources,
         }
     }
@@ -107,7 +120,13 @@ impl GroundJob {
         let id = types.id_of(&look.terrain).filter(|_| terrain.splat_on())?;
         let _lap = crate::gpu::Lap::new("water made");
         let joins: Vec<u8> = look.joins.iter().filter_map(|n| types.id_of(n)).collect();
-        let water = crate::water_map::build(layer, id, &joins)?;
+        let mut water = crate::water_map::build(layer, id, &joins)?;
+        // The floats of the bridges, which stand where the water lies low.
+        if let Some(deck) = joins.first().filter(|_| look.bed.drop_m > 0.0) {
+            let parts = crate::bridge::parts(layer, *deck, id);
+            let hulls: Vec<_> = parts.iter().filter_map(|p| p.hull()).collect();
+            water.stand_in(&hulls);
+        }
         // The foam that lies still in the picture of the bed makes way for the one that moves.
         terrain.lies_under_moving_water(&self.queue, look.hides_from_m());
         Some(WaterGpu::new(
@@ -124,6 +143,7 @@ impl GroundJob {
     fn tufts(
         &self,
         map: &Map,
+        bed: Option<&WaterBed>,
         types: &TerrainTypes,
         looks: &TerrainLooks,
         mask: Option<&WeightMask>,
@@ -136,6 +156,9 @@ impl GroundJob {
         let mut field = TuftField::scatter(map, types, &splat.family, mask, look, set);
         if field.instances().is_empty() {
             return None;
+        }
+        if let Some(bed) = bed {
+            field.lay_on(map, bed);
         }
         field.set_blockers(&self.blockers);
         Some(TuftsGpu::new(&self.device, &self.queue, field, look, set))

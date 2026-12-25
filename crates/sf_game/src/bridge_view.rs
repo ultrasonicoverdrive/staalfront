@@ -1,0 +1,183 @@
+//! The wooden parts of the bridges as the picture draws them (WP11.19c, `docs/rules/bridge_kit.md`): the motions of what
+//! [`sf_render::bridge`] places on the map.
+//!
+//! * A bridge is part of the ground: its parts are never picked, hovered or drawn as an icon, and they keep their true size at every zoom.
+//! * **Fog of war.** A part is drawn when the local player has explored the cell of the bridge it belongs to (the mud before an end: the cell of land it lies on), and as dark as the ground
+//!   when that cell is not in sight (`fog_dim` of `fog_look.ron`). The ground also takes a little of the fog's colour, the parts do not.
+//! * **Ids.** A part has the id `(first slot + its place in the list, BRIDGE_GENERATION)`, with the first slot after the last prop.
+//!
+//! Presentation only: nothing here reaches the simulation.
+
+use std::path::Path;
+
+use sf_data::map::Map;
+use sf_data::terrain::TerrainTypes;
+use sf_math::{Facing, Fx, Vec2};
+use sf_render::bridge::{PARTS, Part, Placed};
+use sf_render::glb::{self, LoadedPack};
+use sf_render::model::ModelSet;
+use sf_render::terrain_look::TerrainLooks;
+use sf_render::{FallPose, IconId, Instancer, Motion, UnitId};
+use sf_sim::{Cell, Visibility};
+
+use crate::sim_snapshot::SimSnapshot;
+
+/// The generation the picture gives the id of a part of a bridge; no entity and no prop has it.
+pub const BRIDGE_GENERATION: u32 = u32::MAX - 3;
+
+/// The bridges of a scene and the motions of their parts.
+#[derive(Debug, Default)]
+pub struct BridgeBook {
+    placed: Vec<Placed>,
+    first_slot: u32,
+    /// The shape of the first part of the kit; the others follow in the order of [`PARTS`].
+    first_shape: Option<u8>,
+    motions: Vec<Motion>,
+    /// The fog version the motions were made with; `None` before the first time.
+    fog: Option<Option<u64>>,
+}
+
+/// What stands on `map`, by the terrain types the look calls a bridge and water.
+pub fn placed_on(map: &Map) -> Vec<Placed> {
+    let (types, looks) = (TerrainTypes::embedded(), TerrainLooks::embedded());
+    let ids = looks.deck().zip(looks.water()).and_then(|(deck, water)| {
+        Some((types.id_of(&deck.terrain)?, types.id_of(&water.terrain)?))
+    });
+    match (map.terrain(), ids) {
+        (Some(layer), Some((deck, water))) => sf_render::bridge::parts(layer, deck, water),
+        _ => Vec::new(),
+    }
+}
+
+/// The nine models of the kit, in the order of [`PARTS`].
+fn load_kit(assets: &Path) -> Result<LoadedPack, String> {
+    let config = assets.join(glb::MODELS_CONFIG);
+    let text =
+        std::fs::read_to_string(&config).map_err(|e| format!("{}: {e}", config.display()))?;
+    let file = glb::parse_pack_file(&text).map_err(|e| e.to_string())?;
+    let mut models = Vec::new();
+    for (_, path) in PARTS {
+        // Never drawn as an icon: any will do.
+        let icon = IconId::from(sf_render::IconShape::Square);
+        models.push(
+            glb::load_pack_model_in(&file, path, icon, assets, None).map_err(|e| e.to_string())?,
+        );
+    }
+    let set = ModelSet::concat_all(models.iter().map(|m| &m.set)).ok_or("too many meshes")?;
+    Ok(LoadedPack {
+        set,
+        icons: models.iter().flat_map(|m| m.icons.clone()).collect(),
+        models: models.into_iter().flat_map(|m| m.models).collect(),
+    })
+}
+
+impl BridgeBook {
+    /// The bridges of `map`, their parts numbered from `first_slot`. A map without one costs nothing; the models are loaded with
+    /// [`BridgeBook::add_kit`].
+    pub fn new(map: &Map, first_slot: u32) -> BridgeBook {
+        BridgeBook {
+            placed: placed_on(map),
+            first_slot,
+            ..BridgeBook::default()
+        }
+    }
+
+    /// Puts the models of the kit after the shapes `instancer` has, when the map has a bridge. Again after every change of
+    /// its shapes. Without the models the bridges are drawn as the ground alone.
+    ///
+    /// # Errors
+    /// What did not load or fit.
+    pub fn add_kit(&mut self, instancer: &mut Instancer, assets: &Path) -> Result<(), String> {
+        self.first_shape = None;
+        self.fog = None;
+        self.motions.clear();
+        if self.placed.is_empty() {
+            return Ok(());
+        }
+        let kit = load_kit(assets)?;
+        let first = instancer.style().shape_count();
+        let first_shape = u8::try_from(first)
+            .ok()
+            .filter(|f| usize::from(*f) + PARTS.len() <= 255)
+            .ok_or_else(|| format!("no room for the bridge after {first} shapes"))?;
+        let style = kit
+            .style_after(instancer.style())
+            .map_err(|e| e.to_string())?;
+        let set = instancer
+            .models()
+            .concat(&kit.set)
+            .ok_or("no room for the meshes of the bridge")?;
+        instancer.set_style_and_models(style, set);
+        self.first_shape = Some(first_shape);
+        Ok(())
+    }
+
+    /// Whether the parts are drawn: the map has a bridge and the kit is loaded.
+    pub fn stands(&self) -> bool {
+        self.first_shape.is_some()
+    }
+
+    pub fn placed(&self) -> &[Placed] {
+        &self.placed
+    }
+
+    /// Brings the motions up to what the local player knows in `snap`; it costs one comparison while that does not change.
+    pub fn update(&mut self, snap: &SimSnapshot) {
+        let fog = snap.fog_version();
+        if self.fog == Some(fog) {
+            return;
+        }
+        self.update_with(&|cell| snap.visibility(cell));
+        self.fog = Some(fog);
+    }
+
+    /// [`BridgeBook::update`] with the visibility of the cells given.
+    pub fn update_with(&mut self, seen: &dyn Fn(Cell) -> Visibility) {
+        self.motions.clear();
+        let Some(first_shape) = self.first_shape else {
+            return;
+        };
+        let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
+        for (slot, p) in (self.first_slot..).zip(&self.placed) {
+            let (x, y) = p.seen_with();
+            let dim = match seen(Cell::new(x, y)) {
+                Visibility::Visible => 1.0,
+                Visibility::Fog => fogged,
+                Visibility::Shroud => continue,
+            };
+            self.motions.push(
+                motion(p, first_shape)
+                    .with_dim(dim)
+                    .with_id(UnitId::from_parts(slot, BRIDGE_GENERATION)),
+            );
+        }
+    }
+
+    /// What the instancer draws, in the order of the slots.
+    pub fn motions(&self) -> &[Motion] {
+        &self.motions
+    }
+}
+
+fn motion(p: &Placed, first_shape: u8) -> Motion {
+    let kind = PARTS.iter().position(|(part, _)| *part == p.part);
+    let shape = first_shape + kind.expect("PARTS has every part") as u8;
+    let half = |v: u32| Fx::from_int(v as i32) * Fx::HALF;
+    let at = Vec2::new(half(p.at.0), half(p.at.1));
+    let way = Facing::new(p.facing);
+    let raised = FallPose {
+        sink: -p.raised_m,
+        ..FallPose::default()
+    };
+    Motion::from_fixed(shape, 0, at, at, way, way)
+        .with_structure(true)
+        .with_no_icon(true)
+        .with_inert(true)
+        .with_true_size(true)
+        .with_fall(raised, raised)
+}
+
+#[cfg(test)]
+mod tests;
+
+const _: () = assert!(PARTS.len() == 9 && matches!(PARTS[0].0, Part::Side));

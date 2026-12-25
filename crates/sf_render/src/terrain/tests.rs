@@ -47,7 +47,14 @@ fn lod_height(c: &TerrainChunk, level: u8, x: f64, z: f64) -> f64 {
     let i = (((x - f64::from(c.origin.0)) / step).floor() as u32).min(cw - 1);
     let j = (((z - f64::from(c.origin.1)) / step).floor() as u32).min(ch - 1);
     let base = ((j * cw + i) * 6) as usize;
-    for tri in m.surface[base..base + 6].chunks(3) {
+    // Over a bed the flat squares are fans and the order is another: look through all of it.
+    let regular = m.surface.len() == (cw * ch * 6) as usize;
+    let near = if regular {
+        base..base + 6
+    } else {
+        0..m.surface.len()
+    };
+    for tri in m.surface[near].chunks(3) {
         let p = |k: usize| {
             let v = m.vertices[tri[k] as usize].position;
             (f64::from(v[0]), f64::from(v[1]), f64::from(v[2]))
@@ -512,6 +519,33 @@ fn skirts_close_every_gap_between_every_pair_of_levels() {
     }
 }
 
+/// A shipped map by its name.
+pub(crate) fn shipped_map(name: &str) -> Map {
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps");
+    Map::load(&maps.join(name)).unwrap()
+}
+
+/// With the water low (WP11.19c) the bed has relief on a flat map: its seams are closed too.
+#[test]
+fn skirts_close_the_seams_of_the_bed() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    for name in ["m2", "m5"] {
+        let map = shipped_map(name);
+        let bed = WaterBed::new(&map, &types, &looks, looks.water().unwrap()).unwrap();
+        let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+        let (uncovered, raw) = seam_report(&mesh);
+        assert!(raw > 0.1, "{name}: no gap to close, {raw}");
+        assert_eq!(uncovered, 0.0, "{name}");
+        let decks: usize = mesh.chunks.iter().map(|c| c.levels[0].deck.len() / 6).sum();
+        assert_eq!(
+            decks,
+            if name == "m2" { 48 } else { 180 },
+            "{name}: one quad a cell"
+        );
+    }
+}
+
 /// The probe: the same measurement on a mesh built without skirts must find
 /// gaps, otherwise the test above could not fail.
 #[test]
@@ -736,4 +770,48 @@ fn mip_chain_reaches_one_texel() {
     assert_eq!(levels.len(), 8);
     assert_eq!(levels.last().unwrap().len(), 4);
     assert_eq!(levels[3].len(), 16 * 16 * 4);
+}
+
+/// Over a bed the flat squares are fans: the surface of every level still covers its chunk once, facing up, and every inner edge has a
+/// triangle on both sides (no vertex of one lies in the middle of an edge of another).
+#[test]
+fn flat_squares_leave_no_crack() {
+    use std::collections::BTreeMap;
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let map = shipped_map("m2");
+    let bed = WaterBed::new(&map, &types, &looks, looks.water().unwrap()).unwrap();
+    let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+    let mut saved = 0;
+    for c in &mesh.chunks {
+        for m in &c.levels {
+            let at = |i: u32| m.vertices[i as usize].position;
+            let mut edges = BTreeMap::new();
+            let mut area = 0.0;
+            for t in m.surface.chunks_exact(3) {
+                let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+                let twice = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+                assert!(twice > 0.0, "a triangle faces down");
+                area += twice / 2.0;
+                for (p, q) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((p, q)).or_insert(0) += 1;
+                }
+            }
+            assert_eq!(area, (c.cells.0 * c.cells.1) as f32);
+            let (x0, z0) = (c.origin.0 as f32, c.origin.1 as f32);
+            let (x1, z1) = (x0 + c.cells.0 as f32, z0 + c.cells.1 as f32);
+            for (&(p, q), &n) in &edges {
+                let (a, b) = (at(p), at(q));
+                let rim = |k: usize, v: f32| a[k] == v && b[k] == v;
+                let on_rim = rim(0, x0) || rim(0, x1) || rim(2, z0) || rim(2, z1);
+                assert_eq!(n, 1);
+                assert!(
+                    on_rim || edges.contains_key(&(q, p)),
+                    "an open edge {a:?} {b:?}"
+                );
+            }
+            saved += (2 * (m.grid.0 - 1) * (m.grid.1 - 1)) as usize - m.surface.len() / 3;
+        }
+    }
+    assert!(saved > 100_000, "{saved}");
 }

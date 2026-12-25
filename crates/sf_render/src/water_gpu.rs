@@ -82,7 +82,12 @@ impl WaterParams {
                 1.0 / look.edge.light_m,
                 look.sky.grey,
             ],
-            wet: [look.edge.wet_m, look.edge.wet, 0.0, 0.0],
+            wet: [
+                look.edge.wet_m,
+                look.edge.wet,
+                look.hull.foam,
+                look.hull.width_m,
+            ],
         }
     }
 }
@@ -292,8 +297,9 @@ pub(crate) fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// The surface the terrain draws, once more: straight alpha over it, depth tested but not written (what reads the depth later sees
-/// the bed, which lies in the same place), a little nearer than the terrain so that rounding never hides it. The haze mask is
+/// The surface of the water (`terrain::water_surface`): straight alpha over its bed, depth tested and written, so that what stands
+/// in the water is cut off at its surface and what reads the depth later sees the water; on the bank it lies on the ground, a
+/// little nearer so that rounding never hides it. The haze mask is
 /// left alone: water is ground.
 pub(crate) fn build_pipeline(
     device: &wgpu::Device,
@@ -329,7 +335,7 @@ pub(crate) fn build_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: Some(false),
+            depth_write_enabled: Some(true),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState {

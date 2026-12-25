@@ -193,6 +193,8 @@ struct TerrainParams {
     // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
     rut_band: vec4<f32>,
     rut_look: vec4<f32>,
+    deck_mud: vec4<f32>,
+    deck_foot: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

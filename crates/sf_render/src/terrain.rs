@@ -56,6 +56,7 @@ use glam::Vec3;
 use sf_data::map::Map;
 
 pub use crate::frustum::Aabb;
+use crate::water_bed::WaterBed;
 
 /// Cells per chunk side.
 pub const CHUNK_CELLS: u32 = 32;
@@ -131,13 +132,16 @@ pub struct LodMesh {
     pub step: u32,
     /// Vertices per side of the surface grid, `(x, z)`.
     pub grid: (u32, u32),
-    /// The surface grid (row-major, `z` rows), then the skirt's lower vertices.
+    /// The surface grid (row-major, `z` rows), then the skirt's lower vertices, then the corners
+    /// of the deck pieces.
     pub vertices: Vec<TerrainVertex>,
     /// Surface triangle list, counter-clockwise seen from above; indices
     /// into `vertices`.
     pub surface: Vec<u32>,
     /// Skirt triangle list (outward facing), indices into `vertices`.
     pub skirt: Vec<u32>,
+    /// The tops of the bridges over a bed (WP11.19c), triangles like `surface`; empty without water that lies lower.
+    pub deck: Vec<u32>,
     /// Height of the skirt's lower edge per [`Side`], `None` without skirt.
     pub skirt_bottom: [Option<f32>; 4],
     /// Largest vertical distance to the full-detail surface in metres (an
@@ -150,9 +154,9 @@ impl LodMesh {
         self.surface.len() as u32 / 3
     }
 
-    /// Surface plus skirt.
+    /// Surface, skirt and deck.
     pub fn triangles(&self) -> u32 {
-        (self.surface.len() + self.skirt.len()) as u32 / 3
+        (self.surface.len() + self.skirt.len() + self.deck.len()) as u32 / 3
     }
 
     /// The surface grid vertex at grid position `(i, j)`.
@@ -277,10 +281,14 @@ pub fn vertex_normal(map: &Map, vx: i64, vz: i64) -> [f32; 3] {
 /// Like [`vertex_normal`], but differences over `+-step` cells: the normal of
 /// a level of detail whose vertices are `step` cells apart.
 pub fn vertex_normal_step(map: &Map, vx: i64, vz: i64, step: i64) -> [f32; 3] {
+    normal_of(map, &|x, z| map.vertex_height(x, z), vx, vz, step)
+}
+
+fn normal_of(map: &Map, height: &dyn Fn(i64, i64) -> f32, vx: i64, vz: i64, step: i64) -> [f32; 3] {
     let (w, h) = (i64::from(map.width()), i64::from(map.height()));
     let slope = |a: (i64, i64), b: (i64, i64)| {
         let span = ((b.0 - a.0) + (b.1 - a.1)) as f32;
-        (map.vertex_height(b.0, b.1) - map.vertex_height(a.0, a.1)) / span
+        (height(b.0, b.1) - height(a.0, a.1)) / span
     };
     let dx = slope(((vx - step).max(0), vz), ((vx + step).min(w), vz));
     let dz = slope((vx, (vz - step).max(0)), (vx, (vz + step).min(h)));
@@ -294,8 +302,40 @@ pub fn build_mesh(map: &Map) -> TerrainMesh {
 
 /// Build the chunk meshes of a map.
 pub fn build_mesh_with(map: &Map, options: MeshOptions) -> TerrainMesh {
-    let chunks_x = map.width().div_ceil(CHUNK_CELLS);
-    let chunks_z = map.height().div_ceil(CHUNK_CELLS);
+    build_mesh_on(map, None, options)
+}
+
+/// The heights the ground is drawn with: the map's, or those of the bed where water lies in it (WP11.19c).
+#[derive(Clone, Copy)]
+struct Relief<'a> {
+    map: &'a Map,
+    bed: Option<&'a WaterBed>,
+}
+
+impl Relief<'_> {
+    fn height(&self, x: i64, z: i64) -> f32 {
+        match self.bed {
+            Some(bed) => bed.bed_height(x, z),
+            None => self.map.vertex_height(x, z),
+        }
+    }
+
+    fn normal(&self, x: i64, z: i64, step: i64) -> [f32; 3] {
+        match self.bed {
+            Some(bed) if !bed.is_level(x, z) => {
+                normal_of(self.map, &|x, z| bed.bed_height(x, z), x, z, step)
+            }
+            _ => vertex_normal_step(self.map, x, z, step),
+        }
+    }
+}
+
+/// [`build_mesh_with`] with the water of `bed` in the land (WP11.19c): the surface is the bed, which runs on under a bridge, and the
+/// top of every bridge cell is a piece of its own at the height of the land ([`LodMesh::deck`]).
+pub fn build_mesh_on(map: &Map, bed: Option<&WaterBed>, options: MeshOptions) -> TerrainMesh {
+    let map = Relief { map, bed };
+    let chunks_x = map.map.width().div_ceil(CHUNK_CELLS);
+    let chunks_z = map.map.height().div_ceil(CHUNK_CELLS);
     let mut chunks = Vec::with_capacity((chunks_x * chunks_z) as usize);
     for cz in 0..chunks_z {
         for cx in 0..chunks_x {
@@ -314,17 +354,17 @@ fn gcd(a: u32, b: u32) -> u32 {
 }
 
 fn build_chunk(
-    map: &Map,
+    relief: Relief<'_>,
     chunk: (u32, u32),
     grid: (u32, u32),
     options: MeshOptions,
 ) -> TerrainChunk {
     let origin = (chunk.0 * CHUNK_CELLS, chunk.1 * CHUNK_CELLS);
     let cells = (
-        CHUNK_CELLS.min(map.width() - origin.0),
-        CHUNK_CELLS.min(map.height() - origin.1),
+        CHUNK_CELLS.min(relief.map.width() - origin.0),
+        CHUNK_CELLS.min(relief.map.height() - origin.1),
     );
-    let height = |x: u32, z: u32| map.vertex_height(i64::from(x), i64::from(z));
+    let height = |x: u32, z: u32| relief.height(i64::from(x), i64::from(z));
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     for z in origin.1..=origin.1 + cells.1 {
         for x in origin.0..=origin.0 + cells.0 {
@@ -332,6 +372,11 @@ fn build_chunk(
             lo = lo.min(y);
             hi = hi.max(y);
         }
+    }
+    let decks = deck_quads(relief, origin, cells);
+    for c in decks.iter().flatten() {
+        lo = lo.min(c.position[1]);
+        hi = hi.max(c.position[1]);
     }
     // Which sides touch another chunk, and the lowest height along each side.
     let neighbour = [
@@ -354,7 +399,7 @@ fn build_chunk(
     let mut levels: Vec<LodMesh> = (0..=max_level)
         .map(|level| {
             build_level(
-                map,
+                relief,
                 origin,
                 cells,
                 level,
@@ -363,6 +408,7 @@ fn build_chunk(
                     neighbour,
                     side_min,
                 },
+                &decks,
             )
         })
         .collect();
@@ -379,6 +425,133 @@ fn build_chunk(
             Vec3::new(x1 as f32, hi, z1 as f32),
         ),
         levels,
+    }
+}
+
+/// The tops of the bridge cells of a chunk as quads (nw, ne, sw, se): one a cell, or one a square metre where the land under it is not
+/// flat. None without a bed: there the surface itself is the deck.
+fn deck_quads(
+    relief: Relief<'_>,
+    origin: (u32, u32),
+    cells: (u32, u32),
+) -> Vec<[TerrainVertex; 4]> {
+    let Some(bed) = relief.bed else {
+        return Vec::new();
+    };
+    let map = relief.map;
+    let corner = |x: u32, z: u32| TerrainVertex {
+        position: [
+            x as f32,
+            map.vertex_height(i64::from(x), i64::from(z)),
+            z as f32,
+        ],
+        normal: vertex_normal(map, i64::from(x), i64::from(z)),
+        lod: 0,
+    };
+    let side = sf_math::render_bridge::METRES_PER_CELL as u32;
+    let mut out = Vec::new();
+    for z in (origin.1..origin.1 + cells.1).step_by(side as usize) {
+        for x in (origin.0..origin.0 + cells.0).step_by(side as usize) {
+            if !bed.is_deck(x as usize, z as usize) {
+                continue;
+            }
+            let here = corner(x, z).position[1];
+            let flat = (0..=side)
+                .flat_map(|dz| (0..=side).map(move |dx| (dx, dz)))
+                .all(|(dx, dz)| corner(x + dx, z + dz).position[1] == here);
+            let step = if flat { side } else { 1 };
+            for (dx, dz) in (0..side)
+                .step_by(step as usize)
+                .flat_map(|dz| (0..side).step_by(step as usize).map(move |dx| (dx, dz)))
+            {
+                let (x, z) = (x + dx, z + dz);
+                out.push([
+                    corner(x, z),
+                    corner(x + step, z),
+                    corner(x, z + step),
+                    corner(x + step, z + step),
+                ]);
+            }
+        }
+    }
+    out
+}
+
+/// Squares of the grid of a level that wholly lie flat (WP11.19c): low water keeps every chunk that has a shore at the finest level, but
+/// most of such a chunk is level land or level water, and small triangles are dear to draw. Such a square is a fan round its middle
+/// that goes through every vertex a neighbour of it uses, so no crack opens. Only over a bed; other maps keep their grid.
+struct FlatBlocks {
+    /// Squares of the grid each way, and which of them are flat.
+    size: (u32, u32),
+    flat: Vec<bool>,
+    row: u32,
+}
+
+/// The side of such a square, steps of the grid.
+const FLAT_BLOCK: u32 = 8;
+
+impl FlatBlocks {
+    fn find(
+        bed: Option<&WaterBed>,
+        vertices: &[TerrainVertex],
+        (cw, ch): (u32, u32),
+    ) -> FlatBlocks {
+        let (size, row) = ((cw / FLAT_BLOCK, ch / FLAT_BLOCK), cw + 1);
+        let is_flat = |bx: u32, bz: u32, bed: &WaterBed| {
+            let look = |i: u32, j: u32| {
+                let v = &vertices[((bz * FLAT_BLOCK + j) * row + bx * FLAT_BLOCK + i) as usize];
+                let [x, y, z] = v.position;
+                (y, v.normal, bed.top_height(x as i64, z as i64))
+            };
+            let first = look(0, 0);
+            (0..=FLAT_BLOCK).all(|j| (0..=FLAT_BLOCK).all(|i| look(i, j) == first))
+        };
+        let flat = (0..size.0 * size.1)
+            .map(|k| bed.is_some_and(|bed| is_flat(k % size.0, k / size.0, bed)))
+            .collect();
+        FlatBlocks { size, flat, row }
+    }
+
+    fn is(&self, bx: i32, bz: i32) -> bool {
+        let inside = (0..self.size.0 as i32).contains(&bx) && (0..self.size.1 as i32).contains(&bz);
+        inside && self.flat[(bz as u32 * self.size.0 + bx as u32) as usize]
+    }
+
+    /// Whether the square of the grid at `(i, j)` lies in one.
+    fn holds(&self, i: u32, j: u32) -> bool {
+        self.is((i / FLAT_BLOCK) as i32, (j / FLAT_BLOCK) as i32)
+    }
+
+    fn fans(&self, surface: &mut Vec<u32>) {
+        const N: u32 = FLAT_BLOCK;
+        // Round the square from its north-west corner, counter-clockwise from above: the start, the way, and the neighbour there.
+        type Way = (i32, i32);
+        const ROUND: [((u32, u32), Way, Way); 4] = [
+            ((0, 0), (0, 1), (-1, 0)),
+            ((0, N), (1, 0), (0, 1)),
+            ((N, N), (0, -1), (1, 0)),
+            ((N, 0), (-1, 0), (0, -1)),
+        ];
+        for k in (0..self.size.0 * self.size.1).filter(|&k| self.flat[k as usize]) {
+            let (bx, bz) = (k % self.size.0, k / self.size.0);
+            let at = |i: u32, j: u32| (bz * N + j) * self.row + bx * N + i;
+            for ((i, j), way, beside) in ROUND {
+                let step = if self.is(bx as i32 + beside.0, bz as i32 + beside.1) {
+                    N
+                } else {
+                    1
+                };
+                let on = |t: u32| {
+                    at(
+                        (i as i32 + way.0 * t as i32) as u32,
+                        (j as i32 + way.1 * t as i32) as u32,
+                    )
+                };
+                for t in (0..N).step_by(step as usize) {
+                    surface.extend_from_slice(&[at(N / 2, N / 2), on(t), on(t + step)]);
+                }
+            }
+        }
     }
 }
 
@@ -423,11 +596,12 @@ fn coarse_cell_error(full: &[f64], s: usize, nw_se: bool, origin_even: bool) -> 
 }
 
 fn build_level(
-    map: &Map,
+    map: Relief<'_>,
     origin: (u32, u32),
     cells: (u32, u32),
     level: u8,
     skirts: &SkirtPlan,
+    decks: &[[TerrainVertex; 4]],
 ) -> LodMesh {
     let step = 1_u32 << level;
     let (cw, ch) = (cells.0 / step, cells.1 / step);
@@ -439,10 +613,10 @@ fn build_level(
             vertices.push(TerrainVertex {
                 position: [
                     gx as f32,
-                    map.vertex_height(i64::from(gx), i64::from(gz)),
+                    map.height(i64::from(gx), i64::from(gz)),
                     gz as f32,
                 ],
-                normal: vertex_normal_step(map, i64::from(gx), i64::from(gz), i64::from(step)),
+                normal: map.normal(i64::from(gx), i64::from(gz), i64::from(step)),
                 lod: u32::from(level),
             });
         }
@@ -452,8 +626,13 @@ fn build_level(
     let mut full = vec![0.0_f64; (s + 1) * (s + 1)];
     let mut surface = Vec::with_capacity((cw * ch * 6) as usize);
     let mut error = 0.0_f64;
+    let flat = FlatBlocks::find(map.bed, &vertices, (cw, ch));
+    flat.fans(&mut surface);
     for j in 0..ch {
         for i in 0..cw {
+            if flat.holds(i, j) {
+                continue;
+            }
             let (gx0, gz0) = (origin.0 + i * step, origin.1 + j * step);
             let parity = diagonal_nw_se(gx0, gz0);
             let nw_se = if level == 0 {
@@ -462,7 +641,7 @@ fn build_level(
                 for b in 0..=s {
                     for a in 0..=s {
                         full[b * (s + 1) + a] = f64::from(
-                            map.vertex_height(i64::from(gx0) + a as i64, i64::from(gz0) + b as i64),
+                            map.height(i64::from(gx0) + a as i64, i64::from(gz0) + b as i64),
                         );
                     }
                 }
@@ -522,6 +701,19 @@ fn build_level(
         }
     }
 
+    let mut deck = Vec::with_capacity(decks.len() * 6);
+    for quad in decks {
+        let [x, _, z] = quad[0].position;
+        let base = vertices.len() as u32;
+        vertices.extend(quad.map(|v| TerrainVertex {
+            lod: u32::from(level),
+            ..v
+        }));
+        for tri in cell_triangles(diagonal_nw_se(x as u32, z as u32)) {
+            deck.extend(tri.iter().map(|&c| base + c as u32));
+        }
+    }
+
     LodMesh {
         level,
         step,
@@ -529,6 +721,7 @@ fn build_level(
         vertices,
         surface,
         skirt,
+        deck,
         skirt_bottom,
         // Round up, so the f32 stays an upper bound.
         error: if level == 0 {
@@ -548,7 +741,7 @@ fn build_level(
 pub struct PackedTerrain {
     pub vertices: Vec<TerrainVertex>,
     pub indices: Vec<u32>,
-    /// `ranges[level][chunk]`: the index range (surface, then skirt) of a
+    /// `ranges[level][chunk]`: the index range (deck, surface, then skirt) of a
     /// chunk at a level; empty if the chunk does not have that level.
     pub ranges: Vec<Vec<Range<u32>>>,
 }
@@ -565,7 +758,9 @@ pub fn pack(mesh: &TerrainMesh) -> PackedTerrain {
             if let Some(lod) = chunk.levels.get(level) {
                 let base = vertices.len() as u32;
                 vertices.extend_from_slice(&lod.vertices);
-                indices.extend(lod.surface.iter().chain(&lod.skirt).map(|&i| base + i));
+                // The decks first: the bed under them is then never worked out.
+                let all = lod.deck.iter().chain(&lod.surface).chain(&lod.skirt);
+                indices.extend(all.map(|&i| base + i));
             }
             per_chunk.push(start..indices.len() as u32);
         }
@@ -577,6 +772,40 @@ pub fn pack(mesh: &TerrainMesh) -> PackedTerrain {
         ranges,
     }
 }
+
+/// The surface of the water for every vertex of [`pack`] of a mesh made on `bed`, drawn with the same indices: on the water where there
+/// is any, on the bank where the bed comes out of it, on the top of a deck. The skirts reach no further down than closes the seams:
+/// water laid over water would show.
+pub fn water_surface(mesh: &TerrainMesh, bed: &WaterBed) -> Vec<TerrainVertex> {
+    let mut out: Vec<TerrainVertex> = Vec::new();
+    for level in 0..LOD_LEVELS {
+        for lod in mesh.chunks.iter().filter_map(|c| c.levels.get(level)) {
+            let surface = (lod.grid.0 * lod.grid.1) as usize;
+            let decks = lod
+                .deck
+                .iter()
+                .min()
+                .map_or(lod.vertices.len(), |&i| i as usize);
+            out.extend(lod.vertices.iter().enumerate().map(|(i, v)| {
+                let [x, y, z] = v.position;
+                let top = bed.top_height(x as i64, z as i64);
+                let y = match i {
+                    _ if i < surface => top,
+                    _ if i < decks => top - WATER_SKIRT_M,
+                    _ => y,
+                };
+                TerrainVertex {
+                    position: [x, y, z],
+                    ..*v
+                }
+            }));
+        }
+    }
+    out
+}
+
+/// How far the skirts of the water reach down, metres.
+const WATER_SKIRT_M: f32 = 0.02;
 
 // ---------------------------------------------------------------------------
 // Procedural material textures
@@ -697,4 +926,4 @@ pub fn mip_chain(level0: Vec<u8>, size: u32) -> Vec<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

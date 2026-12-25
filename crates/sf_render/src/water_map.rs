@@ -19,13 +19,16 @@ const CELL: i32 = sf_math::render_bridge::METRES_PER_CELL as i32;
 /// compares).
 pub const LAND_M: f32 = 4.0;
 pub const FAR_M: f32 = 12.0;
+pub const HULL_IN_M: f32 = 1.0;
+pub const HULL_OUT_M: f32 = 3.0;
 /// The width of the mouth where a current comes in, cells, and how often its slope is evened out: often enough for water about
 /// ten cells wide.
 const MOUTH_CELLS: u32 = 8;
 const SWEEPS: usize = 80;
 
 /// One RGBA8 texel per metre: R the distance to the shore (-[`LAND_M`] on the land to [`FAR_M`] on the water), G and B the current
-/// (x, z; 128 + 127 x, length 1 at most, 0 on a pond and on land), A 255.
+/// (x, z; 128 + 127 x, length 1 at most, 0 on a pond and on land), A how
+/// far it is to the nearest thing that floats (-[`HULL_IN_M`] inside it to [`HULL_OUT_M`]; 255 where there is none).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaterMap {
     pub width: u32,
@@ -51,6 +54,24 @@ impl WaterMap {
     pub fn shore_m(&self, x: u32, y: u32) -> f32 {
         let at = ((y * self.width + x) * 4) as usize;
         f32::from(self.rgba[at]) / 255.0 * (LAND_M + FAR_M) - LAND_M
+    }
+
+    /// Things that float: rectangles of the ground from `min` to `max` (x, z in metres).
+    pub fn stand_in(&mut self, hulls: &[[[f32; 2]; 2]]) {
+        for [min, max] in hulls {
+            let from = min.map(|v| (v - HULL_OUT_M).floor().max(0.0) as u32);
+            let to = |k: usize, n: u32| ((max[k] + HULL_OUT_M).ceil().max(0.0) as u32).min(n);
+            for y in from[1]..to(1, self.height) {
+                for x in from[0]..to(0, self.width) {
+                    let p = [x as f32 + 0.5, y as f32 + 0.5];
+                    let out = [0, 1].map(|k| (min[k] - p[k]).max(p[k] - max[k]));
+                    let far = out[0].max(0.0).hypot(out[1].max(0.0)) + out[0].max(out[1]).min(0.0);
+                    let byte = (far + HULL_IN_M) / (HULL_IN_M + HULL_OUT_M) * 255.0;
+                    let at = ((y * self.width + x) * 4 + 3) as usize;
+                    self.rgba[at] = self.rgba[at].min(byte.round().clamp(0.0, 255.0) as u8);
+                }
+            }
+        }
     }
 
     /// The current a texel holds.

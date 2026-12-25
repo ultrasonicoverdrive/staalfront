@@ -8,6 +8,16 @@ fn shipped() -> WaterLook {
 #[test]
 fn the_shipped_water_is_pinned() {
     let want = WaterLook {
+        bed: Bed {
+            drop_m: 0.6,
+            bank_m: 1.5,
+            deep_m: 0.6,
+            shelf_m: 1.2,
+        },
+        hull: Hull {
+            foam: 0.45,
+            width_m: 0.50,
+        },
         enabled: true,
         terrain: "water".into(),
         joins: vec!["bridge".into()],

@@ -119,6 +119,12 @@ fn shipped() -> WaterLook {
     TerrainLooks::embedded().water().unwrap().clone()
 }
 
+/// Water at the height of the land, without the bank, the mud and the kit of the low water (WP11.19c): what the water pass itself draws.
+fn level(mut look: WaterLook) -> WaterLook {
+    look.bed.drop_m = 0.0;
+    look
+}
+
 /// The water without waves, sky, slow patches or foam: one colour.
 fn still() -> WaterLook {
     let mut w = shipped();
@@ -189,7 +195,7 @@ fn the_water_covers_the_river_and_nothing_else() {
     let map = river(true);
     let flat = picture(&mut r, &map, None, 0.0);
     assert_eq!(r.draw_stats().water_draw_calls, 0);
-    let moving = picture(&mut r, &map, Some(shipped()), 0.0);
+    let moving = picture(&mut r, &map, Some(level(shipped())), 0.0);
     assert!(r.draw_stats().water_draw_calls > 0);
     let (mut land, mut deck, mut open, mut covered) = (0, 0, 0, 0);
     for (i, x, z) in places() {
@@ -344,6 +350,7 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
         cam.set_zoom(zoom);
         cam.set_focus(DVec2::new(at[0], at[1]));
         r.set_view_proj(cam.view_proj());
+        let edge_cover = look.edge_cover;
         let left_out = picture(&mut r, &map, Some(look), 1.0);
         assert!(r.leaves_out_the_hidden_bed());
         assert!(r.draw_stats().water_draw_calls > 0, "{name}, zoom {zoom}");
@@ -352,7 +359,12 @@ fn the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game() {
         let other = (0..(w * h) as usize)
             .filter(|i| !same(&left_out, &whole, *i))
             .count();
-        assert_eq!(other, 0, "{name}, zoom {zoom}: pixels that differ");
+        // From the side the bed of low water shows past an edge made clear, in a pixel on a corner; never with the shipped edge.
+        let most = if edge_cover == 0.0 { 2 } else { 0 };
+        assert!(
+            other <= most,
+            "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ"
+        );
     }
 }
 
@@ -497,7 +509,7 @@ fn the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp() {
     r.set_terrain_looks(Some(straight_shore()));
     let map = river(false);
     // White water, so that every pixel in between the bank and the water is a pixel of the edge.
-    let mut look = still();
+    let mut look = level(still());
     (look.deep, look.shallow, look.edge.light) = ([255; 3], [255; 3], 1.0);
     let wet = picture(&mut r, &map, Some(look.clone()), 0.0);
     look.edge.wet = 0.0;
@@ -758,7 +770,11 @@ fn the_shroud_and_the_fog_lie_over_the_water() {
     let on_land = places()
         .filter(|(i, _, z)| z.abs() > 10.0 && !same(&seen, &clear, *i))
         .count();
-    assert_eq!(on_land, 0, "the ground itself is the clear picture");
+    // The bank of low water slopes: there a pixel may round the other way too.
+    assert!(
+        on_land <= 4,
+        "the ground itself is the clear picture: {on_land}"
+    );
     let worst = seen
         .pixels
         .iter()
@@ -809,4 +825,47 @@ fn the_water_is_drawn_with_four_samples_too() {
         let (a, b) = (px(&one, i), px(&four, i));
         assert!((0..3).all(|k| (a[k] - b[k]).abs() <= 1.0), "{a:?} {b:?}");
     }
+}
+
+/// The bank falls to the water where the water is drawn to end: `water_bed::edge_m` is the edge of the shader, beside a bridge too.
+#[test]
+fn the_bed_follows_the_edge_that_is_drawn() {
+    use sf_render::water_bed::{Kind, edge_m};
+    let mut r = renderer();
+    let map = river(true);
+    let mut look = still();
+    look.hull.foam = 0.0;
+    let dry = picture(&mut r, &map, None, 0.0);
+    // The same ground with and without the water on it: only its colour tells them apart, so it is drawn in two.
+    let one = picture(&mut r, &map, Some(look.clone()), 0.0);
+    look.deep = [230, 40, 180];
+    look.shallow = look.deep;
+    let two = picture(&mut r, &map, Some(look), 0.0);
+    drop(dry);
+    let layer = map.terrain().unwrap();
+    let kind = |x: i32, y: i32| match layer.get(x as u32, y as u32) {
+        Some(WATER) => Kind::Water,
+        Some(BRIDGE) => Kind::Deck,
+        _ => Kind::Land,
+    };
+    let shore = TerrainLooks::embedded().shore();
+    let mid = SIDE as f32 / 2.0;
+    let (mut wet, mut land, mut wrong) = (0, 0, 0);
+    for (i, x, z) in places() {
+        let p = [mid + x, mid + z];
+        if kind((p[0] / 4.0) as i32, (p[1] / 4.0) as i32) == Kind::Deck {
+            continue;
+        }
+        let out = edge_m(p, shore, kind);
+        // The edge is 0.125 m soft each way.
+        if out.abs() < 0.25 {
+            continue;
+        }
+        let drawn = !same(&one, &two, i);
+        wet += u32::from(out > 0.0);
+        land += u32::from(out < 0.0);
+        wrong += u32::from(drawn != (out > 0.0));
+    }
+    assert!(wet > 50_000 && land > 10_000, "{wet}, {land}");
+    assert!(wrong * 500 < wet + land, "{wrong} of {}", wet + land);
 }

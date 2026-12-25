@@ -188,6 +188,8 @@ struct TerrainParams {
     // its slope; how dark they are, their roughness, how unequally deep and how much of the deep pieces holds water.
     rut_band: vec4<f32>,
     rut_look: vec4<f32>,
+    deck_mud: vec4<f32>,
+    deck_foot: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -1282,6 +1284,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         && footprint * params.index_meters < BED_HIDDEN_PX_M) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
+    // Under low water the bed is the mud of the bank, not the colour of water: from the side one sees it past the edge.
+    let mud_bed = WATERSIDE && params.shore_ramp.z > 0.0;
     // Which grounds that lie over the grass family the four cells are, and how much of the pixel is one of them.
     var of4 = vec4<f32>(-1.0);
     var b4 = vec4<f32>(0.0);
@@ -1361,6 +1365,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             splat_weight = 1.0;
         } else {
             albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+            if (mud_bed && liquid4.x > 0.0) { albedo = params.shore_bank.rgb; }
         }
     } else {
         // Group matching materials (all grass-family corners together, and duplicate
@@ -1389,6 +1394,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         if (need.y) { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
         if (need.z) { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
         if (need.w) { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
+        if (mud_bed) {
+            t0 = mix(t0, params.shore_bank.rgb, liquid4.x);
+            t1 = mix(t1, params.shore_bank.rgb, liquid4.y);
+            t2 = mix(t2, params.shore_bank.rgb, liquid4.z);
+            t3 = mix(t3, params.shore_bank.rgb, liquid4.w);
+        }
         if (any_fam) {
             let hs = select(vec4<f32>(0.5), vec4<f32>(family.height), fam4);
             let hr = clamp((gw - vec4<f32>(SPLAT_WEIGHT_EPS)) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), vec4<f32>(0.0), vec4<f32>(1.0));
@@ -1446,6 +1457,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // The water is dark right beside the deck.
         let dark = 1.0 - smoothstep(0.0, params.deck_post.w, deck.outside);
         s.albedo = s.albedo * (1.0 - params.deck_post.z * dark * liquid_weight);
+        // The mud of the cheek runs on over the ground to a torn edge of its own, so the model has none.
+        if (params.deck_mud.w > 0.0 && deck.outside < 2.0) {
+            let torn = 0.6 * value_noise(in.world_xz * 0.9 + vec2<f32>(19.0, 73.0)) + 0.4 * value_noise(in.world_xz * 3.3 + vec2<f32>(8.0, 27.0));
+            let end = params.deck_foot.x + params.deck_foot.y * torn;
+            let lies = params.deck_mud.w * (1.0 - liquid_weight) * (1.0 - smoothstep(end - params.deck_foot.z, end, deck.outside));
+            let tone = 0.75 + 0.5 * value_noise(in.world_xz * 1.7 + vec2<f32>(44.0, 6.0));
+            s.albedo = mix(s.albedo, params.deck_mud.rgb * tone, lies);
+            s.mud = max(s.mud, lies);
+        }
         if (deck.cover > 0.0) {
             let fade = splat_detail_fade(world);
             s = lay_deck(s, deck, in.world_xz, px, fade, dpx, dpy);

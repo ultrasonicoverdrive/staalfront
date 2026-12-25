@@ -3504,6 +3504,10 @@ impl Renderer {
             {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(2, water.bind_group());
+                // The overlay below lies on it too.
+                if let Some(vertices) = &t.water_vertices {
+                    pass.set_vertex_buffer(0, vertices.slice(..));
+                }
                 for range in water.draws() {
                     pass.draw(DrawGroup::Water, range.clone(), 0..1);
                 }

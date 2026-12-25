@@ -13,6 +13,7 @@
 mod ai_screenshot;
 mod anim_screenshot;
 mod barrel_pitch_screenshot;
+mod bridge_pictures;
 mod build_screenshot;
 mod cursor_screenshot;
 mod damage_screenshot;

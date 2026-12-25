@@ -146,3 +146,30 @@ fn a_part_of_the_map_is_wet_when_water_or_its_shore_lies_in_it() {
     assert!(!m.wet_in([0.0, 0.0], [32.0, 28.0]));
     assert!(!m.wet_in([0.0, 64.0], [32.0, 96.0]));
 }
+
+/// What floats is in the fourth channel: 1 m inside it to 3 m out, in steps of 1/64 m; the rest of the map stays as it was.
+#[test]
+fn the_map_knows_how_far_the_floats_are() {
+    let map = WaterMap {
+        width: 12,
+        height: 8,
+        rgba: [9, 8, 7, 255].repeat(96),
+        wet: vec![true; 6],
+        cells: [3, 2],
+    };
+    let mut with = map.clone();
+    with.stand_in(&[[[4.0, 2.0], [8.0, 5.0]]]);
+    let far = |x: u32, y: u32| with.rgba[((y * 12 + x) * 4 + 3) as usize];
+    // 0.5 m inside, 0.5 m and 1.5 m out, then more than 3 m.
+    assert_eq!(
+        [far(4, 3), far(3, 3), far(2, 3), far(0, 3)],
+        [32, 96, 159, 255]
+    );
+    let rest = |m: &WaterMap| {
+        m.rgba
+            .chunks(4)
+            .map(|t| [t[0], t[1], t[2]])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rest(&map), rest(&with));
+}

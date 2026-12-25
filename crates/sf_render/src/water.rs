@@ -87,6 +87,25 @@ pub struct Fronts {
     pub share: f32,
 }
 
+/// How the water lies in the land ([`crate::water_bed`]), metres: how far under it, over what width the bank falls to it, and how
+/// much further the bed goes down over what width under water. `drop_m` 0: all of it lies at the height of the land.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bed {
+    pub drop_m: f32,
+    pub bank_m: f32,
+    pub deep_m: f32,
+    pub shelf_m: f32,
+}
+
+/// The foam round what floats in the water ([`crate::water_map::WaterMap::stand_in`]): how much, and how wide in metres.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hull {
+    pub foam: f32,
+    pub width_m: f32,
+}
+
 /// The `water` block of `terrain_look.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,6 +124,8 @@ pub struct WaterLook {
     pub edge_cover: f32,
     pub cover_m: f32,
     pub edge: Edge,
+    pub bed: Bed,
+    pub hull: Hull,
     /// The height of the sun (the sine of its angle) from which the waves take its light with all of their slope.
     pub full_sun: f32,
     /// Slow patches of lighter and darker water: how much and how large.
@@ -142,6 +163,12 @@ impl WaterLook {
         within("edge.light_m", self.edge.light_m, 0.1, 12.0)?;
         within("edge.wet_m", self.edge.wet_m, 0.0, 0.5)?;
         within("edge.wet", self.edge.wet, 0.0, 1.0)?;
+        within("hull.foam", self.hull.foam, 0.0, 1.0)?;
+        within("hull.width_m", self.hull.width_m, 0.05, 2.0)?;
+        within("bed.drop_m", self.bed.drop_m, 0.0, 1.0)?;
+        within("bed.bank_m", self.bed.bank_m, 0.5, 2.5)?;
+        within("bed.deep_m", self.bed.deep_m, 0.05, 2.0)?;
+        within("bed.shelf_m", self.bed.shelf_m, 0.2, 3.0)?;
         within("full_sun", self.full_sun, 0.05, 1.0)?;
         within("murk", self.murk, 0.0, 0.8)?;
         within("murk_m", self.murk_m, 8.0, 400.0)?;

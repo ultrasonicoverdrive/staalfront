@@ -37,6 +37,8 @@ use crate::terrain::{cell_surface, cell_triangles, diagonal_nw_se};
 
 /// Tolerance for "on the edge" in the traversal and the triangle test.
 const EPS: f64 = 1e-9;
+/// A point this near to a bridge is on it, metres: more than the steps of a fixed-point place.
+const ON_THE_EDGE_M: f64 = 1e-3;
 
 /// A ground to stand and pick on. Distances along rays are in units of the
 /// direction passed in, so `origin + t * dir` is the hit point.
@@ -84,8 +86,21 @@ pub struct TerrainGround {
     depth: usize,
     /// `(width + 1) * (depth + 1)` vertex heights, row-major (`z` rows).
     heights: Vec<f32>,
+    /// The bridges over water that lies lower than the land (WP11.19c): their cells keep the heights of the map.
+    decks: Option<Decks>,
+    /// The plane beyond the border: the lowest height of the map.
+    beyond: f64,
     min: f64,
     max: f64,
+}
+
+/// See [`TerrainGround::with_water`].
+#[derive(Clone, Debug)]
+struct Decks {
+    /// Per square metre, row by row.
+    is: Vec<bool>,
+    /// The heights of the map, laid out like `heights`.
+    heights: Vec<f32>,
 }
 
 impl TerrainGround {
@@ -104,9 +119,40 @@ impl TerrainGround {
             width,
             depth,
             heights,
+            decks: None,
+            beyond: f64::from(min),
             min: f64::from(min),
             max: f64::from(max),
         }
+    }
+
+    /// [`TerrainGround::new`] with the water of `bed` in the land (WP11.19c): the ground is the surface of the water and the bank down
+    /// to it, and a bridge is a closed block with its top at the height of the land. Beyond the border it stays the plane of
+    /// the map's lowest height.
+    pub fn with_water(map: &Map, bed: Option<&crate::water_bed::WaterBed>) -> Self {
+        let mut ground = Self::new(map);
+        let Some(bed) = bed else {
+            return ground;
+        };
+        let heights = std::mem::replace(&mut ground.heights, bed.tops().to_vec());
+        let low = ground.heights.iter().copied().fold(f32::MAX, f32::min);
+        ground.min = ground.min.min(f64::from(low));
+        let (width, depth) = (ground.width, ground.depth);
+        let is = (0..depth)
+            .flat_map(|z| (0..width).map(move |x| bed.is_deck(x, z)))
+            .collect();
+        ground.decks = Some(Decks { is, heights });
+        ground
+    }
+
+    /// Whether the water of the map lies lower than its land here.
+    pub fn is_lowered(&self) -> bool {
+        self.decks.is_some()
+    }
+
+    fn deck_heights(&self, cx: usize, cz: usize) -> Option<&[f32]> {
+        let decks = self.decks.as_ref()?;
+        decks.is[cz * self.width + cx].then_some(&decks.heights[..])
     }
 
     /// Map size in cells, `(x, z)`.
@@ -114,8 +160,7 @@ impl TerrainGround {
         (self.width as f64, self.depth as f64)
     }
 
-    /// The lowest height of the map, which is also the height of the plane
-    /// beyond its border.
+    /// The lowest height of the ground, water included. The plane beyond the border lies at the lowest height of the map itself.
     pub fn min_height(&self) -> f64 {
         self.min
     }
@@ -125,17 +170,15 @@ impl TerrainGround {
         (0.0..=self.width as f64).contains(&x) && (0.0..=self.depth as f64).contains(&z)
     }
 
-    fn vertex(&self, x: usize, z: usize) -> f64 {
-        f64::from(self.heights[z * (self.width + 1) + x])
-    }
-
     /// Corner heights `[nw, ne, sw, se]` of cell `(cx, cz)`.
     fn corners(&self, cx: usize, cz: usize) -> [f64; 4] {
+        let heights = self.deck_heights(cx, cz).unwrap_or(&self.heights);
+        let vertex = |x: usize, z: usize| f64::from(heights[z * (self.width + 1) + x]);
         [
-            self.vertex(cx, cz),
-            self.vertex(cx + 1, cz),
-            self.vertex(cx, cz + 1),
-            self.vertex(cx + 1, cz + 1),
+            vertex(cx, cz),
+            vertex(cx + 1, cz),
+            vertex(cx, cz + 1),
+            vertex(cx + 1, cz + 1),
         ]
     }
 
@@ -231,10 +274,24 @@ impl TerrainGround {
         let (cmin, cmax) = c
             .iter()
             .fold((f64::MAX, f64::MIN), |(l, h), &v| (l.min(v), h.max(v)));
-        if hi < cmin - EPS || lo > cmax + EPS {
+        let floor = match self.deck_heights(ix, iz) {
+            Some(_) => self.min,
+            None => cmin,
+        };
+        if hi < floor - EPS || lo > cmax + EPS {
             return None;
         }
         let (x0, z0) = (ix as f64, iz as f64);
+        // A ray that comes in under the top of a bridge has met its side.
+        if self.deck_heights(ix, iz).is_some() {
+            let p = o + d * t_a;
+            let (fx, fz) = ((p.x - x0).clamp(0.0, 1.0), (p.z - z0).clamp(0.0, 1.0));
+            let nw_se = diagonal_nw_se(ix as u32, iz as u32);
+            if p.y < cell_surface(c, fx, fz, nw_se) - 1e-6 {
+                // A little further in, so that the point names this cell.
+                return Some((t_a + 1e-6).min(t_b));
+            }
+        }
         let v = [
             DVec3::new(x0, c[0], z0),
             DVec3::new(x0 + 1.0, c[1], z0),
@@ -272,11 +329,20 @@ fn ray_triangle(o: DVec3, d: DVec3, v0: DVec3, v1: DVec3, v2: DVec3) -> Option<f
 }
 
 /// The height of the drawn ground of `map` at `(x, z)`, a point on the map: what
-/// [`TerrainGround`]'s `height` gives, read from the map without a copy of its heights.
-pub(crate) fn map_height(map: &Map, x: f64, z: f64) -> f64 {
+/// [`TerrainGround`]'s `height` gives, read from the map (or the water in it) without a copy of its heights. For land and water, not
+/// for a bridge.
+pub(crate) fn map_height(
+    map: &Map,
+    bed: Option<&crate::water_bed::WaterBed>,
+    x: f64,
+    z: f64,
+) -> f64 {
     let cx = (x.floor() as i64).clamp(0, i64::from(map.width()) - 1);
     let cz = (z.floor() as i64).clamp(0, i64::from(map.height()) - 1);
-    let vertex = |dx, dz| f64::from(map.vertex_height(cx + dx, cz + dz));
+    let vertex = |dx, dz| {
+        let (x, z) = (cx + dx, cz + dz);
+        f64::from(bed.map_or_else(|| map.vertex_height(x, z), |b| b.top_height(x, z)))
+    };
     cell_surface(
         [vertex(0, 0), vertex(1, 0), vertex(0, 1), vertex(1, 1)],
         x - cx as f64,
@@ -288,10 +354,29 @@ pub(crate) fn map_height(map: &Map, x: f64, z: f64) -> f64 {
 impl Ground for TerrainGround {
     fn height(&self, x: f64, z: f64) -> f64 {
         if !self.contains(x, z) {
-            return self.min;
+            return self.beyond;
         }
         let cx = (x.floor() as usize).min(self.width - 1);
         let cz = (z.floor() as usize).min(self.depth - 1);
+        // The edge of a bridge belongs to it, from every side.
+        if self.decks.is_some() && self.deck_heights(cx, cz).is_none() {
+            let near = |v: f64| [v - ON_THE_EDGE_M, v + ON_THE_EDGE_M];
+            for (x, z) in near(z).into_iter().flat_map(|z| near(x).map(|x| (x, z))) {
+                let (kx, kz) = (x.max(0.0) as usize, z.max(0.0) as usize);
+                if (kx, kz) != (cx, cz)
+                    && kx < self.width
+                    && kz < self.depth
+                    && self.deck_heights(kx, kz).is_some()
+                {
+                    return cell_surface(
+                        self.corners(kx, kz),
+                        (x - kx as f64).clamp(0.0, 1.0),
+                        (z - kz as f64).clamp(0.0, 1.0),
+                        diagonal_nw_se(kx as u32, kz as u32),
+                    );
+                }
+            }
+        }
         cell_surface(
             self.corners(cx, cz),
             x - cx as f64,
@@ -309,7 +394,7 @@ impl Ground for TerrainGround {
         let mut best = self.raycast_cells(origin, d);
         // Beyond the border the ground is the plane at the lowest height.
         if d.y < -1e-12 {
-            let t = (self.min - origin.y) / d.y;
+            let t = (self.beyond - origin.y) / d.y;
             if t >= 0.0 {
                 let p = origin + d * t;
                 if !self.contains(p.x, p.z) {

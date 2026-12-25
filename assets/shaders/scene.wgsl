@@ -243,7 +243,8 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.world = (model * vec4<f32>(in.position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
-    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    // The bottom row is not part of the model: its last number is how much of its light the instance shows (1, less in the fog of war).
+    out.color = mix(in.material.rgb, team_colour, in.material.a) * in.model3.w;
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;

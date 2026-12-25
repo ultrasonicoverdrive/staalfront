@@ -121,6 +121,10 @@ pub struct Motion {
     fall: (FallPose, FallPose),
     /// The model's own size, times that of its kind (WP11.14g: no two trees of a wood are as big); 1 for the rest.
     size: f32,
+    /// Drawn at its true size at every zoom ([`Motion::with_true_size`]).
+    true_size: bool,
+    /// The share of its light it shows ([`Motion::with_dim`]).
+    dim: f32,
 }
 
 /// How far a model that falls has gone (WP11.14j, map props): tipped over about its foot and sunk into the
@@ -169,7 +173,27 @@ impl Motion {
             no_icon: false,
             fall: (FallPose::default(), FallPose::default()),
             size: 1.0,
+            true_size: false,
+            dim: 1.0,
         }
+    }
+
+    /// The same motion drawn at its true size at every zoom (WP11.19c): a piece of the ground, like the side of a bridge, that has to
+    /// meet what lies beside it, where units and structures grow towards the far end.
+    pub fn with_true_size(mut self, true_size: bool) -> Self {
+        self.true_size = true_size;
+        self
+    }
+
+    /// The same motion showing this share of its light, 0 to 1 (WP11.19c): a piece of the ground in the fog of war. For models without moving parts.
+    pub fn with_dim(mut self, dim: f32) -> Self {
+        self.dim = dim.clamp(0.0, 1.0);
+        self
+    }
+
+    /// The share of its light the model shows ([`Motion::with_dim`]).
+    pub fn dim(&self) -> f32 {
+        self.dim
     }
 
     /// The same motion with the pose of a model that is falling, at the end of the previous and of the current
@@ -1506,14 +1530,19 @@ impl Instancer {
                     // Hazed like the ground (WP11.11t): a structure, or an object without a contact shadow
                     // and so without a clear island of the haze (an ore field).
                     let hazed = m.structure || m.shadow_class == ShadowClass::None;
-                    let drawn_size = scaled(geom.scale, view.scale_for(m.structure) * m.size);
+                    let grown = match m.true_size {
+                        true => 1.0,
+                        false => view.scale_for(m.structure),
+                    };
+                    let drawn_size = scaled(geom.scale, grown * m.size);
                     let unit = posed_matrix(x, y, z, steps, drawn_size, m.fall_at(view.alpha));
                     let slot = m.id.index();
                     let parts = chain.parts(level);
                     if parts.is_empty() {
                         let mesh = chain.level(level).mesh;
-                        let model =
+                        let mut model =
                             self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
+                        model[3][3] *= m.dim;
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;

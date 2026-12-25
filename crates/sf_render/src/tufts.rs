@@ -615,6 +615,20 @@ impl TuftField {
         field
     }
 
+    /// Set the tufts down on the banks of the water of `bed` (WP11.19c).
+    pub fn lay_on(&mut self, map: &Map, bed: &crate::water_bed::WaterBed) {
+        for c in &mut self.chunks {
+            let (mut lo, mut hi) = (0.0f32, 0.0f32);
+            for i in &mut self.instances[c.range.start as usize..c.range.end as usize] {
+                let [x, y, z] = i.root;
+                i.root[1] = map_height(map, Some(bed), f64::from(x), f64::from(z)) as f32;
+                (lo, hi) = (lo.min(i.root[1] - y), hi.max(i.root[1] - y));
+            }
+            c.bounds.min.y += lo;
+            c.bounds.max.y += hi;
+        }
+    }
+
     /// The tufts of metre `(x, z)`.
     fn metre(
         family: &Family,
@@ -653,7 +667,11 @@ impl TuftField {
             // Yaw, size and fade hash are the other three bytes.
             let packed = picture | ((bits >> 8) << 3) | ((layer as u32) << 28);
             instances.push(TuftInstance {
-                root: [px, map_height(map, f64::from(px), f64::from(pz)) as f32, pz],
+                root: [
+                    px,
+                    map_height(map, None, f64::from(px), f64::from(pz)) as f32,
+                    pz,
+                ],
                 packed,
             });
             ranks.push(rank);
