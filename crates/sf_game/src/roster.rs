@@ -73,7 +73,7 @@ use sf_sim::{Kind, WreckKind, WreckView};
 
 use crate::prop_looks::{Look, PropLooks, PropPiece};
 use crate::sandbox;
-use crate::wreck_looks::WreckLooks;
+use crate::wreck_looks::{WreckLooks, WreckWay, way_of};
 
 /// Height of a placeholder structure in metres: this plus one metre per cell
 /// of its shorter side (so a 1 x 1 tower is 4 m, a 4 x 4 centre 7 m).
@@ -135,6 +135,10 @@ pub struct Roster {
     /// What destruction leaves (WP5.5): the looks of the wrecks of vehicles by their size and of rubble by
     /// footprint, under reserved kind numbers. Not roles: they are not in [`Roster::looks`].
     wreck_looks: BTreeMap<u16, RoleLook>,
+    /// The wreck look kind of each unit kind that has a model of its own in `wrecks.ron` (WP11.12n-1).
+    wreck_by_unit: BTreeMap<u16, u16>,
+    /// The ways a wreck of that look kind may be broken.
+    wreck_ways: BTreeMap<u16, Vec<WreckWay>>,
     /// How map props are drawn (WP11.14i): the look of every piece of every prop kind (`prop_looks.ron`),
     /// by the kind number of `prop_defs.ron` (which overlaps the role numbers, so they are kept apart).
     prop_looks: BTreeMap<(u16, PropPiece), RoleLook>,
@@ -612,6 +616,38 @@ impl Roster {
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, class.id.clone());
         }
+        // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown or
+        // the model cannot be loaded.
+        let mut wreck_by_unit: BTreeMap<u16, u16> = BTreeMap::new();
+        let mut wreck_ways: BTreeMap<u16, Vec<WreckWay>> = BTreeMap::new();
+        for (i, entry) in wreck_data.by_unit.iter().enumerate() {
+            let unit_kind = defs.kind_of(&entry.unit).ok_or_else(|| {
+                format!("wrecks.ron by_unit[{i}]: unknown unit \"{}\"", entry.unit)
+            })?;
+            let kind = by_unit_wreck_kind(i);
+            let id = format!("wreck_{}", entry.unit);
+            let role = RoleCtx {
+                id: &id,
+                size: defs
+                    .sim_unit(unit_kind)
+                    .map_or(sf_math::Fx::ONE, |u| u.size),
+                footprint: None,
+                shape: IconShape::Triangle,
+                icon: wreck_icon,
+            };
+            let source = loader
+                .source(&role, None, &Model::Glb(entry.model.clone()), base)
+                .ok_or_else(|| {
+                    format!(
+                        "wrecks.ron by_unit[{i}] ({}): model \"{}\" cannot be loaded",
+                        entry.unit, entry.model
+                    )
+                })?;
+            sources.insert((kind.0, None), source);
+            extra_names.insert(kind.0, id);
+            wreck_by_unit.insert(unit_kind, kind.0);
+            wreck_ways.insert(kind.0, entry.ways.clone());
+        }
         let footprints: std::collections::BTreeSet<(u8, u8)> = defs
             .units()
             .iter()
@@ -877,6 +913,8 @@ impl Roster {
             shadow_classes,
             barrel_pitches,
             wreck_looks,
+            wreck_by_unit,
+            wreck_ways,
             prop_looks,
             faction_looks,
             variants,
@@ -1031,7 +1069,19 @@ impl Roster {
     /// by its size, rubble's by its footprint), or a dark primitive of its size if the model is not
     /// there. `None` for rubble of a footprint no structure of the definitions has.
     pub fn wreck_shape(&self, w: &WreckView) -> Option<u16> {
-        self.wreck_looks.get(&wreck_kind_of(w).0).map(|l| l.shape)
+        self.wreck_looks.get(&self.wreck_kind(w).0).map(|l| l.shape)
+    }
+
+    /// The kind number of the look of this wreck: the model of its unit when `wrecks.ron` lists one, else
+    /// its size class (rubble by footprint).
+    pub fn wreck_kind(&self, w: &WreckView) -> Kind {
+        wreck_kind_with(&self.wreck_by_unit, w)
+    }
+
+    /// The way this wreck is broken, when its unit has a model of its own (WP11.12n-1). Nothing draws it yet.
+    pub fn wreck_way(&self, w: &WreckView) -> Option<WreckWay> {
+        let ways = self.wreck_ways.get(&self.wreck_kind(w).0)?;
+        way_of(w, ways)
     }
 
     /// The looks of what destruction leaves, ascending by their reserved kind number (WP5.5).
@@ -1153,10 +1203,18 @@ fn rubble_kind(w: u8, h: u8) -> Kind {
     Kind(0xFE00 + u16::from(w) * 16 + u16::from(h))
 }
 
-/// The kind number of the look of this wreck or pile of rubble.
-pub fn wreck_kind_of(w: &WreckView) -> Kind {
+/// The kind number of the look of the wreck model of the `i`-th `by_unit` entry of `wrecks.ron`: in the
+/// free range between the rubble kinds (`0xFE00..=0xFEFF`) and the vehicle classes (`0xFFF0..`).
+fn by_unit_wreck_kind(i: usize) -> Kind {
+    Kind(0xFF00 + i as u16)
+}
+
+/// The kind number of the look of this wreck or pile of rubble; `by_unit` maps a unit kind to the look
+/// kind of its own model.
+fn wreck_kind_with(by_unit: &BTreeMap<u16, u16>, w: &WreckView) -> Kind {
     match (w.kind, w.footprint) {
         (WreckKind::Rubble, Some(f)) => rubble_kind(f.width, f.height),
+        _ if by_unit.contains_key(&w.unit.0) => Kind(by_unit[&w.unit.0]),
         _ => {
             let tenths =
                 (w.size.raw() * 10 + (1 << (sf_math::FRAC_BITS - 1))) >> sf_math::FRAC_BITS;
@@ -2397,6 +2455,32 @@ mod tests {
             ticks_left: 100,
             lifetime: 100,
         }
+    }
+
+    /// WP11.12n-1: with the shipped (empty) `by_unit` every wreck takes its size class as before; a unit
+    /// listed in the map takes its own look kind, others still fall back; rubble is never remapped.
+    #[test]
+    fn a_wreck_takes_the_look_of_its_unit_when_listed_else_its_size_class() {
+        let (defs, roster) = built(false);
+        let tank = wreck_view(&defs, "light_tank", false);
+        let class_kind = wreck_kind_with(&BTreeMap::new(), &tank);
+        assert_eq!(roster.wreck_kind(&tank), class_kind);
+        assert_eq!(roster.wreck_way(&tank), None);
+        let listed = BTreeMap::from([(tank.unit.0, by_unit_wreck_kind(3).0)]);
+        assert_eq!(wreck_kind_with(&listed, &tank), by_unit_wreck_kind(3));
+        let other = wreck_view(&defs, "rifleman", false);
+        assert_ne!(other.unit, tank.unit);
+        assert_eq!(
+            wreck_kind_with(&listed, &other),
+            wreck_kind_with(&BTreeMap::new(), &other)
+        );
+        let rubble = wreck_view(&defs, "light_tank", true);
+        assert_eq!(
+            wreck_kind_with(&listed, &rubble),
+            wreck_kind_with(&BTreeMap::new(), &rubble)
+        );
+        assert_eq!(by_unit_wreck_kind(0), Kind(0xFF00));
+        assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
     }
 
     /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,

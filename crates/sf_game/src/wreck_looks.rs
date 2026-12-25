@@ -6,12 +6,17 @@
 use std::sync::OnceLock;
 
 use serde::Deserialize;
+use sf_sim::WreckView;
 
 /// The text of `assets/config/wrecks.ron`, compiled in.
 pub const EMBEDDED_WRECK_LOOKS: &str = include_str!("../../../assets/config/wrecks.ron");
 
 /// The most vehicle wreck classes: their looks take the kind numbers `0xFFF0..=0xFFFF`.
 pub const MAX_VEHICLE_CLASSES: usize = 16;
+
+/// The most units with a wreck model of their own: their looks take the kind numbers
+/// `FIRST_BY_UNIT_KIND..` (see `roster.rs`), below the vehicle classes.
+pub const MAX_BY_UNIT: usize = 64;
 
 /// The largest side of a rubble footprint: the kind number of a rubble look packs the two sides in
 /// four bits each.
@@ -41,6 +46,36 @@ pub struct Rubble {
     pub model: String,
 }
 
+/// A way a wreck is broken (WP11.12n-1). Names only for now: the later pose package turns each into a
+/// pose of the model; nothing draws it yet.
+#[derive(Copy, Clone, Debug, Deserialize, PartialEq, Eq)]
+pub enum WreckWay {
+    /// The turret lies beside the hull.
+    #[serde(rename = "turret_off")]
+    TurretOff,
+    /// The turret is turned and tilted.
+    #[serde(rename = "turret_twisted")]
+    TurretTwisted,
+    /// The barrel hangs down.
+    #[serde(rename = "barrel_droop")]
+    BarrelDroop,
+    /// A side of the hull is torn open; the turret stays.
+    #[serde(rename = "side_torn")]
+    SideTorn,
+}
+
+/// The wreck model of one unit kind (WP11.12n-1), taken in place of its size class.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ByUnit {
+    /// The unit id of `units.ron` (`heavy_tank`), checked against the definitions when the roster is built.
+    pub unit: String,
+    /// The glTF file under `assets/`.
+    pub model: String,
+    /// The ways this unit's wreck may be broken, at least one, each once.
+    pub ways: Vec<WreckWay>,
+}
+
 /// The whole of `wrecks.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -49,6 +84,8 @@ pub struct WreckLooks {
     pub colour: (u8, u8, u8),
     /// The vehicle wreck classes, light to heavy.
     pub vehicles: Vec<VehicleWreck>,
+    /// The wreck models of single unit kinds; a unit not listed takes its size class. Ships empty.
+    pub by_unit: Vec<ByUnit>,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
 }
@@ -107,6 +144,28 @@ impl WreckLooks {
                 }
             }
         }
+        if self.by_unit.len() > MAX_BY_UNIT {
+            return Err(format!(
+                "by_unit: {} entries, at most {MAX_BY_UNIT}",
+                self.by_unit.len()
+            ));
+        }
+        for (i, b) in self.by_unit.iter().enumerate() {
+            if b.unit.is_empty() || self.by_unit[..i].iter().any(|o| o.unit == b.unit) {
+                return Err(format!("by_unit[{i}]: unit \"{}\" empty or twice", b.unit));
+            }
+            check_model(&b.model).map_err(|e| format!("by_unit[{i}] ({}): {e}", b.unit))?;
+            if b.ways.is_empty() {
+                return Err(format!("by_unit[{i}] ({}): no ways", b.unit));
+            }
+            if b.ways
+                .iter()
+                .enumerate()
+                .any(|(j, w)| b.ways[..j].contains(w))
+            {
+                return Err(format!("by_unit[{i}] ({}): a way twice", b.unit));
+            }
+        }
         if self.rubble.is_empty() {
             return Err("rubble: no models".to_owned());
         }
@@ -133,6 +192,11 @@ impl WreckLooks {
             .unwrap_or(self.vehicles.len() - 1)
     }
 
+    /// The `by_unit` entry of the unit with this id, if it has one.
+    pub fn by_unit_index(&self, unit_id: &str) -> Option<usize> {
+        self.by_unit.iter().position(|b| b.unit == unit_id)
+    }
+
     /// The rubble file whose area is nearest to `w` x `h` (the smaller one on a tie).
     pub fn rubble_file(&self, w: u8, h: u8) -> &str {
         let area = |(a, b): (u8, u8)| i32::from(a) * i32::from(b);
@@ -142,6 +206,23 @@ impl WreckLooks {
             .min_by_key(|r| ((area(r.footprint) - want).abs(), area(r.footprint)))
             .map_or("", |r| r.model.as_str())
     }
+}
+
+/// How a wreck is broken: a stable hash of where and when it was made, modulo the number of `ways`.
+/// No RNG and no clock, so it is the same on every machine and in a replay. `None` for no ways.
+pub fn way_of(w: &WreckView, ways: &[WreckWay]) -> Option<WreckWay> {
+    if ways.is_empty() {
+        return None;
+    }
+    // FNV-1a over the three numbers, byte by byte.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for n in [w.pos.x.raw() as u64, w.pos.y.raw() as u64, w.born.0] {
+        for b in n.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    Some(ways[(h % ways.len() as u64) as usize])
 }
 
 fn check_model(model: &str) -> Result<(), String> {
@@ -161,6 +242,8 @@ mod tests {
     fn the_shipped_wreck_looks_are_valid_and_pinned() {
         let w = WreckLooks::shipped();
         assert_eq!(w.colour, (70, 66, 62));
+        // Shipped empty (WP11.12n-1): no picture moves until a model is listed.
+        assert!(w.by_unit.is_empty());
         let classes: Vec<_> = w
             .vehicles
             .iter()
@@ -256,6 +339,38 @@ mod tests {
             ok.replacen("neutral_rubble_1x1.glb", "neutral_rubble_1x1.obj", 1),
             // An id twice.
             ok.replacen("wreck_medium_vehicle\"", "wreck_light_vehicle\"", 1),
+            // by_unit: a unit twice, an unknown way, no ways, a way twice, a model that is no glb.
+            ok.replacen(
+                "by_unit: []",
+                &format!("by_unit: [{0}, {0}]", BY_UNIT_OK),
+                1,
+            ),
+            ok.replacen(
+                "by_unit: []",
+                &format!("by_unit: [{}]", BY_UNIT_OK.replace("side_torn", "melted")),
+                1,
+            ),
+            ok.replacen(
+                "by_unit: []",
+                &format!(
+                    "by_unit: [{}]",
+                    BY_UNIT_OK.replace("[barrel_droop, side_torn]", "[]")
+                ),
+                1,
+            ),
+            ok.replacen(
+                "by_unit: []",
+                &format!(
+                    "by_unit: [{}]",
+                    BY_UNIT_OK.replace("side_torn", "barrel_droop")
+                ),
+                1,
+            ),
+            ok.replacen(
+                "by_unit: []",
+                &format!("by_unit: [{}]", BY_UNIT_OK.replace(".glb", ".obj")),
+                1,
+            ),
             // An unknown field.
             ok.replacen("colour:", "color2: (0, 0, 0),\n    colour:", 1),
         ];
@@ -265,4 +380,93 @@ mod tests {
         }
         assert!(WreckLooks::from_ron(ok).is_ok());
     }
+
+    const BY_UNIT_OK: &str = r#"(unit: "heavy_tank", model: "set_v5/neutral_wreck_heavy_vehicle.glb", ways: [barrel_droop, side_torn])"#;
+
+    fn table(by_unit: &str) -> WreckLooks {
+        let text =
+            EMBEDDED_WRECK_LOOKS.replacen("by_unit: []", &format!("by_unit: [{by_unit}]"), 1);
+        WreckLooks::from_ron(&text).expect("valid table")
+    }
+
+    /// A listed unit is found by its id with its model and ways; an unlisted one is not (and so takes its
+    /// size class); the model the table names exists.
+    #[test]
+    fn a_listed_unit_is_found_and_an_unlisted_one_is_not() {
+        let w = table(BY_UNIT_OK);
+        let i = w.by_unit_index("heavy_tank").expect("listed");
+        assert_eq!(w.by_unit[i].model, "set_v5/neutral_wreck_heavy_vehicle.glb");
+        assert_eq!(
+            w.by_unit[i].ways,
+            [WreckWay::BarrelDroop, WreckWay::SideTorn]
+        );
+        assert_eq!(w.by_unit_index("light_tank"), None);
+        assert_eq!(WreckLooks::shipped().by_unit_index("heavy_tank"), None);
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        assert!(assets.join(&w.by_unit[i].model).is_file());
+    }
+
+    fn wreck_at(x: i64, y: i64, born: u64) -> WreckView {
+        use sf_math::{Facing, Fx, Vec2};
+        WreckView {
+            kind: sf_sim::WreckKind::Vehicle,
+            unit: sf_sim::Kind(1),
+            owner: sf_sim::PlayerId(0),
+            pos: Vec2::new(Fx::from_int(x), Fx::from_int(y)),
+            facing: Facing::default(),
+            size: Fx::ONE,
+            footprint: None,
+            anchor: None,
+            born: sf_sim::Tick(born),
+            ticks_left: 10,
+            lifetime: 10,
+        }
+    }
+
+    const ALL_WAYS: [WreckWay; 4] = [
+        WreckWay::TurretOff,
+        WreckWay::TurretTwisted,
+        WreckWay::BarrelDroop,
+        WreckWay::SideTorn,
+    ];
+
+    /// The way of a wreck is stable, no ways gives none, and over 64 positions every way is reached.
+    #[test]
+    fn the_way_of_a_wreck_is_stable_and_every_way_is_reached() {
+        let w = wreck_at(10, 20, 500);
+        assert_eq!(way_of(&w, &ALL_WAYS), way_of(&w, &ALL_WAYS));
+        assert_eq!(way_of(&w, &[]), None);
+        assert_eq!(way_of(&w, &ALL_WAYS[2..3]), Some(WreckWay::BarrelDroop));
+        let mut seen = [false; 4];
+        for i in 0..64 {
+            let got = way_of(&wreck_at(i % 8, i / 8, 100), &ALL_WAYS).unwrap();
+            seen[ALL_WAYS.iter().position(|a| *a == got).unwrap()] = true;
+        }
+        assert_eq!(seen, [true; 4], "a way is never reached");
+        // The tick it was made counts too: one place, many ticks, every way.
+        let mut seen = [false; 4];
+        for born in 0..64 {
+            let got = way_of(&wreck_at(5, 5, born), &ALL_WAYS).unwrap();
+            seen[ALL_WAYS.iter().position(|a| *a == got).unwrap()] = true;
+        }
+        assert_eq!(seen, [true; 4], "born does not reach every way");
+        // A shorter list is still covered, and never indexes outside it.
+        for i in 0..64 {
+            let got = way_of(&wreck_at(i, 3, i as u64), &ALL_WAYS[..3]).unwrap();
+            assert!(ALL_WAYS[..3].contains(&got));
+        }
+    }
+
+    /// The way is the same value on every machine: pinned for three wrecks.
+    #[test]
+    fn the_way_of_three_wrecks_is_pinned() {
+        let got = [(0, 0, 0), (10, 20, 500), (63, 1, 12345)]
+            .map(|(x, y, b)| way_of(&wreck_at(x, y, b), &ALL_WAYS).unwrap());
+        assert_eq!(got, PINNED_WAYS);
+    }
+    const PINNED_WAYS: [WreckWay; 3] = [
+        WreckWay::TurretTwisted,
+        WreckWay::TurretOff,
+        WreckWay::BarrelDroop,
+    ];
 }
