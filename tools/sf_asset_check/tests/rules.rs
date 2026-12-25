@@ -546,6 +546,24 @@ fn a_vessel_floats_on_y_zero() {
     assert!(at("neutral_wreck_light_vehicle", -0.5).failed("ground"));
 }
 
+/// A part of the bridge kit hangs under the deck top on purpose, 1.2 m at most (`BRIDGE_DEPTH`).
+#[test]
+fn a_bridge_part_may_hang_120_cm_under_the_deck_and_no_deeper() {
+    let at = |stem: &str, y: f32| {
+        let mut m = decor(stem);
+        for lod in &mut m.lods {
+            lod.origin = [0.0, y, 0.0];
+        }
+        check(&format!("{stem}.glb"), &m)
+    };
+    for stem in ["neutral_bridge_side", "neutral_bridge_float_end"] {
+        assert!(!at(stem, -1.15).has("ground"), "{stem}");
+        assert!(at(stem, -1.25).failed("ground"), "{stem}");
+    }
+    // Other decor keeps the ground rule.
+    assert!(at("neutral_tree_pine", -1.15).failed("ground"));
+}
+
 #[test]
 fn vehicles_are_longer_along_x_and_infantry_stand_up() {
     let mut w = wreck("neutral_wreck_medium_vehicle");
