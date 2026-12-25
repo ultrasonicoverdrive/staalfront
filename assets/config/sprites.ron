@@ -1,19 +1,20 @@
 // What the animated effect sprites of fx_atlas.png show for each event (WP11.11q1a). Read by sf_data::sprite_table and
 // compiled into the game. Presentation only: nothing here reaches the simulation, so no checksum depends on it.
-// NOTHING READS THIS FILE YET: q1b draws the sprites, q1c turns the events below into them. What every field means:
-// docs/rules/sprite_look.md. The numbers are start values to be tuned with pictures (q1d).
+// Shots, hits and deaths are drawn from it (docs/rules/effects.md, section 12); the flames and their emitters are not read
+// yet. What every field means: docs/rules/sprite_look.md. The numbers are start values to be tuned with pictures (q1d).
 //
 // Which check runs when:
 //   SpriteTable::parse        ranges and shape, a key written twice, what one event asks for;
 //   SpriteTable::check_atlas  every entry named is in the sprite atlas of assets/fx/fx_manifest.ron and has its row
 //                             under `entries`; `embedded` runs both;
-//   SpriteTable::check_defs   every damage type of unit_classes.ron and every weapon named is real and mapped. Only the
-//                             tests run it so far: q1c calls it when the game loads.
+//   SpriteTable::check_defs   every damage type of unit_classes.ron and every weapon named is real and mapped. The
+//                             tests run it, and the game when it starts.
 //
 //   piece      one thing an event shows: `entry` (name in the atlas manifest), `count`, `size` (times the entry's
 //              world size in the manifest), `time_ms` (how long it is there; a book is played whole in that time,
 //              faster or slower than its own `frame_ms`), `spread_m` (metres the pieces of one event start apart),
-//              `tint`, and `motion` (left out = it stays where it started).
+//              `tint`, `delay_ms` (it begins so much later than the event; left out = 0), and `motion` (left out = it
+//              stays where it started).
 //   motion     `spread_mps`   metres a second away from the event, level: each piece its own direction and a speed from
 //                             0 to this;
 //              `rise_mps`     metres a second up at the start;
@@ -29,28 +30,32 @@
 //              doubles what is there, 2.0 makes it three times as bright.
 (
     // The fill an event frame may cost: the quads of one frame cover at most this many screens of area together. Over
-    // it, entries go from the first of `drop_order` to the last, the oldest first. `never_drop` is drawn even when that
-    // alone is over the budget. Every entry with a row below is in one of the two.
+    // it, the entries of `shrink` are drawn smaller first, one after the other, each down to its share (0.25 to 1) of its
+    // side and no smaller than the budget asks; they grow back by `grow_back_per_s` of their side a second. Only when that
+    // is not enough do entries go, from the first of `drop_order` to the last, the oldest first, for good. `never_drop` is
+    // drawn even when that alone is over the budget. Every entry with a row below is in one of the last two.
     fill: (
         max_fill_screens: 0.5,
-        drop_order: ["wisp", "chunk", "ember", "earth", "dust", "fireball", "flame"],
+        shrink: [("wisp", 0.5), ("dust", 0.7), ("earth", 0.7)],
+        grow_back_per_s: 1.5,
+        drop_order: ["wisp", "earth", "dust", "chunk", "ember", "fireball", "flame"],
         never_drop: ["muzzle_rifle", "muzzle_machine_gun", "muzzle_cannon", "spark", "dot"],
     ),
 
     // The size of one sprite on the screen, physical pixels: a smaller one is drawn at `min_px`, a bigger one at
     // `max_px`. Every entry that anything below draws has a row.
     entries: {
-        "earth":              (min_px: 8.0, max_px: 256.0),
+        "earth":              (min_px: 64.0, max_px: 512.0),
         "flame":              (min_px: 4.0, max_px: 160.0),
-        "fireball":           (min_px: 4.0, max_px: 256.0),
-        "wisp":               (min_px: 4.0, max_px: 192.0),
-        "dust":               (min_px: 4.0, max_px: 192.0),
-        "chunk":              (min_px: 2.0, max_px: 32.0),
-        "spark":              (min_px: 2.0, max_px: 64.0),
-        "ember":              (min_px: 1.0, max_px: 16.0),
-        "muzzle_rifle":       (min_px: 6.0, max_px: 96.0),
-        "muzzle_machine_gun": (min_px: 6.0, max_px: 96.0),
-        "muzzle_cannon":      (min_px: 6.0, max_px: 256.0),
+        "fireball":           (min_px: 20.0, max_px: 448.0),
+        "wisp":               (min_px: 12.0, max_px: 256.0),
+        "dust":               (min_px: 18.0, max_px: 192.0),
+        "chunk":              (min_px: 6.0, max_px: 40.0),
+        "spark":              (min_px: 18.0, max_px: 64.0),
+        "ember":              (min_px: 4.0, max_px: 16.0),
+        "muzzle_rifle":       (min_px: 20.0, max_px: 96.0),
+        "muzzle_machine_gun": (min_px: 22.0, max_px: 96.0),
+        "muzzle_cannon":      (min_px: 64.0, max_px: 256.0),
         "dot":                (min_px: 2.0, max_px: 64.0),
     },
 
@@ -66,7 +71,7 @@
     // alike. The start values are those of `smoke_muzzle` and `damage_smoke` in effects.ron.
     smoke: (
         grey:  (colour: (150, 150, 150), opacity: 0.4),
-        black: (colour: (40, 38, 36), opacity: 0.7),
+        black: (colour: (40, 38, 36), opacity: 0.85),
     ),
 
     // A shot, by the damage type of the weapon (the names of unit_classes.ron); `by_weapon` replaces it for one weapon
@@ -74,12 +79,12 @@
     fire: (
         by_damage_type: {
             "bullet": (
-                pieces: [(entry: "muzzle_rifle", count: 1, size: 1.0, time_ms: 50, spread_m: 0.0, tint: Plain)],
-                light: Some((radius_m: 2.5, colour: (255, 220, 150), strength: 1.0, time_ms: 50)),
+                pieces: [(entry: "muzzle_rifle", count: 1, size: 1.0, time_ms: 65, spread_m: 0.0, tint: Plain)],
+                light: Some((radius_m: 2.5, colour: (255, 220, 150), strength: 1.0, time_ms: 65)),
             ),
             "precision": (
-                pieces: [(entry: "muzzle_rifle", count: 1, size: 1.3, time_ms: 60, spread_m: 0.0, tint: Plain)],
-                light: Some((radius_m: 3.0, colour: (255, 245, 215), strength: 1.0, time_ms: 60)),
+                pieces: [(entry: "muzzle_rifle", count: 1, size: 1.3, time_ms: 70, spread_m: 0.0, tint: Plain)],
+                light: Some((radius_m: 3.0, colour: (255, 245, 215), strength: 1.0, time_ms: 70)),
             ),
             "rocket": (
                 pieces: [
@@ -112,12 +117,12 @@
         by_weapon: {
             // A machine gun: the tower and the automated gun, every shot of the burst.
             "tower_gun": (
-                pieces: [(entry: "muzzle_machine_gun", count: 1, size: 1.0, time_ms: 40, spread_m: 0.0, tint: Plain)],
-                light: Some((radius_m: 3.0, colour: (255, 220, 150), strength: 1.0, time_ms: 40)),
+                pieces: [(entry: "muzzle_machine_gun", count: 1, size: 1.0, time_ms: 60, spread_m: 0.0, tint: Plain)],
+                light: Some((radius_m: 3.0, colour: (255, 220, 150), strength: 1.0, time_ms: 60)),
             ),
             "automated_gun": (
-                pieces: [(entry: "muzzle_machine_gun", count: 1, size: 1.0, time_ms: 40, spread_m: 0.0, tint: Plain)],
-                light: Some((radius_m: 3.0, colour: (255, 220, 150), strength: 1.0, time_ms: 40)),
+                pieces: [(entry: "muzzle_machine_gun", count: 1, size: 1.0, time_ms: 60, spread_m: 0.0, tint: Plain)],
+                light: Some((radius_m: 3.0, colour: (255, 220, 150), strength: 1.0, time_ms: 60)),
             ),
             // The howitzer's flash is 1.4 times the cannon's. Its wisp and dust are guesses.
             "howitzer": (
@@ -150,34 +155,34 @@
         ),
         "rocket": (
             pieces: [
-                (entry: "earth", count: 1, size: 0.6, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "earth", count: 1, size: 0.8, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "chunk", count: 4, size: 1.0, time_ms: 800, spread_m: 1.5, tint: Ground, motion: (spread_mps: 4.0, rise_mps: 4.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 1, size: 0.5, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 0.8, time_ms: 350, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
             ],
             light: Some((radius_m: 6.0, colour: (255, 170, 90), strength: 1.5, time_ms: 120)),
         ),
         "cannon": (
             pieces: [
-                (entry: "earth", count: 1, size: 0.6, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "earth", count: 1, size: 0.8, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "chunk", count: 4, size: 1.0, time_ms: 800, spread_m: 1.5, tint: Ground, motion: (spread_mps: 4.0, rise_mps: 4.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 1, size: 0.5, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 0.8, time_ms: 350, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
             ],
             light: Some((radius_m: 6.0, colour: (255, 170, 90), strength: 1.5, time_ms: 120)),
         ),
         "shell": (
             pieces: [
-                (entry: "earth", count: 1, size: 1.0, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "chunk", count: 8, size: 1.0, time_ms: 1000, spread_m: 2.5, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 5.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 1, size: 1.0, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 1.2, time_ms: 400, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "wisp", count: 2, size: 0.8, time_ms: 1800, spread_m: 1.5, tint: Ground, motion: (spread_mps: 2.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.7)),
             ],
             light: Some((radius_m: 10.0, colour: (255, 160, 70), strength: 2.5, time_ms: 150)),
         ),
         "demolition": (
             pieces: [
-                (entry: "earth", count: 1, size: 1.0, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "chunk", count: 8, size: 1.0, time_ms: 1000, spread_m: 2.5, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 5.0, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 1, size: 1.0, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 1.2, time_ms: 400, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "wisp", count: 2, size: 0.8, time_ms: 1800, spread_m: 1.5, tint: Ground, motion: (spread_mps: 2.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.7)),
             ],
             light: Some((radius_m: 10.0, colour: (255, 160, 70), strength: 2.5, time_ms: 150)),
@@ -190,53 +195,74 @@
     ),
 
     // A destroyed unit or structure, by the death classes of effects.ron (`death`). Infantry is not in the plan's table:
-    // a puff of dust, no fire.
+    // a puff of dust, no fire. `nearer_m` (left out = 0): the fireballs are drawn so much nearer to the eye, at the same place and
+    // size on the screen, so that the hull does not cut them off. Smoke stays where it is: men in front of it are seen.
     death: (
         infantry: (
             pieces: [(entry: "dust", count: 1, size: 0.35, time_ms: 400, spread_m: 0.2, tint: Ground, motion: (spread_mps: 1.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2))],
         ),
         small: (
             pieces: [
-                (entry: "fireball", count: 1, size: 0.7, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "ember", count: 4, size: 1.0, time_ms: 800, spread_m: 1.5, tint: Plain, motion: (spread_mps: 3.0, rise_mps: 3.0, gravity_mps2: 4.0, drag_per_s: 0.5, drift: 0.3)),
-                (entry: "wisp", count: 2, size: 0.6, time_ms: 1800, spread_m: 0.8, tint: BlackSmoke, motion: (spread_mps: 2.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 1.0)),
+                (entry: "fireball", count: 1, size: 2.1, time_ms: 600, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "earth", count: 1, size: 1.0, time_ms: 1100, spread_m: 0.0, tint: Ground),
+                (entry: "dust", count: 3, size: 1.0, time_ms: 1000, spread_m: 0.8, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
+                (entry: "chunk", count: 5, size: 1.4, time_ms: 900, spread_m: 1.0, tint: Plain, motion: (spread_mps: 5.0, rise_mps: 4.4, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "ember", count: 4, size: 1.0, time_ms: 900, spread_m: 1.0, tint: Plain, motion: (spread_mps: 4.0, rise_mps: 4.5, gravity_mps2: 10.0, drag_per_s: 0.5, drift: 0.3)),
+                (entry: "wisp", count: 2, size: 2.15, time_ms: 2400, spread_m: 0.8, tint: BlackSmoke, delay_ms: 150, motion: (spread_mps: 1.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 1.95, time_ms: 2400, spread_m: 0.8, tint: BlackSmoke, delay_ms: 150, motion: (spread_mps: 1.0, rise_mps: 2.6, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 1, size: 1.7, time_ms: 2400, spread_m: 0.8, tint: BlackSmoke, delay_ms: 150, motion: (spread_mps: 1.0, rise_mps: 4.2, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
             ],
-            light: Some((radius_m: 6.0, colour: (255, 160, 70), strength: 1.5, time_ms: 150)),
+            light: Some((radius_m: 8.0, colour: (255, 150, 60), strength: 2.5, time_ms: 220)),
+            nearer_m: 2.5,
         ),
         vehicle: (
             pieces: [
-                (entry: "fireball", count: 1, size: 1.0, time_ms: 800, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "ember", count: 6, size: 1.0, time_ms: 800, spread_m: 2.0, tint: Plain, motion: (spread_mps: 4.0, rise_mps: 4.0, gravity_mps2: 4.0, drag_per_s: 0.5, drift: 0.3)),
-                (entry: "wisp", count: 3, size: 0.8, time_ms: 2000, spread_m: 1.2, tint: BlackSmoke, motion: (spread_mps: 2.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 1.0)),
+                (entry: "fireball", count: 1, size: 2.7, time_ms: 650, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 1.85, time_ms: 600, spread_m: 2.0, tint: Plain, delay_ms: 130, motion: (spread_mps: 1.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
+                (entry: "dust", count: 4, size: 1.6, time_ms: 1100, spread_m: 1.5, tint: Ground, motion: (spread_mps: 9.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
+                (entry: "chunk", count: 5, size: 1.8, time_ms: 1200, spread_m: 1.5, tint: Plain, motion: (spread_mps: 7.0, rise_mps: 5.9, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "ember", count: 5, size: 1.4, time_ms: 1000, spread_m: 1.5, tint: Plain, motion: (spread_mps: 6.0, rise_mps: 6.0, gravity_mps2: 12.0, drag_per_s: 0.5, drift: 0.3)),
+                (entry: "wisp", count: 2, size: 2.8, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 2.6, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 2.8, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 2.4, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 4.6, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
             ],
-            light: Some((radius_m: 10.0, colour: (255, 150, 60), strength: 2.5, time_ms: 200)),
+            light: Some((radius_m: 12.0, colour: (255, 150, 60), strength: 4.0, time_ms: 300)),
+            nearer_m: 3.5,
         ),
         structure: (
             pieces: [
-                (entry: "fireball", count: 2, size: 1.5, time_ms: 800, spread_m: 2.5, tint: Plain, motion: (spread_mps: 1.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "ember", count: 6, size: 1.0, time_ms: 800, spread_m: 3.0, tint: Plain, motion: (spread_mps: 6.0, rise_mps: 5.0, gravity_mps2: 4.0, drag_per_s: 0.5, drift: 0.3)),
-                (entry: "wisp", count: 3, size: 1.4, time_ms: 2400, spread_m: 2.5, tint: BlackSmoke, motion: (spread_mps: 3.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 1.0)),
+                (entry: "fireball", count: 2, size: 3.4, time_ms: 900, spread_m: 2.5, tint: Plain, motion: (spread_mps: 1.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 2.1, time_ms: 800, spread_m: 4.0, tint: Plain, delay_ms: 180, motion: (spread_mps: 1.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "earth", count: 1, size: 2.0, time_ms: 1300, spread_m: 0.0, tint: Ground),
+                (entry: "dust", count: 4, size: 1.6, time_ms: 1300, spread_m: 3.0, tint: Ground, motion: (spread_mps: 12.0, rise_mps: 0.5, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
+                (entry: "chunk", count: 4, size: 2.0, time_ms: 1400, spread_m: 3.0, tint: Plain, motion: (spread_mps: 8.0, rise_mps: 6.9, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "ember", count: 4, size: 1.5, time_ms: 1200, spread_m: 3.0, tint: Plain, motion: (spread_mps: 8.0, rise_mps: 7.2, gravity_mps2: 12.0, drag_per_s: 0.5, drift: 0.3)),
+                (entry: "wisp", count: 2, size: 3.4, time_ms: 3000, spread_m: 3.0, tint: BlackSmoke, delay_ms: 250, motion: (spread_mps: 1.6, rise_mps: 1.2, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 3.2, time_ms: 3000, spread_m: 3.0, tint: BlackSmoke, delay_ms: 250, motion: (spread_mps: 1.6, rise_mps: 3.4, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 3.0, time_ms: 3000, spread_m: 3.0, tint: BlackSmoke, delay_ms: 250, motion: (spread_mps: 1.6, rise_mps: 5.6, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
             ],
-            light: Some((radius_m: 10.0, colour: (255, 150, 60), strength: 2.5, time_ms: 200)),
+            light: Some((radius_m: 15.0, colour: (255, 150, 60), strength: 4.5, time_ms: 350)),
+            nearer_m: 6.0,
         ),
     ),
 
     // The streak of an instant weapon: a `spark` that flies from the muzzle to where it hit in `time_ms`, turned along
-    // the line. `size` is times the spark's world size; it is not stretched over the line. One shot in `one_in` gets
-    // one. By damage type; `by_weapon` replaces it. A damage type or weapon left out has none (a satchel).
+    // the line. `size` is times the spark's world size, and says how thick it is; `length_m` how long it is along the
+    // line, never longer than it has flown (left out = as long as the spark itself). One shot in `one_in` gets one. By damage type; `by_weapon` replaces it. A damage type or weapon left out has none (a satchel).
     streaks: (
         by_damage_type: {
-            "bullet":    (one_in: 2, size: 1.0, time_ms: 70),
-            "precision": (one_in: 1, size: 1.0, time_ms: 90),
+            "bullet":    (one_in: 2, size: 0.7, time_ms: 70, length_m: 3.5),
+            "precision": (one_in: 1, size: 0.8, time_ms: 90, length_m: 5.0),
         },
         by_weapon: {
-            "tower_gun":     (one_in: 1, size: 1.0, time_ms: 60),
-            "automated_gun": (one_in: 1, size: 1.0, time_ms: 60),
+            "tower_gun":     (one_in: 1, size: 0.7, time_ms: 60, length_m: 3.5),
+            "automated_gun": (one_in: 1, size: 0.7, time_ms: 60, length_m: 3.5),
         },
     ),
 
-    // A shell or rocket in flight: this entry along its velocity, in place of the tracer dots.
-    projectile: (entry: "spark", size: 1.0),
+    // A shell or rocket in flight: this entry along its velocity, `length_m` long, in place of the tracer dots.
+    projectile: (entry: "spark", size: 1.0, length_m: 3.0),
 
     // What burns while it stands (a heavily damaged vehicle or structure, damage.ron) and while a wreck lies. `flames`
     // looping flames on the object (the anchor `fx_fire*` of the model, or the rule of damage.ron), `size` times the

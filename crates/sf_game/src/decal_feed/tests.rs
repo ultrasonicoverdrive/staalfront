@@ -47,6 +47,7 @@ fn impact(splash_m: f32) -> FxEvent {
             cause: ImpactCause::Arrived,
             hit: true,
             splash: true,
+            body: 0,
         },
         splash_m,
         [40.0, 40.0],
