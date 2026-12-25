@@ -14,7 +14,7 @@
 //
 // A sprite is four vec4 (keep in step with `sf_render::sprite::SpriteInstance`):
 //   pos_scale  the pivot in world metres, the scale of the entry's size,
-//   axis_mode  Along: the direction in the world; Upright: x = metres the top leans with a full wind; w = the mode,
+//   axis_mode  Along: the direction in the world, longer than 1 = the picture stretched along it; Upright: x = metres the top leans with a full wind; w = the mode,
 //   colour     premultiplied linear colour and alpha, times the texel,
 //   anim       the entry, the frame as a float, the angle (Free) or a sign (mirrored below 0), fade_m.
 // A light is two vec4 of the uniform `lights`: the middle in the world and the radius, then the light (linear).

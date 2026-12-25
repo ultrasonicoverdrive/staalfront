@@ -51,6 +51,9 @@ pub enum FxKind {
         cause: ImpactCause,
         hit: bool,
         splash: bool,
+        /// How long the body of what was hit is, in quarters of a metre (255 = that or longer): 0 when nothing was.
+        /// It tells a man from a vehicle or a structure (WP11.11q1c).
+        body: u8,
     },
     /// A unit or structure was destroyed. `wreck` is true when it left a wreck or rubble.
     Death { wreck: bool, structure: bool },
@@ -197,6 +200,11 @@ fn origin_of(world: &World, id: EntityId) -> Option<Origin> {
     })
 }
 
+/// Metres as whole quarters, at least 1.
+fn quarters(length_m: f32) -> u8 {
+    (length_m * 4.0).round().clamp(1.0, 255.0) as u8
+}
+
 fn death_size_m(d: &sf_sim::Death) -> f32 {
     match d.footprint {
         Some(f) => f32::from(f.width.max(f.height)) * sf_math::render_bridge::METRES_PER_CELL,
@@ -239,16 +247,17 @@ pub fn record(world: &World, out: &mut Vec<FxEvent>) -> u64 {
         if weapon.projectile == ProjectileKind::Instant {
             // A force-fire shot (WP11.14k) is at a point: the impact is there, not at the shooter.
             let hit_at = match shot.point {
-                Some(p) => Some(vec2_cells_to_metres(p)),
-                None => origin_of(world, shot.target).map(|o| o.pos),
+                Some(p) => Some((vec2_cells_to_metres(p), 0)),
+                None => origin_of(world, shot.target).map(|o| (o.pos, quarters(o.length_m))),
             };
             match hit_at {
-                Some(at) => out.push(FxEvent {
+                Some((at, body)) => out.push(FxEvent {
                     tick: shot.tick.0,
                     kind: FxKind::Impact {
                         cause: ImpactCause::Proximity,
                         hit: true,
                         splash: false,
+                        body,
                     },
                     weapon: shot.weapon,
                     player: from.player,
@@ -271,6 +280,10 @@ pub fn record(world: &World, out: &mut Vec<FxEvent>) -> u64 {
                 cause: impact.cause,
                 hit: impact.victim.is_some(),
                 splash: impact.splash_victims > 0,
+                body: impact
+                    .victim
+                    .and_then(|v| origin_of(world, v))
+                    .map_or(0, |o| quarters(o.length_m)),
             },
             weapon: impact.weapon,
             player: origin_of(world, impact.owner).map_or(u8::MAX, |o| o.player),

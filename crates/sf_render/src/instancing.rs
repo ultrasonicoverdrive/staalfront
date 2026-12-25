@@ -1195,6 +1195,20 @@ impl Instancer {
         alpha: f32,
         ground: impl Fn(f32, f32) -> f32,
     ) -> Option<[f32; 3]> {
+        self.anchor_pose_world(slot, prefix, n, alpha, ground)
+            .map(|(p, _)| p)
+    }
+
+    /// [`Instancer::anchor_world`] with the way the part of the anchor points as it is drawn, a unit vector: for a muzzle
+    /// the barrel, with the turret's turn, the barrel's pitch and the hull's facing (WP11.11q1c).
+    pub fn anchor_pose_world(
+        &self,
+        slot: u32,
+        prefix: &str,
+        n: usize,
+        alpha: f32,
+        ground: impl Fn(f32, f32) -> f32,
+    ) -> Option<([f32; 3], [f32; 3])> {
         let m = self.motion_at_slot(slot)?;
         let chain = self.models.model(m.shape);
         let anchors = chain.anchors(0);
@@ -1220,7 +1234,7 @@ impl Instancer {
         );
         let mut angles = self.joint_angles(m, [x, z], steps, alpha);
         Self::on_the_ground(&mut angles, &unit, chain.parts(0), &ground);
-        crate::model::anchor_position(
+        crate::model::anchor_pose(
             Mat4::from_cols_array_2d(&unit),
             chain.parts(0),
             anchors,
@@ -1228,7 +1242,7 @@ impl Instancer {
             prefix,
             n,
         )
-        .map(|p| p.to_array())
+        .map(|(p, axis)| (p.to_array(), axis.to_array()))
     }
 
     /// The model's box as drawn in the last frame: [`Instancer::geom`]'s size and

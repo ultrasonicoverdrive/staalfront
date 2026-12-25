@@ -38,6 +38,9 @@ use crate::sim_thread::SimHandle;
 mod dust;
 pub use dust::{DustInput, terrain_under};
 mod props;
+mod sprites;
+pub use sprites::SpriteBook;
+use sprites::{Place, SpriteView, event_seed};
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
@@ -52,6 +55,12 @@ pub trait Anchors {
     /// anchor, and the effect then falls back to the rule of `effects.ron` (`muzzle`).
     fn anchor(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<[f32; 3]>;
 
+    /// [`Anchors::anchor`] with the way the part it sits on points (for a muzzle the barrel, a unit vector), when that is
+    /// known (WP11.11q1c). The default knows the position only.
+    fn anchor_pose(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<AnchorPose> {
+        self.anchor(slot, prefix, n, alpha).map(|p| (p, None))
+    }
+
     /// Whether the unit in `slot` has an anchor whose name starts with `prefix`, asked before the
     /// position so that a caller can skip the pose work for a model without one (WP11.8b). The default
     /// asks for the position; an implementation that can answer from the model overrides it.
@@ -59,6 +68,9 @@ pub trait Anchors {
         self.anchor(slot, prefix, 0, 0.0).is_some()
     }
 }
+
+/// Where an anchor is, metres, and the way its part points.
+pub type AnchorPose = ([f32; 3], Option<[f32; 3]>);
 
 /// No model has anchors: every flash uses the bounding-box rule of `effects.ron`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -86,12 +98,18 @@ pub struct DrawnAnchors<'a> {
 
 impl Anchors for DrawnAnchors<'_> {
     fn anchor(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<[f32; 3]> {
+        self.anchor_pose(slot, prefix, n, alpha).map(|(p, _)| p)
+    }
+
+    fn anchor_pose(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<AnchorPose> {
         if slot >= self.first_wreck_slot {
             return None;
         }
-        self.instancer.anchor_world(slot, prefix, n, alpha, |x, z| {
-            self.ground.height(f64::from(x), f64::from(z)) as f32
-        })
+        self.instancer
+            .anchor_pose_world(slot, prefix, n, alpha, |x, z| {
+                self.ground.height(f64::from(x), f64::from(z)) as f32
+            })
+            .map(|(p, axis)| (p, Some(axis)))
     }
 
     fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
@@ -125,6 +143,23 @@ pub struct FxFrame {
     pub dt: f32,
     /// How far between the snapshot's last two states the picture is, `0..=1`.
     pub alpha: f32,
+}
+
+/// What the sprites take from the scene (WP11.11q1c).
+pub struct FxScene<'a> {
+    /// The terrain type id under a point in metres: earth and dust have its colour. `None`: that of grass.
+    pub terrain_at: &'a dyn Fn(f32, f32) -> Option<u8>,
+    /// What sun and sky give level ground, linear: smoke and earth are drawn in it.
+    pub light: [f32; 3],
+}
+
+impl Default for FxScene<'_> {
+    fn default() -> Self {
+        FxScene {
+            terrain_at: &|_, _| None,
+            light: [1.0; 3],
+        }
+    }
 }
 
 /// What the effects counted, for the F1 panel.
@@ -187,6 +222,13 @@ pub struct FxCounters {
     pub prop_smoke_sources: u32,
     /// Smoking props skipped for being past `max_sources` in a frame, in all.
     pub prop_smoke_capped: u64,
+    /// Animated sprites and short lights in the last frame (WP11.11q1c), not counted in `instances`.
+    pub sprites: u32,
+    pub sprite_lights: u32,
+    /// The most sprites a frame had.
+    pub sprites_peak: u32,
+    /// Sprites that went before their time, for the fill budget, in all.
+    pub sprites_dropped: u64,
 }
 
 /// `effects.ron` resolved against the definitions: names are numbers, links are lists of numbers.
@@ -277,21 +319,25 @@ impl Tables {
                     self.impact.get(weapon).map_or(&[], Vec::as_slice)
                 }
             }
-            FxKind::Death { structure, .. } => {
-                if structure {
-                    &self.death_structure
-                } else {
-                    let cells = ev.size / METRES_PER_CELL;
-                    let d = &self.effects.death;
-                    if cells < d.infantry_below_cells {
-                        &self.death_infantry
-                    } else if cells < d.small_below_cells {
-                        &self.death_small
-                    } else {
-                        &self.death_vehicle
-                    }
-                }
-            }
+            FxKind::Death { .. } => [
+                &self.death_infantry,
+                &self.death_small,
+                &self.death_vehicle,
+                &self.death_structure,
+            ][self.death_class(ev)],
+        }
+    }
+
+    /// The class of a death: infantry, small, vehicle, structure.
+    fn death_class(&self, ev: &FxEvent) -> usize {
+        let (cells, d) = (ev.size / METRES_PER_CELL, &self.effects.death);
+        match ev.kind {
+            FxKind::Death {
+                structure: true, ..
+            } => 3,
+            _ if cells < d.infantry_below_cells => 0,
+            _ if cells < d.small_below_cells => 1,
+            _ => 2,
         }
     }
 
@@ -349,6 +395,8 @@ pub struct FxPlayer {
     dust_sources: Vec<dust::DustSource>,
     /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
     anchor_puffs: BTreeMap<(u32, u32), u64>,
+    /// The animated sprites of the fight (WP11.11q1c). `None` (`--sprites off`): puffs and discs, as before.
+    sprites: Option<SpriteBook>,
 }
 
 impl FxPlayer {
@@ -402,6 +450,7 @@ impl FxPlayer {
             ground: Vec::new(),
             dust_sources: Vec::new(),
             anchor_puffs: BTreeMap::new(),
+            sprites: None,
             tables,
         })
     }
@@ -411,6 +460,30 @@ impl FxPlayer {
     pub fn set_soft_smoke(&mut self, soft: Option<(SmokeLook, u32)>) {
         self.soft = soft;
         self.puffs.clear();
+    }
+
+    /// Shows shots, hits, deaths and projectiles as animated sprites with their light, or with `None` as puffs and discs
+    /// again (WP11.11q1c). What they show and their budgets is `sprites.ron`, resolved in the [`SpriteBook`].
+    pub fn set_sprites(&mut self, sprites: Option<SpriteBook>) {
+        self.sprites = sprites;
+    }
+
+    /// Whether the fight is drawn as animated sprites; else as puffs and discs.
+    pub fn has_sprites(&self) -> bool {
+        self.sprites.is_some()
+    }
+
+    /// The sprites and the lights of the last frame: what `Renderer::set_sprites` and `Renderer::set_fx_lights` take.
+    /// Only what the local player may see is among them, within the budgets. Empty while the sprites are off.
+    pub fn sprites_and_lights(
+        &self,
+    ) -> (
+        &[sf_render::sprite::SpriteInstance],
+        &[sf_render::sprite::FxLight],
+    ) {
+        self.sprites
+            .as_ref()
+            .map_or((&[], &[]), |b| (b.sprites(), b.lights()))
     }
 
     /// Reloads only the `dust` block from `effects` (WP1.17), rebuilding the dust tables
@@ -570,10 +643,27 @@ impl FxPlayer {
         anchors: &dyn Anchors,
         f: &FxFrame,
     ) -> &[EffectInstance] {
+        self.frame_on(snap, ground, anchors, &FxScene::default(), f)
+    }
+
+    /// [`FxPlayer::frame_with`] with what the sprites take from the scene: the ground under them and the light on them.
+    pub fn frame_on(
+        &mut self,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        anchors: &dyn Anchors,
+        scene: &FxScene<'_>,
+        f: &FxFrame,
+    ) -> &[EffectInstance] {
         let dt = f.dt.clamp(0.0, MAX_DT);
         let limits = self.tables.effects.limits.clone();
         let band = ZoomBand::of(f.model_weight, f.reference_px, &limits);
-        self.release(snap, ground, anchors, f.alpha, band);
+        if let Some(book) = &mut self.sprites {
+            book.update(dt, &|(pos, player)| {
+                snap.shown_at_metres(pos, sf_sim::PlayerId(player))
+            });
+        }
+        self.release(snap, ground, anchors, scene, f.alpha, band);
         self.wreck_smoke(snap, ground, band, dt);
         self.damage_smoke(snap, ground, anchors, band, f);
         self.exhaust_smoke(snap, ground, anchors, band, f);
@@ -615,6 +705,21 @@ impl FxPlayer {
         self.tracers(snap, ground, band, dt, &view, f.alpha);
         self.counters.tracer_dots = (self.instances.len() - before) as u32;
         self.counters.instances = self.instances.len() as u32;
+        if let Some(book) = &mut self.sprites {
+            let wind = self.tables.effects.dust.wind_mps;
+            book.emit(&SpriteView {
+                view_proj: f.view_proj,
+                focal_px: f.focal_px,
+                viewport: f.viewport,
+                weight: f.model_weight.clamp(0.0, 1.0),
+                light: scene.light,
+                wind: [wind.0, wind.1],
+            });
+            self.counters.sprites = book.sprites().len() as u32;
+            self.counters.sprites_peak = self.counters.sprites_peak.max(self.counters.sprites);
+            self.counters.sprite_lights = book.lights().len() as u32;
+            self.counters.sprites_dropped = book.dropped();
+        }
         &self.instances
     }
 
@@ -624,6 +729,7 @@ impl FxPlayer {
         snap: &SimSnapshot,
         ground: &dyn Ground,
         anchors: &dyn Anchors,
+        scene: &FxScene<'_>,
         alpha: f32,
         band: ZoomBand,
     ) {
@@ -643,7 +749,13 @@ impl FxPlayer {
         self.pending.truncate(keep);
         let max_age = u64::from(self.tables.effects.limits.max_event_age_ticks);
         self.shown_now.clear();
-        for ev in &batch {
+        // The place of an event in its tick: the world makes them in the same order in a replay.
+        let (mut tick, mut nth) = (u64::MAX, 0u32);
+        // How long the streak of the shot before this event flies: its hit waits for it.
+        let mut streak_s = 0.0;
+        for (i, ev) in batch.iter().enumerate() {
+            nth = if ev.tick == tick { nth + 1 } else { 0 };
+            tick = ev.tick;
             if now.saturating_sub(ev.tick) > max_age {
                 self.counters.expired += 1;
                 continue;
@@ -656,27 +768,58 @@ impl FxPlayer {
                 continue;
             }
             self.counters.shown += 1;
-            self.spawn(ev, ground, anchors, alpha, band);
+            // An instant weapon's hit comes right after its shot (`fx_events::record`).
+            let hit = batch.get(i + 1).filter(|h| {
+                self.sprites.is_some()
+                    && matches!(ev.kind, FxKind::Fire { .. })
+                    && matches!(h.kind, FxKind::Impact { .. })
+                    && (h.tick, h.weapon) == (ev.tick, ev.weapon)
+                    && snap.shown_at_metres(h.pos, sf_sim::PlayerId(h.player))
+            });
+            let seed = event_seed(ev.tick, nth);
+            // The player's own hit is shown in the shroud, but not what it hit there.
+            let mut ev = *ev;
+            if let FxKind::Impact { body, .. } = &mut ev.kind
+                && !snap.seen_at_metres(ev.pos)
+            {
+                *body = 0;
+            }
+            streak_s = self.spawn(
+                &ev,
+                hit,
+                (seed, streak_s),
+                ground,
+                anchors,
+                scene,
+                alpha,
+                band,
+            );
         }
         self.ready = batch;
     }
 
-    /// The bursts of one event.
+    /// The bursts, or the sprites, of one event. `hit` is where an instant shot landed; `when` is the event's seed and the
+    /// seconds its sprites wait. Returns how long the streak of the shot flies.
+    #[allow(clippy::too_many_arguments)]
     fn spawn(
         &mut self,
         ev: &FxEvent,
+        hit: Option<&FxEvent>,
+        when: (u64, f32),
         ground: &dyn Ground,
         anchors: &dyn Anchors,
+        scene: &FxScene<'_>,
         alpha: f32,
         band: ZoomBand,
-    ) {
+    ) -> f32 {
+        let mut axis = None;
         let [x, z] = ev.pos;
         let y = ground.height(f64::from(x), f64::from(z)) as f32;
         let (position, radius_m) = match ev.kind {
             FxKind::Fire { .. } if band == ZoomBand::Strategic => {
                 // Icons only: a shot makes nothing, so nothing is looked up (a fight seen from the whole map is
                 // hundreds of shots a second) and no flash is counted.
-                return;
+                return 0.0;
             }
             FxKind::Fire { slot } => {
                 // The flash starts at the muzzle anchor of the shooter's drawn model, the one its burst is
@@ -686,7 +829,7 @@ impl FxPlayer {
                 let shown = *self.shots_shown.get(&key).unwrap_or(&0);
                 let at = (ev.shooter != NO_SHOOTER)
                     .then(|| {
-                        anchors.anchor(
+                        anchors.anchor_pose(
                             ev.shooter,
                             MUZZLE_PREFIX,
                             usize::from(slot).wrapping_add(shown),
@@ -697,8 +840,10 @@ impl FxPlayer {
                 if ev.shooter != NO_SHOOTER {
                     self.shots_shown.insert(key, shown.wrapping_add(1));
                 }
+                let (s, c) = (f32::from(ev.facing) * (std::f32::consts::TAU / 256.0)).sin_cos();
+                axis = Some(at.and_then(|(_, a)| a).unwrap_or([c, 0.0, s]));
                 match at {
-                    Some(p) => {
+                    Some((p, _)) => {
                         self.counters.flashes_at_anchor += 1;
                         (p, 0.0)
                     }
@@ -706,8 +851,6 @@ impl FxPlayer {
                         self.counters.flashes_by_rule += 1;
                         let m = &self.tables.effects.muzzle;
                         let reach = (m.reach_fraction * ev.size).max(m.min_reach_m);
-                        let (s, c) =
-                            (f32::from(ev.facing) * (std::f32::consts::TAU / 256.0)).sin_cos();
                         let (mx, mz) = (x + c * reach, z + s * reach);
                         let my = ground.height(f64::from(mx), f64::from(mz)) as f32
                             + m.height_fraction * ev.size;
@@ -752,7 +895,44 @@ impl FxPlayer {
                     });
                 }
             }
-            return;
+            return 0.0;
+        }
+        if let Some(book) = &mut self.sprites {
+            let height = |x: f32, z: f32| ground.height(f64::from(x), f64::from(z)) as f32;
+            let place = Place {
+                at: position.into(),
+                ground: height(position[0], position[2]),
+                axis: axis.map(Into::into),
+                tint: book.ground_colour((scene.terrain_at)(position[0], position[2])),
+                seed: when.0,
+                delay: 0.0,
+                pull_m: 0.0,
+                source: (ev.pos, ev.player),
+            };
+            let share = |n: u32| band.count(n, limits);
+            match ev.kind {
+                FxKind::Fire { .. } => {
+                    book.fire(ev.weapon, &place, &share);
+                    if let Some(h) = hit {
+                        let [hx, hz] = h.pos;
+                        let to = [hx, height(hx, hz) + sprites::BODY_HIT_M, hz];
+                        return book.streak(ev.weapon, &place, to.into());
+                    }
+                }
+                FxKind::Impact { body, .. } => {
+                    let miss = std::ptr::eq(t.list(ev), t.miss.as_slice());
+                    let man_m = t.effects.death.infantry_below_cells * METRES_PER_CELL;
+                    let armour = f32::from(body) * 0.25 >= man_m;
+                    let place = Place {
+                        delay: when.1,
+                        ..place
+                    };
+                    book.impact(ev.weapon, miss, armour, &place, &share);
+                }
+                // A blast is whole at every zoom that shows it: the zoom of play is a middle one.
+                FxKind::Death { .. } => book.death(t.death_class(ev), &place, &|n| n),
+            }
+            return 0.0;
         }
         for &i in t.list(ev) {
             let (def, count) = t.bursts[i];
@@ -764,6 +944,7 @@ impl FxPlayer {
                 flash: false,
             });
         }
+        0.0
     }
 
     /// Wrecks and rubble give off smoke while they lie, less over the end of their life.
@@ -1094,7 +1275,10 @@ impl FxPlayer {
             } else {
                 [1.0, 0.0, 0.0]
             };
-            if budget < tracer.dots as usize {
+            if let Some(book) = &mut self.sprites {
+                // One spark along the way it flies, in place of the dots; in the tick it leaves the barrel it has no way yet.
+                book.flying(p.id, head, (len > 1e-4).then_some(dir));
+            } else if budget < tracer.dots as usize {
                 self.counters.tracer_dots_dropped += u64::from(tracer.dots);
             } else {
                 budget -= tracer_dots(tracer, head, dir, view, budget, &mut self.instances);
@@ -1135,7 +1319,7 @@ mod tests {
     }
 
     /// A snapshot at tick `ticks` of an empty world.
-    fn snapshot_at(ticks: u32) -> SimSnapshot {
+    pub(super) fn snapshot_at(ticks: u32) -> SimSnapshot {
         let mut world = World::new(WorldConfig::new(1).with_map_size(8, 8)).unwrap();
         for _ in 0..ticks {
             world.step();
@@ -1143,11 +1327,11 @@ mod tests {
         SimSnapshot::capture(&world)
     }
 
-    fn weapon(id: &str) -> u16 {
+    pub(super) fn weapon(id: &str) -> u16 {
         UnitDefs::embedded().weapon(id).unwrap().kind
     }
 
-    fn fire(weapon: u16) -> FxEvent {
+    pub(super) fn fire(weapon: u16) -> FxEvent {
         FxEvent {
             tick: 0,
             kind: FxKind::Fire { slot: 0 },
@@ -1160,19 +1344,20 @@ mod tests {
         }
     }
 
-    fn hit(weapon: u16, hit: bool, splash: bool) -> FxEvent {
+    pub(super) fn hit(weapon: u16, hit: bool, splash: bool) -> FxEvent {
         FxEvent {
             kind: FxKind::Impact {
                 cause: ImpactCause::Proximity,
                 hit,
                 splash,
+                body: 0,
             },
             size: 0.0,
             ..fire(weapon)
         }
     }
 
-    fn death(size_m: f32, structure: bool) -> FxEvent {
+    pub(super) fn death(size_m: f32, structure: bool) -> FxEvent {
         FxEvent {
             kind: FxKind::Death {
                 wreck: true,
@@ -1320,7 +1505,7 @@ mod tests {
 
     /// A world with vision rules and the local player's scout at `(x, y)` (sight 8), one step in: the
     /// effects of the fog tests happen at (12, 12) m, cell (3, 3).
-    fn vision_snapshot(scout: (i32, i32)) -> SimSnapshot {
+    pub(super) fn vision_snapshot(scout: (i32, i32)) -> SimSnapshot {
         use sf_math::{Fx, Vec2};
         use sf_sim::{Command, PlayerId};
         let defs = UnitDefs::embedded();
@@ -1464,6 +1649,27 @@ mod tests {
     /// A world with the game's combat in which `attacker` (owner 0) is sent at `target` (owner 1), four cells
     /// apart; stepped until a projectile is in flight, then the snapshot of that tick.
     fn projectile_in_flight(attacker: &str, target: &str, want: ProjectileKind) -> SimSnapshot {
+        projectile_snapshot(attacker, target, want, false)
+    }
+
+    /// The same; with `moved` the first tick in which the projectile has come some way.
+    pub(super) fn projectile_snapshot(
+        attacker: &str,
+        target: &str,
+        want: ProjectileKind,
+        moved: bool,
+    ) -> SimSnapshot {
+        projectile_between(attacker, target, want, moved, false)
+    }
+
+    /// The same; `hidden`: two other players fight where the local one, who has nobody, sees nothing.
+    pub(super) fn projectile_between(
+        attacker: &str,
+        target: &str,
+        want: ProjectileKind,
+        moved: bool,
+        hidden: bool,
+    ) -> SimSnapshot {
         use sf_math::Vec2;
         use sf_sim::{Command, Order, PlayerId};
         let defs = UnitDefs::embedded();
@@ -1472,6 +1678,10 @@ mod tests {
             .with_units(sf_bridge::unit_table(&defs).unwrap())
             .unwrap();
         let mut world = crate::playfield::with_combat(world, &defs);
+        if hidden {
+            world = crate::playfield::with_vision(world, &defs);
+        }
+        let shooter = u8::from(hidden);
         let kind = |role: &str| sf_sim::Kind(defs.kind_of(role).unwrap());
         let at = |x: i32| Vec2::from_ints(x, 30) + Vec2::new(sf_math::Fx::HALF, sf_math::Fx::HALF);
         let spawn = |w: &mut World, role: &str, x: i32, owner: u8| {
@@ -1486,19 +1696,19 @@ mod tests {
             )
             .unwrap();
         };
-        spawn(&mut world, attacker, 20, 0);
-        spawn(&mut world, target, 24, 1);
+        spawn(&mut world, attacker, 20, shooter);
+        spawn(&mut world, target, 24, shooter + 1);
         world.step();
         let ids: Vec<_> = world
             .snapshot()
             .iter()
-            .filter(|v| v.owner == PlayerId(0))
+            .filter(|v| v.owner == PlayerId(shooter))
             .map(|v| v.id)
             .collect();
         world
             .schedule(
                 world.tick(),
-                PlayerId(0),
+                PlayerId(shooter),
                 Command::Order {
                     ids,
                     order: Order::AttackMove(at(30)),
@@ -1509,7 +1719,11 @@ mod tests {
         for _ in 0..400 {
             world.step();
             let snap = SimSnapshot::capture(&world);
-            if snap.projectiles().iter().any(|p| p.kind == want) {
+            if snap
+                .projectiles()
+                .iter()
+                .any(|p| p.kind == want && (!moved || p.pos != p.prev_pos))
+            {
                 return snap;
             }
         }
@@ -1517,7 +1731,7 @@ mod tests {
     }
 
     /// A camera over the first projectile of kind `want`, close.
-    fn frame_over(snap: &SimSnapshot, want: ProjectileKind) -> FxFrame {
+    pub(super) fn frame_over(snap: &SimSnapshot, want: ProjectileKind) -> FxFrame {
         let p = snap
             .projectiles()
             .iter()
@@ -2612,3 +2826,5 @@ mod dust_tests;
 mod exhaust_tests;
 #[cfg(test)]
 mod smoke_tests;
+#[cfg(test)]
+mod sprite_tests;
