@@ -1657,7 +1657,7 @@ impl Config {
         e.extend(check_l3(&c));
         e.extend(check_l4(&c));
         e.extend(check_l5(&c));
-        e.extend(super::ruin::check(&c.ruin));
+        e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         if e.is_empty() {
             Ok(c)
         } else {

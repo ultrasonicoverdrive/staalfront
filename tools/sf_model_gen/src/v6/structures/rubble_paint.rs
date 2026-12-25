@@ -38,6 +38,58 @@ pub struct Rubble {
     pub earth_mm: (i32, i32),
 }
 
+impl Rubble {
+    /// Range checks.
+    ///
+    /// # Errors
+    /// Text naming the field.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, list) in [
+            ("brick", &self.brick),
+            ("concrete", &self.concrete),
+            ("dark", &self.dark),
+        ] {
+            if list.is_empty() {
+                return Err(format!("rubble.{name}: at least one colour"));
+            }
+        }
+        for (cell, (least, most), share) in &self.layers {
+            // A piece is looked for in the cells next to its own only.
+            if *cell < 20
+                || *least < 1
+                || most < least
+                || most > cell
+                || !(0..=1000).contains(share)
+            {
+                return Err(format!(
+                    "rubble.layers {:?}: a cell of at least 20 mm, half lengths rising from 1 to the cell, a share 0 to 1000",
+                    (cell, (least, most), share)
+                ));
+            }
+        }
+        for (name, v, lo, hi) in [
+            ("dark_share", self.dark_share, 0, 1000),
+            ("patch_mm", self.patch_mm, 20, 20_000),
+            ("brick_share.0", self.brick_share.0, 0, 1000),
+            ("brick_share.1", self.brick_share.1, 0, 1000),
+            ("edge_mm", self.edge_mm, 0, 200),
+            ("edge_depth", self.edge_depth, 0, 1000),
+            ("shadow_mm", self.shadow_mm, 0, 200),
+            ("shadow_depth", self.shadow_depth, 0, 1000),
+            ("dust_cell", self.dust_cell, 20, 20_000),
+            ("dust_from", self.dust_from, 0, 1000),
+            ("dust_depth", self.dust_depth, 0, 1000),
+            ("earth_mm.0", self.earth_mm.0, 0, 2000),
+            ("earth_mm.1", self.earth_mm.1, self.earth_mm.0 + 1, 3000),
+        ] {
+            if !(lo..=hi).contains(&v) {
+                return Err(format!("rubble.{name} = {v}: must be {lo} to {hi}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Cell, half length (least, most), share.
 pub type Layer = (i32, (i32, i32), i32);
 
