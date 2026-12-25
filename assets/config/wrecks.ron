@@ -19,10 +19,12 @@
     // owner's faction) is listed takes this model instead of its size class; an entry without `faction` serves
     // every faction without an entry of its own. The way it is broken (a hash of where and when it was made, picked
     // from `ways`) is not drawn yet. A model that cannot be loaded is a warning and its wreck takes the size class.
-    // At most 64. WP11.12n-3: the burnt-out heavy tanks of set v6, one per faction (the living tank has one each).
+    // At most 64. WP11.12n-3: the burnt-out heavy tanks of set v6, one per faction (the living tank has one each); WP11.12n-5: the light tanks.
     by_unit: [
         (unit: "heavy_tank", faction: Some(Meridian), model: "set_v6/meridian_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
         (unit: "heavy_tank", faction: Some(Veyran), model: "set_v6/veyran_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
+        (unit: "light_tank", faction: Some(Meridian), model: "set_v6/meridian_wreck_light_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
+        (unit: "light_tank", faction: Some(Veyran), model: "set_v6/veyran_wreck_light_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
     ],
     // The rubble models of art set v5 (WP11.6c) by footprint (cells wide, cells deep). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.

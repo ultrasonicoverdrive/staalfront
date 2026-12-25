@@ -246,7 +246,7 @@ mod tests {
     fn the_shipped_wreck_looks_are_valid_and_pinned() {
         let w = WreckLooks::shipped();
         assert_eq!(w.colour, (70, 66, 62));
-        // WP11.12n-3: the burnt-out heavy tanks, one per faction.
+        // WP11.12n-3 and WP11.12n-5: the burnt-out heavy and light tanks, one per faction.
         let by_unit: Vec<_> = w
             .by_unit
             .iter()
@@ -264,6 +264,16 @@ mod tests {
                     "heavy_tank",
                     Some(Faction::Veyran),
                     "set_v6/veyran_wreck_heavy_tank.glb"
+                ),
+                (
+                    "light_tank",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_light_tank.glb"
+                ),
+                (
+                    "light_tank",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_light_tank.glb"
                 ),
             ]
         );
