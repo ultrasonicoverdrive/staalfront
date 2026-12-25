@@ -17,7 +17,7 @@
 use std::path::Path;
 
 use serde::Deserialize;
-use sf_data::decal_look::{DecalLook, PlaceholderColours};
+use sf_data::decal_look::{DecalLook, PlaceholderColours, Relief};
 
 use crate::texture::BaseTexture;
 
@@ -57,6 +57,105 @@ pub struct AtlasEntry {
     pub tile_y: bool,
 }
 
+/// Which shells a relief crater is of (WP11.20c). The names are the manifest's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum CraterClass {
+    Small,
+    Medium,
+    Large,
+}
+
+/// The craters as relief (WP11.20c): RGBA8 linear, RG = normal, B = height, A = cover.
+#[derive(Clone, Debug)]
+pub struct CraterRelief {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    /// Class and `[x, y, w, h]` in texels of every picture, cut off where `look.fringe` ends.
+    pub entries: Vec<(CraterClass, [u32; 4])>,
+    /// Half a picture's side over the radius of its rim.
+    pub spread: f32,
+    /// The range of B under and over the ground, in half sides of a picture.
+    pub low: f32,
+    pub high: f32,
+    /// How they are drawn.
+    pub look: Relief,
+}
+
+impl CraterRelief {
+    /// The normalised rectangle of picture `i`, its left and right changed over with `mirrored`.
+    pub fn uv_rect(&self, i: usize, mirrored: bool) -> [f32; 4] {
+        let [x, y, w, h] = self.entries[i].1;
+        let (aw, ah) = (self.width as f32, self.height as f32);
+        let (u0, u1) = (x as f32 / aw, (x + w) as f32 / aw);
+        let (u0, u1) = if mirrored { (u1, u0) } else { (u0, u1) };
+        [u0, y as f32 / ah, u1, (y + h) as f32 / ah]
+    }
+
+    /// Reads the picture and its part of the manifest and checks them against each other.
+    pub fn from_parts(png: &[u8], manifest: &str, look: &Relief) -> Result<CraterRelief, String> {
+        let file = crater_file(manifest)?;
+        let base =
+            BaseTexture::decode(png, Some("image/png")).map_err(|e| format!("craters: {e}"))?;
+        if (base.width(), base.height()) != file.size {
+            return Err("craters: the picture has not the size of the manifest".to_owned());
+        }
+        let mut entries: Vec<_> = file
+            .entries
+            .iter()
+            .map(|e| (e.class, [e.rect.x, e.rect.y, e.rect.w, e.rect.h]))
+            .collect();
+        for (_, [x, y, w, h]) in &entries {
+            if *w == 0
+                || *h == 0
+                || x.checked_add(*w).is_none_or(|r| r > base.width())
+                || y.checked_add(*h).is_none_or(|b| b > base.height())
+            {
+                return Err("craters: an entry lies outside the picture".to_owned());
+            }
+        }
+        for class in [CraterClass::Small, CraterClass::Medium, CraterClass::Large] {
+            if !entries.iter().any(|e| e.0 == class) {
+                return Err(format!("craters: no entry of class {class:?}"));
+            }
+        }
+        if file.spread_pct < 100 || file.low_pct == 0 || file.high_pct == 0 {
+            return Err("craters: spread or height range out of range".to_owned());
+        }
+        // Only the middle is drawn, as far as the earth reaches: every pixel of a quad costs.
+        let whole = file.spread_pct as f32 / 100.0;
+        let side = entries[0].1[2];
+        if entries
+            .iter()
+            .any(|(_, [_, _, w, h])| *w != side || *h != side)
+        {
+            return Err("craters: the pictures are not all of one size".to_owned());
+        }
+        let off = (side as f32 * 0.5 * (1.0 - look.fringe.1 / whole)).max(0.0) as u32;
+        for (_, rect) in &mut entries {
+            let [x, y, w, h] = *rect;
+            *rect = [x + off, y + off, w - 2 * off, h - 2 * off];
+        }
+        let kept = (side - 2 * off) as f32 / side as f32;
+        Ok(CraterRelief {
+            width: base.width(),
+            height: base.height(),
+            rgba: base.rgba().to_vec(),
+            entries,
+            spread: whole * kept,
+            low: file.low_pct as f32 / 100.0 / kept,
+            high: file.high_pct as f32 / 100.0 / kept,
+            look: *look,
+        })
+    }
+}
+
+fn crater_file(manifest: &str) -> Result<CraterFile, String> {
+    ron::from_str::<CraterManifest>(manifest)
+        .map(|m| m.crater_atlas)
+        .map_err(|e| format!("manifest: {e}"))
+}
+
 /// The picture and its entries.
 #[derive(Clone, Debug)]
 pub struct DecalAtlas {
@@ -65,6 +164,8 @@ pub struct DecalAtlas {
     /// `width * height * 4` bytes, RGBA8 sRGB, straight alpha, rows top to bottom.
     pub rgba: Vec<u8>,
     pub entries: Vec<AtlasEntry>,
+    /// The relief craters; without them the flat ones of `entries` are drawn.
+    pub craters: Option<CraterRelief>,
 }
 
 /// The padding the placeholder leaves round every entry, texels.
@@ -96,6 +197,27 @@ struct AtlasFile {
 #[derive(Deserialize)]
 struct ManifestFile {
     decal_atlas: AtlasFile,
+}
+
+#[derive(Deserialize)]
+struct CraterEntryFile {
+    class: CraterClass,
+    rect: RectFile,
+}
+
+#[derive(Deserialize)]
+struct CraterFile {
+    file: String,
+    size: (u32, u32),
+    spread_pct: u32,
+    low_pct: u32,
+    high_pct: u32,
+    entries: Vec<CraterEntryFile>,
+}
+
+#[derive(Deserialize)]
+struct CraterManifest {
+    crater_atlas: CraterFile,
 }
 
 impl DecalAtlas {
@@ -151,6 +273,7 @@ impl DecalAtlas {
             height: base.height(),
             rgba: base.rgba().to_vec(),
             entries,
+            craters: None,
         };
         out.check()?;
         Ok(out)
@@ -181,21 +304,41 @@ impl DecalAtlas {
     }
 
     /// The atlas `look` names under `assets`, or the placeholder and the reason for it: the look names no
-    /// atlas, a file cannot be read, or the files do not agree.
+    /// atlas, a file cannot be read, or the files do not agree. When only the relief of the craters fails, the atlas
+    /// without it and the reason. The reason ends with what is drawn instead.
     pub fn load(look: &DecalLook, assets: &Path) -> (DecalAtlas, Option<String>) {
         let Some(files) = &look.atlas else {
             return (DecalAtlas::placeholder(&look.placeholder), None);
         };
-        let read = || -> Result<DecalAtlas, String> {
+        // The craters are a picture of their own: without it only they are the flat ones of before.
+        let craters = |manifest: &str| -> Result<CraterRelief, String> {
+            // Beside the manifest, as the other picture is.
+            let name = crater_file(manifest)?.file;
+            let path = assets.join(&files.manifest).with_file_name(&name);
+            let png = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+            CraterRelief::from_parts(&png, manifest, &look.relief)
+        };
+        let read = || -> Result<(DecalAtlas, Option<String>), String> {
             let png = std::fs::read(assets.join(&files.png))
                 .map_err(|e| format!("{}: {e}", files.png))?;
             let manifest = std::fs::read_to_string(assets.join(&files.manifest))
                 .map_err(|e| format!("{}: {e}", files.manifest))?;
-            DecalAtlas::from_parts(&png, &manifest)
+            let mut atlas = DecalAtlas::from_parts(&png, &manifest)?;
+            let mut why = None;
+            if look.relief.enabled {
+                match craters(&manifest) {
+                    Ok(relief) => atlas.craters = Some(relief),
+                    Err(e) => why = Some(format!("{e}; the craters are drawn flat")),
+                }
+            }
+            Ok((atlas, why))
         };
         match read() {
-            Ok(atlas) => (atlas, None),
-            Err(why) => (DecalAtlas::placeholder(&look.placeholder), Some(why)),
+            Ok(read) => read,
+            Err(e) => (
+                DecalAtlas::placeholder(&look.placeholder),
+                Some(format!("{e}; drawing the placeholder atlas")),
+            ),
         }
     }
 
@@ -305,6 +448,7 @@ impl DecalAtlas {
             height,
             rgba,
             entries,
+            craters: None,
         }
     }
 }

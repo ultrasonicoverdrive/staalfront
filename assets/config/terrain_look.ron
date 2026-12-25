@@ -291,4 +291,40 @@
         max_drawn: 48000,
         max_total: 600000,
     ),
+    // Moving water (WP11.19a, docs/rules/water_look.md): drawn over the bed of `water` in a pass of its own. Checked by
+    // `WaterLook::validate`. Without this block, or with `enabled: false`, the water is the flat look of `looks` above. The
+    // map of the HUD has colours of its own (radar_look.ron). All metres and seconds.
+    water: (
+        enabled: true,
+        terrain: "water",
+        // Types the water runs on under: their edge is no shore.
+        joins: ["bridge"],
+        // Colours (sRGB) far from the shore and where the bed shines through, and from how far out it is deep.
+        deep: (60, 67, 38), shallow: (104, 98, 60), deep_m: 9.0,
+        // How much of the bed the water hides at its edge, and from where it hides all of it.
+        edge_cover: 1.0, cover_m: 1.6,
+        // The edge itself: half its softness, how much of its light the water keeps there and over how many metres it gets the
+        // rest back; the wet line on the bank beside it, its width and how dark.
+        edge: (soft_m: 0.125, light: 0.6, light_m: 1.2, wet_m: 0.35, wet: 0.45),
+        // The height of the sun (sine) from which the waves take its light with all of their slope; below it with the square of
+        // the share, or a low sun makes them dents in metal.
+        full_sun: 0.6,
+        // Slow patches, lighter and darker by this share, over so many metres.
+        murk: 0.20, murk_m: 53.0,
+        // Two layers of waves: one repeat of the wave tile in metres, and the slope (root mean square). The ripples go with
+        // the current, the swell drifts one way and takes the ripples of a pond along.
+        ripple: (tile_m: 9.0, slope: 0.15),
+        swell: (tile_m: 23.0, slope: 0.09),
+        flow: (speed: 0.8, period_s: 5.0),
+        drift: (speed: 0.35, direction_deg: 28.0),
+        // The sky in the water, as a share of the sky light: everywhere, and where a ripple mirrors the low sky; how much of its
+        // colour it loses.
+        sky: (base: 0.03, gain: 0.45, grey: 0.6),
+        // The sun on the ripples; `max` is the most light it adds, `gone_px_m` the metres a pixel at which it is gone.
+        glint: (roughness: 0.32, strength: 1.0, max: 0.6, gone_px_m: 0.25),
+        // Lines of foam that run onto the shore.
+        fronts: (
+            color: (0.46, 0.43, 0.36), amount: 0.50, spacing_m: 1.8, speed: 0.22, width_m: 0.45, reach_m: 1.8, share: 0.35,
+        ),
+    ),
 )

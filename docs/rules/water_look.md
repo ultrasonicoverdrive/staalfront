@@ -1,0 +1,126 @@
+# Moving water (WP11.19a, presentation only)
+
+Water that is murky, runs with its river and catches the sky, in place of a flat colour with drawn lines. Nothing here reads or writes
+`sf_sim`; no checksum depends on it, and who can cross water is still `movement.md`.
+
+Switch: `sf_game --water on|off`, on by default, honouring `water.enabled`. It needs the splat (`--splat off` and `--terrain-photo` have the flat look
+of [`terrain.md`](terrain.md)): it is drawn against the splat's shore and bridge decks. `Renderer` itself has none until `set_terrain_water`; without it every
+picture is the one of before.
+
+## How it is drawn
+
+1. **The bed** is the terrain as it was, without the foam that lies still along the shore
+   (`no_foam_lies_still_under_the_moving_water`). The radar map has colours of its own ([`terrain.md`](terrain.md)).
+2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
+   terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. It uses the
+   terrain's own mesh at the level the terrain chose, so it lies on the bed at every zoom (`the_draw_list_of_some_chunks_covers_those_and_no_other`), writes no depth and leaves the haze
+   mask alone. It is **not lower than the land yet**: see the gaps.
+3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_terrain`). From there it
+   reaches 0.05 to 1.15 m further over the bank, by noise on two scales that lie crossways to the cells, so that nothing of the bed's own water shows beside it. The edge is soft over `edge.soft_m`
+   to each side, and outside it a dark wet line runs along the bank (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
+4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). When the sun stands lower than `full_sun` the
+   waves take less of their slope from its light, by the square of the share: else their far sides, lit by the blue sky alone, are dark blue dots
+   (`a_low_sun_makes_no_dents_in_the_water`). On top of its own colour come the sky, greyed by `sky.grey`,
+   more where a ripple mirrors the low sky, and the sun on the ripples. The sun's part is capped at `glint.max` (never over 1.2, so the water stays under every threshold of the scene's bloom,
+   `no_glint_is_bright_enough_to_bloom`) and fades out where a pixel is as large as a ripple, so that it does not flicker.
+5. The debug views (level tint, cell grid) show the bed.
+
+## Where it runs
+
+`sf_render::water_map` works out one RGBA8 texel a metre, once per map: the distance to the shore (4 m onto the land to 12 m out) and the current.
+
+* A body of water that touches the **edge of the map** is a river or a sea and has a current. It comes in at one place on that edge and runs away from it, through bends and round islands
+  on both sides (`the_current_turns_with_a_bend`, `the_current_goes_round_an_island`). Which end is the spring follows from the map alone; a map cannot choose it.
+* A body that does not is a **pond**: no current (`a_pond_has_no_current`); the drift of the swell carries its ripples too (`the_ripples_of_a_pond_go_with_the_drift`), or they would stand still and only fade into others.
+* `water.terrain` is the only `liquid` type: another one would have its bed left out with no water over it, so it is refused (`a_liquid_without_moving_water_over_it_is_refused`).
+* The types in `joins` (a bridge) belong to the water they stand in: their edge is no shore and the current goes through (`a_bridge_is_no_shore_and_the_current_goes_through`). The edge of the map is no shore.
+
+## What moves
+
+`WaterFrame::new(look, seconds)`: the seconds are the **game clock**, so a paused game stands the water still and the same tick is the same picture
+(`the_water_follows_the_game_clock_and_reduce_motion_holds_it`). **Reduce motion** (Accessibility) holds it at 0 (`reduce_motion_holds_the_water`).
+
+* The **ripples** go with the current. Two stretches, half a period apart, blend into each other; each is laid anew at the moment it has no share of the picture (`a_stretch_is_laid_anew_only_while_it_is_not_seen`).
+* The **swell** drifts one way everywhere, and takes the ripples of a pond along.
+* The **lines of foam** run in to the shore (`the_foam_runs_in_to_both_shores`).
+* All of it is wrapped where it repeats, so after a day of play a frame is still the same step (`a_long_game_keeps_the_water_smooth`).
+
+## Numbers: `terrain_look.ron` `water`
+
+Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused_by_name`); the shipped ones are pinned (`the_shipped_water_is_pinned`).
+
+| Key | Shipped | Range | Meaning |
+|---|---|---|---|
+| `terrain`, `joins` | `water`, `bridge` | terrain types | the type that is water, and those it runs on under |
+| `deep`, `shallow` | (60, 67, 38), (104, 98, 60) | sRGB | colour far out and by the shore |
+| `deep_m` | 9.0 | 0.5..=12 | metres from the shore where it is deep |
+| `edge_cover`, `cover_m` | 1.0, 1.6 | 0..=1, 0.1..=12 | how much of the bed its edge hides, and from where all of it |
+| `edge` | (0.125, 0.6, 1.2, 0.35, 0.45) | 0..=1, 0..=1, 0.1..=12, 0..=0.5, 0..=1 | half its softness (m); light left at it, and the metres over which that comes back; width (m) and darkness of the wet line |
+| `full_sun` | 0.6 | 0.05..=1 | height of the sun (sine) from which the waves take its light with all of their slope |
+| `murk`, `murk_m` | 0.20, 53 | 0..=0.8, 8..=400 | slow light and dark, and its size |
+| `ripple`, `swell` | (9, 0.15), (23, 0.09) | 2..=100, 0..=0.5 | metres of one repeat of the wave tile; slope of the waves (root mean square) |
+| `flow` | 0.8, 5.0 | 0..=5, 1..=30 | speed of the current (m/s); seconds of a stretch of ripples |
+| `drift` | 0.35, 28 | 0..=5, 0..=360 | speed (m/s) and way of the swell, degrees from +X towards +Z |
+| `sky` | 0.03, 0.45, 0.6 | 0..=1, 0..=2, 0..=1 | share of the sky light everywhere, and by how low the mirrored ray points, squared; how much of its colour it loses |
+| `glint` | 0.32, 1.0, 0.6, 0.25 | 0.1..=1, 0..=10, 0..=1.2, 0.02..=2 | roughness, strength, most light, metres a pixel at which it is gone |
+| `fronts` | see the file | | foam: colour, amount, distance between lines, speed, width (at most half that distance), reach, share of the length |
+
+The wave tile has no file: `water::wave_tile` makes its 256 x 256 texels when a map is built.
+
+## What is held
+
+* Water is no ground, in the open and by the shore, in every shipped light, plain and under the mean occlusion (`moving_water_is_no_ground`):
+  * 10 dE from road, rock, the four levels of ore and the layers of open ground, at the ends of their slow fields (`WATER_FROM_GROUND_DE`). Two types of ground are held to 15 because their mean colour is all that tells them apart. Water is also told by its motion, its glints
+    and its dark bank, which the mean colour does not hold.
+  * 6 from the deck of a bridge (`WATER_FROM_DECK_DE`), which is told by its planks, its beams and its place over the water: the same reason as `DECK_FROM_ROCK_DE` in [`terrain.md`](terrain.md).
+  * 10 from mud and the wet bank (`WATER_FROM_BANK_DE`).
+  * 7 between the **shallows** (1.5 m out) and dry grass, cracked earth and pebbles (`SHALLOWS_FROM_DRY_LAYER_DE`): measured 7.0, 8.0 and 8.9 at the least. The dark wet bank, 23 from the shallows, lies between.
+    From 12 m out these are 14 or more.
+* Other tests that name "water" measure the flat look of `--water off`: `the_terrain_types_tell_each_other_apart`, `the_deck_keeps_away_from_the_team_reds_and_the_other_grounds` and the body tests on every ground.
+* `every_unit_reads_against_moving_water` judges only what can move on water, by the movement class in the unit data (a land unit is never
+  asked to read against water).
+  In the sun and under the mean occlusion:
+  * The gunboat keeps its 12.5 (measured 13.3) and the amphibious transport its 12 (13.9). The stripes of the players keep their 30.
+  * **Exception, pinned: the neutral ferry, 11.76** (`FERRY_ON_WATER_DE`; 24.3 on flat water). It is a large neutral vessel with a clear outline, so it was not repainted.
+* **In a structure's shadow it got worse than on flat water.** There the limits do not all hold; the cases under them are pinned with their count and the worst of them
+  (`a_vessel_in_a_structures_shadow_on_moving_water_misses_the_limits_only_in_the_pinned_cases`). Of the 84 cases of each model (seven lights, three levels, two pitches, two distances from the shore):
+
+  | Model | under 12 | worst | on flat water |
+  |---|---|---|---|
+  | gunboat | 13 | 10.4 (`day`) | 1 of 42 |
+  | amphibious transport | 2 | 11.8 (`clear_day`) | |
+  | neutral ferry | 26 | **9.96** (`clear_day`) | |
+
+  No vessel of a player may come under 10 (`VESSEL_IN_SHADE_DE`); the ferry is held to what it has (`FERRY_IN_SHADE_DE`).
+* What is measured is the mean colour of the water. In its darkest patches (`murk`) a vessel can be nearer; no test holds that, nor the foam.
+* The gunboat's hull is a pale cool grey for it: camo base (186, 190, 218) in `assets/design/model_paint_vehicle.ron`, was (158, 162, 170), which was 9.0 from the water at the least. Now 13.3; the amphibious
+  transport has 13.9 (limit 12) with its paint as it was. A lighter hull ((214, 222, 240)) reads on water too but comes too near to rock and pebbles; one with more blue comes under a stripe's distance from the blue player colour. It stays a
+  body limit from the other vessels and a stripe's distance from the player colours (`the_gunboat_keeps_apart_from_the_other_vessels_and_the_player_colours`).
+* These tests take the water from `water::open_water`, the copy of the shader's colour on the CPU. The shader draws the same mean, within 6 % a channel, and the same spread of light, within 8 %, in three lights
+  (`the_shader_draws_the_colour_of_the_copy_on_the_processor`).
+
+## What it costs
+
+Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): between four cells of water, as long as `cover_m` is under half a cell less 0.1 m
+and a pixel is no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
+
+Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
+
+| View | zoom 0.12 | zoom 0.30 |
+|---|---|---|
+| a lake that fills the picture | +0.96 → +0.16 | +0.97 → +0.38 |
+| the river with its bridge | +0.57 → +0.42 | +0.52 → +0.34 |
+| no water in view | | 0.00 |
+
+On the way of the bench of `sf_demo` it is 0 to +0.33 (`what_the_water_costs_on_the_way_of_the_bench`): its map has a narrow river. The textures of the water take 0.94 MB on `m1` and 1.15 MB on `m2`.
+
+At the start of a map (`SF_GPU_TRACE=1`, `m2`, the same card): `build_water` 0.34 to 0.37 s the first time after a change of the shader, of which its pipeline (`water build_pipeline`) 0.32 to 0.35 s; 0.03 s when the
+driver knows the shader.
+
+## Gaps
+
+* **The water lies at the height of the land.** Lowering it needs a mesh with a dip and a `Ground` that knows it; both belong with the bank.
+* The CPU copy is compared with the shader for open water only: not its shallows, its slow light and dark, its foam or its edge.
+* That the sun's shadow lies on the water is held by the text of the shader, not in a picture.
+* Nothing reacts to ships: no wake, no foam at a bow or round a post. No reeds.
+* A map cannot say which way its river runs.

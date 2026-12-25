@@ -1,0 +1,6 @@
+// A map of the setup screen of "Match against the computer" (WP15.1b-2): see `m1.ron` in this folder.
+(
+    match_file: "m6_ai",
+    name: "Longridge Flats",
+    order: 60,
+)

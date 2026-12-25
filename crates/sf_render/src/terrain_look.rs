@@ -764,6 +764,8 @@ struct LookFile {
     splat: Option<SplatLook>,
     #[serde(default)]
     tufts: Option<TuftLook>,
+    #[serde(default)]
+    water: Option<crate::water::WaterLook>,
 }
 
 /// Why a looks file was refused.
@@ -789,6 +791,7 @@ pub struct TerrainLooks {
     deck: Option<DeckLook>,
     splat: Option<SplatLook>,
     tufts: Option<TuftLook>,
+    water: Option<crate::water::WaterLook>,
 }
 
 impl TerrainLooks {
@@ -891,6 +894,9 @@ impl TerrainLooks {
         if let Some(s) = &file.splat {
             validate_splat(s)?;
         }
+        if let Some(w) = &file.water {
+            w.validate()?;
+        }
         if let Some(t) = &file.tufts {
             t.validate()?;
         }
@@ -903,6 +909,7 @@ impl TerrainLooks {
             deck: file.deck,
             splat: file.splat,
             tufts: file.tufts,
+            water: file.water,
         })
     }
 
@@ -940,6 +947,11 @@ impl TerrainLooks {
         self.tufts.as_ref()
     }
 
+    /// The moving water (WP11.19a), if the file has it.
+    pub fn water(&self) -> Option<&crate::water::WaterLook> {
+        self.water.as_ref()
+    }
+
     /// Bitmask over terrain-array layer indices (in `types.iter()` order) belonging to
     /// `splat.family`. Bit `i` is set when layer `i`'s terrain type name is listed in
     /// `splat.family`. Returns 0 when there is no `splat` block.
@@ -970,12 +982,29 @@ impl TerrainLooks {
             .flat_map(|r| r.joins.iter().chain([&r.terrain]));
         let rock = self.rock.iter().map(|r| &r.terrain);
         let deck = self.deck.iter().map(|d| &d.terrain);
+        let water = self
+            .water
+            .iter()
+            .flat_map(|w| w.joins.iter().chain([&w.terrain]));
         if let Some(bad) = road
             .chain(rock)
             .chain(deck)
+            .chain(water)
             .find(|n| types.id_of(n).is_none())
         {
             return Err(LookError(format!("{bad}: no such terrain type")));
+        }
+        // Moving water leaves its bed out, and only `water.terrain` gets water over it: another liquid would be a dark hole.
+        if let Some(w) = &self.water
+            && let Some(bad) = self
+                .looks
+                .iter()
+                .find(|l| l.liquid && l.terrain != w.terrain)
+        {
+            return Err(LookError(format!(
+                "{}: a liquid that is not water.terrain ({})",
+                bad.terrain, w.terrain
+            )));
         }
         if let Some(s) = &self.splat
             && let Some(bad) = s.family.iter().find(|n| types.id_of(n).is_none())

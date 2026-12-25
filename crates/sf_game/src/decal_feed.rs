@@ -77,7 +77,7 @@ impl DecalFeed {
         &mut self.book
     }
 
-    /// Where no grass tuft may stand: the footprint of every structure the player sees, whatever its size,
+    /// Where no grass tuft may stand: in the craters (WP11.20c), and the footprint of every structure the player sees, whatever its size,
     /// grown by the margin of the aprons. One that is not seen is left out: a bare patch would give it away.
     pub fn tuft_blockers(&mut self, snap: &SimSnapshot) -> &[TuftBlocker] {
         let grow = self.book.look().apron.margin_m;
@@ -91,9 +91,14 @@ impl DecalFeed {
                         x + f32::from(w) * METRES_PER_CELL + grow,
                         z + f32::from(h) * METRES_PER_CELL + grow,
                     ],
+                    round: false,
                 });
             }
         }
+        // Only marks of what the player saw are in the book, so a bare disc gives nothing away.
+        let discs = self.book.bare_discs();
+        self.blockers
+            .extend(discs.map(|(at, radius)| TuftBlocker::disc(at, radius)));
         &self.blockers
     }
 
