@@ -1,0 +1,58 @@
+# Effect sprites and the light of a flash (WP11.11q1b)
+
+Flames, fountains of earth, smoke wisps and muzzle flashes are pictures of the sprite atlas
+([`fx_gen.md`](../pipeline/fx_gen.md)) on cards in the world, and a flash throws a short light on what is round it.
+Presentation only: `sf_sim` does not know of it. This package is the renderer's side (`sf_render::sprite`,
+`assets/shaders/sprite.wgsl`); no weapon uses it yet, only `--fx-full`. The caller decides what is drawn, how long and
+within which budget.
+
+## Rules
+
+| Rule | Pinned by |
+|---|---|
+| Nothing is drawn, and nothing changes, until a sheet and a sprite or a light are given: the picture is the old one bit for bit, with no draw call and no stored depth. | `without_sprites_and_lights_the_picture_is_the_old_one_bit_for_bit` |
+| One pass after the scene pass and the smoke, into the resolved single-sample target: one call for the lights, then one for the sprites. The scene's depth is read at 1 or 4 samples (sample 0). | `without_sprites_...`, `it_follows_a_resize_and_the_sample_count_and_cuts_what_is_too_much` |
+| At most 2,048 sprites and 64 lights a frame; the setters say how many were cut. Sprites are drawn far to near by their pivot, whatever the order they came in; one that is nowhere (NaN) or names no entry is left out. | `it_follows_a_resize_...`, `a_near_sprite_lies_over_a_far_one_whatever_the_order`, `the_farthest_is_drawn_first_and_what_is_nowhere_is_not` |
+| The sheet is checked against its picture: whole cells, a gutter of at least 4 px, 1 to 16 entries, cells inside the picture, columns, frames, sizes and pivots that make sense, a time a frame for what loops. A bad one is refused with the reason and the old one stays. | `a_sheet_that_does_not_fit_its_picture_is_refused`, `it_follows_a_resize_...` |
+| The texel is premultiplied light and is multiplied by the instance's colour on **all four channels**, then blended `One, OneMinusSrcAlpha`. Light without alpha adds, soot covers, and a colour with alpha 0 makes anything add. Light of sun and sky is put in by the caller, for the `lit` entries (`SpriteEntry::colour`). | `fire_adds_and_soot_covers_and_a_fade_fades_both`, `the_light_of_the_scene_falls_on_the_lit_ones_only` |
+| A book blends the two frames next to each other; it stops at its last frame or comes round. | `a_frame_and_a_half_is_the_mean_of_the_two_in_light`, `a_book_stops_at_its_last_frame_or_comes_round` |
+| Three levels of the atlas, averaged in light; no farther, so nothing of a neighbour is seen. | `a_far_sprite_shows_nothing_of_its_neighbours` |
+| **Along**: +x of the picture along a direction of the world, foreshortened with it; the wind does not bend it. | `a_flash_lies_along_a_direction_of_the_world` |
+| **Upright**: a card that stands in the world, turned to the camera, and as much taller as the camera looks down on it (at most twice): seen from above, smoke is as thick as drawn and not a flat streak. Its top leans in the wind of the frame by the metres of the instance; its foot stays. | `a_standing_sprite_leans_in_the_wind_and_its_foot_stays`, `the_glow_of_a_standing_flame_is_where_the_flame_is_seen` |
+| **Free**: flat on the screen at any angle. | `a_frame_and_a_half_...` |
+| A sprite is hidden behind ground and models and fades out over `fade_m` (0.6 m unless the caller says) before them. | `a_sprite_in_the_ground_is_hidden_and_its_foot_fades` |
+| It is hazed like the scene, at its pivot. | by eye only |
+| A light multiplies what is seen inside its ball by `1 + L (1 - d²/r²)²`: ground and models alike, with their own colours, nothing outside the ball and nothing in the air. It has no direction and no shadow. | `a_light_brightens_ground_and_model_inside_its_ball_and_nothing_outside` |
+| What gives light gives it to the bloom too: a round spot that holds the light of the frame, in the share `flames` of `bloom_look.ron`. Light that matter could give (not over the alpha) does not count, unless the colour has alpha 0; `lit` entries never glow. | `a_flame_glows_and_smoke_does_not`, `a_glow_holds_as_much_light_as_the_sprite_and_matter_has_none` |
+| A sprite is 64 bytes, a light 32, the uniform 1,104; the copies of the haze in the shader are the smoke's. | `the_layouts_are_the_ones_the_shader_reads`, `the_copies_in_the_shader_are_the_ones_of_the_smoke` |
+
+A multiplied light was tried on grass, on dark mud and on a tank at dusk before the rest was built. It is warm and clear
+on all three, so nothing is added to it.
+
+## Cost
+
+GTX 1650 laptop, 1920 x 1080, 4 samples, ground with tufts, haze, occlusion, bloom, sun shadow; GPU time of the frame over
+the same frame without, in ms; three pairs by turns of 300 frames
+(`sprite_pictures::what_a_full_load_costs`). The load is that of `--fx-full`: sprites over 0.5 screens, lights over 0.5 screens.
+
+| | zoom 0.12 | zoom 0.30 |
+|---|---|---|
+| sprites and lights | 0.17 to 0.18 (24 sprites, 1 light) | 0.27 to 0.28 (145 sprites, 9 lights) |
+| p99 in the pairs without a spike | 0.17 | 0.27 to 0.29 |
+| sprites alone (their glow in the bloom with them) | 0.14 to 0.15 | 0.19 to 0.20 |
+| the same without the second frame | 0.14 to 0.15 | 0.17 to 0.18 |
+| lights alone | 0.02 to 0.04 | 0.08 to 0.11 |
+| one small sprite: the pass by itself | 0.00 to 0.01 | 0.01 |
+
+**Lights cost what they cover.** Sixteen lights of 7 m cost 0.81 ms at zoom 0.12, where they lie over each other across the
+whole screen. A caller must have a budget for them as for the sprites (`FxLight::fill_px`, `SpriteInstance::fill_px`);
+with half a screen for each the load stays under 0.3 ms. Discarding the pixels outside the ball saves nothing.
+
+## Known gaps
+
+* A sprite takes its light from the caller: it is not in the sun's shadow and not lit by a flash beside it.
+* A light goes through walls.
+* Tracers and the discs of `effect.wgsl` are drawn in the scene pass, so a light multiplies them too.
+* Sparks and embers under about 3 px change by up to 7 and 14 % in brightness from step to step of a slow zoom. The larger
+  sprites stay under 4 %.
+* `fade_m` thins what lies flat on the ground most: a fountain of earth seen from above loses its lower part.

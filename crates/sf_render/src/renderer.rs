@@ -227,6 +227,10 @@ pub struct DrawStats {
     pub smoke_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0 (one call, in a pass of its own).
     pub smoke_draw_calls: u32,
+    /// Effect sprites and short lights drawn (WP11.11q1b): one call each when there are any, in one pass.
+    pub sprite_instances: u32,
+    pub fx_light_instances: u32,
+    pub fx_draw_calls: u32,
     /// Passes the ambient occlusion recorded (WP11.11i): depth, occlusion, two blurs and the composite
     /// ([`crate::ao::PASSES`]); 0 while it is off, and past the zoom where it fades out.
     pub ao_passes: u32,
@@ -267,6 +271,7 @@ impl DrawStats {
             + self.sun_shadow_draw_calls
             + self.decal_draw_calls
             + self.smoke_draw_calls
+            + self.fx_draw_calls
             + self.haze_island_draw_calls
             + self.gizmo_draw_calls
             + self.tuft_draw_calls
@@ -390,6 +395,8 @@ pub struct Renderer {
     smoke: Option<SmokeGpu>,
     smoke_book_layout: wgpu::BindGroupLayout,
     smokes: DynamicInstances,
+    /// The effect sprites and lights (WP11.11q1b): `None` until [`Renderer::set_sprite_sheet`].
+    fx: Option<crate::sprite::FxGpu>,
     /// The ambient occlusion (WP11.11i): `None` until [`Renderer::set_ao`] gives it a look.
     ao: Option<crate::ao::AoGpu>,
     /// Whether this frame records the occlusion passes (decided in `prepare_frame`: the look is on and the
@@ -1076,6 +1083,7 @@ impl Renderer {
             smoke: None,
             smoke_book_layout,
             smokes: DynamicInstances::default(),
+            fx: None,
             ao: None,
             ao_active: false,
             ao_debug: false,
@@ -2505,9 +2513,14 @@ impl Renderer {
         )
     }
 
-    /// The depth texture was made again (a resize, a new sample count): the smoke reads the new one, and
-    /// its pipeline and layout follow the sample count.
+    /// The depth texture was made again (a resize, a new sample count): the smoke and the effect sprites read the new one, and
+    /// their pipeline and layout follow the sample count.
     fn rebuild_smoke_depth(&mut self) {
+        if let Some(mut fx) = self.fx.take() {
+            let scene = self.fx_scene();
+            fx.rebind(&self.gpu.device, &self.globals_layout, &scene, HDR_FORMAT);
+            self.fx = Some(fx);
+        }
         if self.smoke.is_none() {
             return;
         }
@@ -2542,6 +2555,57 @@ impl Renderer {
             "smoke instances",
             puffs,
         );
+    }
+
+    /// Give the effect sprites their atlas and table (WP11.11q1b, `docs/rules/sprite_pass.md`), or take them away with
+    /// `None`. Until they are given no sprite and no light is drawn. A sheet that does not fit its picture is refused
+    /// with the reason and leaves the old one in place.
+    pub fn set_sprite_sheet(
+        &mut self,
+        sheet: Option<&crate::sprite::SpriteSheet>,
+    ) -> Result<(), String> {
+        self.fx = match sheet {
+            None => None,
+            Some(sheet) => Some(crate::sprite::FxGpu::new(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &self.globals_layout,
+                &self.fx_scene(),
+                sheet,
+                HDR_FORMAT,
+            )?),
+        };
+        Ok(())
+    }
+
+    /// Whether a sheet is in place.
+    pub fn has_sprite_sheet(&self) -> bool {
+        self.fx.is_some()
+    }
+
+    /// Replace the frame's effect sprites, in any order. At most [`crate::sprite::SPRITE_CAPACITY`] are taken; returns
+    /// how many were cut off. Allocates nothing.
+    pub fn set_sprites(&mut self, sprites: &[crate::sprite::SpriteInstance]) -> usize {
+        self.fx.as_mut().map_or(0, |fx| fx.set_sprites(sprites))
+    }
+
+    /// Replace the frame's short lights. At most [`crate::sprite::LIGHT_CAPACITY`] are taken; returns how many were cut
+    /// off.
+    pub fn set_fx_lights(&mut self, lights: &[crate::sprite::FxLight]) -> usize {
+        let queue = &self.gpu.queue;
+        self.fx
+            .as_mut()
+            .map_or(0, |fx| fx.set_lights(queue, lights))
+    }
+
+    /// What the fx pass reads of the scene.
+    fn fx_scene(&self) -> crate::sprite::SceneViews<'_> {
+        crate::sprite::SceneViews {
+            depth: &self.depth_view,
+            multisampled: self.samples > 1,
+            haze: &self.haze_params,
+            fog: &self.haze_fog,
+        }
     }
 
     /// Whether the frame has a smoke pass: a flipbook and at least one puff.
@@ -3324,11 +3388,14 @@ impl Renderer {
         self.gpu
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
+        // The effect sprites (WP11.11q1b): sorted for this camera; those that give light glow.
+        let (queue, size) = (&self.gpu.queue, self.size);
+        let sprite_glow = (self.fx.as_mut()).map_or(0, |fx| fx.prepare(queue, view_proj, size));
         // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
         // adds nothing (strength 0) and reads nothing of it. A light whose scene blooms (WP11.18a) needs no source.
         self.bloom_active = self.bloom.is_some()
             && self.bloom_light.strength > 0.0
-            && ((self.glow_count > 0 && self.bloom_light.gain > 0.0)
+            && ((self.glow_count + sprite_glow > 0 && self.bloom_light.gain > 0.0)
                 || self.bloom_light.scene.share > 0.0);
         if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
             bloom.write_params(&self.gpu.queue, &self.bloom_light);
@@ -3457,6 +3524,7 @@ impl Renderer {
                     load: wgpu::LoadOp::Clear(1.0),
                     // The soft smoke and the ambient occlusion read it after the pass; otherwise it is not kept.
                     store: if self.smoke_drawn()
+                        || self.fx.as_ref().is_some_and(|fx| fx.drawn())
                         || self.ao_active
                         || self.haze_active
                         || self.bloom_active
@@ -3853,6 +3921,13 @@ impl Renderer {
             stats.smoke_draw_calls += drawn.smoke_draw_calls;
             stats.smoke_instances += drawn.smoke_instances;
         }
+        // The effect sprites and their light (WP11.11q1b): a pass of the same kind.
+        if let Some(fx) = self.fx.as_ref().filter(|fx| fx.drawn()) {
+            let [lights, sprites] = fx.record(encoder, self.post.hdr_view(), &self.bind_group);
+            stats.fx_light_instances = lights;
+            stats.sprite_instances = sprites;
+            stats.fx_draw_calls = u32::from(lights > 0) + u32::from(sprites > 0);
+        }
         // Bloom (WP11.11l): the glow of the effect buffer into its own target, blurred; the grade pass adds it.
         // Its two stamps are always written, together when it is not recorded; the scene pass's time takes it out.
         mark(encoder, 7);
@@ -3874,6 +3949,14 @@ impl Renderer {
                         instances: split..self.effect_count,
                         source: crate::bloom::Source::Tracers,
                     },
+                    self.fx.as_ref().map_or(
+                        crate::bloom::EmissiveBatch {
+                            buffer: &self.effect_buffer,
+                            instances: 0..0,
+                            source: crate::bloom::Source::Flames,
+                        },
+                        |fx| fx.emissive(),
+                    ),
                 ],
             );
         }

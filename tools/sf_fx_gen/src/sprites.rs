@@ -431,7 +431,11 @@ fn fireball(e: &SpriteCfg, n: &Plate<'_>, frame: u32) -> Vec<Texel> {
     let burn = 1.80 - 8.6 * t + 10.0 * t * t - 4.0 * t * t * t;
     let mut rays = rays_of(e.seed + 40, 26, 1.5, 0.062);
     // The first moments are a torn burst with a few thin streaks, not a star; `burst` = how uneven it is.
-    let burst = [1.0, 0.8, 0.45].get(frame as usize).copied().unwrap_or(0.0);
+    // It lasts as long as the rays are seen (`flash`; at frame 4 they are under a hundredth of the light).
+    let burst = [1.0, 0.8, 0.45, 0.2]
+        .get(frame as usize)
+        .copied()
+        .unwrap_or(0.0);
     if burst > 0.0 {
         let mut d = Dice::new(e.seed + 43);
         rays.retain_mut(|r| {

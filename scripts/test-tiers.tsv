@@ -142,6 +142,8 @@ sf_render	gpu::set_v5_load	gpu	-	-
 sf_render	shadow_screenshot	gpu	timing	-
 sf_render	skinning	gpu	timing	-
 sf_render	gpu::smoke_gpu	gpu	-	-
+sf_render	gpu::sprite_gpu	gpu	-	-
+sf_render	gpu::sprite_pictures	gpu	-	-
 sf_render	gpu::sun_shadow_gpu	gpu	-	-
 sf_render	gpu::surface_gpu	gpu	-	-
 sf_render	gpu::terrain_fields_gpu	gpu	-	-

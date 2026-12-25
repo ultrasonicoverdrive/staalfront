@@ -43,6 +43,8 @@ mod road_rock_gpu;
 mod screenshot;
 mod set_v5_load;
 mod smoke_gpu;
+mod sprite_gpu;
+mod sprite_pictures;
 mod structure_upload;
 mod sun_shadow_gpu;
 mod surface_gpu;

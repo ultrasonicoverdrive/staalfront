@@ -100,7 +100,8 @@ may move the types into `sf_data`.
 
 RGBA8, sRGB, **premultiplied in linear light**: `rgb = encode(light)`, `a` = how much of what is behind is hidden. Fire
 and soot so share one draw: a flame has much light and little alpha (it adds), soot has alpha and little light (it covers).
-`sprite_atlas` in the manifest holds all of the table below. Nothing in the game draws it yet (WP11.11q1 will).
+`sprite_atlas` in the manifest holds all of the table below. The renderer draws it
+([`sprite_pass.md`](../rules/sprite_pass.md)); no weapon uses it yet.
 
 * Grid: 16 x 8 cells of 128 px. Frame `i` starts at cell `(cell.0 + i % columns * span.0, cell.1 + i / columns * span.1)`.
   The picture is that room less a **gutter of 4 px** on every side; the gutter is clear.
@@ -136,10 +137,11 @@ What the engine must do to draw it:
   **two levels** below the base clean of the neighbours; clamp the level there.
 * Play a book by blending **two frames**: `mix(frame i, frame i + 1, fraction)` of the sampled texels. A looping book goes on to
   frame 0, the others end after the last.
-* Turn: `Along` = +x of the picture along a direction on the screen (barrel, velocity); `Upright` = stands up, only
+* Turn: `Along` = +x of the picture along a direction of the world (barrel, velocity); `Upright` = stands up, only
   mirrored left and right; `Free` = any angle.
 * Lit entries: multiply RGB by the light of sun and sky; no sun is baked in, only less sky where more cloud lies over it.
-  Unlit entries are drawn as they are. Fading is a factor on all four channels; a tint is a factor on RGB only.
+  Unlit entries are drawn as they are. The colour of an instance is premultiplied and is a factor on **all four channels**: a fade
+  is the same factor on each, a tint has 1 in alpha, and alpha 0 makes the sprite only add light.
 * A muzzle flash is **shown 40 to 80 ms**, one variant, on the muzzle.
 * `wisp` is pale and nearly without colour: the engine **tints** it (black for oil smoke, grey for powder, brown for soil).
 

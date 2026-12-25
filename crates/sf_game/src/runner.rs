@@ -559,6 +559,8 @@ pub struct Runner {
     decal_note: Option<String>,
     /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
     decals_filled: bool,
+    /// `--fx-full` (a benchmark switch, WP11.11q1b).
+    fx_load: crate::fx_load::FxLoad,
     /// The soft smoke (WP11.11f): the look and the flipbook while it is on (`--smoke off` or `enabled:
     /// false` in the look: `None`, and the smoke is flat discs).
     smoke: Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
@@ -957,6 +959,7 @@ impl Runner {
             wear,
             decal_note: decals.1,
             decals_filled: false,
+            fx_load: Default::default(),
             fx: Self::make_fx(smoke.as_ref()),
             smoke,
             smoke_note,
@@ -1430,6 +1433,7 @@ impl Runner {
             wear: fresh_wear,
             decal_note: _,
             decals_filled: _,
+            fx_load: _,
             smoke: _,
             smoke_note: _,
             grade_pinned: _,
@@ -3795,6 +3799,12 @@ impl Runner {
             renderer.set_effects_with_tracers(instances, first_tracer);
             renderer.set_ground_effects(self.fx.ground_dust());
             renderer.set_smoke(self.fx.puffs());
+            if self.options.fx_full {
+                let assets = sf_engine::AssetRoot::resolve();
+                let ground = self.camera.focus_height() as f32;
+                self.fx_load
+                    .frame(renderer, assets.root(), self.camera.view_proj(), ground);
+            }
         }
     }
 
