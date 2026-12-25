@@ -27,3 +27,4 @@ mod structures_l3;
 mod structures_l4;
 mod structures_l5;
 mod vehicles;
+mod wreck;

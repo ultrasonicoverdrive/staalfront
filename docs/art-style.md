@@ -224,7 +224,7 @@ One recipe builds all three levels from `kit::Lod`:
 
 Budgets (WP11.6r, Tijmen 15-11-2026, `sf_asset_check::class::budget`): vehicles and vessels
 4000 / 1200 / 300, buildings 8000 / 2400 / 500 triangles (were 1500 / 500 / 150 and 5000 / 1500 /
-300); infantry (1500 / 250 / 60), decor and wrecks (1500 / 500 / 150) are unchanged. Infantry LOD1 is 320 since WP11.13a (23-12-2026). LOD1 at most
+300); infantry (1500 / 250 / 60) and decor (1500 / 500 / 150) are unchanged. Wrecks have the vehicle budget since WP11.12n-2 (25-12-2026). Infantry LOD1 is 320 since WP11.13a (23-12-2026). LOD1 at most
 40 % and LOD2 at most 15 % of LOD0 (`every_level_is_inside_its_budget_and_really_reduced`). The
 budget is a ceiling, not a target: after the shape round a vehicle has 1,378-2,046 triangles in
 LOD0 and a finished structure 2,650-3,646. The far levels keep the silhouette: along every axis

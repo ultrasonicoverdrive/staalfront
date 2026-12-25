@@ -7,6 +7,7 @@
 //! on the model), [`out`] (PNG and GLB). All tuning numbers are in `assets/config/model_paint.ron`
 //! ([`Config`]). Procedural layers only: no photographs. See `docs/pipeline/rust_painter.md`.
 
+pub mod burnt;
 pub mod bvh;
 pub mod charts;
 pub mod config;

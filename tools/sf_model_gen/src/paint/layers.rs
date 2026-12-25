@@ -449,6 +449,9 @@ impl Ctx {
     /// occlusion and cavity measured there.
     pub fn paint(&self, pos: P, ti: &TriInfo, ao: (i32, i32)) -> [u8; 4] {
         let cfg = &self.cfg;
+        if let Some(b) = &cfg.burnt {
+            return self.paint_burnt(b, pos, ti, ao);
+        }
         let role = self.roles[usize::from(ti.mat)];
         let ny = ti.n[1];
         let team = ny >= cfg.team.min_ny

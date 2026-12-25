@@ -281,12 +281,29 @@ fn the_decor_budget_is_150_for_lod2_and_the_infantry_budget_60() {
         "{:#?}",
         r.findings
     );
-    // ... but fine for a wreck, which has the decor budget.
+    // ... but fine for a wreck, which has the vehicle budget.
     let mut w = wreck("neutral_wreck_light_vehicle");
     for lod in 0..3 {
         w.part_mut(lod, "hull").reps = 5; // 5 hull boxes + turret + barrel = 84
     }
     assert!(!check("neutral_wreck_light_vehicle.glb", &w).has("budget"));
+}
+
+#[test]
+fn a_wreck_has_the_budget_of_a_vehicle_and_no_player_colour() {
+    let mut w = wreck("meridian_wreck_heavy_tank");
+    w.part_mut(0, "hull").reps = 330; // 330 boxes, turret and barrel: 3984
+    let r = check("meridian_wreck_heavy_tank.glb", &w);
+    assert_clean(&r);
+    assert_eq!(r.facts.budget, Some([4000, 1200, 300]));
+    w.part_mut(0, "hull").reps = 332;
+    assert!(check("meridian_wreck_heavy_tank.glb", &w).failed("budget"));
+
+    // A faction in its name does not ask for the team material, and the material is refused.
+    let mut w = wreck("veyran_wreck_heavy_tank");
+    w.materials[0].0 = "team".into();
+    let r = check("veyran_wreck_heavy_tank.glb", &w);
+    assert!(r.failed("team"), "{:#?}", r.findings);
 }
 
 #[test]
@@ -321,7 +338,7 @@ fn the_demolition_team_must_have_its_second_figure() {
 
 #[test]
 fn more_than_six_materials_fails() {
-    // A wreck has the node rules of vehicles and the budget of decor, but not the decor material count.
+    // A wreck has the node rules and the budget of vehicles, and not the decor material count.
     let mut m = wreck("neutral_wreck_medium_vehicle");
     while m.materials.len() < 6 {
         m.materials
