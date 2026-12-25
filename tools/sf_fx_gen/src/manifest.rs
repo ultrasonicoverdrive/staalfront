@@ -1,8 +1,7 @@
 //! The manifest `fx_manifest.ron` written next to the images: every atlas entry and flipbook by
-//! name, so the engine reads data and not code constants. The types here are what an engine
-//! package deserialises (no matching loader pattern exists yet in `sf_data`; the first engine
-//! package that reads it may move these types there). The sprite atlas types moved to `sf_data::sprites`
-//! in WP11.11q1a; the decal, crater and flipbook ones are still here.
+//! name, so the engine reads data and not code constants. The types of the sprite
+//! atlas, their reader and its checks are in `sf_data::sprites` (WP11.11q1a); the decal, crater and
+//! flipbook types are still here.
 
 use std::fmt::Write as _;
 

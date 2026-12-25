@@ -41,6 +41,8 @@ the flipbooks 14 MiB; the sprite atlas, 10.7 MiB with mips, 11 MiB in `tests/spr
 The manifest types (`sf_fx_gen::manifest::{Manifest, DecalEntry, FlipbookEntry}`) are what an engine
 package deserialises. The sprite atlas types live in `sf_data::sprites` (WP11.11q1a), which reads and checks that part
 of the manifest; the generator uses them to write and test it. The decal, crater and flipbook types are still here.
+`sf_data` compiles the shipped manifest in, so the generator does not build when `assets/fx/fx_manifest.ron` is missing:
+restore the file from git first.
 
 ## Decals (`ground_decals.png`)
 

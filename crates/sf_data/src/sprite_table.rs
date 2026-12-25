@@ -5,9 +5,11 @@
 //! (q1b) draws the sprites and the game (q1c) turns events into them. The rules are in
 //! `docs/rules/sprite_look.md`.
 //!
-//! The file is checked three ways: [`SpriteTable::parse`] (ranges and shape), [`SpriteTable::check_atlas`]
-//! (every entry named is in the sprite atlas, and fits the use), and [`SpriteTable::check_defs`]
-//! (every damage type and weapon named is real, every damage type of the shipped data is mapped).
+//! The file is checked three ways: [`SpriteTable::parse`] (ranges and shape, a key written twice, what one
+//! event asks for), [`SpriteTable::check_atlas`] (every entry drawn is in the sprite atlas, fits the use and
+//! has size limits), and [`SpriteTable::check_defs`] (every damage type and weapon named is real, every damage
+//! type of the shipped data is mapped). [`SpriteTable::embedded`] runs the first two; `check_defs` is run by
+//! the tests only, until the game that reads the table (q1c) calls it at load.
 //!
 //! ```
 //! use sf_data::sprite_table::SpriteTable;
@@ -18,8 +20,11 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::marker::PhantomData;
 
 use serde::Deserialize;
+use serde::de::{Deserializer, Error as _, MapAccess, Visitor};
 
 use crate::sprites::{SpriteAtlas, SpriteKind, Turn};
 use crate::units::UnitDefs;
@@ -29,8 +34,12 @@ pub const EMBEDDED_SPRITES: &str = include_str!("../../../assets/config/sprites.
 
 /// Most pieces of one kind an event may make.
 pub const MAX_COUNT: u32 = 16;
-/// The flame lights and all lights of a frame may not exceed this.
-pub const MAX_LIGHTS: u32 = 256;
+/// Most pieces of all kinds together an event may make, the extra ones on armour included.
+pub const MAX_EVENT_PIECES: u32 = 24;
+/// Most sprites one burning object may have at a time: its flames, and what its emitters have in the air.
+pub const MAX_FIRE_SPRITES: f32 = 32.0;
+/// Most light quads a frame may have: what the buffer of the renderer holds.
+pub const MAX_LIGHTS: u32 = 64;
 
 /// How a piece is coloured by what is under it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -39,10 +48,28 @@ pub enum Tint {
     Plain,
     /// The colour of the ground at the event.
     Ground,
-    /// A mid grey, multiplied into a lit entry.
+    /// [`Smoke::grey`], multiplied into a lit entry.
     GreySmoke,
-    /// A near black, multiplied into a lit entry.
+    /// [`Smoke::black`], multiplied into a lit entry.
     BlackSmoke,
+}
+
+/// How a piece moves after it has started. All zero, or left out of a piece: it stays where it is.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Motion {
+    /// Away from the event, level, metres a second: each piece its own direction and a speed from 0 to
+    /// this. `0.0..=30.0`.
+    pub spread_mps: f32,
+    /// Up, metres a second at the start, `0.0..=30.0`.
+    pub rise_mps: f32,
+    /// What it falls by, metres a second each second, `0.0..=30.0`; 0 = it keeps climbing.
+    pub gravity_mps2: f32,
+    /// How fast the outward speed dies out: after `t` seconds `e^(-drag t)` of it is left. The rise is not
+    /// slowed. `0.0..=20.0`.
+    pub drag_per_s: f32,
+    /// The share of the wind it goes along with, `0.0..=1.0`.
+    pub drift: f32,
 }
 
 /// One thing an event shows.
@@ -55,11 +82,13 @@ pub struct Piece {
     pub count: u32,
     /// Times the entry's world size, `0.05..=8.0`.
     pub size: f32,
-    /// How long it is there, milliseconds, `10..=10000`.
+    /// How long it is there, milliseconds, `10..=10000`. A book is played whole in that time.
     pub time_ms: u32,
-    /// The pieces of one event scatter over this many metres, `0.0..=10.0`.
+    /// The pieces of one event start scattered over this many metres, `0.0..=10.0`.
     pub spread_m: f32,
     pub tint: Tint,
+    #[serde(default)]
+    pub motion: Motion,
 }
 
 /// A short flash of light on ground and units round an event.
@@ -70,7 +99,10 @@ pub struct Light {
     pub radius_m: f32,
     /// sRGB bytes.
     pub colour: (u8, u8, u8),
-    /// `10..=2000` milliseconds.
+    /// In the middle of the light the scene is multiplied by `1 + L`, with `L` the colour in linear light
+    /// times this: 1.0 with white doubles it. `0.05..=8.0`.
+    pub strength: f32,
+    /// It falls to nothing in this time, `10..=2000` milliseconds.
     pub time_ms: u32,
 }
 
@@ -95,15 +127,15 @@ pub struct Impact {
     pub light: Option<Light>,
 }
 
-/// The streak of an instant weapon, from the muzzle to the hit.
+/// The streak of an instant weapon: a spark that flies from the muzzle to the hit.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Streak {
     /// One shot in this many gets a streak, `1..=16`.
     pub one_in: u32,
-    /// Times the spark's world size, `0.05..=8.0`.
+    /// Times the spark's world size, `0.05..=8.0`; it is not stretched over the line.
     pub size: f32,
-    /// `10..=2000` milliseconds.
+    /// How long it flies, `10..=2000` milliseconds.
     pub time_ms: u32,
 }
 
@@ -111,7 +143,9 @@ pub struct Streak {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Fire {
+    #[serde(deserialize_with = "unique_map")]
     pub by_damage_type: BTreeMap<String, Burst>,
+    #[serde(deserialize_with = "unique_map")]
     pub by_weapon: BTreeMap<String, Burst>,
 }
 
@@ -148,7 +182,9 @@ impl DeathClass {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Streaks {
+    #[serde(deserialize_with = "unique_map")]
     pub by_damage_type: BTreeMap<String, Streak>,
+    #[serde(deserialize_with = "unique_map")]
     pub by_weapon: BTreeMap<String, Streak>,
 }
 
@@ -172,8 +208,7 @@ pub struct Emitter {
     /// `10..=10000` milliseconds.
     pub time_ms: u32,
     pub tint: Tint,
-    /// The share of the wind it drifts with, `0.0..=1.0`.
-    pub drift: f32,
+    pub motion: Motion,
 }
 
 /// A steady glow that flickers.
@@ -182,7 +217,10 @@ pub struct Emitter {
 pub struct FlameLight {
     /// `0.5..=30.0` metres.
     pub radius_m: f32,
+    /// sRGB bytes.
     pub colour: (u8, u8, u8),
+    /// As [`Light::strength`], `0.05..=8.0`.
+    pub strength: f32,
     /// The share of the radius it flickers by, `0.0..=1.0`.
     pub flicker: f32,
 }
@@ -218,6 +256,27 @@ pub struct Fill {
     pub max_fill_screens: f32,
     /// The entries dropped first to last (the oldest of one entry first); a muzzle flash may not be here.
     pub drop_order: Vec<String>,
+    /// The entries that are drawn even when they alone are over the budget. Every entry with size limits
+    /// is here or in `drop_order`, not in both.
+    pub never_drop: Vec<String>,
+}
+
+/// One colour of smoke.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SmokeColour {
+    /// sRGB bytes, multiplied into the entry in linear light.
+    pub colour: (u8, u8, u8),
+    /// Multiplied into colour and cover alike, `0.05..=1.0`.
+    pub opacity: f32,
+}
+
+/// What [`Tint::GreySmoke`] and [`Tint::BlackSmoke`] stand for.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Smoke {
+    pub grey: SmokeColour,
+    pub black: SmokeColour,
 }
 
 /// The size of one sprite on the screen, physical pixels.
@@ -231,13 +290,15 @@ pub struct EntryLimits {
 }
 
 /// The caps on light quads.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Lights {
-    /// All light quads of a frame, `1..=256`.
+    /// All light quads of a frame, `1..=64`.
     pub max_lights: u32,
     /// Of them, those of steady fires, `0..=max_lights`.
     pub max_flame_lights: u32,
+    /// The light quads of a frame cover at most this many screens of area together, `0.05..=4.0`.
+    pub max_light_screens: f32,
 }
 
 /// The whole table.
@@ -245,15 +306,45 @@ pub struct Lights {
 #[serde(deny_unknown_fields)]
 pub struct SpriteTable {
     pub fill: Fill,
+    #[serde(deserialize_with = "unique_map")]
     pub entries: BTreeMap<String, EntryLimits>,
     pub lights: Lights,
+    pub smoke: Smoke,
     pub fire: Fire,
+    #[serde(deserialize_with = "unique_map")]
     pub impact: BTreeMap<String, Impact>,
     pub miss: Burst,
     pub death: Death,
     pub streaks: Streaks,
     pub projectile: Projectile,
     pub flames: FlameTable,
+}
+
+/// Reads a map and refuses a key that is written twice: a plain map keeps the last one without a word.
+fn unique_map<'de, D, V>(d: D) -> Result<BTreeMap<String, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    struct Unique<V>(PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for Unique<V> {
+        type Value = BTreeMap<String, V>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a map without a key written twice")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, v)) = map.next_entry::<String, V>()? {
+                if out.insert(k.clone(), v).is_some() {
+                    return Err(A::Error::custom(format!("key \"{k}\" is written twice")));
+                }
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(Unique(PhantomData))
 }
 
 fn range_f(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
@@ -286,24 +377,51 @@ fn check_piece(at: &str, p: &Piece) -> Result<(), String> {
         p.spread_m,
         0.0,
         10.0,
-    )
+    )?;
+    check_motion(&format!("{at} ({})", p.entry), &p.motion)
+}
+
+fn check_motion(at: &str, m: &Motion) -> Result<(), String> {
+    range_f(&format!("{at} spread_mps"), m.spread_mps, 0.0, 30.0)?;
+    range_f(&format!("{at} rise_mps"), m.rise_mps, 0.0, 30.0)?;
+    range_f(&format!("{at} gravity_mps2"), m.gravity_mps2, 0.0, 30.0)?;
+    range_f(&format!("{at} drag_per_s"), m.drag_per_s, 0.0, 20.0)?;
+    range_f(&format!("{at} drift"), m.drift, 0.0, 1.0)
+}
+
+/// The pieces of one event: each in range, and together not more than [`MAX_EVENT_PIECES`].
+fn check_pieces(at: &str, pieces: &[Piece], armour: &[Piece]) -> Result<(), String> {
+    if pieces.is_empty() {
+        return Err(format!("{at} has no pieces"));
+    }
+    let mut total: u32 = 0;
+    for p in pieces.iter().chain(armour) {
+        check_piece(at, p)?;
+        total = total.saturating_add(p.count);
+    }
+    if total > MAX_EVENT_PIECES {
+        return Err(format!(
+            "{at} makes {total} pieces, at most {MAX_EVENT_PIECES} an event"
+        ));
+    }
+    Ok(())
+}
+
+fn check_strength(at: &str, strength: f32) -> Result<(), String> {
+    range_f(&format!("{at} light.strength"), strength, 0.05, 8.0)
 }
 
 fn check_light(at: &str, l: &Option<Light>) -> Result<(), String> {
     if let Some(l) = l {
         range_f(&format!("{at} light.radius_m"), l.radius_m, 0.5, 30.0)?;
+        check_strength(at, l.strength)?;
         range_u(&format!("{at} light.time_ms"), l.time_ms, 10, 2000)?;
     }
     Ok(())
 }
 
 fn check_burst(at: &str, b: &Burst) -> Result<(), String> {
-    if b.pieces.is_empty() {
-        return Err(format!("{at} has no pieces"));
-    }
-    for p in &b.pieces {
-        check_piece(at, p)?;
-    }
+    check_pieces(at, &b.pieces, &[])?;
     check_light(at, &b.light)
 }
 
@@ -317,15 +435,23 @@ fn check_flames(at: &str, f: &Flames) -> Result<(), String> {
     range_u(&format!("{at} flames_min"), f.flames_min, 1, 8)?;
     range_u(&format!("{at} flames_max"), f.flames_max, f.flames_min, 8)?;
     range_f(&format!("{at} size"), f.size, 0.05, 8.0)?;
+    let mut sprites = f.flames_max as f32;
     for e in &f.emitters {
         let w = format!("{at} emitter {}", e.entry);
         range_f(&format!("{w} per_s"), e.per_s, 0.0, 60.0)?;
         range_f(&format!("{w} size"), e.size, 0.05, 8.0)?;
         range_u(&format!("{w} time_ms"), e.time_ms, 10, 10_000)?;
-        range_f(&format!("{w} drift"), e.drift, 0.0, 1.0)?;
+        check_motion(&w, &e.motion)?;
+        sprites += e.per_s * e.time_ms as f32 / 1000.0;
+    }
+    if sprites > MAX_FIRE_SPRITES {
+        return Err(format!(
+            "{at} has {sprites} sprites at a time, at most {MAX_FIRE_SPRITES} an object"
+        ));
     }
     if let Some(l) = &f.light {
         range_f(&format!("{at} light.radius_m"), l.radius_m, 0.5, 30.0)?;
+        check_strength(at, l.strength)?;
         range_f(&format!("{at} light.flicker"), l.flicker, 0.0, 1.0)?;
     }
     Ok(())
@@ -337,9 +463,14 @@ impl SpriteTable {
     pub fn parse(text: &str) -> Result<SpriteTable, String> {
         let t: SpriteTable = ron::from_str(text).map_err(|e| e.to_string())?;
         range_f("fill.max_fill_screens", t.fill.max_fill_screens, 0.05, 4.0)?;
-        for (i, name) in t.fill.drop_order.iter().enumerate() {
-            if t.fill.drop_order[..i].contains(name) {
-                return Err(format!("fill.drop_order has \"{name}\" twice"));
+        for (at, list) in [
+            ("fill.drop_order", &t.fill.drop_order),
+            ("fill.never_drop", &t.fill.never_drop),
+        ] {
+            for (i, name) in list.iter().enumerate() {
+                if list[..i].contains(name) {
+                    return Err(format!("{at} has \"{name}\" twice"));
+                }
             }
         }
         for (name, l) in &t.entries {
@@ -364,6 +495,14 @@ impl SpriteTable {
             0,
             t.lights.max_lights,
         )?;
+        range_f(
+            "lights.max_light_screens",
+            t.lights.max_light_screens,
+            0.05,
+            4.0,
+        )?;
+        range_f("smoke.grey.opacity", t.smoke.grey.opacity, 0.05, 1.0)?;
+        range_f("smoke.black.opacity", t.smoke.black.opacity, 0.05, 1.0)?;
         for (k, b) in &t.fire.by_damage_type {
             check_burst(&format!("fire.by_damage_type \"{k}\""), b)?;
         }
@@ -372,12 +511,7 @@ impl SpriteTable {
         }
         for (k, i) in &t.impact {
             let at = format!("impact \"{k}\"");
-            if i.pieces.is_empty() {
-                return Err(format!("{at} has no pieces"));
-            }
-            for p in i.pieces.iter().chain(&i.armour) {
-                check_piece(&at, p)?;
-            }
+            check_pieces(&at, &i.pieces, &i.armour)?;
             check_light(&at, &i.light)?;
         }
         check_burst("miss", &t.miss)?;
@@ -402,7 +536,8 @@ impl SpriteTable {
         Ok(t)
     }
 
-    /// Every use of an atlas entry in the table: where, and which entry.
+    /// Every entry the table names: where, and which. The streaks and the flames name none: they are the
+    /// atlas's Spark and Flame, which [`SpriteTable::check_atlas`] adds.
     fn uses(&self) -> Vec<(String, &str)> {
         fn add<'a>(u: &mut Vec<(String, &'a str)>, at: String, ps: &'a [Piece]) {
             for p in ps {
@@ -442,19 +577,27 @@ impl SpriteTable {
         u
     }
 
-    /// Checks the table against the sprite atlas: every entry named exists, every entry used has size
-    /// limits, a row of `entries` is for a real entry, the streaks and the projectile use an entry that
-    /// turns along a line, the flames use a looping flame, and no muzzle flash is in the drop order.
+    /// That an entry something draws is in the atlas and has size limits.
+    fn check_drawn(&self, atlas: &SpriteAtlas, at: &str, name: &str) -> Result<(), String> {
+        if atlas.entry(name).is_none() {
+            return Err(format!(
+                "{at}: \"{name}\" is not an entry of the sprite atlas"
+            ));
+        }
+        if !self.entries.contains_key(name) {
+            return Err(format!("{at}: \"{name}\" has no row under entries"));
+        }
+        Ok(())
+    }
+
+    /// Checks the table against the sprite atlas: every entry that anything draws exists and has size
+    /// limits (the spark of the streaks and the flame of the flames too), a row of `entries` is for a real
+    /// entry, the streaks and the projectile use an entry that turns along a line, the flames use a looping
+    /// flame, no muzzle flash is in the drop order, and every entry with limits is either in the drop order
+    /// or never dropped.
     pub fn check_atlas(&self, atlas: &SpriteAtlas) -> Result<(), String> {
         for (at, name) in self.uses() {
-            if atlas.entry(name).is_none() {
-                return Err(format!(
-                    "{at}: \"{name}\" is not an entry of the sprite atlas"
-                ));
-            }
-            if !self.entries.contains_key(name) {
-                return Err(format!("{at}: \"{name}\" has no row under entries"));
-            }
+            self.check_drawn(atlas, &at, name)?;
         }
         for name in self.entries.keys() {
             if atlas.entry(name).is_none() {
@@ -475,6 +618,27 @@ impl SpriteTable {
                 ));
             }
         }
+        for name in &self.fill.never_drop {
+            if atlas.entry(name).is_none() {
+                return Err(format!(
+                    "fill.never_drop has \"{name}\", not an entry of the sprite atlas"
+                ));
+            }
+        }
+        for name in self.entries.keys() {
+            let dropped = self.fill.drop_order.contains(name);
+            let never = self.fill.never_drop.contains(name);
+            if dropped && never {
+                return Err(format!(
+                    "\"{name}\" is in both fill.drop_order and fill.never_drop"
+                ));
+            }
+            if !dropped && !never {
+                return Err(format!(
+                    "\"{name}\" is in neither fill.drop_order nor fill.never_drop"
+                ));
+            }
+        }
         let projectile = atlas.entry(&self.projectile.entry).expect("checked above");
         if projectile.turn != Turn::Along {
             return Err(format!(
@@ -484,13 +648,13 @@ impl SpriteTable {
         }
         // The streak is drawn with the entry `spark`; it must be there and turn along the line.
         if !self.streaks.by_damage_type.is_empty() || !self.streaks.by_weapon.is_empty() {
-            match atlas.entries.iter().find(|e| e.kind == SpriteKind::Spark) {
-                Some(e) if e.turn == Turn::Along => {}
+            match atlas.of_kind(SpriteKind::Spark) {
+                Some(e) if e.turn == Turn::Along => self.check_drawn(atlas, "streaks", &e.name)?,
                 _ => return Err("streaks need a Spark entry that turns Along".into()),
             }
         }
-        match atlas.entries.iter().find(|e| e.kind == SpriteKind::Flame) {
-            Some(e) if e.loops => {}
+        match atlas.of_kind(SpriteKind::Flame) {
+            Some(e) if e.loops => self.check_drawn(atlas, "flames", &e.name)?,
             _ => return Err("flames need a Flame entry that loops".into()),
         }
         Ok(())
@@ -612,6 +776,7 @@ mod tests {
         SpriteTable::embedded()
     }
 
+    /// A piece that stays where it is.
     fn piece(entry: &str, count: u32, size: f32, time_ms: u32, spread_m: f32, tint: Tint) -> Piece {
         Piece {
             entry: entry.into(),
@@ -620,27 +785,80 @@ mod tests {
             time_ms,
             spread_m,
             tint,
+            motion: Motion::default(),
         }
     }
 
-    fn light(radius_m: f32, colour: (u8, u8, u8), time_ms: u32) -> Option<Light> {
+    /// Spread, rise, gravity, drag, drift.
+    fn motion(m: [f32; 5]) -> Motion {
+        Motion {
+            spread_mps: m[0],
+            rise_mps: m[1],
+            gravity_mps2: m[2],
+            drag_per_s: m[3],
+            drift: m[4],
+        }
+    }
+
+    fn moving(p: Piece, m: [f32; 5]) -> Piece {
+        Piece {
+            motion: motion(m),
+            ..p
+        }
+    }
+
+    fn light(r: f32, colour: (u8, u8, u8), strength: f32, time_ms: u32) -> Option<Light> {
         Some(Light {
-            radius_m,
+            radius_m: r,
             colour,
+            strength,
             time_ms,
         })
+    }
+
+    fn burst(pieces: Vec<Piece>, light: Option<Light>) -> Burst {
+        Burst { pieces, light }
     }
 
     #[test]
     fn the_shipped_fill_entries_and_lights_are_pinned() {
         let t = shipped();
         assert_eq!(t.fill.max_fill_screens, 0.5);
-        assert_eq!(t.fill.drop_order, ["wisp", "chunk", "ember", "earth"]);
+        assert_eq!(
+            t.fill.drop_order,
+            [
+                "wisp", "chunk", "ember", "earth", "dust", "fireball", "flame"
+            ]
+        );
+        assert_eq!(
+            t.fill.never_drop,
+            [
+                "muzzle_rifle",
+                "muzzle_machine_gun",
+                "muzzle_cannon",
+                "spark",
+                "dot"
+            ]
+        );
         assert_eq!(
             t.lights,
             Lights {
                 max_lights: 64,
-                max_flame_lights: 8
+                max_flame_lights: 8,
+                max_light_screens: 0.5
+            }
+        );
+        assert_eq!(
+            t.smoke,
+            Smoke {
+                grey: SmokeColour {
+                    colour: (150, 150, 150),
+                    opacity: 0.4
+                },
+                black: SmokeColour {
+                    colour: (40, 38, 36),
+                    opacity: 0.7
+                }
             }
         );
         let px: Vec<(&str, f32, f32)> = t
@@ -669,126 +887,188 @@ mod tests {
 
     #[test]
     fn the_shipped_shots_are_pinned() {
+        use Tint::{GreySmoke, Ground, Plain};
         let t = shipped();
-        let bullet = t.fire_of("rifle", "bullet").unwrap();
-        assert_eq!(
-            bullet.pieces,
-            [piece("muzzle_rifle", 1, 1.0, 50, 0.0, Tint::Plain)]
+        let smoke = [1.0, 1.0, 0.0, 1.0, 0.5];
+        let dust = [3.0, 0.3, 0.0, 3.0, 0.2];
+        let bullet = burst(
+            vec![piece("muzzle_rifle", 1, 1.0, 50, 0.0, Plain)],
+            light(2.5, (255, 220, 150), 1.0, 50),
         );
-        assert_eq!(bullet.light, light(2.5, (255, 220, 150), 50));
-        // The same flash for a pistol and a carbine: they share the damage type.
-        assert_eq!(t.fire_of("pistol", "bullet"), Some(bullet));
-        assert_eq!(t.fire_of("carbine", "bullet"), Some(bullet));
-        let precision = t.fire_of("long_rifle", "precision").unwrap();
-        assert_eq!(precision.pieces[0].size, 1.3);
-        assert_eq!(precision.pieces[0].time_ms, 60);
-        assert_eq!(precision.light, light(3.0, (255, 245, 215), 60));
-        for id in ["tower_gun", "automated_gun"] {
-            let mg = t.fire_of(id, "bullet").unwrap();
-            assert_eq!(
-                mg.pieces,
-                [piece("muzzle_machine_gun", 1, 1.0, 40, 0.0, Tint::Plain)],
-                "{id}"
-            );
-            assert_eq!(mg.light, light(3.0, (255, 220, 150), 40), "{id}");
-        }
-        let cannon = t.fire_of("cannon", "cannon").unwrap();
-        assert_eq!(
-            cannon.pieces,
-            [
-                piece("muzzle_cannon", 1, 1.0, 80, 0.0, Tint::Plain),
-                piece("wisp", 2, 0.4, 1200, 0.6, Tint::GreySmoke),
-                piece("dust", 1, 0.5, 600, 1.0, Tint::Ground),
-            ]
+        let precision = burst(
+            vec![piece("muzzle_rifle", 1, 1.3, 60, 0.0, Plain)],
+            light(3.0, (255, 245, 215), 1.0, 60),
         );
-        assert_eq!(cannon.light, light(7.0, (255, 200, 110), 90));
-        let howitzer = t.fire_of("howitzer", "shell").unwrap();
-        assert_eq!(howitzer.pieces[0].size, 1.4);
-        assert_eq!(howitzer.pieces[0].time_ms, 80);
-        // A battery shell is a shell without the howitzer's bigger flash.
-        assert_eq!(
-            t.fire_of("battery_shell", "shell").unwrap().pieces[0].size,
-            1.0
+        let rocket = burst(
+            vec![
+                piece("fireball", 1, 0.4, 150, 0.0, Plain),
+                moving(piece("wisp", 1, 0.4, 1200, 0.4, GreySmoke), smoke),
+            ],
+            light(4.0, (255, 170, 90), 1.5, 150),
         );
-        let rocket = t.fire_of("rocket", "rocket").unwrap();
-        assert_eq!(
-            rocket.pieces[0],
-            piece("fireball", 1, 0.4, 150, 0.0, Tint::Plain)
+        let cannon = burst(
+            vec![
+                piece("muzzle_cannon", 1, 1.0, 80, 0.0, Plain),
+                moving(piece("wisp", 2, 0.4, 1200, 0.6, GreySmoke), smoke),
+                moving(piece("dust", 1, 0.5, 600, 1.0, Ground), dust),
+            ],
+            light(7.0, (255, 200, 110), 2.0, 90),
         );
-        assert_eq!(rocket.pieces[1].entry, "wisp");
-        assert_eq!(rocket.light, light(4.0, (255, 170, 90), 150));
+        let shell = burst(
+            vec![
+                piece("muzzle_cannon", 1, 1.0, 80, 0.0, Plain),
+                moving(piece("wisp", 2, 0.5, 1200, 0.8, GreySmoke), smoke),
+                moving(piece("dust", 1, 0.6, 600, 1.2, Ground), dust),
+            ],
+            light(7.0, (255, 200, 110), 2.0, 90),
+        );
         // A satchel is set down: no flash, no light.
-        let satchel = t.fire_of("satchel_charge", "demolition").unwrap();
-        assert_eq!(satchel.pieces.len(), 1);
-        assert_eq!(satchel.light, None);
+        let puff = piece("dust", 1, 0.3, 400, 0.3, Ground);
+        let demolition = burst(vec![moving(puff, [0.5, 0.3, 0.0, 3.0, 0.2])], None);
+        let machine_gun = burst(
+            vec![piece("muzzle_machine_gun", 1, 1.0, 40, 0.0, Plain)],
+            light(3.0, (255, 220, 150), 1.0, 40),
+        );
+        let howitzer = burst(
+            vec![
+                piece("muzzle_cannon", 1, 1.4, 80, 0.0, Plain),
+                moving(piece("wisp", 2, 0.6, 1200, 1.0, GreySmoke), smoke),
+                moving(piece("dust", 1, 0.8, 600, 1.5, Ground), dust),
+            ],
+            light(7.0, (255, 200, 110), 2.0, 90),
+        );
+        // A weapon's own shot goes before that of its damage type.
+        assert_eq!(t.fire_of("pistol", "bullet"), Some(&bullet));
+        assert_eq!(t.fire_of("tower_gun", "bullet"), Some(&machine_gun));
+        assert_eq!(t.fire_of("battery_shell", "shell"), Some(&shell));
+        assert_eq!(t.fire_of("howitzer", "shell"), Some(&howitzer));
+
+        let by_type = [
+            ("bullet", bullet),
+            ("precision", precision),
+            ("rocket", rocket),
+            ("cannon", cannon),
+            ("shell", shell),
+            ("demolition", demolition),
+        ];
+        assert_eq!(t.fire.by_damage_type.len(), by_type.len());
+        for (name, b) in &by_type {
+            assert_eq!(&t.fire.by_damage_type[*name], b, "{name}");
+        }
+        let by_weapon = [
+            ("tower_gun", machine_gun.clone()),
+            ("automated_gun", machine_gun),
+            ("howitzer", howitzer),
+        ];
+        assert_eq!(t.fire.by_weapon.len(), by_weapon.len());
+        for (id, b) in &by_weapon {
+            assert_eq!(&t.fire.by_weapon[*id], b, "{id}");
+        }
     }
 
     #[test]
     fn the_shipped_hits_misses_and_deaths_are_pinned() {
+        use Tint::{BlackSmoke, Ground, Plain};
         let t = shipped();
-        let counts = |name: &str| -> Vec<(String, u32)> {
-            t.impact_of(name)
-                .unwrap()
-                .pieces
-                .iter()
-                .map(|p| (p.entry.clone(), p.count))
-                .collect()
+        let up = |mps: f32| [0.0, mps, 0.0, 0.0, 0.0];
+        let low = |spread: f32, rise: f32| [spread, rise, 0.0, 3.0, 0.2];
+        let thrown = |spread: f32, rise: f32| [spread, rise, 9.8, 0.0, 0.0];
+        let small_arms = |chunks: u32, spread_m: f32| Impact {
+            pieces: vec![
+                moving(piece("dust", 1, 0.3, 300, 0.2, Ground), low(1.0, 0.5)),
+                moving(
+                    piece("chunk", chunks, 1.0, 300, spread_m, Ground),
+                    thrown(2.0, 1.5),
+                ),
+            ],
+            armour: vec![moving(
+                piece("spark", 2, 1.0, 200, 0.3, Plain),
+                thrown(6.0, 2.0),
+            )],
+            light: None,
         };
-        let own = |v: &[(&str, u32)]| -> Vec<(String, u32)> {
-            v.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect()
+        let gun = Impact {
+            pieces: vec![
+                piece("earth", 1, 0.6, 1200, 0.0, Ground),
+                moving(piece("chunk", 4, 1.0, 800, 1.5, Ground), thrown(4.0, 4.0)),
+                moving(piece("fireball", 1, 0.5, 800, 0.0, Plain), up(1.0)),
+            ],
+            armour: vec![],
+            light: light(6.0, (255, 170, 90), 1.5, 120),
         };
-        assert_eq!(counts("bullet"), own(&[("dust", 1), ("chunk", 2)]));
-        assert_eq!(counts("precision"), own(&[("dust", 1), ("chunk", 1)]));
-        let cannon = own(&[("earth", 1), ("chunk", 4), ("fireball", 1)]);
-        assert_eq!(counts("cannon"), cannon);
-        assert_eq!(counts("rocket"), cannon);
-        let shell = own(&[("earth", 1), ("chunk", 8), ("fireball", 1), ("wisp", 2)]);
-        assert_eq!(counts("shell"), shell);
-        assert_eq!(counts("demolition"), shell);
-        let bullet = t.impact_of("bullet").unwrap();
-        assert_eq!(
-            bullet.armour,
-            [piece("spark", 2, 1.0, 200, 0.3, Tint::Plain)]
-        );
-        assert_eq!(bullet.light, None);
-        assert!(t.impact_of("cannon").unwrap().armour.is_empty());
-        assert_eq!(t.impact_of("cannon").unwrap().pieces[0].size, 0.6);
-        assert_eq!(t.impact_of("shell").unwrap().pieces[0].size, 1.0);
-        assert_eq!(
-            t.impact_of("cannon").unwrap().light,
-            light(6.0, (255, 170, 90), 120)
-        );
-        assert_eq!(
-            t.impact_of("rocket").unwrap().light,
-            light(6.0, (255, 170, 90), 120)
-        );
-        assert_eq!(
-            t.impact_of("shell").unwrap().light,
-            light(10.0, (255, 160, 70), 150)
-        );
-        assert_eq!(
-            t.miss.pieces,
-            [piece("dust", 1, 0.5, 600, 0.3, Tint::Ground)]
-        );
-        assert_eq!(t.miss.light, None);
-        let vehicle = t.death_of(DeathClass::Vehicle);
-        assert_eq!(
-            vehicle.pieces[0],
-            piece("fireball", 1, 1.0, 800, 0.0, Tint::Plain)
-        );
-        assert_eq!(vehicle.pieces[1].entry, "ember");
-        assert_eq!(vehicle.pieces[1].count, 6);
-        assert_eq!(
-            vehicle.pieces[2],
-            piece("wisp", 3, 0.8, 2000, 1.2, Tint::BlackSmoke)
-        );
-        assert_eq!(vehicle.light, light(10.0, (255, 150, 60), 200));
-        let structure = t.death_of(DeathClass::Structure);
-        assert_eq!(structure.pieces[0].count, 2);
-        assert_eq!(structure.light, light(10.0, (255, 150, 60), 200));
-        assert_eq!(t.death_of(DeathClass::Small).pieces[0].size, 0.7);
-        assert_eq!(t.death_of(DeathClass::Infantry).light, None);
-        assert_eq!(t.death_of(DeathClass::Infantry).pieces[0].entry, "dust");
+        let shell = Impact {
+            pieces: vec![
+                piece("earth", 1, 1.0, 1200, 0.0, Ground),
+                moving(piece("chunk", 8, 1.0, 1000, 2.5, Ground), thrown(6.0, 5.0)),
+                moving(piece("fireball", 1, 1.0, 800, 0.0, Plain), up(1.0)),
+                moving(
+                    piece("wisp", 2, 0.8, 1800, 1.5, Ground),
+                    [2.0, 2.0, 0.0, 1.5, 0.7],
+                ),
+            ],
+            armour: vec![],
+            light: light(10.0, (255, 160, 70), 2.5, 150),
+        };
+        let hits = [
+            ("bullet", small_arms(2, 0.4)),
+            ("precision", small_arms(1, 0.3)),
+            ("rocket", gun.clone()),
+            ("cannon", gun),
+            ("shell", shell.clone()),
+            ("demolition", shell),
+        ];
+        assert_eq!(t.impact.len(), hits.len());
+        for (name, i) in &hits {
+            assert_eq!(t.impact_of(name), Some(i), "{name}");
+        }
+        let miss = moving(piece("dust", 1, 0.5, 600, 0.3, Ground), low(1.5, 0.5));
+        assert_eq!(t.miss, burst(vec![miss], None));
+
+        let ember = |spread: f32, rise: f32| [spread, rise, 4.0, 0.5, 0.3];
+        let smoke = |spread: f32| [spread, 2.5, 0.0, 1.5, 1.0];
+        let infantry = moving(piece("dust", 1, 0.35, 400, 0.2, Ground), low(1.0, 0.4));
+        let small = vec![
+            moving(piece("fireball", 1, 0.7, 800, 0.0, Plain), up(1.5)),
+            moving(piece("ember", 4, 1.0, 800, 1.5, Plain), ember(3.0, 3.0)),
+            moving(piece("wisp", 2, 0.6, 1800, 0.8, BlackSmoke), smoke(2.0)),
+        ];
+        let vehicle = vec![
+            moving(piece("fireball", 1, 1.0, 800, 0.0, Plain), up(1.5)),
+            moving(piece("ember", 6, 1.0, 800, 2.0, Plain), ember(4.0, 4.0)),
+            moving(piece("wisp", 3, 0.8, 2000, 1.2, BlackSmoke), smoke(2.0)),
+        ];
+        let structure = vec![
+            moving(
+                piece("fireball", 2, 1.5, 800, 2.5, Plain),
+                [1.0, 1.5, 0.0, 0.0, 0.0],
+            ),
+            moving(piece("ember", 6, 1.0, 800, 3.0, Plain), ember(6.0, 5.0)),
+            moving(piece("wisp", 3, 1.4, 2400, 2.5, BlackSmoke), smoke(3.0)),
+        ];
+        let big = light(10.0, (255, 150, 60), 2.5, 200);
+        for (class, want) in [
+            (DeathClass::Infantry, burst(vec![infantry], None)),
+            (
+                DeathClass::Small,
+                burst(small, light(6.0, (255, 160, 70), 1.5, 150)),
+            ),
+            (DeathClass::Vehicle, burst(vehicle, big)),
+            (DeathClass::Structure, burst(structure, big)),
+        ] {
+            assert_eq!(t.death_of(class), &want, "{class:?}");
+        }
+    }
+
+    /// A chunk that is thrown up is back at its height when its time is over, within a tenth.
+    #[test]
+    fn the_shipped_chunks_fly_out_and_fall_back() {
+        for (name, i) in &shipped().impact {
+            let p = i.pieces.iter().find(|p| p.entry == "chunk").expect(name);
+            assert!(p.motion.spread_mps > 0.0, "{name}");
+            let back_s = 2.0 * p.motion.rise_mps / p.motion.gravity_mps2;
+            let share = back_s * 1000.0 / p.time_ms as f32;
+            assert!((0.9..=1.1).contains(&share), "{name}: {share}");
+        }
     }
 
     #[test]
@@ -800,12 +1080,20 @@ mod tests {
             time_ms,
         };
         // A rifle: one shot in two; a machine gun: every shot; the sniper: every shot, longer.
+        let by_type = [("bullet", s(2, 70)), ("precision", s(1, 90))];
+        let by_weapon = [("tower_gun", s(1, 60)), ("automated_gun", s(1, 60))];
+        for (all, want) in [
+            (&t.streaks.by_damage_type, by_type),
+            (&t.streaks.by_weapon, by_weapon),
+        ] {
+            assert_eq!(all.len(), want.len());
+            for (k, v) in &want {
+                assert_eq!(&all[*k], v, "{k}");
+            }
+        }
         assert_eq!(t.streak_of("rifle", "bullet"), Some(&s(2, 70)));
-        assert_eq!(t.streak_of("long_rifle", "precision"), Some(&s(1, 90)));
         assert_eq!(t.streak_of("tower_gun", "bullet"), Some(&s(1, 60)));
-        assert_eq!(t.streak_of("automated_gun", "bullet"), Some(&s(1, 60)));
         assert_eq!(t.streak_of("satchel_charge", "demolition"), None);
-        assert_eq!(t.streak_of("cannon", "cannon"), None);
         assert_eq!(
             t.projectile,
             Projectile {
@@ -813,32 +1101,58 @@ mod tests {
                 size: 1.0
             }
         );
-        let f = &t.flames;
+        let emitter = |entry: &str, per_s, size, time_ms, tint, m| Emitter {
+            entry: entry.into(),
+            per_s,
+            size,
+            time_ms,
+            tint,
+            motion: motion(m),
+        };
+        // An ember that spreads and rises, and black smoke.
+        let ember = |m: [f32; 2]| {
+            emitter(
+                "ember",
+                3.0,
+                1.0,
+                800,
+                Tint::Plain,
+                [m[0], m[1], 0.0, 0.0, 0.5],
+            )
+        };
+        let wisp = |size, time_ms, m: [f32; 2]| {
+            emitter(
+                "wisp",
+                2.0,
+                size,
+                time_ms,
+                Tint::BlackSmoke,
+                [m[0], m[1], 0.0, 0.0, 1.0],
+            )
+        };
+        let fire = |flames_max, size, emitters| Flames {
+            flames_min: 2,
+            flames_max,
+            size,
+            emitters,
+            light: Some(FlameLight {
+                radius_m: 5.0,
+                colour: (255, 150, 60),
+                strength: 0.8,
+                flicker: 0.3,
+            }),
+        };
+        let vehicle = vec![ember([0.5, 2.0]), wisp(0.8, 2400, [0.5, 2.6])];
+        let structure = vec![ember([0.8, 3.0]), wisp(1.4, 3000, [0.8, 3.2])];
+        let wreck = vec![ember([0.5, 2.0]), wisp(0.8, 2400, [0.5, 2.0])];
         assert_eq!(
-            (f.damage_vehicle.flames_min, f.damage_vehicle.flames_max),
-            (2, 4)
+            t.flames,
+            FlameTable {
+                damage_vehicle: fire(4, 1.0, vehicle),
+                damage_structure: fire(4, 2.0, structure),
+                wreck: fire(3, 0.8, wreck),
+            }
         );
-        assert_eq!(f.damage_vehicle.size, 1.0);
-        assert_eq!(f.damage_structure.size, 2.0);
-        assert_eq!(
-            (f.wreck.flames_min, f.wreck.flames_max, f.wreck.size),
-            (2, 3, 0.8)
-        );
-        for fl in [&f.damage_vehicle, &f.damage_structure, &f.wreck] {
-            assert_eq!(fl.emitters[0].entry, "ember");
-            assert_eq!(fl.emitters[0].per_s, 3.0);
-            assert_eq!(fl.emitters[1].entry, "wisp");
-            assert_eq!(fl.emitters[1].per_s, 2.0);
-            assert_eq!(fl.emitters[1].tint, Tint::BlackSmoke);
-            assert_eq!(
-                fl.light,
-                Some(FlameLight {
-                    radius_m: 5.0,
-                    colour: (255, 150, 60),
-                    flicker: 0.3
-                })
-            );
-        }
     }
 
     fn bad(from: &str, to: &str) -> Result<SpriteTable, String> {
@@ -846,12 +1160,96 @@ mod tests {
         SpriteTable::parse(&EMBEDDED_SPRITES.replacen(from, to, 1))
     }
 
+    fn says(from: &str, to: &str, what: &str) {
+        let e = bad(from, to).expect_err(to);
+        assert!(e.contains(what), "{to}: {e}");
+    }
+
+    #[test]
+    fn a_motion_out_of_range_is_refused() {
+        // The first of each is a piece of a shot; the last two belong to an emitter.
+        for (from, field, over) in [
+            ("spread_mps: 1.0", "spread_mps", "30.5"),
+            ("rise_mps: 1.0", "rise_mps", "30.5"),
+            ("gravity_mps2: 0.0", "gravity_mps2", "30.5"),
+            ("drag_per_s: 1.0", "drag_per_s", "20.5"),
+            ("drift: 0.5", "drift", "1.5"),
+            ("rise_mps: 2.6", "rise_mps", "30.5"),
+            ("rise_mps: 3.2", "rise_mps", "30.5"),
+        ] {
+            for v in [over, "-0.5", "NaN"] {
+                says(from, &format!("{field}: {v}"), field);
+            }
+        }
+        // All five are written, or the whole motion is left out.
+        says("gravity_mps2: 0.0, ", "", "gravity_mps2");
+        says("spread_mps: 1.0", "speed_mps: 1.0", "speed_mps");
+    }
+
+    #[test]
+    fn a_light_strength_out_of_range_is_refused() {
+        // 2.0 is a cannon's flash, 0.8 a steady fire.
+        for from in ["strength: 2.0", "strength: 0.8"] {
+            for v in ["0.0", "8.5", "NaN"] {
+                says(from, &format!("strength: {v}"), "light.strength");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_written_twice_is_refused() {
+        // One in each of the maps, by giving a row the name of its neighbour.
+        for (from, old, new) in [
+            ("\"flame\":  ", "flame", "earth"),
+            (
+                "\"precision\": (\n                pieces",
+                "precision",
+                "bullet",
+            ),
+            (
+                "\"automated_gun\": (\n                pieces",
+                "automated_gun",
+                "tower_gun",
+            ),
+            (
+                "\"precision\": (\n            pieces",
+                "precision",
+                "bullet",
+            ),
+            ("\"precision\": (one_in", "precision", "bullet"),
+            ("\"automated_gun\": (one_in", "automated_gun", "tower_gun"),
+        ] {
+            says(
+                from,
+                &from.replace(old, new),
+                &format!("\"{new}\" is written twice"),
+            );
+        }
+    }
+
+    #[test]
+    fn an_event_that_asks_for_too_much_is_refused() {
+        // A bullet's hit is one dust, and chunks, and sparks on armour. Every count stays in range.
+        let hit = |chunks: u32, sparks: u32| {
+            let mut text = EMBEDDED_SPRITES.to_owned();
+            for (entry, count) in [("chunk", chunks), ("spark", sparks)] {
+                let from = format!("(entry: \"{entry}\", count: 2,");
+                assert!(text.contains(&from), "{from}");
+                let to = format!("(entry: \"{entry}\", count: {count},");
+                text = text.replacen(&from, &to, 1);
+            }
+            SpriteTable::parse(&text)
+        };
+        assert!(hit(16, 7).is_ok());
+        let e = hit(16, 8).unwrap_err();
+        assert!(e.contains("25 pieces"), "{e}");
+        // A burning vehicle: 4 flames, 2.4 embers in the air, and the wisps of 2.4 seconds.
+        assert!(bad("per_s: 2.0", "per_s: 10.0").is_ok());
+        says("per_s: 2.0", "per_s: 11.0", "sprites at a time");
+    }
+
     #[test]
     fn a_broken_table_is_refused() {
-        let says = |from: &str, to: &str, what: &str| {
-            let e = bad(from, to).expect_err(to);
-            assert!(e.contains(what), "{to}: {e}");
-        };
         says(
             "max_fill_screens: 0.5",
             "max_fill_screens: 0.0",
@@ -880,6 +1278,15 @@ mod tests {
             "max_px",
         );
         says("max_lights: 64", "max_lights: 0", "max_lights");
+        says("max_lights: 64", "max_lights: 65", "max_lights");
+        says(
+            "max_light_screens: 0.5",
+            "max_light_screens: 5.0",
+            "max_light_screens",
+        );
+        says("opacity: 0.4", "opacity: 0.0", "smoke.grey.opacity");
+        says("opacity: 0.7", "opacity: 1.5", "smoke.black.opacity");
+        says("\"spark\", \"dot\"]", "\"dot\", \"dot\"]", "twice");
         says(
             "max_flame_lights: 8",
             "max_flame_lights: 65",
@@ -923,7 +1330,8 @@ mod tests {
         assert!(bad("miss: (", "mis: (").is_err());
         assert!(bad("time_ms: 400, spread_m: 0.2", "time_ms: 400, spread: 0.2").is_err());
         says(
-            "pieces: [(entry: \"dust\", count: 1, size: 0.5, time_ms: 600, spread_m: 0.3, tint: Ground)],",
+            "pieces: [(entry: \"dust\", count: 1, size: 0.5, time_ms: 600, spread_m: 0.3, tint: Ground, \
+             motion: (spread_mps: 1.5, rise_mps: 0.5, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2))],",
             "pieces: [],",
             "no pieces",
         );
@@ -946,14 +1354,14 @@ mod tests {
             "entry: \"muzzle_rifle\", count: 1, size: 1.0, time_ms: 50",
             "entry: \"muzle_rifle\", count: 1, size: 1.0, time_ms: 50",
         );
-        assert!(e.contains("muzle_rifle"), "{e}");
+        assert!(e.contains("\"muzle_rifle\" is not an entry"), "{e}");
         let e = err("drop_order: [\"wisp\"", "drop_order: [\"wips\"");
         assert!(e.contains("wips"), "{e}");
         let e = err(
             "projectile: (entry: \"spark\"",
             "projectile: (entry: \"sparks\"",
         );
-        assert!(e.contains("sparks"), "{e}");
+        assert!(e.contains("\"sparks\" is not an entry"), "{e}");
         // A row of limits for an entry that is not there, and an entry that has no row.
         let mut u = shipped();
         let l = u.entries.remove("wisp").unwrap();
@@ -977,6 +1385,87 @@ mod tests {
             "projectile: (entry: \"dust\"",
         );
         assert!(e.contains("Along"), "{e}");
+    }
+
+    #[test]
+    fn everything_that_is_drawn_has_size_limits() {
+        let atlas = SpriteAtlas::embedded();
+        // The flame is named by no piece: only the flames draw it. Without its row the file is refused.
+        let row = "        \"flame\":              (min_px: 4.0, max_px: 160.0),\n";
+        let e = bad(row, "").unwrap().check_atlas(&atlas).unwrap_err();
+        assert!(e.contains("flames: \"flame\" has no row"), "{e}");
+        // The spark of the streaks, when nothing else draws a spark.
+        let mut t = shipped();
+        t.projectile.entry = "muzzle_rifle".into();
+        for i in t.impact.values_mut() {
+            i.armour.clear();
+        }
+        t.check_atlas(&atlas).unwrap();
+        t.entries.remove("spark");
+        let e = t.check_atlas(&atlas).unwrap_err();
+        assert!(e.contains("streaks: \"spark\" has no row"), "{e}");
+        // The projectile, a piece on armour and an emitter, each with an entry whose row is gone.
+        let refused = |change: &dyn Fn(&mut SpriteTable), says: &str| {
+            let mut t = shipped();
+            change(&mut t);
+            t.entries.remove("dot");
+            let e = t.check_atlas(&atlas).unwrap_err();
+            assert!(e.contains(says), "{e}");
+        };
+        refused(
+            &|t| t.projectile.entry = "dot".into(),
+            "projectile: \"dot\" has no row",
+        );
+        refused(
+            &|t| t.impact.get_mut("bullet").unwrap().armour[0].entry = "dot".into(),
+            "armour piece: \"dot\" has no row",
+        );
+        refused(
+            &|t| t.flames.wreck.emitters[0].entry = "dot".into(),
+            "flames.wreck emitter: \"dot\" has no row",
+        );
+    }
+
+    #[test]
+    fn every_entry_is_dropped_in_turn_or_never() {
+        let atlas = SpriteAtlas::embedded();
+        let refused = |change: &dyn Fn(&mut Fill), says: &str| {
+            let mut t = shipped();
+            change(&mut t.fill);
+            let e = t.check_atlas(&atlas).unwrap_err();
+            assert!(e.contains(says), "{e}");
+        };
+        refused(
+            &|f| f.never_drop.retain(|n| n != "spark"),
+            "\"spark\" is in neither",
+        );
+        refused(
+            &|f| f.never_drop.push("flame".into()),
+            "\"flame\" is in both",
+        );
+        refused(
+            &|f| f.never_drop.push("wips".into()),
+            "fill.never_drop has \"wips\"",
+        );
+    }
+
+    #[test]
+    fn a_streak_needs_a_spark_that_turns_along_the_line() {
+        let mut atlas = SpriteAtlas::embedded();
+        for e in &mut atlas.entries {
+            if e.kind == SpriteKind::Spark {
+                e.turn = Turn::Free;
+            }
+        }
+        // The projectile is something else that turns, so that its own check does not answer.
+        let mut t = shipped();
+        t.projectile.entry = "muzzle_rifle".into();
+        let e = t.check_atlas(&atlas).unwrap_err();
+        assert!(e.contains("streaks need a Spark entry"), "{e}");
+        // Without streaks no spark is asked for.
+        t.streaks.by_damage_type.clear();
+        t.streaks.by_weapon.clear();
+        t.check_atlas(&atlas).unwrap();
     }
 
     #[test]
