@@ -14,9 +14,9 @@ picture is the one of before.
 2. **The water** (`sf_render::water_gpu`, `assets/shaders/water.wgsl`) draws the chunks that hold water once more, with straight alpha, right after the
    terrain and before everything that lies or stands on the ground: decals, tufts, contact shadows, units. So no wave and no glint ever lies over a unit. Since WP11.19c it has its own mesh at the surface of the water, `bed.drop_m` under the land, drawn only where water may be seen, up to 1.5 m from the line onto the land and not under a deck (`water_triangles`), and it writes depth. The haze
    mask is left alone. See "The water lies lower".
-3. **Its edge** follows the line the terrain draws: the same wandering border, blend and torn line, formula for formula (`the_water_ends_on_the_line_of_the_shore`). From there it
-   reaches 0.05 to 1.15 m further over the bank, by noise on two scales that lie crossways to the cells, so that nothing of the bed's own water shows beside it. The edge is soft over `edge.soft_m`
-   to each side, and outside it a dark wet line runs along the bank (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
+3. **Its edge** follows the one line of the shore that is worked out once per map (`water_map::ShoreLine`, the red channel of the map of the water): the terrain reads the same texel for its bed, bank and mud, so no line is
+   worked out twice (`the_water_ends_on_the_line_of_the_shore`). On top of it comes a fine tear of at most `line.tear_m` (`shore_tear`, the same function in both shaders), which goes where a pixel is larger than it and beside a bridge. The edge is soft over `edge.soft_m`
+   to each side. Water at the height of the land has a dark wet line along the bank outside it (`the_bank_is_dark_and_wet_along_the_edge_and_the_edge_is_crisp`); low water ends at a bank of mud that the terrain draws (`the_bank_of_low_water_is_dark_mud`). At a bridge it stops at the crisp edge of the deck and is dark beside it.
 4. **Light**: sun, sky, sun shadow and fog as on the ground (the functions are copies, `the_copies_in_the_water_shader_are_the_ones_of_the_terrain`). When the sun stands lower than `full_sun` the
    waves take less of their slope from its light, by the square of the share: else their far sides, lit by the blue sky alone, are dark blue dots
    (`a_low_sun_makes_no_dents_in_the_water`). On top of its own colour come the sky, greyed by `sky.grey`,
@@ -54,7 +54,7 @@ other two (`a_pipeline_of_the_water_that_fails_is_told_and_a_dry_map_is_drawn`).
 
 ## Numbers: `terrain_look.ron` `water`
 
-Refused by name when out of range (`a_water_block_with_a_wrong_number_is_refused_by_name`); the shipped ones are pinned (`the_shipped_water_is_pinned`).
+Refused by name when out of range, and for low water also when they do not fit together: the water must hide its bed within 0.5 m of the line (`edge.soft_m`, or `cover_m` when `edge_cover` is under 1, with `line.tear_m`), and the mud (`mud_m` + `mud_torn_m` + `tear_m`) must end within 4 m (`a_water_block_with_a_wrong_number_is_refused_by_name`); the shipped ones are pinned (`the_shipped_water_is_pinned`).
 
 | Key | Shipped | Range | Meaning |
 |---|---|---|---|
@@ -120,11 +120,13 @@ to it over 3 m, the bed has a shelf, and one baked line serves the waterline, be
 
 ## What it costs
 
-Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out_from_m` out: where the torn edge hides all of it,
-and 3.5 m further for every metre the bed lies under the surface, because the camera looks in under the edge from the side (2.43 m from the line with the shipped numbers; `the_bed_is_left_out_only_where_no_view_reaches_it` holds the 3.5 to the camera), for
-pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`, and on `m2` and the lake of `m1` with the camera of the game and 4 samples `the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game`). The chunks with nothing but water are drawn with that code for it.
+Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out` out. That is where the torn edge hides all of it and
+0.15 m to spare (0.475 m from the line with the shipped numbers), and for low water so much further as the eye looks in under the edge from the side, worked out for every pixel from its own view (`bed_cut`): the depth of the bed (`bed.deep_m`), times how far the look goes aside for every
+metre down, times 1.5 because the line of the shore can rise more than a metre a metre (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 0.9 m, in the upper corners of a window of 32:9 3.9 m. A picture without an eye
+takes 4.4 aside for a metre down, the flattest look there is in the game (`the_bed_is_left_out_only_where_no_view_reaches_it` holds it to the camera at 32:9). Only for pixels no larger than 1 m. No picture changes by it (`the_bed_that_is_left_out_is_hidden`; with the camera of the game and 4 samples on `m2` and the lake of `m1`
+`the_bed_that_is_left_out_is_hidden_from_the_camera_of_the_game` and, at 32:9, `the_bed_that_is_left_out_is_hidden_in_the_widest_window`; both also see that nowhere on the map the colour behind the ground shows). The chunks with nothing but water are drawn with that code for it.
 
-Milliseconds of the scene pass more than the flat look, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
+Milliseconds of the scene pass more than the flat look, measured on level water before WP11.19c, on a GTX 1650 at 1920 x 1080 with 4 samples (`water_pictures::what_a_screen_of_water_costs`), before and after that:
 
 | View | zoom 0.12 | zoom 0.30 |
 |---|---|---|
@@ -146,7 +148,7 @@ GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, 
 | zoom 0.30 | 4.40 | 4.71 | 4.82 |
 | zoom 0.12 | 4.25 | 4.64 | 5.02 |
 
-Terrain triangles at zoom 0.30: 8580 to 2607. The fight bench (`sf_demo --bench --fight`) has not been run for this package: it needs a game window and the laptop was locked, so there is no number for a
+Measured before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The fight bench (`sf_demo --bench --fight`) has not been run for this package: it needs a game window and the laptop was locked, so there is no number for a
 full fight with low water. The numbers are from one machine; a second builder used the GPU at times, so read them as relative.
 
 ## Gaps

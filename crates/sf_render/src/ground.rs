@@ -46,6 +46,12 @@ pub trait Ground: Debug + Send + Sync {
     /// Height of the ground at `(x, z)`.
     fn height(&self, x: f64, z: f64) -> f64;
 
+    /// The height at `(x, z)` for something flat that lies on the ground with its middle at `from`: [`Ground::height`], but beside a deck
+    /// `from` lies on, where the ground falls away, the height the deck would have there. A sheet on a deck lies on it to the edge.
+    fn height_beside(&self, x: f64, z: f64, _from: (f64, f64)) -> f64 {
+        self.height(x, z)
+    }
+
     /// The nearest `t >= 0` where the ray `origin + t * dir` meets the
     /// ground, `None` if it never does (pointing at or above the horizon).
     fn raycast(&self, origin: DVec3, dir: DVec3) -> Option<f64>;
@@ -150,6 +156,32 @@ impl TerrainGround {
         self.decks.is_some()
     }
 
+    /// Whether `(x, z)` is on the deck of a bridge that stands over lower water.
+    pub fn on_deck(&self, x: f64, z: f64) -> bool {
+        if !self.contains(x, z) {
+            return false;
+        }
+        let (cx, cz) = self.cell_at(x, z);
+        self.deck_heights(cx, cz).is_some()
+    }
+
+    /// The square metre whose surface counts at `(x, z)` on the map: the edge of a bridge belongs to it, from every side.
+    fn cell_at(&self, x: f64, z: f64) -> (usize, usize) {
+        let cx = (x.floor() as usize).min(self.width - 1);
+        let cz = (z.floor() as usize).min(self.depth - 1);
+        if self.decks.is_none() || self.deck_heights(cx, cz).is_some() {
+            return (cx, cz);
+        }
+        let near = |v: f64| [v - ON_THE_EDGE_M, v + ON_THE_EDGE_M].map(|v| v.max(0.0) as usize);
+        near(z)
+            .into_iter()
+            .flat_map(|kz| near(x).map(|kx| (kx, kz)))
+            .find(|&(kx, kz)| {
+                kx < self.width && kz < self.depth && self.deck_heights(kx, kz).is_some()
+            })
+            .unwrap_or((cx, cz))
+    }
+
     fn deck_heights(&self, cx: usize, cz: usize) -> Option<&[f32]> {
         let decks = self.decks.as_ref()?;
         decks.is[cz * self.width + cx].then_some(&decks.heights[..])
@@ -172,7 +204,10 @@ impl TerrainGround {
 
     /// Corner heights `[nw, ne, sw, se]` of cell `(cx, cz)`.
     fn corners(&self, cx: usize, cz: usize) -> [f64; 4] {
-        let heights = self.deck_heights(cx, cz).unwrap_or(&self.heights);
+        self.corners_in(self.deck_heights(cx, cz).unwrap_or(&self.heights), cx, cz)
+    }
+
+    fn corners_in(&self, heights: &[f32], cx: usize, cz: usize) -> [f64; 4] {
         let vertex = |x: usize, z: usize| f64::from(heights[z * (self.width + 1) + x]);
         [
             vertex(cx, cz),
@@ -351,38 +386,40 @@ pub(crate) fn map_height(
     )
 }
 
+/// The height of the surface of square metre `cell` with corner heights `corners` at `(x, z)`, on it or at its edge.
+fn surface_at(corners: [f64; 4], cell: (usize, usize), x: f64, z: f64) -> f64 {
+    cell_surface(
+        corners,
+        (x - cell.0 as f64).clamp(0.0, 1.0),
+        (z - cell.1 as f64).clamp(0.0, 1.0),
+        diagonal_nw_se(cell.0 as u32, cell.1 as u32),
+    )
+}
+
 impl Ground for TerrainGround {
     fn height(&self, x: f64, z: f64) -> f64 {
         if !self.contains(x, z) {
             return self.beyond;
         }
-        let cx = (x.floor() as usize).min(self.width - 1);
-        let cz = (z.floor() as usize).min(self.depth - 1);
-        // The edge of a bridge belongs to it, from every side.
-        if self.decks.is_some() && self.deck_heights(cx, cz).is_none() {
-            let near = |v: f64| [v - ON_THE_EDGE_M, v + ON_THE_EDGE_M];
-            for (x, z) in near(z).into_iter().flat_map(|z| near(x).map(|x| (x, z))) {
-                let (kx, kz) = (x.max(0.0) as usize, z.max(0.0) as usize);
-                if (kx, kz) != (cx, cz)
-                    && kx < self.width
-                    && kz < self.depth
-                    && self.deck_heights(kx, kz).is_some()
-                {
-                    return cell_surface(
-                        self.corners(kx, kz),
-                        (x - kx as f64).clamp(0.0, 1.0),
-                        (z - kz as f64).clamp(0.0, 1.0),
-                        diagonal_nw_se(kx as u32, kz as u32),
-                    );
-                }
-            }
+        let (cx, cz) = self.cell_at(x, z);
+        surface_at(self.corners(cx, cz), (cx, cz), x, z)
+    }
+
+    fn height_beside(&self, x: f64, z: f64, from: (f64, f64)) -> f64 {
+        let Some(decks) = &self.decks else {
+            return self.height(x, z);
+        };
+        if !self.on_deck(from.0, from.1) || self.on_deck(x, z) {
+            return self.height(x, z);
         }
-        cell_surface(
-            self.corners(cx, cz),
-            x - cx as f64,
-            z - cz as f64,
-            diagonal_nw_se(cx as u32, cz as u32),
-        )
+        // The deck lies at the heights of the map, which go on beside it.
+        let (x, z) = (
+            x.clamp(0.0, self.width as f64),
+            z.clamp(0.0, self.depth as f64),
+        );
+        let cx = (x as usize).min(self.width - 1);
+        let cz = (z as usize).min(self.depth - 1);
+        surface_at(self.corners_in(&decks.heights, cx, cz), (cx, cz), x, z)
     }
 
     fn raycast(&self, origin: DVec3, dir: DVec3) -> Option<f64> {
@@ -747,6 +784,87 @@ mod tests {
             let over = o + DVec3::Y * 0.6;
             let past = g.raycast(over, d).map_or(f64::MAX, |t| t);
             assert!(past > 16.0, "{past}");
+        }
+    }
+
+    /// What lies flat on a bridge lies on its deck to the edge, also where a corner of it hangs out over the lower water: the contact shadow of a
+    /// heavy tank (7 m by 3.6) at 2 m and at 3 m from the edge, on a level bridge and on one that rises, and a scorch mark and a crater of the largest size.
+    #[test]
+    fn a_sheet_on_a_deck_lies_flat_to_the_edge() {
+        use crate::instancing::{FrameView, Instancer, Motion};
+        use sf_math::render_bridge::metres_to_cells;
+        use sf_math::{Facing, Vec2};
+        let frustum = {
+            let view = glam::camera::rh::view::look_at_mat4(
+                glam::Vec3::new(32.0, 50.0, 32.0),
+                glam::Vec3::new(32.0, 0.0, 32.0),
+                glam::Vec3::NEG_Z,
+            );
+            let proj =
+                glam::camera::rh::proj::directx::orthographic(-40.0, 40.0, -40.0, 40.0, 1.0, 100.0);
+            crate::Frustum::from_view_proj(proj * view)
+        };
+        let lift = sf_data::shadow_look::ShadowLook::embedded().lift;
+        for rise in [0, 4] {
+            let (map, g) = river(rise);
+            let land = TerrainGround::new(&map);
+            let mut over_the_edge = 0;
+            for (x, facing) in [
+                (34.0_f32, 0),
+                (33.0, 0),
+                (34.0, 40),
+                (30.0, 64),
+                (31.0, 128),
+            ] {
+                let style = crate::Style::from_ron(
+                    "(palette: [(name: \"a\", srgb: (200, 30, 30))],
+                      shapes: [(mesh: Cube, size: (7.0, 2.4, 3.6))])",
+                )
+                .unwrap();
+                let mut inst = Instancer::new(style, (64.0, 64.0));
+                inst.set_height_range(-1.0, 10.0);
+                let at = Vec2::new(metres_to_cells(x), metres_to_cells(32.0));
+                let facing = Facing::new(facing);
+                let tank = Motion::from_fixed(0, 0, at, at, facing, facing)
+                    .with_id(crate::UnitId::from_parts(1, 0));
+                inst.update_tick([tank]);
+                inst.build_frame_on(&FrameView::models_only(&frustum, 0.0), &g);
+                let [s] = inst.shadow_instances() else {
+                    panic!("one shadow")
+                };
+                let [along, across, angle, _] = s.shape;
+                let (sin, cos) = angle.sin_cos();
+                for ([a, c], up) in crate::shadow::CORNERS.iter().zip(s.ground) {
+                    let (a, c) = (a * along, c * across);
+                    let p = [x + cos * a - sin * c, 32.0 + sin * a + cos * c].map(f64::from);
+                    let deck = land.height(p[0], p[1]) as f32;
+                    let off = s.centre[1] - lift + up - deck;
+                    assert!(
+                        off.abs() < 0.03,
+                        "{x}, {facing:?}: a corner {off} m off the deck"
+                    );
+                    over_the_edge += u32::from(!g.on_deck(p[0], p[1]));
+                }
+            }
+            assert!(over_the_edge > 5, "{over_the_edge}");
+            let marks = &sf_data::decal_look::DecalLook::embedded();
+            for size in [marks.scorch.max_m, marks.crater.max_m] {
+                let (base, rel) =
+                    crate::decal::sample_lattice(&g, [34.0, 32.0], [size / 2.0; 2], 0.4);
+                let (sin, cos) = 0.4_f32.sin_cos();
+                for (p, up) in crate::decal::LATTICE.iter().zip(rel) {
+                    let [a, c] = p.map(|v| v * size / 2.0);
+                    let (x, z) = (34.0 + cos * a - sin * c, 32.0 + sin * a + cos * c);
+                    let off = base + up - land.height(x.into(), z.into()) as f32;
+                    assert!(off.abs() < 0.03, "{size} m across: {off} m off the deck");
+                }
+            }
+            // From the water or the land beside it nothing changes: there the ground is what it is.
+            for from in [(27.0, 32.0), (32.0, 22.0)] {
+                for (x, z) in [(29.0, 32.0), (26.0, 30.0), (32.0, 23.0)] {
+                    assert_eq!(g.height_beside(x, z, from), g.height(x, z));
+                }
+            }
         }
     }
 }

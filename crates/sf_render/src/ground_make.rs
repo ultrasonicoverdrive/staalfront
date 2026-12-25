@@ -154,7 +154,7 @@ impl GroundJob {
     ) -> WaterGpu {
         let _lap = crate::gpu::Lap::new("water made");
         // The foam that lies still in the picture of the bed makes way for the one that moves.
-        terrain.lies_under_moving_water(&self.queue, look.leaves_bed_out_from_m());
+        terrain.lies_under_moving_water(&self.queue, look.leaves_bed_out());
         WaterGpu::new(
             &self.device,
             &self.queue,

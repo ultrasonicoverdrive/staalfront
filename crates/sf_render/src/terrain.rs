@@ -176,7 +176,7 @@ pub struct TerrainChunk {
     pub origin: (u32, u32),
     /// Size in cells (32, or less at the east/south map edge).
     pub cells: (u32, u32),
-    /// Box around the full-detail surface (every level lies inside it).
+    /// Box around the full-detail surface and the water over it (every level lies inside it).
     pub aabb: Aabb,
     /// Level 0 (full detail) first; as many as the chunk's size allows.
     pub levels: Vec<LodMesh>,
@@ -373,6 +373,11 @@ fn build_chunk(
             let y = height(x, z);
             lo = lo.min(y);
             hi = hi.max(y);
+            // The water lies over its bed, and is culled with it.
+            if let Some(bed) = relief.bed {
+                let top = bed.top_height(x.into(), z.into());
+                (lo, hi) = (lo.min(top - WATER_SKIRT_M), hi.max(top));
+            }
         }
     }
     let decks = deck_quads(relief, origin, cells);
@@ -492,8 +497,10 @@ struct Squares {
     heights: Vec<f32>,
 }
 
-/// How far the ground of the finest level may be drawn from its vertices, metres.
+/// How far under its vertices the ground of the finest level may be drawn, metres.
 const FLAT_ENOUGH_M: f32 = 0.07;
+/// And how far over them: less than what lies on the ground is lifted (0.04 m for a contact shadow), or the ground would hide it.
+const OVER_GROUND_M: f32 = 0.03;
 /// How far a normal may lie from the one that is drawn.
 const LIT_ENOUGH: f32 = 0.25;
 /// So far out from the shore the water hides the bed, as long as it lies so far under it: there its shape is free.
@@ -502,29 +509,80 @@ pub(crate) const UNDER_M: f32 = 0.1;
 /// Less than this is nothing.
 const FLAT_M: f32 = 1e-4;
 
-/// The value at `(a, b)` steps in a square of `s` of a fan through its corners (nw, ne, sw, se) and its middle.
-fn fan_value(corners: [Vec3; 4], middle: Vec3, s: f32, a: f32, b: f32) -> Vec3 {
+/// The sides of a square (west, east, north, south) as the places of their ends among its corners (nw, ne, sw, se).
+const RIMS: [[usize; 2]; 4] = [[0, 2], [1, 3], [0, 1], [2, 3]];
+
+/// Where the ray from the middle of a square of `s` steps through `(a, b)` meets its rim: how far out the point lies on it (1 on the rim), the side
+/// ([`RIMS`]) and the place along that side, 0 to 1. `None` for the middle itself.
+fn rim_place(s: f32, a: f32, b: f32) -> Option<(f32, usize, f32)> {
     let (u, v) = (2.0 * a / s - 1.0, 2.0 * b / s - 1.0);
     let out = u.abs().max(v.abs());
     if out == 0.0 {
-        return middle;
+        return None;
     }
-    let (ends, along) = match (u.abs() >= v.abs(), u > 0.0, v > 0.0) {
-        (true, false, _) => ([corners[0], corners[2]], v),
-        (true, true, _) => ([corners[1], corners[3]], v),
-        (false, _, false) => ([corners[0], corners[1]], u),
-        (false, _, true) => ([corners[2], corners[3]], u),
+    let (side, along) = match (u.abs() >= v.abs(), u > 0.0, v > 0.0) {
+        (true, false, _) => (0, v),
+        (true, true, _) => (1, v),
+        (false, _, false) => (2, u),
+        (false, _, true) => (3, u),
     };
-    let rim = ends[0].lerp(ends[1], 0.5 * (along / out + 1.0));
-    middle.lerp(rim, out)
+    Some((out, side, 0.5 * (along / out + 1.0)))
+}
+
+/// The value at `(a, b)` steps in a square of `s` of a fan through its corners (nw, ne, sw, se) and its middle.
+fn fan_value(corners: [Vec3; 4], middle: Vec3, s: f32, a: f32, b: f32) -> Vec3 {
+    let Some((out, side, along)) = rim_place(s, a, b) else {
+        return middle;
+    };
+    let [from, to] = RIMS[side].map(|c| corners[c]);
+    middle.lerp(from.lerp(to, along), out)
+}
+
+/// The lowest and the highest the rim of a square of `s` steps can come to be drawn at every step of its sides ([`RIMS`]). The squares beside it add
+/// vertices of their own to it, any of them, and each keeps to `off` (under, over) itself, but for the vertices that are `free`.
+fn rim_range(
+    s: u32,
+    off: [f32; 2],
+    height: impl Fn(u32, u32) -> f32,
+    free: impl Fn(u32, u32) -> bool,
+) -> [Vec<[f32; 2]>; 4] {
+    std::array::from_fn(|side| {
+        let place = |t: u32| match side {
+            0 => (0, t),
+            1 => (s, t),
+            2 => (t, 0),
+            _ => (t, s),
+        };
+        let h: Vec<f32> = (0..=s).map(|t| height(place(t).0, place(t).1)).collect();
+        let chord =
+            |i: usize, j: usize, t: usize| h[i] + (h[j] - h[i]) * (t - i) as f32 / (j - i) as f32;
+        let last = h.len() - 1;
+        if (0..=last).all(|t| (h[t] - chord(0, last, t)).abs() < FLAT_M) {
+            return h.iter().map(|&h| [h, h]).collect();
+        }
+        (0..=last)
+            .map(|t| {
+                let (mut lo, mut hi) = (h[t], h[t]);
+                for (i, j) in (0..t).flat_map(|i| (t + 1..=last).map(move |j| (i, j))) {
+                    let on = chord(i, j, t);
+                    (lo, hi) = (lo.min(on), hi.max(on));
+                }
+                let (x, z) = place(t as u32);
+                match free(x, z) {
+                    true => [lo, hi],
+                    false => [lo.max(h[t] - off[0]), hi.min(h[t] + off[1])],
+                }
+            })
+            .collect()
+    })
 }
 
 impl Squares {
     /// `value` is the height (x) and what else must lie on the fan (the normal's x and z) at a vertex of the grid; `under` the height a
-    /// vertex need only stay below, because water hides it.
+    /// vertex need only stay below, because water hides it. `off_m`: how far under and over the heights it may be drawn.
     fn cut(
         size: (u32, u32),
-        off_m: f32,
+        off_m: [f32; 2],
         value: impl Fn(u32, u32) -> Vec3,
         under: impl Fn(u32, u32) -> Option<f32>,
     ) -> Squares {
@@ -543,11 +601,40 @@ impl Squares {
                     if let Some(top) = under(x + a, z + b) {
                         return drawn.x < top;
                     }
-                    let d = (value(x + a, z + b) - drawn).abs();
-                    d.x <= off_m && d.y.max(d.z) <= LIT_ENOUGH
+                    let d = drawn - value(x + a, z + b);
+                    let lit = d.y.abs().max(d.z.abs()) <= LIT_ENOUGH;
+                    -d.x <= off_m[0] && d.x <= off_m[1] && lit
                 };
                 if !(0..=s).all(|b| (0..=s).all(|a| fits(a, b))) {
                     continue;
+                }
+                // And with a rim that is not straight, because a square beside it has vertices there.
+                if off_m[1] > FLAT_M {
+                    let height = |a: u32, b: u32| value(x + a, z + b).x;
+                    let rims = rim_range(s, off_m, height, |a, b| under(x + a, z + b).is_some());
+                    let fits = |a: u32, b: u32| {
+                        let Some((out, side, along)) = rim_place(s as f32, a as f32, b as f32)
+                        else {
+                            return true;
+                        };
+                        let (t, rim) = (along * s as f32, &rims[side]);
+                        let next = rim[(t.ceil() as usize).min(rim.len() - 1)];
+                        let of = |k: usize| {
+                            let rim = rim[t as usize][k];
+                            let rim = rim + (next[k] - rim) * t.fract();
+                            middle.x + (rim - middle.x) * out
+                        };
+                        match under(x + a, z + b) {
+                            Some(top) => of(1) < top,
+                            None => {
+                                let h = height(a, b);
+                                h - of(0) <= off_m[0] && of(1) - h <= off_m[1]
+                            }
+                        }
+                    };
+                    if !(1..s).all(|b| (1..s).all(|a| fits(a, b))) {
+                        continue;
+                    }
                 }
                 for row in 0..s {
                     let at = ((z + row) * size.0 + x) as usize;
@@ -648,7 +735,7 @@ fn water_triangles(bed: &WaterBed, origin: (u32, u32), step: u32, size: (u32, u3
         let (x, z) = (origin.0 + i * step, origin.1 + j * step);
         Vec3::new(bed.top_height(i64::from(x), i64::from(z)), 0.0, 0.0)
     };
-    let squares = Squares::cut(size, FLAT_M, top, |_, _| None);
+    let squares = Squares::cut(size, [FLAT_M; 2], top, |_, _| None);
     let mut out = Vec::new();
     squares.fans(&holds, &mut out);
     let row = size.0 + 1;
@@ -752,7 +839,10 @@ fn build_level(
     let mut surface = Vec::with_capacity((cw * ch * 6) as usize);
     let mut error = 0.0_f64;
     let squares = map.bed.map(|bed| {
-        let off = if level == 0 { FLAT_ENOUGH_M } else { FLAT_M };
+        let off = match level {
+            0 => [FLAT_ENOUGH_M, OVER_GROUND_M],
+            _ => [FLAT_M; 2],
+        };
         let value = |i: u32, j: u32| {
             let v = &vertices[(j * gw + i) as usize];
             Vec3::new(v.position[1], v.normal[0], v.normal[2])

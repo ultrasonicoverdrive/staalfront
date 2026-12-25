@@ -753,11 +753,11 @@ units' feet read through `Ground`.
   kit where there is a bed (`the_deck_is_painted_for_the_kit_only_over_low_water`). The type of the deck is `deck.terrain`, and `water.joins` must be that type alone (`a_join_that_is_not_the_deck_is_refused`).
 * **Worked out once.** The line and the bed are made with the scene, which at the start of the game is on the thread of the scene, and shared with the thread of the ground (`GroundSources::bed`, `a_bed_that_is_given_serves_one_ground`). A scene chosen later is made on
   the main thread, bed included, as its models and its simulation are.
-* **The mesh.** Where a bridge cell has level land under it, its top is one quad, not 16 (`deck_quads`: flat only if all 25 vertices of the cell have the same height). Over a bed the finest level merges level squares into fans only where the ground is within `FLAT_ENOUGH_M` (0.07 m) of them on land and bank (`a_merged_square_is_flat_enough`). Skirts close the seams between the bed and the
+* **The mesh.** Where a bridge cell has level land under it, its top is one quad, not 16 (`deck_quads`: flat only if all 25 vertices of the cell have the same height). Over a bed the finest level merges level squares into fans only where they come to lie at most `FLAT_ENOUGH_M` (0.07 m) under the ground and `OVER_GROUND_M` (0.03 m) over it on land and bank, whatever the squares beside them do to their rim (`a_merged_square_is_flat_enough`): a contact shadow lies 0.04 m over the ground and a track 0.05 m, and drawn ground above that would hide them. The box a chunk is culled by holds its water too (`the_box_of_a_chunk_holds_its_water`). Skirts close the seams between the bed and the
   chunks at other levels of detail (`skirts_close_the_seams_of_the_bed`, `flat_squares_leave_no_crack`). The skirts of the bed and of the water hang from the very edges of their own surface (`the_skirts_hang_from_the_edges_of_their_surface`). Water is its own mesh (`water_triangles`, `water_draws_of`): it reaches 1.5 m from the line onto the land (`WATER_OVER_M`; a square counts
   whole when one of its corners does) and is left out under a deck, with the depth written, so
   that what stands in the water is cut at its surface.
-* **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged), counted before the skirts followed the edges of the surface. Other costs: see `water_look.md` and `bridge_kit.md`.
+* **Cost** on the terrain: 8580 to 2607 triangles for the view of `m2` at zoom 0.30 (flat squares and skirts merged), counted before the skirts followed the edges of the surface and before the merged ground was held to 0.03 m over the real one. Other costs: see `water_look.md` and `bridge_kit.md`.
 
 ### Not done
 

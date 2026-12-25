@@ -64,7 +64,7 @@ struct TerrainParams {
     shore_r: f32,
     shore_g: f32,
     shore_b: f32,
-    // From so many metres out moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
+    // From so many metres out, and more as `bed_view` says, moving water hides the bed (WP11.19a): it is not worked out there. 0 = all of it is.
     bed_hidden: f32,
     // Fog of war (WP8.3). fog_on = 0 leaves the picture exactly as it was without fog.
     fog_on: u32,
@@ -192,6 +192,8 @@ struct TerrainParams {
     deck_foot: vec4<f32>,
     // The one line of the shore under moving water (WP11.19c): 1 where there is one, its fine tear, the width of the mud, how torn (m).
     shore_line: vec4<f32>,
+    // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
+    bed_view: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -346,9 +348,20 @@ override PHOTO: bool = false;
 // Whether the shader has the code of shores and bridges (WP11.18c4). It costs in every pixel, also where it does not run, so
 // only the chunks of the map with a shore or a bridge in them are drawn with it (`terrain_gpu::waterside`).
 override WATERSIDE: bool = true;
-// The largest pixel (metres) at which moving water hides its bed half a cell from the shore. The pixel beside it is hidden then too:
-// the glint of the bed takes the change of the normal from it.
+// The largest pixel (metres) at which moving water hides its bed so near to the shore.
 const BED_HIDDEN_PX_M: f32 = 1.0;
+// So many pixels further out it is left out: half a one for the soft edge, and the pixel beside the last that shows is worked out too, because
+// the glint of the bed takes the change of the normal from it.
+const BED_BESIDE_PX: f32 = 1.5;
+
+// From how far out the bed is left out in this pixel: the eye looks in under the edge of the water from the side, the further the flatter it looks.
+fn bed_cut(world: vec3<f32>) -> f32 {
+    var aside = params.bed_view.y;
+    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        aside = length(globals.eye.xz - world.xz) / max(globals.eye.y - world.y, 0.01);
+    }
+    return params.bed_hidden + params.bed_view.x * aside;
+}
 
 // One material sample. With photo tiles off, or for a layer without a tile, the generated texture;
 // otherwise the photo tile with the repeat fix. `dpx` and `dpy` are the screen derivatives of the
@@ -1331,7 +1344,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         line = textureSampleLevel(water_map, splat_mask_sampler,
             in.world_xz / (vec2<f32>(params.index_size) * params.index_meters), 0.0).r * (LAND_M + FAR_M) - LAND_M;
         let px_m = footprint * params.index_meters;
-        if (params.bed_hidden > 0.0 && !by_deck && px_m < BED_HIDDEN_PX_M && line > params.bed_hidden + 0.5 * px_m) {
+        if (params.bed_hidden > 0.0 && !by_deck && px_m < BED_HIDDEN_PX_M && line > bed_cut(world) + BED_BESIDE_PX * px_m) {
             return vec4<f32>(0.0, 0.0, 0.0, 1.0);
         }
     }

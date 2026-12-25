@@ -39,7 +39,7 @@ struct TerrainParams {
     wobble: f32,
     shore_amount: f32,
     shore_color: [f32; 3],
-    /// 1 = moving water hides the bed from half a cell out ([`TerrainGpu::lies_under_moving_water`]).
+    /// From how far out moving water hides the bed, 0 = nowhere ([`TerrainGpu::lies_under_moving_water`]).
     bed_hidden: f32,
     /// Fog of war (WP8.3): 0 = off (a world without vision rules; the shader then does exactly what it
     /// did before), 1 = the fog texture is read.
@@ -134,6 +134,9 @@ struct TerrainParams {
     mud: [[f32; 4]; 2],
     /// The one line of the shore under moving water, offset 1280: whether there is one, its fine tear, the width of the mud and its tear.
     shore_line: [f32; 4],
+    /// Offset 1296: how much further out than `bed_hidden` the bed is left out for every metre the look goes aside while it goes a metre down,
+    /// and that ratio where there is no eye ([`crate::water::BedCut`]).
+    bed_view: [f32; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -354,13 +357,18 @@ impl TerrainGpu {
     }
 
     /// Moving water lies over the bed (WP11.19a). It brings its own foam, so none lies still along the shores; and where it
-    /// hides all of its bed from `hidden_from_m` metres off the shore, from wherever it is seen, the bed is not worked out.
-    pub fn lies_under_moving_water(&mut self, queue: &wgpu::Queue, hidden_from_m: f32) {
+    /// hides all of its bed from the eye (`cut`), the bed is not worked out.
+    pub(crate) fn lies_under_moving_water(
+        &mut self,
+        queue: &wgpu::Queue,
+        cut: crate::water::BedCut,
+    ) {
         self.base_params.shore_amount = 0.0;
         self.base_params.bed_hidden = match self.has_waterside {
-            true => hidden_from_m,
+            true => cut.from_m,
             false => 0.0,
         };
+        self.base_params.bed_view = [cut.aside_m, crate::water::ASIDE_PER_M, 0.0, 0.0];
         let chunks = self.waterside_chunks();
         self.planner.set_waterside(chunks);
         self.write_params(queue, self.current_flags);
@@ -1607,6 +1615,7 @@ pub fn build(
         shore_line: water.map_or([0.0; 4], |(w, _)| {
             [1.0, w.line.tear_m, w.line.mud_m, w.line.mud_torn_m]
         }),
+        bed_view: [0.0; 4],
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1859,7 +1868,8 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1296);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1312);
+        assert_eq!(offset_of!(TerrainParams, bed_view), 1296);
         assert_eq!(offset_of!(TerrainParams, shore_line), 1280);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(offset_of!(TerrainParams, photo_inv_tile), 192);
@@ -1947,6 +1957,7 @@ mod photo_tests {
                 "deck_mud: vec4<f32>,",
                 "deck_foot: vec4<f32>,",
                 "shore_line: vec4<f32>,",
+                "bed_view: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

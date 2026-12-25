@@ -167,14 +167,20 @@ impl WaterLook {
         }
     }
 
-    /// How far from the shore no point of the bed is seen from any side, metres, for a pixel of no size: beyond where the torn edge hides all,
-    /// and so much further as the eye looks in under it.
-    pub(crate) fn leaves_bed_out_from_m(&self) -> f32 {
-        let aside = match self.bed.drop_m {
-            0.0 => 0.0,
-            _ => self.bed.deep_m * ASIDE_PER_M,
-        };
-        self.hides_from_m() + self.line.tear_m + aside.max(LEAST_ASIDE_M)
+    /// How far from the shore no point of the bed is seen, for a pixel of no size: beyond where the torn edge hides all, and so much further
+    /// as the eye looks in under it.
+    pub(crate) fn leaves_bed_out(&self) -> BedCut {
+        let hides = self.hides_from_m() + self.line.tear_m;
+        match self.bed.drop_m {
+            0.0 => BedCut {
+                from_m: hides + LEVEL_ASIDE_M,
+                aside_m: 0.0,
+            },
+            _ => BedCut {
+                from_m: hides + CUT_SPARE_M,
+                aside_m: self.bed.deep_m * LINE_RISE,
+            },
+        }
     }
 
     /// The same water at the height of the land: no bed, no bank and no kit on the bridges ([`crate::water_bed`]).
@@ -215,6 +221,22 @@ impl WaterLook {
         within("bed.bank_m", self.bed.bank_m, 0.5, 4.0)?;
         within("bed.deep_m", self.bed.deep_m, 0.05, 2.0)?;
         within("bed.shelf_m", self.bed.shelf_m, 0.2, 3.0)?;
+        // Low water with a bed of its own: where the mesh of the bed is free the water has to hide it, torn edge and all, ...
+        let hides = self.hides_from_m() + self.line.tear_m;
+        if self.bed.drop_m > 0.0 && hides > crate::terrain::HIDDEN_FROM_M {
+            return Err(LookError(format!(
+                "water.edge_cover and edge.soft_m with line.tear_m hide the bed from {hides} m out: low water (bed.drop_m) must do so within {} m",
+                crate::terrain::HIDDEN_FROM_M
+            )));
+        }
+        // ... and the mud must end within the land the texture of the line knows.
+        let mud = self.line.mud_m + self.line.mud_torn_m + self.line.tear_m;
+        if self.bed.drop_m > 0.0 && mud > crate::water_map::LAND_M {
+            return Err(LookError(format!(
+                "water.line.mud_m with line.mud_torn_m and line.tear_m reaches {mud} m onto the land: at most {} m",
+                crate::water_map::LAND_M
+            )));
+        }
         within("full_sun", self.full_sun, 0.05, 1.0)?;
         within("murk", self.murk, 0.0, 0.8)?;
         within("murk_m", self.murk_m, 8.0, 400.0)?;
@@ -246,11 +268,24 @@ impl WaterLook {
     }
 }
 
-/// How far aside of the surface over it a point of the bed is seen, for every metre it lies under that surface: the camera of the game looks
-/// that flat in the upper corners of a wide window when it is near the ground.
-const ASIDE_PER_M: f32 = 3.5;
-/// And at least this far, metres.
-const LEAST_ASIDE_M: f32 = 1.0;
+/// From how far out over the water its bed is left out: `from_m` metres, and `aside_m` more for every metre the look goes aside while it goes a
+/// metre down. `terrain.wgsl` works it out for every pixel (`bed_cut`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BedCut {
+    pub from_m: f32,
+    pub aside_m: f32,
+}
+
+/// The flattest look at the ground there is in the game, metres aside for a metre down: in the upper corners of a window of 32:9, near the
+/// ground. Where no pixel has an eye of its own (a picture without perspective) the bed is left out as for this one.
+pub(crate) const ASIDE_PER_M: f32 = 4.4;
+/// How far past its edge water at the height of its land hides the bed for certain, metres: it lies on it, so no view looks in under it.
+const LEVEL_ASIDE_M: f32 = 1.0;
+/// The most the line of the shore rises over a metre: it wanders on top of the distance, so what lies a metre further aside can be more than a
+/// metre further out.
+const LINE_RISE: f32 = 1.5;
+/// Metres to spare: the texture of the line has steps of 0.06 m.
+const CUT_SPARE_M: f32 = 0.15;
 
 /// The most light a glint may add: with the water under it that stays below every threshold at which the light of the
 /// scene blooms (1.6 is the lowest measured, `docs/rules/bloom_look.md`).

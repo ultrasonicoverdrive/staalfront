@@ -109,10 +109,42 @@ fn the_kit_stays_after_a_reload_of_the_unit_style() {
     };
     let (before, count) = (shapes(&r), r.instancer.style().shape_count());
     assert!(!before.is_empty());
-    r.restyle(placeholder_style(Style::embedded()));
+    let assets = sf_engine::AssetRoot::resolve();
+    r.restyle(placeholder_style(Style::embedded()), assets.root());
     assert_eq!(r.instancer.style().shape_count(), count);
     assert_eq!(shapes(&r), before);
     step_to(&mut r, 4);
     assert_eq!(parts_drawn(&r), before.len());
     lies_low(&r);
+}
+
+/// The same when the models of the kit are gone by then: no low water stays behind under a bridge without its sides.
+#[test]
+fn a_reload_without_the_kit_takes_the_low_water_back() {
+    let mut r = runner(&m2(""));
+    step_to(&mut r, 2);
+    lies_low(&r);
+    r.restyle(
+        placeholder_style(Style::embedded()),
+        std::path::Path::new("nowhere"),
+    );
+    lies_level(&r);
+    // The renderer is given the ground anew, with level water.
+    assert_eq!(drop_handed(&r), Some(0.0));
+    step_to(&mut r, 4);
+    lies_level(&r);
+}
+
+/// The way of every normal start, on the thread of the ground: without a bed (a kit that did not load) the water it is made with is level.
+#[test]
+fn the_ground_of_the_start_is_made_with_the_water_as_the_scene_has_it() {
+    let r = runner(&m2(""));
+    let assets = sf_engine::AssetRoot::resolve();
+    for (bed, drop) in [(None, 0.0), (r.bed.clone(), 0.6)] {
+        let low = bed.is_some();
+        let mut sources = sf_render::GroundSources::default();
+        fill_ground(&mut sources, &r.options, assets.root(), bed);
+        let water = sources.water.expect("the moving water");
+        assert_eq!((water.bed.drop_m, sources.bed.is_some()), (drop, low));
+    }
 }
