@@ -964,7 +964,7 @@ fn the_box_of_a_chunk_holds_its_water() {
             let bed_top = c.levels[0].vertices.iter().map(|v| v.position[1]);
             let bed_top = bed_top.fold(f32::MIN, f32::max);
             let mut over = false;
-            for level in &packed.water_ranges {
+            for level in packed.water_ranges.iter().chain(&packed.open_ranges) {
                 for v in &packed.water[level[i].start as usize..level[i].end as usize] {
                     let p = Vec3::from(water[*v as usize].position);
                     assert!(
@@ -983,5 +983,74 @@ fn the_box_of_a_chunk_holds_its_water() {
             "{name}: {seen} corners of water, {all_water} chunks with all of the bed under it"
         );
         assert!(seen > 1000 && all_water > 0, "{name}: {seen}, {all_water}");
+    }
+}
+
+/// What is drawn before the ground is open water and nothing else, and what is drawn without the code for shores has none: over every triangle the
+/// line of the shore is far enough out, or far enough on the land, and no bridge is near. Both are a good part of what there is.
+#[test]
+fn the_parts_of_the_mesh_are_open_water_and_dry_land() {
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let look = looks.water().unwrap();
+    for name in ["m1", "m2"] {
+        let map = shipped_map(name);
+        let bed = WaterBed::new(&map, &types, look).unwrap();
+        let mesh = build_mesh_on(&map, Some(&bed), MeshOptions::default());
+        // Square metres: open water, other water, dry land, other ground.
+        let mut area = [0.0_f32; 4];
+        for m in mesh.chunks.iter().flat_map(|c| &c.levels) {
+            let at = |i: u32| Vec3::from(m.vertices[i as usize].position);
+            // The least and the most of the line over a triangle, by steps of half a metre, and whether a deck is within 2 m of one.
+            let over = |t: &[u32]| {
+                let p = [at(t[0]), at(t[1]), at(t[2])];
+                let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+                let steps = |k: usize| (2.0 * lo[k]) as i32..=(2.0 * hi[k]) as i32;
+                let (mut least, mut most, mut deck) = (f32::MAX, f32::MIN, false);
+                for (x, z) in steps(2).flat_map(|z| steps(0).map(move |x| (x, z))) {
+                    let (x, z) = (x as f32 / 2.0, z as f32 / 2.0);
+                    let out = bed.line().at(x, z);
+                    (least, most) = (least.min(out), most.max(out));
+                    deck |= [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)]
+                        .iter()
+                        .map(|(a, b)| ((x + a) as usize, (z + b) as usize))
+                        .any(|(x, z)| {
+                            x < map.width() as usize
+                                && z < map.height() as usize
+                                && bed.is_deck(x, z)
+                        });
+                }
+                let flat = |v: Vec3| glam::Vec2::new(v.x, v.z);
+                let twice = (flat(p[1]) - flat(p[0])).perp_dot(flat(p[2]) - flat(p[0]));
+                (least, most, deck, twice.abs() / 2.0)
+            };
+            let first = usize::from(m.level > 0);
+            for (k, t) in m.water.chunks_exact(3).enumerate() {
+                let open = 3 * k < m.open_water;
+                if !open && first > 0 {
+                    continue;
+                }
+                let (least, _, deck, size) = over(t);
+                // Hidden bed 0.125 m, tear 0.2 m, half a pixel of 1 m.
+                assert!(!open || (least > 0.825 && !deck), "{name}: {least}, {deck}");
+                area[usize::from(!open)] += if first == 0 { size } else { 0.0 };
+            }
+            for (k, t) in m.surface.chunks_exact(3).enumerate() {
+                let dry = 3 * k >= m.dry_from;
+                if !dry && first > 0 {
+                    continue;
+                }
+                let (_, most, deck, size) = over(t);
+                assert!(!dry || (most < -5.5 && !deck), "{name}: {most}, {deck}");
+                area[2 + usize::from(!dry)] += if first == 0 { size } else { 0.0 };
+            }
+        }
+        println!(
+            "{name}: square metres of open water, other water, dry land and other ground: {area:?}"
+        );
+        assert!(
+            2.0 * area[0] > area[1] && area[2] > area[3],
+            "{name}: {area:?}"
+        );
     }
 }

@@ -183,6 +183,11 @@ impl WaterLook {
         }
     }
 
+    /// From how far out by the line of the shore the water is opaque, whatever the tear of its edge does, for every pixel ([`SOFT_PX_M`]).
+    pub(crate) fn opaque_from_m(&self) -> f32 {
+        self.hides_from_m() + self.line.tear_m + 0.5 * SOFT_PX_M + OPAQUE_SPARE_M
+    }
+
     /// The same water at the height of the land: no bed, no bank and no kit on the bridges ([`crate::water_bed`]).
     pub fn level(mut self) -> WaterLook {
         self.bed.drop_m = 0.0;
@@ -284,6 +289,10 @@ const LEVEL_ASIDE_M: f32 = 1.0;
 /// The most the line of the shore rises over a metre: it wanders on top of the distance, so what lies a metre further aside can be more than a
 /// metre further out.
 const LINE_RISE: f32 = 1.5;
+/// The largest pixel, metres, whose size softens the edge of the water (`water.wgsl` has the same number): so its open part is opaque from every height.
+pub(crate) const SOFT_PX_M: f32 = 1.0;
+/// Metres to spare, for the steps of the texture of the line.
+const OPAQUE_SPARE_M: f32 = 0.1;
 /// Metres to spare: the texture of the line has steps of 0.06 m.
 const CUT_SPARE_M: f32 = 0.15;
 

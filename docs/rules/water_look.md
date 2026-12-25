@@ -120,6 +120,14 @@ to it over 3 m, the bed has a shelf, and one baked line serves the waterline, be
 
 ## What it costs
 
+**Open water goes first** (WP11.19c, low water only). Where the water is opaque in every pixel (`WaterBed::is_open`: 0.925 m from the line with the shipped numbers, a cell from a bridge) its triangles are drawn before the
+ground, and the depth test keeps the bed under them from being worked out at all; the edge of the water is drawn after the ground as before. No picture changes by the order (`the_open_water_goes_before_the_ground`, and with the camera of the game the two tests below). It costs: water behind a hill or a bridge is worked out and then covered.
+For it the softness of the edge no longer grows for pixels over 1 m (`SOFT_PX_M`). No test holds that it is quicker: that is measured by hand.
+
+**Dry land goes with the dry chunks**: of a chunk with a shore the triangles further than 6 m from the line and two cells from a bridge are drawn with the shader without the code for shores (`WaterBed::is_dry`, `the_parts_of_the_mesh_are_open_water_and_dry_land`, `the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks`), for some more draw calls.
+
+What is left of the bed between the two:
+
 Where the water hides all of its bed, `terrain.wgsl` does not work the bed out (`bed_hidden`, in its `WATERSIDE` code only): from `WaterLook::leaves_bed_out` out. That is where the torn edge hides all of it and
 0.15 m to spare (0.475 m from the line with the shipped numbers), and for low water so much further as the eye looks in under the edge from the side, worked out for every pixel from its own view (`bed_cut`): the depth of the bed (`bed.deep_m`), times how far the look goes aside for every
 metre down, times 1.5 because the line of the shore can rise more than a metre a metre (`the_line_of_the_shore_rises_no_faster_than_the_cut_of_the_bed_takes_it_to`). Straight down that is nothing, at 45 degrees 0.9 m, in the upper corners of a window of 32:9 3.9 m. A picture without an eye
@@ -148,7 +156,7 @@ GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, 
 | zoom 0.30 | 4.40 | 4.71 | 4.82 |
 | zoom 0.12 | 4.25 | 4.64 | 5.02 |
 
-Measured before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The fight bench (`sf_demo --bench --fight`) has not been run for this package: it needs a game window and the laptop was locked, so there is no number for a
+Measured before the open water went first and the dry land went with the dry chunks, before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The fight bench (`sf_demo --bench --fight`) has not been run for this package: it needs a game window and the laptop was locked, so there is no number for a
 full fight with low water. The numbers are from one machine; a second builder used the GPU at times, so read them as relative.
 
 ## Gaps

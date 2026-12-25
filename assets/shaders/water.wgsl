@@ -395,6 +395,9 @@ const HULL_IN_M: f32 = 1.0;
 const HULL_OUT_M: f32 = 3.0;
 // The reflectance of water seen straight on (sf_render::water::WATER_F0).
 const WATER_F0: f32 = 0.02;
+// The largest pixel (metres) whose size softens the edge: so the open water is opaque from every height, and can be drawn before its bed
+// (sf_render::water::SOFT_PX_M).
+const SOFT_PX_M: f32 = 1.0;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -463,7 +466,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         out_m = line + params.shore_line.y * shore_tear(p, px) * smoothstep(0.0, 0.5 * params.index_meters, deck.outside)
             * (1.0 - smoothstep(1.0, 3.0, line));
     }
-    let soft = water.edge.x + 0.5 * px;
+    let soft = water.edge.x + 0.5 * min(px, SOFT_PX_M);
     let covers = smoothstep(-soft, soft, out_m);
     // The bank is wet and dark along the water, on a narrow line that ends as sharply as the water does.
     // Low water ends at a bank that terrain.wgsl darkens itself, and leaves its depth: a thin film there would stand out as a rim.

@@ -193,6 +193,8 @@ pub struct TerrainGpu {
     pub weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (16 B dummies when off).
     splat_bytes: u64,
+    /// Where the dry land of each chunk begins, over a bed ([`LodPlanner::dry_from`]).
+    dry_from: Option<Vec<Vec<u32>>>,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
 }
@@ -210,6 +212,8 @@ impl TerrainGpu {
         assert!(own.contains(&true), "no shore or bridge on this map");
         self.planner
             .set_waterside(own.into_iter().map(|w| w || all).collect());
+        // The dry land of a chunk at the waterside too.
+        self.planner.dry_from = self.dry_from.clone().filter(|_| !all);
     }
 
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
@@ -990,7 +994,12 @@ pub fn build(
         usage: wgpu::BufferUsages::INDEX,
     });
     let mut planner = LodPlanner::new(&mesh, packed.ranges);
-    planner.water_ranges = bed.map(|_| packed.water_ranges);
+    let dry_from = bed.map(|_| packed.dry_from);
+    if bed.is_some() {
+        planner.water_ranges = Some(packed.water_ranges);
+        planner.open_ranges = Some(packed.open_ranges);
+        planner.dry_from = dry_from.clone();
+    }
     drop(part);
     let part = lap("materials");
 
@@ -1717,6 +1726,7 @@ pub fn build(
         wear_map,
         weights,
         splat_bytes,
+        dry_from,
         current_flags: crate::renderer::DebugView::default(),
     }
 }

@@ -354,13 +354,20 @@ fn the_bed_that_is_left_out_is_hidden_in_the_widest_window() {
     let views = [0.0, 0.12, 0.30, 0.60].map(|zoom| ("m2", BRIDGE_AT, zoom, shipped()));
     hides_all_it_leaves_out([1280, 360], &views);
     hides_all_it_leaves_out([1280, 360], &[("m1", LAKE_AT, 0.0, shipped())]);
+    // The near shore of a river (its line at 40 m) in the upper half of the window, where the eye looks in under the water the furthest.
+    let views = [42.0, 45.0, 48.0, 51.0, 54.0].map(|z| ("river", [32.0, z], 0.0, shipped()));
+    hides_all_it_leaves_out([1280, 360], &views);
 }
 
 /// The south bridge of `m2` and the lake of `m1`, metres.
 const BRIDGE_AT: [f64; 2] = [224.0, 330.0];
 const LAKE_AT: [f64; 2] = [186.0, 200.0];
 
+/// A map that is shipped, or the [`river`] of these tests.
 fn map_of_the_game(name: &str) -> Map {
+    if name == "river" {
+        return river(false);
+    }
     let maps = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps");
     Map::load(&maps.join(name)).unwrap()
 }
@@ -421,6 +428,19 @@ fn hides_all_it_leaves_out([w, h]: [u32; 2], views: &[(&str, [f64; 2], f64, Wate
         assert!(
             other == 0,
             "{name}, zoom {zoom}, cover {edge_cover}: {other} pixels differ, the largest difference of a channel is {largest} of 255"
+        );
+        // Nor does it matter that the open water goes before the ground and the dry land is drawn without the code for shores.
+        r.draw_open_water_last(true);
+        r.draw_all_terrain_as_waterside(true);
+        let in_turn = r.render_to_image().unwrap();
+        let farthest = (left_out.pixels.iter().zip(&in_turn.pixels))
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        r.draw_open_water_last(false);
+        r.draw_all_terrain_as_waterside(false);
+        assert!(
+            farthest <= Some(1),
+            "{name}, zoom {zoom}: {farthest:?} of 255"
         );
         // Behind the ground lies one loud colour and then another: a pixel that changes has a hole in it.
         let behind = [[255, 0, 255], [0, 255, 0]].map(|colour| {
@@ -1104,4 +1124,35 @@ fn a_boat_on_low_water_has_its_shadow_from_afar() {
             "zoom {zoom}: {low} and {dry}"
         );
     }
+}
+
+/// The open water is drawn before the ground, so that its bed is not worked out. It can be because it is opaque in every pixel, however large: what
+/// lies behind the ground never comes through, and the picture is the one of water that is drawn last.
+#[test]
+fn the_open_water_goes_before_the_ground() {
+    let mut r = renderer();
+    let map = sea();
+    let first = picture(&mut r, &map, Some(shipped()), 0.0);
+    let calls = r.draw_stats().water_draw_calls;
+    // The colour behind the ground never comes through, also where a pixel is metres: the open water is opaque.
+    for px_m in [1.0 / PX_PER_M, 0.5, 3.0] {
+        look_down(&mut r, px_m);
+        let pictures = [[255, 0, 255], [0, 255, 0]].map(|colour| {
+            r.set_background(colour);
+            r.render_to_image().unwrap()
+        });
+        let half = SIDE as f32 / 2.0 - 1.0;
+        let holes = places()
+            .map(|(i, x, z)| (i, x * px_m * PX_PER_M, z * px_m * PX_PER_M))
+            .filter(|(i, x, z)| {
+                x.abs().max(z.abs()) < half - 2.0 * px_m && !same(&pictures[0], &pictures[1], *i)
+            })
+            .count();
+        assert_eq!(holes, 0, "{px_m} m a pixel");
+    }
+    look_down(&mut r, 1.0 / PX_PER_M);
+    r.draw_open_water_last(true);
+    assert!(first == r.render_to_image().unwrap());
+    assert_eq!(r.draw_stats().water_draw_calls, calls);
+    assert!(calls >= 2, "{calls}: the open water and the edge");
 }

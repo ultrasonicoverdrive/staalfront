@@ -96,6 +96,7 @@ fn the_numbers_both_sides_know_are_the_same() {
     for (name, value) in [
         ("LAND_M", crate::water_map::LAND_M),
         ("FAR_M", crate::water_map::FAR_M),
+        ("SOFT_PX_M", crate::water::SOFT_PX_M),
         ("WATER_F0", crate::water::WATER_F0),
     ] {
         let head = format!("const {name}: f32 = ");

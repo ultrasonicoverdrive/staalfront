@@ -138,12 +138,16 @@ pub struct LodMesh {
     /// Surface triangle list, counter-clockwise seen from above; indices
     /// into `vertices`.
     pub surface: Vec<u32>,
+    /// From where on the triangles of `surface` are land on which nothing of a shore or a bridge is drawn; all of `surface` without a bed.
+    pub dry_from: usize,
     /// Skirt triangle list (outward facing), indices into `vertices`.
     pub skirt: Vec<u32>,
     /// The tops of the bridges over a bed (WP11.19c), triangles like `surface`; empty without water that lies lower.
     pub deck: Vec<u32>,
-    /// The surface of the water over a bed, drawn with the heights of [`water_surface`]; empty without a bed.
+    /// The surface of the water over a bed, drawn with the heights of [`water_surface`]; empty without a bed. First
+    /// the triangles that are open water ([`WaterBed::is_open`]), then the others and the skirts.
     pub water: Vec<u32>,
+    pub open_water: usize,
     /// Height of the skirt's lower edge per [`Side`], `None` without skirt.
     pub skirt_bottom: [Option<f32>; 4],
     /// Largest vertical distance to the full-detail surface in metres (an
@@ -721,8 +725,14 @@ impl Squares {
     }
 }
 
-/// The triangles of the surface of the water of a level (WP11.19c): over every step that may hold some of it and is no deck.
-fn water_triangles(bed: &WaterBed, origin: (u32, u32), step: u32, size: (u32, u32)) -> Vec<u32> {
+/// The triangles of the surface of the water of a level (WP11.19c): over every step that may hold some of it and is no deck. Those that are open
+/// water come first; how many indices they are.
+fn water_triangles(
+    bed: &WaterBed,
+    origin: (u32, u32),
+    step: u32,
+    size: (u32, u32),
+) -> (Vec<u32>, usize) {
     let holds = |x: u32, z: u32, s: u32| {
         let (x0, z0) = (origin.0 + x * step, origin.1 + z * step);
         let end = s * step;
@@ -731,23 +741,43 @@ fn water_triangles(bed: &WaterBed, origin: (u32, u32), step: u32, size: (u32, u3
         wet.any(|(x, z)| bed.line().at(x as f32, z as f32) > -WATER_OVER_M)
             && !under.all(|(x, z)| bed.is_deck(x as usize, z as usize))
     };
+    let row = size.0 + 1;
+    // Per vertex whether all round it, as far as the next ones, is open water.
+    let open: Vec<bool> = (0..row * (size.1 + 1))
+        .map(|k| {
+            let at = [origin.0 + k % row * step, origin.1 + k / row * step].map(i64::from);
+            let s = i64::from(step);
+            bed.is_open(at.map(|v| v - s), at.map(|v| v + s))
+        })
+        .collect();
     let top = |i: u32, j: u32| {
         let (x, z) = (origin.0 + i * step, origin.1 + j * step);
-        Vec3::new(bed.top_height(i64::from(x), i64::from(z)), 0.0, 0.0)
+        // A square is not merged over the border of the open water.
+        let class = f32::from(u8::from(open[(j * row + i) as usize]));
+        Vec3::new(bed.top_height(i64::from(x), i64::from(z)), class, 0.0)
     };
     let squares = Squares::cut(size, [FLAT_M; 2], top, |_, _| None);
+    let is_open = |x: u32, z: u32, s: u32| {
+        (z..=z + s).all(|j| (x..=x + s).all(|i| open[(j * row + i) as usize]))
+    };
     let mut out = Vec::new();
-    squares.fans(&holds, &mut out);
-    let row = size.0 + 1;
-    for (i, j) in (0..size.1).flat_map(|j| (0..size.0).map(move |i| (i, j))) {
-        if squares.side_at(i.into(), j.into()) == Some(1) && holds(i, j, 1) {
-            let a = j * row + i;
-            let corner = [a, a + 1, a + row, a + row + 1];
-            let nw_se = diagonal_nw_se(origin.0 + i * step, origin.1 + j * step);
-            out.extend(cell_triangles(nw_se).iter().flatten().map(|&c| corner[c]));
+    let mut open_water = 0;
+    for of_open in [true, false] {
+        let keep = |x: u32, z: u32, s: u32| is_open(x, z, s) == of_open && holds(x, z, s);
+        squares.fans(&keep, &mut out);
+        for (i, j) in (0..size.1).flat_map(|j| (0..size.0).map(move |i| (i, j))) {
+            if squares.side_at(i.into(), j.into()) == Some(1) && keep(i, j, 1) {
+                let a = j * row + i;
+                let corner = [a, a + 1, a + row, a + row + 1];
+                let nw_se = diagonal_nw_se(origin.0 + i * step, origin.1 + j * step);
+                out.extend(cell_triangles(nw_se).iter().flatten().map(|&c| corner[c]));
+            }
+        }
+        if of_open {
+            open_water = out.len();
         }
     }
-    out
+    (out, open_water)
 }
 
 /// The edges of `triangles` that lie along a side of the grid, `tops` its vertices in order: each as a pair of places in `tops`, the lower first.
@@ -894,9 +924,28 @@ fn build_level(
         }
     }
 
-    let mut water = map
-        .bed
-        .map_or(Vec::new(), |b| water_triangles(b, origin, step, (cw, ch)));
+    // The dry land last: it is drawn without the code for shores and bridges.
+    let mut dry_from = surface.len();
+    if let Some(bed) = map.bed {
+        let corners = &vertices;
+        let dry = |t: &&[u32]| {
+            let of = |k: usize| {
+                t.iter()
+                    .map(move |&i| corners[i as usize].position[k] as i64)
+            };
+            let ends = |k: usize| (of(k).fold(i64::MAX, i64::min), of(k).fold(0, i64::max));
+            let ((x0, x1), (z0, z1)) = (ends(0), ends(2));
+            bed.is_dry([x0, z0], [x1, z1])
+        };
+        let (land, mut ordered): (Vec<&[u32]>, Vec<&[u32]>) =
+            surface.chunks_exact(3).partition(dry);
+        dry_from = ordered.len() * 3;
+        ordered.extend(land);
+        surface = ordered.concat();
+    }
+    let (mut water, open_water) = map.bed.map_or((Vec::new(), 0), |b| {
+        water_triangles(b, origin, step, (cw, ch))
+    });
     let water_surface = water.len();
     let mut skirt = Vec::new();
     let mut skirt_bottom = [None; 4];
@@ -967,9 +1016,11 @@ fn build_level(
         grid: (gw, gh),
         vertices,
         surface,
+        dry_from,
         skirt,
         deck,
         water,
+        open_water,
         skirt_bottom,
         // Round up, so the f32 stays an upper bound.
         error: if level == 0 {
@@ -989,11 +1040,15 @@ fn build_level(
 pub struct PackedTerrain {
     pub vertices: Vec<TerrainVertex>,
     pub indices: Vec<u32>,
-    /// `ranges[level][chunk]`: the index range (deck, surface, then skirt) of a
+    /// `ranges[level][chunk]`: the index range (deck, surface and skirt, the dry land last) of a
     /// chunk at a level; empty if the chunk does not have that level.
     pub ranges: Vec<Vec<Range<u32>>>,
-    /// The same for the surface of the water over a bed, which has indices of its own; empty without a bed.
+    /// Where in each of those the dry land begins ([`LodMesh::dry_from`]).
+    pub dry_from: Vec<Vec<u32>>,
+    /// The same for the surface of the water over a bed, which has indices of its own; empty without a bed. The open water apart
+    /// ([`LodMesh::open_water`]).
     pub water: Vec<u32>,
+    pub open_ranges: Vec<Vec<Range<u32>>>,
     pub water_ranges: Vec<Vec<Range<u32>>>,
 }
 
@@ -1002,32 +1057,51 @@ pub fn pack(mesh: &TerrainMesh) -> PackedTerrain {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let mut ranges = Vec::with_capacity(LOD_LEVELS);
-    let (mut water, mut water_ranges) = (Vec::new(), Vec::new());
+    let mut dry_from = Vec::with_capacity(LOD_LEVELS);
+    let (mut water, mut open_ranges, mut water_ranges) = (Vec::new(), Vec::new(), Vec::new());
     for level in 0..LOD_LEVELS {
         let mut per_chunk = Vec::with_capacity(mesh.chunks.len());
-        let mut of_water = Vec::with_capacity(mesh.chunks.len());
+        let mut dry = Vec::with_capacity(mesh.chunks.len());
+        let mut bases = Vec::with_capacity(mesh.chunks.len());
         for chunk in &mesh.chunks {
             let start = indices.len() as u32;
-            let water_start = water.len() as u32;
+            let base = vertices.len() as u32;
+            bases.push(base);
+            let mut land = start;
             if let Some(lod) = chunk.levels.get(level) {
-                let base = vertices.len() as u32;
                 vertices.extend_from_slice(&lod.vertices);
                 // The decks first: the bed under them is then never worked out.
-                let all = lod.deck.iter().chain(&lod.surface).chain(&lod.skirt);
-                indices.extend(all.map(|&i| base + i));
-                water.extend(lod.water.iter().map(|&i| base + i));
+                let (shore, dry) = lod.surface.split_at(lod.dry_from);
+                let wet = lod.deck.iter().chain(shore).chain(&lod.skirt);
+                indices.extend(wet.map(|&i| base + i));
+                land = indices.len() as u32;
+                indices.extend(dry.iter().map(|&i| base + i));
             }
             per_chunk.push(start..indices.len() as u32);
-            of_water.push(water_start..water.len() as u32);
+            dry.push(land);
         }
         ranges.push(per_chunk);
-        water_ranges.push(of_water);
+        dry_from.push(dry);
+        for (open, ranges) in [(true, &mut open_ranges), (false, &mut water_ranges)] {
+            let of_level = mesh.chunks.iter().zip(&bases).map(|(chunk, base)| {
+                let start = water.len() as u32;
+                if let Some(lod) = chunk.levels.get(level) {
+                    let (first, rest) = lod.water.split_at(lod.open_water);
+                    let part = if open { first } else { rest };
+                    water.extend(part.iter().map(|i| base + i));
+                }
+                start..water.len() as u32
+            });
+            ranges.push(of_level.collect());
+        }
     }
     PackedTerrain {
         vertices,
         indices,
         ranges,
+        dry_from,
         water,
+        open_ranges,
         water_ranges,
     }
 }

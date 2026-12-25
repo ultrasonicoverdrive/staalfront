@@ -142,6 +142,13 @@ impl ShoreLine {
         }
     }
 
+    /// What the texture holds at texel `(x, z)`, the middle of a square metre; the nearest one beyond the edge of the map.
+    pub(crate) fn texel(&self, x: i64, z: i64) -> f32 {
+        let x = x.clamp(0, self.width as i64 - 1) as usize;
+        let z = z.clamp(0, self.height as i64 - 1) as usize;
+        self.out_m[z * self.width + x]
+    }
+
     /// How far out over the water the point `(x, z)` lies, as the shaders read it from their texture.
     pub fn at(&self, x: f32, z: f32) -> f32 {
         let (x, z) = (x - 0.5, z - 0.5);

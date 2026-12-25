@@ -457,6 +457,8 @@ pub struct Renderer {
     last_stats: Cell<DrawStats>,
     /// Terrain debug visualisations (LOD tint, cell grid).
     debug_view: DebugView,
+    /// See [`Renderer::draw_open_water_last`].
+    open_water_last: bool,
     /// The cell grid overlay (WP2.4), once [`Renderer::set_cell_layer`] gave
     /// it a map; drawn only while [`DebugView::cells`] is on.
     cell_overlay: Option<crate::cell_overlay::CellOverlayGpu>,
@@ -1112,6 +1114,7 @@ impl Renderer {
             lighting,
             last_stats: Cell::new(DrawStats::default()),
             debug_view: DebugView::default(),
+            open_water_last: false,
             cell_overlay: None,
             overlay: None,
             #[cfg(debug_assertions)]
@@ -3042,6 +3045,11 @@ impl Renderer {
         }
     }
 
+    /// A check for tests: the open water drawn after its bed, like its edge, or before it. The picture is the same.
+    pub fn draw_open_water_last(&mut self, last: bool) {
+        self.open_water_last = last;
+    }
+
     /// Whether the terrain leaves its bed out where moving water hides it (WP11.19a).
     pub fn leaves_out_the_hidden_bed(&self) -> bool {
         (self.terrain.as_ref()).is_some_and(|t| t.leaves_out_the_hidden_bed())
@@ -3484,14 +3492,31 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         }));
+        // The debug views of the terrain show the bed.
+        let shows_water = !self.debug_view.shows_the_bed();
         // The ground and all that lies on it, once its pipelines are there (WP11.11v): the whole map or nothing.
         if let Some(t) = &self.terrain
             && let Some(needs) = self.ground_needs()
             && let Some(pipelines) = self.terrain_pipelines.pair(needs)
         {
-            pass.set_pipeline(pipelines.dry);
             pass.set_bind_group(0, &self.bind_group);
             pass.set_bind_group(1, &t.bind_group);
+            // Open water first (WP11.19c): it is opaque and lies over its bed, so the depth test keeps that bed from being worked out.
+            let water = self.water.as_ref().filter(|_| shows_water);
+            if let Some(water) =
+                water.filter(|w| !w.open_draws().is_empty() && !self.open_water_last)
+                && let (Some(pipeline), Some([vertices, indices])) =
+                    (pipelines.water, &t.water_mesh)
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(2, water.bind_group());
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                for range in water.open_draws() {
+                    pass.draw(DrawGroup::Water, range.clone(), 0..1);
+                }
+            }
+            pass.set_pipeline(pipelines.dry);
             pass.set_vertex_buffer(0, t.vertices.slice(..));
             pass.set_index_buffer(t.indices.slice(..), wgpu::IndexFormat::Uint32);
             // One call per run of chunks with the same level (see `lod`).
@@ -3507,13 +3532,8 @@ impl Renderer {
                     pass.draw(DrawGroup::Terrain, range.clone(), 0..1);
                 }
             }
-            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground. The debug views
-            // of the terrain show the bed.
-            let plain = !self.debug_view.shows_the_bed();
-            if let Some(water) = self
-                .water
-                .as_ref()
-                .filter(|w| plain && !w.draws().is_empty())
+            // The moving water (WP11.19a) over its bed, under everything that lies or stands on the ground.
+            if let Some(water) = water.filter(|w| !w.draws().is_empty() || self.open_water_last)
                 && let Some(pipeline) = pipelines.water
             {
                 pass.set_pipeline(pipeline);
@@ -3522,7 +3542,12 @@ impl Renderer {
                     pass.set_vertex_buffer(0, vertices.slice(..));
                     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                 }
-                for range in water.draws() {
+                let last = if self.open_water_last {
+                    water.open_draws()
+                } else {
+                    &[]
+                };
+                for range in last.iter().chain(water.draws()) {
                     pass.draw(DrawGroup::Water, range.clone(), 0..1);
                 }
             }

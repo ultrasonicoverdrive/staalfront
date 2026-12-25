@@ -324,6 +324,11 @@ pub struct LodPlanner {
     waterside: Vec<bool>,
     /// The index ranges of low water, level by level and chunk by chunk (`terrain::PackedTerrain::water_ranges`).
     pub water_ranges: Option<Vec<Vec<Range<u32>>>>,
+    /// Those of its open part, which is opaque and goes before the ground (`terrain::PackedTerrain::open_ranges`).
+    pub open_ranges: Option<Vec<Vec<Range<u32>>>>,
+    /// Where the dry land of each range begins (`terrain::PackedTerrain::dry_from`): at the waterside it is drawn with the chunks that are
+    /// dry. `None` = a chunk is drawn in one piece.
+    pub dry_from: Option<Vec<Vec<u32>>>,
     selection: Selection,
     scratch: MergeScratch,
 }
@@ -346,6 +351,8 @@ impl LodPlanner {
             current: vec![NOT_DRAWN; n],
             waterside: vec![false; n],
             water_ranges: None,
+            open_ranges: None,
+            dry_from: None,
             selection: Selection {
                 level: vec![NOT_DRAWN; n],
                 ..Selection::default()
@@ -488,9 +495,19 @@ impl LodPlanner {
             for (level, ranges) in self.ranges.iter().enumerate() {
                 let mut run: Option<Range<u32>> = None;
                 for (id, range) in ranges.iter().enumerate() {
-                    if usize::from(self.selection.level[id]) != level
-                        || self.waterside[id] != waterside
-                    {
+                    if usize::from(self.selection.level[id]) != level {
+                        continue;
+                    }
+                    let dry_from = match (&self.dry_from, self.waterside[id]) {
+                        (_, false) => range.start,
+                        (Some(from), true) => from[level][id],
+                        (None, true) => range.end,
+                    };
+                    let range = match waterside {
+                        true => range.start..dry_from,
+                        false => dry_from..range.end,
+                    };
+                    if range.is_empty() {
                         continue;
                     }
                     match &mut run {
@@ -519,6 +536,16 @@ impl LodPlanner {
     pub fn water_draws_of(&self, these: &[bool], out: &mut Vec<Range<u32>>) {
         let ranges = self.water_ranges.as_ref().unwrap_or(&self.ranges);
         runs_of(ranges, &self.selection.level, |id| these[id], out);
+        out.retain(|r| !r.is_empty());
+    }
+
+    /// The same for its open part ([`LodPlanner::open_ranges`]); nothing without one.
+    pub fn open_draws_of(&self, these: &[bool], out: &mut Vec<Range<u32>>) {
+        match &self.open_ranges {
+            Some(ranges) => runs_of(ranges, &self.selection.level, |id| these[id], out),
+            None => out.clear(),
+        }
+        out.retain(|r| !r.is_empty());
     }
 }
 

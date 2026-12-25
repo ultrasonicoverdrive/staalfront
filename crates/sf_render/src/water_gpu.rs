@@ -98,6 +98,8 @@ pub(crate) struct WaterGpu {
     /// Per chunk of the terrain whether it holds water.
     chunks: Vec<bool>,
     draws: Vec<Range<u32>>,
+    /// The open water, which goes before the ground: it is opaque and hides its bed, which is then never worked out.
+    open: Vec<Range<u32>>,
     base: WaterParams,
     params: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -180,6 +182,7 @@ impl WaterGpu {
             look: look.clone(),
             chunks,
             draws: Vec::new(),
+            open: Vec::new(),
             base,
             params,
             bind_group,
@@ -190,15 +193,22 @@ impl WaterGpu {
     /// Choose this frame's draws from what the terrain draws, and write where the water is at `time_s` seconds.
     pub fn prepare(&mut self, queue: &wgpu::Queue, planner: &LodPlanner, time_s: f64) {
         planner.water_draws_of(&self.chunks, &mut self.draws);
+        planner.open_draws_of(&self.chunks, &mut self.open);
         let frame = WaterFrame::new(&self.look, time_s);
-        if !self.draws.is_empty() && frame != self.base.frame {
+        if !(self.draws.is_empty() && self.open.is_empty()) && frame != self.base.frame {
             self.base.frame = frame;
             queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&self.base));
         }
     }
 
+    /// What is drawn after the ground, over its bed and its bank.
     pub fn draws(&self) -> &[Range<u32>] {
         &self.draws
+    }
+
+    /// What is drawn before the ground.
+    pub fn open_draws(&self) -> &[Range<u32>] {
+        &self.open
     }
 
     pub fn bind_group(&self) -> &wgpu::BindGroup {

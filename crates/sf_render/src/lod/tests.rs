@@ -810,3 +810,50 @@ fn the_draw_list_of_some_chunks_covers_those_and_no_other() {
     p.water_draws_of(&vec![false; p.chunk_count()], &mut out);
     assert!(out.is_empty());
 }
+
+/// WP11.19c: the dry land of a chunk at the waterside is drawn with the dry chunks, the rest of it with the code for shores, and all of it once.
+#[test]
+fn the_dry_land_of_a_chunk_at_the_waterside_goes_with_the_dry_chunks() {
+    let map = crate::terrain::tests::shipped_map("m2");
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let looks = crate::terrain_look::TerrainLooks::embedded();
+    let bed = crate::water_bed::WaterBed::new(&map, &types, looks.water().unwrap()).unwrap();
+    let mesh = crate::terrain::build_mesh_on(&map, Some(&bed), Default::default());
+    let packed = pack(&mesh);
+    let mut p = LodPlanner::new(&mesh, packed.ranges.clone());
+    let wet: Vec<bool> = (mesh.chunks.iter())
+        .map(|c| c.levels.iter().any(|l| !l.water.is_empty()))
+        .collect();
+    p.set_waterside(wet.clone());
+    let (view, fr) = view_of(&camera(&map, 0.5, (224.0, 330.0)));
+    let indices = |draws: &[Range<u32>]| {
+        let mut out: Vec<u32> = draws.iter().cloned().flatten().collect();
+        out.sort_unstable();
+        out
+    };
+    let whole = p.select(&view, &fr, &config(2.0, 0.25), None).clone();
+    p.dry_from = Some(packed.dry_from.clone());
+    let split = p.select(&view, &fr, &config(2.0, 0.25), None).clone();
+    assert_eq!(whole.level, split.level);
+    assert_eq!(indices(&whole.draws), indices(&split.draws));
+    // What moved over to the plain shader is exactly the dry land of the chunks with water.
+    let of = |s: &Selection| indices(&s.draws[s.waterside_from..]);
+    let mut dry: Vec<u32> = (0..p.chunk_count())
+        .filter(|&i| wet[i] && split.level[i] != NOT_DRAWN)
+        .flat_map(|i| {
+            let level = usize::from(split.level[i]);
+            packed.dry_from[level][i]..packed.ranges[level][i].end
+        })
+        .collect();
+    assert!(dry.len() > 300, "{}", dry.len());
+    dry.extend(of(&split));
+    dry.sort_unstable();
+    assert_eq!(of(&whole), dry);
+    println!(
+        "{} of {} triangles at the waterside keep the code for shores; {} draw calls, {} in one piece",
+        of(&split).len() / 3,
+        of(&whole).len() / 3,
+        split.draws.len(),
+        whole.draws.len()
+    );
+}
