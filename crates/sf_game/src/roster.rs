@@ -506,6 +506,35 @@ impl Roster {
         damage: &Damage,
         prop_data: &PropLooks,
     ) -> Result<Roster, String> {
+        Roster::build_full_wrecks(
+            defs,
+            base,
+            icons,
+            assets,
+            models_ron,
+            use_models,
+            stages,
+            damage,
+            prop_data,
+            WreckLooks::shipped(),
+        )
+    }
+
+    /// [`Roster::build_full_props`] with the looks of wrecks given too (a test with a `by_unit` table of its
+    /// own; the vehicle classes must be the shipped ones, because a wreck's class is looked up in those).
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_full_wrecks(
+        defs: &UnitDefs,
+        base: &Style,
+        icons: &IconAtlas,
+        assets: &Path,
+        models_ron: &str,
+        use_models: bool,
+        stages: &BuildStages,
+        damage: &Damage,
+        prop_data: &PropLooks,
+        wreck_data: &WreckLooks,
+    ) -> Result<Roster, String> {
         let mut loader = Loader {
             assets,
             models_ron,
@@ -598,7 +627,6 @@ impl Roster {
         // by their footprint. Presentation only, under kind numbers no role can have.
         let mut extra_names: BTreeMap<u16, String> = BTreeMap::new();
         let wreck_icon = icons.resolve(None, IconShape::Square);
-        let wreck_data = WreckLooks::shipped();
         for (i, class) in wreck_data.vehicles.iter().enumerate() {
             let kind = vehicle_wreck_kind(i);
             let role = RoleCtx {
@@ -617,10 +645,16 @@ impl Roster {
             extra_names.insert(kind.0, class.id.clone());
         }
         // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown or
-        // the model cannot be loaded.
+        // the model cannot be loaded. Without models the table is not read at all: every wreck takes its size
+        // class, so the shapes-only roster the game falls back to never fails on it.
         let mut wreck_by_unit: BTreeMap<u16, u16> = BTreeMap::new();
         let mut wreck_ways: BTreeMap<u16, Vec<WreckWay>> = BTreeMap::new();
-        for (i, entry) in wreck_data.by_unit.iter().enumerate() {
+        let by_unit = if use_models {
+            wreck_data.by_unit.as_slice()
+        } else {
+            &[]
+        };
+        for (i, entry) in by_unit.iter().enumerate() {
             let unit_kind = defs.kind_of(&entry.unit).ok_or_else(|| {
                 format!("wrecks.ron by_unit[{i}]: unknown unit \"{}\"", entry.unit)
             })?;
@@ -2481,6 +2515,93 @@ mod tests {
         );
         assert_eq!(by_unit_wreck_kind(0), Kind(0xFF00));
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
+    }
+
+    /// A roster built with these `(unit, model)` entries as the `by_unit` table of `wrecks.ron`.
+    fn built_by_unit(entries: &[(&str, &str)], use_models: bool) -> Result<Roster, String> {
+        let mut wrecks = WreckLooks::shipped().clone();
+        wrecks.by_unit = entries
+            .iter()
+            .map(|(unit, model)| crate::wreck_looks::ByUnit {
+                unit: (*unit).to_owned(),
+                model: (*model).to_owned(),
+                ways: vec![WreckWay::SideTorn],
+            })
+            .collect();
+        Roster::build_full_wrecks(
+            &UnitDefs::embedded(),
+            &base(),
+            &icons(),
+            &assets(),
+            &models_ron(),
+            use_models,
+            &BuildStages::embedded(),
+            &Damage::embedded(),
+            PropLooks::shipped(),
+            &wrecks,
+        )
+    }
+
+    const HEAVY_WRECK: &str = "set_v5/neutral_wreck_heavy_vehicle.glb";
+
+    /// WP11.12n-1: a listed unit's wreck is drawn with the model of its entry and has a way; a unit that is
+    /// not listed keeps its size class and has none.
+    #[test]
+    fn a_listed_unit_leaves_the_wreck_model_of_its_entry() {
+        let defs = UnitDefs::embedded();
+        let roster = built_by_unit(&[("light_tank", HEAVY_WRECK)], true).expect("a valid table");
+        let class_shape = |i: usize| roster.wreck_looks[&vehicle_wreck_kind(i).0].shape;
+        // The view is one cell wide: the light class by its size, so the heavy model comes from the entry.
+        let tank = wreck_view(&defs, "light_tank", false);
+        assert_eq!(roster.wreck_kind(&tank), by_unit_wreck_kind(0));
+        assert_eq!(roster.wreck_shape(&tank), Some(class_shape(2)));
+        assert_ne!(class_shape(2), class_shape(0));
+        assert_eq!(roster.wreck_way(&tank), Some(WreckWay::SideTorn));
+        let other = wreck_view(&defs, "heavy_tank", false);
+        assert_eq!(roster.wreck_shape(&other), Some(class_shape(0)));
+        assert_eq!(roster.wreck_way(&other), None);
+    }
+
+    /// WP11.12n-1: with models on, an unknown unit and a model that is not there are refused by name.
+    #[test]
+    fn a_bad_by_unit_entry_is_refused_by_name() {
+        let unknown = built_by_unit(&[("no_such_tank", HEAVY_WRECK)], true)
+            .err()
+            .expect("an unknown unit is refused");
+        assert!(
+            unknown.contains("unknown unit \"no_such_tank\""),
+            "{unknown}"
+        );
+        let missing = built_by_unit(&[("light_tank", "set_v5/no_such_wreck.glb")], true)
+            .err()
+            .expect("a missing model is refused");
+        assert!(
+            missing.contains("(light_tank)") && missing.contains("set_v5/no_such_wreck.glb"),
+            "{missing}"
+        );
+    }
+
+    /// WP11.12n-1: without models no entry is an error, good or bad (the game falls back to this roster when
+    /// the one with models is refused), and every wreck takes its size class.
+    #[test]
+    fn without_models_a_by_unit_table_falls_back_to_the_size_class() {
+        let roster = built_by_unit(
+            &[
+                ("light_tank", HEAVY_WRECK),
+                ("no_such_tank", HEAVY_WRECK),
+                ("heavy_tank", "set_v5/no_such_wreck.glb"),
+            ],
+            false,
+        )
+        .expect("shapes alone fit");
+        let (defs, plain) = built(false);
+        for unit in ["light_tank", "heavy_tank"] {
+            let w = wreck_view(&defs, unit, false);
+            assert_eq!(roster.wreck_kind(&w), vehicle_wreck_kind(0));
+            assert!(roster.wreck_shape(&w).is_some());
+            assert_eq!(roster.wreck_shape(&w), plain.wreck_shape(&w));
+            assert_eq!(roster.wreck_way(&w), None);
+        }
     }
 
     /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,

@@ -15,7 +15,7 @@ pub const EMBEDDED_WRECK_LOOKS: &str = include_str!("../../../assets/config/wrec
 pub const MAX_VEHICLE_CLASSES: usize = 16;
 
 /// The most units with a wreck model of their own: their looks take the kind numbers
-/// `FIRST_BY_UNIT_KIND..` (see `roster.rs`), below the vehicle classes.
+/// `0xFF00..=0xFF3F`, below the vehicle classes.
 pub const MAX_BY_UNIT: usize = 64;
 
 /// The largest side of a rubble footprint: the kind number of a rubble look packs the two sides in
@@ -192,11 +192,6 @@ impl WreckLooks {
             .unwrap_or(self.vehicles.len() - 1)
     }
 
-    /// The `by_unit` entry of the unit with this id, if it has one.
-    pub fn by_unit_index(&self, unit_id: &str) -> Option<usize> {
-        self.by_unit.iter().position(|b| b.unit == unit_id)
-    }
-
     /// The rubble file whose area is nearest to `w` x `h` (the smaller one on a tie).
     pub fn rubble_file(&self, w: u8, h: u8) -> &str {
         let area = |(a, b): (u8, u8)| i32::from(a) * i32::from(b);
@@ -339,38 +334,6 @@ mod tests {
             ok.replacen("neutral_rubble_1x1.glb", "neutral_rubble_1x1.obj", 1),
             // An id twice.
             ok.replacen("wreck_medium_vehicle\"", "wreck_light_vehicle\"", 1),
-            // by_unit: a unit twice, an unknown way, no ways, a way twice, a model that is no glb.
-            ok.replacen(
-                "by_unit: []",
-                &format!("by_unit: [{0}, {0}]", BY_UNIT_OK),
-                1,
-            ),
-            ok.replacen(
-                "by_unit: []",
-                &format!("by_unit: [{}]", BY_UNIT_OK.replace("side_torn", "melted")),
-                1,
-            ),
-            ok.replacen(
-                "by_unit: []",
-                &format!(
-                    "by_unit: [{}]",
-                    BY_UNIT_OK.replace("[barrel_droop, side_torn]", "[]")
-                ),
-                1,
-            ),
-            ok.replacen(
-                "by_unit: []",
-                &format!(
-                    "by_unit: [{}]",
-                    BY_UNIT_OK.replace("side_torn", "barrel_droop")
-                ),
-                1,
-            ),
-            ok.replacen(
-                "by_unit: []",
-                &format!("by_unit: [{}]", BY_UNIT_OK.replace(".glb", ".obj")),
-                1,
-            ),
             // An unknown field.
             ok.replacen("colour:", "color2: (0, 0, 0),\n    colour:", 1),
         ];
@@ -383,30 +346,66 @@ mod tests {
 
     const BY_UNIT_OK: &str = r#"(unit: "heavy_tank", model: "set_v5/neutral_wreck_heavy_vehicle.glb", ways: [barrel_droop, side_torn])"#;
 
-    fn table(by_unit: &str) -> WreckLooks {
+    /// `wrecks.ron` with this text between the brackets of `by_unit`, parsed.
+    fn with_by_unit(entries: &str) -> Result<WreckLooks, String> {
         let text =
-            EMBEDDED_WRECK_LOOKS.replacen("by_unit: []", &format!("by_unit: [{by_unit}]"), 1);
-        WreckLooks::from_ron(&text).expect("valid table")
+            EMBEDDED_WRECK_LOOKS.replacen("by_unit: []", &format!("by_unit: [{entries}]"), 1);
+        assert!(text.contains(&format!("by_unit: [{entries}]")));
+        WreckLooks::from_ron(&text)
     }
 
-    /// A listed unit is found by its id with its model and ways; an unlisted one is not (and so takes its
-    /// size class); the model the table names exists.
+    /// `n` valid entries, each of another unit.
+    fn many(n: usize) -> String {
+        (0..n)
+            .map(|i| BY_UNIT_OK.replace("heavy_tank", &format!("unit_{i}")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// A good `by_unit` table is read as written, up to 64 entries; a bad one is refused for its own reason.
     #[test]
-    fn a_listed_unit_is_found_and_an_unlisted_one_is_not() {
-        let w = table(BY_UNIT_OK);
-        let i = w.by_unit_index("heavy_tank").expect("listed");
-        assert_eq!(w.by_unit[i].model, "set_v5/neutral_wreck_heavy_vehicle.glb");
+    fn a_by_unit_table_is_read_or_refused_with_the_reason() {
+        let w = with_by_unit(BY_UNIT_OK).expect("a valid entry");
         assert_eq!(
-            w.by_unit[i].ways,
-            [WreckWay::BarrelDroop, WreckWay::SideTorn]
+            w.by_unit,
+            [ByUnit {
+                unit: "heavy_tank".to_owned(),
+                model: "set_v5/neutral_wreck_heavy_vehicle.glb".to_owned(),
+                ways: vec![WreckWay::BarrelDroop, WreckWay::SideTorn],
+            }]
         );
-        assert_eq!(w.by_unit_index("light_tank"), None);
-        assert_eq!(WreckLooks::shipped().by_unit_index("heavy_tank"), None);
-        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-        assert!(assets.join(&w.by_unit[i].model).is_file());
+        assert_eq!(with_by_unit(&many(64)).expect("64 fit").by_unit.len(), 64);
+        let bad = [
+            (many(65), "by_unit: 65 entries, at most 64"),
+            (
+                BY_UNIT_OK.replace("heavy_tank", ""),
+                "by_unit[0]: unit \"\" empty or twice",
+            ),
+            (
+                format!("{BY_UNIT_OK}, {BY_UNIT_OK}"),
+                "by_unit[1]: unit \"heavy_tank\" empty or twice",
+            ),
+            (BY_UNIT_OK.replace("side_torn", "melted"), "melted"),
+            (
+                BY_UNIT_OK.replace("[barrel_droop, side_torn]", "[]"),
+                "by_unit[0] (heavy_tank): no ways",
+            ),
+            (
+                BY_UNIT_OK.replace("side_torn", "barrel_droop"),
+                "by_unit[0] (heavy_tank): a way twice",
+            ),
+            (
+                BY_UNIT_OK.replace(".glb", ".obj"),
+                "neutral_wreck_heavy_vehicle.obj",
+            ),
+        ];
+        for (entries, want) in bad {
+            let e = with_by_unit(&entries).expect_err(want);
+            assert!(e.contains(want), "want \"{want}\" in \"{e}\"");
+        }
     }
 
-    fn wreck_at(x: i64, y: i64, born: u64) -> WreckView {
+    fn wreck_at(x: i32, y: i32, born: u64) -> WreckView {
         use sf_math::{Facing, Fx, Vec2};
         WreckView {
             kind: sf_sim::WreckKind::Vehicle,
