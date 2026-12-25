@@ -51,7 +51,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glam::{DMat4, DVec4, Mat4, Vec3};
+use glam::{DMat4, DVec4, Mat4, Quat, Vec3};
 
 use crate::mesh::{MeshData, SEGMENTS};
 use crate::scene::MeshKind;
@@ -164,6 +164,42 @@ impl ModelBounds {
     }
 }
 
+/// How the turret and the guns of a wreck lie (WP11.12n-4), on top of the model as authored. Presentation only; the
+/// default is the model as it is in its file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WreckPose {
+    /// Metres the turret (the yaw joint) has gone from its ring, in the unit's frame.
+    pub shift: Vec3,
+    /// How the turret is turned, about its own origin.
+    pub turn: Quat,
+    /// Radians the guns (the pitch joint) are raised.
+    pub barrel_pitch: f32,
+    /// The turret lies on the ground beside the hull: its height follows the ground under itself, not under the hull.
+    pub grounded: bool,
+}
+
+impl WreckPose {
+    /// The wreck as its model has it.
+    pub const REST: WreckPose = WreckPose {
+        shift: Vec3::ZERO,
+        turn: Quat::IDENTITY,
+        barrel_pitch: 0.0,
+        grounded: false,
+    };
+
+    /// Where the turret's origin is in the unit's frame, for the parts of a level; `None` without a turret.
+    pub fn turret_at(&self, parts: &[RigPart]) -> Option<Vec3> {
+        let turret = parts.iter().find(|p| p.joint == Joint::Yaw)?;
+        Some(turret.rest.transform_point3(self.shift))
+    }
+}
+
+impl Default for WreckPose {
+    fn default() -> Self {
+        Self::REST
+    }
+}
+
 /// The per-instance joint angles of a pose, radians.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PartAngles {
@@ -174,6 +210,8 @@ pub struct PartAngles {
     pub recoil: f32,
     /// Where the load of a harvester is drawn; the default is a full bin, the model as authored.
     pub load: sf_data::vehicle_look::LoadPose,
+    /// A wreck: this pose instead of the yaw, the pitch and the recoil (WP11.12n-4).
+    pub wreck: Option<WreckPose>,
 }
 
 /// The world matrices of the parts of a level: `unit` is the unit's model
@@ -183,6 +221,10 @@ pub fn pose_parts(unit: Mat4, parts: &[RigPart], angles: PartAngles, out: &mut [
     for (i, part) in parts.iter().enumerate().take(MAX_PARTS) {
         let joint = match part.joint {
             Joint::Fixed => Mat4::IDENTITY,
+            Joint::Yaw if let Some(w) = angles.wreck => {
+                Mat4::from_rotation_translation(w.turn, w.shift)
+            }
+            Joint::Pitch if let Some(w) = angles.wreck => Mat4::from_rotation_z(w.barrel_pitch),
             // A positive yaw takes +X to +Z: a negative turn about +Y.
             Joint::Yaw => Mat4::from_rotation_y(-angles.yaw),
             Joint::Pitch => {

@@ -59,7 +59,10 @@ use crate::icons::{
     Blend, Dominant, ICON_HIGHLIGHT, ICON_SELECTED, IconConfig, IconInstance, IconParams,
     snap_icon_center,
 };
-use crate::model::{EyeView, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelSet, PartAngles, pose_parts};
+use crate::model::{
+    EyeView, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelSet, PartAngles, RigPart, WreckPose,
+    pose_parts,
+};
 use crate::pick::{
     Pick, PickVia, RectQuery, UnitId, click_margin, click_reach, icon_hit, project_px,
     ray_hits_aabb, ray_obb, rect_hits_icon, rect_hits_model,
@@ -125,6 +128,8 @@ pub struct Motion {
     true_size: bool,
     /// The share of its light it shows ([`Motion::with_dim`]).
     dim: f32,
+    /// How the turret and the guns lie, for a wreck ([`Motion::with_wreck`]).
+    wreck: Option<WreckPose>,
 }
 
 /// How far a model that falls has gone (WP11.14j, map props): tipped over about its foot and sunk into the
@@ -175,7 +180,25 @@ impl Motion {
             size: 1.0,
             true_size: false,
             dim: 1.0,
+            wreck: None,
         }
+    }
+
+    /// The same motion for a wreck whose turret and guns lie like this (WP11.12n-4). A wreck never aims, recoils or
+    /// turns its running gear, whatever its slot was before.
+    pub fn with_wreck(mut self, pose: WreckPose) -> Self {
+        self.wreck = Some(pose);
+        self
+    }
+
+    /// The pose of a wreck ([`Motion::with_wreck`]); `None` for what lives.
+    pub fn wreck(&self) -> Option<WreckPose> {
+        self.wreck
+    }
+
+    /// Metres the turret of a wreck has gone from its ring; 0 for everything else.
+    fn wreck_reach(&self) -> f32 {
+        self.wreck.map_or(0.0, |w| w.shift.length())
     }
 
     /// The same motion drawn at its true size at every zoom (WP11.19c): a piece of the ground, like the side of a bridge, that has to
@@ -720,6 +743,8 @@ pub struct Instancer {
     tallest: f32,
     /// The largest [`Motion::with_size`] of the tick, at least 1: the tiles and the click volumes allow for it.
     largest_size: f32,
+    /// The farthest a turret lies from the ring of its wreck, metres (WP11.12n-4); 0 without such a wreck.
+    wreck_reach: f32,
     ground: (f32, f32),
     /// One list per mesh of the model set (a mesh kind at a level of detail).
     lists: Vec<Vec<Instance>>,
@@ -884,6 +909,7 @@ impl Instancer {
             footprint,
             tallest,
             largest_size: 1.0,
+            wreck_reach: 0.0,
             ground: (0.0, 0.0),
             icons: Vec::new(),
             lod_state: Vec::new(),
@@ -1080,6 +1106,12 @@ impl Instancer {
     /// turret's if it has one, else the demo aim. The one place both the draw and
     /// [`Instancer::anchor_world`] get them from.
     fn joint_angles(&self, m: &Motion, at: [f32; 2], steps: f32, alpha: f32) -> PartAngles {
+        if m.wreck.is_some() {
+            return PartAngles {
+                wreck: m.wreck,
+                ..PartAngles::default()
+            };
+        }
         let angles = match m.turret_yaw(alpha) {
             Some(yaw) => PartAngles {
                 yaw,
@@ -1107,6 +1139,27 @@ impl Instancer {
                 recoil: self.recoil_of(m.id.index()),
                 ..angles
             }
+        }
+    }
+
+    /// Lay the turret of a wreck that lies beside its hull on the ground under itself (WP11.12n-4): `unit` is the
+    /// matrix of the hull. Nothing happens to any other pose.
+    fn on_the_ground(
+        angles: &mut PartAngles,
+        unit: &[[f32; 4]; 4],
+        parts: &[RigPart],
+        ground: impl Fn(f32, f32) -> f32,
+    ) {
+        let Some(pose) = angles.wreck.as_mut().filter(|w| w.grounded) else {
+            return;
+        };
+        let (Some(at), high) = (pose.turret_at(parts), unit[1][1]) else {
+            return;
+        };
+        let world = Mat4::from_cols_array_2d(unit).transform_point3(at);
+        let step = ground(world.x, world.z) - ground(unit[3][0], unit[3][2]);
+        if high > 0.0 && step.is_finite() {
+            pose.shift.y += step / high;
         }
     }
 
@@ -1165,7 +1218,8 @@ impl Instancer {
             steps,
             scaled(self.geom(m.shape).scale, k * m.size),
         );
-        let angles = self.joint_angles(m, [x, z], steps, alpha);
+        let mut angles = self.joint_angles(m, [x, z], steps, alpha);
+        Self::on_the_ground(&mut angles, &unit, chain.parts(0), &ground);
         crate::model::anchor_position(
             Mat4::from_cols_array_2d(&unit),
             chain.parts(0),
@@ -1344,6 +1398,8 @@ impl Instancer {
         self.motions.clear();
         self.motions.extend(motions);
         self.largest_size = self.motions.iter().map(|m| m.size).fold(1.0, f32::max);
+        let far = self.motions.iter().map(Motion::wreck_reach);
+        self.wreck_reach = far.fold(0.0, f32::max);
         let mut highest = 0;
         for (i, m) in self.motions.iter_mut().enumerate() {
             if m.id == UnitId::NONE {
@@ -1395,9 +1451,11 @@ impl Instancer {
             self.order[cursor[t] as usize] = i as u32;
             cursor[t] += 1;
             let (a, b) = m.extent();
+            // The turret of a wreck may lie beside it (WP11.12n-4); 0 for everything else.
+            let r = m.wreck_reach();
             for p in [a, b] {
-                lo[t] = [lo[t][0].min(p[0]), lo[t][1].min(p[1])];
-                hi[t] = [hi[t][0].max(p[0]), hi[t][1].max(p[1])];
+                lo[t] = [lo[t][0].min(p[0] - r), lo[t][1].min(p[1] - r)];
+                hi[t] = [hi[t][0].max(p[0] + r), hi[t][1].max(p[1] + r)];
             }
         }
         for t in 0..tiles {
@@ -1492,7 +1550,7 @@ impl Instancer {
         // A unit drawn larger than its true size can reach out of its tile: grow the tile box by
         // the most a model can grow, as the picking's tile pre-test does.
         let grown = (view.model_scale.max(view.structure_scale) * self.largest_size - 1.0).max(0.0)
-            * self.footprint.max(self.tallest);
+            * (self.footprint.max(self.tallest) + self.wreck_reach);
         let grow = Vec3::splat(grown);
         for t in 0..self.tiles_x * self.tiles_z {
             let (start, end) = (self.tile_start[t] as usize, self.tile_start[t + 1] as usize);
@@ -1570,8 +1628,11 @@ impl Instancer {
                     let parts = chain.parts(level);
                     if parts.is_empty() {
                         let mesh = chain.level(level).mesh;
-                        let mut model =
-                            self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
+                        let mut model = unit;
+                        if m.wreck.is_none() {
+                            model =
+                                self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
+                        }
                         model[3][3] *= m.dim;
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
@@ -1594,6 +1655,7 @@ impl Instancer {
                         // A turret the simulation turns is drawn at its angle; any other
                         // turret part follows the demo aim (if there is one).
                         let mut angles = self.joint_angles(m, [x, z], steps, view.alpha);
+                        Self::on_the_ground(&mut angles, &unit, parts, ground);
                         // Only a model with a load part looks its load up.
                         let load = if parts.iter().any(|p| p.joint == Joint::Load) {
                             self.load_of(slot)
@@ -1612,14 +1674,17 @@ impl Instancer {
                             if part.joint == Joint::Load && load.is_none() {
                                 continue;
                             }
-                            let model = self.with_gear(
-                                world[i].to_cols_array_2d(),
-                                part.mesh,
-                                level,
-                                slot,
-                                view.alpha,
-                                drawn_size[0],
-                            );
+                            let mut model = world[i].to_cols_array_2d();
+                            if m.wreck.is_none() {
+                                model = self.with_gear(
+                                    model,
+                                    part.mesh,
+                                    level,
+                                    slot,
+                                    view.alpha,
+                                    drawn_size[0],
+                                );
+                            }
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });
@@ -2170,6 +2235,10 @@ mod glb_tests;
 /// The running-gear phases in the instances (WP11.11o).
 #[cfg(test)]
 mod gear_tests;
+
+/// The pose of a wreck in the instances and the tiles (WP11.12n-4).
+#[cfg(test)]
+mod wreck_tests;
 
 #[cfg(test)]
 mod tests {
