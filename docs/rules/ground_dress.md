@@ -30,7 +30,7 @@ Heights are the highest point (`height_mm` of `outcrop_kit.ron`, pinned against 
 | `neutral_outcrop_ledge_b` | 1.70 m | 5.5 x 2.7 m | the inner, higher long step |
 | `neutral_outcrop_corner` | 0.93 m | 3.5 x 3.0 m | rounded nose for ends and outer corners |
 | `neutral_outcrop_cap` | 1.50 m | 8.6 x 7.2 m | broad flat middle |
-| `neutral_outcrop_cap_b` | @CAPB@ | 9.4 x 5.9 m | the other cap: longer, broken into three plates |
+| `neutral_outcrop_cap_b` | 1.48 m | 9.4 x 5.9 m | the other cap: longer, broken into three plates |
 | `neutral_outcrop_knoll` | 2.35 m | 6.3 x 4.4 m | the high spot on the middle |
 | `neutral_outcrop_scree` | 0.25 m | loose stones | low stones round the foot |
 
@@ -68,7 +68,8 @@ road and ore) and on the seven maps, worked out anew by the tests from the camer
   border. Beside the rock it is at most 0.16 m high, because it is sunk by 0.11 m: feet and tracks go through no more than that.
 * What it hides: below.
 * A least share of the rock is covered by pieces other than scree (`outlines` in the test names it per outline). Measured with
-  and without scree: @COVER@
+  and without scree: other pieces cover 36 % (one cell) to 93 % (a whole map) of the rock, 63 to 97 % with scree
+  (the least: one cell 36 %, diagonal 38 %); `the_rules_hold_on_every_outline` pins a least share per outline.
 
 ## What a rock hides
 
@@ -97,7 +98,8 @@ the cells rounded off and wandering, at most `most_m` from their border either w
   no stone shows in or over the shroud.
 * **No contact.** The pieces are no units: a click, a frame, an order and the placing of a building do not find them
   (`the_outcrops_change_no_checksum_and_are_never_picked`; the same test runs the match with and without them to the same checksum).
-* **Time.** The list is made on a thread of its own from the moment the map is known: @TIME@
+* **Time.** The list is made on a thread of its own from the moment the map is known: measured in release, median of 15: m2 703 pieces 23 ms, m6 3443 pieces 135 ms (worst 160 ms), the 256-square test field 13564 pieces
+  985 ms (worst 3.3 s; a gap). `time_of_the_placing` (ignored, measures).
 
 ## Colour and light
 
