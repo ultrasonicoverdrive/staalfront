@@ -343,7 +343,7 @@ fn the_coverage_record_is_pinned() {
 /// the AI's own state is saved separately by `sf_ai` (WP13.1d, `save_ai.rs`), and saving world and
 /// AI together, so that a game with an AI goes on from a save, is the host's (WP13.1e). The class
 /// test below steps their world without the AI (the AI would only add commands).
-const WITH_AI: [&str; 15] = [
+const WITH_AI: [&str; 17] = [
     "ai_fog",
     "ai_base",
     "ai_noore",
@@ -351,6 +351,8 @@ const WITH_AI: [&str; 15] = [
     "ai_economy",
     "ai_rebuild",
     "ai_deadlock",
+    "ai_rescue_queue",
+    "ai_rescue_harvester",
     "ai_scout",
     "ai_vs_passive",
     "ai_raid",

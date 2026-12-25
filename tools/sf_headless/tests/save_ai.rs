@@ -23,7 +23,7 @@ use sf_sim::save::SaveError;
 use sf_sim::{Cell, EntityId, Kind, PlayerId, Tick, World};
 
 /// The AI scenarios of the CI headless job.
-const SCENARIOS: [&str; 15] = [
+const SCENARIOS: [&str; 17] = [
     "ai_fog",
     "ai_base",
     "ai_noore",
@@ -31,6 +31,8 @@ const SCENARIOS: [&str; 15] = [
     "ai_economy",
     "ai_rebuild",
     "ai_deadlock",
+    "ai_rescue_queue",
+    "ai_rescue_harvester",
     "ai_scout",
     "ai_vs_passive",
     "ai_raid",

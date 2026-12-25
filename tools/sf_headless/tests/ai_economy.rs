@@ -44,6 +44,7 @@ const TOWER: Kind = Kind(6);
 const HARVESTER: Kind = Kind(11);
 const LIGHT_TANK: Kind = Kind(19);
 const SILO: Kind = Kind(43);
+const RIFLEMAN: Kind = Kind(12);
 
 fn load(name: &str) -> Scenario {
     Scenario::load(&scenario_path(&format!("{name}.ron"))).unwrap()
@@ -1522,4 +1523,520 @@ fn a_money_deadlock_is_rescued_once_by_selling_what_covers_the_refinery() {
     assert!(state.rescue_used);
     assert!(state.sales.is_empty());
     assert_eq!(f.outcome.commands_ignored, 0);
+}
+
+// ---- WP9.7b: the wider rescue (`economy.rescue_wide`) ----------------------------------------------
+
+const RESCUE_QUEUE_EXPECTED: &str =
+    include_str!("../../../assets/scenarios/ai_rescue_queue.expected");
+const RESCUE_HARVESTER_EXPECTED: &str =
+    include_str!("../../../assets/scenarios/ai_rescue_harvester.expected");
+/// `Ai::digest` of player 0 at the end of both `ai_rescue_*` scenarios (their army is off, so the two ends hash
+/// alike).
+const RESCUE_DIGEST: u64 = 0x967c_c5f3_5f37_4b88;
+
+/// The state of `rig_rebuild` with the wider rescue on.
+fn rig_wide() -> (World, sf_ai::AiState) {
+    let (world, mut state) = rig_rebuild();
+    state.profile.economy.rescue_wide = true;
+    (world, state)
+}
+
+/// `o` with a queue of `(kind, free)` items, `paid` into the front one.
+fn holding(mut o: Own, items: &[(Kind, bool)], paid: u64) -> Own {
+    o.factory = Some(OwnFactory {
+        queue: items.to_vec(),
+        front_paid: paid,
+        status: FactoryStatus::WaitingForMoney,
+        rally: None,
+    });
+    o
+}
+
+fn cancel_of(factory: u32, index: u8) -> Command {
+    Command::CancelUnit {
+        factory: EntityId::new(factory, 0),
+        index,
+    }
+}
+
+fn sell_of(id: u32) -> Command {
+    Command::Sell {
+        structure: EntityId::new(id, 0),
+    }
+}
+
+/// The commands of two economy turns on the same entities and credits (the first turn only counts).
+fn two_turns(world: &World, state: &mut sf_ai::AiState, credits: u64, own: &[Own]) -> Vec<Command> {
+    let first = turn(
+        world,
+        state,
+        &observation(world, 5000, credits, own.to_vec()),
+    );
+    assert!(
+        !first
+            .iter()
+            .any(|c| matches!(c, Command::CancelUnit { .. } | Command::Sell { .. })),
+        "{first:?}"
+    );
+    turn(
+        world,
+        state,
+        &observation(world, 5040, credits, own.to_vec()),
+    )
+}
+
+/// The measured deadlock of case A: no radar, a new refinery (id 5) that owes its whole price, a barracks
+/// (id 2, refund 200) and a factory (id 3, refund 750) with `queue` and `paid` into its front item.
+fn stalled_with_queue(world: &World, queue: &[(Kind, bool)], paid: u64) -> Vec<Own> {
+    let mut refinery = going_up(structure(world, 5, REFINERY));
+    refinery.building = Some(Construction {
+        left: 1000,
+        total: 1000,
+    });
+    vec![
+        structure(world, 0, CENTRE),
+        structure(world, 1, PLANT),
+        structure(world, 2, BARRACKS),
+        holding(structure(world, 3, FACTORY), queue, paid),
+        refinery,
+    ]
+}
+
+#[test]
+fn money_back_alone_cancels_the_queue_and_sells_nothing() {
+    let (world, state) = rig_wide();
+    let queue = [(HARVESTER, false), (LIGHT_TANK, false)];
+    // The refinery owes 1,200. 100 credits and 1,100 paid: exactly enough.
+    let mut s = state.clone();
+    let out = two_turns(
+        &world,
+        &mut s,
+        100,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, [cancel_of(3, 1), cancel_of(3, 0)]);
+    assert!(s.sales.is_empty() && !s.rescue_used);
+    // One credit short: the same cancellations and one sale of the smallest refund that covers it.
+    let mut s = state.clone();
+    let out = two_turns(
+        &world,
+        &mut s,
+        99,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, [cancel_of(3, 1), cancel_of(3, 0), sell_of(2)]);
+    assert_eq!(s.sales, [(EntityId::new(2, 0), Tick(5040))]);
+    // The rescue spent: money back still works, a sale does not, and then nothing is cancelled either.
+    let mut s = state.clone();
+    s.rescue_used = true;
+    let out = two_turns(
+        &world,
+        &mut s,
+        100,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, [cancel_of(3, 1), cancel_of(3, 0)]);
+    let mut s = state.clone();
+    s.rescue_used = true;
+    let out = two_turns(
+        &world,
+        &mut s,
+        99,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, []);
+    // Refused sales wait: money back alone does not.
+    let mut s = state.clone();
+    s.rescue_after = Tick(9000);
+    let out = two_turns(
+        &world,
+        &mut s,
+        99,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, []);
+    s.stalled_turns = 0;
+    let out = two_turns(
+        &world,
+        &mut s,
+        100,
+        &stalled_with_queue(&world, &queue, 1100),
+    );
+    assert_eq!(out, [cancel_of(3, 1), cancel_of(3, 0)]);
+}
+
+#[test]
+fn the_money_in_the_queue_makes_the_sales_cover_the_refinery_or_nothing_is_touched() {
+    let (world, state) = rig_wide();
+    // Barracks and factory pay 950: with 150 paid and 100 credits it is exactly 1,200; the cancellations go
+    // first, the sales after them.
+    let mut s = state.clone();
+    let own = stalled_with_queue(&world, &[(HARVESTER, false)], 150);
+    assert_eq!(
+        two_turns(&world, &mut s, 100, &own),
+        [cancel_of(3, 0), sell_of(2), sell_of(3)]
+    );
+    // One short: nothing is sold and nothing cancelled.
+    let mut s = state.clone();
+    assert_eq!(two_turns(&world, &mut s, 99, &own), []);
+    assert!(s.sales.is_empty() && !s.rescue_used);
+    // Off: the money in the queue does not count and nothing is cancelled, as before (950 < 1,200 sells nothing,
+    // 1,200 paid or not).
+    let mut s = state.clone();
+    s.profile.economy.rescue_wide = false;
+    let own = stalled_with_queue(&world, &[(HARVESTER, false)], 1100);
+    assert_eq!(two_turns(&world, &mut s, 100, &own), []);
+}
+
+#[test]
+fn only_ordered_units_of_every_factory_are_cancelled_from_the_back() {
+    let (world, mut state) = rig_wide();
+    let mut own = stalled_with_queue(
+        &world,
+        &[(HARVESTER, true), (LIGHT_TANK, false), (HARVESTER, false)],
+        0,
+    );
+    own[2] = holding(structure(&world, 2, BARRACKS), &[(RIFLEMAN, false)], 1200);
+    let out = two_turns(&world, &mut state, 0, &own);
+    assert_eq!(out, [cancel_of(3, 2), cancel_of(3, 1), cancel_of(2, 0)]);
+    // A power plant that stalls is not this case: the queue stays.
+    let (world, state) = rig_wide();
+    let mut own = vec![
+        structure(&world, 0, CENTRE),
+        holding(structure(&world, 3, FACTORY), &[(HARVESTER, false)], 1100),
+        structure(&world, 4, RADAR),
+        going_up(structure(&world, 5, PLANT)),
+    ];
+    own[3].building = Some(Construction {
+        left: 1000,
+        total: 1000,
+    });
+    let mut s = state.clone();
+    for t in [5000, 5040] {
+        let mut obs = observation(&world, t, 0, own.clone());
+        obs.power = Some(PowerTotals { made: 0, used: 50 });
+        let out = turn(&world, &mut s, &obs);
+        assert!(!out.iter().any(|c| matches!(c, Command::CancelUnit { .. })));
+    }
+}
+
+#[test]
+fn a_cancelled_order_is_not_read_as_refused_and_a_cancelled_scout_is_not_counted() {
+    let (world, mut state) = rig_wide();
+    // The frozen profile has no scout; the shipped one's kind (15).
+    let scout = Kind(15);
+    state.profile.scout = Some(scout);
+    state.units_sent = vec![(EntityId::new(3, 0), scout, Tick(4990), 0, 0)];
+    state.scouts_sent = 1;
+    let own = stalled_with_queue(&world, &[(scout, false)], 1200);
+    assert_eq!(two_turns(&world, &mut state, 0, &own), [cancel_of(3, 0)]);
+    assert!(state.units_sent.is_empty());
+    assert_eq!(state.scouts_sent, 0);
+}
+
+#[test]
+fn after_the_money_back_nothing_is_queued_or_cancelled_again() {
+    let (world, mut state) = rig_wide();
+    let own = stalled_with_queue(&world, &[(HARVESTER, false)], 1200);
+    assert_eq!(two_turns(&world, &mut state, 0, &own), [cancel_of(3, 0)]);
+    // The next turns: the refund is in the credits and promised to the refinery; the queue is empty.
+    let own = stalled_with_queue(&world, &[], 0);
+    for t in [5080, 5120, 5160] {
+        let obs = observation(&world, t, 1200, own.clone());
+        assert_eq!(turn(&world, &mut state, &obs), []);
+        let mut out = Vec::new();
+        sf_ai::production::turn(&mut state, &obs, &mut Lens::new(&world, P0), &mut out);
+        assert!(
+            !out.iter().any(|c| matches!(c, Command::QueueUnit { .. })),
+            "{out:?}"
+        );
+    }
+}
+
+/// The measured deadlock of case B: a complete refinery (id 6), a factory (id 3) with `queue` and `paid`, a
+/// barracks (id 2) and a radar (id 4), no harvester.
+fn starved(world: &World, queue: &[(Kind, bool)], paid: u64) -> Vec<Own> {
+    vec![
+        structure(world, 0, CENTRE),
+        structure(world, 1, PLANT),
+        structure(world, 2, BARRACKS),
+        holding(structure(world, 3, FACTORY), queue, paid),
+        structure(world, 4, RADAR),
+        structure(world, 6, REFINERY),
+    ]
+}
+
+#[test]
+fn a_harvester_that_cannot_be_paid_is_a_stall_of_its_own_on_the_second_turn() {
+    let (world, state) = rig_wide();
+    let own = starved(&world, &[(HARVESTER, false)], 500);
+    // 1,100 less 500 paid: 600 credits pay it, 599 do not.
+    let mut s = state.clone();
+    two_turns(&world, &mut s, 600, &own);
+    assert_eq!(s.stalled_turns, 0);
+    let mut s = state.clone();
+    let out = two_turns(&world, &mut s, 599, &own);
+    assert_eq!(s.stalled_turns, 2);
+    // One short: the barracks (200) covers it; the factory (750) holds the harvester and is never chosen.
+    assert_eq!(out, [sell_of(2)]);
+    // Off: no stall, no command.
+    let mut s = state.clone();
+    s.profile.economy.rescue_wide = false;
+    assert_eq!(two_turns(&world, &mut s, 599, &own), []);
+    assert_eq!(s.stalled_turns, 0);
+    // A harvester on the map, a free one on its way, or no refinery: no stall.
+    let mut with_unit = own.clone();
+    with_unit.push(unit(10, HARVESTER));
+    let mut free_coming = own.clone();
+    free_coming[5] = holding(free_coming[5].clone(), &[(HARVESTER, true)], 0);
+    let mut no_dock = own.clone();
+    no_dock.pop();
+    for own in [with_unit, free_coming, no_dock] {
+        let mut s = state.clone();
+        assert_eq!(two_turns(&world, &mut s, 0, &own), []);
+        assert_eq!(s.stalled_turns, 0);
+    }
+}
+
+#[test]
+fn the_other_queued_units_give_their_money_to_the_harvester() {
+    let (world, state) = rig_wide();
+    // A tank with 500 paid in front of the harvester: 600 credits are exactly enough, so only the tank goes.
+    let own = starved(&world, &[(LIGHT_TANK, false), (HARVESTER, false)], 500);
+    let mut s = state.clone();
+    assert_eq!(two_turns(&world, &mut s, 600, &own), [cancel_of(3, 0)]);
+    assert!(s.sales.is_empty() && !s.rescue_used);
+    // One short: the tank goes and the barracks is sold.
+    let mut s = state.clone();
+    assert_eq!(
+        two_turns(&world, &mut s, 599, &own),
+        [cancel_of(3, 0), sell_of(2)]
+    );
+}
+
+#[test]
+fn the_factory_that_holds_the_harvester_is_never_sold_and_both_others_are() {
+    let (world, state) = rig_wide();
+    // Barracks 200 and radar 450 are 650; with 450 paid the rest is 650: both, not the factory.
+    let own = starved(&world, &[(HARVESTER, false)], 450);
+    let mut s = state.clone();
+    assert_eq!(two_turns(&world, &mut s, 0, &own), [sell_of(2), sell_of(4)]);
+}
+
+#[test]
+fn what_the_harvester_needs_to_be_made_is_not_sold() {
+    // The shipped harvester needs nothing; a production table that makes it need the radar keeps the radar:
+    // 200 (barracks) does not cover 650, so the refinery route is taken instead.
+    let mut sc = load("ai_rebuild");
+    let table = sc.production_table.take().unwrap();
+    let mut builds: Vec<sf_sim::UnitBuild> = table.iter().cloned().collect();
+    for b in &mut builds {
+        if b.kind == HARVESTER {
+            b.requires = vec![RADAR];
+        }
+    }
+    sc.production_table =
+        Some(sf_sim::ProductionTable::new(builds, vec![(REFINERY, HARVESTER)]).unwrap());
+    let f = go(&sc, 1);
+    let (world, mut state) = (*f.world, f.ais[0].state().clone());
+    state.profile.economy.rescue_wide = true;
+    let own = starved(&world, &[(HARVESTER, false)], 450);
+    let out = two_turns(&world, &mut state, 0, &own);
+    assert!(!out.contains(&sell_of(4)), "{out:?}");
+    assert!(out.contains(&sell_of(6)), "{out:?}");
+}
+
+/// Case B where the other sales fall short: a refinery (id 6, refund 600) and a factory with the harvester and
+/// nothing else.
+fn exchange_base(world: &World, paid: u64) -> Vec<Own> {
+    let mut own = starved(world, &[(HARVESTER, false)], paid);
+    own.retain(|o| o.kind != BARRACKS && o.kind != RADAR);
+    own
+}
+
+#[test]
+fn when_the_sales_fall_short_the_refinery_is_sold_for_a_new_one() {
+    let (world, state) = rig_wide();
+    // A new refinery costs 1,200: 600 refund plus 600 paid is exactly enough; the harvester is cancelled first.
+    let mut s = state.clone();
+    assert_eq!(
+        two_turns(&world, &mut s, 0, &exchange_base(&world, 600)),
+        [cancel_of(3, 0), sell_of(6)]
+    );
+    assert_eq!(s.sales, [(EntityId::new(6, 0), Tick(5040))]);
+    // One short and nothing else to sell but the factory: it covers the rest (the new refinery brings the
+    // harvester).
+    let mut s = state.clone();
+    assert_eq!(
+        two_turns(&world, &mut s, 0, &exchange_base(&world, 599)),
+        [cancel_of(3, 0), sell_of(6), sell_of(3)]
+    );
+    // One short and nothing else to sell: nothing is touched.
+    let mut no_refund = exchange_base(&world, 599);
+    no_refund[2].hp = 0;
+    let mut s = state.clone();
+    assert_eq!(two_turns(&world, &mut s, 0, &no_refund), []);
+    assert!(!s.rescue_used);
+    // The rescue spent: no sale, and the harvester stays queued.
+    let mut s = state.clone();
+    s.rescue_used = true;
+    assert_eq!(
+        two_turns(&world, &mut s, 0, &exchange_base(&world, 600)),
+        []
+    );
+}
+
+#[test]
+fn the_refinery_is_not_sold_when_the_new_one_could_not_follow() {
+    let (world, state) = rig_wide();
+    let base = exchange_base(&world, 600);
+    let mut two_docks = base.clone();
+    two_docks.push(structure(&world, 7, REFINERY));
+    let mut going = base.clone();
+    let mut barracks = going_up(structure(&world, 8, BARRACKS));
+    barracks.building = Some(Construction {
+        left: 1,
+        total: 1000,
+    });
+    going.push(barracks);
+    let mut no_anchor = base.clone();
+    no_anchor.remove(0);
+    let mut no_plant = base.clone();
+    no_plant.remove(1);
+    for (name, own) in [
+        ("two docks", two_docks),
+        ("something going up", going),
+        ("no anchor", no_anchor),
+        ("no power plant", no_plant),
+    ] {
+        let mut s = state.clone();
+        let out = two_turns(&world, &mut s, 1, &own);
+        assert!(!out.contains(&sell_of(6)), "{name}: {out:?}");
+    }
+    let mut s = state.clone();
+    s.profile.build_order.retain(|&(k, _)| k != REFINERY);
+    assert_eq!(two_turns(&world, &mut s, 0, &base), []);
+}
+
+#[test]
+fn a_wanted_harvester_that_is_not_queued_yet_counts_but_nothing_is_done_to_it() {
+    let (world, mut state) = rig_wide();
+    let own = starved(&world, &[], 0);
+    let out = turn(
+        &world,
+        &mut state,
+        &observation(&world, 5000, 0, own.clone()),
+    );
+    assert_eq!(state.stalled_turns, 1);
+    assert!(matches!(out[..], [Command::QueueUnit { kind, .. }] if kind == HARVESTER));
+    // Seen queued on the next turn: the second stalled turn, and the rescue acts.
+    let own = starved(&world, &[(HARVESTER, false)], 0);
+    let out = turn(&world, &mut state, &observation(&world, 5040, 0, own));
+    assert_eq!(state.stalled_turns, 2);
+    assert!(
+        out.iter().any(|c| matches!(c, Command::Sell { .. })),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn a_refinery_going_up_that_can_be_paid_brings_the_harvester() {
+    let (world, state) = rig_wide();
+    let mut own = starved(&world, &[(HARVESTER, false)], 500);
+    own.push(going_up(structure(&world, 7, REFINERY)));
+    // It owes 600. Paid for: no stall. One short: stalled, and the sales cover the harvester and that debt.
+    let mut s = state.clone();
+    assert_eq!(two_turns(&world, &mut s, 600, &own), []);
+    assert_eq!(s.stalled_turns, 0);
+    let mut s = state.clone();
+    // Harvester 600 and refinery 600 less 599 credits: 601, barracks 200 plus radar 450.
+    assert_eq!(
+        two_turns(&world, &mut s, 599, &own),
+        [sell_of(2), sell_of(4)]
+    );
+}
+
+#[test]
+fn a_refinery_being_sold_is_replaced_at_once_only_with_the_wider_rescue() {
+    let f = go(&load("ai_economy"), 2100);
+    let world = &*f.world;
+    let mut state = f.ais[0].state().clone();
+    state.pending_build = None;
+    state.blocked_until.clear();
+    let mut obs = Observation::build(world, P0, &state.known_structures);
+    obs.credits = 0;
+    for o in obs.own.iter_mut().filter(|o| o.kind == REFINERY) {
+        o.selling = true;
+    }
+    assert_eq!(build_turn(world, &mut state.clone(), &obs), []);
+    state.profile.economy.rescue_wide = true;
+    assert_eq!(
+        kinds_built(&build_turn(world, &mut state, &obs)),
+        [REFINERY]
+    );
+}
+
+/// The commands the AI sends from tick `from` on that cancel or sell, with their ticks.
+fn rescue_commands(f: &Finished, from: u64) -> Vec<(u64, Command)> {
+    f.ai_commands
+        .iter()
+        .filter(|(t, _, c)| {
+            *t >= from && matches!(c, Command::CancelUnit { .. } | Command::Sell { .. })
+        })
+        .map(|(t, _, c)| (*t, c.clone()))
+        .collect()
+}
+
+/// Both scenarios of the wider rescue: pinned, the rescue's exact commands, ore delivered again, and with the
+/// switch off the deadlock stays.
+fn rescue_scenario(name: &str, expected: &str, commands: &[(u64, Command)]) {
+    let s = load(name);
+    let mut delivered = BTreeMap::new();
+    let outcome = run_watched(&s, &RunOptions::for_scenario(&s), |w| {
+        delivered.insert(w.tick().0, w.ore_delivered(P0));
+    })
+    .unwrap();
+    assert_eq!(
+        outcome.outcome.final_checksum,
+        parse_checksum(expected).unwrap()
+    );
+    assert_eq!(outcome.outcome.ai_digests, vec![(0, RESCUE_DIGEST)]);
+    assert_eq!(outcome.outcome.commands_ignored, 0);
+    assert_eq!(rescue_commands(&outcome, 7650), commands);
+    assert!(outcome.ais[0].state().rescue_used);
+    assert!(
+        delivered[&12000] >= delivered[&7700] + 600,
+        "{:?}",
+        (delivered[&7700], delivered[&12000])
+    );
+}
+
+#[test]
+fn the_queue_money_scenario_ends_with_ore_delivered_again() {
+    rescue_scenario(
+        "ai_rescue_queue",
+        RESCUE_QUEUE_EXPECTED,
+        &[
+            (7760, cancel_of(7, 2)),
+            (7760, cancel_of(7, 1)),
+            (7760, cancel_of(7, 0)),
+            (7760, sell_of(7)),
+        ],
+    );
+}
+
+#[test]
+fn the_lost_harvester_scenario_sells_the_refinery_for_a_new_one_and_mines_again() {
+    rescue_scenario(
+        "ai_rescue_harvester",
+        RESCUE_HARVESTER_EXPECTED,
+        &[
+            (7720, cancel_of(7, 3)),
+            (7720, cancel_of(7, 2)),
+            (7720, cancel_of(7, 1)),
+            (7720, cancel_of(7, 0)),
+            (7720, sell_of(3)),
+        ],
+    );
 }

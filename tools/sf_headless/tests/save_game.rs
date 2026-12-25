@@ -213,6 +213,8 @@ ci_scenario_tests! {
     ai_economy_through_save_files => "ai_economy",
     ai_rebuild_through_save_files => "ai_rebuild",
     ai_deadlock_through_save_files => "ai_deadlock",
+    ai_rescue_queue_through_save_files => "ai_rescue_queue",
+    ai_rescue_harvester_through_save_files => "ai_rescue_harvester",
     ai_scout_through_save_files => "ai_scout",
     ai_vs_passive_through_save_files => "ai_vs_passive",
     ai_raid_through_save_files => "ai_raid",
