@@ -14,6 +14,11 @@
         (id: "wreck_medium_vehicle", model: "set_v5/neutral_wreck_medium_vehicle.glb", size_tenths: 13, up_to_tenths: Some(13)),
         (id: "wreck_heavy_vehicle", model: "set_v5/neutral_wreck_heavy_vehicle.glb", size_tenths: 15, up_to_tenths: None),
     ],
+    // The wreck models of single unit kinds (WP11.12n-1): `(unit: "<unit id of units.ron>", model: "<glb>",
+    // ways: [turret_off, turret_twisted, barrel_droop, side_torn])`. A wreck whose unit is listed takes this
+    // model instead of its size class; the way it is broken (a hash of where and when it was made, picked
+    // from `ways`) is not drawn yet. Ships empty: every wreck still takes its size class. At most 64.
+    by_unit: [],
     // The rubble models of art set v5 (WP11.6c) by footprint (cells wide, cells deep). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.
     rubble: [

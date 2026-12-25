@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 const TICK: f64 = 0.05;
 /// The shape of the trial rig in the style the tests make (the pack's only model).
-const RIG: u8 = 0;
+const RIG: u16 = 0;
 
 fn pack() -> LoadedPack {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
@@ -93,7 +93,7 @@ fn the_walk_rate_is_the_ground_speed_over_the_stride_clamped() {
 
 #[test]
 fn a_shape_with_its_own_stride_speed_walks_at_its_own_rate() {
-    let rate_of = |strides: &[(u8, f32)], step: f32| {
+    let rate_of = |strides: &[(u16, f32)], step: f32| {
         let (mut b, mut inst) = (book(), instancer());
         b.set_strides(strides.iter().copied());
         b.feed(&mut inst, [unit(1, 10.0, step)], &[], clock(1));

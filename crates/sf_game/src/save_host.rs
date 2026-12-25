@@ -93,7 +93,8 @@ pub fn encode(state: &HostState) -> Vec<u8> {
         w.i64(g.pos.y.raw());
         w.u8(g.facing.raw());
         w.u8(stage_code(g.stage));
-        w.u8(g.shape);
+        // Always fits: `roster::MAX_ROLE_SHAPES`.
+        w.u8(u8::try_from(g.shape).unwrap_or(0));
     }
     w.u64(state.camera.focus.0.to_bits());
     w.u64(state.camera.focus.1.to_bits());
@@ -132,7 +133,7 @@ pub fn decode(bytes: &[u8]) -> Result<HostState, SaveFileError> {
             pos,
             facing,
             stage,
-            shape,
+            shape: u16::from(shape),
         });
     }
     let focus = (f64::from_bits(r.u64()?), f64::from_bits(r.u64()?));

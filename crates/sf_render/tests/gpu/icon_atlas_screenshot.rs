@@ -663,7 +663,7 @@ fn role_icons_at_strategic_zoom_show_their_signs() {
         .map(|i| {
             let at = (32.0 + (i as f32 - 3.0) * 6.0, 32.0);
             Motion::from_fixed(
-                i as u8,
+                i as u16,
                 0,
                 fx2(at.0, at.1),
                 fx2(at.0, at.1),

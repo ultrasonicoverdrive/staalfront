@@ -298,7 +298,7 @@ fn every_model_is_drawn_in_its_player_colour_and_the_contact_sheet_is_written_on
             for elevation in [45.0, 80.0] {
                 let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
                 let unit =
-                    Motion::from_fixed(shape as u8, player, p, p, Facing::new(0), Facing::new(0))
+                    Motion::from_fixed(shape as u16, player, p, p, Facing::new(0), Facing::new(0))
                         .with_id(UnitId::from_parts(1, 0));
                 inst.update_tick([unit]);
                 let vp = view(centre, radius, elevation);

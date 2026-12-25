@@ -60,7 +60,7 @@ fn killed(n: u32, tick: u32) -> bool {
 
 /// 200 units on a 20 x 10 grid, 2 m apart; a third walk along x by 0.1 m a tick; the killed ones are
 /// absent for the tick.
-fn motions(shape: u8, tick: u32) -> Vec<Motion> {
+fn motions(shape: u16, tick: u32) -> Vec<Motion> {
     (0..N)
         .filter(|&n| !killed(n, tick))
         .map(|n| {
@@ -135,7 +135,7 @@ fn run(scene: Scene) -> Times {
                 .iter()
                 .position(|m| m.name == "meridian_rifleman")
                 .expect("the rifleman is in the pack");
-            (pack, at as u8)
+            (pack, at as u16)
         }
         // The rigid infantry model of set v3 (`meridian_rifleman.glb`, the second of the pack).
         Scene::RigidOld | Scene::RigidDefault => (pack("set_v3"), 1),

@@ -1,0 +1,35 @@
+// The rock outcrops the picture puts on the rock cells of a map (WP11.20d-2, docs/rules/ground_dress.md). Read by
+// sf_render::ground_dress. Presentation only: nothing here reaches the simulation. Lengths in millimetres, shares per mille.
+(
+    enabled: true,
+    // The terrain types (by name) that are dressed, and those the loose stones of the foot may lie on beside it.
+    rock: "rock",
+    foot_on: ["grass"],
+    // The view rays a piece may hide no ground along: how far (east or west, north) a ray goes on beyond a point a metre high.
+    // The first is the ray through the upper corners of a 16:9 screen at zoom 0.30. The second goes as far to the side as that
+    // through its lower corners, and as far south (less than 0 north) as that through the lower corners fully zoomed out. Every
+    // ray of the screen from zoom 0.30 out lies between them. A test holds them equal to the camera.
+    rays: ((1358, 1728), (705, -223)),
+    // The sizes a piece may have, the best first.
+    sizes: [1000, 900, 800, 700, 600, 500],
+    // The same piece within `apart` differs by at least `turns` sixteenths.
+    same: (apart: 8000, turns: 3),
+    // The broad pieces of the middle: the mesh they stand on, how far they wander off it, and the least bare rock (dm2) one
+    // covers. They are sunk by none to all of `sunk`, so that a big rock is no floor.
+    caps: (step: (6200, 5400), wander: 900, least: 1100, sunk: 480),
+    // Along a border: the distance between two ledges, how far in one may stand and the least bare rock (dm2) it covers.
+    ledges: (step: (4000, 5500), deepest: 5200, least: 250),
+    // The high spots: how far apart, and how far from the border.
+    knolls: (apart: 11000, wide: 6000),
+    // The middle of a big rock (6 by 7 cells, a strip five wide) is open ground with groups of pieces on it. `from`: where it
+    // begins, a distance from the border that wanders between the two. Then the mesh the groups stand on, how far they wander off
+    // it, the share of them left out, the share that is a ledge or two alone, the share of ledges left out of the border where
+    // the open ground comes near it, how big the groups are, and how deep the deepest are sunk.
+    groups: (from: (1500, 9500), step: 13000, wander: 4500, gaps: 120, small: 300, rim: 750, sizes: (650, 1400), sunk: 1000),
+    // The openings to that open ground are closed with low pieces: no tank, a disc of `wide`, gets from beside the rock to open
+    // ground `deep` from the border. A piece less high than `stops` does not hold it up. The pieces put there have these sizes.
+    rim: (wide: 3000, deep: 5000, stops: 250, sizes: (500, 850)),
+    // The foot: the distance between two heaps, the share of them that is left out, how far a stone may lie over the border,
+    // how far off the border a heap has its middle (out is more), and how deep it is sunk: feet and tracks go over it.
+    scree: (step: (2600, 6000), gaps: 330, over: 1500, middle: (-1900, 500), sunk: 110),
+)

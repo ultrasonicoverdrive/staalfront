@@ -20,7 +20,7 @@ fn pack() -> LoadedPack {
     glb::load_pack(&config, "testpack", &assets).unwrap()
 }
 
-fn unit(shape: u8, player: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
+fn unit(shape: u16, player: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
     let p = Vec2::new(metres_to_cells(at.0), metres_to_cells(at.1));
     Motion::from_fixed(
         shape,
@@ -66,7 +66,7 @@ fn fourteen_models_are_one_draw_per_part_per_level() {
     // All 14 kinds, every level: units of every kind near and far.
     let motions: Vec<Motion> = (0..14 * 30)
         .map(|i| {
-            let kind = (i % 14) as u8;
+            let kind = (i % 14) as u16;
             let row = (i / 14) as f32;
             unit(
                 kind,
@@ -242,7 +242,7 @@ fn testpack_5000_units_report() {
         .map(|i| {
             let (x, z) = (next() * 256.0, next() * 256.0);
             unit(
-                (i % 14) as u8,
+                (i % 14) as u16,
                 ((i / 14) % 4) as u8,
                 i,
                 (x, z),

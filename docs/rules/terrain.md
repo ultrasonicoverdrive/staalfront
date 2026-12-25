@@ -264,6 +264,8 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   * **The edges** are frayed by two noises, 1.5 and 0.45 m for the road, 3.0 and 0.8 m for the rock: over 2 m of a straight border the
     edge moves by 0.12 and 0.32 m (standard deviation, median), at most 2.6 m from the cells (`the_borders_are_frayed_and_do_not_repeat`).
     At the foot of the rock the large slabs go first and rubble on darker earth is left.
+  * **Where the rock ends** is worked out once per map (`rock_line::build`, WP11.20d-2) into a texture of a byte a metre (binding 14): the outline of the
+    cells rounded off and wandering, at most `most_m` from their border. On the rock stand the outcrops of [`ground_dress.md`](ground_dress.md).
   * **Where the road runs** is worked out once per map from its cells (`road_map::build`) into a small texture, a texel per metre (binding 12):
     how far inside the smoothed edge, how far from the middle of the lane, and the way across. A staircase of cells is a slanting
     road; a road of more than `lane_m` (6 m) gets more lanes; the line runs on over a bridge (`joins`).

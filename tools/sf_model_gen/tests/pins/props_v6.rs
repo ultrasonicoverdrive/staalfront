@@ -76,8 +76,8 @@ const PINS: [(&str, usize, u64); 40] = [
         862148,
         0x31452ecdaa644c07,
     ),
-    ("neutral_prop_rock_large", 377676, 0x17bb254ca65363b2),
-    ("neutral_prop_rock_small", 103680, 0xdce591f5aa44a169),
+    ("neutral_prop_rock_large", 1239960, 0x77bb64f712a2d2b8),
+    ("neutral_prop_rock_small", 311412, 0xdaf5681fd43266b7),
     ("neutral_prop_sandbag_wall", 412392, 0x0a54aa23670dde24),
     (
         "neutral_prop_sandbag_wall_damaged",
@@ -272,15 +272,15 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_rock_large",
-        [-3765, 8, -3038],
-        [3678, 3005, 3116],
-        [270, 160, 56],
+        [-3365, -40, -2617],
+        [3533, 2762, 2772],
+        [454, 78, 47],
     ),
     (
         "neutral_prop_rock_small",
-        [-1486, 8, -1251],
-        [1452, 1027, 1253],
-        [167, 104, 14],
+        [-863, -16, -996],
+        [1212, 946, 700],
+        [366, 46, 24],
     ),
     (
         "neutral_prop_sandbag_wall",
@@ -363,7 +363,7 @@ const BOXES: [Box3; 40] = [
 ];
 
 /// `(table, rows, columns)` of every table of the file.
-const TABLES: [(&str, usize, usize); 100] = [
+const TABLES: [(&str, usize, usize); 96] = [
     ("cliff.boulders", 3, 8),
     ("cliff.patch", 1, 4),
     ("cliff.strata", 5, 7),
@@ -429,10 +429,6 @@ const TABLES: [(&str, usize, usize); 100] = [
     ("pine_fallen.splinters", 8, 4),
     ("pine_fallen.stump", 3, 2),
     ("pine_fallen.trunk", 4, 2),
-    ("rock_large.boulders", 6, 8),
-    ("rock_large.patch", 1, 4),
-    ("rock_small.boulders", 3, 8),
-    ("rock_small.patch", 1, 4),
     ("sandbag.courses", 4, 3),
     ("sandbag.drop", 8, 3),
     ("sandbag.patch", 1, 4),
@@ -510,8 +506,8 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("neutral_prop_stone_wall", [800, 400, 40]),
         ("neutral_prop_house_small", [900, 300, 110]),
         ("neutral_prop_house_large", [1450, 450, 120]),
-        ("neutral_prop_rock_small", [250, 110, 20]),
-        ("neutral_prop_rock_large", [400, 170, 60]),
+        ("neutral_prop_rock_small", [400, 110, 30]),
+        ("neutral_prop_rock_large", [480, 170, 60]),
         ("neutral_prop_cliff", [500, 260, 80]),
         ("neutral_prop_tank_trap", [150, 80, 30]),
     ];
@@ -733,7 +729,7 @@ fn damage_stages_take_geometry_away() {
 }
 
 /// No failure and no warning but the two known ones: a thin or small model rests a little off the ground in a coarse
-/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 29 warnings in all, pinned; a new kind of finding fails. The leaf cards' texture
+/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 30 warnings in all, pinned; a new kind of finding fails. The leaf cards' texture
 /// (alpha = coverage) is not read as a team mask (round 3, `team_mask` in sf_asset_check).
 #[test]
 fn every_file_passes_the_checker_with_only_the_known_warnings() {
@@ -749,7 +745,7 @@ fn every_file_passes_the_checker_with_only_the_known_warnings() {
             warnings += 1;
         }
     }
-    assert_eq!(warnings, 29);
+    assert_eq!(warnings, 30);
 }
 
 #[test]

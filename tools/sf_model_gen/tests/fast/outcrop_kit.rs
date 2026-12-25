@@ -64,7 +64,7 @@ fn tops_are_flat_and_sides_are_steep() {
 #[test]
 fn every_piece_stands_on_the_ground_and_keeps_its_height() {
     // The most each may be: the rule for the placing counts on it. Scree lies where units walk.
-    let most = [1600, 1200, 2500, 1150, 1850, 300];
+    let most = [1600, 1600, 1200, 2500, 1150, 1850, 300];
     for (m, most) in models().iter().zip(most) {
         for lod in &m.lods {
             let tris = lod.world_tris();
@@ -108,11 +108,16 @@ fn list(v: [i32; 16]) -> String {
 
 fn row(r: &Reach) -> String {
     format!(
-        "        (\n            file: {:?}, height_mm: {},\n            south_mm: ({}),\n            clear_north_mm: ({}),\n        ),",
+        "        (\n            file: {:?}, height_mm: {},\n            south_mm: ({}),\n            clear_north_mm: ({}),\n            hull_mm: [{}],\n        ),",
         r.file,
         r.height_mm,
         list(r.south_mm),
-        list(r.clear_north_mm)
+        list(r.clear_north_mm),
+        r.hull_mm
+            .iter()
+            .map(|p| format!("({}, {}, {})", p[0], p[1], p[2]))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
 
@@ -163,9 +168,37 @@ fn the_distances_say_what_a_piece_covers_and_hides() {
     }
 }
 
+/// The corners in the file throw as wide a shadow along a view ray as the whole piece, whatever way that ray slants.
+#[test]
+fn the_corners_of_a_piece_hide_what_the_piece_hides() {
+    for m in &models() {
+        let points: Vec<[i32; 3]> = m.lods[0].world_tris().iter().flat_map(|t| t.v).collect();
+        let corners = outcrop::hull(&points);
+        assert!(corners.len() < 160, "{}: {} corners", m.stem, corners.len());
+        for i in 0..128 {
+            let a = f64::from(i) / 128.0 * std::f64::consts::TAU;
+            for slant in [0.0, 0.3, 0.8, 1.36, 1.73, 2.2, 2.4] {
+                let far = |of: &[[i32; 3]]| {
+                    let at = |v: &[i32; 3]| {
+                        f64::from(v[0]) * a.sin()
+                            + f64::from(v[2]) * a.cos()
+                            + f64::from(v[1]) * slant
+                    };
+                    of.iter().map(at).fold(f64::MIN, f64::max)
+                };
+                let short = far(&points) - far(&corners);
+                assert!(short < 90.0, "{} way {i} slant {slant}: {short} mm", m.stem);
+            }
+        }
+    }
+}
+
 #[test]
 fn the_generator_reads_every_number() {
     let c = outcrop::config();
     let _ = outcrop::all(&c);
+    for name in ["rock_small", "rock_large"] {
+        let _ = outcrop::boulder(&c, name, name);
+    }
     assert_eq!(c.unused(), Vec::<String>::new());
 }

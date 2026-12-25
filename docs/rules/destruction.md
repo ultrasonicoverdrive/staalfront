@@ -204,3 +204,15 @@ after the four players': the players' palette in `units.ron` is unchanged), as i
 they have an id no entity has, so a click on one selects nothing. The `fx` nodes of these models are missing (the
 checker's finding); WP5.6a's smoke does not need them (the fallback of `effects.md`), WP5.6b reads them. The
 screenshots are in `docs/screenshots/wp5.5/`.
+
+**A wreck by unit kind (WP11.12n-1).** `wrecks.ron` also has the table `by_unit: [(unit, model, ways)]`, shipped
+EMPTY, so every wreck still takes its size class and no picture moves. A wreck whose `WreckView::unit` is listed
+takes that entry's model (its own look kind `0xFF00 + index`, at most 64 entries, one more shape in the style per model file not used yet);
+an unlisted unit falls back to its size class; rubble is never remapped. `ways` is the list of ways of breaking
+(`turret_off`, `turret_twisted`, `barrel_droop`, `side_torn`) for the later pose package; the way of a wreck is
+`way_of(wreck, ways)`, an FNV-1a hash of `(pos.x, pos.y, born)` modulo the number of ways (no RNG, no clock, the
+same in a replay; `Roster::wreck_way`). Nothing draws the way yet. Refused when parsed: an empty or repeated unit id,
+a model that is no relative `.glb`, no ways, a way twice, an unknown way name; refused when the roster is built, by
+name: a unit id the definitions do not know, a model that cannot be loaded. Without models (`--models none`, or the
+shapes-only roster the game falls back to after such a refusal) the table is not read: every wreck takes its size
+class, no wreck has a way, and a bad entry is no error. Presentation only: `sf_sim` and the checksum are untouched.

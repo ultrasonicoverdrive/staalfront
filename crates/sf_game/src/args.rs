@@ -138,6 +138,8 @@ pub struct Options {
     /// `--ao on|off`: the screen-space ambient occlusion (WP11.11i), on unless `off` is given (`ao_look.ron`,
     /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
     pub ao: bool,
+    /// `--dress on|off` (WP11.20d-2): the rock outcrops ([`crate::ground_dress`]).
+    pub dress: bool,
     /// `--ao-debug`: draw the occlusion alone, as grey, instead of blending it into the picture (looking, tuning).
     pub ao_debug: bool,
     /// `--haze on|off`: the distance haze (WP11.11k), on unless `off` is given (`haze_look.ron`, `enabled`, is the
@@ -324,6 +326,7 @@ impl Options {
             msaa: DEFAULT_MSAA,
             surface: true,
             ao: true,
+            dress: true,
             ao_debug: false,
             haze: true,
             bloom: true,
@@ -582,6 +585,12 @@ impl Options {
                     Some("on") => o.ao = true,
                     Some("off") => o.ao = false,
                     Some(v) => o.warnings.push(format!("--ao {v}: expected on or off")),
+                    None => {}
+                },
+                "--dress" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.dress = true,
+                    Some("off") => o.dress = false,
+                    Some(v) => o.warnings.push(format!("--dress {v}: expected on or off")),
                     None => {}
                 },
                 "--surface" => match value(&mut o.warnings).as_deref() {
@@ -954,6 +963,15 @@ mod tests {
         assert!(parse(Preset::Game, "--ao on").ao);
         let o = parse(Preset::Game, "--ao maybe");
         assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_outcrops_are_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").dress);
+        assert!(!parse(Preset::Game, "--dress off").dress);
+        assert!(parse(Preset::Game, "--dress on").dress);
+        let o = parse(Preset::Game, "--dress maybe");
+        assert!(o.dress && o.warnings.iter().any(|w| w.contains("--dress")));
     }
 
     #[test]

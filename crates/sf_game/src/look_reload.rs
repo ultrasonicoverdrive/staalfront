@@ -42,6 +42,8 @@ pub enum Target {
     HudMaterial,
     /// `radar_look.ron` (WP11.17m-3): the next frame paints the map with it ([`crate::radar_look`]).
     Radar,
+    /// `ground_dress.ron` (WP11.20d-2): the outcrops are placed anew ([`crate::ground_dress`]).
+    Dress,
     /// Handled by the existing `reload_style` path.
     Units,
     /// Handled by the existing `hud.reload_config` path.
@@ -76,6 +78,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ("units.ron", Route::Reload(Target::Units)),
     ("hud_material.ron", Route::Reload(Target::HudMaterial)),
     ("radar_look.ron", Route::Reload(Target::Radar)),
+    ("ground_dress.ron", Route::Reload(Target::Dress)),
     ("ui.ron", Route::Reload(Target::Ui)),
     ("input.ron", Route::Reload(Target::Input)),
     // Restart-needed look files (13)
@@ -243,6 +246,7 @@ impl Looks {
             | Target::Units
             | Target::Ui
             | Target::Radar
+            | Target::Dress
             | Target::Input => Err(format!("{target:?} is handled by its own reload path")),
         }
     }
@@ -364,6 +368,7 @@ mod tests {
             "effects.ron",
             "foliage_look.ron",
             "grade_look.ron",
+            "ground_dress.ron",
             "haze_look.ron",
             "hud_material.ron",
             "input.ron",
